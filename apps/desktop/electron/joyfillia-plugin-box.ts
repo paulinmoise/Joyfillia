@@ -277,7 +277,12 @@ export function readBoxSite(dataFolder: string, identity: BoxIdentity): BoxSite 
   let dir: string
 
   if (identity.draft) {
-    dir = path.join(plugins, '.drafts', identity.id)
+    // A draft is kept per Workspace (brief 136): one Workspace's draft box never serves another's files.
+    if (!/^[1-9][0-9]{0,15}$/.test(identity.workspace)) {
+      return null
+    }
+
+    dir = path.join(plugins, '.drafts', identity.workspace, identity.id)
   } else {
     const current = readJson(path.join(plugins, identity.id, 'current.json')) as { version?: unknown } | null
     const version = current?.version
@@ -1163,9 +1168,19 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
       callback('')
     })
 
-    // A draft's data is throwaway: it goes when its box closes.
+    // A draft's data is throwaway: it goes when its box closes. Its partition's own storage (localStorage, IndexedDB,
+    // caches) is cleared too, so nothing a draft kept carries over to the next check of the same id in the same
+    // Workspace (brief 136, send back 1): the session is taken now, while the guest still has one.
     if (identity.draft) {
+      const draftSession = contents.session
+
       contents.once('destroyed', () => {
+        try {
+          void draftSession.clearStorageData().catch(() => undefined)
+        } catch {
+          // A session already gone holds nothing to carry over.
+        }
+
         keys
           .send(key =>
             options.callAddon({

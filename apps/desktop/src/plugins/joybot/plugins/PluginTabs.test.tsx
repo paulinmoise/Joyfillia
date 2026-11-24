@@ -202,7 +202,7 @@ describe('the Plugins button and its menu', () => {
 
     const menu = screen.getByRole('menu', { name: 'Plugins' })
 
-    expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Notepad', 'Timer', 'All plugins…'])
+    expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Notepad', 'Timer', 'All plugins…', 'New plugin…'])
 
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Timer' }))
 

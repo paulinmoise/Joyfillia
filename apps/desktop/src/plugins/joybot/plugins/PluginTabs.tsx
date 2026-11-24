@@ -2,11 +2,11 @@
 // and the boxes opened out of sight for an Agent's waiting action. Which plugins are open is kept in `api.ts`;
 // each box is `Box.tsx`. A plugin's name and maker come only from the shelf's list and are drawn as text: never
 // from its page.
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 
 import { goTo } from '../hermes'
-import { plugins as words } from '../i18n/en/plugins'
+import { pluginBuilds as builds, plugins as words } from '../i18n/en/plugins'
 import { cn } from '../ui/cn'
 
 import {
@@ -29,6 +29,9 @@ import { usePlugins } from './usePlugins'
 const PLUGINS_PAGE = '/plugins'
 /** While plugins are not paused, the shelf's list is read again this often (in looks), to learn of a pause. */
 const LIST_AGAIN_EVERY = 30
+
+// "New plugin…" (phase 6) is loaded when it is first opened: it reads the Workspaces, which the bar does not need.
+const NewPluginHere = lazy(() => import('./NewPlugin').then(found => ({ default: found.NewPluginHere })))
 
 /** Which plugins are open, as a React value. */
 export function usePluginsOpen(): PluginsOpen {
@@ -128,6 +131,7 @@ export function PluginTabs({ workspace }: { workspace?: number }) {
 export function PluginsTool({ onShow, shown = null }: { onShow?: (tool: 'plugin') => void; shown?: null | string }) {
   const open = usePluginsOpen()
   const [menu, setMenu] = useState(false)
+  const [making, setMaking] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -172,9 +176,11 @@ export function PluginsTool({ onShow, shown = null }: { onShow?: (tool: 'plugin'
   }, [open, shown, onShow])
 
   const running = open.paused === false ? open.outOfSight : []
+  // Stage 6, phase 6: draft boxes an Agent's plugin_check opened, off screen like the others.
+  const drafts = open.paused === false ? open.drafts : []
   const on = menu || shown === 'plugin'
 
-  if (!onShow && running.length === 0) {
+  if (!onShow && running.length === 0 && drafts.length === 0) {
     return null
   }
 
@@ -197,13 +203,21 @@ export function PluginsTool({ onShow, shown = null }: { onShow?: (tool: 'plugin'
         {on && words.menu.button}
         {running.length > 0 && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-signal ring-2 ring-white" data-joy-plugins-dot="" />}
       </button>
-      {menu && <PluginsMenu anchor={button.current} onClose={() => setMenu(false)} open={open} />}
-      {running.length > 0 &&
+      {menu && <PluginsMenu anchor={button.current} onClose={() => setMenu(false)} onNew={() => setMaking(true)} open={open} />}
+      {making && (
+        <Suspense fallback={null}>
+          <NewPluginHere onClose={() => setMaking(false)} />
+        </Suspense>
+      )}
+      {(running.length > 0 || drafts.length > 0) &&
         // Off screen, at a size a page can lay itself out in, muted, and hidden from reading and from the keyboard.
         createPortal(
           <div aria-hidden="true" className="pointer-events-none fixed top-0 -left-[10000px] flex h-[600px] w-[800px]" data-joy-plugins-out-of-sight="" inert>
             {running.map(box => (
               <Box id={box.id} key={`${box.id} ${box.workspace}`} muted workspace={box.workspace} />
+            ))}
+            {drafts.map(box => (
+              <Box draft id={box.id} key={`${box.id} ${box.workspace} draft`} muted workspace={box.workspace} />
             ))}
           </div>,
           document.body
@@ -212,7 +226,7 @@ export function PluginsTool({ onShow, shown = null }: { onShow?: (tool: 'plugin'
   )
 }
 
-function PluginsMenu({ anchor, onClose, open }: { anchor: HTMLElement | null; onClose: () => void; open: PluginsOpen }) {
+function PluginsMenu({ anchor, onClose, onNew, open }: { anchor: HTMLElement | null; onClose: () => void; onNew: () => void; open: PluginsOpen }) {
   const { shelf, unreachable } = usePlugins()
   const paused = open.paused === true
   const box = anchor?.getBoundingClientRect()
@@ -267,6 +281,20 @@ function PluginsMenu({ anchor, onClose, open }: { anchor: HTMLElement | null; on
             </button>
           </div>
         ))}
+        {open.drafts.map(running => (
+          <div className="flex items-center gap-2 rounded-row bg-signal/26 px-2.5 py-1.5" key={`${running.id} ${running.workspace} draft`}>
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-signal" />
+            <span className="min-w-0 flex-1 truncate text-small">{builds.draftRunning(running.id)}</span>
+            <button
+              aria-label={builds.draftStop(running.id)}
+              className="flex size-7 shrink-0 items-center justify-center rounded-field bg-ink/6 hover:bg-ink/10"
+              onClick={() => stopOutOfSight(running.id, running.workspace, Date.now(), true)}
+              type="button"
+            >
+              <IconStop size={13} />
+            </button>
+          </div>
+        ))}
         <span aria-hidden className="mx-2 my-1 h-px bg-ink/10" />
         <button
           className="rounded-row px-2.5 py-2 text-left text-body hover:bg-ink/6"
@@ -278,6 +306,17 @@ function PluginsMenu({ anchor, onClose, open }: { anchor: HTMLElement | null; on
           type="button"
         >
           {words.menu.all}
+        </button>
+        <button
+          className="rounded-row px-2.5 py-2 text-left text-body hover:bg-ink/6"
+          onClick={() => {
+            onClose()
+            onNew()
+          }}
+          role="menuitem"
+          type="button"
+        >
+          {builds.menuItem}
         </button>
       </div>
     </>,
