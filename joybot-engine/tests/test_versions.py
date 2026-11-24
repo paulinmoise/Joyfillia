@@ -213,6 +213,15 @@ def test_the_wall_stops_at_its_budget_of_cpu_time_and_says_so(root, cakes, monke
     assert versions.keep_unsaved(root, 4, str(cakes)).ended_early is True
 
 
+def test_129_a_budget_of_no_time_is_spent_at_once_however_coarse_the_clock(monkeypatch):
+    """On Windows the clock moves in steps of about 16 ms: read twice within one step it has not moved. Review 144: the
+    test above passes with `>` whenever ten files cost a step of the clock, so this one holds the clock still."""
+    monkeypatch.setattr(versions.time, "process_time", lambda: 100.0)
+    monkeypatch.setattr(versions, "MOST_CPU_SECONDS", 0.0)
+
+    assert versions.Budget().spent()
+
+
 def test_the_wall_looks_at_files_near_the_top_before_a_deep_tree_never_saved(root, saved, monkeypatch):
     deep = saved / "node_modules" / "a" / "b"
     deep.mkdir(parents=True)
