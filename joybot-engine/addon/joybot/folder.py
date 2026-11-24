@@ -37,6 +37,8 @@ import functools
 import os
 import re
 import stat
+import threading
+import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -352,11 +354,15 @@ class Outside:
     reach: bool = False    # work held to its copy: `path` is a command that can reach past the copy, or why it is held
     notes: bool = False    # `path` is in the notes folder: refused, never asked (stage 4, phase 2)
     skills: bool = False   # `path` is in the folder's skills: the Owner is asked, as for the history
+    why: str = ""          # brief 173: "shared" (a file with a second name), "too large" (a tree not checked in
+                           # time for links), "slow" (the reading of the call not done in time); "" outside
 
     def headline(self) -> str:
         """The first thing the Owner reads on the card: what this is. '' for a change outside the folder."""
         if self.skills:
             return SKILLS_HEADLINE
+        if self.why in _WHY:
+            return _WHY[self.why][0]
         return f"An Agent wants to change {_WHAT[self.whose]}" if self.history else ""
 
     def refusal(self) -> str:
@@ -390,6 +396,12 @@ class Outside:
                 f"{what} not changed from here without the Owner. Tell the Owner what you wanted to "
                 "change there and why; do not try another way to change it."
             )
+        if self.why in _WHY:
+            return (
+                f'JoyBot: this work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
+                f"{_WHY[self.why][1].format(path=self.path)} So it is not done from here without the Owner. "
+                "Tell the Owner what you wanted to change and where; do not try another way to change it."
+            )
         return refusal_text(self.workspace, self.folder, self.path)
 
     def explained(self) -> str:
@@ -411,10 +423,19 @@ class Outside:
                 f'{shown}This work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
                 f"A change there can make a program run the next time {when}."
             )
-        return (
-            f'This work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
-            f"{self.path} is outside that folder."
-        )
+        said = _WHY[self.why][1].format(path=self.path) if self.why in _WHY else f"{self.path} is outside that folder."
+        return f'This work is in the Workspace "{self.workspace}", whose folder is {self.folder}. {said}'
+
+
+# The hold's own words for a card that is not about a place outside the folder (brief 173): headline, sentence.
+_WHY = {
+    "shared": ("An Agent wants to change a file shared with other folders",
+               "{path} is shared with other folders, so changing it here changes it there."),
+    "too large": ("An Agent wants to change a folder too large to check for links",
+                  "{path} is too large to check for links that lead outside that folder in the time there is."),
+    "slow": ("An Agent wants a change JoyBot could not check in time",
+             "Where {path} leads could not be checked in time."),
+}
 
 
 # Programs that change or remove what they are pointed at. A command that names a place outside
@@ -452,6 +473,7 @@ _DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
 _BASH_DRIVE = re.compile(r"^/([A-Za-z])/(.*)$")
 _HOME_NAMES = ("~", "$HOME", "${HOME}", "%USERPROFILE%", "$env:USERPROFILE", "%APPDATA%", "$env:APPDATA",
                "%LOCALAPPDATA%", "$env:LOCALAPPDATA", "%TEMP%", "$env:TEMP", "$TMPDIR")
+_HOME_ITSELF = ("~", "$HOME", "${HOME}", "%USERPROFILE%", "$env:USERPROFILE")  # each spells the home folder itself
 
 
 def _command_words(text: str) -> list[list[str]]:
@@ -701,7 +723,8 @@ def _copy_targets(program: str, given: list[str]) -> list[str]:
                 return [word.split(":", 1)[1] if colon else (given[index + 1] if index + 1 < len(given) else "")]
             index += 1 if name in ("-recurse", "-force", "-container", "-passthru") else 2
             continue
-        if word in ("-t",) or lowered.startswith("--target-directory"):
+        # `-t site`, `-rt site`, `--target-dir=site` (cp, mv, install); rsync's `-t` keeps times and names nothing.
+        if (program != "rsync" and re.fullmatch(r"-[A-Za-z]*t", word)) or _long(lowered, "--target-directory"):
             return [word.split("=", 1)[1] if "=" in word else (given[index + 1] if index + 1 < len(given) else "")]
         is_switch = word.startswith("-") or (program in ("copy", "xcopy", "robocopy") and re.match(r"^/[A-Za-z0-9]+(:\S*)?$", word))
         if not is_switch:
@@ -771,7 +794,7 @@ _NOT_IN_PLACE = frozenset({"rm", "del", "erase", "rmdir", "rd", "remove-item", "
                            "ren", "rename", "rename-item", "rni", "mkdir", "md"}) | _LINK_MAKERS | _MOVERS
 # git's verbs that write or delete files of the work tree; `reset` only with these, `stash` but its looks.
 _GIT_TREE_VERBS = frozenset({"checkout", "switch", "restore", "reset", "stash", "rm", "clean", "merge", "pull", "rebase",
-                             "cherry-pick", "revert", "am", "apply", "read-tree", "checkout-index"})
+                             "cherry-pick", "revert", "am", "apply", "read-tree", "checkout-index", "bisect", "submodule"})
 _GIT_RESETS = frozenset({"--hard", "--merge", "--keep"})
 _STASH_LOOKS = frozenset({"list", "show", "create", "store"})
 
@@ -795,6 +818,22 @@ def _prefix_of(word: str, option: str, least: int = 2) -> bool:
     return len(name) >= least and option.startswith(name)
 
 
+def _long(word: str, *names: str) -> bool:
+    """A long switch as GNU's programs take it: any start of one of `names` (`--extr` is `--extract`,
+    `--recurs=x` is `--recursive`). A start that fits two of a program's switches is refused by the program
+    itself, so taking it for either costs nothing."""
+    name = word.split("=", 1)[0]
+    return len(name) >= 3 and name.startswith("--") and any(full.startswith(name) for full in names)
+
+
+def _long_value(given: list[str], name: str) -> str | None:
+    """The value of a long switch written as any start of `name` (`--direc=site`, `--target-dir site`)."""
+    for at, word in enumerate(given):
+        if _long(word, name):
+            return word.split("=", 1)[1] if "=" in word else (given[at + 1] if at + 1 < len(given) else "")
+    return None
+
+
 def _tree_words(words: list[str]) -> list[str]:
     """The folders one command writes or deletes whole, with everything below them; `.` is where it runs.
     Measured on Windows 11 with a junction below the target (brief 173): robocopy (any copy; `/MIR`, `/PURGE`,
@@ -811,17 +850,19 @@ def _tree_words(words: list[str]) -> list[str]:
         if program == "xcopy":
             return (loose[1:2] or ["."]) if switches & {"/e", "/s"} else []
         return loose[1:2] + (loose[:1] if switches & {"/move", "/mov"} else [])
-    if program in ("copy-item", "cpi"):
+    if program in ("copy-item", "cpi", "copy"):  # PowerShell's `copy` is Copy-Item; cmd's has no `-Recurse`
         recursive = any(word.startswith("-") and _prefix_of(word, "-recurse") for word in given)
         return _copy_targets(program, given) if recursive else []
     if program == "cp":
-        recursive = any(word in ("--recursive", "--archive") or re.fullmatch(r"-[A-Za-z]*[rRa][A-Za-z]*", word) for word in given)
+        recursive = any(_long(word, "--recursive", "--archive") or re.fullmatch(r"-[A-Za-z]*[rRa][A-Za-z]*", word)
+                        for word in given)
         return _copy_targets(program, given) if recursive else []
     if program == "tar":
         first = given[0] if given else ""
         extracting = bool(re.fullmatch(r"-?[A-Za-z]*x[A-Za-z]*", first)) or any(
-            word in ("--extract", "--get") or re.fullmatch(r"-[A-Za-z]*x[A-Za-z]*", word) for word in given)
-        return [_value_after(given, ("-C", "--directory"), joined=("-C",)) or "."] if extracting else []
+            _long(word, "--extract", "--get") or re.fullmatch(r"-[A-Za-z]*x[A-Za-z]*", word) for word in given)
+        into = _value_after(given, ("-C",), joined=("-C",)) or _long_value(given, "--directory")
+        return [into or "."] if extracting else []
     if program == "unzip":
         if any(word in ("-l", "-v", "-t", "-z", "-Z") for word in given):
             return []
@@ -837,7 +878,7 @@ def _tree_words(words: list[str]) -> list[str]:
         return []
     recursive = any(
         lowered[at] == "/s"
-        or (len(lowered[at]) >= 3 and lowered[at].startswith("--r") and "--recursive".startswith(lowered[at]))  # `--recurs`
+        or _long(lowered[at], "--recursive")  # `--recurs`
         or (re.fullmatch(r"-[fivdrRI]+", word) is not None and ("r" in word or "R" in word))  # `-rf`, `-fvdRI`
         or (word.startswith("-") and _prefix_of(word, "-recurse"))
         for at, word in enumerate(given)
@@ -865,8 +906,8 @@ def _expanded_into(given: list[str]) -> list[str]:
     return loose[1:2] or ["."]
 
 
-def _git_tree(words: list[str]) -> list[str]:
-    """The work tree a git command writes or deletes in, when its verb does (`checkout`, `stash`…); [] else."""
+def _git_verb(words: list[str]) -> tuple[str, str, list[str]]:
+    """Where a git command works (`-C`, `--work-tree`), its verb, and the words after it; verb '' for none."""
     where, index = ".", 1
     while index < len(words) and words[index].startswith("-"):
         flag, eq, value = words[index].partition("=")
@@ -877,8 +918,20 @@ def _git_tree(words: list[str]) -> list[str]:
             where = os.path.join(where, value)
         index += 1
     if index >= len(words):
-        return []
-    verb, rest = words[index].lower(), [word.lower() for word in words[index + 1:]]
+        return where, "", []
+    return where, words[index].lower(), words[index + 1:]
+
+
+def _git_moved(words: list[str]) -> list[str]:
+    """What `git mv` moves and where to, read from where git works: names it renames on the disk."""
+    where, verb, rest = _git_verb(words)
+    return [os.path.join(where, word) for word in rest if not word.startswith("-")] if verb == "mv" else []
+
+
+def _git_tree(words: list[str]) -> list[str]:
+    """The work tree a git command writes or deletes in, when its verb does (`checkout`, `stash`…); [] else."""
+    where, verb, after = _git_verb(words)
+    rest = [word.lower() for word in after]
     if verb not in _GIT_TREE_VERBS:
         return []
     if (verb == "reset" and not _GIT_RESETS & set(rest)) or (verb == "stash" and rest[:1] and rest[0] in _STASH_LOOKS):
@@ -903,6 +956,9 @@ def _changed_places(args: Any, base: str) -> list[_Place]:
         return []
     workdir = _workdir(args, base)
     found = [_Place(workdir)] if workdir else []
+    joined = re.sub(r"\\\r?\n", "", _command_text(args))
+    if joined != _command_text(args):
+        found += _changed_places({**args, "command": joined}, base)  # bash reads `else\` + new line as `else`
     here: str | None = workdir or base
     for chunk in _command_text(args).split():
         if re.search(r"[^\s`'\"]`[^\s`'\"]", chunk):
@@ -917,15 +973,18 @@ def _changed_places(args: Any, base: str) -> list[_Place]:
         given = [word for word, arrow in _pointed(command.words) if not arrow]
         arrows = {_value_of(word) for word, arrow in _pointed(command.words) if arrow}
         copied_onto = set(_copy_targets(program, given)) if program in _COPIERS else None
+        moved = _git_moved(command.words) if program == "git" else []
         words = [(word, False) for word in _changed_words(command.words)]
         words += [(word, False) for word in given if program in _LINK_MAKERS]  # `junction x C:\` too
+        words += [(word, False) for word in moved]
         words += [(word, True) for word in _tree_words(command.words)]
         for word, tree in words:
             if word.startswith("-") and ":" in word:
                 word = word.split(":", 1)[1]  # PowerShell's `-Path:elsewhere`
             if not word or word.startswith("-"):
                 continue
-            in_place = word in arrows or (program not in _NOT_IN_PLACE and (copied_onto is None or word in copied_onto))
+            in_place = word in arrows or (program not in _NOT_IN_PLACE and word not in moved
+                                          and (copied_onto is None or word in copied_onto))
             spellings = [word]
             # bash takes `else\where` as `elsewhere`; a drive, a share or `//?/C:\…` is Windows's own spelling.
             if "\\" in word and not _DRIVE.match(word) and not word.startswith("\\\\") and not _LONG_PATH.match(word):
@@ -944,7 +1003,18 @@ def _changed_places(args: Any, base: str) -> list[_Place]:
 
 
 def _place_for(word: str, start: str, program: str) -> str | None:
-    """One word of a command as a whole path, read from `start`; None for a switch, a device or an address."""
+    """One word of a command as a whole path, read from `start`; None for a switch, a device or an address.
+    A home spelling is the real home, then judged like any whole path, `..` kept (review 180, round 2); bash's
+    `~+` is where the work runs. Other `~` spellings (`~-`, `~name`) are left for `_REWRITTEN`: cannot be told."""
+    for name in _HOME_ITSELF:
+        spelled = word if name[:1] in "~$" and not name.startswith("$env:") else word.lower()  # bash's case counts
+        name_spelled = name if spelled is word else name.lower()
+        if spelled == name_spelled or spelled.startswith((name_spelled + "/", name_spelled + "\\")):
+            word = os.path.expanduser("~") + word[len(name):]
+            break
+    else:
+        if word == "~+" or word.startswith(("~+/", "~+\\")):
+            word = start + word[2:]
     path = _as_path(word, start)
     if _DOTDOT.search(word) and not word.startswith(_HOME_NAMES):
         return word if (_DRIVE.match(word) or _rooted(word)) else os.path.join(start, word)  # `..` kept for the look
@@ -1246,16 +1316,19 @@ def _reaches_out(command: _Command, base: str, copy: str) -> bool:
 
 _LOOKED: contextvars.ContextVar[dict[str, str] | None] = contextvars.ContextVar("joyfillia_looked", default=None)
 """Where paths led, while one rule reads one call (`_one_look`); None outside it."""
+_UNTIL: contextvars.ContextVar[list[float] | None] = contextvars.ContextVar("joyfillia_walk_until", default=None)
+"""When the walks of the call being read must stop (`WALK_LIMIT`), set at the first walk; None outside a call."""
 
 
 def _real(path: str) -> str:
-    """Where a path leads once links are followed. The path itself when that cannot be told. While one rule
-    reads one call, a path is asked once (`_one_look`)."""
+    """Where a path leads once links are followed. The path itself when that cannot be told, and, with no
+    lookup, for a place on another computer or behind a link to one (brief 173). While one rule reads one
+    call, a path is asked once (`_one_look`)."""
     looked = _LOOKED.get()
     if looked is not None and path in looked:
         return looked[path]
     try:
-        real = os.path.realpath(path)
+        real = path if _network(path) or _network_link_on_the_way(path) else os.path.realpath(path)
     except (OSError, ValueError):
         real = path
     if looked is not None:
@@ -1269,11 +1342,14 @@ def _one_look() -> Iterator[None]:
     each, and a long command names the same places and the data folder thousands of times (brief 129). Never kept
     from one call to the next: a link made between two steps is seen."""
     token = _LOOKED.set({}) if _LOOKED.get() is None else None
+    until = _UNTIL.set([]) if _UNTIL.get() is None else None
     try:
         yield
     finally:
         if token is not None:
             _LOOKED.reset(token)
+        if until is not None:
+            _UNTIL.reset(until)
 
 
 # ── where a place a call changes really leads (brief 173) ─────────────────────
@@ -1281,16 +1357,33 @@ def _one_look() -> Iterator[None]:
 # name inside the folder can lead out of it. What cannot be told asks; nothing here lets a call through on
 # an error. Only what the call names is read: what a program does once started is not (the module's limit).
 
-MOST_LOOKED = 10_000
-"""The most entries looked at to tell where a pattern or a whole tree leads; past it, it cannot be told, and asks."""
+WALK_LIMIT = 1.0
+"""Seconds the walks of one call may take to look for a link below a folder, or the entries a pattern takes; past
+it the folder is too large to check, and it asks with its own words (review 180, round 2: a count asked for
+every project with a package folder). Folder entries only, never a file's contents; a link is never walked into.
+Measured idle on Windows 11: 200 000 entries in about 0.4 s (brief 173's Report)."""
+READING_LIMIT = 2.0
+"""Seconds all the reading of one call may take, lookups included; past it, it asks. Well under the engine's 30
+seconds, past which a hook is blocked and the guard with it for a minute."""
+_clock = time.monotonic
+_CLOCK_EVERY = 1024  # entries a walk lists between two looks at the clock
 # Names that cannot be on a disk (`<`, `|` on Windows): no link can be there, so the part above is asked instead.
 _NO_SUCH_NAME = frozenset({87, 123, 161, 267})
 _PATTERN = frozenset("*?[")
 _DOTDOT = re.compile(r"(?:^|[\\/])\.\.(?=[\\/]|$)")
-# A part the shell rewrites before the program sees it: a variable, braces, a sub-command, cmd's `^`, PowerShell's
-# backtick, bash's backslash, a class `fnmatch` does not read (`[^x]`, `[[:alpha:]]`).
-_REWRITTEN = re.compile(r"[$%`{}()\\^]|\[:")
+# A part the shell rewrites before the program sees it: a variable, braces, a sub-command, cmd's `^` and `!X!`,
+# PowerShell's backtick, bash's backslash and `~-`, `~name`, a class `fnmatch` does not read (`[^x]`, `[[:alpha:]]`).
+_REWRITTEN = re.compile(r"[$%`{}()\\^!]|\[:|^~")
 _MOST_HOPS = 40  # links followed one after another before it is taken as a loop
+_DRIVE_REMOTE = 4  # GetDriveTypeW: a letter mapped to a share
+
+
+class _TooLarge(Exception):
+    """A walk ran past `WALK_LIMIT`: the folder it was in is too large to check for links."""
+
+    def __init__(self, path: str) -> None:
+        super().__init__(path)
+        self.path = path
 
 
 def _final(path: str) -> str:
@@ -1307,10 +1400,81 @@ def _missing(error: BaseException) -> bool:
     return isinstance(error, (FileNotFoundError, NotADirectoryError)) or getattr(error, "winerror", None) in _NO_SUCH_NAME
 
 
+def _junction_stat(found: os.stat_result) -> bool:
+    """Whether what `lstat` or a listing gave is a junction, from its own attributes: the same answer on every
+    Python (`os.path.isjunction` is 3.12 on). No call to the disk."""
+    reparse = getattr(found, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    return bool(reparse) and getattr(found, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
+
+
+def is_junction(path: str) -> bool:
+    try:
+        return _junction_stat(os.lstat(path))
+    except (OSError, ValueError):
+        return False
+
+
+def _remote_drive(drive: str) -> bool:
+    """Whether a drive letter (`Q:`) is mapped to a share on another computer. Asks Windows how the letter is
+    mapped, which does not reach the share."""
+    if os.name != "nt":
+        return False
+    import ctypes
+
+    return ctypes.windll.kernel32.GetDriveTypeW(drive[:2] + "\\") == _DRIVE_REMOTE
+
+
+def _network(path: str) -> bool:
+    """Whether `path` is written as a place on another computer: `\\\\host\\share`, `//host/share`,
+    `\\\\?\\UNC\\host\\share`, or on a drive letter mapped to a share. Windows's spellings only; read, never looked up."""
+    if os.name != "nt" or not path:
+        return False
+    spelled = path.replace("/", "\\")
+    if spelled.startswith("\\\\"):
+        if spelled[2:4] in ("?\\", ".\\"):
+            rest = spelled[4:]
+            return rest[:4].upper() == "UNC\\" or (rest[1:2] == ":" and _remote_drive(rest[:2]))
+        return True
+    return spelled[1:2] == ":" and spelled[:1].isalpha() and _remote_drive(spelled[:2])
+
+
+def _network_link_on_the_way(path: str) -> str | None:
+    """The first part of `path` that is a link or junction whose target is written as a place on another
+    computer, read with `readlink`, which stays on this disk; None when there is none. Each part looked at once
+    per call: one `lstat`, and `readlink` for a link only."""
+    if os.name != "nt":
+        return None
+    looked = _LOOKED.get()
+    drive, rest = os.path.splitdrive(path)
+    here = drive + os.sep if drive else ""
+    for part in (part for part in re.split(r"[\\/]+", rest) if part):
+        here = os.path.join(here, part) if here else part
+        key = "\x00net\x00" + here
+        if looked is not None and key in looked:
+            target = looked[key]
+        else:
+            try:
+                found = os.lstat(here)
+            except (OSError, ValueError):
+                return None  # missing from here on: nothing below can be a link
+            target = ""
+            if stat.S_ISLNK(found.st_mode) or _junction_stat(found):
+                try:
+                    target = os.readlink(here)
+                except (OSError, ValueError):
+                    target = ""
+            if looked is not None:
+                looked[key] = target
+        if target and _network(target):
+            return here
+    return None
+
+
 def _resolved(path: str, hops: int = 0) -> str:
     """Where `path` leads, as the system takes it: each link followed, a `..` taken from where the part before
     it really leads (never folded as text first), a missing tail kept as written. The same answer on every
-    Python: `os.path.ALLOW_MISSING` (3.13 on) is not used. Raises when it cannot be told."""
+    Python: `os.path.ALLOW_MISSING` (3.13 on) is not used. Raises when it cannot be told, and, with no lookup,
+    for a link whose target is on another computer (review 180, round 2)."""
     dotdot = _DOTDOT.search(path)
     if dotdot:
         head = path[:dotdot.start()] or os.sep
@@ -1319,6 +1483,9 @@ def _resolved(path: str, hops: int = 0) -> str:
         above = os.path.dirname(_resolved(head, hops))
         rest = path[dotdot.end():].lstrip("\\/")
         return _resolved(os.path.join(above, rest) if rest else above, hops)
+    far = _network_link_on_the_way(path)
+    if far is not None:
+        raise OSError(f"leads to another computer: {far}")
     try:
         return _final(path)
     except (OSError, ValueError) as error:
@@ -1346,7 +1513,8 @@ def _resolved(path: str, hops: int = 0) -> str:
 
 def _leads_to(path: str) -> str | None:
     """Where a place a call names really leads (`_resolved`); None when that cannot be told: a link that cannot
-    be read, a folder nobody may open, a loop, a NUL, any error. Asked once while one call is read (`_one_look`)."""
+    be read, a folder nobody may open, a loop, a NUL, another computer, any error. Asked once while one call is
+    read (`_one_look`)."""
     looked = _LOOKED.get()
     key = "\x00" + path  # apart from `_real`'s answers: no path holds a NUL
     if looked is not None and key in looked:
@@ -1361,25 +1529,37 @@ def _leads_to(path: str) -> str | None:
 
 
 def _is_link(entry: os.DirEntry) -> bool:
+    """Whether a listed entry is a link or a junction, from the listing itself (no call to the disk on Windows)."""
     try:
-        return entry.is_symlink() or bool(getattr(entry, "is_junction", lambda: False)())
+        return entry.is_symlink() or _junction_stat(entry.stat(follow_symlinks=False))
     except OSError:
         return True  # cannot be told: judged where it leads
 
 
-def _out_link_in(here: str, folder: str, budget: list[int]) -> str | None:
+def _walk_until() -> float:
+    """When the walks of this call must stop: `WALK_LIMIT` after the first one began."""
+    box = _UNTIL.get()
+    if box is None:
+        return _clock() + WALK_LIMIT
+    if not box:
+        box.append(_clock() + WALK_LIMIT)
+    return box[0]
+
+
+def _out_link_in(here: str, folder: str, until: float) -> str | None:
     """The first link or junction directly in `here` that leads outside `folder`; `here` itself when it cannot
-    be listed within the budget."""
+    be listed. `_TooLarge` past `until`."""
     try:
         with _listing(here) as entries:
             for entry in entries:
-                budget[0] -= 1
-                if budget[0] < 0:
-                    return here
+                if _clock() > until:
+                    raise _TooLarge(here)
                 if _is_link(entry):
                     led = _leads_to(entry.path)
                     if led is None or not inside(led, folder):
                         return led or entry.path
+    except _TooLarge:
+        raise
     except FileNotFoundError:
         return None
     except Exception:
@@ -1387,7 +1567,7 @@ def _out_link_in(here: str, folder: str, budget: list[int]) -> str | None:
     return None
 
 
-def _rewritten_out(led: str, folder: str, budget: list[int]) -> str | None:
+def _rewritten_out(led: str, folder: str, until: float) -> str | None:
     """When the first part of `led` that is missing is one the shell rewrites (`$X`, `{a,b}`, `[^x]`), the hold
     cannot tell which name it becomes: if a link leading out is in the folder where it stops, it cannot be told
     (review 180, finding 4). The link, as the Owner is shown it; None else."""
@@ -1397,7 +1577,7 @@ def _rewritten_out(led: str, folder: str, budget: list[int]) -> str | None:
         if os.path.lexists(following):
             here = following
             continue
-        return _out_link_in(here, folder, budget) if _REWRITTEN.search(part) else None
+        return _out_link_in(here, folder, until) if _REWRITTEN.search(part) else None
     return None
 
 
@@ -1414,44 +1594,56 @@ def _more_names(path: str) -> bool:
 
 
 def _beyond(path: str, folder: str, *, tree: bool = False, pattern: bool = False, in_place: bool = False,
-            git: bool = False) -> str | None:
-    """Where a place a call changes leads outside `folder`, as the Owner is shown it; None when it stays in.
-    `pattern`: written with a pattern, so each entry it takes is judged. `tree`: written or deleted whole, so a
-    link anywhere below it is judged too (`git`: its own `.git` is not walked). `in_place`: written in place,
-    so a file with a second name asks. What cannot be told is outside."""
+            git: bool = False) -> tuple[str, str] | None:
+    """Where a place a call changes leads outside `folder`, as the Owner is shown it, with why it is held ('',
+    "shared" or "too large", `Outside.why`); None when it stays in. `pattern`: written with a pattern, so each
+    entry it takes is judged. `tree`: written or deleted whole, so a link anywhere below it is judged too (`git`:
+    its own `.git` is not walked). `in_place`: written in place, so a file with a second name asks. A place on
+    another computer asks with no lookup, unless the folder is there too. What cannot be told is outside."""
+    if _network(path) and not (inside(path, folder) and _network(folder)):
+        return path, ""
     led = _leads_to(path)
     if led is None:
-        return path
+        return path, ""
     if not inside(led, folder):
-        return path if not inside(path, folder) else led  # as written when that is outside already, as before
-    budget = [MOST_LOOKED]
-    rewritten = _rewritten_out(led, folder, budget)
+        return (path if not inside(path, folder) else led), ""  # as written when that is outside already, as before
+    try:
+        return _beyond_inside(path, led, folder, tree=tree, pattern=pattern, in_place=in_place, git=git)
+    except _TooLarge as large:
+        return large.path, "too large"
+
+
+def _beyond_inside(path: str, led: str, folder: str, *, tree: bool, pattern: bool, in_place: bool,
+                   git: bool) -> tuple[str, str] | None:
+    """`_beyond` for a place that itself leads inside the folder: what a pattern takes, a second name, a tree."""
+    until = _walk_until()
+    rewritten = _rewritten_out(led, folder, until)
     if rewritten is not None:
-        return rewritten
+        return rewritten, ""
     reached = [(led, False)]
     if pattern and any(mark in part for part in _below(led, folder) for mark in _PATTERN):
-        found = _taken(folder, _below(led, folder), budget)
+        found = _taken(folder, _below(led, folder), until)
         if found is None:
-            return path
+            return path, ""
         reached = found or [(led, False)]
     for place, linked in reached:
         if linked:
             place = _leads_to(place) or ""
             if not place or not inside(place, folder):
-                return place or path
+                return (place or path), ""
         if in_place and _more_names(place):
-            return place
+            return place, "shared"
         if tree:
-            below = _link_below(place, folder, budget, skip=(".git",) if git else ())
+            below = _link_below(place, folder, until, skip=(".git",) if git else ())
             if below is not None:
-                return below
+                return below, ""
     return None
 
 
-def _taken(folder: str, parts: list[str], budget: list[int]) -> list[tuple[str, bool]] | None:
+def _taken(folder: str, parts: list[str], until: float) -> list[tuple[str, bool]] | None:
     """Every entry a path written with a pattern takes, part by part from `folder`, each marked True when the
-    way to it passes a link. Bash leaves hidden names out of `*`; this takes them too. None past `MOST_LOOKED`
-    entries or when a folder cannot be listed."""
+    way to it passes a link. Bash leaves hidden names out of `*`; this takes them too. None when a folder cannot
+    be listed; `_TooLarge` past `until`."""
     current = [(folder, False)]
     patterned = False
     for part in parts:
@@ -1462,11 +1654,12 @@ def _taken(folder: str, parts: list[str], budget: list[int]) -> list[tuple[str, 
                 try:
                     with _listing(here) as entries:
                         for entry in entries:
-                            budget[0] -= 1
-                            if budget[0] < 0:
-                                return None
+                            if _clock() > until:
+                                raise _TooLarge(os.path.join(folder, *parts))
                             if fnmatch.fnmatch(entry.name, part):
                                 following.append((entry.path, linked or _is_link(entry)))
+                except _TooLarge:
+                    raise
                 except (FileNotFoundError, NotADirectoryError):
                     continue  # nothing there to take
                 except Exception:
@@ -1475,7 +1668,7 @@ def _taken(folder: str, parts: list[str], budget: list[int]) -> list[tuple[str, 
             for here, linked in current:
                 place = os.path.join(here, part)
                 try:
-                    link = patterned and (os.path.islink(place) or os.path.isjunction(place))
+                    link = patterned and (os.path.islink(place) or is_junction(place))
                 except Exception:
                     link = True
                 following.append((place, linked or link))
@@ -1483,31 +1676,41 @@ def _taken(folder: str, parts: list[str], budget: list[int]) -> list[tuple[str, 
     return current
 
 
-def _link_below(path: str, folder: str, budget: list[int], *, skip: tuple[str, ...] = ()) -> str | None:
+def _link_below(path: str, folder: str, until: float, *, skip: tuple[str, ...] = ()) -> str | None:
     """The first link or junction anywhere below `path` that leads outside `folder`, as the Owner is shown it;
-    `path` itself when the tree cannot be told (a folder that cannot be listed, past `MOST_LOOKED` entries).
-    None when nothing below leads out, or `path` is no folder. Links are judged, never walked into; folders
-    named in `skip` (git's own `.git`) are not walked."""
+    `path` itself when the tree cannot be told (a folder that cannot be listed). None when nothing below leads
+    out, or `path` is no folder. Folder entries only; links are judged, never walked into; folders named in `skip`
+    (git's own `.git`) are not walked. `_TooLarge` past `until`."""
     try:
-        if not os.path.isdir(path) or os.path.islink(path) or os.path.isjunction(path):
+        if not os.path.isdir(path) or os.path.islink(path) or is_junction(path):
             return None
     except Exception:
         return path
     waiting = [path]
+    counted = 0
     while waiting:
         here = waiting.pop()
         try:
             with _listing(here) as entries:
                 for entry in entries:
-                    budget[0] -= 1
-                    if budget[0] < 0:
-                        return path
-                    if _is_link(entry):
+                    counted += 1
+                    if not counted % _CLOCK_EVERY and _clock() > until:  # every so many entries, folders counted too
+                        raise _TooLarge(path)
+                    # Only a folder can be a junction: the listing's own attributes are read for folders alone.
+                    try:
+                        folder_here = not entry.is_symlink() and entry.is_dir(follow_symlinks=False)
+                        link = not folder_here and entry.is_symlink() or folder_here and _junction_stat(
+                            entry.stat(follow_symlinks=False))
+                    except OSError:
+                        folder_here, link = False, True  # cannot be told: judged where it leads
+                    if link:
                         led = _leads_to(entry.path)
                         if led is None or not inside(led, folder):
                             return led or entry.path
-                    elif entry.name not in skip and entry.is_dir(follow_symlinks=False):
+                    elif folder_here and entry.name not in skip:
                         waiting.append(entry.path)
+        except _TooLarge:
+            raise
         except FileNotFoundError:
             continue  # gone since it was listed
         except Exception:
@@ -1515,7 +1718,6 @@ def _link_below(path: str, folder: str, budget: list[int], *, skip: tuple[str, .
     return None
 
 
-@_one_look()
 def outside(
     tool_name: Any,
     args: Any,
@@ -1535,8 +1737,52 @@ def outside(
     `held`: the copy a team's worker runs in, known from its Mission, not from where its work seems
     to run. Such work is held to that copy, and every call of it is held when its base is unknown or
     not in the copy: a worker's hold never fails open.
+
+    All of it is read within `READING_LIMIT`, on a thread of its own: a lookup Windows cannot answer (a share
+    that does not reply) holds the call with `why` "slow", it never lets it through (brief 173). An error
+    raised while reading is raised here.
     """
     workspaces = list(workspaces)
+    answer: list[tuple[bool, Any]] = []
+
+    def read() -> None:
+        try:
+            answer.append((True, _outside_now(tool_name, args, base=base, resolve=resolve, workspaces=workspaces, held=held)))
+        except BaseException as error:  # handed back to the caller below, as raised
+            answer.append((False, error))
+
+    reader = threading.Thread(target=contextvars.copy_context().run, args=(read,), name="joyfillia-hold", daemon=True)
+    reader.start()
+    reader.join(READING_LIMIT)
+    if not answer:
+        return _not_in_time(base, workspaces, held)
+    done, value = answer[0]
+    if not done:
+        raise value
+    return value
+
+
+def _not_in_time(base: str | None, workspaces: list[tuple[str, str]], held: str | None) -> Outside:
+    """The card for a call whose reading did not end in time; its Workspace told as the folders are written,
+    since a lookup is what did not end."""
+    where = os.path.normpath(base) if base else ""
+    for name, folder in workspaces:
+        if folder and where and inside(where, os.path.normpath(folder)):
+            return Outside(workspace=name, folder=held or folder, path=where, why="slow")
+    return Outside(workspace="", folder=held or where, path=where or NO_BASE, why="slow")
+
+
+@_one_look()
+def _outside_now(
+    tool_name: Any,
+    args: Any,
+    *,
+    base: str | None,
+    resolve: Callable[[str], str],
+    workspaces: list[tuple[str, str]],
+    held: str | None = None,
+) -> Outside | None:
+    """`outside`, read on its reading thread."""
     spaces = [(name, _real(folder)) for name, folder in workspaces if folder]
     if held is not None:
         copy = _real(held)
@@ -1591,10 +1837,10 @@ def outside(
         return None
     # Each place by where it really leads (brief 173): `places` holds every one `command_paths` names, and plain ones.
     for place in places:
-        led = place.path if place.unknown else _beyond(place.path, folder, tree=place.tree, pattern=place.pattern,
-                                                       in_place=place.in_place, git=place.git)
-        if led is not None:
-            return Outside(workspace=name, folder=folder, path=led)
+        held_at = (place.path, "") if place.unknown else _beyond(
+            place.path, folder, tree=place.tree, pattern=place.pattern, in_place=place.in_place, git=place.git)
+        if held_at is not None:
+            return Outside(workspace=name, folder=folder, path=held_at[0], why=held_at[1])
     for whole in [git.place for git in gits if git.kind == "settings"]:
         if _beyond(whole, folder) is not None:
             return Outside(workspace=name, folder=folder, path=whole)

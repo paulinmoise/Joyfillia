@@ -918,8 +918,12 @@ def test_108c_bringing_back_through_a_junction_that_leads_outside_is_refused(kep
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="git walks into a junction, a Windows link; a symbolic link it keeps as one")
-def test_173_the_hidden_save_does_not_follow_a_junction_out_of_the_folder(kept, place, tmp_path):
+@pytest.mark.parametrize("older", [False, True], ids=["this Python", "without os.path.isjunction, as on 3.11"])
+def test_173_the_hidden_save_does_not_follow_a_junction_out_of_the_folder(kept, place, tmp_path, monkeypatch, older):
     import _winapi
+
+    if older:  # send back 2: the same answer on every Python the project allows
+        monkeypatch.delattr(os.path, "isjunction", raising=False)
 
     outside = tmp_path / "Owner files"
     outside.mkdir()

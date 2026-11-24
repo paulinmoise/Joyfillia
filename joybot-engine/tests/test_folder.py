@@ -898,14 +898,32 @@ def test_173_a_command_that_does_not_delete_the_tree_is_not_walked(deep, command
     assert hold(deep, "terminal", {"command": command}) is None
 
 
+def held_clock(monkeypatch, step):
+    """The walk's clock held: each look at it is `step` seconds after the last, against a limit of one second."""
+    now = [0.0]
+
+    def clock():
+        now[0] += step
+        return now[0]
+
+    monkeypatch.setattr(folder, "_clock", clock)
+    monkeypatch.setattr(folder, "WALK_LIMIT", 1.0)
+    monkeypatch.setattr(folder, "_CLOCK_EVERY", 1)
+
+
 def test_173_a_walk_past_its_most_asks(junctioned, monkeypatch):
+    # Send back 2: the limit is time, not a count; with the clock held, 14 entries at 0.2 s each pass it.
     for number in range(12):
         (junctioned / "site" / f"{number}.txt").write_text("x", encoding="utf-8")
+    held_clock(monkeypatch, 0.01)
     assert hold(junctioned, "terminal", {"command": "rm -rf site"}) is None
     assert hold(junctioned, "terminal", {"command": "rm site/*.txt"}) is None
-    monkeypatch.setattr(folder, "MOST_LOOKED", 5)
-    assert hold(junctioned, "terminal", {"command": "rm -rf site"}) is not None
-    assert hold(junctioned, "terminal", {"command": "rm site/*.txt"}) is not None
+    held_clock(monkeypatch, 0.2)
+    for command in ("rm -rf site", "rm site/*.txt"):
+        found = hold(junctioned, "terminal", {"command": command})
+        assert found is not None and found.why == "too large", command
+        assert "too large to check for links that lead outside" in found.explained(), command
+        assert "is outside that folder" not in found.explained(), command
 
 
 # Nothing is remembered from one command to the next (brief 129's memo, brief 173).
@@ -1100,9 +1118,9 @@ def test_173_sb1_git_s_own_history_is_not_walked_for_a_git_command(plain, monkey
     # A history holds thousands of objects: walked, every checkout of a big project would pass the cap and ask.
     for at in range(20):
         (plain / ".git" / "objects" / f"{at:02}").mkdir(parents=True)
-    monkeypatch.setattr(folder, "MOST_LOOKED", 12)
+    held_clock(monkeypatch, 1 / 12)  # about twelve entries fit in the limit
     assert hold(plain, "terminal", {"command": "git checkout -- ."}) is None
-    assert hold(plain, "terminal", {"command": "rm -rf ."}) is not None  # any other whole tree: walked, past the cap
+    assert hold(plain, "terminal", {"command": "rm -rf ."}) is not None  # any other whole tree: walked, past the limit
 
 
 @pytest.mark.parametrize("command", ["git status", "git log", "git diff", "git add .", "git commit -m x", "git stash list",
@@ -1243,7 +1261,7 @@ def test_173_sb1_a_part_after_a_pattern_whose_kind_cannot_be_told_is_judged_as_a
         raise OSError(5, "denied")
 
     monkeypatch.setattr(folder.os.path, "islink", fails)
-    taken = folder._taken(str(junctioned), ["s*", "a.txt"], [100])
+    taken = folder._taken(str(junctioned), ["s*", "a.txt"], float("inf"))
     monkeypatch.undo()  # before the fixture removes its links
     assert taken and all(linked for _place, linked in taken)
 
@@ -1269,3 +1287,195 @@ def test_173_sb1_a_stream_on_a_junction_is_written_on_the_folder_it_leads_to(jun
 def test_173_sb1_a_stream_on_a_file_of_the_folder_is_not_held(junctioned):
     assert hold(junctioned, "terminal", {"command": "echo x > site/a.txt:s"}) is None
     assert hold(junctioned, "terminal", {"command": "echo x > inlink:s"}) is None
+
+
+# ── Send back 2 (review 180, round 2) ─────────────────────────────────────────
+
+
+@pytest.fixture
+def homed(tmp_path, monkeypatch):
+    """A home folder holding the Workspace `Cakes` and the Owner's `Owner`; `Cakes/elsewhere` leads to `Owner`."""
+    home = tmp_path / "home"
+    made = home / "Cakes"
+    (made / "site").mkdir(parents=True)
+    (made / "site" / "a.txt").write_text("mine", encoding="utf-8")
+    (home / "Owner").mkdir()
+    (home / "Owner" / "theirs.txt").write_text("the Owner's words", encoding="utf-8")
+    link_folder(made / "elsewhere", home / "Owner")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    yield made
+    unlink_folder(made / "elsewhere")
+
+
+@pytest.mark.parametrize("home", ["~", "$HOME", "${HOME}"])
+def test_173_sb2_dotdot_after_a_junction_from_the_home_folder_is_taken_from_where_it_leads(homed, home):
+    assert hold(homed, "terminal", {"command": f"rm {home}/Cakes/elsewhere/../Owner/theirs.txt"}) is not None
+    assert hold(homed, "terminal", {"command": f"echo x > {home}/Cakes/elsewhere/../Owner/new.txt"}) is not None
+    assert hold(homed, "terminal", {"command": f"rm {home}/Cakes/site/a.txt"}) is None
+
+
+@pytest.mark.parametrize("command", [
+    "echo x > ~+/elsewhere/new.txt", "rm ~-/theirs.txt", "rm ~owner/theirs.txt",
+    "rm else\\\nwhere/theirs.txt", 'cmd /v /c "set X=elsewhere& del !X!\\theirs.txt"',
+], ids=["~+", "~-", "~name", "a backslash at a line's end", "cmd's !X!"])
+def test_173_sb2_more_spellings_the_shell_rewrites_are_read_or_ask(junctioned, command):
+    assert hold(junctioned, "terminal", {"command": command}) is not None
+
+
+def test_173_sb2_tilde_plus_is_where_the_work_runs(junctioned):
+    assert hold(junctioned, "terminal", {"command": "echo x > ~+/site/new.txt"}) is None
+
+
+@pytest.mark.parametrize("command", [
+    "tar --extr -f a.tar", "tar --extract --direc=site -f a.tar", "cp --recurs src site", "cp -rt site src/.",
+    "cp --target-dir=site -r src/.", "copy -Recurse -Force src/* site", "git bisect start", "git submodule update",
+])
+def test_173_sb2_a_tree_written_by_a_shortened_or_aliased_spelling_is_walked(deep, command):
+    (deep / "src").mkdir()
+    assert hold(deep, "terminal", {"command": command}) is not None
+
+
+@pytest.mark.parametrize("command", ["cp --recurs src site", "cp -rt site src/.", "copy -Recurse -Force src/* site"])
+def test_173_sb2_those_spellings_are_not_held_where_no_link_leads_out(plain, command):
+    assert hold(plain, "terminal", {"command": command}) is None
+
+
+def test_173_sb2_git_mv_through_a_junction_asks(junctioned):
+    assert hold(junctioned, "terminal", {"command": "git mv elsewhere/theirs.txt site/x.txt"}) is not None
+    assert hold(junctioned, "terminal", {"command": "git mv site/a.txt elsewhere/x.txt"}) is not None
+    assert hold(junctioned, "terminal", {"command": "git -C site mv a.txt b.txt"}) is None
+
+
+def test_173_sb2_the_walk_reads_no_count_a_large_folder_without_a_link_is_not_held(plain, monkeypatch):
+    for at in range(300):
+        (plain / "site" / f"{at}.txt").write_text("", encoding="utf-8")
+    held_clock(monkeypatch, 0.001)  # 300 entries in 0.3 s of a one-second limit
+    for command in ("git checkout -- .", "git pull", "git stash", "git reset --hard", "tar -xf a.tar", "unzip a.zip"):
+        assert hold(plain, "terminal", {"command": command}) is None, command
+
+
+def test_173_sb2_the_walk_does_not_go_down_into_a_link(plain, monkeypatch):
+    link_folder(plain / "site" / "inward", plain / "src")  # inward: judged, never walked into
+    seen = []
+    listing = folder._listing
+    monkeypatch.setattr(folder, "_listing", lambda path: (seen.append(path), listing(path))[1])
+    try:
+        assert hold(plain, "terminal", {"command": "rm -rf site"}) is None
+        assert not any("inward" in str(path) for path in seen)
+    finally:
+        unlink_folder(plain / "site" / "inward")
+
+
+def test_173_sb2_too_large_says_so_in_its_own_words(deep, monkeypatch):
+    held_clock(monkeypatch, 5.0)
+    found = hold(deep, "terminal", {"command": "git checkout -- ."})
+    assert found is not None and found.why == "too large"
+    assert found.headline() == "An Agent wants to change a folder too large to check for links"
+    assert "too large to check for links that lead outside" in found.explained()
+    assert "too large to check" in found.refusal() and "is outside that folder" not in found.refusal()
+
+
+# A network target asks at once, with no lookup; all the reading of one command has a limit.
+
+
+def lookups(monkeypatch, *, of=""):
+    """Every path looked up (`_final`) that holds `of`, kept in a list: an error here would only ask."""
+    looked = []
+    real = folder._final
+
+    def final(path):
+        if of in path:
+            looked.append(path)
+        return real(path)
+
+    monkeypatch.setattr(folder, "_final", final)
+    return looked
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a network path is Windows's spelling")
+@pytest.mark.parametrize("place", ["\\\\192.0.2.1\\share\\x.txt", "//192.0.2.1/share/x.txt",
+                                   "\\\\?\\UNC\\192.0.2.1\\share\\x.txt"])
+def test_173_sb2_a_network_place_asks_at_once_with_no_lookup(junctioned, monkeypatch, place):
+    looked = lookups(monkeypatch, of="192.0.2.1")
+    for judged in (hold, in_a_copy):  # in a worker's copy the older hold as written does not run first
+        assert judged(junctioned, "terminal", {"command": f'echo x > "{place}"'}) is not None
+        assert judged(junctioned, "write_file", {"path": place, "content": "x"}) is not None
+    assert looked == []
+
+
+def in_a_copy(junctioned, tool_name, args):
+    """The hold for a team's worker in its copy of `junctioned`."""
+    copy = junctioned / ".worktrees" / "mission-1-1"
+    copy.mkdir(parents=True, exist_ok=True)
+    return folder.outside(tool_name, args, base=str(copy), resolve=whole(str(copy)),
+                          workspaces=[("Cakes", str(junctioned))], held=str(copy))
+
+
+def test_173_sb2_a_link_whose_target_is_on_the_network_asks_at_once(junctioned, monkeypatch):
+    try:
+        os.symlink("\\\\192.0.2.1\\share\\x", junctioned / "far", target_is_directory=True)
+    except OSError:
+        pytest.skip("this account may not make a symbolic link")
+    looked = lookups(monkeypatch, of="far")
+    try:
+        assert hold(junctioned, "terminal", {"command": "rm far/f.txt"}) is not None
+        assert hold(junctioned, "terminal", {"command": "rm -rf ."}) is not None
+        assert looked == []
+    finally:
+        os.unlink(junctioned / "far")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a drive letter is Windows's")
+def test_173_sb2_a_mapped_drive_on_the_network_asks_at_once(junctioned, monkeypatch):
+    looked = lookups(monkeypatch, of="Q:")
+    monkeypatch.setattr(folder, "_remote_drive", lambda drive: drive.upper() == "Q:")
+    for judged in (hold, in_a_copy):
+        assert judged(junctioned, "terminal", {"command": "echo x > Q:\\x.txt"}) is not None
+        assert judged(junctioned, "terminal", {"command": "echo x > /q/x.txt"}) is not None
+    assert looked == []
+
+
+def test_173_sb2_all_the_reading_of_one_command_has_a_limit_then_it_asks(junctioned, monkeypatch):
+    import threading
+
+    stuck = threading.Event()
+    monkeypatch.setattr(folder, "_final", lambda path: stuck.wait(60) and path)  # a lookup that never comes back
+    monkeypatch.setattr(folder, "READING_LIMIT", 0.05)
+    try:
+        found = hold(junctioned, "terminal", {"command": "rm elsewhere/theirs.txt"})
+        assert found is not None and found.why == "slow"
+        assert "could not be checked in time" in found.explained()
+    finally:
+        stuck.set()
+
+
+def test_173_sb2_an_error_while_reading_still_raises_through_the_limit(junctioned, monkeypatch):
+    monkeypatch.setattr(folder, "_changed_places", lambda args, base: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        hold(junctioned, "terminal", {"command": "rm site/a.txt"})
+
+
+def test_173_sb2_a_file_shared_with_other_folders_says_so(hard):
+    found = hold(hard, "terminal", {"command": "echo x > hard.txt"})
+    assert found is not None and found.why == "shared"
+    assert found.headline() == "An Agent wants to change a file shared with other folders"
+    assert "shared with other folders, so changing it here changes it there" in found.explained()
+    assert "changes it there" in found.refusal()
+
+
+# The same answer on every Python the project allows: no `os.path.isjunction` (3.12 on).
+
+
+def test_173_sb2_without_isjunction_a_tree_is_judged_the_same(deep, plain, monkeypatch):
+    monkeypatch.delattr(os.path, "isjunction", raising=False)
+    assert hold(deep, "terminal", {"command": "rm -rf site"}) is not None
+    assert hold(plain, "terminal", {"command": "rm -rf site"}) is None
+    assert hold(plain, "terminal", {"command": "rm site/*"}) is None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a junction is Windows's")
+def test_173_sb2_a_junction_is_told_by_its_own_attributes(junctioned):
+    assert folder.is_junction(str(junctioned / "elsewhere"))
+    assert not folder.is_junction(str(junctioned / "site"))
+    assert not folder.is_junction(str(junctioned / "nothing here"))

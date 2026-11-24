@@ -44,6 +44,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .folder import is_junction  # the same answer on every Python the project allows (brief 173)
+
 FIRST_LINE = "Joyfillia started keeping this folder's history"
 """The line of the first save, made when Joyfillia gives a folder its history."""
 MOST_SAVES = 200
@@ -357,7 +359,7 @@ def _through_link_out(whole: str, name: str, root: str, seen: dict[str, bool]) -
         if folder not in seen:
             path = os.path.join(whole, *parts[:depth])
             try:
-                if os.path.islink(path) or os.path.isjunction(path):
+                if os.path.islink(path) or is_junction(path):
                     real = os.path.normcase(os.path.realpath(path, strict=getattr(os.path, "ALLOW_MISSING", False)))
                     seen[folder] = not real.startswith(root + os.sep) and real != root
                 else:
@@ -393,7 +395,7 @@ def keep_out(folder: object, name: object) -> bool:
         raise ValueError("Only a folder at the top of the Workspace's folder can be kept out of its history.")
     whole = _folder(folder)
     own = os.path.join(whole, ".git")
-    if os.path.isdir(own) and not os.path.islink(own) and not os.path.isjunction(own):
+    if os.path.isdir(own) and not os.path.islink(own) and not is_junction(own):
         exclude = os.path.join(own, "info", "exclude")
     elif os.path.isfile(own):
         # A copy's history lives elsewhere; git says where its list is (shared by all its copies).
@@ -402,7 +404,7 @@ def keep_out(folder: object, name: object) -> bool:
         exclude = os.path.join(whole, _text(_run(whole, "rev-parse", "--git-path", "info/exclude")).strip())
     else:
         return False
-    if os.path.islink(exclude) or os.path.isjunction(os.path.dirname(exclude)) or os.path.islink(os.path.dirname(exclude)):
+    if os.path.islink(exclude) or is_junction(os.path.dirname(exclude)) or os.path.islink(os.path.dirname(exclude)):
         return False  # a list that leads somewhere else is not this folder's to write
     line = f"/{name}/"
     try:
