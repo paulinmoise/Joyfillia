@@ -62,6 +62,20 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows / the real app:** week layout at the smallest width; a five-minute Loop appearing, pausing, going on; the hook's real `post_llm_call` in a cron run (kwargs `session_id`, `assistant_response`) and a run with a delegate; a Loop in another time zone; the 30 s sidebar count under many Loops.
 
+### Report, round 2 (head a596e9d456; Sonnet 5.5, high; 25 Nov 2026)
+
+**Verdict: BLOCK, for one small thing; my round-1 block (the sentence) is closed.** Branch tests (`test_loop_week`, `_api`, `test_guard`, `test_loops_api`): 606 passed here. Vitest, typecheck, lint, whole suite: not run by me.
+
+1. **BLOCK. One Loop can make `/loops` answer 500 for every Loop.** `loops.py` `_once_words`: `at.astimezone(here)` overflows on a one-time run in year 9999 whose offset is below the computer's (checked with the computer's zone set to Asia/Tokyo: `9999-12-31T23:59:59+00:00` raises `OverflowError`; the engine accepts that schedule; "9999-12-31T23:59:59Z" is a common "never" idiom for a UTC+ user). In `loops_api.py` `_shown` the call sits in the `else:` of the try, so nothing catches it: the list, and the answer of make, change, pause and go on, all fail, and the screen has no remove button. Fix: one `try/except Exception` around `schedule_words` giving CANNOT_SAY; test with a year-9999 run.
+2. **SHOULD-FIX. The calendar can be empty with no word.** `Loops.tsx` reads only `week` from `useWeek`; its `unreachable` is dropped, so when `/loops/runs` fails alone the week shows no cards and no "not every run" line. Also no card at all for a run in progress or a missed time (`past_state` returns None): fine as a rule, but a missed run is invisible. Fix: show `notWhole` when the week query errors.
+3. **SHOULD-FIX. Kept planned runs have no memory bound that matters.** One caller asking 1,000 different weeks (far future, a Loop every minute) left 1,000 entries and 114 MB held (tracemalloc), 0.18 s CPU a call, nothing expires but by count. Fix: keep only weeks near today, or `MOST_KEPT` of about 50, or drop entries past `KEPT_S`.
+4. **NOTE. Kept-runs tests:** removing `end` from the key leaves all 487 tests green (a Loop's other week would get the first week's list). Keys for schedule and next run, state: caught. `MOST_KEPT` mutation: no result in 300 s (unclear). `_PLANNED` is changed from several threads with no lock; a clash raises, is caught, and shows as "cut" (self-healing). Staleness after pause, resume, schedule or zone change, removal: key holds them; the profile's own zone change waits up to 10 minutes (declared). Nothing keyed to a caller or Company: the data is the Loops' own times only, one data folder a process.
+5. **NOTE. Child rule:** a delegated child's `[SILENT]` notes nothing; the top turn's does (proved with the real context). Test-removal turns two tests red. `is_delegated_child_process_context` also reads an environment marker: an engine started from a child would never note a quiet run (a should-fix at worst, not a block).
+
+**Held:** `*/5 9-17`, `*/5 9`, `30 */2`, `0 */5`, `*/10 * * * 1-5`, `0 9 * * */2`, `0 9-17`, `0,30 9`: all "cannot put in words"; `0 */2` is "Every 2 hours"; `every 90m` is "Every 90 minutes" (an interval after the last run). A Loop in Asia/Tokyo or America/New_York reads "..., Asia/Tokyo time"; a zone the computer shares drops the name; unknown zones are refused at make (and the engine falls back as `zone_for_job` does). A once in another zone is said on this computer's clock. Cut now shown for the 2,500 cap, a record that cannot be read and the step cap (each turns a test red). 2,500 cap mutation: caught.
+
+**Windows / real app:** a one-time run typed with `Z` on a UTC+ computer; a delegated run in a real Loop; the week with the engine's run route down.
+
 
 ## Verification
 
