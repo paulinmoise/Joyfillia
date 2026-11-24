@@ -86,6 +86,28 @@ New features, the screens, the engine's folders, the real app.
 
 **Next change:** easier. Fewer calls and one pack help every later step. **Debt:** (1) the secrets count can lag when only a secret file changed, until the next change; (2) folder.py, stage 4's module, was touched for speed. Owner: the orchestrator. Revisit with (a).
 
+### Report, send back 1 (review 144)
+
+**Found running review 144's list, not fixed (stage 4's hold, a brief of its own):** `rm elsewhere/theirs.txt`, where `elsewhere` is a junction to a folder outside every Workspace, runs without asking, and the file cannot be brought back. The same file named by its own path asks ("outside the Workspace's folder"). `folder.py` reads a command's path as written; `actions.lost` leaves places outside every Workspace to that hold. The hidden save also holds the outside files, because git follows a junction.
+
+**Built** (each test seen failing first):
+1. **Exit (code):** nested saves run on daemon threads behind a semaphore of 8 (`_together`); a pool's threads were waited for at the end. Test: a child engine ends within 2 s of its answer while nested saves sleep (it ran 120 s before), and the next step makes them whole.
+2. **Bytes (code):** `--attr-source=<empty tree>` and `core.attributesFile=` go on every hidden-save call. Git here is 2.54; a git before 2.42 stops at the word, so the save fails and the step asks (tested). `.git/info/attributes`, which git always reads, sets the hidden save aside and the versions keep the folder. Tests: LF, CRLF, mixed and `$Id$` under `text=auto eol=crlf`, `-text`, `ident` and `filter=`; a filter never runs.
+3. **Pack (code).** It writes into the Owner's `.git` because the hidden saves are a ref there (`refs/joyfillia/unsaved`), and the folder's own git must find their objects. A store of its own (alternates) cost 0.8 ms more a file (3 000 files: 2.5 s against 4.9 s, the best of six) and broke the 5 s rule, so I took it back. Now packing is for Windows only. After a packed call dies, only a `tmp_pack_*` made since it began that nobody holds open (an exclusive open) is removed. Test: a file held open among 150; another git's `tmp_pack` stays.
+4. **Memo (test):** a junction changed between two calls is seen by the second. 5. **Cap (test):** `UNSAVED_NESTED == 20` pinned; the 22-nested test runs on Windows with the slow flag. Also a budget test with the clock held still, which fails with `>`.
+
+**Review 144's list for Windows:** (1) the 14 ×3, twice: 13, 14, 14 passed, then 13, 13, 14; not three clean in a row. What fails is the 3 000-file save at 65–100% busy: it takes 3.9 s at best (3.6 s before this send back, five rounds each) against a 5 s limit. (2) slow flag: 22 nested passed (15 s). 100 000: the small file was not held within 5 s under load. 300 000: the later step was not whole (5.1 s). Both are the job left for later. (3) `>` put back: the old test still passed 3 of 3, the new one fails. (4)–(6) and (9): the tests of 1, 2, 3 and 4 above. (7) same size with the time put back, then `rm`: asks; the save still holds the Owner's bytes. (8) `taskkill /T` mid-pack: the next step is whole, no `index.lock` is left, fsck is clean; the killed engine's `tmp_pack` stays (debt). (10) 100 000 unchanged files: steps 1 to 3 each asked (5.1 to 5.5 s). The unattended step ran: its save was whole in 4.8 s, so it was held, not let through. (11) short name `CREDEN~1.JSO` asks like the long one; mode 000 means nothing on Windows; held open: tests; junction: the finding above.
+
+**Time, same session, main and branch file by file, alternating** (computer median 65% busy, at times 99%): main's 10 shared files took 18.3 min, the branch's same 10 took 22.1 min (`test_history_online` 523 s against 707 s, under heavier load). Then `test_guard_actions` 15.2 min and `test_history_unsaved` 13.4 min. So main's files alone are past the 10-minute bar here. The costliest tests of 085, 108 and 129, with what a smaller size would prove the same:
+- thinning, 113 s: 105 saves; a most of 5 and 3 days would do.
+- 60 000 package files, 55 s: a small `MOST_FILES_LOOKED` would do.
+- 66 ordinary commands, 51 s, and the net, 36 s: each runs a real save; the list itself is the rule.
+- a big new folder, 16 s; the engine's exit, 12 s.
+
+**Done when:** the set at `412cbeda582` gave `4 failed, 1428 passed, 27 skipped in 2630.69s (0:43:50)`, with the computer median 70% busy. All four are speed: three saves not whole within 5 s (3 000 files, nested histories at an unchanged step, no opens) and 0.516 s of CPU against 0.5 s. Each passes run alone. This is the second time, so it is reported, not loosened. Ruff: `All checks passed!`. Engine check: prints nothing. VERSION 92.
+
+**Debt:** (1) a killed engine leaves its unfinished pack until git's own clean-up; (2) the secrets count lag; (3) `folder.py` touched. Owner: the orchestrator. Next change: easier for the save, which keeps one owner module; `_keep_once` still remembers ten facts.
+
 ## Verification
 
 (The orchestrator writes this.)
