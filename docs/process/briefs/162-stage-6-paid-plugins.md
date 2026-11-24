@@ -79,7 +79,30 @@ The plan's phase as written; owner modules `plugin_door.py` (the rule) and `plug
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Done, as the plan's 8a and the Approach say.** Commits `7f1d481ed7` (add-on), `36865a5da1` (box, kit, dialog), `2b7261c05e` (a fix found in my own read: a plugin could tell a yes from "Not now"; now both mean one minute's wait and the same words). Branch pushed; `origin/main` was already inside it (nothing to merge, checked 24 Nov after the last commit).
+**1. Today's problem:** a paid plugin can now ask, and nothing more. `joyfillia.checkout()` → box (refuses a draft, and any body over 16 bytes, in the main process) → `Door.call(…, "checkout", "{}")` keeps one ask. The screen shows "Pay the maker" only for the tab in sight. Only the Owner's "Open the checkout" gets the address from the add-on. The screen opens it only when it is https at exactly the host the dialog named. Every refusal is a test, and each test failed with its rule taken out: 9 rule removals in `plugin_door.py`, 2 in `PayTheMaker.tsx`.
+**2. Next change: easier.** One owner for the rule. The interface:
+- `plugin_door.Door.ask_checkout(stamp)`, the verb `checkout` (no fields).
+- `Door.checkouts()` → `[{ask, plugin, workspace, name, maker, came_from, host}]` (never the address).
+- `Door.answer_checkout(ask, open_it=bool)` → the address or None.
+- Constants `CHECKOUT_KEPT_S`, `ASK_AGAIN_AFTER_S`, `ASKED_LATELY`.
+- Routes `GET /plugins/checkouts` and `POST /plugins/checkouts/{ask}` `{"open": bool}`.
+- Store table `plugin_checkouts` (own `_SCHEMA` step).
+- Box: `CHECKOUT_MAX_BODY`, `CHECKOUT_DRAFT_SAYS`. Screen: `PayTheMaker`, `toAsk`, `opensAt`, `checkoutsApi`.
+8b touches none of it.
+**Files beyond the 8a list** (in the Approach): `store.py`, `plugin_api.py`, `VERSION` 90→100, one line of `joyfillia-plugin-kit.ts` (`checkout()` did not exist in `joyfillia.js`), one mount in `PluginTabs.tsx`. Tests added to the box, kit and PluginTabs test files; no existing test changed. `plugin_shelf.py` untouched, so no `_word`. I import its `_checkout` so the address rule has one owner.
+**Commands (24 Nov, this tree):**
+- `pytest test_plugin_checkout.py`: `38 passed`. door, guard, store, shelf: `480 passed`, 3 failed (shelf junction tests, failing on main too).
+- Whole add-on suite: branch `21 failed, 5449 passed, 115 skipped`; `origin/main` `19 failed, 5413 passed, 115 skipped`. Same files on both (folder_history, history_copies, history_online, plan_board_path, plugin_shelf junctions, session_copies, team_api, team_hold). The 5 failing only on the branch were run again on both trees: branch 0 failed, main 3. They are git-copy flips, none mine.
+- vitest electron box+kit: `95 passed`. vitest ui `src/plugins/joybot`: `Test Files 153 passed`, `Tests 1867 passed`.
+- `pnpm run typecheck`: exit 0. `pnpm run lint`: exit 0, `0 errors, 415 warnings`, none in my files (the commit hook's 8 are older lines of `PluginTabs.test.tsx`).
+- ruff (repo and pre-commit settings): `All checks passed!`. Engine check against v0.23.1: printed nothing.
+**Not done:** the real app ("a paid starting point's Buy shows the dialog"). No Windows-only test was written.
+**Residual, for the review:**
+- With the plugin's tab in sight, an Agent's action handled by that same box could call `checkout()`. The Owner still sees the dialog and must press.
+- An Agent program holding the sign-in can read asks or answer one. That gets an address, never a browser opening (as brief 015 says of the sign-in).
+- An ask whose dialog is closed with the panel waits out its minute.
+**Surprising:** pnpm needs Node ≥26 and the repo's pinned pnpm (`scripts/run-in-hermes-env pnpm install`, 18 s). The commit hook needs `ruff` on PATH from the test venv.
 
 ## Verification
 
