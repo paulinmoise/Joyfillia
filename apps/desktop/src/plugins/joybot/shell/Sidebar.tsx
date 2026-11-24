@@ -39,6 +39,7 @@ import { t } from '../i18n'
 import { account } from '../i18n/en/account'
 import { library as libraryText } from '../i18n/en/library'
 import { roadmap as roadmapText } from '../i18n/en/roadmap'
+import { useLoopsToday } from '../loops/client'
 import { useInProgress } from '../roadmap/useRoadmap'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { NewWorkspaceDialog } from '../screens/NewWorkspaceDialog'
@@ -91,8 +92,10 @@ const AI_ACCOUNTS = '/ai-accounts'
 const WELCOME = '/welcome'
 /** Your account (stage 7, phase 9), opened from the Owner's round picture at the foot. */
 const ACCOUNT = '/account'
+/** Loops (stage 5, phase 12b). */
+const LOOPS = '/loops'
 /** JoyBot's own pages. Anything else in the main area is a conversation. */
-const PAGES = [HOME, BRAIN, ROADMAP, APPROVALS, SETTINGS, AI_ACCOUNTS, WELCOME, ACCOUNT]
+const PAGES = [HOME, BRAIN, ROADMAP, APPROVALS, SETTINGS, AI_ACCOUNTS, WELCOME, ACCOUNT, LOOPS]
 /** A Workspace with no Agent yet still gets a colour: one of the characters', by its place in the list. */
 const TILE_TINTS: readonly MascotName[] = MASCOT_NAMES.filter(name => name !== 'stella' && name !== 'helper')
 
@@ -561,6 +564,8 @@ export default function JoySidebar() {
                 )
               }
             />
+            {/* Stage 5, phase 12b: Loops, with how many run today. */}
+            <LoopsItem active={path === LOOPS} />
           </>
         )}
         {workspace && <RoadmapItem active={path === ROADMAP} workspaceId={workspace.id} />}
@@ -861,6 +866,25 @@ function NavItem({
       <span className={cn('flex-1 text-body-lg', active ? 'font-bold' : 'font-semibold')}>{label}</span>
       {trailing}
     </button>
+  )
+}
+
+/** Loops, with how many of them run today (stage 5, phase 12b). */
+export function LoopsItem({ active }: { active: boolean }) {
+  const today = useLoopsToday()
+
+  return (
+    <NavItem
+      active={active}
+      icon={
+        <svg aria-hidden fill="none" height={16} stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} viewBox="0 0 24 24" width={16}>
+          <path d="M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3" />
+        </svg>
+      }
+      label={t.loops.nav}
+      onClick={() => goTo(LOOPS)}
+      trailing={today > 0 && <span className="text-body text-ink-quiet">{t.loops.today(today)}</span>}
+    />
   )
 }
 
