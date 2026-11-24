@@ -191,6 +191,23 @@ def test_main_says_refused_and_exits_2_on_a_folder_not_its_own(busy, capsys):
     assert "refused" in capsys.readouterr().err.lower()
 
 
+# Brief 166, fault 5: round 3 ran register and clean with the tools' python in an elevated shell. The engine refuses
+# to run on that interpreter ("no dependency environment is committed …"); the line about "while elevated" before it
+# is only the engine's warning. The script now says so at once, before it imports the engine.
+
+
+@pytest.mark.parametrize("step", ["register", "clean"])
+def test_register_and_clean_refuse_at_once_on_a_python_that_is_not_the_test_python(claimed, monkeypatch, capsys, step):
+    monkeypatch.setattr(mh.sys, "prefix", mh.sys.base_prefix)
+    opened = []
+
+    assert mh.main([step, "--folder", str(claimed)], doors=lambda folder: opened.append(folder)) == 2
+
+    said = capsys.readouterr().err
+    assert opened == [] and "test python" in said and "__HERMES_TEST_PYTHON" in said
+    assert mh.open_folder(claimed).agents == []  # nothing was changed
+
+
 def test_the_count_is_between_1_and_100(claimed):
     for count in (0, 101):
         with pytest.raises(mh.Refused):

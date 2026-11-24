@@ -122,4 +122,4 @@ Check: `392 passed, 6 skipped in 5.18s`. Neighbouring suites: `628 passed`. Ruff
 
 ## Verification
 
-(The orchestrator writes this.)
+Verified by the orchestrator on 24 November 2026, joined with two others in `jf-verify` (the eleventh wave of the day). Run there on Windows: typecheck exit 0; lint 0 errors; our screens' tests 1,970 passed; the whole add-on suite 7,472 passed and 2 failed, both the seam test of brief 168 meeting system calls built beside it (`actions.py`'s command words; five in `history.py`): named in the test's list with their counts and written as debt in known issues; the file run again, 64 passed and 5 skipped; platform tests 42 in 26 as `main`. Diff read: the engine untouched, no package changed, no test deleted or skipped but by platform or behind `JOYFILLIA_SLOW_TESTS`, no key. On `main` as `e8c9138f7a5`, add-on 113. Not run: the 17 slow tests (the computer was not quiet); the real app.

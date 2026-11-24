@@ -824,3 +824,11 @@ def test_a_path_outside_the_one_name_rule_is_left_out(path):
     with pytest.raises(library._LeftOut):
         library._path(path)
     assert library._path("site/a b(1).md") == "site/a b(1).md"
+
+
+def test_each_reason_shown_to_the_owner_is_a_whole_sentence_the_library_raises():
+    # Brief 166, fault 6: a refused store item repeats a reason only from this list, so each entry must be a
+    # fixed sentence of library.py, never one built from an item's own words.
+    source = Path(library.__file__).read_text(encoding="utf-8")
+    for why in library.OWN_REASONS:
+        assert f'_LeftOut("{why}")' in source or f'leave_out(label, "{why}")' in source, why

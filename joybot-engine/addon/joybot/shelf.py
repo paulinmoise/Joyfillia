@@ -486,9 +486,12 @@ def look(
             raise Refused("format", "This item has the name of one of Joyfillia's own Library items, so it was not added.")
         (place / "shelf" / kind).mkdir(parents=True)
         os.rename(unpacked, place / "shelf" / kind / ident)
-        item = library.read_shelf(place / "shelf").items.get(ident)
+        read = library.read_shelf(place / "shelf")
+        item = read.items.get(ident)
         if item is None or item.kind != kind:
-            raise Refused("format", "This item is not in the Library's format, so it was not added.")
+            why = dict(read.left_out).get(f"{kind}/{ident}")
+            said = f" The Library says: {why}." if why in library.OWN_REASONS else ""
+            raise Refused("format", "This item is not in the Library's format, so it was not added." + said)
         follows = _what_agents_follow(item)
         (place / "staged.json").write_text(json.dumps({
             "item_id": package.item_id, "sha256": package.sha256, "kind": kind, "id": ident,

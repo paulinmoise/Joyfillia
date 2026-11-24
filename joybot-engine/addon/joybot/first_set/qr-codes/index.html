@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>QR codes</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="/kit/joyfillia.js"></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>QR codes</h1>
+      <label for="text" class="label">A link or a text</label>
+      <textarea id="text" maxlength="1000" rows="3" placeholder="A link or any text"></textarea>
+      <p id="note" class="note" role="status"></p>
+      <div id="code" class="code" aria-label="The QR code"></div>
+      <button id="copy" type="button" hidden>Copy as drawing</button>
+    </main>
+  </body>
+</html>

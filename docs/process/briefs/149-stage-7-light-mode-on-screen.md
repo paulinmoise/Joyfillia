@@ -111,4 +111,4 @@ Written where the plan is silent or the code does not match it (24 November 2026
 
 ## Verification
 
-(The orchestrator writes this.)
+Verified by the orchestrator on 24 November 2026, joined with two others in `jf-verify` (the ninth wave of the day). Run there on Windows: typecheck exit 0; lint 0 errors; our screens' tests 1,935 passed; the whole add-on suite 6,109 passed, 1 failed and 1 error, both faults of joining (the shelf's sentence test did not know the source key `shared:`; a test folder of the Low tests was removed while a test still stood in it, after light mode's fixture changed the order): fixed in the tests, the two files run again, 259 passed; platform tests 42 failed in 26 files, one more than the baseline of 41 in 25: the engine's own PTY probe, which failed the same way on `main` that hour. Diff read: the engine untouched, no package changed, no test deleted or skipped but by platform, no key. On `main` as `8b856bd3d01`, add-on 92. Not run: the real app (round 4 is owed).

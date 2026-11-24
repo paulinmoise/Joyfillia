@@ -1,0 +1,16 @@
+{
+  "id": "timer",
+  "name": "Timer",
+  "description": "A countdown with ready lengths and your own, and a stopwatch.",
+  "version": "1.0.0",
+  "kind": "simple",
+  "actions": [
+    {
+      "name": "start_timer",
+      "says": "Start a countdown",
+      "input": {"seconds": {"type": "number"}, "label": {"type": "text", "longest": 40, "optional": true}},
+      "output": {"started": {"type": "yes_no"}, "seconds": {"type": "number"}},
+      "changes": true
+    }
+  ]
+}
