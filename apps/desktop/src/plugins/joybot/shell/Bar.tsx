@@ -10,8 +10,10 @@ import { account } from '../i18n/en/account'
 import { library } from '../i18n/en/library'
 import { plugins } from '../i18n/en/plugins'
 import { roadmap } from '../i18n/en/roadmap'
+import { vault } from '../i18n/en/vault'
 import { PluginsIcon } from '../plugins/PluginsIcon'
 import { PluginsTool } from '../plugins/PluginTabs'
+import { LockIcon } from '../screens/Vault'
 import { cn } from '../ui/cn'
 import {
   IconBook,
@@ -117,6 +119,10 @@ function useTitle(
 
     case PLUGINS:
       return { icon: tile(<PluginsIcon size={17} />), name: plugins.title, note: plugins.subtitle }
+
+    // Stage 5, phase 9 (brief 159): the Vault, JF-20.
+    case '/vault':
+      return { icon: tile(<LockIcon size={17} />), name: vault.title, note: vault.subtitle }
   }
 
   // Anything else in the place of the work is a conversation.
