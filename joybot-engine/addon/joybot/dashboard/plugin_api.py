@@ -2372,6 +2372,107 @@ def online_notices_read(start: bool = False, again: bool = False) -> dict:
         return {"outcome": read.outcome, **_held_by_notice(_part("books").Books(store))}
 
 
+# ── Stage 7, phase 10: published links (brief 111) ───────────────────────────
+# `publish.py` owns the rule: what is checked is what is sent. The check door packs and checks a
+# Workspace's chosen files and holds the pack; publish and update send exactly that pack. Letting a
+# finding through is one id per call of `check/again` (`publish.check_again`); never a Vault value. The
+# account is phase 9's `online.Account` (`publish.account_for`). A refusal is a 422 with the add-on's own sentence.
+
+
+def _links_payload(payload: Any, required: tuple[str, ...], optional: tuple[str, ...] = ()) -> dict:
+    if not isinstance(payload, dict) or not set(required) <= set(payload) <= set(required) | set(optional):
+        raise HTTPException(status_code=422, detail=_part("online").NOT_IN_CONTRACT)
+    return payload
+
+
+def _id_list(value: Any) -> list[str] | None:
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) > 2000 or not all(isinstance(one, str) for one in value):
+        raise HTTPException(status_code=422, detail="Name the files as a list of paths inside the folder.")
+    return value
+
+
+@contextmanager
+def _publishing() -> Iterator[tuple[Any, Any]]:
+    """The store and `publish.py`, for one call; a `Problem` becomes a 422 with its sentence."""
+    online = _part("online")
+    with _store() as store, _refusals():
+        try:
+            yield store, _part("publish")
+        except online.Problem as refused:
+            raise HTTPException(status_code=422, detail=str(refused)) from None
+
+
+@router.post("/online/links/check")
+def links_check(payload: dict = Body(...)) -> dict:
+    """Pack and check a Workspace's chosen files (all of it when none are chosen), and hold the pack."""
+    fields = _links_payload(payload, ("workspace_id",), ("chosen",))
+    workspace_id = fields["workspace_id"]
+    if type(workspace_id) is not int:
+        raise HTTPException(status_code=422, detail="Say which Workspace.")
+    chosen = _id_list(fields.get("chosen"))
+    with _publishing() as (store, publish):
+        folder = _folder_of(store, workspace_id)
+        return publish.shown(publish.check(folder, chosen, workspace_id=workspace_id))
+
+
+@router.post("/online/links/check/again")
+def links_check_again(payload: dict = Body(...)) -> dict:
+    """The same files checked again, keeping what that check let through, and letting through at most one
+    more finding (`waive`): one that check showed and that only looks like a secret."""
+    fields = _links_payload(payload, ("check",), ("waive",))
+    with _publishing() as (_store_open, publish):
+        return publish.shown(publish.check_again(fields["check"], waive=fields.get("waive")))
+
+
+@router.post("/online/links/publish")
+def links_publish(payload: dict = Body(...)) -> dict:
+    """Send the held pack as a new published copy."""
+    fields = _links_payload(payload, ("check", "title"))
+    with _publishing() as (store, publish):
+        return {"link": publish.publish(publish.account_for(store), fields["check"], fields["title"], store=store)}
+
+
+@router.put("/online/links/{link_id}")
+def links_update(link_id: str, payload: dict = Body(...)) -> dict:
+    """Replace a published copy with the held pack."""
+    fields = _links_payload(payload, ("check",), ("title",))
+    with _publishing() as (store, publish):
+        return {"link": publish.update(publish.account_for(store), link_id, fields["check"], title=fields.get("title"))}
+
+
+@router.delete("/online/links/{link_id}")
+def links_take_down(link_id: str) -> dict:
+    """The copy is no longer served."""
+    with _publishing() as (store, publish):
+        publish.take_down(publish.account_for(store), link_id, store=store)
+        return {"done": True}
+
+
+@router.get("/online/links")
+def links_list() -> dict:
+    """The published links, each with the Workspace it came from as kept here, the live links, and the limit."""
+    with _publishing() as (store, publish):
+        return publish.links(publish.account_for(store), store=store)
+
+
+# ── Stage 7, phase 12: credits, on the app's side (brief 123) ────────────────
+# `online.credits_state` owns what is shown; the price of a call on credits is `books.py`'s. This door
+# takes nothing and never answers with a token: the prices, and signed in, the balance; "Not available
+# yet" until the service lists models on credits.
+
+
+@router.get("/online/credits")
+def online_credits(conn: HTTPConnection) -> dict:
+    """Your account's credits row and the model picker's credits per usual turn: `available`, `sentence`,
+    `prices` (`{model, credits_per_usual_turn, quick}`), `signed_in`, `balance`, `buy_url`."""
+    if conn.query_params:
+        raise HTTPException(status_code=422, detail=_part("online").NOT_IN_CONTRACT)
+    with _account() as account:
+        return _part("online").credits_state(account, account._client)
+
+
 # ── stage 7, phase 14a: the store (brief 131) ────────────────────────────────
 # `shelf.py` owns reading what the store says and fetching a package; `online.py` makes the calls. Every
 # word comes back as plain text for the screen to show as text. A refusal is a 422 with the add-on's

@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest'
+
+import type { Workspace } from './api'
+import { changeLine, linksOf, newest, notePath, notesOffered, sections, seenIn, tidyLine, updatedLabel } from './notes'
+
+const ws = (id: number, folder: null | string = `C:\\Work\\${id}`): Workspace => ({ id, name: `W${id}`, memberIds: [], readerIds: [], memoryCount: 0, folder })
+
+const page = (name: string, count = 1) => ({ name, file: `${name}.md`, count, first: '' })
+
+describe('notesOffered', () => {
+  it('offers notes for the chosen Workspace with a folder', () => {
+    expect(notesOffered(2, [ws(1), ws(2)])).toEqual({ workspace: ws(2), why: null })
+  })
+
+  it('offers the List only on Home', () => {
+    expect(notesOffered('home', [ws(1)])).toEqual({ workspace: null, why: 'home' })
+  })
+
+  it('offers the List only for a Workspace with no folder', () => {
+    expect(notesOffered(1, [ws(1, null)])).toEqual({ workspace: null, why: 'noFolder' })
+    expect(notesOffered(1, [{ ...ws(1), folder: undefined }])).toEqual({ workspace: null, why: 'noFolder' })
+  })
+
+  it('offers the List only for a Workspace it does not know', () => {
+    expect(notesOffered(9, [ws(1)])).toEqual({ workspace: null, why: 'home' })
+  })
+})
+
+describe('sections', () => {
+  it('splits the six fixed pages from the topic pages', () => {
+    const pages = ['Front page', 'Mission', 'Goals', 'How we work', 'Decisions', 'Notes', 'Delivery', 'Prices'].map(name => page(name))
+    const { fixed, topics } = sections(pages)
+
+    expect(fixed.map(p => p.name)).toEqual(['Front page', 'Mission', 'Goals', 'How we work', 'Decisions', 'Notes'])
+    expect(topics.map(p => p.name)).toEqual(['Delivery', 'Prices'])
+  })
+})
+
+describe('linksOf', () => {
+  const known = ['Front page', 'Prices', 'Delivery', 'Goals']
+
+  it('finds pages linked in double brackets, in either direction, once', () => {
+    const pages = [
+      { name: 'Prices', text: '# Prices\n\nWritten · [[Front page]]\n\n- Delivery is free, see [[delivery]] · Frank noted · 21 Nov\n' },
+      { name: 'Delivery', text: '- Prices on [[Prices|the price page]] · Frank noted · 21 Nov\n' }
+    ]
+
+    expect(linksOf(pages, known)).toEqual([['Delivery', 'Prices']])
+  })
+
+  it('leaves out the Front page, unknown pages and a page linking itself', () => {
+    const pages = [{ name: 'Goals', text: '[[Front page]] [[Nowhere]] [[Goals]] [[ ]]' }]
+
+    expect(linksOf(pages, known)).toEqual([])
+  })
+})
+
+describe('updatedLabel', () => {
+  const now = new Date(2026, 10, 23, 15, 0)
+
+  it('says the time for today, the day otherwise, and nothing with no Memory', () => {
+    const at = (d: Date) => ({ recordedAt: d.toISOString(), editedAt: null })
+
+    expect(updatedLabel([at(new Date(2026, 10, 23, 9, 5)), at(new Date(2026, 10, 23, 12, 42))], now)).toBe('12:42')
+    expect(updatedLabel([at(new Date(2026, 10, 21, 9, 5))], now)).toBe('21 Nov')
+    expect(updatedLabel([{ recordedAt: new Date(2026, 10, 1).toISOString(), editedAt: new Date(2026, 10, 23, 8, 1).toISOString() }], now)).toBe('08:01')
+    expect(updatedLabel([], now)).toBe('')
+  })
+})
+
+describe('newest', () => {
+  it('is the Memory that last took its words', () => {
+    const one = { id: 1, recordedAt: '2026-11-20T09:00:00Z', editedAt: null }
+    const two = { id: 2, recordedAt: '2026-11-19T09:00:00Z', editedAt: '2026-11-21T09:00:00Z' }
+
+    expect(newest([one, two])?.id).toBe(2)
+    expect(newest([])).toBeNull()
+  })
+})
+
+describe('notePath', () => {
+  it('joins with the folder’s own separator', () => {
+    expect(notePath('C:\\Work\\Cakes', 'brain', 'Front page.md')).toBe('C:\\Work\\Cakes\\brain\\Front page.md')
+    expect(notePath('/home/m/cakes/', 'Brain notes', 'Prices.md')).toBe('/home/m/cakes/Brain notes/Prices.md')
+  })
+
+  it('refuses a name that would lead out of the notes folder', () => {
+    expect(notePath('C:\\Work', 'brain', '..\\x.md')).toBeNull()
+    expect(notePath('C:\\Work', '..', 'x.md')).toBeNull()
+    expect(notePath('C:\\Work', 'brain', 'a/b.md')).toBeNull()
+    expect(notePath('C:\\Work', 'brain', '')).toBeNull()
+  })
+})
+
+describe('changeLine', () => {
+  it('says what became what, what is new and what was taken away', () => {
+    expect(changeLine({ before: 'Cake 25,000 RWF', after: 'Cake 27,000 RWF', note: '' })).toBe('“Cake 25,000 RWF” became “Cake 27,000 RWF”')
+    expect(changeLine({ before: '', after: 'Close at 6pm', note: '' })).toBe('New: “Close at 6pm”')
+    expect(changeLine({ before: 'Open Sundays', after: '', note: '' })).toBe('Taken away: “Open Sundays”')
+    expect(changeLine({ before: '', after: 'Close at 6pm', note: 'moved here from the page Mission' })).toBe('New: “Close at 6pm” (moved here from the page Mission)')
+  })
+})
+
+describe('tidyLine', () => {
+  it('counts what was merged and what waits', () => {
+    expect(tidyLine({ merged: 3 }, 2)).toBe('Merged 3 copies · 2 things to look at')
+    expect(tidyLine({ merged: 1 }, 1)).toBe('Merged 1 copy · 1 thing to look at')
+    expect(tidyLine({ merged: 0 }, 2)).toBe('2 things to look at')
+    expect(tidyLine({ merged: 2 }, 0)).toBe('Merged 2 copies')
+    expect(tidyLine(null, 1)).toBe('1 thing to look at')
+  })
+})
+
+describe('seenIn', () => {
+  it('counts the Workspaces a Memory was found in', () => {
+    expect(seenIn([{ workspaceId: 1 }, { workspaceId: 2 }, { workspaceId: 2 }])).toBe(2)
+  })
+})

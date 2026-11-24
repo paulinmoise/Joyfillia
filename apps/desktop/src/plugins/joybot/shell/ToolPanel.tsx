@@ -5,6 +5,9 @@ import type { JoyAgent } from '../agents'
 import type { Workspace } from '../brain/api'
 import { sendPicture, useAgentWork, useToolTabs, wantTerminal } from '../hermes'
 import { t } from '../i18n'
+import { plugins as pluginWords } from '../i18n/en/plugins'
+import { stopPlugin } from '../plugins/api'
+import { IconStop, pluginHeading, PluginTabs, usePluginsOpen } from '../plugins/PluginTabs'
 import type { TeamAtWork } from '../team/useTeams'
 import { cn } from '../ui/cn'
 import { Button } from '../ui/components/Button'
@@ -18,8 +21,8 @@ import { TeamFoot, TeamPanes } from './TeamPanes'
 
 const text = t.shell.panel
 
-/** The three tools the panel shows, one at a time. */
-export type Tool = 'files' | 'preview' | 'terminal'
+/** The tools the panel shows, one at a time. `plugin` is stage 6's (phase 5a): the plugins open as tabs. */
+export type Tool = 'files' | 'plugin' | 'preview' | 'terminal'
 
 const SIZES: readonly PreviewSize[] = ['desktop', 'tablet', 'phone']
 
@@ -75,6 +78,8 @@ export function ToolPanel({
   const pages = tabs.filter(tab => tab.web)
   const [pageId, setPageId] = useState<null | string>(null)
   const [pictured, setPictured] = useState<'failed' | 'sent' | null>(null)
+  // The plugin shown, named by the shelf's list (phase 5a); never by its page.
+  const plugin = pluginHeading(usePluginsOpen())
   // The page that was opened last is the one shown, until the Owner picks another.
   const page = pages.find(found => found.id === pageId) ?? pages.at(-1)
   const newest = pages.at(-1)?.id
@@ -123,7 +128,8 @@ export function ToolPanel({
       savesShown && workspace?.folder
         ? { title: text.files.saves.title, note: text.files.saves.note }
         : { title: text.files.title, note: workspace?.folder ? text.files.note : text.files.noWorkspace },
-    terminal: { title: text.terminal.title, note: text.terminal.note }
+    terminal: { title: text.terminal.title, note: text.terminal.note },
+    plugin: { title: plugin.title, note: plugin.note }
   }[tool]
 
   // Save and share draws "Get the latest" into the heading and its foot below the card (JF-11).
@@ -165,6 +171,11 @@ export function ToolPanel({
           </>
         )}
         <div className="contents" ref={setHeadingPlace} />
+        {tool === 'plugin' && plugin.id !== null && (
+          <HeadButton label={pluginWords.tab.stop(plugin.title)} onClick={() => plugin.id !== null && stopPlugin(plugin.id, workspace?.id)}>
+            <IconStop size={14} />
+          </HeadButton>
+        )}
         <HeadButton label={filled ? text.unfill : text.fill} onClick={() => onFill(!filled)} pressed={filled}>
           <IconFill size={16} />
         </HeadButton>
@@ -205,6 +216,8 @@ export function ToolPanel({
           ) : (
             <Quiet>{text.preview.none}</Quiet>
           ))}
+
+        {tool === 'plugin' && <PluginTabs workspace={workspace?.id} />}
 
         {tool === 'files' &&
           (workspace?.folder ? (

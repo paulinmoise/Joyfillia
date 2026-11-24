@@ -11,13 +11,16 @@ carries on without the Brain.
 from __future__ import annotations
 
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Any
 
 from agent.memory_provider import MemoryProvider
 
-from . import attach, handoff, library, missions, notes, online, plan, recall, roadmap, teams
+from . import (
+    attach, handoff, library, missions, notes, online, plan, plugin_door, publish, recall, roadmap, teams,
+)
 from .access import CHIEF_OF_STAFF, home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
@@ -121,6 +124,9 @@ class BrainProvider(MemoryProvider):
         # keeps when it was last asked, so many Agents starting at once ask once an hour).
         if store is not None:
             self._read_notice_at_start()
+        # Stage 7, phase 12: the credits provider's entry in this Agent's settings, put back if it was
+        # changed, and the credits token offered to the secret source. In the background; never raises.
+        self._keep_credits_at_start(home)
         # Stage 4, phase 3: notes written before this version are taken on before any change can happen,
         # while they still equal the store's render. Never raises into the session.
         if store is not None:
@@ -154,6 +160,47 @@ class BrainProvider(MemoryProvider):
         except Exception as error:
             self._problem("read the online notice", error)
 
+    def _keep_credits_at_start(self, home: str) -> None:
+        """`online.load_credits` for this Agent's own folder, in the background on its own connection to
+        the store, never raising into a session and never holding it up. A helper has no start of its own."""
+        self._credits_thread = None
+        self._credits_home = None
+        online.keep_token_out_of_environment()  # review 124: no program an Agent starts inherits the name
+        if self._helper or self._folder is None or not home:
+            return
+        if not os.environ.get(online.URL_ENV):
+            # No address handed by the app: no call on credits can be made, so no settings are opened;
+            # only the token, if a source still holds one, is withdrawn.
+            online.withdraw_credits_token()
+            return
+        # Review 124: the engine has read this Agent's provider entry already; if it could have read the
+        # token's name too, where a setting turned the token is held against this Agent before the repair
+        # below, so the wrapper refuses its calls there until it ends (never raises).
+        self._credits_home, self._credits_session = Path(home), self._session
+        online.note_turned_at_start(self._credits_home, self._credits_session)
+        folder = self._folder
+
+        def keep() -> None:
+            try:
+                opened = BrainStore(folder)
+                try:
+                    online.load_credits(Path(home), opened)
+                finally:
+                    opened.close()
+            except Exception as error:
+                self._problem("keep the credits provider", error)
+
+        try:
+            self._credits_thread = threading.Thread(target=keep, name="joyfillia-credits", daemon=True)
+            self._credits_thread.start()
+        except Exception as error:
+            self._problem("keep the credits provider", error)
+
+    def wait_for_credits(self, timeout: float = 30.0) -> None:
+        """Wait for the start's keeping of the credits provider to end. For tests."""
+        if getattr(self, "_credits_thread", None) is not None:
+            self._credits_thread.join(timeout)
+
     def wait_for_notice(self, timeout: float = 30.0) -> None:
         """Wait for the start's read of the notice to end. For tests."""
         if self._notice_thread is not None:
@@ -169,7 +216,18 @@ class BrainProvider(MemoryProvider):
         provider._folder = brain_root(home) / ADDON_NAME
         return provider
 
+    def on_session_switch(self, new_session_id: str, *, parent_session_id: str = "", reset: bool = False,
+                          rewound: bool = False, **kwargs: Any) -> None:
+        """The same Agent under a new session id: what its start held it to follows (re-check of 124). Only
+        that: the add-on's other uses of the session keep the id they started with, as before."""
+        if getattr(self, "_credits_home", None) is not None:
+            online.carry_held(self._credits_home, self._credits_session, new_session_id)
+            self._credits_session = new_session_id or ""
+
     def shutdown(self) -> None:
+        if getattr(self, "_credits_home", None) is not None:
+            online.forget_held(self._credits_home, self._credits_session)
+            self._credits_home = None
         if self._store is not None:
             self._store.close()
             self._store = None
@@ -249,7 +307,11 @@ class BrainProvider(MemoryProvider):
     # ── the Agent's tools ────────────────────────────────────────────────────
 
     def get_tool_schemas(self) -> list[dict[str, Any]]:
-        return [recall.REMEMBER_TOOL, recall.SEARCH_TOOL, missions.PLAN_TOOL, roadmap.ROADMAP_TOOL]
+        return [
+            recall.REMEMBER_TOOL, recall.SEARCH_TOOL, missions.PLAN_TOOL, roadmap.ROADMAP_TOOL,
+            publish.PUBLISH_TOOL,
+            plugin_door.LIST_TOOL_SCHEMA, plugin_door.USE_TOOL_SCHEMA,  # stage 6, phase 4
+        ]
 
     def handle_tool_call(self, tool_name: str, args: dict[str, Any], **kwargs: Any) -> str:
         args = args if isinstance(args, dict) else {}
@@ -262,10 +324,23 @@ class BrainProvider(MemoryProvider):
                 return self._plan(args)
             if tool_name == "roadmap":
                 return self._roadmap(args)
+            if tool_name == publish.TOOL_NAME:
+                return self._publish(args)
+            if tool_name in (plugin_door.LIST_TOOL, plugin_door.USE_TOOL):
+                return self._plugins(tool_name, args)
             return _refusal(f"The Brain has no tool called {tool_name}.")
         except Exception as error:
             self._problem(tool_name, error)
             return _refusal(_UNREACHABLE)
+
+    def _plugins(self, tool_name: str, args: dict[str, Any]) -> str:
+        """Stage 6, phase 4: `plugin_door.py` owns both tools; whatever a plugin wrote comes back inside its frame."""
+        store = self._opened()
+        if store is None or self._folder is None:
+            return _refusal(_UNREACHABLE)
+        if tool_name == plugin_door.LIST_TOOL:
+            return plugin_door.listed(store, self._folder, agent=self._agent)
+        return plugin_door.use(store, self._folder, args, agent=self._agent)
 
     def _remember(self, args: dict[str, Any]) -> str:
         if self._helper:
@@ -374,6 +449,14 @@ class BrainProvider(MemoryProvider):
             return _answer(ok=True, **roadmap.use_tool(store, self._agent, args))
         except (PermissionError, ValueError) as refused:
             return _refusal(str(refused))
+
+    def _publish(self, args: dict[str, Any]) -> str:
+        """Stage 7, phase 10: publish a copy. Runs only after the Owner's yes (`outside.py` makes it a send);
+        the files are packed and checked now, and any finding refuses (`publish.py`)."""
+        store = self._opened()
+        if store is None:
+            return _refusal(_UNREACHABLE)
+        return publish.use_tool(store, self._agent, args)
 
     # ── the Agent's own notes, mirrored by Hermes ────────────────────────────
 

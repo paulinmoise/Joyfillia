@@ -83,6 +83,68 @@ export const brain = {
     problem: (time: string) => `The Brain could not save something at ${time}.`,
     failed: "That didn't work. Try again."
   },
+  /** Stage 4, phase 4: the switch of three, the notes, the map and the cards (JF-13, JF-14). */
+  views: {
+    label: 'How to see the Brain',
+    notes: 'Notes',
+    map: 'Map',
+    list: 'List'
+  },
+  notes: {
+    listOnly: {
+      home: 'Choose a Workspace in the list to read its notes and its map.',
+      noFolder: 'Notes are written once this Workspace has its folder.'
+    },
+    pages: 'Pages',
+    written: (workspace: string, updated: string) =>
+      `Written by Joyfillia from ${workspace}’s Brain${updated ? ` · updated ${updated}` : ''}`,
+    frontLead: (workspace: string) => `What ${workspace} knows, in pages. Each line is one Memory, with who recorded it and when.`,
+    pagesHeading: 'Pages',
+    newest: 'Newest',
+    empty: 'Nothing on this page yet.',
+    open: 'Open in the folder',
+    otherApps: 'Other note apps can open this folder too.',
+    notShown: "The folder couldn't be opened. It may have moved.",
+    loading: 'Reading the notes…',
+    failed: "The notes can't be read right now. Trying again…"
+  },
+  map: {
+    label: (workspace: string) => `Map of what ${workspace} knows`,
+    legend: 'Bigger dots hold more. Lines are links between pages.',
+    smaller: 'Smaller',
+    bigger: 'Bigger',
+    fit: 'Fit',
+    count: (n: number) => `${n} ${n === 1 ? 'Memory' : 'Memories'}`,
+    newest: (words: string) => `Newest: ${words}`,
+    empty: 'The map grows as your Agents learn. Nothing is drawn until there are two pages to join.',
+    openCompany: 'Show Company memory in the List',
+    openPage: (name: string, n: number) => `${name}, ${n} ${n === 1 ? 'Memory' : 'Memories'}. Open the page`
+  },
+  cards: {
+    tidy: {
+      title: 'Last night’s tidy-up',
+      merged: (n: number) => `Merged ${n} ${n === 1 ? 'copy' : 'copies'}`,
+      waiting: (n: number) => `${n} ${n === 1 ? 'thing' : 'things'} to look at`,
+      same: 'Maybe the same',
+      seenIn: (n: number) => `Seen in ${n} Workspaces`,
+      merge: 'Merge',
+      keepBoth: 'Keep both',
+      move: 'Move to Company memory',
+      leave: 'Leave it'
+    },
+    change: {
+      title: 'A note was changed in the folder',
+      when: (file: string, time: string) => `${file} · changed at ${time}, not in Joyfillia`,
+      became: (before: string, after: string) => `“${before}” became “${after}”`,
+      added: (after: string) => `New: “${after}”`,
+      removed: (before: string) => `Taken away: “${before}”`,
+      more: (n: number) => `and ${n} more ${n === 1 ? 'line' : 'lines'}`,
+      unreadable: 'Part of this change cannot be read, so it cannot be kept. Put it back, or change the note in Files.',
+      keep: 'Keep the change',
+      putBack: 'Put it back',
+      again: 'The note changed again. Look at it once more.'
+    }
+  },
   connection: {
     missing: (names: string[]) =>
       `${listed(names)} ${names.length === 1 ? 'is' : 'are'} not connected to the Brain yet.`
