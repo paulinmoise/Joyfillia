@@ -191,7 +191,8 @@ describe('the store, from other people', () => {
         adds: ['prices.md'],
         skills: [],
         prompts: []
-      }
+      },
+      follows: []
     }
 
     answers['/online/store/add'] = (body: unknown) => {
@@ -258,5 +259,76 @@ describe('the store, from other people', () => {
     render(<StoreShelf query="" target={BAKERY} />)
 
     expect(await screen.findByText("Joyfillia's online service did not answer in time.")).toBeTruthy()
+  })
+})
+
+describe('send back 1 (review 133)', () => {
+  it('says every card and page comes from the store, in Joyfillia’s words', async () => {
+    render(<StoreShelf query="" target={BAKERY} />)
+
+    const list = await screen.findByRole('list', { name: 'From other people' })
+
+    for (const one of within(list).getAllByRole('listitem')) {
+      expect(within(one).getByText(/From the store/)).toBeTruthy()
+    }
+
+    await open('Booking calendar')
+    expect(screen.getByRole('button', { name: 'From the store, by Kagabo Studio' })).toBeTruthy()
+  })
+
+  it('shows a guided Session’s whole instruction and every skill’s whole text before the press', async () => {
+    const instruction = 'Ask one question at a time. Then write the plan in the Workspace.'
+    const skill = '---\nname: calm\n---\nUse the calm colours. Never send anything.\n'
+
+    answers['/online/store/look'] = {
+      kind: 'starter-kit',
+      item: { ...KIT, maker_name: 'Mutoni', sha256: SHA, versions: [{ version: 1 }] },
+      staged: TOKEN,
+      adds: {
+        id: 'market-stall',
+        kind: 'starter-kit',
+        name: 'Market stall',
+        line: 'A shop.',
+        adds: ['prices.md'],
+        skills: [],
+        prompts: [],
+        steps: ['One.'],
+        instruction
+      },
+      follows: [{ path: '.agents/skills/calm/SKILL.md', text: skill }]
+    }
+    render(<StoreShelf query="" target={BAKERY} />)
+    await open('Market stall')
+    fireEvent.click(screen.getByRole('button', { name: 'Install' }))
+
+    const dialog = await screen.findByRole('dialog')
+
+    expect(within(dialog).getByText('The maker’s words, which an Agent will follow')).toBeTruthy()
+    expect(within(dialog).getByText(instruction)).toBeTruthy()
+    expect(within(dialog).getByText('.agents/skills/calm/SKILL.md')).toBeTruthy()
+    expect(within(dialog).getByText((_, node) => node?.tagName === 'PRE' && node.textContent === skill)).toBeTruthy()
+  })
+
+  it('refuses a Library look that does not say what an Agent will follow', async () => {
+    answers['/online/store/look'] = {
+      kind: 'starter-kit',
+      item: { ...KIT, maker_name: 'Mutoni', sha256: SHA, versions: [{ version: 1 }] },
+      staged: TOKEN,
+      adds: {
+        id: 'market-stall',
+        kind: 'starter-kit',
+        name: 'Market stall',
+        line: 'A shop.',
+        adds: [],
+        skills: [],
+        prompts: []
+      }
+    }
+    render(<StoreShelf query="" target={BAKERY} />)
+    await open('Market stall')
+    fireEvent.click(screen.getByRole('button', { name: 'Install' }))
+
+    expect(await screen.findByText('The store could not be reached. Try again in a moment.')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

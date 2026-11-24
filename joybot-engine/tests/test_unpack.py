@@ -189,3 +189,40 @@ def test_with_the_shape_check_gone_an_entry_past_its_cap_is_stopped_while_readin
 
 def test_with_the_shape_check_gone_a_total_past_its_cap_is_stopped_while_reading(into, shape_let_through):
     refused(zipped([("a.txt", b"x" * 40), ("b.txt", b"x" * 40)]), into, most_bytes=60)
+
+
+# ── send back 1 (review 133): one name rule, ASCII from an allow-list, every Windows name refused ──
+
+@pytest.mark.parametrize("name", [
+    "café.html", "COM¹", "lpt³.js", "com².tar.gz", "a‮b.js", "a​b.js", "x\u0085y.js",
+    "a$b.js", "a#b.js", "a%b.js", "a&b.js", "a'b.js", "a;b.js", "a[b].js", "a!b.js", "a`b.js", "a^b.js",
+    "CON.tar.gz", "Com1.anything", "lpt9 .txt", "nul.", "AUX", "prn.html", "conout$", "LpT0.x",
+], ids=lambda n: n.encode("ascii", "backslashreplace").decode()[:24])
+def test_a_name_outside_the_allow_list_or_a_windows_name_in_any_form_is_refused(into, name):
+    refused(zipped([(name, b"x")]), into)
+
+
+def test_every_character_of_the_allow_list_is_taken(into):
+    names = sorted(["a b.txt", "a(1).txt", "a@b.txt", "a+b.txt", "a,b.txt", "a=b.txt", "a~b.txt", "A-Z_0.9.txt"])
+    assert sorted(secretscan.unpack(zipped([(name, b"x") for name in names]), into)) == names
+
+
+def test_the_name_rule_is_one_rule(into):
+    for good in ("site/index.html", "a b/c(1).md"):
+        assert secretscan.plain_path(good) == good.split("/")
+    for bad in ("COM¹.md", "café.md", "a$b.md", "../x", "x."):
+        with pytest.raises(ValueError):
+            secretscan.plain_path(bad)
+
+
+def test_a_very_long_nested_name_is_refused_and_leaves_nothing(into):
+    deep = "/".join(["d" * 100] * 4) + "/x.txt"
+    refused(zipped([(deep, b"x")]), into)
+
+
+def test_a_windows_name_is_known_in_every_form():
+    for name in ("CON", "con.txt", "Con .txt", "aux.tar.gz", "NUL", "prn.", "COM1", "com¹", "LPT³.js",
+                 "lpt9.x", "Com0", "conin$", "CONOUT$.log"):
+        assert secretscan.windows_name(name), name
+    for name in ("console", "comma", "lpt10", "com", "auxiliary.md", "nul-file"):
+        assert not secretscan.windows_name(name), name

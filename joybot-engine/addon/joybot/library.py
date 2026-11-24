@@ -32,6 +32,7 @@ from typing import Any
 
 from . import attach
 from . import folder as folder_rule
+from . import secretscan
 from .prompts import MAX_NAME, MAX_PROMPTS, MAX_WORDS, Prompts
 from .store import BrainStore
 
@@ -57,9 +58,6 @@ MAX_LINE = 300
 MAX_STEP = 300
 MAX_INSTRUCTION = 2000
 _ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
-_RESERVED = {"con", "prn", "aux", "nul", *(f"com{n}" for n in range(10)), *(f"lpt{n}" for n in range(10))}
-_BAD_CHARS = set('\\:*?"<>|') | {chr(n) for n in range(32)} | {"\x7f"}
-_SHORT_NAME = re.compile(r"~\d")
 _NOT_FOR_A_KIT = {"brain", "brain notes", DESIGN_PACK}
 
 
@@ -130,22 +128,16 @@ def _text(value: Any, what: str, limit: int) -> str:
 
 
 def _path(value: Any) -> str:
-    """A path in `adds`, if it is plainly a relative path inside, as Windows and Linux both read it."""
+    """A path in `adds`, if it is plainly a relative path inside, as Windows and Linux both read it: the
+    one name rule, `secretscan.plain_path` (stage 7, phase 14a, review 133), within MAX_PATH."""
     if not isinstance(value, str) or not value or len(value) > MAX_PATH:
         raise _LeftOut("a path in adds is not a path")
-    if value.startswith(("/", "~")) or set(value) & _BAD_CHARS:
-        raise _LeftOut(f"the path {value!r} is absolute or cannot be written on Windows")
-    parts = value.split("/")
-    if any(part in (".", "..") for part in parts):
-        raise _LeftOut(f"the path {value!r} leads out of the item's folder")
-    for part in parts:
-        if not part or part != part.strip() or part.endswith("."):
-            raise _LeftOut(f"the path {value!r} cannot be written plainly on Windows")
-        if part.split(".")[0].lower() in _RESERVED:
-            raise _LeftOut(f"the path {value!r} uses a name Windows keeps for itself")
-        if _SHORT_NAME.search(part):
-            # `AGENTS~1` can be `.agents` on a disk with short names: a path is only read as written.
-            raise _LeftOut(f"the path {value!r} holds what Windows can read as a short name")
+    if value.startswith(("/", "~")):
+        raise _LeftOut(f"the path {value!r} is absolute")
+    try:
+        secretscan.plain_path(value)
+    except ValueError as why:
+        raise _LeftOut(f"the path {value!r}: {why}") from None
     return value
 
 

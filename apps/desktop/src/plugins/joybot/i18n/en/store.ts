@@ -22,6 +22,11 @@ export const store = {
     prompt: 'Prompt'
   },
   by: (maker: string) => `by ${maker}`,
+  /** Where a store item comes from, in Joyfillia's own words (review 133). */
+  fromStore: 'From the store',
+  fromStoreBy: (maker: string) => `From the store, by ${maker}`,
+  follows: 'The maker’s words, which an Agent will follow',
+  instruction: 'What the Agent is told',
   free: 'Free',
   makerSite: "Sold on the maker's site",
   checked: 'Checked by Joyfillia',

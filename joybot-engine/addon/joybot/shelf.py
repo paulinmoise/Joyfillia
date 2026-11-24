@@ -37,8 +37,9 @@ the kind checks it again by its own rules and takes it from there; this module n
 - `report(client, item_id, reason) -> {"done": True}`
 - `fetch(store, client, item_id) -> Package(item_id, kind, version, sha256, data, page)`
 - `look(store, client, folder, item_id, *, own_items) -> {"kind", "item", "look"}` for a plugin (the
-  sheet's facts, with `staged`), `{"kind", "item", "staged", "adds"}` for a Library item (`adds` is the
-  Library's own view of what it adds); `add(store, folder, staged, workspace_id, *, replace)` returns
+  sheet's facts, with `staged`), `{"kind", "item", "staged", "adds", "follows"}` for a Library item
+  (`adds` is the Library's own view of what it adds, a guided Session's whole instruction included;
+  `follows` is every skill file, whole, as `{path, text}`); `add(store, folder, staged, workspace_id, *, replace)` returns
   `library.Added` or raises `library.AskFirst`. `folder` is the add-on's folder of the data folder.
 - A card: `id, maker_id, kind, name, line, reaches, price, checked`; `price` is `{"kind": "free"}` or
   `{"kind": "maker_site", "url", "host"}`. `KINDS` are the store's kinds.
@@ -226,6 +227,16 @@ def _asked_id(value: Any, what: str) -> str:
 
 
 _WORDS = "The store sent something Joyfillia cannot read, so it is not shown."
+_FORGED = "This names Joyfillia as its maker, which only Joyfillia's own things may, so it is not shown."
+
+
+def _maker_name(value: Any) -> str:
+    """A maker's name from the store, as text, refused when it is or looks like Joyfillia's own
+    (`plugin_shelf.looks_like_joyfillia`, the one rule)."""
+    name = _plain(value, MOST_NAME)
+    if plugin_shelf.looks_like_joyfillia(name):
+        raise Refused("maker", _FORGED)
+    return name
 
 
 # ── the calls ────────────────────────────────────────────────────────────────
@@ -257,7 +268,7 @@ def item(client, item_id: Any) -> dict:
                       else None)
         if shown["id"] != item_id or not isinstance(answer["sha256"], str) or not _SHA256.fullmatch(answer["sha256"]):
             raise _Unreadable
-        shown.update(maker_name=_plain(answer["maker_name"], MOST_NAME), sha256=answer["sha256"],
+        shown.update(maker_name=_maker_name(answer["maker_name"]), sha256=answer["sha256"],
                      versions=_versions(answer["versions"]))
     except _Unreadable:
         raise Refused("words", _WORDS) from None
@@ -272,7 +283,7 @@ def maker(client, maker_id: Any) -> dict:
         if not isinstance(answer, dict) or set(answer) != _MAKER or answer["id"] != maker_id:
             raise _Unreadable
         kept, left_out = _cards(answer["items"])
-        return {"id": maker_id, "name": _plain(answer["name"], MOST_NAME),
+        return {"id": maker_id, "name": _maker_name(answer["name"]),
                 "about": _plain(answer["about"], MOST_ABOUT, needed=False), "items": kept, "left_out": left_out}
     except _Unreadable:
         raise Refused("words", _WORDS) from None
@@ -415,6 +426,21 @@ def _library_id(unpacked: Path) -> str:
     return ident
 
 
+def _what_agents_follow(item: library.Item) -> list[dict]:
+    """Every file of the item an Agent reads as instructions, whole, as text: each skill's files. A
+    guided Session's instruction and steps are in `item.as_dict()`. A skill file that is not UTF-8 text
+    cannot be shown, so the item is refused (review 133: the press shows everything an Agent will follow)."""
+    follows = []
+    for path in item.adds:
+        if item.kind == "skill" or tuple(path.split("/")[:2]) == library.SKILLS:
+            try:
+                follows.append({"path": path, "text": item.source(path).read_bytes().decode("utf-8")})
+            except UnicodeDecodeError:
+                raise Refused("format", "A skill in this item is not plain text, so it cannot be shown, and it was"
+                                        " not added.") from None
+    return follows
+
+
 def look(
     store,
     client,
@@ -462,11 +488,13 @@ def look(
         item = library.read_shelf(place / "shelf").items.get(ident)
         if item is None or item.kind != kind:
             raise Refused("format", "This item is not in the Library's format, so it was not added.")
+        follows = _what_agents_follow(item)
         (place / "staged.json").write_text(json.dumps({
             "item_id": package.item_id, "sha256": package.sha256, "kind": kind, "id": ident,
             "files": _files_digest(place / "shelf")}), encoding="utf-8")
         keep = True
-        return {"kind": package.kind, "item": package.page, "staged": place.name, "adds": item.as_dict()}
+        return {"kind": package.kind, "item": package.page, "staged": place.name, "adds": item.as_dict(),
+                "follows": follows}
     finally:
         if not keep:
             shutil.rmtree(place, ignore_errors=True)

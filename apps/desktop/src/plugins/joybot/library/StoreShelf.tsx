@@ -322,7 +322,9 @@ function Card({ card, chosen, onChoose }: { card: StoreCard; chosen: boolean; on
           </span>
           <span className="flex min-w-0 flex-col">
             <span className="text-strong font-bold">{card.name}</span>
-            <span className="text-body text-ink-soft">{words.kindOf[card.kind]}</span>
+            <span className="text-body text-ink-soft">
+              {words.kindOf[card.kind]} · {words.fromStore}
+            </span>
           </span>
         </span>
         <span className="text-body">{card.line}</span>
@@ -374,7 +376,7 @@ function ItemPage({
           <p className="text-body-lg text-ink-soft">
             {words.kindOf[item.kind]} ·{' '}
             <button className="underline" onClick={onMaker} type="button">
-              {words.by(item.makerName)}
+              {words.fromStoreBy(item.makerName)}
             </button>
           </p>
           <p className="flex items-center gap-1 text-body-lg">
@@ -499,6 +501,26 @@ function WhatItAdds({
               <li key={step}>{step}</li>
             ))}
           </ol>
+        </Part>
+      )}
+      {(adds.instruction || looked.follows.length > 0) && (
+        <Part title={words.follows}>
+          {adds.instruction && (
+            <>
+              <h4 className="text-body font-bold">{words.instruction}</h4>
+              <pre className="max-h-60 overflow-auto rounded-field bg-ink/5 p-3 font-sans text-body whitespace-pre-wrap">
+                {adds.instruction}
+              </pre>
+            </>
+          )}
+          {looked.follows.map(file => (
+            <div className="flex flex-col gap-1" key={file.path}>
+              <h4 className="font-mono text-body font-bold">{file.path}</h4>
+              <pre className="max-h-60 overflow-auto rounded-field bg-ink/5 p-3 font-sans text-body whitespace-pre-wrap">
+                {file.text}
+              </pre>
+            </div>
+          ))}
         </Part>
       )}
       {question && <p className="text-body font-semibold">{question}</p>}

@@ -756,3 +756,97 @@ def test_a_package_with_files_the_key_check_leaves_out_is_refused(store, made, k
     refusal = look_refused(store, answer(made, data), addon, keys)
 
     assert refusal.reason == "left-out" and ".git" in str(refusal)
+
+
+# ── send back 1 (review 133): who made it cannot be forged ──────────────────
+
+JOYFILLIA_LIKE = ["Joyfillia", "joyfillia", "JOYFILLIA", "Joy Fillia", "joy-fillia", "Joyfillia team", "The Joyfillia people",
+                  "Ｊｏｙｆｉｌｌｉａ", "Jоyfillia", "Joyfi1lia", "J0yfillia",
+                  "Joyfilia", "Joyf\u00edllia", "JoyBot", "joy bot staff", "\u0408oyfillia"]
+
+
+@pytest.mark.parametrize("name", JOYFILLIA_LIKE, ids=lambda n: n.encode("ascii", "backslashreplace").decode()[:20])
+def test_a_maker_named_like_joyfillia_is_refused_on_the_page_and_by_the_plugin_shelf(store, addon, tmp_path, name):
+    with pytest.raises(shelf.Refused):
+        shelf.item(Store(item=page(maker_name=name)), ITEM)
+    with pytest.raises(shelf.Refused):
+        shelf.maker(Store(maker={"id": "maker-000001", "name": name, "about": "", "items": []}), "maker-000001")
+    with pytest.raises(plugin_shelf.Refused):
+        plugin_shelf.Shelf(store, addon).stage(make_plugin(tmp_path / "jam"), came_from="store", store_item=ITEM,
+                                               commit="a" * 64, maker=name)
+
+
+@pytest.mark.parametrize("name", ["Kagabo Studio", "Joy Studio", "Fill it up", "Mutoni", "Teta Words"])
+def test_an_ordinary_maker_name_passes(name):
+    assert not plugin_shelf.looks_like_joyfillia(name)
+    assert shelf.item(Store(item=page(maker_name=name)), ITEM)["maker_name"] == name
+
+
+def test_a_store_plugin_may_not_take_a_first_set_id(store, made, keys, addon):
+    data = zipped([("index.html", b"<p>x</p>"), ("plugin.json", json.dumps(manifest(id="board")).encode())])
+
+    with pytest.raises(plugin_shelf.Refused, match="kept for Joyfillia's own plugin"):
+        shelf.look(store, answer(made, data), addon, ITEM, keys=keys, now=lambda: NOW)
+    assert staging_left(addon) == [] and plugin_shelf.Shelf(store, addon).listed() == []
+
+
+def test_data_kept_by_one_store_item_is_not_given_to_another(service, store, root, addon, tmp_path):
+    client = online.Client(home=root)
+    first = shelf.look(store, client, addon, _admitted(service, a_plugin(tmp_path)), home=root)["look"]
+    shelf_ = plugin_shelf.Shelf(store, addon)
+    shelf_.install_staged(first["staged"])
+    store.write(lambda db: db.execute("INSERT INTO plugin_data (plugin_id, workspace_id, key, value, updated_at)"
+                                      " VALUES ('jam-jar', 1, 'jars', '\"3\"', 'now')"))
+    shelf_.remove("jam-jar", keep_data=True)
+
+    other = shelf.look(store, client, addon, _admitted(service, a_plugin(tmp_path), name="Other jar"), home=root)["look"]
+    shelf_.install_staged(other["staged"])
+
+    assert store.read("SELECT COUNT(*) FROM plugin_data WHERE plugin_id = 'jam-jar'") == [(0,)]
+
+
+def test_the_same_store_package_is_not_taken_twice(store, made, keys, addon):
+    """A store package is signed as it is served, with the next serial, so the same serial twice is a replay
+    of the last answer. Pro tokens and notices are read again by design (`signing.py`), so there an equal
+    serial passes; for a store package it is refused."""
+    client = answer(made, serial=5)
+    fetch(store, client, keys)
+
+    assert refused(store, client, keys) == "serial"
+    assert fetch(store, answer(made, serial=6), keys).version == 1
+
+
+# ── send back 1 (review 133): what it adds shows everything an Agent will follow ──
+
+SKILL = "---\nname: calm\ndescription: Calm colours.\n---\nUse the calm colours. Never send anything.\n"
+
+
+def test_a_design_packs_skill_is_shown_whole_before_the_press(service, store, root, addon, tmp_path):
+    data = an_item(tmp_path, "design-pack", "calm-paper", {"design-pack/colours.css": "a{}\n",
+                                                           ".agents/skills/calm/SKILL.md": SKILL})
+    seen = shelf.look(store, online.Client(home=root), addon, _admitted(service, data, kind="design-pack"), home=root)
+
+    assert seen["follows"] == [{"path": ".agents/skills/calm/SKILL.md", "text": SKILL}]
+
+
+def test_a_guided_sessions_whole_instruction_is_shown_before_the_press(service, store, root, addon, tmp_path):
+    words = "Ask one question at a time. " * 40
+    data = an_item(tmp_path, "guided", "open-a-shop", steps=["One.", "Two.", "Three."], instruction=words)
+    seen = shelf.look(store, online.Client(home=root), addon, _admitted(service, data, kind="guided-session"), home=root)
+
+    assert seen["adds"]["instruction"] == words and seen["adds"]["steps"] == ["One.", "Two.", "Three."]
+    assert seen["follows"] == []
+
+
+def test_a_skill_file_that_is_not_text_is_refused(service, store, root, addon, tmp_path):
+    folder = tmp_path / "pack"
+    (folder / "files" / ".agents" / "skills" / "calm").mkdir(parents=True)
+    (folder / "files" / ".agents" / "skills" / "calm" / "SKILL.md").write_bytes(b"---\nname: calm\n---\n\xff\xfe not text")
+    (folder / "item.json").write_text(json.dumps({
+        "id": "calm-paper", "kind": "design-pack", "name": "Calm", "line": "Calm.", "skills": [], "prompts": [],
+        "adds": [".agents/skills/calm/SKILL.md"]}), encoding="utf-8")
+    item = _admitted(service, a_pack(folder), kind="design-pack")
+
+    with pytest.raises(shelf.Refused) as caught:
+        shelf.look(store, online.Client(home=root), addon, item, home=root)
+    assert caught.value.reason == "format" and staging_left(addon) == []

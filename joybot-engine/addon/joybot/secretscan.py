@@ -1471,12 +1471,45 @@ MOST_RATIO = 1
 """The most bytes an entry may unpack to for each byte stored. `pack` stores and never compresses, so 1."""
 _UNPACK_TIME = (1980, 1, 1, 0, 0, 0)
 _UNPACK_MODE = 0o644 << 16
-_NOT_IN_A_NAME = frozenset('\\:*?"<>|\x7f') | {chr(n) for n in range(32)}
-_WINDOWS_NAMES = frozenset({"con", "prn", "aux", "nul", "conin$", "conout$"}
+_NAME_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._-()@+,=~")
+"""The only characters a name may hold: ASCII letters and digits and these few marks (review 133)."""
+MOST_NAME = 160
+"""The longest path one name may be, so the data folder, the store's folder and the name stay within
+what Windows writes."""
+MOST_NAME_PART = 100
+_WINDOWS_NAMES = frozenset({"con", "prn", "aux", "nul", "conin$", "conout$", "clock$"}
                            | {f"{kind}{n}" for kind in ("com", "lpt") for n in range(10)})
+_SUPERSCRIPT_DIGITS = str.maketrans("\u00b9\u00b2\u00b3\u2070\u2074\u2075\u2076\u2077\u2078\u2079", "1230456789")
 _SHORT = re.compile(r"~\d")
 _LOCAL_HEADER = 30
 _END_RECORD = 22
+
+
+def windows_name(part: str) -> bool:
+    """Whether Windows keeps `part` for a device, in any form: any case, a superscript digit, spaces before
+    the dot, any ending (`COM\u00b9`, `con .txt`, `Lpt9.tar.gz`)."""
+    stem = part.split(".")[0].rstrip(" ").translate(_SUPERSCRIPT_DIGITS).casefold()
+    return stem in _WINDOWS_NAMES
+
+
+def plain_path(path: object) -> list[str]:
+    """The parts of a relative path, when Windows and Linux both write it plainly inside a folder: the one
+    name rule of the add-on for what it opens or adds (`unpack`, the Library's paths). ASCII from
+    `_NAME_CHARACTERS` only; no part empty, `.` or `..`, with a space at either end or a dot at the end,
+    a name Windows keeps, or what Windows can read as a short name. Raises ValueError, saying why."""
+    if not isinstance(path, str) or not 0 < len(path) <= MOST_NAME:
+        raise ValueError(f"a name is empty or longer than {MOST_NAME} characters")
+    if not set(path) <= _NAME_CHARACTERS | {"/"}:
+        raise ValueError("a name holds a character other than letters, digits and . _ - ( ) @ + , = ~ and space")
+    parts = path.split("/")
+    for part_ in parts:
+        if part_ in ("", ".", "..") or len(part_) > MOST_NAME_PART or part_ != part_.strip() or part_.endswith("."):
+            raise ValueError("a name leads outside, or cannot be written plainly on Windows")
+        if windows_name(part_):
+            raise ValueError("a name is one Windows keeps for itself")
+        if _SHORT.search(part_):
+            raise ValueError("a name holds what Windows can read as a short name")
+    return parts
 
 
 def _refuse_unpack(why: str) -> ValueError:
@@ -1484,17 +1517,11 @@ def _refuse_unpack(why: str) -> ValueError:
 
 
 def _unpack_parts(name: object) -> list[str]:
-    """The parts of an entry's name, when `pack` could have written it and Windows and Linux both write
-    it plainly inside the folder; refused otherwise."""
-    if not isinstance(name, str) or not 0 < len(name) <= 400 or set(name) & _NOT_IN_A_NAME:
-        raise _refuse_unpack("a file in it has a name that is not plain")
-    parts = name.split("/")
-    for part_ in parts:
-        if part_ in ("", ".", "..") or len(part_) > 120 or part_ != part_.strip() or part_.endswith("."):
-            raise _refuse_unpack("a file in it has a name that leads outside or cannot be written plainly")
-        if part_.split(".")[0].rstrip(" ").lower() in _WINDOWS_NAMES or _SHORT.search(part_):
-            raise _refuse_unpack("a file in it has a name Windows keeps for itself")
-    return parts
+    """The parts of an entry's name by `plain_path`; refused as an unpack otherwise."""
+    try:
+        return plain_path(name)
+    except ValueError as why:
+        raise _refuse_unpack(str(why)) from None
 
 
 def _pack_shape(data: bytes, archive: zipfile.ZipFile, most_entries: int, most_entry: int, most_bytes: int) -> list:

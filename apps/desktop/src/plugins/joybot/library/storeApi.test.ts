@@ -117,11 +117,34 @@ describe("the store's doors, as the add-on gives them", () => {
       prompts: []
     }
 
-    const looked = parseStoreLook({ kind: 'starter-kit', item: page({ kind: 'starter-kit' }), staged: TOKEN, adds })
+    const looked = parseStoreLook({
+      kind: 'starter-kit',
+      item: page({ kind: 'starter-kit' }),
+      staged: TOKEN,
+      adds,
+      follows: [{ path: '.agents/skills/calm/SKILL.md', text: 'Be calm.' }]
+    })
 
     expect(looked).toMatchObject({ kind: 'starter-kit', staged: TOKEN, adds: { adds: ['prices.md'] } })
-    expect(parseStoreLook({ kind: 'starter-kit', item: page({ kind: 'starter-kit' }), staged: 'x', adds })).toBeNull()
-    expect(parseStoreLook({ kind: 'prompt', item: page({ kind: 'starter-kit' }), staged: TOKEN, adds })).toBeNull()
+    expect(looked?.kind !== 'plugin' && looked?.follows).toEqual([
+      { path: '.agents/skills/calm/SKILL.md', text: 'Be calm.' }
+    ])
+    expect(parseStoreLook({ kind: 'starter-kit', item: page({ kind: 'starter-kit' }), staged: TOKEN, adds })).toBeNull()
+    expect(
+      parseStoreLook({
+        kind: 'starter-kit',
+        item: page({ kind: 'starter-kit' }),
+        staged: TOKEN,
+        adds,
+        follows: [{ path: 7 }]
+      })
+    ).toBeNull()
+    expect(
+      parseStoreLook({ kind: 'starter-kit', item: page({ kind: 'starter-kit' }), staged: 'x', adds, follows: [] })
+    ).toBeNull()
+    expect(
+      parseStoreLook({ kind: 'prompt', item: page({ kind: 'starter-kit' }), staged: TOKEN, adds, follows: [] })
+    ).toBeNull()
     expect(parseStoreLook({ kind: 'plugin', item: page(), look: { nonsense: true } })).toMatchObject({
       kind: 'plugin',
       look: null

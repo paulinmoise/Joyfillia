@@ -41,7 +41,13 @@ export interface StoreMaker {
  *  cannot be read: nothing can then be installed), what a Library item adds for anything else. */
 export type StoreLook =
   | { kind: 'plugin'; item: StorePage; look: Look | null }
-  | { kind: Exclude<StoreKind, 'plugin'>; item: StorePage; staged: string; adds: LibraryItem }
+  | { kind: Exclude<StoreKind, 'plugin'>; item: StorePage; staged: string; adds: LibraryItem; follows: Followed[] }
+
+/** A file an Agent reads as instructions, whole, as text (a skill's files): shown before the press (review 133). */
+export interface Followed {
+  path: string
+  text: string
+}
 
 /** A refusal in the add-on's own words, with the key check's findings when there are any. */
 export interface Refusal {
@@ -203,6 +209,37 @@ function libraryItem(raw: unknown, kind: LibraryItem['kind']): LibraryItem | nul
   }
 }
 
+// Control characters and the marks that turn text round or hide it, as the sheet takes them out (`sheetApi.ts`),
+// but line breaks and tabs kept: a whole text an Agent will follow is shown with its lines.
+const HIDDEN: readonly (readonly [number, number])[] = [
+  [0x0000, 0x0008],
+  [0x000b, 0x001f],
+  [0x007f, 0x009f],
+  [0x00ad, 0x00ad],
+  [0x200b, 0x200f],
+  [0x2028, 0x202e],
+  [0x2060, 0x206f],
+  [0xfeff, 0xfeff]
+]
+
+const hidden = (character: string) => {
+  const code = character.codePointAt(0) ?? 0
+
+  return HIDDEN.some(([low, high]) => code >= low && code <= high)
+}
+
+/** A whole text, with nothing that hides or turns its letters, and its lines kept. */
+export const whole = (text: string): string =>
+  Array.from(text)
+    .filter(character => !hidden(character))
+    .join('')
+
+function followed(raw: unknown): Followed | null {
+  const path = isObject(raw) ? words(raw.path, LONGEST.path) : null
+
+  return isObject(raw) && path && typeof raw.text === 'string' ? { path, text: whole(raw.text) } : null
+}
+
 /** What `/online/store/look` answered, or null when it is not plainly a look. */
 export function parseStoreLook(raw: unknown): null | StoreLook {
   if (!isObject(raw)) {
@@ -220,9 +257,20 @@ export function parseStoreLook(raw: unknown): null | StoreLook {
   }
 
   const adds = libraryItem(raw.adds, LIBRARY_KIND[item.kind])
+  const follows = Array.isArray(raw.follows) ? raw.follows.map(followed) : null
+
+  if (!follows || follows.some(one => one === null)) {
+    return null
+  }
 
   return adds && typeof raw.staged === 'string' && TOKEN.test(raw.staged)
-    ? { kind: item.kind, item, staged: raw.staged, adds }
+    ? {
+        kind: item.kind,
+        item,
+        staged: raw.staged,
+        adds: { ...adds, instruction: adds.instruction === null ? null : whole(adds.instruction) },
+        follows: follows as Followed[]
+      }
     : null
 }
 
