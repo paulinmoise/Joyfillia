@@ -1,8 +1,9 @@
 """The first set of Joyfillia's own plugins (stage 6, phase 9): each is a folder of `first_set/<id>/` that the shelf
-accepts, that reaches nothing outside its box, and whose rules (its `logic.js`) are tried here with node.
+accepts, that reaches nothing outside its box, that installs once at the first start, and whose rules (its rules
+file, no page in it) are tried here with node.
 
-To add a plugin of the set, add its id to the list, one per line, under a comment with the brief's number and the
-plugins' names. Never reorder the list.
+A plugin of the set is one line in PLUGINS: its id, its actions (the plan's table), the actions that change its data,
+its `reach.files`, and its rules file (or None when its page holds all it does). Add lines; never reorder.
 """
 
 from __future__ import annotations
@@ -22,17 +23,27 @@ BrainStore = part("store").BrainStore
 
 FIRST_SET_DIR = ADDON_DIR / "first_set"
 
-FIRST_SET_PLUGINS = [
+PLUGINS = [
+    # id, actions, the actions that change its data, reach.files, its rules file
     # 169: Board, Data table, Timeline
-    "board",
-    "data-table",
-    "timeline",
+    ("board", ("list_cards", "add_card", "move_card"), ("add_card", "move_card"), (), "logic.js"),
+    ("data-table", ("list_rows", "add_row"), ("add_row",), ("pick", "save"), "logic.js"),
+    ("timeline", ("list_events", "add_event"), ("add_event",), (), "logic.js"),
+    # 170: Notepad, Timer, Colours
+    ("notepad", ("list_notes", "read_note", "add_note"), ("add_note",), (), "notes.js"),
+    ("timer", ("start_timer",), ("start_timer",), (), "clock.js"),
+    ("colours", ("make_palette",), ("make_palette",), (), "palette.js"),
+    # 171: Icons, QR codes, Pictures
+    ("icons", ("find_icons",), (), (), None),
+    ("qr-codes", ("make_qr",), (), (), None),
+    ("pictures", (), (), ("pick", "save"), None),
 ]
 
-# The plugins of the set that declare `reach.files`: the Owner picks each file, each time.
-WITH_FILES = {"data-table", "pictures"}
+IDS = [plugin for plugin, *_ in PLUGINS]
+RULES = {plugin: rules for plugin, *_, rules in PLUGINS if rules}
 
-# What a plugin of the set may not do at all, whatever it says: reach out, make markup of what was typed, run text.
+# What a plugin of the set may not hold at all, whatever it says: a way out of its box, markup made of what was
+# typed, text run as code, storage beside the door's.
 FORBIDDEN = [
     r"\bfetch\s*\(",
     r"XMLHttpRequest",
@@ -48,73 +59,100 @@ FORBIDDEN = [
     r"new\s+Function",
     r"localStorage|sessionStorage|indexedDB",
     r"window\.open|\bimport\s*\(|importScripts",
+    r"@import",
 ]
+SVG_NAMESPACE = "http://www.w3.org/2000/svg"  # a name, not an address: a drawing made in the page says it
 
 NODE = shutil.which("node")
 
 
-@pytest.fixture(params=FIRST_SET_PLUGINS)
-def plugin_id(request) -> str:
-    return request.param
+def folder_of(plugin: str) -> Path:
+    return FIRST_SET_DIR / plugin
 
 
-def test_its_manifest_passes_the_shelfs_check(plugin_id):
-    checked = shelf_part.check_folder(FIRST_SET_DIR / plugin_id)
-    manifest = checked.manifest
-    assert manifest.id == plugin_id and manifest.id in shelf_part.FIRST_SET
+def files_of(plugin: str) -> list[Path]:
+    return sorted(p for p in folder_of(plugin).rglob("*") if p.is_file())
+
+
+def manifest_of(plugin: str):
+    return shelf_part.check_folder(folder_of(plugin)).manifest
+
+
+def test_the_list_holds_the_whole_first_set_and_nothing_else():
+    assert sorted(IDS) == sorted(shelf_part.FIRST_SET)
+    assert sorted(IDS) == sorted(p.name for p in FIRST_SET_DIR.iterdir() if p.is_dir())
+
+
+@pytest.mark.parametrize(("plugin", "actions", "changing", "files", "rules"), PLUGINS, ids=IDS)
+def test_its_manifest_passes_the_shelfs_check(plugin, actions, changing, files, rules):
+    manifest = manifest_of(plugin)
+    assert manifest.id == plugin and plugin in shelf_part.FIRST_SET
     assert manifest.kind == "simple"
+    assert tuple(a.name for a in manifest.actions) == actions
+    assert tuple(a.name for a in manifest.actions if a.changes) == changing
+    assert manifest.files == files
 
 
-def test_it_reaches_nothing_outside_its_box(plugin_id):
-    manifest = shelf_part.check_folder(FIRST_SET_DIR / plugin_id).manifest
-    assert manifest.network == () and manifest.account is None and manifest.checkout is None
-    assert (set(manifest.files) <= {"pick", "save"}) and (bool(manifest.files) == (plugin_id in WITH_FILES))
+@pytest.mark.parametrize("plugin", IDS)
+def test_it_reaches_nothing_outside_its_box(plugin):
+    manifest = manifest_of(plugin)
+    assert manifest.network == ()
+    assert manifest.account is None
+    assert manifest.checkout is None
+    assert shelf_part.reaches_nothing(manifest)
+    assert shelf_part.starting_choice(manifest) == "allowed"
 
 
-def test_its_page_loads_only_its_own_files_and_the_kit(plugin_id):
-    folder = FIRST_SET_DIR / plugin_id
+@pytest.mark.parametrize(("plugin", "actions", "changing", "files", "rules"), PLUGINS, ids=IDS)
+def test_its_page_answers_each_of_its_actions(plugin, actions, changing, files, rules):
+    script = "".join(p.read_text(encoding="utf-8") for p in files_of(plugin) if p.suffix == ".js")
+    for action in actions:
+        assert re.search(rf"actions\.on\(\s*['\"]{action}['\"]", script), action
+
+
+@pytest.mark.parametrize("plugin", IDS)
+def test_its_page_loads_only_its_own_files_and_the_kit(plugin):
+    folder = folder_of(plugin)
     page = (folder / "index.html").read_text(encoding="utf-8")
-    sources = re.findall(r'(?:src|href)="([^"]*)"', page)
-    assert "/kit/joyfillia.js" in sources
-    for source in sources:
-        assert source == "/kit/joyfillia.js" or (folder / source).is_file(), source
+    assert '<script src="/kit/joyfillia.js"></script>' in page
+    for page in folder.glob("*.html"):
+        for source in re.findall(r'(?:src|href)="([^"]*)"', page.read_text(encoding="utf-8")):
+            assert not re.match(r"^(?:[a-z]+:)?//|^[a-z]+:", source), source
+            assert source == "/kit/joyfillia.js" or (folder / source).is_file(), source
+    assert not (folder / "kit").exists()  # that path is Joyfillia's
 
 
-def test_its_files_hold_nothing_that_reaches_out_or_runs_text(plugin_id):
-    for path in sorted((FIRST_SET_DIR / plugin_id).iterdir()):
+@pytest.mark.parametrize("plugin", IDS)
+def test_its_files_hold_nothing_that_reaches_out_or_runs_text(plugin):
+    for path in files_of(plugin):
         if path.suffix in {".js", ".html", ".css"}:
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8").replace(SVG_NAMESPACE, "")
             for rule in FORBIDDEN:
                 assert not re.search(rule, text), f"{path.name} matches {rule}"
-            assert not re.search(r"url\(", text) or path.suffix != ".css"
+            assert path.suffix != ".css" or not re.search(r"url\(", text), path.name
 
 
-def test_its_files_are_written_with_plain_line_ends(plugin_id):
-    for path in (FIRST_SET_DIR / plugin_id).iterdir():
+@pytest.mark.parametrize("plugin", IDS)
+def test_its_files_are_written_with_plain_line_ends(plugin):
+    for path in files_of(plugin):
         assert b"\r" not in path.read_bytes(), path.name
 
 
-def test_it_installs_through_the_shelfs_first_start_install_and_every_action_starts_allowed(plugin_id, root):
+@pytest.mark.parametrize(("plugin", "actions", "changing", "files", "rules"), PLUGINS, ids=IDS)
+def test_it_installs_once_through_the_shelfs_first_start_install_and_every_action_starts_allowed(
+    root, plugin, actions, changing, files, rules
+):
     store = BrainStore(root / "joybot")
     try:
         shelf = shelf_part.Shelf(store, root / "joybot")
-        assert plugin_id in shelf.install_first_set(FIRST_SET_DIR)
-        installed = shelf.get(plugin_id)
-        assert installed.maker == "Joyfillia"
-        assert set(shelf.choices(plugin_id).values()) == {"allowed"}
+        assert plugin in shelf.install_first_set(FIRST_SET_DIR)
+        installed = shelf.get(plugin)
+        assert installed.came_from == "first_set" and installed.maker == "Joyfillia"
+        assert installed.manifest.id == plugin
+        assert shelf.choices(plugin) == {name: "allowed" for name in actions}
+        assert plugin not in shelf.install_first_set(FIRST_SET_DIR)
     finally:
         store.close()
-
-
-def test_its_actions_are_the_plans(plugin_id):
-    wanted = {
-        "board": {"list_cards", "add_card", "move_card"},
-        "data-table": {"list_rows", "add_row"},
-        "timeline": {"list_events", "add_event"},
-    }
-    manifest = shelf_part.check_folder(FIRST_SET_DIR / plugin_id).manifest
-    assert {a.name for a in manifest.actions} == wanted[plugin_id]
-    assert {a.name for a in manifest.actions if a.changes} == {n for n in wanted[plugin_id] if n.startswith("add") or n.startswith("move")}
 
 
 # ── the rules of each plugin, run with node ─────────────────────────────────────────────────────────────────────
@@ -122,7 +160,6 @@ def test_its_actions_are_the_plans(plugin_id):
 needs_node = pytest.mark.skipif(NODE is None, reason="node is needed to run a plugin's rules")
 
 PRELUDE = """
-const path = require('path')
 const logic = require(process.env.LOGIC)
 // The data door's own limit: a value of at most 1 MB, kept as compact JSON, handed back as a copy.
 function memory(start) {
@@ -143,12 +180,17 @@ const refused = async (work) => { try { await work(); return null } catch (e) { 
 
 
 def run_node(plugin: str, body: str, tmp_path: Path):
+    """Run `body` with `logic` as the plugin's rules file (from PLUGINS); the last line it prints, as JSON."""
     script = tmp_path / "run.js"
-    script.write_text(PRELUDE + "\n(async () => {\n" + textwrap.dedent(body) + "\n})().catch((e) => { console.error(e); process.exit(1) })\n", newline="\n", encoding="utf-8")
-    env = {"LOGIC": str(FIRST_SET_DIR / plugin / "logic.js"), "PATH": str(Path(NODE).parent)}
-    done = subprocess.run([NODE, str(script)], capture_output=True, text=True, env=env, cwd=tmp_path, timeout=60, check=False)
-    assert done.returncode == 0, done.stderr[-2000:]
-    return json.loads(done.stdout.strip().splitlines()[-1])
+    script.write_text(
+        PRELUDE + "\n(async () => {\n" + textwrap.dedent(body) + "\n})().catch((e) => { console.error(e); process.exit(1) })\n",
+        newline="\n",
+        encoding="utf-8",
+    )
+    env = {"LOGIC": str(folder_of(plugin) / RULES[plugin]), "PATH": str(Path(NODE).parent)}
+    done = subprocess.run([NODE, str(script)], capture_output=True, env=env, cwd=tmp_path, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")[-2000:]
+    return json.loads(done.stdout.decode("utf-8").strip().splitlines()[-1])
 
 
 @needs_node
@@ -434,3 +476,83 @@ def test_timeline_holds_at_most_five_hundred_events(tmp_path):
         tmp_path,
     )
     assert got["n"] == 500 and "500" in got["full"]
+
+
+@needs_node
+def test_notepad_finds_a_note_by_its_title(tmp_path):
+    got = run_node(
+        "notepad",
+        """
+        const notes = [{ id: 'a', title: 'Shopping' }, { id: 'b', title: 'Ideas for May' }]
+        out([logic.findNote(notes, 'ideas for may'), logic.findNote(notes, 'shop'), logic.findNote(notes, 'zzz')])
+        """,
+        tmp_path,
+    )
+    assert got == [{"id": "b", "title": "Ideas for May"}, {"id": "a", "title": "Shopping"}, None]
+
+
+@needs_node
+def test_notepad_cuts_titles_and_bodies(tmp_path):
+    got = run_node(
+        "notepad",
+        """
+        out([logic.cleanTitle('  ' + 'x'.repeat(200)).length, logic.cleanTitle('   '), logic.cleanBody('y'.repeat(200000)).length])
+        """,
+        tmp_path,
+    )
+    assert got == [80, "Untitled", 100000]
+
+
+@needs_node
+def test_timer_formats_and_bounds(tmp_path):
+    got = run_node(
+        "timer",
+        """
+        out([logic.clock(0), logic.clock(65000), logic.clock(3661000), logic.watch(1234), logic.seconds(90), logic.seconds(0),
+             logic.seconds(86401), logic.seconds('x'), logic.seconds(1.4)])
+        """,
+        tmp_path,
+    )
+    assert got == ["0:00", "1:05", "1:01:01", "0:01.2", 90, None, None, None, 1]
+
+
+@needs_node
+def test_timer_left_never_goes_below_zero(tmp_path):
+    got = run_node("timer", "out([logic.left(1000, 400), logic.left(1000, 2000)])", tmp_path)
+    assert got == [600, 0]
+
+
+@needs_node
+def test_colours_reads_codes_and_refuses_the_rest(tmp_path):
+    got = run_node(
+        "colours",
+        """
+        out(['#3366cc', '3366CC', '#36c', '#12', 'red', '#gggggg', '', '#3366cc00', null].map(logic.readColour))
+        """,
+        tmp_path,
+    )
+    assert got == ["#3366cc", "#3366cc", "#3366cc", None, None, None, None, None, None]
+
+
+@needs_node
+def test_colours_contrast_is_the_standard_ratio(tmp_path):
+    got = run_node(
+        "colours",
+        "out([logic.contrast('#ffffff', '#000000'), logic.contrast('#ffffff', '#ffffff'), logic.contrast('#767676', '#ffffff')])",
+        tmp_path,
+    )
+    assert got == [21, 1, 4.54]
+
+
+@needs_node
+def test_colours_palette_has_nine_steps_and_notes(tmp_path):
+    got = run_node(
+        "colours",
+        """
+        const s = logic.palette('#3366cc')
+        out({ n: s.length, ok: s.every((x) => /^#[0-9a-f]{6}$/.test(x.code)),
+              notes: s.every((x) => typeof x.note === 'string' && x.note.length > 0), base: s.some((x) => x.code === '#3366cc') })
+        """,
+        tmp_path,
+    )
+    assert got["n"] == 9 and got["ok"] and got["notes"] and got["base"]
