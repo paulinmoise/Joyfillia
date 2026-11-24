@@ -175,6 +175,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 160 | [Review of 149](briefs/160-review-of-149.md) | Sonnet 5.5, high | cloud | thr_7kd9b7k6a4 | reported: block; reads the delta next | its verdict read against the diff | | |
 | 161 | [The third real-app round](briefs/161-the-third-real-app-round.md) | Opus 5.5, medium | local | (starting) | running | its pictures looked at; not-met points become briefs | | |
 | 162 | [Paid plugins, on the app's side (stage 6, phase 8a)](briefs/162-stage-6-paid-plugins.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, on Windows; a review by another model | | |
+| 163 | [Review of 162](briefs/163-review-of-162.md) | Fable 5.2, high | cloud | (starting) | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 
