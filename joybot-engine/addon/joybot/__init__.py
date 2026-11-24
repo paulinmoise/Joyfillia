@@ -392,7 +392,10 @@ class BrainProvider(MemoryProvider):
             return _answer(ok=True, id=known.id, where=where, already_known=True)
 
         asked = args.get("page")
-        page = notes.page_for(store, workspace_id, asked) if workspace_id is not None and asked is not None else ""
+        try:
+            page = notes.page_for(store, workspace_id, asked) if workspace_id is not None and asked is not None else ""
+        except ValueError as refused:  # a page's name with a character that does not show: never made
+            return _refusal(str(refused))
         memory = store.record(
             text=text,
             layer=layer,

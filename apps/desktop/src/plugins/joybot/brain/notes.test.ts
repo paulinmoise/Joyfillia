@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Workspace } from './api'
 import { changeLine, linksOf, newest, notePath, notesOffered, sections, seenIn, tidyLine, updatedLabel, visible } from './notes'
+import table from './unseen.cases.json'
 
 const ws = (id: number, folder: null | string = `C:\\Work\\${id}`): Workspace => ({ id, name: `W${id}`, memberIds: [], readerIds: [], memoryCount: 0, folder })
 
@@ -134,5 +135,12 @@ describe('visible', () => {
 
   it('is used for both sides of a changed line', () => {
     expect(changeLine({ before: 'Pay with my yes', after: 'Pay\u202e with my yes', note: '' })).toBe('“Pay with my yes” became “Pay[U+202E] with my yes”')
+  })
+})
+
+// Review 201 round 2: one table of cases for the add-on (`test_shown.py`) and the screen, so the two cannot drift.
+describe('visible, by the table both sides read', () => {
+  it.each(table.cases.map(([given, written]) => [JSON.stringify(given).slice(0, 40), given, written]))('%s', (_name, given, written) => {
+    expect(visible(given)).toBe(written)
   })
 })

@@ -668,3 +668,29 @@ def test_keep_both_writes_no_note(store, menya, folder):
     tidy.answer(store, asked.id, "keep-both", asked.shown)
 
     assert stamps(folder) == before
+
+
+# ── review 201 round 2, finding 1: a page's name the Owner cannot read whole is never made ──
+
+
+@pytest.mark.parametrize("hidden", ["Pri\u202eces", "Prices\u200b", "\u2066Prices", "Pri\u00adces", "Pri\u17b4ces"])
+def test_a_page_name_holding_a_character_that_cannot_be_seen_is_refused_when_it_is_made(store, menya, hidden):
+    with pytest.raises(ValueError):
+        notes.page_for(store, menya.id, hidden)
+
+
+def test_brain_remember_refuses_such_a_page_and_records_nothing(root, store, menya, folder):
+    frank = provider(root, "frank")
+
+    answer = json.loads(frank.handle_tool_call("brain_remember", {"text": "Cakes cost more now.", "page": "Pri\u202eces"}))
+
+    assert answer.get("ok") is not True and "page" in json.dumps(answer)
+    assert store.in_workspace(menya.id) == []
+
+
+def test_the_owners_door_refuses_such_a_page_in_words(client, menya, folder):
+    answer = client.post(
+        "/memories", json={"text": "Lessons start at 9.", "layer": "workspace", "workspace_id": menya.id, "page": "Time\u2066table"}
+    )
+
+    assert answer.status_code == 422

@@ -321,3 +321,16 @@ describe('a character the Owner cannot see', () => {
     expect(within(card).getByText('Orders[U+2066] before 12')).toBeTruthy()
   })
 })
+
+// Review 201 round 2, finding 1: a page made before the rule, its name holding such a character, reads by name.
+describe('a note whose file name holds a character the Owner cannot see', () => {
+  it('names it in the card’s header, as the lines do', async () => {
+    api.noteChanges.mockResolvedValue([{ ...CHANGE, file: 'Pri\u202eces.md' }])
+    show()
+
+    const card = await screen.findByRole('region', { name: 'A note was changed in the folder' })
+
+    expect(within(card).getByText('Pri[U+202E]ces.md · changed at 09:15, not in Joyfillia')).toBeTruthy()
+    expect(card.textContent).not.toContain('\u202e')
+  })
+})

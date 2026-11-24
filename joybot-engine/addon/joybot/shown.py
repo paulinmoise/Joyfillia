@@ -21,28 +21,64 @@ import unicodedata
 
 
 UNSEEN = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
-"""Kinds of character the eye cannot see or cannot trust on a card: controls (DEL and C1 among them), format
-characters (bidi overrides and isolates, zero-width ones, tag characters), surrogates, private and unassigned ones,
-line and paragraph separators. Each is written on the card as its code in brackets."""
-UNSEEN_CODES = frozenset(
-    {0x034F, 0x115F, 0x1160, 0x180B, 0x180C, 0x180D, 0x180F, 0x2800, 0x3164, 0xFFA0}
-    | set(range(0xFE00, 0xFE10))
-    | set(range(0xE0100, 0xE01F0))
+"""Unicode's own classes the eye cannot see or trust on a card: control, format (bidi overrides and isolates,
+zero-width ones, tags), surrogate, private use, unassigned, line and paragraph separators."""
+DEFAULT_IGNORABLE = (
+    (0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180D), (0x180F, 0x180F), (0x2065, 0x2065),
+    (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0xE0000, 0xE0FFF),
 )
-"""Characters of other kinds that show nothing or change nothing the eye sees: the combining grapheme joiner, the
-Hangul fillers, the Mongolian free variation selectors, the blank braille pattern and every variation selector."""
+"""Unicode's Default_Ignorable_Code_Point beyond the format class: Other_Default_Ignorable_Code_Point and the
+variation selectors, as DerivedCoreProperties.txt lists them. The language's `unicodedata` does not carry that
+property, so its lines are written here; `brain/notes.ts` asks the same property of its own regular expressions."""
+FILLERS = frozenset({0x2800, 0x2D7F, 0x1107F, 0x113D0, 0x11A47, 0x11A99, 0x11F42, 0x13441, 0x13442, 0x16FE4, 0x1D159})
+"""Characters that show nothing which no class above names: the blank braille pattern, the Tifinagh consonant
+joiner, the Brahmi number joiner, the Tulu-Tigalari conjoiner, the Zanabazar and Soyombo subjoiners, the Kawi
+conjoiner, the two blank Egyptian hieroglyphs, the Khitan filler and the musical null notehead."""
+_EMOJI_JOINER, _PRESENTATION, _KEYCAP = "\u200d", ("\ufe0e", "\ufe0f"), "\u20e3"
+_SKIN = range(0x1F3FB, 0x1F400)
+
+
+def _unseen(c: str) -> bool:
+    code = ord(c)
+    return (
+        unicodedata.category(c) in UNSEEN
+        or code in FILLERS
+        or any(low <= code <= high for low, high in DEFAULT_IGNORABLE)
+    )
+
+
+def _pictograph(c: str) -> bool:
+    return unicodedata.category(c) == "So" and ord(c) not in FILLERS
+
+
+def _part_of_an_emoji(chars: list[str], at: int) -> bool:
+    """A joiner or a presentation selector that belongs to an emoji sequence, so it is seen as part of it: the
+    joiner between two pictographs (each perhaps with its selector or skin tone), a selector right after a
+    pictograph or in a keycap (`1`, the selector, the enclosing keycap). Anywhere else it is unseen."""
+    c, after = chars[at], chars[at + 1] if at + 1 < len(chars) else ""
+    if c in _PRESENTATION:
+        before = chars[at - 1] if at else ""
+        return bool(before) and (_pictograph(before) or (before in "0123456789#*" and after == _KEYCAP))
+    if c == _EMOJI_JOINER:
+        back = at - 1
+        while back >= 0 and (chars[back] in _PRESENTATION or ord(chars[back]) in _SKIN):
+            back -= 1
+        return back >= 0 and _pictograph(chars[back]) and bool(after) and _pictograph(after)
+    return False
 
 
 def visible(text: str, *, mark: str | None = None) -> str:
-    """`text` with every character of `UNSEEN` and `UNSEEN_CODES` written as its code in brackets, [U+202E], and a
-    combining mark that stands on nothing (at the start, after a space, a quote or a character written so): what the
-    Owner reads is all there is. No character a reader could take for the end of a line is left raw. `mark` writes
-    each as that instead (the delete card's file names, "?")."""
+    """`text` with every character the Owner cannot see written as its code in brackets, [U+202E]: what Unicode
+    classes as unseen (`UNSEEN`, `DEFAULT_IGNORABLE`), the `FILLERS` no class names, and a combining mark that stands
+    on nothing (at the start, after a space, a quote or a character written so). A joiner inside an emoji sequence
+    is part of it. What the Owner reads is all there is; no character a reader could take for the end of a line is
+    left raw. `mark` writes each as that instead (the delete card's file names, "?")."""
+    chars = list(text)
     out: list[str] = []
     base = False
-    for c in text:
+    for at, c in enumerate(chars):
         kind = unicodedata.category(c)
-        if kind in UNSEEN or ord(c) in UNSEEN_CODES or (kind.startswith("M") and not base):
+        if (_unseen(c) and not _part_of_an_emoji(chars, at)) or (kind.startswith("M") and not base):
             out.append(f"[U+{ord(c):04X}]" if mark is None else mark)
             base = False
         else:
@@ -52,9 +88,8 @@ def visible(text: str, *, mark: str | None = None) -> str:
 
 
 def shows_as_is(text: str) -> bool:
-    """Whether every character of `text` is seen as it is (`visible` changes nothing): no character of `UNSEEN` or
-    `UNSEEN_CODES`, no combining mark on nothing, no new line. A rule that refuses such text (a Loop's fields,
-    `loops.py`; a note's changed line, `notes.py`) asks this."""
+    """Whether every character of `text` is seen as it is (`visible` changes nothing). A rule that refuses such
+    text (a Loop's fields, `loops.py`; a note's changed line and a page's name, `notes.py`) asks this."""
     return visible(text) == text
 
 

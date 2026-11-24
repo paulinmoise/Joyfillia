@@ -197,7 +197,7 @@ function ChangesCard({ workspaceId, onChanged }: { workspaceId: number; onChange
 
         return (
           <div className="flex flex-col gap-2" key={change.file}>
-            <p className="-mt-1 text-body text-ink-soft">{text.change.when(change.file, timeLabel(change.changedAt, now))}</p>
+            <p className="-mt-1 text-body text-ink-soft">{text.change.when(visible(change.file), timeLabel(change.changedAt, now))}</p>
             <ul className="flex max-h-[360px] flex-col gap-1 overflow-y-auto">
               {drawn.map((line, i) => (
                 <li className="text-body break-words" key={i}>

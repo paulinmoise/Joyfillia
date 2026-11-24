@@ -98,9 +98,16 @@ def page_name(asked: object) -> str:
     return name
 
 
+PAGE_UNSEEN = "A page's name cannot hold a character that does not show on screen. Name the page in plain letters."
+
+
 def page_for(store: BrainStore, workspace_id: int, asked: object) -> str:
     """The page a new Memory of that Workspace goes on when `asked` is named: a topic page it already
-    has, in the spelling it has, or a new one while it has fewer than MAX_TOPICS. Otherwise Notes ('')."""
+    has, in the spelling it has, or a new one while it has fewer than MAX_TOPICS. Otherwise Notes ('').
+    ValueError when `asked` holds a character the Owner cannot see (`shown.shows_as_is`): such a page is
+    never made, since its name could read on a card as another page's (review 201)."""
+    if isinstance(asked, str) and not shown.shows_as_is(asked):
+        raise ValueError(PAGE_UNSEEN)
     name = page_name(asked)
     if not name or name in NAMED:
         return name
