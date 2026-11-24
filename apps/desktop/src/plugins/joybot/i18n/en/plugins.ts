@@ -73,3 +73,41 @@ export const plugins = {
     installed: (name: string) => `Installed ${name}.`
   }
 } as const
+
+// Stage 6, phase 6 (brief 136): an Agent builds a plugin. "New plugin…" (JF-23), the drawing card, the draft box.
+export const pluginBuilds = {
+  menuItem: 'New plugin…',
+  title: 'New plugin',
+  lead: 'An Agent builds it in this Workspace and shows you a drawing first.',
+  what: 'What should it do?',
+  whatPlaceholder: 'Keep a list of cake orders for the week, with the day each one is picked up.',
+  kinds: {
+    simple: { name: 'Simple', line: 'Works on its own. Reaches nothing.' },
+    service: { name: 'Talks to one service', line: 'Fetches from one address you name.' },
+    account: { name: 'Your own account', line: 'Uses your account at one service, through the Vault.' },
+    paid: { name: 'Paid', line: 'You sell it through your own checkout.' }
+  },
+  vaultLater: 'Comes with the Vault',
+  who: 'Who builds it',
+  start: 'Start',
+  cancel: 'Cancel',
+  noSession: 'Open a Session of a Workspace first: the plugin is built in its folder.',
+  notPut: 'The request could not be put in the message box. Try again.',
+  /** The Owner's message to the Agent. `what` is his own words. */
+  request: (what: string, kind: string) =>
+    `Build me a plugin for this Workspace: ${what}\n\n` +
+    `Start it with plugin_start, kind ${kind}. Ask me your questions once, in one message. ` +
+    'Then show me a drawing first: its first page with no data and no reach, opened with plugin_check. ' +
+    'When I say "Build it", build it, run plugin_check with an example for every action until it passes, ' +
+    'then ask to install it with plugin_install. I say yes on the install sheet.',
+  drawing: {
+    label: 'Here is how it will look',
+    picture: (name: string) => `A drawing of ${name}`,
+    build: 'Build it',
+    change: 'Change something',
+    buildSays: 'Build it.',
+    changeSays: 'Change something: '
+  },
+  draftRunning: (id: string) => `A draft of ${id} is being checked`,
+  draftStop: (id: string) => `Stop the draft of ${id}`
+} as const

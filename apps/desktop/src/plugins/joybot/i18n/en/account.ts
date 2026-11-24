@@ -28,7 +28,8 @@ export const account = {
     again: 'Send it again',
     againIn: (seconds: number) => `Send it again in ${seconds} s`,
     noNeed: "You don't need an account to use Joyfillia.",
-    cancel: 'Cancel'
+    cancel: 'Cancel',
+    off: 'The online service is off, so nothing is sent.'
   },
   delete: {
     open: 'Delete my account',

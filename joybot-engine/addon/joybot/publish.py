@@ -450,10 +450,24 @@ def _agents_workspace(store, agent: str, named: object):
     return mine[0]
 
 
+MOST_NAMED = 64
+"""The longest path of a Workspace's file the Agent's refusal names; a longer one is "a file"."""
+_PLAIN_PART = re.compile(r"[A-Za-z0-9._~-]{1,100}")
+
+
+def _named(path: str, instead: str) -> str:
+    """The one way a refusal to the Agent speaks a file's name: only when it is at most MOST_NAMED characters and
+    every part is letters, digits and . _ ~ - (no space, so never a sentence); otherwise `instead`. A file's or an
+    archive member's name, written as a sentence, can never speak as Joyfillia (brief 151, the same rule as
+    `plugin_shelf._word` for a path)."""
+    plain = bool(path) and len(path) <= MOST_NAMED and all(_PLAIN_PART.fullmatch(part) for part in path.split("/"))
+    return path if plain else instead
+
+
 def _finding_words(finding: scan.Finding) -> str:
-    where = finding.path or "the files"
+    where = _named(finding.path, "a file") if finding.path else "the files"
     if finding.inside:
-        where += f" ({finding.inside})"
+        where += f" ({_named(finding.inside, 'a file inside it')})"
     if finding.line:
         where += f", line {finding.line}"
     return f"{finding.sentence} In {where}."
@@ -494,7 +508,7 @@ def use_tool(store, agent: str, args: object, *, account=None) -> str:
             raise ValueError("Name the files as a list of paths inside the Workspace's folder.")
         if any(_SHORT_NAME.search(part) for name in files for part in name.replace("\\", "/").split("/")):
             return _refusal(SHORT_NAME)
-        link_id = args.get("link")
+        link_id = outside.publish_link(args)  # read as the card read it: a link of only quotes is a new copy
         if link_id is not None:
             kept = kept_link(store, link_id) if isinstance(link_id, str) and _LINK_ID.fullmatch(link_id) else None
             if kept is None or kept["workspace_id"] != workspace.id:
@@ -507,7 +521,10 @@ def use_tool(store, agent: str, args: object, *, account=None) -> str:
         if not checked.ok:
             words = [_SENTENCES.get(checked.problem, FINDINGS)]
             words += [_finding_words(finding) for finding in checked.findings]
-            words += [f"This name cannot go on the web: {name}." for name in checked.names]
+            words += [
+                f"This name cannot go on the web: {_named(name, '')}." if _named(name, "") else "A file's name cannot go on the web."
+                for name in checked.names
+            ]
             return _refusal(" ".join(words))
         if set(_packed_paths(checked.id)) != set(outside.publish_names(files) or ()):
             _sent(checked.id)  # a folder, or a name left out: not what the card listed, and never sent
