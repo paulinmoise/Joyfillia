@@ -68,7 +68,13 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+No departure from the plan's owner module (`vault.py`), files or check. Where the plan is silent:
+
+- **Where the files live:** `<data folder>/joybot/vault/`, one file per entry under a random name, holding the value protected for the Owner's Windows user (`CryptProtectData`). The folder gets the no-read-up label with inheritance through `low.shut_reads`; no file is labelled alone. A write goes to a temporary file inside that folder, then `os.replace`; after it `low.reads_shut` must say Low is refused, or the write is undone and refused (fail closed). Names, kinds, hosts, choices and first-use yeses are rows of the store (migration `vault`); no value is ever in the store.
+- **Names:** an entry's name gives its command name, `VAULT_` and the name in capitals with every other sign as `_` (design paragraph 9's `$VAULT_DELIVERY_SERVICE_KEY`). Two names that give the same command name are refused.
+- **Hosts:** a key's one host and a login's site are a dotted DNS name; an address of numbers or `localhost` is refused (a key for this computer would let a program at Low listen for it).
+- **Doors:** the plan's five, and a sixth, `take-back`, for the first-use yes the Owner takes back on the Vault page (design paragraph 6); phase 9 lists no change of `vault_api.py`. The doors read their body themselves, so a malformed request is refused in words and its contents are never repeated in an error. The router carries the Medium check itself, as well as through `plugin_api.py`.
+- **Tests:** each makes its own data folder under `%TEMP%` (Low can read pytest's own folder no more than the Vault's, so a Low test there would prove nothing), with an unlabelled control file Low does open; a check refuses any data folder the test did not make.
 
 ## Report
 
