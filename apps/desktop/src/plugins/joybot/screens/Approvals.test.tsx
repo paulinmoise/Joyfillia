@@ -318,3 +318,40 @@ describe('Approvals: cards about a folder hidden history', () => {
     expect(waitingList().getByText('Outside the folder')).toBeTruthy()
   })
 })
+
+describe('Approvals: spending, deleting, installing and a first saved login', () => {
+  // The add-on sends these four kinds (`KINDS` in joybot-engine/addon/joybot/actions.py). `RequestKind`
+  // in books/api.ts does not list them yet, so the type is widened here only.
+  const card = (callId: string, kind: string, summary: string) =>
+    request({ callId, kind: kind as unknown as ApprovalRequest['kind'], summary, to: '', subject: '', body: '' })
+
+  const FOUR = [
+    card('a1', 'spend', "Pay $12.00 on a shop's page"),
+    card('a2', 'delete', 'Delete 3 files in MenyaAI'),
+    card('a3', 'install', 'Install a program for the whole computer'),
+    card('a4', 'login', 'Sign in to shop.example with your saved login')
+  ]
+
+  it('lists each with its headline and the tag of its kind', () => {
+    show({ waiting: FOUR })
+
+    const cards = waitingList().getAllByRole('button')
+
+    expect(within(cards[0]).getByText("Pay $12.00 on a shop's page")).toBeTruthy()
+    expect(within(cards[0]).getByText('Spending')).toBeTruthy()
+    expect(within(cards[1]).getByText('Delete 3 files in MenyaAI')).toBeTruthy()
+    expect(within(cards[1]).getByText('Deleting files')).toBeTruthy()
+    expect(within(cards[2]).getByText('Install a program for the whole computer')).toBeTruthy()
+    expect(within(cards[2]).getByText('Installing')).toBeTruthy()
+    expect(within(cards[3]).getByText('Sign in to shop.example with your saved login')).toBeTruthy()
+    expect(within(cards[3]).getByText('Saved login')).toBeTruthy()
+  })
+
+  it('is answered the same way as a send', async () => {
+    show({ waiting: [FOUR[2]] })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+
+    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(FOUR[2], 'once'))
+  })
+})

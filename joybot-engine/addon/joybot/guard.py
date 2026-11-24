@@ -16,10 +16,12 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from . import actions
 from .attach import ADDON_NAME, brain_root
 from .books import Books, credits_middleware
 from . import folder as folder_rules
 from . import handoff as handoff_rules
+from . import history
 from . import light as light_rules
 from . import history_watch
 from . import low as low_rules
@@ -32,8 +34,9 @@ from . import versions as version_rules
 from . import worker_wall
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
 from .mission_books import MissionBooks
+from .actions import card_text, summary
 from .online import URL_ENV
-from .outside import CARD_MARK, UNCHECKED, UNREADABLE, Send, card_text, classify, detail, handoff, handoff_send, rule_key, summary
+from .outside import CARD_MARK, UNCHECKED, UNREADABLE, Send, classify, detail, handoff, handoff_send, rule_key
 from .store import BrainStore, note_problem, utc_now
 
 _MARK = "_joybot_hooks_registered"
@@ -839,6 +842,120 @@ def _keep_versions(kwargs: dict[str, Any], books: Books | None) -> None:
         _note("keep an earlier version", error)
 
 
+_BUDGET_NOTED: set[int] = set()
+"""The Workspaces whose wall ran out of budget, noted once while this program runs."""
+_LEFT_OUT_NOTED: set[int] = set()
+"""The Workspaces whose wall left out files that hold secrets, noted once while this program runs."""
+
+
+def _keep_unsaved(kwargs: dict[str, Any], books: Books | None) -> actions.Ask | None:
+    """The wall (ledger, 23 and 24 November 2026): before a terminal command, or one typed into a running
+    program, keep the unsaved work of each Workspace the step can reach. A folder whose history git keeps
+    gets a hidden save (`history.keep_unsaved`); one with no history, versions (`versions.keep_unsaved`).
+
+    Which Workspaces: the one the step starts in, always, and each one it names (`actions.reaches`); every
+    Workspace with a folder when the step starts outside every Workspace, or runs code or a command not
+    read whole (`reaches` is None). Never in a worker's copy.
+
+    The card it answers (`actions.unkept`) is raised with the rule checks' when a hidden save ran out of
+    time or failed, or when which Workspaces cannot be told: the step is never let through unkept in
+    silence. What was left out is noted once per Workspace while this program runs."""
+    tool_name, readable = actions._typed(kwargs.get("tool_name"), kwargs.get("args"))
+    if tool_name != "terminal" or books is None:
+        return None
+    command = actions._command(readable)
+    try:
+        here = actions.working_folder(kwargs)
+        copy = teams.worker_copy(books.store, _task())
+        if here and copy and folder_rules.inside(here, os.path.realpath(copy)):
+            return None
+        # A Workspace whose folder is gone (moved, deleted, a drive unplugged) has nothing to keep (review 117).
+        spaces = [(space.id, space.name, os.path.realpath(space.folder))
+                  for space in books.store.workspaces() if space.folder and os.path.isdir(space.folder)]
+        if here and any(folder_rules.inside(here, folder) and not actions._outside_copies(here, folder)
+                        for _, _, folder in spaces):
+            return None  # in a copy under a Workspace's `.worktrees`
+        starts_in = {ident for ident, _, folder in spaces if here and folder_rules.inside(here, folder)}
+        named = actions.reaches(kwargs, here)
+        reached = spaces if not starts_in or named is None else [
+            (ident, name, folder) for ident, name, folder in spaces if ident in starts_in or any(
+                folder_rules.inside(place, folder) or folder_rules.inside(folder, place) for place in named)]
+    except Exception as error:
+        _note("keep the unsaved work before a command", error)
+        return actions.unkept([""], command=command)
+    unkept: list[str] = []
+    budget = version_rules.Budget()
+    for ident, name, folder in reached:
+        try:
+            done = history.keep_unsaved(folder, _folder() / "unsaved" / str(int(ident)))
+            if done is None:
+                if not _keep_versions_of(ident, folder, budget):
+                    unkept.append(name)  # no copy was kept: the step asks, never runs on in silence
+                continue
+        except Exception as error:
+            _note("keep the unsaved work before a command", error)
+            unkept.append(name)
+            continue
+        if not done.whole:
+            _note("keep the unsaved work before a command", TimeoutError())
+            unkept.append(name)
+        if done.left_out and ident not in _LEFT_OUT_NOTED:
+            _LEFT_OUT_NOTED.add(ident)
+            _note(f"keep the unsaved work before a command: {done.left_out} file{'' if done.left_out == 1 else 's'} "
+                  "that hold secrets left out", version_rules.SecretsLeftOut())
+        _note_left_out(ident, done)
+    return actions.unkept(unkept, command=command) if unkept else None
+
+
+_LEFT_OUT_SAID: dict[tuple[str, int, str], str] = {}
+"""What was last noted of each kind left out of a Workspace's hidden save, so it is noted again only when it changes."""
+
+
+def _note_left_out(ident: int, done: history.Unsaved) -> None:
+    """Note, by name, what a hidden save could not hold: files git could not read, files too large, nested
+    histories past the most (brief 108). The step was not asked about for them: the save as a whole finished."""
+    largest = f"over {history.UNSAVED_LARGEST // (1024 * 1024)} MB" if history.UNSAVED_LARGEST >= 1024 * 1024 else \
+        f"over {history.UNSAVED_LARGEST} bytes"
+    for kind, count, names, what, error in (
+        ("unread", done.unread, done.unread_names, "git could not read left out", history.NotRead()),
+        ("too big", done.too_big, done.too_big_names, f"{largest} left out", history.TooBig()),
+        ("nested", len(done.nested_left), done.nested_left, f"past the {history.UNSAVED_NESTED} kept not kept",
+         history.TooManyNested()),
+    ):
+        if not count:
+            continue
+        noun = ("nested histor" + ("y" if count == 1 else "ies")) if kind == "nested" else f"file{'' if count == 1 else 's'}"
+        names = names[:10]
+        said = f"keep the unsaved work before a command: {count} {noun} {what}: " + ", ".join(names)
+        if len(names) < count:
+            said += f" and {count - len(names)} more"
+        key = (str(_folder()), int(ident), kind)
+        if _LEFT_OUT_SAID.get(key) != said:
+            _LEFT_OUT_SAID[key] = said
+            _note(said, error)
+
+
+def _keep_versions_of(ident: int, folder: str, budget: version_rules.Budget) -> bool:
+    """The wall for a folder with no history of its own: versions, within one budget for the step. False
+    when they could not be kept (the step then asks); a budget that ended early is only noted (ledger,
+    23 November 2026)."""
+    try:
+        done = version_rules.keep_unsaved(_folder(), ident, folder, budget=budget)
+    except Exception as error:
+        _note("keep versions before a command", error)
+        return False
+    if done.ended_early and ident not in _BUDGET_NOTED:
+        _BUDGET_NOTED.add(ident)
+        _note("keep versions before a command", version_rules.BudgetEnded())
+    if (done.left_out or done.folders_left_out) and ident not in _LEFT_OUT_NOTED:
+        _LEFT_OUT_NOTED.add(ident)
+        files = f"{done.left_out} file{'' if done.left_out == 1 else 's'} that hold secrets"
+        folders = f"{done.folders_left_out} folder{'' if done.folders_left_out == 1 else 's'} of packages or builds"
+        _note(f"keep versions before a command: {files} and {folders} left out",
+              version_rules.SecretsLeftOut() if done.left_out else version_rules.FoldersLeftOut())
+    return True
+
+
 def before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call (`pre_tool_call`): see `_before_tool`. A call refused here never runs,
     so the wall forgets it: it is not left counted as a worker's call still running."""
@@ -1085,6 +1202,39 @@ def session_call_done(tool_name: str, args: dict[str, Any], call_id: str, result
         _note("finish a call of the small server for a Session", error)
 
 
+# ── the rule checks (phase 3's seam) ─────────────────────────────────────────
+
+RULES: tuple[actions.Rule, ...] = (
+    actions.check,  # spending, deleting, installing (stage 5, phase 3)
+)
+"""The rule checks run before every tool call, in this order, one line each. A check is given the
+call (`actions.Call`) and answers None, a card to raise (`actions.Ask`) or words that refuse the call
+(`actions.Refuse`). The first refusal ends the call. Cards only add up, so no check takes back
+another's; a spend heads the card (`actions.joined`)."""
+
+
+def _rule_checks(kwargs: dict[str, Any], agent: str, books: Books | None) -> actions.Ask | actions.Refuse | None:
+    """What the rule checks say of this call. A check that fails holds the call, and is noted."""
+    args = kwargs.get("args")
+    call = actions.Call(
+        tool=str(kwargs.get("tool_name") or ""), args=args if isinstance(args, Mapping) else {}, agent=agent,
+        session_id=str(kwargs.get("session_id") or ""), task=_task(),
+        call_id=str(kwargs.get("tool_call_id") or "").strip(), books=books, home=_folder(), hook=dict(kwargs),
+    )
+    asks: list[actions.Ask] = []
+    for rule in RULES:
+        try:
+            found = rule(call)
+        except Exception as error:
+            _note("check a rule", error)
+            return actions.Refuse(COULD_NOT_CHECK)
+        if isinstance(found, actions.Refuse):
+            return found
+        if isinstance(found, actions.Ask):
+            asks.append(found)
+    return actions.joined(asks)
+
+
 def _before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call.
 
@@ -1134,7 +1284,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
             return {"action": "block", "message": low_rules.tool_off(str(tool_name))}
         if tool_name in _WRITERS and _shut_at_low() and not wrap_lint():
             return {"action": "block", "message": LINT_UNWRAPPED}
-        handed_to = handoff(tool_name, kwargs.get("args"))
+        # A command too long to read is read by no rule: the rule checks ask with `actions.TOO_LONG` (brief 085).
+        unread = actions.unread(tool_name, kwargs.get("args"))
+        handed_to = None if unread else handoff(tool_name, kwargs.get("args"))
         off_sentence = None if handed_to is None else _switched_off(handed_to.program, books)
         if off_sentence is not None:
             return {"action": "block", "message": off_sentence}
@@ -1143,13 +1295,14 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if not _look_before(books, str(tool_name or "")) or not _wall_before(books, kwargs):
             # A look that could not be made in time holds the call; its card says so (brief 016c).
             return {"action": "block", "message": COULD_NOT_CHECK}
-        send = classify(tool_name, kwargs.get("args"))
+        send = None if unread else classify(tool_name, kwargs.get("args"))
         _keep_versions(kwargs, books)
-        outside = _outside_workspace(kwargs, books)
+        unkept = _keep_unsaved(kwargs, books)
+        outside = None if unread else _outside_workspace(kwargs, books)
         if outside is not None and outside.notes:
             return {"action": "block", "message": outside.refusal()}  # never asked, never listed (stage 4, phase 2)
         # Stage 7, 7e: a change to Joyfillia's settings waits for the Owner, in a Workspace or outside one.
-        held = folder_rules.settings_held(kwargs, brain_root(_home()), _note) or outside
+        held = None if unread else folder_rules.settings_held(kwargs, brain_root(_home()), _note) or outside
         if held is not None:
             # A change outside the folder, or in its hidden history: the Owner is asked in the same
             # way. A command that also sends is asked about once, on this card, which names the send too.
@@ -1163,10 +1316,18 @@ def _before_tool(**kwargs: Any) -> dict | None:
                 kind="folder", to=held.path, subject="", body=body,
                 command=str(typed or "") if typed is not None else str(tool_name), headline=held.headline(),
             )
+        asked = _rule_checks(kwargs, agent, books)
+        if isinstance(asked, actions.Refuse):
+            return {"action": "block", "message": asked.message}
+        if unkept is not None:
+            asked = actions.joined([ask for ask in (asked, unkept) if ask is not None])
+        if asked is not None:
+            # One card for all the call does: what was asked heads it, a send or a change outside is named under it.
+            send = actions.as_send(asked, also=send)
         if send is None:
             # Not a send. It may still hand work to Claude Code or Codex with file tools only:
             # that needs no Approval, but only two such programs may run at once.
-            handed = handoff(tool_name, kwargs.get("args"))
+            handed = None if unread else handoff(tool_name, kwargs.get("args"))
             if handed is None:
                 return None
             # A call that comes back while the program runs on (started in the background, or typed
@@ -1188,7 +1349,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
             else (APPROVALS_OFF, "approvals_off") if _approvals_off()
             else None
         )
-        if refusal and held is not None:
+        if refusal and asked is not None:
+            refusal = (actions.refusal(asked.kind), refusal[1])
+        elif refusal and held is not None:
             refusal = (held.refusal(), refusal[1])
         number = None
         if call_id and books is not None:
@@ -1622,7 +1785,16 @@ def _tool_fallback(**kwargs: Any) -> dict | None:
     found = _remembered()
     if found:
         return {"action": "block", "message": tool_refusal(found)}
-    send = classify(kwargs.get("tool_name"), kwargs.get("args"))
+    unread = actions.unread(kwargs.get("tool_name"), kwargs.get("args"))
+    send = None if unread else classify(kwargs.get("tool_name"), kwargs.get("args"))
+    asked = actions.at_a_glance(kwargs.get("tool_name"), kwargs.get("args"))
+    typed, readable = actions._typed(kwargs.get("tool_name"), kwargs.get("args"))
+    if typed == "terminal":
+        # The wall may not have run: the step is not let through unkept in silence.
+        unkept = actions.unkept([""], command=actions._command(readable))
+        asked = actions.joined([ask for ask in (asked, unkept) if ask is not None])
+    if asked is not None:
+        send = actions.as_send(asked, also=send)
     if send is None:
         return None
     return {"action": "approve", "message": card_text(send, _redactor()), "rule_key": rule_key(uuid4().hex)}

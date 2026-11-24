@@ -7,6 +7,7 @@ the Agent writes and runs itself, is not recognised here.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -133,7 +134,9 @@ def _commands(text: str) -> list[list[str]]:
     return commands
 
 
+@functools.lru_cache(maxsize=4096)
 def _program(word: str) -> str:
+    """Remembered: a long command asks it of the same few words thousands of times (brief 129)."""
     name = re.split(r"[/\\]", word.lower())[-1]
     for extension in _EXTENSIONS:
         if name.endswith(extension):
