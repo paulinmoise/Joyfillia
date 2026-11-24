@@ -154,3 +154,33 @@ export function workspaceOfFolder<W extends { folder?: null | string }>(cwd: nul
     .filter(workspace => inFolder(cwd, workspace.folder))
     .sort((a, b) => spelled(b.folder ?? '').length - spelled(a.folder ?? '').length)[0]
 }
+
+/**
+ * Where the Owner's waiting requests are, for the "!" on the rail: the Workspace whose folder holds each
+ * request's Session, and the Agents whose every request was placed so. An Agent who is a Member of two
+ * Workspaces marks only the one it asks in (brief 140). A request whose Session is not listed, or is in
+ * no Workspace, is not placed: its Agent then marks each of its Workspaces, as before.
+ */
+export function waitingPlaces<W extends { folder?: null | string; id: number }>(
+  requests: readonly { agentId: string; sessionId: string }[],
+  rows: readonly ConversationRow[],
+  workspaces: readonly W[]
+): { agentIds: ReadonlySet<string>; workspaceIds: ReadonlySet<number> } {
+  const workspaceIds = new Set<number>()
+  const placed = new Set<string>()
+  const unplaced = new Set<string>()
+
+  for (const request of requests) {
+    const row = request.sessionId ? rows.find(found => found.id === request.sessionId || found.session_key === request.sessionId) : undefined
+    const workspace = row ? workspaceOfFolder(row.cwd, workspaces) : undefined
+
+    if (workspace) {
+      workspaceIds.add(workspace.id)
+      placed.add(request.agentId)
+    } else {
+      unplaced.add(request.agentId)
+    }
+  }
+
+  return { agentIds: new Set([...placed].filter(id => !unplaced.has(id))), workspaceIds }
+}

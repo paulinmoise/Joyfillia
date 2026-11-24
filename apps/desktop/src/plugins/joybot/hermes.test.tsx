@@ -437,6 +437,19 @@ describe('answerApproval', () => {
     expect(request.mock.calls[1][1]).toEqual({ session_id: 's1', request_id: 'f1', choice: 'deny', profile: 'frank' })
   })
 
+  // Brief 140: the two new first lines are answered like the two the app knew.
+  it.each([
+    ["a plugin's action", "JoyBot: a plugin's action\nThe plugin card-box: add_card\nWorkspace: Zz check\nInput: {}\nRequest 7"],
+    ['a publish', 'JoyBot: publishing a copy\nPublish a copy to a link anyone can open\nA copy of 1 file or folder from Zz check: notes.txt.\nRequest 7']
+  ])('answers a request for %s in the same way', async (_kind, description) => {
+    request.mockImplementation(async method =>
+      method === 'approval.pending' ? { approvals: [{ request_id: 'k1', description }] } : { status: 'resolved' }
+    )
+
+    expect(await hermes.answerApproval(waitingRequest(), 'once')).toBe(true)
+    expect(request.mock.calls[1][1]).toEqual({ session_id: 's1', request_id: 'k1', choice: 'once', profile: 'frank' })
+  })
+
   it("leaves Hermes's own questions in that conversation alone", async () => {
     request.mockImplementation(async method =>
       method === 'approval.pending' ? { approvals: [{ request_id: 'danger', description: 'rm -rf build (dangerous command)' }] } : { status: 'resolved' }

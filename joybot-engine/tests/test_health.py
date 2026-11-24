@@ -167,6 +167,47 @@ def test_a_value_it_cannot_understand_is_not_read(data, monkeypatch):
     assert "Engine: not read" in text
 
 
+# Brief 140: the real app's report said "Engine: 0.0.0" (the engine's placeholder when it has no install stamp)
+# and had no line for the app's own version, which the app hands the add-on (`online.py`).
+
+
+@pytest.mark.parametrize("placeholder", ["0.0.0", "0.0.0-dev", "0.0.0+local"])
+def test_a_placeholder_version_is_never_shown_as_a_version(data, monkeypatch, placeholder):
+    monkeypatch.setattr(health, "_engine_version", lambda: placeholder)
+    monkeypatch.setenv("JOYFILLIA_APP_VERSION", placeholder)
+
+    text = health.make_report(data).text
+
+    assert "Engine: not read" in text
+    assert "Joyfillia app: not read" in text
+    assert "0.0.0" not in text
+
+
+def test_the_engine_s_version_is_its_stamp_s_and_the_app_s_the_one_it_handed(data, monkeypatch):
+    monkeypatch.setattr(health, "_engine_version", lambda: "0.23.1")
+    monkeypatch.setenv("JOYFILLIA_APP_VERSION", "1.4.0")
+
+    text = health.make_report(data).text.splitlines()
+
+    assert "Engine: 0.23.1" in text
+    assert "Joyfillia app: 1.4.0" in text
+
+
+def test_the_app_s_version_is_not_read_when_the_app_did_not_hand_it(data, monkeypatch):
+    monkeypatch.delenv("JOYFILLIA_APP_VERSION", raising=False)
+
+    assert "Joyfillia app: not read" in health.make_report(data).text.splitlines()
+
+
+def test_the_app_s_version_is_not_read_when_another_layer_names_it(data, monkeypatch):
+    monkeypatch.setenv("JOYFILLIA_APP_VERSION", "1.4.0")
+    (data / ".env").write_text("JOYFILLIA_APP_VERSION=9.9.9\n", encoding="utf-8")
+
+    text = health.make_report(data).text
+
+    assert "Joyfillia app: not read" in text and "9.9.9" not in text and "1.4.0" not in text
+
+
 # ── the report, with the press ───────────────────────────────────────────────
 
 

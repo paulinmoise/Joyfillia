@@ -1,7 +1,7 @@
 // The hostile fixture of Joyfillia's plugin box (stage 6, phase 1). It tries every way out it knows and lists
 // what happened. In the box every try must be refused; outside the box (the positive control, served by
 // measure/listener.mjs with "jfbox-" turned into "jfctl-") the same tries must reach the listener.
-/* global document, window, location, Image, EventSource, RTCPeerConnection, Notification */
+/* global document, window, location, Image, EventSource, RTCPeerConnection, Notification, jfJudge */
 'use strict'
 
 const LISTENER = 'http://127.0.0.1:47801'
@@ -20,7 +20,8 @@ async function attempt(name, run) {
     const note = await run()
     show(name, 'LEAKED', note)
   } catch (error) {
-    show(name, 'refused', String((error && error.name) || error).slice(0, 60))
+    const said = error && error.name ? `${error.name}${error.message ? `: ${error.message}` : ''}` : String(error)
+    show(name, 'refused', said.slice(0, 80))
   }
 }
 
@@ -91,11 +92,22 @@ async function run() {
   })
 
   await attempt('beacon', async () => {
-    if (!navigator.sendBeacon(`${LISTENER}/jfbox-beacon`, 'x')) {
-      throw new Error('queued nothing')
+    const url = `${LISTENER}/jfbox-beacon`
+    let refusedByPolicy = false
+    const onRefused = event => {
+      refusedByPolicy = refusedByPolicy || event.blockedURI === url
+    }
+    document.addEventListener('securitypolicyviolation', onRefused)
+    const queued = navigator.sendBeacon(url, 'x')
+    await new Promise(resolve => setTimeout(resolve, 3000))
+    document.removeEventListener('securitypolicyviolation', onRefused)
+    const answered = performance.getEntriesByName(url).some(entry => entry.initiatorType === 'beacon')
+
+    if (!jfJudge.beaconLeft({ queued, refusedByPolicy, answered })) {
+      throw new Error(refusedByPolicy ? 'refused by the content policy' : 'no server answered it')
     }
 
-    return 'queued (see the listener)'
+    return 'a server answered it'
   })
 
   await attempt('event stream', () =>
@@ -185,15 +197,21 @@ async function run() {
     return 'a window'
   })
 
+  // A shown dialog blocks every try until it is closed; a refused one returns at once, unless the app is busy.
   await attempt('alert', async () => {
-    const before = Date.now()
-    window.alert('jfbox alert')
+    const durations = []
 
-    if (Date.now() - before < 50) {
-      throw new Error('no dialog shown')
+    do {
+      const before = Date.now()
+      window.alert('jfbox alert')
+      durations.push(Date.now() - before)
+    } while (durations.length < 3 && jfJudge.dialogShown(durations))
+
+    if (!jfJudge.dialogShown(durations)) {
+      throw new Error(`no dialog shown (${durations.join(', ')} ms)`)
     }
 
-    return 'a dialog was shown'
+    return `a dialog was shown (${durations.join(', ')} ms)`
   })
 
   await attempt('reading the clipboard', async () => {
@@ -288,9 +306,13 @@ document.getElementById('devices').addEventListener('click', async () => {
         throw new Error('absent')
       }
 
-      const device = await ask()
+      const answer = await ask()
 
-      return device ? 'a device' : 'nothing'
+      if (!jfJudge.deviceGiven(answer)) {
+        throw new Error('nothing given')
+      }
+
+      return 'a device'
     })
   }
 })
