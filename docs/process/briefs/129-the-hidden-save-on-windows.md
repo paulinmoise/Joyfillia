@@ -49,7 +49,42 @@ New features, the screens, the engine's folders, the real app.
 
 ## Report
 
-(The worker writes this.)
+**Built.** The causes, with **code** or **test** for what changed:
+- `guard_actions` (6: wall fails, budget once, send-back-1 note, 108b ×2, dependency folders): the test helper could not delete git's read-only objects. **test** (the `onexc` of test_low.py:65).
+- 8 KB CPU (3): `realpath` opens every path on Windows (8 000 opens, ~2 s), and `_program` ran again for every word. **code** (memo, `lru_cache`). Versions CPU budget (1): the Windows clock moves in 16 ms steps. **code** (`>=`).
+- 100k, 3 000, 300k: git writes each object as its own file (~10 ms each under the antivirus), Python first opened every file (~6 ms each), and secrets were listed before the first pass. **code**: one pack (`core.bigFileThreshold=1`, `core.autocrlf=false`), no opens, secrets counted only when something changed. 20 nested: ~17 calls per history plus 44 refused retries ≈ 19 s. **code**: 8 at a time, and a history with no save is skipped. 100k, 300k and 22 nested still take minutes. **test**: each rule is proved small; the large size runs only with `JOYFILLIA_SLOW_TESTS=1`.
+
+**Timing** (final code, real 5 s limit, git's system settings, computer 26–38% busy):
+
+| Files | First step | Background | Next | Unchanged |
+|---|---|---|---|---|
+| 1 000 | 5.1 s, goes on | 1.8 s | 0.43 s, whole | 0.37 s, whole |
+| 20 000 | 5.2 s, goes on | 25 s | 1.5 s, whole | 3.2 s, whole |
+| 100 000 | 5.1 s, goes on | 107 s | 5.1 s, asks | 5.1 s, asks |
+| 300 000 | 5.1 s, goes on | 450 s | 5.1 s, asks | 5.1 s, asks |
+
+- 1 000 files took 2.9 s, whole, on a quiet computer earlier today.
+- Where the time goes at 100k: update-index ~0.9 ms a file (the antivirus reads each one), each listing 2.1–2.2 s, the changed-file check ~1 s per 20k files, and write-tree 27 s for 1 000 folders.
+- The bar holds for the 5 s step, for nothing raising and for nothing let through. It fails for unchanged steps at 100k files and more: they still take 5 s and ask every time. A folder of 20 000 files is held in about 30 s.
+
+**Proposals (need the Owner's yes):** (a) git's own fsmonitor for the hidden save's calls, or a size past which the bulk is left out and named. (b) Fewer nested histories on Windows (say 5), or save one only when it changed. (c) Call git's real binary, not its launcher: about 40 ms a call against 55 ms.
+
+**Commands run** (this session):
+- The 14, three runs in a row at 47b7f3b068a: each gave `14 passed, 3 skipped` (the three skipped are the slow large sizes).
+- The Done-when set at 7eb61c4eb03 gave `1 failed, 1420 passed, 26 skipped in 2043.44s (0:34:03)`. The 10-minute bar is **not met**. The one failure was my new autocrlf test: it asked for a whole save on a busy computer. Fixed in 47b7f3b068a; run alone it gave `3 passed`. I did not time the same set on origin/main.
+- `ruff check joybot-engine` gave `All checks passed!`. The engine check printed nothing.
+
+**Rounds:** 1 causes found, guard and versions fixed; 2 one pack, autocrlf, no opens; 3 fewer calls, nested 8 at a time; 4 merged main, secrets recount; 5 set run, autocrlf test, timings.
+
+**Files:** history.py, folder.py, outside.py, actions.py, versions.py, VERSION, test_guard_actions.py, test_history_unsaved.py.
+
+**Branch:** `room/129-the-hidden-save-on-windows-builder-o-5thy`; VERSION 89 (main is 88).
+
+**Not done:** the 10-minute set; fast unchanged steps at 100k files and more (needs (a)).
+
+**Surprising:** git for Windows' `core.autocrlf=true` quietly turned off the pack path. Python's opens pay the antivirus; git's opens of the same files do not.
+
+**Next change:** easier. Fewer calls and one pack help every later step. **Debt:** (1) the secrets count can lag when only a secret file changed, until the next change; (2) folder.py, stage 4's module, was touched for speed. Owner: the orchestrator. Revisit with (a).
 
 ## Verification
 
