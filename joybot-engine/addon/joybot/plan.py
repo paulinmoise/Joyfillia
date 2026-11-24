@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
-from . import online
+from . import online, system
 
 CODEX, CLAUDE = "codex", "claude"
 PROGRAMS = (CODEX, CLAUDE)
@@ -362,15 +362,10 @@ def on_this_computer(name: str) -> bool:
     return shutil.which(name) is not None
 
 
-def _hidden() -> dict:
-    # No console window flashes up on Windows.
-    return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
-
-
 def _run(words: list[str], env: dict[str, str] | None, timeout_s: float) -> tuple[int, str]:
     done = subprocess.run(  # the words are fixed here and the program's path was found on the PATH
         words, env=env, capture_output=True, text=True, timeout=timeout_s, stdin=subprocess.DEVNULL,
-        encoding="utf-8", errors="replace", check=False, **_hidden(),
+        encoding="utf-8", errors="replace", check=False, **system.hidden_window_kwargs(),
     )
     return done.returncode, (done.stdout or "") + (done.stderr or "")
 
@@ -567,7 +562,7 @@ _WINDOWS_LOCK = (
 
 
 def _on_windows() -> bool:
-    return os.name == "nt"
+    return system.is_windows()
 
 
 NOT_SHUT_IN = (
@@ -649,7 +644,7 @@ def start_sign_in(addon_folder: Path, *, which: Callable[[str], str | None] = sh
     folder = write_settings(addon_folder, lock=lock_of(addon_folder) or WORKS_IN_FOLDER)
     process = popen(
         [path, "login"], env=_env(folder), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL, **_hidden(),
+        stderr=subprocess.DEVNULL, **system.hidden_window_kwargs(),
     )
     _signing.update(process=process, started=time.monotonic())
     _LOOKED.pop(CODEX, None)

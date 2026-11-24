@@ -4,15 +4,16 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; this is the short form, as of 16:30 on 24 November.
+The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; this is the short form, as of 19:50 on 24 November.
 
-- **On `main` today (`717850d8288` and docs after it, `VERSION` 91):** eight waves of 24 November. Since the morning: the store (131), live links (135), an Agent builds a plugin (136), a plugin from a link (137), the faults of real-app round 2 (140), the plugin box measured (141), the preview board (148), a refusal never carries a plugin's words (151), comments on a page (152).
-- **Joined in `jf-verify` on `verify/wave-11`, the full check running since 16:15 (VERSION 92):** the Vault (153), sync (150), light mode on screen (149).
-- **Reviewed, waiting:** the rules for apps (146) and for Loops (147) stand on 129's branch; 129 (the hidden save on Windows, with 108) is fixing review 144's five points. Keys moved into the Vault (158) is fixing review 165's two blocks; the Vault's screen (159) waits for it. Paid plugins (162) has two last small fixes.
-- **Running:** the faults of real-app round 3 (166, the one real-app user); sales and earnings (167); ready for a second system (168); the first set A and B (169, 170); C (171) waits for a free place.
-- **Open and known:** WebRTC's name lookup from the plugin box; Joyfillia's own folders writable from an Agent's standing conversation; the guard's hook can outrun the engine's limit in a Task. All in known issues, each waiting for 129 to land or for the Owner.
-- **How a wave is checked:** `%TEMP%\jf-msgs\run-all.ps1` in `jf-verify` (types, lint, our screens, platform tests, the whole add-on suite: about an hour, 80 minutes when local workers run), then the platform tests alone if their count differs from 41 in 25, the diff read for the engine, packages, deleted tests, skips and keys, then `git merge --no-ff` in the main folder. A commit there needs the tools active (`activate.ps1`).
-- **The real app:** runs from the main folder with the add-on of `main` at 90, debug port 9222. Round 3 (brief 161) is done: 5 met, 2 not met, 2 not run.
+- **On `main` today (`9baaebc5a04` and docs after it, `VERSION` 104):** ten waves of 24 November. Since 16:30: the Vault (153), sync (150), light mode on screen (149), paid plugins (162), ready for a second system (168), sales and earnings in the stand-in service (167).
+- **Joined in `jf-verify` on `verify/wave-13`, the full check running since 19:45 (VERSION 113):** the hidden save on Windows (129, with 108), the rules for apps (146), the rules for Loops (147). After it: the 17 slow tests alone (`JOYFILLIA_SLOW_TESTS=1`), their numbers into "what is built".
+- **Passed review, merging `main` first:** the first set joined with the kit's file calls (172); the faults of real-app round 3 (166).
+- **Sent back after review:** a junction inside a Workspace (173, review 180: block on three, one a regression; the hole is on `main` since 20 November); what is sent to a cloud computer (177, review 181: two leaks); answer from the phone, the add-on's half (178, review 182: six should-fixes).
+- **With a reviewer:** keys moved into the Vault (158) and its last two fail-opens (179). The Vault's screen (159) waits for them.
+- **Open and known:** WebRTC's name lookup from the plugin box; Joyfillia's own folders writable from an Agent's standing conversation; the guard's hook can outrun the engine's limit; a page's own file input goes around `reach.files`. All in known issues.
+- **How a wave is checked:** `%TEMP%\jf-msgs\run-all.ps1` in `jf-verify` (types, lint, our screens, platform tests, the whole add-on suite: 70 to 75 minutes while workers run), then the diff read for the engine, packages, deleted tests, skips and keys, then `git merge --no-ff` in the main folder. A branch is joined with `%TEMP%\jf-msgs\join.ps1`; a conflict outside `VERSION` and the record files in the box, the kit or the guard's rules goes back to its builder.
+- **The real app:** runs from the main folder, debug port 9222, started detached by 166. Round 4 is owed: 166's seven fixes, the first set (nine pictures and the file calls), the Vault's screen, light mode, sync cards, the pay dialog, the preview board and comments.
 ## Next
 
 - Read wave 9's check; merge; install the add-on from `main` (Approvals 0 first); real-app round 3: 140's five fixes, 135 through the stand-in's relay, the store (131) beside JF-29, 136's draft storage, the Boss strip and clash card, "Stop stays stopped", the Windows-only tests the reviews 133, 138, 139 and 142 list, and `measure_hundred.py` on its own data folder.

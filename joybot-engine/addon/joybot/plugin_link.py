@@ -29,7 +29,6 @@ import http.client
 import ipaddress
 import os
 import re
-import signal
 import socket
 import ssl
 import subprocess
@@ -46,6 +45,7 @@ from urllib.parse import urljoin, urlsplit
 import psutil
 
 from . import plugin_shelf as _shelf
+from . import system
 from .plugin_shelf import Refused
 
 MOST_ADDRESS = 500
@@ -416,7 +416,7 @@ def _settings() -> list[str]:
     """Every call's settings: each setting that could start a program, follow a submodule, ask for or
     send a sign-in, go through a proxy, follow an address the server names or fetch large files,
     switched off. Given on the command line, they come before anything a settings file says."""
-    windows = ["-c", "http.sslBackend=schannel"] if os.name == "nt" else []
+    windows = ["-c", "http.sslBackend=schannel"] if system.is_windows() else []
     return [
         "-c", "core.quotepath=off",
         "-c", "core.fsmonitor=false",
@@ -497,21 +497,7 @@ def _surroundings(into: Path) -> dict[str, str]:
 def _end_tree(started: subprocess.Popen) -> None:
     """End git and every program it started (on Windows `git` is often a launcher whose children
     outlive it), then the launcher itself."""
-    try:
-        if os.name == "nt":
-            killer = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
-            subprocess.run(
-                [killer, "/T", "/F", "/PID", str(started.pid)],
-                stdin=subprocess.DEVNULL, capture_output=True, timeout=_ENDING_S, check=False,
-            )
-        else:
-            os.killpg(started.pid, signal.SIGKILL)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-    try:
-        started.kill()
-    except OSError:
-        pass
+    system.end_tree(started, _ENDING_S, own_group=True)  # started with `system.own_group_kwargs()`
 
 
 def _size(folder: Path) -> int:
@@ -572,7 +558,7 @@ def _run(
     try:
         started = subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment,
-            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}),
+            **system.own_group_kwargs(),
         )
     except FileNotFoundError:
         raise Refused(_NO_GIT) from None

@@ -69,11 +69,51 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase is followed as written; no departure from its owner module (`system.py`), files or check. Where it is silent:
+
+- **Inventory** of the add-on's Windows-only calls (file:line as on `main` at `c117a73337`). Five moved behind `system.py` by this brief; the rest named for later briefs.
+
+  | # | Where | What | Moved to |
+  |---|---|---|---|
+  | 1 | `plugin_link.py:419` | git told to use Windows' own TLS (`http.sslBackend=schannel`) | `system.is_windows()` |
+  | 1 | `plugin_link.py:501-512` | end git and all it started: `taskkill /T /F`, else `killpg` | `system.end_tree` |
+  | 1 | `plugin_link.py:575` | start git in a group of its own (`CREATE_NEW_PROCESS_GROUP` / `start_new_session`) | `system.own_group_kwargs` |
+  | 2 | `library.py:396-417` | the trust lock: `msvcrt.locking` / `fcntl.flock` | `system.try_lock`, `unlock` |
+  | 3 | `health.py:502-509` | a folder's short 8.3 form, `GetShortPathNameW` | `system.short_path` |
+  | 4 | `plan.py:365-367` | no console window (`CREATE_NO_WINDOW`), two callers | `system.hidden_window_kwargs` |
+  | 4 | `plan.py:570` | `os.name == "nt"` (`_on_windows`, which the tests patch, stays as a name) | `system.is_windows` |
+  | 5 | `plugin_shelf.py:1855-1913` | where an open file or folder really is: `GetFinalPathNameByHandleW`, `CreateFileW`, `msvcrt.get_osfhandle` (`_file_final_path`, `_folder_final_path` stay as names, the tests patch them) | `system.final_path_of_file`, `final_path_of_folder` |
+  | later | `folder.py:174-186` | `GetLongPathNameW` (`long_form`); `:619`, `:1395` the drive of a bash path | brief 147's file: after it. `system.long_path` |
+  | later | `history.py:105-106, 134` | the same `taskkill` and process group as #1 | brief 146's file: `end_tree`, `own_group_kwargs` exist for it |
+  | later | `guard.py` | no call of its own found (its link and junction checks use `os.path.isjunction`, false off Windows) | brief 129's file: nothing to move yet |
+  | later | `low.py` (about 120 lines: `icacls` 276-317, `SetNamedSecurityInfoW` 351+, impersonation 416-444, token and integrity 513-650, TCP table 593-613, restricted token 687-735, `CreateProcessAsUserW` 741-791, `os.name` 103, 458, 467, 791, `LOCALAPPDATA` 116) and `dashboard/plugin_api.py:190` (`_below_medium`) | Windows' Low integrity level | phase 4 ("commands with less permission"): its own brief, one counterpart per system |
+  | later | `plan.py:220-283, 349, 560-566, 734` | the starter is a `.cmd` file written for `cmd.exe`'s quoting; codex's `[windows] sandbox` setting | phase 4 ("a starter script") |
+  | later | `handoff.py:25`, `health.py:118`, `outside.py:78`, `live.py:157`, `folder.py:492` | the program suffixes `.exe .cmd .bat .ps1 .com` | a data rule: `system.program_suffixes()` when a caller needs the Mac's (none) |
+  | rule, not a call | `outside.py:73-389`, `folder.py:446, 554-585, 1236, 1332` | PowerShell and `%USERPROFILE%` words in a command line | stay: they read what a command says, on any system |
+  | rule, not a call | `store.py:765`, `plan.py:157` | `ntpath.isabs or posixpath.isabs`; `PureWindowsPath` | stay: pure path rules that run anywhere; tested for Mac paths in `test_system.py` |
+
+- **Interface** (fixed names, in `system.py`'s docstring): `current()`, `is_windows()`, `is_mac()`, `own_group_kwargs()`, `end_tree(process, timeout_s)`, `hidden_window_kwargs()`, `try_lock(fd)`, `unlock(fd)`, `short_path(path)`, `final_path_of_file(handle)`, `final_path_of_folder(folder)`. An answer that says "could not tell" is `None` or `False`, never a guess. `current()` reads Python's two names in one place (`_names()`), so a test can be any system.
+- **No behaviour change on Windows.** The callers keep the names the existing tests patch. Off Windows: `hidden_window_kwargs()` gives `{}` where `plan.py` gave `{"creationflags": 0}` (the same call); `end_tree` ends a group only when the program leads its own (it never ends this program's own group); `try_lock` says `False` for a computer that cannot lock a file instead of waiting out the time.
+- **The seam holds by a test**, not by a promise: `test_system.py` fails when any file but `system.py` and the named `LATER` files reaches a system by itself, so a new Windows-only call goes behind the seam or is named for a brief.
+- **Build config:** the Mac half of `electron-builder.config.cjs` already carries Joyfillia's names (stage 7): bundle names, disk image title, scheme, the feed through `publicUrl`. This brief marks the two places that were unmarked (`mac.publish`, the disk image's artwork) and puts the Mac half into `check-identity.mjs`: the config loaded as on a Mac, for both variants, test and release. The updater test for the Mac strategy is `electron/updater/joyfillia-mac.test.ts`.
+- **VERSION** is 102, as "Done when" says (`main` has 91); the orchestrator renumbers at the merge.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Code commit `9c2b1fd13c` (merged with `origin/main` at `36ee168c0e`: `05815538b1`). Cloud, Linux. Tier 2, turn-based, test-first. Node 26 and pnpm 12 came from `./activate`; `pnpm install --frozen-lockfile` took 14 s.
+
+- **Built.** `system.py`, the one seam. Interface, fixed names: `current()`, `is_windows()`, `is_mac()`, `own_group_kwargs()`, `end_tree(process, timeout_s)`, `hidden_window_kwargs()`, `try_lock(fd)`, `unlock(fd)`, `short_path(path)`, `final_path_of_file(handle)`, `final_path_of_folder(folder)`. "Could not tell" is `None` or `False`, never a guess, so a caller refuses. A Mac counterpart (phase 4) is added in this file; no caller changes. Inventory and the list for later briefs: "Approach".
+- **Five callers moved:** `plugin_link.py` (end tree, own group, TLS setting), `library.py` (trust lock), `health.py` (short path), `plan.py` (no window, `_on_windows`), `plugin_shelf.py` (final path of a handle and a folder). The names the existing tests patch stay. No existing test changed.
+- **Not moved, listed for later:** `history.py` (taskkill, group: brief 146), `folder.py` (long path: 147), `guard.py` (no call of its own; 129), `low.py` and `dashboard/plugin_api.py` (phase 4), the `.cmd` starter in `plan.py` (phase 4).
+- **The seam holds by test:** `test_system.py` fails when a file outside `system.py` and the named `LATER` files reaches a system by itself.
+- **Build config:** the Mac half already had Joyfillia's names (stage 7). I marked `mac.publish` and the disk image artwork `JOYBOT:`, and put the Mac half into `check-identity.mjs` (config loaded as on a Mac, both variants, test and release, the engine's feed variables set on purpose). Seen failing when a release took the engine's feed (mutation, undone).
+- **Updater:** `electron/updater/joyfillia-mac.test.ts`: a release-stamped Mac strategy ignores `config.yaml`'s feed and uses its stamp; a stamp with no feed makes no strategy. It passed at once: the rule is stage 7's; this proves it for the Mac.
+- **Checks, real output this session:** `pytest test_system.py`: `35 passed, 4 skipped`. `check-identity.mjs`: `check-identity: all checks passed`. vitest (4 updater files): `Tests 22 passed (22)`. `ruff check joybot-engine`: `All checks passed!`. `pnpm run typecheck` and eslint on my files: clean. Engine diff against `v0.23.1`: prints nothing. VERSION 102 (main: 91).
+- **Whole add-on suite, same machine:** mine `21 failed, 5658 passed, 120 skipped`; `origin/main` `14 failed, 5630 passed, 116 skipped`. The failures are the git, junction and `cmd` tests of Linux. The sets differ in `test_history_copies.py` and `test_team_api.py`, but `origin/main` differs from itself between two runs of those two files (11 and 11 failures, different tests), so they flip. None of them calls code I changed. The three tests that touch my files (`test_plan_board_path` unreadable-folder, two `test_plugin_shelf` junction ones) fail identically on `main` (`cmd` is not here).
+- **Not done (only Windows can show it; the orchestrator runs these):** in `test_system.py`, the four `windows_only` tests: a launcher and its child ended by `taskkill`, a file and a folder's real path from a handle, a junction followed, a short form naming the same folder. Also the add-on suite on Windows.
+- **Surprising.** (1) Mac gap, not mine to fix: `folder._spelled` (folder.py:70-77) folds no case, and a Mac disk is case-insensitive by default: `inside("/users/alice/jf/x", "/Users/Alice/JF")` is `False`. A fence that asks "is this inside the data folder" is passed by a different spelling on a Mac. Needs a seam (`system.same_spelling`) once brief 147 lands, before phase 4. (2) The disk image background and volume icon, and `assets/icon.icns`, are still the engine's artwork: the Owner's to give. (3) `just ruff` could not find its linter in the cloud; I put the test environment's ruff on PATH, hook on.
+- **Debt:** none taken. The `LATER` list in `test_system.py` is the owner of what is left; each entry names its brief.
+- **Answers.** Today's problem: this part did not exist; now five Windows-only parts sit behind one seam and the rest is named. The next change: phase 4 adds a Mac line beside each function; the callers are done.
 
 ## Verification
 
