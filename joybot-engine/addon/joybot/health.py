@@ -318,24 +318,49 @@ def _addon_version() -> object:
     return (Path(__file__).resolve().parent / "VERSION").read_text(encoding="utf-8").strip()
 
 
-def _engine_version() -> object:
-    """The engine's version from its install stamp; never asked of git or the network. Without a stamp (a run
-    from source) the engine answers its placeholder 0.0.0, which `_version` writes "not read"."""
+def _engine_stamp() -> object:
+    """The engine's install stamp's version; its placeholder 0.0.0 without one."""
     import hermes_cli
 
     return hermes_cli.__version__
 
 
+def _engine_identity() -> object:
+    """The engine's own account of what it is (`hermes_cli.version_info`): for a checkout with no stamp it reads the
+    release its history is at from git, once per process and within the engine's own time limit."""
+    from hermes_cli.version_info import get_version_info
+
+    return get_version_info()
+
+
+def _engine_version() -> object:
+    """The engine's version from its install stamp. Without one, a run from source: the release the checkout is at,
+    as the engine itself says, written "(run from source)" (brief 166, fault 7); never the network. When neither is
+    known, the placeholder, which `_version` writes "not read"."""
+    stamped = _engine_stamp()
+    if not _PLACEHOLDER_VERSION.fullmatch(str(stamped)):
+        return stamped
+    identity = _engine_identity()
+    base = getattr(identity, "base_version", "")
+    if getattr(identity, "source", "") == "git" and isinstance(base, str) and _RELEASE.fullmatch(base):
+        return f"{base} (run from source)"
+    return stamped
+
+
 def _app_version(root: Path) -> object:
     """The app's own version, as the app hands it to the add-on at every start of the engine (`online.py` owns
-    the four values it hands). An engine not started by the app has none: "not read"."""
+    the four values it hands). The package's stand-in 0.0.0 is what an app run from source hands: said so (brief
+    166). An engine not started by the app has none: "not read"."""
     from . import online
 
-    return online.handed_app_version(home=root)
+    handed = online.handed_app_version(home=root)
+    return "run from source" if handed is not None and _PLACEHOLDER_VERSION.fullmatch(handed) else handed
 
 
 _PLACEHOLDER_VERSION = re.compile(r"0\.0\.0(?:[-+].*)?")
 """A version that only stands in for one (the engine without a stamp, the app run from source): never shown."""
+_RELEASE = re.compile(r"\d{1,4}\.\d{1,4}\.\d{1,6}")
+"""A release as the engine's git history names it."""
 
 
 def _version(field) -> str:
