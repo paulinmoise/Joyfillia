@@ -61,6 +61,18 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **The two questions.** Today's problem: solved for a plugin that follows its Owner, not yet for the two blocks. The next change: easier, one owner module and a small interface; harder in one place: the email's shape is written three times (`sync.py`, `plugin_shelf.py`, `syncApi.ts`) with two more lengths in the screens, which is how finding 2 came about. Proposed: one reader in `plugin_shelf.py`, used by `sync.py`.
 
+### Re-check
+
+**Pass.** Read: the delta `838c971f75..6d12753514`, its fix `5aa0149f49` line by line (the rest is main merged in). 24 November 2026.
+
+- **Block 1, tried again, holds.** With the switch off, `share`, `look`, `not_here`, `send` and `fetch` each refuse with `off` and no request leaves, also when the offers folder outlived the switch. The share door answers 403 to every body, with the switch on too. `sync.share` stays for the screen: it needs a drawing and the Owner's press before the door opens.
+- **Block 2, tried again, holds.** A sender of 80 characters is taken whole; 81 is refused by the shelf and by sync's own read. A share listed from an address of 92 characters gave 0 fetches, no card and nothing in `state`. The screens refuse a shared maker that `wholeSender` does not take, and neither cut (80 and 120) reaches an address of 80; read, not run.
+- **The debt and finding 4.** One refused share: 1 fetch in 3 runs; it shows as refused with Joyfillia's fixed sentence, none of the sharer's words anywhere in the answers, and "Not here" removes it and deletes the share at the service.
+- **Nine new rules broken in a scratch copy, then put back; each caught by a named test:** the switch in `share` and in `look`, the door opened again, a sender of 254, the memory of a refusal, the run's limits, the shelf's words for an arrival, one name many times, the staged copy's fingerprint.
+- **Run here.** `test_sync.py`: 85 passed, 6 skipped. Engine diff: nothing. `ruff check joybot-engine`: clean. The three changed lines of the builder's own test follow the changed answers (a `refused` list; the door's 403); nothing weakened, no dependency, no debug code.
+- **Notes for known issues, not blocks.** A refusal that may pass later (a wrong shape of the service's answer) is remembered at that fingerprint and can only be answered "Not here". The source `sync` is still the same for every account (note 6 above). A doc comment in `plugins/sheetApi.ts:71` now sits over the wrong function.
+- **Not run by me, for cost; the orchestrator's:** vitest for joybot and the typecheck (the fix adds `sender.test.ts` and changes three screen tests), the whole add-on suite against main, and the Windows list above, unchanged.
+
 ## Verification
 
 (The orchestrator writes this.)
