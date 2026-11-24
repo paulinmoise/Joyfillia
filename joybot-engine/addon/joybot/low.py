@@ -658,8 +658,17 @@ def _process_level(pid: int) -> int | None:
 # ── the launcher (run as a script) ────────────────────────────────────────────
 
 
+# Keys Joyfillia's Vault keeps (vault_keys.KEY_NAMES, pinned by a test: the launcher imports nothing of the
+# add-on). The engine leaves the email key in a command's environment; Joyfillia's email reads it in the
+# gateway (attach.py's mail connection), so no command needs any of these.
+KEPT_OUT_OF_COMMANDS = ("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
+                        "GOOGLE_API_KEY", "AGENTMAIL_API_KEY")
+
+
 def _command_from_code() -> None:
     """The Agent's command, decoded for the shell at Low (see `rewrite`)."""
+    for name in KEPT_OUT_OF_COMMANDS:
+        os.environ.pop(name, None)
     coded = os.environ.pop("JOYFILLIA_COMMAND_B64", None)
     if coded is not None:
         os.environ["JOYFILLIA_COMMAND"] = base64.urlsafe_b64decode(coded.encode("ascii")).decode("utf-8")
