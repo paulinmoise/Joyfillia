@@ -62,6 +62,23 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **The two questions.** Today: yes, but for 1. Next change: easier: one owner, one refusal, one 409.
 
+### Report, round 2
+
+**Verdict: pass with should-fix** (builder's head `6431178510`; delta `720a907ce9..4ccdc7f6b6` read whole). Nothing blocks. Findings 1, 2, 3 and 4 of round 1 are closed; two small holes are left in the fix for 1.
+
+**Findings, most serious first**
+1. **Should fix, proven.** `notes.py:page_name` keeps `U+202E`, `U+2066` and zero-width characters in a page's name (a Memory's `page` is the Agent's), and `BrainCards.tsx` draws `change.file` raw in "…`<file>` · changed at…" (`text.change.when`, `i18n/en/brain.ts:137`). The header can be made to read as another page. Lines and the tidy card are masked; the name is not. Fix: `visible(change.file)` on the card, and `page_name` drops what `shown.shows_as_is` refuses (or `_read` makes such a note only put back).
+2. **Should fix, proven.** `shown.py` `UNSEEN_CODES` still lets through characters that show nothing: `U+17B4`, `U+17B5` (Khmer inherent vowels, used to hide bits in text), `U+16FE4` (Khitan filler), `U+13441`, `U+13442` (blank hieroglyphs), `U+1D159` (null notehead), `U+2D7F` (Tifinagh joiner; also the subjoiners/conjoiners `U+1107F`, `U+113D0`, `U+11A47`, `U+11A99`, `U+11F42`). After a letter each reads as "no change". Fix: add them to `UNSEEN_CODES` (both lists, the add-on's and `brain/notes.ts`). Everything else I tried is on the list: all of `Cf` (bidi, `U+061C`, soft hyphen, tag, `U+180E`), variation selectors, `U+034F`, the fillers, braille blank. Spaces (`U+00A0`, `U+3000`…) show as spaces and stay.
+3. **Note.** `tidy.py:_parts`: any word holding a `.` ("1.5", "evil.com") makes the next word a sentence start, so "Pay 1.5 Bob" = "Pay 1.5 bob" (case only; never a sign or a character). Fix: set `starts` only from the sign after the word.
+4. **Note.** `_keep_proposals` counts waiting rows, but never withdraws one that no longer matches: after the Agent rewords the Memories of 30 questions, `plan` finds 30 new pairs and the night adds none (`proposed == 0`, the builder's own test pins it) until the Owner answers 30 stale cards. Fix: drop a waiting question the night looked for and did not find (only when it was not cut by the clock or the limits).
+5. **Note.** Newest first: an Agent that writes 5,000 Memories now hides the older ones from the night, the Owner's too; `left_unread` is kept on the night but nothing draws it. Say so in the ledger or put it in `tidy_line`.
+
+**Checks asked.** One list: `plugin_door`, `actions._shown_name` (now `visible(mark="?")`: wider than the old regex; the same tests pass), `loops` (still imports through `plugin_door`) and `notes` all ask `shown.py`. Keep with a hidden character: `readable=False`, no steps, 422 at the door before the digest is looked at, whatever `seen` or digest is sent. Folding, my 33 pairs and 18 new: "Ship Friday?" ≠ "Ship Friday.", = "Ship Friday"; "Tell US now", "[x] pay", the address, number, amount, file and negation pairs stay apart; "Do not pay" = "Do not pay!" as accepted. Waiting count and newest first: held by their tests (below).
+**Rules broken (4, put back, tree clean).** Hidden line readable again: 5 fail (`test_a_changed_line_holding_a_character_the_owner_cannot_see_can_only_be_put_back[…]`). A sign always set aside: 4 fail (first `test_a_different_sign_or_a_capital_inside_a_sentence_is_no_exact_copy[Ship Friday?-Ship Friday.]`). Waiting not counted: 1 fails (`test_over_three_nights_never_more_than_30_questions_wait`). Oldest first again: 1 fails (`test_the_night_reads_the_newest_5000_and_its_record_says_how_many_it_left`).
+**The hook.** Ruff 0.15.22 with `ruff.pre-commit.toml` on the Python files each commit touched: `3f6c3ff156`, `720a907ce9` (against its first parent) and `4ccdc7f6b6` all pass ("All checks passed!"); `ruff check joybot-engine` passes at each. The hook has no formatter. The doc commits touch no Python. The history on the branch holds only the amended merge, so the hook-off first try left no trace to check. ESLint on the TypeScript files each commit touched: not run (no tools here).
+**Ran.** Add-on: tidy, notes_back, notes, actions, plugin_door, loops, system: 954 passed, 6 skipped.
+**Not run / for Windows.** The screens' tests, typecheck and eslint (`pnpm install` refuses here); the card with `[U+202E]` drawn; the tidy card with a hidden character in a Memory.
+
 ## Verification
 
 (The orchestrator writes this.)
