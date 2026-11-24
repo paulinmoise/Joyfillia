@@ -479,6 +479,7 @@ def test_108_a_nested_repository_inside_a_nested_one_is_held_too(kept, nested, p
 
 def test_108_at_most_a_few_nested_repositories_are_held_and_the_rest_are_named(kept, place, monkeypatch):
     """The rule below with the most set to 3 (brief 129): the same order, count and names, in seconds."""
+    assert history.UNSAVED_NESTED == 20  # the most itself, pinned here as the large test below runs only on demand
     monkeypatch.setattr(history, "UNSAVED_NESTED", 3)
     for number in range(5):
         sub = kept / f"p{number:02}"
@@ -496,16 +497,17 @@ def test_108_at_most_a_few_nested_repositories_are_held_and_the_rest_are_named(k
 
 
 @pytest.mark.skipif(
-    os.environ.get("JOYFILLIA_SLOW_TESTS") != "1" or sys.platform == "win32",
-    reason="21 histories saved within 5 s takes about 240 calls to git: on Windows each takes 50 to 150 ms and the "
-           "save takes 6 to 10 s (brief 129); the rule is proved with the most set small above. Set "
-           "JOYFILLIA_SLOW_TESTS=1 on Linux or macOS.")
-def test_108_at_most_twenty_nested_repositories_are_held_and_the_rest_are_named(kept, place):
+    os.environ.get("JOYFILLIA_SLOW_TESTS") != "1",
+    reason="22 histories take about 240 calls to git: on Windows each takes 50 to 150 ms and the save 6 to 10 s "
+           "(brief 129); the rule is proved with the most set small above, and the most itself is pinned there. "
+           "Set JOYFILLIA_SLOW_TESTS=1.")
+def test_108_at_most_twenty_nested_repositories_are_held_and_the_rest_are_named(kept, place, monkeypatch):
     for number in range(22):
         sub = kept / f"p{number:02}"
         sub.mkdir()
         git(sub, "init", "-q")
         (sub / "x.txt").write_text(str(number), encoding="utf-8")
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", 300)  # the count is the rule here; Windows takes longer than 5 s
 
     done = history.keep_unsaved(str(kept), place)
 
@@ -1114,3 +1116,170 @@ def test_129_no_file_is_opened_by_this_program_when_git_reads_them_all(kept, pla
 
     assert history.keep_unsaved(str(kept), place).whole
     assert hidden(kept, "page29.md") == "page 29"
+
+
+# ── send back 1 of 129 (review 144) ──────────────────────────────────────────
+
+
+def hidden_bytes(folder, path) -> bytes | None:
+    done = subprocess.run(
+        ["git", "-C", str(folder), "cat-file", "blob", f"{history.UNSAVED}:{path}"], capture_output=True, timeout=60,
+        check=False)
+    return done.stdout if done.returncode == 0 else None
+
+
+def spy_filter(own_git_settings, tmp_path):
+    """A filter of the computer's own settings that leaves a mark each time it runs; the folder only names it."""
+    spied = tmp_path / "spied.txt"
+    mark = spied.as_posix()
+    own_git_settings.write_text(
+        f"[filter \"spy\"]\n\tclean = echo ran >> '{mark}'; cat\n\tsmudge = echo ran >> '{mark}'; cat\n", encoding="utf-8")
+    return spied
+
+
+_HELD = {"lf.txt": b"one\ntwo\n", "crlf.txt": b"one\r\ntwo\r\n", "mixed.txt": b"one\r\ntwo\nthree\r\n",
+         "id.txt": b"$Id: kept as written $\r\n"}
+
+
+@pytest.mark.parametrize("rule", ["* text=auto eol=crlf", "* -text", "* ident", "* filter=spy"])
+def test_129_no_attribute_of_the_folder_changes_what_the_hidden_save_holds_or_gives_back(
+        kept, place, own_git_settings, tmp_path, rule):
+    """Review 144, finding 2: a folder's `.gitattributes` changed line ends in and out while `unsaved_holds` said held;
+    a filter it names must never run."""
+    spied = spy_filter(own_git_settings, tmp_path)
+    (kept / ".gitattributes").write_text(rule + "\n", encoding="utf-8")
+    for name, held in _HELD.items():
+        (kept / name).write_bytes(held)
+
+    history.keep_unsaved(str(kept), place)
+    wait_for_the_save(place)
+
+    for name, held in _HELD.items():
+        assert hidden_bytes(kept, name) == held, name
+        assert history.read_unsaved(str(kept), name) == held, name
+        (kept / name).unlink()
+        history.bring_back_unsaved(str(kept), name)
+        assert (kept / name).read_bytes() == held, name
+        assert history.unsaved_holds(str(kept), [(name, str(kept / name))]) == {name}
+    assert not spied.exists()
+
+
+def test_129_attributes_in_the_folders_own_history_set_the_hidden_save_aside(kept, place, own_git_settings, tmp_path):
+    """`.git/info/attributes` outranks every other source of attributes and git has no switch for it: a folder that
+    has one is left to the versions, as one with a filter in its own settings is."""
+    spied = spy_filter(own_git_settings, tmp_path)
+    (kept / ".git" / "info" / "attributes").write_text("# the Owner's\n* filter=spy\n", encoding="utf-8")
+    (kept / "draft.txt").write_text("unsaved words", encoding="utf-8")
+
+    assert history.keep_unsaved(str(kept), place) is None
+    assert not spied.exists()
+    assert hidden(kept, "draft.txt") is None
+
+
+def test_129_info_attributes_with_comments_only_keep_the_hidden_save(kept, place):
+    (kept / ".git" / "info" / "attributes").write_text("# nothing set\n\n", encoding="utf-8")
+    (kept / "draft.txt").write_text("unsaved words", encoding="utf-8")
+
+    assert history.keep_unsaved(str(kept), place) is not None
+    wait_for_the_save(place)
+    assert hidden(kept, "draft.txt") == "unsaved words"
+
+
+def test_129_a_git_that_does_not_know_the_attribute_source_refuses_and_holds_nothing(kept, place, monkeypatch):
+    """Git before 2.42 stops at `--attr-source`: the save fails and asks; it never holds bytes changed."""
+    monkeypatch.setattr(history, "_HIDDEN_SAVE_SETTINGS", tuple(
+        setting.replace("--attr-source=", "--attr-source-unknown=") for setting in history._HIDDEN_SAVE_SETTINGS))
+    (kept / ".gitattributes").write_text("* text=auto eol=crlf\n", encoding="utf-8")
+    (kept / "lf.txt").write_bytes(b"one\ntwo\n")
+
+    with pytest.raises(ValueError):
+        history.keep_unsaved(str(kept), place)
+    assert hidden(kept, "lf.txt") is None
+
+
+@pytest.mark.parametrize("how", ["held open", "shut"])
+def test_129_a_packed_call_that_dies_leaves_no_unfinished_pack_in_the_folders_history(kept, place, how):
+    """Review 144, finding 3: one file git could not read among 150 left a `tmp_pack_*` as large as what changed in
+    the Owner's `.git`, one more at each step. Another git's own unfinished pack is never touched."""
+    if how == "held open" and sys.platform != "win32":
+        pytest.skip("only Windows lets a program hold a file open so that nobody else may read it")
+    if how == "shut" and (sys.platform == "win32" or os.geteuid() == 0):
+        pytest.skip("a mode of 000 shuts nobody out on Windows or for root")
+    packs = kept / ".git" / "objects" / "pack"
+    packs.mkdir(parents=True, exist_ok=True)
+    (packs / "tmp_pack_theirs").write_bytes(b"another git's pack, still being written")
+    (kept / "many").mkdir()
+    for number in range(150):
+        (kept / "many" / f"f{number:03}.txt").write_text(f"file {number}", encoding="utf-8")
+    shut = kept / "many" / "f007.txt"
+    handle = None
+    if how == "held open":
+        import _winapi
+        handle = _winapi.CreateFile(str(shut), 0x80000000, 0, 0, 3, 0, 0)  # read, shared with nobody, open existing
+    else:
+        shut.chmod(0)
+    try:
+        history.keep_unsaved(str(kept), place)
+        wait_for_the_save(place)
+        done = history.keep_unsaved(str(kept), place)
+    finally:
+        if handle is not None:
+            _winapi.CloseHandle(handle)
+        else:
+            shut.chmod(0o644)
+
+    assert sorted(path.name for path in packs.iterdir() if path.name.startswith("tmp")) == ["tmp_pack_theirs"]
+    assert done.whole and done.unread == 1 and done.unread_names == ("many/f007.txt",)
+    assert hidden(kept, "many/f149.txt") == "file 149" and hidden(kept, "many/f007.txt") is None
+    assert not os.path.exists(os.path.join(place, "incoming"))
+    assert git(kept, "fsck", "--connectivity-only", "--no-dangling").strip() == ""
+
+
+def test_129_the_engine_ends_at_once_while_nested_saves_still_run(kept, place, tmp_path, monkeypatch):
+    """Review 144, finding 1: the nested saves' threads kept the engine from ending until they finished (44 s). A save
+    cut off that way is never called whole: the next step makes it again."""
+    inner = kept / "proj"
+    inner.mkdir()
+    git(inner, "init", "-q")
+    (inner / "x.txt").write_text("nested words", encoding="utf-8")
+    child = tmp_path / "child.py"
+    child.write_text(
+        "import os, sys, time\n"
+        f"sys.path[:0] = {sys.path!r}\n"
+        "from conftest import part\n"
+        "history = part('history')\n"
+        "history.UNSAVED_SECONDS = 8\n"
+        "real = history._run\n"
+        f"inner = os.path.normcase({str(inner.resolve())!r})\n"
+        "def slow(folder, *args, **more):\n"
+        "    if os.path.normcase(folder) == inner:\n"
+        "        print('NESTED', flush=True)\n"
+        "        time.sleep(20)\n"
+        "    return real(folder, *args, **more)\n"
+        "history._run = slow\n"
+        f"done = history.keep_unsaved({str(kept)!r}, {str(place)!r})\n"
+        "print('ANSWER', done.whole, flush=True)\n", encoding="utf-8")
+
+    started = subprocess.Popen([sys.executable, str(child)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    lines: list[str] = []
+    while not lines or not lines[-1].startswith("ANSWER"):
+        line = started.stdout.readline()
+        assert line, "the child ended without an answer"
+        lines.append(line.strip())
+    answered = time.monotonic()
+    try:
+        started.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        started.kill()
+        started.wait()
+    ended = time.monotonic()
+
+    assert lines[0] == "NESTED" and lines[-1] == "ANSWER False"
+    assert ended - answered < 2
+    assert history.unsaved_holds(str(inner), [("x.txt", str(inner / "x.txt"))]) == set()
+    monkeypatch.setattr(history, "_STALE", 1)  # the child's lock, left as by an engine that ended
+    time.sleep(1.5)
+    history.keep_unsaved(str(kept), place)
+    wait_for_the_save(place)
+    later = history.keep_unsaved(str(kept), place)
+    assert later.whole and "proj" in later.nested and hidden(inner, "x.txt") == "nested words"

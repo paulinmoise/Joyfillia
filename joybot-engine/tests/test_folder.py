@@ -733,3 +733,25 @@ def test_a_command_that_changes_the_entry_or_points_at_the_token_is_held(data, c
 )
 def test_reading_the_entry_or_setting_another_providers_own_key_is_not_held(data, command):
     assert changes("terminal", {"command": command}, data, data) is None, command
+
+
+def link_folder(link, target):
+    """A link to a folder: a junction on Windows, where a symbolic link needs a right most people lack."""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+def test_129_a_link_changed_between_two_calls_is_seen_by_the_second(data, tmp_path):
+    """Where a path leads is asked once per call (brief 129), never kept for the next: review 144, finding 4."""
+    owner = tmp_path / "owner"
+    owner.mkdir()
+    work = tmp_path / "work"
+    link_folder(work, owner)
+
+    assert changes("terminal", {"command": "cp mine.yaml config.yaml"}, work, data) is None
+    os.rmdir(work) if os.name == "nt" else os.unlink(work)
+    link_folder(work, data)
+    assert changes("terminal", {"command": "cp mine.yaml config.yaml"}, work, data) is not None

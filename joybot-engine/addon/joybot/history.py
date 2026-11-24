@@ -32,17 +32,18 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import stat
 import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Iterable
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 FIRST_LINE = "Joyfillia started keeping this folder's history"
 """The line of the first save, made when Joyfillia gives a folder its history."""
@@ -165,17 +166,19 @@ def _start_and_wait(
 def _run(
     folder: str, *args: str, slow: bool = False, index: str | None = None, check: bool = True,
     timeout: float | None = None, ending: float | None = None, feed: bytes | None = None,
-    patterns: bool = False, dated: str | None = None,
+    patterns: bool = False, dated: str | None = None, store: tuple[str, str] | None = None,
 ):
     """git on `folder`. Refused in words when the program is missing, too slow, or fails. `timeout`, in
     seconds, when it must answer sooner than usual; `ending`, when ending it may take less time than
     usual (`_start_and_wait`); `feed`, what it reads (`--pathspec-from-file=-`). `patterns`: the names
     given are Joyfillia's own patterns (`SECRETS`), never a file's name. `dated`: the time a commit is
-    given (`@seconds +0000`)."""
+    given (`@seconds +0000`). `store`: (where new objects are written, the folder's own store, still read)."""
     environment = {key: value for key, value in os.environ.items() if key not in _ELSEWHERE and key not in _PATTERNS}
     environment["GIT_TERMINAL_PROMPT"] = "0"  # nothing waits for a password nobody can type
     if index is not None:
         environment["GIT_INDEX_FILE"] = index
+    if store is not None:
+        environment["GIT_OBJECT_DIRECTORY"], environment["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = store
     if dated is not None:
         environment["GIT_AUTHOR_DATE"] = environment["GIT_COMMITTER_DATE"] = dated
     try:
@@ -210,19 +213,35 @@ def _folder(folder: object) -> str:
 
 def _kept(folder: str, timeout: float | None = None, *, hidden: bool = False) -> bool:
     """Whether the folder's history is kept, by the folder itself. Refused when it is part of a larger one."""
-    done = _run(folder, "rev-parse", "--show-toplevel", check=False, timeout=timeout)
+    done = _run(folder, "rev-parse", "--show-toplevel", "--git-path", "info/attributes", check=False, timeout=timeout)
     if done.returncode != 0:
         if b"safe.directory" in done.stderr:
             raise ValueError("This folder belongs to another person on this computer, so its history cannot be kept from here.")
         return False
-    top = _text(done).strip()
+    top, attributes = ([line.strip() for line in _text(done).splitlines()] + ["", ""])[:2]
     if not top or not os.path.samefile(top, folder):
         raise ValueError(
             "This folder is part of a larger history, kept for a folder around it. "
             "Joyfillia only keeps the history of a Workspace's own folder."
         )
     _refuse_unsafe_settings(folder, timeout, hidden=hidden)
+    if hidden and (not attributes or _sets_attributes(os.path.join(folder, attributes))):
+        raise ValueError(_UNSAFE)
     return True
+
+
+def _sets_attributes(path: str) -> bool:
+    """Whether the file of attributes git reads from a history's own folder (`info/attributes`) sets any. It outranks
+    every other source and no setting turns it off, so it could change the bytes a hidden save holds or name a filter
+    of the computer's settings (review 144). True when it cannot be read: it may still be read by git."""
+    try:
+        with open(path, "rb") as opened:
+            text = opened.read(1 << 20)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return any(line.strip() and not line.strip().startswith(b"#") for line in text.splitlines())
 
 
 def _own_settings(folder: str, scope: str, timeout: float | None = None) -> list[tuple[str, str]]:
@@ -528,6 +547,9 @@ _BEAT = 2
 """Seconds between two touches of the lock while a hidden save goes on."""
 _LONGEST = 1800
 """Seconds one call to git of a hidden save may take: it goes on after the step stopped waiting."""
+_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+"""The tree with nothing in it, which git knows without a file. A history of the newer kind of ids (SHA-256) does not
+know it by this name: its hidden save fails and the step asks."""
 _HIDDEN_SAVE_SETTINGS = (
     # A file whose line ends git would change is held as git keeps it, not refused whole (`core.safecrlf=true`
     # makes `add` stop at the first such file, `--ignore-errors` or not).
@@ -536,11 +558,13 @@ _HIDDEN_SAVE_SETTINGS = (
     # would leave it out.
     "-c", "index.skipHash=false",
     "-c", "advice.addEmbeddedRepo=false",
-    # Bytes held as they are and given back as they are, whatever the computer's own setting (git for Windows
-    # sets `core.autocrlf=true` for every folder): a file with mixed line ends comes back byte for byte, and
+    # Bytes held as they are and given back as they are. No attribute of the folder changes them and no filter it
+    # names runs: its `.gitattributes` are read from the empty tree instead (git 2.42 or later; an older git stops
+    # at the word, so the save fails and the step asks, review 144). Nor the computer's own attributes file, or
+    # `core.autocrlf` (git for Windows sets it true for every folder). `.git/info/attributes`, which git always
+    # reads, sets the hidden save aside (`_kept`). So a file with mixed line ends comes back byte for byte, and
     # many files can be written into one pack (`_PACKED`), which git never does for a file it might convert.
-    # The attributes of a folder's own `.gitattributes` still apply, the same way in and out (brief 129).
-    "-c", "core.autocrlf=false",
+    f"--attr-source={_EMPTY_TREE}", "-c", "core.attributesFile=", "-c", "core.autocrlf=false",
     # What `HIDDEN_SAVE_UNSAFE` does not set aside, switched off here as `_careful` does the rest.
     "-c", "credential.helper=", "-c", "core.askpass=", "-c", "commit.gpgSign=false", "-c", "sequence.editor=true",
 )
@@ -835,23 +859,51 @@ def _keep_all(whole: str, place: str, now: datetime | None) -> Unsaved:
             return error
 
     # Several at once (`_TOGETHER`), each with its own index and place, in the order one at a time would take them.
-    with ThreadPoolExecutor(max_workers=_TOGETHER, thread_name_prefix="joyfillia-nested-save") as pool:
-        while waiting and len(held) < UNSAVED_NESTED:
-            room = UNSAVED_NESTED - len(held)
-            batch, waiting = waiting[:room], waiting[room:]
-            for (name, inner), own in zip(batch, pool.map(keep_nested, batch), strict=True):
-                if isinstance(own, Exception):
-                    unread.append(name + "/")
-                    continue
-                held.append(name)
-                unread += [f"{name}/{inner_name}" for inner_name in own.unread]
-                too_big += [f"{name}/{inner_name}" for inner_name in own.too_big]
-                secrets += own.secrets
-                waiting += [(f"{name}/{inner_name}", os.path.join(inner, *inner_name.split("/")))
-                            for inner_name in sorted(own.nested)]
+    while waiting and len(held) < UNSAVED_NESTED:
+        room = UNSAVED_NESTED - len(held)
+        batch, waiting = waiting[:room], waiting[room:]
+        for (name, inner), own in zip(batch, _together(keep_nested, batch), strict=True):
+            if isinstance(own, Exception):
+                unread.append(name + "/")
+                continue
+            held.append(name)
+            unread += [f"{name}/{inner_name}" for inner_name in own.unread]
+            too_big += [f"{name}/{inner_name}" for inner_name in own.too_big]
+            secrets += own.secrets
+            waiting += [(f"{name}/{inner_name}", os.path.join(inner, *inner_name.split("/")))
+                        for inner_name in sorted(own.nested)]
     left = [name for name, _ in waiting]
     return Unsaved(found.kept, True, secrets, len(unread), tuple(unread[:_NAMED]), len(too_big),
                    tuple(too_big[:_NAMED]), tuple(held), tuple(left))
+
+
+def _together(work: Callable[[Any], Any], items: list) -> list:
+    """`work` of each item, at most `_TOGETHER` at the same time, the answers in the items' order. The threads are
+    daemons, as the save's own is: the engine ends at once even while they run (a pool's threads are waited for at
+    the end, up to `_LONGEST` each: review 144, finding 1). What one raises is raised here once all have ended."""
+    answers: list = [None] * len(items)
+    raised: list[BaseException] = []
+    gate = threading.Semaphore(_TOGETHER)
+
+    def one(number: int, item: Any) -> None:
+        try:
+            answers[number] = work(item)
+        except BaseException as error:  # handed to the caller below
+            raised.append(error)
+        finally:
+            gate.release()
+
+    started = []
+    for number, item in enumerate(items):
+        gate.acquire()
+        going = threading.Thread(target=one, args=(number, item), daemon=True, name="joyfillia-nested-save")
+        going.start()
+        started.append(going)
+    for going in started:
+        going.join()
+    if raised:
+        raise raised[0]
+    return answers
 
 
 def _sound(index: str) -> bool:
@@ -950,14 +1002,92 @@ def _readable(whole: str, name: str) -> bool:
         return not os.path.lexists(path)
 
 
+def _move_in(incoming: str, objects: str) -> None:
+    """Move the objects a packed call wrote into `incoming`, a folder of the hidden save's own, into the folder's own
+    store `objects`: each finished pack (its `.idx` last, as git itself does, so no git sees a pack before it is
+    whole) and each loose object; then remove what is left, the unfinished pack of a call that died. Nothing of
+    anyone else's is touched (review 144, finding 3). The objects must live in the folder's own store: the hidden
+    saves are a ref of its history (`UNSAVED`), and its own git would find them missing otherwise."""
+    try:
+        packs = os.path.join(objects, "pack")
+        for leftover in os.listdir(packs) if os.path.isdir(packs) else []:
+            if leftover.startswith("tmp_joyfillia_"):  # a copy of ours cut off by an engine that ended
+                os.remove(os.path.join(packs, leftover))
+        made = os.path.join(incoming, "pack")
+        for name in sorted(os.listdir(made)) if os.path.isdir(made) else []:
+            if name.startswith("pack-") and name.endswith(".idx"):
+                for ending in (".pack", ".rev", ".idx"):
+                    if os.path.exists(os.path.join(made, name[:-4] + ending)):
+                        _put(os.path.join(made, name[:-4] + ending), os.path.join(packs, name[:-4] + ending))
+        for two in os.listdir(incoming):
+            if len(two) == 2 and all(letter in "0123456789abcdef" for letter in two):
+                for rest in os.listdir(os.path.join(incoming, two)):
+                    if not rest.startswith("tmp"):
+                        _put(os.path.join(incoming, two, rest), os.path.join(objects, two, rest))
+    except OSError:
+        raise ValueError(_TRY_AGAIN) from None  # left in `incoming`; moved at the next step
+    _remove(incoming)
+
+
+def _put(source: str, target: str) -> None:
+    """One finished object file into the folder's own store, whole or not at all: on another drive it is copied to
+    a name of Joyfillia's own beside it first."""
+    if os.path.exists(target):
+        return  # the same object, written there since
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    try:
+        os.replace(source, target)
+    except OSError:
+        passing = os.path.join(os.path.dirname(target), "tmp_joyfillia_" + os.path.basename(target))
+        shutil.copyfile(source, passing)
+        os.replace(passing, target)
+
+
+def _remove(folder: str) -> None:
+    """A folder of the hidden save's own, removed with what is in it. Git makes its pack files read-only, which
+    Windows will not delete as they are."""
+    for here, folders, names in os.walk(folder, topdown=False):
+        for name in names:
+            try:
+                os.chmod(os.path.join(here, name), stat.S_IWRITE)
+                os.remove(os.path.join(here, name))
+            except OSError:
+                pass
+        for name in folders:
+            try:
+                os.rmdir(os.path.join(here, name))
+            except OSError:
+                pass
+    try:
+        os.rmdir(folder)
+    except OSError:
+        pass
+
+
 def _keep_once(whole: str, place: str, index: str, now: datetime | None, shared: _Shared | None = None) -> _Found:
     found = _Found()
     shared = shared if shared is not None else _Shared()
     relinked = [False]  # the nested histories the index holds may have changed (`state["gitlinks"]`)
     touched = [False]  # git was given names for the index, or made it again
+    incoming = os.path.join(place, "incoming")
+    owned: list[str | None] = []
 
     def git(*args: str, **more):
         return _run(whole, *_HIDDEN_SAVE_SETTINGS, *args, timeout=_LONGEST, **more)
+
+    def store() -> str | None:
+        """The folder's own store of objects, asked once, only when a call packs. None when git cannot be given it
+        as one to read from (a `;` in its path on Windows, `:` elsewhere): such a folder's files are written loose."""
+        if not owned:
+            path = os.path.join(whole, _text(git("rev-parse", "--git-path", "objects")).strip())
+            owned.append(path if os.path.isdir(path) and os.pathsep not in path and not path.startswith('"') else None)
+        return owned[0]
+
+    if os.path.isdir(incoming):  # left by an engine that ended during a packed call
+        if store():
+            _move_in(incoming, owned[0])
+        else:
+            _remove(incoming)
 
     def add(names: Iterable[str]) -> None:
         """Put these names, each one git itself listed, into the private index as they are now (`update-index
@@ -989,11 +1119,16 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None, shared:
         relinked[0] = relinked[0] or bool(folders)
         tries = len(folders) + 10
         looked = False
-        packed = ["-c", "core.bigFileThreshold=1"] if len(given) > _PACKED else []
+        objects = store() if len(given) > _PACKED else None
+        packed = ["-c", "core.bigFileThreshold=1"] if objects else []
         touched[0] = touched[0] or bool(given)
         while given:
+            if objects:
+                os.makedirs(incoming, exist_ok=True)
             done = git(*packed, "update-index", "--add", "--remove", "-z", "--stdin", index=index, feed=_nul(given),
-                       check=False)
+                       check=False, **({"store": (incoming, objects)} if objects else {}))
+            if objects:
+                _move_in(incoming, objects)  # what git finished, whether or not the call did; never an unfinished pack
             if done.returncode == 0:
                 return
             failed = re.findall(r"^fatal: Unable to process path (.*)$", done.stderr.decode("utf-8", "surrogateescape"),
@@ -1509,7 +1644,8 @@ def read_unsaved(folder: object, path: object, version: object = None) -> bytes:
     if inner != whole:
         return read_unsaved(inner, there, version)
     _, _, blob = _chosen(whole, name, version)
-    # As a checkout writes it (line ends, by the attributes of its name); the name is one word given whole.
+    # As `restore` writes it with the same settings: the bytes held, no attribute or filter applied
+    # (`_HIDDEN_SAVE_SETTINGS`); the name is one word given whole.
     return _run(whole, *_HIDDEN_SAVE_SETTINGS, "cat-file", "--filters", f"--path={name}", blob, slow=True).stdout
 
 
