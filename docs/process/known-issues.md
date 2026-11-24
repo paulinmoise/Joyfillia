@@ -506,3 +506,36 @@ What costs time when building, each with how to spot it early. This page is the 
 ## Words on the Loops page that are not on the drawing JF-21 (24 November, brief 185)
 
 - failed, stopped, over its Budget, "<Loop> · N more", No Loops yet., Reading the Loops…, the two lines for an engine that does not answer, That didn't work. Try again., What should be done each time, Agent, Making…, the labels of the two week buttons, a week's heading across two months. For the Owner. Not built because the drawing has no place for them: Run now, Remove, a Session to tell, "Apps work on a key only" (a Loop cannot choose the plan).
+
+## On the night the clocks change, a Loop's sentence and its runs differ (25 November, brief 185)
+
+- When the clocks go back the engine runs a minute step (`*/N`) once in the hour that happens twice: one gap of 60+N minutes. An hour step is an hour short or long across either change night. The row still says "Every N minutes"; the week's cards come from the engine's times and show the true runs. The engine's own behaviour; the ruling is in the ledger (25 November 2026). The tests leave that night out by name (`CLOCK_CHANGE_NIGHTS` in `test_loop_week.py`). Revisit if the engine changes how it reads a schedule.
+
+## What the fourth real-app round left (25 November, brief 190)
+
+- Three first-set plugins dead on load, keys that never reach a plugin, a doubled comment message, a false "Reaches nothing outside its box": brief 195.
+- **A first-set plugin that was removed cannot be put back from any screen.** For the Owner: a drawing (where "put back" lives). Until then only the add-on's own install code does it.
+- **The save window shows `x.bat` for a file saved as `x.bat.txt`** when the computer hides file endings. The file is safe; the name shown is the system's. Not ours to change; revisit if the save window can show the full name.
+- **Not run, three rounds in a row: the Boss's strip and the clash card.** It needs a team on a key and a staged clash: a job of its own, with the Owner's yes to the cost of the turns. Not run in round 4 either: sync cards (a signed-in account), a review that arrives (a real code-hosting site), a file dropped or pasted into a plugin.
+- Free's limit of 5 Sessions stopped the round from opening a new one in "Zz check": the check workspace holds old Sessions. Close them before the next round.
+
+## The cloud package's stop: what stays open after review 188, round 3 (25 November, brief 187)
+
+Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that wires it:
+
+- **A stopped caller stays stopped for good.** After 3 finds the Owner is told to "let it go on from the Vault's page"; that press is not built and `go_on` refuses every call. Needs a drawing (the Vault's page: what was found and "Let it go on"). For the Owner.
+- **A hard kill leaves the package being built in the Vault's folder** (`packing/<id>/`), with the hit file whole, and the find is not counted. Fix: sweep `packing/*` older than an hour at the start of each build; write nothing of a file that hit.
+- `go_on` accepts a press made with `object.__new__` (inside the process only); the count can be rewritten by whoever can write the data folder (the same trust as the Vault's own files; the place of each find moves into the store once brief 183 is on `main`); a new caller name needs its first row, or its first ask is stopped.
+- For Windows: whether the moved package keeps the Vault folder's label.
+
+## Stage 4 is blocked by its closing security review (25 November, brief 191)
+
+- On `main` until briefs 196 and 197 land: from a standing conversation an Agent that is no Member can write another Workspace's note or skill (the guard around notes exists only inside a Workspace); the card "A note was changed in the folder" shows 4 lines and keeps all; the Library records a skill's hash read from the disk after it lands. Seven more in the review's Report (`origin/room/191-security-review-of-stage-4-reviewer-zkvn`).
+- The nightly tidy-up is not on `main`: nothing calls `tidy.run`. A scheduled job, so it needs the Owner's yes; 197 gives it limits first.
+
+## What stage 6's closing security review left (25 November, brief 192)
+
+- Being closed by brief 198: a plugin with no file reach opens the system's Save, Open and folder windows after one press; `window.print()` with no press; `plugin_check` usable by a read-only Agent, a Task or a Loop with no card (with the WebRTC name-lookup leak, a way to send out what was read); "Copy to change it" can be made to write outside the Workspace.
+- **A folder input gives a plugin's page every file of the folder the Owner picks,** not one file. The entry above on the page's own file input said "a file". 198 tries a wall for the folder pick alone.
+- **The first set is never updated:** a fix to one of its plugins never reaches a computer that already has it. Needs a design (how the nine are updated, and what the Owner sees). For the Owner.
+- For Windows and the real app: the hostile fixture under the real sandbox (the cloud has none); the review's list of six, on `origin/room/192-security-review-of-stage-6-reviewer-mmfi`.
