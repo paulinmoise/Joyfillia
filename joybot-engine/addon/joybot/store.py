@@ -689,6 +689,76 @@ _SCHEMA = (
         "DROP TABLE plugins",
         "ALTER TABLE plugins_from_anywhere RENAME TO plugins",
     ),
+    # Stage 5, phase 2 (brief 153): the Vault (vault.py). Names, kinds and hosts only: a value is never in the
+    # store, it is in a file of its own in the Vault's folder. Which names each Workspace may use, and the
+    # first-use yeses (an Agent signs in with a saved login without asking, until the Owner takes it back).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS vault_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            command_name TEXT NOT NULL UNIQUE,
+            kind TEXT NOT NULL CHECK (kind IN ('key', 'password', 'login')),
+            host TEXT,
+            file TEXT NOT NULL UNIQUE,
+            added_at TEXT NOT NULL,
+            changed_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS vault_chosen (
+            entry_id INTEGER NOT NULL,
+            workspace_id INTEGER NOT NULL,
+            PRIMARY KEY (entry_id, workspace_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS vault_yes (
+            entry_id INTEGER NOT NULL,
+            agent_id TEXT NOT NULL,
+            given_at TEXT NOT NULL,
+            PRIMARY KEY (entry_id, agent_id)
+        )
+        """,
+    ),
+    # Stage 7, phase 14b (brief 150): a plugin may come from the Owner's other computer or be shared with him
+    # (`plugin_shelf.CAME_FROM`). The table is made again with the wider list and every row copied as it is.
+    (
+        """
+        CREATE TABLE plugins_synced_too (
+            id TEXT PRIMARY KEY,
+            version TEXT NOT NULL,
+            maker TEXT NOT NULL,
+            came_from TEXT NOT NULL CHECK (came_from IN ('first_set', 'workspace', 'link', 'store', 'sync', 'shared')),
+            source TEXT NOT NULL,
+            workspace_id INTEGER,
+            commit_id TEXT NOT NULL DEFAULT '',
+            manifest TEXT NOT NULL,
+            installed_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        "INSERT INTO plugins_synced_too (id, version, maker, came_from, source, workspace_id, commit_id, manifest,"
+        " installed_at, updated_at) SELECT id, version, maker, came_from, source, workspace_id, commit_id, manifest,"
+        " installed_at, updated_at FROM plugins",
+        "DROP TABLE plugins",
+        "ALTER TABLE plugins_synced_too RENAME TO plugins",
+    ),
+    # Stage 7, phase 6b (brief 149): light mode's places, one per turn at work, shared by every Agent's
+    # program (`light.py`). The process id and its start time tell a turn whose program is gone.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS light_places (
+            session_id TEXT PRIMARY KEY,
+            agent TEXT NOT NULL,
+            chief INTEGER NOT NULL,
+            pid INTEGER NOT NULL,
+            born REAL NOT NULL,
+            seen REAL NOT NULL,
+            taken REAL NOT NULL
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (

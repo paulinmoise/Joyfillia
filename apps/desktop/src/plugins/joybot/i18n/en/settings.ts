@@ -118,5 +118,20 @@ export const settings = {
     leaveOut: 'Leave the log lines out',
     failed: "The report couldn't be made. Try again.",
     notCopied: "It couldn't be put on the clipboard. Try again."
+  },
+  /** Light mode (stage 7, phase 6b). The add-on decides; these are its words on screen. */
+  light: {
+    title: 'Light mode',
+    switch: 'Light mode',
+    note: "For a computer with 8 GB of memory: the Chief of Staff and one more Agent work at once. A third Agent's turn does not start; send it again when another has finished.",
+    byMemoryOn: 'On by itself: this computer has 8 GB of memory or less.',
+    byMemoryOff: 'Off by itself: this computer has more than 8 GB of memory.',
+    giveBack: "Let this computer's memory decide",
+    reading: 'Reading…',
+    unknown: 'Light mode cannot be read right now.',
+    failed: "Light mode didn't switch. Try again.",
+    /** The one-time card on Home. */
+    card: "This computer has 8 GB of memory. Light mode is on, so it stays quick: a third Agent's turn does not start; send it again when another has finished.",
+    cardClose: 'OK'
   }
 } as const
