@@ -30,6 +30,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from . import in_time
 from .access import CHIEF_OF_STAFF
 
 STALE_S = 15 * 60
@@ -39,7 +40,7 @@ LONGEST_S = 60 * 60
 hour keeps running but is no longer counted, so a turn that never ends cannot shut the others out."""
 RENEW_S = 60
 """A held place is renewed at most once a minute, so a model call seldom writes."""
-LIMIT_S = 2.0
+LIMIT_S = in_time.LIMIT_S
 """All light mode may spend in one before-turn hook: half to look before the other rules, half to take."""
 _STEP_S = LIMIT_S / 2
 

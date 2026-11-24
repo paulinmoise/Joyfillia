@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 STORE_FILE = "brain.db"
 PROBLEMS_FILE = "problems.jsonl"
@@ -784,6 +784,10 @@ _COLUMNS = (
 )
 
 
+class StoreMissing(FileNotFoundError):
+    """The store's file is not there, and the caller asked that it not be made (`BrainStore(create=False)`)."""
+
+
 def _is_busy(error: sqlite3.OperationalError) -> bool:
     message = str(error).lower()
     return "locked" in message or "busy" in message
@@ -884,21 +888,32 @@ class BrainStore:
         attempts: int = 5,
         wait_s: float = 0.2,
         busy_ms: int = 5000,
+        create: bool = True,
+        write_attempts: int = _WRITE_ATTEMPTS,
     ) -> None:
+        """`create=False`: a store that is not there raises `StoreMissing` and nothing is made (the guard's
+        hooks: a store that went missing is not one with no Budget, brief 183)."""
         self._folder = Path(folder)
         self._now = now
         self._lock = threading.RLock()
-        self._folder.mkdir(parents=True, exist_ok=True)
-        self._db = self._open(attempts, wait_s, busy_ms)
+        self._write_attempts = max(1, write_attempts)
+        if create:
+            self._folder.mkdir(parents=True, exist_ok=True)
+        elif not (self._folder / STORE_FILE).is_file():
+            raise StoreMissing(str(self._folder / STORE_FILE))
+        self._db = self._open(attempts, wait_s, busy_ms, create)
 
     # ── opening ──────────────────────────────────────────────────────────────
 
-    def _open(self, attempts: int, wait_s: float, busy_ms: int) -> sqlite3.Connection:
+    def _open(self, attempts: int, wait_s: float, busy_ms: int, create: bool = True) -> sqlite3.Connection:
         # Two programs opening a brand-new file at the same moment: one of them is told
         # the file is locked straight away, whatever the busy timeout. Trying again works.
+        target: Any = self._folder / STORE_FILE
+        if not create:
+            target = (self._folder / STORE_FILE).resolve().as_uri() + "?mode=rw"  # never makes the file
         for attempt in range(1, attempts + 1):
             db = sqlite3.connect(
-                self._folder / STORE_FILE, timeout=busy_ms / 1000, isolation_level=None, check_same_thread=False
+                target, timeout=busy_ms / 1000, isolation_level=None, check_same_thread=False, uri=not create
             )
             try:
                 db.execute(f"PRAGMA busy_timeout = {int(busy_ms)}")
@@ -955,13 +970,13 @@ class BrainStore:
     def write(self, work: Callable[[sqlite3.Connection], object]):
         """Run `work` as one transaction. Nothing of it is kept unless all of it is."""
         with self._lock:
-            for attempt in range(1, _WRITE_ATTEMPTS + 1):
+            for attempt in range(1, self._write_attempts + 1):
                 try:
                     self._db.execute("BEGIN IMMEDIATE")
                 except sqlite3.OperationalError as error:
                     # With several programs writing, SQLite now and then says "locked" at once
                     # instead of waiting out the busy timeout. Nothing has started, so ask again.
-                    if not _is_busy(error) or attempt == _WRITE_ATTEMPTS:
+                    if not _is_busy(error) or attempt == self._write_attempts:
                         raise
                     time.sleep(_WRITE_WAIT_S * attempt)
                     continue
