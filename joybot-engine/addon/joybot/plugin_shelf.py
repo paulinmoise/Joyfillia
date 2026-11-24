@@ -1288,7 +1288,7 @@ class Shelf:
         # Review 192, finding 4: the add-on runs above the Agent's level, so nothing is written through the Workspace's
         # folder but one move. The copy is made and changed in the shelf's own folder, where no Agent swaps anything,
         # moved in, and then looked at: not the very folder it made, at the place it meant, and it is taken out.
-        made = self._plugins / f".copy-{uuid.uuid4().hex}"  # a dot: never an id, never served
+        made = self._plugins / f".{uuid.uuid4().hex}"  # a dot: never an id, never served
         try:
             shutil.copytree(
                 self._plugins / installed.manifest.id / installed.manifest.version,
