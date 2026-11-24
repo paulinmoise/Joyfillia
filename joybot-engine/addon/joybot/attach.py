@@ -212,7 +212,7 @@ def vault_source_enabled(settings: object) -> bool:
 def vault_start_on(home: Path) -> bool:
     """Whether that Agent's keys are read from the Vault: its settings switch the piece's source on. Raises when its
     settings cannot be read: the caller cannot tell, and says so (`vault_keys`)."""
-    return vault_source_enabled(read_settings(Path(home)))
+    return vault_source_enabled(read_settings(Path(home), strict=True))
 
 
 def write_agent_settings(home: Path) -> bool:
@@ -552,8 +552,15 @@ def write_library_trust(root: Path, folders_by_agent: dict[str, list[str]]) -> T
     return report
 
 
-def read_settings(home: Path) -> dict:
-    """That folder's settings as they are written, through Hermes's own reader."""
+class SettingsNotAMapping(ValueError):
+    """A settings file that is read, but holds a list, one word or a number: the engine reads it as empty."""
+
+
+def read_settings(home: Path, *, strict: bool = False) -> dict:
+    """That folder's settings as they are written, through Hermes's own reader. Its reader hands back an empty
+    mapping for a file that holds no mapping; with `strict`, such a file raises `SettingsNotAMapping` instead, for a
+    reader that must tell it from an empty file (the Vault's switch, brief 179). The engine's writer already refuses
+    such a file (`require_readable_config_before_write`)."""
     found: list[dict] = []
 
     def look(settings: dict) -> bool:
@@ -561,7 +568,27 @@ def read_settings(home: Path) -> dict:
         return False  # nothing is written
 
     _edit_settings(home, look)
-    return found[0] if found else {}
+    settings = found[0] if found else {}
+    if strict and not settings:
+        _refuse_no_mapping(Path(home))
+    return settings
+
+
+def _refuse_no_mapping(home: Path) -> None:
+    from hermes_cli.config import get_config_path
+    from hermes_cli.config_backend import read_config_doc
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
+    token = set_hermes_home_override(str(home))
+    try:
+        try:
+            root = read_config_doc(get_config_path())  # the engine's own reader, the one under its raw read
+        except FileNotFoundError:
+            return
+    finally:
+        reset_hermes_home_override(token)
+    if root is not None and not isinstance(root, dict):
+        raise SettingsNotAMapping(type(root).__name__)
 
 
 def edit_settings(home: Path, edit: Callable[[dict], bool]) -> bool:

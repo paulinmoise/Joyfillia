@@ -135,7 +135,7 @@ def _host(address: object) -> str:
         return ""
     address = address.strip()
     try:
-        return (urlsplit(address if "://" in address else f"//{address}").hostname or "").lower()
+        return urlsplit(address if "://" in address else f"//{address}").hostname or ""  # always in small letters
     except ValueError:
         return ""  # an address that cannot be read tells nothing
 
@@ -172,21 +172,28 @@ def _keys_of(section: dict, name: object, address: object) -> set[str] | None:
 
 def settings_keys(home: Path) -> set[str] | None:
     """The model keys an api_key in that Agent's settings stands for, which the engine ranks above the Vault: under
-    `model`, `auxiliary.*`, `custom_providers` or `providers.<id>`, the places the engine's own clean-up reads. None
+    `model`, `auxiliary.*`, `custom_providers` or `providers.<id>` (the places the engine's own clean-up reads),
+    `delegation`, `fallback_model` or `fallback_providers`. Settings that are no mapping raise, like unreadable ones. None
     when an api_key's provider cannot be told: it may stand for any of them. Raises when the settings cannot be read.
     Read only; no value is kept."""
-    settings = read_settings(Path(home))
+    settings = read_settings(Path(home), strict=True)
 
     def entries(value: object) -> list[tuple[object, object]]:
         return list(value.items()) if isinstance(value, dict) else [
             (one.get("name") if isinstance(one, dict) else None, one) for one in value] if isinstance(value, list) else []
+
+    def one_or_many(value: object) -> list:
+        return [value] if isinstance(value, dict) else list(value) if isinstance(value, list) else []
 
     # (name, section, the fields that hold a key, the field that holds its address). In the keyed `providers`,
     # `api` is the address, not a key (the engine's clean-up); elsewhere it is an older name for api_key.
     places = [(None, settings.get("model"), ("api_key", "api"), "base_url"),
               *((None, one, ("api_key", "api"), "base_url") for _name, one in entries(settings.get("auxiliary"))),
               *((name, one, ("api_key", "api"), "base_url") for name, one in entries(settings.get("custom_providers"))),
-              *((name, one, ("api_key",), "api") for name, one in entries(settings.get("providers")))]
+              *((name, one, ("api_key",), "api") for name, one in entries(settings.get("providers"))),
+              # One section or a list of them; their provider may be empty (delegation: the parent's).
+              *((None, one, ("api_key",), "base_url") for place in ("delegation", "fallback_model", "fallback_providers")
+                for one in one_or_many(settings.get(place)))]
     found: set[str] = set()
     for name, section, fields, address in places:
         if not isinstance(section, dict) or not any(

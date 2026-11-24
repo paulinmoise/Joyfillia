@@ -1424,3 +1424,102 @@ def test_the_engines_id_for_openai_is_matched_too(data, second, refreshed):
         store.close()
     assert steps[("agent2", "OPENAI_API_KEY")].why == vault_keys.IN_SETTINGS.format(name="OpenAI key")
     assert steps[("agent2", "OPENROUTER_API_KEY")].moved is True
+
+
+# ── brief 179, send back 1 (review 165, round 4) ─────────────────────────────────────────
+
+
+@pytest.mark.parametrize("text", ["- model\n- provider\n", "openrouter\n", "42\n"])
+def test_settings_that_are_no_mapping_hold_the_turn_as_settings_that_cannot_be_read(data, second, refreshed, text):
+    moved_both(data)
+    add_line(data, "OPENROUTER_API_KEY", LEFTOVER)  # another key: the engine would start on it
+    (data / "config.yaml").write_text(text, encoding="utf-8")
+    assert api._part("attach").read_settings(data) == {}  # the fault: the engine's reader sees an empty file
+    assert vault_keys.before_turn(data) == vault_keys.TURN_SETTINGS_UNREAD
+    assert vault_keys.after_tool(data) is None
+    with pytest.raises(vault_part.VaultRefused):
+        vault_keys.kept_key(data, ("OPENROUTER_API_KEY",))
+    assert f"OPENROUTER_API_KEY={LEFTOVER}" in env_of(data)
+
+
+@pytest.mark.parametrize("text", ["- model\n", "openrouter\n", "42\n"])
+def test_move_keeps_the_keys_of_an_agent_whose_settings_are_no_mapping_and_says_why(data, second, refreshed, text):
+    (data / "config.yaml").write_text(text, encoding="utf-8")
+    store, keys = keys_of(data)
+    try:
+        steps = {(step.agent, step.key): step for step in keys.move()}
+    finally:
+        store.close()
+    assert {steps[("default", key)].why for key in COMPANY} == {vault_keys.MOVE_SETTINGS_UNREAD}
+    assert env_of(data).count("_API_KEY=") == len(COMPANY)
+
+
+@pytest.mark.parametrize("text", ["", "{}\n", "# only a note\n"])
+def test_an_empty_settings_file_is_still_read_as_empty(data, text):
+    (data / "config.yaml").write_text(text, encoding="utf-8")
+    assert api._part("attach").read_settings(data, strict=True) == {}
+
+
+def test_a_sweep_that_fails_for_another_reason_holds_the_turn(data, second, refreshed, monkeypatch):
+    moved_both(data)
+    add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
+
+    def fails(self, homes, **kw):
+        raise RuntimeError("made-up failure")
+
+    monkeypatch.setattr(vault_keys.Keys, "leftovers", fails)
+    assert vault_keys.before_turn(data) == vault_keys.TURN_NO_KEY  # never "go"
+    assert f"ANTHROPIC_API_KEY={COMPANY['ANTHROPIC_API_KEY']}" in env_of(data)
+
+
+def test_where_no_vault_folder_exists_the_turn_goes_whatever_the_settings(data, second, refreshed, monkeypatch):
+    (data / "config.yaml").write_text(BROKEN_SETTINGS, encoding="utf-8")  # nothing moved: the old file is the place
+
+    def opened(*_args, **_kw):
+        raise AssertionError("the store was opened")
+
+    monkeypatch.setattr(vault_keys, "BrainStore", opened)
+    assert not (data / "joybot" / "vault").exists()
+    assert vault_keys.before_turn(data) is None
+    assert vault_keys.after_tool(data) is None
+
+
+@pytest.mark.parametrize(("settings", "stays"), [
+    ("model:\n  provider: openrouter\n  api: made-up-in-settings\n", {"OPENROUTER_API_KEY"}),  # the older word
+    ("auxiliary:\n  vision:\n    provider: anthropic\n    api: made-up-in-settings\n", {"ANTHROPIC_API_KEY"}),
+    ("providers:\n  openrouter:\n    api: https://openrouter.ai/api/v1\n", set()),  # there `api` is the address
+    ("providers:\n  mine:\n    api: https://OPENROUTER.AI/api/v1\n    api_key: made-up-in-settings\n",
+     {"OPENROUTER_API_KEY"}),
+])
+def test_the_older_word_api_is_a_key_except_in_the_keyed_providers_where_it_is_the_address(data, second, refreshed,
+                                                                                           settings, stays):
+    (data / "config.yaml").write_text(settings, encoding="utf-8")
+    store, keys = keys_of(data)
+    try:
+        steps = {step.key: step for step in keys.move() if step.agent == "default"}
+    finally:
+        store.close()
+    assert {key for key, step in steps.items() if not step.moved} == stays
+
+
+@pytest.mark.parametrize(("settings", "stays"), [
+    ("delegation:\n  provider: openrouter\n  model: made-up/model\n  api_key: made-up-in-settings\n",
+     {"OPENROUTER_API_KEY"}),
+    ("delegation:\n  provider: ''\n  base_url: https://api.anthropic.com\n  api_key: made-up-in-settings\n",
+     {"ANTHROPIC_API_KEY"}),
+    ("fallback_model:\n  provider: OpenRouter\n  model: made-up/model\n  api_key: made-up-in-settings\n",
+     {"OPENROUTER_API_KEY"}),
+    ("fallback_model:\n- provider: gemini\n  model: made-up\n  api_key: made-up-in-settings\n", {"GOOGLE_API_KEY"}),
+    ("fallback_providers:\n- provider: anthropic\n  model: made-up\n  api_key: made-up-in-settings\n",
+     {"ANTHROPIC_API_KEY"}),
+    ("delegation:\n  provider: ''\n  api_key: made-up-in-settings\n", set(MODEL_KEYS)),  # cannot tell
+    ("delegation:\n  provider: ''\n  model: ''\n  api_key: ''\n", set()),  # the engine's default: no key
+])
+def test_delegation_and_the_fallbacks_are_looked_at_too(data, second, refreshed, settings, stays):
+    (data / "config.yaml").write_text(settings, encoding="utf-8")
+    store, keys = keys_of(data)
+    try:
+        steps = {step.key: step for step in keys.move() if step.agent == "default"}
+    finally:
+        store.close()
+    assert {key for key, step in steps.items() if not step.moved} == stays
