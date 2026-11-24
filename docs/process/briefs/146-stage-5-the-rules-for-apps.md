@@ -85,7 +85,25 @@ Not mine: the connector written into the engine's settings (10b), the result hoo
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Done.** Branch `room/146-the-rules-for-apps`, code at `2e5952bbec` (rules `d1015f2b24`, doors `9a6113f9ea`, merge of `origin/main` `73beae3b83`). Base `room/129-…` merged at its head `682dcb2645` (nothing new). Built as the plan says, with the Approach above. Owner module `apps.py`; guard one entry (`RULES`, after `actions.check`); `outside.py`'s connector branch asks `apps.sends`, and `_WRITING` is gone; store migration `apps` (after main's brief-131 step); `dashboard/apps_api.py` with one line in `plugin_api.py`; `VERSION` 90.
+**Today's problem:** solved for the add-on. Every connector call is judged by its app's rules. **The next change:** easier. Later phases use this interface and not the insides:
+- `apps.Apps(store)`: `add(kind, name, address=, agents=)` gives `App.entry` (`joybot_<kind>_<id>`, the name 10a/10b write into the engine), `save(entry, name/level/ask_changes/agents/actions)`, `remove`, `set_paused`/`paused_in` (11a), `calls` ("What was done").
+- `apps.checked_address(url)` for 10b and 11b. `apps.wrap(tool_name, result)` returns the framed text, or None for a non-connector tool (phase 8's one hook calls it). `apps.app_of`, `reads`, `spends`, `engine_tool`, `MAIL`, `LEVELS`.
+- Doors: `GET/POST /apps`, `PUT/DELETE /apps/{entry}`, `PUT /apps/{entry}/paused`, `GET /apps/{entry}/calls`. Each sits behind `_from_the_app`.
+**Check** (`pytest test_apps.py test_apps_guard.py test_apps_api.py test_guard.py test_outside.py`): `305 passed, 6 skipped in 4.80s`. Every line of the plan's check is a test. Each refusal was taken out of `apps.py` one at a time (28 changes: manage tools, store unread, removed app, Agent, pause, address at the call, off, re-marked, Read only, no spending, nobody watching, saved and current "reads", mark, verb, switch, spending card, spend words, price, private address, https, user part, app by registry, wrap escape, record, other connectors ask). Each one made a test fail; one change did nothing and is not counted. Two were missed at first (store unread; saved vs current "reads"), so tests were added for them.
+**Engine untouched:** `git diff --stat v0.23.1 -- agent gateway … ":(top,glob)*.py"` printed nothing. **Ruff:** `All checks passed!`
+**Whole add-on suite**, Linux: mine `15 failed, 6083 passed, 126 skipped`; base + `origin/main` without my work, same place: `18 failed, 5969 passed, 120 skipped`. All the failures are junction, long-path, link, git-push and team-merge tests. Four `test_team_api` names failed only in my run: `test_only_the_files_the_clash_named_are_kept_from_the_folder[…]` fails a different set of parameters each run (on base too), and `test_only_a_workers_own_copy_still_there_is_kept_into` failed 3 of 3 times on the base tree. None of these failures come from this work.
+**Not done:**
+- Windows only: `test_apps_api.py::test_a_caller_below_medium_gets_403_from_each_apps_door[list|add|save|remove|pause|calls]` (skipped here). The cross-platform test that every door has `_from_the_app` passes.
+- No TypeScript part in this phase.
+- The orchestrator still has to write the known-issues line on redirects.
+**Surprising / remainders:**
+- A name that resolves well at the guard's check can resolve privately a moment later, at the engine's connect. That is the same remainder as the redirect, and also for known issues.
+- `apps.sends` calls the guard's `_books`, `_agent` and `_nobody_watching` at call time. This keeps `classify` and the rule check on one data folder and one meaning of "nobody watching", and keeps the guard's fallback holding app changes.
+- The design's "posting in public always asks" cannot be told without trusting words. Here every change asks unless the Owner takes "asks" off that action.
+- "Read and write" vs "Everything": a reading of mine (Approach 1). Only "Everything" may spend.
+- A list saved before an app's tools change: a re-marked or new tool is off until the Owner saves again.
+- Skills `tdd`, `verification-before-completion` and `security-and-hardening` were not installed here. I followed them by hand: test first, and seen failing first.
 
 ## Verification
 
