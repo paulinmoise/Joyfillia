@@ -45,6 +45,11 @@ LAUNCHER_TYPED = ("This command starts Joyfillia's own launcher, which only Joyf
 ASK_THE_OWNER = ("Joyfillia's own folder belongs to the Owner, and no Agent's program may change it. If you need more "
                  "Budget, stop and ask the Owner, who raises it in Settings, under Budgets.")
 
+DATA_FOLDER_SHUTTING = ("Joyfillia is shutting its own folder to programs at the safe level, so this command was not "
+                        "run yet. That is done once and can take a while: try the command again in a few minutes.")
+DATA_FOLDER_OPEN = ("This command was not run: programs at the safe level could still read Joyfillia's own folder, where "
+                    "the keys are, and Joyfillia could not shut it. Tell the Owner: restarting Joyfillia tries again.")
+
 _MARKER = "joyfillia-copy.txt"
 _GIT_FOLDERS = ("bin", "cmd", "etc", "mingw64", "usr")
 _REFUSED = ("permission denied", "access is denied", "unauthorizedaccess", "errno 13", "winerror 5", "error 5")
@@ -318,6 +323,269 @@ MEDIUM = 0x2000
 """Windows' Medium integrity level: the Owner's own programs, the app among them. An Agent's command is Low."""
 
 
+# ── reads of the data folder (after the real-app round of 24 November, and review 118) ───────────
+#
+# Windows lets a Low program read whatever its user may read: the label every file has by default stops
+# writes only. A Medium label with "no read up" as well stops reads, and what is made below it later
+# inherits it. `icacls` cannot set "no read up", so it is set with SetNamedSecurityInfoW (on a folder and
+# everything already in it) or SetFileSecurityW (on the folder alone).
+# Whether it holds is checked as Windows decides it: the gateway's own thread takes on the Low token the
+# launcher gives a command and opens the data folder and every entry at its top, since a file or folder
+# moved in from elsewhere keeps the label it had. Only "access is denied" counts as refused.
+#
+# The engine's tools store, `<data folder>/tools`, holds the programs Agents run (Python, Node, npm, pnpm,
+# uv) and no secret, so it is left readable from Low (ruling of 24 November). Its names that can hold an
+# index password are shut by name. The exception is that one exact folder: a link or junction there is
+# shut like everything else.
+
+_SECRET_FILES = (".env", "config.yaml", "auth.json", "joybot/brain.db")
+TOOLS_STORE = "tools"
+_TOOLS_SECRETS = ("pip.ini", "etc/pip.ini", "npmrc", ".npmrc", "etc/npmrc", "node_modules/npm/npmrc")
+"""Inside the tools store or one of its folders: pip's site config and npm's built-in and global ones."""
+
+
+def _label(path: str | Path, *, shut: bool, walk: bool) -> bool:
+    """Give `path` a Medium label that what is made below it inherits: no write up, and no read up as well
+    when `shut`. With `walk` it goes on everything already below `path` too; without, on `path` alone.
+    False when refused."""
+    if os.name != "nt":
+        return True
+    import ctypes
+    from ctypes import wintypes as w
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    advapi32.ConvertStringSidToSidW.argtypes = [w.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+    advapi32.InitializeAcl.argtypes = [ctypes.c_void_p, w.DWORD, w.DWORD]
+    advapi32.AddMandatoryAce.argtypes = [ctypes.c_void_p, w.DWORD, w.DWORD, w.DWORD, ctypes.c_void_p]
+    advapi32.SetNamedSecurityInfoW.argtypes = [w.LPWSTR, ctypes.c_int, w.DWORD, ctypes.c_void_p, ctypes.c_void_p,
+                                               ctypes.c_void_p, ctypes.c_void_p]
+    advapi32.InitializeSecurityDescriptor.argtypes = [ctypes.c_void_p, w.DWORD]
+    advapi32.SetSecurityDescriptorSacl.argtypes = [ctypes.c_void_p, w.BOOL, ctypes.c_void_p, w.BOOL]
+    advapi32.SetFileSecurityW.argtypes = [w.LPCWSTR, w.DWORD, ctypes.c_void_p]
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    sid = ctypes.c_void_p()
+    if not advapi32.ConvertStringSidToSidW("S-1-16-8192", ctypes.byref(sid)):  # Medium
+        return False
+    try:
+        acl = ctypes.create_string_buffer(256)
+        policy = 0x1 | 0x2 if shut else 0x1  # NO_WRITE_UP, and NO_READ_UP
+        if not (advapi32.InitializeAcl(acl, 256, 2) and advapi32.AddMandatoryAce(acl, 2, 0x1 | 0x2, policy, sid)):  # OI|CI
+            return False
+        if walk:
+            return advapi32.SetNamedSecurityInfoW(str(path), 1, 0x10, None, None, None, acl) == 0  # file; label
+        described = ctypes.create_string_buffer(64)
+        return bool(advapi32.InitializeSecurityDescriptor(described, 1)
+                    and advapi32.SetSecurityDescriptorSacl(described, True, acl, False)
+                    and advapi32.SetFileSecurityW(str(path), 0x10, described))
+    finally:
+        kernel32.LocalFree(sid)
+
+
+def _tools_store(folder: str | Path) -> Path | None:
+    """The engine's tools store when it is `<folder>/tools` itself: a real folder, not a link or junction."""
+    import stat
+
+    path = Path(folder).resolve() / TOOLS_STORE
+    try:
+        found = os.lstat(path)
+    except OSError:
+        return None
+    if not stat.S_ISDIR(found.st_mode) or getattr(found, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return None
+    return path if path.resolve() == path else None
+
+
+def _to_check(folder: str | Path) -> list[Path]:
+    """What a Low program must not read: the folder, every entry at its top but the tools store, the files
+    that hold secrets, and the tools store's names that can."""
+    base = Path(folder)
+    tools = _tools_store(base)
+    with os.scandir(base) as entries:
+        top = [Path(entry.path) for entry in entries if tools is None or entry.name.casefold() != TOOLS_STORE]
+    found = [base, *top, *(base / name for name in _SECRET_FILES if (base / name).is_file())]
+    if tools is not None:
+        with os.scandir(tools) as entries:
+            places = [tools, *(Path(entry.path) for entry in entries if entry.is_dir(follow_symlinks=False))]
+        found += [place / name for place in places for name in _TOOLS_SECRETS if (place / name).is_file()]
+    return found
+
+
+def _open_at_low(paths: list[Path]) -> list[Path]:
+    """Those of `paths` a program started at Low, as the launcher starts one, is not refused: it opened them,
+    or failed for another reason than "access is denied"."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32.DuplicateTokenEx.argtypes = [w.HANDLE, w.DWORD, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+                                          ctypes.POINTER(w.HANDLE)]
+    advapi32.SetThreadToken.argtypes = [ctypes.c_void_p, w.HANDLE]
+    kernel32.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, ctypes.c_void_p, w.DWORD, w.DWORD, w.HANDLE]
+    kernel32.CreateFileW.restype = w.HANDLE
+    kernel32.CloseHandle.argtypes = [w.HANDLE]
+    kinds = [(path, path.is_dir()) for path in paths]
+    token, own = _low_token()
+    acting = w.HANDLE()
+    found = []
+    try:
+        if not advapi32.DuplicateTokenEx(token, 0x02000000, None, 2, 2, ctypes.byref(acting)):  # impersonation
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not advapi32.SetThreadToken(None, acting):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            for path, folder in kinds:
+                # FILE_LIST_DIRECTORY with FILE_FLAG_BACKUP_SEMANTICS for a folder, GENERIC_READ for a file.
+                access, flags = (0x1, 0x02000000) if folder else (0x80000000, 0)
+                handle = kernel32.CreateFileW(str(path), access, 0x7, None, 3, flags, None)  # share all; existing
+                if handle not in (None, w.HANDLE(-1).value):
+                    kernel32.CloseHandle(handle)
+                    found.append(path)
+                elif ctypes.get_last_error() != 5:  # anything but "access is denied" is not a refusal
+                    found.append(path)
+        finally:
+            advapi32.SetThreadToken(None, None)
+    finally:
+        for handle in (acting.value, token, own):
+            if handle:
+                kernel32.CloseHandle(handle)
+    return found
+
+
+def reads_shut(folder: str | Path) -> bool:
+    """Whether a program started at Low is refused reading `folder`, every entry at its top and the files
+    in it that hold secrets (the tools store excepted, but for its names that can hold one)."""
+    if os.name != "nt":
+        return True
+    return not _open_at_low(_to_check(folder))
+
+
+def shut_reads(folder: str | Path) -> bool:
+    """Shut to reads from Low what of `folder` is still open: the folder's own label (inherited by what is
+    made in it later), then each entry Low can open, with everything below it. Only those are walked, and
+    never the tools store, which is opened again if the first label walked into it. False when refused."""
+    if os.name != "nt":
+        return True
+    base = Path(folder)
+    done = True
+    tools = _tools_store(base)
+    if tools is not None and not _open_at_low([tools]):
+        done = _label(tools, shut=False, walk=True) and done
+    if _open_at_low([base]):
+        done = _label(base, shut=True, walk=False) and done
+    for path in _open_at_low(_to_check(base)):
+        if path != base:
+            done = (_label(path, shut=True, walk=True) or not os.path.lexists(path)) and done  # gone is not open
+    return done
+
+
+SHUT_WAIT = 20.0
+"""Seconds a command waits for the label. The first label of a real data folder walks every file in it but
+the tools store: with the store, it took 27 minutes on the real one (24 November). So it goes on in the
+background and the command is refused meanwhile."""
+_shutting: dict[str, dict] = {}
+_shutting_lock = threading.Lock()
+
+
+def shut_reads_soon(folder: str | Path) -> bool | None:
+    """Label `folder` as `shut_reads` does, in the background, waiting up to SHUT_WAIT seconds. True when it is
+    done, False when it was refused, None while it goes on. One labelling per folder at a time."""
+    key = str(Path(folder))
+    with _shutting_lock:
+        job = _shutting.get(key)
+        if job is None or not job["thread"].is_alive():
+            job = {"done": None}
+
+            def work(job: dict = job) -> None:
+                try:
+                    job["done"] = bool(shut_reads(folder))
+                except Exception:
+                    job["done"] = False
+
+            job["thread"] = threading.Thread(target=work, name="joyfillia-shut-reads", daemon=True)
+            _shutting[key] = job
+            job["thread"].start()
+    job["thread"].join(SHUT_WAIT)
+    return job["done"]
+
+
+def _owner_sid(path: Path) -> str | None:
+    import ctypes
+    from ctypes import wintypes as w
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32.GetNamedSecurityInfoW.argtypes = [w.LPCWSTR, ctypes.c_int, w.DWORD, ctypes.POINTER(ctypes.c_void_p),
+                                               ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                                               ctypes.POINTER(ctypes.c_void_p)]
+    advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(w.LPWSTR)]
+    owner, described, text = ctypes.c_void_p(), ctypes.c_void_p(), w.LPWSTR()
+    if advapi32.GetNamedSecurityInfoW(str(path), 1, 0x1, ctypes.byref(owner), None, None, None, ctypes.byref(described)):
+        return None
+    try:
+        if not advapi32.ConvertSidToStringSidW(owner, ctypes.byref(text)):
+            return None
+        found = text.value
+        kernel32.LocalFree(text)
+        return found
+    finally:
+        kernel32.LocalFree(described)
+
+
+def _user_sid() -> str | None:
+    import ctypes
+    from ctypes import wintypes as w
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = w.HANDLE
+    advapi32.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
+    advapi32.GetTokenInformation.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)]
+    advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(w.LPWSTR)]
+    own, buffer, size, text = w.HANDLE(), ctypes.create_string_buffer(256), w.DWORD(), w.LPWSTR()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x8, ctypes.byref(own)):  # TOKEN_QUERY
+        return None
+    try:
+        if not advapi32.GetTokenInformation(own, 1, buffer, 256, ctypes.byref(size)):  # TokenUser
+            return None
+        if not advapi32.ConvertSidToStringSidW(ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.byref(text)):
+            return None
+        found = text.value
+        kernel32.LocalFree(text)
+        return found
+    finally:
+        kernel32.CloseHandle(own)
+
+
+def _repository_of(folder: Path) -> Path | None:
+    for here in (folder, *folder.parents):
+        if (here / ".git").exists():
+            return here
+    return None
+
+
+def _trust_own_repository() -> None:
+    """Let git at Low work in the repository the command starts in when the Owner made it from an elevated
+    window. Git refuses a repository whose owner is not the user running it ("dubious ownership"); a folder
+    an elevated program makes is owned by Administrators, which a Low program holds only as deny-only. Then,
+    and when the user himself owns it, git is told to trust that one repository (`safe.directory`, its exact
+    path, never `*`), for this command only. A repository of any other account stays refused. Git at Low
+    starts programs at Low only, so the trust opens nothing above Low."""
+    top = _repository_of(Path.cwd())
+    if top is None:
+        return
+    mine = {_user_sid(), "S-1-5-32-544"} - {None}
+    if _owner_sid(top) not in mine or _owner_sid(top / ".git") not in mine:
+        return
+    try:
+        count = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    except ValueError:
+        return
+    os.environ[f"GIT_CONFIG_KEY_{count}"] = "safe.directory"
+    os.environ[f"GIT_CONFIG_VALUE_{count}"] = posix(top)
+    os.environ["GIT_CONFIG_COUNT"] = str(count + 1)
+
+
 def caller_level(client: tuple[str, int], server: tuple[str, int]) -> int | None:
     """Windows' integrity level of the program on this computer at the other end of a TCP connection: found
     from the connection's addresses (the IPv4 table of connections and their processes) and that program's
@@ -413,8 +681,9 @@ def _own_folders() -> None:
         os.environ[name] = str(place)
 
 
-def _start_low(argv: list[str]) -> int:
-    """Start argv at Low, without admin rights or privileges, with this program's standard handles; wait."""
+def _low_token() -> tuple[int, int]:
+    """The token a command runs with at Low: no admin rights, no privileges but SeChangeNotify. Returns the
+    token's handle and this process's own token's handle; the caller closes both."""
     import ctypes
     from ctypes import wintypes as w
 
@@ -424,23 +693,7 @@ def _start_low(argv: list[str]) -> int:
     class SidAndAttributes(ctypes.Structure):
         _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", w.DWORD)]
 
-    class StartupInfo(ctypes.Structure):
-        _fields_ = [("cb", w.DWORD), ("lpReserved", w.LPWSTR), ("lpDesktop", w.LPWSTR), ("lpTitle", w.LPWSTR),
-                    ("dwX", w.DWORD), ("dwY", w.DWORD), ("dwXSize", w.DWORD), ("dwYSize", w.DWORD),
-                    ("dwXCountChars", w.DWORD), ("dwYCountChars", w.DWORD), ("dwFillAttribute", w.DWORD),
-                    ("dwFlags", w.DWORD), ("wShowWindow", w.WORD), ("cbReserved2", w.WORD),
-                    ("lpReserved2", ctypes.c_void_p), ("hStdInput", w.HANDLE), ("hStdOutput", w.HANDLE),
-                    ("hStdError", w.HANDLE)]
-
-    class ProcessInformation(ctypes.Structure):
-        _fields_ = [("hProcess", w.HANDLE), ("hThread", w.HANDLE), ("dwProcessId", w.DWORD), ("dwThreadId", w.DWORD)]
-
-    for name in ("GetCurrentProcess", "GetStdHandle"):
-        getattr(kernel32, name).restype = w.HANDLE
-    kernel32.GetStdHandle.argtypes = [w.DWORD]
-    kernel32.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
-    kernel32.GetExitCodeProcess.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
-    kernel32.CloseHandle.argtypes = [w.HANDLE]
+    kernel32.GetCurrentProcess.restype = w.HANDLE
     advapi32.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
     advapi32.CreateRestrictedToken.argtypes = [w.HANDLE, w.DWORD, w.DWORD, ctypes.c_void_p, w.DWORD, ctypes.c_void_p,
                                                w.DWORD, ctypes.c_void_p, ctypes.POINTER(w.HANDLE)]
@@ -450,8 +703,6 @@ def _start_low(argv: list[str]) -> int:
     advapi32.GetLengthSid.argtypes = [ctypes.c_void_p]
     advapi32.InitializeAcl.argtypes = [ctypes.c_void_p, w.DWORD, w.DWORD]
     advapi32.AddAccessAllowedAce.argtypes = [ctypes.c_void_p, w.DWORD, w.DWORD, ctypes.c_void_p]
-    advapi32.CreateProcessAsUserW.argtypes = [w.HANDLE, w.LPCWSTR, w.LPWSTR, ctypes.c_void_p, ctypes.c_void_p, w.BOOL,
-                                              w.DWORD, ctypes.c_void_p, w.LPCWSTR, ctypes.c_void_p, ctypes.c_void_p]
 
     def check(ok) -> None:
         if not ok:
@@ -482,6 +733,41 @@ def _start_low(argv: list[str]) -> int:
     check(advapi32.SetTokenInformation(token, 6, ctypes.byref(dacl), ctypes.sizeof(ctypes.c_void_p)))  # DefaultDacl
     low = SidAndAttributes(sid("S-1-16-4096"), 0x20)  # Low, SE_GROUP_INTEGRITY
     check(advapi32.SetTokenInformation(token, 25, ctypes.byref(low), ctypes.sizeof(low) + advapi32.GetLengthSid(low.Sid)))
+    return token.value, own.value
+
+
+def _start_low(argv: list[str]) -> int:
+    """Start argv at Low, without admin rights or privileges, with this program's standard handles; wait."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    class StartupInfo(ctypes.Structure):
+        _fields_ = [("cb", w.DWORD), ("lpReserved", w.LPWSTR), ("lpDesktop", w.LPWSTR), ("lpTitle", w.LPWSTR),
+                    ("dwX", w.DWORD), ("dwY", w.DWORD), ("dwXSize", w.DWORD), ("dwYSize", w.DWORD),
+                    ("dwXCountChars", w.DWORD), ("dwYCountChars", w.DWORD), ("dwFillAttribute", w.DWORD),
+                    ("dwFlags", w.DWORD), ("wShowWindow", w.WORD), ("cbReserved2", w.WORD),
+                    ("lpReserved2", ctypes.c_void_p), ("hStdInput", w.HANDLE), ("hStdOutput", w.HANDLE),
+                    ("hStdError", w.HANDLE)]
+
+    class ProcessInformation(ctypes.Structure):
+        _fields_ = [("hProcess", w.HANDLE), ("hThread", w.HANDLE), ("dwProcessId", w.DWORD), ("dwThreadId", w.DWORD)]
+
+    kernel32.GetStdHandle.restype = w.HANDLE
+    kernel32.GetStdHandle.argtypes = [w.DWORD]
+    kernel32.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+    kernel32.GetExitCodeProcess.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
+    kernel32.CloseHandle.argtypes = [w.HANDLE]
+    advapi32.CreateProcessAsUserW.argtypes = [w.HANDLE, w.LPCWSTR, w.LPWSTR, ctypes.c_void_p, ctypes.c_void_p, w.BOOL,
+                                              w.DWORD, ctypes.c_void_p, w.LPCWSTR, ctypes.c_void_p, ctypes.c_void_p]
+
+    def check(ok) -> None:
+        if not ok:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    token, own = (w.HANDLE(handle) for handle in _low_token())
 
     info = StartupInfo()
     info.cb = ctypes.sizeof(info)
@@ -508,6 +794,7 @@ def main(argv: list[str]) -> int:
     try:
         _command_from_code()
         _own_folders()
+        _trust_own_repository()
         program = argv or [shell_bash(), "-c", _INNER]
         return _start_low(program)
     except Exception as error:

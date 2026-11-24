@@ -1,4 +1,5 @@
 const agents = (n: number) => `${n} ${n === 1 ? 'Agent' : 'Agents'}`
+const whole = (n: number) => n.toLocaleString('en-GB')
 
 export const accounts = {
   title: 'AI accounts',
@@ -108,6 +109,21 @@ export const accounts = {
       unknown: 'The models cannot be read right now.',
       note: 'Pinned models stay at the top.'
     }
+  },
+  // Stage 7, phase 12 (brief 123): Joyfillia credits, a row of this page, and the picker's credits line.
+  credits: {
+    title: 'Joyfillia credits',
+    note: 'Hosted models, paid with credits. No key and no plan needed.',
+    notYet: 'Not available yet',
+    loading: 'Reading…',
+    balance: (count: number) => `${whole(count)} ${count === 1 ? 'credit' : 'credits'}`,
+    monthly: (count: number, renews: string) => `Monthly: ${whole(count)}, renews on ${renews}`,
+    packs: (count: number) => `Packs: ${whole(count)} left, they never run out`,
+    usual: (count: number) => `A usual turn on the quick model costs about ${whole(count)} ${count === 1 ? 'credit' : 'credits'}.`,
+    signIn: 'Sign in under Your account to buy and use credits.',
+    buy: 'Buy credits',
+    testService: 'This is the test service on this computer.',
+    perTurn: (count: number) => `about ${whole(count)} ${count === 1 ? 'credit' : 'credits'} a turn`
   },
   starts: {
     title: 'A new Agent starts',
