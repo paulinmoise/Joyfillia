@@ -243,6 +243,8 @@ def _ask(pinned: str, host: str, target: str, deadline: float) -> tuple[int, str
             )
             answer = http.client.HTTPResponse(tls)
             answer.begin()
+            if time.monotonic() >= deadline:
+                raise Refused(_UNREACHABLE)  # read at or after the deadline: not believed, whatever it says
             return answer.status, answer.getheader("Location"), answer.getheader("Content-Type") or ""
     except (OSError, http.client.HTTPException, ValueError):
         raise Refused(_UNREACHABLE) from None
@@ -256,9 +258,11 @@ def _tls_context() -> ssl.SSLContext:
 
 
 def _shut(connection: socket.socket) -> None:
-    """End a connection from another thread: every read or write waiting on it returns at once."""
+    """End a connection from another thread: every read or write waiting on it returns at once. The
+    underlying socket is shut directly: a TLS socket's own `shutdown` first drops its protection, so a
+    read that began after the timer fired would read the wire unchecked."""
     try:
-        connection.shutdown(socket.SHUT_RDWR)
+        socket.socket.shutdown(connection, socket.SHUT_RDWR)
     except OSError:
         pass
     try:

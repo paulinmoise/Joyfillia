@@ -23,7 +23,7 @@ import sqlite3
 import stat
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -196,10 +196,49 @@ class Checked:
     fingerprint: str
 
 
+MOST_NAMED = 64
+"""The longest word of a plugin a refusal names; a longer one is spoken of by its kind."""
+_PATH_WORD = re.compile(r"[A-Za-z0-9._~-]{1,100}")
+
+
+def _plain_host(value: str) -> bool:
+    return bool(value) and all(_LABEL.fullmatch(label) for label in value.lower().split("."))
+
+
+def _plain_path(value: str) -> bool:
+    return all(_PATH_WORD.fullmatch(part) for part in value.split("/"))
+
+
+_WORDS: dict[str, tuple[Callable[[str], bool], str, str]] = {
+    # kind: (the plain rule a word must pass to be named, how a named word is shown, what stands for it otherwise)
+    "host": (_plain_host, "{!r}", "A host"),
+    "id": (lambda value: bool(_ID.fullmatch(value)), "{}", "this plugin"),
+    "version": (lambda value: bool(_VERSION.fullmatch(value)), "{}", "a version"),
+    "action": (lambda value: bool(_ACTION.fullmatch(value)), "{}", "an action"),
+    "key": (lambda value: bool(_FIELD.fullmatch(value)), "{}", "a key"),
+    "start": (_plain_path, "The plugin's start {!r}", "The plugin's start"),
+    "file": (_plain_path, "{}", "A file of the plugin"),
+    "the file": (_plain_path, "The file {}", "A file of the plugin"),
+    "the folder": (_plain_path, "The folder {}", "A folder of the plugin"),
+}
+
+
+def _word(kind: str, value: Any) -> str:
+    """The one way a refusal of the shelf speaks a word the plugin wrote (a host, an id, a version, an
+    action's or a key's name, a path). The word is named only when it passes the plain rule of its kind
+    and is at most MOST_NAMED characters (a list: every word of it); otherwise the kind stands for it,
+    so a word written as a sentence can never speak on the page, or to an Agent, as Joyfillia."""
+    plain, shown, instead = _WORDS[kind]
+    words = value if isinstance(value, (list, tuple)) else [value]
+    if words and all(isinstance(word, str) and len(word) <= MOST_NAMED and plain(word) for word in words):
+        return ", ".join(shown.format(word) for word in words)
+    return instead
+
+
 def version_key(version: str) -> tuple[int, int, int]:
     found = _VERSION.fullmatch(version)
     if not found:
-        raise Refused(f"The version {version!r} is not three numbers, like 1.0.0.")
+        raise Refused("The plugin's version must be three numbers, like 1.0.0.")
     return int(found[1]), int(found[2]), int(found[3])
 
 
@@ -210,9 +249,9 @@ def checked_id(value: Any) -> str:
             "The plugin's id must be 3 to 40 lowercase letters, digits and dashes, starting with a letter or a digit."
         )
     if value.upper() in _DEVICES:
-        raise Refused(f"The plugin's id {value!r} is a name Windows keeps for a device. Give it another id.")
+        raise Refused(f"The plugin's id {_word('id', value)} is a name Windows keeps for a device. Give it another id.")
     if _NUMERIC_HOST.fullmatch(value):
-        raise Refused(f"The plugin's id {value!r} reads as a number. Give it an id with a letter or a dash.")
+        raise Refused(f"The plugin's id {_word('id', value)} reads as a number. Give it an id with a letter or a dash.")
     return value
 
 
@@ -238,7 +277,7 @@ def _host(value: Any) -> str:
     if "://" in text:
         scheme, _, rest = text.partition("://")
         if scheme.lower() != "https":
-            raise Refused(f"{text!r} in reach.network: a plugin talks only over https.")
+            raise Refused(f"{_word('host', text)} in reach.network: a plugin talks only over https.")
         text = rest.removesuffix("/")
     host = text.lower()
     bare = host.strip("[]")
@@ -247,7 +286,7 @@ def _host(value: Any) -> str:
     except ValueError:
         pass
     else:
-        raise Refused(f"{value!r} in reach.network: an address by number is not allowed; give a host name.")
+        raise Refused(f"{_word('host', value)} in reach.network: an address by number is not allowed; give a host name.")
     labels = host.split(".")
     if (
         len(host) > 253
@@ -257,7 +296,7 @@ def _host(value: Any) -> str:
         or host.endswith((".local", ".localhost", ".internal", ".lan", ".home"))
     ):
         raise Refused(
-            f"{value!r} in reach.network is not a whole host name, like api.example.com "
+            f"{_word('host', value)} in reach.network is not a whole host name, like api.example.com "
             "(no port, path, star or name of this computer)."
         )
     return host
@@ -288,7 +327,7 @@ def _field_spec(spec: Any, where: str, *, in_list: bool = False) -> dict:
     allowed = {"type", "optional"} | {"text": {"longest"}, "one_of": {"of"}, "list": {"of", "most"}}.get(kind, set())
     unknown = sorted(set(spec) - allowed)
     if unknown:
-        raise Refused(f"{where} has what the contract does not know: " + ", ".join(unknown) + ".")
+        raise Refused(f"{where} has what the contract does not know: {_word('key', unknown)}.")
     optional = spec.get("optional", False)
     if not isinstance(optional, bool):
         raise Refused(f"{where}: optional must be true or false.")
@@ -333,8 +372,8 @@ def _fields(value: Any, where: str) -> dict:
     kept = {}
     for name, spec in value.items():
         if not isinstance(name, str) or not _FIELD.fullmatch(name):
-            raise Refused(f"{where}: the field {name!r} must be named in lowercase letters, digits and _.")
-        kept[name] = _field_spec(spec, f"{where}.{name}")
+            raise Refused(f"{where}: a field's name must be lowercase letters, digits and _.")
+        kept[name] = _field_spec(spec, f"{where}.{_word('key', name)}")
     return kept
 
 
@@ -351,21 +390,21 @@ def _actions(value: Any) -> tuple[Action, ...]:
             raise Refused("Each action must be an object with its name, says, input, output and changes.")
         name = item.get("name")
         if not isinstance(name, str) or not _ACTION.fullmatch(name):
-            raise Refused(f"The action name {name!r} must be lowercase letters, digits and _.")
+            raise Refused("An action's name must be lowercase letters, digits and _.")
         if any(action.name == name for action in found):
-            raise Refused(f"Two actions are named {name}.")
+            raise Refused(f"Two actions are named {_word('action', name)}.")
         says = item.get("says")
         if not isinstance(says, str) or not says.strip() or len(says.strip()) > MOST_SAYS or _CONTROL.search(says):
-            raise Refused(f"The action {name}: says must be one plain sentence of at most {MOST_SAYS} characters.")
+            raise Refused(f"The action {_word('action', name)}: says must be one plain sentence of at most {MOST_SAYS} characters.")
         changes = item.get("changes", False)
         if not isinstance(changes, bool):
-            raise Refused(f"The action {name}: changes must be true or false.")
+            raise Refused(f"The action {_word('action', name)}: changes must be true or false.")
         found.append(
             Action(
                 name=name,
                 says=says.strip(),
-                input=_fields(item.get("input"), f"The action {name}'s input"),
-                output=_fields(item.get("output"), f"The action {name}'s output"),
+                input=_fields(item.get("input"), f"The action {_word('action', name)}'s input"),
+                output=_fields(item.get("output"), f"The action {_word('action', name)}'s output"),
                 changes=changes,
             )
         )
@@ -386,11 +425,11 @@ def _start(value: Any, files: Iterable[str]) -> str:
     named = value.strip()
     parts = named.split("/")
     if "\\" in named or ":" in named or named.startswith("/") or not all(is_plain_name(p) for p in parts):
-        raise Refused(f"The plugin's start {named!r} must be a page inside its folder, like index.html.")
+        raise Refused(f"{_word('start', named)} must be a page inside its folder, like index.html.")
     if not named.endswith(".html"):
-        raise Refused(f"The plugin's start {named!r} must be an .html page.")
+        raise Refused(f"{_word('start', named)} must be an .html page.")
     if named not in set(files):
-        raise Refused(f"The plugin's start {named!r} is not in its folder.")
+        raise Refused(f"{_word('start', named)} is not in its folder.")
     return named
 
 
@@ -413,7 +452,7 @@ def parse_manifest(data: Any, files: Iterable[str]) -> Manifest:
         raise Refused("The plugin's reach must be an object.")
     unknown = sorted(set(reach) - set(_REACH_KEYS))
     if unknown:
-        raise Refused("The plugin asks for a reach the contract does not know: " + ", ".join(unknown) + ".")
+        raise Refused(f"The plugin asks for a reach the contract does not know: {_word('key', unknown)}.")
 
     network_given = reach.get("network") or []
     if not isinstance(network_given, list):
@@ -483,9 +522,9 @@ def _walk(folder: Path) -> list[tuple[str, Path, os.stat_result]]:
             whole = base / name
             shown = whole.relative_to(folder).as_posix()
             if _is_link(whole):
-                raise Refused(f"{shown} is a link or junction; a plugin may hold none.")
+                raise Refused(f"{_word('file', shown)} is a link or junction; a plugin may hold none.")
             if not is_plain_name(name):
-                raise Refused(f"The folder {shown} has a name a plugin may not use.")
+                raise Refused(f"{_word('the folder', shown)} has a name a plugin may not use.")
             if base == folder and name.lower() == KIT:
                 raise Refused("kit/ is Joyfillia's own path; a plugin may hold nothing there.")
         folders.sort()
@@ -494,16 +533,16 @@ def _walk(folder: Path) -> list[tuple[str, Path, os.stat_result]]:
             shown = whole.relative_to(folder).as_posix()
             about = whole.lstat()
             if stat.S_ISLNK(about.st_mode) or _is_link(whole):
-                raise Refused(f"{shown} is a link; a plugin may hold none.")
+                raise Refused(f"{_word('file', shown)} is a link; a plugin may hold none.")
             if not stat.S_ISREG(about.st_mode):
-                raise Refused(f"{shown} is not a plain file.")
+                raise Refused(f"{_word('file', shown)} is not a plain file.")
             if about.st_nlink > 1:
-                raise Refused(f"{shown} is a hard link to a file elsewhere; a plugin may hold none.")
+                raise Refused(f"{_word('file', shown)} is a hard link to a file elsewhere; a plugin may hold none.")
             if not is_plain_name(name):
-                raise Refused(f"The file {shown} has a name a plugin may not use.")
+                raise Refused(f"{_word('the file', shown)} has a name a plugin may not use.")
             if shown != MANIFEST and Path(name).suffix.lower() not in FILE_KINDS:
                 raise Refused(
-                    f"{shown} is not a kind of file a plugin may hold "
+                    f"{_word('file', shown)} is not a kind of file a plugin may hold "
                     "(only plugin.json, .html, .js, .css, .png, .svg, .webp and .woff2)."
                 )
             found.append((shown, whole, about))
@@ -526,7 +565,7 @@ def refuse_case_twins(paths: Iterable[str]) -> None:
             named = "/".join(parts[:depth])
             other = seen.setdefault(named.lower(), named)
             if other != named:
-                raise Refused(f"{other} and {named} differ only by case; a plugin may not hold both.")
+                raise Refused(f"{_word('file', [other, named])} differ only by case; a plugin may not hold both.")
 
 
 def folder_in(workspace_folder: str | Path, path: Any) -> Path:
@@ -585,7 +624,7 @@ def _copy_checked(walked: list[tuple[str, Path, os.stat_result]], into: Path) ->
         with open(whole, "rb") as source:
             now = os.fstat(source.fileno())
             if (now.st_ino, now.st_dev) != (about.st_ino, about.st_dev) or now.st_nlink > 1 or not stat.S_ISREG(now.st_mode):
-                raise Refused(f"{shown} changed while it was being copied. Try again.")
+                raise Refused(f"{_word('file', shown)} changed while it was being copied. Try again.")
             data = source.read(MOST_BYTES - total + 1)
         total += len(data)
         if total > MOST_BYTES:
@@ -739,7 +778,7 @@ class Shelf:
                 raise Refused("A plugin from the store needs its maker's name, as the store gives it.")
             problem = maker_problem(maker)
             if problem:
-                raise Refused(problem[:-1] + ", so this plugin is not installed.")
+                raise Refused(f"{MAKER_LETTERS if problem.startswith(MAKER_LETTERS) else MAKER_FORGED}, so this plugin is not installed.")
             return maker.strip(), f"store:{store_item}", None
         if came_from != "workspace":
             raise Refused("Say where the plugin comes from: " + ", ".join(CAME_FROM) + ".")
@@ -809,21 +848,21 @@ class Shelf:
         """The plugin it updates, or None for a new one. Refused when the id is not its to take."""
         if came_from == "first_set":
             if manifest.id not in FIRST_SET or manifest.id != folder_name:
-                raise Refused(f"{manifest.id} is not a plugin of Joyfillia's first set.")
+                raise Refused(f"{_word('id', manifest.id)} is not a plugin of Joyfillia's first set.")
         elif manifest.id in FIRST_SET:
-            raise Refused(f"The name {manifest.id} is kept for Joyfillia's own plugin. Give the plugin another id.")
+            raise Refused(f"The name {_word('id', manifest.id)} is kept for Joyfillia's own plugin. Give the plugin another id.")
         try:
             before = self.get(manifest.id)
         except LookupError:
             return None
         if (before.came_from, before.source) != (came_from, source):
             raise Refused(
-                f"A plugin named {manifest.id} is already installed from somewhere else. Give this one another id."
+                f"A plugin named {_word('id', manifest.id)} is already installed from somewhere else. Give this one another id."
             )
         if version_key(manifest.version) <= version_key(before.manifest.version):
             raise Refused(
-                f"{manifest.name} {before.manifest.version} is installed; an update needs a higher version "
-                f"than {before.manifest.version}."
+                f"{_word('id', manifest.id)} {_word('version', before.manifest.version)} is installed; an update needs a "
+                f"higher version than {_word('version', before.manifest.version)}."
             )
         return before
 
@@ -1058,7 +1097,7 @@ class Shelf:
             raise Refused("The choice must be one of " + ", ".join(CHOICES) + ".")
         installed = self.get(plugin_id)
         if not any(a.name == action for a in installed.manifest.actions):
-            raise LookupError(f"{installed.manifest.name} has no action {action!r}.")
+            raise LookupError(f"{_word('id', installed.manifest.id)} has no action {_word('action', action)}.")
         self._store.write(
             lambda db: db.execute(
                 "INSERT INTO plugin_choices (plugin_id, action, choice) VALUES (?, ?, ?)"
@@ -1090,7 +1129,7 @@ class Shelf:
             try:
                 (place / CURRENT).unlink(missing_ok=True)
             except OSError:
-                raise Refused(f"{installed.manifest.name} could not be removed. Stop it and try again.") from None
+                raise Refused(f"{_word('id', plugin)} could not be removed. Stop it and try again.") from None
 
         self._store.write(work)
         _remove_tree(place)

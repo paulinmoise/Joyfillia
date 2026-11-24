@@ -8,6 +8,7 @@ https address (the address check is not skipped) and maps it to that folder.
 
 from __future__ import annotations
 
+import http.client
 import http.server
 import json
 import os
@@ -1174,3 +1175,71 @@ def test_git_and_its_children_past_the_memory_cap_are_ended(tmp_path, monkeypatc
         link.fetch(TIMER, "", into=tmp_path / "work", network=Greedy(tmp_path, 400))
     assert "memory" in str(refused.value)
     assert time.monotonic() - started < 60
+
+
+# ── brief 151: the deadline's timer keeps the connection's protection ───────
+
+PLAIN_ANSWER = b"HTTP/1.1 200 OK\r\nContent-Type: " + ADVERTISEMENT.encode() + b"\r\nContent-Length: 0\r\n\r\n"
+
+
+class PlainAfterHandshake:
+    """An https server for git.example.org that ends its handshake, then writes an answer on the wire
+    without TLS: what someone on the network could put there once the client stops checking."""
+
+    def __init__(self, folder: Path):
+        self.certificate, key = certificate_for("git.example.org", folder)
+        self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.context.load_cert_chain(self.certificate, key)
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self.listener.getsockname()[1]
+        self.done = threading.Event()
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        try:
+            connection, _ = self.listener.accept()
+            with self.context.wrap_socket(connection, server_side=True) as tls:
+                socket.socket.sendall(tls, PLAIN_ANSWER)
+                self.done.wait(5)
+        except OSError:
+            pass
+
+    def trusted(self):
+        return ssl.create_default_context(cafile=str(self.certificate))
+
+
+def test_a_read_begun_after_the_timer_shut_the_connection_gets_nothing_off_the_wire(tmp_path):
+    server = PlainAfterHandshake(tmp_path)
+    try:
+        tls = server.trusted().wrap_socket(socket.create_connection(("127.0.0.1", server.port)), server_hostname="git.example.org")
+        time.sleep(0.3)  # the plain answer is now in the computer's buffer
+        reader = tls.makefile("rb")
+        link._shut(tls)
+        try:
+            got = reader.read(65536)
+        except (OSError, ValueError):
+            got = b""
+        assert b"HTTP/1.1 200" not in got
+    finally:
+        server.done.set()
+        server.listener.close()
+
+
+def test_an_answer_read_at_or_after_the_deadline_is_refused(tmp_path, monkeypatch):
+    """The answer is read only after the deadline (a slow thread, stood in for by a pause before the read):
+    the look-ahead refuses, whatever the wire then holds."""
+    server = LateHandshake(tmp_path, late=0)
+    monkeypatch.setattr(link, "_PORT", server.port)
+    monkeypatch.setattr(link, "_tls_context", server.trusted)
+    deadline = time.monotonic() + 1.0
+    real = http.client.HTTPResponse
+
+    class Late(real):
+        def begin(self):
+            time.sleep(max(0.0, deadline - time.monotonic()) + 0.2)
+            return super().begin()
+
+    monkeypatch.setattr(link.http.client, "HTTPResponse", Late)
+    monkeypatch.setattr(link, "_shut", lambda connection: None)  # the timer's shut lost in the race
+    with pytest.raises(Refused):
+        link._ask("127.0.0.1", "git.example.org", "/ana/timer.git/info/refs?service=git-upload-pack", deadline)
