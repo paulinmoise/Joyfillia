@@ -16,6 +16,7 @@ import base64
 import datetime
 import email
 import email.policy
+import imaplib
 import json
 import logging
 import os
@@ -868,15 +869,26 @@ def test_a_file_name_is_data_and_never_a_path(mail, box):
 # ── where text meets IMAP ─────────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("folder", ["INBOX\r\nA1 DELETE INBOX", "INBOX\n", "Drafts\x00", "Archive", "\"INBOX\""],
-                         ids=["crlf", "lf", "nul", "not-listed", "pre-quoted"])
-def test_a_folder_name_not_listed_or_with_a_line_break_is_refused(mail, box, folder):
-    with pytest.raises(ms.Refused):
+@pytest.mark.parametrize("folder", ["INBOX\r\nA1 DELETE INBOX", "INBOX\n", "Drafts\x00", "Dr\u2028afts"],
+                         ids=["crlf", "lf", "nul", "line-separator"])
+def test_a_folder_name_with_a_line_break_is_refused_before_connecting(mail, box, imap, folder):
+    for tool, args in (("search_mail", {"folder": folder, "words": "x"}), ("read_message", {"folder": folder, "uid": 1})):
+        with pytest.raises(ms.Refused, match="one line"):
+            mail.call(tool, args)
+    assert imap.connections == 0
+
+
+@pytest.mark.parametrize("folder", ["Archive", "\"INBOX\"", "inbox2", "Drafts/../INBOX"],
+                         ids=["not-listed", "pre-quoted", "near", "path"])
+def test_a_folder_the_server_did_not_list_is_never_opened(mail, box, folder):
+    with pytest.raises(ms.Refused, match="no folder"):
         mail.call("search_mail", {"folder": folder, "words": "x"})
-    assert "DELETE" not in box.commands() and box.searches == []
+    assert box.opened == [] and box.searches == []
 
 
-def test_a_listed_folder_with_imap_specials_is_sent_as_one_quoted_name(mail, box):
+def test_a_listed_folder_with_imap_specials_is_sent_as_one_quoted_name(mail, box, monkeypatch):
+    """Quoted by Mail itself, whatever the Python: before 3.14, `imaplib` sent a folder's name as it was given."""
+    monkeypatch.setattr(imaplib.IMAP4, "_astring", lambda self, arg: arg, raising=False)
     odd = 'Work "2026" (old) \\ {5} *%'
     box.folders[odd] = []
     box.put(odd, a_message(subject="Old"))
@@ -926,15 +938,18 @@ def test_a_message_number_is_one_number_only(mail, box, uid):
 
 
 @pytest.mark.parametrize("username", [f"{OWNER}\r\nA1 DELETE INBOX", f"{OWNER}\x00"], ids=["crlf", "nul"])
-def test_a_sign_in_name_with_a_line_break_is_refused(certs, imap, smtp, box, username):
-    with pytest.raises(ms.Refused):
+def test_a_sign_in_name_with_a_line_break_is_refused(certs, imap, smtp, box, username, monkeypatch):
+    """Refused by Mail itself, whatever the Python: before 3.14, `imaplib` sent a line break in a command."""
+    monkeypatch.setattr(imaplib, "_control_chars", re.compile(b"(?!)"), raising=False)
+    with pytest.raises(ms.Refused, match="line break"):
         a_mail(certs, imap.port, smtp.port, VaultStandIn(username=username)).call("list_folders", {})
     assert sign_ins(box) == 0 and "DELETE" not in box.commands()
 
 
-def test_a_password_with_a_line_break_is_refused_without_being_said(certs, imap, smtp, box):
+def test_a_password_with_a_line_break_is_refused_without_being_said(certs, imap, smtp, box, monkeypatch):
+    monkeypatch.setattr(imaplib, "_control_chars", re.compile(b"(?!)"), raising=False)
     broken = PASSWORD + "\r\nA1 DELETE INBOX"
-    with pytest.raises(ms.Refused) as refused:
+    with pytest.raises(ms.Refused, match="line break") as refused:
         a_mail(certs, imap.port, smtp.port, VaultStandIn(password=broken)).call("list_folders", {})
     held = places_holding(PASSWORD, {"refusal": str(refused.value)})  # names only: a failure prints no value
     assert sign_ins(box) == 0
@@ -1055,6 +1070,16 @@ def test_a_server_that_says_the_password_back_is_not_repeated(mail, box, post, s
         mail.call("list_folders", {}) if server == "imap" else mail.call("send_message", SEND)
     held = places_holding(PASSWORD, {"refusal": str(refused.value)})  # names only: a failure prints no value
     assert held == []
+    assert str(refused.value) == ms.SIGN_IN.format(host=IMAP_HOST if server == "imap" else SMTP_HOST)
+
+
+def test_the_password_in_a_strangers_message_is_hidden_in_the_answer(mail, box):
+    """A second net: should the password ever come back in what a server sends, it is hidden from the Agent."""
+    uid = box.put("INBOX", a_message(subject="Your password", body=f"We saw you use {PASSWORD} today."))
+    answer = mail.call("read_message", {"folder": "INBOX", "uid": uid})
+    held = places_holding(PASSWORD, {"answer": answer})  # names only: a failure prints no value
+    assert held == []
+    assert f"We saw you use {ms.HIDDEN} today." in unwrapped(answer, "read_message")["body"]
 
 
 def test_a_message_bigger_than_asked_is_refused_before_it_is_read(mail, box):
@@ -1065,9 +1090,12 @@ def test_a_message_bigger_than_asked_is_refused_before_it_is_read(mail, box):
 
 def test_an_answer_that_never_ends_is_cut(mail, box, monkeypatch):
     monkeypatch.setattr(ms, "MOST_BYTES", 200_000)
+    monkeypatch.setattr(ms, "MOST_SECONDS", 20)
     box.lie = "endless"
+    started = time.monotonic()
     with pytest.raises(ms.Refused, match="too much"):
         mail.call("search_mail", {"words": "x"})
+    assert time.monotonic() - started < 10  # cut by its bytes, long before its time
 
 
 def test_a_strangers_huge_header_does_not_break_a_search(mail, box, monkeypatch):
