@@ -30,8 +30,10 @@ from __future__ import annotations
 import contextlib
 import os
 import signal
+import stat
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 # Windows' own numbers, so that they are the same on every computer a test runs on.
@@ -137,6 +139,37 @@ def unlock(fd: int) -> None:
         import fcntl
 
         fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+# ── links, and removing a folder without following one ──────────────────────
+
+
+def is_link(path: Any) -> bool:
+    """A link, a junction or any other Windows reparse point at `path` itself (never what it leads to)."""
+    try:
+        about = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(about.st_mode) or os.path.isjunction(path):
+        return True
+    return bool(getattr(about, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
+
+
+def remove_tree(path: Any) -> None:
+    """Remove a folder and what is in it, never following a link: a link or a junction, at the top or anywhere
+    inside, is unlinked, never walked into. Raises OSError when something cannot be removed."""
+    path = Path(path)
+    if is_link(path):
+        try:
+            os.unlink(path)
+        except (IsADirectoryError, PermissionError):
+            os.rmdir(path)  # a junction
+    elif path.is_dir():
+        for child in path.iterdir():
+            remove_tree(child)
+        path.rmdir()
+    elif os.path.lexists(path):
+        path.unlink()
 
 
 # ── where a path really is ──────────────────────────────────────────────────

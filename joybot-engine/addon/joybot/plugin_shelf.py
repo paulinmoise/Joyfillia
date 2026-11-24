@@ -680,55 +680,82 @@ def _copy_checked(walked: list[tuple[str, Path, os.stat_result]], into: Path) ->
 
 
 def _remove_tree(path: Path) -> bool:
-    """Remove a folder of the shelf's, never following a link. False when something is held open."""
+    """Remove a folder of the shelf's, never following a link (`system.remove_tree`, the Library's too). False when
+    something is held open."""
     try:
-        if _is_link(path):
-            os.unlink(path) if path.is_symlink() else os.rmdir(path)
-        elif path.is_dir():
-            shutil.rmtree(path)
-        elif path.exists():
-            path.unlink()
+        system.remove_tree(path)
         return True
     except OSError:
         return False
 
 
-def _move_in(made: Path, target: Path, meant: Path) -> None:
+NOT_MOVED_IN = "Joyfillia could not put the copy into the Workspace's folder. Nothing was copied. Try again in a moment."
+LEADS_OUTSIDE = "The Workspace's plugins folder leads outside it; the copy is not made there."
+
+
+def _move_in(made: Path, target: Path, meant: Path, home: Path) -> None:
     """Move `made`, a folder of the shelf's own, to `target` in a Workspace's folder, and check what landed: the very
     folder that was made (the same file system identity), not through a link, at the real place `meant`. Else what
-    landed is taken out where it can be found, and refused. On another drive the folder is copied, not moved, and only
-    its place can be checked."""
+    landed is taken out by `target` alone (`_take_out`), and refused. On another drive the folder is copied, not moved,
+    and only its place can be checked."""
     made_about = os.lstat(made)
     try:
         os.replace(made, target)
-        moved = True
+        moved = made_about
     except OSError as error:
         if error.errno != errno.EXDEV:
-            raise
-        shutil.copytree(made, target)
-        moved = False
-    real = Path(os.path.realpath(target))
-    final = _folder_final_path(target) if system.is_windows() else str(real)
+            raise Refused(NOT_MOVED_IN) from None
+        try:
+            shutil.copytree(made, target)
+        except OSError:
+            raise Refused(NOT_MOVED_IN) from None  # something is at `target` that is not the copy: left alone
+        moved = None
+    if not _landed(target, meant, moved):
+        _take_out(target, made, moved, home)
+        raise Refused(LEADS_OUTSIDE)
+
+
+def _landed(target: Path, meant: Path, made: os.stat_result | None) -> bool:
+    """Whether `target` is a folder, not a link and not through one, at the real place `meant`, and (when it was moved)
+    the very folder `made` was. Anything that cannot be told is not landed."""
     try:
         about = os.lstat(target)
-        landed = (
-            not _is_link(target.parent) and not _is_link(target) and stat.S_ISDIR(about.st_mode)
-            and (not moved or (about.st_dev, about.st_ino) == (made_about.st_dev, made_about.st_ino))
-            and final is not None and os.path.normcase(final) == os.path.normcase(str(meant))
-            and os.path.normcase(str(real)) == os.path.normcase(str(meant))
-        )
+        if _is_link(target.parent) or _is_link(target) or not stat.S_ISDIR(about.st_mode):
+            return False
+        if made is not None and (about.st_dev, about.st_ino) != (made.st_dev, made.st_ino):
+            return False
+        real = os.path.realpath(target)
     except OSError:
-        landed = False
-    if landed:
-        return
-    # Where it went is where the path leads now, if it still leads there: taken out only when it is that folder.
+        return False
+    final = _folder_final_path(target) if system.is_windows() else real
+    want = os.path.normcase(str(meant))
+    return final is not None and os.path.normcase(final) == want and os.path.normcase(real) == want
+
+
+def _take_out(target: Path, made: Path, moved: os.stat_result | None, home: Path) -> None:
+    """Take out what landed at `target`, by that path only (review 203): a link or a junction found there is unlinked,
+    never walked into. A moved folder is moved back by that path into the shelf's own folder, beside `made`, and removed
+    there only when it is the very folder made; anything else is put back where it came from. A folder copied to
+    another drive is left: what its path leads to now may be anything."""
     try:
-        found = real.lstat()
-        if not moved or (found.st_dev, found.st_ino) == (made_about.st_dev, made_about.st_ino):
-            _remove_tree(real)
+        if system.is_link(target):
+            system.remove_tree(target)
+            return
+        if moved is None:
+            return
+        came_from = os.path.realpath(target)
+        held = made.with_name(made.name + "-back")
+        os.replace(target, held)
     except OSError:
-        pass
-    raise Refused("The Workspace's plugins folder leads outside it; the copy is not made there.")
+        return
+    try:
+        about = os.lstat(held)
+        if (about.st_dev, about.st_ino) == (moved.st_dev, moved.st_ino) and not system.is_link(held):
+            system.remove_tree(held)
+        else:
+            os.replace(held, came_from)  # not the copy: put back as it was
+    except OSError as error:
+        note_problem(home, agent="joyfillia", operation="plugin_copy_take_out", error=error)
 
 
 def _write_json(path: Path, data: dict) -> None:
@@ -1300,7 +1327,7 @@ class Shelf:
             data["id"] = new_id
             data["name"] = name if len(name) + 7 > MOST_NAME else f"{name} (copy)"
             (made / MANIFEST).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-            _move_in(made, target, workspace / COPIES / new_id)
+            _move_in(made, target, workspace / COPIES / new_id, self._home)
         finally:
             _remove_tree(made)
         return target
@@ -1555,8 +1582,7 @@ _WHERE_NOBODY = {
 }
 NOBODY_WATCHES_THE_CHECK = (
     "JoyBot: plugin_check runs the plugin's page, so it runs only where the Owner watches, and {where}. Nothing was "
-    "run. Do not try another way. Say that the plugin is ready to check, so the Owner can have it checked while he "
-    "watches."
+    "run. Do not try another way. Say that you built the plugin and that checking it needs the Owner watching."
 )
 
 CONTRACT = """A plugin is a folder of plain web files, with no build step. plugin_start gives you a starting point's files as text: write each with your file tools at plugins/<id>/<path>, then change them there; keep the plugin inside this Workspace's folder.

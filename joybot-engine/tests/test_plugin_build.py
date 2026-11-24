@@ -560,6 +560,19 @@ def test_plugin_check_is_refused_in_words_where_nobody_watches(store, home, comp
     assert no_draft(home)
 
 
+def test_plugin_check_is_refused_when_who_watches_cannot_be_told(store, home, company, monkeypatch):
+    # Review 203, finding 2: the engine's lookups for a run nobody watches cannot be made: taken as nobody watching.
+    import sys
+
+    start(store, home, id="cake-orders", kind="simple")
+    monkeypatch.setitem(sys.modules, "tools.approval", None)  # any import of it now raises
+
+    answer = check_call()
+
+    assert answer == {"action": "block", "message": shelf_part.check_refusal("unattended")}
+    assert no_draft(home)
+
+
 def test_plugin_check_still_goes_where_the_owner_watches(store, home, company):
     start(store, home, id="cake-orders", kind="simple")
 

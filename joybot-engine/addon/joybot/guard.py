@@ -1311,8 +1311,7 @@ def _before_tool(**kwargs: Any) -> dict | None:
             return _plugin_install(agent, kwargs, books)
         if tool_name == plugin_shelf.CHECK_TOOL:
             # Review 192, finding 3: the shelf says where a check may not run; no card where nobody would answer it.
-            unwatched = "in_task" if _task() else "unattended" if _unattended() else "approvals_off" if _approvals_off() else None
-            unseen = plugin_shelf.check_refusal(unwatched)
+            unseen = plugin_shelf.check_refusal(_unwatched_for_check())
             if unseen:
                 return {"action": "block", "message": unseen}
         if tool_name in low_rules.SHUT_TOOLS and _shut_at_low():
@@ -1569,6 +1568,21 @@ def after_tool(**kwargs: Any) -> None:
     with _books() as books:
         if books is not None:
             books.close_request(key[1], "cancelled" if refused else "unasked", session_id=key[0] or None)
+
+
+def _unwatched_for_check() -> str | None:
+    """Who is not watching, for `plugin_check`: a Task, a run nobody watches, approvals off, else None. `_unattended`
+    and `_approvals_off` answer "watched" when the engine cannot be asked, which is safe where a card still goes to the
+    Owner; a check has no card, so there a lookup that cannot be made is taken as nobody watching (review 203)."""
+    if _task():
+        return "in_task"
+    try:
+        from tools.approval import _unattended_contexts, _yolo_active, approval_context
+
+        _unattended_contexts(), _yolo_active(), approval_context._get_approval_mode()
+    except Exception:
+        return "unattended"
+    return "unattended" if _unattended() else "approvals_off" if _approvals_off() else None
 
 
 def _nobody_watching() -> bool:
