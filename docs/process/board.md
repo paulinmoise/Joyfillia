@@ -211,7 +211,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 196 | [Stage 4: notes and skills guarded wherever the Agent stands](briefs/196-stage-4-the-guard-outside-a-workspace.md) | Opus 5.5, high | cloud, on 183's branch | thr_wh8u9r4dh3 | running | the reviewer's proofs as tests; then a security review by another model | | |
 | 197 | [Stage 4: what the Owner approves is what was shown](briefs/197-stage-4-what-the-owner-approves-is-what-was-shown.md) | Opus 5.5, high | cloud | thr_9wi3kahpug | running | the reviewer's proofs as tests; then a security review by another model | | |
 | 198 | [Stage 6: the box opens no file window by itself](briefs/198-stage-6-the-box-opens-no-file-window.md) | Opus 5.5, high | cloud | thr_afvmb8qvsn | running | the reviewer's proofs as tests; the box seen on the real app; then a security review by another model | | |
-| 199 | [Security review of 184](briefs/199-security-review-of-184.md) | Fable 5.2, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 199 | [Security review of 184](briefs/199-security-review-of-184.md) | Fable 5.2, high | cloud | thr_bfhwfywpvr | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 
