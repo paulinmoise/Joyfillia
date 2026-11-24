@@ -4,16 +4,14 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; this is the short form, as of 19:50 on 24 November.
+The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; this is the short form, as of 21:50 on 24 November.
 
-- **On `main` today (`9baaebc5a04` and docs after it, `VERSION` 104):** ten waves of 24 November. Since 16:30: the Vault (153), sync (150), light mode on screen (149), paid plugins (162), ready for a second system (168), sales and earnings in the stand-in service (167).
-- **Joined in `jf-verify` on `verify/wave-13`, the full check running since 19:45 (VERSION 113):** the hidden save on Windows (129, with 108), the rules for apps (146), the rules for Loops (147). After it: the 17 slow tests alone (`JOYFILLIA_SLOW_TESTS=1`), their numbers into "what is built".
-- **Passed review, merging `main` first:** the first set joined with the kit's file calls (172); the faults of real-app round 3 (166).
-- **Sent back after review:** a junction inside a Workspace (173, review 180: block on three, one a regression; the hole is on `main` since 20 November); what is sent to a cloud computer (177, review 181: two leaks); answer from the phone, the add-on's half (178, review 182: six should-fixes).
-- **With a reviewer:** keys moved into the Vault (158) and its last two fail-opens (179). The Vault's screen (159) waits for them.
-- **Open and known:** WebRTC's name lookup from the plugin box; Joyfillia's own folders writable from an Agent's standing conversation; the guard's hook can outrun the engine's limit; a page's own file input goes around `reach.files`. All in known issues.
-- **How a wave is checked:** `%TEMP%\jf-msgs\run-all.ps1` in `jf-verify` (types, lint, our screens, platform tests, the whole add-on suite: 70 to 75 minutes while workers run), then the diff read for the engine, packages, deleted tests, skips and keys, then `git merge --no-ff` in the main folder. A branch is joined with `%TEMP%\jf-msgs\join.ps1`; a conflict outside `VERSION` and the record files in the box, the kit or the guard's rules goes back to its builder.
-- **The real app:** runs from the main folder, debug port 9222, started detached by 166. Round 4 is owed: 166's seven fixes, the first set (nine pictures and the file calls), the Vault's screen, light mode, sync cards, the pay dialog, the preview board and comments.
+- **On `main` today (`e8c9138f7a5` and docs after it, `VERSION` 113):** eleven waves of 24 November. Since 19:50: the hidden save on Windows (129, with 108), the rules for apps (146), the rules for Loops (147).
+- **Joined in `jf-verify` on `verify/wave-14`, the full check running since 21:45 (VERSION 118):** the first set joined with the kit's file calls (172), the faults of real-app round 3 (166), answer from the phone, the add-on's half (178), keys moved into the Vault with its last fail-opens (158, 179), the Vault on screen (159), what is sent to a cloud computer (177).
+- **Three holes of the guard and the hold, all on `main`, each being built at tier 3:** a junction inside a Workspace leads out of it (173, last send-back after two reviews); an Agent can overwrite the add-on's store and so remove its own limits (183, approach approved); nothing behind `cmd //c` is read (184, approach approved). Each gets a security review by another model before it joins.
+- **Owed by the orchestrator:** the 17 slow tests alone on a quiet computer; real-app round 4 (166's seven fixes, the first set's nine pictures and file calls, the Vault's screen, light mode, sync cards, the pay dialog, the preview board and comments); "Verification" in the briefs of waves 11 to 14; "what is built".
+- **How a wave is checked:** `%TEMP%\jf-msgs\run-all.ps1` in `jf-verify`, then the diff read for the engine, packages, deleted tests, skips and keys, then `git merge --no-ff` in the main folder. A branch is joined with `%TEMP%\jf-msgs\join.ps1`. Before the long check, run `test_system.py`, `test_plugin_shelf.py` and `test_store.py` alone: they are where a join shows first.
+- **The real app:** runs from the main folder, debug port 9222, started detached by 166, with the add-on of `main`.
 ## Next
 
 - Read wave 9's check; merge; install the add-on from `main` (Approvals 0 first); real-app round 3: 140's five fixes, 135 through the stand-in's relay, the store (131) beside JF-29, 136's draft storage, the Boss strip and clash card, "Stop stays stopped", the Windows-only tests the reviews 133, 138, 139 and 142 list, and `measure_hundred.py` on its own data folder.

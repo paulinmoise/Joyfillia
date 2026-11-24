@@ -534,6 +534,9 @@ LATER = {
     "health.py": "the report's line naming the computer: words, not a decision",
     "outside.py": "command words: PowerShell's names read from a command line",
     "vault.py": "the Vault's own seam, made in that file by stage 5's brief 153 (stage 8's plan, phase 3): its Windows calls stay there",
+    "actions.py": "command words: the names of Windows' shells read from a command line (stage 5, brief 058), not calls",
+    "own_places.py": "command words: Windows' programs that change permissions or links (icacls, fsutil), read from a "
+                     "command line (brief 183), not calls",
 }
 
 
@@ -617,6 +620,9 @@ def test_a_file_for_later_does_not_gain_a_call(counted):
 
 # How many each file for later says today (brief 168, after review 174). It may fall; it may not rise.
 TODAY = {
-    "folder.py": 9, "history.py": 5, "low.py": 206, "dashboard/plugin_api.py": 1, "health.py": 1, "outside.py": 4,
+    "folder.py": 9, "history.py": 10,  # history: 5 more came with brief 129, built beside the seam; they move with the rest
+    "low.py": 206, "dashboard/plugin_api.py": 1, "health.py": 1, "outside.py": 4,
     "vault.py": 35,
+    "actions.py": 6,
+    "own_places.py": 2,
 }

@@ -309,6 +309,24 @@ def test_a_rule_whose_reading_fails_holds_the_call_instead_of_letting_it_go(worl
     assert answer is not None and answer.get("action") in ("block", "approve"), (rule, answer)
 
 
+@pytest.mark.parametrize("error", [RuntimeError("can't start new thread"), ValueError("the reader broke")],
+                         ids=["its reading thread cannot be started", "the reader itself raises"])
+def test_the_folders_hold_that_fails_for_a_session_that_is_no_worker_asks_and_never_lets_the_call_go(world, monkeypatch,
+                                                                                                    error):
+    """Review 180, round 3: `_outside_workspace`'s except answered "go" for a Session that is no worker, when the
+    hold's reader raised or its thread could not be started (brief 173 reads in a thread). It now holds the call as a
+    place it cannot tell: the Owner is asked."""
+    def broken(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(guard.folder_rules, "outside", broken)
+    assert not world["where"]["task"]
+
+    answer = tool("write_file", {"path": "site/a.txt", "content": "x"})
+
+    assert answer is not None and answer["action"] == "approve", answer
+
+
 def test_a_tool_call_whose_check_fails_is_still_refused_in_the_words_for_joyfillias_own_places(world, monkeypatch):
     def broken(**kwargs):
         raise RuntimeError("anything")
@@ -404,9 +422,21 @@ def test_a_hook_that_runs_past_its_limit_holds(world, monkeypatch):
     monkeypatch.setitem(guard.CALLBACKS, "pre_llm_call", slow)
     monkeypatch.setitem(guard.CALLBACKS, "pre_tool_call", slow)
     monkeypatch.setattr(guard.in_time, "LIMIT_S", 0.2)
+    monkeypatch.setattr(guard, "_TOOL_LOOKS_S", 0.0)
 
-    assert turn()["message"] == guard.STORE_BUSY
-    assert tool("read_file", {"path": "site/a.txt"})["message"].startswith(guard.STORE_BUSY)
+    assert turn()["message"] == guard.COULD_NOT_CHECK
+    assert tool("read_file", {"path": "site/a.txt"})["message"].startswith(guard.COULD_NOT_CHECK)
+
+
+def test_each_hook_has_two_seconds_and_a_tool_call_also_the_clocks_of_its_folder_checks():
+    """The folder checks before a tool call have their own clocks, each answering with its card when it runs out
+    (`history_watch.LOOK_MOST`, `worker_wall.LOOK_MOST`, `history.UNSAVED_SECONDS`); the hook's limit leaves them
+    their time and stays under the engine's 30 seconds, after which the engine decides instead of JoyBot."""
+    looks = 6.0 + 10.0 + 5  # the clocks as shipped (the tests hold the hidden save's: conftest)
+    assert guard._TOOL_LOOKS_S == looks
+    assert guard._limit("pre_tool_call") == in_time.LIMIT_S + looks < 30
+    for name in ("pre_llm_call", "post_tool_call", "post_api_request", "post_llm_call"):
+        assert guard._limit(name) == in_time.LIMIT_S == 2.0
 
 
 # ── ordinary work still goes, through the hook ────────────────────────────────

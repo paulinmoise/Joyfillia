@@ -42,6 +42,7 @@ from typing import Any
 
 from . import folder as folder_rules
 from . import low as low_rules
+from . import system
 from . import vault as vault_rules
 from .attach import ADDON_NAME
 
@@ -231,7 +232,7 @@ def _whole(word: str, cwd: str | None) -> str | None:
     if isinstance(filled, _Unknown):
         return filled
     drive = folder_rules._BASH_DRIVE.match(filled)
-    if drive and os.name == "nt":
+    if drive and system.is_windows():
         filled = f"{drive.group(1).upper()}:/{drive.group(2)}"
     if not (os.path.isabs(filled) or folder_rules._DRIVE.match(filled) or filled.startswith(("\\\\", "//"))):
         if not cwd:
