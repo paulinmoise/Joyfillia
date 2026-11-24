@@ -127,8 +127,10 @@ ANSWER_VERB = "actions.answer"
 CHECKOUT_VERB = "checkout"
 CHECKOUT_KEPT_S = 60.0
 """An ask to be paid that nobody answered in this long goes: the Owner pressed "Buy" a moment ago, or not at all."""
-NOT_NOW_S = 60.0
-"""After the Owner's "Not now", the same plugin in the same Workspace may not ask again for this long."""
+ASK_AGAIN_AFTER_S = 60.0
+"""After the Owner's answer, yes or "Not now", the same plugin in the same Workspace may not ask again for this long:
+it cannot nag, and it cannot tell the two answers apart."""
+ASKED_LATELY = "Joyfillia asked the Owner a moment ago. Ask again in a minute, on the Owner's press."
 _CHECKOUT_ROWS_KEPT_S = 600.0
 
 
@@ -775,7 +777,7 @@ class Door:
 
     def ask_checkout(self, stamp: Stamp) -> None:
         """The plugin's box asks Joyfillia to show "Pay the maker". One ask at a time for a plugin in a Workspace, none
-        within NOT_NOW_S of the Owner's "Not now", none from a draft or while plugins are paused."""
+        within ASK_AGAIN_AFTER_S of the Owner's last answer, none from a draft or while plugins are paused."""
         me = self._checked(stamp)
         if me.draft:
             raise Refused("A draft cannot ask to be paid: only an installed plugin, whose checkout the Owner saw, can.")
@@ -793,11 +795,11 @@ class Door:
             ).fetchone():
                 raise Refused("Joyfillia is already asking the Owner to pay for this plugin.")
             if db.execute(
-                "SELECT 1 FROM plugin_checkouts WHERE plugin_id = ? AND workspace_id = ? AND state = 'declined'"
+                "SELECT 1 FROM plugin_checkouts WHERE plugin_id = ? AND workspace_id = ? AND state != 'asked'"
                 " AND answered_at > ?",
-                (me.plugin, me.workspace, now - NOT_NOW_S),
+                (me.plugin, me.workspace, now - ASK_AGAIN_AFTER_S),
             ).fetchone():
-                raise Refused("The Owner said not now. Ask again in a minute, on the Owner's press.")
+                raise Refused(ASKED_LATELY)
             db.execute(
                 "INSERT INTO plugin_checkouts (plugin_id, workspace_id, address, state, asked_at) VALUES (?, ?, ?, 'asked', ?)",
                 (me.plugin, me.workspace, address, now),
@@ -838,7 +840,8 @@ class Door:
 
     def answer_checkout(self, ask: Any, *, open_it: Any) -> str | None:
         """The Owner's answer to an ask, once. Yes: the address to open, the one the dialog named the host of, and only
-        while the plugin is still installed with that same checkout. Not now: nothing, and the plugin waits NOT_NOW_S."""
+        while the plugin is still installed with that same checkout. Not now: nothing. After either, the plugin waits
+        ASK_AGAIN_AFTER_S."""
         if isinstance(ask, bool) or not isinstance(ask, int) or not 0 < ask <= MOST_INTEGER:
             raise Refused("An answer names the number of the ask it answers.")
         if not isinstance(open_it, bool):

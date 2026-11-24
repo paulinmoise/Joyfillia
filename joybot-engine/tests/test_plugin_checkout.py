@@ -173,17 +173,30 @@ def test_an_ask_nobody_answers_goes_after_a_minute(door, bakery, clock):
     assert len(door.checkouts()) == 1
 
 
-def test_after_not_now_the_plugin_cannot_ask_again_for_a_minute(door, bakery, clock):
+@pytest.mark.parametrize("open_it", [False, True], ids=["not-now", "yes"])
+def test_after_an_answer_the_plugin_cannot_ask_again_for_a_minute(door, bakery, clock, open_it):
     ask(door, "jam-jar", bakery)
     one = door.checkouts()[0]["ask"]
-    assert door.answer_checkout(one, open_it=False) is None
+    door.answer_checkout(one, open_it=open_it)
     assert door.checkouts() == []
-    clock.at += door_part.NOT_NOW_S - 1
-    with pytest.raises(Refused, match="not now"):
+    clock.at += door_part.ASK_AGAIN_AFTER_S - 1
+    with pytest.raises(Refused, match="a moment ago"):
         ask(door, "jam-jar", bakery)
     clock.at += 1
     ask(door, "jam-jar", bakery)
     assert len(door.checkouts()) == 1
+
+
+def test_the_plugin_cannot_tell_a_yes_from_not_now(door, bakery, dairy):
+    """Whether the Owner paid is between the Owner and the maker: the door's words after either answer are the same."""
+    said = []
+    for workspace, open_it in ((bakery, True), (dairy, False)):
+        ask(door, "jam-jar", workspace)
+        door.answer_checkout(next(row["ask"] for row in door.checkouts() if row["workspace"] == workspace), open_it=open_it)
+        with pytest.raises(Refused) as refused:
+            ask(door, "jam-jar", workspace)
+        said.append(str(refused.value))
+    assert said[0] == said[1]
 
 
 # ── the Owner's answer ──────────────────────────────────────────────────────
