@@ -666,6 +666,39 @@ _SCHEMA = (
         """,
         "CREATE INDEX IF NOT EXISTS plugin_waiting_by_plugin ON plugin_waiting (plugin_id, put_at)",
     ),
+    # Stage 5, phase 6 (brief 147), loops: Joyfillia's row of a Loop beside the engine's scheduled job (its
+    # Agent, its Budget per run, quiet or a Session); which conversations each run used, so its Budget is
+    # counted over all of them; and what was noted once per run (`loops.py`).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS loops (
+            agent TEXT NOT NULL,
+            job_id TEXT NOT NULL,
+            budget REAL,
+            result TEXT NOT NULL CHECK (result IN ('quiet', 'session')),
+            session_id TEXT NOT NULL DEFAULT '',
+            made_at TEXT NOT NULL,
+            PRIMARY KEY (agent, job_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS loop_runs (
+            run_key TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            seen_at TEXT NOT NULL,
+            PRIMARY KEY (run_key, session_id)
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS loop_runs_by_time ON loop_runs (seen_at)",
+        """
+        CREATE TABLE IF NOT EXISTS loop_run_notes (
+            run_key TEXT NOT NULL,
+            what TEXT NOT NULL,
+            noted_at TEXT NOT NULL,
+            PRIMARY KEY (run_key, what)
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (

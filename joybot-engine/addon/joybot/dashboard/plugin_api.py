@@ -2157,6 +2157,10 @@ router.include_router(_part("dashboard.inbox_api").make_router(
     names=lambda opened: {member.agent_id: member.name for member in _staff(opened).all()},
 ))
 
+# ── Stage 5, phase 6: the rules for Loops (dashboard/loops_api.py) ───────────
+
+router.include_router(_part("dashboard.loops_api").make_router(store=_store, refusals=_refusals))
+
 
 # ── Stage 4, phase 9: saved prompts ──────────────────────────────────────────
 # The Owner's alone: a Workspace's prompts, a name and the words. No tool of an Agent reaches them.

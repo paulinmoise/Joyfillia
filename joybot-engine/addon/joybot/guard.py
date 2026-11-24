@@ -23,6 +23,7 @@ from . import folder as folder_rules
 from . import handoff as handoff_rules
 from . import history
 from . import history_watch
+from . import loops
 from . import low as low_rules
 from . import plan as plan_rules
 from . import plugin_door
@@ -1171,6 +1172,8 @@ def session_call_done(tool_name: str, args: dict[str, Any], call_id: str, result
 
 RULES: tuple[actions.Rule, ...] = (
     actions.check,  # spending, deleting, installing (stage 5, phase 3)
+    # stage 5, phase 6: a Loop's run at its Budget per run, and an Agent's cronjob_manage (loops.py)
+    loops.check,
 )
 """The rule checks run before every tool call, in this order, one line each. A check is given the
 call (`actions.Call`) and answers None, a card to raise (`actions.Ask`) or words that refuse the call
@@ -1320,6 +1323,8 @@ def _before_tool(**kwargs: Any) -> dict | None:
                     _ASKED.add((session_id, call_id))
             except Exception as error:
                 _note("record a request", error)
+        if refusal and refusal[1] == "unattended":  # stage 5, phase 6: refused unwatched, noted in For your info
+            loops.note_refused(books, agent, summary(send, redact))
     if refusal:
         return {"action": "block", "message": refusal[0]}
     return {
@@ -1652,6 +1657,16 @@ def on_task_moved(**kwargs: Any) -> None:
         kept.look(mission.id, board)
 
 
+# ── stage 5, phase 6: the rules for Loops (loops.py) ─────────────────────────
+
+
+def after_loop_turn(**kwargs: Any) -> None:
+    """After a turn's last model call (`post_llm_call`): a quiet Loop's run leaves its note (`loops.after_run`)."""
+    with _books() as books:
+        if books is not None:
+            loops.after_run(books, _agent(), kwargs)
+
+
 CALLBACKS: dict[str, Callable[..., Any]] = {
     "post_api_request": on_api_request,
     "post_auxiliary_call": on_auxiliary_call,
@@ -1662,6 +1677,7 @@ CALLBACKS: dict[str, Callable[..., Any]] = {
     "kanban_task_claimed": on_task_moved,
     "kanban_task_completed": on_task_moved,
     "kanban_task_blocked": on_task_moved,
+    "post_llm_call": after_loop_turn,  # stage 5, phase 6
 }
 
 
