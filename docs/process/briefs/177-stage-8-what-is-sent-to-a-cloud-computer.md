@@ -71,11 +71,55 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner `cloud_pack.py`, files `cloud_pack.py`, `test_cloud_pack.py`, `VERSION`, check `pytest test_cloud_pack.py`. Where the plan is silent:
+
+**One call.** `cloud_pack.make(into, *, store, data_folder, agent_id, workspace_id, token, token_kind, vault_match, sign_ins, company=False) -> Package` writes into `into` (must not exist yet, and must lie outside the Workspace, the data folder and every Agent's home) and returns `Package(folder, files, left_out)`; each `LeftOut` is a place (never a value) and a plain sentence. Anything it cannot read or judge is `Refused` (words safe to show) and the half-made folder is removed. `plan_sign_ins(addon_folder, user_home)` lists the plan sign-in files to hand it. Layout: `agent/` (settings), `workspace/` (its files), `memories.json`, `token`, `manifest.json` (what is inside, what was left out, the token's kind).
+
+**The Agent's settings, file by file** (its home: the data folder for the Chief of Staff, `profiles/<id>` otherwise, found by `attach.agent_homes`):
+- `config.yaml`, `profile.yaml`: **go, with lines taken out.** Read as YAML (a file that does not parse, is a link, or is over 1 MB: refused). Taken out, each named by its place: any setting whose name says key, token, secret, password, sign-in, credential, cookie, auth, or is `env` or `headers` (the whole block); any value the key check flags (a key's or sign-in's shape, a JWT, a password in an address, a long random value) or the Vault's match call finds. Written back as plain YAML, so comments do not travel.
+- `SOUL.md`: **goes whole** if the key check and the Vault find nothing in it; else stays, named.
+- Everything else in the home **stays**, named: `.env`, `auth.json` and every sign-in store, `memories/` (the engine's own notes, the Agent's Private notes: not the Brain), `skills/`, `plugins/`, `sessions/`, `state.db`, `logs/`, `cron/`, `profiles/` (other Agents), and anything unknown.
+
+**The Workspace's files.** Walked from its folder's real path; no link, junction or other reparse point is followed (each named, saying whether its real path leads outside); a hard link is left out (it may be a file outside); a folder whose real path is the data folder or an Agent's home, or a file that is a plan sign-in file, is left out. Left out by name and named: `.git` in every Windows spelling (the hidden store, through `folder._history_name`), `.worktrees`, `.env` files, the plan sign-in files' names, the usual credential folders (`.ssh`, `.aws`, …), and what `secretscan` leaves out. Each remaining file is packed alone by `secretscan.pack` with the Vault's match call, and what it returns is what is written; any finding leaves the file out, named with the check's sentence. Over 20 000 files or 500 MB: refused.
+
+**The Memories.** The Agent must be a Member or Reader of the Workspace, or refused. This Workspace's Memories go. **Departure, silent in the plan:** Company memory goes only when the caller passes `company=True`; nothing in the store records a Workspace's yes for it, and the rented machine is a new place, so the default is out. A Memory the key check or the Vault flags stays, named by its number.
+
+**The token.** Given by the caller, `token_kind` `key` or `credits`; refused if it is not one plain line, or if the Vault or a sign-in file holds it.
+
+**The net, last.** Every file written is read again: raw, as UTF-16 both ways, and every base64 run decoded; each reading is put to the Vault's match call and searched for every string taken from the plan sign-in files. Any hit: the whole package is removed and refused. `vault_match` is required: the Vault has no match call yet (stage 5's interface, `secretscan.VaultMatch`), so until it does the caller cannot make a package. That is the fail-closed way round, and named in the report.
+
+**Slices, each test first:** layout and token → settings → Workspace walk → links → Memories → the net → each rule removed once. **Risks:** a junction is proved only on Windows (test skips off Windows, listed); YAML that writes a value back escaped is why each value is checked before it is written, not only by the net. `VERSION` 108 as "Done when" says.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Send back 2, the last** (review 181, round 2). The failing tests came first this time. In commit `90e8e26665`, 18 new tests fail and 104 pass: every rule below except the Memory page, which the code already checked. The code is in `66b45aaa4e`. Earlier rounds: `987fa667b6` (built) and `e5191f7923` (send back 1); their reports are in the history.
+1. **A listed name's value is checked against what that name can be** (`ALLOWED`, `_of_kind`):
+   - `model`: the engine keeps no list of model names, so a pattern: letters, digits, `.` `-` `:`, at most three `/`, at most 64 signs, no run of 16 letters and digits.
+   - `model.provider`: one of the engine's providers (`CANONICAL_PROVIDERS`), the plan's or the credits'.
+   - `toolsets`: names from the engine's `toolsets.TOOLSETS`.
+   - `agent.reasoning_effort`: `VALID_REASONING_EFFORTS` or `none`. `agent.max_turns`: empty, or 1 to 1000.
+   - The Agent's name, role and mascot (free text): at most 80 signs, no `=`, no address, no `@` or backslash, no word of a secret's name, no run of 16 letters and digits.
+   - An engine list that cannot be read is empty, so nothing of that kind goes.
+2. **The key files of every home are searched:** the data folder's and every Agent's `.env`, `auth.json` and every file on the engine's `PROFILE_CREDENTIAL_PATHS`. A value of one anywhere in the package leaves that file out, and the token is refused when it equals one. A short whole value is searched too when its name says it is a key (`SHOP_PASSWORD=plainpw`). A short value under another name (`…_PROVIDER=openrouter`) is not.
+3. **The store and the data folder are tied:** refused unless the store's folder is `<data folder>/joybot`.
+4. **Tests for the two survivors:** a Memory with a key on its page, and the package walked into itself (the package-place refusal is now `_place_refusal`, so a test can take it out).
+5. **Tests removed in earlier rounds, and what holds each rule now:**
+   - `…named_like_a_secret…` and `…shaped_like_a_key…`: `test_only_the_listed_settings_go_and_everything_else_is_named`, `test_a_listed_setting_shaped_like_a_key_stays`.
+   - `…own_record_goes_with_lines_taken_out`: `…own_record_goes_with_only_its_name_role_and_character`.
+   - `…nested_deeper…`: `…with_more_values_than_joyfillia_reads…` and `test_a_setting_that_holds_itself_stays_and_is_named`.
+   - `…without_the_vaults_match_call…`: `test_until_the_vault_has_its_match_call_nothing_is_made` and `test_no_argument_opens_make_for_a_vault_of_its_own`.
+   - `…without_the_name_rule_a_cookie…`: `test_without_the_allow_list_a_programs_arguments_leak`.
+   - `…names_rule_copies_for_sessions_leak`: `…stay_out_by_their_real_path` and `test_without_both_rules_copies_for_sessions_leak`.
+   - `…shape_rule_a_key_setting_leaks`: `test_without_the_shape_rule_a_key_in_a_memory_leaks`. In a listed field the kind rule now stops a key first.
+   - Four tests of this round changed their premises because the kinds are stricter. Each still holds its rule.
+**Checks:**
+- `pytest test_cloud_pack.py`: 124 passed, 2 skipped (the Windows junction tests).
+- Each rule taken out of the source once: 51 mutations. 50 make a test fail. The node budget survives because `_taken_values` has its own.
+- ruff: `All checks passed!`; the engine check prints nothing; `VERSION` 117; `origin/main` merged.
+**Not done:**
+- `system.py` is now on `main`. Its real-path calls answer only on Windows, so the walk still judges by `os.path.realpath`, which follows a junction on Windows too. Moving onto `system.py` is a follow-up.
+- The Owner's full name is not known to the personal-data check (only the system's user name, the computer's name, the home folder and an email address).
+- The junction tests run only on Windows.
 
 ## Verification
 

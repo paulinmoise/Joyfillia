@@ -1,0 +1,28 @@
+{
+  "id": "data-table",
+  "name": "Data table",
+  "description": "A table with named columns and rows you edit in place; opens and saves CSV files.",
+  "version": "1.0.0",
+  "kind": "simple",
+  "reach": {"files": ["pick", "save"]},
+  "actions": [
+    {
+      "name": "list_rows",
+      "says": "List the rows of the table",
+      "input": {"from": {"type": "number", "optional": true}},
+      "output": {
+        "columns": {"type": "list", "of": {"type": "text", "longest": 40}, "most": 20},
+        "rows": {"type": "list", "of": {"type": "text", "longest": 1000}, "most": 100},
+        "count": {"type": "number"}
+      },
+      "changes": false
+    },
+    {
+      "name": "add_row",
+      "says": "Add a row to the table",
+      "input": {"cells": {"type": "list", "of": {"type": "text", "longest": 500}, "most": 20}},
+      "output": {"count": {"type": "number"}},
+      "changes": true
+    }
+  ]
+}

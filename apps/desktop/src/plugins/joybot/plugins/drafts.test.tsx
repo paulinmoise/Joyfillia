@@ -87,6 +87,18 @@ describe('draft boxes out of sight', () => {
     expect(pluginsOpen().drafts).toEqual([])
   })
 
+  it('closes one at the first look that no longer lists it, so a next check starts on a fresh page (brief 166)', async () => {
+    await shelfSays(false)
+    lookAtWaiting([waits('cake-orders', 3, true)], 0)
+
+    // The add-on lists a draft while its box holds a call it has not answered; once answered, it is not listed.
+    lookAtWaiting([], OUT_OF_SIGHT.lookEveryMs)
+    expect(pluginsOpen().drafts).toEqual([])
+
+    lookAtWaiting([waits('cake-orders', 3, true)], 2 * OUT_OF_SIGHT.lookEveryMs)
+    expect(pluginsOpen().drafts).toEqual([{ id: 'cake-orders', workspace: 3, openedAt: 2 * OUT_OF_SIGHT.lookEveryMs, lastWaiting: 2 * OUT_OF_SIGHT.lookEveryMs }])
+  })
+
   it('opens at most as many as the out-of-sight limit', async () => {
     await shelfSays(false)
 

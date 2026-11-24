@@ -1,0 +1,33 @@
+{
+  "id": "timeline",
+  "name": "Timeline",
+  "description": "Dated items on a line from left to right; press one to edit it.",
+  "version": "1.0.0",
+  "kind": "simple",
+  "actions": [
+    {
+      "name": "list_events",
+      "says": "List the events on the timeline",
+      "input": {
+        "from": {"type": "text", "longest": 10, "optional": true},
+        "to": {"type": "text", "longest": 10, "optional": true}
+      },
+      "output": {
+        "events": {"type": "list", "of": {"type": "text", "longest": 1200}, "most": 100},
+        "count": {"type": "number"}
+      },
+      "changes": false
+    },
+    {
+      "name": "add_event",
+      "says": "Add an event to the timeline",
+      "input": {
+        "date": {"type": "text", "longest": 10},
+        "title": {"type": "text", "longest": 120},
+        "note": {"type": "text", "longest": 1000, "optional": true}
+      },
+      "output": {"count": {"type": "number"}},
+      "changes": true
+    }
+  ]
+}

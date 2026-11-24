@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from starlette.requests import HTTPConnection
+from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse
 
 _ADDON_DIR = Path(__file__).resolve().parent.parent
@@ -1110,8 +1110,12 @@ def check_a_key(payload: dict = Body(...)) -> dict:
 
 
 def _kept_key(names: tuple[str, ...]) -> str | None:
-    """The Company's key under the first of those names that is set, as the engine itself reads it.
+    """The Company's key under the first of those names that is set, as the engine itself reads it: from the
+    Vault through the same source the engine reads (stage 5, phase 7), then from the old file.
     It leaves this file only towards its own provider."""
+    in_vault = _part("vault_keys").kept_key(_root(), names)
+    if in_vault is not None:
+        return in_vault or None  # "": a line the Vault's key must beat could not be taken out, so no key
     from hermes_cli.config import get_env_value_prefer_dotenv
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
 
@@ -2200,6 +2204,66 @@ router.include_router(_part("dashboard.vault_api").make_router(store=_store, ref
 router.include_router(_part("dashboard.apps_api").make_router(store=_store, refusals=_refusals))
 
 
+# ── Stage 8, phase 2: answer from the phone, the pairing doors (phone.py) ────
+# The rules are `phone.py`'s. No door answers with a token; only `POST /phone/pair` answers with the code, once,
+# for the screen to show. A body is JSON only (a page elsewhere cannot send JSON without asking first) and small.
+
+_PHONE_BODY_MOST = 1024
+
+
+async def _phone_body(request: Request) -> dict:
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(status_code=415, detail="Pairing is done from the app only.")
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > _PHONE_BODY_MOST:
+            raise HTTPException(status_code=413, detail="That request is too long.")
+    try:
+        payload = json.loads(raw.decode("utf-8")) if raw else {}
+    except (UnicodeDecodeError, ValueError):
+        raise HTTPException(status_code=422, detail="That request could not be read.") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=422, detail="That request could not be read.")
+    return payload
+
+
+@router.get("/phone")
+def phone_state() -> dict:
+    """The paired chat's name, a code waiting and its tries left, and whether the robot's token is in the Vault."""
+    with _store() as store:
+        return _part("phone").Phone(store, now=lambda: _now()).state()
+
+
+@router.post("/phone/pair")
+def phone_pair(payload: dict = Depends(_phone_body)) -> dict:
+    """A new six-digit code for the Owner to send from the phone, with when it runs out."""
+    phone = _part("phone")
+    with _store() as store, _refusals():
+        paired = phone.Phone(store, now=lambda: _now())
+        code = paired.start_pairing(payload.get("platform"))
+        return {"code": code, **paired.state()}
+
+
+@router.post("/phone/unpair")
+def phone_unpair(payload: dict = Depends(_phone_body)) -> dict:
+    """Forget the paired chat at once; the robot's list is emptied at its next look."""
+    with _store() as store:
+        paired = _part("phone").Phone(store, now=lambda: _now())
+        paired.unpair()
+        return paired.state()
+
+
+# ── Stage 5, phase 7, keys moved into the Vault (vault_keys.py; doors in dashboard/vault_api.py) ──
+# The engine reads the dashboard in the gateway's own process at its start, before any Agent is built (and so
+# before the add-on loads as an Agent's memory): the Vault's source is put in place here too, once.
+
+try:
+    _part("vault_keys").register_source()
+except Exception:
+    pass  # keys still in the old files keep working; moved ones are named on the Vault page
+
+
 # ── Stage 4, phase 9: saved prompts ──────────────────────────────────────────
 # The Owner's alone: a Workspace's prompts, a name and the words. No tool of an Agent reaches them.
 
@@ -2735,8 +2799,9 @@ def _plugin(shelf: Any, installed: Any) -> dict:
 
 @router.get("/plugins")
 def plugins() -> dict:
-    """The installed plugins, with each action's choice. The first set is installed here, once per
-    plugin, the first time the app asks; never again for one the Owner removed."""
+    """The installed plugins, with each action's choice. The first set is installed at the add-on's start
+    (`register`, brief 172) and asked for again here, for an engine whose Agents have not started yet: once per
+    plugin, never again for one the Owner removed."""
     with _store() as store, _refusals():
         shelf = _shelf(store)
         shelf.install_first_set(_FIRST_SET)
@@ -2876,14 +2941,37 @@ def plugins_paused(payload: Any = Body(...)) -> dict:
 
 @router.post("/plugins/door/closed")
 def a_draft_box_closed(payload: Any = Body(...)) -> dict:
-    """The box: a draft's box closed, so its throwaway data goes."""
+    """The box: a draft's box closed, so its throwaway data goes, and its folder with it (stage 6, phase 6). Not while
+    a check still waits for one of its calls: then the next box takes them (brief 166, fault 1)."""
     _from_the_box(payload)
     door_part = _part("plugin_door")
     if set(payload) != {"key", "plugin", "workspace", "draft"} or payload["draft"] is not True:
         raise HTTPException(status_code=422, detail="Only a draft box's data is dropped when it closes.")
     with _store() as store, _refusals():
-        door_part.Door(store, _folder()).drop_draft(payload["plugin"], payload["workspace"])
-        _shelf(store).remove_draft(payload["plugin"], payload["workspace"])  # stage 6, phase 6: its folder goes too
+        if door_part.Door(store, _folder()).draft_box_closed(payload["plugin"], payload["workspace"]):
+            _shelf(store).remove_draft(payload["plugin"], payload["workspace"])
+    return {"ok": True}
+
+
+@router.post("/plugins/stopped")
+def plugins_the_owner_stopped(payload: Any = Body(...)) -> dict:
+    """For the renderer, which owns the Stop: the plugins the Owner stopped, each in one Workspace or in every one
+    (`workspace` null), so their calls end at once with Joyfillia's sentence (brief 166, fault 4). It can only end
+    calls, never start one; anything not exactly this shape is refused."""
+    door_part = _part("plugin_door")
+    rows = payload.get("stopped") if isinstance(payload, dict) and set(payload) == {"stopped"} else None
+    if (
+        not isinstance(rows, list)
+        or len(rows) > 50
+        or not all(isinstance(row, dict) and set(row) == {"plugin", "workspace", "draft"} for row in rows)
+    ):
+        raise HTTPException(status_code=422, detail="Say which plugins were stopped: plugin, workspace and draft each.")
+    with _store() as store, _refusals():
+        door = door_part.Door(store, _folder())
+        for row in rows:
+            if row["workspace"] is not None and (isinstance(row["workspace"], bool) or not isinstance(row["workspace"], int)):
+                raise HTTPException(status_code=422, detail="A Workspace is its number.")
+            door.owner_stopped(row["plugin"], row["workspace"], row["draft"])
     return {"ok": True}
 
 

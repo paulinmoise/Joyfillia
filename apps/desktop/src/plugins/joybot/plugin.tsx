@@ -20,7 +20,8 @@ import { Library } from './screens/Library'
 import { Mission } from './screens/Mission'
 import { Roadmap } from './screens/Roadmap'
 import { Settings } from './screens/Settings'
-import { bindKeyCheck, bindKeysApi, type KeyCheck } from './settings/keys'
+import { Vault } from './screens/Vault'
+import { bindKeyCheck, bindKeysApi, bindKeysVault, type KeptIn, type KeyCheck } from './settings/keys'
 import { Welcome } from './setup/Welcome'
 import { BossStrip } from './team/BossStrip'
 import { MissionCard } from './team/MissionCard'
@@ -46,6 +47,8 @@ const LIBRARY = '/library'
 const ACCOUNT = '/account'
 /** The Plugins page (stage 6, phase 5b): what is installed, what each reaches, what Agents may do with it. */
 const PLUGINS = '/plugins'
+/** The Vault (stage 5, phase 9): keys, passwords and saved logins, by name. */
+const VAULT = '/vault'
 
 const plugin: HermesPlugin = {
   id: 'joybot',
@@ -58,6 +61,12 @@ const plugin: HermesPlugin = {
     bindKeysApi(request => window.hermesDesktop.api(request))
     // Before a model key is kept, JoyBot's own web API asks the provider whether it knows it.
     bindKeyCheck(async key => (await call<{ result: KeyCheck }>('/keys/check', { method: 'POST', body: { provider: 'openrouter', key } })).result)
+    // Stage 5, phase 7: once an Agent's keys are in the Vault, a typed key goes there; the add-on says which place keeps it.
+    bindKeysVault({
+      save: async (agent, key, value) => (await call<{ kept: KeptIn }>('/vault/keys/save', { method: 'POST', body: { agent, key, value } })).kept,
+      remove: async (agent, key) => (await call<{ kept: KeptIn }>('/vault/keys/remove', { method: 'POST', body: { agent, key } })).kept,
+      held: async agent => (await call<{ in_vault: string[] }>(`/vault/keys/${encodeURIComponent(agent)}`)).in_vault
+    })
 
     ctx.registerMany([
       {
@@ -127,6 +136,13 @@ const plugin: HermesPlugin = {
         area: ROUTES_AREA,
         data: { path: PLUGINS } satisfies RouteContribution,
         render: () => <Shelf />
+      },
+      // Stage 5, phase 9 (brief 159): the Vault.
+      {
+        id: 'vault',
+        area: ROUTES_AREA,
+        data: { path: VAULT } satisfies RouteContribution,
+        render: () => <Vault />
       },
       // Under the message box: how much the Agent of this conversation asks.
       {
