@@ -817,6 +817,17 @@ describe('JoySidebar', () => {
       expect(screen.getByRole('button', { name: 'MenyaAI' }).getAttribute('aria-current')).toBe('true')
     })
 
+    // Stage 5, phase 9 (brief 159): the Vault, reached like AI accounts.
+    it('go to the Vault', () => {
+      render(<JoySidebar />)
+      fireEvent.click(screen.getByRole('button', { name: 'bar: search' }))
+
+      expect(rowNames()).toContain('The VaultKeys, passwords and saved logins')
+      fireEvent.click(screen.getByRole('option', { name: /The Vault/ }))
+
+      expect(hermes.goTo).toHaveBeenCalledWith('/vault')
+    })
+
     it('offer no new Session while no Workspace has a folder', () => {
       brain.useWorkspaces.mockReturnValue([{ ...REGISTER[0], folder: null }])
       render(<JoySidebar />)

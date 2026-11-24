@@ -39,9 +39,11 @@ import { t } from '../i18n'
 import { account } from '../i18n/en/account'
 import { library as libraryText } from '../i18n/en/library'
 import { roadmap as roadmapText } from '../i18n/en/roadmap'
+import { vault as vaultText } from '../i18n/en/vault'
 import { useInProgress } from '../roadmap/useRoadmap'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { NewWorkspaceDialog } from '../screens/NewWorkspaceDialog'
+import { LockIcon } from '../screens/Vault'
 import { sessionsIn, workspaceOfFolder } from '../sessions'
 import { useSetupDone } from '../setup/useSetup'
 import { useCompany } from '../staff/useCompany'
@@ -91,8 +93,10 @@ const AI_ACCOUNTS = '/ai-accounts'
 const WELCOME = '/welcome'
 /** Your account (stage 7, phase 9), opened from the Owner's round picture at the foot. */
 const ACCOUNT = '/account'
+/** Stage 5, phase 9 (brief 159). */
+const VAULT = '/vault'
 /** JoyBot's own pages. Anything else in the main area is a conversation. */
-const PAGES = [HOME, BRAIN, ROADMAP, APPROVALS, SETTINGS, AI_ACCOUNTS, WELCOME, ACCOUNT]
+const PAGES = [HOME, BRAIN, ROADMAP, APPROVALS, SETTINGS, AI_ACCOUNTS, WELCOME, ACCOUNT, VAULT]
 /** A Workspace with no Agent yet still gets a colour: one of the characters', by its place in the list. */
 const TILE_TINTS: readonly MascotName[] = MASCOT_NAMES.filter(name => name !== 'stella' && name !== 'helper')
 
@@ -448,7 +452,9 @@ export default function JoySidebar() {
       label: text.quick.accounts,
       hint: text.quick.accountsHint,
       run: () => goTo(AI_ACCOUNTS)
-    }
+    },
+    // Stage 5, phase 9 (brief 159): the Vault.
+    { id: 'vault', kind: 'goto', icon: <LockIcon size={17} />, label: vaultText.quick.label, hint: vaultText.quick.hint, run: () => goTo(VAULT) }
   ]
 
   // A file is shown in the Files tool, beside a conversation in its Workspace: the one on screen,

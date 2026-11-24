@@ -221,7 +221,7 @@ export function VaultAddDialog({
           <div className="flex flex-col gap-2 rounded-group bg-white/70 px-3.5 py-3">
             <p className="text-body font-semibold">{text.removeAsk(entry.name)}</p>
             <div className="flex gap-2">
-              <Button onClick={() => act(() => vaultApi.remove(entry.name))} variant="danger">
+              <Button onClick={() => act(() => vaultApi.remove(entry.name))}>
                 {text.removeYes}
               </Button>
               <Button onClick={() => setStep({ kind: 'idle' })} variant="outline">

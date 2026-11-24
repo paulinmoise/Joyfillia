@@ -36,6 +36,23 @@ describe('the JoyBot plugin', () => {
     expect(paths).not.toContain('/')
   })
 
+  // Stage 5, phase 9 (brief 159).
+  it('adds the Vault as a page of its own', () => {
+    const contributions: { area: string; data?: { path?: string } }[] = []
+
+    plugin.register({
+      register: () => () => {},
+      registerMany: (cs: { area: string; data?: { path?: string } }[]) => {
+        contributions.push(...cs)
+
+        return () => {}
+      },
+      onDispose: vi.fn()
+    } as never)
+
+    expect(contributions.filter(c => c.area === 'routes').map(c => c.data?.path)).toContain('/vault')
+  })
+
   it('is on without the Owner switching anything on', () => {
     expect(plugin.defaultEnabled).not.toBe(false)
   })
