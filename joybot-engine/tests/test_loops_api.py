@@ -42,7 +42,8 @@ class Engine:
 
     def get(self, agent, job_id):
         self.asked.append(("get", agent, job_id))
-        job = self.jobs.get(job_id)
+        # As the engine does: a job is found by its id, or by its name.
+        job = self.jobs.get(job_id) or next((job for job in self.jobs.values() if job.get("name") == job_id), None)
         if job is None:
             raise LookupError("no such job")
         return job
@@ -204,6 +205,19 @@ def test_another_agent_s_job_is_not_reached_through_this_agent(client, engine):
                    client.put("/loops/ganza/job1", json={"schedule": "every 5m"})):
         assert answer.status_code == 404
     assert [step for step in engine.asked[len(before):] if step[0] != "get"] == []
+
+
+def test_a_job_the_engine_names_no_agent_for_is_not_reached(client, engine):
+    client.post("/loops", json=LOOP)
+    del engine.jobs["job1"]["profile"]
+    assert client.post("/loops/default/job1/pause").status_code == 404
+    assert engine.jobs["job1"]["state"] == "scheduled"
+
+
+def test_a_job_named_by_its_name_is_not_reached(client, engine):
+    """The engine finds a job by its name too; a door acts only on the id it was given."""
+    client.post("/loops", json=LOOP)
+    assert client.post("/loops/default/Monday sales summary/pause").status_code == 404
 
 
 def test_the_list_shows_a_job_s_loop_fields_and_never_its_script_or_folder(client, engine):

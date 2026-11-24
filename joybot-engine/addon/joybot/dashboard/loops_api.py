@@ -127,7 +127,7 @@ def _split(payload: object, *, making: bool) -> tuple[dict, dict]:
 def _owned(engine: Any, agent: str, job_id: str) -> dict:
     """The job, only when it is that Agent's: the engine looks in other profiles when the hint misses."""
     job = engine.get(agent, job_id)
-    if not isinstance(job, Mapping) or str(job.get("profile") or agent) != agent or job.get("id") != job_id:
+    if not isinstance(job, Mapping) or job.get("profile") != agent or job.get("id") != job_id:
         raise LookupError(f"{agent} has no Loop {job_id}.")
     return dict(job)
 
