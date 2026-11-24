@@ -107,7 +107,7 @@ Order of slices: the tool list and the wire; the account and the host rule; TLS 
 - (2) Phase 8's hook will wrap Mail's already wrapped answer a second time.
 - (3) No Windows-only tests; not run on Windows.
 - (4) The security review by another model.
-**Debt:** Mail calls `apps._public` (private). Owner `apps.py`: name it as its interface when next touched.
+**Send back 1 (review 200):** the key check now reads every word that leaves (`_leaving`: to, cc, bcc, subject, body; the message's own headers come from the same list, `_from_the_agent`, and a test fails if a sent field was not checked). A stranger's header is read raw (`compat32`), cut to 4 KB, at most 100 addresses, and the call's deadline is checked per header and per part. A JSON line nested too deep is refused and the server stays up. A search too big to list says "add a word". `apps.public` is public and used (the old debt closed). 136 tests; each new rule removed once fails a test; `VERSION` 137.
 **Two questions:** (1) Today's problem is solved in code and tests, but not end to end until (1) above lands. (2) It makes the next change easier: 10b writes one command line, and the rules stay in `apps.py` and `vault.py`.
 **Surprising:** pushing the merge needed the repository's own `pnpm install --frozen-lockfile --ignore-scripts --config.engine-strict=false` (Node 24 here, 26 wanted), so the hook's eslint could run on `main`'s JS. Nothing was installed into the repository's tracked files.
 
