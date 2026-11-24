@@ -6,7 +6,7 @@ import { t } from '../i18n'
 import { vault } from '../i18n/en/vault'
 import { limitSentence } from '../licence/model'
 import { openGetPro } from '../licence/proDialog'
-import { vaultApi, VaultError } from '../settings/vault'
+import { shown as drawn, vaultApi, VaultError } from '../settings/vault'
 import { Button } from '../ui/components/Button'
 import { Dialog } from '../ui/components/Dialog'
 import { Mascot } from '../ui/mascots/Mascot'
@@ -74,6 +74,36 @@ export function WorkspaceDialog({
   }, [workspaceId])
 
   const namesChanged = Array.isArray(vaultNames) && vaultNames.some(one => one.was !== ticked.has(one.name))
+  // A new Workspace that was made, whose names then could not be saved: the dialog settles on it, never "Create" again.
+  const [made, setMade] = useState<null | { id: number; name: string; said: null | string }>(null)
+
+  /** The ticked names for the Workspace, and any name chosen for it since the dialog opened: none is dropped. */
+  const chooseNames = async (id: number) => {
+    const listed = Array.isArray(vaultNames) ? vaultNames : []
+    const ticks = listed.filter(one => ticked.has(one.name)).map(one => one.name)
+    const known = new Set(listed.map(one => one.name))
+    const since = (await vaultApi.list()).filter(entry => !known.has(entry.name) && entry.workspaceIds.includes(id)).map(entry => entry.name)
+
+    await vaultApi.choose(id, [...ticks, ...since])
+  }
+
+  const namesNotSaved = (id: number, madeName: string, failure: unknown) =>
+    setMade({ id, name: madeName, said: failure instanceof VaultError ? failure.refusal : null })
+
+  const tryNamesAgain = () => {
+    if (!made || saving) {
+      return
+    }
+
+    setSaving(true)
+    chooseNames(made.id)
+      .then(() => {
+        onSaved()
+        onClose()
+      })
+      .catch((failure: unknown) => namesNotSaved(made.id, made.name, failure))
+      .finally(() => setSaving(false))
+  }
 
   // An Agent that no longer exists keeps the place it had: this dialog cannot show it, so it must not drop it.
   const shown = new Set(staff.map(agent => agent.id))
@@ -85,7 +115,7 @@ export function WorkspaceDialog({
   const save = (event: FormEvent) => {
     event.preventDefault()
 
-    if (!ready) {
+    if (!ready || made) {
       return
     }
 
@@ -98,8 +128,26 @@ export function WorkspaceDialog({
           memberIds.length + readerIds.length > 0 ? brainApi.saveWorkspace(made.id, { memberIds, readerIds }) : made
         )
 
-    const namesChosen = Array.isArray(vaultNames) ? vaultNames.filter(one => ticked.has(one.name)).map(one => one.name) : []
-    const work = namesChanged ? saved.then(done => vaultApi.choose(workspaceId ?? done.id, namesChosen)) : saved
+    const settled = Symbol('settled on the Workspace made')
+
+    const work = saved.then(async done => {
+      if (!namesChanged) {
+        return
+      }
+
+      try {
+        await chooseNames(workspaceId ?? done.id)
+      } catch (failure) {
+        if (workspace) {
+          throw failure
+        }
+
+        // The Workspace exists now: show it, and offer only its names again.
+        onSaved()
+        namesNotSaved(done.id, done.name, failure)
+        throw settled
+      }
+    })
 
     setError(null)
     setLimit(null)
@@ -110,6 +158,10 @@ export function WorkspaceDialog({
         onClose()
       })
       .catch((failure: unknown) => {
+        if (failure === settled) {
+          return
+        }
+
         // The add-on's door says 402 and its sentence when Free is full; a mistake or a failure is the dialog's own.
         const full = workspace ? null : limitSentence(failure)
 
@@ -178,7 +230,7 @@ export function WorkspaceDialog({
                 <li className="border-t border-ink/12 first:border-t-0" key={one.name}>
                   <label className="flex items-center gap-2.5 py-2">
                     <input
-                      aria-label={vault.workspace.tick(one.name)}
+                      aria-label={vault.workspace.tick(drawn(one.name))}
                       checked={ticked.has(one.name)}
                       className="size-4 accent-ink"
                       onChange={event =>
@@ -196,7 +248,7 @@ export function WorkspaceDialog({
                       }
                       type="checkbox"
                     />
-                    <span className="min-w-0 flex-1 truncate text-body-lg font-semibold">{one.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-body-lg font-semibold">{drawn(one.name)}</span>
                   </label>
                 </li>
               ))}
@@ -219,14 +271,30 @@ export function WorkspaceDialog({
           </p>
         )}
 
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose} size="md" variant="outline">
-            {text.cancel}
-          </Button>
-          <Button disabled={!ready} size="md" type="submit">
-            {workspace ? text.save : text.create}
-          </Button>
-        </div>
+        {made ? (
+          <>
+            <p className="text-small font-semibold text-stop-ink" role="alert">
+              {vault.workspace.notSaved(drawn(made.name), made.said ? drawn(made.said) : null)}
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button disabled={saving} onClick={onClose} size="md" variant="outline">
+                {vault.workspace.close}
+              </Button>
+              <Button disabled={saving} onClick={tryNamesAgain} size="md">
+                {vault.workspace.tryAgain}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <div className="flex justify-end gap-2">
+            <Button onClick={onClose} size="md" variant="outline">
+              {text.cancel}
+            </Button>
+            <Button disabled={!ready} size="md" type="submit">
+              {workspace ? text.save : text.create}
+            </Button>
+          </div>
+        )}
       </form>
     </Dialog>
   )

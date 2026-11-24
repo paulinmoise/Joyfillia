@@ -42,6 +42,15 @@ export const vault = {
     moved: 'All keys are in the Vault',
     putBack: 'Put them back',
     unknown: 'Whether keys are still in the older file cannot be told right now.',
+    none: 'No keys were found, in the older file or in the Vault.',
+    notMoved: (key: string, agent: string, why: string) => `${key} of ${agent} did not move${why ? `: ${why}` : '.'}`,
+    restart: 'Your Agents use them after Joyfillia starts again.',
+    ask: {
+      title: 'Put the keys back?',
+      note: 'They go back into the older file, where any program on this computer can read them.',
+      yes: 'Put them back',
+      keep: 'Keep them in the Vault'
+    },
     working: 'Working…'
   },
   dialog: {
@@ -72,6 +81,9 @@ export const vault = {
     takeBack: 'Take back',
     remove: 'Remove from the Vault',
     removeAsk: (name: string) => `Remove ${name}? Agents that use it by name can no longer.`,
+    widenAsk: 'This key could then go to any site.',
+    widenYes: 'Let it go to any site',
+    widenKeep: 'Keep its site',
     removeYes: 'Remove',
     keep: 'Keep it'
   },
@@ -80,7 +92,11 @@ export const vault = {
     hint: 'An Agent working here may use only the names ticked.',
     none: 'Nothing is in the Vault yet.',
     unknown: 'The Vault cannot be read right now; its names are left as they are.',
-    tick: (name: string) => `Agents here may use ${name}`
+    tick: (name: string) => `Agents here may use ${name}`,
+    notSaved: (workspace: string, why: null | string) =>
+      `${workspace} was made, but its names from the Vault could not be saved.${why ? ` ${why}` : ''}`,
+    tryAgain: 'Try the names again',
+    close: 'Close'
   },
   settings: {
     title: 'The Vault',

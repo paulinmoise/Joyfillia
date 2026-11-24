@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 
 import { useAgents } from '../hermes'
 import { vault } from '../i18n/en/vault'
-import { type KeysFromBefore, vaultApi, type VaultEntry } from '../settings/vault'
+import { type KeysFromBefore, type KeysOutcome, shown, vaultApi, type VaultEntry } from '../settings/vault'
 import { useAllWorkspaces } from '../shell/workspaces'
 import { Button } from '../ui/components/Button'
+import { Dialog } from '../ui/components/Dialog'
 import { IconLock } from '../ui/components/icons'
 
 import { Card } from './AccountCard'
@@ -18,15 +19,18 @@ export function entryLine(entry: VaultEntry, agentNames: Record<string, string>,
   const parts: string[] = []
 
   if (entry.kind === 'login') {
-    parts.push(said.login(entry.host ?? ''))
-    parts.push(entry.yesAgents.length ? said.mayUse(entry.yesAgents.map(id => agentNames[id] ?? id)) : said.asksFirst)
+    parts.push(said.login(shown(entry.host ?? '')))
+    parts.push(entry.yesAgents.length ? said.mayUse(entry.yesAgents.map(id => shown(agentNames[id] ?? id))) : said.asksFirst)
   } else if (entry.kind === 'password') {
     parts.push(said.password)
   } else {
-    parts.push(entry.host ? said.keyFor(entry.host) : said.key)
+    parts.push(entry.host ? said.keyFor(shown(entry.host)) : said.key)
   }
 
-  const places = entry.workspaceIds.map(id => workspaceNames[id]).filter((name): name is string => Boolean(name))
+  const places = entry.workspaceIds
+    .map(id => workspaceNames[id])
+    .filter((name): name is string => Boolean(name))
+    .map(shown)
 
   parts.push(places.length ? said.usedIn(places) : said.notChosen)
 
@@ -92,10 +96,10 @@ export function Vault() {
                       <IconLock />
                     </span>
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <h3 className="truncate text-strong font-bold">{entry.name}</h3>
+                      <h3 className="truncate text-strong font-bold">{shown(entry.name)}</h3>
                       <p className="text-body leading-5 text-ink-soft">{entryLine(entry, agentNames, workspaceNames)}</p>
                     </div>
-                    <Button aria-label={text.list.changeLabel(entry.name)} onClick={() => setOpened({ kind: 'change', entry })} variant="outline">
+                    <Button aria-label={text.list.changeLabel(shown(entry.name))} onClick={() => setOpened({ kind: 'change', entry })} variant="outline">
                       {text.list.change}
                     </Button>
                   </li>
@@ -143,28 +147,40 @@ export function Vault() {
   )
 }
 
-/** "Keys from before" (phase 7): how many keys are still in the engine's older file, "Move them into the
- *  Vault", and after the move "Put them back". When it cannot tell, it says so and offers nothing. */
+/** "Keys from before" (phase 7, brief 158's doors): how many keys are still in the engine's older file, "Move them
+ *  into the Vault", and after the move "Put them back", asked once. A key that did not move is named, with the
+ *  add-on's words. When it cannot tell, or nothing is in either place, it says so and offers nothing. */
 function KeysFromBeforeCard({ before, onChanged }: { before: KeysFromBefore | null; onChanged: () => void }) {
   const said = text.before
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const [outcome, setOutcome] = useState<KeysOutcome | null>(null)
 
-  const run = (work: () => Promise<void>) => {
+  const run = (work: () => Promise<KeysOutcome>) => {
     if (busy) {
       return
     }
 
     setBusy(true)
     setFailed(false)
+    setOutcome(null)
     work()
-      .then(onChanged)
+      .then(done => {
+        setOutcome(done)
+        onChanged()
+      })
       .catch(() => setFailed(true))
       .finally(() => setBusy(false))
   }
 
+  const notMoved = outcome?.steps.filter(step => !step.moved) ?? []
+
+  const note =
+    before?.state === 'left' ? said.left(before.count) : before?.state === 'moved' ? said.moved : before?.state === 'none' ? said.none : undefined
+
   return (
-    <Card note={before?.state === 'left' ? said.left(before.count) : before?.state === 'moved' ? said.moved : undefined} title={said.title}>
+    <Card note={note} title={said.title}>
       {before === null ? (
         <p className="text-body text-ink-soft" role="status">
           {text.loading}
@@ -177,20 +193,49 @@ function KeysFromBeforeCard({ before, onChanged }: { before: KeysFromBefore | nu
             {busy ? said.working : said.move}
           </Button>
         </div>
-      ) : (
+      ) : before.state === 'moved' ? (
         <button
           className="self-start text-body font-bold text-ink-soft underline underline-offset-2"
           disabled={busy}
-          onClick={() => run(vaultApi.putKeysBack)}
+          onClick={() => setAsking(true)}
           type="button"
         >
           {busy ? said.working : said.putBack}
         </button>
+      ) : null}
+      {notMoved.length > 0 && (
+        <ul className="flex flex-col gap-1 text-body font-semibold" role="alert">
+          {notMoved.map(step => (
+            <li key={`${step.agent}:${step.key}`}>{said.notMoved(shown(step.key), shown(step.agent), step.why ? shown(step.why) : '')}</li>
+          ))}
+        </ul>
       )}
+      {outcome && !outcome.refreshed && <p className="text-body text-ink-soft">{said.restart}</p>}
       {failed && (
         <p className="text-body font-semibold" role="alert">
           {text.failed}
         </p>
+      )}
+      {asking && (
+        <Dialog onClose={() => setAsking(false)} title={said.ask.title}>
+          <div className="flex flex-col gap-4">
+            <p className="-mt-2 text-body-lg text-ink-soft">{said.ask.note}</p>
+            <div className="flex justify-end gap-2">
+              <Button onClick={() => setAsking(false)} size="md" variant="outline">
+                {said.ask.keep}
+              </Button>
+              <Button
+                onClick={() => {
+                  setAsking(false)
+                  run(vaultApi.putKeysBack)
+                }}
+                size="md"
+              >
+                {said.ask.yes}
+              </Button>
+            </div>
+          </div>
+        </Dialog>
       )}
     </Card>
   )

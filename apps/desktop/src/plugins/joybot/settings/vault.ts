@@ -78,6 +78,7 @@ export const UNSHOWN = '[not shown: it holds signs that cannot be shown safely]'
 export function shown(text: string): string {
   return UNSHOWABLE.test(text) ? UNSHOWN : text
 }
+
 const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
 const isKind = (value: unknown): value is VaultKind => VAULT_KINDS.includes(value as VaultKind)
 

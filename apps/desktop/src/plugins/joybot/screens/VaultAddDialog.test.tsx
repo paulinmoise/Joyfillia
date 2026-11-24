@@ -282,3 +282,45 @@ describe('VaultAddDialog, changing', () => {
     expect(onSaved).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('VaultAddDialog, a key losing its host', () => {
+  const DELIVERY: VaultEntry = { ...SHOP, name: 'Delivery service key', kind: 'key', host: 'api.delivery.example', yesAgents: [] }
+
+  it('asks once before a key may go to any site, and sends nothing until the yes', async () => {
+    const { container } = render(<VaultAddDialog agentNames={{}} entry={DELIVERY} onClose={onClose} onSaved={onSaved} />)
+
+    fireEvent.change(field('The one site it is for'), { target: { value: '  ' } })
+    fireEvent.change(field('The key'), { target: { value: PLANTED } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(api.change).not.toHaveBeenCalled()
+    expect(screen.getByText('This key could then go to any site.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Let it go to any site' }))
+
+    await waitFor(() => expect(api.change).toHaveBeenCalledWith('Delivery service key', 'key', { value: PLANTED, host: '', username: '' }))
+    expect(field('The key').value).toBe('')
+    expect(traces(container)).not.toContain(PLANTED)
+  })
+
+  it('keeps the host when the Owner says so, and sends nothing', () => {
+    render(<VaultAddDialog agentNames={{}} entry={DELIVERY} onClose={onClose} onSaved={onSaved} />)
+
+    fireEvent.change(field('The one site it is for'), { target: { value: '' } })
+    fireEvent.change(field('The key'), { target: { value: PLANTED } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Keep its site' }))
+
+    expect(api.change).not.toHaveBeenCalled()
+    expect(field('The one site it is for').value).toBe('api.delivery.example')
+  })
+
+  it('does not ask when the host only changes', async () => {
+    render(<VaultAddDialog agentNames={{}} entry={DELIVERY} onClose={onClose} onSaved={onSaved} />)
+
+    fireEvent.change(field('The one site it is for'), { target: { value: 'api2.delivery.example' } })
+    fireEvent.change(field('The key'), { target: { value: PLANTED } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.change).toHaveBeenCalledTimes(1))
+  })
+})

@@ -194,6 +194,8 @@ describe('Vault', () => {
   })
 
   describe('Keys from before', () => {
+    const MOVED = { ok: true, refreshed: true, steps: [{ agent: 'default', key: 'OPENROUTER_API_KEY', moved: true, why: '' }] }
+
     it('counts the keys still in the older file, and moves them on a press', async () => {
       render(<Vault />)
 
@@ -201,6 +203,7 @@ describe('Vault', () => {
 
       expect(await within(before).findByText('3 keys are still in an older file that any program on this computer can read.')).toBeTruthy()
       api.keysFromBefore.mockResolvedValue({ state: 'moved' })
+      api.moveKeys.mockResolvedValue(MOVED)
       fireEvent.click(within(before).getByRole('button', { name: 'Move them into the Vault' }))
 
       await waitFor(() => expect(api.moveKeys).toHaveBeenCalledTimes(1))
@@ -208,18 +211,74 @@ describe('Vault', () => {
       expect(api.list).toHaveBeenCalledTimes(2)
     })
 
-    it('after the move, offers "Put them back"', async () => {
-      api.keysFromBefore.mockResolvedValue({ state: 'moved' })
+    it('names each key that did not move, with the add-on’s words', async () => {
+      api.moveKeys.mockResolvedValue({
+        ok: false,
+        refreshed: true,
+        steps: [
+          { agent: 'default', key: 'OPENROUTER_API_KEY', moved: true, why: '' },
+          { agent: 'frank', key: 'AGENTMAIL_API_KEY', moved: false, why: 'The Vault did not give the same key back.' }
+        ]
+      })
       render(<Vault />)
 
       const before = card('Keys from before')
 
-      fireEvent.click(await within(before).findByRole('button', { name: 'Put them back' }))
+      fireEvent.click(await within(before).findByRole('button', { name: 'Move them into the Vault' }))
 
-      await waitFor(() => expect(api.putKeysBack).toHaveBeenCalledTimes(1))
+      const alert = await within(before).findByRole('alert')
+
+      expect(alert.textContent).toContain('AGENTMAIL_API_KEY of frank did not move: The Vault did not give the same key back.')
+      expect(alert.textContent).not.toContain('OPENROUTER_API_KEY')
     })
 
-    it('offers nothing to press when it cannot tell (phase 7 not there yet)', async () => {
+    it('says when the running engine did not take the change yet', async () => {
+      api.moveKeys.mockResolvedValue({ ...MOVED, refreshed: false })
+      render(<Vault />)
+
+      fireEvent.click(await within(card('Keys from before')).findByRole('button', { name: 'Move them into the Vault' }))
+
+      expect(await screen.findByText('Your Agents use them after Joyfillia starts again.')).toBeTruthy()
+    })
+
+    it('asks once before putting them back, and puts them back only on the yes', async () => {
+      api.keysFromBefore.mockResolvedValue({ state: 'moved' })
+      api.putKeysBack.mockResolvedValue({ ...MOVED })
+      render(<Vault />)
+
+      fireEvent.click(await within(card('Keys from before')).findByRole('button', { name: 'Put them back' }))
+
+      const ask = screen.getByRole('dialog', { name: 'Put the keys back?' })
+
+      expect(api.putKeysBack).not.toHaveBeenCalled()
+      fireEvent.click(within(ask).getByRole('button', { name: 'Put them back' }))
+
+      await waitFor(() => expect(api.putKeysBack).toHaveBeenCalledTimes(1))
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it('does nothing when the Owner keeps them in the Vault', async () => {
+      api.keysFromBefore.mockResolvedValue({ state: 'moved' })
+      render(<Vault />)
+
+      fireEvent.click(await within(card('Keys from before')).findByRole('button', { name: 'Put them back' }))
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Put the keys back?' })).getByRole('button', { name: 'Keep them in the Vault' }))
+
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(api.putKeysBack).not.toHaveBeenCalled()
+    })
+
+    it('says nothing was found, and offers nothing, when neither place holds a key', async () => {
+      api.keysFromBefore.mockResolvedValue({ state: 'none' })
+      render(<Vault />)
+
+      const before = card('Keys from before')
+
+      expect(await within(before).findByText('No keys were found, in the older file or in the Vault.')).toBeTruthy()
+      expect(within(before).queryByRole('button')).toBeNull()
+    })
+
+    it('offers nothing to press when it cannot tell', async () => {
       api.keysFromBefore.mockResolvedValue({ state: 'unknown' })
       render(<Vault />)
 
@@ -231,7 +290,7 @@ describe('Vault', () => {
 
     it('says a move that failed, and presses only once', async () => {
       let fail: (error: Error) => void = () => undefined
-      api.moveKeys.mockReturnValue(new Promise<void>((_resolve, reject) => (fail = reject)))
+      api.moveKeys.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)))
       render(<Vault />)
 
       const before = card('Keys from before')
@@ -242,6 +301,45 @@ describe('Vault', () => {
       expect(api.moveKeys).toHaveBeenCalledTimes(1)
       await act(async () => fail(new Error('no')))
       expect((await within(before).findByRole('alert')).textContent).toContain("That didn't work. Try again.")
+    })
+  })
+
+  // Text from the add-on that turns around, hides or holds controls is never drawn as it is.
+  describe('text from the add-on', () => {
+    const TURNS = 'Shop\u202Egnp.exe'
+
+    it('draws a placeholder for a name, a host, an Agent and a step that hold such signs, and markup only as text', async () => {
+      api.list.mockResolvedValue([
+        entry({ name: TURNS, host: 'api\u200B.example' }),
+        entry({ name: '<img src=x onerror=alert(1)>', kind: 'login', host: 'shop.example', yesAgents: ['te\u202Eta'], workspaceIds: [] })
+      ])
+      hermes.useAgents.mockReturnValue({ agents: [], reach: 'reached' })
+      api.moveKeys.mockResolvedValue({ ok: false, refreshed: true, steps: [{ agent: 'fr\u202Eank', key: 'K\u200B', moved: false, why: 'no \u202Eway' }] })
+      const { container } = render(<Vault />)
+
+      expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeTruthy()
+      fireEvent.click(within(card('Keys from before')).getByRole('button', { name: 'Move them into the Vault' }))
+      await within(card('Keys from before')).findByRole('alert')
+
+      const page = container.ownerDocument.body
+
+      expect(page.querySelector('img')).toBeNull()
+      expect(page.textContent).not.toMatch(/[\u202E\u200B]/)
+      expect(page.textContent).toContain('[not shown: it holds signs that cannot be shown safely]')
+      expect(screen.getByRole('button', { name: 'Change [not shown: it holds signs that cannot be shown safely]' })).toBeTruthy()
+    })
+
+    it('draws a placeholder for an Agent and a name in the Change dialog', async () => {
+      api.list.mockResolvedValue([entry({ name: TURNS, kind: 'login', host: 'shop.example', yesAgents: ['te\u202Eta'] })])
+      hermes.useAgents.mockReturnValue({ agents: [], reach: 'reached' })
+      render(<Vault />)
+
+      fireEvent.click(await screen.findByRole('button', { name: /^Change / }))
+
+      const dialog = screen.getByRole('dialog')
+
+      expect(dialog.textContent).not.toMatch(/[\u202E\u200B]/)
+      expect(within(dialog).getByRole('heading').textContent).toBe('Change [not shown: it holds signs that cannot be shown safely]')
     })
   })
 })
