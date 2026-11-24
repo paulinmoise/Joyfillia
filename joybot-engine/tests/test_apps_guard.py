@@ -315,3 +315,25 @@ def test_a_rule_failure_holds_the_call(mail, monkeypatch):
     monkeypatch.setattr(apps, "judge", broken)
     answer = call("search_mail", {})
     assert answer == {"action": "block", "message": guard.COULD_NOT_CHECK}
+
+
+def test_an_app_whose_rules_cannot_be_read_is_refused(mail, monkeypatch):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def closed():
+        yield None
+
+    monkeypatch.setattr(guard, "_books", closed)
+    assert call("search_mail", {}) == {"action": "block", "message": apps.RULES_UNREAD}
+
+
+@pytest.mark.parametrize("tool, reads", [("search_mail", 0), ("send_message", 1)], ids=["saved-changing", "now-changing"])
+def test_a_call_reads_only_when_it_read_both_when_saved_and_now(mail, book, store, registry, tool, reads):
+    """A list kept by an earlier version of these rules: the saved word and today's must both say it reads."""
+    registry.lists("joybot_mail_1", {tool: True})
+    book.save(mail.entry, level="read")
+    store.write(lambda db: db.execute(
+        "UPDATE app_actions SET read_only = 1, reads = ?, is_on = 1 WHERE entry = ? AND tool = ?",
+        (reads, mail.entry, tool)))
+    assert call(tool, {}) == {"action": "block", "message": apps.READ_ONLY.format(app="Work")}

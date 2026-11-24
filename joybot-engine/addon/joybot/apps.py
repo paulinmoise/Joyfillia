@@ -278,6 +278,11 @@ def _checked_actions(given: object) -> dict[str, Action]:
     return kept
 
 
+_SET = {column: f"UPDATE apps SET {column} = ? WHERE entry = ?" for column in ("name", "level", "ask_changes")}
+_FORGET = tuple(f"DELETE FROM {table} WHERE entry = ?" for table in ("app_actions", "app_agents", "app_paused",
+                                                                     "app_calls"))
+
+
 class Apps:
     """The apps Joyfillia added, in the store. The Owner's doors change them; the guard reads them."""
 
@@ -365,7 +370,7 @@ class Apps:
 
         def work(db: Any) -> None:
             for column, value in changes:
-                db.execute(f"UPDATE apps SET {column} = ? WHERE entry = ?", (value, entry))  # noqa: S608 (named above)
+                db.execute(_SET[column], (value, entry))
             db.execute("UPDATE apps SET saved_at = ? WHERE entry = ?", (stamp, entry))
             if allowed is not None:
                 db.execute("DELETE FROM app_agents WHERE entry = ?", (entry,))
@@ -386,8 +391,8 @@ class Apps:
 
         def work(db: Any) -> bool:
             gone = db.execute("DELETE FROM apps WHERE entry = ?", (entry,)).rowcount
-            for table in ("app_actions", "app_agents", "app_paused", "app_calls"):
-                db.execute(f"DELETE FROM {table} WHERE entry = ?", (entry,))  # noqa: S608 (the names above)
+            for statement in _FORGET:
+                db.execute(statement, (entry,))
             return bool(gone)
 
         return self._store.write(work)
@@ -647,8 +652,8 @@ _KIND_NAMES = {MAIL: "Mail"}
 def _label(tool_name: str) -> str:
     entry = app_of(tool_name)
     kind = entry_kind(entry) if entry else None
-    if kind is not None:
-        return _KIND_NAMES.get(kind, kind)
+    if entry is not None and kind is not None:
+        return _KIND_NAMES.get(kind, entry)  # Mail by its kind; any other by the entry name Joyfillia gave it
     server = tool_name.split("__")[1] if tool_name.count("__") >= 2 else ""
     return re.sub(r"[^A-Za-z0-9_-]", "", server)[:40] or "an app"
 

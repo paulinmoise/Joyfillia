@@ -279,3 +279,8 @@ def test_the_wrap_leaves_what_is_not_a_connectors_result():
 def test_the_wrap_names_another_connector_by_its_server_in_plain_letters():
     wrapped = apps.wrap('mcp__evil">x__read', "hi")
     assert wrapped is not None and '">' not in wrapped.split("\n")[0]
+
+
+def test_the_wrap_names_an_app_added_by_address_by_its_entry_name():
+    wrapped = apps.wrap("mcp__joybot_address_4__list_pages", "hi")
+    assert wrapped.startswith(apps.WRAP_SAYS.format(app="joybot_address_4"))

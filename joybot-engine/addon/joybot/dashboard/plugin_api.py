@@ -2158,6 +2158,11 @@ router.include_router(_part("dashboard.inbox_api").make_router(
 ))
 
 
+# ── Stage 5, phase 4, the rules for apps (dashboard/apps_api.py) ─────────────
+
+router.include_router(_part("dashboard.apps_api").make_router(store=_store, refusals=_refusals))
+
+
 # ── Stage 4, phase 9: saved prompts ──────────────────────────────────────────
 # The Owner's alone: a Workspace's prompts, a name and the words. No tool of an Agent reaches them.
 
