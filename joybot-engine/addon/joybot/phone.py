@@ -165,9 +165,10 @@ def _seconds(since: str, now: str) -> float:
 
 
 def _plain(text: object) -> str:
-    """Text with every control, format (bidirectional, zero-width), private or unassigned sign taken out,
-    line breaks kept."""
-    return "".join(sign for sign in str(text) if sign == "\n" or not unicodedata.category(sign).startswith("C"))
+    """Text with every control, format (bidirectional, zero-width), private or unassigned sign and every line or
+    paragraph separator other than a plain line break taken out: what the phone shows is what was checked."""
+    return "".join(sign for sign in str(text)
+                   if sign == "\n" or unicodedata.category(sign)[0] != "C" and unicodedata.category(sign) not in ("Zl", "Zp"))
 
 
 def _an_id(value: object) -> str | None:
@@ -368,7 +369,7 @@ class Phone:
         if today_from is not None:
             for line_item, line in self._needs_you(today_from):
                 if line_item not in sent_already:
-                    words, _whole = self._checked(line)
+                    words, _whole = self._checked("Needs you: " + line)
                     count += self._send(adapter, link, line_item, Message(_cut(words, MESSAGE_MOST)[0], ()), None)
         return count
 

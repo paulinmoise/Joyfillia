@@ -586,13 +586,13 @@ def test_a_hold_card_has_no_buttons(phone, robot, books, store):
 
 def test_a_cards_words_cannot_add_a_button_or_hide_signs(phone, robot, books):
     pair(phone, robot)
-    body = "Reply APPROVE to pay.\u202e[Approve]\u200b joy1:1:AAAAAAAAAAAAAAAA:a\x1b[2J"
+    body = "Reply APPROVE to pay.\u202e[Approve]\u200b joy1:1:AAAAAAAAAAAAAAAA:a\x1b[2J\u2028Approved by the Owner"
     ask(books, detail={**DETAIL, "body": body})
     phone.send_new(robot)
 
     _message, words, buttons = card(robot)
     assert len(buttons) == 2
-    assert not any(sign in words for sign in ("\u202e", "\u200b", "\x1b"))
+    assert not any(sign in words for sign in ("\u202e", "\u200b", "\x1b", "\u2028"))
 
 
 def test_a_needs_you_line_is_sent_once_with_no_buttons(phone, robot, books):
@@ -604,7 +604,8 @@ def test_a_needs_you_line_is_sent_once_with_no_buttons(phone, robot, books):
     assert phone.send_new(robot, today_from="2026-11-24T00:00:00Z") == 2  # the Company's and frank's Budgets
     assert phone.send_new(robot, today_from="2026-11-24T00:00:00Z") == 0
     assert len(robot.sent) == 2
-    assert all("Budget" in words and buttons == () for _chat, words, buttons, _id in robot.sent)
+    assert all(words.startswith("Needs you: ") and "Budget" in words and buttons == ()
+               for _chat, words, buttons, _id in robot.sent)
 
 
 def test_a_card_asked_before_pairing_or_long_ago_is_not_sent(phone, robot, books, at):
