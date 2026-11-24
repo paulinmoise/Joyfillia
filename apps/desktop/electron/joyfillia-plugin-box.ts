@@ -12,6 +12,7 @@
  *  - refuses every permission but `clipboard-sanitized-write`, every download, pop-up, dialog and
  *    navigation away;
  *  - gives the session a proxy that leads nowhere but its allowed hosts, and holds WebRTC to proxied UDP;
+ *  - switches DNS prefetch off in every renderer, since a hint's lookup goes past the proxy (brief 141);
  *  - refuses every request but its own scheme and https on 443 to an allowed host whose address is public;
  *  - serves only the paths its `files.json` lists, with a strict content policy, on that session alone;
  *  - answers the door at `/door/<verb>` with the recorded identity, never the request's, within limits, and
@@ -871,6 +872,28 @@ export function overwriteGuestPreferences(webPreferences: Prefs, params: Prefs, 
   params.src = src
 }
 
+// ---------------------------------------------------------------------------
+// DNS prefetch
+// ---------------------------------------------------------------------------
+
+const NO_DNS_PREFETCH = 'dnsPrefetchingEnabled=false'
+
+/**
+ * JOYBOT: measured on the real app (brief 141), a `<link rel="dns-prefetch">` in a box sent a DNS query for its
+ * name: the lookup goes from the renderer's hint straight to the resolver, past the dead proxy, the content
+ * policy and X-DNS-Prefetch-Control. A plugin could carry data out in the name. Blink's own setting stops it;
+ * there is no such switch per session, so it is off for every renderer started after the box (the app loses a
+ * speed hint, nothing else). The other blink settings already asked for are kept.
+ */
+export function withNoDnsPrefetch(current: string): string {
+  const kept = current
+    .split(',')
+    .map(setting => setting.trim())
+    .filter(setting => setting !== '' && !/^dnsPrefetchingEnabled(=|$)/.test(setting))
+
+  return [...kept, NO_DNS_PREFETCH].join(',')
+}
+
 export interface PluginBox {
   /** The dead proxy's port, once it is up. */
   ready: Promise<number>
@@ -880,6 +903,7 @@ export interface PluginBox {
 /** Starts the box. Called once, after the app is ready, by one marked line in main.ts. */
 export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
   const now = options.now ?? Date.now
+  app.commandLine.appendSwitch('blink-settings', withNoDnsPrefetch(app.commandLine.getSwitchValue('blink-settings')))
   const states = new WeakMap<Session, SessionState>()
   const proxy = startDeadProxy()
   // Never an unhandled rejection: each box's `ready` reports it, and the box then opens nothing.
