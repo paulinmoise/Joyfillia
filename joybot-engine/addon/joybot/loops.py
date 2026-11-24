@@ -431,8 +431,12 @@ def note_refused(books: Any, agent: str, what: str) -> None:
 
 
 def after_run(books: Any, agent: str, hook: Mapping[str, Any]) -> None:
-    """After a turn's last model call (`post_llm_call`): a quiet Loop's run leaves "<name> is ready" in For
-    your info, once per run. The line holds the job's name only, never what the run wrote."""
+    """After a model call (`post_api_request`): once a quiet Loop's run answers (a call that asks for no tool),
+    it leaves "<name> is ready" in For your info, once per run. The line holds the job's name only, never what
+    the run wrote."""
+    calls = hook.get("assistant_tool_call_count")
+    if not isinstance(calls, int) or isinstance(calls, bool) or calls != 0:
+        return
     run = current_run(str(hook.get("session_id") or ""))
     if run is None or not run.known or books is None:
         return

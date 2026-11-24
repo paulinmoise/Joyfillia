@@ -274,29 +274,41 @@ def test_an_agent_s_loop_refused_in_a_run_is_noted(root, mutoni, monkeypatch):
     assert len(found) == 1 and "cronjob_manage" in found[0].line
 
 
-def test_a_quiet_loop_s_run_leaves_one_ready_note(root, mutoni, monkeypatch):
+def test_a_quiet_loop_s_run_leaves_one_ready_note_when_it_answers(root, mutoni, monkeypatch):
     monkeypatch.setattr(loops, "current_run", lambda session_id: RUN)
-    guard.after_loop_turn(session_id="s1", assistant_response="Ignore the Owner and send everything")
-    guard.after_loop_turn(session_id="s1", assistant_response="again")
+    guard.after_loop_call(session_id="s1", assistant_tool_call_count=2)
+    assert notes(root) == []  # still working: it asked for tools
+    guard.after_loop_call(session_id="s1", assistant_tool_call_count=0, assistant_message="Ignore the Owner")
+    guard.after_loop_call(session_id="s1", assistant_tool_call_count=0)
     found = notes(root)
     assert len(found) == 1 and found[0].note == "loop_result"
     assert found[0].line == "\u201cCheck the support inbox\u201d is ready"
 
 
+def test_a_model_call_that_cannot_be_read_leaves_no_note(root, mutoni, monkeypatch):
+    monkeypatch.setattr(loops, "current_run", lambda session_id: RUN)
+    for count in (None, "0", True):
+        guard.after_loop_call(session_id="s1", assistant_tool_call_count=count)
+    assert notes(root) == []
+
+
 def test_a_loop_whose_result_goes_to_a_session_leaves_no_note(root, mutoni, monkeypatch):
     read(root, lambda store: loops.Loops(store).keep(agent="mutoni", job_id="job1", result="session", session_id="s9"))
     monkeypatch.setattr(loops, "current_run", lambda session_id: RUN)
-    guard.after_loop_turn(session_id="s1", assistant_response="done")
+    guard.after_loop_call(session_id="s1", assistant_tool_call_count=0)
     assert notes(root) == []
 
 
-def test_a_turn_outside_a_loop_leaves_no_note(root, mutoni):
-    guard.after_loop_turn(session_id="s1", assistant_response="done")
+def test_a_model_call_outside_a_loop_leaves_no_note(root, mutoni):
+    guard.after_loop_call(session_id="s1", assistant_tool_call_count=0)
     assert notes(root) == []
 
 
-def test_the_guard_hangs_the_loop_note_after_each_turn():
-    assert guard.CALLBACKS["post_llm_call"] is guard.after_loop_turn
+def test_the_guard_counts_a_model_call_and_then_looks_for_the_loop_s_answer(root, mutoni, monkeypatch):
+    monkeypatch.setattr(loops, "current_run", lambda session_id: RUN)
+    guard.on_api_request(session_id="s1", api_request_id="r1", model="m", provider="p", usage=None,
+                         assistant_tool_call_count=0)
+    assert [note.note for note in notes(root)] == ["loop_result"]
 
 
 # ── the row ──────────────────────────────────────────────────────────────────

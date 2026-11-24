@@ -230,6 +230,7 @@ def _record(kind: str, kwargs: dict[str, Any]) -> None:
 def on_api_request(**kwargs: Any) -> None:
     """After every model call of a turn (`post_api_request`)."""
     _record("turn", kwargs)
+    after_loop_call(**kwargs)  # stage 5, phase 6: a quiet Loop's "is ready"
 
 
 def on_auxiliary_call(**kwargs: Any) -> None:
@@ -1660,9 +1661,9 @@ def on_task_moved(**kwargs: Any) -> None:
 # ── stage 5, phase 6: the rules for Loops (loops.py) ─────────────────────────
 
 
-def after_loop_turn(**kwargs: Any) -> None:
-    """After a turn's last model call (`post_llm_call`): a quiet Loop's run leaves its note (`loops.after_run`).
-    Outside a Loop's run nothing is opened."""
+def after_loop_call(**kwargs: Any) -> None:
+    """After a model call (`post_api_request`, through `on_api_request`): a quiet Loop's run leaves its note once
+    it answers (`loops.after_run`). Outside a Loop's run nothing is opened."""
     if loops.current_run(str(kwargs.get("session_id") or "")) is None:
         return
     with _books() as books:
@@ -1680,7 +1681,6 @@ CALLBACKS: dict[str, Callable[..., Any]] = {
     "kanban_task_claimed": on_task_moved,
     "kanban_task_completed": on_task_moved,
     "kanban_task_blocked": on_task_moved,
-    "post_llm_call": after_loop_turn,  # stage 5, phase 6
 }
 
 
