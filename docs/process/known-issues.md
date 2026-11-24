@@ -527,3 +527,8 @@ Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that 
 - **A hard kill leaves the package being built in the Vault's folder** (`packing/<id>/`), with the hit file whole, and the find is not counted. Fix: sweep `packing/*` older than an hour at the start of each build; write nothing of a file that hit.
 - `go_on` accepts a press made with `object.__new__` (inside the process only); the count can be rewritten by whoever can write the data folder (the same trust as the Vault's own files; the place of each find moves into the store once brief 183 is on `main`); a new caller name needs its first row, or its first ask is stopped.
 - For Windows: whether the moved package keeps the Vault folder's label.
+
+## Stage 4 is blocked by its closing security review (25 November, brief 191)
+
+- On `main` until briefs 196 and 197 land: from a standing conversation an Agent that is no Member can write another Workspace's note or skill (the guard around notes exists only inside a Workspace); the card "A note was changed in the folder" shows 4 lines and keeps all; the Library records a skill's hash read from the disk after it lands. Seven more in the review's Report (`origin/room/191-security-review-of-stage-4-reviewer-zkvn`).
+- The nightly tidy-up is not on `main`: nothing calls `tidy.run`. A scheduled job, so it needs the Owner's yes; 197 gives it limits first.
