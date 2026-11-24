@@ -173,11 +173,12 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 158 | [Keys moved into the Vault (stage 5, phase 7)](briefs/158-stage-5-keys-moved-into-the-vault.md) | Opus 5.5, high | local, on 153's branch | thr_mda42nhvep | running | its tests and its proof run again by me; a review by another model | | |
 | 159 | [The Vault on screen (stage 5, phase 9)](briefs/159-stage-5-the-vault-on-screen.md) | Opus 5.5, medium | cloud, on 153's branch | thr_6jjmwytd6s | running | its tests on Windows; the real app beside JF-20 | | |
 | 160 | [Review of 149](briefs/160-review-of-149.md) | Sonnet 5.5, high | cloud | thr_7kd9b7k6a4 | reported: block; reads the delta next | its verdict read against the diff | | |
-| 161 | [The third real-app round](briefs/161-the-third-real-app-round.md) | Opus 5.5, medium | local | (starting) | running | its pictures looked at; not-met points become briefs | | |
+| 161 | [The third real-app round](briefs/161-the-third-real-app-round.md) | Opus 5.5, medium | local | thr_b8juqxqazi | reported | its pictures looked at; not-met points become briefs | 24 November 2026: Report read: 5 met, 2 not met, 2 not run; the faults are brief 166 | |
 | 162 | [Paid plugins, on the app's side (stage 6, phase 8a)](briefs/162-stage-6-paid-plugins.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, on Windows; a review by another model | | |
 | 163 | [Review of 162](briefs/163-review-of-162.md) | Fable 5.2, high | cloud | (starting) | running | its verdict read against the diff | | |
 | 164 | [Review of 159](briefs/164-review-of-159.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
 | 165 | [Review of 158](briefs/165-review-of-158.md) | Fable 5.2, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 166 | [The faults of the third real-app round](briefs/166-faults-of-the-third-real-app-round.md) | Opus 5.5, high | local, own worktree | (starting) | running | its tests on Windows; each fault looked at on the real app | | |
 
 ## Scheduled jobs
 
