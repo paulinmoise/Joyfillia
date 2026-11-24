@@ -67,7 +67,12 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+Built as the plan says where it can be: `shelf.py` owns fetching and the checks before anything is opened; `signing.py` the signature; `library.py` adding an item; stage 6's shelf installing a plugin. Doors in one block of `plugin_api.py` under `/online/store`; `VERSION` one above main. Two places where the brief's premises do not hold on `main` (read 24 November):
+
+1. **No code unpacks a package for the Library or the plugin shelf.** Both take a folder on disk: `library.read_shelf(<kind>/<id>/item.json + files/)` and `plugin_shelf.Shelf.stage(folder)`. The only reader of a pack is `secretscan.unpacked()` (in memory, no limits, no name rules). Proposed: `shelf.py` reads the zip only in the exact shape `secretscan.pack` writes (stored members, no folders, sizes and counts capped, each name passing the owner's own name rule: `plugin_shelf.is_plain_name` / `refuse_case_twins` for a plugin, `library`'s path rule for an item), writes it into a new private folder under the add-on's folder with `open(..., "xb")`, and hands that folder to the owner, which walks and checks it again. Anything else in the zip refuses the whole package. Only after signature and fingerprint pass.
+2. **Stage 6's shelf cannot take a plugin from the store.** `plugin_shelf.CAME_FROM` is `first_set`, `workspace`, `link`; the `plugins` table has `CHECK (came_from IN ('first_set','workspace','link'))` (`store.py:523`); `link` needs an https git address, which the stand-in (http on 127.0.0.1) cannot give, and would show a host as the maker instead of the store's maker. Installing a store plugin through stage 6's question needs a fourth source `store` in `plugin_shelf.py` (source `store:<item id>`, maker the store's maker name) and a store step that rebuilds the `plugins` table's CHECK. Both are stage 6's files, outside this brief: **this needs the orchestrator's yes.** Until then I build everything else and stop.
+
+Built now, test-first: list, item page, maker page (every field read failing closed, text stripped of control and direction characters and cut; an unreadable card left out, an unreadable page refused); Report it (an id and a reason, nothing else, searched in the request); fetching a package: base64 and size read, then `signing.check(store, STORE, signed, accept=...)` where `accept` holds the body's `item_id`, `kind` and `sha256` equal to the item asked for and to the SHA-256 of the bytes received, under one lock so packages are checked one at a time in the order served (brief 088). Each refusal (unsigned, changed, another key, another fingerprint) is tested to happen before any file is written.
 
 ## Report
 
