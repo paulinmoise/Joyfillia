@@ -44,7 +44,7 @@ import { useInProgress } from '../roadmap/useRoadmap'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { NewWorkspaceDialog } from '../screens/NewWorkspaceDialog'
 import { LockIcon } from '../screens/Vault'
-import { sessionsIn, workspaceOfFolder } from '../sessions'
+import { sessionsIn, waitingPlaces, workspaceOfFolder } from '../sessions'
 import { useSetupDone } from '../setup/useSetup'
 import { useCompany } from '../staff/useCompany'
 import { teamOfSession, useTeams } from '../team/useTeams'
@@ -184,6 +184,14 @@ export default function JoySidebar() {
 
   // What the bar calls the page while a Session is on it. An Agent's standing conversation is named by the Agent.
   const rows = useConversationRows()
+
+  // Which Workspace each waiting request is in, by its Session's folder: the "!" goes only there (brief 140).
+  const waitingIn = waitingPlaces(
+    requests.filter(request => !isHistoryHold(request)),
+    rows,
+    workspaces
+  )
+
   const draft = useDraftSession()
   const nameOf = (agentId: string) => staff.find(agent => agent.id === agentId)?.name ?? agentId
   const openRow = openId ? rows.find(row => row.id === openId) : undefined
@@ -650,6 +658,8 @@ export default function JoySidebar() {
               <WorkspaceTile
                 active={place === item.id}
                 agents={staff.filter(agent => item.memberIds.includes(agent.id))}
+                asked={waitingIn.workspaceIds.has(item.id)}
+                askedElsewhere={waitingIn.agentIds}
                 fallback={TILE_TINTS[index % TILE_TINTS.length]}
                 key={item.id}
                 onChoose={() => {
@@ -677,11 +687,12 @@ export default function JoySidebar() {
         </div>
 
         {narrow ? (
+          // The Owner's round picture opens Your account here too (D1, JF-09); Settings is in Quick actions.
           <button
-            aria-current={path === SETTINGS ? 'page' : undefined}
-            aria-label={text.nav.settings}
+            aria-current={path === ACCOUNT ? 'page' : undefined}
+            aria-label={account.title}
             className="mx-auto mb-3 flex size-10 shrink-0 items-center justify-center rounded-full bg-ink text-small font-bold text-on-ink"
-            onClick={() => goTo(SETTINGS)}
+            onClick={() => goTo(ACCOUNT)}
             type="button"
           >
             {(company?.owner || text.foot.owner).charAt(0).toUpperCase()}
@@ -781,12 +792,18 @@ function RailTile({ active, children, label, onClick }: { active: boolean; child
 function WorkspaceTile({
   active,
   agents,
+  asked,
+  askedElsewhere,
   fallback,
   onChoose,
   workspace
 }: {
   active: boolean
   agents: JoyAgent[]
+  /** A waiting request is in a Session of this Workspace. */
+  asked: boolean
+  /** The Agents whose waiting requests are all placed in a Workspace: they mark only that one. */
+  askedElsewhere: ReadonlySet<string>
   fallback: MascotName
   onChoose: () => void
   workspace: Workspace
@@ -794,7 +811,7 @@ function WorkspaceTile({
   // The colour the Owner picked, else that of one of its Agents, else one by its place in the list.
   const picked = (MASCOT_NAMES as readonly string[]).includes(workspace.tint ?? '') ? (workspace.tint as MascotName) : undefined
   const tint = picked ?? workspaceTint(agents) ?? fallback
-  const needsOwner = agents.some(agent => agent.state === 'needs-owner')
+  const needsOwner = asked || agents.some(agent => agent.state === 'needs-owner' && !askedElsewhere.has(agent.id))
   const working = agents.some(agent => agent.state === 'working')
 
   return (

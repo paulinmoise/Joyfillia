@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from .access import target_for, writable_for
-from .outside import CARD_MARK, REQUEST_LINE, UNCHECKED, Send, _checked
+from .outside import CARD_MARK, PLUGIN_MARK, REQUEST_LINE, UNCHECKED, Send, _checked
 from .plugin_shelf import PLUGINS, Action, Manifest, Refused, Shelf, checked_id, reaches_nothing
 from .store import BrainStore, utc_now
 
@@ -61,6 +61,9 @@ WAIT_S = 20.0
 POLL_S = 0.1
 ACTIONS_PER_MINUTE = 60
 """Actions that may reach one plugin in any minute, every Workspace together."""
+DRAFT_ACTIONS_PER_MINUTE = 60
+"""Actions that may reach one Workspace's draft of a plugin in any minute (phase 6): a limit of its own, never the
+installed plugin's, and one Workspace's checks never use another's (the orchestrator, brief 136)."""
 MOST_ANSWER = 8000
 """An answer's characters as the Agent receives them inside the frame (escaped JSON), once cut to the output."""
 MOST_ERROR = 500
@@ -622,12 +625,22 @@ class Door:
 
         def work(db: sqlite3.Connection) -> int:
             db.execute("DELETE FROM plugin_waiting WHERE put_at < ?", (now - KEPT_FOR_S,))
-            count = db.execute(
-                "SELECT COUNT(*) FROM plugin_waiting WHERE plugin_id = ? AND put_at > ?", (me.plugin, now - 60)
-            ).fetchone()[0]
-            if count >= ACTIONS_PER_MINUTE:
+            if me.draft:
+                count = db.execute(
+                    "SELECT COUNT(*) FROM plugin_waiting WHERE plugin_id = ? AND workspace_id = ? AND draft = 1"
+                    " AND put_at > ?",
+                    (me.plugin, me.workspace, now - 60),
+                ).fetchone()[0]
+            else:
+                count = db.execute(
+                    "SELECT COUNT(*) FROM plugin_waiting WHERE plugin_id = ? AND draft = 0 AND put_at > ?",
+                    (me.plugin, now - 60),
+                ).fetchone()[0]
+            most = DRAFT_ACTIONS_PER_MINUTE if me.draft else ACTIONS_PER_MINUTE
+            if count >= most:
                 raise Refused(
-                    f"The plugin {me.plugin} takes at most {ACTIONS_PER_MINUTE} actions a minute. Try again in a minute."
+                    f"The plugin {me.plugin}{' (its draft)' if me.draft else ''} takes at most {most} actions a minute. "
+                    "Try again in a minute."
                 )
             return db.execute(
                 "INSERT INTO plugin_waiting (plugin_id, workspace_id, draft, action, input, output_spec, state, put_at)"
@@ -1016,12 +1029,13 @@ def _judged(
 
 def card(verdict: Verdict, redact: Callable[[str], str], number: int | None = None) -> str:
     """The Owner's card for an ask: the plugin's id, the action, where it reaches and the whole input. Its first line
-    is the send card's, the only marks the app answers from its Approvals screen; its last names the request, after
-    everything the Agent wrote, so nothing in the input can pass for it."""
+    is one of the marks the app answers from its Approvals screen: the send card's when the plugin talks to a host,
+    else "a plugin's action" (brief 140); its last names the request, after everything the Agent wrote, so nothing
+    in the input can pass for it."""
     if verdict.go != ASK or verdict.stamp is None:
         raise ValueError("Only an ask has a card.")
     on_card = verdict.on_card or _checked(verdict.shown, redact)
-    lines = [CARD_MARK, visible(f"The plugin {verdict.stamp.plugin}: {verdict.action}")]
+    lines = [CARD_MARK if verdict.hosts else PLUGIN_MARK, visible(f"The plugin {verdict.stamp.plugin}: {verdict.action}")]
     lines.append(visible(f"Workspace: {verdict.workspace}"))
     if verdict.hosts:
         lines.append(visible("It talks to " + ", ".join(verdict.hosts)))

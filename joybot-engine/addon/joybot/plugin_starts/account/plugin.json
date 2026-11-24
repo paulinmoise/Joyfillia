@@ -1,0 +1,17 @@
+{
+  "id": "my-plugin",
+  "name": "My plugin",
+  "description": "Looks something up at one service, with your own account.",
+  "version": "1.0.0",
+  "kind": "account",
+  "reach": {"network": ["api.example.com"], "account": {"host": "api.example.com", "key": "example-service"}},
+  "actions": [
+    {
+      "name": "look_up",
+      "says": "Look something up at the service",
+      "input": {"query": {"type": "text", "longest": 200}},
+      "output": {"answer": {"type": "text", "longest": 2000}},
+      "changes": false
+    }
+  ]
+}

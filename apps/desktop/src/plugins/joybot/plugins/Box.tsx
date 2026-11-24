@@ -7,11 +7,14 @@ import { useEffect, useRef } from 'react'
 import { boxInTab, pluginPartition, pluginStartUrl } from './api'
 
 export function Box({
+  draft = false,
   id,
   inTab = false,
   muted = false,
   workspace
 }: {
+  /** A draft's box (phase 6): the draft family's partition, out of sight, never a tab. */
+  draft?: boolean
   id: string
   /** On screen as a tab, not out of sight. */
   inTab?: boolean
@@ -22,7 +25,7 @@ export function Box({
   const place = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const partition = pluginPartition(id, workspace)
+    const partition = pluginPartition(id, workspace, draft)
     const into = place.current
 
     // A name the box would refuse is never asked for.
@@ -46,13 +49,13 @@ export function Box({
 
     into.append(view)
 
-    const leave = inTab ? boxInTab(id, workspace) : () => undefined
+    const leave = inTab && !draft ? boxInTab(id, workspace) : () => undefined
 
     return () => {
       leave()
       view.remove()
     }
-  }, [id, inTab, muted, workspace])
+  }, [draft, id, inTab, muted, workspace])
 
   return <div className="flex min-h-0 flex-1" data-joy-plugin-box={id} ref={place} />
 }

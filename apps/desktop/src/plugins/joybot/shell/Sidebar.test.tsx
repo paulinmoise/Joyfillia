@@ -36,7 +36,7 @@ const brain = vi.hoisted(() => ({
 }))
 
 const books = vi.hoisted(() => ({
-  useApprovals: vi.fn(() => ({ waiting: [] as { callId: string }[], decided: [], known: true, unreachable: false, refresh: () => {} })),
+  useApprovals: vi.fn(() => ({ waiting: [] as { callId: string; id?: string; agentId?: string; sessionId?: string }[], decided: [], known: true, unreachable: false, refresh: () => {} })),
   useApprovalReminders: vi.fn(),
   useSpend: vi.fn((): { spend: null | Record<string, unknown>; unreachable: boolean; refresh: () => void } => ({
     spend: null,
@@ -312,6 +312,49 @@ describe('JoySidebar', () => {
     expect(screen.queryByRole('img', { name: /^JoyLender/ })).toBeNull()
   })
 
+  // Brief 140: an Approval waited in "Zz check", and a "!" also showed on another Workspace its Agent is in.
+  it('marks only the Workspace whose Session the waiting request is in, when its Agent is in two', () => {
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'shema', name: 'Shema' })], reach: 'ready' })
+    brain.useWorkspaces.mockReturnValue([
+      { id: 1, name: 'Bakery', memberIds: ['shema'], readerIds: [], memoryCount: 0, folder: 'D:\\bakery', tint: null },
+      { id: 2, name: 'Zz check', memberIds: ['shema'], readerIds: [], memoryCount: 0, folder: 'D:\\zz-check', tint: null }
+    ])
+    hermes.useConversationRows.mockReturnValue([
+      { id: 's-bakery', title: 'Bread', profile: 'shema', cwd: 'D:\\bakery' },
+      { id: 's-zz', title: 'Notes', profile: 'shema', cwd: 'D:\\zz-check' }
+    ])
+    books.useApprovals.mockReturnValue({
+      waiting: [{ callId: 't1', id: '42', agentId: 'shema', sessionId: 's-zz' }],
+      decided: [],
+      known: true,
+      unreachable: false,
+      refresh: () => {}
+    })
+    render(<JoySidebar />)
+
+    expect(screen.getByRole('img', { name: 'Zz check: something needs you' })).toBeTruthy()
+    expect(screen.queryByRole('img', { name: 'Bakery: something needs you' })).toBeNull()
+  })
+
+  it("marks every Workspace of the asking Agent when the request's Session cannot be placed", () => {
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'shema', name: 'Shema' })], reach: 'ready' })
+    brain.useWorkspaces.mockReturnValue([
+      { id: 1, name: 'Bakery', memberIds: ['shema'], readerIds: [], memoryCount: 0, folder: 'D:\\bakery', tint: null },
+      { id: 2, name: 'Zz check', memberIds: ['shema'], readerIds: [], memoryCount: 0, folder: 'D:\\zz-check', tint: null }
+    ])
+    books.useApprovals.mockReturnValue({
+      waiting: [{ callId: 't1', id: '42', agentId: 'shema', sessionId: 'not-listed' }],
+      decided: [],
+      known: true,
+      unreachable: false,
+      refresh: () => {}
+    })
+    render(<JoySidebar />)
+
+    expect(screen.getByRole('img', { name: 'Zz check: something needs you' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Bakery: something needs you' })).toBeTruthy()
+  })
+
   it("heads the list with the Company's name, and shows the Owner at the foot", () => {
     staffNames.useCompany.mockReturnValue({ name: 'Moses & Co.', owner: 'Moses', ownerEmail: '' })
     render(<JoySidebar />)
@@ -365,7 +408,9 @@ describe('JoySidebar', () => {
     expect(screen.getByTestId('bar').textContent).toBe('/c-frank c-frank 2')
   })
 
-  it('keeps only the rail in a narrow window, with the Owner as a round picture that opens Settings', () => {
+  // Brief 140: a window 1300 wide is narrow, and there the round picture led to Settings: no way to Your
+  // account on any screen. D1 opens Your account from the Owner's round picture (JF-09 draws the narrow foot).
+  it('keeps only the rail in a narrow window, with the Owner as a round picture that opens Your account', () => {
     size.useNarrow.mockReturnValue(true)
     staffNames.useCompany.mockReturnValue({ name: 'Moses & Co.', owner: 'Moses', ownerEmail: '' })
     render(<JoySidebar />)
@@ -375,11 +420,11 @@ describe('JoySidebar', () => {
     expect(screen.queryByText('Frank')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Brain' })).toBeNull()
 
-    const owner = screen.getByRole('button', { name: 'Settings' })
+    const owner = screen.getByRole('button', { name: 'Your account' })
 
     expect(owner.textContent).toBe('M')
     fireEvent.click(owner)
-    expect(hermes.goTo).toHaveBeenCalledWith('/joybot-settings')
+    expect(hermes.goTo).toHaveBeenCalledWith('/account')
   })
 
   it('lays the list over the work from the bar in a narrow window, and takes it away again', () => {
