@@ -110,6 +110,19 @@ def test_a_folder_that_is_no_agent_gets_nothing(data):
     assert vault_keys.VaultSource().fetch({}, stray).secrets == {}
 
 
+def test_a_folder_that_is_no_agent_never_opens_the_vault(data, monkeypatch):
+    keep(data, "OpenRouter key", KEY)
+    stray = data / "profiles" / "not-made"
+    stray.mkdir(parents=True)
+
+    def opened(*_args, **_kw):
+        raise AssertionError("the Vault was opened for a folder that is no Agent")
+
+    monkeypatch.setattr(vault_keys, "BrainStore", opened)
+    result = vault_keys.VaultSource().fetch({}, stray)
+    assert result.ok and result.secrets == {}
+
+
 def test_entries_the_owner_kept_under_other_names_are_not_handed_to_the_engine(data):
     keep(data, "Delivery service key", KEY)
     assert vault_keys.VaultSource().fetch({}, data).secrets == {}

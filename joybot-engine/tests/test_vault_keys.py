@@ -367,23 +367,24 @@ def _app() -> FastAPI:
 
 def test_the_doors_move_and_put_back_and_answer_names_and_counts_only(data, second, refreshed, caplog):
     with TestClient(_app()) as client:
-        before = client.get("/api/plugins/joybot/vault/keys")
+        before = client.get("/api/plugins/joybot/vault/keys-from-before")
         moved = client.post("/api/plugins/joybot/vault/move", json={})
-        after = client.get("/api/plugins/joybot/vault/keys")
+        after = client.get("/api/plugins/joybot/vault/keys-from-before")
         listed = client.get("/api/plugins/joybot/vault")
         back = client.post("/api/plugins/joybot/vault/put-back", json={})
-    assert before.json() == {"in_old_files": 6, "in_vault": 0}
+    assert before.json() == {"left": 6, "in_vault": 0}
     assert moved.status_code == 200 and all(step["moved"] for step in moved.json()["steps"])
-    assert moved.json()["refreshed"] is True
-    assert after.json() == {"in_old_files": 0, "in_vault": 6}
+    assert moved.json()["refreshed"] is True and moved.json()["ok"] is True
+    assert after.json() == {"left": 0, "in_vault": 6}
     assert "OpenRouter key (agent2)" in {entry["name"] for entry in listed.json()["entries"]}
     assert back.status_code == 200 and all(step["moved"] for step in back.json()["steps"])
+    assert back.json()["ok"] is True
     for answer in (before, moved, after, listed, back):
         assert all(value not in answer.text for value in every_value())
     assert all(value not in caplog.text for value in every_value())
 
 
-@pytest.mark.parametrize(("method", "path"), [("GET", "/vault/keys"), ("POST", "/vault/move"),
+@pytest.mark.parametrize(("method", "path"), [("GET", "/vault/keys-from-before"), ("POST", "/vault/move"),
                                               ("POST", "/vault/put-back")])
 @pytest.mark.parametrize("level", [0x1000, 0x0000, None])
 def test_a_caller_below_medium_is_refused_at_the_keys_doors(data, second, refreshed, monkeypatch, method, path, level):
@@ -394,6 +395,20 @@ def test_a_caller_below_medium_is_refused_at_the_keys_doors(data, second, refres
     assert answer.json()["detail"] == api.ONLY_FROM_THE_APP
     assert all(f"{name}=" in env_of(data) for name in COMPANY)  # nothing moved
     assert refreshed == []
+
+
+def test_the_move_door_says_not_ok_when_a_key_stayed_in_its_file(data, second, refreshed):
+    store, _keys = keys_of(data)
+    try:
+        vault_part.Vault(store).add("OpenRouter key", "key", "sk-or-v1-made-up-other-value")
+    finally:
+        store.close()
+    with TestClient(_app()) as client:
+        moved = client.post("/api/plugins/joybot/vault/move", json={})
+        left = client.get("/api/plugins/joybot/vault/keys-from-before")
+    assert moved.status_code == 200 and moved.json()["ok"] is False
+    assert left.json()["left"] == 1
+    assert all(value not in moved.text for value in every_value())
 
 
 def test_the_move_door_takes_no_body_fields(data, second, refreshed):
@@ -495,6 +510,22 @@ def test_a_key_typed_after_the_move_goes_into_the_vault_not_the_old_file(data, s
     assert not any(name in env_of(home) for home in (data, second) for name in vault_keys.KEY_NAMES)
     assert api._kept_key(("OPENROUTER_API_KEY",)) == NEWER
     assert refreshed[-1] == [str(data)]
+
+
+def test_a_typed_key_the_vault_does_not_give_back_the_same_is_refused_and_the_old_line_stays(data, refreshed,
+                                                                                            monkeypatch):
+    write_env(data, {"OPENROUTER_API_KEY": COMPANY["OPENROUTER_API_KEY"]})
+    store, keys = keys_of(data)
+    try:
+        keys.move()
+        write_env(data, {"OPENROUTER_API_KEY": "sk-or-v1-made-up-leftover"})
+        monkeypatch.setattr(vault_part.Vault, "for_secret_source", lambda self, name: "made-up-other-value-123")
+        with pytest.raises(vault_part.VaultRefused) as refused:
+            keys.save("default", "OPENROUTER_API_KEY", NEWER)
+    finally:
+        store.close()
+    assert NEWER not in str(refused.value)
+    assert "OPENROUTER_API_KEY=sk-or-v1-made-up-leftover" in env_of(data)  # nothing taken out on a failed save
 
 
 def test_before_any_move_a_typed_key_is_left_to_the_old_file_and_nothing_is_written(data, refreshed):

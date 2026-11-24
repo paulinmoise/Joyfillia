@@ -135,11 +135,15 @@ def make_router(
     def _keys(opened: Any) -> vault_keys.Keys:
         return vault_keys.Keys(opened, Path(opened.folder).parent)
 
-    @router.get("/vault/keys")
-    def keys_where() -> dict:
+    # The names and shapes are the "Keys from before" card's (brief 159, `settings/vault.ts`): `left` is how many
+    # keys are still in an old file; `ok` is true only when every key went where it was asked to.
+
+    @router.get("/vault/keys-from-before")
+    def keys_from_before() -> dict:
         """How many Agents' keys are still in an old file, and how many are in the Vault."""
         with store() as opened, refusals():
-            return _keys(opened).counts()
+            counts = _keys(opened).counts()
+            return {"left": counts["in_old_files"], "in_vault": counts["in_vault"]}
 
     @router.post("/vault/move")
     def move(payload: dict = Depends(_body)) -> dict:
@@ -148,7 +152,8 @@ def make_router(
         with store() as opened, refusals():
             keys = _keys(opened)
             steps = keys.move()
-            return {"steps": [step.as_dict() for step in steps], "refreshed": keys.refreshed}
+            return {"ok": all(step.moved for step in steps), "steps": [step.as_dict() for step in steps],
+                    "refreshed": keys.refreshed}
 
     @router.post("/vault/put-back")
     def put_back(payload: dict = Depends(_body)) -> dict:
@@ -157,7 +162,8 @@ def make_router(
         with store() as opened, refusals():
             keys = _keys(opened)
             steps = keys.put_back()
-            return {"steps": [step.as_dict() for step in steps], "refreshed": keys.refreshed}
+            return {"ok": all(step.moved for step in steps), "steps": [step.as_dict() for step in steps],
+                    "refreshed": keys.refreshed}
 
     @router.get("/vault/keys/{agent_id}")
     def keys_of(agent_id: str) -> dict:
