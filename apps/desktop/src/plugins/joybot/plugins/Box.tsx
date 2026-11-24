@@ -2,7 +2,7 @@
 // (`electron/joyfillia-plugin-box.ts`) overwrites the guest's preferences, checks the page, walls the session and
 // serves its files; this element only asks for the plugin family's partition (kept in memory) and the plugin's own
 // start page. It reads nothing from the page: not its title, not its icon, not what it logs.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { boxInTab, pluginPartition, pluginStartUrl } from './api'
 
@@ -23,6 +23,7 @@ export function Box({
   workspace: number
 }) {
   const place = useRef<HTMLDivElement>(null)
+  const filesOver = useFilesDraggedOverWindow()
 
   useEffect(() => {
     const partition = pluginPartition(id, workspace, draft)
@@ -57,5 +58,61 @@ export function Box({
     }
   }, [draft, id, inTab, muted, workspace])
 
-  return <div className="flex min-h-0 flex-1" data-joy-plugin-box={id} ref={place} />
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1" data-joy-plugin-box={id} ref={place} />
+      {/* While files are dragged over the window the box is covered, so a dropped file lands here and never reaches
+          the plugin's page (review 176, S5). Not a wall: a drag that enters the window over the box itself is the
+          guest's before this page sees it. */}
+      {filesOver && (
+        <div
+          className="absolute inset-0"
+          data-joy-plugin-drop-cover=""
+          onDragOver={event => event.preventDefault()}
+          onDrop={event => event.preventDefault()}
+        />
+      )}
+    </div>
+  )
+}
+
+function carriesFiles(event: Event): boolean {
+  const types = (event as DragEvent).dataTransfer?.types
+
+  return Boolean(types && Array.from(types).includes('Files'))
+}
+
+/** Whether a drag carrying files is over the app's window now. */
+function useFilesDraggedOverWindow(): boolean {
+  const [over, setOver] = useState(false)
+
+  useEffect(() => {
+    const enter = (event: Event) => {
+      if (carriesFiles(event)) {
+        setOver(true)
+      }
+    }
+
+    const leave = (event: Event) => {
+      if ((event as DragEvent).relatedTarget === null) {
+        setOver(false)
+      }
+    }
+
+    const done = () => setOver(false)
+
+    window.addEventListener('dragenter', enter)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', done)
+    window.addEventListener('dragend', done)
+
+    return () => {
+      window.removeEventListener('dragenter', enter)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', done)
+      window.removeEventListener('dragend', done)
+    }
+  }, [])
+
+  return over
 }
