@@ -64,3 +64,11 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 ## Verification
 
 (The orchestrator writes this.)
+
+## Re-check
+
+**Pass** (head `35f7e70852`, the delta only; nits below). 198 tests pass on the three Loop files.
+- **Block 1, the cut card: closed.** `outside.fits_on_card` refuses a body over 600 after secrets are hidden. Measured on the real `card_text`: prompts up to 517 characters (body 600) show whole and without "…"; 518 and up are refused. Multi-line prompts are indented so no line can pass for a field. The builder's claim holds: the desktop card is `max-h overflow-auto` (`approval.tsx`), and 600 is Joyfillia's own `CARD_BODY_MAX`; the refusal is stricter than the screen needs, which is the safe side.
+- **Block 2, hidden characters: closed.** All 17 of my earlier cases (tag characters, variation selectors, U+3164, U+2800, U+034F, U+115F, U+061C, U+00AD, U+2028, zero-width ones, a lone surrogate) are refused by `plugin_door.shows_as_is`. Plain spaces, a no-break space and a combining mark on a letter still pass, as they are visible.
+- **Should-fixes 3 to 6, each shown by breaking it:** child counts as its run (real `ContextVar` and a copied context: parent and child give the same run key; removing the `_CURRENT` read fails 2 tests); plugin action under the Loop Budget (rule removed from `guard.py`: 1 test fails); `current_run` fails closed and refused notes capped at 3 then a count: read, tests present, not broken by me.
+- **Nits:** Khmer U+17B4 and U+17B5 (invisible inherent vowels) still pass; the migration's `loop_run_notes` table was changed in place (`count` column), safe only because 147 is not merged, so no store holds the old table.
