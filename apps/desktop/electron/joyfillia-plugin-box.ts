@@ -26,6 +26,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { app, session as electronSession, type Session, type WebContents } from 'electron'
 
@@ -137,6 +138,98 @@ const identities = new WeakMap<Session, BoxIdentity>()
 /** Who is asking, for a session the box attached; undefined for every other session. */
 export function boxIdentityOf(session: Session | undefined): BoxIdentity | undefined {
   return session ? identities.get(session) : undefined
+}
+
+// ---------------------------------------------------------------------------
+// A plugin's page is drawn only in its box (brief 166, fault 2)
+// ---------------------------------------------------------------------------
+// On the real app the engine's preview pane drew an Agent's draft as a `file:` page in its own session: with the
+// network, that session's sign-ins and no wall. Anything that is not a box is refused a document from a plugin's
+// folder or a draft, by the file's real path.
+
+const sameCase = (text: string) => (process.platform === 'win32' ? text.toLowerCase() : text)
+
+/** The real path of `file`, resolving links, junctions and short names; a part that does not exist yet is joined on as written. Throws when it cannot be read. */
+function realPathOf(file: string): string {
+  const missing: string[] = []
+  let here = path.resolve(file)
+
+  for (;;) {
+    try {
+      const real = fs.realpathSync.native(here)
+
+      return path.join(real, ...missing.reverse())
+    } catch (error) {
+      const parent = path.dirname(here)
+
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || parent === here) {
+        throw error
+      }
+
+      missing.push(path.basename(here))
+      here = parent
+    }
+  }
+}
+
+function within(folder: string, file: string): boolean {
+  const relative = path.relative(sameCase(folder), sameCase(file))
+
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+}
+
+/** Whether `file`, a real path, is in a folder `…/plugins/<a plugin id>/` that holds `plugin.json`: where an Agent builds a plugin. A folder it cannot look in counts as one. */
+function inPluginFolder(file: string): boolean {
+  for (let folder = path.dirname(file); path.dirname(folder) !== folder; folder = path.dirname(folder)) {
+    if (sameCase(path.basename(path.dirname(folder))) === 'plugins' && isPluginId(sameCase(path.basename(folder)))) {
+      try {
+        if (fs.statSync(path.join(folder, 'plugin.json')).isFile()) {
+          return true
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && (error as NodeJS.ErrnoException).code !== 'ENOTDIR') {
+          return true
+        }
+      }
+    }
+  }
+
+  return false
+}
+
+/**
+ * Whether an address is a page from a plugin's folder or a draft: a `file:` address whose real path is in the add-on's
+ * folder of the data folder (installed plugins, `.drafts`, `.staging`, the store's packages) or in a `plugins/<id>/`
+ * folder holding `plugin.json`. It fails closed: a `file:` address it cannot read as a real path is one.
+ */
+export function isPluginPage(address: unknown, dataFolder: string): boolean {
+  if (typeof address !== 'string' || !/^\s*file:/i.test(address)) {
+    return false
+  }
+
+  try {
+    let file = fileURLToPath(new URL(address.trim()))
+
+    // The long-path prefix: \\?\C:\… and \\?\UNC\server\share\….
+    if (/^\\\\[?.]\\UNC\\/i.test(file)) {
+      file = `\\\\${file.slice(8)}`
+    } else if (/^\\\\[?.]\\/.test(file)) {
+      file = file.slice(4)
+    }
+
+    const real = realPathOf(file)
+    let joybot = path.join(dataFolder, 'joybot')
+
+    try {
+      joybot = realPathOf(joybot)
+    } catch {
+      // The add-on's folder as written: a data folder that cannot be read holds no page to serve.
+    }
+
+    return within(joybot, real) || inPluginFolder(real)
+  } catch {
+    return true
+  }
 }
 
 function sameIdentity(a: BoxIdentity, b: BoxIdentity): boolean {
@@ -1075,8 +1168,9 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
     const identity = parseBoxPartition(webPreferences.partition)
 
     if (!identity) {
-      // Not the box's: left to the engine. A guest that names the box's scheme or family is refused.
-      if (mentionsBox) {
+      // Not the box's: left to the engine. A guest that names the box's scheme or family is refused, and so is one
+      // that would show a plugin's page outside its box (brief 166, fault 2).
+      if (mentionsBox || isPluginPage(params.src, options.dataFolder)) {
         event.preventDefault()
       }
 
@@ -1194,6 +1288,39 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
     }
   }
 
+  // Brief 166, fault 2: any web contents that is not a box (the engine's preview, a window, a view, a new window) is
+  // refused a plugin's page at every navigation, nested frame and redirect it starts, and a load the app starts itself
+  // (the preview pane steers its guest with loadURL, which no `will-` event sees) is stopped as it begins, before the
+  // page commits. A box's own guest keeps the box's rules, which allow only its own scheme.
+  function keepPluginPagesOut(contents: WebContents): void {
+    if (identities.get(contents.session)) {
+      return
+    }
+
+    const pluginPage = (url: unknown) => isPluginPage(url, options.dataFolder)
+
+    contents.on('will-navigate', (event, url) => {
+      if (pluginPage(url)) {
+        event.preventDefault()
+      }
+    })
+    contents.on('will-frame-navigate', details => {
+      if (pluginPage(details.url)) {
+        details.preventDefault()
+      }
+    })
+    contents.on('will-redirect', (event, url) => {
+      if (pluginPage(url)) {
+        event.preventDefault()
+      }
+    })
+    contents.on('did-start-navigation', details => {
+      if (details.isMainFrame && pluginPage(details.url)) {
+        contents.stop()
+      }
+    })
+  }
+
   const onContents = (_event: unknown, contents: WebContents) => {
     contents.on('will-attach-webview', (event, webPreferences, params) =>
       attach(event, webPreferences as Prefs, params as Prefs)
@@ -1202,6 +1329,8 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
     if (contents.getType() === 'webview') {
       hardenGuest(contents)
     }
+
+    keepPluginPagesOut(contents)
   }
 
   app.on('web-contents-created', onContents)

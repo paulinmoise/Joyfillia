@@ -450,6 +450,40 @@ def test_an_install_card_s_first_line_says_it_is_an_install_not_a_send(store, ho
     assert outside_part.CARD_MARK not in card
 
 
+# ── the Agent's preview of a plugin's page (brief 166, fault 2, second slice) ───────────────────────
+
+
+def preview_call(url: str, action: str = "open"):
+    return guard.before_tool(tool_name="desktop_preview", args={"action": action, "url": url}, tool_call_id="p1", session_id="s1")
+
+
+def test_the_agent_s_preview_of_a_plugin_s_page_is_refused_with_the_way_to_see_it(store, home, company, bakery_folder):
+    start(store, home, id="cake-orders", kind="simple")
+    page = bakery_folder / "plugins" / "cake-orders" / "index.html"
+
+    for url in (str(page), page.as_uri(), "plugins/cake-orders/index.html", "./plugins/other/../cake-orders/index.html"):
+        answer = preview_call(url)
+        assert answer is not None and answer["action"] == "block", url
+        assert "plugin_check" in answer["message"]
+
+
+def test_the_agent_s_preview_of_the_add_on_s_folder_is_refused(store, home, company):
+    for place in (home / "plugins" / ".drafts" / "1" / "cake-orders", home / "store" / ".staging" / "kit-1"):
+        place.mkdir(parents=True)
+        (place / "index.html").write_text("<p>x</p>")
+        assert preview_call((place / "index.html").as_uri())["action"] == "block"
+
+
+def test_the_agent_s_preview_of_an_ordinary_page_and_a_web_address_go(store, home, company, bakery_folder):
+    (bakery_folder / "page.html").write_text("<p>mine</p>")
+    (bakery_folder / "plugins" / "jquery-ui").mkdir(parents=True)
+    (bakery_folder / "plugins" / "jquery-ui" / "index.html").write_text("<p>no manifest</p>")
+
+    for url in ("page.html", str(bakery_folder / "page.html"), "plugins/jquery-ui/index.html", "http://localhost:5173/", "https://example.com/plugins/x/index.html"):
+        answer = preview_call(url)
+        assert answer is None or answer["action"] != "block", url
+
+
 def test_plugin_install_s_answer_after_the_card_is_framed(store, home, company):
     start(store, home, id="cake-orders", kind="simple")
 

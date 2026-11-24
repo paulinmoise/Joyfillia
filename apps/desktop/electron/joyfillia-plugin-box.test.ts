@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -596,6 +597,167 @@ describe('the guest', () => {
     const other = guestOf('persist:hermes-preview')
     expect(other.openHandler).toBeUndefined()
     expect(other.policy).toBe('')
+  })
+})
+
+// Brief 166, fault 2: on the real app the engine's preview pane drew an Agent's draft (`plugins/<id>/index.html`) as a
+// `file:` page in its own session, with the network and that session's sign-ins. A plugin's page is drawn only in its
+// box: anything else is refused it at attach, at every navigation, redirect and new window, by the file's real path.
+describe("a plugin's page outside its box", () => {
+  let workspace: string
+
+  function plugin(folder: string, manifest = true) {
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(folder, 'index.html'), '<p>a plugin</p>')
+
+    if (manifest) {
+      fs.writeFileSync(path.join(folder, 'plugin.json'), '{"id": "cake-orders"}')
+    }
+
+    return path.join(folder, 'index.html')
+  }
+
+  const url = (file: string) => pathToFileURL(file).href
+
+  function previewAttach(src: string) {
+    return attach({ partition: 'persist:hermes-preview-shema', src }).cancelled
+  }
+
+  function contentsOf(type: string, partition = 'persist:hermes-preview-shema') {
+    const contents = Object.assign(new EventEmitter(), {
+      getType: () => type,
+      session: sessionOf(partition),
+      stopped: 0,
+      stop() {
+        this.stopped += 1
+      },
+      setWebRTCIPHandlingPolicy() {},
+      setWindowOpenHandler() {}
+    })
+
+    fake.app.emit('web-contents-created', {}, contents)
+
+    return contents
+  }
+
+  function refusedOn(contents: ReturnType<typeof contentsOf>, target: string) {
+    const said = { navigate: false, frame: false, redirect: false }
+    contents.emit('will-navigate', { preventDefault: () => (said.navigate = true) }, target)
+    contents.emit('will-frame-navigate', { url: target, isMainFrame: false, preventDefault: () => (said.frame = true) })
+    contents.emit('will-redirect', { preventDefault: () => (said.redirect = true) }, target)
+    const before = contents.stopped
+    contents.emit('did-start-navigation', { url: target, isMainFrame: true }, target, false, true)
+
+    return { ...said, stopped: contents.stopped > before }
+  }
+
+  beforeEach(() => {
+    workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-ws-'))
+    start()
+  })
+
+  afterEach(() => fs.rmSync(workspace, { recursive: true, force: true }))
+
+  it("refuses a preview's attach of a page in a Workspace's plugins/<id>/ that holds plugin.json", () => {
+    expect(previewAttach(url(plugin(path.join(workspace, 'plugins', 'cake-orders'))))).toBe(true)
+  })
+
+  it("lets the app's preview show an ordinary Workspace page, and a plugins/ folder with no manifest", () => {
+    fs.writeFileSync(path.join(workspace, 'page.html'), '<p>mine</p>')
+
+    expect(previewAttach(url(path.join(workspace, 'page.html')))).toBe(false)
+    expect(previewAttach(url(plugin(path.join(workspace, 'plugins', 'jquery-ui'), false)))).toBe(false)
+    expect(previewAttach('http://127.0.0.1:5173/')).toBe(false)
+    expect(previewAttach('https://example.com/plugins/cake-orders/index.html')).toBe(false)
+  })
+
+  it("refuses every page in the add-on's folder: installed plugins, drafts, staging and store packages", () => {
+    const joybot = path.join(dataFolder, 'joybot')
+
+    for (const place of [
+      path.join(joybot, 'plugins', 'notepad', '1.0.0'),
+      path.join(joybot, 'plugins', '.drafts', '3', 'cake-orders'),
+      path.join(joybot, 'plugins', '.staging', 'a1b2'),
+      path.join(joybot, 'store', '.staging', 'kit-1')
+    ]) {
+      expect(previewAttach(url(plugin(place, false)))).toBe(true)
+    }
+  })
+
+  it('reads the real path: dots, odd case, encoded letters and a query do not get a page past it', () => {
+    const page = plugin(path.join(workspace, 'plugins', 'cake-orders'))
+    fs.mkdirSync(path.join(workspace, 'plugins', 'other'))
+    const href = url(page)
+
+    expect(previewAttach(href.replace('/cake-orders/', '/other/../cake-orders/'))).toBe(true)
+    expect(previewAttach(href.replace('/cake-orders/', '/other/%2e%2e/cake-orders/'))).toBe(true)
+    expect(previewAttach(href.replace('/plugins/', '/%70lugins/'))).toBe(true)
+    expect(previewAttach(`${href}?again#top`)).toBe(true)
+
+    if (process.platform === 'win32') {
+      expect(previewAttach(href.replace('/plugins/cake-orders/index.html', '/PLUGINS/Cake-Orders/INDEX.HTML'))).toBe(true)
+    }
+  })
+
+  it('reads the real path through a link or junction into a plugin folder', () => {
+    const page = plugin(path.join(workspace, 'elsewhere', 'plugins', 'cake-orders'))
+    const through = path.join(workspace, 'through')
+    fs.symlinkSync(path.dirname(page), through, 'junction')
+
+    expect(previewAttach(url(path.join(through, 'index.html')))).toBe(true)
+  })
+
+  it('reads a Windows short name as its long one', () => {
+    const page = plugin(path.join(workspace, 'plugins', 'cake-orders-long-name'))
+    let short = page
+
+    if (process.platform === 'win32') {
+      short = execFileSync('cmd.exe', ['/d', '/s', '/c', `"for %I in ("${page}") do @echo %~sI"`], {
+        encoding: 'utf8',
+        windowsVerbatimArguments: true
+      }).trim()
+    }
+
+    if (short === page) {
+      return // this volume keeps no short names: nothing to read
+    }
+
+    expect(previewAttach(url(short))).toBe(true)
+  })
+
+  it('refuses, failing closed, a file address it cannot read as a path', () => {
+    for (const odd of ['file:////?/C:/x/plugins/a/index.html', 'file:///%5C%5C%3F%5CC:%5Cx.html', 'file:///C:/a%2Fb.html', 'file://%3F/C:/x.html']) {
+      expect(previewAttach(odd)).toBe(true)
+    }
+  })
+
+  it('stops a navigation, a nested frame, a redirect and a load by the app itself, in a preview and in a window', () => {
+    const target = url(plugin(path.join(workspace, 'plugins', 'cake-orders')))
+    const ordinary = url(path.join(workspace, 'page.html'))
+
+    for (const contents of [contentsOf('webview'), contentsOf('window', ''), contentsOf('browserView', 'persist:other')]) {
+      expect(refusedOn(contents, target)).toEqual({ navigate: true, frame: true, redirect: true, stopped: true })
+      expect(refusedOn(contents, ordinary)).toEqual({ navigate: false, frame: false, redirect: false, stopped: false })
+    }
+  })
+
+  it("stops a new window's first load of a plugin's page", () => {
+    const target = url(plugin(path.join(workspace, 'plugins', 'cake-orders')))
+    const opened = contentsOf('window', 'persist:hermes-preview-shema')
+
+    opened.emit('did-start-navigation', { url: target, isMainFrame: true }, target, false, true)
+
+    expect(opened.stopped).toBe(1)
+  })
+
+  it("leaves a box's own guest to the box's own rules", () => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    attachPlugin()
+    const guest = contentsOf('webview', 'joyfillia-plugin-notepad-1')
+
+    guest.emit('did-start-navigation', { url: 'joyfillia-plugin://notepad/', isMainFrame: true }, 'joyfillia-plugin://notepad/', false, true)
+
+    expect(guest.stopped).toBe(0)
   })
 })
 
