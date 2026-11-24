@@ -31,7 +31,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
-import { app, BrowserWindow, dialog, session as electronSession, type Session, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, session as electronSession, type Session, type WebContents } from 'electron'
 
 import {
   answerFiles,
@@ -104,6 +104,8 @@ export const DOOR_MAX_SAVE_BODY = 25 * 1024 * 1024
 /** Calls of one box the add-on may be answering at once, and `files.save` calls a second. */
 export const DOOR_MAX_IN_FLIGHT = 2
 export const DOOR_SAVES_PER_SECOND = 1
+/** How long a call waits for the Owner to let go of the press that armed it, before it is refused (review 176, B1). */
+export const FILES_HOLD_MS = 10_000
 /** How long an Agent's action a box took is held open at most: the add-on's own wait (plugin_door.WAIT_S). */
 export const ACTION_WAIT_MS = 20_000
 const ADDON_DOOR_PATH = '/api/plugins/joybot/plugins/door'
@@ -761,8 +763,19 @@ function countActions(limits: DoorLimits, verb: string, answer: unknown): void {
   }
 }
 
-/** The box's answer to `files.pick` and `files.save`, judged by what the main process saw (brief 172). */
-export type DoorFiles = (verb: string, body: Uint8Array) => Promise<KitAnswer>
+/**
+ * The box's answer to `files.pick` and `files.save`, judged by what the main process saw (brief 172). `before` refuses
+ * what it can before the body is read (a 25 MB `files.save` body is never read for a plugin that may not save).
+ */
+export interface DoorFiles {
+  before: (verb: string) => null | string
+  answer: (verb: string, body: Uint8Array) => Promise<KitAnswer>
+}
+
+const NO_FILES: DoorFiles = {
+  before: () => FILES_SAY.noReach,
+  answer: async () => ({ ok: false, error: FILES_SAY.noReach })
+}
 
 /**
  * One door call. The plugin, the Workspace and `draft` come from `identity`, never from the request. The body is
@@ -776,7 +789,7 @@ export async function answerDoor(
   limits: DoorLimits,
   callAddon: PluginBoxOptions['callAddon'],
   keys: DoorKeys = createDoorKeys(() => null),
-  files: DoorFiles = async () => ({ ok: false, error: FILES_SAY.noReach })
+  files: DoorFiles = NO_FILES
 ): Promise<Response> {
   if (!limits.calls()) {
     return jsonAnswer(429, { error: 'too many calls' })
@@ -796,6 +809,12 @@ export async function answerDoor(
     return jsonAnswer(429, { error: 'too many calls' })
   }
 
+  const early = isFilesVerb(verb) ? files.before(verb) : null
+
+  if (early) {
+    return jsonAnswer(200, { ok: false, error: early })
+  }
+
   limits.inFlight += 1
 
   try {
@@ -813,7 +832,7 @@ export async function answerDoor(
 
     // So are the files: a file the Owner picks or saves never passes through the add-on (brief 172).
     if (isFilesVerb(verb)) {
-      return jsonAnswer(200, await files(verb, body))
+      return jsonAnswer(200, await files.answer(verb, body))
     }
 
     let inputJson: string
@@ -896,30 +915,87 @@ interface SessionState {
   site: BoxSite
   ready: Promise<void>
   limits: DoorLimits
-  /** The Owner's last press in a guest of this session, as the main process saw it reach the guest (brief 172). */
-  pressedAt: null | number
-  pressedIn: null | WebContents
-  dialogOpen: boolean
+  /** The Owner's fresh press in a guest of this session that no call has spent yet (brief 172; review 176). */
+  press: null | Press
 }
 
 /**
- * Input that is the Owner's own press: the left button down, a tap, or Enter or Space. Read from `input-event`, which
- * Electron emits for input the browser process sends the guest; a page's own `dispatchEvent` never reaches it.
+ * One press of the Owner's, as the main process saw its input reach the guest. It is armed by a fresh down (never an
+ * auto-repeat) made while no file window was open, counts from its release, and is spent by the one call it opens.
+ * The box sees input events, not which element of the page they hit: any left click, tap, Enter or Space in the
+ * page arms it, and the rule that holds is one press, one call, spent.
  */
-export function isOwnersPress(input: { type?: unknown; button?: unknown; keyCode?: unknown }): boolean {
-  if (input.type === 'mouseDown') {
-    return input.button === undefined || input.button === 'left'
+interface Press {
+  by: 'key' | 'mouse'
+  in: WebContents
+  /** The file windows closed before this press: a press from before the last one closed is never used. */
+  epoch: number
+  releasedAt: null | number
+  released: Promise<void>
+  release: () => void
+  claimed: boolean
+}
+
+type Input = { type?: unknown; button?: unknown; keyCode?: unknown; key?: unknown; modifiers?: unknown; isAutoRepeat?: unknown }
+
+/** A key held down repeats; a repeat is never a press (review 176, B1). */
+export function isAutoRepeat(input: Input): boolean {
+  return input.isAutoRepeat === true || (Array.isArray(input.modifiers) && input.modifiers.some(m => String(m).toLowerCase() === 'isautorepeat'))
+}
+
+function pressKey(input: Input): boolean {
+  const name = typeof input.keyCode === 'string' ? input.keyCode : typeof input.key === 'string' ? input.key : ''
+
+  return /^(enter|return|space| )$/i.test(name)
+}
+
+/**
+ * What one input is to a press: its fresh start (the left button, Enter or Space going down, or a tap), its release,
+ * or nothing. An auto-repeat is nothing. Read from `input-event`, which Electron emits for input the browser process
+ * sends the guest; a page's own `dispatchEvent` never reaches it.
+ */
+export function pressStep(input: Input): null | { by: 'key' | 'mouse' | 'tap'; step: 'down' | 'up' } {
+  if (isAutoRepeat(input)) {
+    return null
+  }
+
+  const left = input.button === undefined || input.button === 'left'
+
+  if (input.type === 'mouseDown' && left) {
+    return { by: 'mouse', step: 'down' }
+  }
+
+  if (input.type === 'mouseUp' && left) {
+    return { by: 'mouse', step: 'up' }
   }
 
   if (input.type === 'gestureTap') {
-    return true
+    return { by: 'tap', step: 'down' }
   }
 
-  return (
-    (input.type === 'keyDown' || input.type === 'rawKeyDown') &&
-    typeof input.keyCode === 'string' &&
-    /^(enter|return|space| )$/i.test(input.keyCode)
-  )
+  if ((input.type === 'keyDown' || input.type === 'rawKeyDown') && pressKey(input)) {
+    return { by: 'key', step: 'down' }
+  }
+
+  if (input.type === 'keyUp' && pressKey(input)) {
+    return { by: 'key', step: 'up' }
+  }
+
+  return null
+}
+
+/** A paste key: Ctrl or Cmd with V, or Shift with Insert. */
+function isPasteKey(input: { type?: unknown; key?: unknown; control?: unknown; meta?: unknown; shift?: unknown }): boolean {
+  const key = typeof input.key === 'string' ? input.key.toLowerCase() : ''
+
+  return input.type === 'keyDown' && (((input.control === true || input.meta === true) && key === 'v') || (input.shift === true && key === 'insert'))
+}
+
+const FILE_FORMATS = ['text/uri-list', 'public.file-url', 'filenamew', 'filename', 'cf_hdrop', 'files']
+
+/** Whether the clipboard holds files rather than text, as each system names them. */
+export function clipboardHoldsFiles(formats: readonly string[]): boolean {
+  return formats.some(format => FILE_FORMATS.includes(format.toLowerCase()))
 }
 
 /** The app's window that holds a guest, when it is shown, not minimised and in front; else null. */
@@ -1061,55 +1137,142 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
     host =>
       ses.resolveHost(host)
 
-  // A plugin's `files.pick` or `files.save`: the kit's rule judges what the main process saw; one press opens one
-  // window, over the app's window that holds the box, and the press is spent when the window opens.
-  async function answerFilesFor(state: SessionState, verb: string, body: Uint8Array): Promise<KitAnswer> {
-    const window = windowInSight(state.pressedIn)
+  // One file window for the whole app at a time, and the number of windows closed so far: a press from before the
+  // last one closed is never used, so a key held across a window arms nothing (review 176, B1 and S4).
+  let dialogOpen = false
+  let epoch = 0
 
-    const refusal = filesRefusal({
+  function livePress(state: SessionState): null | Press {
+    const press = state.press
+
+    return press && press.epoch === epoch && !press.claimed && !press.in.isDestroyed() ? press : null
+  }
+
+  function judge(state: SessionState, verb: string, releasedAt: null | number, windowShown: boolean): null | string {
+    return filesRefusal({
       verb,
       reach: state.site.fileReach,
       draft: state.identity.draft,
-      pressedAt: state.pressedAt,
+      releasedAt,
       now: now(),
-      windowShown: window !== null,
+      windowShown,
       actionsOpen: holdsAnAction(state.limits),
-      dialogOpen: state.dialogOpen
+      dialogOpen
     })
+  }
 
-    if (refusal || !window) {
-      return { ok: false, error: refusal ?? FILES_SAY.noPress }
+  // Before the body is read: every rule but the press's timing, and a live press there must be.
+  function filesBefore(state: SessionState, verb: string): null | string {
+    return judge(state, verb, now(), true) ?? (livePress(state) ? null : FILES_SAY.noPress)
+  }
+
+  // A plugin's `files.pick` or `files.save`. The press is claimed by this one call; the window opens only once the
+  // Owner has let go of it (a held key never reaches the window) and within 2 s of that, over the app's window that
+  // holds the box, in sight; it is spent then. The kit checks the body's shape before any of this.
+  async function filesAnswer(state: SessionState, verb: string, body: Uint8Array): Promise<KitAnswer> {
+    let window: BrowserWindow | null = null
+
+    const ready = async (): Promise<null | string> => {
+      const press = livePress(state)
+
+      if (!press) {
+        return FILES_SAY.noPress
+      }
+
+      press.claimed = true
+      let timer: ReturnType<typeof setTimeout> | undefined
+
+      await Promise.race([
+        press.released,
+        new Promise<void>(resolve => {
+          timer = setTimeout(resolve, FILES_HOLD_MS)
+          timer.unref?.()
+        })
+      ])
+      clearTimeout(timer)
+
+      if (state.press === press) {
+        state.press = null
+      }
+
+      window = windowInSight(press.in)
+      const refusal = press.epoch === epoch ? judge(state, verb, press.releasedAt, window !== null) : FILES_SAY.noPress
+
+      if (refusal || !window) {
+        return refusal ?? FILES_SAY.noPress
+      }
+
+      dialogOpen = true
+
+      return null
     }
 
-    const spend = () => {
-      state.pressedAt = null
-      state.pressedIn = null
-      state.dialogOpen = true
+    const close = () => {
+      dialogOpen = false
+      epoch += 1
     }
 
     const dialogs: FileDialogs = {
+      ready,
       pick: async kinds => {
-        spend()
+        try {
+          const chosen = await dialog.showOpenDialog(window!, {
+            properties: ['openFile'],
+            filters: kinds.length > 0 ? [{ name: 'Files', extensions: kinds }] : []
+          })
 
-        const chosen = await dialog.showOpenDialog(window, {
-          properties: ['openFile'],
-          filters: kinds.length > 0 ? [{ name: 'Files', extensions: kinds }] : []
-        })
-
-        return chosen.canceled || !chosen.filePaths[0] ? null : chosen.filePaths[0]
+          return chosen.canceled || !chosen.filePaths[0] ? null : chosen.filePaths[0]
+        } finally {
+          close()
+        }
       },
-      save: async name => {
-        spend()
-        const chosen = await dialog.showSaveDialog(window, { defaultPath: name, properties: ['showOverwriteConfirmation'] })
+      save: async (name, ending) => {
+        try {
+          const chosen = await dialog.showSaveDialog(window!, {
+            defaultPath: name,
+            filters: [{ name: ending.toUpperCase(), extensions: [ending] }],
+            properties: ['showOverwriteConfirmation']
+          })
 
-        return chosen.canceled || !chosen.filePath ? null : chosen.filePath
+          return chosen.canceled || !chosen.filePath ? null : chosen.filePath
+        } finally {
+          close()
+        }
       }
     }
 
-    try {
-      return await answerFiles(verb, body, dialogs)
-    } finally {
-      state.dialogOpen = false
+    return answerFiles(verb, body, dialogs)
+  }
+
+  function onInput(contents: WebContents, input: Input): void {
+    const state = states.get(contents.session)
+    const step = pressStep(input)
+
+    if (!state || !step) {
+      return
+    }
+
+    if (step.step === 'down') {
+      // A press made while a file window is open is of the epoch that window's close ends, so it is never used. A tap
+      // is a press and its release at once.
+      let release = () => undefined as void
+      const released = new Promise<void>(resolve => (release = resolve))
+      const press: Press = { by: step.by === 'key' ? 'key' : 'mouse', in: contents, epoch, releasedAt: null, released, release, claimed: false }
+      state.press = press
+
+      if (step.by === 'tap') {
+        press.releasedAt = now()
+        press.release()
+      }
+
+      return
+    }
+
+    const press = state.press
+
+    if (press && press.in === contents && press.by === step.by && press.releasedAt === null) {
+      press.releasedAt = now()
+      press.release()
     }
   }
 
@@ -1201,7 +1364,7 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
           current.limits,
           options.callAddon,
           keys,
-          (verb, body) => answerFilesFor(current, verb, body)
+          { before: verb => filesBefore(current, verb), answer: (verb, body) => filesAnswer(current, verb, body) }
         )
       }
 
@@ -1280,7 +1443,7 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
     identities.set(ses, identity)
     const ready = proxy.then(({ port }) => ses.setProxy(proxyConfigFor(port)))
     ready.catch(() => undefined)
-    const state: SessionState = { identity, site, ready, limits: createDoorLimits(now), pressedAt: null, pressedIn: null, dialogOpen: false }
+    const state: SessionState = { identity, site, ready, limits: createDoorLimits(now), press: null }
     states.set(ses, state)
     wallSession(ses)
   }
@@ -1305,13 +1468,25 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
     contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
     // The Owner's own press, seen as the input reaches the guest: the only thing that opens a file window (brief 172).
-    contents.on('input-event', (_event, input) => {
-      const state = states.get(contents.session)
-
-      if (state && isOwnersPress(input as { type?: unknown; button?: unknown; keyCode?: unknown })) {
-        state.pressedAt = now()
-        state.pressedIn = contents
+    contents.on('input-event', (_event, input) => onInput(contents, input as Input))
+    // A paste that carries files never reaches the page (review 176, S5). Electron's clipboard answers only later, so
+    // every paste key is held here, the clipboard is looked at, and a paste with no file in it is made again by the box.
+    // If the clipboard cannot be read, nothing is pasted. Not a wall: the Edit menu's Paste is the engine's and goes past
+    // this; the box does not change the engine's menu.
+    contents.on('before-input-event', (event, input) => {
+      if (!isPasteKey(input)) {
+        return
       }
+
+      event.preventDefault()
+      void clipboard.read().then(
+        items => {
+          if (!clipboardHoldsFiles(items.flatMap(item => item.types)) && !contents.isDestroyed()) {
+            contents.paste()
+          }
+        },
+        () => undefined
+      )
     })
     contents.on('will-frame-navigate', details => {
       if (!details.isMainFrame || !ownPage(details.url)) {

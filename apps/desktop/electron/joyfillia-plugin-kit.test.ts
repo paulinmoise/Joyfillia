@@ -10,6 +10,7 @@ import {
   answerKit,
   FILES_MOST_BYTES,
   FILES_PRESS_MS,
+  FILES_SAVE_ENDINGS,
   FILES_SAY,
   type FilesAsk,
   filesRefusal,
@@ -22,7 +23,7 @@ import {
   loadIconSet,
   LOOK,
   lookProperties,
-  plainFileName
+  saveName
 } from './joyfillia-plugin-kit'
 
 const bytes = (value: unknown) => new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value))
@@ -241,7 +242,7 @@ describe('files: who may open the app’s file window', () => {
     verb: 'files.pick',
     reach: ['pick', 'save'],
     draft: false,
-    pressedAt: NOW - 100,
+    releasedAt: NOW - 100,
     now: NOW,
     windowShown: true,
     actionsOpen: false,
@@ -264,11 +265,11 @@ describe('files: who may open the app’s file window', () => {
     expect(filesRefusal(may({ draft: true }))).toBe(FILES_SAY.draft)
   })
 
-  it('refuses without a press of the Owner’s in the box, or with one older than two seconds', () => {
-    expect(filesRefusal(may({ pressedAt: null }))).toBe(FILES_SAY.noPress)
-    expect(filesRefusal(may({ pressedAt: NOW - FILES_PRESS_MS - 1 }))).toBe(FILES_SAY.noPress)
-    expect(filesRefusal(may({ pressedAt: NOW + 5 }))).toBe(FILES_SAY.noPress)
-    expect(filesRefusal(may({ pressedAt: NOW - FILES_PRESS_MS }))).toBeNull()
+  it('refuses without a released press of the Owner’s in the box, or with one released more than two seconds ago', () => {
+    expect(filesRefusal(may({ releasedAt: null }))).toBe(FILES_SAY.noPress)
+    expect(filesRefusal(may({ releasedAt: NOW - FILES_PRESS_MS - 1 }))).toBe(FILES_SAY.noPress)
+    expect(filesRefusal(may({ releasedAt: NOW + 5 }))).toBe(FILES_SAY.noPress)
+    expect(filesRefusal(may({ releasedAt: NOW - FILES_PRESS_MS }))).toBeNull()
   })
 
   it('refuses a box out of sight: its window not shown or not in front', () => {
@@ -312,8 +313,8 @@ describe('files: the shapes and the bytes', () => {
 
           return picked
         },
-        save: async (name: string) => {
-          asked.save.push(name)
+        save: async (name: string, ending: string) => {
+          asked.save.push([name, ending])
 
           return savedTo
         }
@@ -337,6 +338,7 @@ describe('files: the shapes and the bytes', () => {
   })
 
   it('refuses a picked file over the size limit, and a picked thing that is not a plain file', async () => {
+    expect(FILES_MOST_BYTES).toBe(5 * 1024 * 1024)
     const big = path.join(folder, 'big.bin')
     fs.writeFileSync(big, Buffer.alloc(FILES_MOST_BYTES + 1))
     expect(await answerFiles('files.pick', bytes({ kinds: [] }), dialogs(big).dialogs)).toEqual({ ok: false, error: FILES_SAY.tooBig })
@@ -365,7 +367,7 @@ describe('files: the shapes and the bytes', () => {
     const { asked, dialogs: d } = dialogs(null, target)
     const answer = await answerFiles('files.save', bytes({ name: '../../evil/table.csv', bytes: Buffer.from('x,y\n').toString('base64') }), d)
     expect(answer).toEqual({ ok: true, value: { saved: true } })
-    expect(asked.save).toEqual(['table.csv'])
+    expect(asked.save).toEqual([['table.csv', 'csv']])
     expect(fs.readFileSync(target, 'utf8')).toBe('x,y\n')
   })
 
@@ -377,7 +379,7 @@ describe('files: the shapes and the bytes', () => {
     const { asked, dialogs: d } = dialogs(null, path.join(folder, 'x'))
     const over = Buffer.alloc(FILES_MOST_BYTES + 3).toString('base64')
 
-    for (const body of [{ name: 'a' }, { bytes: '' }, { name: 3, bytes: '' }, { name: 'a', bytes: 'not base64!' }, { name: 'a', bytes: 'abc' }, { name: 'a', bytes: '', path: '/x' }]) {
+    for (const body of [{ name: 'a' }, { bytes: '' }, { name: 3, bytes: '' }, { name: 'a', bytes: 'not base64!' }, { name: 'a', bytes: 'ab!d' }, { name: 'a', bytes: 'abc' }, { name: 'a', bytes: '', path: '/x' }]) {
       expect((await answerFiles('files.save', bytes(body), d)).ok, JSON.stringify(body)).toBe(false)
     }
 
@@ -386,17 +388,52 @@ describe('files: the shapes and the bytes', () => {
   })
 
   it('cuts a name to a plain file name: no folder, no device name, no stream, at most 80 characters', () => {
-    expect(plainFileName('C:\\Users\\x\\a.csv')).toBe('a.csv')
-    expect(plainFileName('../a.csv')).toBe('a.csv')
-    expect(plainFileName('con.txt')).toBe('file-con.txt')
-    expect(plainFileName('a.csv:stream')).toBe('a.csv-stream')
-    expect(plainFileName('a.csv. ')).toBe('a.csv')
-    expect(plainFileName('.hidden')).toBe('hidden')
-    expect(plainFileName('')).toBe('file')
-    expect(plainFileName('\u0000\u001f')).toBe('file')
-    expect(plainFileName('x'.repeat(200) + '.png').length).toBeLessThanOrEqual(80)
-    expect(plainFileName('x'.repeat(200) + '.png').endsWith('.png')).toBe(true)
-    expect(plainFileName('Ünïcode table.csv')).toBe('Ünïcode table.csv')
+    const name = (given: string) => saveName(given).name
+    expect(name('C:\\Users\\x\\a.csv')).toBe('a.csv')
+    expect(name('../a.csv')).toBe('a.csv')
+    expect(name('con.txt')).toBe('file-con.txt')
+    expect(name('a.csv:stream')).toBe('a.csv-stream.txt')
+    expect(name('a.csv. ')).toBe('a.csv')
+    expect(name('.hidden')).toBe('hidden.txt')
+    expect(name('')).toBe('file.txt')
+    expect(name('\u0000\u001f')).toBe('file.txt')
+    expect(name('x'.repeat(200) + '.png').length).toBeLessThanOrEqual(80)
+    expect(name('x'.repeat(200) + '.png').endsWith('.png')).toBe(true)
+    expect(name('Ünïcode table.csv')).toBe('Ünïcode table.csv')
+  })
+
+  it('keeps only an ending the kit knows, and adds .txt to any other (review 176, B2)', () => {
+    expect(FILES_SAVE_ENDINGS).toEqual(['csv', 'txt', 'json', 'png', 'jpg', 'jpeg', 'webp', 'svg'])
+
+    for (const bad of ['x.bat', 'a.lnk', 'x.url', 'x.scr', 'x.appref-ms', 'report.pdf.exe', 'x.cmd', 'x.ps1', 'x.html', 'x']) {
+      const saved = saveName(bad)
+      expect(saved.ending, bad).toBe('txt')
+      expect(saved.name, bad).toBe(bad + '.txt')
+    }
+
+    expect(saveName('Photo.JPG')).toEqual({ name: 'Photo.JPG', ending: 'jpg' })
+    expect(saveName('table.csv')).toEqual({ name: 'table.csv', ending: 'csv' })
+  })
+
+  it('takes out every format and control character, a right-to-left mark included', () => {
+    const saved = saveName('invoice\u202efdp.exe')
+    expect(saved.name).toBe('invoicefdp.exe.txt')
+    expect(saveName('a\u200bb\u2066c\ufeff.csv').name).toBe('abc.csv')
+    expect(saveName('a\u0085b.csv').name).toBe('ab.csv')
+  })
+
+  it('refuses a device name with or without spaces, dots and endings', () => {
+    for (const device of ['con .txt', 'con', 'CON.', 'nul.csv', 'com1 .png', ' lpt9.csv', 'aux..txt', 'conin$.csv']) {
+      expect(saveName(device).name.startsWith('file-'), device).toBe(true)
+    }
+  })
+
+  it('cuts a name to 255 characters before anything else, so a long one costs nothing (review 176, S1)', () => {
+    const started = performance.now()
+    const saved = saveName('a'.repeat(24 * 1024 * 1024) + '.csv')
+    expect(performance.now() - started).toBeLessThan(100)
+    expect(saved.name.length).toBeLessThanOrEqual(80)
+    expect(saved.ending).toBe('txt')
   })
 })
 

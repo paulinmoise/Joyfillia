@@ -429,17 +429,27 @@ export async function answerKit(verb: string, bytes: Uint8Array, icons: () => Ic
 // ---------------------------------------------------------------------------
 
 export const FILES_VERBS = ['files.pick', 'files.save'] as const
-/** A file is at most this, both ways: its bytes as base64 fit the door's 25 MB body for `files.save`. */
-export const FILES_MOST_BYTES = 18 * 1024 * 1024
+/**
+ * A file is at most this, both ways (review 176, S3): the manifest has no place to ask for more (the design's
+ * `reach.files` holds only `pick` and `save`), so one flat limit; as base64 it is far under the door's 25 MB body.
+ */
+export const FILES_MOST_BYTES = 5 * 1024 * 1024
 /** The door's cap on a `files.save` body (the box's DOOR_MAX_SAVE_BODY, the design's 25 MB). */
 export const FILES_MAX_SAVE_BODY = 25 * 1024 * 1024
-/** How fresh the Owner's press in the box must be for it to open the app's file window. */
+/** How soon after the Owner released his press in the box the call must come for it to open the app's file window. */
 export const FILES_PRESS_MS = 2000
 export const FILES_MOST_KINDS = 10
 const FILE_KIND_RE = /^[a-z0-9]{1,10}$/
 // One flat character class, never a repeated group: a group repeated over 24 MB overflows the regex engine's stack.
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/
 const MOST_NAME = 80
+/** A name is cut to this before anything else is done with it (review 176, S1). */
+const MOST_NAME_READ = 255
+/**
+ * The endings a saved file may have (review 176, B2). The design's `reach.files` names no kinds, so every plugin with
+ * `save` has this one short list; any other ending gets `.txt` added, so a plugin never saves a file that runs.
+ */
+export const FILES_SAVE_ENDINGS = ['csv', 'txt', 'json', 'png', 'jpg', 'jpeg', 'webp', 'svg'] as const
 
 /** Every refusal of the files, in words that name nothing the plugin wrote. */
 export const FILES_SAY = {
@@ -465,8 +475,11 @@ export interface FilesAsk {
   /** The plugin's `reach.files`, from its installed manifest. */
   reach: readonly string[]
   draft: boolean
-  /** When the Owner last pressed in this box, as the main process saw the input reach it; null for never. */
-  pressedAt: null | number
+  /**
+   * When the Owner released a fresh press in this box that no call has spent yet, as the main process saw the input
+   * reach the guest; null for none.
+   */
+  releasedAt: null | number
   now: number
   /** The app's window that holds the box is shown, not minimised, and in front. */
   windowShown: boolean
@@ -496,45 +509,51 @@ export function filesRefusal(ask: FilesAsk): null | string {
     return FILES_SAY.busy
   }
 
-  const pressed = ask.pressedAt !== null && ask.pressedAt <= ask.now && ask.now - ask.pressedAt <= FILES_PRESS_MS
+  const pressed = ask.releasedAt !== null && ask.releasedAt <= ask.now && ask.now - ask.releasedAt <= FILES_PRESS_MS
 
   return pressed && ask.windowShown ? null : FILES_SAY.noPress
 }
 
 /** The app's own file windows, opened by the box over its window. Each gives the path the Owner chose, or null. */
 export interface FileDialogs {
+  /**
+   * Called once the body's shape is right and before any window: the box waits here for the Owner to let go of his
+   * press and judges again; a sentence refuses the call, null opens the window.
+   */
+  ready?: () => Promise<null | string>
   pick: (kinds: string[]) => Promise<null | string>
-  save: (name: string) => Promise<null | string>
+  /** `ending` is the one kind the window's filter offers, so the system adds no other. */
+  save: (name: string, ending: string) => Promise<null | string>
 }
 
 const WINDOWS_DEVICE_NAME = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i
+// Every control (Cc) and format (Cf) character: a right-to-left mark among them would make `fdp.exe` read `exe.pdf`.
+const UNSEEN = /[\p{Cc}\p{Cf}]/gu
 
-/** A name the plugin suggests, cut to a plain file name: no folder, no control or reserved character, no device name. */
-export function plainFileName(name: string): string {
-  const last = name.split(/[\\/]/).pop() ?? ''
-
-  // A control character is found by its code, not in a regular expression, which the lint keeps them out of.
-  let plain = Array.from(last, letter => (letter.charCodeAt(0) < 0x20 || letter.charCodeAt(0) === 0x7f ? '-' : letter))
-    .join('')
+/**
+ * The name the app's save window offers, from the one the plugin suggests (review 176, B2), and its one ending. Cut to
+ * 255 characters first; every control and format character taken out; no folder; no character Windows refuses; no
+ * device name, with or without spaces, dots or an ending; the ending one of FILES_SAVE_ENDINGS, or `.txt` added.
+ */
+export function saveName(given: string): { name: string; ending: string } {
+  const last = (given.slice(0, MOST_NAME_READ).replace(UNSEEN, '').split(/[\\/]/).pop() ?? '')
     .replace(/[<>:"|?*]/g, '-')
     .replace(/^[-.\s]+|[.\s]+$/g, '')
-    .replace(/-+$/g, '')
 
-  if (plain === '') {
-    return 'file'
-  }
+  let plain = last === '' ? 'file' : last
 
-  if (WINDOWS_DEVICE_NAME.test(plain.split('.')[0])) {
+  if (WINDOWS_DEVICE_NAME.test(plain.split('.')[0].replace(/[\s.]+$/, ''))) {
     plain = 'file-' + plain
   }
 
-  if (plain.length > MOST_NAME) {
-    const dot = plain.lastIndexOf('.')
-    const ending = dot > 0 && plain.length - dot <= 11 ? plain.slice(dot) : ''
-    plain = plain.slice(0, MOST_NAME - ending.length) + ending
-  }
+  const dot = plain.lastIndexOf('.')
+  const asked = dot > 0 ? plain.slice(dot + 1).toLowerCase() : ''
+  const known = (FILES_SAVE_ENDINGS as readonly string[]).includes(asked)
+  const ending = known ? asked : 'txt'
+  const tail = known ? plain.slice(dot) : '.txt'
+  const stem = known ? plain.slice(0, dot) : plain
 
-  return plain
+  return { name: stem.slice(0, MOST_NAME - tail.length) + tail, ending }
 }
 
 function readFilesBody(bytes: Uint8Array, cap: number): null | Record<string, unknown> {
@@ -615,6 +634,12 @@ export async function answerFiles(verb: string, bytes: Uint8Array, dialogs: File
       return refused(FILES_SAY.pickShape)
     }
 
+    const refusal = dialogs.ready ? await dialogs.ready() : null
+
+    if (refusal) {
+      return refused(refusal)
+    }
+
     try {
       const picked = await dialogs.pick(kinds as string[])
 
@@ -647,8 +672,15 @@ export async function answerFiles(verb: string, bytes: Uint8Array, dialogs: File
       return refused(FILES_SAY.tooBig)
     }
 
+    const refusal = dialogs.ready ? await dialogs.ready() : null
+
+    if (refusal) {
+      return refused(refusal)
+    }
+
     try {
-      const chosen = await dialogs.save(plainFileName(body.name))
+      const offered = saveName(body.name)
+      const chosen = await dialogs.save(offered.name, offered.ending)
 
       if (chosen === null) {
         return { ok: true, value: { saved: false } }
