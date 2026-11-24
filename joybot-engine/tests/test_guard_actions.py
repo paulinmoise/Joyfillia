@@ -687,15 +687,33 @@ def test_the_wall_says_how_many_files_holding_secrets_it_left_out(at_work, root,
     assert len(noted) == 1 and "2 files" in noted[0]["operation"]
 
 
-@pytest.mark.parametrize("word", ["sudo ", "A=b ", "$(", "a"], ids=["sudo", "assignment", "substitution", "letter"])
-def test_send_back_1_a_megabyte_of_any_word_answers_in_under_a_second_and_asks(at_work, word):
+_LONG_WORDS = pytest.mark.parametrize("word", ["sudo ", "A=b ", "$(", "a"],
+                                      ids=["sudo", "assignment", "substitution", "letter"])
+
+
+@_LONG_WORDS
+def test_send_back_1_a_megabyte_of_any_word_answers_in_under_a_second_and_is_refused(at_work, word):
+    """Ruling of 24 November 2026 (brief 129, send back 2): a command longer than the Vault's rule reads whole
+    (200 000 characters) is refused in its plain sentence, before the hold's own limit could ask (brief 153)."""
     command = word * (1_000_000 // len(word))
     answers.clear()
 
     took = cpu_seconds(lambda: answers.append(run(command)))
 
     assert within(took, 1)
-    assert answers[-1]["message"].split("\n")[1] == actions.TOO_LONG.headline
+    assert answers[-1] == {"action": "block", "message": guard.vault_rules.NOT_CHECKED}
+
+
+@_LONG_WORDS
+def test_129_any_word_past_the_holds_limit_and_under_the_vaults_asks(at_work, word):
+    """The same ruling: up to 200 000 characters a command too long for the hold to read asks (brief 085)."""
+    command = word * (100_000 // len(word))
+    assert actions.MOST_READ < len(command) <= 200_000
+
+    answer = run(command)
+
+    assert answer["action"] == "approve"
+    assert answer["message"].split("\n")[1] == actions.TOO_LONG.headline
 
 
 def test_send_back_1_a_command_over_32_kb_is_not_read_for_a_handoff_or_a_send(at_work, monkeypatch):
