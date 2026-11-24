@@ -71,7 +71,9 @@ export const shell = {
       sendTo: (agent: string) => `Send to ${agent}`,
       clear: 'Clear',
       commentsPut: 'The comments are in the message box. Read them, then press Send.',
-      commentsRefused: 'The comments could not be read, so nothing was put in the message box.'
+      commentsRefused: 'The comments could not be read, so nothing was put in the message box.',
+      share: 'Share',
+      shareWhat: (workspace: string) => `${workspace} · the whole folder`
     },
     files: {
       title: 'Files',

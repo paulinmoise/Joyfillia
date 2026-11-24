@@ -19,8 +19,9 @@ from typing import Any
 from agent.memory_provider import MemoryProvider
 
 from . import (
-    attach, handoff, library, missions, notes, online, plan, plugin_door, publish, recall, roadmap, teams,
+    attach, handoff, library, missions, notes, online, plan, plugin_door, plugin_shelf, publish, recall, roadmap, teams,
 )
+from . import live  # stage 7, phase 11
 from .access import CHIEF_OF_STAFF, home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
@@ -120,6 +121,12 @@ class BrainProvider(MemoryProvider):
         # Stage 4, phase 6: a folder's skills are trusted only while they are what the Library wrote,
         # checked when they are used. Fails closed: this Agent loses the Library's entries.
         library.trust_at_start(store, brain_root(home), self._agent, Path(home) if home else None)
+        # Stage 6, phase 6: drafts left by a check that ended or a box that crashed go. Never raises into the session.
+        if store is not None:
+            try:
+                plugin_shelf.Shelf(store, self._folder).tidy_drafts(at_start=True)
+            except Exception as error:
+                self._problem("plugin_drafts", error)
         # Stage 7, phase 13: the online service's notice, read at the start of a session (the store
         # keeps when it was last asked, so many Agents starting at once ask once an hour).
         if store is not None:
@@ -310,6 +317,8 @@ class BrainProvider(MemoryProvider):
         return [
             recall.REMEMBER_TOOL, recall.SEARCH_TOOL, missions.PLAN_TOOL, roadmap.ROADMAP_TOOL,
             publish.PUBLISH_TOOL,
+            live.LIVE_TOOL,  # stage 7, phase 11
+            *plugin_shelf.TOOL_SCHEMAS,  # stage 6, phase 6
             plugin_door.LIST_TOOL_SCHEMA, plugin_door.USE_TOOL_SCHEMA,  # stage 6, phase 4
         ]
 
@@ -326,8 +335,12 @@ class BrainProvider(MemoryProvider):
                 return self._roadmap(args)
             if tool_name == publish.TOOL_NAME:
                 return self._publish(args)
+            if tool_name == live.TOOL_NAME:
+                return self._live(args)
             if tool_name in (plugin_door.LIST_TOOL, plugin_door.USE_TOOL):
                 return self._plugins(tool_name, args)
+            if tool_name in (plugin_shelf.START_TOOL, plugin_shelf.CHECK_TOOL, plugin_shelf.INSTALL_TOOL):
+                return self._build(tool_name, args)
             return _refusal(f"The Brain has no tool called {tool_name}.")
         except Exception as error:
             self._problem(tool_name, error)
@@ -341,6 +354,18 @@ class BrainProvider(MemoryProvider):
         if tool_name == plugin_door.LIST_TOOL:
             return plugin_door.listed(store, self._folder, agent=self._agent)
         return plugin_door.use(store, self._folder, args, agent=self._agent)
+
+    def _build(self, tool_name: str, args: dict[str, Any]) -> str:
+        """Stage 6, phase 6: `plugin_shelf.py` owns the three tools of building a plugin; `plugin_install` installs
+        nothing, it only says whether the Owner did on the sheet."""
+        store = self._opened()
+        if store is None or self._folder is None:
+            return _refusal(_UNREACHABLE)
+        if tool_name == plugin_shelf.START_TOOL:
+            return plugin_shelf.start(store, self._folder, args, agent=self._agent)
+        if tool_name == plugin_shelf.CHECK_TOOL:
+            return plugin_shelf.check(store, self._folder, args, agent=self._agent)
+        return plugin_shelf.install_asked(store, self._folder, args, agent=self._agent)
 
     def _remember(self, args: dict[str, Any]) -> str:
         if self._helper:
@@ -457,6 +482,14 @@ class BrainProvider(MemoryProvider):
         if store is None:
             return _refusal(_UNREACHABLE)
         return publish.use_tool(store, self._agent, args)
+
+    def _live(self, args: dict[str, Any]) -> str:
+        """Stage 7, phase 11: show it live. Runs only after the Owner's yes (`outside.py` makes it a send);
+        opened only for the port and program the card named (`live.py`)."""
+        store = self._opened()
+        if store is None:
+            return _refusal(_UNREACHABLE)
+        return live.use_tool(store, self._agent, args)
 
     # ── the Agent's own notes, mirrored by Hermes ────────────────────────────
 

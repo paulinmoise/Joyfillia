@@ -8,6 +8,7 @@ import { t } from '../i18n'
 import { plugins as pluginWords } from '../i18n/en/plugins'
 import { stopPlugin } from '../plugins/api'
 import { IconStop, pluginHeading, PluginTabs, usePluginsOpen } from '../plugins/PluginTabs'
+import { ShareDialog } from '../share/ShareDialog'
 import type { TeamAtWork } from '../team/useTeams'
 import { cn } from '../ui/cn'
 import { Button } from '../ui/components/Button'
@@ -84,6 +85,8 @@ export function ToolPanel({
   // One page, or every page side by side (phase 10). The board's title press picks the one page.
   const [view, setView] = useState<PreviewView>('one')
   const boardShown = view === 'board'
+  // Share to the web (D3, JF-28), opened from "Share" on the preview's bar (JF-09) for the Workspace's folder.
+  const [sharing, setSharing] = useState(false)
   // The plugin shown, named by the shelf's list (phase 5a); never by its page.
   const plugin = pluginHeading(usePluginsOpen())
   // The page that was opened last is the one shown, until the Owner picks another.
@@ -192,6 +195,11 @@ export function ToolPanel({
               </Button>
             )}
           </>
+        )}
+        {tool === 'preview' && workspace?.folder && (
+          <Button onClick={() => setSharing(true)} variant="outline">
+            {text.preview.share}
+          </Button>
         )}
         <div className="contents" ref={setHeadingPlace} />
         {tool === 'plugin' && plugin.id !== null && (
@@ -338,6 +346,15 @@ export function ToolPanel({
             </>
           )}
         </footer>
+      )}
+      {sharing && workspace?.folder && (
+        <ShareDialog
+          chosen={null}
+          onClose={() => setSharing(false)}
+          subtitle={text.preview.shareWhat(workspace.name)}
+          title={workspace.name}
+          workspaceId={workspace.id}
+        />
       )}
     </section>
   )
