@@ -601,13 +601,19 @@ def test_a_one_time_run_at_the_end_of_time_is_said_or_cannot_be_said_but_never_a
 def test_a_one_time_run_at_the_end_of_time_on_the_system_clock_is_never_an_error(run_at, zone, monkeypatch):
     import time
 
-    monkeypatch.setenv("TZ", zone)
-    time.tzset()
+    if hasattr(time, "tzset"):
+        monkeypatch.setenv("TZ", zone)
+        time.tzset()
+    else:
+        # Windows has no `tzset`: the computer's zone is handed to the one function that reads the system clock.
+        real = loops._once_words
+        monkeypatch.setattr(loops, "_once_words", lambda at, here: real(at, here if here is not None else ZoneInfo(zone)))
     try:
         words = loops.schedule_words({"kind": "once", "run_at": run_at})
     finally:
         monkeypatch.undo()
-        time.tzset()
+        if hasattr(time, "tzset"):
+            time.tzset()
     assert words == CANNOT or words.startswith("Once, on ")
 
 

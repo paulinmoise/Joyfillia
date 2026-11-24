@@ -355,12 +355,20 @@ FIRST_MOMENT = {"kind": "once", "run_at": "0001-01-01T00:00:00+14:00"}
 def tokyo_computer(monkeypatch):
     """A computer ahead of the run's offset, as the reviewer's case: the system clock and `zone` of this engine."""
     import time
+    from zoneinfo import ZoneInfo
 
-    monkeypatch.setenv("TZ", "Asia/Tokyo")
-    time.tzset()
+    if hasattr(time, "tzset"):
+        monkeypatch.setenv("TZ", "Asia/Tokyo")
+        time.tzset()
+    else:
+        # Windows has no `tzset`: the computer's zone is handed to the one function that reads the system clock.
+        real = loops._once_words
+        tokyo = ZoneInfo("Asia/Tokyo")
+        monkeypatch.setattr(loops, "_once_words", lambda at, here: real(at, here if here is not None else tokyo))
     yield
     monkeypatch.undo()
-    time.tzset()
+    if hasattr(time, "tzset"):
+        time.tzset()
 
 
 def test_a_one_time_run_at_the_end_of_time_does_not_fail_the_list(client, engine, tokyo_computer):
