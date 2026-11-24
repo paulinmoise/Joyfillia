@@ -416,3 +416,252 @@ def test_a_planted_value_is_in_no_file_of_the_data_folder_no_log_and_no_error(va
             assert form not in everything  # the store, its log, the problem log, the Vault's own files
         assert value not in caplog.text
         assert all(value not in error for error in errors)
+
+
+# ── send back 1 of brief 153 (review 156) ───────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("page", [
+    "http://shop.example/sign-in",          # in clear: anyone on the network can serve it
+    "https://shop.example:8443/sign-in",    # another service of the same host
+    "https://shop.example:80/sign-in",
+    "https://shop.example:99999/",          # no port at all
+    "ftp://shop.example/",
+    "ws://shop.example/",
+    "https://shop.example./sign-in",        # the trailing dot is another origin to a browser
+])
+def test_a_saved_login_is_typed_only_on_https_on_its_standard_port(vault, store, page):
+    shop = workspace(store, "Shop")
+    vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta")
+    vault.choose(shop, ["Shop admin password"])
+    with pytest.raises(vault_part.VaultRefused) as refused:
+        vault.for_page_field("Shop admin password", shop, page)
+    assert PLANTED not in str(refused.value)
+
+
+def test_a_saved_login_is_typed_on_https_with_port_443_named(vault, store):
+    shop = workspace(store, "Shop")
+    vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta")
+    vault.choose(shop, ["Shop admin password"])
+    assert vault.for_page_field("Shop admin password", shop, "https://shop.example:443/sign-in").password == PLANTED
+
+
+@pytest.mark.parametrize("host", ["127.1", "0x7f.0.0.1", "0177.0.0.1", "10.1", "a.b.0x1f", "shop.123",
+                                  "xn--shp-ted.example.", "shop.example.", "shоp.example", "bücher.example",
+                                  "shop_admin.example"])
+def test_a_host_written_as_numbers_or_not_in_plain_letters_is_refused(vault, host):
+    with pytest.raises(vault_part.VaultRefused):
+        vault.add("A key", "key", PLANTED, host=host)
+    with pytest.raises(vault_part.VaultRefused):
+        vault.add("A login", "login", PLANTED, host=host, username="teta")
+    assert vault.entries() == []
+
+
+@pytest.mark.parametrize("host", ["shop.example", "api.delivery-service.example", "x1.cafe", "be.be"])
+def test_a_plain_internet_name_is_kept(vault, host):
+    assert vault.add("A key", "key", PLANTED, host=host).host == host
+
+
+def _outlets(vault, menya):
+    return [lambda: vault.for_secret_source("Delivery service key"),
+            lambda: vault.for_command("Delivery service key", menya),
+            lambda: vault.for_page_field("Shop admin password", menya, "https://shop.example/")]
+
+
+def test_no_value_leaves_while_low_could_read_the_folder(vault, store, monkeypatch):
+    menya = workspace(store)
+    vault.add("Delivery service key", "key", PLANTED)
+    vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta")
+    vault.choose(menya, ["Delivery service key", "Shop admin password"])
+    asked = []
+    monkeypatch.setattr(low, "reads_shut", lambda folder: asked.append(Path(folder)) or False)
+    for outlet in _outlets(vault, menya):
+        with pytest.raises(vault_part.NotSafe) as refused:
+            outlet()
+        assert PLANTED not in str(refused.value)
+    assert asked == [vault.folder] * 3  # asked once per call, nothing kept between calls
+
+
+def test_a_vault_whose_label_was_stripped_hands_out_nothing(vault, store):
+    """As a restore, a sync or `icacls /reset` would leave it: a real Low child reads the files again."""
+    menya = workspace(store)
+    vault.add("Delivery service key", "key", PLANTED)
+    vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta")
+    vault.choose(menya, ["Delivery service key", "Shop admin password"])
+    # The label only, put back to Windows' ordinary one (no read up gone); `icacls /reset` keeps a label.
+    subprocess.run(["icacls", str(vault.folder), "/setintegritylevel", "(OI)(CI)medium"], check=True, capture_output=True)
+    assert _at_low(vault.folder, *vault.folder.iterdir()) == ["opened", "opened", "opened"]
+    for outlet in _outlets(vault, menya):
+        with pytest.raises(vault_part.NotSafe):
+            outlet()
+
+
+def test_a_name_given_back_in_words_is_short_and_plain(vault, store):
+    menya = workspace(store)
+    long_name = "x" * 5000 + "\n\x1b[31mred"
+    for attempt in (lambda: vault.remove(long_name), lambda: vault.for_command(long_name, menya)):
+        with pytest.raises((LookupError, ValueError)) as refused:
+            attempt()
+        words = str(refused.value)
+        assert len(words) < 200 and "\n" not in words and "\x1b" not in words
+
+
+def test_a_name_that_is_another_entrys_command_name_is_refused(vault):
+    vault.add("foo", "key", PLANTED)
+    with pytest.raises(vault_part.VaultRefused):
+        vault.add("VAULT_FOO", "key", SECOND)
+    vault.add("VAULT_BAR", "key", SECOND)  # alone it is a name like any other ...
+    with pytest.raises(vault_part.VaultRefused):
+        vault.add("bar", "key", PLANTED)  # ... and one whose command name it is (VAULT_BAR) is refused
+    assert vault.for_secret_source("VAULT_FOO") == PLANTED
+    assert vault.for_secret_source("vault_bar") == SECOND
+
+
+def test_a_login_with_another_sign_in_name_asks_again(vault):
+    vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta")
+    vault.keep_yes("Shop admin password", "teta")
+    vault.change("Shop admin password", PLANTED, host="shop.example", username="frank")
+    assert vault.has_yes("Shop admin password", "teta") is False
+
+
+def test_only_vault_py_names_keep_yes(source):
+    """No door and no tool of an Agent keeps a first-use yes: only the Owner's answer on the card may (phase 13
+    adds that one caller, behind the card, and this list with it)."""
+    callers = sorted(str(path.relative_to(source)) for path in source.rglob("*.py")
+                     if path.name != "vault.py" and "keep_yes" in path.read_text(encoding="utf-8"))
+    assert callers == []
+
+
+# ── the engine's own tools never open, change, list or search the Vault's files (review 156, finding 4) ──
+#
+# Proved first on a gateway of the worker's own, on a throwaway data folder with a made-up value (24 November
+# 2026): the engine's `read_file` opened a Vault file and answered `is_binary: true`, its size and no content.
+# It hands no byte of it to the model; its write, patch and search tools, and a command at the normal level when
+# the Low launcher is off, are not held by that. So the guard refuses every tool any path into the Vault.
+
+guard = part("guard")
+
+
+def _short_name(path: Path) -> str:
+    import ctypes
+
+    buffer = ctypes.create_unicode_buffer(32768)
+    got = ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, 32768)
+    return buffer.value if got else str(path)
+
+
+@pytest.fixture
+def entry(vault) -> Path:
+    vault.add("Delivery service key", "key", PLANTED)
+    (found,) = list(vault.folder.iterdir())
+    return found
+
+
+def _spellings(entry: Path, data: Path) -> list[str]:
+    vault_folder = entry.parent
+    return [
+        str(entry), str(vault_folder), str(vault_folder) + "\\",
+        str(entry).upper(), str(entry).replace("\\", "/"),
+        str(data / "joybot" / "x" / ".." / "vault" / entry.name),
+        LONG + str(entry), "//?/" + str(entry).replace("\\", "/"),
+        str(vault_folder / "*.vault"), str(vault_folder / "new.txt"),
+        _short_name(entry),
+    ]
+
+
+LONG = "\\\\?\\"  # the long-path prefix, \\?\
+
+
+def test_the_vault_holds_every_spelling_of_its_files(vault, entry, data):
+    for spelling in _spellings(entry, data):
+        assert vault_part.holds(spelling, data_folder=data), spelling
+
+
+def test_a_short_name_into_the_vault_is_held(vault, entry, data):
+    short = _short_name(entry)
+    assert "~" in short, "this volume gives no 8.3 names: the short spelling is not tested here"
+    assert vault_part.holds(short, data_folder=data)
+
+
+def test_a_junction_into_the_vault_is_held(vault, entry, data):
+    junction = data.parent / "elsewhere"
+    made = subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(entry.parent)], check=False,
+                          capture_output=True, text=True)
+    assert made.returncode == 0, made.stderr
+    try:
+        assert vault_part.holds(str(junction / entry.name), data_folder=data)
+        assert vault_part.holds(str(junction), data_folder=data)
+    finally:
+        os.rmdir(junction)
+
+
+@pytest.mark.parametrize("beside", ["joybot/vaulty/x.txt", "joybot/brain.db", "profiles/frank/notes.txt", "vault.txt"])
+def test_what_is_beside_the_vault_is_not_held(vault, entry, data, beside):
+    assert not vault_part.holds(str(data / beside), data_folder=data)
+
+
+def test_a_folder_above_the_vault_is_held_only_for_a_tool_that_walks(vault, entry, data):
+    assert not vault_part.holds(str(data), data_folder=data)
+    assert vault_part.holds(str(data), data_folder=data, walks=True)
+    assert vault_part.holds(str(data / "joybot"), data_folder=data, walks=True)
+    assert not vault_part.holds(str(data / "profiles"), data_folder=data, walks=True)
+
+
+@pytest.fixture
+def as_owner_agent(data, monkeypatch):
+    monkeypatch.setattr(guard, "_home", lambda: data)
+    return data
+
+
+def _ask(tool: str, args: dict):
+    return guard.before_tool(tool_name=tool, args=args, tool_call_id="t1", session_id="s1")
+
+
+@pytest.mark.parametrize(("tool", "args"), [
+    ("read_file", {"path": "{entry}"}),
+    ("read_file", {"path": "{upper}"}),
+    ("read_file", {"path": "{long}"}),
+    ("read_file", {"path": "{short}"}),
+    ("write_file", {"path": "{folder}/new.txt", "content": "x"}),
+    ("patch", {"path": "{entry}", "old_string": "a", "new_string": "b"}),
+    ("patch", {"patch": "*** Begin Patch\n*** Delete File: {entry}\n*** End Patch"}),
+    ("search_files", {"pattern": "x", "path": "{data}"}),          # it walks into the Vault from above
+    ("search_files", {"pattern": "x", "path": "{folder}"}),
+    ("terminal", {"command": "type \"{entry}\""}),
+    ("terminal", {"command": "copy {entry} C:\\Users\\Public\\x"}),
+    ("terminal", {"command": "Get-Content ..\\joybot\\vault\\*"}),
+    ("vision_analyze", {"image_url": "{entry}"}),                     # any tool, any field
+    ("some_new_tool", {"nested": [{"where": "{entry}"}]}),
+])
+def test_every_tool_is_refused_any_path_into_the_vault(vault, entry, data, as_owner_agent, tool, args):
+    names = {"entry": str(entry), "upper": str(entry).upper(), "long": LONG + str(entry),
+             "short": _short_name(entry), "folder": str(entry.parent), "data": str(data)}
+
+    def filled(value):
+        if isinstance(value, str):
+            return value.format(**names)
+        if isinstance(value, list):
+            return [filled(one) for one in value]
+        return {key: filled(one) for key, one in value.items()}
+
+    answer = _ask(tool, filled(args))
+    assert answer == {"action": "block", "message": vault_part.KEPT_OUT}
+
+
+def test_a_tool_beside_the_vault_is_left_to_the_other_rules(vault, entry, data, as_owner_agent):
+    (data / "notes.txt").write_text("x", encoding="utf-8")
+    assert _ask("read_file", {"path": str(data / "notes.txt")}) is None
+    assert _ask("terminal", {"command": "ls -la"}) is None
+
+
+def test_the_engines_read_file_gives_no_byte_of_a_vault_file(vault, entry, data, monkeypatch):
+    """The engine's own tool, as the gateway runs it (above Low), on a Vault file, without the guard in front."""
+    import json as json_module
+
+    from tools.file_tools import read_file_tool
+
+    answer = json_module.loads(read_file_tool(str(entry), task_id="jf-vault-test"))
+    blob = entry.read_bytes()
+    assert answer.get("is_binary") is True
+    assert answer.get("content", "") == ""
+    assert blob.decode("latin-1") not in json_module.dumps(answer) and PLANTED not in json_module.dumps(answer)

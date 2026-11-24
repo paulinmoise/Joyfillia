@@ -891,3 +891,27 @@ def test_r3_one_agent_s_yes_does_not_pay_for_another_s_same_call(company, home, 
     with Box(home, company, {"ok": True}) as box:
         assert add_card(frank, {"title": "Rye"}).endswith(door_part.FRAME_CLOSE)  # frank's yes is still his
     assert len(box.taken) == 1
+
+
+# ── brief 140: the card's first line says what kind of request it is ────────
+
+
+def test_a_plugin_action_that_reaches_nothing_is_headed_as_a_plugin_s_action_not_a_send(company, home):
+    set_choice(home, "card-box", "add_card", "asks_first")
+
+    card = use(action="add_card", value={"title": "Rye"})["message"]
+
+    assert card.splitlines()[0] == part("outside").PLUGIN_MARK == "JoyBot: a plugin's action"
+    assert "sending outside" not in card
+
+
+def test_a_plugin_action_that_talks_to_a_host_is_still_headed_as_a_send():
+    verdict = door_part.Verdict(
+        door_part.ASK, stamp=door_part.Stamp("weather-desk", 1), action="forecast", shown="{}",
+        hosts=("api.example.com",), workspace="Bakery",
+    )
+
+    card = door_part.card(verdict, lambda text: text)
+
+    assert card.splitlines()[0] == part("outside").CARD_MARK
+    assert "It talks to api.example.com" in card

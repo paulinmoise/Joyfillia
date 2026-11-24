@@ -173,7 +173,7 @@ def test_no_door_answers_with_a_value_and_a_planted_value_is_nowhere_in_the_data
         client.post("/vault/add", content=b'"' + PLANTED.encode() + b'"', headers={"content-type": "application/json"}),
     ]
     assert [answer.status_code for answer in answers[:5]] == [200] * 5
-    assert all(answer.status_code in (404, 422) for answer in answers[5:]), [a.status_code for a in answers]
+    assert all(answer.status_code in (404, 413, 415, 422) for answer in answers[5:]), [a.status_code for a in answers]
     for value in (PLANTED, SECOND):
         for answer in answers:
             assert value not in answer.text
@@ -246,3 +246,45 @@ def test_a_real_program_at_low_is_refused_the_vaults_doors_and_the_app_is_not(da
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+
+
+# ── send back 1 of brief 153 (review 156): the body's type and size, before it is read ───────
+
+
+def test_a_body_that_is_not_json_is_refused_and_nothing_is_kept(client, data):
+    answer = client.post("/vault/add", content=b'{"name": "A", "kind": "key", "value": "' + PLANTED.encode() + b'"}',
+                         headers={"content-type": "text/plain"})
+    assert answer.status_code == 415
+    assert PLANTED not in answer.text
+    assert client.get("/vault").json()["entries"] == []
+
+
+def test_a_body_too_long_is_refused(client, data):
+    answer = client.post("/vault/add", json={**ADD, "value": "x" * 70_000})
+    assert answer.status_code == 413
+    assert client.get("/vault").json()["entries"] == []
+
+
+class _Unread:
+    """A request that says how long its body is and fails the test if it is read."""
+
+    def __init__(self, headers: dict) -> None:
+        self.headers = headers
+
+    async def body(self) -> bytes:
+        raise AssertionError("the body was read")
+
+    async def stream(self):
+        raise AssertionError("the body was read")
+        yield b""
+
+
+@pytest.mark.parametrize("headers", [{"content-type": "application/json", "content-length": "999999"},
+                                     {"content-type": "text/plain", "content-length": "10"},
+                                     {"content-type": "application/json", "content-length": "lots"}])
+def test_the_type_and_the_length_are_checked_before_the_body_is_read(headers):
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(api._part("dashboard.vault_api")._body(_Unread(headers)))
+    assert refused.value.status_code in (413, 415, 422)
