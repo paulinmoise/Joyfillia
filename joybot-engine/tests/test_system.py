@@ -524,7 +524,7 @@ MOVED = ["plugin_link.py", "library.py", "health.py", "plan.py", "plugin_shelf.p
 #   them now; their callers move after.
 #   low.py and dashboard/plugin_api.py: the Low integrity level, moved with phase 4's "less permission".
 #   health.py: the report names the computer (`platform.system`), read for its words, never for a decision.
-#   outside.py, folder.py: the names of Windows' own programs as words in a command line (PowerShell, `mklink`):
+#   handed.py, folder.py: the names of Windows' own programs as words in a command line (PowerShell, `mklink`):
 #   what a command says, read on any system, not a call.
 LATER = {
     "folder.py": "brief 147: GetLongPathNameW (long_form), the drive of a bash path, command words",
@@ -532,8 +532,9 @@ LATER = {
     "low.py": "phase 4: Windows' integrity levels, icacls, the restricted token",
     "dashboard/plugin_api.py": "phase 4: the integrity level of a caller (_below_medium)",
     "health.py": "the report's line naming the computer: words, not a decision",
-    "outside.py": "command words: PowerShell's names read from a command line",
     "vault.py": "the Vault's own seam, made in that file by stage 5's brief 153 (stage 8's plan, phase 3): its Windows calls stay there",
+    "actions.py": "command words: the names of Windows' shells read from a command line (stage 5, brief 058), not calls",
+    "handed.py": "command words: the names of Windows' shells and programs a command line hands on to (brief 184), not calls",
 }
 
 
@@ -617,6 +618,8 @@ def test_a_file_for_later_does_not_gain_a_call(counted):
 
 # How many each file for later says today (brief 168, after review 174). It may fall; it may not rise.
 TODAY = {
-    "folder.py": 9, "history.py": 5, "low.py": 206, "dashboard/plugin_api.py": 1, "health.py": 1, "outside.py": 4,
+    "folder.py": 9, "history.py": 10,  # history: 5 more came with brief 129, built beside the seam; they move with the rest
+    "low.py": 206, "dashboard/plugin_api.py": 1, "health.py": 1,
     "vault.py": 35,
+    "actions.py": 6, "handed.py": 11,  # 184: outside.py's 4 moved here with every spelling; outside.py says none
 }

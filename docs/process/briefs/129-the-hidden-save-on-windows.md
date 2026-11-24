@@ -145,6 +145,8 @@ Not moved: `test_folder.py`'s `one_long_word_is_split_in_under_two_seconds` (2 s
 
 **Main moved again (the ninth wave, VERSION 92); merged at `ba2e9ccdeb9`, VERSION 93.** Only `guard.py`'s imports conflicted (both kept). The set again: `4 failed, 1420 passed, 36 skipped in 2268.77s (0:37:48)`, with the computer median 83% busy. The four are one test, `test_send_back_1_a_megabyte_of_any_word_answers_in_under_a_second_and_asks` ×4. They do not fail by load: `IndexError`, because the answer has one line. The Vault rule (brief 153, now on main) refuses a command longer than `vault._LONGEST_COMMAND` (200 000) with `NOT_CHECKED` before brief 085's ask (`actions.TOO_LONG`) is reached. So a megabyte is now refused where 085 asked. It fails closed. Neither the code nor the test was changed: which answer is right is a decision between 153 and 085, the orchestrator's. Everything else passed.
 
+**After the ruling (refused over 200 000, asks past `MOST_READ` = 8 192 and up to that):** the megabyte test's four inputs expect `{"action": "block", "message": vault.NOT_CHECKED}`. A new test, `test_129_any_word_past_the_holds_limit_and_under_the_vaults_asks`, sends the same four inputs at 100 000 characters and expects the `TOO_LONG` ask. With `_LONGEST_COMMAND` lowered to 50 000 the new test fails 4 of 4; the code was put back, diff empty. The set at `03603397a61`: `1428 passed, 36 skipped in 1715.46s (0:28:35)`, **0 failed**, with the computer median 31% busy. Ruff: `All checks passed!`. Engine check: prints nothing.
+
 **Next change:** easier. A new test of a limit sets its own value; a new speed goes behind `slow` or `within`. **Debt:** none new.
 
 ## Verification

@@ -445,8 +445,6 @@ _MESSAGE_TOOLS = {"discord", "discord_admin", "feishu_drive_reply_comment", "fei
                   "a2a_orchestrate", "meet_say"}
 _ACTION_TOOLS = {"discord", "discord_admin"}
 _READING = ("list", "get", "read", "search", "fetch")
-_WRITING = ("send", "post", "reply", "forward", "create", "update", "delete", "remove", "upload", "publish", "invite",
-            "share", "comment", "write")
 _INSIDE_DELIVERY = {"", "local", "origin"}
 _TO_KEYS = ("to", "channel_id", "channel", "recipient", "recipients", "chat_id", "user_id", "target", "agent", "url")
 _BODY_KEYS = ("text", "body", "content", "message", "html", "prompt")
@@ -474,6 +472,19 @@ def _mail_recipients(args: Mapping, *, reply: bool) -> str:
         if copies:
             named.append(f"{key} {copies}")
     return ", ".join(one for one in named if one)
+
+
+def connector_card(tool_name: str, args: Mapping) -> Send:
+    """The card for a call of a connector Joyfillia did not add, which `apps.py` holds: a mail's names every
+    recipient. Whether it is held is never decided here (stage 5, phase 4)."""
+    shown = _shown(tool_name, args)
+    to, body = _field(args, _TO_KEYS), _field(args, _BODY_KEYS)
+    last = tool_name.rsplit("__", 1)[-1].lower()
+    is_mail = "mail" in tool_name.lower() and any(word in last for word in ("send", "reply", "forward"))
+    if not is_mail:
+        return Send(kind="tool", to=to, subject="", body=body, command=shown)
+    everyone = _mail_recipients(args, reply="reply" in last)
+    return Send(kind="email", to=everyone, subject=_field(args, ("subject",)), body=body, command=shown)
 
 
 def _shown(tool_name: str, args: Mapping) -> str:
@@ -519,14 +530,10 @@ def _classify(tool_name: object, args: object, base: str | None = None) -> Send 
             return None
         return Send(kind="message", to=to, subject="", body=body, command=shown)
     if tool_name.startswith(("mcp__", "connectors__")):
-        last = tool_name.rsplit("__", 1)[-1].lower()
-        if not any(word in last for word in _WRITING):
-            return None
-        is_mail = "mail" in tool_name.lower() and any(word in last for word in ("send", "reply", "forward"))
-        if not is_mail:
-            return Send(kind="tool", to=to, subject="", body=body, command=shown)
-        everyone = _mail_recipients(readable, reply="reply" in last)
-        return Send(kind="email", to=everyone, subject=_field(readable, ("subject",)), body=body, command=shown)
+        # Stage 5, phase 4: what a connector call does, and whether it is held, is `apps.py`'s; no word list here.
+        from . import apps
+
+        return apps.sends(tool_name, readable)
     if tool_name == PUBLISH_TOOL_NAME:
         return publish_send(readable, shown)
     if tool_name == LIVE_TOOL_NAME:
@@ -611,7 +618,15 @@ def _publish_body(args: Mapping) -> tuple[str, bool]:
             what = head + ", ".join(shown) + ("." if whole else f" …and {count - len(shown)} more files.")
     first = f"Updates the published link {link} with {what}" if link else f"A copy of {what}"
     body = first + "\n" + PUBLISH_CHECKED
-    return body, whole and len(body) <= CARD_BODY_MAX
+    return body, whole and fits_on_card(body)
+
+
+def fits_on_card(text: str, redact: Callable[[str], str] | None = None) -> bool:
+    """Whether `text` is shown whole as a card's body: the card cuts its body at `CARD_BODY_MAX`, after hiding secrets
+    (`_checked`). A card that would not show whole cannot be approved (ruling of 24 November 2026, briefs 111 and
+    119): publish and an Agent's Loop ask this one helper. Text whose secrets cannot be hidden is not shown at all."""
+    shown = text.strip() if redact is None else _checked(text.strip(), redact)
+    return shown != UNCHECKED and len(shown) <= CARD_BODY_MAX
 
 
 def publish_link(args: Mapping) -> object:
