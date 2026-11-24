@@ -1050,10 +1050,12 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None, shared:
         chosen = set(first)
         changed = [name for name in changed if name not in chosen]
     add(changed)
-    # Only counted, so after the first pass: listing a big folder takes seconds on Windows (brief 129). What it
-    # lists was never added: the listing above leaves the same names out.
+    # Files that hold secrets are only counted (the listings above and below leave them out), so after the first
+    # pass, and only when something else changed or no count is kept: on Windows each listing of a big folder costs
+    # about a second for every 20 000 files (brief 129). Cost: a secret file that alone changed is counted later.
+    recount = bool(changed) or touched[0] or state.get("head") != head or not isinstance(state.get("secrets"), int)
     secrets = set(_names(git("ls-files", "-z", "-o", "-m", "--exclude-standard", "--", *_secret_patterns(""),
-                             index=index, patterns=True)))
+                             index=index, patterns=True))) if recount else set()
     baseline = head or last
     if baseline:
         if state.get("head") == head and isinstance(state.get("exclude"), str):
@@ -1072,11 +1074,12 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None, shared:
             _write(place, "rules", "\n".join([trusted, excluded, *_saved_rules(git, baseline), ""]))
             state["rules"] = made_of
         by_saved_rules = f"--exclude-from={os.path.join(place, 'rules')}"
-        secrets |= set(_names(git("ls-files", "-z", "-o", "-m", by_saved_rules, "--", *_secret_patterns(""),
-                                  index=index, patterns=True)))
+        if recount:
+            secrets |= set(_names(git("ls-files", "-z", "-o", "-m", by_saved_rules, "--", *_secret_patterns(""),
+                                      index=index, patterns=True)))
         add(_names(git("ls-files", "-z", "-o", by_saved_rules, "--", ".", *_secret_patterns("exclude,"),
                        index=index, patterns=True)))
-    found.secrets = len(secrets)
+    found.secrets = state["secrets"] = len(secrets) if recount else state["secrets"]
     # Nothing given to git and the index file just as the last save of this place left it: its tree is that one.
     same_index = not touched[0] and _index_mark(index) is not None and state.get("index") == _index_mark(index)
     found.kept, tree = _commit(git, index, last, now, known, same_index=same_index)
