@@ -21,7 +21,6 @@ import re
 import shutil
 import sqlite3
 import stat
-import sys
 import time
 import uuid
 from collections.abc import Callable, Iterable
@@ -30,6 +29,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from . import system
 from .store import BrainStore, note_problem, utc_now
 
 
@@ -1852,70 +1852,15 @@ def _copy_by_handles(folder_fd: int, prefix: str, copy: _Copy) -> None:
             copy.file(shown, handle, now)
 
 
-def _plain_final(found: str) -> str:
-    """A path as GetFinalPathNameByHandleW gives it, without its `\\\\?\\` prefix."""
-    if found.startswith("\\\\?\\UNC\\"):
-        return "\\\\" + found[8:]
-    return found.removeprefix("\\\\?\\")
-
-
-def _final_of_handle(handle: int) -> str | None:
-    """Where an open Windows handle really is (GetFinalPathNameByHandleW), or None when it cannot be told."""
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        final = kernel.GetFinalPathNameByHandleW
-        final.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
-        final.restype = wintypes.DWORD
-        room = 32768
-        written = ctypes.create_unicode_buffer(room)
-        length = final(handle, written, room, 0)
-    except (OSError, AttributeError, ValueError):
-        return None
-    return _plain_final(written.value) if 0 < length < room else None
-
-
 def _file_final_path(handle: Any, path: Path) -> str | None:
     """Where the open file `handle` (opened from `path`) really is: on Windows, read from the handle; None elsewhere."""
-    if sys.platform != "win32":
-        return None
-    try:
-        import msvcrt
-
-        return _final_of_handle(msvcrt.get_osfhandle(handle.fileno()))
-    except (OSError, ValueError):
-        return None
+    return system.final_path_of_file(handle)
 
 
 def _folder_final_path(folder: Path) -> str | None:
     """Where the folder `folder` really is: on Windows, opened (following a junction, never opening the junction
     itself) and read from its handle; None elsewhere or when it cannot be opened."""
-    if sys.platform != "win32":
-        return None
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        create = kernel.CreateFileW
-        create.argtypes = [
-            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
-            wintypes.HANDLE,
-        ]
-        create.restype = wintypes.HANDLE
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        read_attributes, share_read_write, open_existing, backup_semantics = 0x80, 0x1 | 0x2, 3, 0x02000000
-        handle = create(str(folder), read_attributes, share_read_write, None, open_existing, backup_semantics, None)
-    except (OSError, AttributeError, ValueError):
-        return None
-    if handle is None or handle == wintypes.HANDLE(-1).value:
-        return None
-    try:
-        return _final_of_handle(handle)
-    finally:
-        kernel.CloseHandle(handle)
+    return system.final_path_of_folder(folder)
 
 
 def _inside(found: str | None, root: str, shown: str) -> None:
