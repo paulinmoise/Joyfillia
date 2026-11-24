@@ -356,10 +356,10 @@ def test_the_guard_holds_a_turn_whose_agents_old_file_got_a_line_beside_the_vaul
         store.close()
     (at_work / ".env").write_text(f"OPENROUTER_API_KEY={OTHER}\n", encoding="utf-8")
     answer = guard.before_turn(session_id="s1", user_message="hello")
-    assert answer == {"action": "block", "message": vault_keys.TURN_HELD}
-    assert "OPENROUTER_API_KEY" not in (at_work / ".env").read_text(encoding="utf-8")
+    assert answer == {"action": "block", "message": vault_keys.TURN_TWO_KEYS}  # send back 2: never deleted
+    assert f"OPENROUTER_API_KEY={OTHER}" in (at_work / ".env").read_text(encoding="utf-8")
     (data / ".env").write_text(f"OPENROUTER_API_KEY={OTHER}\n", encoding="utf-8")  # nothing of the Company's is held
-    (at_work / ".env").write_text(f"OPENROUTER_API_KEY={OTHER}\n", encoding="utf-8")
+    (at_work / ".env").write_text(f"OPENROUTER_API_KEY={KEY}\n", encoding="utf-8")  # a copy of the Vault's own
     guard.after_tool(tool_name="write_file", session_id="s1", tool_call_id="t9")
     assert "OPENROUTER_API_KEY" not in (at_work / ".env").read_text(encoding="utf-8")
     assert f"OPENROUTER_API_KEY={OTHER}" in (data / ".env").read_text(encoding="utf-8")

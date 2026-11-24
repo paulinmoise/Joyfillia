@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import threading
 import time
 from collections.abc import Callable, Iterable
 from contextlib import contextmanager
@@ -34,7 +35,8 @@ from pathlib import Path
 from agent.secret_sources.base import ErrorKind, FetchResult, SecretSource
 
 from .attach import (
-    ADDON_NAME, VAULT_START, agent_homes, brain_root, place_vault_start, remove_vault_start, vault_start_on,
+    ADDON_NAME, VAULT_START, agent_homes, brain_root, place_vault_start, read_settings, remove_vault_start,
+    vault_start_on,
 )
 from .keycheck import KEY_NAMES as MODEL_KEY_NAMES
 from .store import BrainStore
@@ -71,26 +73,72 @@ NOT_OPENED = "Joyfillia's Vault could not be opened, so no key came from it."
 REMEDY = "Open the Vault in Joyfillia and use “Change”, or press “Put them back”."
 NOT_SWITCHED = "This Agent's folder could not be changed, so its keys stayed in its old file."
 ALREADY_MOVING = "Joyfillia is already moving the keys. Wait until it has finished, then press again."
-# Send back 1 (review 165): the engine reads an Agent's old file before anything else, so a line there beside a key
-# the Vault holds would win. Joyfillia takes such a line out before the Agent's turn, and says so.
-TURN_HELD = ("A key was found in this Agent's old file beside the one in Joyfillia's Vault, so this message was not "
-             "sent with it. Joyfillia took that line out: send the message again.")
+IN_SETTINGS = ("This Agent's settings hold their own {name}, which the engine would use before the Vault's, so this "
+               "key stayed in its old file. Take the api_key line for it out of that Agent's settings, then press "
+               "again.")
+# Send backs 1 and 2 (review 165): the engine reads an Agent's old file before anything else, so a line there beside
+# a key the Vault holds would win. Where that Agent's keys moved, a copy of the Vault's own key is taken out; a line
+# with another key is never deleted: that Agent's turns wait and the Owner decides.
+TURN_TWO_KEYS = ("This Agent's old file holds a key different from the one in Joyfillia's Vault under the same name, "
+                 "so this message was not sent. The Owner has been told and chooses which one stays.")
 TURN_NO_KEY = ("A key in this Agent's old file could not be taken out, so this Agent has no key for now and this "
                "message was not sent. The Owner has been told.")
-TURN_WAIT = "Joyfillia is moving this Agent's keys. Send the message again in a moment."
-LEFTOVER_TAKEN_OUT = ("A key was found in the old file of {agent} beside the one in the Vault. Joyfillia took the line "
+TURN_WAIT = "Joyfillia is checking this Agent's keys. Send the message again in a moment."
+LEFTOVER_TAKEN_OUT = ("A copy of a key in the Vault was found in the old file of {agent}. Joyfillia took the line "
                       "out: the Vault's key is the one used.")
 LEFTOVER_STUCK = ("A key in the old file of {agent} could not be taken out, so that Agent has no key until it is. "
                   "Joyfillia tries again before each of its turns.")
+LEFTOVER_DIFFERENT = ("The old file of {agent} holds a key different from the one in the Vault under the same name, so "
+                      "that Agent's messages wait. Type the right key on the AI accounts page, or remove the "
+                      "Vault's one.")
 _LOCK = "vault-keys.lock"
-_TURN_WAIT_SECONDS = 2.0
+HOOK_SECONDS = 2.0
+"""The most a check before a turn or after a tool call takes: the engine drops a hook after 30 seconds and lets the
+turn go. When the check cannot finish in time, the turn is held."""
+_HOOK_LOCK_SECONDS = 1.5
+_HOOK_BUSY_MS = 200
+_PRESS_WAIT_SECONDS = 2.0
 _TYPED_WAIT_SECONDS = 10.0
+_PROVIDERS = {
+    "OPENROUTER_API_KEY": {"openrouter"},
+    "ANTHROPIC_API_KEY": {"anthropic"},
+    "OPENAI_API_KEY": {"openai"},
+    "GOOGLE_API_KEY": {"gemini", "google"},
+    "GEMINI_API_KEY": {"gemini", "google"},
+}
 
 
 def entry_name(agent_id: str, key_name: str) -> str:
     """The Vault's name for one Agent's key: the Company's plain ("OpenRouter key"), another Agent's with its id."""
     label = _LABELS[key_name]
     return label if agent_id == COMPANY else f"{label} ({agent_id})"
+
+
+def in_settings(home: Path, key: str) -> bool:
+    """Whether that Agent's settings hold an api_key for this key's provider, which the engine ranks above the Vault:
+    under `model`, `auxiliary.*`, `custom_providers` or `providers.<id>`, the places the engine's own clean-up reads.
+    Read only; no value is kept."""
+    providers = _PROVIDERS.get(key)
+    if not providers:
+        return False
+    try:
+        settings = read_settings(Path(home))
+    except Exception:
+        return False
+
+    def holds(section: object, provider: object = None, fields: tuple[str, ...] = ("api_key", "api")) -> bool:
+        if not isinstance(section, dict):
+            return False
+        named = provider in providers or section.get("provider") in providers or section.get("key_env") == key
+        return named and any(isinstance(section.get(field), str) and section[field].strip() for field in fields)
+
+    def entries(value: object) -> list:
+        return list(value.values()) if isinstance(value, dict) else list(value) if isinstance(value, list) else []
+
+    sections = [settings.get("model"), *entries(settings.get("auxiliary")), *entries(settings.get("custom_providers"))]
+    named = settings.get("providers")
+    return any(holds(one) for one in sections) or (
+        isinstance(named, dict) and any(holds(entry, one, ("api_key",)) for one, entry in named.items()))
 
 
 def _same(one: str, other: str) -> bool:
@@ -294,11 +342,15 @@ class Keys:
         return {"in_old_files": in_files, "in_vault": in_vault}
 
     def move(self) -> list[Step]:
-        """Every Agent's keys from its old file into the Vault. One run at a time (`holding`)."""
-        with holding(self._root, wait=0):
+        """Every Agent's keys from its old file into the Vault. One run at a time (`holding`): a press waits a moment
+        for a check that holds the lock, then is told the keys are already moving."""
+        with holding(self._root, wait=_PRESS_WAIT_SECONDS):
             vault, steps, touched = Vault(self._store), [], []
             for agent, home in self._homes().items():
                 found = self._in_file(home)
+                for key in [key for key in found if in_settings(home, key)]:  # the engine would read that one first
+                    steps.append(Step(agent, key, False, IN_SETTINGS.format(name=_LABELS[key])))
+                    found.pop(key)
                 if not found:
                     continue
                 try:
@@ -321,10 +373,6 @@ class Keys:
         """Whether the Vault holds any of that Agent's engine keys."""
         kept = {entry.name for entry in vault.entries() if entry.kind == "key"}
         return any(entry_name(agent, key) in kept for key in KEY_NAMES)
-
-    def _in_vault(self, agent: str, home: Path) -> bool:
-        """Where a key typed for that Agent belongs: the Vault, when its keys were moved or it holds one of them."""
-        return moved(home) or self._holds(Vault(self._store), agent)
 
     def _move_one(self, vault: Vault, agent: str, home: Path, key: str, value: str) -> Step:
         name = entry_name(agent, key)
@@ -355,7 +403,7 @@ class Keys:
 
     def put_back(self) -> list[Step]:
         """Every Agent's key in the Vault back into its old file, and forgotten in the Vault. One run at a time."""
-        with holding(self._root, wait=0):
+        with holding(self._root, wait=_PRESS_WAIT_SECONDS):
             vault, steps, touched = Vault(self._store), [], []
             kept = {entry.name for entry in vault.entries() if entry.kind == "key"}
             for agent, home in self._homes().items():
@@ -402,16 +450,16 @@ class Keys:
         if home is None:
             raise LookupError("There is no such Agent.")
         kept = {entry.name for entry in Vault(self._store).entries() if entry.kind == "key"}
-        return {"moved": self._in_vault(agent, home),
+        return {"moved": moved(home),
                 "in_vault": [key for key in KEY_NAMES if entry_name(agent, key) in kept]}
 
     def save(self, agent: str, key: str, value: str) -> str:
-        """Keep a key the Owner typed: in the Vault when that Agent's keys are moved or the Vault holds one of them
-        ("vault"), else nothing is written here and the caller saves it in the old file as before ("file"). A line
-        left in the old file under that name is taken out, so it can never be read instead."""
+        """Keep a key the Owner typed where the engine reads it: in the Vault when that Agent's keys are moved (its
+        switch is on: "vault"), else nothing is written here and the caller saves it in the old file as before
+        ("file"). A line left in the old file under that name is taken out, so it can never be read instead."""
         agent, home, key = self._agent(agent, key)
         with holding(self._root, wait=_TYPED_WAIT_SECONDS):
-            if not self._in_vault(agent, home):
+            if not moved(home):
                 return "file"
             vault, name = Vault(self._store), entry_name(agent, key)
             try:
@@ -436,7 +484,7 @@ class Keys:
         with any line left in the old file; else "file", and the caller removes it from the old file as before."""
         agent, home, key = self._agent(agent, key)
         with holding(self._root, wait=_TYPED_WAIT_SECONDS):
-            if not self._in_vault(agent, home):
+            if not moved(home):
                 return "file"
             vault, name = Vault(self._store), entry_name(agent, key)
             try:
@@ -459,21 +507,25 @@ class Keys:
                 return self.refreshed
         return None
 
-    # ── a line in an old file beside a key the Vault holds (send back 1, review 165) ─────────
+    # ── a line in an old file beside a key the Vault holds (send backs 1 and 2, review 165) ──
 
-    def leftovers(self, homes: Iterable[Path], *, wait: float = _TURN_WAIT_SECONDS) -> list[Leftover]:
-        """Take out every line in those Agents' old files for a key the Vault holds, with the writer the move uses,
-        read each file again, and note each in For your info. The engine reads the old file before anything else,
-        so such a line would beat the Vault."""
+    def leftovers(self, homes: Iterable[Path], *, wait: float = _PRESS_WAIT_SECONDS,
+                  tell: bool = True) -> list[Leftover]:
+        """Look at those Agents' old files for lines under a name the Vault holds, under the one lock. Only where that
+        Agent's keys moved (its switch is on), and only a line holding exactly the Vault's own value, is taken out,
+        with the writer the move uses, and the file read again. A line with another key is never deleted: it is
+        found, and the Owner decides. With the switch off nothing is touched: the old file is that Agent's place."""
         found: list[Leftover] = []
+        looked: set[str] = set()
         with holding(self._root, wait=wait):
             vault = Vault(self._store)
             kept = {entry.name for entry in vault.entries() if entry.kind == "key"}
             by_home = {Path(home).resolve(): agent for agent, home in self._homes().items()}
             for home in homes:
                 agent = by_home.get(Path(home).resolve())
-                if agent is None:
+                if agent is None or not moved(home):
                     continue
+                looked.add(agent)
                 lines = self._in_file(home)
                 for key, value in lines.items():
                     name = entry_name(agent, key)
@@ -482,41 +534,51 @@ class Keys:
                     try:
                         same = _same(vault.for_secret_source(name), value)
                     except (VaultRefused, LookupError):
-                        same = False
+                        same = False  # cannot be compared: never deleted
+                    if not same:
+                        found.append(Leftover(agent, key, False, False))
+                        continue
                     try:
                         self._env.remove(home, key)
                     except Exception:
                         pass
-                    found.append(Leftover(agent, key, same, key not in self._in_file(home)))
+                    found.append(Leftover(agent, key, True, key not in self._in_file(home)))
                 lines.clear()
-        if found:
+        gone = {one.agent for one in found if one.removed}
+        if gone:
             # The engine's writer also takes the name out of the process environment for the home the process
             # started on: the source is read again, so that Agent has the Vault's key, not none.
             homes_by_agent = self._homes()
-            self._done(sorted({homes_by_agent[one.agent] for one in found}, key=str))
-        self._tell(found)
+            self._done(sorted({homes_by_agent[agent] for agent in gone}, key=str))
+        for agent in looked - {one.agent for one in found if not one.removed}:
+            _TOLD.difference_update({(str(self._root), agent, "two"), (str(self._root), agent, "stuck")})
+        if tell:
+            self.tell(found)
         return found
 
-    def _tell(self, found: list[Leftover]) -> None:
+    def tell(self, found: list[Leftover]) -> None:
+        """For your info: a line taken out each time; two different keys, or a line that cannot be taken out, once
+        until it is settled. No value is in any note."""
         from .inbox import Inbox
 
         for agent in sorted({one.agent for one in found}):
-            stuck = any(not one.removed for one in found if one.agent == agent)
-            if stuck and (str(self._root), agent) in _TOLD_STUCK:
+            mine = [one for one in found if one.agent == agent]
+            kind = "two" if any(not one.same for one in mine) else "stuck" if any(not one.removed for one in mine) \
+                else "out"
+            told = (str(self._root), agent, kind)
+            if told in _TOLD:
                 continue
-            words = (LEFTOVER_STUCK if stuck else LEFTOVER_TAKEN_OUT).format(agent=_shown(agent))
+            words = {"two": LEFTOVER_DIFFERENT, "stuck": LEFTOVER_STUCK, "out": LEFTOVER_TAKEN_OUT}[kind]
             try:
-                Inbox(self._store).add_note("key", words, agent=agent)
+                Inbox(self._store).add_note("key", words.format(agent=_shown(agent)), agent=agent)
             except Exception:
-                continue
-            if stuck:
-                _TOLD_STUCK.add((str(self._root), agent))
-            else:
-                _TOLD_STUCK.discard((str(self._root), agent))
+                continue  # the note may be lost; the hold is the caller's answer
+            if kind != "out":
+                _TOLD.add(told)
 
 
-_TOLD_STUCK: set[tuple[str, str]] = set()
-"""The Agents whose stuck line the Owner was told of in this process: once, not at every turn."""
+_TOLD: set[tuple[str, str, str]] = set()
+"""What the Owner was told of in this process and is not settled yet: once, not at every turn."""
 
 
 def _shown(agent: str) -> str:
@@ -531,54 +593,72 @@ def _engine_lines(home: Path) -> bool:
         return False
 
 
+def _sweep_in_time(root: Path, homes: list[Path]) -> tuple[list[Leftover] | None, str | None]:
+    """The sweep, for a hook, in at most HOOK_SECONDS: (what it found, None), or (None, the hold to answer) when it
+    could not finish in time. It runs on a thread of its own with the store opened for short waits; the answer
+    comes as soon as the lines are settled, and the note is written after it, and may be lost."""
+    deadline = time.monotonic() + HOOK_SECONDS
+    box: dict = {}
+    settled = threading.Event()
+
+    def work() -> None:
+        try:
+            store = BrainStore(Path(root) / ADDON_NAME, attempts=1, busy_ms=_HOOK_BUSY_MS)
+        except Exception:
+            box["hold"] = TURN_WAIT
+            settled.set()
+            return
+        try:
+            keys = Keys(store, root)
+            box["found"] = keys.leftovers(homes, wait=_HOOK_LOCK_SECONDS, tell=False)
+            settled.set()
+            keys.tell(box["found"])
+        except VaultRefused:
+            box["hold"] = TURN_WAIT  # a move or a put back holds the lock: its lines are leaving or coming back
+        except Exception:
+            box["hold"] = TURN_NO_KEY
+        finally:
+            settled.set()
+            store.close()
+
+    worker = threading.Thread(target=work, name="joyfillia-vault-keys-sweep", daemon=True)
+    worker.start()
+    if not settled.wait(max(0.0, deadline - time.monotonic())) or "found" not in box:
+        return None, box.get("hold", TURN_WAIT)  # never "go" when it could not finish
+    worker.join(max(0.0, deadline - time.monotonic()))  # the note, if there is time for it
+    return box["found"], None
+
+
 def before_turn(home: Path) -> str | None:
-    """Before an Agent's turn (the guard's `pre_llm_call`): None when it may go. When its old file held a line for
-    a key the Vault holds, the line is taken out; the turn is held if that line held another key (the engine read
-    it for this turn), and every turn is held while a line cannot be taken out: never the file's key, silently."""
+    """Before an Agent's turn (the guard's `pre_llm_call`): None when it may go. Where that Agent's keys moved, a
+    copy of the Vault's own key in its old file is taken out; every turn is held while a line holds another key
+    (the engine would read it first) or a line cannot be taken out: never the file's key, silently."""
     home = Path(home)
     if not _engine_lines(home):
         return None
     root = brain_root(home)
-    if not _vault_kept(root):
+    if not _vault_kept(root) or not moved(home):
         return None
-    try:
-        store = BrainStore(root / ADDON_NAME)
-    except Exception:
-        return TURN_NO_KEY
-    try:
-        found = Keys(store, root).leftovers([home])
-    except VaultRefused:
-        return TURN_WAIT  # a move or a put back is running: its lines are leaving or coming back
-    except Exception:
-        return TURN_NO_KEY
-    finally:
-        store.close()
+    found, hold = _sweep_in_time(root, [home])
+    if found is None:
+        return hold
+    if any(not one.same for one in found):
+        return TURN_TWO_KEYS
     if any(not one.removed for one in found):
         return TURN_NO_KEY
-    if any(not one.same for one in found):
-        return TURN_HELD
     return None
 
 
 def after_tool(home: Path) -> None:
-    """After any tool call of any Agent (the guard's `post_tool_call`): a line one Agent wrote into its own or another
-    Agent's old file, for a key the Vault holds, is taken out at once. Never raises; never holds anything."""
+    """After any tool call of any Agent (the guard's `post_tool_call`): a copy of the Vault's own key that one Agent
+    wrote into a moved Agent's old file is taken out at once, and another key is found for the Owner. In at most
+    HOOK_SECONDS; never raises; never holds anything (the next turn's check does)."""
     root = brain_root(Path(home))
     if not _vault_kept(root):
         return
-    homes = [folder for folder in agent_homes(root).values() if _engine_lines(folder)]
-    if not homes:
-        return
-    try:
-        store = BrainStore(root / ADDON_NAME)
-    except Exception:
-        return
-    try:
-        Keys(store, root).leftovers(homes)
-    except Exception:
-        pass
-    finally:
-        store.close()
+    homes = [folder for folder in agent_homes(root).values() if _engine_lines(folder) and moved(folder)]
+    if homes:
+        _sweep_in_time(root, homes)
 
 
 # ── what the engine and the AI accounts page read ────────────────────────────────────────
@@ -612,18 +692,21 @@ def _for_home(root: Path, home: Path) -> tuple[dict[str, str], list[str]]:
 
 def kept_key(root: Path, names: Iterable[str]) -> str | None:
     """The Company's key under the first of those names the Vault holds, read as the engine's source reads it;
-    None when the Vault holds none of them (the old file is then the caller's to read). A line left in the old file
-    for one of them is taken out first, as before a turn; while it cannot be, "" (that Agent has no key)."""
+    None when the Company's keys did not move or the Vault holds none of them (the old file is then the caller's to
+    read, as the engine does). A copy left in the old file is taken out first, as before a turn; while a line holds
+    another key or cannot be taken out, "" (its turns are held: that Agent has no key)."""
     root = Path(root)
+    if not moved(root):
+        return None
     if _engine_lines(root) and _vault_kept(root):
         store = BrainStore(root / ADDON_NAME)
         try:
-            stuck = [one for one in Keys(store, root).leftovers([root]) if not one.removed]
+            held = [one for one in Keys(store, root).leftovers([root]) if not one.removed]
         except Exception:
-            stuck = [None]
+            held = [None]
         finally:
             store.close()
-        if stuck:
+        if held:
             return ""
     values, _said = _for_home(root, root)
     for name in names:

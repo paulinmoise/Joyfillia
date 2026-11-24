@@ -666,21 +666,31 @@ def moved_both(data: Path) -> None:
 
 
 @pytest.mark.parametrize("who", ["default", "agent2"])
-def test_a_line_written_after_the_move_is_taken_out_before_the_turn_and_that_turn_is_held(data, second, refreshed,
-                                                                                       monkeypatch, who):
+def test_a_line_with_another_key_written_after_the_move_holds_every_turn_and_is_never_deleted(data, second,
+                                                                                           refreshed, monkeypatch,
+                                                                                           who):
+    # Send back 2 changed this rule (round 3 took the line out): two different keys, the Owner decides.
     moved_both(data)
     home = data if who == "default" else second
     in_vault = (COMPANY if who == "default" else SECOND)["OPENROUTER_API_KEY"]
     monkeypatch.setenv("OPENROUTER_API_KEY", in_vault)  # as the Vault's source handed it
     add_line(home, "OPENROUTER_API_KEY", LEFTOVER)
     assert engine_reads(home, "OPENROUTER_API_KEY") == (LEFTOVER, LEFTOVER)  # the fault: the file comes first
-    assert vault_keys.before_turn(home) == vault_keys.TURN_HELD
-    assert LEFTOVER not in engine_reads(home, "OPENROUTER_API_KEY")  # the Vault's or, until it is read again, none
-    assert refreshed[-1] == [str(home)]  # and it is read again (the gateway proof: the Vault's key comes back)
-    assert "OPENROUTER_API_KEY" not in env_of(home)
-    assert vault_keys.before_turn(home) is None  # the next turn goes, on the Vault's key
-    [note] = [one for one in notes_of(data) if one[2] == who]
+    assert vault_keys.before_turn(home) == vault_keys.TURN_TWO_KEYS
+    assert vault_keys.before_turn(home) == vault_keys.TURN_TWO_KEYS  # every turn: the file's key never goes out
+    assert f"OPENROUTER_API_KEY={LEFTOVER}" in env_of(home)
+    [note] = [one for one in notes_of(data) if one[2] == who]  # told once
     assert note[0] == "key" and LEFTOVER not in note[1] and in_vault not in note[1]
+
+
+def test_a_copy_of_the_vaults_own_key_written_after_the_move_is_taken_out_and_read_again(data, second, refreshed,
+                                                                                        monkeypatch):
+    moved_both(data)
+    monkeypatch.setenv("OPENROUTER_API_KEY", SECOND["OPENROUTER_API_KEY"])
+    add_line(second, "OPENROUTER_API_KEY", SECOND["OPENROUTER_API_KEY"])
+    assert vault_keys.before_turn(second) is None
+    assert "OPENROUTER_API_KEY" not in env_of(second)
+    assert refreshed[-1] == [str(second)]  # read again: the engine's writer also took it out of the environment
 
 
 def test_a_line_with_the_vaults_own_value_is_taken_out_and_the_turn_goes(data, second, refreshed):
@@ -693,20 +703,23 @@ def test_a_line_with_the_vaults_own_value_is_taken_out_and_the_turn_goes(data, s
 def test_a_line_that_cannot_be_taken_out_leaves_that_agent_no_key_and_the_owner_is_told(data, second, refreshed,
                                                                                      monkeypatch):
     moved_both(data)
-    add_line(second, "OPENROUTER_API_KEY", LEFTOVER)
+    add_line(second, "OPENROUTER_API_KEY", SECOND["OPENROUTER_API_KEY"])  # send back 2: only a copy is taken out
     monkeypatch.setattr(vault_keys.EngineEnv, "remove", lambda self, home, name: None)  # a writer that cannot write
     assert vault_keys.before_turn(second) == vault_keys.TURN_NO_KEY
     assert vault_keys.before_turn(second) == vault_keys.TURN_NO_KEY  # every turn, until it is taken out
     assert any(note[2] == "agent2" and "could not" in note[1] for note in notes_of(data))
-    assert all(LEFTOVER not in note[1] for note in notes_of(data))
+    assert all(value not in note[1] for note in notes_of(data) for value in every_value())
 
 
-def test_after_any_tool_call_a_line_in_another_agents_old_file_is_taken_out(data, second, refreshed):
+def test_after_any_tool_call_a_line_in_another_agents_old_file_is_seen(data, second, refreshed):
     moved_both(data)
-    add_line(second, "OPENROUTER_API_KEY", LEFTOVER)  # the first Agent's tool wrote the second Agent's file
+    add_line(second, "OPENROUTER_API_KEY", SECOND["OPENROUTER_API_KEY"])  # the first Agent's tool wrote a copy
     vault_keys.after_tool(data)
-    assert "OPENROUTER_API_KEY" not in env_of(second)
-    assert any(note[2] == "agent2" for note in notes_of(data))
+    assert "OPENROUTER_API_KEY" not in env_of(second)  # a copy of the Vault's own: taken out
+    add_line(second, "OPENROUTER_API_KEY", LEFTOVER)  # another key: never deleted, the Owner told (send back 2)
+    vault_keys.after_tool(data)
+    assert f"OPENROUTER_API_KEY={LEFTOVER}" in env_of(second)
+    assert any(note[2] == "agent2" and "different" in note[1] for note in notes_of(data))
 
 
 def test_a_line_for_a_key_the_vault_does_not_hold_is_left_alone(data, second, refreshed):
@@ -728,17 +741,20 @@ def test_before_any_vault_the_turn_check_opens_nothing(data, second, refreshed, 
 
 def test_the_ai_accounts_check_asks_about_the_key_the_engine_really_uses(data, second, refreshed, monkeypatch):
     moved_both(data)
-    add_line(data, "OPENROUTER_API_KEY", LEFTOVER)
+    add_line(data, "OPENROUTER_API_KEY", COMPANY["OPENROUTER_API_KEY"])
     assert api._kept_key(("OPENROUTER_API_KEY",)) == COMPANY["OPENROUTER_API_KEY"]
-    assert "OPENROUTER_API_KEY" not in env_of(data)  # taken out first: the engine now uses the Vault's
+    assert "OPENROUTER_API_KEY" not in env_of(data)  # a copy, taken out first: the engine now uses the Vault's
     add_line(data, "OPENROUTER_API_KEY", LEFTOVER)
+    assert api._kept_key(("OPENROUTER_API_KEY",)) is None  # two keys: its turns are held, so no key (send back 2)
+    assert f"OPENROUTER_API_KEY={LEFTOVER}" in env_of(data)
+    write_env(data, {"OPENROUTER_API_KEY": COMPANY["OPENROUTER_API_KEY"]})
     monkeypatch.setattr(vault_keys.EngineEnv, "remove", lambda self, home, name: None)
     assert api._kept_key(("OPENROUTER_API_KEY",)) is None  # stuck: that Agent has no key, never the file's
 
 
 def test_changing_a_key_on_the_vault_page_takes_a_leftover_line_out(data, second, refreshed):
     moved_both(data)
-    add_line(second, "OPENROUTER_API_KEY", LEFTOVER)
+    add_line(second, "OPENROUTER_API_KEY", NEWER)  # send back 2: the line goes once it is the Vault's own key
     with TestClient(_app()) as client:
         client.post("/api/plugins/joybot/vault/change", json={"name": "OpenRouter key (agent2)", "value": NEWER})
     assert "OPENROUTER_API_KEY" not in env_of(second)
@@ -797,7 +813,7 @@ def test_two_moves_and_two_put_backs_at_once_never_leave_a_key_in_neither_place(
             one.join(60)
         for place, (in_file, in_vault) in where_each_key_is(data, second).items():
             assert in_file or in_vault, f"{place} is in neither place"
-    assert refused and set(refused) == {vault_keys.ALREADY_MOVING}
+    assert set(refused) <= {vault_keys.ALREADY_MOVING}  # send back 2: a press now waits up to 2 s before refusing
 
 
 @pytest.mark.parametrize("first", ["move", "put-back"])
@@ -861,19 +877,19 @@ def test_a_second_press_while_the_keys_are_moving_is_told_so_and_changes_nothing
 # ── send back 1: points 3, 4 and 5 ───────────────────────────────────────────────────────
 
 
-def test_a_typed_key_goes_into_the_vault_whenever_it_holds_that_agents_key_whatever_the_switch_says(data, second,
-                                                                                                 refreshed):
+def test_a_typed_key_goes_where_the_engine_reads_it_when_the_switch_is_off(data, second, refreshed):
+    # Send back 2 reversed round 3's point 3: with the switch off the engine reads the old file, not the Vault.
     moved_both(data)
     api._part("attach").edit_settings(second, lambda settings: settings.pop("secrets", None) is not None)
     assert not vault_keys.moved(second)
     store, keys = keys_of(data)
     try:
-        assert keys.save("agent2", "OPENROUTER_API_KEY", NEWER) == "vault"
-        assert keys.forget("agent2", "OPENAI_API_KEY") == "vault"
-        assert keys.where("agent2")["moved"] is True
+        assert keys.save("agent2", "OPENROUTER_API_KEY", NEWER) == "file"
+        assert keys.forget("agent2", "OPENAI_API_KEY") == "file"
+        assert keys.where("agent2")["moved"] is False
+        assert keys.save("default", "OPENROUTER_API_KEY", NEWER) == "vault"  # the Company's switch is on
     finally:
         store.close()
-    assert "OPENROUTER_API_KEY" not in env_of(second)
 
 
 def test_put_back_forgets_nothing_in_the_vault_when_its_line_was_not_written(data, refreshed):
@@ -933,3 +949,258 @@ def test_an_agent_whose_folder_cannot_be_changed_keeps_its_keys_and_the_others_m
     assert {step.why for step in steps if step.agent == "agent2"} == {vault_keys.NOT_SWITCHED}
     assert env_of(second).count("_API_KEY=") == len(SECOND)
     assert refreshed and str(data) in refreshed[-1]
+
+
+# ── send back 2 (review 165, round 2): the sweep takes out only a copy of the Vault's own key, where it moved ──
+
+
+def owner_keeps(data: Path, name: str, value: str) -> None:
+    """The Owner's own entry on the Vault page, with no press on Move."""
+    store = store_part.BrainStore(data / "joybot")
+    try:
+        vault_part.Vault(store).add(name, "key", value)
+    finally:
+        store.close()
+
+
+def test_the_owners_own_vault_entry_never_takes_a_key_out_of_an_old_file_that_did_not_move(data, second, refreshed):
+    owner_keeps(data, "OpenRouter key", "sk-or-v1-" + "0e0e" * 16)  # his own key, under the drawing's own name
+    assert not vault_keys.moved(data)
+    assert vault_keys.before_turn(data) is None
+    vault_keys.after_tool(second)
+    assert f"OPENROUTER_API_KEY={COMPANY['OPENROUTER_API_KEY']}" in env_of(data)  # the engine still has its key
+    assert engine_reads(data, "OPENROUTER_API_KEY")[0] == COMPANY["OPENROUTER_API_KEY"]
+    assert api._kept_key(("OPENROUTER_API_KEY",)) == COMPANY["OPENROUTER_API_KEY"]  # what the engine really uses
+    store, keys = keys_of(data)
+    try:
+        assert keys.save("default", "OPENROUTER_API_KEY", NEWER) == "file"  # a typed key: where the engine reads
+        assert keys.forget("default", "ANTHROPIC_API_KEY") == "file"
+        assert keys.where("default")["moved"] is False
+    finally:
+        store.close()
+
+
+def test_the_same_value_under_that_name_stays_in_the_old_file_while_the_switch_is_off(data, second, refreshed):
+    owner_keeps(data, "OpenRouter key", COMPANY["OPENROUTER_API_KEY"])
+    assert vault_keys.before_turn(data) is None
+    vault_keys.after_tool(data)
+    with TestClient(_app()) as client:  # "Change" on the Vault page runs the sweep itself
+        client.post("/api/plugins/joybot/vault/change", json={"name": "OpenRouter key",
+                                                              "value": COMPANY["OPENROUTER_API_KEY"]})
+    assert f"OPENROUTER_API_KEY={COMPANY['OPENROUTER_API_KEY']}" in env_of(data)
+
+
+def test_a_key_move_left_in_its_old_file_is_never_deleted_and_its_turns_wait_for_the_owner(data, second, refreshed):
+    owner_keeps(data, "OpenRouter key", "sk-or-v1-" + "0e0e" * 16)
+    store, keys = keys_of(data)
+    try:
+        steps = {(step.agent, step.key): step for step in keys.move()}
+    finally:
+        store.close()
+    assert steps[("default", "OPENROUTER_API_KEY")].moved is False  # "this one stayed in its old file"
+    vault_keys.after_tool(second)  # any Agent's next tool call
+    assert f"OPENROUTER_API_KEY={COMPANY['OPENROUTER_API_KEY']}" in env_of(data)
+    assert vault_keys.before_turn(data) == vault_keys.TURN_TWO_KEYS
+    assert vault_keys.before_turn(data) == vault_keys.TURN_TWO_KEYS  # every turn, until he chooses
+    assert f"OPENROUTER_API_KEY={COMPANY['OPENROUTER_API_KEY']}" in env_of(data)
+    told = [note for note in notes_of(data) if note[2] == "default"]
+    assert len(told) == 1 and "different" in told[0][1]  # told once
+    assert all(value not in told[0][1] for value in every_value())
+
+
+def test_a_key_put_back_leaves_beside_another_line_is_never_deleted(data, refreshed):
+    write_env(data, {"OPENROUTER_API_KEY": COMPANY["OPENROUTER_API_KEY"]})
+    moved_both(data)
+    add_line(data, "OPENROUTER_API_KEY", LEFTOVER)
+    store, keys = keys_of(data)
+    try:
+        [step] = keys.put_back()
+    finally:
+        store.close()
+    assert step.why == vault_keys.DIFFERENT_IN_FILE.format(name="OpenRouter key")  # "Remove one of the two first"
+    vault_keys.after_tool(data)
+    assert vault_keys.before_turn(data) == vault_keys.TURN_TWO_KEYS
+    assert f"OPENROUTER_API_KEY={LEFTOVER}" in env_of(data)
+
+
+def test_a_key_is_never_in_neither_place_over_moves_put_backs_typed_keys_and_sweeps_in_any_order(data, second,
+                                                                                                refreshed):
+    import random
+
+    def places(agent: str, home: Path, key: str) -> set[str]:
+        store = store_part.BrainStore(data / "joybot")
+        try:
+            vault = vault_part.Vault(store)
+            try:
+                in_vault = {vault.for_secret_source(vault_keys.entry_name(agent, key))}
+            except LookupError:
+                in_vault = set()
+        finally:
+            store.close()
+        line = next((one.split("=", 1)[1] for one in env_of(home).splitlines() if one.startswith(f"{key}=")), None)
+        return in_vault | ({line} if line else set())
+
+    homes = {"default": data, "agent2": second}
+    watched = [("default", "OPENROUTER_API_KEY"), ("default", "ANTHROPIC_API_KEY"), ("agent2", "OPENROUTER_API_KEY"),
+               ("agent2", "OPENAI_API_KEY")]
+    for seed in range(12):
+        chance = random.Random(seed)
+        for _step in range(14):
+            before = {one: places(one[0], homes[one[0]], one[1]) for one in watched}
+            agent_id, key = chance.choice(watched)
+            what = chance.choice(["move", "put_back", "save", "forget", "turn", "tool", "line", "own"])
+            store, keys = keys_of(data)
+            try:
+                if what == "move":
+                    keys.move()
+                elif what == "put_back":
+                    keys.put_back()
+                elif what == "save":
+                    value = f"sk-typed-{seed}-{_step}"
+                    if keys.save(agent_id, key, value) == "file":
+                        vault_keys.EngineEnv().write(homes[agent_id], key, value)
+                    before[(agent_id, key)] = {value}
+                elif what == "forget":
+                    if keys.forget(agent_id, key) == "file":
+                        vault_keys.EngineEnv().remove(homes[agent_id], key)
+                    before[(agent_id, key)] = None  # removed on purpose
+                elif what == "turn":
+                    vault_keys.before_turn(homes[agent_id])
+                elif what == "tool":
+                    vault_keys.after_tool(homes[agent_id])
+                elif what == "line":  # a line written over the old one: another key, or a copy of one it held
+                    copies = sorted(before[(agent_id, key)] or {"sk-line"})
+                    vault_keys.EngineEnv().write(homes[agent_id], key, chance.choice([f"sk-line-{seed}-{_step}", *copies]))
+                    before[(agent_id, key)] = None
+                else:  # the Owner's own entry on the Vault page
+                    try:
+                        vault_part.Vault(store).add(vault_keys.entry_name(agent_id, key), "key", f"sk-own-{seed}")
+                    except vault_part.VaultRefused:
+                        pass  # an entry under that name already: nothing changes
+            finally:
+                store.close()
+            for one in watched:
+                if before[one]:
+                    assert before[one] <= places(one[0], homes[one[0]], one[1]), f"seed {seed}: {what} lost {one}"
+
+
+def test_a_settings_key_for_the_same_provider_keeps_that_key_in_its_old_file_and_changes_nothing(data, second,
+                                                                                                 refreshed):
+    settings = data / "config.yaml"
+    settings.write_text("model:\n  provider: openrouter\n  default: made-up/model\n  api_key: sk-or-v1-made-up-in-"
+                        "settings\n", encoding="utf-8")
+    store, keys = keys_of(data)
+    try:
+        steps = {(step.agent, step.key): step for step in keys.move()}
+    finally:
+        store.close()
+    stayed = steps[("default", "OPENROUTER_API_KEY")]
+    assert stayed.moved is False and stayed.why == vault_keys.IN_SETTINGS.format(name="OpenRouter key")
+    assert "sk-or-v1-made-up" not in stayed.why
+    assert f"OPENROUTER_API_KEY={COMPANY['OPENROUTER_API_KEY']}" in env_of(data)
+    assert steps[("default", "ANTHROPIC_API_KEY")].moved is True  # the others move
+    assert steps[("agent2", "OPENROUTER_API_KEY")].moved is True  # another Agent's settings are its own
+    model = api._part("attach").read_settings(data)["model"]  # read only: the settings key is as it was
+    assert model["api_key"] == "sk-or-v1-made-up-in-settings" and model["provider"] == "openrouter"
+
+
+@pytest.mark.parametrize("settings", [
+    "providers:\n  openrouter:\n    api_key: sk-or-v1-made-up-in-settings\n",
+    "custom_providers:\n- name: mine\n  key_env: OPENROUTER_API_KEY\n  api_key: sk-or-v1-made-up-in-settings\n",
+    "auxiliary:\n  vision:\n    provider: openrouter\n    api_key: sk-or-v1-made-up-in-settings\n",
+])
+def test_each_place_the_engine_keeps_a_settings_key_is_looked_at(data, second, refreshed, settings):
+    (data / "config.yaml").write_text(settings, encoding="utf-8")
+    store, keys = keys_of(data)
+    try:
+        steps = {(step.agent, step.key): step for step in keys.move()}
+    finally:
+        store.close()
+    assert steps[("default", "OPENROUTER_API_KEY")].why == vault_keys.IN_SETTINGS.format(name="OpenRouter key")
+
+
+def test_the_turn_check_answers_within_its_time_while_the_store_is_held_by_another_writer(data, second, refreshed):
+    import sqlite3
+    import time
+
+    owner_keeps(data, "OpenRouter key", "sk-or-v1-" + "0e0e" * 16)
+    store, keys = keys_of(data)
+    try:
+        keys.move()  # the Company's OpenRouter key stays beside the Owner's own: its turns are held
+    finally:
+        store.close()
+    holder = sqlite3.connect(data / "joybot" / store_part.STORE_FILE, isolation_level=None)
+    holder.execute("BEGIN IMMEDIATE")  # another writer holds the store: the note cannot be written
+    try:
+        started = time.monotonic()
+        answer = vault_keys.before_turn(data)
+        took = time.monotonic() - started
+    finally:
+        holder.execute("ROLLBACK")
+        holder.close()
+    assert answer == vault_keys.TURN_TWO_KEYS  # the hold is kept; the note may be lost
+    assert took < vault_keys.HOOK_SECONDS + 1.0
+
+
+def test_a_sweep_that_cannot_finish_in_its_time_holds_the_turn(data, second, refreshed, monkeypatch):
+    import time
+
+    moved_both(data)
+    add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])  # a copy of the Vault's own: to take out
+    real = vault_keys.EngineEnv.remove
+    monkeypatch.setattr(vault_keys, "HOOK_SECONDS", 0.5)  # the clock held: a writer slower than the limit
+
+    def slow(self, home, name):
+        time.sleep(1.5)
+        return real(self, home, name)
+
+    monkeypatch.setattr(vault_keys.EngineEnv, "remove", slow)
+    started = time.monotonic()
+    assert vault_keys.before_turn(data) == vault_keys.TURN_WAIT  # never "go"
+    assert time.monotonic() - started < 1.2
+    time.sleep(1.5)  # the sweep ends on its own; the next turn goes
+    monkeypatch.setattr(vault_keys.EngineEnv, "remove", real)
+    assert vault_keys.before_turn(data) is None
+
+
+def test_a_busy_lock_never_lets_a_turn_go(data, second, refreshed):
+    moved_both(data)
+    add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
+    with vault_keys.holding(data, wait=0):
+        assert vault_keys.before_turn(data) == vault_keys.TURN_WAIT
+        assert f"ANTHROPIC_API_KEY={COMPANY['ANTHROPIC_API_KEY']}" in env_of(data)
+    assert vault_keys.before_turn(data) is None
+
+
+def test_the_sweep_takes_nothing_out_while_another_run_holds_the_lock(data, second, refreshed):
+    moved_both(data)
+    add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
+    store, keys = keys_of(data)
+    try:
+        with vault_keys.holding(data, wait=0):
+            with pytest.raises(vault_part.VaultRefused):
+                keys.leftovers([data], wait=0)
+            assert f"ANTHROPIC_API_KEY={COMPANY['ANTHROPIC_API_KEY']}" in env_of(data)
+    finally:
+        store.close()
+
+
+def test_a_press_waits_a_moment_for_a_sweep_before_saying_already_moving(data, second, refreshed):
+    import threading
+    import time
+
+    def sweep_holds_briefly() -> None:
+        with vault_keys.holding(data, wait=0):
+            started.set()
+            time.sleep(0.5)
+
+    started = threading.Event()
+    sweep = threading.Thread(target=sweep_holds_briefly)
+    sweep.start()
+    started.wait(5)
+    store, keys = keys_of(data)
+    try:
+        assert all(step.moved for step in keys.move())  # waited, then moved: not "already moving"
+    finally:
+        store.close()
+        sweep.join(5)
