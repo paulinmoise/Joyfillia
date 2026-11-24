@@ -2609,6 +2609,79 @@ def store_add(payload: dict = Body(...)) -> dict:
         return {"added": added.as_dict(), "trust": trust}
 
 
+# ── stage 7, phase 14b: sync, and sharing a plugin (brief 150) ──────────────
+# `sync.py` owns the rule: only the Owner's own plugins leave, as `secretscan.py` packed and checked them,
+# and on the other computer each waits as a card until his yes. `online.py` makes the calls with the
+# account token from the Vault. A refusal is a 422 with the add-on's own sentence, and findings of the key
+# check as file, line and sentence, never the value. `/online/sync` itself asks nothing of the service.
+
+
+@contextmanager
+def _sync_refusals() -> Iterator[None]:
+    try:
+        yield
+    except (_part("online").Problem, _part("plugin_shelf").Refused) as refused:
+        raise HTTPException(status_code=422, detail=str(refused)) from None
+    except _part("sync").Refused as refused:
+        if refused.findings:
+            raise HTTPException(status_code=422, detail={"message": str(refused),
+                                                         "findings": list(refused.findings)}) from None
+        raise HTTPException(status_code=422, detail=str(refused)) from None
+
+
+@router.get("/online/sync")
+def sync_state() -> dict:
+    """The switch, and the plugins from the other computer or shared with the Owner that wait for his yes."""
+    with _store() as store:
+        return _part("sync").state(store, _folder())
+
+
+@router.post("/online/sync/switch")
+def sync_switch(payload: Any = Body(None)) -> dict:
+    """The switch on Your account: `{"on": true}` or `{"on": false}`."""
+    fields = _only(payload, ("on",))
+    with _store() as store, _sync_refusals():
+        return _part("sync").switch(store, fields["on"], folder=_folder())
+
+
+@router.post("/online/sync/run")
+def sync_run() -> dict:
+    """Send the Owner's own plugins that changed, then read what waits for him here."""
+    online = _part("online")
+    with _store() as store, _sync_refusals():
+        account = online.Account(online.Client(), online.account_vault(), store)
+        return _part("sync").run(store, account, _folder())
+
+
+SHARING_CLOSED = "Sharing a plugin with people has no screen yet, so Joyfillia does not share from here."
+
+
+@router.post("/online/sync/share")
+def sync_share(payload: Any = Body(None)) -> dict:
+    """Closed to every caller (review 157): sharing sends the Owner's plugin to an address of the caller's choosing,
+    so it waits for a screen with the Owner's own press. `sync.share` is ready for that screen."""
+    raise HTTPException(status_code=403, detail=SHARING_CLOSED)
+
+
+@router.post("/online/sync/not-here")
+def sync_not_here(payload: Any = Body(None)) -> dict:
+    """"Not here" on a card: this version is not offered again on this computer."""
+    fields = _only(payload, ("offer",))
+    online = _part("online")
+    with _store() as store, _sync_refusals():
+        account = online.Account(online.Client(), online.account_vault(), store)
+        return _part("sync").not_here(store, account, _folder(), fields["offer"])
+
+
+@router.post("/online/sync/look")
+def sync_look(payload: Any = Body(None)) -> dict:
+    """"Install" on a card: the install sheet's facts for the copy read, with `staged`. Nothing installed;
+    the Owner's yes is `/plugins/install`."""
+    fields = _only(payload, ("offer",))
+    with _store() as store, _sync_refusals():
+        return _part("sync").look(store, _folder(), fields["offer"])
+
+
 # ── stage 6, phase 2: the shelf of plugins (brief 048) ──────────────────────
 
 _FIRST_SET = _ADDON_DIR / "first_set"
