@@ -875,3 +875,45 @@ def test_each_reason_shown_to_the_owner_is_a_whole_sentence_the_library_raises()
     source = Path(library.__file__).read_text(encoding="utf-8")
     for why in library.OWN_REASONS:
         assert f'_LeftOut("{why}")' in source or f'leave_out(label, "{why}")' in source, why
+
+
+# ── second lines, each with a test of its own (brief 196, review 191's finding 5) ─────────────────────────
+
+
+def test_a_skills_folder_that_is_a_link_inside_the_workspace_is_not_written_through(lib, workspace_folder):
+    """The link check of `_plain_folder` alone: the link leads inside the folder, so the check of where it leads
+    lets it by."""
+    inside = workspace_folder / "site"
+    inside.mkdir()
+    try:
+        os.symlink(inside, workspace_folder / ".agents", target_is_directory=True)
+    except OSError:
+        pytest.skip("a link needs Developer Mode or an administrator here: the orchestrator runs it on Windows")
+
+    with pytest.raises(ValueError, match="not a plain folder"):
+        lib.add(BAKERY, "plain")
+    assert list(inside.iterdir()) == []
+
+
+def test_a_kit_that_names_the_notes_the_skills_or_the_history_writes_none_of_them(store, workspace_folder, tmp_path):
+    """The kit's skip in `add` alone: an item made here, past the shelf's own check, names those places."""
+    (workspace_folder / "brain").mkdir()
+    (workspace_folder / "brain" / ".joyfillia-notes").write_text("")
+    folder = tmp_path / "kit"
+    names = ["brain/Prices.md", "BRAIN/x.md", ".agents/skills/x/SKILL.md", ".hermes/skills/x/SKILL.md",
+             ".git/hooks/pre-commit", "site/.git/config", "site/index.html"]
+    for name in names:
+        (folder / "files" / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / "files" / name).write_text("run me\n")
+    kit = library.Item(id="odd", kind="starter-kit", name="Odd", line="x", adds=tuple(names), skills=(), prompts=(),
+                       folder=folder)
+    lib = library.Library(store, library.Shelf({"odd": kit}, []))
+
+    result = lib.add(BAKERY, "odd")
+
+    assert result.copied == ["site/index.html"]
+    # `.agents/skills/…` is a design pack's skill path, written only for a pack: passed over before this skip.
+    assert sorted(result.skipped) == sorted(set(names[:-1]) - {".agents/skills/x/SKILL.md"})
+    assert not (workspace_folder / "brain" / "Prices.md").exists()
+    assert not (workspace_folder / ".agents").exists() and not (workspace_folder / ".hermes").exists()
+    assert not (workspace_folder / ".git" / "hooks").exists() and not (workspace_folder / "site" / ".git").exists()

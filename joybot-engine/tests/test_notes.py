@@ -367,23 +367,25 @@ def test_the_file_beside_a_note_never_follows_or_replaces_what_is_already_there(
                                                                                monkeypatch, planted):
     remember(store, menya, "The hall key is with Teta.")
     notes.refresh(store, menya.id)
-    names = iter(["guessed", "fresh"])
-    monkeypatch.setattr(notes.secrets, "token_hex", lambda size: next(names))
+    calls = iter(range(1000))
+    monkeypatch.setattr(notes.secrets, "token_hex", lambda size: "guessed" if next(calls) % 2 == 0 else "fresh")
     outside = tmp_path / "outside.txt"
     outside.write_text("mine\n", encoding="utf-8")
-    there = folder / "brain" / ".Notes.md.guessed.tmp"
-    if planted == "a link":
-        _link_or_skip(there, outside)
-    else:
-        there.write_text("planted\n", encoding="utf-8")
+    planted_at = [folder / "brain" / f".{page}.guessed.tmp" for page in (f"{notes.FRONT}.md", "Notes.md")]
+    for there in planted_at:  # the first name tried for each page written, whichever is written first
+        if planted == "a link":
+            _link_or_skip(there, outside)
+        else:
+            there.write_text("planted\n", encoding="utf-8")
     remember(store, menya, "The oven is cleaned on Fridays.")
 
     notes.refresh(store, menya.id)
 
     assert outside.read_text(encoding="utf-8") == "mine\n"
-    assert os.path.lexists(there) and (os.path.islink(there) or there.read_text(encoding="utf-8") == "planted\n")
+    for there in planted_at:
+        assert os.path.lexists(there) and (os.path.islink(there) or there.read_text(encoding="utf-8") == "planted\n")
     assert "The oven is cleaned on Fridays." in read(folder, "Notes.md")
-    assert not (folder / "brain" / ".Notes.md.fresh.tmp").exists()
+    assert not list((folder / "brain").glob(".*.fresh.tmp"))
 
 
 def test_the_file_beside_a_note_is_made_through_the_seam_in_the_notes_folder(store, menya, folder, monkeypatch):
@@ -401,6 +403,27 @@ def test_the_file_beside_a_note_is_made_through_the_seam_in_the_notes_folder(sto
 
     assert made and all(path.parent == folder / "brain" for path in made)
     assert len({path.name for path in made}) == len(made)
+
+
+@pytest.mark.parametrize("name", ["../x.md", "..\\x.md", "a/b.md", "x.md ", "x.md.", " x.md", "..md", "a:b.md", "a\x00.md"])
+def test_the_writer_refuses_a_name_that_is_no_page_even_if_a_caller_hands_one(tmp_path, name):
+    """The name check of `notes._write` alone: every name is made by `page_name`, and this holds if that changes."""
+    where = tmp_path / "Workspace" / "brain"
+    where.mkdir(parents=True)
+
+    with pytest.raises(ValueError):
+        notes._write(where, {name: "words"})
+    assert list(where.iterdir()) == [] and os.listdir(where.parent) == ["brain"]
+
+
+def test_a_page_name_that_slips_past_page_name_writes_nothing_outside_the_notes(store, menya, folder, monkeypatch):
+    remember(store, menya, "The hall key is with Teta.")
+    store.write(lambda db: db.execute("UPDATE memories SET page = '../../escaped'"))
+    monkeypatch.setattr(notes, "page_name", lambda asked: asked if isinstance(asked, str) else "")
+
+    with pytest.raises(ValueError):
+        notes.refresh(store, menya.id)
+    assert not (folder.parent / "escaped.md").exists() and not (folder / "escaped.md").exists()
 
 
 def test_company_memory_is_never_written(store, menya, folder):

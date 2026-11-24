@@ -355,6 +355,19 @@ def test_a_member_elsewhere_is_told_to_use_brain_remember_and_asked_about_a_skil
 
     assert note["action"] == "block" and "brain_remember" in note["message"]
     assert skill["action"] == "approve" and guard.folder_rules.SKILLS_HEADLINE in skill["message"]
+    assert "The work does not run in that Workspace." in skill["message"]
+
+
+def test_a_path_in_the_words_of_another_tool_or_read_is_no_change_to_the_notes(company):
+    """A Memory or a message may name a note, a reading tool may read one: no file is written by them. (The guard
+    asks no rule of a tool that only reads: this is the rule's own answer.)"""
+    note = str(company["cakes"] / "brain" / "Prices.md")
+    skill = str(company["cakes"] / ".agents" / "skills" / "plain" / "SKILL.md")
+    for tool, args in (("send_message", {"message": f"See {note}"}), ("send_message", {"target": note}),
+                       ("read_file", {"path": note}), ("read_file", {"path": skill}), ("search_files", {"path": note})):
+        assert guard.own_rules.workspace_verdict(tool, args, base=str(company["elsewhere"]), resolve=None,
+                                                 workspaces=[("Cakes", str(company["cakes"]), ("frank",))],
+                                                 agent="gina") is None
 
 
 @pytest.mark.parametrize("where", ["an Agent of no Workspace in a standing conversation", "a Member in a standing conversation"])
@@ -427,3 +440,18 @@ def test_the_engines_commands_that_trust_a_folder_are_refused_wherever_the_agent
         if _verdict(answer) != "refused":
             let_through.append(command)
     assert let_through == []
+
+
+def test_when_the_workspaces_cannot_be_read_the_rule_refuses(company, monkeypatch):
+    """The rule's own answer; the guard's other rules hold a store that cannot be read too (brief 183)."""
+    class Broken:
+        def workspaces(self):
+            raise OSError("disk")
+
+    class Books:
+        store = Broken()
+
+    _stand(company, monkeypatch, "an Agent of no Workspace in a standing conversation")
+    said = guard._workspace_places({"tool_name": "write_file", "args": {"path": "x", "content": "y"}}, Books(), "gina")
+
+    assert said == guard.own_rules.NOT_CHECKED
