@@ -1236,7 +1236,7 @@ def test_129_a_packed_call_that_dies_leaves_no_unfinished_pack_in_the_folders_hi
     assert git(kept, "fsck", "--connectivity-only", "--no-dangling").strip() == ""
 
 
-def test_129_the_engine_ends_at_once_while_nested_saves_still_run(kept, place, tmp_path, monkeypatch):
+def test_129_the_engine_ends_at_once_while_nested_saves_still_run(kept, place, tmp_path):
     """Review 144, finding 1: the nested saves' threads kept the engine from ending until they finished (44 s). A save
     cut off that way is never called whole: the next step makes it again."""
     inner = kept / "proj"
@@ -1278,8 +1278,8 @@ def test_129_the_engine_ends_at_once_while_nested_saves_still_run(kept, place, t
     assert lines[0] == "NESTED" and lines[-1] == "ANSWER False"
     assert ended - answered < 2
     assert history.unsaved_holds(str(inner), [("x.txt", str(inner / "x.txt"))]) == set()
-    monkeypatch.setattr(history, "_STALE", 1)  # the child's lock, left as by an engine that ended
-    time.sleep(1.5)
+    long_ago = time.time() - 3600
+    os.utime(place / "busy", (long_ago, long_ago))  # the child's lock, left as by an engine that ended
     history.keep_unsaved(str(kept), place)
     wait_for_the_save(place)
     later = history.keep_unsaved(str(kept), place)
