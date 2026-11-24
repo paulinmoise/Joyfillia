@@ -32,7 +32,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import signal
 import stat
 import subprocess
@@ -166,19 +165,17 @@ def _start_and_wait(
 def _run(
     folder: str, *args: str, slow: bool = False, index: str | None = None, check: bool = True,
     timeout: float | None = None, ending: float | None = None, feed: bytes | None = None,
-    patterns: bool = False, dated: str | None = None, store: tuple[str, str] | None = None,
+    patterns: bool = False, dated: str | None = None,
 ):
     """git on `folder`. Refused in words when the program is missing, too slow, or fails. `timeout`, in
     seconds, when it must answer sooner than usual; `ending`, when ending it may take less time than
     usual (`_start_and_wait`); `feed`, what it reads (`--pathspec-from-file=-`). `patterns`: the names
     given are Joyfillia's own patterns (`SECRETS`), never a file's name. `dated`: the time a commit is
-    given (`@seconds +0000`). `store`: (where new objects are written, the folder's own store, still read)."""
+    given (`@seconds +0000`)."""
     environment = {key: value for key, value in os.environ.items() if key not in _ELSEWHERE and key not in _PATTERNS}
     environment["GIT_TERMINAL_PROMPT"] = "0"  # nothing waits for a password nobody can type
     if index is not None:
         environment["GIT_INDEX_FILE"] = index
-    if store is not None:
-        environment["GIT_OBJECT_DIRECTORY"], environment["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = store
     if dated is not None:
         environment["GIT_AUTHOR_DATE"] = environment["GIT_COMMITTER_DATE"] = dated
     try:
@@ -537,7 +534,10 @@ of their own, and a hidden save is made of them at once, so a big new folder doe
 _PACKED = 100
 """When more names than this go into the private index in one call, git writes the new files into one pack
 (`core.bigFileThreshold=1`) rather than one file of its own each: on Windows each such file costs about 10 ms
-(2 000 small files: 19 s; in one pack: 1.6 s, brief 129). Fewer names stay loose, so packs stay few."""
+(2 000 small files: 19 s; in one pack: 1.6 s, brief 129). Fewer names stay loose, so packs stay few. On Windows only:
+elsewhere a loose file costs little, and a call that dies there leaves no unfinished pack (`_clear_dead_packs`).
+Written into the folder's own store: the hidden saves are a ref of its history (`UNSAVED`), so its own git must find
+them there; a folder of its own made each such call twice as slow (0.8 ms a file more, review 144)."""
 _TOGETHER = 8
 """The most nested histories given their hidden saves at the same time: on Windows each call to git takes about
 50 ms, so twenty nested histories one after another took 19 s even when nothing had changed (brief 129)."""
@@ -1002,66 +1002,29 @@ def _readable(whole: str, name: str) -> bool:
         return not os.path.lexists(path)
 
 
-def _move_in(incoming: str, objects: str) -> None:
-    """Move the objects a packed call wrote into `incoming`, a folder of the hidden save's own, into the folder's own
-    store `objects`: each finished pack (its `.idx` last, as git itself does, so no git sees a pack before it is
-    whole) and each loose object; then remove what is left, the unfinished pack of a call that died. Nothing of
-    anyone else's is touched (review 144, finding 3). The objects must live in the folder's own store: the hidden
-    saves are a ref of its history (`UNSAVED`), and its own git would find them missing otherwise."""
+def _temporary_packs(packs: str) -> set[str]:
+    """The names of the unfinished packs in a store's `pack` folder, of any git."""
     try:
-        packs = os.path.join(objects, "pack")
-        for leftover in os.listdir(packs) if os.path.isdir(packs) else []:
-            if leftover.startswith("tmp_joyfillia_"):  # a copy of ours cut off by an engine that ended
-                os.remove(os.path.join(packs, leftover))
-        made = os.path.join(incoming, "pack")
-        for name in sorted(os.listdir(made)) if os.path.isdir(made) else []:
-            if name.startswith("pack-") and name.endswith(".idx"):
-                for ending in (".pack", ".rev", ".idx"):
-                    if os.path.exists(os.path.join(made, name[:-4] + ending)):
-                        _put(os.path.join(made, name[:-4] + ending), os.path.join(packs, name[:-4] + ending))
-        for two in os.listdir(incoming):
-            if len(two) == 2 and all(letter in "0123456789abcdef" for letter in two):
-                for rest in os.listdir(os.path.join(incoming, two)):
-                    if not rest.startswith("tmp"):
-                        _put(os.path.join(incoming, two, rest), os.path.join(objects, two, rest))
+        return {name for name in os.listdir(packs) if name.startswith("tmp_pack_")}
     except OSError:
-        raise ValueError(_TRY_AGAIN) from None  # left in `incoming`; moved at the next step
-    _remove(incoming)
+        return set()
 
 
-def _put(source: str, target: str) -> None:
-    """One finished object file into the folder's own store, whole or not at all: on another drive it is copied to
-    a name of Joyfillia's own beside it first."""
-    if os.path.exists(target):
-        return  # the same object, written there since
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-    try:
-        os.replace(source, target)
-    except OSError:
-        passing = os.path.join(os.path.dirname(target), "tmp_joyfillia_" + os.path.basename(target))
-        shutil.copyfile(source, passing)
-        os.replace(passing, target)
+def _clear_dead_packs(packs: str, before: set[str]) -> None:
+    """After a packed call that died (a file git could not read), its unfinished pack, as large as what changed, is
+    removed from the folder's own store: else each such step left one more (review 144, finding 3). Only a pack made
+    since the call began that no program holds open: a git at work keeps its own open until it is whole. Windows
+    only, as packing is (`_PACKED`): only there can this program tell that nobody holds a file open."""
+    import _winapi
 
-
-def _remove(folder: str) -> None:
-    """A folder of the hidden save's own, removed with what is in it. Git makes its pack files read-only, which
-    Windows will not delete as they are."""
-    for here, folders, names in os.walk(folder, topdown=False):
-        for name in names:
-            try:
-                os.chmod(os.path.join(here, name), stat.S_IWRITE)
-                os.remove(os.path.join(here, name))
-            except OSError:
-                pass
-        for name in folders:
-            try:
-                os.rmdir(os.path.join(here, name))
-            except OSError:
-                pass
-    try:
-        os.rmdir(folder)
-    except OSError:
-        pass
+    for name in _temporary_packs(packs) - before:
+        path = os.path.join(packs, name)
+        try:
+            _winapi.CloseHandle(_winapi.CreateFile(path, 0x80000000, 0, 0, 3, 0, 0))  # read, shared with nobody
+            os.chmod(path, stat.S_IWRITE)  # git makes it read-only, which Windows will not delete as it is
+            os.remove(path)
+        except OSError:
+            continue  # held open by another git at work, or gone
 
 
 def _keep_once(whole: str, place: str, index: str, now: datetime | None, shared: _Shared | None = None) -> _Found:
@@ -1069,25 +1032,16 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None, shared:
     shared = shared if shared is not None else _Shared()
     relinked = [False]  # the nested histories the index holds may have changed (`state["gitlinks"]`)
     touched = [False]  # git was given names for the index, or made it again
-    incoming = os.path.join(place, "incoming")
-    owned: list[str | None] = []
+    packs_found: list[str] = []
 
     def git(*args: str, **more):
         return _run(whole, *_HIDDEN_SAVE_SETTINGS, *args, timeout=_LONGEST, **more)
 
-    def store() -> str | None:
-        """The folder's own store of objects, asked once, only when a call packs. None when git cannot be given it
-        as one to read from (a `;` in its path on Windows, `:` elsewhere): such a folder's files are written loose."""
-        if not owned:
-            path = os.path.join(whole, _text(git("rev-parse", "--git-path", "objects")).strip())
-            owned.append(path if os.path.isdir(path) and os.pathsep not in path and not path.startswith('"') else None)
-        return owned[0]
-
-    if os.path.isdir(incoming):  # left by an engine that ended during a packed call
-        if store():
-            _move_in(incoming, owned[0])
-        else:
-            _remove(incoming)
+    def packs() -> str:
+        """The `pack` folder of the folder's own store of objects, asked once, only when a call packs."""
+        if not packs_found:
+            packs_found.append(os.path.join(whole, _text(git("rev-parse", "--git-path", "objects/pack")).strip()))
+        return packs_found[0]
 
     def add(names: Iterable[str]) -> None:
         """Put these names, each one git itself listed, into the private index as they are now (`update-index
@@ -1119,16 +1073,14 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None, shared:
         relinked[0] = relinked[0] or bool(folders)
         tries = len(folders) + 10
         looked = False
-        objects = store() if len(given) > _PACKED else None
-        packed = ["-c", "core.bigFileThreshold=1"] if objects else []
+        packed = ["-c", "core.bigFileThreshold=1"] if len(given) > _PACKED and os.name == "nt" else []
         touched[0] = touched[0] or bool(given)
         while given:
-            if objects:
-                os.makedirs(incoming, exist_ok=True)
+            before = _temporary_packs(packs()) if packed else set()
             done = git(*packed, "update-index", "--add", "--remove", "-z", "--stdin", index=index, feed=_nul(given),
-                       check=False, **({"store": (incoming, objects)} if objects else {}))
-            if objects:
-                _move_in(incoming, objects)  # what git finished, whether or not the call did; never an unfinished pack
+                       check=False)
+            if packed and done.returncode != 0:
+                _clear_dead_packs(packs(), before)
             if done.returncode == 0:
                 return
             failed = re.findall(r"^fatal: Unable to process path (.*)$", done.stderr.decode("utf-8", "surrogateescape"),
