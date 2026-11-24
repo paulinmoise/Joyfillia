@@ -92,8 +92,8 @@ _WHAT = {
 }
 ENGINE_REFUSED = (
     "JoyBot: that command of the engine changes Joyfillia's settings, keys, sign-ins, plugins or Agents, or is one "
-    "JoyBot does not know, so it is not run from here. Nothing was done. Ask the Owner to make the change in "
-    "Joyfillia's Settings. Do not try another way."
+    "JoyBot does not know, and no Agent runs it without the Owner. Nothing was done. Ask the Owner to make the "
+    "change in Joyfillia's Settings. Do not try another way."
 )
 NOT_CHECKED = (
     "JoyBot could not check whether this call touches Joyfillia's own files, so it did not run. Nothing was changed. "

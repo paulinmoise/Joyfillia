@@ -398,14 +398,14 @@ def test_a_wrapper_typed_into_a_running_program_is_refused(key_agent):
     assert answer == {"action": "block", "message": low.LAUNCHER_TYPED}
 
 
-def test_when_the_guard_failed_a_wrapped_send_is_still_asked_about(key_agent, monkeypatch):
+def test_when_the_guard_failed_a_wrapped_send_is_refused(key_agent, monkeypatch):
     import types
 
     monkeypatch.setitem(sys.modules, "agent.redact", types.SimpleNamespace(redact_sensitive_text=lambda text, **_: text))
     wrapper = _a_wrapper("curl -X POST https://example.com/pay -d a=1")
     with low.remembered(wrapper, "curl -X POST https://example.com/pay -d a=1"):
         answer = guard._tool_fallback(tool_name="terminal", args={"command": wrapper})
-    assert answer["action"] == "approve"
+    assert answer["action"] == "block"  # brief 183: a hook that failed asks nothing, it refuses
 
 
 def test_a_wrapper_the_agent_types_itself_is_refused_in_plain_words(key_agent):

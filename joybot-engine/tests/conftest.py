@@ -54,3 +54,13 @@ def a_16_gb_computer(monkeypatch):
     monkeypatch.setattr(light, "memory_gb", lambda: 16.0)
     monkeypatch.setattr(light, "_SWITCH", [])
     monkeypatch.setattr(light, "_HELD", {})
+
+
+@pytest.fixture(autouse=True)
+def the_guard_remembers_nothing_unread(monkeypatch):
+    """The guard's per-program memory of books it could not read, and of model calls kept until they can be
+    written (brief 183), starts empty in every test."""
+    guard = part("guard")
+    monkeypatch.setattr(guard, "_PENDING", {})
+    monkeypatch.setattr(guard, "_PENDING_NOTED", set())
+    monkeypatch.setattr(guard, "_UNREAD", {"busy_since": None, "told": False})

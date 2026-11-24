@@ -49,7 +49,10 @@ def within(work: Callable[[], Any], seconds: float = LIMIT_S) -> tuple[bool, Any
     return True, box.get("value")
 
 
-def short_store(folder: Path) -> BrainStore:
-    """The store in `folder` for one hook: short waits, and `StoreMissing` when it is not there."""
-    return BrainStore(Path(folder), attempts=ATTEMPTS, wait_s=0.05, busy_ms=BUSY_MS, create=False,
-                      write_attempts=ATTEMPTS)
+SHORT: dict = {"attempts": ATTEMPTS, "wait_s": 0.05, "busy_ms": BUSY_MS, "write_attempts": ATTEMPTS}
+"""How a hook opens the store: short waits for its opening and for each write."""
+
+
+def short_store(folder: Path, *, create: bool = False) -> BrainStore:
+    """The store in `folder` for one hook: short waits, and `StoreMissing` when it is not there (unless `create`)."""
+    return BrainStore(Path(folder), create=create, **SHORT)

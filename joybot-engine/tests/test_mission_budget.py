@@ -257,7 +257,7 @@ def test_a_worker_seen_held_stays_held_when_the_books_stop_opening(root, at_home
     assert turn()["message"] == guard.MISSION_BUDGET_UNREAD
     assert tool()["action"] == "block"
     monkeypatch.delenv("HERMES_KANBAN_TASK")
-    assert turn("s1") is None
+    assert turn("s1") == {"action": "block", "message": guard.STORE_BUSY}  # brief 183: no books, no "go"
 
 
 def test_a_mission_budget_reached_by_another_missions_spend_is_not_reached(root, at_home, monkeypatch):
@@ -366,13 +366,15 @@ def test_a_worker_of_a_mission_is_held_when_the_store_cannot_be_opened_at_all(ro
     assert finished is None  # it spends nothing and keeps the work done (test_mission_guard.py:390)
 
 
-def test_work_that_is_no_missions_is_as_before_when_the_store_cannot_be_opened(root, at_home, monkeypatch):
+def test_work_that_is_no_missions_is_held_when_the_store_cannot_be_opened(root, at_home, monkeypatch):
     def locked(*_args, **_kwargs):
         raise OSError("the store is locked")
 
     monkeypatch.setattr(guard, "BrainStore", locked)
 
-    assert turn("s1") is None and tool("s1") is None
+    # Brief 183 (ruling of 24 November 2026): books that cannot be read hold every conversation, not only a Mission's.
+    assert turn("s1") == {"action": "block", "message": guard.STORE_UNREAD}
+    assert tool("s1") == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}
 
 
 def has_budget(root: Path, number: int) -> int:

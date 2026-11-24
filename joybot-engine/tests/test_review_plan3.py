@@ -248,23 +248,23 @@ def hooks(monkeypatch, name: str) -> FakeCtx:
     return ctx
 
 
-def test_a_failing_tool_hook_still_asks_the_owner_about_a_send(root, frank, monkeypatch):
+def test_a_failing_tool_hook_refuses_a_send_and_asks_nothing(root, frank, monkeypatch):
     ctx = hooks(monkeypatch, "pre_tool_call")
 
     answer = ctx.hooks["pre_tool_call"](
         tool_name="terminal", args={"command": POST}, tool_call_id="t1", session_id="s1",
     )
 
-    assert answer["action"] == "approve"
-    assert answer["message"].startswith(outside.CARD_MARK + "\n")
-    assert "hooks.example.com" in answer["message"]
-    assert answer["rule_key"].startswith("joybot-send:")
+    # Brief 183 (ruling of 24 November 2026): nothing about the call could be judged, so it is refused.
+    assert answer == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}
 
 
-def test_a_failing_tool_hook_leaves_a_harmless_call_alone(root, frank, monkeypatch):
+def test_a_failing_tool_hook_refuses_even_a_harmless_call(root, frank, monkeypatch):
     ctx = hooks(monkeypatch, "pre_tool_call")
 
-    assert ctx.hooks["pre_tool_call"](tool_name="read_file", args={"path": "a.txt"}, tool_call_id="t1") is None
+    # Brief 183: a hook that fails is never "go".
+    answer = ctx.hooks["pre_tool_call"](tool_name="read_file", args={"path": "a.txt"}, tool_call_id="t1")
+    assert answer == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}
 
 
 def test_a_failing_tool_hook_shows_nothing_it_could_not_check_for_secrets(root, frank, monkeypatch):
@@ -275,7 +275,7 @@ def test_a_failing_tool_hook_shows_nothing_it_could_not_check_for_secrets(root, 
         tool_name="terminal", args={"command": POST + " -H 'Authorization: Bearer sk-live-123'"}, tool_call_id="t1",
     )
 
-    assert answer["action"] == "approve" and "sk-live-123" not in answer["message"]
+    assert answer["action"] == "block" and "sk-live-123" not in answer["message"]  # brief 183: refused, not asked
 
 
 def test_a_failing_turn_hook_does_not_lift_a_budget_that_was_reached_today(root, frank, monkeypatch):
@@ -292,7 +292,9 @@ def test_a_failing_turn_hook_does_not_lift_a_budget_that_was_reached_today(root,
     assert answer["action"] == "block" and "Company Budget" in answer["message"]
 
     monkeypatch.setattr(guard, "_now", lambda: datetime(2026, 11, 17, 9, 0, tzinfo=SEOUL))
-    assert ctx.hooks["pre_llm_call"](session_id="s1", user_message="hello") is None
+    # Brief 183: a new day lifts the Budget remembered, and the hook that fails still holds the turn.
+    assert ctx.hooks["pre_llm_call"](session_id="s1", user_message="hello") == {
+        "action": "block", "message": guard.STORE_UNREAD}
 
 
 def test_a_failing_tool_hook_refuses_tools_while_a_budget_is_reached(root, frank, monkeypatch):
@@ -354,7 +356,7 @@ def test_a_card_that_could_not_be_put_on_the_list_names_no_request(root, frank, 
 
     answer = send("t1")
 
-    assert answer["action"] == "approve"
+    assert answer["action"] == "block"  # brief 183: refused on books that cannot be read, not asked
     assert not answer["message"].split("\n")[-1].startswith("Request ")
 
 
@@ -410,10 +412,11 @@ def test_a_send_asks_as_usual_while_approvals_are_on(root, frank, monkeypatch, m
     assert send("t1")["action"] == "approve"
 
 
-def test_a_send_asks_as_usual_when_hermes_cannot_say_whether_its_approvals_are_on(root, frank, monkeypatch):
+def test_a_send_is_refused_when_hermes_cannot_say_whether_its_approvals_are_on(root, frank, monkeypatch):
     monkeypatch.setitem(sys.modules, "tools.approval", types.SimpleNamespace(_unattended_contexts=list))
 
-    assert send("t1")["action"] == "approve"
+    # Brief 183: not known to ask, so nothing is sent unasked.
+    assert send("t1") == {"action": "block", "message": guard.APPROVALS_OFF}
 
 
 def test_a_refused_send_is_still_refused_when_it_cannot_be_recorded(root, frank, monkeypatch):
@@ -424,7 +427,8 @@ def test_a_refused_send_is_still_refused_when_it_cannot_be_recorded(root, frank,
 
     monkeypatch.setattr(guard, "BrainStore", refuse)
 
-    assert send("t1") == {"action": "block", "message": guard.APPROVALS_OFF}
+    # Brief 183: still refused; the books that cannot be read are what it is told.
+    assert send("t1") == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}
 
 
 def test_a_run_nobody_watches_is_told_so_even_while_approvals_are_off(root, frank, monkeypatch):

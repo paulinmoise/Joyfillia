@@ -56,6 +56,7 @@ import getpass
 import os
 import platform
 import re
+import sqlite3
 import stat
 import sys
 import unicodedata
@@ -385,8 +386,35 @@ def _fields(root: Path, memory: Memory) -> list[str]:
         f"Agents at work: {len(memory.agents)}",
         f"Agents hired: {hired}",
         f"Light mode: {light_line}",
+        f"JoyBot's records: {_records_line(root)}",
     ]
     return lines
+
+
+_RECORDS_HELD = "Every Agent waits. Restart Joyfillia; if this line stays, send this report."
+
+
+def _records_line(root: Path) -> str:
+    """Whether the store can be read, as the guard's hooks open it (brief 183): a store the guard cannot read holds
+    every Agent, so the report says so and what to do. Never makes a missing store."""
+    from . import in_time
+    from .store import StoreMissing, _is_busy
+
+    try:
+        store = in_time.short_store(root / attach.ADDON_NAME)
+    except StoreMissing:
+        return f"missing. {_RECORDS_HELD}"
+    except sqlite3.OperationalError as error:
+        return "busy for a moment (another program is writing them)" if _is_busy(error) else f"cannot be read. {_RECORDS_HELD}"
+    except Exception:
+        return f"cannot be read. {_RECORDS_HELD}"
+    try:
+        store.read("SELECT count(*) FROM spend")
+        return "read"
+    except Exception:
+        return f"cannot be read. {_RECORDS_HELD}"
+    finally:
+        store.close()
 
 
 def _engine_removal(text: str) -> str:
