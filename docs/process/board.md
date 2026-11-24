@@ -185,6 +185,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 170 | [The first set, B: Notepad, Timer, Colours](briefs/170-stage-6-first-set-b.md) | Sonnet 5.5, medium | cloud | thr_qjjq3g4idb | reported; joined by 172 | its tests; the real app, a picture each | | |
 | 171 | [The first set, C: Pictures, QR codes, Icons](briefs/171-stage-6-first-set-c.md) | Sonnet 5.5, medium | cloud | thr_8fiw76x3mb | reported; joined by 172 | its tests; the real app, a picture each | | |
 | 172 | [The first set joined](briefs/172-the-first-set-joined.md) | Opus 5.5, medium | cloud | (starting) | running | its tests on Windows; a review of the kit's new calls; the real app, a picture each | | |
+| 173 | [A junction inside a Workspace is not a way out](briefs/173-a-junction-inside-a-workspace.md) | Opus 5.5, high | local, on 129's branch | (starting) | running | its tests run again by me; a review by another model | | |
+| 174 | [Review of 168](briefs/174-review-of-168.md) | Opus 5.5, medium | cloud | (starting) | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 
