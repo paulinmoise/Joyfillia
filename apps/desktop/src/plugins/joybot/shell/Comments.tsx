@@ -162,69 +162,130 @@ export function frameComments(prompt: string): null | string {
 
 type Handed = 'cleared' | 'refused' | 'sent'
 
-/**
- * For one press of the engine's flush: catch its pictures and its prompt before the message box hears them.
- * `send` lets them through with the prompt framed (or drops them all when it cannot be read); `clear` drops them.
- * Listens on `window` in the capture phase, which runs before the message box's own listener there.
- */
-function catchHandOff(kind: 'clear' | 'send', done: (handed: Handed) => void): void {
-  const held: unknown[] = []
-  let over = false
+interface Asked {
+  kind: 'clear' | 'send'
+  done: (handed: Handed) => void
+  held: unknown[]
+  timer: number
+}
 
-  const finish = (handed: Handed) => {
-    over = true
-    window.clearTimeout(timer)
-    window.removeEventListener(ATTACH, onAttach, true)
-    window.removeEventListener(INSERT, onInsert, true)
-    done(handed)
+/** The one press of Send or Clear waiting for the engine's hand-off, if any. */
+let asked: Asked | null = null
+/** While Joyfillia hands the framed copy on, its own events pass the catch. */
+let relaying = false
+let catching = 0
+
+function finish(handed: Handed): Asked | null {
+  const was = asked
+
+  if (was) {
+    asked = null
+    window.clearTimeout(was.timer)
+    was.done(handed)
   }
 
-  const onAttach = (event: Event) => {
-    event.stopImmediatePropagation()
-    held.push((event as CustomEvent).detail)
-  }
+  return was
+}
 
-  const onInsert = (event: Event) => {
-    const detail = (event as CustomEvent<unknown>).detail
+function relay(pictures: unknown[], detail: object, text: string): void {
+  relaying = true
 
-    // Only the engine's comments are caught; any other text goes on to the message box as it came.
-    if (!isInsert(detail) || !detail.text.startsWith('I left ')) {
-      return
-    }
-
-    event.stopImmediatePropagation()
-
-    if (kind === 'clear') {
-      finish('cleared')
-
-      return
-    }
-
-    const text = frameComments(detail.text)
-
-    if (text === null) {
-      finish('refused')
-
-      return
-    }
-
-    finish('sent')
-
-    for (const pictures of held) {
-      window.dispatchEvent(new CustomEvent(ATTACH, { detail: pictures }))
+  try {
+    for (const each of pictures) {
+      window.dispatchEvent(new CustomEvent(ATTACH, { detail: each }))
     }
 
     window.dispatchEvent(new CustomEvent(INSERT, { detail: { ...detail, text } }))
+  } finally {
+    relaying = false
+  }
+}
+
+function onAttach(event: Event): void {
+  if (relaying || !asked) {
+    return
   }
 
+  event.stopImmediatePropagation()
+  asked.held.push((event as CustomEvent).detail)
+}
+
+function onInsert(event: Event): void {
+  const detail = (event as CustomEvent<unknown>).detail
+
+  // Only the engine's comments are caught; any other text goes on to the message box as it came.
+  if (relaying || !isInsert(detail) || !detail.text.startsWith('I left ')) {
+    return
+  }
+
+  event.stopImmediatePropagation()
+  const kind = asked?.kind
+  const pictures = asked?.held ?? []
+
+  if (kind === 'clear') {
+    finish('cleared')
+
+    return
+  }
+
+  const text = frameComments(detail.text)
+
+  if (text === null) {
+    finish('refused')
+
+    return
+  }
+
+  finish('sent')
+  relay(pictures, detail, text)
+}
+
+/**
+ * Brief 195, fault 3: the catch of the engine's comments, started once with the plugin (`plugin.tsx`), before any
+ * message box listens. Measured on the real app: the listeners on `window` itself run in the order they were added,
+ * capture or not, so a catch added at the press of Send ran after the message box's own listener and the page's raw
+ * words reached the box beside the framed copy. From the start, every comment the engine hands over is caught: framed
+ * (or dropped when it cannot be read), whether a press of Joyfillia's asked for it or not; Clear drops it.
+ */
+export function startCommentCatch(): () => void {
+  if (catching === 0) {
+    window.addEventListener(ATTACH, onAttach, true)
+    window.addEventListener(INSERT, onInsert, true)
+  }
+
+  catching += 1
+  let stopped = false
+
+  return () => {
+    if (stopped) {
+      return
+    }
+
+    stopped = true
+    catching -= 1
+
+    if (catching === 0) {
+      window.removeEventListener(ATTACH, onAttach, true)
+      window.removeEventListener(INSERT, onInsert, true)
+      finish('refused')
+    }
+  }
+}
+
+/**
+ * For one press of the engine's flush: its pictures and its prompt are held by the catch, then let through with the
+ * prompt framed (`send`; all dropped when it cannot be read) or dropped (`clear`).
+ */
+function catchHandOff(kind: 'clear' | 'send', done: (handed: Handed) => void): void {
+  finish(kind === 'clear' ? 'cleared' : 'refused')
+
   const timer = window.setTimeout(() => {
-    if (!over) {
+    if (asked?.timer === timer) {
       finish(kind === 'clear' ? 'cleared' : 'refused')
     }
   }, HAND_OFF_MS)
 
-  window.addEventListener(ATTACH, onAttach, true)
-  window.addEventListener(INSERT, onInsert, true)
+  asked = { kind, done, held: [], timer }
 }
 
 function isInsert(detail: unknown): detail is { text: string } {

@@ -6,11 +6,11 @@ import { fileURLToPath } from 'node:url'
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Workspace } from '../brain/api'
 
-import { frameComments } from './Comments'
+import { frameComments, startCommentCatch } from './Comments'
 
 const hermes = vi.hoisted(() => ({
   sendPicture: vi.fn(),
@@ -106,22 +106,33 @@ const composer = {
   submit: () => (submitted += 1)
 }
 
+// Joyfillia's catch starts with the plugin, before any message box listens (`plugin.tsx`, brief 195).
+let stopCatch = () => undefined as void
+
+beforeAll(() => {
+  stopCatch = startCommentCatch()
+})
+
+afterAll(() => stopCatch())
+
 beforeEach(() => {
   arrived = []
   pictures = []
   submitted = 0
   engine.prompt = THREE
-  // The message box listens from the app's start, as the engine's composer does.
-  window.addEventListener(INSERT, composer.insert)
-  window.addEventListener(ATTACH, composer.attach)
-  window.addEventListener(SUBMIT, composer.submit)
+  // The message box listens from the app's start, as the engine's composer does. On the real app (brief 195) the
+  // listeners on `window` itself ran in the order they were added, capture or not: a catch added after the message box
+  // came too late. jsdom runs capture listeners first, so the stand-in listens in the capture phase to keep that order.
+  window.addEventListener(INSERT, composer.insert, true)
+  window.addEventListener(ATTACH, composer.attach, true)
+  window.addEventListener(SUBMIT, composer.submit, true)
   hermes.useToolTabs.mockReturnValue([{ id: 'home', label: 'Home', url: 'http://localhost:5173/', web: true }])
 })
 
 afterEach(() => {
-  window.removeEventListener(INSERT, composer.insert)
-  window.removeEventListener(ATTACH, composer.attach)
-  window.removeEventListener(SUBMIT, composer.submit)
+  window.removeEventListener(INSERT, composer.insert, true)
+  window.removeEventListener(ATTACH, composer.attach, true)
+  window.removeEventListener(SUBMIT, composer.submit, true)
   cleanup()
   vi.clearAllMocks()
 })
@@ -300,6 +311,22 @@ describe('Send and Clear', () => {
     await act(() => new Promise(resolve => window.setTimeout(resolve, 20)))
     expect(arrived).toHaveLength(0)
     expect(pictures).toHaveLength(0)
+  })
+
+  it('frames the engine’s comments even when no Send of Joyfillia’s asked for them: the page’s raw words never reach the message box (brief 195)', async () => {
+    window.dispatchEvent(new CustomEvent(INSERT, { detail: { mode: 'block', target: 'main', text: THREE } }))
+
+    await waitFor(() => expect(arrived).toHaveLength(1))
+    expect(arrived[0].text).toBe(frameComments(THREE))
+    expect(arrived[0].text).not.toContain(PLANTED)
+  })
+
+  it('puts nothing in the message box from an engine comment it cannot read, asked for or not (brief 195)', async () => {
+    const text = THREE.replace('Comment 3', 'Something new\nComment 3')
+    window.dispatchEvent(new CustomEvent(INSERT, { detail: { mode: 'block', target: 'main', text } }))
+
+    await act(() => new Promise(resolve => window.setTimeout(resolve, 20)))
+    expect(arrived).toHaveLength(0)
   })
 
   it('lets every other text through to the message box while it waits', async () => {
