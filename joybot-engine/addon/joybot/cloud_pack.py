@@ -22,11 +22,14 @@ searched for every Vault value (by the Vault's own match call), every string of 
 the Agent's own `.env` and sign-in files, and every value taken out of its settings; the settings are searched for
 personal data too. A hit, or a search past its time, removes the whole package.
 
-`make` asks the Vault itself (`vault.Vault(store).match`, see `MATCH_CALL`) and takes no stand-in: until
-`vault.py` has that call, nothing can be made.
+`make` asks the Vault itself (`vault.Vault(store).match`, see `MATCH_CALL`, as the caller `cloud_pack`) and takes
+no stand-in; if `vault.py` had no such call, nothing could be made. The Vault makes its values' other forms
+itself (reversed, hex, percent, JSON, split over lines, a part of 16 letters; see `vault.py`), so a Vault value is
+found in those forms too.
 
-What it is not: a wall against a secret written on purpose in another form (reversed, hex, split over lines,
-twice in base64) into a Workspace file. The key check's written debt holds here too (see `secretscan`).
+What it is not: a wall against a secret other than a Vault value (a sign-in, a key file's string, a value taken
+out of the settings) written on purpose in another form (reversed, hex, split over lines, twice in base64) into a
+Workspace file: those are matched exactly. The key check's written debt holds here too (see `secretscan`).
 """
 
 from __future__ import annotations
@@ -75,9 +78,12 @@ _MOST_NODES, _DEEPEST = 100_000, 64
 """Settings with more values or deeper than this are not read (an alias bomb, a value that holds itself)."""
 
 MATCH_CALL = "match"
-"""The Vault's match call, `vault.Vault(store).match(text) -> list[(start, end)]` (stage 5's to build): never a
-value; raises when the Vault is shut, locked or unreadable; makes a value's other forms itself; counts a part of
-a value; bounded in time and size. `make` refuses while `vault.Vault` has no such call."""
+"""The Vault's match call, `vault.Vault(store).match(text, caller=CALLER) -> list[Hit]` (brief 187), each hit
+unpacking as `(start, end)`: never a value; raises when the Vault cannot be read or searched; makes a value's
+other forms itself; counts a part of a value; bounded in time and size. `make` refuses if `vault.Vault` has no
+such call."""
+CALLER = "cloud_pack"
+"""The name this module asks the Vault by (`vault.CALLERS`)."""
 
 SETTINGS = {"config.yaml": "lines", "profile.yaml": "lines", "SOUL.md": "whole"}
 """The Agent's settings files: the only files of its home that go. `lines`: read as YAML and written back with
@@ -886,13 +892,19 @@ def _key_files(homes: Iterable[str | os.PathLike]) -> list[Path]:
 
 
 def _vault_match(store) -> Callable[[str], Iterable[tuple[int, int]]]:
-    """The Vault's own match call, asked of `vault.py`: never a stand-in. Refused while it has none."""
+    """The Vault's own match call, asked of `vault.py` as CALLER: never a stand-in. Refused if it has none. One
+    Vault for the whole of `make`: its values are read once, and again only if an entry changes."""
     if not callable(getattr(vault_part.Vault, MATCH_CALL, None)):
         raise Refused(NO_MATCH_CALL)
     try:
-        return getattr(vault_part.Vault(store), MATCH_CALL)
+        asked = getattr(vault_part.Vault(store), MATCH_CALL)
     except Exception:
         raise Refused(NO_VAULT) from None
+
+    def vault_match(text: str) -> Iterable[tuple[int, int]]:
+        return asked(text, caller=CALLER)
+
+    return vault_match
 
 
 def make(into: str | os.PathLike, *, store, data_folder: str | os.PathLike, agent_id: str, workspace_id: int,

@@ -7,11 +7,11 @@ from __future__ import annotations
 import base64
 import json
 import os
-import re
 import secrets
 import string
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -45,15 +45,6 @@ def a_jwt() -> str:
         return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
 
     return f"{part_({'alg': 'RS256'})}.{part_({'sub': made_up(12), 'exp': 9})}.{made_up(43, ALNUM + '-_')}"
-
-
-def matcher(*values: str):
-    """A stand-in for the Vault's match call (`secretscan.VaultMatch`): where each value stands in a text."""
-
-    def match(text: str):
-        return [(found.start(), found.end()) for value in values for found in re.finditer(re.escape(value), text)]
-
-    return match
 
 
 def forms(value: str) -> list[bytes]:
@@ -118,8 +109,18 @@ class Company:
         self.sign_ins: list[Path] = []
 
     def vault(self, value: str | None = None) -> str:
+        """A value kept in the Vault: a row of the store and a file the Vault's own reader opens (the stand-in for
+        Windows' protection, `scrambled`)."""
         value = value or a_vault_value()
         self.secrets.append(value)
+        file = secrets.token_hex(16) + ".vault"
+        folder = Path(self.store.folder) / vault_part.FOLDER
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / file).write_bytes(scrambled(json.dumps({"value": value}).encode("utf-8"), protect=True))
+        name = f"Entry {len(self.secrets)}"
+        self.store.write(lambda db: db.execute(
+            "INSERT INTO vault_entries (name, command_name, kind, host, file, added_at, changed_at)"
+            " VALUES (?, ?, 'key', NULL, ?, 'now', 'now')", (name, vault_part.command_name(name), file)))
         return value
 
     def sign_in(self) -> dict:
@@ -139,14 +140,21 @@ class Company:
         return pack.make(into, **arguments)
 
 
+def scrambled(data: bytes, *, protect: bool) -> bytes:
+    """The stand-in for Windows' data protection (`vault._crypt`): what is on disk is not the value."""
+    return bytes(byte ^ 0x5A for byte in data)
+
+
 @pytest.fixture
 def company(tmp_path, monkeypatch):
-    """A Company, and a stand-in for the Vault's match call put where `vault.py` will have it (`Vault.match`): the
-    only way `make` reaches a Vault. No argument of `make` can give it one."""
+    """A Company whose Vault is the real one (`vault.Vault(store).match`, the only way `make` reaches a Vault; no
+    argument of `make` can give it one), with Windows' protection replaced by a stand-in."""
     made = Company(tmp_path)
-    monkeypatch.setattr(vault_part.Vault, "match", lambda _vault, text: matcher(*made.secrets)(text), raising=False)
+    monkeypatch.setattr(vault_part, "_crypt", scrambled)
+    vault_part._ASKED.clear()
     yield made
     made.store.close()
+    vault_part._ASKED.clear()
 
 
 def left(package, place: str) -> list:
@@ -234,7 +242,7 @@ def test_no_argument_opens_make_for_a_vault_of_its_own(company, monkeypatch, nam
 
 
 def test_a_vault_that_cannot_be_asked_makes_nothing(company, monkeypatch):
-    def locked(_vault, _text):
+    def locked(_vault, _text, **_asked_as):
         raise OSError("the Vault is locked")
 
     monkeypatch.setattr(vault_part.Vault, "match", locked, raising=False)
@@ -242,6 +250,48 @@ def test_a_vault_that_cannot_be_asked_makes_nothing(company, monkeypatch):
         company.make()
     assert str(refused.value) == pack.NO_VAULT
     assert not (company.base / "out" / "package").exists()
+
+
+def test_make_asks_the_vaults_own_call_as_cloud_pack_and_makes_a_package(company, monkeypatch):
+    company.vault()
+    real, asked = vault_part.Vault.match, []
+
+    def spied(vault, text, *, caller):
+        asked.append((type(vault).__name__, caller))
+        return real(vault, text, caller=caller)
+
+    monkeypatch.setattr(vault_part.Vault, "match", spied)
+    package = company.make()
+    assert "workspace/readme.md" in package.files
+    assert asked and set(asked) == {("Vault", "cloud_pack")}
+
+
+def test_a_vault_whose_value_cannot_be_read_makes_nothing(company, monkeypatch):
+    company.vault()
+
+    def refused(data: bytes, *, protect: bool) -> bytes:
+        raise vault_part.NotSafe("Windows would not")
+
+    monkeypatch.setattr(vault_part, "_crypt", refused)
+    with pytest.raises(pack.Refused) as refused_make:
+        company.make()
+    assert str(refused_make.value) == pack.NO_VAULT
+    assert not (company.base / "out" / "package").exists()
+
+
+def _vault_forms(value: str) -> dict[str, str]:
+    return {"reversed": value[::-1], "hex": value.encode().hex(), "percent": quote(value, safe=""),
+            "split": "\n".join(value[at:at + 6] for at in range(0, len(value), 6)), "part": value[:16],
+            "json": json.dumps(value)[1:-1]}
+
+
+@pytest.mark.parametrize("form", sorted(_vault_forms("x" * 30)))
+def test_a_vault_value_in_another_form_or_in_part_in_a_workspace_file_stays(company, form):
+    value = company.vault()
+    write(company.folder / "notes" / "keys.txt", "the key: " + _vault_forms(value)[form] + "\n")
+    package = company.make()
+    assert "workspace/notes/keys.txt" not in package.files
+    assert left(package, "workspace/notes/keys.txt")
 
 
 def test_an_agent_outside_the_workspace_is_refused(company):
