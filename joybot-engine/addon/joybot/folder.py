@@ -501,8 +501,9 @@ _HOME_NAMES = ("~", "$HOME", "${HOME}", "%USERPROFILE%", "$env:USERPROFILE", "%A
 _HOME_ITSELF = ("~", "$HOME", "${HOME}", "%USERPROFILE%", "$env:USERPROFILE")  # each spells the home folder itself
 
 
-POSIX, CMD, POWERSHELL = "posix", "cmd", "powershell"
+POSIX, CMD, POWERSHELL = "a POSIX shell's line", "Windows' command line", "a PowerShell line"
 """The shells a command line is read as: the engine's terminal (bash, on Windows too) and what it hands a line to."""
+_POSIX_SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
 _ESCAPE = {POSIX: "\\", POWERSHELL: "`"}
 """Each shell's own sign that keeps the next character as it is (review 202, round 4, finding 1): a POSIX shell's
 backslash (a space too: `Kigali\\ Cakes`; a line end: the line goes on), PowerShell's backtick. In cmd and
@@ -700,7 +701,7 @@ def _commands(text: str, depth: int = 0, shell: str = POSIX) -> list[_Command]:
 
 def shell_of(program: str) -> str:
     """How the line a shell is handed is read: cmd's, PowerShell's, or a POSIX shell's."""
-    return CMD if program == "cmd" else POWERSHELL if program in sends._POWERSHELLS else POSIX
+    return POSIX if program in _POSIX_SHELLS else POWERSHELL if program in sends._POWERSHELLS else CMD
 
 
 def _read_commands(text: str, depth: int, shell: str = POSIX) -> list[_Command]:
