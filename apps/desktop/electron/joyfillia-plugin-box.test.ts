@@ -168,6 +168,7 @@ const fake = vi.hoisted(() => {
 vi.mock('electron', () => ({ app: fake.app, session: fake.session, BrowserWindow: fake.BrowserWindow, clipboard: fake.clipboard, dialog: fake.dialog }))
 
 import {
+  BOX_PRESS_CHANNEL,
   boxIdentityOf,
   CHECKOUT_DRAFT_SAYS,
   contentPolicy,
@@ -1759,7 +1760,13 @@ describe('the files (brief 172; review 176)', () => {
     const guest = Object.assign(new EventEmitter(), {
       getType: () => 'webview',
       session: sessionOf(partition),
-      hostWebContents: { id: 'host' },
+      hostWebContents: {
+        id: 'host',
+        told: [] as unknown[][],
+        send(...said: unknown[]) {
+          this.told.push(said)
+        }
+      },
       isDestroyed: () => false,
       pasted: 0,
       paste() {
@@ -2132,6 +2139,35 @@ describe('the files (brief 172; review 176)', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(prevented).toBe(true)
     expect((guest as unknown as { pasted: number }).pasted).toBe(before)
+  })
+
+  // Brief 195, fault 2: the window that holds a box is told when the Owner's own press in it is let go, so the box on
+  // screen hands it the keyboard only after a real press (Box.tsx, handKeyboardToGuest). A page cannot make this input.
+  it('tells the window that holds the box when a press of the Owner in it is let go, and nothing else (brief 195)', () => {
+    const told = () => (guest as unknown as { hostWebContents: { told: unknown[][] } }).hostWebContents.told
+
+    input(guest, { type: 'mouseDown', button: 'left' })
+    expect(told()).toEqual([])
+    input(guest, { type: 'mouseUp', button: 'left' })
+    expect(told()).toEqual([[BOX_PRESS_CHANNEL, 'joyfillia-plugin-data-table-4']])
+
+    input(guest, { type: 'gestureTap' })
+    expect(told()).toHaveLength(2)
+
+    press(guest, 'Enter')
+    press(guest, 'Space')
+    input(guest, { type: 'mouseDown', button: 'right' })
+    input(guest, { type: 'mouseUp', button: 'right' })
+    input(guest, { type: 'mouseMove' })
+    expect(told()).toHaveLength(2)
+  })
+
+  it("never tells it of a press in a draft's box, which is never on screen (brief 195)", () => {
+    draft('data-table', { 'index.html': '<p>draft</p>' }, '4')
+    attach({ partition: 'joyfillia-draft-data-table-4', src: 'joyfillia-plugin://data-table/' })
+    const drafted = guestOf('joyfillia-draft-data-table-4')
+    press(drafted)
+    expect((drafted as unknown as { hostWebContents: { told: unknown[][] } }).hostWebContents.told).toEqual([])
   })
 })
 

@@ -170,6 +170,20 @@ export const KIT_SCRIPT = `/* Joyfillia's kit for plugins. Served by Joyfillia a
     throw new TypeError('files.save takes a name and the bytes: a Uint8Array, an ArrayBuffer or a text.')
   }
 
+  // One file window at a time (brief 195): a key held on a button clicks it again with every repeat, and the box opens
+  // no window for a repeat; a call made while one waits answers at once, as a closed window does, and asks nothing.
+  let fileWindow = false
+
+  function oneFileWindow(open, closed) {
+    if (fileWindow) return Promise.resolve(closed)
+    fileWindow = true
+    return Promise.resolve()
+      .then(open)
+      .finally(() => {
+        fileWindow = false
+      })
+  }
+
   const handlers = new Map()
   let polling = false
 
@@ -219,13 +233,19 @@ export const KIT_SCRIPT = `/* Joyfillia's kit for plugins. Served by Joyfillia a
       }
     }),
     files: Object.freeze({
-      pick: kinds => door('files.pick', { kinds: kinds === undefined ? [] : kinds }).then(answer =>
-        answer.bytes === null ? null : fromBase64(answer.bytes)
-      ),
+      pick: kinds =>
+        oneFileWindow(
+          () =>
+            door('files.pick', { kinds: kinds === undefined ? [] : kinds }).then(answer =>
+              answer.bytes === null ? null : fromBase64(answer.bytes)
+            ),
+          null
+        ),
       save: (name, bytes) =>
-        Promise.resolve()
-          .then(() => door('files.save', { name, bytes: toBase64(asBytes(bytes)) }))
-          .then(answer => answer.saved === true)
+        oneFileWindow(
+          () => door('files.save', { name, bytes: toBase64(asBytes(bytes)) }).then(answer => answer.saved === true),
+          false
+        )
     }),
     // Stage 6, phase 8a: asks Joyfillia to show "Pay the maker". It takes nothing and tells the plugin nothing of the answer.
     checkout: () => door('checkout', {}).then(() => undefined),

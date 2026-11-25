@@ -6,11 +6,17 @@ import { fileURLToPath } from 'node:url'
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+// The one test that reads the engine's own words: the fence is for the screen's code, and the engine's prompt is the
+// thing under test, never copied (review 210, R2).
+// eslint-disable-next-line no-restricted-imports
+import { annotateFlushPrompt, packageAnnotateStack } from '../../../lib/preview-annotate/pack'
+// eslint-disable-next-line no-restricted-imports
+import type { AnnotatePin } from '../../../lib/preview-annotate/stack'
 import type { Workspace } from '../brain/api'
 
-import { frameComments } from './Comments'
+import { frameComments, startCommentCatch } from './Comments'
 
 const hermes = vi.hoisted(() => ({
   sendPicture: vi.fn(),
@@ -20,12 +26,26 @@ const hermes = vi.hoisted(() => ({
 }))
 
 // The engine's composer events, by name, as `app/chat/composer/focus.ts` dispatches them: one after another, each
-// on a timer of its own.
+// on a timer of its own, through the one hand-off filter a plugin may set (`host.composer.filterHandOff`).
 const INSERT = 'hermes:composer-insert'
 const ATTACH = 'hermes:composer-attach-images'
 const SUBMIT = 'hermes:composer-submit'
 
 const engine = vi.hoisted(() => ({ prompt: '' }))
+
+type Filter = (name: string, detail: unknown) => unknown
+const bus = vi.hoisted(() => ({ filter: null as Filter | null }))
+
+/** As the engine's `dispatch` does: on a timer of its own, through the filter, then to the window. */
+function handOff(name: string, detail: unknown) {
+  window.setTimeout(() => {
+    const passed = bus.filter ? bus.filter(name, detail) : detail
+
+    if (passed) {
+      window.dispatchEvent(new CustomEvent(name, { detail: passed }))
+    }
+  }, 0)
+}
 
 /** A stand-in for the engine's preview pane: its hidden toggle, its "Add N comments" and its flush. */
 function EnginePane() {
@@ -37,10 +57,10 @@ function EnginePane() {
 
     for (let number = 1; number <= count; number++) {
       const blobs = [new File(['png'], `Comment_${number}.png`, { type: 'image/png' })]
-      window.setTimeout(() => window.dispatchEvent(new CustomEvent(ATTACH, { detail: { blobs, target: 'main' } })), 0)
+      handOff(ATTACH, { blobs, target: 'main' })
     }
 
-    window.setTimeout(() => window.dispatchEvent(new CustomEvent(INSERT, { detail: { mode: 'block', target: 'main', text: engine.prompt } })), 0)
+    handOff(INSERT, { mode: 'block', target: 'main', text: engine.prompt })
     setPins(0)
   }
 
@@ -59,7 +79,23 @@ function EnginePane() {
   )
 }
 
+const said = vi.hoisted(() => ({ notify: vi.fn() }))
+
 vi.mock('@hermes/plugin-sdk', () => ({
+  host: {
+    notify: said.notify,
+    composer: {
+      filterHandOff: (filter: Filter) => {
+        bus.filter = filter
+
+        return () => {
+          if (bus.filter === filter) {
+            bus.filter = null
+          }
+        }
+      }
+    }
+  },
   PreviewTab: () => <EnginePane />,
   TerminalPanel: () => null
 }))
@@ -106,22 +142,34 @@ const composer = {
   submit: () => (submitted += 1)
 }
 
+// Joyfillia's catch starts with the plugin, before any message box listens (`plugin.tsx`, brief 195).
+let stopCatch = () => undefined as void
+
+beforeAll(() => {
+  stopCatch = startCommentCatch()
+})
+
+afterAll(() => stopCatch())
+
 beforeEach(() => {
   arrived = []
   pictures = []
   submitted = 0
   engine.prompt = THREE
-  // The message box listens from the app's start, as the engine's composer does.
-  window.addEventListener(INSERT, composer.insert)
-  window.addEventListener(ATTACH, composer.attach)
-  window.addEventListener(SUBMIT, composer.submit)
+  // The message box listens from the app's start, as the engine's composer does. On the real app (brief 195) the
+  // listeners on `window` itself ran in the order they were added, capture or not: a catch added after the message box
+  // came too late. jsdom runs capture listeners first, so the stand-in listens in the capture phase to keep that order;
+  // the catch is now the engine's hand-off filter, which no listener's order can pass (review 206, F3).
+  window.addEventListener(INSERT, composer.insert, true)
+  window.addEventListener(ATTACH, composer.attach, true)
+  window.addEventListener(SUBMIT, composer.submit, true)
   hermes.useToolTabs.mockReturnValue([{ id: 'home', label: 'Home', url: 'http://localhost:5173/', web: true }])
 })
 
 afterEach(() => {
-  window.removeEventListener(INSERT, composer.insert)
-  window.removeEventListener(ATTACH, composer.attach)
-  window.removeEventListener(SUBMIT, composer.submit)
+  window.removeEventListener(INSERT, composer.insert, true)
+  window.removeEventListener(ATTACH, composer.attach, true)
+  window.removeEventListener(SUBMIT, composer.submit, true)
   cleanup()
   vi.clearAllMocks()
 })
@@ -302,6 +350,83 @@ describe('Send and Clear', () => {
     expect(pictures).toHaveLength(0)
   })
 
+  it('frames the engine’s comments even when no Send of Joyfillia’s asked for them: the page’s raw words never reach the message box (brief 195)', async () => {
+    handOff(INSERT, { mode: 'block', target: 'main', text: THREE })
+
+    await waitFor(() => expect(arrived).toHaveLength(1))
+    expect(arrived[0].text).toBe(frameComments(THREE))
+    expect(arrived[0].text).not.toContain(PLANTED)
+  })
+
+  // Review 206, R2: the catch lets through any insert whose first line it does not know, so the words of the engine's
+  // first line are the wall. These prompts are the real output of the engine's `pack.ts`, not a copy of its words: when
+  // the engine rewords its first line, this fails instead of the page's words reaching the message box as the Owner's.
+  const realPrompt = (count: number, url?: string) => {
+    const at = (number: number): AnnotatePin => ({
+      id: `annotate-${number}`,
+      imageDataUrl: 'data:image/png;base64,AAAA',
+      kind: 'element',
+      note: `Note ${number}.`,
+      number,
+      pageTitle: PLANTED,
+      pageUrl: url ?? '',
+      rect: { height: 40, width: 120, x: 8, y: 8 },
+      identity: {
+        css: { color: 'rgb(1, 1, 1)' },
+        html: `<p data-x="${PLANTED}">Hi</p>`,
+        selector: `body>main>section.part${number % 2}>p`,
+        tag: 'p',
+        text: PLANTED
+      }
+    })
+
+    return annotateFlushPrompt(packageAnnotateStack(Array.from({ length: count }, (_, index) => at(index + 1))), url)
+  }
+
+  it.each([
+    [1, undefined],
+    [1, 'http://localhost:5173/'],
+    [2, undefined],
+    [2, 'http://localhost:5173/'],
+    [6, undefined],
+    [6, 'http://localhost:5173/']
+  ])('frames what the engine’s own pack makes of %i comment(s) on %s, and never lets the page’s words through raw', async (count, url) => {
+    const text = realPrompt(count, url)
+
+    expect(text.split('\n', 1)[0]).toMatch(/^I left /)
+    expect(count < 4 || text.includes('Group 1 — ')).toBe(true)
+    handOff(INSERT, { mode: 'block', target: 'main', text })
+
+    await waitFor(() => expect(arrived).toHaveLength(1))
+    expect(said.notify).not.toHaveBeenCalled()
+    expect(arrived[0].text).toBe(frameComments(text))
+    expect(arrived[0].text).not.toBe(text)
+    expect(arrived[0].text).not.toContain(PLANTED)
+    expect(arrived[0].text).not.toContain('<p data-x')
+  })
+
+  // Review 206, F5: what the catch cannot read is refused in words, never dropped in silence.
+  it('puts nothing in the message box from an engine comment it cannot read, and says so, asked for or not', async () => {
+    const text = THREE.replace('Comment 3', 'Something new\nComment 3')
+    handOff(INSERT, { mode: 'block', target: 'main', text })
+
+    await act(() => new Promise(resolve => window.setTimeout(resolve, 20)))
+    expect(arrived).toHaveLength(0)
+    expect(said.notify).toHaveBeenCalledWith({
+      kind: 'error',
+      message: 'The comments could not be read, so nothing was put in the message box.'
+    })
+  })
+
+  it('takes only the engine’s comments: other words that start “I left ” reach the message box as they came', async () => {
+    const text = 'I left my notes in the folder called drafts. Read them.'
+    handOff(INSERT, { mode: 'block', target: 'main', text })
+
+    await waitFor(() => expect(arrived).toHaveLength(1))
+    expect(arrived[0].text).toBe(text)
+    expect(said.notify).not.toHaveBeenCalled()
+  })
+
   it('lets every other text through to the message box while it waits', async () => {
     panel()
     fireEvent.click(await findComment())
@@ -309,9 +434,34 @@ describe('Send and Clear', () => {
     engine.prompt = THREE
 
     fireEvent.click(await screen.findByRole('button', { name: 'Send to Frank' }))
-    window.dispatchEvent(new CustomEvent(INSERT, { detail: { mode: 'inline', target: 'main', text: 'my own words' } }))
+    handOff(INSERT, { mode: 'inline', target: 'main', text: 'my own words' })
 
-    expect(arrived.map(found => found.text)).toContain('my own words')
+    await waitFor(() => expect(arrived.map(found => found.text)).toContain('my own words'))
+  })
+
+  // Review 206, F3: the JoyBot plugin turned off and on in a running app, after the message box began to listen.
+  it('frames the engine’s comments, one message and its pictures, after the plugin is turned off and on', async () => {
+    stopCatch()
+    stopCatch = startCommentCatch()
+    handOff(ATTACH, { blobs: [new File(['png'], 'Comment_1.png', { type: 'image/png' })], target: 'main' })
+    handOff(INSERT, { mode: 'block', target: 'main', text: THREE })
+
+    await waitFor(() => expect(arrived).toHaveLength(1))
+    await act(() => new Promise(resolve => window.setTimeout(resolve, 20)))
+    expect(arrived).toHaveLength(1)
+    expect(arrived[0].text).toBe(frameComments(THREE))
+    expect(arrived[0].text).not.toContain(PLANTED)
+    expect(pictures).toEqual(['Comment_1.png'])
+  })
+
+  it('takes nothing once the plugin is off, and leaves the hand-off as the engine had it', () => {
+    stopCatch()
+
+    expect(bus.filter).toBeNull()
+
+    stopCatch = startCommentCatch()
+
+    expect(bus.filter).not.toBeNull()
   })
 })
 

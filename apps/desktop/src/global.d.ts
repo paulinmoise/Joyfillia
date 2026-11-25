@@ -428,6 +428,8 @@ declare global {
       /** This machine's shared UI preferences store (#145213): preload IPC natively,
        *  `/api/ui-preferences` on the Webapp. */
       uiPreferences?: UiPreferencesBridge
+      /** JOYBOT: brief 195. Which plugin box (its partition) the Owner just let go of a press in; see plugins/Box.tsx. */
+      onPluginBoxPress?: (callback: (partition: string) => void) => () => void
       setTranslucency?: (payload: TranslucencyState) => void
       setKeepAwake?: (mode: KeepAwakeMode) => void
       onKeepAwakeOffer?: (callback: () => void) => () => void

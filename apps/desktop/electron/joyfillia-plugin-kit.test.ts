@@ -454,7 +454,7 @@ describe('the kit’s script: files and look', () => {
       const body = JSON.parse(init.body)
       calls.push({ verb, body })
 
-      return { ok: true, status: 200, json: async () => ({ ok: true, value: answers(verb, body) }) }
+      return { ok: true, status: 200, json: async () => ({ ok: true, value: await answers(verb, body) }) }
     }
 
     const document = { documentElement: { style: { setProperty: (name: string, value: string) => (set[name] = value) } } }
@@ -483,6 +483,36 @@ describe('the kit’s script: files and look', () => {
     expect(calls[0]).toEqual({ verb: 'files.save', body: { name: 'a.bin', bytes: 'AQID' } })
     expect(Buffer.from(calls[1].body.bytes, 'base64').toString('utf8')).toBe('é,1\n')
     await expect(joyfillia.files.save('a', 3)).rejects.toThrow()
+  })
+
+  // Brief 195: a key held on a button makes the browser click it again with every repeat. The box opens no window for a
+  // repeat, but each call was still sent and refused by the door's limit, and the page showed "too many calls".
+  it('opens one file window at a time: a call while one waits answers at once, null or false, and asks the door nothing', async () => {
+    let answer: (value: unknown) => void = () => undefined
+    const { joyfillia, calls } = runPage(verb => new Promise(resolve => (answer = () => resolve(verb === 'files.save' ? { saved: true } : { bytes: null }))))
+    const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+
+    const first = joyfillia.files.save('a.csv', 'x')
+    await tick()
+    expect(await joyfillia.files.save('a.csv', 'x')).toBe(false)
+    expect(await joyfillia.files.pick(['csv'])).toBeNull()
+    expect(calls).toHaveLength(1)
+
+    answer(null)
+    expect(await first).toBe(true)
+
+    const next = joyfillia.files.pick(['csv'])
+    await tick()
+    answer(null)
+    expect(await next).toBeNull()
+    expect(calls.map(call => call.verb)).toEqual(['files.save', 'files.pick'])
+  })
+
+  it('opens the next file window after one that failed', async () => {
+    const { joyfillia, calls } = runPage(() => ({ saved: true }))
+    await expect(joyfillia.files.save('a', 3)).rejects.toThrow()
+    expect(await joyfillia.files.save('a.csv', 'x')).toBe(true)
+    expect(calls).toHaveLength(1)
   })
 
   it('gives the app’s look, and sets it on the page as --joy- properties when it loads', () => {

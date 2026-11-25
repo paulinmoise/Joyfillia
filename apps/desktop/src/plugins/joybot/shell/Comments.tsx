@@ -1,5 +1,7 @@
+import { host } from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useState } from 'react'
 
+import { t } from '../i18n'
 import type { IconProps } from '../ui/components/icons'
 
 /**
@@ -162,69 +164,125 @@ export function frameComments(prompt: string): null | string {
 
 type Handed = 'cleared' | 'refused' | 'sent'
 
+interface Asked {
+  kind: 'clear' | 'send'
+  done: (handed: Handed) => void
+  held: unknown[]
+  timer: number
+}
+
+/** The one press of Send or Clear waiting for the engine's hand-off, if any. */
+let asked: Asked | null = null
+let catching = 0
+let unfilter: () => void = () => undefined
+
+function finish(handed: Handed): Asked | null {
+  const was = asked
+
+  if (was) {
+    asked = null
+    window.clearTimeout(was.timer)
+    was.done(handed)
+  }
+
+  return was
+}
+
 /**
- * For one press of the engine's flush: catch its pictures and its prompt before the message box hears them.
- * `send` lets them through with the prompt framed (or drops them all when it cannot be read); `clear` drops them.
- * Listens on `window` in the capture phase, which runs before the message box's own listener there.
+ * Review 206, F3: the catch is the engine's one hand-off filter (`host.composer.filterHandOff`, `focus.ts`), which every
+ * picture and insert passes before any message box sees it. Listeners on `window` run in the order they were added, so
+ * a catch that listened could come after the message box (brief 195), and again after the plugin was turned off and on.
+ * Returns what goes on to the message box, or null for nothing.
+ */
+function filterHandOff(name: string, detail: unknown): unknown {
+  if (name === ATTACH) {
+    if (!asked) {
+      return detail
+    }
+
+    asked.held.push(detail)
+
+    return null
+  }
+
+  // Only the engine's comments (its first line, word for word) are caught; any other text goes on as it came.
+  if (name !== INSERT || !isInsert(detail) || !HEADER.test(detail.text.split('\n', 1)[0])) {
+    return detail
+  }
+
+  const kind = asked?.kind
+  const pictures = asked?.held ?? []
+
+  if (kind === 'clear') {
+    finish('cleared')
+
+    return null
+  }
+
+  const text = frameComments(detail.text)
+
+  if (text === null) {
+    // Review 206, F5: refused in words, never in silence. A press of Send says it in the strip; without one, here.
+    if (!finish('refused')) {
+      host.notify({ kind: 'error', message: t.shell.panel.preview.commentsRefused })
+    }
+
+    return null
+  }
+
+  finish('sent')
+
+  // The pictures held for this press go first, as the engine sent them; the prompt follows, framed.
+  for (const each of pictures) {
+    window.dispatchEvent(new CustomEvent(ATTACH, { detail: each }))
+  }
+
+  return { ...detail, text }
+}
+
+/**
+ * Brief 195, fault 3: the catch of the engine's comments, started with the plugin (`plugin.tsx`) and stopped when it
+ * is turned off. Every comment the engine hands over is framed (or refused in words when it cannot be read), whether
+ * a press of Joyfillia's asked for it or not; Clear drops it.
+ */
+export function startCommentCatch(): () => void {
+  if (catching === 0) {
+    unfilter = host.composer.filterHandOff(filterHandOff)
+  }
+
+  catching += 1
+  let stopped = false
+
+  return () => {
+    if (stopped) {
+      return
+    }
+
+    stopped = true
+    catching -= 1
+
+    if (catching === 0) {
+      unfilter()
+      unfilter = () => undefined
+      finish('refused')
+    }
+  }
+}
+
+/**
+ * For one press of the engine's flush: its pictures and its prompt are held by the catch, then let through with the
+ * prompt framed (`send`; all dropped when it cannot be read) or dropped (`clear`).
  */
 function catchHandOff(kind: 'clear' | 'send', done: (handed: Handed) => void): void {
-  const held: unknown[] = []
-  let over = false
-
-  const finish = (handed: Handed) => {
-    over = true
-    window.clearTimeout(timer)
-    window.removeEventListener(ATTACH, onAttach, true)
-    window.removeEventListener(INSERT, onInsert, true)
-    done(handed)
-  }
-
-  const onAttach = (event: Event) => {
-    event.stopImmediatePropagation()
-    held.push((event as CustomEvent).detail)
-  }
-
-  const onInsert = (event: Event) => {
-    const detail = (event as CustomEvent<unknown>).detail
-
-    // Only the engine's comments are caught; any other text goes on to the message box as it came.
-    if (!isInsert(detail) || !detail.text.startsWith('I left ')) {
-      return
-    }
-
-    event.stopImmediatePropagation()
-
-    if (kind === 'clear') {
-      finish('cleared')
-
-      return
-    }
-
-    const text = frameComments(detail.text)
-
-    if (text === null) {
-      finish('refused')
-
-      return
-    }
-
-    finish('sent')
-
-    for (const pictures of held) {
-      window.dispatchEvent(new CustomEvent(ATTACH, { detail: pictures }))
-    }
-
-    window.dispatchEvent(new CustomEvent(INSERT, { detail: { ...detail, text } }))
-  }
+  finish(kind === 'clear' ? 'cleared' : 'refused')
 
   const timer = window.setTimeout(() => {
-    if (!over) {
+    if (asked?.timer === timer) {
       finish(kind === 'clear' ? 'cleared' : 'refused')
     }
   }, HAND_OFF_MS)
 
-  window.addEventListener(ATTACH, onAttach, true)
-  window.addEventListener(INSERT, onInsert, true)
+  asked = { kind, done, held: [], timer }
 }
 
 function isInsert(detail: unknown): detail is { text: string } {

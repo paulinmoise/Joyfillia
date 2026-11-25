@@ -2,7 +2,7 @@
   "id": "colours",
   "name": "Colours",
   "description": "A base colour and the palette made from it, with its codes and contrast.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "simple",
   "actions": [
     {

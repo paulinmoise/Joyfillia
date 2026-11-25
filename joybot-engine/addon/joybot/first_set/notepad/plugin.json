@@ -2,7 +2,7 @@
   "id": "notepad",
   "name": "Notepad",
   "description": "Plain notes in a list, one open at a time, saved as typed.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "simple",
   "actions": [
     {

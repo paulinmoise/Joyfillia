@@ -26,6 +26,7 @@ import { Settings } from './screens/Settings'
 import { Vault } from './screens/Vault'
 import { bindKeyCheck, bindKeysApi, bindKeysVault, type KeptIn, type KeyCheck } from './settings/keys'
 import { Welcome } from './setup/Welcome'
+import { startCommentCatch } from './shell/Comments'
 import { BossStrip } from './team/BossStrip'
 import { MissionCard } from './team/MissionCard'
 import { startReportWatch } from './team/watchReports'
@@ -62,6 +63,8 @@ const plugin: HermesPlugin = {
   name: 'JoyBot',
   description: "JoyBot's own screens: Home, the Brain and the pages that follow them.",
   register(ctx) {
+    // Brief 195: the engine's comments on a page are caught from the start, before any message box listens.
+    ctx.onDispose?.(startCommentCatch())
     // The Brain's web API lives under this plugin's own name in the engine.
     bindBrainApi(ctx.rest)
     // An Agent's key goes to Hermes's own key store, through Hermes's own bridge.
