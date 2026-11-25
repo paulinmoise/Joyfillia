@@ -1946,10 +1946,23 @@ def after_loop_call(**kwargs: Any) -> None:
             loops.after_run(books, _agent(), kwargs)
 
 
+def after_loop_answer(**kwargs: Any) -> None:
+    """After a turn's answer (`post_llm_call`, stage 5, 12b): only `loops.after_answer`, which notes a Loop's run
+    that had nothing new, on its own connection, waiting 2 seconds at most. Outside a Loop's run it opens nothing.
+    Its own failure is noted, never raised."""
+    try:
+        if loops.current_run(str(kwargs.get("session_id") or "")) is None:
+            return
+        loops.after_answer(_folder(), kwargs)
+    except Exception as error:
+        _note("post_llm_call", error)
+
+
 CALLBACKS: dict[str, Callable[..., Any]] = {
     "post_api_request": on_api_request,
     "post_auxiliary_call": on_auxiliary_call,
     "pre_llm_call": before_turn,
+    "post_llm_call": after_loop_answer,
     "pre_tool_call": before_tool,
     "post_approval_response": after_answer,
     "post_tool_call": after_tool,
