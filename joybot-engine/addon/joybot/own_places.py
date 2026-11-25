@@ -927,6 +927,7 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
     acting = _acting_find(text, cwd, places)
     if acting:
         return acting
+    text = _find_ended(text)
     for command in folder_rules._commands(text):
         words = command.words
         for place in command.named:  # a GIT_DIR or GIT_CONFIG… given with it
@@ -978,6 +979,18 @@ _FIND_ACTS = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprin
 
 _FIND = re.compile(r"(?:^|[\s;&|(])find(?:\.exe)?\s+(?P<rest>[^;&|]*)", re.IGNORECASE)
 
+
+_FIND_END = re.compile(r"(?P<clause>\s-(?:exec|execdir|ok|okdir)\s[^;&|]*?\s)\\;")
+
+
+def _find_ended(text: str) -> str:
+    """`find`'s own end of an `-exec` clause (`\\;`) written as the plain `;` the shell hands it: on Windows the
+    backslash was read as the drive's root, a folder that holds the data folder, and an ordinary
+    `find . -exec rm {} \\;` was refused. Only that end sign, in a line that runs `find`; a place named inside the
+    clause is still judged, and so is where the walk starts (`_acting_find`)."""
+    if not _FIND.search(text):
+        return text
+    return _FIND_END.sub(lambda found: found.group("clause") + ";", text)
 
 def _acting_find(text: str, cwd: str | None, places: Places) -> str | None:
     """`find` that deletes or runs a program on what it walks (`-delete`, `-exec … {}`), started in one of the

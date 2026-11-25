@@ -522,6 +522,20 @@ def test_ordinary_work_in_the_owners_home_goes_and_only_taking_the_folder_away_i
         assert command(world, text, base=owner) is not None, text
 
 
+def test_finds_own_end_of_a_clause_is_not_the_drives_root(world):
+    # Found when brief 184's ordinary lines met this rule on Windows: the backslash of `\;` was read as the drive's
+    # root, a folder that holds the data folder, and an ordinary clean-up in a Workspace was refused.
+    for text in ("find . -name '*.pyc' -exec rm {} \\;", "find . -type f -exec chmod 644 {} \\; -exec touch {} \\;",
+                 "find site -name '*.tmp' -ok rm {} \\;"):
+        assert command(world, text) is None, text
+    # Started where the data folder lies below, it is refused as before, whatever ends the clause.
+    for text in ("find . -name x -exec rm {} \\;", "find . -name x -execdir rm {} \\;"):
+        assert command(world, text, base=world["owner"]) is not None, text
+    # A place named inside the clause is still judged: only the end sign is no place.
+    assert command(world, f'find . -name x -exec rm -r "{world["root"]}" \\;') is not None
+    # Outside a `find`, a backslash before the semicolon is still read as it was.
+    assert command(world, "rm x.txt \\;") == command(world, "rm x.txt \\ ;")
+
 def test_a_search_with_no_path_from_the_owners_home_is_told_to_name_a_folder(world):
     said = judged(world, "search_files", {"pattern": "cake"}, base=world["owner"])
     assert said == own.WALK_REFUSED and "Name a folder inside this one" in said
