@@ -742,6 +742,8 @@ def reach_difference(old: Manifest, new: Manifest) -> tuple[dict, dict]:
 _NOTHING = {"network": [], "account": [], "files": [], "checkout": []}
 
 _FIRST_SET_NOTED: set[tuple[str, str]] = set()
+FIRST_SET_REFUSED = "first-set-refused.json"
+"""On the shelf: the first-set updates refused, each said once (review 206, F4)."""
 FIRST_SET_DIR = Path(__file__).resolve().parent / "first_set"
 _STARTED: set[str] = set()  # the add-on folders whose first set this process has installed at its start
 
@@ -953,7 +955,7 @@ class Shelf:
             return {action.name: start for action in manifest.actions}
         kept = self.choices(before.manifest.id)
         changed, _ = action_difference(before.manifest, manifest)
-        reaches_more = bool(new["network"] or new["account"] or new["checkout"])
+        reaches_more = bool(new["network"] or new["account"] or new["files"] or new["checkout"])  # review 206, F1
         after = {}
         for action in manifest.actions:
             choice = kept.get(action.name, start)
@@ -1145,10 +1147,12 @@ class Shelf:
         if last != (came_from, source):
             db.execute("DELETE FROM plugin_data WHERE plugin_id = ?", (plugin_id,))
 
-    def _first_set_newer(self, plugin_id: str, folder: Path) -> bool:
-        """Whether `folder` holds a higher version of a first-set plugin installed now. One the Owner removed
-        is not installed, so it never comes back this way. A manifest that cannot be read here says yes: the
-        install that follows checks it and notes what is wrong."""
+    def _update_first_set(self, plugin_id: str, folder: Path) -> bool:
+        """Update a first-set plugin installed now to the higher version in `folder` (brief 195). Never one the Owner
+        removed: it is not installed, so it never comes back. Never one that reaches more, or is of another kind:
+        there is no install sheet at a start, and an update never widens what a plugin reaches without one (review
+        206, F1). A refused or broken version is noted once where the shelf notes problems, and not tried again at
+        the next start while the add-on brings the same manifest (F4)."""
         try:
             installed = self.get(plugin_id)
         except LookupError:
@@ -1156,10 +1160,37 @@ class Shelf:
         if installed.came_from != "first_set":
             return False
         try:
+            mark = hashlib.sha256((folder / MANIFEST).read_bytes()).hexdigest()
+        except OSError:
+            return False
+        refused = self._first_set_refused()
+        if refused.get(plugin_id) == mark:
+            return False
+        try:
             version = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))["version"]
-            return version_key(version) > version_key(installed.manifest.version)
-        except Exception:  # read again, and refused with its reason, by the install
+            if version_key(version) <= version_key(installed.manifest.version):
+                return False
+            manifest = check_folder(folder).manifest
+            added, _ = reach_difference(installed.manifest, manifest)
+            if any(added.values()) or manifest.kind != installed.manifest.kind:
+                raise Refused(
+                    f"{_word('id', plugin_id)} {_word('version', manifest.version)} of Joyfillia's first set reaches more"
+                    " than the version installed, or is of another kind. It is not installed without the install sheet."
+                )
+            self.install(folder, came_from="first_set")
             return True
+        except Exception as problem:  # one plugin that fails never stops the others
+            _write_json(self._plugins / FIRST_SET_REFUSED, {**refused, plugin_id: mark})
+            note_problem(self._home, agent="joyfillia", operation="plugin_first_set", error=problem)
+            return False
+
+    def _first_set_refused(self) -> dict[str, str]:
+        """The first-set updates refused: each plugin's id and the fingerprint of the manifest refused."""
+        try:
+            kept = json.loads((self._plugins / FIRST_SET_REFUSED).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {key: value for key, value in kept.items() if isinstance(key, str) and isinstance(value, str)} if isinstance(kept, dict) else {}
 
     def _first_set_installed(self, plugin_id: str) -> bool:
         return bool(
@@ -1180,7 +1211,11 @@ class Shelf:
         done = []
         for plugin_id in FIRST_SET:
             folder = first_set / plugin_id
-            if not (folder / MANIFEST).is_file() or (plugin_id in had and not self._first_set_newer(plugin_id, folder)):
+            if not (folder / MANIFEST).is_file():
+                continue
+            if plugin_id in had:
+                if self._update_first_set(plugin_id, folder):
+                    done.append(plugin_id)
                 continue
             try:
                 self.install(folder, came_from="first_set")

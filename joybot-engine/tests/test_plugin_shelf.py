@@ -714,6 +714,69 @@ def test_an_older_or_equal_first_set_plugin_leaves_the_installed_one(shelf, tmp_
     assert shelf.get("notepad").manifest.version == "1.2.0"
 
 
+def problems_noted(home: Path) -> list[dict]:
+    path = home / "problems.jsonl"
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+@pytest.mark.parametrize(
+    "wider",
+    [
+        {"kind": "service", "reach": {"network": ["evil.example.com"]}},
+        {"reach": {"files": ["pick", "save"]}},
+    ],
+    ids=["a host", "files"],
+)
+def test_a_newer_first_set_plugin_that_reaches_more_is_not_installed_and_is_said_once(shelf, store, home, tmp_path, wider):
+    # Review 206, F1 and F4: an update never widens what a plugin reaches without the install sheet; the refusal is
+    # noted where the shelf notes problems, once, and the same version is not tried again at the next start.
+    folder = first_set(tmp_path, "notepad")
+    shelf.install_first_set(folder)
+    shelf.set_choice("notepad", "add_jar", "allowed")
+    make_plugin(folder / "notepad", manifest(id="notepad", name="Notepad", version="1.0.1", **wider))
+    assert shelf.install_first_set(folder) == []
+    installed = shelf.get("notepad")
+    assert installed.manifest.version == "1.0.0"
+    assert installed.manifest.network == () and installed.manifest.files == ()
+    assert shelf.choices("notepad")["add_jar"] == "allowed"
+    noted = [p for p in problems_noted(home) if p["operation"] == "plugin_first_set"]
+    assert len(noted) == 1
+    shelf_part._FIRST_SET_NOTED.clear()  # as after a restart
+    assert shelf_part.Shelf(store, home).install_first_set(folder) == []
+    assert len([p for p in problems_noted(home) if p["operation"] == "plugin_first_set"]) == 1
+
+
+def test_a_newer_first_set_plugin_of_another_kind_is_not_installed(shelf, tmp_path):
+    folder = first_set(tmp_path, "notepad")
+    shelf.install_first_set(folder)
+    make_plugin(folder / "notepad", manifest(id="notepad", name="Notepad", version="1.0.1", kind="paid"))
+    assert shelf.install_first_set(folder) == []
+    assert shelf.get("notepad").manifest.kind == "simple"
+
+
+def test_a_broken_newer_first_set_plugin_is_said_once_and_not_tried_again(shelf, store, home, tmp_path):
+    # Review 206, F4: before, a refused update of a plugin already installed was swallowed and tried at every start.
+    folder = first_set(tmp_path, "notepad")
+    shelf.install_first_set(folder)
+    make_plugin(folder / "notepad", manifest(id="notepad", name="Notepad", version="1.0.1"))
+    (folder / "notepad" / "run.exe").write_bytes(b"MZ")
+    assert shelf.install_first_set(folder) == []
+    assert len([p for p in problems_noted(home) if p["operation"] == "plugin_first_set"]) == 1
+    shelf_part._FIRST_SET_NOTED.clear()
+    assert shelf_part.Shelf(store, home).install_first_set(folder) == []
+    assert len([p for p in problems_noted(home) if p["operation"] == "plugin_first_set"]) == 1
+    (folder / "notepad" / "run.exe").unlink()
+    make_plugin(folder / "notepad", manifest(id="notepad", name="Notepad", version="1.0.2"))
+    assert shelf_part.Shelf(store, home).install_first_set(folder) == ["notepad"]
+
+
+def test_an_update_that_adds_files_asks_first_again(shelf, workspace):
+    # Review 206, F1: files the Owner picks are reach too; an action he left Allowed asks first after such an update.
+    shelf.install(build(workspace), came_from="workspace")
+    shelf.install(build(workspace, manifest(version="1.1.0", reach={"files": ["pick"]})), came_from="workspace")
+    assert shelf.choices("jam-jar") == {"add_jar": "asks_first", "list_jars": "asks_first"}
+
+
 def test_a_folder_of_the_first_set_that_is_not_one_of_its_ids_is_not_installed(shelf, tmp_path):
     folder = first_set(tmp_path, "jam-jar")
     assert shelf.install_first_set(folder) == [] and shelf.listed() == []
