@@ -73,3 +73,13 @@ Commit `7c52588aee` (merged with `origin/main` at `b97fd4e0a6`). VERSION 141, se
 ## Verification
 
 (The orchestrator writes this.)
+## Send back 1 (review 208): report
+
+Items 1 and 2, each first as a failing test (60 failed, then the code). VERSION 145, `origin/main` merged.
+
+1. **A key in the host, the path or the name.** `looks_like_a_secret` in `apps_found.py` is the one rule. A piece is a run of ASCII letters and digits. It looks like a secret when it is 20 or more characters, or 12 or more with a letter and a digit, or 6 or more with four or more changes between letter runs and digit runs. An address is kept only when the host and the path use plain characters (the host's letters, digits, `.`, `-` or an IPv6 literal; the path's letters, digits and `/ . _ - ~ :`, so `;`, `%`, `=` and `+` refuse it), it has no user part, query or fragment, and no host label or path segment looks like a secret. Anything else is "Not yet" (`key_in_address`) with only its name. A name that looks like a secret is not returned: the answer has a new `hidden` count, always present. Tested with the reviewer's six forms, 19 more of mine, 25 ordinary addresses and 14 ordinary names.
+2. **The door is a plain `def`.** The read runs in a worker of its own, and `look()` waits `MOST_SECONDS` for it, the open and the read included. A read that hangs is given up (answer: the one plain message) and left to end alone. While it hangs a second press starts none. Tests with an `open` that never returns, at the door and in the module.
+
+New rules removed once, each failing a test: the fragment, host characters, path characters, host key, path key, name key, the 20, 12 and runs rules, `async def`, the one-reader lock, the join limit, and the worker.
+
+Not done, as the orchestrator's message says: notes 4 to 6 (home from the system, folder swap on Linux, the card). Cost of the rule: an ordinary host such as `d111111abcdef8.cloudfront.net` or a punycode name is "Not yet": a card too many, never one too few. Check: 457 passed, 7 skipped (new tests, apps tests, `test_api.py`); ruff passes; the engine diff prints nothing.
