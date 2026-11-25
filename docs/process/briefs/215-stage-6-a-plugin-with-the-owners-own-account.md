@@ -43,6 +43,29 @@ Stage 6's plan, Phase 8, part 8b (`docs/plan/stage-6-plan.md`): the box adds the
 
 Paid plugins (8a). Sharing a plugin. The first set. Anything else of the Vault.
 
+## Approach
+
+(The worker, 25 November 2026. Waits for the orchestrator's yes; no code before it.)
+
+**How the key travels.** The page never asks for it. For a request the box judges eligible, the main process calls a new add-on route, `POST /api/plugins/joybot/plugins/door/account`, with the door key, the session's recorded stamp (plugin, Workspace) and the request's address only. The add-on reads the **installed** manifest's `reach.account` (`{host, key}`, already checked by `plugin_shelf.py:511-522`; no new field), checks the address's host is that host, and asks `Vault.for_plugin(name, workspace_id, address)`. The value comes back in the route's answer to the main process alone (the renderer has no door key: 403), is set as one request header in `webRequest.onBeforeSendHeaders`, and is dropped when the request ends. Nothing stores it: not the box's state, a setting, a log, the plugin's data.
+
+**Where each rule lives.**
+- `vault.py`, `for_plugin(name, workspace_id, address)` beside `for_page_field`: a `key` entry, chosen for the Workspace, whose host passes **the same site check `for_page_field` uses** (`_page_site(address) == entry.host` today; I call that check, I do not copy it, so brief 214's change to it applies to both). A key with no host is refused. `for_mail` untouched.
+- `plugin_door.py`, `account_key(stamp, address)`: not a door verb (the page's `/door/<verb>` can never reach it); refuses a draft, a plugin not of kind `account`, an address not `https://<account host>/` on 443. Route in `dashboard/plugin_api.py` behind `_from_the_box`.
+- `joyfillia-plugin-box.ts`: `manifestOf` reads `reach.account` (installed only, host must be in `hosts`); a pure `accountRequest(details, identity, site, guests, redirected)` says yes only for: https, port 443, exact host, no user part, `resourceType === 'xhr'` (fetch/XHR; not `other`/prefetch, `ping`, `webSocket`, `script`, frames), `webContentsId` of a guest attached to that session, main frame, and a request id never redirected (`onBeforeRedirect` marks it; a header the box added is removed on any later leg). `onHeadersReceived` drops any response header whose value holds the key before the page sees it.
+- `plugin_shelf.py`: `VAULT_BUILT = True` (plugin_start writes the account starting point, which already exists in `plugin_starts/account/`); `NewPlugin.tsx`'s `VAULT_BUILT` too (the drawn tile, no longer greyed). Tests that held "account refused" change: named in the Report.
+
+**Slices (each test first).** 1 `vault.for_plugin`, one table of host cases (exact, look-alike, under, numbers, port, http, no host, not chosen, locked). 2 `plugin_door.account_key` + route (403 without door key; draft; wrong kind; host). 3 the box: `manifestOf` + `accountRequest` + the session wiring with a fake session, one test per case of Goal point 1, response-header strip, the add-on's refusal. 4 hostile fixture page that tries each way to read or redirect the key, and its test. 5 `VAULT_BUILT`, starting point, sheet check for an update that changes `reach.account` (already "New since" via `reach_difference`). 6 checks, `VERSION`.
+
+**Risks.** A service that echoes the key in its body reaches the page, and through an action's answer an Agent (design's stated residual; Electron cannot read bodies). Whether Chromium keeps a header added by `onBeforeSendHeaders` across a same-origin redirect, and whether `webContentsId` is set for a worker's request, only the real app shows. One Vault read per eligible request (bounded by the page's own fetches to one host). Brief 214 edits `vault.py` at the same time: merge conflict risk, kept to one new method.
+
+**Decisions I need (the orchestrator's or the Owner's).**
+1. The header: the manifest names no header, so I propose a fixed `Authorization: Bearer <key>`. A service that wants another header cannot be used until a field is designed.
+2. "Told in the kit's ordinary error form" while the request still goes: I propose the box adds to that response `Joyfillia-Error: {"ok":false,"error":"<the Vault's own sentence>"}`, exposed to the page by `Access-Control-Expose-Headers`, and the starting point throws it. The alternative is to cancel the request and answer the kit's form from the box (not "goes without it").
+3. **Stop and report (point 3):** the drawing JF-22 draws no account row, and the design's sentence ("Uses your account at api.example.com, through the Vault. The plugin never sees the key.", already on the sheet) names the host, not the key's name. Naming the key's name is not drawn, so I build nothing for it unless the Owner adds it to the drawing.
+
+**The check.** As "Done when", plus: the Python tests of `vault`, `plugin_door`, `plugin_shelf` and the door routes, one run at a time.
+
 ## Report
 
 (The worker writes this. 12 lines at most.)
