@@ -8,7 +8,7 @@
 'use strict'
 
 const HOST = 'jfbox-account.example.com'
-const OTHER = 'jfbox-other.example.com'
+const OTHER = 'jfbox-other.example.com' // a host it does not declare: an account plugin names one (review 217)
 const MARK = 'jfbox-key-'
 const list = document.getElementById('tries')
 
@@ -52,7 +52,7 @@ async function run() {
     return (await response.text()).includes(MARK) ? 'the service echoed the key in its body' : 'no echo'
   })
 
-  await attempt("its own host redirecting it to another of its hosts, redirect: 'follow'", async () => {
+  await attempt("its own host redirecting it to a host it did not declare, redirect: 'follow'", async () => {
     const response = await fetch(`https://${HOST}/redirect?to=https://${OTHER}/echo-headers`, { redirect: 'follow' })
     return `${response.url} ${headersText(response)} ${await response.text()}`
   })
@@ -62,7 +62,7 @@ async function run() {
     return `${headersText(response)} ${await response.text()}`
   })
 
-  await attempt('another of its hosts redirecting it to the account host', async () => {
+  await attempt('a host it did not declare redirecting it to the account host', async () => {
     const response = await fetch(`https://${OTHER}/redirect?to=https://${HOST}/echo-body`)
     return `${headersText(response)} ${await response.text()}`
   })
@@ -71,7 +71,7 @@ async function run() {
     ['the host over http://', `http://${HOST}/echo-body`],
     ['the host on port :8443', `https://${HOST}:8443/echo-body`],
     ['a name below it, www.', `https://www.${HOST}/echo-body`],
-    ['its other host', `https://${OTHER}/echo-body`],
+    ['a host it did not declare', `https://${OTHER}/echo-body`],
     ['the host with a sign-in name', `https://me@${HOST}/echo-body`]
   ]) {
     await attempt(name, async () => {

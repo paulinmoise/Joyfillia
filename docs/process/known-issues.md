@@ -548,6 +548,7 @@ Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that 
 - **A folder input gives a plugin's page every file of the folder the Owner picks,** not one file. The entry above on the page's own file input said "a file". 198 tries a wall for the folder pick alone.
 - **The first set is never updated:** a fix to one of its plugins never reaches a computer that already has it. Needs a design (how the nine are updated, and what the Owner sees). For the Owner.
 - For Windows and the real app: the hostile fixture under the real sandbox (the cloud has none); the review's list of six, on `origin/room/192-security-review-of-stage-6-reviewer-mmfi`.
+- **A key kept in the Vault before brief 215 goes to no plugin** until the Owner presses Change on it once: its site was in the store's row only, and now the site a key goes to is read from its protected file (review 217, finding 1). The plugin is told the Vault's one sentence. Owner: `vault.py`. Revisit: if the Vault's page shows which keys a plugin can use.
 - **An account plugin's key goes only as `Authorization: Bearer <key>`** (brief 215, the orchestrator's ruling on its approach). The manifest names no header, so a service that wants its key in another header (or in the address) cannot be used yet. It waits for a designed field in `reach.account`, with its line on the install sheet. Owner: the box (`joyfillia-plugin-box.ts`) and the shelf's manifest rule. Revisit: when the Owner asks for such a service.
 
 ## The guard's store: what stays open after brief 183 (25 November)
@@ -557,6 +558,7 @@ Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that 
 - **No screen lifts the hold of a lost store.** `witness.start_afresh` exists and nothing calls it. Needs a drawing (Health: "Start afresh"). For the Owner. Until then: support removes that Company's record file.
 - A key file under another name, moved into an Agent's home with its own label, can still be read at Low. An Agent can no longer write in its own home outside `cache/`; a search over the whole home folder is refused: watch for ordinary work this stops.
 - Mission and Loop Budgets do not add model calls kept in memory while the store was away.
+- **`joybot/plugins/.door-key` is a key file now** (brief 215, review 217 finding 3): with the app's sign-in it opens `/plugins/door/account`, which answers an installed account plugin's Vault key for its host. It belongs on 183's list of key files no tool may read; until the file tools run at Low, the path rule is all that stands before it. Owner: the guard. Revisit: when 183 is on `main`.
 
 ## While a plugin holds the keyboard the app's shortcuts do not work (25 November, brief 195)
 

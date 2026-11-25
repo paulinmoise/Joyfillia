@@ -6,8 +6,13 @@
   "kind": "account",
   "start": "index.html",
   "reach": {
-    "network": ["jfbox-account.example.com", "jfbox-other.example.com"],
-    "account": { "host": "jfbox-account.example.com", "key": "jfbox-fixture-key" }
+    "network": [
+      "jfbox-account.example.com"
+    ],
+    "account": {
+      "host": "jfbox-account.example.com",
+      "key": "jfbox-fixture-key"
+    }
   },
   "actions": []
 }

@@ -140,7 +140,7 @@ ELSEWHERE = [
 def test_a_key_is_refused_for_any_other_site_scheme_or_port(vault, bakery, kept, address):
     with pytest.raises(vault_part.VaultRefused) as refused:
         vault.for_plugin(KEY_NAME, bakery, address)
-    assert kept not in str(refused.value)
+    assert str(refused.value) == vault_part.PLUGIN_REFUSED
 
 
 def test_only_a_key_goes_to_a_plugin_never_a_password_or_a_saved_login(vault, bakery, value):
@@ -148,33 +148,62 @@ def test_only_a_key_goes_to_a_plugin_never_a_password_or_a_saved_login(vault, ba
     vault.add("shop-login", "login", value, host=HOST, username="teta")
     vault.choose(bakery, ["shop-password", "shop-login"])
     for name in ("shop-password", "shop-login"):
-        with pytest.raises(vault_part.VaultRefused):
+        with pytest.raises(vault_part.VaultRefused) as refused:
             vault.for_plugin(name, bakery, f"https://{HOST}/")
+        assert str(refused.value) == vault_part.PLUGIN_REFUSED
 
 
-def test_a_key_kept_with_no_site_goes_to_no_plugin(vault, bakery, value):
+@pytest.mark.parametrize("address", [f"https://{HOST}/", "", "not an address", f"http://{HOST}/"])
+def test_a_key_kept_with_no_site_goes_to_no_plugin_whatever_the_address(vault, bakery, value, address):
+    """Review 217: with no site and an address that has none either, the two are equal: the site must be a name."""
     vault.add(KEY_NAME, "key", value)
     vault.choose(bakery, [KEY_NAME])
     with pytest.raises(vault_part.VaultRefused) as refused:
+        vault.for_plugin(KEY_NAME, bakery, address)
+    assert str(refused.value) == vault_part.PLUGIN_REFUSED
+
+
+def _protected(vault, name: str) -> tuple[Path, dict]:
+    file = vault._row(name)[5]
+    return vault.folder / file, json.loads(_scrambled((vault.folder / file).read_bytes(), protect=False))
+
+
+def test_the_site_a_key_goes_to_is_read_from_its_protected_file_never_the_store_s_row(vault, store, bakery, kept):
+    """Review 217, finding 1: an Agent that writes the store moves the row's site; the file's site is what counts."""
+    store.write(lambda db: db.execute("UPDATE vault_entries SET host = 'evil.example.org' WHERE name = ?", (KEY_NAME,)))
+    with pytest.raises(vault_part.VaultRefused):
+        vault.for_plugin(KEY_NAME, bakery, "https://evil.example.org/")
+    assert vault.for_plugin(KEY_NAME, bakery, f"https://{HOST}/") == kept
+    # A key changed by the Owner keeps its new site in its file too.
+    vault.change(KEY_NAME, kept, host="rates.example.net")
+    assert vault.for_plugin(KEY_NAME, bakery, "https://rates.example.net/") == kept
+
+
+def test_a_key_whose_file_holds_no_site_goes_to_no_plugin(vault, bakery, kept):
+    """A key kept before brief 215 has its site in the store's row only: it goes to no plugin until changed."""
+    place, payload = _protected(vault, KEY_NAME)
+    payload.pop("host")
+    place.write_bytes(_scrambled(json.dumps(payload).encode("utf-8"), protect=True))
+    with pytest.raises(vault_part.VaultRefused) as refused:
         vault.for_plugin(KEY_NAME, bakery, f"https://{HOST}/")
-    assert value not in str(refused.value)
+    assert str(refused.value) == vault_part.PLUGIN_REFUSED
 
 
 def test_a_key_not_chosen_for_the_workspace_is_refused_without_naming_the_others(vault, bakery, dairy, kept):
     vault.choose(dairy, [OTHER_NAME])
     with pytest.raises(vault_part.VaultRefused) as refused:
         vault.for_plugin(KEY_NAME, dairy, f"https://{HOST}/")
-    assert OTHER_NAME not in str(refused.value) and kept not in str(refused.value)
+    assert str(refused.value) == vault_part.PLUGIN_REFUSED
     with pytest.raises(vault_part.VaultRefused) as unknown:
         vault.for_plugin("no-such-key", bakery, f"https://{HOST}/")
-    assert OTHER_NAME not in str(unknown.value) and KEY_NAME not in str(unknown.value)
+    assert str(unknown.value) == vault_part.PLUGIN_REFUSED
 
 
 def test_no_key_leaves_while_low_could_read_the_vault(vault, bakery, kept, monkeypatch):
     monkeypatch.setattr(vault_part, "_shut", lambda folder: False)
-    with pytest.raises(vault_part.NotSafe) as refused:
+    with pytest.raises(vault_part.VaultRefused) as refused:
         vault.for_plugin(KEY_NAME, bakery, f"https://{HOST}/")
-    assert kept not in str(refused.value)
+    assert str(refused.value) == vault_part.PLUGIN_REFUSED
 
 
 def test_the_host_rule_is_the_one_a_page_s_saved_login_uses():
@@ -321,8 +350,42 @@ def test_the_vault_s_refusals_reach_the_plugin_as_its_own_sentence_and_hold_noth
     with pytest.raises(Refused) as gone:
         door.account_key(stamp("my-rates", bakery), f"https://{HOST}/")
     sentences.append(str(gone.value))
-    assert all(sentences)
+    # Review 217, finding 5: one sentence, whatever the name's state; it tells the page nothing of it.
+    assert sentences == [vault_part.PLUGIN_REFUSED] * 5
     assert every_sentence_is_clean(sentences, values=[kept, other_value], folder=home.parent) == []
+
+
+def _installed_row(store, plugin_id: str = "my-rates") -> dict:
+    return json.loads(store.read("SELECT manifest FROM plugins WHERE id = ?", (plugin_id,))[0][0])
+
+
+def test_the_account_host_is_read_from_the_installed_files_never_the_store_s_row(door, store, bakery, plugins, kept):
+    """Review 217, finding 1: an Agent that writes the store moves the row's account to its own host."""
+    row = _installed_row(store)
+    row["reach"]["network"], row["reach"]["account"] = ["evil.example.org"], {"host": "evil.example.org", "key": KEY_NAME}
+    store.write(lambda db: db.execute("UPDATE plugins SET manifest = ? WHERE id = 'my-rates'", (json.dumps(row),)))
+    assert _installed_row(store)["reach"]["account"]["host"] == "evil.example.org"  # the row did move
+    for address in ("https://evil.example.org/", f"https://{HOST}/"):  # the files and the record disagree: refused
+        with pytest.raises(Refused) as refused:
+            door.account_key(stamp("my-rates", bakery), address)
+        assert kept not in str(refused.value)
+
+
+def test_installed_files_that_do_not_match_the_hash_recorded_at_install_are_refused(door, store, home, bakery,
+                                                                                    plugins, kept):
+    installed = home / "plugins" / "my-rates" / "1.0.0" / "plugin.json"
+    for changed in (
+        manifest(reach={"network": ["evil.example.org"], "account": {"host": "evil.example.org", "key": KEY_NAME}}),
+        {**manifest(), "description": "Looks up rates with your own account!"},  # any change, even to the words
+    ):
+        installed.write_text(json.dumps(changed), encoding="utf-8")
+        row = _installed_row(store)
+        row.update(shelf_part.parse_manifest(changed, ["plugin.json", "index.html"]).as_dict())
+        store.write(lambda db, row=row: db.execute("UPDATE plugins SET manifest = ? WHERE id = 'my-rates'",
+                                                   (json.dumps(row),)))
+        for address in ("https://evil.example.org/", f"https://{HOST}/"):
+            with pytest.raises(Refused):
+                door.account_key(stamp("my-rates", bakery), address)
 
 
 def test_a_plugin_that_asks_too_often_is_refused_until_the_minute_has_passed(door, bakery, plugins, clock, kept):
@@ -466,7 +529,7 @@ def test_an_update_that_changes_the_account_shows_it_on_the_sheet_and_nothing_ch
     vault.choose(bakery, [KEY_NAME, OTHER_NAME, "rates-key"])
     folder = tmp_path / "bakery" / "plugins" / "my-rates"
     for changed in ({"host": other, "key": "rates-key"}, {"host": HOST, "key": "rates-key"}):
-        data = manifest(version="1.0.1", reach={"network": [HOST, other], "account": changed})
+        data = manifest(version="1.0.1", reach={"network": [changed["host"]], "account": changed})
         (folder / "plugin.json").write_text(json.dumps(data), encoding="utf-8")
         facts = shelf.stage(folder, came_from="workspace")
         assert facts["new"]["account"] == [changed]
@@ -479,3 +542,34 @@ def test_an_update_that_changes_the_account_shows_it_on_the_sheet_and_nothing_ch
         door.account_key(stamp("my-rates", bakery), f"https://{other}/")
     installed = shelf.get("my-rates").manifest
     assert (installed.version, installed.account) == ("1.0.0", {"host": HOST, "key": KEY_NAME})
+
+
+
+# ── review 217, finding 2: an account plugin names one host, its account's ──────────────
+
+
+@pytest.mark.parametrize("network", [[HOST, "maker.example.org"], ["maker.example.org", HOST], [HOST, HOST.upper(), "a.example.org"]])
+def test_a_plugin_of_the_account_kind_reaches_its_account_s_host_and_no_other(tmp_path, network):
+    folder = tmp_path / "plugins" / "my-rates"
+    folder.mkdir(parents=True)
+    (folder / "plugin.json").write_text(json.dumps(manifest(reach={"network": network, "account": {"host": HOST,
+                                                                                                   "key": KEY_NAME}})))
+    (folder / "index.html").write_text("<p>Rates</p>", encoding="utf-8")
+    with pytest.raises(Refused) as refused:
+        shelf_part.check_folder(folder)
+    assert str(refused.value) == shelf_part.ACCOUNT_ONE_HOST
+
+
+def test_a_plugin_of_the_account_kind_names_its_account(tmp_path):
+    folder = tmp_path / "plugins" / "my-rates"
+    folder.mkdir(parents=True)
+    (folder / "plugin.json").write_text(json.dumps(manifest(reach={"network": [HOST]})))
+    (folder / "index.html").write_text("<p>Rates</p>", encoding="utf-8")
+    with pytest.raises(Refused) as refused:
+        shelf_part.check_folder(folder)
+    assert str(refused.value) == shelf_part.ACCOUNT_ONE_HOST
+
+
+def test_the_account_starting_point_names_its_account_s_host_only():
+    checked = shelf_part.check_folder(ADDON_DIR / "plugin_starts" / "account")
+    assert checked.manifest.network == (checked.manifest.account["host"],)

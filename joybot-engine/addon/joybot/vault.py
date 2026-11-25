@@ -68,6 +68,9 @@ UNREADABLE = "The value of “{name}” could not be read. Use “Change” to t
 LEFT_OPEN = ("The Vault's folder can be read by Agents' programs again (its protection was lost, as a copy or a restore "
              "of the data folder can do), so no value was handed out. Joyfillia shuts it again the next time you add "
              "or change a value in the Vault.")
+PLUGIN_REFUSED = ("The Vault added no key to this request: only a key kept for this very site and chosen for this "
+                  "Workspace goes. Check it in the Vault.")
+"""Every refusal of `for_plugin`, whatever the cause: the plugin's page reads it, and learns nothing of the entries."""
 _SHOWN_NAME = 64
 """A name the caller gave is written back at most this long, without control signs."""
 
@@ -958,6 +961,8 @@ class Vault:
         payload = {"value": _checked_value(value)}
         if kind == "key":
             kept_host = checked_host(host) if host not in (None, "") else None
+            if kept_host:  # the site a key goes to, inside its protected file: never only a row of the store (review 217)
+                payload["host"] = kept_host
         elif kind == "login":
             kept_host = checked_host(host)
             payload["username"] = _checked_username(username)
@@ -1148,23 +1153,28 @@ class Vault:
 
     def for_plugin(self, name: str, workspace_id: int, address: str) -> str:
         """A key, for one request of an account plugin's box (stage 6, phase 8b), if the name is chosen for the
-        Workspace, it is a key kept with the one site it is for, and the request's address is on that site by the
-        rule of a page's saved login (`_page_site`): https on its standard port. Only the door asks, for the installed
-        manifest's name; the box adds it as a header in the main process and the page never holds it. A refusal names
-        this key only: never the names chosen beside it, which a plugin's page would read."""
-        self._still_shut()
+        Workspace, it is a key, and the request's address is on the site kept with the key in its protected file, by
+        the rule of a page's saved login (`_page_site`): https on its standard port. The site and the value come from
+        one read of the file; the store's row only says which file, so an Agent that writes the store moves nothing
+        (review 217). Only the door asks, for the installed manifest's name; the box adds it as a header in the main
+        process. Every refusal is `PLUGIN_REFUSED`, raised from a frame that holds no value."""
+        failed = False
         try:
+            self._still_shut()
             entry = self.check(name, workspace_id)
-        except NotChosen:
-            raise VaultRefused(f"“{_shown(name)}” is not chosen for this Workspace, so no plugin of it uses it.") from None
-        if entry.kind != "key":
-            raise VaultRefused(f"“{entry.name}” is not a key, so it is added to no plugin's requests.")
-        if entry.host is None:
-            raise VaultRefused(f"“{entry.name}” is kept with no site, so it is added to no plugin's requests.")
-        if _page_site(address) != entry.host:
-            raise VaultRefused(f"“{entry.name}” is kept for another site, so it is not added to this request.")
-        _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
-        return self._read(kept_name, file)["value"]
+            _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
+            payload = self._read(kept_name, file)
+            site = payload.get("host")  # only a key's file holds a site (`_details`): a password's or a login's never
+            if not isinstance(site, str) or not site:
+                raise VaultRefused(PLUGIN_REFUSED)
+            if _page_site(address) != site:
+                raise VaultRefused(PLUGIN_REFUSED)
+            return payload["value"]
+        except Exception:
+            failed = True
+        if failed:
+            raise VaultRefused(PLUGIN_REFUSED)
+        raise AssertionError("unreachable")
 
     # ── whether a text holds a value (brief 187) ──────────────────────────────
     #

@@ -403,7 +403,9 @@ function manifestOf(dir: string): { start: string; hosts: string[]; fileReach: s
       ? (account.host as string)
       : null
 
-  return { start, hosts: kept, fileReach, accountHost }
+  // An account plugin reaches its account's host and no other (review 217, finding 2): what its page reads with the
+  // key can go only where the key goes, whatever its files say.
+  return { start, hosts: manifest.kind === 'account' ? (accountHost ? [accountHost] : []) : kept, fileReach, accountHost }
 }
 
 /** A whole host name of two labels or more: no address, `localhost`, one-label or `.local` name, no port. */

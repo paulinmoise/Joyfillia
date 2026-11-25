@@ -883,11 +883,12 @@ class Door:
         if self.paused():
             raise Refused(PAUSED)
         try:
-            manifest = Shelf(self._store, self._home).get(me.plugin).manifest
+            # The installed files as the shelf verified them, never the store's row alone (review 217, finding 1). The
+            # shelf's rule (`ACCOUNT_ONE_HOST`) already holds that an account is the account kind's, on its one host.
+            account = Shelf(self._store, self._home).verified_manifest(me.plugin).account
         except LookupError:
             raise Refused(f"The plugin {_word('id', me.plugin)} is not installed.") from None
-        account = manifest.account
-        if manifest.kind != "account" or not account or account.get("host") not in manifest.network:
+        if not account:
             raise Refused(f"The plugin {_word('id', me.plugin)} declared no account, so no key is added to its requests.")
         host = account["host"]
         if not _on_host(address, host):

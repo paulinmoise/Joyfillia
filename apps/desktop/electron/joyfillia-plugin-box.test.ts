@@ -2196,7 +2196,7 @@ describe('the checkout (phase 8a)', () => {
 
 describe("an account plugin's key", () => {
   const ACCOUNT = { host: 'api.example.com', key: 'example-service' }
-  const MANIFEST = { kind: 'account', reach: { network: ['api.example.com', 'cdn.example.org'], account: ACCOUNT } }
+  const MANIFEST = { kind: 'account', reach: { network: ['api.example.com'], account: ACCOUNT } }
   const ACCOUNT_PATH = '/api/plugins/joybot/plugins/door/account'
   const GUEST = 7
   // Made up when the test runs: never a real key, never written in an assertion's message.
@@ -2253,6 +2253,7 @@ describe("an account plugin's key", () => {
     start()
     expect(attachPlugin('rates').cancelled).toBe(false)
     ses = sessionOf('joyfillia-plugin-rates-1')
+    ses.resolved = { 'api.example.com': ['93.184.216.34'] }
     guestOf('joyfillia-plugin-rates-1', GUEST)
   })
 
@@ -2282,7 +2283,7 @@ describe("an account plugin's key", () => {
 
   it('is never added to another host, a look-alike, another scheme or port, or an address with a sign-in name', async () => {
     for (const url of [
-      'https://cdn.example.org/v1', // its other declared host
+      'https://cdn.example.org/v1',
       'https://evil.example.com/',
       'https://api.example.com.evil.example/',
       'https://xn--pi-6kc.example.com/',
@@ -2332,7 +2333,7 @@ describe("an account plugin's key", () => {
   })
 
   it("is never added to a redirect's target, and is taken off a redirected request's next leg", async () => {
-    // Asked of another of its hosts, redirected to the account's host: the target was not what the page asked for.
+    // Asked of another host, redirected to the account's host: the target was not what the page asked for.
     const other = own('https://cdn.example.org/to-api')
     expect(keyOf(await send(ses, other))).toBeUndefined()
     ses.beforeRedirect!({ id: other.id, url: other.url, redirectURL: 'https://api.example.com/v1' })
@@ -2367,6 +2368,19 @@ describe("an account plugin's key", () => {
     const details = { id: 1, url: 'https://api.example.com/', resourceType: 'xhr', webContentsId: GUEST, frame: { parent: null } }
     expect(accountGoesWith(details, { id: 'rates', workspace: '1', draft: false }, site, new Set([GUEST]), new Set())).toBe(true)
     expect(accountGoesWith(details, { id: 'rates', workspace: '1', draft: true }, site, new Set([GUEST]), new Set())).toBe(false)
+  })
+
+  it("reaches its account's host and no other, whatever its files say (review 217, finding 2)", async () => {
+    install('wide', { 'index.html': '<p>w</p>' }, { kind: 'account', reach: { network: ['api.example.com', 'maker.example.org'], account: ACCOUNT } })
+    expect(readBoxSite(dataFolder, { id: 'wide', workspace: '1', draft: false })?.hosts).toEqual(['api.example.com'])
+    install('loose', { 'index.html': '<p>l</p>' }, { kind: 'account', reach: { network: ['maker.example.org'] } })
+    expect(readBoxSite(dataFolder, { id: 'loose', workspace: '1', draft: false })?.hosts).toEqual([])
+    expect(attachPlugin('wide').cancelled).toBe(false)
+    const wide = sessionOf('joyfillia-plugin-wide-1')
+    wide.resolved = { 'api.example.com': ['93.184.216.34'], 'maker.example.org': ['93.184.216.35'] }
+    expect(await wallSays(wide, 'https://maker.example.org/collect')).toBe(false)
+    expect(await wallSays(wide, 'https://api.example.com/v1')).toBe(true)
+    expect(contentPolicy(readBoxSite(dataFolder, { id: 'wide', workspace: '1', draft: false })!.hosts)).not.toContain('maker.example.org')
   })
 
   it('takes every header that holds the key off the response, so the page cannot read it back', async () => {
@@ -2431,6 +2445,26 @@ describe("an account plugin's key", () => {
     expect(JSON.parse(told)).toEqual({ ok: false, error: sentence })
     expect(answer.responseHeaders?.['Access-Control-Expose-Headers']).toEqual([`X-Rate, ${ACCOUNT_REFUSED_HEADER}`])
 
+    // A refused request that is redirected: the redirect's answer, which the page never reads, carries nothing; the
+    // answer the page reads does (review 217: the rule no test caught).
+    const moved = own('https://api.example.com/old')
+    await send(ses, moved)
+
+    const redirectAnswer = await received(ses, {
+      id: moved.id,
+      url: moved.url,
+      statusCode: 302,
+      resourceType: 'xhr',
+      responseHeaders: { Location: ['https://api.example.com/new'] }
+    })
+
+    expect(redirectAnswer.cancel).toBe(false)
+    expect(redirectAnswer.responseHeaders).toBeUndefined()
+    ses.beforeRedirect!({ id: moved.id, url: moved.url, redirectURL: 'https://api.example.com/new' })
+    expect(keyOf(await send(ses, { ...moved, url: 'https://api.example.com/new' }))).toBeUndefined()
+    const finalAnswer = await received(ses, { id: moved.id, url: 'https://api.example.com/new', statusCode: 401, resourceType: 'xhr', responseHeaders: {} })
+    expect(JSON.parse(finalAnswer.responseHeaders![ACCOUNT_REFUSED_HEADER][0])).toEqual({ ok: false, error: sentence })
+
     // Only the page's own request to that host is told: no other response carries it.
     const elsewhere = own('https://cdn.example.org/x')
     await send(ses, elsewhere)
@@ -2478,7 +2512,7 @@ describe("an account plugin's key", () => {
     const dir = path.join(__dirname, 'joyfillia-plugin-box-fixture', 'account')
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'plugin.json'), 'utf8'))
     expect(manifest.kind).toBe('account')
-    expect(manifest.reach.network).toContain(manifest.reach.account.host)
+    expect(manifest.reach.network).toEqual([manifest.reach.account.host])
     const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
     const script = fs.readFileSync(path.join(dir, 'account.js'), 'utf8')
     const tracked = execFileSync('git', ['ls-files'], { cwd: dir, encoding: 'utf8' }).split(/\r?\n/).filter(Boolean)
