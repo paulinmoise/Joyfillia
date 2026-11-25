@@ -79,4 +79,4 @@ Order: 3, 4, 6 (Python), then 1, 2 (box). Not done: finding 5; the box's key han
 
 ## Verification
 
-(The orchestrator writes this.)
+25 and 26 November 2026, orchestrator, in `jf-verify` on `verify/wave-17`: the full check as under brief 186; on Windows `test_system`'s read-only file by the road of handles and `test_library`'s bytes (line ends) failed first and were put right in the tests, the rules unchanged; one box test now runs on Windows only (its paths are Windows paths; it ran here). Merged as `d49e5b6b6f2`, VERSION 138. The hostile fixture under the real sandbox is not yet run: round 5.
