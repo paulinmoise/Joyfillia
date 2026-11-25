@@ -6,32 +6,48 @@ home H is D or `D/profiles/<any>`.
 
 An Agent's to write, and only these:
 
-- `H/cache/`: the engine points every one of its programs' temp folder there (`hermes_constants.get_scratch_dir`)
-  and keeps its caches there. Nothing in it is a setting, a key, a record or code the engine loads.
+- `H/cache/scratch/`: the engine points every one of its programs' temp folder there
+  (`hermes_constants.get_scratch_dir`). The rest of `H/cache/` is not: the engine keeps there the list of certificate
+  makers it trusts (`agent/ssl_verify.py`, `platform-ca-bundle.pem`), its catalogues of models and the connectors'
+  cache, which it loads and believes (send back 2 of review 194).
 - `D/kanban/workspaces/<Task>/` and `D/kanban/boards/<board>/workspaces/<Task>/`: a Task's scratch folder, where a
   Task with no Workspace does its work (`hermes_cli.kanban_db.workspaces_root`).
 
+An Agent's home is its own; every other home is not (send back 2): `OTHER` is anything in another Agent's home, its
+scratch folder included. `D/kanban/` is the board's, shared by every Agent, and in nobody's home.
+
 Joyfillia's own, by kind:
 
-- `SECRET`: the store's witnesses (`witness.folder()`, outside D); `D/joybot/` whole (the store and its side files, the guard's record, the Vault, kept versions, the plugin
-  shelf); `D/joybot-low-off`, the file that switches Low off; in every H the keys and sign-ins: `.env` (and
-  `.env.<any>`), `auth.json`, `auth.lock`, `mcp-tokens/`, and any name that says `token`, `oauth` or `credential`.
+- `SECRET`: the store's witnesses (`witness.folder()`, outside D); `D/joybot/` whole (the store and its side files,
+  the guard's record, the Vault, kept versions, the plugin shelf); `D/joybot-low-off`, the file that switches Low off;
+  in every H the keys and sign-ins, at any depth (send back 2: copies sit in `state-snapshots/` and `backups/`): the
+  engine's own list (`hermes_cli.profiles.PROFILE_CREDENTIAL_PATHS`: `auth/`, `home/` with its `.git-credentials`
+  and `.ssh/`, `honcho.json`, `mem0.json`, …), below H; and any part named
+  `.env`, `*.env`, `.env.<any>`, `auth.json`, `auth.lock`, `mcp-tokens`, a known key folder of a home (`.ssh`, …), or
+  that says `token`, `oauth` or `credential`; and a home's copies (`state-snapshots/`, `backups/`, any folder of H
+  whose name says `snapshot` or `backup`) whole. Not in the Agents' places named above: their own work is theirs.
 - `RUN`: `D/tools/` and Joyfillia's Low shell (`low.shell_folder()`): programs the engine and the Low launcher run.
 - `ABOVE`: D, `D/profiles`, every H, and every folder that holds D, up to the drive. Deleting, moving or
   re-permissioning one of these takes the places with it.
+- `OTHER`: anything in another Agent's home (above).
 - `OWN`: everything else in D: `config.yaml` (settings: the add-on, approvals, light mode, the hooks' time limit),
   `plugins/`, `hooks/`, `scripts/`, `cron/` (the Loops' jobs), `skills/`, `memories/`, `sessions/`, `kanban.db`,
   `state.db`, `shell-hooks-allowlist.json`, the board's other files, and whatever the engine adds next.
 
 What each kind allows:
 
-- `SECRET`: no tool or program names it, reading included.
+- `SECRET`, `OTHER`: no tool or program names it, reading included.
 - `OWN`: only read, by `read_file`, `search_files`, or a program that only reads
   (`folder._SETTINGS_READERS`) and is not pointed at it by an arrow. Any other program is refused: what it does
   cannot be read.
 - `RUN` (`tools/`, the shell): run from, never changed: file writers, arrows and changing programs are refused.
-- `ABOVE`: changing programs (delete, move, rename, permissions, copy onto, unpack) are refused, and a search that
-  walks into another Agent's home or into D from a folder that holds it.
+- `ABOVE`: what takes the folder itself away is refused: removing it, moving or renaming it, changing its
+  permissions, a copy that mirrors onto it (`robocopy /MIR`), `find -delete` or `-exec` from it. Copying into it,
+  unpacking into it, a plain `find` and every reader go (send back 2: `cp a.txt ~/`, `tar -C ~`, `find .`): what they
+  write lands below it, where each place is judged by its own kind, and Low stands for what an archive brings. A
+  `search_files` over D, a home (its own too) or a folder that holds them reads every file's text below, keys
+  included: it is refused, with words that say to name a folder inside. The engine's search leaves out hidden
+  folders, but when it finds nothing it counts the hidden files that match, which tells a key letter by letter.
 
 The engine's own command line is refused unless the command is one that is known only to read, or the board's.
 The text is read as `vault.py` reads it (every field of every tool; a command word by word, past the shells it is
@@ -67,17 +83,23 @@ from . import vault as vault_rules
 from . import witness as witness_rules
 from .attach import ADDON_NAME
 
-SECRET, OWN, RUN, ABOVE = "secret", "own", "run", "above"
-_RANK = {SECRET: 4, OWN: 3, RUN: 2, ABOVE: 1}
+SECRET, OTHER, OWN, RUN, ABOVE = "secret", "other", "own", "run", "above"
+_RANK = {SECRET: 5, OTHER: 4, OWN: 3, RUN: 2, ABOVE: 1}
 
-KEY_FILES = (".env", "auth.json", "auth.lock", "mcp-tokens")
+KEY_FILES = (".env", "auth.json", "auth.lock", "mcp-tokens", "auth")
+HOME_KEYS = (".git-credentials", ".netrc", "_netrc", ".npmrc", ".pypirc", ".ssh", ".gnupg", ".aws", ".azure",
+             ".docker", ".kube", ".config")
+"""Where a home's programs keep their keys (the engine gives each program `H/home` as its home)."""
 SIGN_IN_WORDS = ("token", "oauth", "credential")
 """A name in a home that says one of these holds a sign-in (the engine keeps them as `*_oauth.json`, `*token*.json`)."""
+COPIES = ("snapshot", "backup")
+"""A home's folder whose name says one of these holds copies of the home, keys included (`state-snapshots/`,
+`backups/`): the whole of it is a key."""
 SETTINGS = "config.yaml"
 PLUGINS = "plugins"
 PROFILES = "profiles"
 TOOLS = low_rules.TOOLS_STORE
-AGENTS_CACHE = "cache"
+AGENTS_SCRATCH = ("cache", "scratch")
 KANBAN, BOARDS, SCRATCH = "kanban", "boards", "workspaces"
 NAMES = (ADDON_NAME, low_rules.OFF_FILE, TOOLS, PROFILES, PLUGINS, SETTINGS, *KEY_FILES, "brain.db", "kanban.db",
          "state.db", "hooks", "scripts", "cron", "skills", "memories", "sessions")
@@ -119,11 +141,16 @@ _WHAT = {
     OWN: "Joyfillia's own settings or plugins",
     RUN: "a program Joyfillia runs",
     ABOVE: "a folder that holds Joyfillia's own settings, keys and records",
+    OTHER: "another Agent's own files, sign-ins or conversations",
 }
 ENGINE_REFUSED = (
     "JoyBot: that command of the engine changes Joyfillia's settings, keys, sign-ins, plugins or Agents, or is one "
     "JoyBot does not know, and no Agent runs it without the Owner. Nothing was done. Ask the Owner to make the "
     "change in Joyfillia's Settings. Do not try another way."
+)
+WALK_REFUSED = (
+    "JoyBot: a search from here would read every file in Joyfillia's own folder, keys included, so it did not run. "
+    "Nothing was done. Name a folder inside this one to search there."
 )
 NOT_CHECKED = (
     "JoyBot could not check whether this call touches Joyfillia's own files, so it did not run. Nothing was changed. "
@@ -155,12 +182,30 @@ def _parts_below(path: str, top: str) -> list[str] | None:
 
 
 def _sign_in(name: str) -> bool:
-    return name in KEY_FILES or name.startswith(".env.") or any(word in name for word in SIGN_IN_WORDS)
+    return (name in KEY_FILES or name in HOME_KEYS or name.startswith(".env.") or name.endswith(".env")
+            or any(word in name for word in SIGN_IN_WORDS))
+
+
+try:
+    from hermes_cli.profiles import profile_path_is_private as _engine_private
+except Exception:  # the engine's list cannot be loaded: every name of it is taken as private, below
+    _engine_private = None
+
+
+def _private(parts: list[str]) -> bool:
+    """Whether `parts`, below a home or below a copy of one, are in the engine's list of key and sign-in stores
+    (`hermes_cli.profiles.PROFILE_CREDENTIAL_PATHS`). A list that cannot be read takes every first name as private."""
+    if _engine_private is None:
+        return True
+    try:
+        return bool(_engine_private(tuple(parts)))
+    except Exception:
+        return True
 
 
 def _agents(parts: list[str]) -> bool:
     """Whether `parts`, below a home, are in a place named as an Agent's to write (the module's docstring)."""
-    if parts[0] == AGENTS_CACHE:
+    if tuple(parts[:2]) == AGENTS_SCRATCH:
         return True
     if parts[0] != KANBAN or len(parts) < 3:
         return False
@@ -168,21 +213,36 @@ def _agents(parts: list[str]) -> bool:
 
 
 def _in_home(parts: list[str]) -> str | None:
-    if _sign_in(parts[0]):
+    if _sign_in(parts[0]) or _private(parts):
         return SECRET
-    return None if _agents(parts) else OWN
+    if _agents(parts):
+        return None
+    if any(word in parts[0] for word in COPIES) or any(_sign_in(part) for part in parts[1:]):
+        return SECRET  # copies of the home, keys with them; a key file at any depth (send back 2)
+    return OWN
 
 
-def _classify(parts: list[str]) -> str | None:
+def _classify(parts: list[str], mine: tuple[str, ...] | None = None) -> str | None:
+    """The kind of `parts` below D for the Agent whose home is `mine` (its parts below D; None: not known, and then
+    every home is another's)."""
     if not parts:
         return ABOVE
     if parts[0] in (ADDON_NAME, low_rules.OFF_FILE.casefold()):
         return SECRET
     if parts[0] == TOOLS:
         return RUN
+    if parts[0] == KANBAN:
+        return _in_home(parts)  # the board's, shared by every Agent
     if parts[0] == PROFILES:
-        return ABOVE if len(parts) <= 2 else _in_home(parts[2:])
-    return _in_home(parts)
+        if len(parts) <= 2:
+            return ABOVE
+        home, rest = tuple(parts[:2]), parts[2:]
+    else:
+        home, rest = (), parts
+    kind = _in_home(rest)
+    if home != mine:
+        return SECRET if kind == SECRET else OTHER  # another Agent's home: nothing of it, its scratch included
+    return kind
 
 
 def _bare(path: str) -> str:
@@ -225,7 +285,20 @@ class Places:
             kept = []
         self.witnessed = {form for one in kept for form in _forms(one)}
         self.home = {folder_rules._spelled(form) for form in _forms(str(home))} if home else set()
+        self.mine = self._mine(home)
         self.holders = {_bare(str(parent)) for top in self.tops for parent in Path(top).parents}
+
+    def _mine(self, home: str | Path | None) -> tuple[str, ...] | None:
+        """The caller's home as its parts below D: () for D itself, ("profiles", name) for another; None when it is
+        not known or not a home in D."""
+        if not home:
+            return None
+        for form in _forms(str(home)):
+            for top in self.tops:
+                parts = _parts_below(form, top)
+                if parts is not None and (not parts or (len(parts) == 2 and parts[0] == PROFILES)):
+                    return tuple(parts)
+        return None
 
     def kind(self, path: str) -> str | None:
         """The strongest kind of place `path` is, as any of its spellings; None when it is none of them."""
@@ -235,7 +308,7 @@ class Places:
         for form in _forms(path):
             for top in self.tops:
                 parts = _parts_below(form, top)
-                kind = _classify(parts) if parts is not None else None
+                kind = _classify(parts, self.mine) if parts is not None else None
                 if kind and (found is None or _RANK[kind] > _RANK[found]):
                     found = kind
             if any(_parts_below(form, run) is not None for run in self.runs) and (found is None or _RANK[RUN] > _RANK[found]):
@@ -471,8 +544,8 @@ def _refusal(tool_name: object, args: object, *, places: Places, base: str | Non
         if tool_name in WALKERS:
             for path in paths or ["."]:
                 for whole in _turned(path, base, resolve):
-                    if places.kind(whole) == ABOVE and not places.own_home(whole):
-                        return refusal_text(ABOVE)
+                    if places.kind(whole) == ABOVE:
+                        return WALK_REFUSED  # its own home too: a search reads its keys' text (send back 2)
         return None
     for text, command in strings:
         if command:
@@ -567,6 +640,9 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         cwd = _whole(workdir.strip(), base)
         if isinstance(cwd, _Unknown):
             cwd = None
+    acting = _acting_find(text, cwd, places)
+    if acting:
+        return acting
     for command in folder_rules._commands(text):
         words = command.words
         for place in command.named:  # a GIT_DIR or GIT_CONFIG… given with it
@@ -591,13 +667,66 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
                 continue
             if kind == "unknown":
                 return NOT_CHECKED
-            if kind == SECRET:
+            if kind in (SECRET, OTHER):
                 return refusal_text(kind)
             if kind == OWN and (arrow or program not in COMMAND_READERS):
                 return refusal_text(kind)
-            if kind in (RUN, ABOVE) and (arrow or program in CHANGERS) and word is not words[0]:
+            if kind == RUN and (arrow or program in CHANGERS) and word is not words[0]:
+                return refusal_text(kind)
+            if kind == ABOVE and word is not words[0] and (arrow or _takes_away(program, words, word)):
                 return refusal_text(kind)
     return None
+
+
+_RENAMERS = frozenset({"mv", "move", "move-item", "mi", "rename-item", "rni", "ren", "rename"})
+_INTO = frozenset({
+    "cp", "copy", "xcopy", "robocopy", "copy-item", "cpi", "rsync", "install", "mkdir", "md", "touch", "tee",
+    "tee-object", "new-item", "ni", "tar", "unzip", "expand-archive", "7z", "7za", "7zr", "sed", "set-content",
+    "add-content", "ac", "out-file", "export-csv", "epcsv", "dd", "truncate", "expand", "extrac32", "makecab", "find",
+})
+"""Changing programs that, given a folder, write below it: judged below, by `_takes_away`'s other rules."""
+_REMOVERS = CHANGERS - _INTO - _RENAMERS
+"""Programs that take away, or change the permissions or the kind of, the folder they are given: every changing
+program (`CHANGERS`, where the system's own are named) that does not only write below it."""
+_MIRROR = re.compile(r"^/(mir|purge|move|mov)$", re.IGNORECASE)
+_FIND_ACTS = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls"})
+
+
+_FIND = re.compile(r"(?:^|[\s;&|(])find(?:\.exe)?\s+(?P<rest>[^;&|]*)", re.IGNORECASE)
+
+
+def _acting_find(text: str, cwd: str | None, places: Places) -> str | None:
+    """`find` that deletes or runs a program on what it walks (`-delete`, `-exec … {}`), started in one of the
+    places: the command words (`folder._commands`) hand on only the program it runs, so the walk is judged here."""
+    for found in _FIND.finditer(text):
+        words = found.group("rest").split()
+        if not any(word.casefold() in _FIND_ACTS for word in words):
+            continue
+        starts = []
+        for word in words:
+            if word.startswith(("-", "(", "!")):
+                break
+            starts.append(word.strip("'\""))
+        for start in starts or ["."]:
+            kind = _word_kind(start, cwd, places, near=True)
+            if kind:
+                return NOT_CHECKED if kind == "unknown" else refusal_text(kind)
+    return None
+
+
+def _takes_away(program: str, words: list[str], word: str) -> bool:
+    """Whether `program`, given the folder `word` that holds D, takes that folder away (send back 2 of review 194:
+    copying into it, unpacking into it and a plain `find` do not)."""
+    if program in _REMOVERS:
+        return True
+    if program in _RENAMERS:
+        given = [one for one in words[1:] if not one.startswith("-")]
+        return bool(given) and word is not given[-1]  # moved away, not moved into
+    if program == "robocopy":
+        return any(_MIRROR.match(one) for one in words[1:])
+    if program == "rsync":
+        return any(one.startswith(("--delete", "--remove-source")) for one in words[1:])
+    return False  # `find -delete` and `-exec`: `_acting_find`, which sees the walk the command words hand on
 
 
 def judge(kwargs: dict[str, Any], *, data_folder: str | Path, home: str | Path | None,

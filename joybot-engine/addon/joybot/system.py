@@ -17,6 +17,8 @@ The names below are fixed (stage 8's plan): the phases that follow build on them
     short_path(path)                a folder's short 8.3 form (Windows); None elsewhere or when it cannot be told
     final_path_of_file(handle)      where an open file really is, read from the handle; None when it cannot be told
     final_path_of_folder(folder)    where a folder really is, junction followed; None when it cannot be told
+    replace_durably(new, path)      put the file `new` in place of `path` and on the disk before it returns: a
+                                    power cut leaves the old file or the new one, never none
 
 Every answer that says "I could not tell" is None or False, never a guess: a caller refuses or asks on it.
 
@@ -58,6 +60,27 @@ def current() -> str:
 
 def is_windows() -> bool:
     return current() == "windows"
+
+
+def replace_durably(new: str | os.PathLike, path: str | os.PathLike) -> None:
+    """Put the file `new` (already flushed by its writer) in place of `path`, the move itself written to the disk
+    before this returns. Windows: MoveFileExW with replace-existing and write-through. Elsewhere: `os.replace`, then
+    the folder flushed, so the new name is on the disk too."""
+    if is_windows():
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.MoveFileExW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+        if not kernel32.MoveFileExW(os.fspath(new), os.fspath(path), 0x1 | 0x8):  # REPLACE_EXISTING | WRITE_THROUGH
+            error = ctypes.get_last_error()
+            raise PermissionError(error, ctypes.FormatError(error), os.fspath(path)) if error in (5, 32) else ctypes.WinError(error)
+        return
+    os.replace(new, path)
+    folder = os.open(os.path.dirname(os.path.abspath(os.fspath(path))) or ".", os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
 
 
 def is_mac() -> bool:

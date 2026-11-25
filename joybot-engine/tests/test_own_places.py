@@ -272,12 +272,16 @@ def test_the_engines_command_line_that_only_reads_and_the_board_go(world, text):
     assert command(world, text) is None
 
 
-def test_a_search_that_walks_into_another_agents_home_is_refused_and_its_own_is_not(world):
+# Send back 2 of review 194: this test was "... and its own is not". The brief reverses it for the home whole: a search
+# over its own home reads its own keys' text. A folder inside its home that is not a key still goes.
+def test_a_search_over_a_home_is_refused_its_own_too_and_a_folder_inside_its_own_is_not(world):
     root, frank = world["root"], world["frank"]
+    (frank / "skills").mkdir()
 
     assert judged(world, "search_files", {"path": str(root / "profiles"), "pattern": "key"}) is not None
     assert judged(world, "search_files", {"path": str(world["gina"]), "pattern": "key"}) is not None
-    assert judged(world, "search_files", {"path": str(frank), "pattern": "kind"}, base=frank) is None
+    assert judged(world, "search_files", {"path": str(frank), "pattern": "kind"}, base=frank) == own.WALK_REFUSED
+    assert judged(world, "search_files", {"path": str(frank / "skills"), "pattern": "kind"}, base=frank) is None
     assert judged(world, "search_files", {"path": ".", "pattern": "cakes"}) is None
 
 
@@ -385,18 +389,99 @@ def test_every_sign_in_is_refused_reading_included(world, label):
     assert command(world, f'cat "{path}"') is not None
 
 
-def test_what_of_the_data_folder_is_not_a_key_may_still_be_read(world):
+# Send back 2 of review 194: this test read every place as frank. The brief reverses it across Agents: the first
+# Agent's places (D is its home) are read by the first Agent, frank's by frank; each by the other is refused.
+def test_what_of_the_data_folder_is_not_a_key_may_still_be_read_by_the_agent_whose_home_it_is(world):
     for path in _engine_places(world).values():
-        assert judged(world, "read_file", {"path": str(path)}) is None, path
+        mine = world["frank"] if world["frank"] in path.parents else world["root"]
+        other = world["root"] if mine == world["frank"] else world["frank"]
+        assert judged(world, "read_file", {"path": str(path)}, home=mine) is None, path
+        assert judged(world, "read_file", {"path": str(path)}, home=other) is not None, path
+
+
+# ── send back 2 of review 194: an Agent reads nothing in another Agent's home, and no key in its own ───────────
+
+def _a_home_with_its_keys(home: Path) -> dict[str, Path]:
+    return {
+        "a Google sign-in": home / "auth" / "google_oauth.json",
+        "a key file copied in a snapshot": home / "state-snapshots" / "20261125T010000Z" / "auth.json",
+        "a key file copied in a backup": home / "backups" / "b1" / ".env",
+        "a snapshot of the settings": home / "state-snapshots" / "20261125T010000Z" / "config.yaml",
+        "the programs' Git sign-in": home / "home" / ".git-credentials",
+        "the programs' SSH key": home / "home" / ".ssh" / "id_ed25519",
+        "a sign-in file of a program deep in a skill": home / "skills" / "deploy" / ".netrc",
+        "a copy of the settings in a backup folder": home / "my-backups" / "config.yaml",
+        "a 1Password token": home / ".op.env",
+        "a memory service's key": home / "honcho.json",
+        "another memory service's key": home / "mem0.json",
+        "the webhooks' secrets": home / "webhook_subscriptions.json",
+        "a key file deep in a skill": home / "skills" / "deploy" / ".env",
+        "a key file of any name ending .env": home / "skills" / "deploy" / "prod.env",
+    }
+
+
+def _a_home_with_its_work(home: Path) -> dict[str, Path]:
+    return {
+        "its conversations": home / "state.db",
+        "a conversation": home / "sessions" / "s1.json",
+        "a skill": home / "skills" / "baking" / "SKILL.md",
+        "a memory": home / "memories" / "MEMORY.md",
+        "its soul": home / "SOUL.md",
+        "its scratch": home / "cache" / "scratch" / "a.tmp",
+    }
+
+
+@pytest.mark.parametrize("tool", ["read_file", "search_files"])
+def test_an_agent_reads_nothing_in_another_agents_home(world, tool):
+    for owner_of, reader in ((world["gina"], world["frank"]), (world["root"], world["frank"]),
+                             (world["frank"], world["root"])):
+        for what, path in {**_a_home_with_its_keys(owner_of), **_a_home_with_its_work(owner_of)}.items():
+            args = {"path": str(path), "pattern": "k"} if tool == "search_files" else {"path": str(path)}
+            assert judged(world, tool, args, home=reader) is not None, (what, owner_of, reader)
+
+
+@pytest.mark.parametrize("tool", ["read_file", "search_files"])
+def test_an_agent_reads_no_key_or_sign_in_in_its_own_home_at_any_depth(world, tool):
+    for home in (world["frank"], world["root"]):
+        for what, path in _a_home_with_its_keys(home).items():
+            args = {"path": str(path), "pattern": "k"} if tool == "search_files" else {"path": str(path)}
+            assert judged(world, tool, args, home=home) is not None, (what, home)
+
+
+def test_an_agent_reads_its_own_work_and_the_boards_attachments(world):
+    frank, root = world["frank"], world["root"]
+    for what, path in _a_home_with_its_work(frank).items():
+        assert judged(world, "read_file", {"path": str(path)}, home=frank) is None, what
+    attachment = root / "kanban" / "attachments" / "t1" / "photo.png"
+    for home in (frank, root):
+        assert judged(world, "read_file", {"path": str(attachment)}, home=home) is None
+
+
+def test_a_command_reads_nothing_in_another_agents_home(world):
+    gina = world["gina"]
+    for text in (f'cat "{gina / "state.db"}"', f'type "{gina / "sessions" / "s1.json"}"',
+                 f'grep -r key "{gina / "skills"}"'):
+        assert command(world, text) is not None, text
+    assert command(world, f'cat "{world["frank"] / "skills" / "baking" / "SKILL.md"}"') is None
+
+
+def test_with_no_home_known_every_home_is_another_agents(world):
+    said = own.refusal("read_file", {"path": str(world["frank"] / "SOUL.md")}, data_folder=world["root"],
+                       base=str(world["cakes"]), home=None)
+    assert said is not None
 
 
 def test_a_tasks_scratch_folder_and_the_engines_cache_are_an_agents_to_write(world):
     root, frank = world["root"], world["frank"]
     scratch = root / "kanban" / "workspaces" / "t1"
     board = root / "kanban" / "boards" / "cakes" / "workspaces" / "t2"
-    for path in (scratch / "notes.md", board / "site" / "index.html", frank / "cache" / "scratch" / "a.tmp",
-                 root / "cache" / "images" / "x.png"):
+    # Send back 2 of review 194: `root / "cache" / "images" / "x.png"` went here, written by frank. The brief
+    # reverses both halves: only `cache/scratch/` is an Agent's, and only in its own home.
+    for path in (scratch / "notes.md", board / "site" / "index.html", frank / "cache" / "scratch" / "a.tmp"):
         assert judged(world, "write_file", {"path": str(path), "content": "x"}) is None, path
+    for path in (frank / "cache" / "platform-ca-bundle.pem", frank / "cache" / "models.json",
+                 root / "cache" / "scratch" / "a.tmp", world["gina"] / "cache" / "scratch" / "a.tmp"):
+        assert judged(world, "write_file", {"path": str(path), "content": "x"}) is not None, path
     assert command(world, "echo hi > notes.md && rm -rf build && tar xf site.tar", base=scratch) is None
     # Next to the scratch folders, the board's own files are not.
     assert judged(world, "write_file", {"path": str(root / "kanban" / "boards" / "cakes" / "board.json"),
@@ -416,6 +501,23 @@ def test_the_folders_that_hold_the_data_folder_cannot_be_removed_moved_or_search
     for text in (f'ls "{owner}"', "mkdir drafts && echo hi > drafts/a.txt", "tar xf photos.tar", "rm notes.txt"):
         assert command(world, text, base=owner) is None, text
     assert judged(world, "search_files", {"path": str(world["cakes"]), "pattern": "cake"}, base=owner) is None
+
+
+def test_ordinary_work_in_the_owners_home_goes_and_only_taking_the_folder_away_is_refused(world):
+    # Send back 2 of review 194: these were refused as changing a folder that holds D. What lands below it is judged
+    # by its own kind; only taking the folder itself away is refused.
+    owner = world["owner"]
+    for text in (f'cp a.txt "{owner}"', f'mv x "{owner}"', f'tar -C "{owner}" -xf a.tar', "find .",
+                 "find . -name notes.md", f'copy a.txt "{owner}"', f'robocopy photos "{owner}" a.jpg'):
+        assert command(world, text, base=owner) is None, text
+    for text in (f'mv "{owner}" elsewhere', "find . -delete", "find . -name x -exec rm {} ;",
+                 f'rsync -a --delete empty/ "{owner}"', f'Remove-Item "{owner}" -Recurse', f'attrib +h "{owner}"'):
+        assert command(world, text, base=owner) is not None, text
+
+
+def test_a_search_with_no_path_from_the_owners_home_is_told_to_name_a_folder(world):
+    said = judged(world, "search_files", {"pattern": "cake"}, base=world["owner"])
+    assert said == own.WALK_REFUSED and "Name a folder inside this one" in said
 
 
 def test_a_pattern_that_cannot_be_matched_in_time_is_not_checked_and_the_walk_stops(world, monkeypatch):

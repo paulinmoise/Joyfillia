@@ -428,13 +428,15 @@ _RECORDS_NOT_THE_ONE = (
 def _records_line(root: Path) -> str:
     """Whether the store can be read, as the guard's hooks open it (brief 183): a store the guard cannot read holds
     every Agent, so the report says so and what to do. Never makes a missing store."""
-    from . import in_time
+    from . import in_time, witness
     from .store import StoreMissing, StoreNotTheOne, _is_busy
 
     try:
         store = in_time.short_store(root / attach.ADDON_NAME)
     except StoreNotTheOne as error:
         return f"not the ones JoyBot kept: {error}. {_RECORDS_NOT_THE_ONE}"
+    except witness.Busy:
+        return "busy for a moment (another program is writing them)"
     except StoreMissing:
         return f"missing. {_RECORDS_HELD}"
     except sqlite3.OperationalError as error:
@@ -443,11 +445,18 @@ def _records_line(root: Path) -> str:
         return f"cannot be read. {_RECORDS_HELD}"
     try:
         store.read("SELECT count(*) FROM spend")
-        return "read"
     except Exception:
         return f"cannot be read. {_RECORDS_HELD}"
     finally:
         store.close()
+    try:
+        mended = witness.read(root / attach.ADDON_NAME)
+    except (OSError, ValueError):
+        mended = None
+    if mended is not None and mended.mended:
+        # Send back 2 of review 194: a witness a power cut damaged is mended from a whole store, and said here.
+        return f"read; the record that vouches for them was damaged and was mended from them ({mended.mended})"
+    return "read"
 
 
 def _engine_removal(text: str) -> str:

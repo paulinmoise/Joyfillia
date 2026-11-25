@@ -6,6 +6,7 @@ was gone. The witness (`witness.py`) says a store was made, and the guard and ev
 
 from __future__ import annotations
 
+import os
 import shutil
 import sqlite3
 from pathlib import Path
@@ -99,11 +100,159 @@ def test_another_store_put_in_its_place_holds(world, tmp_path):
     held_everywhere(world)
 
 
-def test_a_witness_that_cannot_be_read_holds(world):
+# Send back 2 of review 194: this test was "a witness that cannot be read holds". The brief reverses it: a witness a
+# power cut left empty or cut short, beside a whole store that carries its id, is mended from the store, and said.
+@pytest.mark.parametrize("damage", [b"", b"{not json", b'{"store": "x"}', b"[]"])
+def test_a_damaged_witness_beside_a_whole_store_is_mended_and_does_not_hold(world, damage):
+    store = store_part.BrainStore(store_folder(world))
+    books_part.Books(store).set_setting("x.y", "1")
+    store.close()
+    witness._file(store_folder(world)).write_bytes(damage)
+
+    assert not blocked(tool("read_file", {"path": "site/a.txt"}, call="m1"))
+    seen = witness.read(store_folder(world))
+    assert seen.mended and seen.count >= 1
+
+
+def test_a_mended_witness_still_says_so_after_the_next_write(root):
+    folder = root / "joybot"
+    store_part.BrainStore(folder).close()
+    witness._file(folder).write_bytes(b"")
+    store = store_part.BrainStore(folder)
+    books_part.Books(store).set_setting("x.y", "1")
+    store.close()
+
+    assert witness.read(folder).mended and witness.read(folder).count == 1
+
+
+def test_a_damaged_witness_beside_a_spent_budget_keeps_the_budget(world):
+    reached(world)
+    witness._file(store_folder(world)).write_bytes(b"")
+
+    answer = tool("read_file", {"path": "site/a.txt"}, call="m2")
+    assert blocked(answer) and not answer["message"].startswith(guard.STORE_NOT_THE_ONE)  # the Budget's words
+    assert witness.read(store_folder(world)).mended
+
+
+def test_a_damaged_witness_with_no_store_holds(world):
     store_part.BrainStore(store_folder(world)).close()
-    witness._file(store_folder(world)).write_text("{not json", encoding="utf-8")
+    for name in ("brain.db", "brain.db-wal", "brain.db-shm"):
+        (store_folder(world) / name).unlink(missing_ok=True)
+    witness._file(store_folder(world)).write_bytes(b"")
 
     held_everywhere(world)
+    with pytest.raises(store_part.StoreNotTheOne, match="cannot be read"):
+        store_part.BrainStore(store_folder(world))
+    assert not (store_folder(world) / "brain.db").exists()  # nothing made in its place
+
+
+def test_a_damaged_witness_beside_a_store_with_no_id_holds(root):
+    folder = root / "joybot"
+    store_part.BrainStore(folder).close()
+    db = sqlite3.connect(str(folder / "brain.db"))
+    with db:
+        db.execute("DELETE FROM settings WHERE key LIKE 'joyfillia.store.%'")
+    db.close()
+    witness._file(folder).write_bytes(b"{")
+
+    with pytest.raises(store_part.StoreNotTheOne):
+        store_part.BrainStore(folder)
+
+
+def test_the_witness_is_flushed_to_the_disk_before_it_replaces_the_old_one(root, monkeypatch):
+    folder = root / "joybot"
+    store_part.BrainStore(folder).close()
+    before = witness.read(folder)
+    order = []
+    monkeypatch.setattr(witness.os, "fsync", lambda handle: order.append("flushed"))
+
+    def cut(new, path):
+        order.append("replaced")
+        raise OSError("the power went at the replace")
+
+    monkeypatch.setattr(witness.system, "replace_durably", cut)
+    with pytest.raises(OSError):
+        witness.write(folder, witness.Seen(before.store, before.made, before.count + 5))
+
+    assert order == ["flushed", "replaced"]
+    assert witness.read(folder) == before  # the old witness, whole
+    assert [p.name for p in witness.folder().iterdir()] == [witness._file(folder).name]  # no half-written file left
+
+
+def test_a_witness_that_cannot_be_told_at_an_open_does_not_stop_the_open(root, monkeypatch):
+    folder = root / "joybot"
+    store = store_part.BrainStore(folder)
+    books_part.Books(store).record_spend(call_id="c1", agent="frank", kind="turn", model="m", provider="p",
+                                         tokens={}, cost_usd=0.1)
+    store.close()  # the store is ahead of its witness: the next open tells it
+
+    def kept(new, path):
+        raise PermissionError(13, "another program has it")
+
+    monkeypatch.setattr(witness.system, "replace_durably", kept)
+    monkeypatch.setattr(witness, "TRY_FOR_S", 0.05)
+    store_part.BrainStore(folder).close()  # goes; the store may be ahead of its witness
+
+    assert witness.read(folder).count == 0
+
+
+def test_the_system_replaces_a_witness_whole(tmp_path):
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    old.write_text("old", encoding="utf-8")
+    new.write_text("new", encoding="utf-8")
+
+    witness.system.replace_durably(str(new), old)
+
+    assert old.read_text(encoding="utf-8") == "new" and not new.exists()
+
+
+def test_a_witness_another_program_keeps_is_tried_again_for_a_moment(monkeypatch):
+    tries = []
+
+    def kept_twice():
+        tries.append(1)
+        if len(tries) < 3:
+            raise PermissionError(13, "another program has it")
+        return "read"
+
+    assert witness._again(kept_twice) == "read" and len(tries) == 3
+
+    def kept():
+        raise PermissionError(13, "kept")
+
+    monkeypatch.setattr(witness, "TRY_FOR_S", 0.1)
+    with pytest.raises(witness.Busy):
+        witness._again(kept)
+
+
+def test_a_busy_witness_holds_the_call_with_the_words_for_a_moment(world, monkeypatch):
+    def busy(folder):
+        raise witness.Busy("another program has it")
+
+    monkeypatch.setattr(witness, "read", busy)
+    answer = tool("read_file", {"path": "site/a.txt"}, call="b1")
+
+    assert blocked(answer) and answer["message"].startswith(guard.STORE_BUSY)
+
+
+def _link(link: Path, target: Path) -> None:
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))  # a junction needs no right an ordinary user lacks
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def test_a_link_put_in_place_of_the_joybot_folder_holds(world, tmp_path):
+    reached(world)
+    elsewhere = tmp_path / "elsewhere"
+    store_folder(world).rename(elsewhere)  # the same store, reached through a link: still cannot be told
+    _link(store_folder(world), elsewhere)
+
+    held_everywhere(world)
+    with pytest.raises(store_part.StoreNotTheOne, match="leads somewhere else"):
+        store_part.BrainStore(store_folder(world))
 
 
 def test_only_the_owners_press_starts_a_new_store_where_one_was_witnessed(world):
@@ -126,7 +275,10 @@ def test_the_words_say_the_records_are_not_the_ones_kept_and_that_restarting_doe
     answer = tool("read_file", {"path": "site/a.txt"}, call="w1")
 
     assert blocked(answer) and answer["message"].startswith(guard.STORE_NOT_THE_ONE)
-    assert "Restarting does not change this" in turn()["message"]
+    words = turn()["message"]
+    assert "Restarting does not change this" in words
+    # Send back 2: no press to start afresh exists yet; the words say what helps instead of offering one.
+    assert "only the Owner can" not in words and "report in Health" in words
 
 
 def test_an_empty_store_file_is_not_opened_as_a_new_store_by_the_guards_open(root):
@@ -165,15 +317,35 @@ def test_a_store_made_before_the_witness_is_taken_as_it_is(root):
     assert witness.read(folder) is not None
 
 
-def test_every_spend_and_setting_moves_the_witness_on(root):
+# Send back 2 of review 194: this test was "every spend and setting moves the witness on". The brief reverses it for
+# spending: a setting moves it at once, spending at most once a minute in each program, and every open catches up.
+def test_a_setting_moves_the_witness_at_once_and_spending_at_most_each_minute(root, monkeypatch):
     folder = root / "joybot"
     store = store_part.BrainStore(folder)
     books = books_part.Books(store)
     books.set_setting("budget.company", "1")
+    assert witness.read(folder).count == 1
+
     books.record_spend(call_id="c1", agent="frank", kind="turn", model="m", provider="p", tokens={}, cost_usd=0.1)
+    assert witness.read(folder).count == 1  # within the minute: the store is ahead, which it may be
+
+    monkeypatch.setattr(store_part, "WITNESS_EVERY_S", 0.0)  # a minute later
+    books.record_spend(call_id="c2", agent="frank", kind="turn", model="m", provider="p", tokens={}, cost_usd=0.1)
+    assert witness.read(folder).count == 3
     store.close()
 
-    assert witness.read(folder).count == 2
+
+def test_the_next_open_tells_the_witness_what_was_spent_in_the_minute(root):
+    folder = root / "joybot"
+    store = store_part.BrainStore(folder)
+    books_part.Books(store).record_spend(call_id="c1", agent="frank", kind="turn", model="m", provider="p",
+                                         tokens={}, cost_usd=0.1)
+    store.close()
+    assert witness.read(folder).count == 0
+
+    store_part.BrainStore(folder).close()
+
+    assert witness.read(folder).count == 1
 
 
 def test_the_witness_folder_is_refused_to_every_tool(world, tmp_path):

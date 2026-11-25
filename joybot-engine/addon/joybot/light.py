@@ -32,6 +32,7 @@ from typing import Any
 
 from . import in_time
 from .access import CHIEF_OF_STAFF
+from .store import BrainStore
 
 STALE_S = 15 * 60
 """A place not renewed by a model call for this long belongs to a turn that is no longer at work."""
@@ -122,8 +123,15 @@ def light_on(data_root: Path) -> bool:
 
 
 def _connect(folder: Path, seconds: float) -> sqlite3.Connection:
-    """The store, opened by light mode itself with its own short wait. The store's own table must be there."""
-    db = sqlite3.connect(str(folder / "brain.db"), timeout=seconds, isolation_level=None)
+    """The store, opened by light mode itself with its own short wait. The store's own table must be there.
+
+    It goes through the same door as every other opener first (send back 2 of review 194): `BrainStore` with
+    `create=False` never makes a store, refuses a folder that is a link, and asks the witness, so a store removed,
+    emptied or put back from an older copy raises here as it does for the guard. Then a connection of light mode's
+    own, which never makes a file (`mode=rw`)."""
+    BrainStore(Path(folder), create=False, attempts=1, wait_s=0.0, busy_ms=int(seconds * 1000), write_attempts=1).close()
+    db = sqlite3.connect(f"{(Path(folder) / 'brain.db').absolute().as_uri()}?mode=rw", uri=True, timeout=seconds,
+                         isolation_level=None)
     db.execute(f"PRAGMA busy_timeout = {int(seconds * 1000)}")
     return db
 

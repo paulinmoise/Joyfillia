@@ -912,6 +912,25 @@ def test_the_report_says_the_records_are_read(data):
     assert "JoyBot's records: read" in _report(data).text
 
 
+def test_the_report_says_when_the_record_that_vouches_for_the_records_was_mended(data):
+    # Send back 2 of review 194: a witness a power cut damaged is mended from a whole store, and Health says so.
+    part("store").BrainStore(data / "joybot").close()
+    part("witness")._file(data / "joybot").write_bytes(b"")
+
+    assert "JoyBot's records: read; the record that vouches for them was damaged and was mended" in _report(data).text
+
+
+def test_the_report_says_the_records_are_busy_when_their_witness_is_kept_by_another_program(data, monkeypatch):
+    part("store").BrainStore(data / "joybot").close()
+
+    def busy(folder):
+        raise part("witness").Busy("kept")
+
+    monkeypatch.setattr(part("witness"), "read", busy)
+
+    assert "JoyBot's records: busy for a moment" in _report(data).text
+
+
 def test_the_report_says_what_to_do_when_the_records_are_missing_and_does_not_make_them(data):
     for name in ("brain.db", "brain.db-wal", "brain.db-shm"):
         (data / "joybot" / name).unlink(missing_ok=True)

@@ -40,6 +40,7 @@ from . import plugin_door, plugin_shelf
 from . import session_copies
 from . import teams
 from . import versions as version_rules
+from . import witness
 from . import worker_wall
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
 from .mission_books import MissionBooks
@@ -71,9 +72,11 @@ STORE_UNREAD = (
 STORE_NOT_THE_ONE = (
     "JoyBot's records are not the ones it kept: they were emptied, removed or put back from an older copy, so the "
     "Budgets and the rules cannot be checked, and this did not run. Nothing was changed. Restarting does not change "
-    "this; only the Owner can start JoyBot's records afresh."
+    "this, and Joyfillia cannot yet start the records afresh: the Owner can send the report in Health to the one "
+    "who supports them."
 )
-"""Send back 1 of review 194: the witness says a store was made, and this one is not it (`witness.py`)."""
+"""Send backs 1 and 2 of review 194: the witness says a store was made, and this one is not it (`witness.py`). No
+press to start afresh exists yet, so the words do not offer one."""
 TOOL_TAIL = " Do not try another way: tell the Owner."
 UNREAD_OPERATION = "open the books"
 BUSY_BECOMES_UNREAD_S = 60.0
@@ -108,7 +111,9 @@ def _monotonic() -> float:
 def _busy(error: BaseException | None) -> bool:
     if isinstance(error, _Unread):
         return error.busy
-    return isinstance(error, _Late) or (isinstance(error, sqlite3.OperationalError) and _is_busy(error))
+    if isinstance(error, (_Late, witness.Busy)):  # the witness kept open by another program for a moment is busy
+        return True
+    return isinstance(error, sqlite3.OperationalError) and _is_busy(error)
 
 
 def _unread() -> _Unread:

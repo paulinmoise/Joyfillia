@@ -335,7 +335,7 @@ class Books:
                 values,
             ).rowcount > 0
 
-        return self._store.counted(work)  # the witness counts what was spent (send back 1 of review 194)
+        return self._store.counted(work, tell_at_once=False)  # counted; the witness told at most each minute (review 194)
 
     def spent(self, *, since: str, sessions: Sequence[str] | None = None) -> Spent:
         """What was spent since `since` (UTC). A call with no known price is counted apart, never
