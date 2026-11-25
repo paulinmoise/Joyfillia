@@ -19,7 +19,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Query
 
-from ..apps import MAIL, App, Apps, EngineTool, Refused, held_off, reads, spends
+from ..apps import MAIL, entry_kind as apps_entry, App, Apps, EngineTool, Refused, address_problem, held_off, reads, spends
 from ..plugin_door import visible
 
 _ADDED = {"kind", "name", "address", "agents"}
@@ -28,6 +28,19 @@ _SAVED = {"name", "level", "ask_changes", "agents", "actions"}
 
 NOT_REACHED = "Joyfillia could not reach this app just now. Check that this Agent is signed in, then try again."
 NOT_ALLOWED = "This Agent may not use this app. Tick it under Who may use it first."
+ANOTHER_ADDRESS = ("This Agent's settings hold another address for this app than the one Joyfillia added, so nothing "
+                   "was connected. Remove the app and add it again.")
+NO_ADDRESS = "This app runs inside Joyfillia and has nothing to connect to."
+NOT_WRITTEN = "Joyfillia could not write this app into the Agent's settings. Nothing of it was left there."
+ALREADY_THERE = "This Agent's settings already hold another connection under this app's name, so nothing was changed."
+
+
+class NotTheAddress(Exception):
+    """The Agent's settings hold another address for the app than the one the add-on stored."""
+
+
+class AlreadyThere(Exception):
+    """The Agent's settings hold another connection under the app's entry name."""
 _MOST_OFFERED = 1000
 _MOST_DESCRIBED = 300
 
@@ -94,10 +107,11 @@ def _signed_in(entry: str, agent: str) -> bool | None:
         return None
 
 
-def _offered(entry: str, agent: str) -> list[tuple[str, str, bool | None]]:
+def _offered(entry: str, agent: str, address: str) -> list[tuple[str, str, bool | None]]:
     """The tools the app offers now, read by connecting once with this Agent's settings and sign-in, the way the
     engine's own test of a server does (`hermes_cli/mcp_config.py`, `_probe_single_server`), keeping each tool's
-    read-only mark, which that test drops. Raises when it cannot connect."""
+    read-only mark, which that test drops. It connects only to `address`, the one the add-on stored and checked:
+    when the Agent's settings hold another, `NotTheAddress` and nothing connects. Raises when it cannot connect."""
     import asyncio
 
     from hermes_cli.mcp_config import _get_mcp_servers, _resolve_mcp_server_config
@@ -111,6 +125,8 @@ def _offered(entry: str, agent: str) -> list[tuple[str, str, bool | None]]:
         config = dict(_get_mcp_servers().get(entry) or {})
         if not config or validate_mcp_server_entry(entry, config):
             raise LookupError("no such connector in this Agent's settings")
+        if config.get("url") != address:
+            raise NotTheAddress()
         config = _resolve_mcp_server_config(config)
         found: list[tuple[str, str, bool | None]] = []
 
@@ -131,10 +147,76 @@ def _offered(entry: str, agent: str) -> list[tuple[str, str, bool | None]]:
         return found
 
 
+def _connector(address: str, signs_in: bool) -> dict:
+    """The whole entry of an app in an Agent's settings: its checked address, how it signs in, and `trust:
+    untrusted`, so the engine's own gate asks too. Written in one save, never in two."""
+    return {"url": address, "auth": "oauth" if signs_in else "none", "trust": "untrusted"}
+
+
+def _write_connector(entry: str, agent: str, address: str, signs_in: bool) -> None:
+    """Writes the app's entry into one Agent's settings with the engine's own save, under the engine's own lock.
+    The same entry already there is left as it is; another entry under that name is never overwritten
+    (`AlreadyThere`). When the save fails, whatever it wrote is taken back before the failure goes on."""
+    from hermes_cli.mcp_config import _get_mcp_servers, _remove_mcp_server, _save_mcp_server
+    from hermes_cli.web_routers._common import config_write_scope
+    from tui_gateway.mcp_rpc_helpers import server_configs_with_sources
+
+    wanted = _connector(address, signs_in)
+    with config_write_scope(agent):
+        servers, plugins = server_configs_with_sources(_get_mcp_servers())
+        if plugins.get(entry) or (entry in servers and dict(servers[entry]) != wanted):
+            raise AlreadyThere()
+        if entry in servers:
+            return
+        try:
+            if not _save_mcp_server(entry, wanted):
+                raise RuntimeError("the engine refused the entry")
+        except BaseException:
+            _remove_mcp_server(entry)
+            raise
+
+
+def _remove_connector(entry: str, agent: str) -> None:
+    """Takes the app's entry out of one Agent's settings. One already gone is fine."""
+    from hermes_cli.mcp_config import _remove_mcp_server
+    from hermes_cli.web_routers._common import config_write_scope
+
+    with config_write_scope(agent):
+        _remove_mcp_server(entry)
+
+
+def _signs_in(entry: str, agents: list[str]) -> bool | None:
+    """How the app's entry signs in where it is already written for one of these Agents: True in the browser,
+    False not at all; None when it is written nowhere yet (or cannot be read)."""
+    try:
+        from hermes_cli.mcp_config import _get_mcp_servers
+        from hermes_cli.web_server_profiles import _config_profile_scope
+
+        for agent in agents:
+            with _config_profile_scope(agent):
+                config = _get_mcp_servers().get(entry)
+            if isinstance(config, dict):
+                return config.get("auth") == "oauth"
+    except Exception:
+        return None
+    return None
+
+
 def _drawn(text: object, most: int) -> str:
     """Outside text as the page may draw it: on one line, cut, every hidden character written by its code."""
     plain = " ".join(str(text or "").split())
     return visible(plain if len(plain) <= most else plain[: most - 1] + "…")
+
+
+def _reachable(app: App) -> str:
+    """The app's stored address, when it may be reached now: resolved again, as the guard does before every call
+    (`apps.address_problem`). Refused in `apps.py`'s words; Mail has no address."""
+    if app.address is None:
+        raise Refused(NO_ADDRESS)
+    problem = address_problem(app.address)
+    if problem is not None:
+        raise Refused(f"Joyfillia cannot reach this app now: {problem}.")
+    return app.address
 
 
 def _only(payload: object, allowed: set[str]) -> dict:
@@ -237,8 +319,11 @@ def make_router(
                 raise LookupError("There is no such app.")
             if not isinstance(agent, str) or agent not in app.agents:
                 raise Refused(NOT_ALLOWED)
+            address = _reachable(app)
         try:
-            found = _offered(entry, agent)
+            found = _offered(entry, agent, address)
+        except NotTheAddress:
+            raise HTTPException(status_code=409, detail=ANOTHER_ADDRESS) from None
         except Exception:
             raise HTTPException(status_code=502, detail=NOT_REACHED) from None
         tools = []
@@ -250,6 +335,47 @@ def make_router(
                           "read_only": read_only, "reads": reads(EngineTool("", None, name, read_only)),
                           "spends": _spends(name, read_only)})
         return {"tools": tools}
+
+    @router.post("/apps/{entry}/connectors")
+    def connect(entry: str, payload: dict = Body(...)) -> dict:
+        """Writes the app into one allowed Agent's settings, whole, in one save (`_write_connector`): its stored
+        address, checked again now, never an address the request names. `signs_in` is how a new app signs in; left
+        out, the app signs in as it does where it is already written (in the browser when written nowhere)."""
+        given = _only(payload, {"agent", "signs_in"})
+        agent, signs_in = given.get("agent"), given.get("signs_in")
+        if signs_in is not None and not isinstance(signs_in, bool):
+            raise HTTPException(status_code=422, detail="Whether an app signs in is yes or no.")
+        with store() as opened, refusals():
+            app = book(opened).get(entry)
+            if app is None:
+                raise LookupError("There is no such app.")
+            if not isinstance(agent, str) or agent not in app.agents:
+                raise Refused(NOT_ALLOWED)
+            address = _reachable(app)
+        if signs_in is None:
+            found = _signs_in(entry, [one for one in app.agents if one != agent])
+            signs_in = True if found is None else found
+        try:
+            _write_connector(entry, agent, address, signs_in)
+        except AlreadyThere:
+            raise HTTPException(status_code=409, detail=ALREADY_THERE) from None
+        except Exception:
+            raise HTTPException(status_code=502, detail=NOT_WRITTEN) from None
+        return {"written": agent}
+
+    @router.post("/apps/{entry}/connectors/remove")
+    def disconnect(entry: str, payload: dict = Body(...)) -> dict:
+        """Takes the app out of one Agent's settings. It only narrows: any Agent, the app there or not."""
+        agent = _only(payload, {"agent"}).get("agent")
+        if not isinstance(agent, str) or not agent or len(agent) > 64 or not agent.isprintable():
+            raise HTTPException(status_code=422, detail="Name the Agent.")
+        if apps_entry(entry) is None:
+            raise HTTPException(status_code=404, detail="There is no such app.")
+        try:
+            _remove_connector(entry, agent)
+        except Exception:
+            raise HTTPException(status_code=502, detail=NOT_WRITTEN) from None
+        return {"removed": agent}
 
     @router.get("/apps/{entry}/calls")
     def calls(entry: str, most: int = Query(50, ge=1, le=500)) -> dict:

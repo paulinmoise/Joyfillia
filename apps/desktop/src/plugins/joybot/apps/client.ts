@@ -1,8 +1,9 @@
 // Connected apps (stage 5, phase 10b): the one place in the plugin that calls the apps doors
-// (joybot-engine/addon/joybot/dashboard/apps_api.py) and the engine's own routes for a connector
-// (`/api/mcp/servers`, `/api/config`, `/api/mcp/servers/{name}/auth`). The rules are `apps.py`'s: which entry
-// name an app gets, whether its address is taken, what an action does. This module carries the Owner's press to
-// the doors, writes the connector into each allowed Agent's settings, and refuses an answer it cannot read.
+// (joybot-engine/addon/joybot/dashboard/apps_api.py) and the engine's own sign-in routes
+// (`/api/mcp/servers/{name}/auth`, `/api/mcp/oauth/flows/{id}`). The rules are `apps.py`'s: which entry name an
+// app gets, whether its address is taken, what an action does. Writing an app into an Agent's settings is the
+// add-on's too (one save, `trust: untrusted` with it; review 207): this module carries the Owner's press to the
+// doors, in order, takes back what a failed press wrote, and refuses an answer it cannot read.
 // No token, header or key passes through here; an engine failure is never repeated in its own words.
 import { call } from '../brain/api'
 import type { EngineApi } from '../settings/keys'
@@ -203,8 +204,9 @@ function toApp(wire: unknown): ConnectedApp {
   }
 }
 
-/** The host of an address the engine gave for a sign-in, only when it is https; null otherwise. */
-export function httpsHost(address: unknown): null | string {
+/** An address the engine gave for a sign-in, parsed: only https, with no name or password in it. What is opened is
+ *  this parsed address, the one whose host is shown, never the raw string. Null for anything else. */
+export function httpsAddress(address: unknown): null | { href: string; host: string } {
   if (!isText(address)) {
     return null
   }
@@ -212,33 +214,24 @@ export function httpsHost(address: unknown): null | string {
   try {
     const parsed = new URL(address)
 
-    return parsed.protocol === 'https:' && parsed.hostname && !parsed.username && !parsed.password ? parsed.host : null
+    return parsed.protocol === 'https:' && parsed.hostname && !parsed.username && !parsed.password ? { href: parsed.href, host: parsed.host } : null
   } catch {
     return null
   }
 }
 
-/** The connector as the engine keeps it in one Agent's settings: added by the engine's own route, then marked
- *  `trust: untrusted` so the engine's own gate asks too. Until the Owner saves its list, `apps.py` refuses
- *  every action of a new app, so the moment between the two writes lets nothing through. */
-async function writeConnector(app: ConnectedApp, agent: string, signsIn: boolean): Promise<void> {
-  if (!app.address) {
-    throw new AppsError(null, 'this app has no address to connect to')
-  }
+/** The host of an https address; null otherwise. */
+export const httpsHost = (address: unknown): null | string => httpsAddress(address)?.host ?? null
 
-  await inEngine({ path: '/api/mcp/servers', method: 'POST', body: { name: app.entry, url: app.address, auth: signsIn ? 'oauth' : 'none' }, profile: agent })
-  await inEngine({ path: '/api/config', method: 'PUT', body: { config: { mcp_servers: { [app.entry]: { trust: 'untrusted' } } } }, profile: agent })
+/** The add-on writes the app into one Agent's settings, whole, in one save, `trust: untrusted` with it
+ *  (`apps_api.py`, `connect`); it takes back what it wrote when that fails. The address is the add-on's own. */
+async function writeConnector(entry: string, agent: string, signsIn?: boolean): Promise<void> {
+  await door(`/apps/${encodeURIComponent(entry)}/connectors`, { method: 'POST', body: signsIn === undefined ? { agent } : { agent, signs_in: signsIn } })
 }
 
-/** Takes the connector out of one Agent's settings. One already gone is fine. */
+/** The add-on takes the app out of one Agent's settings. One already gone is fine. */
 async function removeConnector(entry: string, agent: string): Promise<void> {
-  try {
-    await engine()({ path: `/api/mcp/servers/${encodeURIComponent(entry)}`, method: 'DELETE', profile: agent, priority: 'foreground' })
-  } catch (error) {
-    if (!(error instanceof Error && /(?:^|\s)404: /.test(error.message))) {
-      throw new AppsError(null, "the engine did not take the change")
-    }
-  }
+  await door(`/apps/${encodeURIComponent(entry)}/connectors/remove`, { method: 'POST', body: { agent } })
 }
 
 /** Whether an app connects through a connector in each Agent's settings. Mail runs inside Joyfillia (brief 186). */
@@ -291,7 +284,7 @@ export const appsApi = {
     try {
       for (const agent of app.agents) {
         written.push(agent)
-        await writeConnector(app, agent, added.signsIn)
+        await writeConnector(app.entry, agent, added.signsIn)
       }
     } catch (error) {
       await Promise.allSettled(written.map(agent => removeConnector(app.entry, agent)))
@@ -302,12 +295,11 @@ export const appsApi = {
     return app
   },
 
-  /** The Owner's save of the dialog. The rules change first (a narrowing holds at once), then each Agent newly
-   *  allowed gets the connector and each one taken off loses it. */
+  /** The Owner's save of the dialog. The rules change first (a narrowing holds at once), then each Agent taken off
+   *  loses the connector and each one newly allowed gets it (the add-on reads how it signs in). When a write fails,
+   *  the connectors written by this save are taken back, those Agents are taken off the list again, and it throws. */
   async save(app: ConnectedApp, saved: Saved): Promise<ConnectedApp> {
     const body: Record<string, unknown> = {}
-    // A new Agent's connector signs in as the others' do: in the browser, unless the door says none of them can.
-    const signsIn = app.agents.length === 0 || Object.values(app.signedIn).some(one => one !== null)
 
     if (saved.name !== undefined) {
       body.name = saved.name.trim()
@@ -336,8 +328,20 @@ export const appsApi = {
         await removeConnector(app.entry, agent)
       }
 
-      for (const agent of after.agents.filter(one => !app.agents.includes(one))) {
-        await writeConnector(after, agent, signsIn)
+      const added = after.agents.filter(one => !app.agents.includes(one))
+      const written: string[] = []
+
+      try {
+        for (const agent of added) {
+          written.push(agent)
+          await writeConnector(after.entry, agent)
+        }
+      } catch (error) {
+        await Promise.allSettled(written.map(agent => removeConnector(after.entry, agent)))
+        const kept = after.agents.filter(one => !added.includes(one))
+
+        await door('/apps/' + encodeURIComponent(after.entry), { method: 'PUT', body: { agents: kept } }).catch(() => undefined)
+        throw error
       }
     }
 
@@ -404,9 +408,9 @@ export const appsApi = {
    *  its host to show first; anything else is refused and the flow cancelled. */
   async signIn(entry: string, agent: string): Promise<SignIn> {
     const flow = record(await inEngine<unknown>({ path: `/api/mcp/servers/${encodeURIComponent(entry)}/auth`, method: 'POST', profile: agent }))
-    const host = httpsHost(flow.authorization_url)
+    const parsed = httpsAddress(flow.authorization_url)
 
-    if (!isText(flow.flow_id) || !flow.flow_id || flow.status !== 'authorization_required' || !host) {
+    if (!isText(flow.flow_id) || !flow.flow_id || flow.status !== 'authorization_required' || !parsed) {
       if (isText(flow.flow_id) && flow.flow_id) {
         await appsApi.cancelSignIn(flow.flow_id)
       }
@@ -414,7 +418,7 @@ export const appsApi = {
       throw new AppsError(null, 'the sign-in could not start')
     }
 
-    return { flowId: flow.flow_id, url: flow.authorization_url as string, host }
+    return { flowId: flow.flow_id, url: parsed.href, host: parsed.host }
   },
 
   async signInState(flowId: string): Promise<SignInState> {

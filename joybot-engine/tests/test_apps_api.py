@@ -23,6 +23,7 @@ DOORS = [
     ("GET", "/apps"), ("POST", "/apps"), ("PUT", "/apps/{entry}"), ("DELETE", "/apps/{entry}"),
     ("PUT", "/apps/{entry}/paused"), ("GET", "/apps/{entry}/calls"),
     ("GET", "/apps/catalog"), ("POST", "/apps/{entry}/offered"),
+    ("POST", "/apps/{entry}/connectors"), ("POST", "/apps/{entry}/connectors/remove"),
 ]
 
 
@@ -164,7 +165,7 @@ windows_only = pytest.mark.skipif(os.name != "nt", reason="the level of a caller
 
 
 @windows_only
-@pytest.mark.parametrize("method, path", DOORS, ids=["list", "add", "save", "remove", "pause", "calls", "catalog", "offered"])
+@pytest.mark.parametrize("method, path", DOORS, ids=["list", "add", "save", "remove", "pause", "calls", "catalog", "offered", "connect", "disconnect"])
 def test_a_caller_below_medium_gets_403_from_each_apps_door(root, monkeypatch, method, path):
     monkeypatch.setenv("HERMES_HOME", str(root))
     loaded = load_api()
@@ -234,7 +235,7 @@ def test_the_list_names_the_saved_actions_that_spend_and_draws_each_by_code(clie
 def offered_tools(monkeypatch, found):
     asked = []
 
-    def probe(entry, agent):
+    def probe(entry, agent, address):
         asked.append((entry, agent))
         if isinstance(found, Exception):
             raise found
@@ -287,6 +288,7 @@ def test_a_page_elsewhere_cannot_reach_a_door_that_changes_or_connects(client, m
     headers = {"content-type": content_type}
     body = '{"agent": "mutoni", "level": "everything", "kind": "address", "name": "x", "address": "https://n.example/"}'
     assert client.post(f"/apps/{entry}/offered", content=body, headers=headers).status_code == 422
+    assert client.post(f"/apps/{entry}/connectors", content=body, headers=headers).status_code == 422
     assert client.put(f"/apps/{entry}", content='{"level": "everything"}', headers=headers).status_code == 422
     assert client.post("/apps", content=body, headers=headers).status_code == 422
     assert asked == [] and client.get("/apps").json()["apps"][0]["level"] == "read"
@@ -341,7 +343,7 @@ def test_the_engine_names_the_probe_uses_are_there():
 def test_offered_refuses_a_connector_missing_from_the_agents_settings(root, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(root))
     with pytest.raises(LookupError):
-        apps_api._offered("joybot_address_1", "default")
+        apps_api._offered("joybot_address_1", "default", "https://notes.example/mcp")
 
 
 def test_what_an_app_offers_says_which_actions_are_on_now_by_apps_py(client, monkeypatch):
@@ -360,3 +362,97 @@ def test_what_an_app_offers_says_which_actions_are_on_now_by_apps_py(client, mon
         "create_page": False,  # switched off by the Owner
         "delete_page": False,  # new since the save
     }
+
+
+# ── review 207 (send back 1) ─────────────────────────────────────────────────
+
+def test_offered_checks_the_address_again_and_connects_nowhere_private(client, monkeypatch):
+    """The guard resolves the host again before every call; so does reading what an app offers, which connects
+    out with the Agent's sign-in. A name that now resolves to a private address is refused, and nothing connects."""
+    entry = add(client, agents=["mutoni"]).json()["app"]["entry"]
+    asked = offered_tools(monkeypatch, [])
+    monkeypatch.setattr(api._part("apps"), "_resolve", lambda host, port: ["10.0.0.5"])
+    answer = client.post(f"/apps/{entry}/offered", json={"agent": "mutoni"})
+    assert answer.status_code == 422 and "private network" in answer.json()["detail"]
+    assert asked == []
+
+
+def test_offered_says_so_and_connects_nowhere_when_the_agents_settings_hold_another_address(client, monkeypatch):
+    entry = add(client, agents=["mutoni"]).json()["app"]["entry"]
+
+    def elsewhere(entry, agent, address):
+        raise apps_api.NotTheAddress()
+
+    monkeypatch.setattr(apps_api, "_offered", elsewhere)
+    answer = client.post(f"/apps/{entry}/offered", json={"agent": "mutoni"})
+    assert answer.status_code == 409 and answer.json()["detail"] == apps_api.ANOTHER_ADDRESS
+
+
+def settings(root):
+    """The connectors in the first Agent's settings, read by the engine's own reader."""
+    from hermes_cli.mcp_config import _get_mcp_servers
+
+    return {name: dict(config) for name, config in _get_mcp_servers().items()} if (root / "config.yaml").exists() else {}
+
+
+def test_offered_connects_only_to_the_address_joyfillia_added(root, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "config.yaml").write_text("mcp_servers:\n  joybot_address_1:\n    url: https://other.example/mcp\n")
+    with pytest.raises(apps_api.NotTheAddress):
+        apps_api._offered("joybot_address_1", "default", "https://notes.example/mcp")
+
+
+def test_the_connector_is_written_whole_in_one_save_marked_untrusted(client, root):
+    entry = add(client, agents=["default"]).json()["app"]["entry"]
+    answer = client.post(f"/apps/{entry}/connectors", json={"agent": "default", "signs_in": True})
+    assert answer.status_code == 200
+    assert settings(root)[entry] == {"url": "https://notes.example/mcp", "auth": "oauth", "trust": "untrusted"}
+    assert client.post(f"/apps/{entry}/connectors/remove", json={"agent": "default"}).status_code == 200
+    assert entry not in settings(root)
+    assert client.post(f"/apps/{entry}/connectors/remove", json={"agent": "default"}).status_code == 200  # gone is fine
+
+
+def test_a_connector_is_written_only_for_an_allowed_agent_at_a_public_address(client, root, monkeypatch):
+    entry = add(client, agents=["default"]).json()["app"]["entry"]
+    other = add(client, agents=["mutoni"]).json()["app"]["entry"]
+    assert client.post(f"/apps/{other}/connectors", json={"agent": "default"}).status_code == 422
+    monkeypatch.setattr(api._part("apps"), "_resolve", lambda host, port: ["127.0.0.1"])
+    assert client.post(f"/apps/{entry}/connectors", json={"agent": "default"}).status_code == 422
+    mail = client.post("/apps", json={"kind": "mail", "name": "Work", "agents": ["default"]}).json()["app"]["entry"]
+    assert client.post(f"/apps/{mail}/connectors", json={"agent": "default"}).status_code == 422
+    assert settings(root) == {}
+
+
+def test_a_write_that_fails_is_taken_back_and_said_in_fixed_words(client, root, monkeypatch):
+    entry = add(client, agents=["default"]).json()["app"]["entry"]
+    mcp_config = __import__("hermes_cli.mcp_config", fromlist=["_save_mcp_server"])
+    real = mcp_config._save_mcp_server
+
+    def half(name, config):
+        real(name, config)
+        raise OSError("disk full at made-up-path-88")
+
+    monkeypatch.setattr(mcp_config, "_save_mcp_server", half)
+    answer = client.post(f"/apps/{entry}/connectors", json={"agent": "default", "signs_in": False})
+    assert answer.status_code == 502 and "made-up-path-88" not in answer.text
+    assert entry not in settings(root)
+
+
+def test_a_connector_of_the_same_name_already_there_is_never_overwritten(client, root):
+    entry = add(client, agents=["default"]).json()["app"]["entry"]
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "config.yaml").write_text(f"mcp_servers:\n  {entry}:\n    url: https://other.example/mcp\n")
+    answer = client.post(f"/apps/{entry}/connectors", json={"agent": "default"})
+    assert answer.status_code == 409
+    assert settings(root)[entry] == {"url": "https://other.example/mcp"}
+
+
+def test_a_new_agents_connector_signs_in_as_the_others_do(client, root, monkeypatch):
+    """Whether a connector signs in is read from what is written for the app, never guessed on the screen."""
+    entry = add(client, agents=["default"]).json()["app"]["entry"]
+    client.post(f"/apps/{entry}/connectors", json={"agent": "default", "signs_in": False})
+    client.post(f"/apps/{entry}/connectors/remove", json={"agent": "default"})
+    assert apps_api._signs_in(entry, ["default"]) is None  # nothing written anywhere: the door's own default
+    client.post(f"/apps/{entry}/connectors", json={"agent": "default", "signs_in": False})
+    assert apps_api._signs_in(entry, ["default"]) is False

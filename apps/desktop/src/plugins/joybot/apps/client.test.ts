@@ -65,42 +65,42 @@ describe('appsApi.list', () => {
   })
 })
 
+/** The add-on's doors as each call reached them: path, method, body. */
+const doorCalls = () => call.mock.calls.map(([path, opts]) => [path, opts?.method ?? 'GET', opts?.body])
+
+/** Answers each door: the app for the apps doors, a refusal for the connector of one Agent. */
+function doors(app: unknown, failFor: null | string = null) {
+  call.mockImplementation(async (path: string, opts?: { method: string; body?: { agent?: string } }) => {
+    if (path.endsWith('/connectors') && opts?.body?.agent === failFor) {
+      throw refused(502, "Joyfillia could not write this app into the Agent's settings. Nothing of it was left there.")
+    }
+
+    return path.includes('/connectors') ? { ok: true } : opts?.method === 'DELETE' ? { removed: 'x' } : { app }
+  })
+}
+
 describe('appsApi.add', () => {
-  it('adds through the apps door, then writes the connector into each allowed Agent, marked untrusted', async () => {
-    call.mockResolvedValue({ app: { ...WIRE, agents: ['teta', 'mutoni'], actions: [], spends: [], shown: {} } })
+  it('adds through the apps door, then has the add-on write the connector for each allowed Agent', async () => {
+    doors({ ...WIRE, agents: ['teta', 'mutoni'], actions: [], spends: [], shown: {} })
     await appsApi.add({ name: ' Notes ', address: 'https://notes.example/mcp', agents: ['teta', 'mutoni'], signsIn: true })
 
-    expect(call).toHaveBeenCalledWith('/apps', {
-      method: 'POST',
-      body: { kind: 'address', name: 'Notes', address: 'https://notes.example/mcp', agents: ['teta', 'mutoni'] }
-    })
-    expect(engineCalls()).toEqual([
-      ['/api/mcp/servers', 'POST', 'teta'],
-      ['/api/config', 'PUT', 'teta'],
-      ['/api/mcp/servers', 'POST', 'mutoni'],
-      ['/api/config', 'PUT', 'mutoni']
+    expect(doorCalls()).toEqual([
+      ['/apps', 'POST', { kind: 'address', name: 'Notes', address: 'https://notes.example/mcp', agents: ['teta', 'mutoni'] }],
+      ['/apps/joybot_address_3/connectors', 'POST', { agent: 'teta', signs_in: true }],
+      ['/apps/joybot_address_3/connectors', 'POST', { agent: 'mutoni', signs_in: true }]
     ])
-    expect(engine.mock.calls[0][0].body).toEqual({ name: 'joybot_address_3', url: 'https://notes.example/mcp', auth: 'oauth' })
-    expect(engine.mock.calls[1][0].body).toEqual({ config: { mcp_servers: { joybot_address_3: { trust: 'untrusted' } } } })
+    expect(engine).not.toHaveBeenCalled()
   })
 
   it('takes back what it wrote and removes the app when one Agent’s write fails', async () => {
-    call.mockResolvedValueOnce({ app: { ...WIRE, agents: ['teta', 'mutoni'] } }).mockResolvedValue({ removed: 'joybot_address_3' })
-    engine.mockImplementation(async (request: { path: string; profile: string; method?: string }) => {
-      if (request.profile === 'mutoni' && request.path === '/api/config') {
-        throw new Error('PUT /api/config: 500: {"detail":"secret-ish engine words"}')
-      }
+    doors({ ...WIRE, agents: ['teta', 'mutoni'] }, 'mutoni')
 
-      return { ok: true }
+    await expect(appsApi.add({ name: 'Notes', address: 'https://notes.example/mcp', agents: ['teta', 'mutoni'], signsIn: false })).rejects.toMatchObject({
+      refusal: "Joyfillia could not write this app into the Agent's settings. Nothing of it was left there."
     })
-
-    const failed = appsApi.add({ name: 'Notes', address: 'https://notes.example/mcp', agents: ['teta', 'mutoni'], signsIn: false })
-
-    await expect(failed).rejects.toThrow(AppsError)
-    await expect(failed).rejects.not.toThrow(/secret-ish/)
-    expect(engineCalls()).toContainEqual(['/api/mcp/servers/joybot_address_3', 'DELETE', 'teta'])
-    expect(engineCalls()).toContainEqual(['/api/mcp/servers/joybot_address_3', 'DELETE', 'mutoni'])
-    expect(call).toHaveBeenLastCalledWith('/apps/joybot_address_3', { method: 'DELETE' })
+    expect(doorCalls()).toContainEqual(['/apps/joybot_address_3/connectors/remove', 'POST', { agent: 'teta' }])
+    expect(doorCalls()).toContainEqual(['/apps/joybot_address_3/connectors/remove', 'POST', { agent: 'mutoni' }])
+    expect(doorCalls().at(-1)).toEqual(['/apps/joybot_address_3', 'DELETE', undefined])
   })
 
   it('shows the door’s refusal of an address in the door’s own words, and writes nothing', async () => {
@@ -109,7 +109,7 @@ describe('appsApi.add', () => {
     call.mockRejectedValue(refused(422, words))
 
     await expect(appsApi.add({ name: 'x', address: 'http://x.example/', agents: ['teta'], signsIn: false })).rejects.toMatchObject({ refusal: words })
-    expect(engine).not.toHaveBeenCalled()
+    expect(call).toHaveBeenCalledTimes(1)
   })
 
   it('does not repeat a refusal that holds a sign it cannot show', async () => {
@@ -133,43 +133,56 @@ describe('appsApi.save', () => {
     savedAt: ''
   }
 
-  it('changes the rules first, then removes the connector from an Agent taken off and writes it for one added', async () => {
-    call.mockResolvedValue({ app: { ...WIRE, agents: ['teta', 'mutoni'] } })
+  it('changes the rules first, then the connector goes for an Agent taken off and comes for one added', async () => {
+    doors({ ...WIRE, agents: ['teta', 'mutoni'] })
     await appsApi.save(before, { agents: ['teta', 'mutoni'], level: 'write', actions: [{ tool: 'list_pages', readOnly: true, on: true, asks: true }] })
 
-    expect(call).toHaveBeenCalledWith('/apps/joybot_address_3', {
-      method: 'PUT',
-      body: { level: 'write', agents: ['teta', 'mutoni'], actions: [{ tool: 'list_pages', read_only: true, on: true, asks: true }] }
-    })
-    expect(engineCalls()).toEqual([
-      ['/api/mcp/servers/joybot_address_3', 'DELETE', 'stella'],
-      ['/api/mcp/servers', 'POST', 'mutoni'],
-      ['/api/config', 'PUT', 'mutoni']
+    expect(doorCalls()).toEqual([
+      [
+        '/apps/joybot_address_3',
+        'PUT',
+        { level: 'write', agents: ['teta', 'mutoni'], actions: [{ tool: 'list_pages', read_only: true, on: true, asks: true }] }
+      ],
+      ['/apps/joybot_address_3/connectors/remove', 'POST', { agent: 'stella' }],
+      // How it signs in is the add-on's to read from what is written: the screen does not guess.
+      ['/apps/joybot_address_3/connectors', 'POST', { agent: 'mutoni' }]
     ])
-    expect(engine.mock.calls[1][0].body).toMatchObject({ auth: 'oauth' })
+  })
+
+  it('takes an Agent whose connector could not be written back off the list, and says so', async () => {
+    doors({ ...WIRE, agents: ['teta', 'stella', 'mutoni', 'ganza'] }, 'ganza')
+
+    await expect(appsApi.save(before, { agents: ['teta', 'stella', 'mutoni', 'ganza'] })).rejects.toMatchObject({
+      refusal: "Joyfillia could not write this app into the Agent's settings. Nothing of it was left there."
+    })
+    expect(doorCalls()).toContainEqual(['/apps/joybot_address_3/connectors/remove', 'POST', { agent: 'mutoni' }])
+    expect(doorCalls()).toContainEqual(['/apps/joybot_address_3/connectors/remove', 'POST', { agent: 'ganza' }])
+    expect(doorCalls().at(-1)).toEqual(['/apps/joybot_address_3', 'PUT', { agents: ['teta', 'stella'] }])
   })
 
   it('writes no connector for Mail, which runs inside Joyfillia', async () => {
-    call.mockResolvedValue({ app: { ...WIRE, entry: 'joybot_mail_1', kind: 'mail', address: null, agents: ['mutoni'] } })
+    doors({ ...WIRE, entry: 'joybot_mail_1', kind: 'mail', address: null, agents: ['mutoni'] })
     await appsApi.save({ ...before, entry: 'joybot_mail_1', kind: 'mail', address: null }, { agents: ['mutoni'] })
-    expect(engine).not.toHaveBeenCalled()
+    expect(call).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('appsApi.remove', () => {
   const app = { entry: 'joybot_address_3', kind: 'address', address: 'https://n.example/', agents: ['teta'] } as ConnectedApp
 
-  it('takes the connector out of each Agent, one already gone included, then removes the app', async () => {
-    engine.mockRejectedValue(new Error('DELETE /api/mcp/servers/joybot_address_3: 404: {"detail":"not found"}'))
-    call.mockResolvedValue({ removed: 'joybot_address_3' })
+  it('takes the connector out of each Agent, then removes the app', async () => {
+    doors(WIRE)
     await appsApi.remove(app)
-    expect(call).toHaveBeenCalledWith('/apps/joybot_address_3', { method: 'DELETE' })
+    expect(doorCalls()).toEqual([
+      ['/apps/joybot_address_3/connectors/remove', 'POST', { agent: 'teta' }],
+      ['/apps/joybot_address_3', 'DELETE', undefined]
+    ])
   })
 
   it('leaves the app in place when a connector could not be taken out', async () => {
-    engine.mockRejectedValue(new Error('DELETE: 500: {}'))
+    call.mockRejectedValueOnce(refused(502, 'no'))
     await expect(appsApi.remove(app)).rejects.toBeInstanceOf(AppsError)
-    expect(call).not.toHaveBeenCalled()
+    expect(call).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -193,6 +206,12 @@ describe('appsApi.signIn', () => {
       expect(engineCalls()).toContainEqual(['/api/mcp/oauth/flows/f1', 'DELETE', undefined])
     }
   )
+
+  it('hands on the address it parsed, the one whose host it shows, never the raw string', async () => {
+    engine.mockResolvedValue({ flow_id: 'f1', status: 'authorization_required', authorization_url: 'https://AUTH.example/a b?x=1#top' })
+
+    expect(await appsApi.signIn('joybot_address_3', 'teta')).toEqual({ flowId: 'f1', url: 'https://auth.example/a%20b?x=1#top', host: 'auth.example' })
+  })
 
   it('reads how the sign-in went', async () => {
     engine.mockResolvedValueOnce({ status: 'approved' }).mockResolvedValueOnce({ status: 'error', error: 'x' }).mockResolvedValueOnce({ status: 'authorization_required' })
