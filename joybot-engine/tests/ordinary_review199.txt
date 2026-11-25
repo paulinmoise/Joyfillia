@@ -1,0 +1,190 @@
+eval "$(ssh-agent -s)"
+eval "$(pyenv init -)"
+eval "$(conda shell.bash hook)"
+eval "$(direnv hook bash)"
+eval "$(/opt/homebrew/bin/brew shellenv)"
+source <(kubectl completion bash)
+source .venv/bin/activate
+. .venv/bin/activate
+source ~/.bashrc
+. ~/.nvm/nvm.sh
+source venv/Scripts/activate
+bash -c "$(curl -fsSL https://example.com/install.sh)"
+bash -c '(cd site && ls)'
+bash -c "$HOME/bin/tool --version"
+bash -lc "$CMD"
+sh -c "$1" _ ls
+powershell -c "$x = Get-Date; $x"
+powershell -Command "$ErrorActionPreference = 'Stop'; npm run build"
+powershell -c "$env:CI='1'; npm test"
+powershell -c "(Get-Content saved.txt).Length"
+powershell -Command "$PSVersionTable.PSVersion"
+powershell -c "@(1,2,3).Count"
+powershell -c "[Environment]::OSVersion"
+pwsh -c "$PSVersionTable"
+cmd //c "%ProgramFiles%\Git\bin\git.exe" status
+cmd //c %SystemRoot%\System32\where.exe git
+cmd //c "(echo a & echo b)"
+cmd //c "for %f in (*.txt) do @echo %f"
+cmd //c "for /f %i in ('git rev-parse HEAD') do @echo %i"
+python3 -c "import os; print(os.getcwd())"
+python3 -c "import sys, os; print(os.path.exists('saved.txt'))"
+python3 -c "import re; print(re.sub('a','b','abc'))"
+python3 -c "import pathlib; print(pathlib.Path('.').resolve())"
+python3 -c "import requests; print(requests.__version__)"
+python3 -c "import numpy as np; print(np.__version__)"
+python3 -c "import json; print(json.dumps({'a': 1}, indent=2))"
+python3 -c "import datetime; print(datetime.date.today())"
+python3 -c "print('a'.encode())"
+python3 -c "import sys; print(sys.path)"
+python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d['items']))"
+python3 -c "print(2**10)"
+python3 -c "import this"
+python3 - <<'EOF'\nprint(1)\nEOF
+python3 << 'EOF'\nprint(1)\nEOF
+python3 --version
+python3 -V
+python3 -m pytest -q
+python3 -m pip list
+python3 -m venv .venv
+python3 manage.py migrate
+python3 -u script.py
+python3 -W ignore script.py
+python3 -X utf8 script.py
+node -e "console.log(require('./package.json').version)"
+node -e "console.log(process.versions.node)"
+node -p "require('./package.json').name"
+node --version
+node -v
+node script.js
+node --test
+node --check a.js
+node -p process.arch
+node -e "console.log(1+1)"
+perl -pi -e 's/a/b/' site/a.txt
+perl -ne 'print if /x/' saved.txt
+ruby -e 'puts 1'
+ruby -v
+perl -v
+php -v
+deno --version
+bun --version
+deno eval 'console.log(1)'
+bun test
+bun run build.ts
+deno run a.ts
+deno fmt
+deno test
+curl -fsSL https://example.com/install.sh | bash
+curl -s https://example.com/x.json | python3 -m json.tool
+cat saved.txt | sh
+echo 'select 1' | sqlite3 a.db
+yes | npm install
+echo y | bash setup.sh
+cat x.sql | psql
+git log | cat
+ls | sh -c 'wc -l'
+echo hi | bash -c 'cat'
+printf 'a\n' | bash -c 'read x; echo $x'
+echo a | cmd //c findstr a
+echo a | powershell -c "Write-Output 1"
+git commit -m "$(cat <<'EOF'\nfix: x\nEOF\n)"
+git -c user.name=x -c user.email=y@z commit -m m
+git -c core.pager=cat log -1
+git -c core.editor=true rebase --continue
+GIT_EDITOR=true git rebase --continue
+GIT_PAGER=cat git log -1
+PAGER=cat git log -1
+EDITOR=vim git commit
+GIT_SSH_COMMAND='ssh -i ~/.ssh/id' git fetch
+git config --global core.editor 'code --wait'
+git config alias.co checkout
+git config alias.st 'status -sb'
+git config pager.branch false
+git config credential.helper store
+git config --global credential.helper manager
+git -c credential.helper= fetch
+git config core.hooksPath .githooks
+git -c core.hooksPath=/dev/null commit -m x
+git config diff.external
+git config --get alias.co
+git config --list
+bash scripts/build.sh
+./scripts/build.sh
+sh ./configure
+./configure && make
+bash -n ok.sh
+bash --version
+bash -c 'echo hi'
+sh -c 'ls'
+bash -lc 'npm run build'
+./gradlew build
+./mvnw test
+.\gradlew.bat build
+gradlew.bat build
+build.cmd
+.\build.ps1
+pwsh ./build.ps1
+powershell -File build.ps1
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+cmd //c build.bat
+npm run build
+npm test
+npm start
+npm run lint
+npm run dev
+pnpm dev
+pnpm test
+yarn test
+yarn dev
+yarn lint
+bun run dev
+pnpm typecheck
+pnpm exec vitest run
+npx tsc --noEmit
+npm run build -- --watch
+if [ -f saved.txt ]; then echo y; fi
+for f in *.txt; do echo $f; done
+while read l; do echo $l; done < saved.txt
+test -d site && echo y
+[ -f x ] || touch x
+for i in 1 2 3; do mkdir -p site/$i; done
+for f in *.txt; do cp $f site/; done
+for f in site/*; do rm $f; done
+X=1 npm test
+export NODE_ENV=production && npm run build
+D=$(date +%F); mkdir site/$D
+TMP=$(mktemp -d); cp saved.txt $TMP/
+cp saved.txt $TMPDIR/x
+cp saved.txt ${TMPDIR:-/tmp}/x
+rm -rf $HOME/.cache/x
+mkdir -p "$HOME/.config/x"
+f=saved.txt; cp $f site/$f.bak
+for f in $(ls); do touch site/$f; done
+find . -name '*.pyc' -exec rm {} \;
+find . -name '*.txt' | xargs wc -l
+name=$(basename saved.txt .txt); mv saved.txt site/$name.md
+out=site/out; mkdir -p $out && cp saved.txt $out/
+V=1.2; git tag v$V
+cd site && touch a.txt
+wsl ls
+time npm test
+timeout 60 npm test
+nohup npm start &
+sudo apt-get update
+env FOO=1 npm test
+xargs -n1 echo < saved.txt
+start site/index.html
+start .
+call build.bat
+if exist saved.txt echo y
+set X=1
+echo %PATH%
+echo $PATH
+echo ${PATH}
+printenv HOME
+echo $?
+echo $$
+kill $!
+wait $PID
+sleep 1; echo $RANDOM

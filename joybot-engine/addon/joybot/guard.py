@@ -955,6 +955,14 @@ def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_ru
         return folder_rules.Outside(workspace="", folder="", path=folder_rules.NO_BASE, reach=True)
 
 
+def _work_base(kwargs: dict[str, Any]) -> str | None:
+    """The folder this work runs in, as the engine's file tools know it; None when that cannot be told."""
+    try:
+        return folder_rules.hermes_base(str(kwargs.get("task_id") or ""))
+    except Exception:
+        return None
+
+
 def _resolver(kwargs: dict[str, Any]) -> Callable[[str], str] | None:
     """How the engine's file tools read a path for this work, or None where that cannot be had."""
     try:
@@ -1105,7 +1113,8 @@ def before_tool(**kwargs: Any) -> dict | None:
     so the wall forgets it: it is not left counted as a worker's call still running."""
     kwargs = _as_typed(kwargs)
     try:
-        answer = _launcher_held(kwargs) or _own_places(kwargs) or _before_tool(**kwargs)
+        with actions.one_call():  # the reading of a command is answered once per call (review 199)
+            answer = _launcher_held(kwargs) or _own_places(kwargs) or _before_tool(**kwargs)
     except _Unread as why:  # brief 183: books that cannot be read refuse the call, with what to do
         answer = _tool_unread(why) if kwargs.get("tool_name") != plugin_door.USE_TOOL else _tool_fallback(**kwargs)
     if isinstance(answer, dict) and answer.get("action") == "block":
@@ -1501,9 +1510,11 @@ def _before_tool(**kwargs: Any) -> dict | None:
             return {"action": "block", "message": low_rules.tool_off(str(tool_name))}
         if tool_name in _WRITERS and _shut_at_low() and not wrap_lint():
             return {"action": "block", "message": LINT_UNWRAPPED}
-        # A command too long to read is read by no rule: the rule checks ask with `actions.TOO_LONG` (brief 085).
-        unread = actions.unread(tool_name, kwargs.get("args"))
-        handed_to = None if unread else handoff(tool_name, kwargs.get("args"))
+        # A command too long to read, or one that hands on what cannot be read, is read by no rule: the rule checks
+        # ask with `actions.cannot_read` (briefs 085 and 184). `here`: where a script the command runs is read from.
+        here = _work_base(kwargs)
+        unread = actions.unread(tool_name, kwargs.get("args"), base=here)
+        handed_to = None if unread else handoff(tool_name, kwargs.get("args"), base=here)
         off_sentence = None if handed_to is None else _switched_off(handed_to.program, books)
         if off_sentence is not None:
             return {"action": "block", "message": off_sentence}
@@ -1512,7 +1523,7 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if not _look_before(books, str(tool_name or "")) or not _wall_before(books, kwargs):
             # A look that could not be made in time holds the call; its card says so (brief 016c).
             return {"action": "block", "message": COULD_NOT_CHECK}
-        send = None if unread else classify(tool_name, kwargs.get("args"))
+        send = None if unread else classify(tool_name, kwargs.get("args"), base=here)
         _keep_versions(kwargs, books)
         unkept = _keep_unsaved(kwargs, books)
         outside = None if unread else _outside_workspace(kwargs, books)
@@ -1544,7 +1555,7 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if send is None:
             # Not a send. It may still hand work to Claude Code or Codex with file tools only:
             # that needs no Approval, but only two such programs may run at once.
-            handed = None if unread else handoff(tool_name, kwargs.get("args"))
+            handed = None if unread else handoff(tool_name, kwargs.get("args"), base=here)
             if handed is None:
                 return None
             # A call that comes back while the program runs on (started in the background, or typed
