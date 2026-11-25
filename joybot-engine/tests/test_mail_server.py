@@ -135,8 +135,18 @@ def certs(tmp_path_factory) -> Certs:
     return _make_certs(tmp_path_factory.mktemp("certs"))
 
 
+def _system_context(protocol: int) -> ssl.SSLContext:
+    """A context of the system library's own class. The engine puts the platform's trust in place of `ssl.SSLContext`
+    at every start, and a test that runs earlier in the same process may have done so: that class asks a stand-in
+    server's caller for a certificate and trusts the computer's authorities, not the test's."""
+    made = ssl.SSLContext
+    if made.__module__.split(".")[0] == "truststore":
+        from truststore._ssl_constants import _original_SSLContext as made
+    return made(protocol)
+
+
 def server_tls(pair: tuple[Path, Path]) -> ssl.SSLContext:
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context = _system_context(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(str(pair[0]), str(pair[1]))
     return context
 
