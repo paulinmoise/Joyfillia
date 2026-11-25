@@ -141,13 +141,7 @@ class AskFirst(Exception):
 
 def _is_link(path: Path) -> bool:
     """A link, a junction or any other Windows reparse point: never followed by the Library."""
-    try:
-        about = os.lstat(path)
-    except OSError:
-        return False
-    if stat.S_ISLNK(about.st_mode) or os.path.isjunction(path):
-        return True
-    return bool(getattr(about, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
+    return system.is_link(path)
 
 
 def _text(value: Any, what: str, limit: int) -> str:
@@ -466,17 +460,7 @@ def _write_new(base: Path, path: str, data: bytes) -> bool:
 
 def _remove_tree(path: Path) -> None:
     """Remove a folder and what is in it, never following a link: a link is removed, not what it points at."""
-    if _is_link(path):
-        try:
-            os.unlink(path)
-        except (IsADirectoryError, PermissionError):
-            os.rmdir(path)  # a junction
-    elif path.is_dir():
-        for child in path.iterdir():
-            _remove_tree(child)
-        path.rmdir()
-    elif os.path.lexists(path):
-        path.unlink()
+    system.remove_tree(path)
 
 
 @dataclass
