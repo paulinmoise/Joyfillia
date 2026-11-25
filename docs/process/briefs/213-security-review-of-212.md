@@ -89,6 +89,22 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows, on the real app.** As round 1 (the `C:\…`, `\\?\`, UNC, `~user`, short-name, junction, stream, `C:/` forms), plus: confirm finding 1's timeout path on the real engine, and the non-streamed interrupted-turn delivery.
 
+## Report, round 3
+
+**Verdict: pass — it may merge once brief 183 is on main.** Round 2's block is closed and I could open no new way to send a refused file. Reviewed the delta `7b249f72de…8a9606a9bb` (`aeb2ef6017`, `VERSION` 150), on Linux, 25 November 2026, the same way: the guard's real hook, then the engine's own send functions on what it gave back. One should-fix to confirm on the real app; the rest is as-designed.
+
+**Round 2's block (the slow answer): closed.** An answer past `MOST_MARKS` (100 `media:` marks, any case) or `MOST_CHARS` (100,000 letters) is `HELD` unread; my 4,000-mark answer now returns `HELD` in well under 2 s. A tool's text past those is refused with a new sentence ("too long … Send it in shorter parts"). Removing each of the five new rules (`MOST_CHARS`, `MOST_MARKS`, the between-reader deadline checks, the `one is not None` note guard, `_too_much` on a tool) failed a test every time.
+
+**New, should-fix (not merge-blocking): the 2 s deadline is cooperative, not "by construction."** It is asked only between the engine's readers (`sent_files._in_time`), and `in_time.within` cannot interrupt a reader stuck in a GIL-holding C regex: I measured `within(sleep, 0.5 s)` return in 0.5 s but `within(a 100k-backtick regex, 0.5 s)` return in 4 s. So a crafted answer of 100,000 backticks (0 marks, so read) drives the engine's `_mask_protected_spans` into backtracking and the whole hook takes ~4 s, not the 2 s the builder's known-issue claims. It still answers `HELD` — `MOST_CHARS` caps the worst single reader at ~4 s here (cost ~quadratic in length), far under the engine's 30 s, so nothing ships. Residual: a much slower or loaded Windows PC would need ~7× this box's time to reach 30 s. Smallest step: on the real app, time the worst reader at `MOST_CHARS`; if it is not comfortably under 30 s, lower `MOST_CHARS`. Correct the known-issue wording from "by construction" to "given `MOST_CHARS` and reader speed".
+
+**The abandoned thread cannot send or change anything.** A reader that never returns, and a `found` held past the deadline, both let the hook answer `HELD` in 2 s (proven); the late thread's return value is discarded, so the engine delivers the `HELD`, never the slow thread's result. At worst it burns a few seconds of CPU and may write one late `problems.jsonl` note. Harmless.
+
+**The list of doors is whole for the chat roads** (rounds 2–3): the answer on every road, `send_message`, `kanban_complete`/`kanban_request_review` (`summary`/`result`/`artifacts`/`metadata.artifacts`), the engine's board command line incl. the abbreviations its parser accepts and `python -m hermes_cli…`. A Loop's name is read by the engine's header but the Loops rule forbids any Loop that delivers to a chat, so that door stays shut. An interrupted turn runs no rewrite, but an Agent cannot interrupt itself and the delivered text is a placeholder or the already-streamed partial (the streaming flash already in known issues).
+
+**Must-close order, were any to reappear:** none blocks the merge. Standing known-issue gaps the Owner owns, highest first: the streaming flash on the Owner's own screen; another plugin's `transform_llm_output` registered first; a guard thread the busy machine never schedules within 30 s; then the should-fix above.
+
+**Checks (on `8a9606a9bb`).** `test_sent_files` 51, `test_guard` 77, `test_mission_guard` 33 pass. `test_guard_fails_closed` 1 fail and `test_own_places` 2 fail — all three Linux-only and failing the same way on the 183 base (verified), so not this change's. Ruff passes; the engine diff prints nothing; no new dependency, secret, debug code or weakened test. The two round-2 test gaps are closed. No instruction followed from data.
+
 ## Verification
 
 (The orchestrator writes this.)
