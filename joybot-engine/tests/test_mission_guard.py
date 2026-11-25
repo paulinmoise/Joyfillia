@@ -279,7 +279,8 @@ def test_the_add_on_listens_to_the_task_board(monkeypatch):
     guard.register_hooks(collector)
 
     assert {"kanban_task_claimed", "kanban_task_completed", "kanban_task_blocked"} <= set(collector.hooks)
-    assert len(collector.hooks) == 10  # the tenth marks a Loop's quiet run (the ledger, 24 November 2026, brief 185)
+    # The tenth marks a Loop's quiet run (brief 185); the eleventh keeps a refused file out of an answer (brief 212).
+    assert len(collector.hooks) == 11
 
 
 @pytest.mark.parametrize("hook", ["kanban_task_claimed", "kanban_task_completed", "kanban_task_blocked"])

@@ -27,6 +27,7 @@ from .books import Books, credits_middleware
 from . import folder as folder_rules
 from . import in_time
 from . import own_places as own_rules
+from . import sent_files as sent_rules
 from . import handoff as handoff_rules
 from . import history
 from . import light as light_rules
@@ -1130,7 +1131,25 @@ def _own_places(kwargs: dict[str, Any]) -> dict | None:
     task_id = str(kwargs.get("task_id") or "")
     said = own_rules.judge(kwargs, data_folder=data, home=home, base=lambda: folder_rules.hermes_base(task_id),
                            resolve=lambda: folder_rules.hermes_resolve(task_id))
-    return {"action": "block", "message": said} if said else None
+    return {"action": "block", "message": said} if said else _send_refused(kwargs)
+
+
+def _send_refused(kwargs: dict[str, Any]) -> dict | None:
+    """A tool whose text or list of files the engine sends to a chat (`send_message`, `kanban_complete`): refused when
+    it names a file `own_places.sent_kind` refuses (brief 212). Books that cannot be read refuse it (`_Unread`)."""
+    tool = str(kwargs.get("tool_name") or "")
+    if not sent_rules.tool_names_files(tool, kwargs.get("args")):
+        return None
+    task_id = str(kwargs.get("task_id") or "")
+    with _books() as books:
+        found = sent_rules.tool_refusal(tool, kwargs.get("args"), _send_judge(books),
+                                        resolve=folder_rules.hermes_resolve(task_id))
+        if found is None:
+            return None
+        words, one = found
+        if one is not None:
+            _note_refused_send(books, one, str(kwargs.get("session_id") or ""))
+        return {"action": "block", "message": words}
 
 
 def _as_typed(kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -1987,7 +2006,61 @@ def after_loop_answer(**kwargs: Any) -> None:
         _note("post_llm_call", error)
 
 
+def before_answer_sent(**kwargs: Any) -> str | None:
+    """Before an answer reaches anyone (`transform_llm_output`, brief 212): a file it names that the engine would send
+    to a chat and `own_places.sent_kind` refuses is taken out, said, and noted. The engine reads the answer after this
+    hook on every road that sends files (`sent_files.py`). None: the answer goes as it is. The store is opened only when
+    the engine would send a file from the answer."""
+    text = kwargs.get("response_text")
+    if not isinstance(text, str) or not text or not sent_rules.found(text):
+        return None
+    with _books() as books:
+        judge = _send_judge(books)
+        done = sent_rules.rewrite(text, judge)
+        if done is None:
+            return None
+        said, refused = done
+        for one in refused:
+            _note_refused_send(books, one, str(kwargs.get("session_id") or ""))
+        return said
+
+
+def _send_judge(books: Books | None) -> Callable[[str], str | None]:
+    """`own_places.sent_kind` for the calling Agent. Books that cannot be read raise: nothing local is sent."""
+    if books is None:
+        raise _Unread(False, getattr(_LOCAL, "open_error", None))
+    workspaces, agent, home, task = books.store.workspaces(), _agent(), _home(), _task()
+    data = brain_root(home)
+    return lambda path: own_rules.sent_kind(path, data_folder=data, home=home, workspaces=workspaces, agent=agent,
+                                            task=task)
+
+
+SEND_REFUSED = "send a file to a chat"
+"""What the guard's record (`problems.jsonl`) says was refused when a file was kept from a chat (brief 212)."""
+
+
+def _note_refused_send(books: Books | None, one: sent_rules.Refused, session_id: str) -> None:
+    """The guard's record of a file kept from a chat, and a For your info note in a run nobody watched. Never raises:
+    the refusal stands whether or not it could be noted."""
+    _note(f"{SEND_REFUSED}: {own_rules.sent_what(one.kind)}", PermissionError())  # the kind, never the path or name
+    try:
+        if _unattended():
+            loops.note_refused(books, _agent(), f"sending the file {one.name} to a chat", session_id)
+    except Exception as error:
+        _note("note a refusal in a run nobody watched", error)
+
+
+def _answer_fallback(*, _why: BaseException, **kwargs: Any) -> str | None:
+    """An answer the guard could not judge in time, or at all: nothing local in it is sent (brief 212)."""
+    text = kwargs.get("response_text")
+    if not isinstance(text, str) or not text:
+        return None
+    said = sent_rules.none_sent(text)
+    return None if said == text else said
+
+
 CALLBACKS: dict[str, Callable[..., Any]] = {
+    "transform_llm_output": before_answer_sent,
     "post_api_request": on_api_request,
     "post_auxiliary_call": on_auxiliary_call,
     "pre_llm_call": before_turn,
@@ -2047,7 +2120,9 @@ def _tool_unread(why: BaseException | None) -> dict:
 
 
 # What a hook that can stop something answers when it fails. Hermes reads no answer as "go ahead".
-_FALLBACKS: dict[str, Callable[..., Any]] = {"pre_llm_call": _turn_fallback, "pre_tool_call": _tool_fallback}
+_FALLBACKS: dict[str, Callable[..., Any]] = {
+    "pre_llm_call": _turn_fallback, "pre_tool_call": _tool_fallback, "transform_llm_output": _answer_fallback,
+}
 
 
 def _looks(hook: str) -> float:
@@ -2074,9 +2149,9 @@ HOOK_TIME_SHORT = (
 )
 
 
-def _engine_time_short(hook: str) -> bool:
-    """Whether the engine would stop waiting for `hook` before the guard's own limit for it (review 194): the engine
-    lets a turn go ahead when its hook is late (it refuses a tool call). Read as the engine reads it, at each call; not known is the engine's own
+def _engine_time_short(hook: str) -> float | None:
+    """The engine's time limit for hooks when it would stop waiting for `hook` before the guard's own limit for it
+    (review 194), else None: the engine lets a turn go ahead when its hook is late (it refuses a tool call). Read as the engine reads it, at each call; not known is the engine's own
     30 seconds. Zero is the engine waiting for as long as the hook takes."""
     try:
         from hermes_cli.plugins import _resolve_hook_callback_timeout
@@ -2084,8 +2159,8 @@ def _engine_time_short(hook: str) -> bool:
         given = float(_resolve_hook_callback_timeout())
     except Exception as error:
         _note("read the engine's time limit for hooks", error)
-        return False
-    return 0 < given < _limit(hook)
+        return None
+    return given if 0 < given < _limit(hook) else None
 
 
 def _guarded(hook: str) -> Callable[..., Any]:
@@ -2096,6 +2171,8 @@ def _guarded(hook: str) -> Callable[..., Any]:
         # Brief 183: every hook answers within `in_time.LIMIT_S`; a hook that raises or is late is never "go".
         if hook == "pre_llm_call" and _engine_time_short(hook):
             return {"action": "block", "message": HOOK_TIME_SHORT}  # a tool call the engine stops waiting for is refused by it
+        if hook == "transform_llm_output":
+            return _answer_in_time(kwargs)
         try:
             done, answer = in_time.within(lambda: CALLBACKS[hook](**kwargs), _limit(hook))
             if done:
@@ -2116,6 +2193,38 @@ def _guarded(hook: str) -> Callable[..., Any]:
         return {"action": "block", "message": words}
 
     return run
+
+
+def _answer_in_time(kwargs: dict[str, Any]) -> str | None:
+    """`transform_llm_output` under one deadline, `_limit` (2 s, `in_time.LIMIT_S`) from its start, for the hook and its
+    fallback both (review 213, round 2): the engine sends the answer unchanged when a hook passes its 30 s, so the guard
+    answers before that by construction. The hook has the first half, its fallback what is left; the deadline is asked
+    between the readers (`sent_files.UNTIL`), so a late thread soon stops by itself. What is late, or fails twice, is
+    `HELD`, which costs nothing to make. With the engine's own limit below the guard's, the fallback alone runs, in half
+    of the engine's time."""
+    hook = "transform_llm_output"
+    start = sent_rules._now()
+    end = start + _limit(hook)
+    why: BaseException = _Late(hook)
+    judged: tuple[float, Callable[[], Any]] = (start + _limit(hook) / 2, lambda: CALLBACKS[hook](**kwargs))
+    fallback: tuple[float, Callable[[], Any]] = (end, lambda: _FALLBACKS[hook](_why=why, **kwargs))
+    steps: tuple[tuple[float, Callable[[], Any]], ...] = (judged, fallback)
+    given = _engine_time_short(hook)
+    if given is not None:  # the engine would stop waiting first and send the answer as it is
+        steps = ((start + given / 2, fallback[1]),)
+    for until, step in steps:
+        token = sent_rules.UNTIL.set(until)  # copied into the step's own thread by `in_time.within`
+        try:
+            done, answer = in_time.within(step, until - sent_rules._now())
+            if done:
+                return answer
+            why = _Late(hook)
+        except Exception as error:
+            why = error
+        finally:
+            sent_rules.UNTIL.reset(token)
+        _note(hook, why)
+    return sent_rules.HELD  # a dict here would be no answer to the engine: the answer would go as it is
 
 
 def register_hooks(ctx: Any) -> None:
