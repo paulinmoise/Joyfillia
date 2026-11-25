@@ -63,6 +63,26 @@ Reviewer (Sonnet 5.5, high), 25 November 2026. Range `origin/main...origin/room/
 
 **For Windows:** (1) with a plugin field focused, make an Approval card, the Vault dialog or a sign-in open without a click, and type: the keys must go to the dialog, not the page (nothing in the diff handles this). (2) Turn JoyBot off and on, then send a comment: one framed message or two? (3) A page's `focus()` in a loop, and a full-window element, with the Esc and pointer way out. (4) Tab into a plugin and type. (5) Held Enter and Space on Data table. (6) A press and a fast click elsewhere within 2 s, while typing. (7) After an Electron bump, the hand-over debt.
 
+## Report, round 2
+
+Reviewer (Sonnet 5.5, high), 25 November 2026. Delta of 195 from 0063b0fa0b to head b20d18ef6f (commits f484a47d4a, 38060269e8, 104952ae9b). Same set-up as round 1.
+
+**Verdict: pass with should-fix.** F1, F2, F3, F5 and F6 are closed. No block: with no filter set, the engine's `dispatch` behaves as before, and no page of a box can reach the filter.
+
+**Findings, most serious first**
+1. **R1 (should fix, certain). One failed try pins a good first-set update for good.** `plugin_shelf.py` `_update_first_set`: the `except Exception` writes the manifest's hash to `first-set-refused.json` for any failure, not only the reach or kind refusal. Scratch test: `install` raises `OSError` once; the next start skips it (still 1.0.0, marker written). A busy disk or locked store at the one start after an add-on update then leaves a broken plugin broken until the add-on's manifest bytes change. Fix: write the marker only for the `Refused` of the reach and kind rule (and a manifest that cannot be read); let other errors retry at the next start, noted once per process.
+2. **R2 (should fix, certain). The catch fails open if the engine's wording changes.** `Comments.tsx` `filterHandOff` lets through any insert whose first line does not match `HEADER`. Round 1 caught every "I left " text and refused what it could not read; F5's narrowing means a reworded `pack.ts` header now puts the page's Target, HTML and Styles into the message box as the Owner's words. The test's `THREE` is a hand-typed copy. Today it is safe: I ran the real `annotateFlushPrompt` output (1, 2 and 6 comments, with and without an address) through `frameComments`: all read. Fix: one test that does the same from the real `pack.ts`, so a rewording fails a test.
+3. **R3 (note, certain). One slot, last writer wins.** `focus.ts:183` `filterComposerHandOff` replaces any earlier filter. Another plugin of the engine's app that sets one silently ends Joyfillia's framing; it can also read, drop or rewrite every composer insert (comments, references, voice and menu requests). No new authority: such a plugin runs with full app authority (`contrib/runtime-loader.ts` says so, and an Agent writes its file). Fix when a second user exists: keep a list and call each in turn.
+4. **R4 (note).** The marker file sits in the shelf's own folder: a page of a box cannot write it; whoever can write the data folder could pin an update (a hash of the shipped manifest is computable), which is a stop, not a gain. The reach is read from the add-on's folder, then `install` copies it again (a gap only the add-on's own folder could use). A plugin new to the first-set list (never installed) is still installed with no reach check. A filter that throws drops that one hand-off (fails closed).
+
+**Your questions.** *F1:* reach added of any kind, or another kind, is not installed; `reaches_more` counts files. *Engine's app, line by line:* `focus.ts` (+24) and `sdk/composer.ts` (+5), three `JOYBOT:` comments; `dispatch` differs only by the filter call and `if (passed)`: every caller passes an object, so with none set it is the same; `dispatchNow` (submit) is untouched. *Box:* the guest has no preload, no SDK and no host object (`Box.tsx` sets none, the box's main process refuses `preload`), so no. *Raw text, by any press, off and on:* held, tests pass after off and on. *F6:* a page cannot fake the Tab: the arm needs a trusted Tab keydown in the app's own page and a window blur in its own task, and then the webview's focus within 300 ms; a page's keys, `focus()` and `dispatchEvent` never arm it; out-of-sight boxes are `inert`, so Tab cannot land on them.
+
+**Broken again, put back (all caught):** reach check removed (1 test), kind check removed (1), `reaches_more` without files (1), marker ignored (3), start of the catch removed from `plugin.tsx` (1; F2 closed), Tab's `isTrusted` removed (1), catch's header gate (6), `dispatch` ignoring the filter (2).
+
+**Ran:** add-on shelf and first set 307/309 (the 2 are Windows junction tests); Box, plugin, Comments and focus tests 99/99. Typecheck, lint, ruff and the engine check: not run. No test weakened, no new dependency, secret or TODO.
+
+**Windows, still open:** keys typed while a plugin holds the keyboard when a dialog, approval or sign-in opens without a click; a Tab onto the box and back out (Esc and the pointer); held Enter on Data table; JoyBot off and on, then a comment.
+
 ## Verification
 
 (The orchestrator writes this.)
