@@ -139,4 +139,4 @@ Merged 129 at `86ffa4c2051`. Hold: `4bf05d17848`, `379b3cc0967`; save: `60da9579
 
 ## Verification
 
-(The orchestrator writes this.)
+25 November 2026, orchestrator, in `jf-verify` on `verify/wave-15`: the branch's own test files alone, then the full check (`run-all.ps1`: types, lint 0 errors, the screens' tests, the platform tests as main, the add-on's suite with no failure of ours); the diff read for the engine (untouched), packages, deleted tests, skips and keys (none). Merged as `831432f728a`, VERSION 125. Not seen on the real app: its junction case is a test on Windows.

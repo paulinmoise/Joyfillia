@@ -106,4 +106,4 @@ An hour step is an hour short or long across either change night (`0 */3` in spr
 
 ## Verification
 
-(The orchestrator writes this.)
+25 November 2026, orchestrator, in `jf-verify` on `verify/wave-16` with 193: full check, add-on 8,971 passed, 0 failed, after two fixes of mine named in the merge (the hook count nine to ten in a fourth test; `vault.py`'s two direct system checks moved onto the seam). The diff read: engine untouched, no package, no deleted test, no key. Merged as `88f5dc9edbd`, VERSION 129. The Loops page is not yet seen beside JF-21 on the real app: real-app round 5.

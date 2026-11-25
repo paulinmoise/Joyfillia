@@ -76,4 +76,4 @@ Findings 1, 4, 8 and 9 (brief 196; do not change `folder.py`, `guard.py` or `not
 
 ## Verification
 
-(The orchestrator writes this.)
+25 and 26 November 2026, orchestrator, in `jf-verify` on `verify/wave-17`: the full check as under brief 186; two guided-Session tests were replaced, not removed (the instruction is now shown and sent as the app really sends it), read by me. Merged as `d49e5b6b6f2`, VERSION 138. The cards with hidden characters and six lines are not yet seen on the real app: round 5.
