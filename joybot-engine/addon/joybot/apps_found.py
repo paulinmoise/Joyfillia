@@ -111,7 +111,7 @@ def _plain_folder(path: str, expected: str, windows: bool) -> bool:
     return True
 
 
-def _read(home: Path, parts: tuple[str, ...], deadline: float) -> bytes | None:
+def _read(home: Path, parts: tuple[str, ...], deadline: float, given_up: threading.Event) -> bytes | None:
     """The bytes of the file at `parts` below `home`, or None when it is not there. Raises `_Cannot` for anything
     else: a link, a folder or a pipe, a file that is too large, too slow, or not where it should be."""
     windows = system.is_windows()
@@ -123,17 +123,13 @@ def _read(home: Path, parts: tuple[str, ...], deadline: float) -> bytes | None:
         if not _plain_folder(path, expected, windows):
             return None
     path, expected = os.path.join(path, parts[-1]), os.path.join(expected, parts[-1])
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        try:
-            descriptor = os.open(path, flags | getattr(os, "O_NOATIME", 0))  # a read must not change when it was last read
-        except PermissionError:
-            descriptor = os.open(path, flags)  # not the file's owner: the flag is refused
+        descriptor = system.open_read_only(path)
     except FileNotFoundError:
         return None
     except OSError:
         raise _Cannot from None
-    with os.fdopen(descriptor, "rb", buffering=0) as handle:
+    with os.fdopen(descriptor, "rb", buffering=0) as handle:  # closed on every way out, a given-up look's included
         try:
             about = os.fstat(handle.fileno())
         except OSError:
@@ -146,7 +142,7 @@ def _read(home: Path, parts: tuple[str, ...], deadline: float) -> bytes | None:
                 raise _Cannot
         data = bytearray()
         while True:
-            if _clock() > deadline:
+            if _clock() > deadline or given_up.is_set():
                 raise _Cannot
             try:
                 chunk = handle.read(CHUNK)
@@ -169,18 +165,31 @@ _HOST = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[0-9A-Za-z.\-]+)(:[0-9]{1,5})?")
 _PATH = re.compile(r"[0-9A-Za-z/._~:\-]*")
 
 
-def looks_like_a_secret(text: str) -> bool:
-    """The one rule for what looks like a key, applied to the host's labels, the path's segments and the connector's
-    name. `text` is cut into pieces, each a run of ASCII letters and digits; any other character ends a piece. A
-    piece looks like a secret when it is at least 20 characters long, or at least 12 with a letter and a digit
-    in it, or at least 6 with its letters and digits changing places four times or more (`a1b2c3`). An ordinary
-    word, number or version (`mcp`, `v1`, `oauth2`, `2024-11`, `h264`) is none of these. It errs towards a connector
-    too many held back, never one too few."""
-    for piece in _PIECES.findall(text):
-        runs = len(_RUNS.findall(piece))
-        if len(piece) >= 20 or (len(piece) >= 12 and runs > 1) or (len(piece) >= 6 and runs >= 4):
-            return True
-    return False
+def _runs(text: str) -> int:
+    return len(_RUNS.findall(text))
+
+
+def looks_like_a_secret(word: str) -> bool:
+    """The one rule for what looks like a key, applied to each label of a host, each segment of a path and each
+    word of a name (the caller cuts the text at `.`, `/` or a space). It is a net: the walls are that this module is
+    off, and that the Owner presses Add for each app. It errs towards a connector too many held back, never one too
+    few. The word is judged as one, with every character that is not an ASCII letter or digit taken out (a key cut into
+    groups by `-`, `.`, `:` or `~` is one key again): 18 or more characters, or 6 or more with its letters and digits
+    changing places four times or more (`a1b2c3`), looks like a secret. And each piece on its own (a run of letters and
+    digits; any other character ends it) does when it has 12 or more characters with a letter and a digit in it. An
+    ordinary word, number or version (`mcp`, `v1`, `oauth2`, `2024-11-05`, `h264`, `us-east-1`, `team_notes_v2`) is none
+    of these, and `model-context-protocol` is."""
+    joined = "".join(_PIECES.findall(word))
+    if len(joined) >= 18 or (len(joined) >= 6 and _runs(joined) >= 4):
+        return True
+    return any(len(piece) >= 12 and _runs(piece) > 1 for piece in _PIECES.findall(word))
+
+
+def _host_looks_like_a_secret(host: str) -> bool:
+    """A host's every label by the rule above, and the whole host joined (a key cut into groups by dots) when its letters
+    and digits change places six times or more: a long ordinary host (`mcp.us-east-1.example.com`) is long, not mixed."""
+    joined = "".join(_PIECES.findall(host))
+    return any(looks_like_a_secret(label) for label in host.split(".")) or (len(joined) >= 6 and _runs(joined) >= 6)
 
 
 def _clean(name: object) -> str | None:
@@ -221,7 +230,7 @@ def _kept(source: str, name: str, entry: Any) -> dict | None:
         return _not_yet(source, name, "no_address")
     # Kept only when it plainly carries no secret: plain characters only (no `;`, `%`, `=` and the like, which hide
     # a key from the eye), and no label of the host or segment of the path that looks like one.
-    if not _HOST.fullmatch(parts.netloc) or not _PATH.fullmatch(parts.path) or looks_like_a_secret(host) \
+    if not _HOST.fullmatch(parts.netloc) or not _PATH.fullmatch(parts.path) or _host_looks_like_a_secret(host) \
             or any(looks_like_a_secret(segment) for segment in parts.path.split("/")):
         return _not_yet(source, name, "key_in_address")
     shown = f"[{host}]" if ":" in host else host
@@ -245,7 +254,7 @@ def _from(source: str, document: Any, key: str, room: int) -> tuple[list[dict], 
         clean = _clean(name)
         if not clean or not isinstance(entry, dict):
             continue
-        if looks_like_a_secret(clean):
+        if any(looks_like_a_secret(word) for word in clean.split()):
             hidden += 1  # not its name, not a piece of it: only that there is one more
             continue
         one = _kept(source, clean, entry)
@@ -257,44 +266,79 @@ def _from(source: str, document: Any, key: str, room: int) -> tuple[list[dict], 
 # ── the look ─────────────────────────────────────────────────────────────────
 
 
-_reading = threading.Lock()
-"""Held while a read is running. A read that hangs (a file only in the cloud, a folder on a network) is given up on at
-the limit and left to finish alone; while it still hangs, another press starts no second one."""
+MOST_STUCK = 2
+"""The most reads given up on that may still be hanging in a call that never returned. While that many are, a press
+starts nothing (the answer is the plain message) rather than leave one more worker hanging."""
+
+
+class _Run:
+    """One look: its answer, and whether it ended or was given up on."""
+
+    def __init__(self) -> None:
+        self.answer: dict | None = None
+        self.ended = threading.Event()
+        self.given_up = threading.Event()
+
+
+_book = threading.Lock()
+_running: _Run | None = None
+_hanging: list[_Run] = []
+
+
+def stuck() -> int:
+    """How many reads that were given up on are still hanging, each in a call that has not returned yet."""
+    with _book:
+        _hanging[:] = [one for one in _hanging if not one.ended.is_set()]
+        return len(_hanging)
 
 
 def look() -> dict:
     """The connectors found in the two programs' settings files, on the Owner's press: `{"found": [...], "message":
     str | None, "hidden": int}`, `hidden` being the connectors whose name looks like a secret and so is not shown.
     Raises `SwitchedOff` while the switch is off, before anything is touched. A file that cannot be read gives the
-    one plain message and no rows from it; the other is still read. The reading runs in a worker of its own and is
-    waited for no longer than `MOST_SECONDS`, the open and the read included: a call that never returns costs the
-    caller that long, and the loop it runs on never stops."""
+    one plain message and no rows from it; the other is still read.
+
+    The reading runs in a worker of its own and is waited for no longer than `MOST_SECONDS`, the open and the read
+    included, so the caller's loop never stops. A worker that has not returned by then is given up on: its answer
+    is dropped, and when its call does return it sees that and closes the file it holds. Once it is given up on, a
+    later press starts a fresh look. Never two looks at once (a press while one is within its limit is refused with
+    the plain message), and never more than `MOST_STUCK` given up on and still hanging."""
+    global _running
     if not SWITCHED_ON:
         raise SwitchedOff(OFF)
     unreadable = {"found": [], "message": UNREADABLE, "hidden": 0}
-    if not _reading.acquire(blocking=False):
+    if stuck() >= MOST_STUCK:
         return unreadable
-    answer: list[dict] = []
+    run = _Run()
+    with _book:
+        if _running is not None:
+            return unreadable
+        _running = run
 
     def work() -> None:
         try:
-            answer.append(_look())
+            run.answer = _look(run.given_up)
         except Exception:
             pass  # whatever it was is dropped, unread
         finally:
-            _reading.release()
+            run.ended.set()
 
     try:
-        worker = threading.Thread(target=work, daemon=True)
-        worker.start()
+        threading.Thread(target=work, daemon=True).start()
     except Exception:
-        _reading.release()
+        with _book:
+            _running = None
         return unreadable
-    worker.join(MOST_SECONDS)
-    return answer[0] if answer else unreadable
+    run.ended.wait(MOST_SECONDS)
+    with _book:
+        _running = None
+        if not run.ended.is_set():
+            run.given_up.set()
+            _hanging.append(run)
+    return run.answer if run.ended.is_set() and run.answer is not None else unreadable
 
 
-def _look() -> dict:
+def _look(given_up: threading.Event) -> dict:
     found: list[dict] = []
     hidden = 0
     unreadable = False
@@ -305,7 +349,7 @@ def _look() -> dict:
         return {"found": [], "message": UNREADABLE, "hidden": 0}
     for source, parts, key, kind in _FILES:
         try:
-            data = _read(home, parts, deadline)
+            data = _read(home, parts, deadline, given_up)
             if data is None:
                 continue
             text = data.decode("utf-8-sig")

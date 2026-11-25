@@ -322,10 +322,45 @@ def test_a_secret_looking_name_of_a_connector_that_starts_a_program_is_hidden_to
 
 
 def test_what_looks_like_a_secret_is_one_rule_in_one_place():
-    for plain in ("mcp", "v1", "oauth2", "s3", "h264", "2024", "11", "streamablehttp", "i18n", "x86", "k8s", "abcdefghijkl", "123456789012"):
+    for plain in ("mcp", "v1", "oauth2", "s3", "h264", "2024", "11", "streamablehttp", "i18n", "x86", "k8s", "abcdefghijkl",
+                  "123456789012", "abcdefghijklmnopq", "authentication", "team_notes_v2", "us-east-1", "2024-11-05", "model-context",
+                  "streamable-http-v2", "api-v2-mcp", "mcp-server-2024-11", "v1.2", "workspace"):
         assert found.looks_like_a_secret(plain) is False, plain
-    for secret in (KEY, "abcdefghijklmnopqrst", "a1b2c3", "abcdefghij12", "1234567890123456789012", "k3j9x2"):
+    for secret in (KEY, "abcdefghijklmnopqrst", "a1b2c3", "abcdefghij12", "1234567890123456789012", "k3j9x2",
+                   "abcdefghijklmnopqr", "abcdefghijklmnopqrs", "1234567890123456789", "k3Jx9Qm2Zp7"):
         assert found.looks_like_a_secret(secret) is True, secret
+
+
+# A key cut into short groups by a separator still gets through a judgement of each piece on its own.
+GROUPED = ["Ab3x-9QzT-kL2m-Pq8W-vR5n-Ds7J-Fh4c-Xy6B", "Ab3xk.9QzTm.kL2mP.q8WvR.5nDs7.JFh4c", "abcde:fghij:klmno:pqrst:uvwxy",
+           "Ab3x~9QzT~kL2m~Pq8W~vR5n~Ds7J", "abcd-efgh-ijkl-mnop-qrst", "1234-5678-9012-3456-7890", "abcdefghijklmnopqrs",
+           "1234567890123456789", "k3Jx9Qm2Zp7", "a1b2c-3d4e5"]
+
+
+@pytest.mark.parametrize("piece", GROUPED, ids=range(len(GROUPED)))
+def test_a_key_cut_into_short_groups_is_a_secret_in_a_path_segment_and_a_host_label_and_a_name(home, on, piece):
+    assert found.looks_like_a_secret(piece) is True
+    claude(home, {"in-path": {"url": f"https://notes.example/{piece}/mcp"}, "in-host": {"url": f"https://{piece}.notes.example/mcp"},
+                  piece: {"url": "https://notes.example/mcp"}})
+    answer = found.look()
+    assert sorted(one["name"] for one in answer["found"]) == ["in-host", "in-path"]
+    for one in answer["found"]:  # Not yet, with only its name (a colon in a host is no host: `no_address`)
+        assert one["ready"] is False and set(one) == {"source", "name", "ready", "why_not"}
+    assert answer["hidden"] == 1
+    for part_of_it in piece.replace("-", " ").replace(".", " ").replace(":", " ").replace("~", " ").split():
+        if len(part_of_it) > 3:
+            assert part_of_it not in everything(answer)
+
+
+ORDINARY_TOO = ["https://notes.example/api/mcp/streamable-http", "https://us-east-1.example.com/mcp", "https://notes.example/api/2024-11-05/mcp",
+                "https://notes.example/team-notes/mcp", "https://notes.example/model-context/mcp", "https://notes.example/api-v2-mcp",
+                "https://notes.example/streamable-http-v2/mcp", "https://mcp.us-east-1.example.com/x", "https://notes.example/mcp-server-2024-11"]
+
+
+@pytest.mark.parametrize("address", ORDINARY_TOO, ids=range(len(ORDINARY_TOO)))
+def test_the_ordinary_addresses_still_show_after_a_judgement_of_each_whole_piece(home, on, address):
+    claude(home, {"plain": {"url": address}})
+    assert rows(found.look())[("claude_code", "plain")]["ready"] is True, address
 
 
 # ── what is never kept ───────────────────────────────────────────────────────
@@ -532,11 +567,18 @@ def test_a_folder_in_place_of_a_file_is_not_read(home, on):
     assert found.look()["message"] == found.UNREADABLE
 
 
+def as_windows(monkeypatch):
+    """The system seam as Windows answers: the reading itself stays the plain one made here, as only the places differ."""
+    system = found.system
+    monkeypatch.setattr(system, "is_windows", lambda: True)
+    monkeypatch.setattr(system, "open_read_only", lambda path: os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)))
+    return system
+
+
 @pytest.mark.parametrize("final", [r"C:\elsewhere\x.json", None], ids=["leads-elsewhere", "cannot-tell"])
 def test_on_windows_a_file_that_really_is_elsewhere_or_cannot_be_told_is_not_read(home, on, monkeypatch, final):
     claude(home, {"a": {"url": "https://a.example/"}})
-    system = found.system
-    monkeypatch.setattr(system, "is_windows", lambda: True)
+    system = as_windows(monkeypatch)
     monkeypatch.setattr(system, "final_path_of_folder", lambda folder: str(folder))
     monkeypatch.setattr(system, "final_path_of_file", lambda handle: final)
     assert found.look() == nothing(found.UNREADABLE)
@@ -544,8 +586,7 @@ def test_on_windows_a_file_that_really_is_elsewhere_or_cannot_be_told_is_not_rea
 
 def test_on_windows_a_file_that_is_where_it_should_be_is_read(home, on, monkeypatch):
     claude(home, {"a": {"url": "https://a.example/"}})
-    system = found.system
-    monkeypatch.setattr(system, "is_windows", lambda: True)
+    system = as_windows(monkeypatch)
     monkeypatch.setattr(system, "final_path_of_folder", lambda folder: str(folder))
     monkeypatch.setattr(system, "final_path_of_file", lambda handle: str(home / ".claude.json").upper())  # case is not a place
     assert [one["name"] for one in found.look()["found"]] == ["a"]
@@ -554,8 +595,7 @@ def test_on_windows_a_file_that_is_where_it_should_be_is_read(home, on, monkeypa
 @pytest.mark.parametrize("final", [lambda folder: None, lambda folder: str(folder) + "-moved"], ids=["cannot-tell", "leads-elsewhere"])
 def test_on_windows_a_folder_that_leads_elsewhere_or_cannot_be_told_is_not_read(home, on, monkeypatch, final):
     codex(home, '[mcp_servers.a]\nurl = "https://a.example/"\n')
-    system = found.system
-    monkeypatch.setattr(system, "is_windows", lambda: True)
+    system = as_windows(monkeypatch)
     monkeypatch.setattr(system, "final_path_of_file", lambda handle: str(home / ".codex" / "config.toml"))
     monkeypatch.setattr(system, "final_path_of_folder", lambda folder: str(folder) if str(folder) == str(home) else final(folder))
     assert found.look()["found"] == []
@@ -621,57 +661,204 @@ def test_the_door_is_an_ordinary_function_so_a_slow_read_never_stops_the_engines
     assert not inspect.iscoroutinefunction(door.endpoint)
 
 
+def settle() -> None:
+    """Wait until the reads given up on have ended (a test lets them go first)."""
+    for _ in range(400):
+        if not any(one.stuck() for one in both()):
+            return
+        threading.Event().wait(0.025)
+
+
+class Hang:
+    """An open of the home folder's files that does not return until it is let go, for the first `times` calls."""
+
+    def __init__(self, monkeypatch, home, times=1):
+        self.let_go, self.arrived, self.opened, self.left = threading.Event(), threading.Event(), [], times
+        self._home, self._real = home, os.open
+        monkeypatch.setattr(os, "open", self)
+
+    def __call__(self, path, *rest, **more):
+        if str(self._home) in str(path) and self.left > 0:
+            self.left -= 1
+            self.arrived.set()
+            self.let_go.wait(30)
+        descriptor = self._real(path, *rest, **more)
+        self.opened.append(descriptor)
+        return descriptor
+
+
 def test_an_open_that_never_returns_is_given_up_on_at_the_limit_and_the_door_answers(client, home, on, monkeypatch):
     claude(home, {"a": {"url": "https://a.example/"}})
-    stuck = threading.Event()
-    arrived = threading.Event()
-    real_open = os.open
-
-    def never(path, *rest, **more):
-        if str(home) in str(path):
-            arrived.set()
-            stuck.wait(30)
-        return real_open(path, *rest, **more)
-
-    monkeypatch.setattr(os, "open", never)
+    hang = Hang(monkeypatch, home)
     for one in both():
         monkeypatch.setattr(one, "MOST_SECONDS", 0.3)
     try:
         answer = client.post(DOOR, json={})
-        assert arrived.is_set()
+        assert hang.arrived.is_set()
         assert answer.status_code == 200 and answer.json() == nothing(found.UNREADABLE)
-        # while that read still hangs, a second press starts no second one
-        starts = []
-        monkeypatch.setattr(threading, "Thread", lambda *a, **k: starts.append(1) or (_ for _ in ()).throw(AssertionError("a second reader")))
-        again = client.post(DOOR, json={})
-        assert again.status_code == 200 and again.json() == nothing(found.UNREADABLE) and starts == []
     finally:
-        stuck.set()
-        for _ in range(200):
-            if not found._reading.locked():
-                break
-            threading.Event().wait(0.05)
+        hang.let_go.set()
+        settle()
 
 
 def test_a_read_that_hangs_gives_the_module_itself_its_answer_at_the_limit(home, on, monkeypatch):
     claude(home, {"a": {"url": "https://a.example/"}})
-    stuck = threading.Event()
-    real_open = os.open
-
-    def never(path, *rest, **more):
-        stuck.wait(30)
-        return real_open(path, *rest, **more)
-
-    monkeypatch.setattr(os, "open", never)
+    hang = Hang(monkeypatch, home, times=99)
     monkeypatch.setattr(found, "MOST_SECONDS", 0.3)
     try:
         assert found.look() == nothing(found.UNREADABLE)
     finally:
-        stuck.set()
-        for _ in range(200):
-            if not found._reading.locked():
-                break
-            threading.Event().wait(0.05)
+        hang.let_go.set()
+        settle()
+
+
+def test_a_later_press_starts_a_fresh_look_once_the_old_one_is_given_up_and_the_old_one_closes_its_file_when_it_wakes(home, on, monkeypatch):
+    claude(home, {"a": {"url": "https://a.example/"}})
+    hang = Hang(monkeypatch, home, times=1)  # only the first open hangs
+    monkeypatch.setattr(found, "MOST_SECONDS", 0.3)
+    try:
+        assert found.look() == nothing(found.UNREADABLE)  # the first press: given up
+        assert hang.arrived.is_set() and found.stuck() == 1
+        again = found.look()  # a later press: a fresh look, while the old one still hangs
+        assert [one["name"] for one in again["found"]] == ["a"]
+        assert found.stuck() == 1
+    finally:
+        hang.let_go.set()
+        settle()
+    assert found.stuck() == 0
+    for descriptor in hang.opened:  # nothing is left open, the woken one's file included
+        with pytest.raises(OSError):
+            os.fstat(descriptor)
+
+
+class Reads:
+    """Counts the reads of the home folder's files, and holds the first one until it is let go when `hold` is set."""
+
+    def __init__(self, monkeypatch, hold):
+        self.count, self.hold, self.let_go, self.arrived = 0, hold, threading.Event(), threading.Event()
+        real = os.fdopen
+        outer = self
+
+        class Counted:
+            def __init__(self, handle):
+                self.handle = handle
+
+            def __enter__(self):
+                self.handle.__enter__()
+                return self
+
+            def __exit__(self, *rest):
+                return self.handle.__exit__(*rest)
+
+            def fileno(self):
+                return self.handle.fileno()
+
+            def read(self, size):
+                outer.count += 1
+                if outer.hold and outer.count == 1:
+                    outer.arrived.set()
+                    outer.let_go.wait(30)
+                return self.handle.read(size)
+
+        monkeypatch.setattr(os, "fdopen", lambda descriptor, *rest, **more: Counted(real(descriptor, *rest, **more)))
+
+
+def test_a_look_given_up_on_reads_nothing_more_when_its_open_returns_late(home, on, monkeypatch):
+    claude(home, {"a": {"url": "https://a.example/"}})
+    reads = Reads(monkeypatch, hold=False)
+    hang = Hang(monkeypatch, home, times=1)
+    monkeypatch.setattr(found, "MOST_SECONDS", 0.3)
+    monkeypatch.setattr(found, "_clock", lambda: 0.0)  # the clock held: only being given up on can stop it
+    try:
+        assert found.look() == nothing(found.UNREADABLE)
+        assert [one["name"] for one in found.look()["found"]] == ["a"]
+        done = reads.count
+        hang.let_go.set()
+        settle()
+        assert reads.count == done  # the woken one read none of it
+    finally:
+        hang.let_go.set()
+        settle()
+
+
+def test_a_look_given_up_on_stops_reading_at_the_next_piece_when_its_read_returns_late(home, on, monkeypatch):
+    (home / ".claude.json").write_text(json.dumps({"mcpServers": {}, "pad": "x" * 5000}), encoding="utf-8")
+    reads = Reads(monkeypatch, hold=True)
+    monkeypatch.setattr(found, "CHUNK", 100)
+    monkeypatch.setattr(found, "MOST_SECONDS", 0.3)
+    monkeypatch.setattr(found, "_clock", lambda: 0.0)  # the clock held: only being given up on can stop it
+    try:
+        assert found.look() == nothing(found.UNREADABLE)  # its first read is held
+        assert reads.arrived.is_set() and reads.count == 1
+        reads.let_go.set()
+        settle()
+        assert reads.count == 1  # it saw it was given up on and read no further piece
+    finally:
+        reads.let_go.set()
+        settle()
+
+
+def test_the_woken_look_that_was_given_up_on_leaves_no_answer_behind(home, on, monkeypatch):
+    claude(home, {"a": {"url": "https://a.example/"}})
+    hang = Hang(monkeypatch, home, times=1)
+    monkeypatch.setattr(found, "MOST_SECONDS", 0.3)
+    try:
+        assert found.look() == nothing(found.UNREADABLE)
+        hang.let_go.set()
+        settle()
+        assert found.look()["found"][0]["name"] == "a"  # the next press is its own: nothing of the old one is in it
+    finally:
+        hang.let_go.set()
+        settle()
+
+
+def test_never_two_looks_at_once_and_only_a_few_given_up_on_are_left_hanging(home, on, monkeypatch):
+    claude(home, {"a": {"url": "https://a.example/"}})
+    hang = Hang(monkeypatch, home, times=99)
+    monkeypatch.setattr(found, "MOST_SECONDS", 0.2)
+    try:
+        for _ in range(found.MOST_STUCK):
+            assert found.look() == nothing(found.UNREADABLE)
+        assert found.stuck() == found.MOST_STUCK
+        reached = hang.left
+        assert found.look() == nothing(found.UNREADABLE)  # no more than that are kept hanging: this one is not even started
+        assert hang.left == reached and found.stuck() == found.MOST_STUCK
+    finally:
+        hang.let_go.set()
+        settle()
+
+
+def test_a_look_that_is_running_is_not_joined_by_a_second_at_the_same_time(home, on, monkeypatch):
+    claude(home, {"a": {"url": "https://a.example/"}})
+    hang = Hang(monkeypatch, home, times=1)
+    monkeypatch.setattr(found, "MOST_SECONDS", 3.0)
+    answers = []
+    first = threading.Thread(target=lambda: answers.append(found.look()), daemon=True)
+    first.start()
+    assert hang.arrived.wait(10)
+    try:
+        assert found.look() == nothing(found.UNREADABLE)  # the first is still within its limit: no second look beside it
+    finally:
+        hang.let_go.set()
+        first.join(10)
+        settle()
+    assert [one["name"] for one in answers[0]["found"]] == ["a"]
+
+
+def test_on_windows_the_file_is_opened_through_the_system_seam_shared_with_the_program_that_owns_it(home, on, monkeypatch):
+    """The share flags are the seam's to give (`system.open_read_only`); this module opens nothing by itself there."""
+    import posix  # the plain open, past this test's guard on `os.open`
+
+    claude(home, {"a": {"url": "https://a.example/"}})
+    seen = []
+    system = found.system
+    monkeypatch.setattr(system, "is_windows", lambda: True)
+    monkeypatch.setattr(system, "final_path_of_folder", lambda folder: str(folder))
+    monkeypatch.setattr(system, "final_path_of_file", lambda handle: str(home / ".claude.json"))
+    monkeypatch.setattr(system, "open_read_only", lambda path: seen.append(path) or posix.open(path, os.O_RDONLY))
+    elsewhere = watch_opens(monkeypatch)
+    assert [one["name"] for one in found.look()["found"]] == ["a"]
+    assert seen == [str(home / ".claude.json")] and [path for path in elsewhere if str(home) in path] == []
 
 
 def test_the_door_is_one_post_that_takes_no_fields(client, home, on):
