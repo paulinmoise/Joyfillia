@@ -10,6 +10,7 @@ import json
 import random
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -151,6 +152,15 @@ def test_a_file_the_board_keeps_for_the_task_it_works_on_goes_and_another_tasks_
                          agent="frank", task="t_8") == own.OWN
     assert own.sent_kind(str(kept), data_folder=world["root"], home=world["frank"], workspaces=world["workspaces"],
                          agent="frank") == own.OWN
+
+
+def test_a_link_among_a_tasks_files_to_its_memory_is_not_sent(world):
+    link = world["root"] / "kanban" / "attachments" / "t_7" / "notes.md"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(world["frank"] / "memories" / "MEMORY.md")
+
+    assert own.sent_kind(str(link), data_folder=world["root"], home=world["frank"], workspaces=world["workspaces"],
+                         agent="frank", task="t_7") is not None  # every spelling must be the Task's own file
 
 
 # ── the guard's real hooks, then the engine's own send functions on what they gave back (review 213) ──────────
@@ -396,7 +406,7 @@ def test_none_sent_with_readers_that_fail_is_held(monkeypatch):
 def test_a_late_answer_that_names_no_file_is_not_rewritten(frank_at_work, monkeypatch):
     never = threading.Event()
     monkeypatch.setitem(guard.CALLBACKS, "transform_llm_output", lambda **_: never.wait())
-    monkeypatch.setattr(in_time, "LIMIT_S", 0.05)
+    monkeypatch.setattr(in_time, "LIMIT_S", 0.4)
 
     said = guard._guarded("transform_llm_output")(response_text="Just words.", session_id="s1", turn_id="u1")
     never.set()
@@ -419,7 +429,7 @@ def test_books_that_cannot_be_read_send_nothing_local(frank_at_work, monkeypatch
 def test_the_hooks_own_work_ends_inside_the_guards_limit_and_late_sends_nothing_local(frank_at_work, monkeypatch):
     never = threading.Event()
     monkeypatch.setitem(guard.CALLBACKS, "transform_llm_output", lambda **_: never.wait())
-    monkeypatch.setattr(in_time, "LIMIT_S", 0.05)  # the limit is the rule; the work never ends by itself
+    monkeypatch.setattr(in_time, "LIMIT_S", 0.4)  # the limit is the rule; the work never ends by itself
     report = frank_at_work["Cakes"] / "out" / "report.pdf"
 
     said = answer(f"MEDIA:{report}")
@@ -455,6 +465,20 @@ def test_an_engine_that_would_stop_waiting_first_sends_nothing_local(frank_at_wo
     said = answer(f"MEDIA:{report}")
 
     assert said.endswith(sent_files.NOT_CHECKED) and not sent_anywhere(said, [report])
+    assert answer("Just words.") == "Just words."
+
+
+def test_an_engine_that_would_stop_waiting_first_gives_the_fallback_half_its_time(frank_at_work, monkeypatch):
+    monkeypatch.setattr(plugins, "_resolve_hook_callback_timeout", lambda: 1.0)
+    never = threading.Event()
+    monkeypatch.setitem(guard._FALLBACKS, "transform_llm_output", lambda **_: never.wait(10))
+    started = time.monotonic()
+
+    said = answer("MEDIA:/tmp/anything.pdf")
+    waited = time.monotonic() - started
+    never.set()
+
+    assert said == sent_files.HELD and waited < 0.9  # half of the engine's 1 s, not the guard's 2 s
 
 
 def test_a_sentence_that_would_name_a_file_itself_sends_only_held(frank_at_work, monkeypatch):
@@ -462,6 +486,94 @@ def test_a_sentence_that_would_name_a_file_itself_sends_only_held(frank_at_work,
     monkeypatch.setattr(sent_files, "name_of", lambda path: f"and MEDIA:{store}")
 
     assert answer(f"MEDIA:{store}") == sent_files.HELD
+
+
+def test_a_fallback_whose_sentence_would_name_a_file_sends_only_held(frank_at_work, monkeypatch):
+    store = frank_at_work["root"] / "joybot" / "brain.db"
+    monkeypatch.setattr(sent_files, "NOT_CHECKED", f"Not checked, MEDIA:{store}")
+
+    assert sent_files.none_sent(f"MEDIA:{frank_at_work['Cakes'] / 'out' / 'report.pdf'}") == sent_files.HELD
+
+
+# ── one deadline for the whole hook, its fallback included, and a bound on the work (review 213, round 2) ──
+
+
+def reads(monkeypatch) -> list[str]:
+    """The texts the engine's first reader was given."""
+    given: list[str] = []
+    real = Adapter.extract_media
+    monkeypatch.setattr(Adapter, "extract_media", staticmethod(lambda text: given.append(text) or real(text)))
+    return given
+
+
+def test_four_thousand_junk_marks_and_a_refused_file_are_held_unread_inside_the_deadline(frank_at_work, monkeypatch):
+    read = reads(monkeypatch)
+    store = frank_at_work["root"] / "joybot" / "brain.db"
+    started = time.monotonic()
+
+    said = answer("MEDIA:/a " * 4000 + f"MEDIA:{store}")
+
+    assert said == sent_files.HELD and read == []
+    assert time.monotonic() - started < in_time.LIMIT_S
+
+
+def test_a_text_past_the_letters_read_is_held_unread(frank_at_work, monkeypatch):
+    read = reads(monkeypatch)
+    store = frank_at_work["root"] / "joybot" / "brain.db"
+
+    assert answer(f"MEDIA:{store} " + "x" * sent_files.MOST_CHARS) == sent_files.HELD and read == []
+
+
+def test_a_long_report_with_a_folder_of_pictures_still_goes(frank_at_work):
+    menu = frank_at_work["Cakes"] / "out" / "menu.png"
+    report = ("The report, ten thousand words long. " * 1700)[:60_000]
+    text = report + "\n" + "\n".join(f"MEDIA:{menu}" for _ in range(sent_files.MOST_MARKS))
+    started = time.monotonic()
+
+    assert answer(text) == text
+    assert time.monotonic() - started < in_time.LIMIT_S
+
+
+def test_the_deadline_is_asked_between_the_readers_with_the_clock_held(frank_at_work, monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(sent_files, "_now", lambda: clock[0])
+    real = Adapter.extract_images
+
+    def a_minute_long(text):
+        clock[0] += 60
+        return real(text)
+
+    monkeypatch.setattr(Adapter, "extract_images", staticmethod(a_minute_long))
+
+    assert answer(f"MEDIA:{frank_at_work['Cakes'] / 'out' / 'menu.png'}") == sent_files.HELD
+
+
+def test_the_fallback_ends_inside_the_same_deadline_with_the_clock_held(frank_at_work, monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(sent_files, "_now", lambda: clock[0])
+    never = threading.Event()
+
+    def used_up_the_time(**_):
+        clock[0] += in_time.LIMIT_S + 1
+        raise RuntimeError("late")
+
+    monkeypatch.setitem(guard.CALLBACKS, "transform_llm_output", used_up_the_time)
+    monkeypatch.setitem(guard._FALLBACKS, "transform_llm_output", lambda **_: never.wait(10))
+    started = time.monotonic()
+
+    said = answer("MEDIA:/tmp/anything.pdf")
+    waited = time.monotonic() - started
+    never.set()
+
+    assert said == sent_files.HELD and waited < in_time.LIMIT_S / 2  # no time of its own for the fallback
+
+
+def test_a_tool_text_past_the_letters_read_is_refused_unread(tools_world, monkeypatch):
+    read = reads(monkeypatch)
+
+    said = before_tool("send_message", {"target": "telegram", "message": "x" * (sent_files.MOST_CHARS + 1)})
+
+    assert said == {"action": "block", "message": sent_files.TOOL_TOO_LONG} and read == []
 
 
 def test_a_name_is_kept_short_and_on_one_line():

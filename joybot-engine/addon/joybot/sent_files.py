@@ -25,9 +25,11 @@ reads a `MEDIA:` line itself while it is streamed, on the Owner's own screen (kn
 
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -49,6 +51,10 @@ TOOL_REFUSED = (
     "JoyBot: the file {name} is {what}, and no Agent sends it to a chat, so this did not run. Nothing was sent. Send "
     "it again without that file."
 )
+TOOL_TOO_LONG = (
+    "JoyBot: this text is too long to check for the files it would send, so this did not run. Nothing was sent. Send "
+    "it in shorter parts."
+)
 SENDING_FIELDS = {"send_message": ("message",), "kanban_complete": ("summary", "result"),
                   "kanban_request_review": ("summary",)}
 """A tool's text the engine reads for files to send (`tools/send_message_tool.py`, `gateway/kanban_watchers.py`)."""
@@ -60,6 +66,15 @@ COMMAND_FIELDS = {"complete": ("--result", "--summary"), "request-review": ("--s
 run (`own_places.ENGINE_READS`): the same text and `--metadata`'s files."""
 ROUNDS = 8
 """How many times a text is cut and read again before nothing local is left in it."""
+MOST_CHARS = 100_000
+"""Letters in a text that is read at all (review 213, round 2). A long ordinary answer, a report of 10,000 words, is
+about 60,000; a longer one is `HELD` unread."""
+MOST_MARKS = 100
+"""`media:` marks, in any case, in a text that is read at all. An ordinary answer names a few files; one that hands
+over a folder's pictures, a few dozen. The readers' cost grows with the marks times the text after them: 4,000 junk
+marks took them minutes; 100 marks in 100,000 letters, about a second for one reading."""
+UNTIL: contextvars.ContextVar[float | None] = contextvars.ContextVar("joybot_sent_files_until", default=None)
+"""When the hook's one deadline comes (`_now`'s clock), for the whole hook, its fallback included (`guard.py`)."""
 _NAME_MOST = 80
 _UNSAFE = re.compile("[\x00-\x1f\x7f\x85  ]")
 
@@ -73,6 +88,27 @@ class Refused:
 Judge = Callable[[str], "str | None"]
 """The kind that keeps a whole path from being sent, or None (`own_places.sent_kind` for the calling Agent: where a
 link leads is its rule, `own_places._forms`)."""
+
+
+class TooLate(Exception):
+    """The hook's deadline came, or the text is past what is read at all: the answer is `HELD`."""
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+def _in_time() -> None:
+    """Raises `TooLate` once the deadline has come: asked before each of the engine's readers in `found`, so between
+    the rounds of a rewrite too, each of which begins with `found`."""
+    until = UNTIL.get()
+    if until is not None and _now() > until:
+        raise TooLate
+
+
+def too_much(text: str) -> bool:
+    """Whether `text` is past what is read at all (`MOST_CHARS`, `MOST_MARKS`): then it is not read."""
+    return len(text) > MOST_CHARS or text.casefold().count("media:") > MOST_MARKS
 
 
 def _engine() -> Any:
@@ -107,13 +143,20 @@ def _api_paths(text: str) -> list[str]:
 
 def found(text: str) -> list[str]:
     """Every local path the engine would send from `text` on any road, read by its own readers in its own order."""
+    if too_much(text):
+        raise TooLate  # not read: the caller answers as for a late one
     base = _engine()
     adapter = base.BasePlatformAdapter
+    _in_time()
     media, rest = adapter.extract_media(text)
     paths = [path for path, _voice in media]
+    _in_time()
     rest = base._strip_media_directives(adapter.extract_images(rest)[1]).strip()
+    _in_time()
     paths += adapter.extract_local_files(rest)[0]
+    _in_time()
     paths += adapter.extract_local_files(text)[0]  # a Task's summary and result, read whole
+    _in_time()
     paths += _api_paths(text)
     return [_expanded(path) for path in dict.fromkeys(path for path in paths if path)]
 
@@ -196,7 +239,7 @@ def none_sent(text: str) -> str:
         if not found(text):
             return text
         return _none_sent(text)
-    except Exception:
+    except Exception:  # `TooLate` included: the deadline came, or the text is too long to read
         return HELD
 
 
@@ -256,17 +299,26 @@ def _calls(tool_name: object, args: object) -> list[tuple[list[str], list[str]]]
             for given in _board_commands(tool, args)]
 
 
+def _too_much(calls: list[tuple[list[str], list[str]]]) -> bool:
+    return any(too_much(text) for texts, _files in calls for text in texts)
+
+
 def tool_names_files(tool_name: object, args: object) -> bool:
     """Whether a tool's call names any file the engine would send from it: the look before the store is opened, so a
     Task finishes with the store locked when it sends nothing (brief 183). Raises when the engine cannot be read."""
-    return any(files or any(found(text) for text in texts) for texts, files in _calls(tool_name, args))
+    calls = _calls(tool_name, args)
+    return _too_much(calls) or any(files or any(found(text) for text in texts) for texts, files in calls)
 
 
 def tool_refusal(tool_name: object, args: object, judge: Judge,
-                 resolve: Callable[[str], str] | None = None) -> tuple[str, Refused] | None:
+                 resolve: Callable[[str], str] | None = None) -> tuple[str, Refused | None] | None:
     """The words that refuse a tool call whose text or files the engine would send a refused file from, and what was
-    refused; None for any other call. Raises when a path cannot be judged."""
-    for texts, files in _calls(tool_name, args):
+    refused (None: a text too long to read, `too_much`); None for any other call. Raises when a path cannot be
+    judged."""
+    calls = _calls(tool_name, args)
+    if _too_much(calls):
+        return TOOL_TOO_LONG, None
+    for texts, files in calls:
         for text in texts:
             for path in found(text):
                 kind = judge(path)

@@ -1147,7 +1147,8 @@ def _send_refused(kwargs: dict[str, Any]) -> dict | None:
         if found is None:
             return None
         words, one = found
-        _note_refused_send(books, one, str(kwargs.get("session_id") or ""))
+        if one is not None:
+            _note_refused_send(books, one, str(kwargs.get("session_id") or ""))
         return {"action": "block", "message": words}
 
 
@@ -2148,9 +2149,9 @@ HOOK_TIME_SHORT = (
 )
 
 
-def _engine_time_short(hook: str) -> bool:
-    """Whether the engine would stop waiting for `hook` before the guard's own limit for it (review 194): the engine
-    lets a turn go ahead when its hook is late (it refuses a tool call). Read as the engine reads it, at each call; not known is the engine's own
+def _engine_time_short(hook: str) -> float | None:
+    """The engine's time limit for hooks when it would stop waiting for `hook` before the guard's own limit for it
+    (review 194), else None: the engine lets a turn go ahead when its hook is late (it refuses a tool call). Read as the engine reads it, at each call; not known is the engine's own
     30 seconds. Zero is the engine waiting for as long as the hook takes."""
     try:
         from hermes_cli.plugins import _resolve_hook_callback_timeout
@@ -2158,8 +2159,8 @@ def _engine_time_short(hook: str) -> bool:
         given = float(_resolve_hook_callback_timeout())
     except Exception as error:
         _note("read the engine's time limit for hooks", error)
-        return False
-    return 0 < given < _limit(hook)
+        return None
+    return given if 0 < given < _limit(hook) else None
 
 
 def _guarded(hook: str) -> Callable[..., Any]:
@@ -2170,8 +2171,8 @@ def _guarded(hook: str) -> Callable[..., Any]:
         # Brief 183: every hook answers within `in_time.LIMIT_S`; a hook that raises or is late is never "go".
         if hook == "pre_llm_call" and _engine_time_short(hook):
             return {"action": "block", "message": HOOK_TIME_SHORT}  # a tool call the engine stops waiting for is refused by it
-        if hook == "transform_llm_output" and _engine_time_short(hook):
-            return _answer_fallback(_why=_Late(hook), **kwargs)  # the engine would send the answer as it is
+        if hook == "transform_llm_output":
+            return _answer_in_time(kwargs)
         try:
             done, answer = in_time.within(lambda: CALLBACKS[hook](**kwargs), _limit(hook))
             if done:
@@ -2188,12 +2189,42 @@ def _guarded(hook: str) -> Callable[..., Any]:
             return fallback(_why=why, **kwargs)
         except Exception as error:
             _note(hook, error)
-        if hook == "transform_llm_output":
-            return sent_rules.HELD  # a dict here would be no answer to the engine: the answer would go as it is
         words = STORE_UNREAD if hook == "pre_llm_call" else STORE_UNREAD + TOOL_TAIL
         return {"action": "block", "message": words}
 
     return run
+
+
+def _answer_in_time(kwargs: dict[str, Any]) -> str | None:
+    """`transform_llm_output` under one deadline, `_limit` (2 s, `in_time.LIMIT_S`) from its start, for the hook and its
+    fallback both (review 213, round 2): the engine sends the answer unchanged when a hook passes its 30 s, so the guard
+    answers before that by construction. The hook has the first half, its fallback what is left; the deadline is asked
+    between the readers (`sent_files.UNTIL`), so a late thread soon stops by itself. What is late, or fails twice, is
+    `HELD`, which costs nothing to make. With the engine's own limit below the guard's, the fallback alone runs, in half
+    of the engine's time."""
+    hook = "transform_llm_output"
+    start = sent_rules._now()
+    end = start + _limit(hook)
+    why: BaseException = _Late(hook)
+    judged: tuple[float, Callable[[], Any]] = (start + _limit(hook) / 2, lambda: CALLBACKS[hook](**kwargs))
+    fallback: tuple[float, Callable[[], Any]] = (end, lambda: _FALLBACKS[hook](_why=why, **kwargs))
+    steps: tuple[tuple[float, Callable[[], Any]], ...] = (judged, fallback)
+    given = _engine_time_short(hook)
+    if given is not None:  # the engine would stop waiting first and send the answer as it is
+        steps = ((start + given / 2, fallback[1]),)
+    for until, step in steps:
+        token = sent_rules.UNTIL.set(until)  # copied into the step's own thread by `in_time.within`
+        try:
+            done, answer = in_time.within(step, until - sent_rules._now())
+            if done:
+                return answer
+            why = _Late(hook)
+        except Exception as error:
+            why = error
+        finally:
+            sent_rules.UNTIL.reset(token)
+        _note(hook, why)
+    return sent_rules.HELD  # a dict here would be no answer to the engine: the answer would go as it is
 
 
 def register_hooks(ctx: Any) -> None:
