@@ -23,6 +23,7 @@ import {
   IconHome,
   IconInbox,
   IconLock,
+  IconLoop,
   IconPreview,
   IconSearch,
   IconSettings,
@@ -42,6 +43,8 @@ const AI_ACCOUNTS = '/ai-accounts'
 const WELCOME = '/welcome'
 const MISSION = '/mission'
 const ROADMAP = '/roadmap'
+/** Loops (stage 5, 12b). */
+const LOOPS = '/loops'
 const LIBRARY = '/library'
 /** Your account (stage 7, phase 9). */
 const ACCOUNT = '/account'
@@ -117,6 +120,10 @@ function useTitle(
 
     case ACCOUNT:
       return { icon: tile(<AccountIcon size={17} />), name: account.title }
+
+    // Stage 5, 12b: Loops, with its line, as JF-21 draws it.
+    case LOOPS:
+      return { icon: tile(<IconLoop size={17} />), name: t.loops.title, note: t.loops.subtitle }
 
     case PLUGINS:
       return { icon: tile(<PluginsIcon size={17} />), name: plugins.title, note: plugins.subtitle }

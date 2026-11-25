@@ -41,6 +41,7 @@ import { apps as appsText } from '../i18n/en/apps'
 import { library as libraryText } from '../i18n/en/library'
 import { roadmap as roadmapText } from '../i18n/en/roadmap'
 import { vault as vaultText } from '../i18n/en/vault'
+import { useLoopsToday } from '../loops/client'
 import { useInProgress } from '../roadmap/useRoadmap'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { NewWorkspaceDialog } from '../screens/NewWorkspaceDialog'
@@ -63,6 +64,7 @@ import {
   IconHome,
   IconInbox,
   IconLock,
+  IconLoop,
   IconPencil,
   IconPlus,
   IconSettings,
@@ -94,12 +96,14 @@ const AI_ACCOUNTS = '/ai-accounts'
 const WELCOME = '/welcome'
 /** Your account (stage 7, phase 9), opened from the Owner's round picture at the foot. */
 const ACCOUNT = '/account'
+/** Loops (stage 5, phase 12b). */
+const LOOPS = '/loops'
 /** Stage 5, phase 9 (brief 159). */
 const VAULT = '/vault'
 /** Stage 5, phase 10b (brief 204). */
 const APPS = '/connected-apps'
 /** JoyBot's own pages. Anything else in the main area is a conversation. */
-const PAGES = [HOME, BRAIN, ROADMAP, APPROVALS, SETTINGS, AI_ACCOUNTS, WELCOME, ACCOUNT, VAULT, APPS]
+const PAGES = [HOME, BRAIN, ROADMAP, APPROVALS, SETTINGS, AI_ACCOUNTS, WELCOME, ACCOUNT, LOOPS, VAULT, APPS]
 /** A Workspace with no Agent yet still gets a colour: one of the characters', by its place in the list. */
 const TILE_TINTS: readonly MascotName[] = MASCOT_NAMES.filter(name => name !== 'stella' && name !== 'helper')
 
@@ -572,6 +576,8 @@ export default function JoySidebar() {
                 )
               }
             />
+            {/* Stage 5, phase 12b: Loops, with how many run today. */}
+            <LoopsItem active={path === LOOPS} />
           </>
         )}
         {workspace && <RoadmapItem active={path === ROADMAP} workspaceId={workspace.id} />}
@@ -872,6 +878,21 @@ function NavItem({
       <span className={cn('flex-1 text-body-lg', active ? 'font-bold' : 'font-semibold')}>{label}</span>
       {trailing}
     </button>
+  )
+}
+
+/** Loops, with how many of them run today (stage 5, phase 12b). */
+export function LoopsItem({ active }: { active: boolean }) {
+  const today = useLoopsToday()
+
+  return (
+    <NavItem
+      active={active}
+      icon={<IconLoop size={16} />}
+      label={t.loops.nav}
+      onClick={() => goTo(LOOPS)}
+      trailing={today > 0 && <span className="text-body text-ink-quiet">{t.loops.today(today)}</span>}
+    />
   )
 }
 

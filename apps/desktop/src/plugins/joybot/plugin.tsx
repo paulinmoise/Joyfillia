@@ -19,6 +19,7 @@ import { ConnectedApps } from './screens/ConnectedApps'
 import { Home } from './screens/Home'
 import { Inbox } from './screens/Inbox'
 import { Library } from './screens/Library'
+import { Loops } from './screens/Loops'
 import { Mission } from './screens/Mission'
 import { Roadmap } from './screens/Roadmap'
 import { Settings } from './screens/Settings'
@@ -49,6 +50,8 @@ const LIBRARY = '/library'
 const ACCOUNT = '/account'
 /** The Plugins page (stage 6, phase 5b): what is installed, what each reaches, what Agents may do with it. */
 const PLUGINS = '/plugins'
+/** Loops (stage 5, phase 12b): the week's runs, a row per Loop, New Loop. */
+const LOOPS = '/loops'
 /** The Vault (stage 5, phase 9): keys, passwords and saved logins, by name. */
 const VAULT = '/vault'
 /** Connected apps (stage 5, phase 10b): the apps Agents may use, and what they may do there. */
@@ -142,6 +145,13 @@ const plugin: HermesPlugin = {
         area: ROUTES_AREA,
         data: { path: PLUGINS } satisfies RouteContribution,
         render: () => <Shelf />
+      },
+      // Stage 5, phase 12b (brief 185): Loops.
+      {
+        id: 'loops',
+        area: ROUTES_AREA,
+        data: { path: LOOPS } satisfies RouteContribution,
+        render: () => <Loops />
       },
       // Stage 5, phase 9 (brief 159): the Vault.
       {

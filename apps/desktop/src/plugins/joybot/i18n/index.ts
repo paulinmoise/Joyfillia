@@ -9,6 +9,7 @@ import { inbox } from './en/inbox'
 import { installSheet } from './en/installSheet'
 import { library } from './en/library'
 import { licence } from './en/licence'
+import { loops } from './en/loops'
 import { missions } from './en/missions'
 import { prompts } from './en/prompts'
 import { settings } from './en/settings'
@@ -27,6 +28,7 @@ export const t = {
   installSheet,
   library,
   licence,
+  loops,
   missions,
   prompts,
   settings,
