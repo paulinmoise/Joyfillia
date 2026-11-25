@@ -44,6 +44,7 @@ from urllib.parse import urlsplit
 
 from .access import target_for, writable_for
 from .outside import CARD_MARK, PLUGIN_MARK, REQUEST_LINE, UNCHECKED, Send, _checked
+from .shown import shows_as_is, visible  # the one list of what the Owner cannot see (`shown.py`)
 from .plugin_shelf import PLUGINS, Action, Manifest, Refused, Shelf, _word, checked_id, looks_like_joyfillia, reaches_nothing
 from .plugin_shelf import _checkout as _shelf_checkout  # the one rule of a checkout's address: the shelf's
 from .store import BrainStore, utc_now
@@ -984,17 +985,6 @@ MOST_SHOWN_INPUT = 4000
 """An input's characters as the card shows it (`_shown`): the most a plugin that reaches outside may be handed, and
 the most any card is raised for, so the Owner always reads all of what he says yes to (design, choice 20)."""
 _USE_FIELDS = frozenset({"plugin", "action", "input", "workspace"})
-_UNSEEN = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
-"""Kinds of character the eye cannot see or cannot trust on a card: controls (DEL and C1 among them), format
-characters (bidi overrides and isolates, zero-width ones, tag characters), surrogates, private and unassigned ones,
-line and paragraph separators. Each is written on the card as its code in brackets."""
-_UNSEEN_CODES = frozenset(
-    {0x034F, 0x115F, 0x1160, 0x180B, 0x180C, 0x180D, 0x180F, 0x2800, 0x3164, 0xFFA0}
-    | set(range(0xFE00, 0xFE10))
-    | set(range(0xE0100, 0xE01F0))
-)
-"""Characters of other kinds that show nothing or change nothing the eye sees: the combining grapheme joiner, the
-Hangul fillers, the Mongolian free variation selectors, the blank braille pattern and every variation selector."""
 YES_FOR_S = 60.0
 """How long the Owner's yes for one call waits for the tool to take it. Hermes runs the tool as soon as the card is
 answered, so a yes still there after a minute was not used by its call and goes."""
@@ -1120,30 +1110,6 @@ class Verdict:
             raise ValueError("Only a judged call has a key.")
         seen = hashlib.sha256(self.on_card.encode("utf-8", "surrogatepass")).hexdigest()
         return json.dumps([agent, self.stamp.plugin, self.stamp.workspace, self.action, seen])
-
-
-def visible(text: str) -> str:
-    """`text` with every character of `_UNSEEN` and `_UNSEEN_CODES` written as its code in brackets, [U+202E], and a
-    combining mark that stands on nothing (at the start, after a space, a quote or a character written so): what the
-    Owner reads is all there is. No character a reader could take for the end of a line is left raw."""
-    out: list[str] = []
-    base = False
-    for c in text:
-        kind = unicodedata.category(c)
-        if kind in _UNSEEN or ord(c) in _UNSEEN_CODES or (kind.startswith("M") and not base):
-            out.append(f"[U+{ord(c):04X}]")
-            base = False
-        else:
-            out.append(c)
-            base = base if kind.startswith("M") else not (c.isspace() or c == '"')
-    return "".join(out)
-
-
-def shows_as_is(text: str) -> bool:
-    """Whether every character of `text` is seen as it is (`visible` changes nothing): no character of `_UNSEEN` or
-    `_UNSEEN_CODES`, no combining mark on nothing, no new line. The one list of what the Owner cannot see; a rule that
-    refuses such text (a Loop's fields, `loops.py`) asks this."""
-    return visible(text) == text
 
 
 def _shown(value: Any) -> str:

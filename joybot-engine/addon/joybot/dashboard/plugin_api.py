@@ -2132,11 +2132,12 @@ def changes_of_the_notes(workspace_id: int) -> dict:
 
 @router.post("/notes/changes/keep")
 def keep_the_change(payload: dict = Body(...)) -> dict:
-    """"Keep the change": the note's change, as shown (its `digest`), is taken in as recorded from the folder."""
+    """"Keep the change": the note's change, as shown (its `digest`) and only when every line was shown
+    (`seen`, how many the card drew), is taken in as recorded from the folder."""
     notes = _part("notes")
     with _store() as store, _refusals():
         try:
-            notes.keep(store, payload.get("workspace_id"), payload.get("file"), payload.get("digest"))
+            notes.keep(store, payload.get("workspace_id"), payload.get("file"), payload.get("digest"), payload.get("seen"))
         except notes.NoteChanged as again:
             raise HTTPException(status_code=409, detail=str(again)) from None
         return {"changes": [change.as_dict() for change in notes.waiting(store, payload.get("workspace_id"))]}
@@ -2159,7 +2160,7 @@ def _tidy_now(store: Any) -> dict:
     return {
         "night": None if night is None else asdict(night),
         "proposals": [
-            {"id": p.id, "kind": p.kind, "memories": [_memory(m) for m in p.memories], "made_at": p.made_at}
+            {"id": p.id, "kind": p.kind, "memories": [_memory(m) for m in p.memories], "made_at": p.made_at, "shown": p.shown}
             for p in tidy.waiting(store)
         ],
     }
@@ -2174,12 +2175,16 @@ def tidy_last_night() -> dict:
 
 @router.post("/tidy/proposals/{proposal_id}")
 def tidy_answer(proposal_id: int, payload: dict = Body(...)) -> dict:
-    """The Owner's answer: "merge" or "keep-both"; "move" (to Company memory) or "leave"."""
+    """The Owner's answer: "merge" or "keep-both"; "move" (to Company memory) or "leave". With `shown`, the
+    proposal's digest as the card got it: 409 when its Memories changed since, and nothing is done."""
     given = payload.get("answer")
     if not isinstance(given, str):
         raise HTTPException(status_code=422, detail="Say which answer.")
     with _store() as store, _refusals():
-        _part("tidy").answer(store, proposal_id, given)
+        try:
+            _part("tidy").answer(store, proposal_id, given, payload.get("shown"))
+        except _part("shown").NotAsShown as changed:
+            raise HTTPException(status_code=409, detail=str(changed)) from None
         return _tidy_now(store)
 
 
