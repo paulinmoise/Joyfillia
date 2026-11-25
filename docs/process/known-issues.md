@@ -470,6 +470,12 @@ What costs time when building, each with how to spot it early. This page is the 
 - With the Low launcher off, or off Windows, a command still gets the email key from its environment; closes with stage 5 phase 8.
 - Review 165's item 8 (a), (b), (d), (f) wait, as its reviewer agreed.
 
+## The Vault hands Mail its login: what stays open (26 November, brief 214, send back 1 after review 216)
+
+- **Nobody reads the record of hand-overs yet.** `vault_handed` counts each login handed to Mail per name, host and day, with the last time (never the value), the newest 1,000 rows. `Vault.handed()` has no caller, door or screen: the Vault's page or Health shows it once its drawing is approved. It says "handed to Mail for this host", not "the server was reached". Until brief 183 shuts the store to Agents' file tools, an Agent could change or empty it. Owner: `vault.py`. Revisit: with the Vault's page.
+- **Nothing can mark a login for Mail yet.** `Vault.mark_for_mail` takes the Owner's press (`OwnerPress`), which nothing makes, so Mail signs in nowhere until the Mail row of Connected apps is drawn, approved and built with the press. Owner: the Mail row's brief.
+- **The other three hand-overs are not counted** (`for_secret_source`, `for_command`, `for_page_field`). The page field still judges the site from the store's row (review 216, finding 3). Owner: `vault.py`.
+
 ## What is sent to a cloud computer: what stays open (24 November, briefs 177 and 181)
 
 - `cloud_pack.make` asks `Vault.match` (brief 187) and makes a package. A Vault value is found in the forms `vault.py` names; a secret that is not a Vault value (a sign-in, a key file's string) written into a Workspace file on purpose in another form (hex, reversed, split over lines) would go. The list of what was left out names a Workspace's own files as they are.

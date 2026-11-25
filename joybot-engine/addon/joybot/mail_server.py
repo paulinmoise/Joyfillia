@@ -13,8 +13,8 @@ the entry name `apps.py` picks): `python -P <data folder>/plugins/joybot/mail_se
 **The password** is the Vault's. It is read by the Vault name at the moment each connection signs in, through
 the Vault's call for Mail (`vault.Vault.for_mail(name, host)`), and goes nowhere else: never into a setting, an
 argument, the environment, an answer, an error or a log. The sign-in name, which is also the sender, comes
-with it from the Vault. It goes only to a host that is the saved login's site or a name under it, found once
-in the DNS, on the internet (`apps.py`'s rule for an address), reached at that same address, over TLS from the
+with it from the Vault. It goes only to a mail host the Owner marked for that login in the Vault (the Vault's
+rule; Mail keeps none of its own), found once in the DNS, on the internet (`apps.py`'s rule for an address), reached at that same address, over TLS from the
 first byte (IMAP; SMTP on 465) or after STARTTLS (SMTP with `--starttls`), the certificate and the host name
 checked by the standard library's defaults. A server without TLS is refused before anything is said to it. A
 referral or a redirect is not followed.
@@ -103,8 +103,6 @@ HIDDEN = "[hidden]"
 ACCOUNT_UNREAD = ("Mail is not set up the way Joyfillia set it up, so it does nothing. Remove it in Connected "
                   "apps and add it again.")
 VAULT_UNREADABLE = "Mail could not read its password from the Vault, so it signed in nowhere."
-ONLY_TO = ("The password kept for this Mail goes only to {site} and the names under it, so it was not sent to "
-           "{host}. Check the mail servers in Connected apps.")
 NOT_FOUND = "Mail could not find {host}. Check the mail servers in Connected apps."
 NOT_ON_THE_INTERNET = ("{host} leads to this computer, a private network or a cloud's own address, so Mail does "
                        "not connect to it.")
@@ -310,9 +308,9 @@ def account_from(argv: list[str]) -> Account:
 
 
 def _vault_login(name: str, host: str) -> Any:
-    """The saved login for `host`, read from the Vault now, by its name (`vault.Vault.for_mail`). The Vault decides
-    whether the host is under the login's site, and records the hand-over; the server asks the Vault's same rule
-    again. Its refusals are said as they are (they hold no value); anything else it raises is not."""
+    """The saved login for `host`, read from the Vault now, by its name (`vault.Vault.for_mail`). The Vault alone
+    decides whether the Owner marked this host for it, and counts the hand-over. Its refusals are said as they are
+    (they hold no value); anything else it raises is not."""
     vault = _part("vault")
     failed: Refused | None = None
     store = None
@@ -830,14 +828,12 @@ class Mail:
     # ── connecting ────────────────────────────────────────────────────────
 
     def _signed(self, host: str) -> tuple[str, str]:
-        """The sign-in name and password for `host`, from the Vault now, if the host is under its site."""
+        """The sign-in name and password for `host`, from the Vault now, if the Owner marked the host for it."""
         login = self._login(self.account.login, host)
         site, username, password = (getattr(login, key, None) for key in ("site", "username", "password"))
         if not all(isinstance(one, str) and one for one in (site, username, password)):
             raise Refused(VAULT_UNREADABLE)
         self._said.append(password)
-        if not _part("vault").on_site(host, site, under=True):  # the Vault's own rule, asked a second time
-            raise Refused(ONLY_TO.format(site=site, host=host))
         for text in (username, password):
             if not text.isascii() or any(ord(sign) < 32 or ord(sign) == 127 for sign in text) or len(text) > 1024:
                 raise Refused(SIGN_IN_UNUSABLE)
