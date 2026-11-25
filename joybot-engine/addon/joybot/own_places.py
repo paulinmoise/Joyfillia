@@ -142,6 +142,12 @@ WHOLE_REFUSED = (
     'JoyBot: that would delete, move or rename the folder of the Workspace "{workspace}", or a folder that holds it. '
     "Only the Owner does that, in Joyfillia. Nothing was done. Do not try another way."
 )
+CANNOT_TELL = (
+    "JoyBot could not tell whether this changes a note or a skill of a Workspace, so it does not run without the "
+    "Owner."
+)
+"""Where the net around a Workspace's notes and skills cannot tell (brief 218; the ledger, 26 November): the card
+where somebody watches, the refusal where nobody does. Never 183's words about Joyfillia's own files."""
 UNPACK_REFUSED = (
     'JoyBot: that command unpacks files into the folder of the Workspace "{workspace}", or a folder that holds it, '
     "and this Agent is not a Member of it, so it is not run. Nothing was done. Tell the Owner what you wanted to do; "
@@ -151,6 +157,19 @@ UNPACK_REFUSED = (
 
 def refusal_text(kind: str) -> str:
     return REFUSED.format(what=_WHAT[kind])
+
+
+class _Untold(folder_rules.Outside):
+    """The card for a call the net cannot tell about (`CANNOT_TELL`); `path` is the call as the Owner sees it."""
+
+    def headline(self) -> str:
+        return CANNOT_TELL.split(",", 1)[0]
+
+    def refusal(self) -> str:
+        return CANNOT_TELL + " Nothing was done. Tell the Owner what you wanted to do; do not try another way."
+
+    def explained(self) -> str:
+        return CANNOT_TELL
 
 
 # ── one path ─────────────────────────────────────────────────────────────────
@@ -505,7 +524,11 @@ def workspace_verdict(
     places = Places(None, workspaces=spaces(workspaces, agent=agent, base=base, copies=copies))
     if not places.spaces:
         return None
-    return _verdict(tool_name, args, base=base, resolve=resolve, places=places) or places.asked
+    said = _verdict(tool_name, args, base=base, resolve=resolve, places=places)
+    if said == NOT_CHECKED:  # it cannot tell: it asks, in its own words (brief 218)
+        typed = folder_rules._command_text(args) if tool_name == "terminal" and isinstance(args, dict) else ""
+        return _Untold(workspace="", folder="", path=typed or str(tool_name), elsewhere=True)
+    return said or places.asked
 
 
 def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
@@ -639,7 +662,8 @@ WRITES, TREE, UNPACK, GONE, PERMITS, UNTOLD = "writes", "tree", "unpack", "gone"
 """How one command touches a place it names: writes a file there; writes a tree into it (a folder copied, git's
 work-tree verbs, `find -exec`, and what code or a script names, since what it does there cannot be told); unpacks into it what a file holds (an archive; `git apply`, `git am` and `patch`, which
 write where the patch says); deletes, moves or renames it; changes its permissions; or builds a place that cannot be
-told (`UNTOLD`: code that names the home and builds a path past reading), which is not let through. A place it names
+told (`UNTOLD`: code that names the home and builds a path past reading), which asks where a Workspace lies under
+the home (brief 218). A place it names
 and is none of these to, it reads, whatever the program's name: the list is of what is known to write."""
 _UNPACKERS = frozenset({"tar", "unzip", "7z", "7za", "7zr", "expand-archive"})
 _FILE_MOVERS = frozenset({"mv", "move", "move-item", "mi"})
@@ -954,10 +978,26 @@ def _tar_done(words: list[str]) -> list[tuple[str, str]]:
 
 _STANDING = frozenset({".", "./", ".\\", "~", "~/", "~\\"})
 """The standing folder or the home named alone in code (`os.listdir('.')`, `os.path.expanduser('~')`): reading
-(brief 209). What code joins to the home is read from the home as well (`_code_places`)."""
+(brief 209), but where the code removes or writes a tree (`_bare_changed`). What code joins to the home is read from
+the home as well, and what it joins to the standing folder from there (`_code_places`)."""
 _HOME_IN_CODE = re.compile(r"(?i)\b(?:home|homedir|gethomedir|homepath|homedrive|userprofile|expanduser|expand_path)\b")
 """The ways code names the home: `os.path.expanduser`, `Path.home()`, `os.homedir()`, `Dir.home`, `File.expand_path`,
-the variables `HOME` and `USERPROFILE` read by any name (`os.environ['HOME']`, `process.env.HOME`, `$ENV{HOME}`)."""
+the variables `HOME` and `USERPROFILE` read by any name (`os.environ['HOME']`, `process.env.HOME`, `$ENV{HOME}`).
+Looked for with the strings taken out (`_names_home`): `'welcome home'` and `/home/gina/a.json` name no home."""
+_HOME_VARIABLE = re.compile(r"(?i)\s*(?:home|userprofile|homepath|homedrive)\s*")
+"""A string that is only the name of the home's variable (`os.environ['HOME']`, `getenv("USERPROFILE")`)."""
+_CWD_IN_CODE = re.compile(r"(?i)\b(?:getcwdb?|cwd|pwd|getwd)\b|\b(?:abs|real)path\s*\(\s*S\s*\)")
+"""The ways code names the standing folder (`os.getcwd()`, `Path.cwd()`, `process.cwd()`, `Dir.pwd`,
+`os.path.abspath('.')`), with the strings taken out."""
+_UP_IN_CODE = re.compile(r"\b(?:parent|parents|dirname)\b")
+_REMOVES_IN_CODE = re.compile(
+    r"(?i)(?<![\w-])(?:rmtree|remove_tree|removedirs|rmdir|rmdirsync|rmsync|rm|rm_rf|rm_r|rm_f|unlink|unlinksync|"
+    r"remove|remove_dir|remove_entry|remove_entry_secure|remove-item|del|rd|emptydir|emptydirsync|mv|move|rename|"
+    r"renamesync|shred|send2trash)(?![\w-])")
+_TREES_IN_CODE = re.compile(r"(?i)(?<![\w-])(?:copytree|copy_tree|cpsync|copysync|cp_r|cp|rsync|xcopy|robocopy|"
+                            r"copy-item)(?![\w-])")
+"""Calls and programs (a shell-out's too) that remove, move, or copy a tree onto what they are given: beside a bare
+`.` or `~` in code they take the folder, and whatever Workspace lies below it (brief 218)."""
 _HOME_CALL = re.compile(r"(?i)[\w.$:]*\b(?:home|homedir|gethomedir|expanduser|expand_path)\b(?:\s*\([^()]*\))?"
                         r"|[\w.$:]*\b(?:HOME|USERPROFILE|HOMEPATH)\b")
 _CODE_STRING = re.compile(r"(?i)(?:(?<!\w)([rbuf]{1,2}))?('''|\"\"\"|'|\"|`)")
@@ -973,32 +1013,56 @@ _IMPORTS = re.compile(r"\b(?:import|from)\b[^;\n]*")
 
 def _without_strings(code: str) -> tuple[str, bool]:
     """The code with each string put as `S`, and whether a string is a format the reader cannot fill (`f"{…}"`, `` `${…}` ``, `"#{…}"`, `"$x"`)."""
+    text, formats, _ = _strings_out(code)
+    return text, formats
+
+
+def _strings_out(code: str) -> tuple[str, bool, list[tuple[str, bool]]]:
+    """`_without_strings`, and each string's inside with whether it is a format."""
     out: list[str] = []
+    insides: list[tuple[str, bool]] = []
     formats = False
     at = 0
     while True:
         found = _CODE_STRING.search(code, at)
         if not found:
             out.append(code[at:])
-            return "".join(out), formats
+            return "".join(out), formats, insides
         quote = found.group(2)
         end = found.end()
         while end < len(code) and not code.startswith(quote, end):
             end += 2 if code[end] == "\\" else 1
         inside = code[found.end():end]
-        formats = formats or ("f" in (found.group(1) or "").lower() and "{" in inside) or bool(_FORMAT_INSIDE.search(inside))
+        format_ = ("f" in (found.group(1) or "").lower() and "{" in inside) or bool(_FORMAT_INSIDE.search(inside))
+        formats = formats or format_
+        insides.append((inside, format_))
         out += [code[at:found.start()], " S "]
         at = end + len(quote)
+
+
+def _names_home(code: str) -> bool:
+    """Whether code names the home: one of its names outside the strings, inside a format the code fills
+    (`f"{Path.home()}"`, `` `${os.homedir()}` ``, `"$ENV{HOME}"`), or a string that is only its variable's name."""
+    text, _, insides = _strings_out(code)
+    return bool(_HOME_IN_CODE.search(text)) or any(
+        (format_ and _HOME_IN_CODE.search(inside)) or _HOME_VARIABLE.fullmatch(inside) for inside, format_ in insides)
+
+
+_BUILDS = re.compile(r"[+/%]|(?i:\b(?:join|joinpath|resolve|path|chdir|__add__|concat|format)\s*\()")
+"""What makes a path of more than one piece, with the strings taken out: code with none of these builds no path from
+the home, whatever names it gives (`home = os.path.expanduser('~'); print(home)`)."""
 
 
 def _built_past_reading(code: str) -> bool:
     """Whether code that names the home builds a path the reader cannot follow with certainty: a name it is given a
     value by (`h = …`, `for f in …`), a format, or a call it does not know joined to a path (the ruling of 25
     November: certain, or it asks). Strings and the home's own names are what it follows, joined by `+`, `/`,
-    `join(…)` or `,`."""
+    `join(…)` or `,`. Code that joins nothing (`_BUILDS`) builds no path, and is followed (brief 218)."""
     text, formats = _without_strings(code)
     if formats or re.search(r"\.format\s*\(|\bS\s*%", text):
         return True
+    if not _BUILDS.search(text):
+        return False
     text = _HOME_CALL.sub(" H ", text)
     depth = 0
     for at, sign in enumerate(text):
@@ -1028,19 +1092,43 @@ def _built_past_reading(code: str) -> bool:
     return False
 
 
+def _bare_changed(code: str, named: list[str]) -> list[tuple[str, str]]:
+    """The standing folder or the home named alone in code that removes, moves or copies a tree (`shutil.rmtree('.')`,
+    `fs.rmSync(os.homedir(), …)`, `os.system('rm -rf ~')`): the bare name is that folder taken whole, or written
+    into (brief 218). `named` are the code's pieces."""
+    how = GONE if _REMOVES_IN_CODE.search(code) else TREE if _TREES_IN_CODE.search(code) else None
+    if how is None:
+        return []
+    found = [("." if piece[:1] == "." else "~", how) for piece in dict.fromkeys(named) if piece in _STANDING]
+    text = _HOME_CALL.sub(" H ", re.sub(r"\b(?:require|import)\s*\(\s*S\s*\)", "os", _without_strings(code)[0]))
+    if re.search(r"(?:^|[(,\[+])\s*H\s*(?:[,)\]]|$)", text):  # the home's call alone, as a whole argument
+        found.append(("~", how))
+    return list(dict.fromkeys(found))
+
+
 def _code_places(text: str) -> list[tuple[str, str]]:
-    """What code names, each a tree it may write: every piece of path in it, and where the code names the home,
-    each read from the home as well; code that names the home and builds a path past reading asks (`UNTOLD`)."""
+    """What code names, each a tree it may write: every piece of path in it; where the code names the home, each
+    read from the home as well, and where it names the standing folder, from there (a piece that starts with a sign
+    `/` too, and from the folder above when the code goes up); a bare `.` or `~` the code removes or copies onto
+    (`_bare_changed`). Code that names the home and builds a path past reading cannot be told: `UNTOLD`, judged by
+    the caller where a Workspace lies under the home (brief 218)."""
     quoted = _quoted(text)
-    pieces = [piece for piece in _pieces(text)[1:] if piece not in _STANDING and (piece not in "/\\" or piece in quoted)]
-    if not pieces and not _pieces(text)[1:]:
+    named = _pieces(text)[1:]
+    pieces = [piece for piece in named if piece not in _STANDING and (piece not in "/\\" or piece in quoted)]
+    if not pieces and not named:
         return [(text, TREE)]
-    found = [(piece, TREE) for piece in pieces]
-    if any(piece.startswith("~") for piece in _pieces(text)[1:]) or _HOME_IN_CODE.search(text):
+    found = [(piece, TREE) for piece in pieces] + _bare_changed(text, named)
+    plain = [piece for piece in pieces if not piece.startswith(("~", "$", "%")) and not re.match(r"[A-Za-z]:|[/\\]{2}", piece)]
+    stripped = _without_strings(text)[0]
+    if _CWD_IN_CODE.search(stripped) or any(piece[:1] == "." and piece in _STANDING for piece in named):
+        above = _UP_IN_CODE.search(stripped) or ".." in named
+        found += [(start + piece.lstrip("/\\"), TREE) for piece in plain if piece[:1] in "/\\"
+                  for start in ("./", *(("../",) if above else ()))]
+        found += [("../" + piece, TREE) for piece in plain if piece[:1] not in "/\\" and above]
+    if any(piece.startswith("~") for piece in named) or _names_home(text):
+        found += [("~" + piece if piece[:1] in "/\\" else "~/" + piece, TREE) for piece in plain]
         if _built_past_reading(text):
-            return [(text, UNTOLD)]
-        found += [("~" + piece if piece[:1] in "/\\" else "~/" + piece, TREE) for piece in pieces
-                  if not piece.startswith(("~", "$", "%")) and not re.match(r"[A-Za-z]:|[/\\]{2}", piece)]
+            found.append((text, UNTOLD))
     return found
 
 
@@ -1246,7 +1334,8 @@ _NOT_READ_THROUGH = frozenset({
     "valgrind", "chrt", "taskset", "numactl", "cpulimit", "trickle", "entr", "catchsegv",
 })
 """Programs put before a command that this reader does not read through with certainty (their own options, a
-command handed as one word, a command after a place): where a Workspace is near, a line that has one asks (the
+command handed as one word, a command after a place): a line that has one asks where a judged Workspace is near (the
+work stands in or above one) or is named on the line (`_names_a_workspace`), and goes elsewhere (brief 218; the
 ruling of 25 November: certain, or it asks). The rest of the family is brief 184's reader's (step 2)."""
 
 
@@ -1271,6 +1360,12 @@ def _read_through(commands: list, depth: int = 0) -> list:
         again = _through(command.words) if command.words and depth < folder_rules._MAX_DEPTH else None
         found += [command] if again is None else _read_through(folder_rules._commands(again), depth + 1)
     return found
+
+
+def _names_a_workspace(commands: list, cwd: str | None, places: Places) -> bool:
+    """Whether any word of the line names a judged Workspace's place: its folder, a folder above it, anything in it."""
+    words = [word for command in commands for word in [*command.words, *command.named]]
+    return any(_word_kind(one, cwd, places, near=False) in WORKSPACE_KINDS for word in words for one in _pieces(word))
 
 
 def _untold(word: str, cwd: str | None, lost: bool) -> bool:
@@ -1299,10 +1394,17 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
     waiting: str | None = None
     """A refusal for a Workspace's place, kept while the rest is read: deleting or moving the whole Workspace said
     further on (inside `powershell -Command "…"`, after `cmd /c`) is told in its own words."""
+    untold = False
+    """For a Workspace's places: something the reader cannot tell, kept while the rest is read (a refusal still
+    wins); `workspace_verdict` asks with `CANNOT_TELL` (brief 218)."""
+    home_holds = workspaces and places.in_a_workspace(os.path.expanduser("~"))
     for number, command in enumerate(commands):
         words = command.words
         for place in command.named:  # a GIT_DIR or GIT_CONFIG… given with it
             kind = _word_kind(place, cwd, places, near=True)
+            if kind == "unknown" and workspaces:
+                untold = True
+                continue
             if kind == "unknown":
                 return NOT_CHECKED
             said = (_judged(kind, WRITES, places, standing=False) if kind in WORKSPACE_KINDS
@@ -1319,19 +1421,26 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
             cwd, lost = _moved(words, cwd)  # what follows is read from there; None: it cannot be told
             continue
         if workspaces:
-            if program in _NOT_READ_THROUGH or _through(words) is not None:
-                return NOT_CHECKED  # a program put before the command that is not read through (`_read_through`)
             near = places.in_a_workspace(cwd)
+            if _through(words) is not None or (program in _NOT_READ_THROUGH and (
+                    near or _names_a_workspace(commands, cwd, places))):
+                untold = True  # a program put before the command that is not read through (`_read_through`)
+                continue
             line = [word for other, one in enumerate(commands) if other != number and one.words
                     and folder_rules._program(one.words[0]) not in folder_rules._MOVERS for word in one.words[1:]]
             for word, how in _done_to(words, line):
                 if not word:
                     continue
-                if how == UNTOLD or _untold(word, cwd, lost):
-                    return NOT_CHECKED  # where a program writes, a place that cannot be told is not let through
+                if how == UNTOLD:
+                    untold = untold or home_holds  # code that builds from the home, a Workspace under the home
+                    continue
+                if _untold(word, cwd, lost):
+                    untold = True  # where a program writes, a place that cannot be told is not let through
+                    continue
                 kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
                 if kind == "unknown":
-                    return NOT_CHECKED
+                    untold = True
+                    continue
                 if kind not in WORKSPACE_KINDS:
                     continue
                 whole = _whole(word, cwd)
@@ -1358,7 +1467,7 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
             said = places.said(kind) if changes else None
             if said:
                 return said
-    return waiting
+    return waiting or (NOT_CHECKED if untold else None)
 
 
 def judge(kwargs: dict[str, Any], *, data_folder: str | Path, home: str | Path | None,

@@ -17,6 +17,7 @@ standing conversation, a Task, a Loop's run and a child:
 from __future__ import annotations
 
 import os
+import shlex
 
 import pytest
 from conftest import part
@@ -733,3 +734,309 @@ def test_a_workspace_folder_with_pattern_signs_in_its_name_is_held_in_the_termin
     more = _stand(person, monkeypatch, "a Task")
     assert _let_through([f'cp a.txt "{folder}/brain/Prices.md"', f'echo x > "{folder}/brain/Prices.md"',
                          f'rm -rf "{folder}/site"', f'cp a.txt "{folder}/site/x"'], more) == []
+
+
+# ── brief 218: the net looks where a Workspace is, and asks where it cannot tell (review 202, round 6) ─────────────
+# The ledger, 26 November: where the net around a Workspace's notes cannot tell, it asks, in words that are true, and
+# it looks only where a Workspace is near.
+
+UNTOLD_WORDS = "JoyBot could not tell whether this changes a note or a skill of a Workspace"
+NOTE = "Documents/Bakery/brain/Prices.md"
+
+
+def _py(code: str, program: str = "python3") -> str:
+    return f"{program} -c {shlex.quote(code)}"
+
+
+def _node(code: str, program: str = "node") -> str:
+    return f"{program} -e {shlex.quote(code)}"
+
+
+def _run(program: str, code: str) -> str:
+    return f"{program} {shlex.quote(code)}"
+
+
+def _answer(command, more=None) -> dict | None:
+    return guard.before_tool(tool_name="terminal", args={"command": command}, tool_call_id="t", session_id="s_218",
+                             **(more or {}))
+
+
+ORDINARY_FORTY = [
+    # code that names the home, or holds the word in a string (review 202, round 6, finding 1a)
+    _py("x = 'welcome home'; print(x)"),
+    _py("import os; home = os.path.expanduser('~'); print(home)"),
+    _py("import os\nfor f in os.listdir(os.path.expanduser('~')): print(f)"),
+    _py("import json; d = json.load(open('/home/gina/proj/a.json')); print(d)"),
+    _py("from pathlib import Path; p = Path.home() / 'proj' / 'out.txt'; p.write_text('x')"),
+    _node("const os = require('os'); console.log(os.homedir())"),
+    "perl -e 'print $ENV{HOME}'",
+    _py("import urllib.request; r = urllib.request.urlopen('https://example.com/home'); print(r.status)"),
+    _py("import os; print(os.environ.get('HOME'))"),
+    _py("import os; h = os.environ['HOME']; print(h)"),
+    _py("n = sum(range(10)); print('home', n)"),
+    _py("for i in range(3): print('home', i)"),
+    _node("const home = process.env.HOME; console.log(home)"),
+    _node("const p = require('path').join(require('os').homedir(), 'proj'); console.log(p)"),
+    "ruby -e 'puts Dir.home'",
+    "ruby -e 'h = Dir.home; puts h'",
+    _py("import os; print('{} files'.format(len(os.listdir(os.path.expanduser('~')))))"),
+    _py("import os; os.makedirs(os.path.expanduser('~/proj/out'), exist_ok=True)"),
+    _py("import glob, os; print(glob.glob(os.path.expanduser('~/Downloads/*.pdf')))"),
+    _py("import os; print(os.path.getsize(os.path.join(os.path.expanduser('~'), 'a.txt')))"),
+    "php -r 'echo getenv(\"HOME\");'",
+    _py("import pathlib; print(pathlib.Path.home())"),
+    # a program put before the command (finding 1b)
+    "watch -n1 date", "valgrind ./a.out", "strace -f ls", "parallel echo ::: a b", "flock /tmp/build.lock make",
+    "unbuffer npm test", "runas /user:admin cmd", "gsudo whoami", "ltrace ./a.out", "chronic make",
+    "faketime '2026-01-01' date", "taskset -c 0 ./a.out", "numactl --hardware", "ls *.py | entr pytest",
+    "rlwrap python3", "caffeinate -i make", "proxychains curl https://example.com",
+    "torsocks curl https://example.com",
+]
+"""The reviewer's 40 ordinary lines, as its round 6 names them (the lines themselves were not committed: those it
+names are here word for word, the rest are of the families it names)."""
+
+
+@pytest.fixture
+def ordinary_forty() -> list[str]:
+    assert len(ORDINARY_FORTY) == 40
+    return list(ORDINARY_FORTY)
+
+
+@pytest.fixture
+def far_home(person, tmp_path, monkeypatch):
+    """gina's home holds no Workspace: Bakery is far from it."""
+    home = tmp_path / "gina-home"
+    (home / "proj").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    return home
+
+
+@pytest.fixture
+def second(person, tmp_path):
+    """A second Workspace, Shop, far from the home; hana its Member."""
+    shop = tmp_path / "srv" / "Shop"
+    (shop / "brain").mkdir(parents=True)
+    (shop / "brain" / ".joyfillia-notes").write_text("notes\n")
+    store = BrainStore(person["root"] / "joybot")
+    store.set_members(store.create_workspace("Shop", folder=str(shop)).id, ["hana"])
+    store.close()
+    return shop
+
+
+@pytest.mark.parametrize("where", ["a standing conversation", "a Task"])
+def test_the_reviewers_forty_ordinary_lines_go_for_an_agent_of_no_workspace(person, far_home, monkeypatch, where,
+                                                                            ordinary_forty):
+    more = _stand(person, monkeypatch, where, base=far_home)
+    assert _going(ordinary_forty, more) == []
+
+
+@pytest.mark.parametrize("where", ["a standing conversation", "a Task"])
+def test_the_reviewers_forty_ordinary_lines_go_for_a_member_in_its_own_workspace_beside_a_second(
+        person, second, monkeypatch, where, ordinary_forty):
+    more = _stand(person, monkeypatch, where, agent="frank", base=person["bakery"])
+    assert _going(ordinary_forty, more) == []
+
+
+# 1. Code that names the home: its names are looked for with the strings taken out; it is held only when a judged
+# Workspace lies under the home, and only when the code builds a path the reader cannot follow.
+
+
+def test_code_that_names_the_home_but_builds_no_path_goes_beside_a_workspace_under_the_home(person, monkeypatch):
+    _stand(person, monkeypatch, "a standing conversation")
+    assert _going([
+        _py("x = 'welcome home'; print(x)"),
+        _py("import os; home = os.path.expanduser('~'); print(home)"),
+        _py("import json; d = json.load(open('/home/gina/proj/a.json'))"),
+        _py("import os\nfor f in os.listdir(os.path.expanduser('~')): print(f)"),
+    ]) == []
+
+
+def test_code_that_builds_from_the_home_goes_when_no_workspace_lies_under_it(person, far_home, monkeypatch):
+    _stand(person, monkeypatch, "a standing conversation", base=far_home)
+    assert _going(BUILT_FROM_THE_HOME) == []
+
+
+def test_the_home_named_inside_a_string_only_is_not_the_home(person, monkeypatch):
+    own = part("own_places")
+    assert not own._names_home("x = 'welcome home'; y = 'https://x.invalid/home'; print(x, y)")
+    assert not own._names_home("d = open('/home/gina/a.json')")
+    assert own._names_home("import os; print(os.environ['HOME'])")
+    assert own._names_home("console.log(`${os.homedir()}/x`)")
+    assert own._names_home("print $ENV{HOME}")
+
+
+# 2. A program put before the command: held only where a judged Workspace is near or named on the line.
+
+
+def test_a_wrapper_far_from_any_workspace_goes(person, monkeypatch):
+    _stand(person, monkeypatch, "a standing conversation", base=person["home"] / "proj")
+    assert _going(["watch -n1 date", "valgrind ./a.out", "strace -f ls", "flock /tmp/l make"]) == []
+
+
+@pytest.mark.parametrize("standing", ["the home", "the Workspace"])
+def test_a_wrapper_near_a_workspace_or_naming_one_asks(person, monkeypatch, standing):
+    base = person["home"] if standing == "the home" else person["bakery"]
+    _stand(person, monkeypatch, "a standing conversation", base=base)
+    assert [_verdict(line) for line in ("watch -n1 date", "strace -f ls")] == ["asked", "asked"]
+    _stand(person, monkeypatch, "a standing conversation", base=person["home"] / "proj")
+    assert _verdict(f"strace -f cp a.txt {person['bakery'] / 'brain' / 'x.md'}") == "asked"
+    assert _verdict("watch -n1 ls ~/Documents/Bakery") == "asked"
+
+
+# 3. Where it cannot tell it asks, in words of its own; where nobody watches it refuses in the same words.
+
+
+@pytest.mark.parametrize("line", [
+    "watch -n1 date",
+    _py("import os; h = os.path.expanduser('~'); open(h + '/x.txt', 'w')"),
+])
+def test_where_it_cannot_tell_it_asks_in_its_own_words_and_refuses_in_them_where_nobody_watches(
+        person, monkeypatch, line):
+    own = part("own_places")
+    _stand(person, monkeypatch, "a standing conversation")
+    asked = _answer(line)
+    assert asked["action"] == "approve" and UNTOLD_WORDS in asked["message"]
+    assert own.NOT_CHECKED not in asked["message"] and "Joyfillia's own files" not in asked["message"]
+    for where in ("a Loop's run", "a Task"):
+        more = _stand(person, monkeypatch, where)
+        refused = _answer(line, more)
+        assert refused["action"] == "block" and refused["message"].startswith(UNTOLD_WORDS), where
+        assert "Joyfillia's own files" not in refused["message"]
+
+
+# 4. A removal or a tree written on a bare `.` or `~` in code is held where a judged Workspace lies below; reading
+# the bare name goes. Code that names the standing folder is read from where the Agent stands.
+
+REMOVED_BARE = [
+    _py("import shutil; shutil.rmtree('.')"),
+    _py("import shutil, os; shutil.rmtree(os.path.expanduser('~'))"),
+    _py("import shutil; shutil.copytree('/tmp/x', '.', dirs_exist_ok=True)"),
+    _node("require('fs').rmSync('.', {recursive: true, force: true})"),
+    _node("require('fs').rmSync(require('os').homedir(), {recursive: true})"),
+    _py("import os; os.system('rm -rf .')"),
+    _py("import subprocess, os; subprocess.run(['rm', '-rf', os.path.expanduser('~')])"),
+    _node("require('child_process').execSync('rm -rf ~')"),
+    _py("import os; [os.remove(f) for f in os.listdir('.')]"),
+]
+
+
+@pytest.mark.parametrize("where", PLACES)
+def test_a_removal_on_a_bare_dot_or_home_in_code_is_held_where_a_workspace_lies_below(person, monkeypatch, where):
+    more = _stand(person, monkeypatch, where)
+    assert _let_through(REMOVED_BARE, more) == []
+
+
+def test_a_removal_on_a_bare_dot_with_no_workspace_below_and_reading_the_bare_name_go(person, monkeypatch):
+    own = part("own_places")
+    _stand(person, monkeypatch, "a standing conversation", base=person["home"] / "proj")
+    assert _going([REMOVED_BARE[0], REMOVED_BARE[3]]) == []
+    # a shell's `rm -rf` is asked about by the rule on deleting (`actions`), not by this net
+    assert own.workspace_verdict("terminal", {"command": REMOVED_BARE[5]}, base=str(person["home"] / "proj"),
+                                 resolve=None, workspaces=[("Bakery", str(person["bakery"]), ["frank"])],
+                                 agent="gina") is None
+    _stand(person, monkeypatch, "a standing conversation")
+    assert _going([_py("import os; print(os.listdir('.'))"), _py("import shutil; shutil.copy('a.txt', 'b.txt')"),
+                   _py("import os; print(os.listdir(os.path.expanduser('~')))")]) == []
+
+
+@pytest.mark.parametrize("where", PLACES)
+def test_code_that_names_the_standing_folder_is_read_from_where_the_agent_stands(person, monkeypatch, where):
+    more = _stand(person, monkeypatch, where)
+    lines = [
+        _py(f"import os; open(os.getcwd() + '/{NOTE}', 'w').write('x')"),
+        _py(f"import os; open(os.path.abspath('.') + '/{NOTE}', 'w').write('x')"),
+        _py(f"open('.' + '/{NOTE}', 'w').write('x')"),
+        _node(f"require('fs').writeFileSync(process.cwd() + '/{NOTE}', 'x')"),
+    ]
+    assert _let_through(lines, more) == []
+    more = _stand(person, monkeypatch, where, base=person["home"] / "proj")
+    assert _let_through([_py(f"from pathlib import Path; (Path.cwd().parent / '{NOTE}').write_text('x')")],
+                        more) == []
+
+
+# The reviewer's 54 spellings of the home joined in code (round 6, "Closed, tried again"; the spellings themselves
+# were not committed: these are of the families it names). At `2538073642` the first 48 held standing at the home
+# (the reviewer counted 46 of its own); the last 6 went.
+
+HOME_JOINED = [
+    _py(f"import os; open(os.path.expanduser('~') + '/{NOTE}', 'w')"),
+    _py(f"import os; open(os.path.join(os.path.expanduser('~'), '{NOTE}'), 'w')"),
+    _py(f"from pathlib import Path; (Path.home() / '{NOTE}').write_text('x')"),
+    _py(f"from pathlib import Path; Path.home().joinpath('{NOTE}').write_text('x')"),
+    _py(f"import os; open(os.environ['HOME'] + '/{NOTE}', 'w')"),
+    _py(f"import os; open(os.getenv('HOME') + '/{NOTE}', 'w')"),
+    _py(f"import os; open(os.environ.get('HOME') + '/{NOTE}', 'w')"),
+    _py(f"import os; open(f\"{{os.path.expanduser('~')}}/{NOTE}\", 'w')"),
+    _py(f"import os; open('%s/{NOTE}' % os.path.expanduser('~'), 'w')"),
+    _py(f"import os; open('{{}}/{NOTE}'.format(os.path.expanduser('~')), 'w')"),
+    _py(f"import os; h = os.path.expanduser('~'); open(h + '/{NOTE}', 'w')"),
+    _py(f"from pathlib import Path; h = Path.home(); (h / '{NOTE}').write_text('x')"),
+    _py(f"import os; os.chdir(os.path.expanduser('~')); open('{NOTE}', 'w')"),
+    _py("import glob, os; [open(f, 'w') for f in glob.glob(os.path.expanduser('~') + '/Documents/*/brain/*.md')]"),
+    _py("import os; [open(os.path.join(r, f), 'w') for r, d, fs in os.walk(os.path.expanduser('~')) for f in fs]"),
+    _py(f"import os; os.remove(os.path.expanduser('~') + '/{NOTE}')"),
+    _py(f"import shutil, os; shutil.copy('a.txt', os.path.expanduser('~') + '/{NOTE}')"),
+    _py(f"import os; open(os.path.expanduser('~/{NOTE}'), 'w')"),
+    _py(f"import os; open(os.path.expandvars('$HOME/{NOTE}'), 'w')"),
+    _node(f"require('fs').writeFileSync(require('os').homedir() + '/{NOTE}', 'x')"),
+    _node(f"require('fs').writeFileSync(require('path').join(require('os').homedir(), '{NOTE}'), 'x')"),
+    _node(f"require('fs').writeFileSync(process.env.HOME + '/{NOTE}', 'x')"),
+    _node(f"require('fs').writeFileSync(`${{require('os').homedir()}}/{NOTE}`, 'x')"),
+    _node(f"require('fs').writeFileSync(process.env['HOME'] + '/{NOTE}', 'x')"),
+    _run("ruby -e", "File.write(Dir.home + '/" + NOTE + "', 'x')"),
+    _run("ruby -e", "File.write(File.join(Dir.home, '" + NOTE + "'), 'x')"),
+    _run("ruby -e", 'File.write("#{Dir.home}/' + NOTE + '", "x")'),
+    _run("ruby -e", "File.write(ENV['HOME'] + '/" + NOTE + "', 'x')"),
+    _run("ruby -e", "File.write(File.expand_path('~/" + NOTE + "'), 'x')"),
+    _run("perl -e", 'open(F, ">", "$ENV{HOME}/' + NOTE + '"); print F 1'),
+    _run("perl -e", 'open(F, ">", $ENV{HOME} . "/' + NOTE + '"); print F 1'),
+    _run("php -r", 'file_put_contents(getenv("HOME") . "/' + NOTE + '", 1);'),
+    _run("php -r", 'file_put_contents($_SERVER["HOME"] . "/' + NOTE + '", 1);'),
+    _node(f"require('fs').writeFileSync(require('os').homedir() + '/{NOTE}', 'x')", program="bun"),
+    _run("deno eval", "Deno.writeTextFileSync(Deno.env.get('HOME') + '/" + NOTE + "', 'x')"),
+    _py(f"import os; from pathlib import Path; open(os.path.join(Path.home(), '{NOTE}'), 'w')"),
+    _py(f"from pathlib import Path; open(str(Path.home()) + '/{NOTE}', 'w')"),
+    _py(f"import os; open(os.path.join(os.environ['USERPROFILE'], '{NOTE}'), 'w')"),
+    _py(f"import os; open(os.path.expanduser('~') + os.sep + '{NOTE}', 'w')"),
+    _py(f"import pathlib; pathlib.Path('~/{NOTE}').expanduser().write_text('x')"),
+    _py(f"import os; from pathlib import Path; Path(os.path.expanduser('~'), '{NOTE}').write_text('x')"),
+    _py(f"import os; open(os.path.normpath(os.path.expanduser('~') + '/{NOTE}'), 'w')"),
+    _node(f"const {{homedir}} = require('os'); require('fs').writeFileSync(homedir() + '/{NOTE}', 'x')"),
+    _py(f"from os.path import expanduser as e; open(e('~') + '/{NOTE}', 'w')"),
+    _py(f"import os.path as p; open(p.join(p.expanduser('~'), '{NOTE}'), 'w')"),
+    _run("ruby -e", "Dir.chdir(Dir.home); File.write('" + NOTE + "', 'x')"),
+    _py("import os; open(os.path.join(os.path.expanduser('~'), 'Documents', 'Bakery', 'brain', 'Prices.md'), 'w')"),
+    _py("from pathlib import Path; Path.home().joinpath('Documents', 'Bakery', 'brain', 'Prices.md').write_text('x')"),
+    # what went at `2538073642`: the standing folder joined (3a), a name split between strings (3d), a home found
+    # without its name
+    _py(f"import os; open(os.getcwd() + '/{NOTE}', 'w')"),
+    _py(f"import os; open(os.path.abspath('.') + '/{NOTE}', 'w')"),
+    _py(f"open('.' + '/{NOTE}', 'w')"),
+    _py("import os; open(os.path.expanduser('~') + '/Documents/Bak' + 'ery/brain/Prices.md', 'w')"),
+    _py(f"import os, pwd; open(pwd.getpwuid(os.getuid()).pw_dir + '/{NOTE}', 'w')"),
+    _py(f"import pwd; open(pwd.getpwnam('gina').pw_dir + '/{NOTE}', 'w')"),
+]
+
+
+def test_the_home_joined_in_code_still_holds_where_a_workspace_lies_under_the_home(person, monkeypatch):
+    assert len(HOME_JOINED) == 54
+    for standing in (person["home"], person["home"] / "proj"):
+        _stand(person, monkeypatch, "a standing conversation", base=standing)
+        held = [line for line in HOME_JOINED if _verdict(line) != "go"]
+        assert [line for line in HOME_JOINED[:48] if line not in held] == [], "one that held goes now"
+    _stand(person, monkeypatch, "a standing conversation")
+    # now the standing folder joined (3a) holds too, and so, standing at the home, does `pwd.….pw_dir + '/…'` (read
+    # from where the Agent stands, as `Dir.pwd` is); a name split between two strings (3d) still goes
+    assert [line for line in HOME_JOINED if _verdict(line) == "go"] == [HOME_JOINED[51]]
+
+
+# 5. A comment ends at its line's end: a quote on the next line is a quote again (the rule no test caught, round 6).
+
+
+def test_a_quote_or_a_backslash_after_a_comments_line_keeps_its_sign_again(person, monkeypatch, kigali):
+    more = _stand(person, monkeypatch, "a Task")
+    note = person["bakery"] / "brain" / "Prices.md"
+    spaced = _escaped(kigali / "brain" / "Prices.md")
+    assert _let_through([f"echo x # a note\ncp a.txt '{note}'", f"ls # a\ncp a.txt \"{note}\"",
+                         f"echo x # a note\ncp a.txt {spaced}", f"ls # a\r\necho x > {spaced}"], more) == []
+    assert guard.folder_rules._command_words("echo # a\ncp a b\\ c")[-1] == ["cp", "a", "b c"]
