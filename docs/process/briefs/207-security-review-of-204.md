@@ -60,6 +60,21 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows:** the 8 below-Medium 403 tests; a real `/api/config` merge landing `trust: untrusted` per Agent; kill the app between the two writes and look at `config.yaml`; a real sign-in per Agent; `_offered` against a real app; that `GET /apps` per-Agent reads (fail-closed multi-profile mode) do not break the running Agents; pictures beside JF-18 and JF-19.
 
+## Report, round 2 (head `157be3fbcd`, VERSION 144)
+
+**Verdict: PASS WITH SHOULD-FIX.** Nothing blocks. Both round-1 should-fixes and the sign-in note are fixed and tested; two small things are new.
+
+**Round 1, re-checked.** (1) `offered` now resolves again (`_reachable`, `apps.address_problem`) and connects only to the stored address (`_offered` compares the Agent's `url`: 409 otherwise). (2) `save()` takes back the connectors it wrote and the Agents it added. (3) The sign-in opens `parsed.href`. Each rule removed once in a copy (put back, tree clean): address re-check in `offered` and the `url` compare, each failed its test; no `save` way back failed `…takes an Agent whose connector could not be written back off the list`; raw URL opened failed `…hands on the address it parsed…`.
+
+**The new doors, broken one by one:** the overwrite check (`entry in servers and … != wanted`) removed: `…already_there_is_never_overwritten` fails (so it is no longer always true, and the 409 holds; the entry is also refused when a plugin provides the name); `trust: untrusted` out of `_connector`: `…written_whole_in_one_save_marked_untrusted` fails; the take-back in `_write_connector` out: `…a_write_that_fails_is_taken_back…` fails; the allowed-Agent check in `connect` out, and the address re-check in `connect` out: `…only_for_an_allowed_agent_at_a_public_address` fails each time. The whole entry (url, auth, trust) is one `_save_mcp_server` under `config_write_scope`, so no unmarked moment exists and a kill leaves either no entry or the whole one. JSON-only and unknown-field refusals cover `connectors` (text/plain, form, multipart); the `connect` body takes the stored address only, never one from the request. Not run: the 10 Windows below-Medium tests (2 new doors).
+
+**Findings**
+1. **should-fix, certain.** `apps_api.py` `disconnect` (:~365): the rule "only a `joybot_<kind>_<n>` name" (`apps_entry(entry) is None` → 404) has **no test**: removed in a copy, 85 passed. Add one: `notanentry` is refused and left in `config.yaml`. Also `remove` only narrows, but it does not check the app exists or the Agent is allowed: `joybot_x_1` for any real Agent answers 200 (harmless: such a name is ours).
+2. **should-fix, certain (works, not safety).** An Agent that no longer exists (profile gone) in `app.agents`: `connectors/remove` answers 502 (`_resolve_profile_dir` 404 caught as "not written"), and `appsApi.remove`/`save` stop at the first failure, so "Remove this app" can never finish. I ran it: unknown Agent gives 502. The rules still refuse that Agent, so nothing is widened. Fix: in `disconnect` answer 200 for a profile that does not exist, or in `remove` go on to the app door when the Agent is gone.
+3. **note.** `connect` reads the app, releases the store, then writes (check then use): an app removed or an Agent taken off in between still gets its connector; the Owner's own press only, and `apps.py` still refuses every call of a removed app (GONE). A failed `save` leaves the level, switch and actions as saved while the dialog says it failed (only the Agent list is taken back). The new engine names (`config_write_scope`, `_save_mcp_server`, `_remove_mcp_server`, `server_configs_with_sources`) are not in `test_the_engine_names_the_probe_uses_are_there`; add them. Tests in all of `test_apps_api`, `test_apps_guard` use only the `default` Agent for writes.
+
+**Ran:** apps_api and apps_guard tests 85 passed, 10 skipped (Windows); the four screen files 52 passed, `src/plugins/joybot/apps` and screens 502 in the second client mutation run. Not run: typecheck, lint, full suites. For Windows: add the 10 below-Medium 403 tests, a real `connectors` write for a second Agent's profile, and a kill between add and write.
+
 ## Verification
 
 (The orchestrator writes this.)
