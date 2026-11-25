@@ -741,3 +741,30 @@ def test_a_tree_deeper_than_the_recursion_limit_is_removed_without_a_recursion_e
     system.remove_tree(tree)
 
     assert not os.path.lexists(tree)
+
+
+# ── a file opened for reading, left free to its owner (stage 5, phase 11b) ──────────────────────────────────
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the Windows branch shares the file on Windows: run there")
+def test_a_file_is_opened_for_reading_only_and_a_link_or_a_missing_file_is_refused(tmp_path):
+    plain = tmp_path / "plain.txt"
+    plain.write_text("hello", encoding="utf-8")
+    os.symlink(plain, tmp_path / "link.txt")
+    descriptor = system.open_read_only(str(plain))
+    try:
+        assert os.read(descriptor, 10) == b"hello"
+        with pytest.raises(OSError):
+            os.write(descriptor, b"x")
+    finally:
+        os.close(descriptor)
+    with pytest.raises(OSError):
+        system.open_read_only(str(tmp_path / "link.txt"))
+    with pytest.raises(FileNotFoundError):
+        system.open_read_only(str(tmp_path / "missing.txt"))
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="a pipe is the Unix kind")
+def test_a_pipe_is_opened_without_waiting_for_a_writer(tmp_path):
+    os.mkfifo(tmp_path / "pipe")
+    os.close(system.open_read_only(str(tmp_path / "pipe")))  # returns at once: the caller says it is not a file

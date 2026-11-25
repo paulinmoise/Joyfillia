@@ -17,9 +17,10 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query, Request
 
 from ..apps import MAIL, entry_kind as apps_entry, App, Apps, EngineTool, Refused, address_problem, held_off, reads, spends
+from ..apps_found import SwitchedOff, look
 from ..plugin_door import visible
 
 _ADDED = {"kind", "name", "address", "agents"}
@@ -388,5 +389,18 @@ def make_router(
             if found.get(entry) is None:
                 raise LookupError("There is no such app.")
             return {"calls": [{**one, "shown": visible(one["tool"])} for one in found.calls(entry, most=most)]}
+
+    @router.post("/found-apps")
+    def found(request: Request, payload: dict = Body(...)) -> dict:
+        """Look on this computer, on the Owner's press only (stage 5, phase 11b), for the apps already set up in two
+        coding tools. Built switched off: while it is, this refuses in `apps_found.py`'s words and opens no file.
+        Nothing is sent to it and nothing is written or kept. A plain `def` like its neighbours: the read waits in a worker
+        of its own, no longer than its limit. JSON only, so a page elsewhere cannot press it."""
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json" or payload:
+            raise HTTPException(status_code=422, detail="Press the button in Joyfillia to look.")
+        try:
+            return look()
+        except SwitchedOff as off:
+            raise HTTPException(status_code=403, detail=str(off)) from None
 
     return router
