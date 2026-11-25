@@ -114,7 +114,7 @@ export function sentenceOf(error: unknown, status: 404 | 409 | 422): null | stri
   }
 }
 
-/** What a guided Session shows and sends (stage 4, phase 8). `instruction` is the shelf's text unchanged. */
+/** What a guided Session shows and sends (stage 4, phase 8). `instruction` is the shelf's text as the app sends it (`asSent`). */
 export interface Guided {
   id: string
   name: string
@@ -123,12 +123,45 @@ export interface Guided {
   instruction: string
 }
 
-/** The guided parts of an item, only when it is plainly a guided Session: its kind, at least one step,
- *  and an instruction of words. Anything else gives null, and nothing guided is shown or sent. */
-export function guidedOf(item: LibraryItem): Guided | null {
-  const { instruction, steps } = item
+// What the engine's app and the engine do to a first message (review 191, finding 10), each a reason the
+// words sent would not be the words shown. `GuidedSession.test.tsx` models the app's steps line by line.
+const ATTACHMENT_LINE = /^@[a-z][a-z0-9-]*:[^\n]*\n?/i // lib/chat-runtime.ts:328
+const COMMAND = /^\/[^\s/]*(?:\s|$)/ // packages/shared/src/slash.ts:11
+const PASTE_MARKS = /\^\[\[|\[20[01]~|0[01]~|~\[\[e$/ // lib/composer-input-sanitize.ts:8-13
+const REFERENCE = /(?<![\w/])@(?:diff|staged)\b|(?<![\w/])@[a-zA-Z][a-zA-Z0-9_-]*:\S/ // the engine's agent/context_references.py:101-108
 
-  if (item.kind !== 'guided' || typeof instruction !== 'string' || !instruction.trim()) {
+/**
+ * An instruction as the engine's app sends it as a first message: with the spaces at its ends trimmed
+ * (`requestComposerSubmit`, app/chat/composer/focus.ts:611), every other character as it is. Null when
+ * what would reach the Agent is not that: a `/word` at its start is run as a command
+ * (app/session/hooks/use-prompt-actions/index.ts:702), paste markers are taken out
+ * (lib/composer-input-sanitize.ts:68), and an `@file:`, `@url:`, `@terminal:`, `@diff`… is replaced by
+ * what it names (submit.ts:260 and the engine). Such an instruction is not offered, so "Show the exact
+ * instruction" always shows exactly what is sent. A rule that cannot tell refuses.
+ */
+export function asSent(instruction: string): null | string {
+  const trimmed = instruction.trim()
+  let head = trimmed
+
+  for (let next = head.replace(ATTACHMENT_LINE, ''); next !== head; next = head.replace(ATTACHMENT_LINE, '')) {
+    head = next
+  }
+
+  if (!trimmed || COMMAND.test(head.trimStart()) || trimmed.includes('\u001b') || PASTE_MARKS.test(trimmed) || REFERENCE.test(trimmed)) {
+    return null
+  }
+
+  return trimmed
+}
+
+/** The guided parts of an item, only when it is plainly a guided Session: its kind, at least one step,
+ *  and an instruction of words the app sends as they are shown (`asSent`). Anything else gives null,
+ *  and nothing guided is shown or sent. */
+export function guidedOf(item: LibraryItem): Guided | null {
+  const { steps } = item
+  const instruction = typeof item.instruction === 'string' ? asSent(item.instruction) : null
+
+  if (item.kind !== 'guided' || instruction === null) {
     return null
   }
 

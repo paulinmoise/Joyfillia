@@ -516,14 +516,68 @@ def test_plugin_install_outside_the_workspace_is_refused(store, home, company, t
     assert requests(home) == []
 
 
-def test_plugin_check_is_a_read_and_plugin_start_and_install_are_not(store, home, company):
+def check_call(call_id="c1"):
+    return guard.before_tool(
+        tool_name="plugin_check", args={"path": "plugins/cake-orders", "examples": {}}, tool_call_id=call_id,
+        session_id="s1",
+    )
+
+
+def no_draft(home: Path) -> bool:
+    drafts = home / "plugins" / ".drafts"
+    return not drafts.exists() or not any(drafts.rglob("plugin.json"))
+
+
+def test_read_only_is_refused_plugin_check_start_and_install(store, home, company):
+    # Review 192, finding 3 (it reverses brief 136's rule that plugin_check reads): a check runs the Agent's own page in a
+    # draft box, and that page can still look up a name of its choosing (the WebRTC leak), so it is a tool that acts.
+    start(store, home, id="cake-orders", kind="simple")
     store.write(lambda db: db.execute(
         "INSERT INTO settings (key, value) VALUES (?, '1') ON CONFLICT (key) DO UPDATE SET value = '1'",
         (guard.reads_only_key("frank"),),
     ))
-    assert "plugin_check" in guard.READERS
+    assert "plugin_check" not in guard.READERS
+    assert check_call() == {"action": "block", "message": guard.READS_ONLY}
     assert guard.before_tool(tool_name="plugin_start", args={"id": "x-y-z", "kind": "simple"}, tool_call_id="a", session_id="s")["action"] == "block"
     assert install_call()["action"] == "block"
+    assert no_draft(home)
+
+
+@pytest.mark.parametrize("where", ["in_task", "unattended", "approvals_off"])
+def test_plugin_check_is_refused_in_words_where_nobody_watches(store, home, company, monkeypatch, where):
+    # A Task, a Loop's run (nobody there) and approvals off: no card is raised where nobody would answer it, as for
+    # plugin_install; the Agent is told in words and nothing is run.
+    start(store, home, id="cake-orders", kind="simple")
+    monkeypatch.setattr(guard, "_task", lambda: "task-1" if where == "in_task" else "")
+    monkeypatch.setattr(guard, "_unattended", lambda: where == "unattended")
+    monkeypatch.setattr(guard, "_approvals_off", lambda: where == "approvals_off")
+
+    answer = check_call()
+
+    assert answer == {"action": "block", "message": shelf_part.check_refusal(where)}
+    assert "plugin_check" in answer["message"] and "Nothing was run." in answer["message"]
+    assert requests(home, waiting=False) == []
+    assert no_draft(home)
+
+
+def test_plugin_check_is_refused_when_who_watches_cannot_be_told(store, home, company, monkeypatch):
+    # Review 203, finding 2: the engine's lookups for a run nobody watches cannot be made: taken as nobody watching.
+    import sys
+
+    start(store, home, id="cake-orders", kind="simple")
+    monkeypatch.setitem(sys.modules, "tools.approval", None)  # any import of it now raises
+
+    answer = check_call()
+
+    assert answer == {"action": "block", "message": shelf_part.check_refusal("unattended")}
+    assert no_draft(home)
+
+
+def test_plugin_check_still_goes_where_the_owner_watches(store, home, company):
+    start(store, home, id="cake-orders", kind="simple")
+
+    assert check_call() is None
+    assert shelf_part.check_refusal(None) is None
 
 
 def test_the_add_on_offers_the_three_tools(home):
