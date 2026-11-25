@@ -222,7 +222,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 207 | [Security review of 204, Connected apps on screen (stage 5, phase 10b)](briefs/207-security-review-of-204.md) | Sonnet 5.5, high | cloud | thr_sdgz6pn5ki | reported: pass with should-fix; reads the delta next | its verdict read against the diff | | |
 | 208 | [Security review of 205, apps found on this computer, switched off (stage 5, phase 11b)](briefs/208-security-review-of-205.md) | Opus 5.5, high | cloud | thr_ns9nhdubig | reported: pass with should-fix; reads the delta next | its verdict read against the diff | | |
 | 209 | [A Workspace's folder from outside: the rest](briefs/209-a-workspace-folder-from-outside-the-rest.md) | Opus 5.5, high | cloud, on 196's branch | thr_rnqjcm3iez | sent back 1 (review 202 round 4: its part holds; a Boss refused its own copy (196's regression); a backslash before a space in the splitter; two rules with no test) | the reviewer's lines as tests; review 202 reads the delta | | |
-| 210 | [The first set's update and the comment catch: the last two faults](briefs/210-first-set-update-and-comment-catch.md) | Sonnet 5.5, high | cloud, on 195's branch | (starting) | running | the two tests fail before, pass after; the delta read; joined with 195 | | |
+| 210 | [The first set's update and the comment catch: the last two faults](briefs/210-first-set-update-and-comment-catch.md) | Sonnet 5.5, high | cloud, on 195's branch | thr_skna6cxtbz | running | the two tests fail before, pass after; the delta read; joined with 195 | | |
 
 ## Scheduled jobs
 
