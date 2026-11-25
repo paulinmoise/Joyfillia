@@ -472,8 +472,17 @@ What costs time when building, each with how to spot it early. This page is the 
 
 ## What is sent to a cloud computer: what stays open (24 November, briefs 177 and 181)
 
-- `cloud_pack.make` refuses every call until `vault.py` has a match call (never exposes a value; raises when the Vault is shut; makes a value's other forms itself; counts a part of a value; bounded). Its own brief, before stage 8 phase 6.
-- A secret written into a Workspace file on purpose in another form (hex, reversed, split over lines) would go. The list of what was left out names a Workspace's own files as they are.
+- `cloud_pack.make` asks `Vault.match` (brief 187) and makes a package. A Vault value is found in the forms `vault.py` names; a secret that is not a Vault value (a sign-in, a key file's string) written into a Workspace file on purpose in another form (hex, reversed, split over lines) would go. The list of what was left out names a Workspace's own files as they are.
+
+## The Vault's match call: what it does not find, and who may drive it (24 November, brief 187, send backs 1 and 2 after review 188)
+
+- **Not searched:** a form of a form (base64 of UTF-16, hex of a reversed value, base64 twice: the callers decode UTF-16 and base64 themselves); a value in other letter case, under another Unicode normalisation, or in ROT13; signs other than whitespace put in (dashes, zero-width signs, soft hyphens, NUL); `\n` written as two signs, HTML entities, quoted-printable, `\x` escapes; whitespace inside UTF-16 bytes; a value shorter than 16 letters split by whitespace or in an encoded form shorter than 8 signs; a run shorter than 16 letters of a longer value. A value shorter than 16 is found only standing alone, so a short password inside a longer word is not found; one of 1 to 3 letters is found often.
+- **An oracle through a caller, what is left:** `cloud_pack` refuses the whole package on any Vault value in one sentence that names no file. So a `make` tells whoever planted guesses one bit: whether one of them was right. A letter then costs about 32 `make`s and one find. The limits: 30 asks (`make`s) per caller per data folder per hour, in memory; 3 finds per caller since the Owner last said go on, however far apart, counted in the add-on's store (`vault_callers`, `vault_finds`, one transaction a find), after which the Vault refuses that caller until the Owner says go on. The Owner is told in the Inbox at the first find, once per go on. A record that is missing, unreadable or gone backwards (rows taken away, a count set back) stops the caller. Without the Owner, at most 3 letters, ever. Nothing watchable tells which file hit: every check runs to the end, the package is built in the Vault's folder (`vault/packing`, behind its label, refused to every Agent's tool) and moved to `into` only whole and clean, and the find is written when the ask closes, after the last check. Left: a file that hits skips one archive read the others do (the key check hands back no package for it), so its time differs by that read. Owner: `vault.py`. Revisit: with the phone (brief 178), which must be added to `vault.CALLERS` by a reviewed change and must answer yes or no only.
+- **The Owner cannot see the finds or let the Vault go on yet:** the count and the entries' names are in the store; the place of each find is a file in `vault/found`, not beside them, because the store is still readable by an Agent's tools until brief 183 shuts Joyfillia's places, and a place can name a file the Owner would not want shown. The files are also the count's second witness. `Vault.finds()` exists; `Vault.go_on()` takes only an `OwnerPress`, which nothing can make, so it cannot be called from outside, and a test fails if any module, page or setting of the add-on names it. The press is to be known by a door on the Vault's page refusing any caller below Medium: the brief "the Vault's page: what it found and Let it go on", with its drawing, adds the door and the press. Until then a stopped caller stays stopped. Owner: the Vault's screen. Revisit: before stage 8 phase 6 calls `make`. Tactical: once brief 183 is on `main`, the place can move into the store beside the count.
+- **A find can be lost to a crash:** it is written when the ask closes, so a process that dies between the hit and the close (a `make` refused in the same moment) does not count it. A place file that could not be written loses only the Owner's detail; the count stands.
+- **Not wired yet:** the key check takes the call as it is (`secretscan.VaultMatch`), but publish, the report, live titles and the phone do not hand it in, so they still check without the Vault. Each turns a door into an asker of the Vault: its own brief. Owner: `publish.py`, `health.py`, `live.py`, `phone.py`.
+- **Limits of the call:** any code in the add-on's process can give the name `cloud_pack` or change the module's counts: the call is no wall against code already inside, which could call `for_command` anyway. An archive member that opens to more than 32 MiB cannot be asked about, so `make` refuses. A text of 32 MiB built to be slow (a long run of one letter against a value of that letter) runs out of time and is refused.
+- **Proved off Windows only:** the reader (`_crypt`) is a stand-in in the tests; on Windows `match` reads through `CryptUnprotectData` once per entry per ask, and the work folder of a package is checked to be shut to Low when it is made.
 
 ## Answer from the phone: what stays open (24 November, briefs 178 and 182)
 
@@ -510,3 +519,46 @@ What costs time when building, each with how to spot it early. This page is the 
 ## On the night the clocks change, a Loop's sentence and its runs differ (25 November, brief 185)
 
 - When the clocks go back the engine runs a minute step (`*/N`) once in the hour that happens twice: one gap of 60+N minutes. An hour step is an hour short or long across either change night. The row still says "Every N minutes"; the week's cards come from the engine's times and show the true runs. The engine's own behaviour; the ruling is in the ledger (25 November 2026). The tests leave that night out by name (`CLOCK_CHANGE_NIGHTS` in `test_loop_week.py`). Revisit if the engine changes how it reads a schedule.
+
+## What the fourth real-app round left (25 November, brief 190)
+
+- Three first-set plugins dead on load, keys that never reach a plugin, a doubled comment message, a false "Reaches nothing outside its box": brief 195.
+- **A first-set plugin that was removed cannot be put back from any screen.** For the Owner: a drawing (where "put back" lives). Until then only the add-on's own install code does it.
+- **The save window shows `x.bat` for a file saved as `x.bat.txt`** when the computer hides file endings. The file is safe; the name shown is the system's. Not ours to change; revisit if the save window can show the full name.
+- **Not run, three rounds in a row: the Boss's strip and the clash card.** It needs a team on a key and a staged clash: a job of its own, with the Owner's yes to the cost of the turns. Not run in round 4 either: sync cards (a signed-in account), a review that arrives (a real code-hosting site), a file dropped or pasted into a plugin.
+- Free's limit of 5 Sessions stopped the round from opening a new one in "Zz check": the check workspace holds old Sessions. Close them before the next round.
+
+## The cloud package's stop: what stays open after review 188, round 3 (25 November, brief 187)
+
+Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that wires it:
+
+- **A stopped caller stays stopped for good.** After 3 finds the Owner is told to "let it go on from the Vault's page"; that press is not built and `go_on` refuses every call. Needs a drawing (the Vault's page: what was found and "Let it go on"). For the Owner.
+- **A hard kill leaves the package being built in the Vault's folder** (`packing/<id>/`), with the hit file whole, and the find is not counted. Fix: sweep `packing/*` older than an hour at the start of each build; write nothing of a file that hit.
+- `go_on` accepts a press made with `object.__new__` (inside the process only); the count can be rewritten by whoever can write the data folder (the same trust as the Vault's own files; the place of each find moves into the store once brief 183 is on `main`); a new caller name needs its first row, or its first ask is stopped.
+- For Windows: whether the moved package keeps the Vault folder's label.
+
+## Stage 4 is blocked by its closing security review (25 November, brief 191)
+
+- On `main` until briefs 196 and 197 land: from a standing conversation an Agent that is no Member can write another Workspace's note or skill (the guard around notes exists only inside a Workspace); the card "A note was changed in the folder" shows 4 lines and keeps all; the Library records a skill's hash read from the disk after it lands. Seven more in the review's Report (`origin/room/191-security-review-of-stage-4-reviewer-zkvn`).
+- The nightly tidy-up is not on `main`: nothing calls `tidy.run`. A scheduled job, so it needs the Owner's yes; 197 gives it limits first.
+
+## What stage 6's closing security review left (25 November, brief 192)
+
+- Being closed by brief 198: a plugin with no file reach opens the system's Save, Open and folder windows after one press; `window.print()` with no press; `plugin_check` usable by a read-only Agent, a Task or a Loop with no card (with the WebRTC name-lookup leak, a way to send out what was read); "Copy to change it" can be made to write outside the Workspace.
+- **A folder input gives a plugin's page every file of the folder the Owner picks,** not one file. The entry above on the page's own file input said "a file". 198 tries a wall for the folder pick alone.
+- **The first set is never updated:** a fix to one of its plugins never reaches a computer that already has it. Needs a design (how the nine are updated, and what the Owner sees). For the Owner.
+- For Windows and the real app: the hostile fixture under the real sandbox (the cloud has none); the review's list of six, on `origin/room/192-security-review-of-stage-6-reviewer-mmfi`.
+
+## The guard's store: what stays open after brief 183 (25 November)
+
+- **The file tools and connector (MCP) tools do not run at Low.** For them the guard's path rule is the only thing before the store and the key files. Closing it: run the file tools at Low; start connector servers through the Low launcher. Each its own brief, tier 3.
+- **An Agent on the plan** does not run commands at Low (its own program's lock holds instead).
+- **No screen lifts the hold of a lost store.** `witness.start_afresh` exists and nothing calls it. Needs a drawing (Health: "Start afresh"). For the Owner. Until then: support removes that Company's record file.
+- A key file under another name, moved into an Agent's home with its own label, can still be read at Low. An Agent can no longer write in its own home outside `cache/`; a search over the whole home folder is refused: watch for ordinary work this stops.
+- Mission and Loop Budgets do not add model calls kept in memory while the store was away.
+
+## While a plugin holds the keyboard the app's shortcuts do not work (25 November, brief 195)
+
+- The box hands itself the keyboard with a blur then a focus, a workaround for the browser under the app (Electron 44.9.3). One function, `handKeyboardToGuest` in `plugins/Box.tsx`. Debt: look again when that version changes. A click outside the box gives the shortcuts back.
+- Turning the JoyBot plugin off and on in a running app brings the doubled comment message back until a restart.
+- Tabs of the preview that name deleted pages come from the engine app's own tab list: its own brief.
