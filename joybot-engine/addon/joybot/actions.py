@@ -164,8 +164,8 @@ _DRAWN = {"\n": "[new line]", "\r": "[return]", "\t": "[tab]"}
 
 def drawn(text: str) -> str:
     """Text with each mark that would add a line to the card or turn its text around drawn by its name: `[new line]`,
-    `[tab]`, `[U+202E]` (review 199)."""
-    return _UNSHOWN.sub(lambda found: _DRAWN.get(found.group(), f"[U+{ord(found.group()):04X}]"), text)
+    `[tab]`, `[U+202E]` (review 199), by the one list of what the Owner cannot see (`shown.visible`)."""
+    return visible("".join(_DRAWN.get(c, c) for c in text))
 
 
 _PART_MOST = 300

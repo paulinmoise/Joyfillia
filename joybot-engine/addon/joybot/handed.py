@@ -33,7 +33,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 MAX_DEPTH = 3
 """How many command lines deep a line handed on is read. Deeper asks (`TOO_DEEP`)."""
@@ -53,6 +53,7 @@ MADE = "the command it hands on is made when it runs"
 TOO_SLOW = "it would take Joyfillia too long to read"
 HIDDEN = "a # comment in it holds a quote, which can hide what runs after it"
 CHANGED = "the same command changes {name} before it runs it"
+ESCAPED = "a separator or a quote in it is written with a backslash (\\; or \\\"), which Joyfillia's readers split apart"
 FED = "a shell or a program reads its commands from what it is fed"
 TOO_DEEP = f"it hands a command on more than {MAX_DEPTH} levels deep"
 NO_FOLDER = "the folder a script it runs is in cannot be told"
@@ -65,6 +66,11 @@ ELSEWHERE = "it runs the command on another computer"
 TASK = "it runs a scheduled task whose command Joyfillia cannot see"
 GIT_ELSEWHERE = "git is told to run what a setting or a hook folder elsewhere names"
 GIT_EXT = "git is told to run a command through its ext:: transport"
+A_MODULE = "it runs the module {name} of Python, whose text Joyfillia does not read"
+_MODULE = re.compile(r"^[A-Za-z_][\w.]*$")
+NOT_LITERAL = "it runs {program} on something other than a text or a file Joyfillia has read"
+OUTSIDE = "it runs a file that is not inside the folder the work runs in: {name}"
+PM_FORM = "it runs {program} in a way Joyfillia does not know to run only the project's scripts it reads"
 
 
 # ── the words of a command line ──────────────────────────────────────────────
@@ -163,6 +169,11 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
             i += 1
         elif ch in " \t\r":
             end_word()
+        elif ch == "&" and started and (text[i - 1] in "<>" or text[i + 1: i + 2] == ">"):
+            word.append(ch)  # `2>&1`, `>&2`: a copy of a stream, part of its word, not a separator
+        elif ch == "&" and not started and text[i + 1: i + 2] == ">":
+            word.append(ch)  # `&>file`: both streams to a file
+            started = True
         elif ch in SEPARATORS:
             end_command()
             pending += ch
@@ -172,6 +183,8 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
                     i = bodies(i + 1)
                     continue
         else:
+            if ch == "\\" and not comment and text[i + 1: i + 2] in (*SEPARATORS, "'", '"'):
+                notes.add("escaped")  # `\;`, `\"`: the shell takes it as a letter; the hold's reader splits there
             if ch == "#" and not started and (i == 0 or text[i - 1] in _COMMENT_AFTER):
                 comment = True  # read on as words: cmd takes `#` as a letter and runs what follows a `&`
             word.append(ch)
@@ -228,24 +241,42 @@ def program(word: str) -> str:
 
 # ── programs that only run the program after them ────────────────────────────
 
-RUNNERS: dict[str, tuple[frozenset[str], int]] = {
-    "sudo": (frozenset({"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group", "--chdir"}), 0),
-    "env": (frozenset({"-u", "-C", "--unset", "--chdir"}), 0),
-    "time": (frozenset({"-f", "-o", "--format", "--output"}), 0),
-    "timeout": (frozenset({"-k", "-s", "--kill-after", "--signal"}), 1),
-    "nice": (frozenset({"-n", "--adjustment"}), 0),
-    "ionice": (frozenset({"-c", "-n", "-p"}), 0),
-    "stdbuf": (frozenset({"-i", "-o", "-e"}), 0),
+_NONE: frozenset[str] = frozenset()
+RUNNERS: dict[str, tuple[frozenset[str], frozenset[str], int]] = {
+    "sudo": (frozenset({"-u", "-g", "-h", "-p", "-C", "-R", "-T", "-U", "--user", "--group", "--host", "--prompt",
+                        "--close-from", "--role", "--type", "--other-user", "--command-timeout"}),
+             frozenset({"-E", "-H", "-n", "-S", "-k", "-K", "-P", "-A", "-B", "-b", "--preserve-env", "--set-home",
+                        "--non-interactive", "--stdin", "--reset-timestamp", "--remove-timestamp", "--preserve-groups",
+                        "--askpass", "--bell", "--background"}), 0),
+    "env": (frozenset({"-u", "--unset"}), frozenset({"-i", "--ignore-environment", "-0", "--null", "-v", "--debug"}), 0),
+    "time": (frozenset({"-f", "--format"}), frozenset({"-p", "--portability", "-v", "--verbose"}), 0),
+    "timeout": (frozenset({"-k", "-s", "--kill-after", "--signal"}),
+                frozenset({"--foreground", "--preserve-status", "-v", "--verbose"}), 1),
+    "nice": (frozenset({"-n", "--adjustment"}), _NONE, 0),
+    "ionice": (frozenset({"-c", "-n", "--class", "--classdata"}), frozenset({"-t", "--ignore"}), 0),
+    "stdbuf": (frozenset({"-i", "-o", "-e", "--input", "--output", "--error"}), _NONE, 0),
     "xargs": (frozenset({"-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a", "--max-args", "--max-procs", "--replace",
-                         "--delimiter", "--arg-file", "--max-lines", "--max-chars", "--eof"}), 0),
-    "exec": (frozenset({"-a"}), 0),
-    "conhost": (frozenset({"--width", "--height", "--signal", "--server", "--feature"}), 0),
-    "wsl": (frozenset({"-d", "--distribution", "-u", "--user", "--cd", "--shell-type"}), 0),
-    "nohup": (frozenset(), 0), "call": (frozenset(), 0), "command": (frozenset(), 0), "winpty": (frozenset(), 0),
-    "setsid": (frozenset(), 0), "builtin": (frozenset(), 0), "busybox": (frozenset(), 0),
+                         "--delimiter", "--arg-file", "--max-lines", "--max-chars", "--eof"}),
+              frozenset({"-0", "--null", "-r", "--no-run-if-empty", "-t", "--verbose", "-x", "--exit"}), 0),
+    "exec": (frozenset({"-a"}), frozenset({"-c", "-l"}), 0),
+    "conhost": (frozenset({"--width", "--height", "--signal", "--server", "--feature"}), frozenset({"--headless"}), 0),
+    "wsl": (frozenset({"-d", "--distribution", "-u", "--user", "--shell-type"}), _NONE, 0),
+    "flock": (frozenset({"-w", "--wait", "--timeout", "-E", "--conflict-exit-code"}),
+              frozenset({"-s", "-x", "-e", "-n", "-u", "-o", "-F", "--shared", "--exclusive", "--nonblock", "--nb",
+                         "--unlock", "--close", "--no-fork", "--verbose"}), 1),
+    "command": (_NONE, frozenset({"-p", "-v", "-V"}), 0), "setsid": (_NONE, frozenset({"-f", "-w", "-c", "--fork",
+                                                                                     "--wait", "--ctty"}), 0),
+    "nohup": (_NONE, _NONE, 0), "call": (_NONE, _NONE, 0), "winpty": (_NONE, _NONE, 0), "builtin": (_NONE, _NONE, 0),
+    "busybox": (_NONE, _NONE, 0), "!": (_NONE, _NONE, 0),
 }
-"""Programs that only run another program: their flags that take a value, and how many words of their own stand
-before the program they run."""
+"""Programs that only run another program: their switches that take a value, their switches proved to change
+nothing of what runs or where, and how many words of their own stand before the program they run. Any other switch
+asks (review 199, round 2): `sudo -H` is not `-h host`, `env -C`, `sudo --chdir` and `wsl --cd` move the folder,
+`time -o` writes a file."""
+_RUNNER_MOVES = {"env": frozenset({"-C", "--chdir"}), "sudo": frozenset({"-D", "--chdir"}),
+                 "time": frozenset({"-o", "--output"}), "wsl": frozenset({"--cd"})}
+"""Switches that take a value and change where or what runs (the folder, a file written): they ask, and the command
+after their value is still read."""
 _FIND_RUNS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 _PROXY_NAMES = frozenset({"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"})
 _PACKAGE_RUNNERS = frozenset({"npx", "pnpx", "bunx", "uvx"})
@@ -302,16 +333,50 @@ class _Through:
     fed: bool
     assigned: tuple[str, ...]
     exhausted: bool = False  # more programs stand in front than are looked through: the command is not read
+    unknown: str = ""        # a program in front given a switch not proved to change nothing: the command asks
 
 
 _MOST_RUNNERS = MAX_DEPTH * 8
 """The most programs looked through in front of one command (`sudo env nohup …`). More: it cannot be read."""
 TOO_MANY = "more programs stand in front of what it runs than Joyfillia reads"
+WRAPPED = "it runs the command through {program} with a switch Joyfillia does not know to change nothing"
+
+
+def _runner_switch(word: str, values: frozenset[str], plain: frozenset[str]) -> int | None:
+    """How many words a runner's switch takes up (1, or 2 with its value), when it is one proved to change nothing
+    (`RUNNERS`); None for any other. `--user=x`, `-uroot` and `-Hn` are read; the case is kept (`-H` is not `-h`)."""
+    if word in plain:
+        return 1
+    if word in values:
+        return 2
+    if word.startswith("--"):
+        return 1 if "=" in word and word.split("=", 1)[0] in values else None
+    for at, letter in enumerate(word[1:], start=1):
+        short = "-" + letter
+        if short in values:
+            return 1 if at + 1 < len(word) else 2
+        if short not in plain:
+            return None
+    return 1
+
+
+def _found_runs(rest: list[str]) -> list[str] | None:
+    """What `find … -exec a \\; -exec b \\;` runs: one program, or a line of each when it runs several."""
+    runs = [index for index, word in enumerate(rest) if word in _FIND_RUNS]
+    if not runs:
+        return None
+    parts = []
+    for start, end in zip(runs, [*runs[1:], len(rest)]):
+        part = rest[start + 1: end]
+        while part and part[-1] in (";", "\\;", "+", "';'"):
+            part = part[:-1]
+        parts.append(part)
+    return parts[0] if len(parts) == 1 else ["sh", "-c", "\n".join(joined(part) for part in parts if part)]
 
 
 def _through(words: list[str]) -> _Through:
     """The words from the program on, past `NAME=value`, `sudo`, `timeout 30`, `wsl`, `Start-Process`, an `npx`."""
-    rest, proxied, fed, assigned = list(words), False, False, []
+    rest, proxied, fed, assigned, unknown = list(words), False, False, [], ""
     for _ in range(_MOST_RUNNERS):
         at = 0
         while at < len(rest) and _ASSIGNMENT.match(rest[at]):
@@ -327,28 +392,41 @@ def _through(words: list[str]) -> _Through:
             continue
         name = program(rest[0])
         if name == "find":
-            runs = next((index for index, word in enumerate(rest) if word in _FIND_RUNS), None)
-            if runs is None:
+            found = _found_runs(rest)
+            if found is None:
                 break
-            rest = rest[runs + 1:]
+            rest = found
             continue
         if name == "env" and any(word in ("-S", "--split-string") or word.startswith("--split-string=") for word in rest):
             break  # `env -S "bash -c" …` hands a line on (`_env_line`)
         if name not in RUNNERS:
             break
         fed = fed or name == "xargs"
-        value_flags, own_words = RUNNERS[name]
+        value_flags, plain_flags, own_words = RUNNERS[name]
         rest = rest[1:]
-        while rest and rest[0].startswith("-") and rest[0] != "-":
-            if rest[0] == "--" and name in ("env", "wsl", "sudo", "nohup", "time", "exec"):
+        while rest and rest[0].startswith("-"):
+            if rest[0] == "-" and name == "env":
+                rest = rest[1:]  # `env -` is `env -i`
+                continue
+            if rest[0] == "--" and name in ("env", "wsl", "sudo", "nohup", "time", "exec", "flock", "timeout"):
                 rest = rest[1:]
                 break
             if name == "wsl" and rest[0].lower() in ("-e", "--exec"):
                 rest = rest[1:]
                 break
-            takes_value = rest[0] in value_flags or rest[0].lower() in value_flags
-            rest = rest[2:] if takes_value else rest[1:]
+            if rest[0] == "-":
+                break
+            taken = _runner_switch(rest[0], value_flags, plain_flags)
+            if taken is None:
+                # Not proved to change nothing: the line asks (`unknown`), and the words are still looked through as
+                # well as they can be, so the readers of deletes, places and sends see the command it runs.
+                unknown = unknown or name
+                taken = 2 if rest[0] in _RUNNER_MOVES.get(name, ()) else 1
+            rest = rest[taken:]
         rest = rest[own_words:]
+        if name == "flock" and rest[:1] and rest[0] in ("-c", "--command"):
+            return _Through(["sh", "-c", rest[1] if len(rest) > 1 else ""], proxied, fed, tuple(assigned),
+                            unknown=unknown)
     else:
         return _Through([], proxied, fed, tuple(assigned), exhausted=True)
     if rest and program(rest[0]) in _PACKAGE_RUNNERS:
@@ -357,9 +435,9 @@ def _through(words: list[str]) -> _Through:
             flag, eq, value = rest[0].partition("=")
             if flag in ("-c", "--call"):  # `npx -c 'line'` runs the line in a shell
                 line = value if eq else (rest[1] if len(rest) > 1 else "")
-                return _Through(["sh", "-c", line], proxied, fed, tuple(assigned))
+                return _Through(["sh", "-c", line], proxied, fed, tuple(assigned), unknown=unknown)
             rest = rest[2:] if flag in ("-p", "--package") and not eq else rest[1:]
-    return _Through(rest, proxied, fed, tuple(assigned))
+    return _Through(rest, proxied, fed, tuple(assigned), unknown=unknown)
 
 
 # ── what a program is handed to run ──────────────────────────────────────────
@@ -378,6 +456,7 @@ class Read:
     reader: bool = False           # a shell or an interpreter given nothing to run: it runs what it is fed
     absent: str = ""               # a file whose absence makes it run nothing (`package.json`): a line that makes it asks
     opened: tuple[str, ...] = ()   # the files it runs or reads its scripts from (whole paths), present or not
+    only_runs: bool = False        # it does nothing but run the lines it hands on (`lines`), each judged in its turn
 
 
 SHELLS = frozenset({"cmd", "powershell", "pwsh", "bash", "sh", "zsh", "dash", "ksh", "fish", "ash", "mksh", "csh",
@@ -456,17 +535,6 @@ def _fed_file(given: list[str]) -> str:
     return ""
 
 
-def _shell_fed(given: list[str], here: str | None, files: bool, kind: str) -> Read | None:
-    """A shell given its commands by the command itself: a here-string or a here-document is a line read like any
-    other; `< file` is a script read like any other. None when it is fed nothing here."""
-    fed = _fed(given)
-    if fed is None:
-        return None
-    if fed == "file":
-        return _script(_fed_file(given), here, files, by_shell=True, kind=kind)
-    return Read(words=[], lines=(fed[0],))
-
-
 def _cmd(given: list[str]) -> Read:
     """cmd runs the rest of its line after the first `/c`, `/k` or `/r`, in any case, with any number of slashes, stuck
     to other switches (`/s/c`) or to the line (`/cdel x`), inside one quoted word, after other words (measured). Each
@@ -479,8 +547,7 @@ def _cmd(given: list[str]) -> Read:
             rest = after[0] if len(after) == 1 and not stuck else joined(after)  # cmd takes `/c "del x"` without its quotes
             lines.append(f"{stuck} {rest}".strip())
     if not lines:
-        fed = _fed(given)
-        return Read(words=[], lines=(fed[0],)) if isinstance(fed, tuple) else Read(words=[], reader=True)
+        return Read(words=[], untold=FED)  # cmd with no /c reads what it is fed or typed
     held = _held(lines[0])
     if held:
         return Read(words=[], untold=held)
@@ -492,12 +559,29 @@ def _switch(word: str) -> str:
     return word.lstrip("-/").split(":", 1)[0].lower()
 
 
+_PS_PLAIN = ("noprofile", "nologo", "noninteractive", "mta", "sta")
+_PS_PROVED_VALUES = ("executionpolicy", "windowstyle", "inputformat", "outputformat")
+
+
+def _ps_switch_known(flag: str) -> int | None:
+    """How many words a PowerShell switch before its command takes up, when it is one proved to change nothing of
+    what runs or where: `-NoProfile`, `-ExecutionPolicy Bypass` (by any prefix PowerShell takes). None otherwise:
+    `-NoExit` reads what it is typed, `-WorkingDirectory` moves, `-SettingsFile` loads a file (review 199, round 2)."""
+    if len(flag) >= 3 and any(name.startswith(flag) for name in _PS_PLAIN):
+        return 1
+    if flag in ("ep", "ex", "w", "if", "of") or (len(flag) >= 2 and any(name.startswith(flag) for name in _PS_PROVED_VALUES)):
+        return 2
+    return None
+
+
 def _powershell(name: str, given: list[str], here: str | None, files: bool) -> Read:
+    """PowerShell runs unasked only a command it is given as text (`-Command`, loose words) or one plain `.ps1` file
+    inside the folder (`-File`). What it is fed, and any switch not proved to change nothing, asks."""
     index = 0
     while index < len(given):
         word = given[index]
         if word == "-" or word.startswith("<"):
-            return _shell_fed(given[index:], here, files, "ps") or Read(words=[], reader=True)
+            return Read(words=[], untold=FED)
         if word.startswith(("-", "/")) and len(word) > 1:
             flag = _switch(word)
             if flag in ("e", "ec", "ea") or (len(flag) >= 2 and ("encodedcommand".startswith(flag)
@@ -506,28 +590,43 @@ def _powershell(name: str, given: list[str], here: str | None, files: bool) -> R
             if flag and ("command".startswith(flag) or flag == "cwa" or "commandwithargs".startswith(flag)):
                 rest = given[index + 1:]
                 if not rest or rest[0] == "-" or rest[0].startswith("<"):
-                    return _shell_fed(rest, here, files, "ps") or Read(words=[], reader=True)
+                    return Read(words=[], untold=FED)
                 return _line(" ".join(rest))
             if flag and "file".startswith(flag):
                 return _script(given[index + 1] if index + 1 < len(given) else "", here, files, by_shell=True, kind="ps")
-            index += 2 if _takes_value(flag) else 1
+            taken = _ps_switch_known(flag)
+            if taken is None:
+                return Read(words=[], untold=NOT_LITERAL.format(program=name))
+            index += taken
             continue
         if word.lower().endswith(".ps1"):
             return _script(word, here, files, by_shell=True, kind="ps")
         # powershell runs loose words as a command; pwsh takes the first as a script file, then fails: read as a command.
         return _line(" ".join(given[index:]))
-    return Read(words=[], reader=True)
+    return Read(words=[], untold=FED)  # it reads what it is typed
 
 
-def _unix_shell(given: list[str], here: str | None, files: bool) -> Read:
+_SH_LETTERS = frozenset("euxvnfliCaBhHmPT")
+"""A shell's one-letter switches proved to change nothing of what runs: how it stops, what it prints, the files it
+loads that are the Owner's own (`-l`, `-i`). `-s` reads what it is fed; any other asks."""
+_SH_LONG = frozenset({"--norc", "--noprofile", "--login", "--posix", "--noediting", "--verbose", "--restricted"})
+
+
+def _unix_shell(given: list[str], here: str | None, files: bool, name: str = "bash") -> Read:
+    """A shell runs unasked only a line it is given as text (`-c`) or one plain script file inside the folder. What
+    it is fed (a pipe, `<`, `<<<`, a here-document, `/dev/stdin`, `-s`, nothing) asks (review 199, round 2)."""
+    if given in (["--version"], ["--help"]):
+        return Read(words=[])  # `bash --version`: it prints and stops (`-v` alone reads what it is fed)
     index = 0
     while index < len(given):
         word = given[index]
-        if word.startswith("<") or word in ("-", "-s") or (re.match(r"^-[A-Za-z]*s[A-Za-z]*$", word) and "c" not in word):
-            return _shell_fed(given[index:], here, files, "sh") or Read(words=[], reader=True)
+        if word.startswith("<") or word == "-":
+            return Read(words=[], untold=FED)
         if re.match(r"^-[A-Za-z]*c[A-Za-z]*$", word):
+            if not set(word[1:].replace("c", "")) <= _SH_LETTERS:
+                return Read(words=[], untold=NOT_LITERAL.format(program=name))
             rest = [one for one in given[index + 1:] if one != "--"]
-            while rest and re.match(r"^[-+][A-Za-z]+$", rest[0]):
+            while rest and re.match(r"^[-+][A-Za-z]+$", rest[0]) and set(rest[0][1:]) <= _SH_LETTERS:
                 rest = rest[1:]
             return _line(rest[0]) if rest else Read(words=[], untold=IN_A_VARIABLE)
         if word in ("--rcfile", "--init-file"):
@@ -535,19 +634,21 @@ def _unix_shell(given: list[str], here: str | None, files: bool) -> Read:
             first = _script(given[index + 1] if index + 1 < len(given) else "", here, files, by_shell=True, kind="sh")
             if first.untold or not files:
                 return first
-            then = _unix_shell(given[index + 2:], here, files)
+            then = _unix_shell(given[index + 2:], here, files, name)
             return Read(words=[], lines=first.lines + then.lines, untold=then.untold, from_file=then.from_file,
                         reader=then.reader, opened=first.opened + then.opened)
-        if re.match(r"^[-+][A-Za-z]*[oO]$", word):
+        if re.match(r"^[-+][A-Za-z]*[oO]$", word) and set(word[1:-1]) <= _SH_LETTERS:
             index += 2
             continue
-        if word.startswith(("-", "+")):
+        if word in _SH_LONG or (re.match(r"^[-+][A-Za-z]+$", word) and set(word[1:]) <= _SH_LETTERS):
             index += 1
             continue
+        if word.startswith(("-", "+")):
+            return Read(words=[], untold=NOT_LITERAL.format(program=name))  # `-s`, `--made-up`: not proved
         if word.startswith(("/dev/", "/proc/")):
-            return Read(words=[], reader=True)  # `bash /dev/stdin`: what it is fed
+            return Read(words=[], untold=FED)  # `bash /dev/stdin`: what it is fed
         return _script(word, here, files, by_shell=True, kind="sh")
-    return _shell_fed(given, here, files, "sh") or Read(words=[], reader=True)
+    return Read(words=[], untold=FED)  # it reads what it is fed or typed
 
 
 def _value_after(given: list[str], names: tuple[str, ...]) -> str | None:
@@ -844,6 +945,9 @@ def _script_lines(text: str, path: str, kind: str) -> str:
     and `rem` for cmd, which runs a line that starts with `#`), its own folder written out (`%~dp0`)."""
     folder = os.path.dirname(path)
     kept = []
+    # A line its shell continues on the next (`\`, PowerShell's backtick, cmd's `^` at its end) is one command.
+    mark = {"sh": "\\", "ps": "`", "bat": "^"}[kind]
+    text = re.sub(re.escape(mark) + r"\r?\n", " ", text)
     for line in text.splitlines():
         plain = line.strip()
         lowered = plain.lower()
@@ -873,6 +977,8 @@ def _script(word: str, here: str | None, files: bool, *, by_shell: bool, kind: s
     path = _whole(word, here)
     if path is None:
         return Read(words=[], untold=NO_FOLDER, from_file=True)
+    if here is not None and not _on_network(path) and os.path.lexists(path) and not _inside(path, here):
+        return Read(words=[], untold=OUTSIDE.format(name=word), from_file=True, opened=(path,))
     text = _text_of(path, MOST_READ)
     if text is None:
         if not by_shell and "/" not in word and "\\" not in word and not _on_network(path) and not os.path.lexists(path):
@@ -882,6 +988,44 @@ def _script(word: str, here: str | None, files: bool, *, by_shell: bool, kind: s
     if not by_shell and kind == "sh" and text.startswith("#!") and not _SHELL_LINE.match(text):
         return Read(words=[], untold=NOT_A_SHELL.format(name=word), from_file=True, opened=(path,))
     return Read(words=[], lines=(_script_lines(text, path, kind),), opened=(path,))
+
+
+def _inside(path: str, here: str) -> bool:
+    """Whether a file is inside the folder the work runs in, by where both really are (no link leads it out)."""
+    try:
+        real, bound = os.path.realpath(path), os.path.realpath(here)
+    except (OSError, ValueError):
+        return False
+    return os.path.normcase(real).startswith(os.path.normcase(bound.rstrip("\\/")) + os.sep)
+
+
+def _program_file(word: str, here: str | None, files: bool, name: str) -> Read:
+    """The file an interpreter runs (`python3 main.py`, `node app.js`): it runs unasked only when it is named by a
+    plain word, inside the folder, and is a plain file or not there (then it runs nothing). Its text is not read (a
+    program the Agent writes and runs is open by design); the file is kept in `opened`, so a line that may write it
+    before it runs asks (review 199, round 2)."""
+    if not files:
+        return Read(words=[])
+    if not word or re.search(r"[$%`*?\[{!]", word) or _held(word) or word.startswith("~"):
+        return Read(words=[], untold=NOT_OPENED.format(name=word or "(none)"), from_file=True)
+    if word.startswith(("/dev/", "/proc/")):
+        return Read(words=[], untold=FED)
+    path = _whole(word, here)
+    if path is None:
+        return Read(words=[], untold=NO_FOLDER, from_file=True)
+    if _on_network(path):
+        return Read(words=[], untold=NOT_OPENED.format(name=word), from_file=True, opened=(path,))
+    try:
+        seen = os.stat(path)
+    except FileNotFoundError:
+        return Read(words=[], opened=(path,))  # not there: it runs nothing, unless the line makes it (`opened`)
+    except (OSError, ValueError):
+        return Read(words=[], untold=NOT_OPENED.format(name=word), from_file=True, opened=(path,))
+    if not stat.S_ISREG(seen.st_mode):
+        return Read(words=[], untold=NOT_OPENED.format(name=word), from_file=True, opened=(path,))
+    if not _inside(path, here or ""):
+        return Read(words=[], untold=OUTSIDE.format(name=word), from_file=True, opened=(path,))
+    return Read(words=[], opened=(path,))
 
 
 def _named_script(word: str) -> bool:
@@ -894,41 +1038,38 @@ def _named_script(word: str) -> bool:
 
 _INSTALL = ("preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare")
 _PACKING = ("prepack", "prepare", "postpack")
-_LIFE = {
-    "install": _INSTALL, "i": _INSTALL, "in": _INSTALL, "ins": _INSTALL, "inst": _INSTALL, "insta": _INSTALL,
-    "instal": _INSTALL, "isnt": _INSTALL, "isnta": _INSTALL, "isntal": _INSTALL, "isntall": _INSTALL, "add": _INSTALL,
-    "a": _INSTALL, "ci": _INSTALL, "clean-install": _INSTALL, "ic": _INSTALL, "install-clean": _INSTALL,
-    "isntall-clean": _INSTALL, "install-test": _INSTALL, "it": _INSTALL, "install-ci-test": _INSTALL, "cit": _INSTALL,
-    "rebuild": _INSTALL, "rb": _INSTALL, "update": _INSTALL, "up": _INSTALL, "upgrade": _INSTALL, "udpate": _INSTALL,
-    "link": _INSTALL, "ln": _INSTALL, "import": _INSTALL, "remove": _INSTALL, "rm": _INSTALL, "uninstall": _INSTALL,
-    "pack": _PACKING, "publish": ("prepublishOnly", *_PACKING, "publish", "postpublish"),
-    "version": ("preversion", "version", "postversion"), "restart": ("restart", "stop", "start"),
-    "test": ("test",), "t": ("test",), "tst": ("test",), "start": ("start",), "stop": ("stop",),
-}
-"""What runs a project's own scripts besides `run`: an install runs its install scripts, `pack` its packing ones."""
-_PM_FOLDER = frozenset({"--prefix", "-C", "--dir", "--cwd"})
-_PM_VALUES = frozenset({"--loglevel", "--userconfig", "--globalconfig", "--registry", "--cache", "--tag", "--otp",
-                        "--scope", "--include", "--omit", "--reporter", "--config", "--network-concurrency",
-                        "--store-dir", "--virtual-store-dir", "--modules-folder", "--mutex", "--cache-folder",
-                        "--global-folder", "--link-folder", "--use-yarnrc", "--preferred-cache-folder", "--access",
-                        "--auth-type", "--save-prefix", "--lockfile-dir", "--depth", "--fetch-retries",
-                        "--fetch-timeout", "--os", "--cpu", "--libc", "--package"})
-_PM_PLAIN = frozenset({"-s", "--silent", "-q", "--quiet", "-d", "-dd", "-ddd", "--verbose", "-y", "--yes", "--no",
-                       "-g", "--global", "--if-present", "--ignore-scripts", "-D", "--save-dev", "-E", "--save-exact",
-                       "-P", "--save-prod", "-O", "--save-optional", "--no-save", "--save", "-S", "--frozen-lockfile",
-                       "--immutable", "--prefer-offline", "--offline", "--production", "--prod", "--dev", "--force",
-                       "-f", "--legacy-peer-deps", "--no-audit", "--no-fund", "--json", "--parseable", "--color",
-                       "--no-color", "--foreground-scripts", "--version", "-v", "-h", "--help", "--non-interactive",
-                       "--pure-lockfile", "--no-progress", "--prefer-frozen-lockfile", "--no-frozen-lockfile",
-                       "--strict-peer-dependencies", "--shamefully-hoist", "--stream", "--no-bail", "--bail",
-                       "--sequential", "--aggregate-output"})
-_PM_MANY = frozenset({"--ws", "--workspaces", "--workspace", "-w", "-W", "--include-workspace-root", "-r",
-                      "--recursive", "--filter", "-F", "--filter-prod", "--workspace-root", "--script-shell",
-                      "--ignore-workspace"})
-_PM_MANY_COMMANDS = frozenset({"workspace", "workspaces", "recursive", "multi", "m", "explore"})
+_PM_SCRIPT_COMMANDS = {"test": ("test",), "t": ("test",), "start": ("start",), "stop": ("stop",),
+                       "restart": ("restart", "stop", "start")}
+"""The commands that are `run` of a script by another name, in all four tools."""
+_PM_INSTALLS = frozenset({"install", "i", "ci", "add", "rebuild"})
+"""The commands that install, and run the project's install scripts (`_INSTALL`)."""
+_PM_QUIET = frozenset({"ls", "list", "outdated", "view", "info", "show", "help", "whoami", "ping", "prefix", "root",
+                       "why", "explain", "--version", "-v", "--help", "-h"})
+"""The commands proved to run none of the project's scripts and to write nothing."""
+_PM_GLOBAL = frozenset({"-s", "--silent", "-q", "--quiet", "--color", "--no-color", "--json", "-d", "--verbose"})
+_PM_GLOBAL_VALUES = frozenset({"--loglevel"})
+"""The settings before the command proved to change nothing of what runs or where."""
+_PM_RUN_PLAIN = frozenset({"--if-present", "--silent", "-s", "--quiet", "-q"})
+"""The settings after `run` proved to change nothing of what runs or where."""
+_PM_INSTALL_PLAIN = frozenset({"-s", "--silent", "-q", "--quiet", "-y", "--yes", "-D", "--save-dev", "-E",
+                               "--save-exact", "-P", "--save-prod", "-O", "--save-optional", "--no-save", "--save",
+                               "-S", "--frozen-lockfile", "--immutable", "--prefer-offline", "--offline",
+                               "--production", "--prod", "--dev", "--ignore-scripts", "--legacy-peer-deps",
+                               "--no-audit", "--no-fund", "--no-progress", "--pure-lockfile", "--prefer-frozen-lockfile",
+                               "--no-frozen-lockfile", "--strict-peer-dependencies", "--force", "-f", "-g", "--global"})
+"""The settings of an install proved to change nothing of which project's scripts run."""
 _PM_LINES = frozenset({"exec", "x", "dlx"})
+_PM_SETTING = re.compile(r"(?i)(?<![\w])(?:npm_config_|yarn_|pnpm_|bun_|corepack_)\w*\s*=")
 MANY = "it runs the scripts of several projects (a workspace), which Joyfillia does not read"
-PM_FLAG = "it gives {program} a setting Joyfillia does not know before its command"
+PM_FLAG = "it gives {program} a setting Joyfillia does not know"
+_PM_MANY = frozenset({"--ws", "-ws", "--workspaces", "--workspace", "-w", "-W", "--include-workspace-root", "-r",
+                      "--recursive", "--filter", "-F", "--filter-prod", "--workspace-root"})
+_PM_MANY_COMMANDS = frozenset({"workspace", "workspaces", "recursive", "multi", "m"})
+
+
+def _pm_setting(word: str, name: str) -> str:
+    """Why a setting not proved asks: a workspace's (`-ws`, `--filter`), or any other."""
+    return MANY if word.split("=", 1)[0] in _PM_MANY else PM_FLAG.format(program=name)
 
 
 @dataclass(frozen=True)
@@ -936,72 +1077,87 @@ class _Scripts:
     """What a package manager's command runs of a project's scripts."""
 
     names: tuple[str, ...] = ()       # these scripts, with their pre and post scripts, when the project has them
-    by_name: bool = False             # `yarn build`: a script only when the project has one by that name
+    by_name: bool = False             # `yarn build`: runs the project's script of that name, which must be there
     extra: tuple[str, ...] = ()       # words handed to the script
-    folder: str | None = None         # the folder flag given (`--prefix`, `--cwd`)
     line: str | None = None           # `npm exec cp …`, `npm exec -c '…'`: a command line it runs
+    install: bool = False             # an install: it also writes the project's packages and lock file
     untold: str = ""                  # why it cannot be read
 
 
-def _project(words: list[str], assigned: tuple[str, ...]) -> _Scripts | None:
-    """The one place that knows how npm, pnpm, yarn and bun run a project's scripts (review 199): a flag's value
-    is skipped, a workspace asks, an install runs its install scripts, `exec` runs a command line, and a first word
-    that names one of the project's scripts runs it. None when the command runs none."""
-    name = program(words[0])
-    if any(one.split("=", 1)[0].lower().startswith(("npm_config_", "yarn_", "pnpm_", "bun_")) for one in assigned):
-        return _Scripts(untold=PM_FLAG.format(program=name))
+def _run_words(words: list[str], name: str) -> tuple[list[str], tuple[str, ...]] | str:
+    """The plain words after `run` (or `test`), and the words after `--`; or why not: any setting not proved to
+    change nothing asks (`-ws`, `--prefix`, `--message`, `--w`: review 199, round 2)."""
     plain: list[str] = []
-    extra: tuple[str, ...] = ()
-    folder: str | None = None
-    call: str | None = None
-    asked_about = False
-    index = 1
-    while index < len(words):
-        word = words[index]
+    for index, word in enumerate(words):
         if word == "--":
-            extra = tuple(words[index + 1:])
-            break
-        if word.startswith("-") and word != "-":
-            flag, eq, value = word.partition("=")
-            following = words[index + 1] if index + 1 < len(words) else ""
-            if flag in _PM_MANY:
-                return _Scripts(untold=MANY)
-            if flag in ("-c", "--call") and plain[:1] and plain[0] in _PM_LINES:
-                call = value if eq else following
-                index += 1 if eq else 2
-                continue
-            if flag in _PM_FOLDER:
-                folder = value if eq else following
-                index += 1 if eq else 2
-                continue
-            if flag in _PM_VALUES:
-                index += 1 if eq else 2
-                continue
-            asked_about = asked_about or flag in ("-v", "--version", "-h", "--help")
-            if not plain and not eq and flag not in _PM_PLAIN:
-                return _Scripts(untold=PM_FLAG.format(program=name))  # it may take the next word: the command
+            return plain, tuple(words[index + 1:])
+        if word.startswith("-") and word not in _PM_RUN_PLAIN:
+            return _pm_setting(word, name)
+        if not word.startswith("-"):
+            plain.append(word)
+    return plain, ()
+
+
+def _project(words: list[str], assigned: tuple[str, ...]) -> _Scripts | None:
+    """The one place that knows how npm, pnpm, yarn and bun run a project's scripts. A command runs unasked only in
+    a form proved (review 199, round 2): the tool, settings proved to change nothing, then `run` and one script,
+    `test` or `start`, an install, `exec` and a line, a command that runs no script; or, for yarn, pnpm and bun, one
+    of the project's scripts by its name. Any other setting, command, workspace word or tool setting asks. None
+    when it runs no script."""
+    name = program(words[0])
+    if any(one.split("=", 1)[0].lower().startswith(("npm_config_", "yarn_", "pnpm_", "bun_", "corepack_"))
+           for one in assigned):
+        return _Scripts(untold=PM_FLAG.format(program=name))
+    index = 1
+    while index < len(words) and words[index].startswith("-") and words[index] not in _PM_QUIET:
+        word = words[index]
+        if word in _PM_GLOBAL:
             index += 1
-            continue
-        plain.append(word)
-        index += 1
-    if call is not None:
-        return _Scripts(line=call, folder=folder)
-    if not plain:
-        if name == "yarn" and not asked_about:
-            return _Scripts(names=_INSTALL, folder=folder)  # `yarn` alone installs
+        elif word in _PM_GLOBAL_VALUES:
+            index += 2
+        elif word.split("=", 1)[0] in _PM_GLOBAL_VALUES and "=" in word:
+            index += 1
+        else:
+            return _Scripts(untold=_pm_setting(word, name))
+    if index >= len(words):
+        return _Scripts(names=_INSTALL, install=True) if name == "yarn" else None  # `yarn` alone installs
+    command, rest = words[index], words[index + 1:]
+    if command in _PM_QUIET:
         return None
-    first, rest = plain[0], (*plain[1:], *extra)
-    if first in _PM_MANY_COMMANDS:
+    if command == "init" and all(word in ("-y", "--yes") for word in rest):
+        return None  # it writes a package.json and runs nothing
+    if command == "pkg" and rest[:1] in (["get"], ["set"]):
+        return None  # `pkg set scripts.x=…`: the line it sets is judged now (`_npm_pkg_set`)
+    if command in ("run", "run-script") or command in _PM_SCRIPT_COMMANDS:
+        found = _run_words(rest, name)
+        if isinstance(found, str):
+            return _Scripts(untold=found)
+        plain, after = found
+        if command in _PM_SCRIPT_COMMANDS:
+            return _Scripts(names=_PM_SCRIPT_COMMANDS[command], extra=(*plain, *after))
+        return _Scripts(names=(plain[0],), extra=(*plain[1:], *after)) if plain else None
+    if command in _PM_INSTALLS or (name == "yarn" and command == "install"):
+        if any(word.startswith("-") and word not in _PM_INSTALL_PLAIN for word in rest):
+            return _Scripts(untold=PM_FLAG.format(program=name))
+        return _Scripts(names=_INSTALL, install=True)
+    if command in _PM_LINES:
+        line_words = list(rest)
+        if line_words[:1] and line_words[0] in ("-c", "--call"):
+            return _Scripts(line=line_words[1] if len(line_words) > 1 else "")
+        if line_words[:1] == ["--"]:
+            line_words = line_words[1:]
+        if any(word.startswith("-") for word in line_words[:1]):
+            return _Scripts(untold=PM_FLAG.format(program=name))
+        return _Scripts(line=joined(line_words)) if line_words else None
+    if command in _PM_MANY_COMMANDS:
         return _Scripts(untold=MANY)
-    if first in ("run", "run-script", "rum", "urn"):
-        return _Scripts(names=(plain[1],), extra=(*plain[2:], *extra), folder=folder) if len(plain) > 1 else None
-    if first in _PM_LINES:
-        return _Scripts(line=joined(list(rest)), folder=folder) if rest else None
-    life = _LIFE.get(first)
-    if life is not None:
-        return _Scripts(names=life if first in life else (first, *life), extra=extra, folder=folder)
-    # Any other first word runs the project's script of that name when it has one, whatever the lists say.
-    return _Scripts(names=(first,), by_name=True, extra=rest, folder=folder)
+    if name in ("yarn", "pnpm", "bun") and not command.startswith("-"):
+        found = _run_words(rest, name)
+        if isinstance(found, str):
+            return _Scripts(untold=found)
+        plain, after = found
+        return _Scripts(names=(command,), by_name=True, extra=(*plain, *after))
+    return _Scripts(untold=PM_FORM.format(program=name))
 
 
 def _npm_pkg_set(words: list[str]) -> list[str]:
@@ -1040,38 +1196,39 @@ def _package(words: list[str], here: str | None, files: bool, assigned: tuple[st
         return None
     if wanted.untold:
         return Read(words=[], untold=wanted.untold, from_file=True)
-    folder = _whole(wanted.folder, here) if wanted.folder else here
-    prefix = f'cd "{folder}" && ' if wanted.folder and folder else ""
+    runs = not wanted.install  # an install also writes the project's packages: not only its scripts
     if wanted.line is not None:
-        return _line(prefix + wanted.line) if wanted.line.strip() else Read(words=[], untold=IN_A_VARIABLE)
+        found = _line(wanted.line) if wanted.line.strip() else Read(words=[], untold=IN_A_VARIABLE)
+        return replace(found, only_runs=True)
+    folder = here
     if folder is None:
         return Read(words=[], untold=NO_FOLDER, from_file=True)
     path = os.path.join(folder, "package.json")
-    shown = os.path.join(wanted.folder, "package.json") if wanted.folder else "package.json"
+    shown = "package.json"
+    name = program(words[0])
     if _on_network(path):
         return Read(words=[], untold=NO_PACKAGE.format(name=shown), from_file=True, opened=(path,))
     if not os.path.lexists(path):
         # npm, pnpm and yarn take the nearest package.json above: that one is outside the folder and asks. With none
-        # anywhere they run nothing (`yarn lint` is then yarn's own command), unless the line makes one (`untold`).
+        # anywhere they run nothing, unless the line makes one (`opened`). `yarn build` with none runs yarn's own
+        # command or a program: it asks.
         above = next((place for place in _folders_above(folder) if os.path.lexists(os.path.join(place, "package.json"))),
                      None)
         if above is None:
-            named_run = not wanted.by_name and wanted.names and wanted.names[0] not in _INSTALL + _PACKING
-            return Read(words=[], absent="package.json", opened=(path,)) if named_run else Read(words=[], opened=(path,))
+            if wanted.by_name:
+                return Read(words=[], untold=PM_FORM.format(program=name), from_file=True, opened=(path,))
+            named_run = wanted.names and wanted.names[0] not in _INSTALL + _PACKING
+            return Read(words=[], absent="package.json" if named_run else "", opened=(path,), only_runs=runs)
         return Read(words=[], untold=NO_PACKAGE.format(name=os.path.join(above, "package.json")), from_file=True,
                     opened=(path,))
+    # It is read only from inside the folder the work runs in, by where it really is (no link leads it out).
     text = _text_of(path, MOST_PACKAGE)
-    try:
-        # It is read only from inside the folder the work runs in, by where it really is (no link leads it out).
-        real, bound = os.path.realpath(path), os.path.realpath(here or folder)
-        inside = os.path.normcase(real).startswith(os.path.normcase(bound.rstrip("\\/")) + os.sep)
-    except (OSError, ValueError):
-        inside = False
-    table = _scripts_table(text) if text is not None and inside else None
+    table = _scripts_table(text) if text is not None and _inside(path, here or folder) else None
     if table is None:
         return Read(words=[], untold=NO_PACKAGE.format(name=shown), from_file=True, opened=(path,))
     if wanted.by_name and wanted.names[0] not in table:
-        return Read(words=[], opened=(path,))
+        # Not one of the project's scripts: yarn and pnpm run their own command or a program of that name.
+        return Read(words=[], untold=PM_FORM.format(program=name), from_file=True, opened=(path,))
     lines: list[str] = []
     taken: set[str] = set()
     for script in wanted.names:
@@ -1085,7 +1242,7 @@ def _package(words: list[str], here: str | None, files: bool, assigned: tuple[st
             if name == script and wanted.extra and script == wanted.names[0]:
                 line = f"{line} {joined(list(wanted.extra))}"
             lines.append(line)
-    return Read(words=[], lines=tuple(dict.fromkeys(prefix + line for line in lines)), opened=(path,))
+    return Read(words=[], lines=tuple(dict.fromkeys(lines)), opened=(path,), only_runs=runs)
 
 
 # ── one-liners ───────────────────────────────────────────────────────────────
@@ -1248,17 +1405,24 @@ def _python_code(code: str, seen: set[str], here: str | None, files: bool) -> Re
     return None
 
 
+_ONLY_PRINTS = frozenset({"--version", "-V", "--help", "-h"})
+"""Switches that, given alone, make an interpreter print and stop: it runs nothing."""
+
+
 def _python(given: list[str], here: str | None, files: bool) -> Read | None:
-    """Python given its text by any road: `-c`, `-` or nothing and a here-string or a here-document. Read when the
-    road is one this module parses; anything else asks: an unknown switch, `-i`, a module that runs text."""
+    """Python runs unasked only a `-c` text it reads as plain (`plain_python`), or one plain file inside the folder
+    named by a plain word (`_program_file`), after switches proved to change nothing (`_PY_LETTERS`). Anything else
+    asks (review 199, round 2): what it is fed by any name, `-`, `-m`, `-i`, an unknown switch."""
     seen: set[str] = set()
     index = 0
+    if given and all(word in _ONLY_PRINTS for word in given):
+        return None
     while index < len(given):
         word = given[index]
         if word == "-" or word.startswith("<"):
-            break
+            return Read(words=[], untold=FED)
         if word.startswith("--"):
-            return None if word in ("--version", "--help") else Read(words=[], untold=ONE_LINER.format(program="Python"))
+            return Read(words=[], untold=NOT_LITERAL.format(program="Python"))
         if word.startswith("-") and len(word) > 1:
             letters, at = word[1:], 0
             while at < len(letters):
@@ -1266,36 +1430,44 @@ def _python(given: list[str], here: str | None, files: bool) -> Read | None:
                 if letter == "c":
                     code = letters[at + 1:] or (given[index + 1] if index + 1 < len(given) else "")
                     return _python_code(code, seen, here, files)
-                if letter == "m":
-                    module = letters[at + 1:] or (given[index + 1] if index + 1 < len(given) else "")
-                    return Read(words=[], untold=ONE_LINER.format(program="Python")) if (
-                        module.split(".")[0] in _PY_CODE_MODULES) else None
                 if letter in "WX":
                     index += 0 if at + 1 < len(letters) else 1
                     break
-                if letter not in _PY_LETTERS:
-                    return Read(words=[], untold=ONE_LINER.format(program="Python"))
+                if letter == "m" and at + 1 == len(letters) and index + 1 < len(given) and _MODULE.match(given[index + 1]):
+                    # A module is a file of Python's that Joyfillia does not open: it asks, and the line is read.
+                    return Read(words=[], untold=A_MODULE.format(name=given[index + 1]), from_file=True)
+                if letter not in _PY_LETTERS:  # `-i`, `-R`, `-m` with no plain module: not proved
+                    return Read(words=[], untold=NOT_LITERAL.format(program="Python"))
                 seen.add(letter)
                 at += 1
             index += 1
             continue
-        return None  # a program the Agent wrote: not read here
-    fed = _fed(given[index:])
-    if fed is None or fed == "file":
-        return Read(words=[], reader=True)
-    text, as_written = fed
-    if not as_written and re.search(r"[$`]", text):
-        return Read(words=[], untold=ONE_LINER.format(program="Python"))  # the shell puts something in place
-    return _python_code(text, seen, here, files)
+        return _program_file(word, here, files, "Python")  # what it is fed after the file is the program's data
+    return Read(words=[], untold=FED)  # no program: it reads what it is fed or typed
 
 
-def _node(words: list[str]) -> Read | None:
-    """A node one-liner runs unasked only as the whole command `node -e|-p FORM` (`NODE_FORMS`); any other word with
-    it (`-r ./x.js` runs a file first), and any text it is fed, asks."""
+def _plain_program(name: str, given: list[str], here: str | None, files: bool, *, before: tuple[str, ...] = ()) -> Read:
+    """An interpreter given one program file and nothing before it but `before` (`deno run`): the file, by
+    `_program_file`. Any switch before the file, and anything it is fed, asks."""
+    rest = list(given)
+    while rest and rest[0] in before:
+        rest = rest[1:]
+    if not rest or rest[0].startswith("<"):
+        return Read(words=[], untold=FED)
+    if rest[0].startswith("-"):
+        return Read(words=[], untold=NOT_LITERAL.format(program=name))
+    return _program_file(rest[0], here, files, name)
+
+
+def _node(words: list[str], here: str | None, files: bool) -> Read | None:
+    """node runs unasked only the whole command `node -e|-p FORM` (`NODE_FORMS`), or one plain file inside the folder
+    (`node app.js`). Any switch (`-r ./x.js` runs a file first, `--test` runs what it finds), and anything it is fed,
+    asks."""
     given = words[1:]
-    fed = _fed(given)
-    if isinstance(fed, tuple):
-        return Read(words=[], untold=ONE_LINER.format(program="node"))
+    if given and all(word in (*_ONLY_PRINTS, "-v") for word in given):
+        return None  # node's `-v` is its version
+    if len(given) == 2 and given[0] in ("--check", "-c") and not given[1].startswith(("-", "<")):
+        return None  # `node --check a.js`: it reads the file's syntax and runs nothing
     for index, word in enumerate(given):
         flag, eq, attached = word.partition("=")
         if flag in ("-e", "--eval", "-p", "--print", "-pe", "-ep"):
@@ -1305,24 +1477,20 @@ def _node(words: list[str]) -> Read | None:
             if whole and (any(form.match(code) for form in NODE_FORMS) or (printed and NODE_PRINTED.match(code))):
                 return None
             return Read(words=[], untold=ONE_LINER.format(program="node"))
-    if "-" in given or fed == "file" or not any(not word.startswith("-") for word in given):
-        return Read(words=[], reader=True)
-    return None  # a program the Agent wrote: not read here
+    return _plain_program("node", given, here, files)
 
 
-def _code_runner(name: str, given: list[str]) -> Read | None:
+def _code_runner(name: str, given: list[str], here: str | None, files: bool) -> Read | None:
+    """perl, ruby, php and the rest: a one-liner is never read; one plain file inside the folder runs unasked."""
     flags = _CODE_RUNNERS[name]
-    fed = _fed(given)
-    if isinstance(fed, tuple):
-        return Read(words=[], untold=ONE_LINER.format(program=name))
+    if given and all(word in _ONLY_PRINTS or (word == "-v" and name in ("perl", "php", "ruby")) for word in given):
+        return None  # perl, php and ruby print their version for `-v` alone and stop
     for word in given:
         if word in flags or (name == "perl" and re.match(r"^-[A-Za-z]*[eE]$", word)):
             return Read(words=[], untold=ONE_LINER.format(program=name))
         if name == "deno" and word == "eval":
             return Read(words=[], untold=ONE_LINER.format(program=name))
-    if fed == "file" or not any(not word.startswith("-") for word in given):
-        return Read(words=[], reader=True)
-    return None
+    return _plain_program(name, given, here, files, before=("run",) if name == "deno" else ())
 
 
 # ── the reader ───────────────────────────────────────────────────────────────
@@ -1363,6 +1531,10 @@ def read(words: list[str], here: str | None = None, *, files: bool = True) -> Re
     common = {"words": rest, "proxied": through.proxied, "fed": through.fed}
     if through.exhausted:
         return Read(**common, untold=TOO_MANY)
+    if through.unknown:
+        return Read(**common, untold=WRAPPED.format(program=through.unknown))
+    if rest and _program_held(rest):
+        return Read(**common, untold=MADE if rest[0] == "$" or rest[0].startswith(("$(", "`")) else IN_A_VARIABLE)
     found = _handed(rest, here, files, through.assigned)
     extra = _assigned_lines(through.assigned)
     if rest and (set_line := _set_line(rest)) is not None:
@@ -1381,7 +1553,18 @@ def read(words: list[str], here: str | None = None, *, files: bool = True) -> Re
     if found is None:
         return Read(**common, lines=tuple(extra + made))
     return Read(**common, lines=tuple(extra + made) + found.lines, untold=found.untold, from_file=found.from_file,
-                reader=found.reader, absent=found.absent, opened=found.opened)
+                reader=found.reader, absent=found.absent, opened=found.opened, only_runs=found.only_runs)
+
+
+def _program_held(words: list[str]) -> bool:
+    """Whether the program's own name is a variable or is made when it runs (`$C …`, `$BASH -c`, `${X}`, `%X%`), so
+    which program runs cannot be told (review 199, round 2). `$HOME/bin/tool` names `tool`; PowerShell's `$x = …`
+    sets a variable."""
+    if len(words) > 1 and words[1] in ("=", "+=", "-=", "++", "--"):
+        return False
+    if _PS_SET.match(words[0]) and "=" in words[0]:
+        return False
+    return bool(re.search(r"[$`]|%\S|![A-Za-z_]", program(words[0])))  # `%` alone is PowerShell's ForEach-Object
 
 
 def _settings_run(words: list[str], assigned: tuple[str, ...]) -> bool:
@@ -1394,7 +1577,19 @@ def _settings_run(words: list[str], assigned: tuple[str, ...]) -> bool:
     return name in SHELLS and bool(names & {"BASH_ENV", "ENV", "ZDOTDIR"})
 
 
+_ONLY_RUNS = SHELLS | {"eval", ".", "source", "invoke-expression", "iex", "invoke-command", "icm", "do", "then",
+                       "else", "elif", "if", "while", "until"}
+"""Programs that do nothing but run the lines they are handed, each judged in its turn."""
+
+
 def _handed(words: list[str], here: str | None, files: bool, assigned: tuple[str, ...] = ()) -> Read | None:
+    found = _handed_on(words, here, files, assigned)
+    if found is not None and words and (program(words[0]) in _ONLY_RUNS or words[0].startswith("{") or _named_script(words[0])):
+        return replace(found, only_runs=True)
+    return found
+
+
+def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[str, ...] = ()) -> Read | None:
     if not words:
         return None
     first = words[0]
@@ -1407,7 +1602,7 @@ def _handed(words: list[str], here: str | None, files: bool, assigned: tuple[str
     if name in _POWERSHELLS:
         return _powershell(name, given, here, files)
     if name in SHELLS:
-        return _unix_shell(given, here, files)
+        return _unix_shell(given, here, files, name)
     if name in ("eval",):
         return _line(" ".join(given)) if given else Read(words=[], untold=IN_A_VARIABLE)
     if name in ("invoke-expression", "iex"):
@@ -1426,8 +1621,10 @@ def _handed(words: list[str], here: str | None, files: bool, assigned: tuple[str
         return Read(words=[], untold=CMD_LOOP)  # cmd's `for /f` runs the command in its brackets and builds the next
     if name == "if":
         return _if(given)
-    if name in ("do", "then", "else", "elif"):
-        return _line(joined(given)) if given else None
+    if name in ("do", "then", "else", "elif", "while", "until"):
+        return _line(joined(given)) if given else None  # `while cp …` runs its condition as a command
+    if name == "corepack":
+        return Read(words=[], untold=PM_FORM.format(program=name))  # it runs a package manager it fetches
     if name == "schtasks":
         return _schtasks(given)
     if name == "wmic":
@@ -1441,11 +1638,11 @@ def _handed(words: list[str], here: str | None, files: bool, assigned: tuple[str
     if _PYTHONS.match(name):
         return _python(given, here, files)
     if name in _NODES:
-        return _node(words)
-    if name in _CODE_RUNNERS:
-        found = _code_runner(name, given)
-        if found is not None and (name != "bun" or found.untold):
-            return found
+        return _node(words, here, files)
+    if name in _CODE_RUNNERS and name != "bun":
+        return _code_runner(name, given, here, files)
+    if name == "bun" and given[:1] and given[0] in _CODE_RUNNERS["bun"]:
+        return Read(words=[], untold=ONE_LINER.format(program=name))
     if name in ("npm", "pnpm", "yarn", "bun"):
         return _package(words, here, files, assigned)
     if name.startswith("[scriptblock]") or "invokecommand" in first.lower() or "invokescript" in first.lower():
@@ -1510,7 +1707,8 @@ def _touches(text: str, name: str, any_case: bool) -> int:
     `${X:=…}`, `$x = …`, `$x++`, a word `X` anywhere. Its uses (`$X`, `${X}`, `$env:X`, cmd's `%X%`) do not count.
     bash keeps the case of a name; PowerShell does not (`any_case`)."""
     count = 0
-    for found in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.IGNORECASE if any_case else 0):
+    # A part of a path or of a value (`out=site/out`, `X=out`, `out.txt`) sets nothing: only a word of its own does.
+    for found in re.finditer(rf"(?<![\w/\\.=:@+,-]){re.escape(name)}(?![\w/\\.])", text, re.IGNORECASE if any_case else 0):
         start, end = found.start(), found.end()
         before = text[max(0, start - 6): start].lower()
         if before.endswith(("$", "$env:", "${env:")):
@@ -1620,59 +1818,88 @@ def working_folder(args: object, base: str | None) -> str | None:
 
 # ── what the same line changes before it runs it ─────────────────────────────
 
-_WRITERS = frozenset({"cp", "copy", "xcopy", "robocopy", "rsync", "install", "ln", "mv", "move", "ren", "rename", "tee",
-                      "touch", "copy-item", "cpi", "move-item", "mi", "rename-item", "rni", "new-item", "ni",
-                      "set-content", "add-content", "ac", "out-file", "tar", "bsdtar", "unzip", "7z", "7za",
-                      "expand-archive", "gunzip", "gzip", "bunzip2", "unxz", "xz", "patch", "truncate", "mkfifo",
-                      "rm", "del", "erase", "rmdir", "rd", "remove-item", "ri", "unlink", "dd", "wget"})
-"""Programs that write, move, delete or unpack: every word they are given may be a file they change. cmd's `mklink`
-is not among them: it cannot replace a file that is there, and a script or a package.json that is not there asks."""
-_UNPACKERS = frozenset({"tar", "bsdtar", "unzip", "7z", "7za", "expand-archive", "gunzip", "bunzip2", "unxz", "wget"})
-_IN_PLACE = frozenset({"sed", "perl", "ruby"})
-_FETCH_OUT = frozenset({"-o", "--output", "-O", "--remote-name", "-outfile", "-outf", "-od", "--output-dir"})
-_GIT_TREE = frozenset({"checkout", "switch", "restore", "reset", "pull", "merge", "rebase", "stash", "apply", "am",
-                       "cherry-pick", "revert", "clone", "worktree", "mv", "rm", "clean", "read-tree",
-                       "checkout-index", "submodule"})
+_WRITES_NOTHING = frozenset({
+    "echo", "printf", "cat", "ls", "dir", "pwd", "cd", "chdir", "pushd", "popd", "head", "tail", "wc", "grep", "egrep",
+    "fgrep", "rg", "which", "where", "type", "test", "[", "true", "false", ":", "date", "whoami", "hostname", "uname",
+    "sleep", "stat", "file", "du", "df", "id", "ps", "basename", "dirname", "realpath", "readlink", "nproc", "tree",
+    "printenv", "export", "set", "exit", "return", "break", "continue", "shift", "wait", "cls", "clear", "findstr",
+    "more", "diff", "cmp", "comm", "cut", "tr", "nl", "od", "xxd", "md5sum", "sha1sum", "sha256sum", "seq", "column",
+    "fold", "rev", "tac", "yes", "get-childitem", "gci", "get-content", "gc", "get-location", "gl", "test-path",
+    "select-string", "sls", "write-output", "write-host", "get-date", "get-process", "get-command", "gcm",
+    "get-item", "gi", "resolve-path", "measure-object", "select-object", "where-object", "sort-object",
+    "format-table", "format-list", "out-host", "out-string", "@echo", "rem"})
+"""Commands proved to write no file of their own (what they redirect to is read apart): before a script or a
+`package.json` runs, they leave it as it is (review 199, round 2: a list of what writes nothing, not of writers)."""
+def _fed_writer(name: str) -> bool:
+    """Whether `xargs` feeds words to a program that may write with them. A delete is left to the reader of deletes,
+    which asks for one it cannot name, on its own card (`actions.deleted`)."""
+    from . import actions  # actions reads commands with this module: asked when used, not when loaded
+
+    return name not in _WRITES_NOTHING and name not in actions.DELETE_WORDS
 
 
-def _written(words: list[str], raw: list[str]) -> list[str]:
-    """The words of one command that may name a file it writes, moves, deletes or unpacks: what it redirects to,
-    and every word of a program that changes files (`_WRITERS`). `.` for what unpacks or changes the tree here."""
+_WRITES_ITS_WORDS = frozenset({
+    "cp", "mv", "copy", "move", "tee", "touch", "mkdir", "md", "rm", "del", "erase", "rmdir", "rd", "ln", "rename",
+    "ren", "copy-item", "cpi", "move-item", "mi", "new-item", "ni", "remove-item", "ri", "set-content",
+    "add-content", "ac", "out-file", "rename-item", "rni", "truncate", "unlink"})
+"""Commands proved to write only the places they are given as words (a switch's value included: `cp -t. x`)."""
+_GIT_READS = frozenset({"status", "log", "diff", "show", "rev-parse", "blame", "describe", "ls-files", "shortlog"})
+EVERYTHING = "*"
+"""A command not proved: it may write any file (`_touched_file`)."""
+
+
+def _redirected(raw: list[str]) -> list[str]:
+    """The places a command's output is sent to (`>`, `>>`, `>|`, `&>`, `2>`), not a copy of another stream (`>&2`)."""
     found: list[str] = []
     for index, word in enumerate(raw):
         if ">" in word:
             target = word.rsplit(">", 1)[1].lstrip("|")
             target = target or (raw[index + 1] if index + 1 < len(raw) else "")
-            if target and not target.startswith("&"):
+            if target and not target.startswith("&") and not re.match(r"^-?\d*$", target):
                 found.append(target)
-    if not words:
-        return found
-    name = program(words[0])
-    given = [word for word in words[1:] if not word.startswith("-") or ":" in word]
-    lowered = [word.lower() for word in words[1:]]
-    if name in _WRITERS or (name in _IN_PLACE and any(word.startswith("-i") or word.startswith("-pi") for word in lowered)):
-        found += [word.split(":", 1)[1] if word.startswith("-") else word.split("=", 1)[-1] if name == "dd" else word
-                  for word in given]
-        found += ["."] if name in _UNPACKERS else []
-    elif name in ("curl", "invoke-webrequest", "iwr", "invoke-restmethod", "irm") and set(lowered) & _FETCH_OUT:
-        found += given + ["."]
-    elif name == "git" and set(lowered) & _GIT_TREE:
-        found.append(".")
-    elif name in ("npm", "pnpm", "yarn", "bun") and set(lowered) & {"init", "create", "pkg", "set-script"}:
-        found.append("package.json")
     return found
 
 
+def _written(found: Read, raw: list[str]) -> list[str]:
+    """The places one command may write before a file it does not run itself is run: what it redirects to, and,
+    unless it is proved to write nothing (`_WRITES_NOTHING`), every word it is given (`_WRITES_ITS_WORDS`) or
+    anything (`EVERYTHING`). A command that only runs the lines it hands on is judged by those lines."""
+    targets = _redirected(raw)
+    words = found.words
+    if not words or found.only_runs:
+        return targets
+    name = program(words[0])
+    if name in _WRITES_NOTHING or (_PS_SET.match(words[0]) and ("=" in words[0] or words[1:2] == ["="])):
+        return targets  # PowerShell's `$x = v` sets a variable
+    if name == "git" and any(word in _GIT_READS for word in words[1:3]) and not any(
+            word.startswith(("--output", "-o")) for word in words):
+        return targets
+    if name in _WRITES_ITS_WORDS:
+        for word in words[1:]:
+            targets.append(word)
+            if word.startswith("--") and "=" in word:
+                targets.append(word.split("=", 1)[1])
+            elif word.startswith("-") and len(word) > 2:
+                targets += [word[2:], word.split(":", 1)[-1]]
+        return targets
+    return [*targets, EVERYTHING]
+
+
 def _touched_file(word: str, here: str | None, path: str) -> bool:
-    """Whether a word a command writes to may be the file at `path`, or a folder it is in: it names it, a folder
-    around it, or cannot be told (a variable, a pattern, no folder known)."""
-    if re.search(r"[$%`*?\[{!]", word):
+    """Whether a word a command may write may be the file at `path`, or a folder it is in: it names it (with or
+    without the shell's backslashes: `ok.s\\h`), a folder around it, or cannot be told (`EVERYTHING`, a variable, a
+    pattern, `~+`, no folder known)."""
+    if word == EVERYTHING or re.search(r"[$%`*?\[{!]", word) or (word.startswith("~") and not re.match(r"^~([/\\]|$)", word)):
         return True
-    whole = _whole(word, here)
-    if whole is None:
-        return True
-    written, ran = os.path.normcase(whole).rstrip("\\/"), os.path.normcase(path)
-    return ran == written or ran.startswith(written + os.sep)
+    ran = os.path.normcase(path)
+    for spelling in dict.fromkeys((word, re.sub(r"\\(.)", r"\1", word))):
+        whole = _whole(spelling, here)
+        if whole is None:
+            return True
+        written = os.path.normcase(whole).rstrip("\\/")
+        if ran == written or ran.startswith(written + os.sep):
+            return True
+    return False
 
 
 # ── what is kept while one tool call is judged ───────────────────────────────
@@ -1719,6 +1946,7 @@ class _Budget:
     reads: int = 0
     commands: int = 0  # each command read gets its own number: what it changes is not held against itself
     seen: dict = field(default_factory=dict)  # (line, here, files, depth) -> _Seen
+    line: str = ""  # the whole command line being read
 
 
 _READING = threading.local()
@@ -1758,14 +1986,18 @@ def reading(text: str, here: str | None = None, *, files: bool = True, depth: in
     if getattr(_READING, "budget", None) is not None:
         seen = _untold(text, here, files, depth)
         return seen.why, seen.part
-    _READING.budget = _Budget(deadline=_now() + MOST_SECONDS)
+    _READING.budget = _Budget(deadline=_now() + MOST_SECONDS, line=text)
     try:
         seen = _untold(text, here, files, depth)
         if seen.why:
             return seen.why, seen.part
+        # Commands joined by a pipe or `&` run at the same time: each may write before the other runs a file.
+        together = any(before.strip() in ("|", "&", "|&") for before, _ in pieces(text))
         for path, part, number in seen.opened:
-            # One command that writes a file and reads it (`npm create`, `npm pkg set`) is not held against itself.
-            if any(other != number and _touched_file(word, folder, path) for word, folder, other in seen.written):
+            # A file run after the line may have written it asks (review 199, round 2); a command's own writes and
+            # what runs after it, in turn, are not held against it.
+            if any(other != number and (other < number or together) and _touched_file(word, folder, path)
+                   for word, folder, other in seen.written):
                 return CHANGED.format(name=os.path.basename(path)), part
         return "", ""
     except (_Slow, RecursionError):
@@ -1783,10 +2015,9 @@ def _untold(text: str, here: str | None, files: bool, depth: int) -> _Seen:
         return seen
     found_pieces, notes = _lex(text)
     reads, written, opened = 0, [], []
-    why, part = (HIDDEN, "") if "comment-quote" in notes else ("", "")
+    why, part = (HIDDEN, "") if "comment-quote" in notes else (ESCAPED, "") if "escaped" in notes else ("", "")
     moved = False
-    fed_from: list[str] | None = None
-    for before, words in ([] if why else found_pieces):
+    for _before, words in ([] if why else found_pieces):
         _spend(1)
         reads += 1
         at = None if moved else here
@@ -1794,16 +2025,14 @@ def _untold(text: str, here: str | None, files: bool, depth: int) -> _Seen:
         shown = joined(words)
         budget.commands += 1
         number = budget.commands
-        written += [(word, at, number) for word in _written(found.words, words)]
+        written += [(word, at, number) for word in _written(found, words)]
         opened += [(path, shown, number) for path in found.opened]
-        piped = before.endswith("|") and not before.endswith("||")
-        if not found.untold and found.reader and piped and fed_from and found.words and program(found.words[0]) in SHELLS:
-            # `cat build.sh | sh`: the script it is fed is read like any other (review 199)
-            found = _script(fed_from[0], at, files, by_shell=True, kind="ps" if program(found.words[0]) in _POWERSHELLS
-                            else "sh")
-            opened += [(path, shown, number) for path in found.opened]
-        elif not found.untold and found.reader and (piped or any(word.startswith("<") for word in found.words[1:])):
-            why, part = FED, shown
+        if not found.untold and found.fed and found.words and _fed_writer(program(found.words[0])):
+            why, part = FED, shown  # `… | xargs cp x`: words it cannot see, given to a program that writes
+            break
+        if not found.untold and found.words and program(found.words[0]) in ("npm", "pnpm", "yarn", "bun") and (
+                _PM_SETTING.search(budget.line)):
+            why, part = PM_FLAG.format(program=program(found.words[0])), shown  # `export npm_config_…=…; npm …`
             break
         if found.untold:
             why = MOVED if found.from_file and moved and found.untold in (NO_FOLDER,) else found.untold
@@ -1812,7 +2041,6 @@ def _untold(text: str, here: str | None, files: bool, depth: int) -> _Seen:
         if found.absent and found.absent.lower() in text.lower():
             why, part = NO_PACKAGE.format(name=found.absent), shown  # the line makes the file it runs a script from
             break
-        fed_from = _catted(found.words)
         if found.words and program(found.words[0]) in _MOVERS:
             moved = True
         for line in found.lines:
@@ -1833,9 +2061,3 @@ def _untold(text: str, here: str | None, files: bool, depth: int) -> _Seen:
     return seen
 
 
-def _catted(words: list[str]) -> list[str] | None:
-    """The one file `cat file`, `type file` or `Get-Content file` shows, which the next command of a pipe is fed."""
-    if not words or program(words[0]) not in ("cat", "type", "get-content", "gc"):
-        return None
-    given = [word for word in words[1:] if not word.startswith("-")]
-    return given if len(given) == 1 and not re.search(r"[$%`*?\[{]", given[0]) else None

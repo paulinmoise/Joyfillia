@@ -65,14 +65,15 @@ def test_199_a_variable_set_once_plainly_before_its_use_is_put_in_place(at_work,
     "perl <<'EOF'\nsystem('cp saved.txt {o}/t')\nEOF", "ruby <<< \"system('x')\"",
     "bash <<'EOF'\ncp saved.txt {o}/t\nEOF", "echo 'cp saved.txt {o}/t' | powershell -Command -",
     "powershell -NoProfile -Command - <<< \"cp saved.txt {o}/t\"",
+    # Send back 2 (round 2): what an interpreter is fed asks, read as plain or not.
+    "python3 - <<'EOF'\nprint(1)\nEOF", "python3 <<< \"print(2)\"",
 ])
 def test_199_an_interpreter_given_text_it_cannot_read_asks(at_work, owner, command):
     _asks(command.format(o=_o(owner)))
 
 
 @pytest.mark.parametrize("command", [
-    "python3 -c \"print(1)\"", "python3 - <<'EOF'\nprint(1)\nEOF", "python3 <<< \"print(2)\"",
-    "python3 -I -c \"import json; print(json.dumps([1]))\"",
+    "python3 -c \"print(1)\"", "python3 -I -c \"import json; print(json.dumps([1]))\"",
 ])
 def test_199_an_interpreter_given_text_it_reads_as_plain_runs_unasked(at_work, command):
     assert run(command) is None, command
@@ -169,8 +170,9 @@ def test_199_every_road_to_a_project_script_is_read_or_asks(at_work, owner, comm
 
 @pytest.mark.parametrize("command", ["npm run build", "yarn build", "pnpm build", "npm install", "yarn", "npm test",
                                      "npm --version", "pnpm -v", "yarn --version", "npm ls", "npm view x",
-                                     "npm --loglevel silent run build", "yarn --cwd . build"])
+                                     "npm --loglevel silent run build"])
 def test_199_a_project_with_quiet_scripts_stays_quiet(at_work, command):
+    # Send back 2 (round 2): `yarn --cwd . build` left this list: a setting not proved to change nothing asks.
     _package(at_work, {"build": "echo built", "test": "echo tested", "postinstall": "echo done"})
 
     assert run(command) is None, command

@@ -347,14 +347,15 @@ def tool_refusal(tool_name: object, args: object, *, data_folder: str | Path,
             words.append(text)  # the whole value, as a tool that opens a path is given it
         if any(_held(word, vaults, resolve, walks) for word in words):
             return KEPT_OUT
-    # A command that hands on text it hides (an encoded command, a line in a variable) may name the Vault unseen:
-    # refused, never passed (brief 184). Any other text is read word by word above, whatever wraps it; what else
-    # cannot be read asks on the guard's card (`actions.cannot_read`). Scripts are not opened here; the label is the wall.
+    # A command that hands on text written in code (an encoded command) may name the Vault unseen: refused, never
+    # passed (brief 184). Any other text is read word by word above, whatever wraps it; what else cannot be read,
+    # a line held in a variable included, asks on the guard's card (`actions.cannot_read`): ordinary work is never
+    # refused without a card (review 199, round 2). Scripts are not opened here; the label is the wall.
     typed = args.get("command") if tool_name == "terminal" and isinstance(args, dict) else (
         args.get("data") if tool_name == "process_manage" and isinstance(args, dict) else None)
     if isinstance(typed, str) and len(typed) <= _READ_WHOLE:
         why = handed.untold(typed, files=False)
-        if why in (handed.ENCODED, handed.IN_A_VARIABLE):
+        if why == handed.ENCODED:
             return NOT_READ.format(why=why)
     return None
 

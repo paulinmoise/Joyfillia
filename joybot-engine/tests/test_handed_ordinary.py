@@ -1,6 +1,5 @@
-"""Brief 184, send back 1 (review 199): ordinary work through the whole guard. Nothing ordinary is refused outright,
-and the reader's card ("cannot read") comes only for the lines named in `CARDED`, each with its reason: a line that
-only reads is never among them for a reason of the reader's rules 1 to 4."""
+"""Brief 184, send backs 1 and 2 (review 199): ordinary work through the whole guard. Nothing ordinary is refused
+outright, and the reader's card ("cannot read") comes only for the lines named in `CARDED`, with the reason it gives."""
 
 from __future__ import annotations
 
@@ -71,14 +70,54 @@ ORDINARY = [
 """Ordinary lines, the reviewer's named ones first (review 199, 9)."""
 
 CARDED = {
-    'eval "$(ssh-agent -s)"': "the line eval runs is the output of a program: made when it runs",
-    'eval "$(pyenv init -)"': "the line eval runs is the output of a program: made when it runs",
-    'python3 -c "import os; print(os.getcwd())"': "os is not on the list of what a one-liner may use (it reaches files)",
-    'python3 -c "import pathlib; print(pathlib.Path.cwd())"': "pathlib is not on the list (its paths write and delete)",
-    "perl -pi -e 's/a/b/' saved.txt": "a perl one-liner is not read, and this one changes a file",
+    'eval "$(ssh-agent -s)"':
+        'the command it hands on is made when it runs',
+    'eval "$(pyenv init -)"':
+        'the command it hands on is made when it runs',
+    'powershell -c "$x = Get-Date; $x"':
+        'the command it hands on is in a variable',
+    'source .venv/bin/activate':
+        'the command it hands on is made when it runs',
+    '. .venv/bin/activate':
+        'the command it hands on is made when it runs',
+    'source .venv/bin/activate && python -m pytest -q':
+        'the command it hands on is made when it runs',
+    'python3 -c "import os; print(os.getcwd())"':
+        'it runs a one-liner of Python that Joyfillia does not read',
+    'python3 -c "import pathlib; print(pathlib.Path.cwd())"':
+        'it runs a one-liner of Python that Joyfillia does not read',
+    "python3 - <<'EOF'\nprint(1)\nEOF":
+        'a shell or a program reads its commands from what it is fed',
+    "perl -pi -e 's/a/b/' saved.txt":
+        'it runs a one-liner of perl that Joyfillia does not read',
+    'cat build.sh | sh':
+        'a shell or a program reads its commands from what it is fed',
+    'cat build.sh | bash':
+        'a shell or a program reads its commands from what it is fed',
+    'npm install && npm run build':
+        'the same command changes package.json before it runs it',
+    'python3 -m pytest -q':
+        'it runs the module pytest of Python, whose text Joyfillia does not read',
+    'python -m pip list':
+        'it runs the module pip of Python, whose text Joyfillia does not read',
+    'python -m venv .venv2':
+        'it runs the module venv of Python, whose text Joyfillia does not read',
+    'python -m http.server 8000':
+        'it runs the module http.server of Python, whose text Joyfillia does not read',
+    'node --test':
+        'it runs node on something other than a text or a file Joyfillia has read',
+    "bash <<< 'ls'":
+        'a shell or a program reads its commands from what it is fed',
+    "find . -name '*.txt' -exec wc -l {} \\;":
+        'a separator or a quote in it is written with a backslash (\\; or \\"), which Joyfillia\'s readers split apart',
 }
 """The ordinary lines the reader cards, each with its reason. Lines that only read are here only for a one-liner
-whose language is not read (a cost from before this send back), never for rules 1 to 4."""
+whose language is not read, or (send back 2, review 199 round 2: a line passes only on a proof) for a program the
+reader cannot prove it read whole: fed, `-m`, a line made when it runs, a file changed before it runs. More cards is the
+accepted cost of that round; a refusal is not."""
+
+ASKED = {"npx tsc --noEmit": "Install a program for you"}
+"""The ordinary lines another rule asks for, with the start of its card's headline: `npx` may fetch the program."""
 
 
 @pytest.fixture
@@ -102,7 +141,12 @@ def test_199_ordinary_work_is_not_refused_and_is_carded_as_unread_only_where_nam
     assert answer is None or answer["action"] != "block", (line, answer)
     unread = answer is not None and actions.CANNOT_READ in answer["message"]
     assert unread == (line in CARDED), (line, answer and answer["message"])
+    asked = answer is not None and not unread
+    assert asked == (line in ASKED), (line, answer and answer["message"])
+    assert not asked or answer["message"].splitlines()[1].startswith(ASKED[line]), (line, answer["message"])
+    assert not unread or CARDED[line] in answer["message"], (line, answer["message"])
 
 
 def test_199_the_named_cards_are_ordinary_lines():
-    assert set(CARDED) <= set(ORDINARY)
+    assert set(CARDED) <= set(ORDINARY) and set(ASKED) <= set(ORDINARY)
+    assert (len(ORDINARY) - len(CARDED) - len(ASKED), len(CARDED), len(ASKED)) == (170, 20, 1)  # passed, carded, asked

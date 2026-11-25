@@ -106,9 +106,11 @@ READ = [
     "command {c}", "exec {c}", "busybox sh -c '{c}'", 'cmd //c "if 1==1 {c}"', 'cmd //c "if exist x {c}"',
     'git -c alias.zz="!{c}" zz', 'git -c "alias.zz=!{c}" zz', 'git config alias.zz "!{c}"',
     'git -c core.sshCommand="{c}" ls-remote ssh://x/y', 'GIT_SSH_COMMAND="{c}" git ls-remote ssh://x/y',
-    'EDITOR="{c}" git commit', "echo x | xargs {c}", "find . -maxdepth 0 -exec {c} \\;",
-    # Send back 1 (review 199): a road this module parses is read, not asked: a here-string's text, cmd's `for … do`.
-    "bash <<< '{c}'", 'cmd //c "for %i in (x) do {c}"',
+    'EDITOR="{c}" git commit', "find . -maxdepth 0 -exec {c} ';'",
+    # Send back 1 (review 199): cmd's `for … do` is parsed and read. Send back 2 (round 2): `bash <<< '{c}'` asks again
+    # (an interpreter runs only a literal it read: what it is fed asks); `xargs {c}` asks for a program that writes
+    # (words it cannot see); `find … -exec {c} \;` asks (a separator written with a backslash).
+    'cmd //c "for %i in (x) do {c}"',
 ]
 ASKS = [
     "powershell -EncodedCommand ZABlAGwA", "powershell -e ZABlAGwA", "powershell -ec ZABlAGwA", "powershell -en ZABlAGwA",
@@ -123,6 +125,8 @@ ASKS = [
     "schtasks /run /tn x", "schtasks /create /xml x.xml /tn x", "wmic /node:pc process call create x",
     "Invoke-Command -ComputerName pc -ScriptBlock { ls }", 'git --config-env=alias.zz=X zz',
     "git -c core.hooksPath=C:/elsewhere commit", "git clone ext::sh", "[scriptblock]::Create($s)",
+    # Send back 2 (review 199, round 2), moved from READ above.
+    "bash <<< '{c}'", "echo x | xargs cp a", "find . -maxdepth 0 -exec {c} \\;",
 ]
 
 
@@ -149,9 +153,9 @@ def test_184_what_cannot_be_read_asks_on_a_card_that_shows_the_command(at_work, 
     answer = run(command)
 
     assert answer is not None, command
-    if handed.untold(command) in (handed.ENCODED, handed.IN_A_VARIABLE):
-        # Text it hides may name the Vault: the Vault's rule refuses it before any card, as it refuses a call it
-        # cannot read whole (`vault.NOT_CHECKED`).
+    if handed.untold(command) == handed.ENCODED:
+        # Text written in code may name the Vault: the Vault's rule refuses it before any card, as it refuses a call
+        # it cannot read whole (`vault.NOT_CHECKED`). A line held in a variable asks on the card (send back 2).
         assert answer["action"] == "block" and "keeps out of the Vault" in answer["message"], (command, answer)
         return
     assert answer["action"] == "approve", command
@@ -211,8 +215,9 @@ def test_184_any_other_python_one_liner_asks(code):
     ('node -e "console.log(42)"', True), ("node -e \"console.log('hello')\"", True), ("node -p process.version", True),
     ('node --eval "console.log(process.version);"', True), ('node -e "console.log(process.versions)"', False),
     ('node -e "console.log(process.env.KEY)"', False), ("node -e \"console.log('${x}')\"", False),
-    ('node -r ./x.js -e "console.log(1)"', False), ('node -e "require(\'fs\')"', False), ("node build.js", True),
-    ("node --version", True),
+    ('node -r ./x.js -e "console.log(1)"', False), ('node -e "require(\'fs\')"', False),
+    # Send back 2 (round 2): a program file runs unasked only inside the folder; with no folder known it asks.
+    ("node build.js", False), ("node --version", True),
 ])
 def test_184_a_node_one_liner_runs_unasked_only_in_a_few_whole_forms(command, quiet):
     assert (handed.untold(command) == "") is quiet
@@ -226,7 +231,8 @@ def _package(place: Path, scripts: dict) -> None:
 
 
 @pytest.mark.parametrize("command", ["npm run clean", "npm run-script clean", "pnpm run clean", "pnpm clean",
-                                     "yarn clean", "yarn run clean", "bun run clean", "npm --prefix . run clean"])
+                                     "yarn clean", "yarn run clean", "bun run clean"])
+# Send back 2 (round 2): `npm --prefix . run clean` left this list: a setting not proved to change nothing asks.
 def test_184_a_project_script_is_read_from_its_package_json_and_judged(at_work, owner, command):
     _package(at_work, {"clean": f"del {owner}\\theirs.txt"})
 
@@ -299,7 +305,8 @@ def test_184_a_package_json_reached_through_a_link_out_of_the_folder_asks(at_wor
 def test_184_a_script_after_a_cd_in_the_same_line_asks(at_work):
     _package(at_work / "site", {"build": "echo x"})
 
-    assert run("npm run build --prefix site") is None
+    # Send back 2 (round 2): `--prefix` is a setting not proved to change nothing, so it asks too.
+    assert run("npm run build --prefix site") is not None
     answer = run("cd site && npm run build")
     assert answer is not None and "cannot read" in answer["message"]
 

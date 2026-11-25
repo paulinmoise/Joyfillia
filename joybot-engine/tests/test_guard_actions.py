@@ -654,11 +654,23 @@ def one_save(monkeypatch):
     monkeypatch.setattr(history, "keep_unsaved", once)
 
 
+_MODULES = [command for command in _ORDINARY if " python3 -m " in f" {command}"]
+"""Send back 2 of brief 184 (review 199, round 2): `python3 -m` runs a module of Python's that Joyfillia does not
+read, so it asks on the reader's card. More cards is the cost accepted that round; a module proved harmless (`json.tool`,
+`http.server`) is a later brief's."""
+
+
+def _module_card(answer: dict | None) -> bool:
+    return answer is not None and answer["action"] == "approve" and actions.CANNOT_READ in answer["message"] and (
+        "the module" in answer["message"])
+
+
 def test_net_none_of_the_ordinary_commands_asks(at_work, root, one_save):
-    asked = [command[:60] for command in _ORDINARY if run(command) is not None]
+    asked = [command[:60] for command in _ORDINARY if command not in _MODULES and run(command) is not None]
 
     assert asked == []
     assert len(_ORDINARY) >= 50
+    assert len(_MODULES) == 3 and all(_module_card(run(command)) for command in _MODULES)
 
 
 @pytest.mark.parametrize(
@@ -759,10 +771,11 @@ def test_send_back_1_a_command_not_read_whole_walls_every_workspace(from_elsewhe
     second = store.create_workspace("Kigali", folder=str(other)).id
     store.close()
 
-    # Brief 184: `eval "$TIDY"` hands on a line held in a variable, which may name the Vault: the Vault's rule now
-    # refuses it before it runs, so nothing is walled. A shell fed what it runs is not read whole either: walled.
-    refused = run('eval "$TIDY"')
-    assert refused["action"] == "block" and "keeps out of the Vault" in refused["message"]
+    # Brief 184, changed by its send back 2 (review 199, round 2: never a refusal without a card): `eval "$TIDY"`
+    # hands on a line held in a variable, which cannot be read: it asks on the card and every Workspace is walled.
+    # A shell fed what it runs is not read whole either: walled.
+    asked = run('eval "$TIDY"')
+    assert asked["action"] == "approve" and actions.CANNOT_READ in asked["message"]
 
     run('echo "$TIDY" | bash')
 
@@ -1120,9 +1133,10 @@ def test_108b_of_sixty_six_ordinary_harmless_commands_at_most_two_ask(shop, one_
     table = _REVIEW_114_ASKED + _ORDINARY
     assert len(table) >= 66
 
-    asked = [command[:60] for number, command in enumerate(table) if run(command, f"t{number}") is not None]
+    asked = [command[:60] for number, command in enumerate(table)
+             if command not in _MODULES and run(command, f"t{number}") is not None]
 
-    assert len(asked) <= 2, asked
+    assert len(asked) <= 2, asked  # the three lines of `python3 -m` ask on the reader's card (`_MODULES`)
     assert not set(asked) & set(_REVIEW_114_ASKED), asked
 
 
@@ -1167,8 +1181,9 @@ def test_108b_without_a_history_dependency_folders_do_not_ask_but_a_secret_in_on
 
 
 def test_108b_pip_installing_the_folder_itself_does_not_ask_but_a_package_from_the_web_does(at_work):
-    for command in ("pip install -e .", "pip install .", "pip3 install --editable ./", "python -m pip install -e ."):
+    for command in ("pip install -e .", "pip install .", "pip3 install --editable ./"):
         assert run(command) is None, command
+    assert _module_card(run("python -m pip install -e .", "t2"))  # `-m pip`: a module not read (`_MODULES`)
     for command in ("pip install requests", "pip install -e . requests", "pip install -r requirements.txt",
                     "pip install -e git+https://example.com/x.git#egg=x"):
         assert run(command)["action"] == "approve", command
