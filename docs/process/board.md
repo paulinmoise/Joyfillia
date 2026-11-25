@@ -218,7 +218,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 203 | [Security review of 198, the box opens no file window by itself (stage 6)](briefs/203-security-review-of-198.md) | Sonnet 5.5, high | cloud | thr_9gcxm8ge4f | reported: **block** for one finding; reads the delta next | its verdict read against the diff | | |
 | 204 | [Stage 5, 10b: Connected apps on screen](briefs/204-stage-5-connected-apps-on-screen.md) | Opus 5.5, medium | cloud | thr_ffnx5apc97 | running | approach read; tests; pictures beside JF-18 and JF-19 on the real app; a review by Sonnet high | | |
 | 205 | [Stage 5, 11b: apps found on this computer, switched off](briefs/205-stage-5-apps-found-on-this-computer.md) | Sonnet 5.5, high | cloud | thr_v5ezpi699w | running | the plan's check; then a security review by Opus high | | |
-| 206 | [Security review of 195](briefs/206-security-review-of-195.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 206 | [Security review of 195](briefs/206-security-review-of-195.md) | Sonnet 5.5, high | cloud | thr_wah62ir9ys | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 
