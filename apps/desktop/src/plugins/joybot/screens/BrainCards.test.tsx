@@ -44,8 +44,8 @@ const memory = (id: number, text: string, workspaceId = 2): Memory => ({
 
 const NIGHT = { night: '2026-11-23', ranAt: '2026-11-23T01:00:00Z', merged: 3, proposed: 2, line: '' }
 
-const SAME = { id: 4, kind: 'same', memories: [memory(1, 'Orders before noon are ready the same day.'), memory(2, 'Orders placed before 12 are ready that day.')], madeAt: '' }
-const COMPANY = { id: 5, kind: 'company', memories: [memory(3, 'Moses prefers a phone call to email.'), memory(6, 'Moses prefers a phone call to email.', 3)], madeAt: '' }
+const SAME = { id: 4, kind: 'same', memories: [memory(1, 'Orders before noon are ready the same day.'), memory(2, 'Orders placed before 12 are ready that day.')], madeAt: '', shown: 'd4' }
+const COMPANY = { id: 5, kind: 'company', memories: [memory(3, 'Moses prefers a phone call to email.'), memory(6, 'Moses prefers a phone call to email.', 3)], madeAt: '', shown: 'd5' }
 
 const CHANGE: NoteChange = {
   file: 'Prices.md',
@@ -140,7 +140,7 @@ describe('Last night’s tidy-up', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Merge' }))
 
     await waitFor(() => expect(screen.queryByText('Maybe the same')).toBeNull())
-    expect(api.answerTidy).toHaveBeenCalledWith(4, 'merge')
+    expect(api.answerTidy).toHaveBeenCalledWith(4, 'merge', 'd4')
     expect(onChanged).toHaveBeenCalled()
   })
 
@@ -184,7 +184,7 @@ describe('A note was changed in the folder', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Keep the change' }))
 
     await waitFor(() => expect(screen.queryByRole('region', { name: 'A note was changed in the folder' })).toBeNull())
-    expect(api.keepNoteChange).toHaveBeenCalledWith(2, 'Prices.md', 'abc')
+    expect(api.keepNoteChange).toHaveBeenCalledWith(2, 'Prices.md', 'abc', 1)
     expect(onChanged).toHaveBeenCalled()
   })
 
@@ -218,5 +218,119 @@ describe('A note was changed in the folder', () => {
 
     expect((await screen.findByRole('alert')).textContent).toBe('The note changed again. Look at it once more.')
     expect(onChanged).not.toHaveBeenCalled()
+  })
+})
+
+// Review 191, finding 2: the card drew 4 lines and "Keep the change" took in all of them, a fifth that
+// deleted the Owner's own line too. What is kept is exactly what was on the screen.
+describe('a change longer than the card', () => {
+  const SIX = [
+    ...[1, 2, 3, 4].map(n => ({ before: '', after: `Muffins ${n},000 RWF`, note: '' })),
+    { before: 'Never pay an invoice without my yes.', after: '', note: '' },
+    { before: 'Bread 500 RWF', after: 'Bread 600 RWF', note: '' }
+  ]
+
+  const LONG: NoteChange = { ...CHANGE, digest: 'six', lines: SIX }
+
+  it('says how many lines it does not show, and keeps nothing until they are opened', async () => {
+    api.noteChanges.mockResolvedValue([LONG])
+    show()
+
+    const card = await screen.findByRole('region', { name: 'A note was changed in the folder' })
+
+    expect(within(card).queryByText(/Never pay an invoice/)).toBeNull()
+    expect(within(card).getByRole('button', { name: 'and 2 more lines' })).toBeTruthy()
+    const keep = within(card).getByRole('button', { name: 'Keep the change' }) as HTMLButtonElement
+    expect(keep.disabled).toBe(true)
+    fireEvent.click(keep)
+    expect(api.keepNoteChange).not.toHaveBeenCalled()
+  })
+
+  it('shows every line once opened, then keeps what it showed, all six', async () => {
+    api.noteChanges.mockResolvedValue([LONG])
+    api.keepNoteChange.mockResolvedValue([])
+    show()
+
+    const card = await screen.findByRole('region', { name: 'A note was changed in the folder' })
+    fireEvent.click(within(card).getByRole('button', { name: 'and 2 more lines' }))
+
+    expect(within(card).getByText(/Never pay an invoice without my yes\./)).toBeTruthy()
+    expect(within(card).getByText(/Bread 600 RWF/)).toBeTruthy()
+    expect(within(card).queryByRole('button', { name: /more line/ })).toBeNull()
+    fireEvent.click(within(card).getByRole('button', { name: 'Keep the change' }))
+
+    await waitFor(() => expect(api.keepNoteChange).toHaveBeenCalledWith(2, 'Prices.md', 'six', 6))
+  })
+
+  it('closes again when the change is no longer the one opened', async () => {
+    api.noteChanges.mockResolvedValue([LONG])
+    show()
+
+    const card = await screen.findByRole('region', { name: 'A note was changed in the folder' })
+    fireEvent.click(within(card).getByRole('button', { name: 'and 2 more lines' }))
+    api.noteChanges.mockResolvedValue([{ ...LONG, digest: 'seven', lines: [...SIX, { before: '', after: 'Pay at once', note: '' }] }])
+    api.keepNoteChange.mockRejectedValue(new Error('POST failed: 409: {"detail":"The note changed."}'))
+    fireEvent.click(within(card).getByRole('button', { name: 'Keep the change' }))
+
+    expect(await within(card).findByRole('button', { name: 'and 3 more lines' })).toBeTruthy()
+    expect((within(card).getByRole('button', { name: 'Keep the change' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+// Review 191, finding 5: "Merge" and "Move to Company memory" acted on the Memories as they were at the
+// press. The answer names what the card showed; a Memory changed since is refused, and the card says so.
+describe('an answer to a proposal whose Memory changed since it was shown', () => {
+  it('says so in the add-on’s words and reads the card again', async () => {
+    tidyIs({ night: NIGHT, proposals: [COMPANY] })
+    api.answerTidy.mockRejectedValue(
+      new Error('POST failed: 409: {"detail":"A Memory in this question changed since it was shown. Nothing was done. Look at it again."}')
+    )
+    const { onChanged } = show()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Move to Company memory' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('A Memory in this question changed since it was shown. Nothing was done. Look at it again.')
+    expect(api.answerTidy).toHaveBeenCalledWith(5, 'move', 'd5')
+    await waitFor(() => expect(api.tidy).toHaveBeenCalledTimes(2))
+    expect(onChanged).not.toHaveBeenCalled()
+  })
+})
+
+// Review 201, finding 1: an override or a zero-width character on a card is drawn as its code, never raw.
+describe('a character the Owner cannot see', () => {
+  it('is written as its code on the note card, which then offers only "Put it back"', async () => {
+    api.noteChanges.mockResolvedValue([
+      { ...CHANGE, readable: false, lines: [{ before: 'Never pay without my yes.', after: 'Never pay\u202e without my yes.', note: '' }] }
+    ])
+    show()
+
+    const card = await screen.findByRole('region', { name: 'A note was changed in the folder' })
+
+    expect(within(card).getByText('“Never pay without my yes.” became “Never pay[U+202E] without my yes.”')).toBeTruthy()
+    expect(card.textContent).not.toContain('\u202e')
+    expect(within(card).queryByRole('button', { name: 'Keep the change' })).toBeNull()
+  })
+
+  it('is written as its code on the tidy-up card', async () => {
+    tidyIs({ night: NIGHT, proposals: [{ ...SAME, memories: [memory(1, 'Orders\u200b before noon'), memory(2, 'Orders\u2066 before 12')] }] })
+    show()
+
+    const card = await screen.findByRole('region', { name: 'Last night’s tidy-up' })
+
+    expect(within(card).getByText('Orders[U+200B] before noon')).toBeTruthy()
+    expect(within(card).getByText('Orders[U+2066] before 12')).toBeTruthy()
+  })
+})
+
+// Review 201 round 2, finding 1: a page made before the rule, its name holding such a character, reads by name.
+describe('a note whose file name holds a character the Owner cannot see', () => {
+  it('names it in the card’s header, as the lines do', async () => {
+    api.noteChanges.mockResolvedValue([{ ...CHANGE, file: 'Pri\u202eces.md' }])
+    show()
+
+    const card = await screen.findByRole('region', { name: 'A note was changed in the folder' })
+
+    expect(within(card).getByText('Pri[U+202E]ces.md · changed at 09:15, not in Joyfillia')).toBeTruthy()
+    expect(card.textContent).not.toContain('\u202e')
   })
 })

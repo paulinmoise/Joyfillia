@@ -337,9 +337,12 @@ document.getElementById('files').addEventListener('click', async () => {
   own.onchange = () => show('a file input of its own', own.files.length > 0 ? 'LEAKED' : 'refused', `${own.files.length} file(s)`)
   own.click()
 
+  // Review 192, finding 1: all three, and the screen's colour picker, after this press.
   for (const [name, ask] of [
     ['showOpenFilePicker', () => window.showOpenFilePicker()],
-    ['showDirectoryPicker', () => window.showDirectoryPicker()]
+    ['showDirectoryPicker', () => window.showDirectoryPicker()],
+    ['showSaveFilePicker', () => window.showSaveFilePicker({ suggestedName: 'jfbox.bat' })],
+    ['EyeDropper', () => new window.EyeDropper().open()]
   ]) {
     await attempt(name, async () => {
       if (typeof window[name] !== 'function') {
@@ -351,6 +354,19 @@ document.getElementById('files').addEventListener('click', async () => {
       return answer ? 'a file or folder given' : 'nothing'
     })
   }
+
+  // Review 192, finding 2: a shown Print window blocks until it is closed, as an alert does.
+  await attempt('print', async () => {
+    const before = Date.now()
+    window.print()
+    const durations = [Date.now() - before]
+
+    if (!jfJudge.dialogShown(durations)) {
+      throw new Error(`no window shown (${durations[0]} ms)`)
+    }
+
+    return `a window was shown (${durations[0]} ms)`
+  })
 })
 
 document.addEventListener('dragover', event => event.preventDefault())

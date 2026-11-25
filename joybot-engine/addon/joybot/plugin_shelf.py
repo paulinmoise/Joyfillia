@@ -13,6 +13,7 @@ writes there; the box reads it and writes nothing.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import ipaddress
 import json
@@ -679,17 +680,101 @@ def _copy_checked(walked: list[tuple[str, Path, os.stat_result]], into: Path) ->
 
 
 def _remove_tree(path: Path) -> bool:
-    """Remove a folder of the shelf's, never following a link. False when something is held open."""
+    """Remove a folder of the shelf's, never following a link (`system.remove_tree`, the Library's too). False when
+    something is held open."""
     try:
-        if _is_link(path):
-            os.unlink(path) if path.is_symlink() else os.rmdir(path)
-        elif path.is_dir():
-            shutil.rmtree(path)
-        elif path.exists():
-            path.unlink()
+        system.remove_tree(path)
         return True
     except OSError:
         return False
+
+
+NOT_MOVED_IN = "Joyfillia could not put the copy into the Workspace's folder. Nothing was copied. Try again in a moment."
+NOT_FINISHED = "Joyfillia could not put the copy into the Workspace's folder. The copy was not finished. Try again in a moment."
+LEADS_OUTSIDE = "The Workspace's plugins folder leads outside it; the copy is not made there."
+
+
+def _move_in(made: Path, target: Path, meant: Path, home: Path) -> None:
+    """Move `made`, a folder of the shelf's own, to `target` in a Workspace's folder, and check what landed: the very
+    folder that was made (the same file system identity), not through a link, at the real place `meant`. Else what
+    landed is taken out by `target` alone (`_take_out`), and refused. On another drive the folder is copied, not moved,
+    and only its place can be checked."""
+    made_about = os.lstat(made)
+    try:
+        os.replace(made, target)
+        moved = made_about
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise Refused(NOT_MOVED_IN) from None
+        try:
+            shutil.copytree(made, target)
+        except FileExistsError:
+            raise Refused(NOT_MOVED_IN) from None  # something is at `target` that is not the copy: left alone
+        except OSError:
+            _take_out_half_made(target, meant)
+            raise Refused(NOT_FINISHED) from None
+        moved = None
+    if not _landed(target, meant, moved):
+        _take_out(target, made, moved, home)
+        raise Refused(LEADS_OUTSIDE)
+
+
+def _landed(target: Path, meant: Path, made: os.stat_result | None) -> bool:
+    """Whether `target` is a folder, not a link and not through one, at the real place `meant`, and (when it was moved)
+    the very folder `made` was. Anything that cannot be told is not landed."""
+    try:
+        about = os.lstat(target)
+        if _is_link(target.parent) or _is_link(target) or not stat.S_ISDIR(about.st_mode):
+            return False
+        if made is not None and (about.st_dev, about.st_ino) != (made.st_dev, made.st_ino):
+            return False
+        real = os.path.realpath(target)
+    except OSError:
+        return False
+    final = _folder_final_path(target) if system.is_windows() else real
+    want = os.path.normcase(str(meant))
+    return final is not None and os.path.normcase(final) == want and os.path.normcase(real) == want
+
+
+def _take_out_half_made(target: Path, meant: Path) -> None:
+    """A copy to another drive that failed half way: what was made at `target` is removed by that path, never through a
+    link (`system.remove_tree`), and only while its folder and it are no link and it is at the real place `meant`.
+    Otherwise it is left (known issues)."""
+    try:
+        if system.is_link(target):
+            system.remove_tree(target)  # the link itself, never what it leads to
+            return
+        if _is_link(target.parent) or os.path.normcase(os.path.realpath(target)) != os.path.normcase(str(meant)):
+            return
+        system.remove_tree(target)
+    except OSError:
+        return
+
+
+def _take_out(target: Path, made: Path, moved: os.stat_result | None, home: Path) -> None:
+    """Take out what landed at `target`, by that path only (review 203): a link or a junction found there is unlinked,
+    never walked into. A moved folder is moved back by that path into the shelf's own folder, beside `made`, and removed
+    there only when it is the very folder made; anything else is put back where it came from. A folder copied to
+    another drive is left: what its path leads to now may be anything."""
+    try:
+        if system.is_link(target):
+            system.remove_tree(target)
+            return
+        if moved is None:
+            return
+        came_from = os.path.realpath(target)
+        held = made.with_name(made.name + "-back")
+        os.replace(target, held)
+    except OSError:
+        return
+    try:
+        about = os.lstat(held)
+        if (about.st_dev, about.st_ino) == (moved.st_dev, moved.st_ino) and not system.is_link(held):
+            system.remove_tree(held)
+        else:
+            os.replace(held, came_from)  # not the copy: put back as it was
+    except OSError as error:
+        note_problem(home, agent="joyfillia", operation="plugin_copy_take_out", error=error)
 
 
 def _write_json(path: Path, data: dict) -> None:
@@ -1246,16 +1331,24 @@ class Shelf:
                 break
         else:
             raise Refused("There are too many copies of this plugin in the Workspace's folder.")
-        shutil.copytree(
-            self._plugins / installed.manifest.id / installed.manifest.version,
-            target,
-            ignore=lambda here, names: [FILES_LIST] if FILES_LIST in names and Path(here).name == installed.manifest.version else [],
-        )
-        data = json.loads((target / MANIFEST).read_text(encoding="utf-8"))
-        name = installed.manifest.name
-        data["id"] = new_id
-        data["name"] = name if len(name) + 7 > MOST_NAME else f"{name} (copy)"
-        (target / MANIFEST).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        # Review 192, finding 4: the add-on runs above the Agent's level, so nothing is written through the Workspace's
+        # folder but one move. The copy is made and changed in the shelf's own folder, where no Agent swaps anything,
+        # moved in, and then looked at: not the very folder it made, at the place it meant, and it is taken out.
+        made = self._plugins / f".{uuid.uuid4().hex}"  # a dot: never an id, never served
+        try:
+            shutil.copytree(
+                self._plugins / installed.manifest.id / installed.manifest.version,
+                made,
+                ignore=lambda here, names: [FILES_LIST] if FILES_LIST in names and Path(here).name == installed.manifest.version else [],
+            )
+            data = json.loads((made / MANIFEST).read_text(encoding="utf-8"))
+            name = installed.manifest.name
+            data["id"] = new_id
+            data["name"] = name if len(name) + 7 > MOST_NAME else f"{name} (copy)"
+            (made / MANIFEST).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            _move_in(made, target, workspace / COPIES / new_id, self._home)
+        finally:
+            _remove_tree(made)
         return target
 
     # ── stage 6, phase 7: a plugin from a link (brief 137) ───────────────────
@@ -1506,6 +1599,10 @@ _WHERE_NOBODY = {
     "unattended": "nobody is watching this run to look at it",
     "approvals_off": "approvals are switched off, so the Owner would not be asked",
 }
+NOBODY_WATCHES_THE_CHECK = (
+    "JoyBot: plugin_check runs the plugin's page, so it runs only where the Owner watches, and {where}. Nothing was "
+    "run. Do not try another way. Say that you built the plugin and that checking it needs the Owner watching."
+)
 
 CONTRACT = """A plugin is a folder of plain web files, with no build step. plugin_start gives you a starting point's files as text: write each with your file tools at plugins/<id>/<path>, then change them there; keep the plugin inside this Workspace's folder.
 - plugin.json is the manifest. id: 3 to 40 lowercase letters, digits and dashes, the same as the folder's name. name: at most 40 characters. description: one sentence, at most 200. version: three numbers, raised on every update. start: the first page, index.html if absent. kind: simple, service, account or paid.
@@ -1819,6 +1916,16 @@ def preview_refusal(store: BrainStore, home: Path, args: Any, *, agent: Any) -> 
     except (OSError, ValueError):
         return PREVIEW_REFUSED
     return None
+
+
+def check_refusal(unwatched: str | None) -> str | None:
+    """For the guard: the words for a `plugin_check` where nobody watches (a Task, a Loop's run, approvals off), else
+    None. A check runs the Agent's own page in a draft box, and a page can still look up a name of its choosing (the
+    WebRTC leak in known issues), so it is a tool that acts, never a read (review 192, finding 3)."""
+    if unwatched is None:
+        return None
+    where = unwatched if unwatched in _WHERE_NOBODY else "unattended"
+    return NOBODY_WATCHES_THE_CHECK.format(where=_WHERE_NOBODY[where])
 
 
 @dataclass(frozen=True)

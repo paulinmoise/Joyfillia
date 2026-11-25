@@ -55,6 +55,7 @@ from . import handed
 from . import history as _history
 from . import outside as sends
 from . import versions as version_rules
+from .shown import visible
 
 KINDS = ("spend", "delete", "install", "login")
 """The four kinds of card this module makes. A request on the list has one of them as its kind."""
@@ -152,12 +153,10 @@ UNREAD_RECORDS = "(Joyfillia could not read which Workspace this is in)"
 _MOST_LISTED = 30
 
 
-_UNSHOWN = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
-"""Characters a file name may hold that would add a line to the card or turn its text around."""
-
-
 def _shown_name(name: str) -> str:
-    return _UNSHOWN.sub("?", name)
+    """A file name on the card, each character that would add a line, turn the text around or hide written
+    as "?": the one list of what the Owner cannot see (`shown.visible`)."""
+    return visible(name, mark="?")
 
 
 _DRAWN = {"\n": "[new line]", "\r": "[return]", "\t": "[tab]"}
