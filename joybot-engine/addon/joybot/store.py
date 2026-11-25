@@ -909,6 +909,25 @@ _SCHEMA = (
         )
         """,
     ),
+    (  # brief 187, send back 2: what the Vault's match call found, per caller (`vault.py` owns the rule)
+        """
+        CREATE TABLE IF NOT EXISTS vault_callers (
+            caller TEXT PRIMARY KEY,
+            finds INTEGER NOT NULL,
+            finds_at_go_on INTEGER NOT NULL,
+            told INTEGER NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS vault_finds (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            caller TEXT NOT NULL,
+            found_at TEXT NOT NULL,
+            entries TEXT NOT NULL
+        )
+        """,
+        "INSERT OR IGNORE INTO vault_callers (caller, finds, finds_at_go_on, told) VALUES ('cloud_pack', 0, 0, 0)",
+    ),
 )
 
 _COLUMNS = (
