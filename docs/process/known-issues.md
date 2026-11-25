@@ -548,6 +548,7 @@ Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that 
 - **A folder input gives a plugin's page every file of the folder the Owner picks,** not one file. The entry above on the page's own file input said "a file". 198 tries a wall for the folder pick alone.
 - **The first set is never updated:** a fix to one of its plugins never reaches a computer that already has it. Needs a design (how the nine are updated, and what the Owner sees). For the Owner.
 - For Windows and the real app: the hostile fixture under the real sandbox (the cloud has none); the review's list of six, on `origin/room/192-security-review-of-stage-6-reviewer-mmfi`.
+- **An account plugin's key goes only as `Authorization: Bearer <key>`** (brief 215, the orchestrator's ruling on its approach). The manifest names no header, so a service that wants its key in another header (or in the address) cannot be used yet. It waits for a designed field in `reach.account`, with its line on the install sheet. Owner: the box (`joyfillia-plugin-box.ts`) and the shelf's manifest rule. Revisit: when the Owner asks for such a service.
 
 ## The guard's store: what stays open after brief 183 (25 November)
 

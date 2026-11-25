@@ -1146,6 +1146,26 @@ class Vault:
         payload = self._read(kept_name, file)
         return SavedLogin(site=entry.host, username=str(payload.get("username", "")), password=payload["value"])
 
+    def for_plugin(self, name: str, workspace_id: int, address: str) -> str:
+        """A key, for one request of an account plugin's box (stage 6, phase 8b), if the name is chosen for the
+        Workspace, it is a key kept with the one site it is for, and the request's address is on that site by the
+        rule of a page's saved login (`_page_site`): https on its standard port. Only the door asks, for the installed
+        manifest's name; the box adds it as a header in the main process and the page never holds it. A refusal names
+        this key only: never the names chosen beside it, which a plugin's page would read."""
+        self._still_shut()
+        try:
+            entry = self.check(name, workspace_id)
+        except NotChosen:
+            raise VaultRefused(f"“{_shown(name)}” is not chosen for this Workspace, so no plugin of it uses it.") from None
+        if entry.kind != "key":
+            raise VaultRefused(f"“{entry.name}” is not a key, so it is added to no plugin's requests.")
+        if entry.host is None:
+            raise VaultRefused(f"“{entry.name}” is kept with no site, so it is added to no plugin's requests.")
+        if _page_site(address) != entry.host:
+            raise VaultRefused(f"“{entry.name}” is kept for another site, so it is not added to this request.")
+        _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
+        return self._read(kept_name, file)["value"]
+
     # ── whether a text holds a value (brief 187) ──────────────────────────────
     #
     # Every `CannotMatch` that leaves these calls is raised fresh, after the `except` that caught the cause, from

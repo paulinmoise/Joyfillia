@@ -1562,8 +1562,9 @@ _COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 STARTS = Path(__file__).resolve().parent / "plugin_starts"
 """The four starting points, one folder per kind, each a plugin of the contract as it is."""
-VAULT_BUILT = False
-"""Stage 5's Vault. Until it exists, `plugin_start` refuses the account kind (design, choice 16)."""
+VAULT_BUILT = True
+"""Stage 5's Vault. Until it existed, `plugin_start` refused the account kind (design, choice 16); since stage 6's
+phase 8b the box adds its key to the account plugin's requests (brief 215)."""
 START_TOOL, CHECK_TOOL, INSTALL_TOOL = "plugin_start", "plugin_check", "plugin_install"
 ASKED = "asked.json"
 """Beside a staged copy an Agent asked to install: the facts the sheet shows and the Approval request's number."""
@@ -1606,7 +1607,7 @@ NOBODY_WATCHES_THE_CHECK = (
 
 CONTRACT = """A plugin is a folder of plain web files, with no build step. plugin_start gives you a starting point's files as text: write each with your file tools at plugins/<id>/<path>, then change them there; keep the plugin inside this Workspace's folder.
 - plugin.json is the manifest. id: 3 to 40 lowercase letters, digits and dashes, the same as the folder's name. name: at most 40 characters. description: one sentence, at most 200. version: three numbers, raised on every update. start: the first page, index.html if absent. kind: simple, service, account or paid.
-- reach says what it may touch, and the box allows nothing more: network, at most 3 whole host names over https (none for simple); account, one host of network and the Vault's name of the key (account only); files, pick and save, each the Owner's own press; checkout, the maker's https checkout (paid only).
+- reach says what it may touch, and the box allows nothing more: network, at most 3 whole host names over https (none for simple); account, one host of network and the Vault's name of the key (account only): the box adds that key, as "Authorization: Bearer", to the page's own fetches to that host, so the page never sees it and never asks anyone for a key; files, pick and save, each the Owner's own press; checkout, the maker's https checkout (paid only).
 - actions are what an Agent may ask of it: name (lowercase letters, digits, _), says (the sentence the Owner reads), input and output (at most 12 named fields, each text with a longest length up to 4000, number, yes_no, one_of a list, or a list of these up to 100), changes (true when it changes its own data).
 - Files allowed: plugin.json, .html, .js, .css, .png, .svg, .webp, .woff2; at most 200 files and 10 MB; no links, no folder named kit.
 - The page loads Joyfillia's kit with <script src="/kit/joyfillia.js"></script>: joyfillia.data.get/set/list/remove keep its data in this Workspace; joyfillia.actions.on(name, handler) answers an action with an object of its output fields; a thrown error is the action's error.
@@ -1626,7 +1627,8 @@ TOOL_SCHEMAS = [
         "description": (
             "Start a plugin for the Owner: write a starting point into the Workspace's folder at plugins/<id>/ and get "
             "the contract a plugin keeps, in plain words. Kinds: simple (reaches nothing), service (talks to one "
-            "host), paid (sold through the maker's own checkout); account comes with the Vault."
+            "host), account (talks to one host with the Owner's own account: the box adds the key the Vault keeps, and "
+            "the plugin never sees or asks for it), paid (sold through the maker's own checkout)."
         ),
         "parameters": {
             "type": "object",
