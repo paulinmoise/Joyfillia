@@ -858,7 +858,7 @@ def test_a_search_that_reaches_another_agents_file_by_a_link_is_refused(world):
 
 @pytest.mark.parametrize("args", [
     {"query": "key", "profile": "gina"}, {"profile": "GINA"}, {"session_id": "gina/s1"},
-    {"session_id": "@session:gina/s1"}, {"query": "key", "profile": "default"}, {"profile": 7},
+    {"session_id": "@session:gina/s1"}, {"query": "key", "profile": "default"},
 ])
 def test_a_field_that_names_another_agent_is_a_read_in_its_home_and_refused(world, args):
     said = judged(world, "session_search", args, home=world["frank"])
@@ -990,3 +990,120 @@ def test_a_key_or_sign_in_file_under_skills_is_still_refused(world, relative):
     path.write_text("made-up\n")
     assert judged(world, "read_file", {"path": str(path)}, home=frank) is not None, relative
     assert judged(world, "search_files", {"path": str(frank / "skills"), "pattern": "m"}, home=frank) == own.KEY_BELOW
+
+
+# ── brief 211, send back 2 (review 194, round 5) ───────────────────────────────────────────────────────────────
+
+ORDINARY_TEXT = [
+    ("web_search", {"query": "a/b testing for a cake shop"}),
+    ("web_search", {"query": "weather at 10:30"}),
+    ("memory", {"action": "add", "content": "Ann: likes tea"}),
+    ("memory", {"action": "add", "target": "user", "content": "Works 9:00-17:00, Mon/Tue"}),
+    ("kanban_create", {"title": "Fix: the button", "body": "See site/index.html"}),
+    ("todo_list", {"todos": [{"content": "Call Ann: 3pm", "status": "pending"}]}),
+    ("delegate_task", {"tasks": [{"goal": "Compare a/b results", "context": "Q3/Q4 numbers"}]}),
+    ("some_connector_tool", {"start": "2026-11-25T10:30:00", "note": "~ about an hour"}),
+    ("clarify", {"question": "Which one: A or B?"}),
+    ("cronjob_manage", {"action": "create", "prompt": "At 9:00, sum up the inbox", "schedule": "0 9 * * *"}),
+    ("web_extract", {"urls": ["https://example.com/a/b"]}),
+    ("text_to_speech", {"text": "Hello Ann: your order is ready."}),
+    ("send_message", {"message": "Price: 3/4 of a pound \\ per cake"}),
+    ("skill_manage", {"action": "create", "name": "baking", "content": "Step 1: preheat to 180°C/350°F"}),
+    ("vision_analyze", {"image_url": "https://example.com/cake.png", "question": "Is it a/b test art?"}),
+]
+"""Review 194, round 5: 15 ordinary calls with `/`, `\\`, `:` or `~` in a text field."""
+
+
+@pytest.mark.parametrize("stands", ["the data folder", "the engine's folder in it"])
+@pytest.mark.parametrize("tool_name,args", ORDINARY_TEXT)
+def test_ordinary_text_goes_where_the_engine_stands_in_the_data_folder(world, monkeypatch, stands, tool_name, args):
+    """On Windows the engine's gateway starts in the data folder, and the app keeps the engine in it."""
+    engine = world["root"] / "hermes-agent"
+    engine.mkdir(exist_ok=True)
+    monkeypatch.chdir(world["root"] if stands == "the data folder" else engine)
+    for base in (world["cakes"], world["owner"]):
+        assert judged(world, tool_name, args, base=base, home=world["frank"]) is None, (tool_name, base)
+
+
+def test_a_picture_named_from_where_the_engine_stands_in_the_data_folder_is_judged_there(world, monkeypatch):
+    monkeypatch.chdir(world["root"])
+    for reader, field in (("vision_analyze", "image_url"), ("video_analyze", "video_url")):
+        for name in ("profiles/gina/image_cache/pic.png", "file://profiles/gina/clip.mp4", "joybot/brain.db"):
+            assert judged(world, reader, {field: name, "question": "?"}, home=world["frank"]) is not None, name
+        assert judged(world, reader, {field: "skills/baking/cake.png"}, home=world["root"]) is None
+
+
+SKILL_KEYS_UNDER_ANOTHER_NAME = (
+    "google/client_secret_1234-abcd.apps.googleusercontent.com.json",
+    "google/token.pickle",
+    "google/token.json.bak",
+    "google/.token",
+    "google/credentials.csv",
+    "google/credentials/google.json",
+    "deploy/secrets/prod.json",
+    "web/Cookies",
+    "deploy/token",
+)
+"""Review 194, round 5: keys under names a narrower rule gave back (and two with no ending)."""
+
+
+@pytest.mark.parametrize("relative", SKILL_KEYS_UNDER_ANOTHER_NAME)
+def test_a_key_under_a_skill_by_any_name_with_a_sign_in_word_is_refused(world, relative):
+    frank = world["frank"]
+    path = frank / "skills" / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("made-up\n")
+    assert judged(world, "read_file", {"path": str(path)}, home=frank) is not None, relative
+    skill, _, inner = relative.partition("/")
+    assert judged(world, "skill_view", {"name": skill, "file_path": inner}, home=frank) is not None, relative
+
+
+@pytest.mark.parametrize("ending", ["md", "py", "mjs", "sh", "sty", "tex", "js", "ts", "tsx", "html", "css", "bst",
+                                    "bib", "tmpl", "ps1"])
+def test_a_page_or_a_script_of_a_skill_about_a_sign_in_is_read(world, ending):
+    """The endings of pages and scripts that the engine's own skills use (`skills/`, `optional-skills/`)."""
+    frank = world["frank"]
+    path = frank / "skills" / "box" / "references" / f"oauth-setup.{ending}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("Steps.\n")
+    assert judged(world, "read_file", {"path": str(path)}, home=frank) is None
+
+
+ORDINARY_FIELDS = [
+    ("browser_exec", {"profile": "work", "code": "document.title"}),
+    ("some_connector_tool", {"profile": {"name": "Ann", "city": "Oslo"}}),
+    ("some_connector_tool", {"profile": True}),
+    ("some_connector_tool", {"profile": "https://example.com/u/ann"}),
+    ("session_search", {"query": "cake", "profile": "nobody"}),
+    ("session_search", {"query": "cake", "profile": ""}),
+    ("some_connector_tool", {"session_id": "2026/11/25-call"}),
+    ("cronjob_manage", {"action": "create", "prompt": "Hi", "schedule": "0 9 * * *", "deliver": "telegram:-100123/7"}),
+    ("cronjob_manage", {"action": "create", "prompt": "Hi", "schedule": "0 9 * * *", "deliver": "bot-chat:nobody"}),
+    ("some_connector_tool", {"profile": os.path.abspath(os.sep)}),  # a folder that is there, and no Agent's name
+]
+"""Review 194, round 5: fields named like an Agent's that name no other Agent."""
+
+
+@pytest.mark.parametrize("tool_name,args", ORDINARY_FIELDS)
+def test_a_field_that_names_no_other_agent_goes(world, tool_name, args):
+    assert judged(world, tool_name, args, home=world["frank"]) is None, args
+
+
+@pytest.mark.parametrize("relative", ["kanban/logs/t1.log", "kanban/boards/cakes/logs/t2.log"])
+def test_the_boards_run_logs_are_refused_to_the_file_tools_and_a_search(world, relative):
+    log = world["root"] / relative
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("gina: the key is made-up\n")
+    for home in (world["root"], world["frank"]):
+        assert judged(world, "read_file", {"path": str(log)}, home=home) is not None, (relative, home)
+        assert judged(world, "search_files", {"path": str(log.parent), "pattern": "key"}, home=home) is not None
+
+
+def test_a_file_address_in_any_tool_is_read_from_where_the_engine_stands_too(world, monkeypatch):
+    monkeypatch.chdir(world["cakes"])
+    base = world["owner"] / "Documents" / "letters"  # from here the path does not reach the data folder
+    base.mkdir(parents=True)
+    address = f"file://../{world['root'].name}/profiles/gina/notes.md"
+    assert judged(world, "some_connector_tool", {"attachment": address}, base=base) is not None
+    assert judged(world, "some_connector_tool", {"note": f"../{world['root'].name}/profiles/gina/notes.md"},
+                  base=base) is None  # not an address: judged from where the work runs only

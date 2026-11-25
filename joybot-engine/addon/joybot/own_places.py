@@ -25,15 +25,16 @@ Joyfillia's own, by kind:
   and `.ssh/`, `honcho.json`, `mem0.json`, …), below H; and any part named
   `.env`, `*.env`, `.env.<any>`, `auth.json`, `auth.lock`, `mcp-tokens`, a known key folder of a home (`.ssh`, …),
   ending `.pem .key .p12 .pfx`, an `id_rsa`-style key, or that says `token`, `oauth`, `credential`, `secret`,
-  `password` or `cookie` (inside `skills/` only a data file whose name ends in one: brief 211); a home's
-  `config.yaml` and `state.db`, and the board's `kanban.db`, with their side files (brief 211); and a home's copies
+  `password` or `cookie` (inside `skills/` a page or a script, and a folder where the word is part of a longer name,
+  go: brief 211); a home's `config.yaml` and `state.db`, the board's `kanban.db` with their side files, and the
+  board's run logs (`kanban/logs/`, a board's `logs/`: brief 211); and a home's copies
   (`state-snapshots/`, `backups/`, any folder of H whose name says `snapshot` or `backup`) whole. Not in the Agents'
   places named above: their own work is theirs.
 - `RUN`: `D/tools/` and Joyfillia's Low shell (`low.shell_folder()`): programs the engine and the Low launcher run.
 - `ABOVE`: D, `D/profiles`, every H, and every folder that holds D, up to the drive. Deleting, moving or
   re-permissioning one of these takes the places with it.
-- `OTHER`: anything in another Agent's home (above), and a home a tool opens for an Agent its field names
-  (`AGENT_FIELDS`: the engine's `session_search` with `profile`, brief 211).
+- `OTHER`: anything in another Agent's home (above), and a home a tool opens for another Agent that is there and
+  that its field names (`AGENT_FIELDS`: the engine's `session_search` with `profile`, brief 211).
 - `OWN`: everything else in D: `plugins/`, `hooks/`, `scripts/`, `cron/` (the Loops' jobs), `skills/`,
   `memories/`, `sessions/`, `shell-hooks-allowlist.json`, the board's other files, and whatever the engine adds next.
 
@@ -109,9 +110,14 @@ a key (`model.api_key`), its conversations whatever was pasted into one (and `st
 BOARD_STORE = "kanban.db"
 """The board's store, at D's top and in each board's folder, with its side files: every Task, comment and run of
 every Agent (brief 211, send back 1). The board's own tools are the road to it; they say who may see what."""
-DATA_ENDINGS = frozenset({"", "json", "yaml", "yml", "txt", "toml", "ini", "cfg", "conf", "db", "sqlite"})
-"""Inside `skills/` a file named for a sign-in is a key only when it is data (`token.json`, `cookies.txt`), not a
-page or a script about one (`oauth-setup.md`, `git-credential-token.py`: the engine's own skills)."""
+PAGE_ENDINGS = frozenset({"md", "py", "mjs", "sh", "sty", "tex", "js", "ts", "tsx", "html", "css", "bst", "bib",
+                          "tmpl", "ps1"})
+"""The endings of the pages and scripts in the engine's own skills (`skills/`, `optional-skills/`; send back 2 of
+brief 211): inside `skills/` a page or a script whose name says a sign-in word is about one (`oauth-setup.md`,
+`git-credential-token.py`), not one. Data under any other ending (`token.json.bak`, `token.pickle`) stays a key."""
+MEDIA_READERS = {"vision_analyze": "image_url", "video_analyze": "video_url"}
+"""The engine's readers that open a relative path from the engine's own folder (`tools/image_source.py`): that one
+field is judged from there too, as a read (send back 2 of brief 211). On Windows the engine stands in D."""
 COPIES = ("snapshot", "backup")
 """A home's folder whose name says one of these holds copies of the home, keys included (`state-snapshots/`,
 `backups/`): the whole of it is a key."""
@@ -234,17 +240,20 @@ def _top_key(name: str) -> bool:
     return any(_store(name, top) for top in HOME_KEYS_AT_TOP)
 
 
-def _skill_key(name: str, *, last: bool) -> bool:
-    """Inside `skills/` (send back 1 of brief 211): a key file by its exact name or ending, a known key folder, or a
-    data file whose name ends in a sign-in word (`token.json`, `client_secret.json`, `cookies.txt`); a sign-in word
-    inside another name (`oauth-setup.md`, `security/1password/`) is not, as the engine's own skills have them."""
+def _skill_key(name: str) -> bool:
+    """Inside `skills/` (send back 2 of brief 211): the wide rule (`_sign_in`), with two let through, as the engine's
+    own skills have them: a page or a script (`PAGE_ENDINGS`: `oauth-setup.md`), and a name with no ending (a folder)
+    where the sign-in word is only part of a longer name (`mcp-oauth-remote-gateway/`, `1password/`). A key file's
+    own name or ending is a key whatever it is."""
+    if not _sign_in(name):
+        return False
     if (name in KEY_FILES or name in HOME_KEYS or name.startswith(".env.") or name.endswith(KEY_ENDINGS)
             or _SSH_KEY.match(name)):
         return True
-    stem, dot, ending = name.rpartition(".")
-    stem, ending = (stem, ending) if dot else (name, "")
-    words = [word for word in re.split(r"[-_. ]+", stem) if word]
-    return last and ending in DATA_ENDINGS and bool(words) and words[-1].rstrip("s") in SIGN_IN_WORDS
+    _stem, dot, ending = name.rpartition(".")
+    if dot:
+        return ending not in PAGE_ENDINGS  # `.token`, `token.json.bak`
+    return any(name.rstrip("s") == word for word in SIGN_IN_WORDS)  # `credentials/`, `Cookies`
 
 
 try:
@@ -264,6 +273,14 @@ def _private(parts: list[str]) -> bool:
         return True
 
 
+def _board_log(parts: list[str]) -> bool:
+    """`D/kanban/logs/` and a board's `logs/`: each run's log is the whole output of the Agent that ran the Task
+    (`hermes_cli.kanban_db_dispatch._open_worker_log`), read by the board's own `hermes kanban log`."""
+    if not parts or parts[0] != KANBAN:
+        return False
+    return parts[1:2] == ["logs"] or (len(parts) >= 4 and parts[1] == BOARDS and parts[3] == "logs")
+
+
 def _agents(parts: list[str]) -> bool:
     """Whether `parts`, below a home, are in a place named as an Agent's to write (the module's docstring)."""
     if tuple(parts[:2]) == AGENTS_SCRATCH:
@@ -280,8 +297,10 @@ def _in_home(parts: list[str]) -> str | None:
         return None
     if any(word in parts[0] for word in COPIES):
         return SECRET  # copies of the home, keys with them (send back 2)
+    if _board_log(parts):
+        return SECRET  # a run's whole output, of whichever Agent ran it (send back 2 of brief 211)
     if parts[0] == SKILLS:
-        keyed = any(_skill_key(part, last=index == len(parts) - 1) for index, part in enumerate(parts[1:], 1))
+        keyed = any(_skill_key(part) for part in parts[1:])
     else:
         keyed = any(_sign_in(part) for part in parts[1:])
     return SECRET if keyed else OWN  # a key file at any depth (send back 2)
@@ -406,10 +425,16 @@ class Places:
     def home_of(self, name: object) -> tuple[str, ...] | None:
         """The home, as its parts below D, of the Agent a tool's field names (the engine's rule: `default` is D, any
         other name `profiles/<name lowercased>`); None when it is no name."""
-        if not isinstance(name, str) or not name.strip():
+        if not isinstance(name, str) or not name.strip() or any(mark in name for mark in "\\/:"):
             return None
         canon = name.strip()
         return () if canon.casefold() == "default" else (PROFILES, _clean(canon.lower()))
+
+    def another_agent(self, name: object) -> bool:
+        """Whether `name` names an Agent whose home is in D and is not the caller's (send back 2 of brief 211: a
+        field is judged by the Agent it names, not by its shape). With no caller known, every Agent is another."""
+        home = self.home_of(name)
+        return home is not None and home != self.mine and os.path.isdir(os.path.join(self.data, *home))
 
     def below(self, real: str) -> list[str] | None:
         """The parts below D of a path already resolved (`os.path.realpath`), or None when it is not in D."""
@@ -662,7 +687,7 @@ def _refusal(tool_name: object, args: object, *, places: Places, base: str | Non
         strings = _named_strings(tool_name, args)
     except vault_rules._TooMuch:
         return NOT_CHECKED
-    if any(places.home_of(name) is None or places.home_of(name) != places.mine for name in _agents_named(args)):
+    if any(places.another_agent(name) for name in _agents_named(args)):
         return refusal_text(OTHER)  # another Agent's home, opened by the tool for it (send back 1 of brief 211)
     if tool_name in FILE_WRITERS:
         paths = folder_rules.named_paths(tool_name, args)
@@ -683,6 +708,11 @@ def _refusal(tool_name: object, args: object, *, places: Places, base: str | Non
                     except _TooLate:
                         return SEARCH_TOO_LARGE
         return None
+    media = args.get(MEDIA_READERS[tool_name]) if tool_name in MEDIA_READERS and isinstance(args, dict) else None
+    if isinstance(media, str) and media.strip() and len(media) <= vault_rules._LONGEST_PATH:
+        found = _file_refusal([media], base, resolve, places, allowed=(OWN, RUN, ABOVE), here=os.getcwd())
+        if found:
+            return found
     if tool_name in SKILL_READERS and isinstance(args, dict):
         found = _skill_file_refusal(args, places)
         if found:
@@ -699,8 +729,9 @@ def _refusal(tool_name: object, args: object, *, places: Places, base: str | Non
                 if kind:
                     return NOT_CHECKED if kind == "unknown" else refusal_text(kind)
         elif len(text) <= vault_rules._LONGEST_PATH and "\n" not in text and vault_rules._path_like(text):
-            # Another tool reads a relative path from the engine's own folder (the picture reader does): from there too.
-            found = _file_refusal([text], base, resolve, places, allowed=(ABOVE,), here=os.getcwd())
+            # A `file:` address is read as a path from the engine's own folder too; any other text only from here.
+            here = os.getcwd() if text.lstrip()[:5].casefold() == "file:" else None
+            found = _file_refusal([text], base, resolve, places, allowed=(ABOVE,), here=here)
             if found:
                 return found
     return None
