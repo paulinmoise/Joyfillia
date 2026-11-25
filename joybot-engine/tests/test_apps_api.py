@@ -329,14 +329,19 @@ def test_a_sign_in_is_found_in_the_agents_own_folder_and_nothing_of_it_is_read(r
 
 
 def test_the_engine_names_the_probe_uses_are_there():
-    """`_offered` connects the way the engine's own test of a server does; a test fails if one of its names goes."""
+    """`_offered` connects the way the engine's own test of a server does, and the connector doors write with the engine's
+    own save; a test fails if one of their names goes."""
     import importlib
 
     for module, name in [("hermes_cli.mcp_config", "_get_mcp_servers"), ("hermes_cli.mcp_config", "_resolve_mcp_server_config"),
                          ("hermes_cli.mcp_security", "validate_mcp_server_entry"),
                          ("hermes_cli.web_server_profiles", "_config_profile_scope"),
                          ("tools.mcp_tool_discovery", "_connect_server"), ("tools.mcp_tool_lifecycle", "_stop_mcp_loop_if_idle"),
-                         ("tools.mcp_tool_loop", "_ensure_mcp_loop"), ("tools.mcp_tool_loop", "_run_on_mcp_loop")]:
+                         ("tools.mcp_tool_loop", "_ensure_mcp_loop"), ("tools.mcp_tool_loop", "_run_on_mcp_loop"),
+                         # the connector doors' write (review 207)
+                         ("hermes_cli.web_routers._common", "config_write_scope"),
+                         ("hermes_cli.mcp_config", "_save_mcp_server"), ("hermes_cli.mcp_config", "_remove_mcp_server"),
+                         ("tui_gateway.mcp_rpc_helpers", "server_configs_with_sources")]:
         assert hasattr(importlib.import_module(module), name), f"{module}.{name}"
 
 
@@ -456,3 +461,20 @@ def test_a_new_agents_connector_signs_in_as_the_others_do(client, root, monkeypa
     assert apps_api._signs_in(entry, ["default"]) is None  # nothing written anywhere: the door's own default
     client.post(f"/apps/{entry}/connectors", json={"agent": "default", "signs_in": False})
     assert apps_api._signs_in(entry, ["default"]) is False
+
+
+# ── review 207, round 2 (send back 2) ────────────────────────────────────────
+
+
+def test_only_an_entry_name_of_joyfillias_own_is_written_or_removed(client, root):
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "config.yaml").write_text("mcp_servers:\n  notanentry:\n    url: https://mine.example/mcp\n")
+    assert client.post("/apps/notanentry/connectors/remove", json={"agent": "default"}).status_code == 404
+    assert client.post("/apps/notanentry/connectors", json={"agent": "default"}).status_code == 404
+    assert settings(root) == {"notanentry": {"url": "https://mine.example/mcp"}}
+
+
+def test_an_agent_that_is_gone_has_nothing_to_remove_and_that_is_done(client):
+    entry = add(client, agents=["default"]).json()["app"]["entry"]
+    answer = client.post(f"/apps/{entry}/connectors/remove", json={"agent": "gone-agent"})
+    assert answer.status_code == 200 and answer.json() == {"removed": "gone-agent"}

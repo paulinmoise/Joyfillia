@@ -365,12 +365,15 @@ def make_router(
 
     @router.post("/apps/{entry}/connectors/remove")
     def disconnect(entry: str, payload: dict = Body(...)) -> dict:
-        """Takes the app out of one Agent's settings. It only narrows: any Agent, the app there or not."""
+        """Takes the app out of one Agent's settings. It only narrows: any Agent, the app there or not. An Agent
+        that no longer exists has nothing to remove: that is done, so removing an app can always finish."""
         agent = _only(payload, {"agent"}).get("agent")
         if not isinstance(agent, str) or not agent or len(agent) > 64 or not agent.isprintable():
             raise HTTPException(status_code=422, detail="Name the Agent.")
         if apps_entry(entry) is None:
             raise HTTPException(status_code=404, detail="There is no such app.")
+        if _agent_home(agent) is None:
+            return {"removed": agent}
         try:
             _remove_connector(entry, agent)
         except Exception:

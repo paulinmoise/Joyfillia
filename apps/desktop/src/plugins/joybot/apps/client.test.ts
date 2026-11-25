@@ -157,7 +157,33 @@ describe('appsApi.save', () => {
     })
     expect(doorCalls()).toContainEqual(['/apps/joybot_address_3/connectors/remove', 'POST', { agent: 'mutoni' }])
     expect(doorCalls()).toContainEqual(['/apps/joybot_address_3/connectors/remove', 'POST', { agent: 'ganza' }])
-    expect(doorCalls().at(-1)).toEqual(['/apps/joybot_address_3', 'PUT', { agents: ['teta', 'stella'] }])
+    expect(doorCalls().at(-1)).toEqual([
+      '/apps/joybot_address_3',
+      'PUT',
+      { name: 'Notes', level: 'read', ask_changes: true, agents: ['teta', 'stella'], actions: [] }
+    ])
+  })
+
+  it('a failed save takes back the level, the switch, the name and the actions too: only a narrowing stays', async () => {
+    const saved = { ...before, actions: [{ tool: 'list_pages', shown: 'list_pages', readOnly: true, reads: true, spends: false, on: true, asks: true }] }
+
+    doors({ ...WIRE, agents: ['teta', 'ganza'] }, 'ganza')
+
+    await expect(
+      appsApi.save(saved, { name: 'Other', level: 'everything', askChanges: false, agents: ['teta', 'ganza'], actions: [] })
+    ).rejects.toBeInstanceOf(AppsError)
+    expect(doorCalls()).toContainEqual(['/apps/joybot_address_3/connectors/remove', 'POST', { agent: 'stella' }])
+    expect(doorCalls().at(-1)).toEqual([
+      '/apps/joybot_address_3',
+      'PUT',
+      {
+        name: 'Notes',
+        level: 'read',
+        ask_changes: true,
+        agents: ['teta'],
+        actions: [{ tool: 'list_pages', read_only: true, on: true, asks: true }]
+      }
+    ])
   })
 
   it('writes no connector for Mail, which runs inside Joyfillia', async () => {

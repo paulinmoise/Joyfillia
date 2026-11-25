@@ -297,7 +297,8 @@ export const appsApi = {
 
   /** The Owner's save of the dialog. The rules change first (a narrowing holds at once), then each Agent taken off
    *  loses the connector and each one newly allowed gets it (the add-on reads how it signs in). When a write fails,
-   *  the connectors written by this save are taken back, those Agents are taken off the list again, and it throws. */
+   *  the connectors written by this save are taken back, the app is put back as it was (but for an Agent taken
+   *  off, who stays off), and it throws. */
   async save(app: ConnectedApp, saved: Saved): Promise<ConnectedApp> {
     const body: Record<string, unknown> = {}
 
@@ -338,9 +339,18 @@ export const appsApi = {
         }
       } catch (error) {
         await Promise.allSettled(written.map(agent => removeConnector(after.entry, agent)))
-        const kept = after.agents.filter(one => !added.includes(one))
 
-        await door('/apps/' + encodeURIComponent(after.entry), { method: 'PUT', body: { agents: kept } }).catch(() => undefined)
+        // Everything this press widened goes back as it was: the name, the level, the switch, the actions, and the
+        // Agents it added. An Agent it took off stays off (that only narrows), so "That didn't work" is true.
+        const back = {
+          name: app.name,
+          level: app.level,
+          ask_changes: app.askChanges,
+          agents: after.agents.filter(one => !added.includes(one)),
+          actions: app.actions.map(one => ({ tool: one.tool, read_only: one.readOnly, on: one.on, asks: one.asks }))
+        }
+
+        await door('/apps/' + encodeURIComponent(after.entry), { method: 'PUT', body: back }).catch(() => undefined)
         throw error
       }
     }
