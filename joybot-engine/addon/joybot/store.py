@@ -941,6 +941,21 @@ _SCHEMA = (
     ),
     # Review 201 (brief 197, send-back 1): how many Memories, the oldest, a night of the tidy-up left unread.
     (_NewColumn("tidy_nights", "left_unread", "INTEGER NOT NULL DEFAULT 0"),),
+    # Brief 214: how often the Vault handed a value out, per entry's name, host, to whom and day, and the last time;
+    # never the value (`vault.py` owns the rule and keeps the newest `vault.MOST_HANDED_ROWS` rows; Mail first).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS vault_handed (
+            name TEXT NOT NULL,
+            host TEXT NOT NULL,
+            handed_to TEXT NOT NULL,
+            day TEXT NOT NULL,
+            times INTEGER NOT NULL,
+            last_at TEXT NOT NULL,
+            PRIMARY KEY (name, host, handed_to, day)
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (
@@ -1077,6 +1092,7 @@ class BrainStore:
         self._folder = Path(folder)
         self._now = now
         self._lock = threading.RLock()
+        self._busy_ms = int(busy_ms)
         self._write_attempts = max(1, write_attempts)
         self._told_at = time.monotonic()
         self._mended = ""  # when the witness was mended from this store, kept in every witness written after
@@ -1263,6 +1279,34 @@ class BrainStore:
                     self._db.execute("ROLLBACK")
                     raise
             raise AssertionError("unreachable")
+
+    def write_within(self, work: Callable[[sqlite3.Connection], object], seconds: float, *,
+                     clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], object] = time.sleep):
+        """`write`, given up with `TimeoutError` when another writer holds the store past `seconds` by `clock`. Each
+        try asks once without waiting inside SQLite, so the caller's clock alone decides how long it waits."""
+        with self._lock:
+            until = clock() + seconds
+            self._db.execute("PRAGMA busy_timeout = 0")
+            try:
+                while True:
+                    try:
+                        self._db.execute("BEGIN IMMEDIATE")
+                        break
+                    except sqlite3.OperationalError as error:
+                        if not _is_busy(error):
+                            raise
+                    if clock() >= until:
+                        raise TimeoutError("Another writer held the store.")
+                    sleep(_WRITE_WAIT_S)
+            finally:
+                self._db.execute(f"PRAGMA busy_timeout = {self._busy_ms}")
+            try:
+                result = work(self._db)
+                self._db.execute("COMMIT")
+                return result
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
 
     def record(
         self,

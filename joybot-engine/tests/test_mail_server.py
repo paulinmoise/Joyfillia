@@ -656,13 +656,43 @@ def test_an_account_that_cannot_be_read_whole_is_refused(argv):
         ms.account_from(argv)
 
 
+def _scrambled(data: bytes, *, protect: bool) -> bytes:
+    """The stand-in for Windows' data protection, as in `test_vault_mail.py`: what is on disk is not the value."""
+    return bytes(byte ^ 0x5A for byte in data)
+
+
+@pytest.fixture
+def real_vault(root, monkeypatch):
+    """The Vault itself, in the test's data folder, with the saved login planted as `Vault.add` keeps it and marked
+    for Mail's two hosts as `Vault.mark_for_mail` marks it (Windows' protection and the folder's label stood in for).
+    Mail reads it through its own `_vault_login`."""
+    monkeypatch.setattr(ms, "ROOT", root)
+    monkeypatch.setattr(vault, "_crypt", _scrambled)
+    monkeypatch.setattr(vault, "_shut", lambda folder: True)
+    store = BrainStore(root / "joybot")
+    file = secrets.token_hex(16) + ".vault"
+    (root / "joybot" / vault.FOLDER).mkdir(parents=True, exist_ok=True)
+    (root / "joybot" / vault.FOLDER / file).write_bytes(
+        _scrambled(json.dumps({"value": PASSWORD, "username": OWNER, "mail": [IMAP_HOST, SMTP_HOST]}).encode("utf-8"),
+                   protect=True))
+    store.write(lambda db: db.execute(
+        "INSERT INTO vault_entries (name, command_name, kind, host, file, added_at, changed_at)"
+        " VALUES (?, ?, 'login', ?, ?, 'now', 'now')", (LOGIN_NAME, vault.command_name(LOGIN_NAME), SITE, file)))
+    yield vault.Vault(store)
+    store.close()
+
+
 @pytest.mark.parametrize("host", [f"imap.{SITE}.evil.example", "imapmail.test.example", "test.example",
-                                  "imap.other.example"], ids=["suffix", "no-dot", "parent", "other"])
-def test_the_password_goes_only_to_a_host_under_the_logins_site(certs, imap, smtp, keeper, box, host):
-    mail = a_mail(certs, imap.port, smtp.port, keeper, imap_host=host)
-    with pytest.raises(ms.Refused, match="only to"):
+                                  "imap.other.example", SITE, f"pop.{SITE}", f"mail.{IMAP_HOST}"],
+                         ids=["suffix", "no-dot", "parent", "other", "the site", "under the site", "under the host"])
+def test_the_password_goes_only_to_a_host_the_owner_marked(certs, imap, smtp, box, real_vault, host):
+    """Brief 214, send back 1: the rule "a name under the login's site" is reversed; the Vault hands the login only
+    for the exact hosts the Owner marked, and Mail keeps no rule of its own."""
+    mail = a_mail(certs, imap.port, smtp.port, None, login=None, imap_host=host)
+    with pytest.raises(ms.Refused) as refused:
         mail.call("list_folders", {})
-    assert imap.connections == 0 and sign_ins(box) == 0
+    assert str(refused.value) == vault.MAIL_REFUSED
+    assert imap.connections == 0 and sign_ins(box) == 0 and real_vault.handed() == []
 
 
 def test_a_host_that_leads_to_this_computer_is_refused_by_default(certs, imap, smtp, keeper, box):
@@ -692,49 +722,87 @@ def test_the_password_is_read_from_the_vault_at_each_use(mail, keeper):
     assert keeper.asked == [(LOGIN_NAME, IMAP_HOST), (LOGIN_NAME, IMAP_HOST), (LOGIN_NAME, SMTP_HOST)]
 
 
-def test_the_vaults_call_for_mail_is_asked_by_name_and_mail_refuses_while_it_is_missing(certs, imap, smtp, box,
-                                                                                         monkeypatch, root):
-    monkeypatch.setattr(ms, "ROOT", root)
-    monkeypatch.delattr(vault.Vault, "for_mail", raising=False)
+def test_mail_signs_in_with_the_vaults_own_call_for_mail(certs, imap, smtp, box, post, real_vault):
+    """The Vault's call itself (no stand-in): asked by the account's name, for each host, at each use."""
     mail = a_mail(certs, imap.port, smtp.port, None, login=None)
+    mail.call("list_folders", {})
+    mail.call("send_message", SEND)
+    assert signed_in_once_by_the_owner(box) and sign_ins(post) == 1
+    assert sorted((one["name"], one["host"], one["to"], one["times"]) for one in real_vault.handed()) == [
+        (LOGIN_NAME, IMAP_HOST, "mail", 1), (LOGIN_NAME, SMTP_HOST, "mail", 1)]
+
+
+def test_the_vaults_refusal_is_said_in_the_vaults_own_words(certs, imap, smtp, box, real_vault):
+    """A host the Owner did not mark: the Vault refuses, and Mail says the Vault's sentence as it is, before
+    connecting. Mail keeps no host rule of its own."""
+    with pytest.raises(vault.VaultRefused) as by_the_vault:
+        real_vault.for_mail(LOGIN_NAME, "imap.other.example")
     with pytest.raises(ms.Refused) as refused:
-        mail.call("list_folders", {})
-    assert str(refused.value) == ms.NO_VAULT_CALL
-    assert imap.connections == 0 and sign_ins(box) == 0
+        a_mail(certs, imap.port, smtp.port, None, login=None, imap_host="imap.other.example").call("list_folders", {})
+    assert str(refused.value) == str(by_the_vault.value)
+    assert imap.connections == 0 and sign_ins(box) == 0 and real_vault.handed() == []
+    with pytest.raises(ms.Refused) as refused:
+        a_mail(certs, imap.port, smtp.port, None, login=None).call("list_folders", {"login": "Bank", "imap": "x"})
+    assert "takes only" in str(refused.value) and real_vault.handed() == []  # no tool names a login or a host
 
 
-def test_the_vaults_call_for_mail_is_used_when_it_exists(certs, imap, smtp, box, monkeypatch, root):
-    asked = []
-
-    def for_mail(self, name, host):
-        asked.append((name, host))
-        return vault.SavedLogin(site=SITE, username=OWNER, password=PASSWORD)
-
-    monkeypatch.setattr(ms, "ROOT", root)
-    monkeypatch.setattr(vault.Vault, "for_mail", for_mail, raising=False)
-    a_mail(certs, imap.port, smtp.port, None, login=None).call("list_folders", {})
-    assert asked == [(LOGIN_NAME, IMAP_HOST)] and signed_in_once_by_the_owner(box)
-
-
-def test_the_vaults_refusal_is_said_and_anything_else_it_raises_is_not(certs, imap, smtp, monkeypatch, root):
-    monkeypatch.setattr(ms, "ROOT", root)
-
-    def refusing(self, name, host):
-        raise vault.VaultRefused("“Work mail” is not a saved login.")
-
-    monkeypatch.setattr(vault.Vault, "for_mail", refusing, raising=False)
-    with pytest.raises(ms.Refused, match="is not a saved login"):
-        a_mail(certs, imap.port, smtp.port, None, login=None).call("list_folders", {})
-
-    def broken(self, name, host):
+def test_anything_else_the_vault_raises_is_not_said(certs, imap, smtp, box, real_vault, monkeypatch):
+    """A fault inside the Vault (its reader) is the Vault's one sentence; a fault before it (the store will not
+    open) is Mail's own. Neither repeats what was raised."""
+    def broken(*_given, **_named):
         raise RuntimeError(f"the value was {PASSWORD}")
 
-    monkeypatch.setattr(vault.Vault, "for_mail", broken, raising=False)
+    said = {}
+    monkeypatch.setattr(vault, "_crypt", broken)
     with pytest.raises(ms.Refused) as refused:
         a_mail(certs, imap.port, smtp.port, None, login=None).call("list_folders", {})
-    held = places_holding(PASSWORD, {"refusal": str(refused.value)})  # names only: a failure prints no value
+    said["reader"] = str(refused.value)
+    assert said["reader"] == vault.MAIL_REFUSED
+    monkeypatch.setattr(ms._part("store"), "BrainStore", broken)
+    with pytest.raises(ms.Refused) as refused:
+        a_mail(certs, imap.port, smtp.port, None, login=None).call("list_folders", {})
+    said["store"] = str(refused.value)
+    assert said["store"] == ms.VAULT_UNREADABLE
+    assert places_holding(PASSWORD, said) == []  # names only: a failure prints no value
+    assert imap.connections == 0 and sign_ins(box) == 0 and real_vault.handed() == []
+
+
+def test_the_password_from_the_vault_is_in_no_answer_refusal_log_or_record(certs, imap, smtp, box, post, real_vault,
+                                                                          root, caplog, capsys):
+    """Every road out of Mail with the Vault's own call: each tool's answer and refusal, the wire's reply, the log,
+    what is printed and every file of the data folder, the record of hand-overs included."""
+    caplog.set_level(logging.DEBUG)
+    mail = a_mail(certs, imap.port, smtp.port, None, login=None)
+    places: dict[str, str] = {}
+    calls = [("list_folders", {}), ("search_mail", {"words": "delivery"}), ("read_message", {"folder": "INBOX", "uid": 1}),
+             ("send_message", SEND), ("draft_message", SEND), ("read_message", {"folder": "INBOX", "uid": 99})]
+    for n, (tool, args) in enumerate(calls):
+        try:
+            places[f"answer {n}"] = mail.call(tool, args)
+        except ms.Refused as refused:
+            places[f"refusal {n}"] = str(refused) + repr(refused.args)
+    box.lie = post.lie = "echo"
+    for n, (tool, args) in enumerate([("list_folders", {}), ("send_message", SEND)]):
+        with pytest.raises(ms.Refused) as refused:
+            mail.call(tool, args)
+        places[f"echoed {n}"] = str(refused.value) + repr(refused.value.args)
+    box.lie = post.lie = None
+    server = ms._Server(["--entry", ENTRY, "--login", LOGIN_NAME, "--imap", IMAP_HOST, "--smtp", SMTP_HOST])
+    server._mail = mail
+    places["wire"] = json.dumps(server.line(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "list_folders", "arguments": {}}}).encode()))
+    record = real_vault.handed()
+    places["record"] = json.dumps(record)
+    places["mail"] = repr(mail) + repr(vars(mail))
+    places["log"] = caplog.text
+    places["out"], places["err"] = capsys.readouterr()
+    real_vault._store.close()
+    for path in root.rglob("*"):
+        if path.is_file() and path.suffix != ".vault":
+            places[f"file {path.name}"] = path.read_bytes().decode("latin-1")
+    held = places_holding(PASSWORD, places)  # names only: a failure prints no value
     assert held == []
-    assert str(refused.value) == ms.VAULT_UNREADABLE
+    assert sign_ins(box) and sign_ins(post) and sum(one["times"] for one in record) > len(calls)  # each counted
 
 
 # ── TLS, and nothing else ─────────────────────────────────────────────────────────────────────
