@@ -17,25 +17,37 @@ value never is. A value leaves this module through three calls only: `for_secret
 secret source, stage 5 phase 7), `for_command` (one command's environment, phase 8) and `for_page_field`
 (a field of a page in Joyfillia's browser, phase 13). Nothing here writes a value to a log, the store, an
 error or an answer.
+
+Whether a text holds a value is asked of `Vault.asking` or `Vault.match` (brief 187), which answer only an entry's
+name and a place in the caller's own text. It is the one search for Vault values in the add-on: no other module is
+handed a value to look for it. How often it found something is kept in the store (`vault_callers`, `vault_finds`);
+where, in the Vault's own folder (`PLACES`), for the Owner.
 """
 
 from __future__ import annotations
 
+import base64
+import bisect
 import ipaddress
 import json
 import os
 import re
 import secrets
+import shutil
 import sqlite3
+import threading
+import time
 import unicodedata
+from collections import deque
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, quote_plus, urlsplit
 
 from . import folder as folder_rules
 from . import handed
 from . import low
+from . import system
 from .attach import ADDON_NAME
 from .store import BrainStore, utc_now
 
@@ -393,6 +405,484 @@ def _shut(folder: Path) -> bool:
         return False
 
 
+# ── whether a text holds a value: the one search (brief 187) ──────────────────────────────────
+#
+# `Vault.asking(caller)` opens one ask: it counts against the caller's asks, reads every value once and makes
+# its forms here, so no caller is handed a value to search for. Each text given to the ask is answered as an
+# entry's name and a place in the caller's own text, and nothing else; `close` drops every form built.
+# `Vault.match(text, caller=...)` is one ask of one text.
+#
+# Searched, each form alone: the value as written; its UTF-8 and UTF-16 (both orders) bytes, read one letter per
+# byte (a text given as bytes is read so); base64 and URL-safe base64 after 0, 1 or 2 other bytes, followed by
+# more or at the end (with and without `=`); hex in either case; percent-encoded (either case, `+` for a space);
+# JSON-escaped (ASCII or not, with `\/` or `/`); reversed. Whitespace (any number of spaces, tabs and line
+# breaks, anywhere) is taken out of the text and of the value before every search but that of a short value as
+# written, so a value broken over lines or spaced out is found; a part of a value that holds whitespace needs
+# only PART letters of the value, its whitespace counted.
+#
+# Not searched, by this design: a form of a form (base64 of UTF-16, hex of a reversed value, base64 twice; the
+# callers read UTF-16 and base64 themselves and ask about what they decode); a value in other letter case,
+# under another Unicode normalisation, or in ROT13; signs other than whitespace put in (dashes, zero-width
+# signs, soft hyphens, NUL); other escapes (`\n` written as two signs, HTML entities, quoted-printable, `\x`
+# escapes); whitespace inside UTF-16 bytes; a value shorter than PART split by whitespace (it would match
+# ordinary words run together), or in an encoded form shorter than SHORTEST_ENCODED signs.
+#
+# What the Vault answers is never kept in a regular expression (the `re` module keeps patterns for the whole
+# process): every search here is a lookup of plain strings in tables the ask owns and drops.
+
+PART = 16
+"""A run of this many letters of a value (in a form: as many as code them, `_RUNS`) is a hit: half the shortest
+common key (32 hex digits), and long enough that no run of ordinary words equals one of a key."""
+SHORTEST_ENCODED = 8
+"""A value shorter than PART is found whole only: as written, standing alone (not inside a longer run of letters
+and digits); in an encoded form (UTF-16, hex, base64), anywhere, when that form is this long or longer."""
+MOST_TEXT = 32 * 1024 * 1024
+"""The most letters (or bytes) one text may hold: above the biggest file `cloud_pack` reads whole (the key check's
+25 MiB). More: refused, never cut."""
+MOST_SECONDS = 20.0
+"""The longest one text may take, by `_clock`, read inside every loop of the search (every _CHECK_EVERY places
+looked at). Past it: refused, and the ask ends."""
+MOST_ASK_SECONDS = 30 * 60
+"""The longest one ask may stay open (`cloud_pack.MOST_SECONDS`, the longest `make`)."""
+MOST_ASKS = 30
+"""Asks per caller per data folder per hour, kept in memory: one ask is one `make`."""
+MOST_FINDS = 3
+"""Asks that found something, per caller, since the Owner last said go on (`go_on`), counted in the store in one
+transaction each. The third stops that caller until the Owner says go on again, however far apart they were. The
+Owner is told at the first find, once per go on. A real find is rare: it means a leak, or someone trying guesses."""
+MOST_SPANS = 1_000
+"""Places one search keeps: past them it stops looking and answers what it found."""
+CALLERS = frozenset({"cloud_pack"})
+"""The modules that may ask, by name. The call is Python inside the add-on's process: no door, tool or page reaches
+it (`test_vault_match.py` reads every module for that). A new caller is a new name here, and a review. It is no
+wall against code already inside the process, which may give any name (and could call `for_command`)."""
+_CALLER_WORDS = {"cloud_pack": "making a package for a cloud computer"}
+PLACES = "found"
+"""The folder, inside the Vault's, where the place of each find is kept for the Owner, one file per find named by
+its row in `vault_finds`: never a value. Not in the store, which an Agent's tool can still read until brief 183
+shuts it; behind the Vault folder's label (a program at Low cannot read it) and refused to every Agent's tool by
+the guard (`tool_refusal`), as the values are. The files are also the count's second witness: a file whose row is
+gone means rows were taken away (`_stopped`)."""
+WORKROOM = "packing"
+"""The folder, inside the Vault's, where a caller builds what may not be watched while it is built (`workroom`)."""
+_HOUR = 3600
+
+_RUNS = {"plain": PART, "utf16": 2 * PART, "hex": 2 * PART, "base64": PART * 4 // 3 - 4}
+"""The length of a hit in each kind of form. base64: the groups of four that lie wholly inside PART letters."""
+_PLACES_PER_CHUNK = 100_000
+"""Grams made at once: what bounds the memory of a search beside the text and its copy without whitespace."""
+_CHECK_EVERY = 256
+_BLOCK = 4 * 1024
+_URL_SAFE = str.maketrans("+/", "-_")
+_WHITESPACE = re.compile(r"\s+")
+
+NOT_A_CALLER = "Only a part of Joyfillia named for it may ask the Vault whether a text holds one of its values."
+NOT_TEXT = "The Vault searches letters or bytes only, so this was not searched."
+TOO_LONG = "The text is longer than the Vault searches at once, so it was not searched."
+TOO_SLOW = "Searching the text for the Vault's values took too long, so it was not taken as holding none."
+TOO_OFTEN = "The Vault was asked too often in an hour, so this was not searched. Try again later."
+STOPPED = ("The Vault found its values in what this was about to send three times since you last let it go on, so "
+           "it stopped answering until you let it go on from the Vault's page.")
+TOLD_NOTE = ("The Vault found one of your saved secrets in what Joyfillia was about to send ({what}), so nothing was "
+             "sent. A third time, it stops answering until you let it go on. Look at the Vault's page.")
+NOT_WHOLE = ("The Vault's count of what it found is missing or does not add up, so it stopped answering until you let "
+             "it go on from the Vault's page.")
+NO_PRESS = "Only the Owner's own press on the Vault's page lets the Vault go on answering."
+LIST_UNREADABLE = "The Vault's list of entries could not be read, so the text was not taken as holding none."
+VALUE_UNREADABLE = "The value of “{name}” could not be read, so the text was not taken as holding none."
+FINDS_UNREADABLE = ("The Vault's record of what it found could not be read or kept, so it stopped answering until you "
+                    "let it go on from the Vault's page.")
+NO_WORKROOM = "Joyfillia could not make a place hidden from Agents to build this in, so nothing was made."
+ENDED = "This ask of the Vault has ended. Ask again."
+NOT_SEARCHED = "The Vault could not search this, so it was not taken as holding none."
+
+_clock: Callable[[], float] = time.monotonic
+"""The clock of the deadlines and of the asks counted in memory. A test holds it."""
+_ASKED: dict[tuple[str, str], deque] = {}
+"""Per (Vault folder, caller): when it opened an ask, within the last hour."""
+_ASKED_LOCK = threading.Lock()
+
+
+class CannotMatch(VaultRefused):
+    """The Vault could not say whether the text holds a value. Never an answer of "none"; never a value in it, and
+    raised with no cause, no context and no frame that held a value."""
+
+
+class AskedTooOften(CannotMatch):
+    """The caller opened more than MOST_ASKS asks in an hour."""
+
+
+class Stopped(CannotMatch):
+    """The caller's asks found something MOST_FINDS times since the Owner last said go on, or the record of finds
+    is missing, unreadable or went backwards: stopped until the Owner says go on."""
+
+
+class TooSlow(CannotMatch):
+    """A text took longer than MOST_SECONDS, or the ask longer than MOST_ASK_SECONDS."""
+
+
+class TooLong(CannotMatch):
+    """A text longer than MOST_TEXT."""
+
+
+class _Stop(Exception):
+    """Inside this module only: the error to raise, once out of every frame that held a value."""
+
+    def __init__(self, kind: type[CannotMatch], sentence: str) -> None:
+        super().__init__(sentence)
+        self.kind, self.sentence = kind, sentence
+
+
+class _Enough(Exception):
+    """MOST_SPANS places found."""
+
+
+@dataclass(frozen=True)
+class Hit:
+    """Where a value of the entry `name` stands in the caller's text: `length` letters (bytes, for bytes) from
+    `start`. Nothing else of the value. Unpacks as `(start, end)`, the shape `secretscan.VaultMatch` takes."""
+
+    name: str
+    start: int
+    length: int
+
+    def __iter__(self):
+        return iter((self.start, self.start + self.length))
+
+
+def _value_forms(value: str) -> list[tuple[str, str, bool]]:
+    """(form, kind of `_RUNS`, whether it is read as words) for each form searched."""
+    raw = value.encode("utf-8")
+    words = {value, value[::-1], raw.decode("latin-1")}
+    for encoded in (quote(value, safe=""), quote_plus(value, safe="")):
+        lower = "".join(part[:2].lower() + part[2:] if index else part
+                        for index, part in enumerate(encoded.split("%")))
+        words |= {encoded, lower}
+    for escaped in (json.dumps(value)[1:-1], json.dumps(value, ensure_ascii=False)[1:-1]):
+        words |= {escaped, escaped.replace("/", "\\/")}
+    forms = [(one, "plain", True) for one in words]
+    forms += [(value.encode(code).decode("latin-1"), "utf16", False) for code in ("utf-16-le", "utf-16-be")]
+    forms += [(raw.hex(), "hex", False), (raw.hex().upper(), "hex", False)]
+    coded = set()
+    for lead in range(3):
+        whole = base64.b64encode(b"\0" * lead + raw).decode("ascii")
+        skip, full = (4 if lead else 0), (lead + len(raw)) // 3 * 4
+        for one in (whole[skip:full], whole[skip:], whole[skip:].rstrip("=")):
+            coded |= {one, one.translate(_URL_SAFE)}
+    forms += [(one, "base64", False) for one in coded]
+    return [form for form in forms if form[0]]
+
+
+def _run_without_whitespace(form: str, run: int) -> int:
+    """How many letters a run of `run` letters of `form` keeps, at least, once its whitespace is taken out."""
+    if not _WHITESPACE.search(form) or len(form) <= run:
+        return min(run, len(_WHITESPACE.sub("", form)))
+    spaces = [1 if sign.isspace() else 0 for sign in form]
+    most = now = sum(spaces[:run])
+    for at in range(run, len(form)):
+        now += spaces[at] - spaces[at - run]
+        most = max(most, now)
+    return run - most
+
+
+def _stands_alone(text: str, start: int, end: int) -> bool:
+    """No letter or digit beside a find, on a side where the find begins or ends with one."""
+    if text[start].isalnum() and start > 0 and text[start - 1].isalnum():
+        return False
+    return not (text[end - 1].isalnum() and end < len(text) and text[end].isalnum())
+
+
+class _Tier:
+    """Stretches of fixed lengths of the forms, found by looking up a gram of `gram` letters at every stride-th
+    place of a text. The stride is the shortest stretch less the gram, plus one: a stretch that long holds one
+    whole gram that starts at such a place. The work at a place does not grow with the value."""
+
+    def __init__(self, gram: int, *, standing_alone: bool = False) -> None:
+        self.gram, self.standing_alone = gram, standing_alone
+        self.windows: dict[int, dict[str, str]] = {}
+        self.grams: dict[str, set[int]] = {}
+
+    def add(self, form: str, run: int, entry: str) -> None:
+        windows = self.windows.setdefault(run, {})
+        for at in range(len(form) - run + 1):
+            windows.setdefault(form[at:at + run], entry)
+        for at in range(len(form) - self.gram + 1):
+            self.grams.setdefault(form[at:at + self.gram], set()).add(run)
+
+    def forget(self) -> None:
+        for windows in self.windows.values():
+            windows.clear()
+        self.windows.clear()
+        self.grams.clear()
+
+    def search(self, text: str, on_time: Callable[[], None], found: list[tuple[int, int, str]]) -> None:
+        if not self.windows:
+            return
+        stride = min(self.windows) - self.gram + 1
+        last = len(text) - self.gram + 1
+        known = self.grams.keys()
+        checked = 0
+        for start in range(0, max(last, 0), stride * _PLACES_PER_CHUNK):
+            on_time()
+            places = range(start, min(last, start + stride * _PLACES_PER_CHUNK), stride)
+            grams = [text[at:at + self.gram] for at in places]
+            common = known & set(grams)
+            if not common:
+                continue
+            for at, gram in zip(places, grams):
+                if gram not in common:
+                    continue
+                checked += 1
+                if checked % _CHECK_EVERY == 0:
+                    on_time()
+                for run in self.grams[gram]:
+                    windows, first, final = self.windows[run], None, None
+                    for begin in range(max(0, at + self.gram - run), at + 1):
+                        entry = windows.get(text[begin:begin + run])
+                        if entry is not None and (not self.standing_alone or _stands_alone(text, begin, begin + run)):
+                            final = (begin, begin + run, entry)
+                            first = first or final
+                    if first is not None:
+                        found += [first] if final is first else [first, final]
+                        if len(found) >= MOST_SPANS:
+                            raise _Enough
+
+
+class _Squeezed:
+    """A text with its whitespace taken out, and the way back to the places of the text: the letters kept in each
+    block of _BLOCK letters, counted once, then halving inside one block."""
+
+    def __init__(self, text: str) -> None:
+        self.text = _WHITESPACE.sub("", text)
+        self._original = text
+        self._counts: list[int] | None = None
+
+    def place(self, start: int, end: int, on_time: Callable[[], None]) -> tuple[int, int]:
+        if len(self.text) == len(self._original):
+            return start, end
+        return self._back(start, on_time), self._back(end - 1, on_time) + 1
+
+    def _back(self, at: int, on_time: Callable[[], None]) -> int:
+        text = self._original
+        if self._counts is None:
+            counts = [0]
+            for begin in range(0, len(text), _BLOCK):
+                if begin % (_BLOCK * 1024) == 0:
+                    on_time()
+                counts.append(counts[-1] + len(_WHITESPACE.sub("", text[begin:begin + _BLOCK])))
+            self._counts = counts
+        block = bisect.bisect_right(self._counts, at) - 1
+        low, high = block * _BLOCK, min(len(text), block * _BLOCK + _BLOCK) - 1
+        need = at - self._counts[block]
+        while low < high:
+            middle = (low + high) // 2
+            if len(_WHITESPACE.sub("", text[block * _BLOCK:middle + 1])) > need:
+                high = middle
+            else:
+                low = middle + 1
+        return low
+
+
+class _Search:
+    """The forms of every value of one reading of the Vault, in tables only the ask holds. Never printed."""
+
+    def __init__(self) -> None:
+        self.empty = True
+        self.long = _Tier(8)
+        """Squeezed forms whose hit is PART letters or more."""
+        self.middle = _Tier(4)
+        """Squeezed forms whose hit is SHORTEST_ENCODED to PART letters."""
+        self.alone = _Tier(4, standing_alone=True)
+        """A short value as written, of 4 letters or more: standing alone, in the text as given."""
+        self.tiny: list[tuple[str, str]] = []
+        """A short value as written, of fewer than 4 letters."""
+
+    def __repr__(self) -> str:
+        return "<the Vault's search>"
+
+    def add(self, name: str, value: str) -> None:
+        self.empty = False
+        short = len(value) < PART
+        for form, kind, words in _value_forms(value):
+            if short and words:
+                if len(form) >= self.alone.gram:
+                    self.alone.add(form, len(form), name)
+                else:
+                    self.tiny.append((form, name))
+                continue
+            squeezed = _WHITESPACE.sub("", form)
+            run = len(squeezed) if short else _run_without_whitespace(form, _RUNS[kind])
+            if run < SHORTEST_ENCODED:
+                continue
+            (self.long if run >= PART else self.middle).add(squeezed, run, name)
+
+    def forget(self) -> None:
+        for tier in (self.long, self.middle, self.alone):
+            tier.forget()
+        self.tiny.clear()
+
+    def find(self, text: str, on_time: Callable[[], None]) -> list[Hit]:
+        found: list[tuple[int, int, str]] = []
+        try:
+            self.alone.search(text, on_time, found)
+            for needle, entry in self.tiny:
+                at = text.find(needle)
+                while at >= 0:
+                    if len(found) % _CHECK_EVERY == 0:
+                        on_time()
+                    if _stands_alone(text, at, at + len(needle)):
+                        found.append((at, at + len(needle), entry))
+                        if len(found) >= MOST_SPANS:
+                            raise _Enough
+                    at = text.find(needle, at + 1)
+        except _Enough:
+            pass
+        squeezed = _Squeezed(text)
+        on_time()
+        inside: list[tuple[int, int, str]] = []
+        for tier in (self.long, self.middle):
+            try:
+                tier.search(squeezed.text, on_time, inside)
+            except _Enough:
+                break
+        for hit in _hits(inside):  # joined first: each stretch is taken back once
+            found.append((*squeezed.place(hit.start, hit.start + hit.length, on_time), hit.name))
+        return _hits(found)
+
+
+def _hits(found: list[tuple[int, int, str]]) -> list[Hit]:
+    """One hit per entry per stretch of text: places that touch or overlap are joined."""
+    joined: list[Hit] = []
+    for name in sorted({entry for _, _, entry in found}):
+        spans = sorted((start, end) for start, end, entry in found if entry == name)
+        start, end = spans[0]
+        for one_start, one_end in spans[1:]:
+            if one_start <= end:
+                end = max(end, one_end)
+                continue
+            joined.append(Hit(name, start, end - start))
+            start, end = one_start, one_end
+        joined.append(Hit(name, start, end - start))
+    return sorted(joined, key=lambda hit: (hit.start, hit.name))
+
+
+def _count_ask(folder: Path, caller: str) -> None:
+    """Counts an ask against the caller's asks this hour, or refuses it. One count for every spelling of the
+    folder."""
+    now = _clock()
+    key = (os.path.normcase(os.path.realpath(folder)), caller)
+    with _ASKED_LOCK:
+        asks = _ASKED.setdefault(key, deque())
+        while asks and asks[0] <= now - _HOUR:
+            asks.popleft()
+        if len(asks) >= MOST_ASKS:
+            raise _Stop(AskedTooOften, TOO_OFTEN)
+        asks.append(now)
+
+
+class Asking:
+    """One ask of the Vault by one caller (`Vault.asking`): call it with each text; `place` is where the next
+    text comes from, kept with a find for the Owner (never shown to the caller). Closed, it holds nothing. Any
+    failure closes it, and `failed` says which kind of failure it was. A find is kept (`Vault._found_one`) when
+    the ask closes, never when it is found: the store and the Inbox change at the same step whichever text hit."""
+
+    def __init__(self, vault: Vault, caller: str, search: _Search) -> None:
+        self._vault, self.caller, self._search = vault, caller, search
+        self._until = _clock() + MOST_ASK_SECONDS
+        self._found: tuple[list[str], str] | None = None
+        self.place = ""
+        self.failed: type[CannotMatch] | None = None
+
+    def __repr__(self) -> str:
+        return f"<an ask of the Vault by {self.caller}>"
+
+    def __enter__(self) -> Asking:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Keep the find, if any (raises `Stopped` when it could not be kept), and drop every form."""
+        search, self._search = self._search, None
+        found, self._found = self._found, None
+        failure = None
+        try:
+            if found is not None:
+                entries, where = found
+                if where and search is not None and search.find(where, lambda: None):
+                    where = "a name that holds the secret itself"
+                self._vault._found_one(self.caller, entries, where)
+        except _Stop as stop:
+            failure = (stop.kind, stop.sentence)
+        except Exception:
+            failure = (Stopped, FINDS_UNREADABLE)
+        finally:
+            found = where = None
+            if search is not None:
+                search.forget()
+        if failure:
+            raise failure[0](failure[1])
+
+    def __call__(self, text: str | bytes) -> list[Hit]:
+        """Where a value stands in `text`, in any form `_value_forms` makes, whole or a run of PART letters: one
+        `Hit` per entry per stretch, at most MOST_SPANS places. `[]` only when every value was searched.
+        Raises `CannotMatch` (`TooLong`, `TooSlow`, `Stopped`) and ends the ask otherwise."""
+        failure = None
+        try:
+            return self._ask(text)
+        except _Stop as stop:
+            failure = (stop.kind, stop.sentence)
+        except Exception:
+            failure = (CannotMatch, NOT_SEARCHED)
+        text = None  # what the caller gave may hold a value: no frame that raises keeps it
+        self.failed = failure[0]
+        try:
+            self.close()
+        except CannotMatch:
+            pass  # the failure that ended the ask is the one told
+        raise failure[0](failure[1])
+
+    def _ask(self, text: str | bytes) -> list[Hit]:
+        if self._search is None:
+            raise _Stop(CannotMatch, ENDED)
+        if isinstance(text, (bytes, bytearray, memoryview)):
+            text = bytes(text)
+            if len(text) > MOST_TEXT:
+                raise _Stop(TooLong, TOO_LONG)
+            text = text.decode("latin-1")
+        elif not isinstance(text, str):
+            raise _Stop(CannotMatch, NOT_TEXT)
+        if len(text) > MOST_TEXT:
+            raise _Stop(TooLong, TOO_LONG)
+        deadline = min(_clock() + MOST_SECONDS, self._until)
+
+        def on_time() -> None:
+            if _clock() > deadline:
+                raise _Stop(TooSlow, TOO_SLOW)
+
+        on_time()
+        if self._search.empty:
+            return []
+        hits = self._search.find(text, on_time)
+        if hits and self._found is None:  # kept at close: nothing else is done now that would not be done anyway
+            self._found = (sorted({hit.name for hit in hits}), self.place if isinstance(self.place, str) else "")
+        return hits
+
+
+# ── who may let the Vault go on ───────────────────────────────────────────────────────────
+
+
+class OwnerPress:
+    """The Owner's press on "Let it go on" on the Vault's page: the only thing `Vault.go_on` takes. The press is
+    known by the door that serves the page (refusing any caller below Medium, `dashboard/plugin_api.py`), and that
+    door is not built: its brief adds it with its drawing. Until then nothing in the add-on can make one, so every
+    call of `go_on` is refused. Code inside the add-on's process could still forge one: no wall against it."""
+
+    def __init__(self, *_given: object) -> None:
+        raise VaultRefused(NO_PRESS)
+
+
 # ── the Vault ─────────────────────────────────────────────────────────────────────────────────
 
 
@@ -670,3 +1160,198 @@ class Vault:
         _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
         payload = self._read(kept_name, file)
         return SavedLogin(site=entry.host, username=str(payload.get("username", "")), password=payload["value"])
+
+    # ── whether a text holds a value (brief 187) ──────────────────────────────
+    #
+    # Every `CannotMatch` that leaves these calls is raised fresh, after the `except` that caught the cause, from
+    # a frame that holds no value: no cause, no context, no frame of a reading in its traceback.
+
+    def _read_search(self) -> _Search:
+        """Every value's forms. Any entry that cannot be read refuses the whole search, never a search of the
+        others alone; what was built is dropped first."""
+        try:
+            rows = self._store.read("SELECT id, name, file FROM vault_entries ORDER BY id")
+        except Exception:
+            raise _Stop(CannotMatch, LIST_UNREADABLE) from None
+        search, failed, value = _Search(), None, None
+        try:
+            for _id, name, file in rows:
+                try:
+                    value = self._read(name, file)["value"]
+                except Exception:
+                    failed = name
+                    break
+                search.add(name, value)
+                value = None
+        except BaseException:
+            search.forget()
+            raise
+        finally:
+            value = None
+        if failed is not None:
+            search.forget()
+            raise _Stop(CannotMatch, VALUE_UNREADABLE.format(name=_shown(failed)))
+        return search
+
+    def _open(self, caller: object) -> Asking:
+        if not isinstance(caller, str) or caller not in CALLERS:
+            raise _Stop(CannotMatch, NOT_A_CALLER)
+        if self._stopped(caller):
+            raise _Stop(Stopped, STOPPED)
+        _count_ask(self._folder, caller)
+        return Asking(self, caller, self._read_search())
+
+    def asking(self, caller: str) -> Asking:
+        """One ask by `caller` (one of CALLERS): counted once against MOST_ASKS this hour, the values read once.
+        Call it with each text; close it when done (or use it in `with`). Raises `CannotMatch` (`Stopped`,
+        `AskedTooOften`) when the caller may not ask, or when the list of entries, an entry's value (off Windows,
+        any entry) or the record of finds cannot be read. A folder Low could read again (`LEFT_OPEN`) does not
+        stop it: no value is handed out here."""
+        failure = None
+        try:
+            return self._open(caller)
+        except _Stop as stop:
+            failure = (stop.kind, stop.sentence)
+        except Exception:
+            failure = (CannotMatch, LIST_UNREADABLE)
+        raise failure[0](failure[1])
+
+    def match(self, text: str | bytes, *, caller: str) -> list[Hit]:
+        """One ask of one text: `asking(caller)(text)`, then closed."""
+        failure, ask = None, None
+        try:
+            ask = self.asking(caller)
+            return ask(text)
+        except CannotMatch as error:
+            failure = (type(error), str(error))
+        finally:
+            if ask is not None:
+                ask.close()
+        text = None
+        raise failure[0](failure[1])
+
+    # ── what was found, for the Owner ─────────────────────────────────────────
+
+    def _stopped(self, caller: str) -> bool:
+        """Whether the caller is stopped: MOST_FINDS finds since the last go on, or a record that is not whole.
+        Never "clean" for a record not understood: missing, unreadable, not numbers, or gone backwards (a count
+        set back, rows taken away: fewer rows than ids ever given, or a place file whose row is gone)."""
+        try:
+            row = self._store.read("SELECT finds, finds_at_go_on, told FROM vault_callers WHERE caller = ?", (caller,))
+            kept = self._store.read("SELECT count(*) FROM vault_finds WHERE caller = ?", (caller,))[0][0]
+            whole = self._whole()
+        except _Stop:
+            raise
+        except Exception:
+            raise _Stop(Stopped, FINDS_UNREADABLE) from None
+        if not whole or len(row) != 1 or not all(type(one) is int for one in row[0]):
+            raise _Stop(Stopped, NOT_WHOLE)
+        finds, at_go_on, told = row[0]
+        if not 0 <= at_go_on <= finds or kept != finds or told not in (0, 1):
+            raise _Stop(Stopped, NOT_WHOLE)
+        return finds - at_go_on >= MOST_FINDS
+
+    def _missing_finds(self) -> set[int]:
+        """The finds whose rows are gone: ids given (by the table's own sequence, which rows taken away leave as it
+        was) or named by a place file in PLACES, with no row."""
+        given = self._store.read("SELECT seq FROM sqlite_sequence WHERE name = 'vault_finds'")
+        rows = {one for (one,) in self._store.read("SELECT id FROM vault_finds")}
+        named = set()
+        places = self._folder / PLACES
+        if places.is_dir():
+            for one in places.iterdir():
+                if one.suffix != ".txt" or not one.stem.isdigit():
+                    raise _Stop(Stopped, NOT_WHOLE)
+                named.add(int(one.stem))
+        high = max([given[0][0] if given else 0, *named, *rows])
+        return set(range(1, high + 1)) - rows
+
+    def _whole(self) -> bool:
+        return not self._missing_finds()
+
+    def _found_one(self, caller: str, entries: list[str], where: str) -> None:
+        """One more ask that found something: counted, with its entries' names, in one transaction; its place kept
+        in PLACES; the Owner told at the first find since the last go on."""
+
+        def work(db: sqlite3.Connection) -> tuple[int, bool]:
+            row = db.execute("SELECT finds, told FROM vault_callers WHERE caller = ?", (caller,)).fetchone()
+            if row is None or type(row[0]) is not int:
+                raise _Stop(Stopped, NOT_WHOLE)  # counted nowhere: the next ask is refused for it
+            db.execute("UPDATE vault_callers SET finds = finds + 1, told = 1 WHERE caller = ?", (caller,))
+            found = db.execute("INSERT INTO vault_finds (caller, found_at, entries) VALUES (?, ?, ?)",
+                               (caller, self._now(), json.dumps(entries))).lastrowid
+            return found, not row[1]
+
+        try:
+            found, tell = self._store.write(work)
+        except _Stop:
+            raise
+        except Exception:
+            raise _Stop(Stopped, FINDS_UNREADABLE) from None
+        try:
+            places = self._folder / PLACES
+            places.mkdir(exist_ok=True)
+            with open(places / f"{found}.txt", "x", encoding="utf-8", newline="\n") as out:
+                out.write(_shown(where))
+        except OSError:
+            pass  # counted already: only the Owner's detail is lost
+        if tell:
+            try:
+                from .inbox import Inbox
+
+                Inbox(self._store).add_note("refused", TOLD_NOTE.format(what=_CALLER_WORDS.get(caller, caller)))
+            except Exception:
+                self._store.write(lambda db: db.execute("UPDATE vault_callers SET told = 0 WHERE caller = ?",
+                                                        (caller,)))
+
+    def finds(self) -> list[dict]:
+        """What the Vault found, newest first, for the Owner's Vault page: caller, time, entry names, place. Never
+        a value. No door shows it yet."""
+        rows = self._store.read("SELECT id, caller, found_at, entries FROM vault_finds ORDER BY id DESC")
+        listed = []
+        for found, caller, at, entries in rows:
+            try:
+                where = (self._folder / PLACES / f"{found}.txt").read_text(encoding="utf-8")
+            except OSError:
+                where = ""
+            listed.append({"caller": caller, "at": at, "entries": json.loads(entries), "where": where})
+        return listed
+
+    def go_on(self, caller: str, *, press: OwnerPress) -> None:
+        """The Owner's press: the caller may ask again, its count set aside and the record made whole again (a row
+        put back, with no names, for each find whose row was gone). Refused for anything but an `OwnerPress`, which
+        nothing makes yet."""
+        if type(press) is not OwnerPress:  # a kind of press made elsewhere is no press
+            raise VaultRefused(NO_PRESS)
+        if caller not in CALLERS:
+            raise VaultRefused(NOT_A_CALLER)
+
+        missing = self._missing_finds()
+
+        def work(db: sqlite3.Connection) -> None:
+            for found in sorted(missing):
+                db.execute("INSERT OR IGNORE INTO vault_finds (id, caller, found_at, entries) VALUES (?, ?, ?, '[]')",
+                           (found, caller, self._now()))
+            kept = db.execute("SELECT count(*) FROM vault_finds WHERE caller = ?", (caller,)).fetchone()[0]
+            db.execute("INSERT OR REPLACE INTO vault_callers (caller, finds, finds_at_go_on, told) VALUES (?, ?, ?, 0)",
+                       (caller, kept, kept))
+
+        self._store.write(work)
+
+    def workroom(self) -> Path:
+        """A new empty folder inside the Vault's folder, for what may not be watched while it is built: a program
+        at Low cannot list or read it (the folder's label, checked on Windows) and the guard refuses every Agent's
+        tool there (`tool_refusal`). The caller moves out what is whole and removes the rest."""
+        try:
+            if system.is_windows():
+                self._ready()
+            else:
+                self._folder.mkdir(parents=True, exist_ok=True)
+            room = self._folder / WORKROOM / secrets.token_hex(8)
+            room.mkdir(parents=True)
+        except Exception:
+            raise VaultRefused(NO_WORKROOM) from None
+        if system.is_windows() and not _shut(self._folder):
+            shutil.rmtree(room, ignore_errors=True)
+            raise VaultRefused(NO_WORKROOM)
+        return room
