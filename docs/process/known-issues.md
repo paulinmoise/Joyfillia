@@ -562,3 +562,23 @@ Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that 
 - The box hands itself the keyboard with a blur then a focus, a workaround for the browser under the app (Electron 44.9.3). One function, `handKeyboardToGuest` in `plugins/Box.tsx`. Debt: look again when that version changes. A click outside the box gives the shortcuts back.
 - Turning the JoyBot plugin off and on in a running app brings the doubled comment message back until a restart.
 - Tabs of the preview that name deleted pages come from the engine app's own tab list: its own brief.
+
+## What the guard's reviews left open on 26 November (briefs 183, 184, 196, 209, 211, 212, 218)
+
+Each passed its security review; these are the reviewers' own lists of what is not closed. Owner: the orchestrator, until each has a brief. None is on `main` as a hole that was not there before: `main` had no rule at all for these places.
+
+- **First, tier 3 (review 194, round 6): the speech tool writes onto Joyfillia's own files.** `text_to_speech` with a relative `output_path` passes the hook; where the engine stands in the data folder (on Windows the gateway starts there) the path lands on `joybot-low-off` (whose existence switches the Low wall off), the guard's own code, the store. Until it is closed nobody is told that the guard cannot be switched off on Windows. Brief 220, after the join (219).
+- **The design fix behind it (the fourth time a tool the list did not know made the hole: search, skill, session search, speech):** one line per engine tool that says what it opens and from where, and a tool with no line is refused. Brief 220.
+- **A wrapping program on no list, or any unknown program, carries a copy or a send past the reader** (review 199, round 3): `taskset 1 cp x <outside>`, an unknown program before `curl -d @file`. Older than 184. Deletes and redirections are still caught. Step 2.
+- **Step 2, one reader for both lines** (review 202, round 7): a bare `cd` inside a wrapper's quoted command (`flock /tmp/l sh -c 'cd; cp a.txt Documents/…/brain/Prices.md'`) goes and changes a note; three home spellings of 54 (a name split between two strings, `dirname(abspath('proj'))`, a home built with `getattr`); the call twins of a removal on a bare name (`shutil.rmtree(os.getcwd())`); `uv run`, `poetry run`, `docker run -v`, `tmux`, `trap`, `alias`, `iex`, `eval --`; Python on a heredoc; the copy rule reads no Mission state. Cost today: standing at a home that holds a Workspace, 18 of 40 ordinary lines ask.
+- **Inside `skills/`** a key file with no ending and a longer name (`access_token`, `client_secret`) is still read; a key named like a script; `python3 -X pycache_prefix=<dir>` writes into any folder (low).
+- **A file named in an answer (212):** the 2-second limit cannot interrupt one long pattern match (4 s measured for 100,000 backticks; still `HELD`, still far inside the engine's 30 s): time the worst reader on the real app on a slow computer. The flash on the Owner's own screen while an answer streams; another plugin taking the same hook first; a guard that never starts.
+- **Cards near a Workspace are many** (67 of the reviewer's 190 ordinary lines; 21 of the builder's 191): the five forms that would cut most are named in brief 184's Report.
+
+## Mail's tests did not run as the real app runs (26 November, wave 18; brief 186)
+
+The engine puts the platform's trust in place of Python's TLS class at every start. Brief 186's tests never ran so, until wave 18's whole run, where an earlier test had done it: 54 failed, because the tests' own stand-in server then asked its caller for a certificate. Mail itself was right (146 tests pass with the trust injected and without, after the stand-in was built on the system's own class). Left: no test starts Mail's sign-in with the platform's trust against a server the computer really trusts: real-app round 5, once a login can be marked for Mail. Owner: the orchestrator.
+
+## Stage 6's design says two things that are no longer true (26 November, brief 215, review 217)
+
+`docs/plan/stage-6-design.md` near lines 261 and 274: an account plugin "can still send it only to that same host" holds only by the one-host rule ruled on 26 November; and whoever gets through the box's door can now get a Vault key, so `.door-key` is a key file. The design's lines are corrected when 215 is merged. A key saved before 215 goes to no plugin until the Owner presses Change on it once. A saved login's site is still read from the store's row (`Vault.for_page_field`): the same kind of fault as review 217's finding 1, for logins; a brief after 183 is on `main`.
