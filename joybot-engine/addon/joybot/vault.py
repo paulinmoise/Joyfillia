@@ -13,10 +13,11 @@ Low may unprotect a blob it is handed. So:
 - a Vault file, or a copy of one, never leaves the folder: a write goes to a temporary file beside it.
 
 Names, kinds, hosts, the names chosen for each Workspace and the first-use yeses are rows of the store; a
-value never is. A value leaves this module through three calls only: `for_secret_source` (the engine's
-secret source, stage 5 phase 7), `for_command` (one command's environment, phase 8) and `for_page_field`
-(a field of a page in Joyfillia's browser, phase 13). Nothing here writes a value to a log, the store, an
-error or an answer.
+value never is. A value leaves this module through four calls only: `for_secret_source` (the engine's
+secret source, stage 5 phase 7), `for_command` (one command's environment, phase 8), `for_page_field`
+(a field of a page in Joyfillia's browser, phase 13) and `for_mail` (Mail's own server signing in, brief 214).
+A saved login goes only where `on_site` says: its site, and for Mail a name under it. Nothing here writes a
+value to a log, the store, an error or an answer.
 
 Whether a text holds a value is asked of `Vault.asking` or `Vault.match` (brief 187), which answer only an entry's
 name and a place in the caller's own text. It is the one search for Vault values in the add-on: no other module is
@@ -68,6 +69,9 @@ UNREADABLE = "The value of “{name}” could not be read. Use “Change” to t
 LEFT_OPEN = ("The Vault's folder can be read by Agents' programs again (its protection was lost, as a copy or a restore "
              "of the data folder can do), so no value was handed out. Joyfillia shuts it again the next time you add "
              "or change a value in the Vault.")
+MAIL_ONLY_TO = "“{name}” is handed only to {site} and the mail servers under it, so not to this one."
+MAIL_NO_SITE = "“{name}” has no site of its own kept in the Vault, so it is handed to no mail server."
+NOT_RECORDED = "The Vault could not keep its note of this hand-over, so it handed nothing out."
 _SHOWN_NAME = 64
 """A name the caller gave is written back at most this long, without control signs."""
 
@@ -219,6 +223,28 @@ def checked_host(address: object) -> str:
             or not all(re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)):
         raise VaultRefused("Give the site's name, like api.example.com.")
     return host
+
+
+def on_site(host: object, site: object, *, under: bool) -> bool:
+    """The one site rule of a saved login, for a page field (`under=False`) and for Mail (`under=True`): `host` is
+    the login's `site` itself or, `under`, a name under it, label by label (`imap.example.com` under `example.com`;
+    never `example.com.evil.example`, `evilexample.com` or `com`). Both are names on the internet as `checked_host`
+    takes them, written whole: no scheme, port, path, sign-in name or space; no dot at the end; letters A to Z only
+    before upper case is made lower (a coded `xn--` name is a name of its own, so a look-alike is another site); never
+    numbers or this computer's name. A site that is not such a name (a row changed behind the Vault's back) holds
+    nothing."""
+    names = []
+    for word in (host, site):
+        if not isinstance(word, str) or not word.isascii():
+            return False
+        try:
+            if checked_host(word) != word.lower():
+                return False
+        except VaultRefused:
+            return False
+        names.append(word.lower())
+    host, site = names
+    return host == site or (under and host.endswith("." + site))
 
 
 # ── the engine's own tools never reach the Vault's files (review 156, finding 4) ─────────────────
@@ -1104,7 +1130,7 @@ class Vault:
         return bool(self._store.read("SELECT 1 FROM vault_yes WHERE entry_id = ? AND agent_id = ?",
                                      (entry_id, str(agent_id).strip())))
 
-    # ── the three ways a value leaves the Vault ───────────────────────────────
+    # ── the four ways a value leaves the Vault ────────────────────────────────
     #
     # Each asks Windows first whether a program at Low is still refused the folder and every file in it, and hands
     # out nothing when it is not. The answer is not kept: a label lost a moment ago is seen at the next call.
@@ -1140,11 +1166,46 @@ class Vault:
         entry = self.check(name, workspace_id)
         if entry.kind != "login":
             raise VaultRefused(f"“{entry.name}” is not a saved login.")
-        if _page_site(page) != entry.host:
+        if not on_site(_page_site(page), entry.host, under=False):
             raise VaultRefused(f"“{entry.name}” is typed only into https://{entry.host}, so not into this page.")
         _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
         payload = self._read(kept_name, file)
         return SavedLogin(site=entry.host, username=str(payload.get("username", "")), password=payload["value"])
+
+    def for_mail(self, name: str, host: str) -> SavedLogin:
+        """A saved login, for Mail's own server signing in to `host` (brief 214): handed over only when `host` is the
+        login's site or a name under it (`on_site`), and recorded before it leaves (`handed`). Mail's server is the one caller:
+        it asks with the name and hosts of its own account, from the arguments Joyfillia wrote; no tool, door or
+        hook asks it. Mail belongs to no Workspace, so no name is chosen for it."""
+        self._still_shut()
+        try:
+            _id, kept_name, _kind, site, _command, file = self._login(name)
+        except LookupError as missing:
+            raise VaultRefused(str(missing)) from None
+        if not on_site(host, site, under=True):
+            raise VaultRefused(MAIL_ONLY_TO.format(name=kept_name, site=site) if site
+                               else MAIL_NO_SITE.format(name=kept_name))
+        payload = self._read(kept_name, file)
+        self._handed(kept_name, host.lower(), "mail")
+        return SavedLogin(site=site, username=str(payload.get("username", "")), password=payload["value"])
+
+    def _handed(self, name: str, host: str, to: str) -> None:
+        """One hand-over kept in the store: the entry's name, the host, to whom and when; never the value. One that
+        cannot be kept is refused, so no value leaves unrecorded."""
+        failed = False
+        try:
+            self._store.write(lambda db: db.execute(
+                "INSERT INTO vault_handed (name, host, handed_to, handed_at) VALUES (?, ?, ?, ?)",
+                (name, host, to, self._now())))
+        except Exception:
+            failed = True
+        if failed:
+            raise VaultRefused(NOT_RECORDED)
+
+    def handed(self) -> list[dict]:
+        """Every hand-over recorded, the oldest first: name, host, to whom, when. Never a value."""
+        rows = self._store.read("SELECT name, host, handed_to, handed_at FROM vault_handed ORDER BY id")
+        return [{"name": name, "host": host, "to": to, "at": at} for name, host, to, at in rows]
 
     # ── whether a text holds a value (brief 187) ──────────────────────────────
     #

@@ -102,8 +102,6 @@ HIDDEN = "[hidden]"
 
 ACCOUNT_UNREAD = ("Mail is not set up the way Joyfillia set it up, so it does nothing. Remove it in Connected "
                   "apps and add it again.")
-NO_VAULT_CALL = ("Mail cannot read its password from the Vault yet (the Vault has no call for Mail in this "
-                 "version), so it signed in nowhere.")
 VAULT_UNREADABLE = "Mail could not read its password from the Vault, so it signed in nowhere."
 ONLY_TO = ("The password kept for this Mail goes only to {site} and the names under it, so it was not sent to "
            "{host}. Check the mail servers in Connected apps.")
@@ -312,18 +310,15 @@ def account_from(argv: list[str]) -> Account:
 
 
 def _vault_login(name: str, host: str) -> Any:
-    """The saved login for `host`, read from the Vault now, by its name. The Vault decides whether the host is
-    under the login's site; the server checks again. Its refusals are said as they are (they hold no value);
-    anything else it raises is not."""
+    """The saved login for `host`, read from the Vault now, by its name (`vault.Vault.for_mail`). The Vault decides
+    whether the host is under the login's site, and records the hand-over; the server asks the Vault's same rule
+    again. Its refusals are said as they are (they hold no value); anything else it raises is not."""
     vault = _part("vault")
-    reader = getattr(vault.Vault, "for_mail", None)
-    if reader is None:
-        raise Refused(NO_VAULT_CALL)
     failed: Refused | None = None
     store = None
     try:
         store = _part("store").BrainStore(Path(ROOT) / _part("attach").ADDON_NAME)
-        return reader(vault.Vault(store), name, host)
+        return vault.Vault(store).for_mail(name, host)
     except (vault.VaultRefused, LookupError) as said:
         failed = Refused(str(said))
     except Exception:
@@ -841,8 +836,7 @@ class Mail:
         if not all(isinstance(one, str) and one for one in (site, username, password)):
             raise Refused(VAULT_UNREADABLE)
         self._said.append(password)
-        site = site.lower().rstrip(".")
-        if site.count(".") < 1 or not (host == site or host.endswith("." + site)):
+        if not _part("vault").on_site(host, site, under=True):  # the Vault's own rule, asked a second time
             raise Refused(ONLY_TO.format(site=site, host=host))
         for text in (username, password):
             if not text.isascii() or any(ord(sign) < 32 or ord(sign) == 127 for sign in text) or len(text) > 1024:

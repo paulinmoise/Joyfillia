@@ -930,6 +930,19 @@ _SCHEMA = (
     ),
     # Review 201 (brief 197, send-back 1): how many Memories, the oldest, a night of the tidy-up left unread.
     (_NewColumn("tidy_nights", "left_unread", "INTEGER NOT NULL DEFAULT 0"),),
+    # Brief 214: each value the Vault hands out, by the entry's name, the host and to whom, and when; never the
+    # value (`vault.py` owns the rule; Mail's sign-ins first).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS vault_handed (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            host TEXT NOT NULL,
+            handed_to TEXT NOT NULL,
+            handed_at TEXT NOT NULL
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (
