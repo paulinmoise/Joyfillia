@@ -1097,7 +1097,8 @@ PY_MODULES: dict[str, frozenset[str] | None] = {
     "platform": frozenset({"system", "release", "version", "machine", "python_version", "platform", "architecture",
                            "node", "processor", "python_implementation"}),
     "math": None,  # every name of math is a number or a calculation
-    "re": frozenset({"compile", "match", "search", "fullmatch", "findall", "finditer", "sub", "subn", "split",
+    # Not `re.match`: the word names the Vault's call, which only `cloud_pack` may name (test_vault_match, 187).
+    "re": frozenset({"compile", "search", "fullmatch", "findall", "finditer", "sub", "subn", "split",
                      "escape", "IGNORECASE", "I", "MULTILINE", "M", "DOTALL", "S"}),
     "datetime": frozenset({"datetime", "date", "time", "timedelta", "timezone"}),
     "time": frozenset({"time", "time_ns", "strftime", "localtime", "gmtime", "perf_counter", "monotonic", "ctime"}),
@@ -1120,8 +1121,9 @@ PY_METHODS = frozenset({"keys", "values", "items", "get", "split", "rsplit", "st
                         "fromtimestamp", "timestamp", "year", "month", "day", "hour", "minute", "second", "weekday",
                         "days", "seconds", "total_seconds", "group", "groups", "span", "partition", "rpartition",
                         "casefold", "isspace", "isupper", "islower", "isalnum", "capitalize", "swapcase", "hex",
-                        "sub", "match", "search", "findall", "fullmatch"})
-"""The names a one-liner may use on a value (`x.split()`, `sys.stdin.read()`, `sys.stdout.write()`)."""
+                        "sub", "search", "findall", "fullmatch"})
+"""The names a one-liner may use on a value (`x.split()`, `sys.stdin.read()`, `sys.stdout.write()`). Not `match`
+(see `re` above): a one-liner that uses it asks."""
 _PY_OWN = frozenset(dir(builtins))
 _PY_NODES = (ast.Module, ast.Expr, ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Import, ast.ImportFrom, ast.alias,
              ast.Call, ast.keyword, ast.Attribute, ast.Name, ast.Load, ast.Store, ast.Constant, ast.JoinedStr,
