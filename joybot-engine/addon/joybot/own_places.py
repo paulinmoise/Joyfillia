@@ -326,6 +326,23 @@ class Places:
     def own_home(self, path: str) -> bool:
         return any(folder_rules._spelled(form) in self.home for form in _forms(path))
 
+    def sent_media(self, path: str) -> bool:
+        """Whether every spelling of `path` that is in the data folder is in the caller's own media folders."""
+        if self.mine is None:
+            return False
+        seen = False
+        for form in _forms(path):
+            for top in self.tops:
+                parts = _parts_below(form, top)
+                if parts is None:
+                    continue
+                mine, rest = tuple(parts[:len(self.mine)]), parts[len(self.mine):]
+                if mine != self.mine or not any(tuple(rest[:len(media)]) == media and len(rest) > len(media)
+                                                for media in SENT_MEDIA):
+                    return False
+                seen = True
+        return seen
+
 
 # ── a word of a command ──────────────────────────────────────────────────────
 
@@ -745,6 +762,58 @@ def judge(kwargs: dict[str, Any], *, data_folder: str | Path, home: str | Path |
                        resolve=reader, home=home)
     except Exception:
         return NOT_CHECKED
+
+
+# ── a file sent to a chat (brief 212) ────────────────────────────────────────
+
+NOT_ITS_WORKSPACE = "not_its_workspace"
+"""A file in the folder of a Workspace the Agent is neither Member nor Reader of: `access.scope_for`, the rule a read of
+the Brain already uses. The closest Workspace that holds the file decides (`folder.workspace_of`)."""
+SENT_MEDIA = (("cache", "images"), ("cache", "audio"), ("cache", "videos"), ("cache", "documents"),
+              ("cache", "screenshots"), ("cache", "generated"), ("image_cache",), ("audio_cache",), ("video_cache",),
+              ("document_cache",), ("browser_screenshots",), ("downloads", "connectors"))
+"""Where the engine keeps, in an Agent's own home, the pictures, sound and documents its tools make or fetch to be sent
+(`gateway.platforms.base.MEDIA_DELIVERY_SAFE_ROOTS`): sent from its own home, never from another's."""
+_SENT_WHAT = {
+    SECRET: "one of Joyfillia's own records, keys or switches",
+    OWN: "one of Joyfillia's own files",
+    RUN: "a program Joyfillia runs",
+    ABOVE: "a folder that holds Joyfillia's own files",
+    OTHER: "another Agent's own file",
+    NOT_ITS_WORKSPACE: "a file of a Workspace this Agent is not part of",
+}
+
+
+def sent_what(kind: str) -> str:
+    return _SENT_WHAT[kind]
+
+
+def sent_kind(path: str, *, data_folder: str | Path, home: str | Path | None, workspaces: Any, agent: str) -> str | None:
+    """Why the file at the whole path `path` may not be sent to a chat in an Agent's answer or message, or None.
+
+    A send hands the file to a person, where a read keeps it in the conversation: nothing in the data folder goes but
+    the Agent's own scratch, a Task's scratch and its own media (`SENT_MEDIA`), and every spelling of the path, where
+    its links lead included, must be one of those. Another Agent's home and a Workspace the Agent cannot read are
+    refused too. `workspaces` is the store's list of Workspaces."""
+    places = Places(data_folder, home=home)
+    found = places.kind(path)
+    if found == OWN and places.sent_media(path):
+        found = None
+    if found is not None:
+        return found
+    return NOT_ITS_WORKSPACE if _strangers(path, workspaces, agent) else None
+
+
+def _strangers(path: str, workspaces: Any, agent: str) -> bool:
+    from .access import scope_for
+
+    readable = scope_for(agent, workspaces).workspace_ids
+    held = [(space.id, form) for space in workspaces if space.folder for form in _forms(space.folder)]
+    for form in _forms(path):
+        closest = folder_rules.workspace_of(form, held)
+        if closest is not None and closest[0] not in readable:
+            return True
+    return False
 
 
 # ── with Low switched off (send back 1 of review 194) ───────────────────────

@@ -27,6 +27,7 @@ from .books import Books, credits_middleware
 from . import folder as folder_rules
 from . import in_time
 from . import own_places as own_rules
+from . import sent_files as sent_rules
 from . import handoff as handoff_rules
 from . import history
 from . import light as light_rules
@@ -1130,7 +1131,24 @@ def _own_places(kwargs: dict[str, Any]) -> dict | None:
     task_id = str(kwargs.get("task_id") or "")
     said = own_rules.judge(kwargs, data_folder=data, home=home, base=lambda: folder_rules.hermes_base(task_id),
                            resolve=lambda: folder_rules.hermes_resolve(task_id))
-    return {"action": "block", "message": said} if said else None
+    return {"action": "block", "message": said} if said else _send_refused(kwargs)
+
+
+def _send_refused(kwargs: dict[str, Any]) -> dict | None:
+    """A tool whose text or list of files the engine sends to a chat (`send_message`, `kanban_complete`): refused when
+    it names a file `own_places.sent_kind` refuses (brief 212). Books that cannot be read refuse it (`_Unread`)."""
+    tool = str(kwargs.get("tool_name") or "")
+    if not sent_rules.tool_names_files(tool, kwargs.get("args")):
+        return None
+    task_id = str(kwargs.get("task_id") or "")
+    with _books() as books:
+        found = sent_rules.tool_refusal(tool, kwargs.get("args"), _send_judge(books),
+                                        resolve=folder_rules.hermes_resolve(task_id))
+        if found is None:
+            return None
+        words, one = found
+        _note_refused_send(books, one, str(kwargs.get("session_id") or ""))
+        return {"action": "block", "message": words}
 
 
 def _as_typed(kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -1967,7 +1985,59 @@ def after_loop_answer(**kwargs: Any) -> None:
         _note("post_llm_call", error)
 
 
+def before_answer_sent(**kwargs: Any) -> str | None:
+    """Before an answer reaches anyone (`transform_llm_output`, brief 212): a file it names that the engine would send
+    to a chat and `own_places.sent_kind` refuses is taken out, said, and noted. The engine reads the answer after this
+    hook on every road that sends files (`sent_files.py`). None: the answer goes as it is. The store is opened only when
+    the engine would send a file from the answer."""
+    text = kwargs.get("response_text")
+    if not sent_rules.names_files(text) or not sent_rules.found(text):
+        return None
+    with _books() as books:
+        judge = _send_judge(books)
+        done = sent_rules.rewrite(text, judge)
+        if done is None:
+            return None
+        said, refused = done
+        for one in refused:
+            _note_refused_send(books, one, str(kwargs.get("session_id") or ""))
+        return said
+
+
+def _send_judge(books: Books | None) -> Callable[[str], str | None]:
+    """`own_places.sent_kind` for the calling Agent. Books that cannot be read raise: nothing local is sent."""
+    if books is None:
+        raise _Unread(False, getattr(_LOCAL, "open_error", None))
+    workspaces, agent, home = books.store.workspaces(), _agent(), _home()
+    data = brain_root(home)
+    return lambda path: own_rules.sent_kind(path, data_folder=data, home=home, workspaces=workspaces, agent=agent)
+
+
+SEND_REFUSED = "send a file to a chat"
+"""What the guard's record (`problems.jsonl`) says was refused when a file was kept from a chat (brief 212)."""
+
+
+def _note_refused_send(books: Books | None, one: sent_rules.Refused, session_id: str) -> None:
+    """The guard's record of a file kept from a chat, and a For your info note in a run nobody watched. Never raises:
+    the refusal stands whether or not it could be noted."""
+    _note(SEND_REFUSED, PermissionError(one.kind))
+    try:
+        if _unattended():
+            loops.note_refused(books, _agent(), f"sending the file {one.name} to a chat", session_id)
+    except Exception as error:
+        _note("note a refusal in a run nobody watched", error)
+
+
+def _answer_fallback(*, _why: BaseException, **kwargs: Any) -> str | None:
+    """An answer the guard could not judge in time, or at all: nothing local in it is sent (brief 212)."""
+    text = kwargs.get("response_text")
+    if not sent_rules.names_files(text):
+        return None
+    return sent_rules.none_sent(text)
+
+
 CALLBACKS: dict[str, Callable[..., Any]] = {
+    "transform_llm_output": before_answer_sent,
     "post_api_request": on_api_request,
     "post_auxiliary_call": on_auxiliary_call,
     "pre_llm_call": before_turn,
@@ -2027,7 +2097,9 @@ def _tool_unread(why: BaseException | None) -> dict:
 
 
 # What a hook that can stop something answers when it fails. Hermes reads no answer as "go ahead".
-_FALLBACKS: dict[str, Callable[..., Any]] = {"pre_llm_call": _turn_fallback, "pre_tool_call": _tool_fallback}
+_FALLBACKS: dict[str, Callable[..., Any]] = {
+    "pre_llm_call": _turn_fallback, "pre_tool_call": _tool_fallback, "transform_llm_output": _answer_fallback,
+}
 
 
 def _looks(hook: str) -> float:
@@ -2076,6 +2148,8 @@ def _guarded(hook: str) -> Callable[..., Any]:
         # Brief 183: every hook answers within `in_time.LIMIT_S`; a hook that raises or is late is never "go".
         if hook == "pre_llm_call" and _engine_time_short(hook):
             return {"action": "block", "message": HOOK_TIME_SHORT}  # a tool call the engine stops waiting for is refused by it
+        if hook == "transform_llm_output" and _engine_time_short(hook):
+            return _answer_fallback(_why=_Late(hook), **kwargs)  # the engine would send the answer as it is
         try:
             done, answer = in_time.within(lambda: CALLBACKS[hook](**kwargs), _limit(hook))
             if done:
@@ -2092,6 +2166,8 @@ def _guarded(hook: str) -> Callable[..., Any]:
             return fallback(_why=why, **kwargs)
         except Exception as error:
             _note(hook, error)
+        if hook == "transform_llm_output":
+            return sent_rules.NOT_CHECKED  # a dict here would be no answer to the engine: the answer would go as it is
         words = STORE_UNREAD if hook == "pre_llm_call" else STORE_UNREAD + TOOL_TAIL
         return {"action": "block", "message": words}
 
