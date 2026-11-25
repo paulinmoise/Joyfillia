@@ -520,14 +520,15 @@ def _command_words(text: str, shell: str = POSIX) -> list[list[str]]:
     An arrow starts a word of its own (`x>file` is `x` and `>file`), and a quoted path in
     parentheses (`(".git/config")`) is read as that path, not as a command of its own. A POSIX backslash before
     a sign that is no letter keeps that sign in the word (a space, a quote, an arrow); before a letter both are
-    kept, as the path's own sign of a Windows path written in bash (`C:\\Users`; bash would drop it: step 2)."""
+    kept, as the path's own sign of a Windows path written in bash (`C:\\Users`; bash would drop it: step 2). A POSIX
+    comment ends at its line's end whatever its last character (review 202, round 5)."""
     commands: list[list[str]] = []
     words: list[str] = []
     word: list[str] = []
     quote = ""
     started = False
+    comment = False  # a POSIX `#` that begins a word: its quotes and its backslash are plain, and its line ends it
     escape = _ESCAPE.get(shell, "")
-    separators = _SEPARATORS.replace("`", "") if shell == POWERSHELL else _SEPARATORS
     line = _PARENTHESISED.sub(r" \1 ", text)
     at, end = 0, len(line)
     while at < end:
@@ -536,6 +537,14 @@ def _command_words(text: str, shell: str = POSIX) -> list[list[str]]:
         # Only a word of three characters or fewer can be an arrow so far: a longer one is never joined
         # here, so a long word costs its length, not its square (brief 085).
         short = "".join(word) if len(word) <= 3 else None
+        if ch == "#" and shell == POSIX and not quote and not started:
+            comment = True
+        elif ch == "\n":
+            comment = False
+        if comment and (ch == escape or ch in "'\""):
+            word.append(ch)  # its words are still read, as any other: what the comment names is not hidden either
+            started = True
+            continue
         if ch == escape and at < end and quote != "'":
             following = line[at]
             if shell == POSIX and (following == "\n" or line[at:at + 2] == "\r\n"):
@@ -563,11 +572,11 @@ def _command_words(text: str, shell: str = POSIX) -> list[list[str]]:
             word, started = [ch], True
         elif ch in "|&" and started and short is not None and _AN_ARROW_SO_FAR.match(short):
             word.append(ch)  # `>|`, `>&`, `2>&1` are one arrow
-        elif ch in " \t\r" or ch in separators:
+        elif ch in " \t\r" or ch in _SEPARATORS:
             if started:
                 words.append("".join(word))
             word, started = [], False
-            if ch in separators and words:
+            if ch in _SEPARATORS and words:
                 commands.append(words)
                 words = []
         else:
@@ -861,6 +870,9 @@ def _copy_targets(program: str, given: list[str]) -> list[str]:
         glued = clustered(word, "tS") if program in ("cp", "install") else None  # `-S` takes a suffix
         if glued and glued[0] == "t":
             return [glued[1] or (given[index + 1] if index + 1 < len(given) else "")]
+        if glued:  # `-fSt`: the suffix "t", never a `-t`
+            index += 1 if glued[1] else 2
+            continue
         if (program != "rsync" and re.fullmatch(r"-[A-Za-z]*t", word)) or _long(lowered, "--target-directory"):
             return [word.split("=", 1)[1] if "=" in word else (given[index + 1] if index + 1 < len(given) else "")]
         is_switch = word.startswith("-") or (program in ("copy", "xcopy", "robocopy") and re.match(r"^/[A-Za-z0-9]+(:\S*)?$", word))

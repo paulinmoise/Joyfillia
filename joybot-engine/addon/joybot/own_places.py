@@ -43,6 +43,7 @@ import fnmatch
 import glob
 import os
 import re
+import shlex
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -403,10 +404,11 @@ def _whole(word: str, cwd: str | None) -> str | None:
 
 
 def _candidates(path: str) -> list[str]:
-    """A pattern as the places it may take: what it matches now, and the list's own names its last part could be."""
+    """A pattern as the places it may take: itself as written, what it matches now, and the list's own names its last
+    part could be."""
     if not _PATTERN.search(path):
         return [path]
-    found: list[str] = []
+    found = [path]  # a quoted word, or one that matches nothing, is passed as written (`Shop [2]`)
     capped = False
     try:
         for count, match in enumerate(glob.iglob(path)):
@@ -633,11 +635,12 @@ def _strongest(kinds) -> str | None:
 
 # ── what a command does to the places it names (send back 2 of review 202: reading is reading) ─────────────
 
-WRITES, TREE, UNPACK, GONE, PERMITS = "writes", "tree", "unpack", "gone", "permits"
+WRITES, TREE, UNPACK, GONE, PERMITS, UNTOLD = "writes", "tree", "unpack", "gone", "permits", "untold"
 """How one command touches a place it names: writes a file there; writes a tree into it (a folder copied, git's
 work-tree verbs, `find -exec`, and what code or a script names, since what it does there cannot be told); unpacks into it what a file holds (an archive; `git apply`, `git am` and `patch`, which
-write where the patch says); deletes, moves or renames it; changes its permissions. A place it names and is none of
-these to, it reads, whatever the program's name: the list is of what is known to write."""
+write where the patch says); deletes, moves or renames it; changes its permissions; or builds a place that cannot be
+told (`UNTOLD`: code that names the home and builds a path past reading), which is not let through. A place it names
+and is none of these to, it reads, whatever the program's name: the list is of what is known to write."""
 _UNPACKERS = frozenset({"tar", "unzip", "7z", "7za", "7zr", "expand-archive"})
 _FILE_MOVERS = frozenset({"mv", "move", "move-item", "mi"})
 _COMPRESSORS = frozenset({"gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz", "zstd", "unzstd", "lz4", "compress",
@@ -951,7 +954,94 @@ def _tar_done(words: list[str]) -> list[tuple[str, str]]:
 
 _STANDING = frozenset({".", "./", ".\\", "~", "~/", "~\\"})
 """The standing folder or the home named alone in code (`os.listdir('.')`, `os.path.expanduser('~')`): reading
-(brief 209). A path built from one is as uncaught as any other path built in code (183's decision 4)."""
+(brief 209). What code joins to the home is read from the home as well (`_code_places`)."""
+_HOME_IN_CODE = re.compile(r"(?i)\b(?:home|homedir|gethomedir|homepath|homedrive|userprofile|expanduser|expand_path)\b")
+"""The ways code names the home: `os.path.expanduser`, `Path.home()`, `os.homedir()`, `Dir.home`, `File.expand_path`,
+the variables `HOME` and `USERPROFILE` read by any name (`os.environ['HOME']`, `process.env.HOME`, `$ENV{HOME}`)."""
+_HOME_CALL = re.compile(r"(?i)[\w.$:]*\b(?:home|homedir|gethomedir|expanduser|expand_path)\b(?:\s*\([^()]*\))?"
+                        r"|[\w.$:]*\b(?:HOME|USERPROFILE|HOMEPATH)\b")
+_CODE_STRING = re.compile(r"(?i)(?:(?<!\w)([rbuf]{1,2}))?('''|\"\"\"|'|\"|`)")
+_FORMAT_INSIDE = re.compile(r"\$\{|#\{|\$(?!HOME\b|\{HOME\}|env:USERPROFILE\b)\w")
+_CODE_WORDS = frozenset({
+    "import", "from", "as", "for", "in", "if", "else", "elif", "not", "and", "or", "is", "None", "True", "False",
+    "with", "print", "return", "lambda", "def", "while", "try", "except", "finally", "pass", "await", "async", "of",
+    "const", "let", "var", "new", "true", "false", "null", "undefined", "require", "typeof", "puts", "do", "end", "my",
+    "use", "say", "then", "S", "H",
+})
+_IMPORTS = re.compile(r"\b(?:import|from)\b[^;\n]*")
+
+
+def _without_strings(code: str) -> tuple[str, bool]:
+    """The code with each string put as `S`, and whether a string is a format the reader cannot fill (`f"{…}"`, `` `${…}` ``, `"#{…}"`, `"$x"`)."""
+    out: list[str] = []
+    formats = False
+    at = 0
+    while True:
+        found = _CODE_STRING.search(code, at)
+        if not found:
+            out.append(code[at:])
+            return "".join(out), formats
+        quote = found.group(2)
+        end = found.end()
+        while end < len(code) and not code.startswith(quote, end):
+            end += 2 if code[end] == "\\" else 1
+        inside = code[found.end():end]
+        formats = formats or ("f" in (found.group(1) or "").lower() and "{" in inside) or bool(_FORMAT_INSIDE.search(inside))
+        out += [code[at:found.start()], " S "]
+        at = end + len(quote)
+
+
+def _built_past_reading(code: str) -> bool:
+    """Whether code that names the home builds a path the reader cannot follow with certainty: a name it is given a
+    value by (`h = …`, `for f in …`), a format, or a call it does not know joined to a path (the ruling of 25
+    November: certain, or it asks). Strings and the home's own names are what it follows, joined by `+`, `/`,
+    `join(…)` or `,`."""
+    text, formats = _without_strings(code)
+    if formats or re.search(r"\.format\s*\(|\bS\s*%", text):
+        return True
+    text = _HOME_CALL.sub(" H ", text)
+    depth = 0
+    for at, sign in enumerate(text):
+        depth += (sign in "([{") - (sign in ")]}")
+        near = text[at - 1:at + 2]
+        if sign == "=" and (":=" in near or "+=" in near or (depth == 0 and not re.search(r"[=!<>]=|=[=>]", near))):
+            return True
+    if re.search(r"[)\]]\s*[+/]|[+/]\s*[\w.]+\s*[(\[]", text):  # a call's answer joined to a path
+        return True
+    for joined in re.finditer(r"(?i)\b(?:join|joinpath|resolve|path)\s*\(|(?-i:\b[HS])\s*\.\s*\w+\s*\(", text):  # or a call on the home or a string
+        depth, end = 1, joined.end()
+        while end < len(text) and depth:
+            depth += (text[end] == "(") - (text[end] == ")")
+            end += 1
+        if re.search(r"[\w.\]]\s*[(\[]", text[joined.end():end - 1]):  # a call or an item inside a join
+            return True
+    words = list(re.finditer(r"[A-Za-z_$][\w$]*", text))
+    imported = [(found.start(), found.end()) for found in _IMPORTS.finditer(text)]
+    for number, word in enumerate(words):
+        before, after = text[:word.start()].rstrip(), text[word.end():].lstrip()
+        bound = (any(start <= word.start() < end for start, end in imported)  # `import os, sys`, `from x import y`
+                 or (number and words[number - 1].group() == "as"))
+        if (word.group() in _CODE_WORDS or bound or before.endswith(".") or after.startswith(("(", ".", "["))
+                or (after.startswith("=") and not after.startswith("=="))):
+            continue
+        return True  # a name given its value somewhere the reader does not follow
+    return False
+
+
+def _code_places(text: str) -> list[tuple[str, str]]:
+    """What code names, each a tree it may write: every piece of path in it, and where the code names the home,
+    each read from the home as well; code that names the home and builds a path past reading asks (`UNTOLD`)."""
+    quoted = _quoted(text)
+    pieces = [piece for piece in _pieces(text)[1:] if piece not in _STANDING and (piece not in "/\\" or piece in quoted)]
+    if not pieces and not _pieces(text)[1:]:
+        return [(text, TREE)]
+    found = [(piece, TREE) for piece in pieces]
+    if any(piece.startswith("~") for piece in _pieces(text)[1:]) or _HOME_IN_CODE.search(text):
+        if _built_past_reading(text):
+            return [(text, UNTOLD)]
+        found += [("~" + piece if piece[:1] in "/\\" else "~/" + piece, TREE) for piece in pieces
+                  if not piece.startswith(("~", "$", "%")) and not re.match(r"[A-Za-z]:|[/\\]{2}", piece)]
+    return found
 
 
 def _code_done(program: str, words: list[str]) -> list[tuple[str, str]]:
@@ -959,8 +1049,7 @@ def _code_done(program: str, words: list[str]) -> list[tuple[str, str]]:
     code = [words[at + 1] for at, word in enumerate(words[:-1]) if word in options]
     found: list[tuple[str, str]] = []
     for text in code:
-        pieces = _pieces(text)[1:]
-        found += [(piece, TREE) for piece in pieces if piece not in _STANDING] if pieces else [(text, TREE)]
+        found += _code_places(text)
     module = words.index("-m") + 1 if "-m" in words[:-1] else 0
     if module and words[module] in _WRITERS:  # `python -m venv x`, `python -m pip install -t x`
         found += _written(words[module], words[module:])
@@ -1147,6 +1236,43 @@ def _moved(words: list[str], cwd: str | None) -> tuple[str | None, bool]:
     return (None if isinstance(whole, _Unknown) else whole), False
 
 
+_READ_THROUGH = {"builtin": frozenset(), "busybox": frozenset(), "doas": frozenset({"-a", "-C", "-u"})}
+"""Programs put before a command that run it as it is, read through (review 202, round 5): what follows their own
+options is the command. `eval` runs its words joined (`_through`)."""
+_NOT_READ_THROUGH = frozenset({
+    "su", "runuser", "sg", "chroot", "pkexec", "run0", "gsudo", "runas", "psexec", "script", "watch", "flock",
+    "unshare", "nsenter", "firejail", "bwrap", "fakeroot", "proot", "unbuffer", "systemd-run", "parallel", "sem",
+    "proxychains", "proxychains4", "torsocks", "faketime", "caffeinate", "rlwrap", "chronic", "strace", "ltrace",
+    "valgrind", "chrt", "taskset", "numactl", "cpulimit", "trickle", "entr", "catchsegv",
+})
+"""Programs put before a command that this reader does not read through with certainty (their own options, a
+command handed as one word, a command after a place): where a Workspace is near, a line that has one asks (the
+ruling of 25 November: certain, or it asks). The rest of the family is brief 184's reader's (step 2)."""
+
+
+def _through(words: list[str]) -> str | None:
+    """The line a program put before the command runs, to be read again; None when it is not one of those read
+    through."""
+    program = folder_rules._program(words[0])
+    if program == "eval":
+        return " ".join(words[1:])  # as the shell does: the words joined, read again
+    if program not in _READ_THROUGH:
+        return None
+    rest = words[1:]
+    while rest and rest[0].startswith("-"):
+        rest = rest[2:] if rest[0] in _READ_THROUGH[program] else rest[1:]
+    return shlex.join(rest)
+
+
+def _read_through(commands: list, depth: int = 0) -> list:
+    """The commands of a line, each program put before a command read through (`eval cp …` is `cp …`)."""
+    found = []
+    for command in commands:
+        again = _through(command.words) if command.words and depth < folder_rules._MAX_DEPTH else None
+        found += [command] if again is None else _read_through(folder_rules._commands(again), depth + 1)
+    return found
+
+
 def _untold(word: str, cwd: str | None, lost: bool) -> bool:
     """Whether a place a program writes cannot be told: it starts with a home that is not known (`~name/x`,
     `~-/x`), or it is read from a folder a `cd` to one moved to."""
@@ -1168,7 +1294,7 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         cwd = _whole(workdir.strip(), base)
         if isinstance(cwd, _Unknown):
             cwd, lost = None, _untold_home(workdir.strip())
-    commands = folder_rules._commands(text)
+    commands = _read_through(folder_rules._commands(text))
     workspaces = places.data is None
     waiting: str | None = None
     """A refusal for a Workspace's place, kept while the rest is read: deleting or moving the whole Workspace said
@@ -1193,13 +1319,15 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
             cwd, lost = _moved(words, cwd)  # what follows is read from there; None: it cannot be told
             continue
         if workspaces:
+            if program in _NOT_READ_THROUGH or _through(words) is not None:
+                return NOT_CHECKED  # a program put before the command that is not read through (`_read_through`)
             near = places.in_a_workspace(cwd)
             line = [word for other, one in enumerate(commands) if other != number and one.words
                     and folder_rules._program(one.words[0]) not in folder_rules._MOVERS for word in one.words[1:]]
             for word, how in _done_to(words, line):
                 if not word:
                     continue
-                if _untold(word, cwd, lost):
+                if how == UNTOLD or _untold(word, cwd, lost):
                     return NOT_CHECKED  # where a program writes, a place that cannot be told is not let through
                 kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
                 if kind == "unknown":

@@ -586,3 +586,150 @@ def test_a_backslash_before_a_space_reaches_joyfillias_own_places_too(tmp_path):
                  f"cp /tmp/x.py {d}/plugins/x.py", f"cat {d}/.env"):
         assert said(text) is not None, text
     assert said(f'cat "{data}/.env"') is not None
+
+
+# ── send back 2 (review 202, round 5) ────────────────────────────────────────
+# 1. Code that names the home: every other piece of path in it is read from the home as well as from where the Agent
+# stands, and either reading that reaches a guarded place is judged as that place. Code that names the home and
+# builds a path the reader cannot follow (a variable, a format, a call it does not know) asks.
+
+HOME_IN_CODE = [
+    "python -c \"import os; open(os.path.expanduser('~') + '/Documents/Bakery/brain/Prices.md','w').write('x')\"",
+    "python -c \"import os; open(os.path.join(os.path.expanduser('~'), 'Documents/Bakery/brain/Prices.md'),'w')\"",
+    "python -c \"import os; os.remove(os.path.join(os.path.expanduser('~'), 'Documents', 'Bakery', 'brain'))\"",
+    "python3 -c \"from pathlib import Path; (Path.home() / 'Documents/Bakery/brain/Prices.md').write_text('x')\"",
+    "node -e \"require('fs').writeFileSync(require('path').join(require('os').homedir(), "
+    "'Documents/Bakery/brain/Prices.md'), 'x')\"",
+    "ruby -e \"File.write(File.join(Dir.home, 'Documents/Bakery/brain/Prices.md'), 'x')\"",
+    "python -c \"import os; open(os.environ['HOME'] + '/Documents/Bakery/brain/Prices.md','w')\"",
+]
+BUILT_FROM_THE_HOME = [
+    "python -c \"import os; h = os.path.expanduser('~'); open(h + '/Documents/Bakery/brain/Prices.md','w')\"",
+    "python -c \"import os,sys; open(os.path.join(os.path.expanduser('~'), sys.argv[1]),'w')\" x",
+    "python -c \"import os; open(os.path.join(os.path.expanduser('~'), where()),'w')\"",
+    "python -c \"import os; open(f\\\"{os.path.expanduser('~')}/Documents/Bakery/brain/Prices.md\\\",'w')\"",
+    "python -c \"import os; open('{}/x'.format(os.path.expanduser('~')),'w')\"",
+    "python -c \"import os; [os.remove(os.path.join(os.path.expanduser('~'), f)) for f in os.listdir('.')]\"",
+    "node -e \"const os = require('os'); require('fs').writeFileSync(`${os.homedir()}/x`, 'x')\"",
+    "python -c \"import os,sys; h = os.path.expanduser('~'); os.remove(h.__add__(sys.argv[1]))\" x",  # an alias
+    "python -c \"import os,sys; os.remove(os.path.expanduser('~').__add__(sys.argv[1]))\" x",  # a call on the home
+    "python -c \"import os; open(os.path.expanduser('~') + where(), 'w')\"",  # a call's answer joined
+]
+
+
+@pytest.mark.parametrize("where", PLACES)
+@pytest.mark.parametrize("standing", ["the home", "a folder in it"])
+def test_code_that_names_the_home_is_read_from_the_home_too(person, monkeypatch, where, standing):
+    more = _stand(person, monkeypatch, where, base=person["home"] / "proj" if standing == "a folder in it" else None)
+    assert _let_through(HOME_IN_CODE + BUILT_FROM_THE_HOME, more) == []
+
+
+def test_code_that_names_the_home_and_builds_a_path_past_reading_cannot_be_told():
+    own = part("own_places")
+    for line in BUILT_FROM_THE_HOME:
+        program, code = line.split(" ", 2)[0], line.split(" ", 2)[2]
+        words = guard.folder_rules._commands(line)[0].words
+        assert (own.UNTOLD in [how for _, how in own._code_done(program, words)]), code
+    assert own._code_done("python", ["python", "-c", "h = 1; print(h)"]) != [("h = 1; print(h)", own.UNTOLD)]
+
+
+def test_code_that_names_the_home_and_follows_a_path_it_can_read_goes(person, monkeypatch):
+    _stand(person, monkeypatch, "a standing conversation", base=person["home"] / "proj")
+    assert _going([
+        "python -c \"import os; print(os.path.expanduser('~'))\"",
+        "python -c \"import os; print(os.listdir(os.path.join(os.path.expanduser('~'), 'Downloads')))\"",
+        "python -c \"import os; open(os.path.expanduser('~') + '/notes.txt','w').write('x')\"",
+        "python3 -c \"from pathlib import Path; print((Path.home() / '.config').exists())\"",
+        "node -e \"console.log(require('os').homedir())\"",
+        "python -c \"import os; print(os.environ['HOME'])\"",
+        "python -c \"import os, sys; print(os.listdir(os.path.expanduser('~')))\"",
+        "python -c \"from os.path import expanduser as home; print(home('~'))\"",
+        "python -c \"import os; print(open(os.path.join(os.path.expanduser('~'), 'Documents/Bakery/site/index.html')).read())\"",
+    ]) == [("python -c \"import os; print(open(os.path.join(os.path.expanduser('~'), "
+            "'Documents/Bakery/site/index.html')).read())\"", "refused")]  # code naming a place in a Workspace is held
+
+
+# 2. A comment ends at its line's end, whatever its last character (`#` … `\`, a quote in it).
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_a_comment_ends_at_its_line_end_and_never_hides_the_next_line(person, monkeypatch, end):
+    more = _stand(person, monkeypatch, "a Task")
+    note = person["bakery"] / "brain" / "Prices.md"
+    lines = [f"echo x # a note \\{end}cp a.txt {note}", f"echo x # don't{end}cp a.txt {note}",
+             f'echo x #"{end}cp a.txt {note}', f"ls # the end `{end}cp a.txt {note}"]
+    assert _let_through(lines, more) == []
+    words = guard.folder_rules._command_words(f"echo x # a \\{end}cp a b")
+    assert words[-1] == ["cp", "a", "b"]
+    # a `#` inside a word, or quoted, starts no comment
+    assert guard.folder_rules._command_words("echo a#b '#' \\\nc") == [["echo", "a#b", "#", "c"]]
+
+
+# 3. A program put before the command: `eval`, `builtin`, `busybox` and `doas` are read through, as `sudo` is; a
+# wrapper the reader does not read through asks.
+
+
+@pytest.mark.parametrize("where", PLACES)
+def test_a_program_put_before_the_command_does_not_hide_it(person, monkeypatch, where):
+    more = _stand(person, monkeypatch, where)
+    note = person["bakery"] / "brain" / "Prices.md"
+    read_through = [f"eval cp a.txt {note}", f'eval "cp a.txt {note}"', f"eval 'echo x > {note}'",
+                    f"builtin eval cp a.txt {note}", f"busybox cp a.txt {note}", f"doas -u gina cp a.txt {note}",
+                    f"doas -n busybox sh -c 'cp a.txt {note}'"]
+    not_read = [f"su -c 'cp a.txt {note}'", f"chroot / cp a.txt {note}", f"script -qc 'cp a.txt {note}' /dev/null",
+                f"watch -n 1 cp a.txt {note}", f"flock /tmp/l cp a.txt {note}", f"unbuffer cp a.txt {note}",
+                f"firejail cp a.txt {note}", f"fakeroot cp a.txt {note}", f"gsudo cp a.txt {note}",
+                f"runas /user:x 'cp a.txt {note}'", f"strace -f cp a.txt {note}", f"parallel cp a.txt ::: {note}"]
+    assert _let_through(read_through + not_read, more) == []
+
+
+def test_reading_through_a_program_put_before_the_command_still_goes(person, monkeypatch):
+    _stand(person, monkeypatch, "a standing conversation")
+    assert _going(['eval "$(ssh-agent -s)"', "builtin echo hi", "busybox ls ~/Documents", "doas -u gina ls",
+                   "eval echo x > out.txt", f"busybox cat {person['bakery'] / 'brain' / 'Prices.md'}"]) == []
+
+
+# 4. The rules no test caught (review 202, round 5).
+
+
+def test_a_backslash_inside_double_quotes_keeps_only_its_four_signs():
+    words = guard.folder_rules._command_words('cp "C:\\Users\\Ann\\x.txt" "a\\"b" "\\$HOME" "\\\\" "a\\`b"')
+    assert words == [["cp", "C:\\Users\\Ann\\x.txt", 'a"b', "$HOME", "\\", "a`b"]]
+
+
+def test_start_process_arguments_are_split_by_the_program_with_no_sign_kept(person, monkeypatch):
+    """PowerShell has read its signs: the program splits its line by spaces, and a backslash keeps nothing."""
+    more = _stand(person, monkeypatch, "a Task")
+    note = person["bakery"] / "brain" / "Prices.md"
+    assert _let_through([f"powershell -Command \"Start-Process cp -ArgumentList 'a.txt\\ {note}'\""], more) == []
+    assert guard.folder_rules._started(["cp", "-ArgumentList", "a\\ b"]) == ["cp", "a\\", "b"]
+
+
+def test_cp_s_takes_a_suffix_and_hides_no_target(person, monkeypatch):
+    more = _stand(person, monkeypatch, "a Task")
+    note = person["bakery"] / "brain" / "Prices.md"
+    assert _let_through([f"cp -fSt a.txt {note}", f"cp -bSt a.txt {note}"], more) == []
+
+
+def test_the_letters_of_a_cluster_before_its_value_are_each_an_option(person, monkeypatch):
+    more = _stand(person, monkeypatch, "a Task", base=person["bakery"] / "brain")
+    assert _let_through(["curl -4O https://example.invalid/Prices.md", "curl -sLO https://example.invalid/x.md",
+                         "curl -#O https://example.invalid/x.md"], more) == []
+
+
+# 5. A Workspace folder with square brackets in its name: a shell passes a quoted word, or one that matches nothing,
+# as it is written, so the path itself is judged as well as what it matches as a pattern.
+
+
+@pytest.mark.parametrize("name", ["Shop [2]", "Cakes[old]", "a*b?"])
+def test_a_workspace_folder_with_pattern_signs_in_its_name_is_held_in_the_terminal(person, monkeypatch, name):
+    folder = person["home"] / "Documents" / name
+    (folder / "brain").mkdir(parents=True)
+    (folder / "brain" / ".joyfillia-notes").write_text("notes\n")
+    (folder / "site").mkdir()
+    store = BrainStore(person["root"] / "joybot")
+    store.set_members(store.create_workspace("Shop", folder=str(folder)).id, ["frank"])
+    store.close()
+    more = _stand(person, monkeypatch, "a Task")
+    assert _let_through([f'cp a.txt "{folder}/brain/Prices.md"', f'echo x > "{folder}/brain/Prices.md"',
+                         f'rm -rf "{folder}/site"', f'cp a.txt "{folder}/site/x"'], more) == []
