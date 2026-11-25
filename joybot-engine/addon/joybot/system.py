@@ -15,6 +15,8 @@ The names below are fixed (stage 8's plan): the phases that follow build on them
     hidden_window_kwargs()          run/Popen arguments: no console window flashes up
     try_lock(fd), unlock(fd)        a lock on an open file, across every process; False when it is held
     short_path(path)                a folder's short 8.3 form (Windows); None elsewhere or when it cannot be told
+    open_read_only(path)            a file opened for reading only, never through a link, shared with every other program
+                                    (on Windows read, write and delete by others stay allowed); the descriptor, or OSError
     final_path_of_file(handle)      where an open file really is, read from the handle; None when it cannot be told
     final_path_of_folder(folder)    where a folder really is, junction followed; None when it cannot be told
 
@@ -230,6 +232,45 @@ def _remove_by_paths(root: Path) -> None:
         if not entered:
             stack.pop()
             os.rmdir(folder)
+
+
+# ── a file opened for reading, leaving it free to its owner ─────────────────
+
+
+def open_read_only(path: str) -> int:
+    """A descriptor for `path` opened for reading only, which never follows a link at its last name and never waits
+    for a writer (a pipe is not waited on). On Windows the file is opened shared for reading, writing and deleting by
+    every other program, so that the program that owns it can still save it, or replace it, while it is read; a link
+    is opened as the link, never its target. Elsewhere the last time it was read is not changed (where the system
+    lets the caller do that). Raises `OSError` as `os.open` does."""
+    if is_windows():
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = kernel.CreateFileW
+        create.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        create.restype = wintypes.HANDLE
+        generic_read, share_all, open_existing = 0x80000000, 0x1 | 0x2 | 0x4, 3
+        normal, open_reparse_point = 0x80, 0x00200000
+        handle = create(str(path), generic_read, share_all, None, open_existing, normal | open_reparse_point, None)
+        if handle is None or handle == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            return msvcrt.open_osfhandle(handle, os.O_RDONLY)
+        except OSError:
+            kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+            kernel.CloseHandle(handle)
+            raise
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        return os.open(path, flags | getattr(os, "O_NOATIME", 0))
+    except PermissionError:
+        return os.open(path, flags)  # not the file's owner: the system refuses the flag
 
 
 # ── where a path really is ──────────────────────────────────────────────────

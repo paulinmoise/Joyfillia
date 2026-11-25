@@ -1,6 +1,7 @@
 import {
   type ComposerInsertMode,
   type ComposerTarget,
+  filterComposerHandOff,
   requestComposerFocus,
   requestComposerGetDraft,
   requestComposerInsertAcked,
@@ -140,5 +141,8 @@ export const composerHost = {
     if (target !== null) {
       requestComposerFocus(target)
     }
-  }
+  },
+
+  /** JOYBOT: the plugin fence lets Joyfillia reach `focus.ts`'s hand-off filter only through here (review 206). */
+  filterHandOff: filterComposerHandOff
 }

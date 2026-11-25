@@ -172,12 +172,36 @@ const resolveActive = (): ComposerTarget => {
 
 const resolve = (target: ComposerTarget | 'active') => (target === 'active' ? resolveActive() : target)
 
+/** JOYBOT: one filter on what `dispatch` hands to a composer, set by Joyfillia's plugin (brief 195, review 206): it
+ *  frames the words a preview comment takes from a page, someone else's, before any composer sees them. A listener on
+ *  `window` cannot, as they run in the order they were added. It returns the detail to hand on, or null to drop it;
+ *  with none set, `dispatch` is as it was. */
+export type ComposerHandOffFilter = (name: string, detail: unknown) => unknown
+
+let handOffFilter: ComposerHandOffFilter | null = null
+
+export const filterComposerHandOff = (filter: ComposerHandOffFilter) => {
+  handOffFilter = filter
+
+  return () => {
+    if (handOffFilter === filter) {
+      handOffFilter = null
+    }
+  }
+}
+
 const dispatch = <T>(name: string, detail: T) => {
   if (typeof window === 'undefined') {
     return
   }
 
-  window.setTimeout(() => window.dispatchEvent(new CustomEvent<T>(name, { detail })), 0)
+  window.setTimeout(() => {
+    const passed = handOffFilter ? handOffFilter(name, detail) : detail
+
+    if (passed) {
+      window.dispatchEvent(new CustomEvent(name, { detail: passed }))
+    }
+  }, 0)
 }
 
 /** Submit is the one bus mutation that must preserve the chat visible at click

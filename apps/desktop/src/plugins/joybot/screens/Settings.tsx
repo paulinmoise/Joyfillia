@@ -7,6 +7,7 @@ import { useSpend } from '../books/useBooks'
 import { refusal } from '../brain/api'
 import { goTo, sendTestEmail, setFinishSound, tellEveryAgent, useAgents, useFinishSound } from '../hermes'
 import { t } from '../i18n'
+import { apps } from '../i18n/en/apps'
 import { vault } from '../i18n/en/vault'
 import { emailApi } from '../settings/email'
 import { Help } from '../settings/Help'
@@ -27,6 +28,7 @@ const text = t.settings
 const ENGINE_KEYS = '/settings?tab=providers&pview=keys'
 const AI_ACCOUNTS = '/ai-accounts'
 const VAULT = '/vault'
+const APPS = '/connected-apps'
 
 const FIELD =
   'glass-field h-10 min-w-0 rounded-field px-3.5 text-body-lg font-semibold outline-none placeholder:font-normal placeholder:text-placeholder focus-visible:border-ink'
@@ -65,6 +67,13 @@ export function Settings() {
             <p className="text-body text-ink-soft">{vault.settings.note}</p>
             <Button className="self-start" onClick={() => goTo(VAULT)} variant="outline">
               {vault.settings.open}
+            </Button>
+          </Card>
+          {/* Stage 5, phase 10b (brief 204): Connected apps, beside the Vault. */}
+          <Card title={apps.settings.title}>
+            <p className="text-body text-ink-soft">{apps.settings.note}</p>
+            <Button className="self-start" onClick={() => goTo(APPS)} variant="outline">
+              {apps.settings.open}
             </Button>
           </Card>
           <Card title={text.hermes.title}>

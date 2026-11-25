@@ -7,6 +7,7 @@ import { goTo } from '../hermes'
 import { todayLine } from '../home'
 import { t } from '../i18n'
 import { account } from '../i18n/en/account'
+import { apps } from '../i18n/en/apps'
 import { library } from '../i18n/en/library'
 import { plugins } from '../i18n/en/plugins'
 import { roadmap } from '../i18n/en/roadmap'
@@ -130,6 +131,10 @@ function useTitle(
     // Stage 5, phase 9 (brief 159): the Vault, JF-20.
     case '/vault':
       return { icon: tile(<IconLock size={17} />), name: vault.title, note: vault.subtitle }
+
+    // Stage 5, phase 10b (brief 204): Connected apps, JF-18.
+    case '/connected-apps':
+      return { icon: tile(<IconGrid size={17} />), name: apps.title, note: apps.subtitle }
   }
 
   // Anything else in the place of the work is a conversation.

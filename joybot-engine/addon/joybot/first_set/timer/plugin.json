@@ -2,7 +2,7 @@
   "id": "timer",
   "name": "Timer",
   "description": "A countdown with ready lengths and your own, and a stopwatch.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "simple",
   "actions": [
     {
