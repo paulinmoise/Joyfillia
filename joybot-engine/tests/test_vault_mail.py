@@ -203,6 +203,26 @@ def test_the_stores_row_judges_nothing(vault, store):
     assert refused_for_mail(vault, "Work mail", IMAP) == vault_part.MAIL_REFUSED  # that file holds no mark
 
 
+@pytest.mark.parametrize(("page", "typed"), [("https://example.com/sign-in", True), ("https://EXAMPLE.com/", True),
+                                             ("https://www.example.com/", False), ("https://imap.example.com/", False),
+                                             ("https://example.com.evil.example/", False),
+                                             ("https://example.com:8443/", False), ("http://example.com/", False)],
+                         ids=["the site", "upper case", "a name under it", "a marked mail host", "a longer name",
+                              "another port", "plain http"])
+def test_the_page_field_types_a_login_into_its_own_site_only(vault, store, page, typed):
+    """The page field's rule (`on_site`), here where Windows is stood in: the site itself, never a name under it,
+    not even a host marked for Mail."""
+    shop = store.create_workspace("Shop").id
+    vault.choose(shop, ["Work mail"])
+    if typed:
+        login = vault.for_page_field("Work mail", shop, page)
+        assert (login.site, login.username) == (SITE, OWNER)
+        return
+    with pytest.raises(vault_part.VaultRefused) as refused:
+        vault.for_page_field("Work mail", shop, page)
+    assert places_holding(PASSWORD, {"words": str(refused.value)}) == []
+
+
 def test_the_mark_and_the_value_are_read_in_one_read(vault, monkeypatch):
     reads = []
     real = vault_part.Vault._read
@@ -306,6 +326,16 @@ def test_a_change_of_the_password_keeps_the_mark_and_cannot_set_one(vault, store
     assert "mail" not in in_file(store, "Unmarked")
 
 
+@pytest.mark.parametrize(("site", "username"), [("other.example", OWNER), (SITE, "someone@example.com"),
+                                               ("other.example", "someone@example.com")],
+                         ids=["another site", "another sign-in name", "both"])
+def test_a_change_of_site_or_sign_in_name_takes_the_mark_off(vault, store, site, username):
+    """Review 216, round 2: the mark was the Owner's for that site and that sign-in; another one is marked again."""
+    vault.change("Work mail", PASSWORD, host=site, username=username)
+    assert "mail" not in in_file(store, "Work mail")
+    assert refused_for_mail(vault, "Work mail", IMAP) == vault_part.MAIL_REFUSED
+
+
 def test_an_agents_tool_cannot_reach_the_file_that_holds_the_mark(vault, store):
     """No tool names `mark_for_mail` (below), and a tool that writes the protected file itself is refused by the
     guard's Vault rule, however the path is spelled."""
@@ -397,7 +427,9 @@ def test_a_hand_over_that_cannot_be_counted_hands_nothing_over(vault, store):
 
 def test_a_locked_store_is_answered_within_the_vaults_limit_by_its_clock(vault, store, monkeypatch):
     """Another writer holds the store. The hand-over asks again until `MOST_SECONDS` by the Vault's clock (held
-    here: each reading moves it one second) and then refuses, without waiting inside SQLite."""
+    here: each reading moves it one second) and then refuses, without waiting inside SQLite. The Vault reads through
+    a store whose own wait is 1 ms and whose pause between tries is none, so a hand-over that waited the store's way
+    instead of the Vault's fails here at once rather than after the store's 40 seconds."""
     ticks, slept = [1000.0], []
 
     def clock() -> float:
@@ -406,18 +438,24 @@ def test_a_locked_store_is_answered_within_the_vaults_limit_by_its_clock(vault, 
 
     monkeypatch.setattr(vault_part, "_clock", clock)
     monkeypatch.setattr(vault_part, "_sleep", slept.append)
+    monkeypatch.setattr(store_part, "_WRITE_WAIT_S", 0.0)
+    quick = store_part.BrainStore(Path(store.folder), busy_ms=1)
+    held = vault_part.Vault(quick, now=lambda: WHEN)
     other = sqlite3.connect(Path(store.folder) / store_part.STORE_FILE, timeout=0, isolation_level=None)
     other.execute("BEGIN IMMEDIATE")
     try:
-        assert refused_for_mail(vault, "Work mail", IMAP) == vault_part.MAIL_REFUSED
+        assert refused_for_mail(held, "Work mail", IMAP) == vault_part.MAIL_REFUSED
+        assert slept and len(slept) <= vault_part.MOST_SECONDS + 1  # waited by the Vault's clock, not SQLite's
+        assert ticks[0] - 1000.0 <= vault_part.MOST_SECONDS + 3
     finally:
         other.execute("ROLLBACK")
         other.close()
-    assert slept and len(slept) <= vault_part.MOST_SECONDS + 1
-    assert ticks[0] - 1000.0 <= vault_part.MOST_SECONDS + 3
-    assert handed(store) == []
-    assert vault.for_mail("Work mail", IMAP).username == OWNER  # the store free again: it goes, and is counted
-    assert store.read("PRAGMA busy_timeout") == [(5000,)]  # the store's own wait is put back
+    try:
+        assert handed(store) == []
+        assert held.for_mail("Work mail", IMAP).username == OWNER  # the store free again: it goes, and is counted
+        assert quick.read("PRAGMA busy_timeout") == [(1,)]  # the store's own wait is put back
+    finally:
+        quick.close()
 
 
 # ── the match call still finds the value afterwards ──────────────────────────────────────────

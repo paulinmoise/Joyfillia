@@ -1055,13 +1055,15 @@ class Vault:
             db.execute("UPDATE vault_entries SET host = ?, changed_at = ? WHERE id = ?", (kept_host, now, entry_id))
             if kind == "login" and not same_login:
                 db.execute("DELETE FROM vault_yes WHERE entry_id = ?", (entry_id,))
-            if kind == "login":  # the Owner's mark for Mail is his press's alone: carried over as it is
+            if kind == "login" and kept_host == old_host:
+                # The Owner's mark for Mail was his press for this site and this sign-in name: carried over as it is
+                # while both stay; with either changed it is taken off, and the Owner marks again.
                 try:
-                    marked = self._read(kept_name, file).get("mail")
+                    old = self._read(kept_name, file)
                 except VaultRefused:
-                    marked = None
-                if marked is not None:
-                    payload["mail"] = marked
+                    old = {}
+                if "mail" in old and old.get("username") == payload["username"]:
+                    payload["mail"] = old["mail"]
             self._write(file, payload)
 
         self._store.write(work)
