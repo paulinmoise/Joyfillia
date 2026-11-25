@@ -23,16 +23,19 @@ Joyfillia's own, by kind:
   in every H the keys and sign-ins, at any depth (send back 2: copies sit in `state-snapshots/` and `backups/`): the
   engine's own list (`hermes_cli.profiles.PROFILE_CREDENTIAL_PATHS`: `auth/`, `home/` with its `.git-credentials`
   and `.ssh/`, `honcho.json`, `mem0.json`, …), below H; and any part named
-  `.env`, `*.env`, `.env.<any>`, `auth.json`, `auth.lock`, `mcp-tokens`, a known key folder of a home (`.ssh`, …), or
-  that says `token`, `oauth` or `credential`; and a home's copies (`state-snapshots/`, `backups/`, any folder of H
-  whose name says `snapshot` or `backup`) whole. Not in the Agents' places named above: their own work is theirs.
+  `.env`, `*.env`, `.env.<any>`, `auth.json`, `auth.lock`, `mcp-tokens`, a known key folder of a home (`.ssh`, …),
+  ending `.pem .key .p12 .pfx`, an `id_rsa`-style key, or that says `token`, `oauth`, `credential`, `secret`,
+  `password` or `cookie` (inside `skills/` only a data file whose name ends in one: brief 211); a home's
+  `config.yaml` and `state.db`, and the board's `kanban.db`, with their side files (brief 211); and a home's copies
+  (`state-snapshots/`, `backups/`, any folder of H whose name says `snapshot` or `backup`) whole. Not in the Agents'
+  places named above: their own work is theirs.
 - `RUN`: `D/tools/` and Joyfillia's Low shell (`low.shell_folder()`): programs the engine and the Low launcher run.
 - `ABOVE`: D, `D/profiles`, every H, and every folder that holds D, up to the drive. Deleting, moving or
   re-permissioning one of these takes the places with it.
-- `OTHER`: anything in another Agent's home (above).
-- `OWN`: everything else in D: `config.yaml` (settings: the add-on, approvals, light mode, the hooks' time limit),
-  `plugins/`, `hooks/`, `scripts/`, `cron/` (the Loops' jobs), `skills/`, `memories/`, `sessions/`, `kanban.db`,
-  `state.db`, `shell-hooks-allowlist.json`, the board's other files, and whatever the engine adds next.
+- `OTHER`: anything in another Agent's home (above), and a home a tool opens for an Agent its field names
+  (`AGENT_FIELDS`: the engine's `session_search` with `profile`, brief 211).
+- `OWN`: everything else in D: `plugins/`, `hooks/`, `scripts/`, `cron/` (the Loops' jobs), `skills/`,
+  `memories/`, `sessions/`, `shell-hooks-allowlist.json`, the board's other files, and whatever the engine adds next.
 
 What each kind allows:
 
@@ -46,7 +49,9 @@ What each kind allows:
   unpacking into it, a plain `find` and every reader go (send back 2: `cp a.txt ~/`, `tar -C ~`, `find .`): what they
   write lands below it, where each place is judged by its own kind, and Low stands for what an archive brings. A
   `search_files` over D, a home (its own too) or a folder that holds them reads every file's text below, keys
-  included: it is refused, with words that say to name a folder inside. The engine's search leaves out hidden
+  included: it is refused, with words that say to name a folder inside. A search inside D is walked against the
+  clock and refused when a key or another Agent's file is below (`KEY_BELOW`), or past the clock
+  (`SEARCH_TOO_LARGE`), brief 211. The engine's search leaves out hidden
   folders, but when it finds nothing it counts the hidden files that match, which tells a key letter by letter.
 
 The engine's own command line is refused unless the command is one that is known only to read, or the board's.
@@ -101,6 +106,12 @@ SETTINGS = "config.yaml"
 HOME_KEYS_AT_TOP = (SETTINGS, "state.db")
 """What a home keeps at its top that carries a key, the engine reading it itself (brief 211): its settings may carry
 a key (`model.api_key`), its conversations whatever was pasted into one (and `state.db-wal`, its side files)."""
+BOARD_STORE = "kanban.db"
+"""The board's store, at D's top and in each board's folder, with its side files: every Task, comment and run of
+every Agent (brief 211, send back 1). The board's own tools are the road to it; they say who may see what."""
+DATA_ENDINGS = frozenset({"", "json", "yaml", "yml", "txt", "toml", "ini", "cfg", "conf", "db", "sqlite"})
+"""Inside `skills/` a file named for a sign-in is a key only when it is data (`token.json`, `cookies.txt`), not a
+page or a script about one (`oauth-setup.md`, `git-credential-token.py`: the engine's own skills)."""
 COPIES = ("snapshot", "backup")
 """A home's folder whose name says one of these holds copies of the home, keys included (`state-snapshots/`,
 `backups/`): the whole of it is a key."""
@@ -123,6 +134,13 @@ WALKERS = frozenset({"search_files"})
 SKILL_READERS = frozenset({"skill_view"})
 """Tools that read a file named below one of the Agent's skills (`file_path`, relative to the skill's folder)."""
 SKILLS = "skills"
+AGENT_FIELDS = frozenset({"profile"})
+"""A field, of any tool, that names an Agent whose home the tool opens for it (the engine's `session_search` opens
+that Agent's conversations). Also judged so: a session named `<Agent>/<id>` (`session_id`, the engine's
+`@session:` link) and a chat to deliver to, `bot-chat:<Agent>`, in a field that says deliver (the engine's
+`cronjob_manage`). A board's fields (`assignee`) are the board's: its tools say who may see what."""
+_BOT_CHAT = re.compile(r"(?:^|,)\s*bot-chat\s*:\s*([^,]*)", re.IGNORECASE)
+_SESSION_LINK = re.compile(r"^\s*@session:", re.IGNORECASE)
 FILE_WRITERS = frozenset(folder_rules.WRITERS)
 COMMAND_TOOLS = frozenset({"terminal", "process_manage"})
 COMMAND_READERS = folder_rules._SETTINGS_READERS
@@ -168,6 +186,11 @@ KEY_BELOW = (
     "did not run. Nothing was done. Search a folder that holds none, or read the files you need by name."
 )
 """Brief 211: a search inside a home, or one that leads into it, judged as a read of every file it could give."""
+SEARCH_TOO_LARGE = (
+    "JoyBot: this folder is too large to check for keys in time, so the search did not run. Nothing was done. "
+    "Search a smaller folder inside it."
+)
+"""Send back 1 of brief 211: a search whose walk runs past `WALK_S`. Waiting does not help; a smaller folder does."""
 NOT_CHECKED = (
     "JoyBot could not check whether this call touches Joyfillia's own files, so it did not run. Nothing was changed. "
     "Tell the Owner what you wanted to do."
@@ -202,8 +225,26 @@ def _sign_in(name: str) -> bool:
             or bool(_SSH_KEY.match(name)) or any(word in name for word in SIGN_IN_WORDS))
 
 
+def _store(name: str, store: str) -> bool:
+    """`name` is the SQLite store `store` or one of its side files (`-wal`, `-shm`, `-journal`)."""
+    return name == store or name.startswith(store + "-")
+
+
 def _top_key(name: str) -> bool:
-    return any(name == top or name.startswith(top + "-") for top in HOME_KEYS_AT_TOP)
+    return any(_store(name, top) for top in HOME_KEYS_AT_TOP)
+
+
+def _skill_key(name: str, *, last: bool) -> bool:
+    """Inside `skills/` (send back 1 of brief 211): a key file by its exact name or ending, a known key folder, or a
+    data file whose name ends in a sign-in word (`token.json`, `client_secret.json`, `cookies.txt`); a sign-in word
+    inside another name (`oauth-setup.md`, `security/1password/`) is not, as the engine's own skills have them."""
+    if (name in KEY_FILES or name in HOME_KEYS or name.startswith(".env.") or name.endswith(KEY_ENDINGS)
+            or _SSH_KEY.match(name)):
+        return True
+    stem, dot, ending = name.rpartition(".")
+    stem, ending = (stem, ending) if dot else (name, "")
+    words = [word for word in re.split(r"[-_. ]+", stem) if word]
+    return last and ending in DATA_ENDINGS and bool(words) and words[-1].rstrip("s") in SIGN_IN_WORDS
 
 
 try:
@@ -233,13 +274,17 @@ def _agents(parts: list[str]) -> bool:
 
 
 def _in_home(parts: list[str]) -> str | None:
-    if _sign_in(parts[0]) or _top_key(parts[0]) or _private(parts):
+    if _sign_in(parts[0]) or _top_key(parts[0]) or any(_store(part, BOARD_STORE) for part in parts) or _private(parts):
         return SECRET
     if _agents(parts):
         return None
-    if any(word in parts[0] for word in COPIES) or any(_sign_in(part) for part in parts[1:]):
-        return SECRET  # copies of the home, keys with them; a key file at any depth (send back 2)
-    return OWN
+    if any(word in parts[0] for word in COPIES):
+        return SECRET  # copies of the home, keys with them (send back 2)
+    if parts[0] == SKILLS:
+        keyed = any(_skill_key(part, last=index == len(parts) - 1) for index, part in enumerate(parts[1:], 1))
+    else:
+        keyed = any(_sign_in(part) for part in parts[1:])
+    return SECRET if keyed else OWN  # a key file at any depth (send back 2)
 
 
 def _classify(parts: list[str], mine: tuple[str, ...] | None = None) -> str | None:
@@ -358,6 +403,14 @@ class Places:
                 break
         return found
 
+    def home_of(self, name: object) -> tuple[str, ...] | None:
+        """The home, as its parts below D, of the Agent a tool's field names (the engine's rule: `default` is D, any
+        other name `profiles/<name lowercased>`); None when it is no name."""
+        if not isinstance(name, str) or not name.strip():
+            return None
+        canon = name.strip()
+        return () if canon.casefold() == "default" else (PROFILES, _clean(canon.lower()))
+
     def below(self, real: str) -> list[str] | None:
         """The parts below D of a path already resolved (`os.path.realpath`), or None when it is not in D."""
         for top in self.tops:
@@ -419,6 +472,15 @@ def _unfiled(path: str) -> str:
         return f"//{address.netloc}{local}"  # a share
     drive = _FILE_DRIVE.match(local)
     return local[1:] if drive and local.startswith("/") else local
+
+
+def _unfiled_forms(path: str) -> list[str]:
+    """A `file:` address as the path it names (`_unfiled`) and as the engine's picture reader takes it: what follows
+    `file://`, a relative path included (`file://../x`). Any other word: itself."""
+    if path[:5].casefold() != "file:":
+        return [path]
+    literal = path[7:] if path[:7].casefold() == "file://" else path[5:]
+    return list(dict.fromkeys((_unfiled(path), literal)))
 
 
 def _whole(word: str, cwd: str | None) -> str | None:
@@ -600,6 +662,8 @@ def _refusal(tool_name: object, args: object, *, places: Places, base: str | Non
         strings = _named_strings(tool_name, args)
     except vault_rules._TooMuch:
         return NOT_CHECKED
+    if any(places.home_of(name) is None or places.home_of(name) != places.mine for name in _agents_named(args)):
+        return refusal_text(OTHER)  # another Agent's home, opened by the tool for it (send back 1 of brief 211)
     if tool_name in FILE_WRITERS:
         paths = folder_rules.named_paths(tool_name, args)
         return _file_refusal(paths, base, resolve, places, allowed=())
@@ -613,8 +677,11 @@ def _refusal(tool_name: object, args: object, *, places: Places, base: str | Non
                 for whole in _turned(path, base, resolve):
                     if places.kind(whole) == ABOVE:
                         return WALK_REFUSED  # its own home too: a search reads its keys' text (send back 2)
-                    if _key_below(whole, places):
-                        return KEY_BELOW
+                    try:
+                        if _key_below(whole, places):
+                            return KEY_BELOW
+                    except _TooLate:
+                        return SEARCH_TOO_LARGE
         return None
     if tool_name in SKILL_READERS and isinstance(args, dict):
         found = _skill_file_refusal(args, places)
@@ -632,23 +699,46 @@ def _refusal(tool_name: object, args: object, *, places: Places, base: str | Non
                 if kind:
                     return NOT_CHECKED if kind == "unknown" else refusal_text(kind)
         elif len(text) <= vault_rules._LONGEST_PATH and "\n" not in text and vault_rules._path_like(text):
-            found = _file_refusal([text], base, resolve, places, allowed=(ABOVE,))
+            # Another tool reads a relative path from the engine's own folder (the picture reader does): from there too.
+            found = _file_refusal([text], base, resolve, places, allowed=(ABOVE,), here=os.getcwd())
             if found:
                 return found
     return None
 
 
-def _turned(path: str, base: str | None, resolve: Callable[[str], str] | None) -> list[str]:
+def _turned(path: str, base: str | None, resolve: Callable[[str], str] | None, here: str | None = None) -> list[str]:
+    """The whole paths `path` may be: from `base`, and from `here` too when given; a `file:` address both as an
+    address and as the engine reads it (what follows `file://`, send back 1 of brief 211)."""
     wholes = []
-    raw = _whole(path, base)
-    if raw is not None and not isinstance(raw, _Unknown):
-        wholes += _candidates(raw)
-    if resolve is not None:
-        try:
-            wholes.append(resolve(path))
-        except Exception:
-            pass
+    for one in _unfiled_forms(path):
+        for where in dict.fromkeys((base, here or base)):
+            raw = _whole(one, where)
+            if raw is not None and not isinstance(raw, _Unknown):
+                wholes += _candidates(raw)
+        if resolve is not None:
+            try:
+                wholes.append(resolve(one))
+            except Exception:
+                pass
     return wholes
+
+
+def _agents_named(args: object, depth: int = 0):
+    """Every Agent a call names by a field (`AGENT_FIELDS`, a session `<Agent>/<id>`, a `bot-chat:<Agent>` delivery),
+    in any field at any depth that the reader reads (`vault._DEEPEST`)."""
+    if depth > vault_rules._DEEPEST:
+        return
+    items = args.items() if isinstance(args, dict) else enumerate(args) if isinstance(args, list) else ()
+    for key, value in items:
+        field = str(key).casefold()
+        if field in AGENT_FIELDS and value is not None and not (isinstance(value, str) and not value.strip()):
+            yield value
+        elif field == "session_id" and isinstance(value, str) and "/" in value:
+            yield _SESSION_LINK.sub("", value).partition("/")[0]
+        elif field.endswith("deliver") and isinstance(value, str):
+            yield from (found.group(1) for found in _BOT_CHAT.finditer(value) if found.group(1).strip())
+        if isinstance(value, (dict, list)):
+            yield from _agents_named(value, depth + 1)
 
 
 def _key_below(top: str, places: Places) -> str | None:
@@ -705,13 +795,13 @@ def _skill_file_refusal(args: dict, places: Places) -> str | None:
 
 
 def _file_refusal(paths: list[str], base: str | None, resolve: Callable[[str], str] | None, places: Places,
-                  *, allowed: tuple[str, ...]) -> str | None:
+                  *, allowed: tuple[str, ...], here: str | None = None) -> str | None:
     for path in paths:
         if not isinstance(path, str) or not path.strip():
             continue
         if isinstance(_whole(path, base), _Unknown) and _telling(path):
             return NOT_CHECKED
-        for whole in _turned(path.strip(), base, resolve):
+        for whole in _turned(path.strip(), base, resolve, here):
             kind = places.kind(whole)
             if kind and kind not in allowed:
                 return refusal_text(kind)

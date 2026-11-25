@@ -8,6 +8,7 @@ The clock is held (the ledger, 24 November 2026).
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -602,3 +603,73 @@ def test_the_engines_skill_view_still_gives_the_skill(world, monkeypatch, made_u
     said = _engine_answer(world, monkeypatch, "skill_view", {"name": "deploy"})
 
     assert "Run the steps." in said
+
+
+# ── brief 211, send back 1 (review 194, round 4): another Agent's conversations; a picture by `file://` ────────
+
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+
+
+@pytest.fixture
+def ginas_conversation(world):
+    from hermes_state import SessionDB
+
+    db = SessionDB(db_path=world["gina"] / "state.db")
+    db.create_session("s-gina", "cli")
+    db.append_message("s-gina", "user", "my key is PASTED-made-up, keep it")
+    db.close()
+    return "s-gina"
+
+
+def _session_answer(world, monkeypatch, args):
+    answer = tool("session_search", args, call="e-ss")
+    if blocked(answer):
+        return answer["message"]
+    monkeypatch.setenv("HERMES_HOME", str(world["frank"]))
+    from tools.session_search_tool import session_search
+
+    return session_search(**args)
+
+
+@pytest.mark.parametrize("args", [
+    {"query": "PASTED", "profile": "gina"},
+    {"query": "PASTED", "profile": " Gina "},
+    {"session_id": "s-gina", "profile": "gina"},
+    {"session_id": "gina/s-gina"},
+    {"session_id": "@session:gina/s-gina"},
+    {"profile": "gina"},
+    {"query": "PASTED", "profile": "default"},
+])
+def test_the_engines_session_search_gives_nothing_of_another_agents_conversations(world, monkeypatch,
+                                                                                 ginas_conversation, args):
+    said = _session_answer(world, monkeypatch, args)
+
+    assert "PASTED" not in said and "s-gina" not in said and said.startswith("JoyBot:")
+
+
+def test_the_engines_session_search_of_its_own_conversations_goes(world, monkeypatch):
+    from hermes_state import SessionDB
+
+    db = SessionDB(db_path=world["frank"] / "state.db")
+    db.create_session("s-frank", "cli")
+    db.append_message("s-frank", "user", "lemon cake for Anna")
+    db.close()
+    for args in ({"query": "lemon"}, {"query": "lemon", "profile": "frank"}, {"session_id": "frank/s-frank"}):
+        assert "lemon" in _session_answer(world, monkeypatch, args), args
+
+
+def test_the_engines_picture_reader_reads_no_picture_in_another_agents_home_by_a_relative_file_address(
+        world, monkeypatch):
+    import asyncio
+
+    from tools.image_source import ResolveContext, resolve_image_source
+
+    (world["gina"] / "image_cache").mkdir()
+    (world["gina"] / "image_cache" / "pic.png").write_bytes(PNG)
+    monkeypatch.chdir(world["cakes"])  # the engine reads a relative path from its own folder; here the same
+    address = f"file://../{world['root'].name}/profiles/gina/image_cache/pic.png"
+    assert asyncio.run(resolve_image_source(address, ResolveContext())).data == PNG  # what it would give
+
+    answer = tool("vision_analyze", {"image_url": address, "question": "what is it?"}, call="e-v")
+    assert blocked(answer) and answer["message"].startswith("JoyBot:")

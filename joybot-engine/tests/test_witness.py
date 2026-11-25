@@ -399,3 +399,17 @@ def test_a_link_put_in_place_of_the_data_folder_holds(world, tmp_path, copy):
     with pytest.raises(store_part.StoreNotTheOne, match="leads somewhere else"):
         store_part.BrainStore(store_folder(world))
     assert not (elsewhere / "joybot" / "brain.db").exists() or copy == "with the store"  # nothing made there
+
+
+def test_a_data_folder_moved_by_a_link_opens_whole_from_its_real_place(world, tmp_path):
+    """Known issues, the guard's store: what puts a held link right is the data folder's real place."""
+    reached(world)
+    elsewhere = tmp_path / "elsewhere"
+    world["root"].rename(elsewhere)
+    _link(world["root"], elsewhere)
+    with pytest.raises(store_part.StoreNotTheOne, match="leads somewhere else"):
+        store_part.BrainStore(store_folder(world))
+
+    store = store_part.BrainStore(elsewhere / "joybot")  # the witness is named by the real place: it vouches
+    store.close()
+    assert witness.read(elsewhere / "joybot").count >= 1
