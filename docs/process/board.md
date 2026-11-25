@@ -226,6 +226,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 211 | [No key in an Agent's own home: the last faults of review 194](briefs/211-no-key-in-an-agents-own-home.md) | Opus 5.5, high | cloud, on 183's branch | thr_9zwrsdhjam | reported at `room/211-no-key-in-an-agents-own-home` (VERSION 149), Linux only; review 194 reads the delta (round 4) | the reviewer's two reproductions refused, run by me on Windows; review 194 reads the delta; joined with 183 | | |
 | 212 | [A file named in an Agent's answer is not sent out past the guard](briefs/212-a-file-named-in-an-answer.md) | Opus 5.5, high | cloud, on 183's branch | thr_emb54i7x9x | reported at `room/212-a-file-named-in-an-answer` (VERSION 150), not seen on the real app; review 213 reads it | its approach approved; each road as a failing test; a security review by another model | | |
 | 213 | [Security review of 212, a file named in an Agent's answer](briefs/213-security-review-of-212.md) | Fable 5.2, high | cloud | thr_zwr3mwb236 | running | its verdict read against the diff | | |
+| 214 | [The Vault hands Mail its saved login (stage 5)](briefs/214-the-vault-hands-mail-its-login.md) | Opus 5.5, high | cloud | thr_vx3hjzk73x | running | its tests run by me on Windows; a security review by another model | | |
+| 215 | [A plugin with the Owner's own account (stage 6, phase 8b)](briefs/215-stage-6-a-plugin-with-the-owners-own-account.md) | Opus 5.5, high | cloud | (starting) | running: approach first | its approach approved; the box's test run by me; a security review by another model; the real sandbox | | |
 
 ## Scheduled jobs
 
