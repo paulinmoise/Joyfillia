@@ -14,9 +14,10 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query, Request
 
 from ..apps import App, Apps
+from ..apps_found import SwitchedOff, look
 
 _ADDED = {"kind", "name", "address", "agents"}
 _SAVED = {"name", "level", "ask_changes", "agents", "actions"}
@@ -106,5 +107,17 @@ def make_router(
             if found.get(entry) is None:
                 raise LookupError("There is no such app.")
             return {"calls": found.calls(entry, most=most)}
+
+    @router.post("/found-apps")
+    async def found(request: Request, payload: dict = Body(...)) -> dict:
+        """Look on this computer, on the Owner's press only (stage 5, phase 11b), for the apps already set up in two
+        coding tools. Built switched off: while it is, this refuses in `apps_found.py`'s words and opens no file.
+        Nothing is sent to it and nothing is written or kept. JSON only, so a page elsewhere cannot press it."""
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json" or payload:
+            raise HTTPException(status_code=422, detail="Press the button in Joyfillia to look.")
+        try:
+            return look()
+        except SwitchedOff as off:
+            raise HTTPException(status_code=403, detail=str(off)) from None
 
     return router
