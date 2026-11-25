@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import fnmatch
 import glob
+import itertools
 import os
 import re
 from collections.abc import Callable, Iterable
@@ -72,7 +73,7 @@ _ASKED = (ASK, INSIDE, SELF, OVER)
 """The kinds of a Member standing outside its Workspace: the Owner is asked."""
 REMOVERS = frozenset({
     "rm", "rmdir", "rd", "del", "erase", "remove-item", "ri", "mv", "move", "move-item", "mi", "ren", "rename",
-    "rename-item", "rni", "unlink", "shred", "srm", "wipe", "trash", "gio",
+    "rename-item", "rni", "unlink", "shred", "srm", "wipe", "trash", "gio", "trash-put", "trash-rm",
 })
 """Programs that delete, move or rename what they are pointed at."""
 
@@ -339,12 +340,29 @@ _PATTERN = re.compile(r"[*?\[]")
 
 
 class _Unknown(str):
-    """A word whose place cannot be told: a variable that is not set."""
+    """A word whose place cannot be told: a variable that is not set, or a home that is not this user's (`~name`,
+    `~-`)."""
+
+
+_HOME_SIGN = re.compile(r"\$\{HOME\}|\$HOME(?!\w)|(?i:%USERPROFILE%|\$env:USERPROFILE(?!\w))")
+"""The home folder's signs, filled from the home the engine knows (its user's), never from a variable that happens to
+be set or not (brief 209)."""
+
+
+def _untold_home(word: str) -> bool:
+    """A word that starts with a home that cannot be told: `~name`, `~-`, `~+`."""
+    return word.startswith("~") and not (word == "~" or word.startswith(("~/", "~\\")))
 
 
 def _filled(word: str) -> str:
+    """The one place where a word becomes a path (brief 209): the home signs put in place, then the variables of the
+    engine's environment. An `_Unknown` when it cannot be told."""
+    home = os.path.expanduser("~")
     if word == "~" or word.startswith(("~/", "~\\")):
-        word = os.path.expanduser("~") + word[1:]
+        word = home + word[1:]
+    elif _untold_home(word):
+        return _Unknown(word)
+    word = _HOME_SIGN.sub(lambda found: home, word)
 
     def fill(found: re.Match) -> str:
         name = next(group for group in found.groups() if group)
@@ -499,7 +517,8 @@ def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Call
         return _file_refusal(paths, base, resolve, places, allowed=())
     if tool_name in READING_TOOLS:
         paths = [value for key, value in (args.items() if isinstance(args, dict) else []) if key in ("path", "file", "file_path") and isinstance(value, str)]
-        found = _file_refusal(paths, base, resolve, places, allowed=(*READ_ONLY, RUN, ABOVE, OVER, OVER_THEIRS))
+        found = _file_refusal(paths, base, resolve, places, allowed=(*READ_ONLY, RUN, ABOVE, OVER, OVER_THEIRS),
+                              writes=False)
         if found:
             return found
         if tool_name in WALKERS:
@@ -544,11 +563,11 @@ def _turned(path: str, base: str | None, resolve: Callable[[str], str] | None) -
 
 
 def _file_refusal(paths: list[str], base: str | None, resolve: Callable[[str], str] | None, places: Places,
-                  *, allowed: tuple[str, ...]) -> str | None:
+                  *, allowed: tuple[str, ...], writes: bool = True) -> str | None:
     for path in paths:
         if not isinstance(path, str) or not path.strip():
             continue
-        if isinstance(_whole(path, base), _Unknown) and _telling(path):
+        if isinstance(_whole(path, base), _Unknown) and (_telling(path) or (writes and _untold_home(path.strip()))):
             return NOT_CHECKED
         for whole in _turned(path.strip(), base, resolve):
             kind = places.kind(whole)
@@ -627,7 +646,6 @@ _CODE_OPTIONS = {
 only reads (the ruling: a rule that cannot tell holds or asks)."""
 _OUTPUT_OPTIONS = frozenset({"--output", "--output-file", "--outfile", "--out", "--output-dir", "--output-directory",
                              "--log-file", "-outfile"})
-_SHORT_OUTPUT = frozenset({"sort", "iconv", "pandoc", "gcc", "g++", "cc", "clang", "ld"})  # their `-o x` writes x
 _GIT_READS = frozenset({
     "log", "show", "diff", "status", "blame", "annotate", "grep", "ls-files", "ls-tree", "ls-remote", "cat-file",
     "rev-parse", "rev-list", "describe", "shortlog", "whatchanged", "help", "version", "range-diff", "name-rev",
@@ -642,6 +660,198 @@ _CODE_MARKS = re.compile(r"[()\[\]{}=,'$" + '"' + r"]|::")
 _KEYWORDS = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time"})
 """A shell's words before a command: what follows is the command (`for f in W/*; do rm "$f"; done`)."""
 _FIND_LOOKS = frozenset({"-delete", "-depth", "-maxdepth", "-mindepth", "-xdev", "-mount", "-print"})
+
+
+class _Writer(NamedTuple):
+    """How one program says what it writes (brief 209, review 202's round 3: a list of writers is a net, so the
+    shape is read once, here, for every program on it)."""
+
+    files: frozenset[str] = frozenset()  # options whose value is a file it writes (`-o`, `--output`, `-out`, `-f`)
+    folders: frozenset[str] = frozenset()  # options whose value is the folder it writes in (`-C`, `--prefix`, `-d`)
+    values: str = ""  # its other short options that take a value: a cluster ends there (`curl -Ho` is a header)
+    loose: Callable[[list[str]], list[str]] | None = None  # which loose words it writes
+    here: bool | frozenset[str] = False  # writes where it runs when no folder or file option says where:
+    # always (True), or when one of these options or first loose words is given (`curl -O`, `npm install`)
+    how: str = "writes"  # how it touches its folder (and loose words): writes, or unpacks into it
+    needs: frozenset[str] = frozenset()  # loose words written only with one of these options (`yq -i`)
+    clusters: bool = True  # short options may be joined (`-sSLo x`); False: one dash names a long option (`-out`)
+
+
+def _every(loose: list[str]) -> list[str]:
+    return loose
+
+
+def _first(loose: list[str]) -> list[str]:
+    return loose[:1]
+
+
+def _second(loose: list[str]) -> list[str]:
+    return loose[1:2]
+
+
+def _last(loose: list[str]) -> list[str]:
+    return loose[-1:]
+
+
+def _last_of_two(loose: list[str]) -> list[str]:
+    return loose[-1:] if len(loose) > 1 else []
+
+
+def _last_of_three(loose: list[str]) -> list[str]:
+    return loose[-1:] if len(loose) > 2 else []
+
+
+def _set(*names: str) -> frozenset[str]:
+    return frozenset(names)
+
+
+_EDITOR = _Writer(values="cSuUiTwWstqr", loose=_every)  # run with a command (`vim -c wq x`, `ed x < script`)
+_CODE_OUT = _Writer(files=_set("-o"), clusters=False)  # compilers: their `-o x` writes x
+_WRITERS: dict[str, _Writer] = {
+    # downloads: what an option names, else where they run
+    "curl": _Writer(files=_set("-o", "--output", "-D", "--dump-header", "-c", "--cookie-jar", "--trace",
+                               "--trace-ascii", "--stderr", "--libcurl", "--etag-save", "--hsts", "--alt-svc"),
+                    folders=_set("--output-dir"), values="HdXuAeFTbxrmwKEUQtzYyCPhK",
+                    here=_set("-O", "--remote-name", "--remote-name-all")),
+    "wget": _Writer(files=_set("-O", "--output-document", "-o", "--output-file", "-a", "--append-output"),
+                    folders=_set("-P", "--directory-prefix"), values="eiBtTwQUlADRIXL", here=True),
+    "aria2c": _Writer(files=_set("-o", "--out", "-l", "--log"), folders=_set("-d", "--dir"), values="ixjsk",
+                      here=True),
+    # an output option (and the GNU tools whose `-o` writes)
+    "sort": _Writer(files=_set("-o", "--output"), values="ktST"), "shuf": _Writer(files=_set("-o", "--output"),
+                                                                                 values="ni"),
+    "iconv": _Writer(files=_set("-o", "--output"), values="ft"), "pandoc": _Writer(files=_set("-o", "--output"),
+                                                                                  values="ftrw"),
+    "gcc": _CODE_OUT, "g++": _CODE_OUT, "cc": _CODE_OUT, "clang": _CODE_OUT, "ld": _CODE_OUT,
+    "go": _Writer(files=_set("-o"), here=_set("build"), clusters=False),
+    "gpg": _Writer(files=_set("-o", "--output"), values="ruf"), "gpg2": _Writer(files=_set("-o", "--output"),
+                                                                                values="ruf"),
+    "ssh-keygen": _Writer(files=_set("-f"), values="tbCNPmEOaZnIVzsDwKrY"),
+    "openssl": _Writer(files=_set("-out", "-keyout"), clusters=False),
+    "ffmpeg": _Writer(loose=_last, clusters=False),  # its output is its last loose word
+    "strace": _Writer(files=_set("-o", "--output"), values="epsuEPXIa"),
+    "split": _Writer(values="lbnCat", loose=_second, here=True),  # `split in prefix`, else `xaa` where it runs
+    "csplit": _Writer(files=_set("-f", "--prefix"), values="bn", here=True),
+    "uniq": _Writer(values="fsw", loose=_second), "xxd": _Writer(values="cglso", loose=_second),
+    "convert": _Writer(loose=_last_of_two, clusters=False), "magick": _Writer(loose=_last_of_two, clusters=False),
+    "cmake": _Writer(folders=_set("-B", "--build"), values="DSGTACUL", clusters=False),
+    "cargo": _Writer(folders=_set("--target-dir"), here=_set("build", "new", "init")),
+    "tsc": _Writer(files=_set("--outFile", "--outfile"), folders=_set("--outDir", "--outdir")),
+    "dos2unix": _Writer(loose=_every), "unix2dos": _Writer(loose=_every), "sponge": _Writer(loose=_every),
+    "mkfifo": _Writer(loose=_every, values="m"), "mknod": _Writer(loose=_first, values="m"),
+    "mktemp": _Writer(folders=_set("-p", "--tmpdir"), loose=_first),
+    "yq": _Writer(loose=_every, needs=_set("-i", "--inplace")),
+    "ruby": _Writer(loose=_every, values="eIrCEFx", needs=_set("-i")),  # `ruby -i -pe … x` edits x in place
+    "docker": _Writer(loose=_last_of_three, how="tree"),  # `docker cp c:/x here`
+    "rclone": _Writer(loose=_last_of_three, how="tree"),  # `rclone copy|sync from to`: sync deletes there too
+    "venv": _Writer(loose=_every),  # `python -m venv x`
+    # editors run with a command
+    "vim": _EDITOR, "vi": _EDITOR, "nvim": _EDITOR, "ex": _EDITOR, "ed": _Writer(values="p", loose=_every),
+    "nano": _Writer(values="oQYT", loose=_every), "code": _Writer(loose=_every), "notepad": _Writer(loose=_every),
+    "emacs": _Writer(files=_set(), values="lfLtd", loose=_every),
+    # a folder option, else where they run
+    "npm": _Writer(folders=_set("--prefix", "-C"), here=True), "pnpm": _Writer(folders=_set("-C", "--dir"), here=True),
+    "yarn": _Writer(folders=_set("--cwd"), here=True), "make": _Writer(folders=_set("-C", "--directory"),
+                                                                       values="fIjloW", here=True),
+    "pip": _Writer(folders=_set("-t", "--target", "-d", "--dest", "--prefix", "--root", "-w", "--wheel-dir"),
+                   values="rce", here=_set("download", "wheel")),
+    "uv": _Writer(loose=lambda loose: loose[1:2] if loose[:1] == ["venv"] else [], here=_set("venv")),
+    # unpackers: into the folder an option names, else where they run
+    "cpio": _Writer(files=_set("-O", "-F", "--file"), folders=_set("-D", "--directory"), values="HIREMC",
+                    here=_set("-i", "--extract"), how="unpack"),
+    "unrar": _Writer(loose=lambda loose: [one for one in loose[2:] if one.endswith(("/", "\\"))],
+                     here=_set("x", "e"), how="unpack"),
+    "cabextract": _Writer(folders=_set("-d", "--directory"), values="F", here=True, how="unpack"),
+    # PowerShell's and cmd's (PowerShell's parameters read whole: `-Path x`, `-Path:x`, any start of the name)
+    "sc": _Writer(loose=_every), "set-itemproperty": _Writer(files=_set("-path", "-literalpath"), loose=_first),
+    "sp": _Writer(files=_set("-path", "-literalpath"), loose=_first),
+    "export-clixml": _Writer(files=_set("-path", "-literalpath"), loose=_first),
+    "start-transcript": _Writer(files=_set("-path", "-literalpath", "-outputdirectory"), loose=_first),
+    "start-bitstransfer": _Writer(files=_set("-destination"), loose=_second),
+    "compress-archive": _Writer(files=_set("-destinationpath"), loose=_second),
+    "replace": _Writer(loose=_second), "certutil": _Writer(loose=_last_of_two, clusters=False),
+    "bitsadmin": _Writer(loose=_last_of_three),
+}
+"""The writers' list (brief 209). By family, a family the shape already reads needs no line: an output option, a
+folder option and a program that writes where it runs are read by `_written`; the GNU tools' own `--output=x` by
+`_OUTPUT_OPTIONS` for any program."""
+_SAME_AS = {"bsdtar": "tar", "gtar": "tar", "gpatch": "patch", "mawk": "awk", "nawk": "awk"}
+"""A program read as another one is (`bsdtar` is `tar`)."""
+_POWERSHELL = frozenset({"set-itemproperty", "sp", "export-clixml", "start-transcript", "start-bitstransfer",
+                         "compress-archive", "sc"})
+
+
+def _options(words: list[str], writer: _Writer) -> tuple[list[tuple[str, str | None]], list[str]]:
+    """Each option one program is given (its name, and its value when it takes one) and its loose words, as the
+    program reads them: a cluster of short letters, the last taking the rest or the next word (`folder.clustered`);
+    `--long=value` or `--long value`; with `clusters` False one dash names a long option (`-out x`, `-o=x`, `-ox`);
+    PowerShell's `-Name:value` by any start of the name. Options it does not know are flags: a value of one is then
+    read as a loose word, never the other way round."""
+    taking = writer.files | writer.folders
+    powershell = folder_rules._program(words[0]) in _POWERSHELL
+    options: list[tuple[str, str | None]] = []
+    loose: list[str] = []
+    given = words[1:]
+    at = 0
+    while at < len(given):
+        word = given[at]
+        at += 1
+        if word == "--":
+            loose += given[at:]
+            break
+        if powershell and word.startswith("-") and len(word) > 1:
+            name, colon, value = word.partition(":")
+            named = next((one for one in taking if len(name) > 2 and one.startswith(name.lower())), None)
+            if named and not colon and at < len(given):
+                value, at = given[at], at + 1
+            options.append((named or name.lower(), value if named else None))
+            continue
+        if word.startswith("--") or (word.startswith("-") and len(word) > 1 and not writer.clusters):
+            name, eq, value = word.partition("=")
+            named = name if name in taking else next(
+                (one for one in taking if one.startswith("--") and len(name) > 3 and one.startswith(name)), None)
+            glued = None if named or writer.clusters else next(
+                (one for one in taking if len(one) == 2 and word.startswith(one) and len(word) > 2), None)
+            if glued:
+                options.append((glued, word[2:]))  # `-ofile`, `-Bbuild`
+            elif named and not eq:
+                options.append((named, given[at] if at < len(given) else ""))
+                at += 1
+            else:
+                options.append((named or name, value if eq else None))
+            continue
+        if word.startswith("-") and len(word) > 1:
+            letters = "".join(one[1] for one in taking if len(one) == 2 and one[1] != "-")
+            found = folder_rules.clustered(word, letters + writer.values)
+            stop = word.index(found[0], 1) if found else len(word)
+            options += [("-" + letter, None) for letter in itertools.takewhile(str.isalpha, word[1:stop])]
+            if found:
+                value = found[1]
+                if not value:
+                    value = given[at] if at < len(given) else ""
+                    at += 1
+                options.append(("-" + found[0], value if found[0] in letters else None))
+            continue
+        if word.startswith("+") and writer is _EDITOR:
+            continue  # `vi +wq x`: a command, not a file
+        loose.append(word)
+    return options, loose
+
+
+def _written(program: str, words: list[str]) -> list[tuple[str, str]]:
+    """What a program on the writers' list writes: the files and folders its options name, the loose words it
+    writes, and the folder it runs in (`.`) when it writes there and nothing names another place."""
+    writer = _WRITERS.get(program)
+    if writer is None:
+        return []
+    options, loose = _options(words, writer)
+    named = {name for name, _value in options}
+    found = [(value, WRITES) for name, value in options if name in writer.files and value is not None]
+    found += [(value, writer.how) for name, value in options if name in writer.folders and value is not None]
+    written = writer.loose(loose) if writer.loose and (not writer.needs or writer.needs & named) else []
+    found += [(word, writer.how) for word in written]
+    here = writer.here is True or bool(writer.here and (writer.here & named or (loose[:1] and loose[0] in writer.here)))
+    return found + ([(".", writer.how)] if here and not found else [])
 
 
 def _loose(given: list[str]) -> list[str]:
@@ -677,7 +887,10 @@ def _git_done(words: list[str]) -> list[tuple[str, str]]:
     found += [(git_dir, WRITES)] if git_dir else []
     how = UNPACK if verb in ("apply", "am") else TREE  # `clean` deletes in the tree, not the folder
     if verb in folder_rules._GIT_TREE_VERBS:  # `apply --check`, `stash list`, `reset --soft`: it only looks there
-        found += [(place, how) for place in folder_rules._git_tree(words)]
+        tree = folder_rules._git_tree(words)
+        found += [(place, how) for place in tree]
+        below = folder_rules._long_value(after, "--directory") if verb in ("apply", "am") else None
+        found += [(folder_rules._joined(place, below), UNPACK) for place in tree if below]
     else:
         found += [(where, WRITES)]
     found += [(place, GONE) for place in folder_rules._git_moved(words)]
@@ -727,10 +940,45 @@ def _tar_done(words: list[str]) -> list[tuple[str, str]]:
     return found
 
 
+_STANDING = frozenset({".", "./", ".\\"})
+"""The standing folder named alone in code (`os.listdir('.')`): reading (brief 209). A path built from it is as
+uncaught as any other path built in code (183's decision 4)."""
+
+
 def _code_done(program: str, words: list[str]) -> list[tuple[str, str]]:
     options = _CODE_OPTIONS.get(program, ())
     code = [words[at + 1] for at, word in enumerate(words[:-1]) if word in options]
-    return [(piece, TREE) for text in code for piece in _pieces(text)[1:] or [text]]
+    found: list[tuple[str, str]] = []
+    for text in code:
+        pieces = _pieces(text)[1:]
+        found += [(piece, TREE) for piece in pieces if piece not in _STANDING] if pieces else [(text, TREE)]
+    module = words.index("-m") + 1 if "-m" in words[:-1] else 0
+    if module and words[module] in _WRITERS:  # `python -m venv x`, `python -m pip install -t x`
+        found += _written(words[module], words[module:])
+    return found
+
+
+def _sqlite_done(words: list[str]) -> list[tuple[str, str]]:
+    """`sqlite3 db "…"`: the database file is written; what its commands name may be (`.output x`, `.backup x`,
+    `vacuum into 'x'`, `attach 'x'`), as code is."""
+    found: list[tuple[str, str]] = []
+    loose: list[str] = []
+    given = words[1:]
+    at = 0
+    while at < len(given):
+        word = given[at]
+        at += 1
+        if word.startswith("-") and len(word) > 1:
+            name = word.lstrip("-").lower()
+            if name in ("cmd", "init", "separator", "nullvalue", "newline", "mmap", "vfs", "maxsize", "pagecache",
+                        "lookaside", "heap"):
+                value = given[at] if at < len(given) else ""
+                at += 1
+                found += [(piece, TREE) for piece in _pieces(value)[1:]] if name in ("cmd", "init") else []
+            continue
+        loose.append(word)
+    found += [(word, WRITES) for word in loose[:1]]
+    return found + [(piece, TREE) for text in loose[1:] for piece in _pieces(text)[1:]]
 
 
 def _script_done(program: str, words: list[str]) -> list[tuple[str, str]]:
@@ -754,13 +1002,15 @@ def _done_to(words: list[str], line: list[str]) -> list[tuple[str, str]]:
     while len(words) > 1 and words[0] in _KEYWORDS:
         words = words[1:]
     program = folder_rules._program(words[0])
+    if program in _SAME_AS:
+        program = _SAME_AS[program]
+        words = [program, *words[1:]]
     pointed = folder_rules._pointed(words)
     given = [word for word, arrow in pointed if not arrow]
     found = [(word, WRITES) for word, arrow in pointed if arrow]
     found += [(word, WRITES) for word in folder_rules._option_values(program, words)]
-    outputs = _OUTPUT_OPTIONS | ({"-o"} if program in _SHORT_OUTPUT else set())
     found += [(word.split("=", 1)[1] if "=" in word else (given[at + 1] if at + 1 < len(given) else ""), WRITES)
-              for at, word in enumerate(given) if word.split("=", 1)[0].lower() in outputs]
+              for at, word in enumerate(given) if word.split("=", 1)[0].lower() in _OUTPUT_OPTIONS]
     if _CODE_MARKS.search(words[0]) and words[0] not in ("[", "[["):  # not a program but code (`[IO.File]::WriteAllText`, `'W/x','y'`)
         return found + [(piece, TREE) for word in words for piece in _pieces(word)]
     if program in sends_shells():
@@ -768,6 +1018,7 @@ def _done_to(words: list[str], line: list[str]) -> list[tuple[str, str]]:
         if start is not None and " " not in words[start]:  # `cmd /c ren "W" x`: the quotes are lost when the line is split again
             found += _done_to(words[start:], line)
         return found
+    found += _written(program, words)
     writer = True
     if program == "find":
         found += _find_done(words)
@@ -838,6 +1089,8 @@ def _done_to(words: list[str], line: list[str]) -> list[tuple[str, str]]:
             found += [(word, GONE) for word in loose[1:]]
     elif program == "dd":
         pass
+    elif program in ("sqlite3", "sqlite"):
+        found += _sqlite_done(words)
     elif program in CHANGERS or folder_rules._writes_every_word(program, words):
         found += [(word, WRITES) for word in _loose(given)]
     else:
@@ -869,6 +1122,26 @@ def _judged(kind: str, how: str, places: Places, *, standing: bool) -> str | Non
     return places.unpacked(kind) if how == UNPACK else places.said(kind)
 
 
+def _moved(words: list[str], cwd: str | None) -> tuple[str | None, bool]:
+    """Where a `cd` leaves the work, read by `_whole` (the one place a word becomes a path), and whether it went
+    to a home that cannot be told (`cd ~name`, `cd ~-`, `cd -`): what is then written there cannot be told either."""
+    target = folder_rules.cd_word(words)
+    if target is None:
+        return os.path.expanduser("~"), False
+    if target == "-" or _untold_home(target):
+        return None, True
+    whole = _whole(target, cwd)
+    return (None if isinstance(whole, _Unknown) else whole), False
+
+
+def _untold(word: str, cwd: str | None, lost: bool) -> bool:
+    """Whether a place a program writes cannot be told: it starts with a home that is not known (`~name/x`,
+    `~-/x`), or it is read from a folder a `cd` to one moved to."""
+    if any(_untold_home(one) for one in _pieces(word)):
+        return True
+    return lost and cwd is None and _whole(word, None) is None and _whole(word, os.sep) is not None
+
+
 def _command_refusal(args: dict, base: str | None, places: Places) -> str | None:
     text = folder_rules._command_text(args)
     if not text:
@@ -877,10 +1150,11 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         return NOT_CHECKED
     workdir = args.get("workdir")
     cwd = base
+    lost = False
     if isinstance(workdir, str) and workdir.strip():
         cwd = _whole(workdir.strip(), base)
         if isinstance(cwd, _Unknown):
-            cwd = None
+            cwd, lost = None, _untold_home(workdir.strip())
     commands = folder_rules._commands(text)
     workspaces = places.data is None
     waiting: str | None = None
@@ -903,7 +1177,7 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         if engine is not None and not engine_allowed(engine):
             return ENGINE_REFUSED
         if program in folder_rules._MOVERS:
-            cwd = folder_rules._moved_to(words, cwd)  # what follows is read from there; None: it cannot be told
+            cwd, lost = _moved(words, cwd)  # what follows is read from there; None: it cannot be told
             continue
         if workspaces:
             near = places.in_a_workspace(cwd)
@@ -912,6 +1186,8 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
             for word, how in _done_to(words, line):
                 if not word:
                     continue
+                if _untold(word, cwd, lost):
+                    return NOT_CHECKED  # where a program writes, a place that cannot be told is not let through
                 kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
                 if kind == "unknown":
                     return NOT_CHECKED

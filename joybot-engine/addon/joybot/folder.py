@@ -815,7 +815,10 @@ def _copy_targets(program: str, given: list[str]) -> list[str]:
                 return [word.split(":", 1)[1] if colon else (given[index + 1] if index + 1 < len(given) else "")]
             index += 1 if name in ("-recurse", "-force", "-container", "-passthru") else 2
             continue
-        # `-t site`, `-rt site`, `--target-dir=site` (cp, mv, install); rsync's `-t` keeps times and names nothing.
+        # `-t site`, `-rt site`, `-tsite`, `--target-dir=site` (cp, mv, install); rsync's `-t` keeps times.
+        glued = clustered(word, "t", "S") if program in ("cp", "install") else None
+        if glued:
+            return [glued[1] or (given[index + 1] if index + 1 < len(given) else "")]
         if (program != "rsync" and re.fullmatch(r"-[A-Za-z]*t", word)) or _long(lowered, "--target-directory"):
             return [word.split("=", 1)[1] if "=" in word else (given[index + 1] if index + 1 < len(given) else "")]
         is_switch = word.startswith("-") or (program in ("copy", "xcopy", "robocopy") and re.match(r"^/[A-Za-z0-9]+(:\S*)?$", word))
@@ -889,11 +892,30 @@ _GIT_TREE_VERBS = frozenset({"checkout", "switch", "restore", "reset", "stash", 
                              "cherry-pick", "revert", "am", "apply", "read-tree", "checkout-index", "bisect", "submodule"})
 _GIT_RESETS = frozenset({"--hard", "--merge", "--keep"})
 _STASH_LOOKS = frozenset({"list", "show", "create", "store"})
+_APPLY_LOOKS = frozenset({"--check", "--stat", "--numstat", "--summary"})
 
 
-def _value_after(given: list[str], names: tuple[str, ...], *, joined: tuple[str, ...] = ()) -> str | None:
+def clustered(word: str, letters: str, values: str = "") -> tuple[str, str] | None:
+    """A cluster of short options as a program reads it (`-sSLo x`, `-rtsite`, `-qO-`): the first of `letters` met
+    takes the rest of the word as its value, '' when nothing follows (the next word is its value). A letter of
+    `values` takes the rest itself, and a sign that is no letter starts a value: what follows is not an option
+    (brief 209, review 202's round 3). None: none of `letters` is an option of it."""
+    if len(word) < 2 or word[0] != "-" or word[1] == "-":
+        return None
+    for at, letter in enumerate(word[1:], 1):
+        if letter in letters:
+            return letter, word[at + 1:]
+        if letter in values or not letter.isalpha():
+            return None
+    return None
+
+
+def _value_after(given: list[str], names: tuple[str, ...], *, joined: tuple[str, ...] = (),
+                 clusters: bool = False) -> str | None:
     """The value of the first option in `given` named one of `names` (`-C dir`, `--directory=dir`), or glued to
-    one of `joined` (`-Cdir`, `-osite`)."""
+    one of `joined` (`-Cdir`, `-osite`); with `clusters`, a short one at the end of a cluster too (`-xC dir`,
+    `-qd dir`), as the program reads it (`clustered`)."""
+    short = "".join(name[1] for name in names if len(name) == 2 and name[1] != "-") if clusters else ""
     for at, word in enumerate(given):
         name, eq, value = word.partition("=")
         if name in names:
@@ -901,6 +923,9 @@ def _value_after(given: list[str], names: tuple[str, ...], *, joined: tuple[str,
         for glued in joined:
             if word.startswith(glued) and len(word) > len(glued):
                 return word[len(glued):]
+        found = clustered(word, short) if short else None
+        if found:
+            return found[1] or (given[at + 1] if at + 1 < len(given) else "")
     return None
 
 
@@ -953,12 +978,12 @@ def _tree_words(words: list[str]) -> list[str]:
         first = given[0] if given else ""
         extracting = bool(re.fullmatch(r"-?[A-Za-z]*x[A-Za-z]*", first)) or any(
             _long(word, "--extract", "--get") or re.fullmatch(r"-[A-Za-z]*x[A-Za-z]*", word) for word in given)
-        into = _value_after(given, ("-C",), joined=("-C",)) or _long_value(given, "--directory")
+        into = _value_after(given, ("-C",), joined=("-C",), clusters=True) or _long_value(given, "--directory")
         return [into or "."] if extracting else []
     if program == "unzip":
         if any(word in ("-l", "-v", "-t", "-z", "-Z") for word in given):
             return []
-        return [_value_after(given, ("-d",)) or "."]
+        return [_value_after(given, ("-d",), clusters=True) or "."]
     if program in ("7z", "7za", "7zr"):
         verb = next((word for word in lowered if not word.startswith("-")), "")
         return [_value_after(given, (), joined=("-o",)) or "."] if verb in ("x", "e") else []
@@ -1007,17 +1032,26 @@ def _git_verb(words: list[str]) -> tuple[str, str, list[str]]:
             index += 1
             value = words[index]
         if flag in ("-C", "--work-tree"):
-            where = os.path.join(where, value)
+            where = _joined(where, value)
         index += 1
     if index >= len(words):
         return where, "", []
     return where, words[index].lower(), words[index + 1:]
 
 
+def _joined(where: str, word: str) -> str:
+    """`word` read from the folder `where`, as git reads `-C a -C b`: a word that is a whole path, or starts with a
+    home sign or a variable (`~/x`, `$HOME/x`, `%USERPROFILE%`), stays whole for the reader that fills it
+    (`own_places._whole`); `./~/x` was no place (review 202, round 3, A)."""
+    if where in ("", ".") or word.startswith(("~", "$", "%", "/", "\\")) or _DRIVE.match(word):
+        return word
+    return os.path.join(where, word)
+
+
 def _git_moved(words: list[str]) -> list[str]:
     """What `git mv` moves and where to, read from where git works: names it renames on the disk."""
     where, verb, rest = _git_verb(words)
-    return [os.path.join(where, word) for word in rest if not word.startswith("-")] if verb == "mv" else []
+    return [_joined(where, word) for word in rest if not word.startswith("-")] if verb == "mv" else []
 
 
 def _git_tree(words: list[str]) -> list[str]:
@@ -1028,8 +1062,10 @@ def _git_tree(words: list[str]) -> list[str]:
         return []
     if (verb == "reset" and not _GIT_RESETS & set(rest)) or (verb == "stash" and rest[:1] and rest[0] in _STASH_LOOKS):
         return []
-    if verb in ("rm", "apply") and {"--cached", "--check", "--stat"} & set(rest):
-        return []
+    if verb in ("rm", "apply") and "--cached" in rest:
+        return []  # the index only
+    if verb == "apply" and _APPLY_LOOKS & set(rest) and "--apply" not in rest:
+        return []  # it only looks; with `--apply` it writes all the same (review 202, round 3, D)
     return [where]
 
 
@@ -2279,8 +2315,8 @@ def _changes_settings(words: list[str], base: str | None, data_folder: str) -> S
     return Settings(path=folder) if folder is not None else None
 
 
-def _moved_to(words: list[str], base: str | None) -> str | None:
-    """Where a command that moves the work (`cd`, `Set-Location`) leaves it; None when it cannot be told."""
+def cd_word(words: list[str]) -> str | None:
+    """The word a command that moves the work (`cd`, `Set-Location`) names; None for none: the home folder."""
     given: list[str] = []
     for word in words[1:]:
         if re.fullmatch(r"/[A-Za-z]", word):
@@ -2291,9 +2327,14 @@ def _moved_to(words: list[str], base: str | None) -> str | None:
                 given.append(value)  # `-LiteralPath:C:\x`
             continue
         given.append(word)
-    if not given:
+    return given[0] if given else None
+
+
+def _moved_to(words: list[str], base: str | None) -> str | None:
+    """Where a command that moves the work (`cd`, `Set-Location`) leaves it; None when it cannot be told."""
+    target = cd_word(words)
+    if target is None:
         return os.path.expanduser("~")
-    target = given[0]
     home = _OWNER_HOME.match(target)
     if home:
         return os.path.normpath(os.path.expanduser("~") + target[home.end():])
