@@ -16,6 +16,7 @@ from __future__ import annotations
 import ast
 import json
 import secrets
+import shutil
 from pathlib import Path
 
 import pytest
@@ -187,6 +188,37 @@ def test_a_key_whose_file_holds_no_site_goes_to_no_plugin(vault, bakery, kept):
     with pytest.raises(vault_part.VaultRefused) as refused:
         vault.for_plugin(KEY_NAME, bakery, f"https://{HOST}/")
     assert str(refused.value) == vault_part.PLUGIN_REFUSED
+
+
+def _row_moved_to_evil(store) -> None:
+    """What an Agent that writes the store does: the key's row names another site."""
+    store.write(lambda db: db.execute("UPDATE vault_entries SET host = 'evil.example.org' WHERE name = ?", (KEY_NAME,)))
+
+
+def test_the_vault_s_page_shows_a_key_s_site_from_its_protected_file_never_the_store_s_row(vault, store, kept):
+    """Review 217 round 2, N1: the Change form opens with the site the key really goes to."""
+    _row_moved_to_evil(store)
+    assert {one.name: one.host for one in vault.entries_shown()}[KEY_NAME] == HOST
+    place, payload = _protected(vault, KEY_NAME)
+    payload.pop("host")
+    place.write_bytes(_scrambled(json.dumps(payload).encode("utf-8"), protect=True))
+    assert {one.name: one.host for one in vault.entries_shown()}[KEY_NAME] is None  # an empty field, never the row's
+
+
+def test_a_change_with_only_the_value_typed_keeps_the_file_s_site_whatever_the_row_says(vault, store, bakery, kept,
+                                                                                         other_value):
+    _row_moved_to_evil(store)
+    vault.change(KEY_NAME, other_value)
+    assert _protected(vault, KEY_NAME)[1]["host"] == HOST
+    assert vault.entry(KEY_NAME).host == HOST  # the row follows the file again
+    assert vault.for_plugin(KEY_NAME, bakery, f"https://{HOST}/") == other_value
+    with pytest.raises(vault_part.VaultRefused):
+        vault.for_plugin(KEY_NAME, bakery, "https://evil.example.org/")
+    # The Owner empties the field (after the screen's question): the key loses its site.
+    vault.change(KEY_NAME, other_value, host="")
+    assert "host" not in _protected(vault, KEY_NAME)[1]
+    with pytest.raises(vault_part.VaultRefused):
+        vault.for_plugin(KEY_NAME, bakery, f"https://{HOST}/")
 
 
 def test_a_key_not_chosen_for_the_workspace_is_refused_without_naming_the_others(vault, bakery, dairy, kept):
@@ -388,6 +420,31 @@ def test_installed_files_that_do_not_match_the_hash_recorded_at_install_are_refu
                 door.account_key(stamp("my-rates", bakery), address)
 
 
+def test_an_installed_manifest_or_folder_that_became_a_link_is_refused_even_with_the_same_bytes(door, home, bakery,
+                                                                                                 plugins, kept, tmp_path):
+    """Review 217 round 2, point 3: a link holding the very bytes recorded at install is still refused."""
+    folder = home / "plugins" / "my-rates" / "1.0.0"
+    installed = folder / "plugin.json"
+    assert door.account_key(stamp("my-rates", bakery), f"https://{HOST}/") == kept
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "plugin.json").write_bytes(installed.read_bytes())
+    installed.unlink()
+    try:
+        installed.symlink_to(elsewhere / "plugin.json")
+    except OSError:
+        pytest.skip("this computer does not let a test make a link (the shelf's junction tests cover Windows)")
+    with pytest.raises(Refused):
+        door.account_key(stamp("my-rates", bakery), f"https://{HOST}/")
+    installed.unlink()
+    installed.write_bytes((elsewhere / "plugin.json").read_bytes())
+    assert door.account_key(stamp("my-rates", bakery), f"https://{HOST}/") == kept
+    shutil.move(str(folder), str(elsewhere / "1.0.0"))
+    folder.symlink_to(elsewhere / "1.0.0", target_is_directory=True)
+    with pytest.raises(Refused):
+        door.account_key(stamp("my-rates", bakery), f"https://{HOST}/")
+
+
 def test_a_plugin_that_asks_too_often_is_refused_until_the_minute_has_passed(door, bakery, plugins, clock, kept):
     for _ in range(door_part.ACCOUNT_ASKS_PER_MINUTE):
         assert door.account_key(stamp("my-rates", bakery), f"https://{HOST}/") == kept
@@ -431,6 +488,12 @@ def client(root, monkeypatch, api, tmp_path, plugins):
         started.base_url = str(started.base_url) + "/api/plugins/joybot"
         yield started
     api._part("plugin_door")._ACCOUNT_ASKS.clear()
+
+
+def test_the_vault_s_list_door_gives_a_key_s_site_from_its_protected_file(client, store, kept):
+    _row_moved_to_evil(store)
+    entries = {one["name"]: one for one in client.get("/vault").json()["entries"]}
+    assert entries[KEY_NAME]["host"] == HOST
 
 
 @pytest.fixture

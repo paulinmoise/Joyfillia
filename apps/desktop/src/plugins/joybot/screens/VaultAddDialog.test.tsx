@@ -314,6 +314,28 @@ describe('VaultAddDialog, a key losing its host', () => {
     expect(field('The one site it is for').value).toBe('api.delivery.example')
   })
 
+  it('sends no site when only the value is typed: the Vault keeps the one in its protected file (review 217)', async () => {
+    render(<VaultAddDialog agentNames={{}} entry={DELIVERY} onClose={onClose} onSaved={onSaved} />)
+
+    expect(field('The one site it is for').value).toBe('api.delivery.example')
+    fireEvent.change(field('The key'), { target: { value: PLANTED } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.change).toHaveBeenCalledTimes(1))
+    expect(api.change.mock.calls[0][2]).toStrictEqual({ value: PLANTED, username: '' })
+  })
+
+  it('opens a key whose protected file holds no site with an empty field, and sends no site', async () => {
+    render(<VaultAddDialog agentNames={{}} entry={{ ...DELIVERY, host: null }} onClose={onClose} onSaved={onSaved} />)
+
+    expect(field('The one site it is for').value).toBe('')
+    fireEvent.change(field('The key'), { target: { value: PLANTED } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.change).toHaveBeenCalledTimes(1))
+    expect(api.change.mock.calls[0][2]).toStrictEqual({ value: PLANTED, username: '' })
+  })
+
   it('does not ask when the host only changes', async () => {
     render(<VaultAddDialog agentNames={{}} entry={DELIVERY} onClose={onClose} onSaved={onSaved} />)
 
