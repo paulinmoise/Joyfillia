@@ -501,20 +501,55 @@ _HOME_NAMES = ("~", "$HOME", "${HOME}", "%USERPROFILE%", "$env:USERPROFILE", "%A
 _HOME_ITSELF = ("~", "$HOME", "${HOME}", "%USERPROFILE%", "$env:USERPROFILE")  # each spells the home folder itself
 
 
-def _command_words(text: str) -> list[list[str]]:
-    """A command line as commands, each a list of words. Quotes are honoured; nothing is run.
+POSIX, CMD, POWERSHELL = "posix", "cmd", "powershell"
+"""The shells a command line is read as: the engine's terminal (bash, on Windows too) and what it hands a line to."""
+_ESCAPE = {POSIX: "\\", POWERSHELL: "`"}
+"""Each shell's own sign that keeps the next character as it is (review 202, round 4, finding 1): a POSIX shell's
+backslash (a space too: `Kigali\\ Cakes`; a line end: the line goes on), PowerShell's backtick. In cmd and
+PowerShell a backslash is a path's sign and keeps nothing. cmd's caret is left in the word as it was: the hold on a
+folder asks for a word that has one (`_REWRITTEN`); `own_places` reads `bra^in` as written (step 2)."""
+_KEPT_IN_QUOTES = '"\\$`'
+"""What a backslash keeps inside a POSIX shell's double quotes: these and a line end (which it takes away)."""
+
+
+def _command_words(text: str, shell: str = POSIX) -> list[list[str]]:
+    """A command line as commands, each a list of words. Quotes are honoured, and each shell's own sign that keeps
+    the next character (`_ESCAPE`); nothing is run.
 
     An arrow starts a word of its own (`x>file` is `x` and `>file`), and a quoted path in
-    parentheses (`(".git/config")`) is read as that path, not as a command of its own."""
+    parentheses (`(".git/config")`) is read as that path, not as a command of its own. A POSIX backslash before
+    a sign that is no letter keeps that sign in the word (a space, a quote, an arrow); before a letter both are
+    kept, as the path's own sign of a Windows path written in bash (`C:\\Users`; bash would drop it: step 2)."""
     commands: list[list[str]] = []
     words: list[str] = []
     word: list[str] = []
     quote = ""
     started = False
-    for ch in _PARENTHESISED.sub(r" \1 ", text):
+    escape = _ESCAPE.get(shell, "")
+    separators = _SEPARATORS.replace("`", "") if shell == POWERSHELL else _SEPARATORS
+    line = _PARENTHESISED.sub(r" \1 ", text)
+    at, end = 0, len(line)
+    while at < end:
+        ch = line[at]
+        at += 1
         # Only a word of three characters or fewer can be an arrow so far: a longer one is never joined
         # here, so a long word costs its length, not its square (brief 085).
         short = "".join(word) if len(word) <= 3 else None
+        if ch == escape and at < end and quote != "'":
+            following = line[at]
+            if shell == POSIX and (following == "\n" or line[at:at + 2] == "\r\n"):
+                at += 1 if following == "\n" else 2  # a line that goes on: one command
+                continue
+            if shell == POSIX and quote == '"' and following not in _KEPT_IN_QUOTES:
+                word.append(ch)  # `"a\\b"` keeps both
+                continue
+            if shell == POSIX and not quote and following.isalnum():
+                word.append(ch)  # `C:\\Users`: a path's sign (see above)
+                continue
+            at += 1
+            word.append(following)
+            started = True
+            continue
         if quote:
             if ch == quote:
                 quote = ""
@@ -527,11 +562,11 @@ def _command_words(text: str) -> list[list[str]]:
             word, started = [ch], True
         elif ch in "|&" and started and short is not None and _AN_ARROW_SO_FAR.match(short):
             word.append(ch)  # `>|`, `>&`, `2>&1` are one arrow
-        elif ch in " \t\r" or ch in _SEPARATORS:
+        elif ch in " \t\r" or ch in separators:
             if started:
                 words.append("".join(word))
             word, started = [], False
-            if ch in _SEPARATORS and words:
+            if ch in separators and words:
                 commands.append(words)
                 words = []
         else:
@@ -598,7 +633,8 @@ def _started(given: list[str]) -> list[str]:
     if not program and loose:
         program = loose.pop(0)
     arguments += loose
-    words = [word for argument in arguments for line in _command_words(argument.replace(",", " ")) for word in line]
+    # The program splits its own line (PowerShell has already read its signs): no sign keeps anything there.
+    words = [word for argument in arguments for line in _command_words(argument.replace(",", " "), "") for word in line]
     return ([program] if program else []) + words + arrows
 
 
@@ -640,31 +676,36 @@ def _started_by_powershell(words: list[str]) -> bool:
     return program == "start" and any(word in ("-argumentlist", "-args", "-filepath") for word in lowered)
 
 
-_RECENT: dict[tuple[str, int], tuple[_Command, ...]] = {}
+_RECENT: dict[tuple[str, int, str], tuple[_Command, ...]] = {}
 """The commands of the last few lines read: the rules of one step read its line several times (send back 2
 of brief 085, time)."""
 _MOST_RECENT = 8
 
 
-def _commands(text: str, depth: int = 0) -> list[_Command]:
+def _commands(text: str, depth: int = 0, shell: str = POSIX) -> list[_Command]:
     """Every command a command line runs, the ones it hands to another shell (`cmd /c`, `bash -c`,
-    `powershell -Command`) included."""
-    known = _RECENT.get((text, depth))
+    `powershell -Command`) included, each read as its own shell reads it (`_command_words`)."""
+    known = _RECENT.get((text, depth, shell))
     if known is not None:
         return list(known)
-    found = _read_commands(text, depth)
+    found = _read_commands(text, depth, shell)
     while len(_RECENT) >= _MOST_RECENT:
         try:
             del _RECENT[next(iter(_RECENT))]
         except (KeyError, StopIteration, RuntimeError):
             break
-    _RECENT[(text, depth)] = tuple(found)
+    _RECENT[(text, depth, shell)] = tuple(found)
     return found
 
 
-def _read_commands(text: str, depth: int) -> list[_Command]:
+def shell_of(program: str) -> str:
+    """How the line a shell is handed is read: cmd's, PowerShell's, or a POSIX shell's."""
+    return CMD if program == "cmd" else POWERSHELL if program in sends._POWERSHELLS else POSIX
+
+
+def _read_commands(text: str, depth: int, shell: str = POSIX) -> list[_Command]:
     found: list[_Command] = []
-    for words in _command_words(text):
+    for words in _command_words(text, shell):
         command = _looked_through(words)
         if command.words or command.named:
             found.append(command)
@@ -674,7 +715,7 @@ def _read_commands(text: str, depth: int) -> list[_Command]:
         if program in sends._SHELLS and depth < _MAX_DEPTH:
             inner = sends._shell_command(program, command.words)
             if inner:
-                found += _commands(inner, depth + 1)
+                found += _commands(inner, depth + 1, shell_of(program))
     return found
 
 
@@ -816,8 +857,8 @@ def _copy_targets(program: str, given: list[str]) -> list[str]:
             index += 1 if name in ("-recurse", "-force", "-container", "-passthru") else 2
             continue
         # `-t site`, `-rt site`, `-tsite`, `--target-dir=site` (cp, mv, install); rsync's `-t` keeps times.
-        glued = clustered(word, "t", "S") if program in ("cp", "install") else None
-        if glued:
+        glued = clustered(word, "tS") if program in ("cp", "install") else None  # `-S` takes a suffix
+        if glued and glued[0] == "t":
             return [glued[1] or (given[index + 1] if index + 1 < len(given) else "")]
         if (program != "rsync" and re.fullmatch(r"-[A-Za-z]*t", word)) or _long(lowered, "--target-directory"):
             return [word.split("=", 1)[1] if "=" in word else (given[index + 1] if index + 1 < len(given) else "")]
@@ -895,18 +936,17 @@ _STASH_LOOKS = frozenset({"list", "show", "create", "store"})
 _APPLY_LOOKS = frozenset({"--check", "--stat", "--numstat", "--summary"})
 
 
-def clustered(word: str, letters: str, values: str = "") -> tuple[str, str] | None:
+def clustered(word: str, letters: str) -> tuple[str, str] | None:
     """A cluster of short options as a program reads it (`-sSLo x`, `-rtsite`, `-qO-`): the first of `letters` met
-    takes the rest of the word as its value, '' when nothing follows (the next word is its value). A letter of
-    `values` takes the rest itself, and a sign that is no letter starts a value: what follows is not an option
-    (brief 209, review 202's round 3). None: none of `letters` is an option of it."""
+    takes the rest of the word as its value, '' when nothing follows (the next word is its value). `letters` are
+    every option of the program that takes a value, the ones asked for and the others: what follows any of them is
+    its value, not an option (`sort -k2o` is the key "2o"). A digit or a sign is an option of its own
+    (`curl -4sSLo`, `-#o`) (brief 209, review 202's rounds 3 and 4). None: none of `letters` is in it."""
     if len(word) < 2 or word[0] != "-" or word[1] == "-":
         return None
     for at, letter in enumerate(word[1:], 1):
         if letter in letters:
             return letter, word[at + 1:]
-        if letter in values or not letter.isalpha():
-            return None
     return None
 
 
@@ -978,7 +1018,8 @@ def _tree_words(words: list[str]) -> list[str]:
         first = given[0] if given else ""
         extracting = bool(re.fullmatch(r"-?[A-Za-z]*x[A-Za-z]*", first)) or any(
             _long(word, "--extract", "--get") or re.fullmatch(r"-[A-Za-z]*x[A-Za-z]*", word) for word in given)
-        into = _value_after(given, ("-C",), joined=("-C",), clusters=True) or _long_value(given, "--directory")
+        into = (_value_after(given, ("-C",), joined=("-C",), clusters=True) or _long_value(given, "--directory")
+                or _old_tar_value(given, "C"))
         return [into or "."] if extracting else []
     if program == "unzip":
         if any(word in ("-l", "-v", "-t", "-z", "-Z") for word in given):
@@ -1004,6 +1045,20 @@ def _tree_words(words: list[str]) -> list[str]:
         return []
     named = [word.split(":", 1)[1] for word in given if word.lower().startswith(("-path:", "-literalpath:"))]  # `-Path:site`
     return named + [word for word in given if not word.startswith("-") and not _SWITCH.match(word)]
+
+
+_OLD_TAR_TAKES = "bfgCTXKNLV"
+"""The letters of tar's old way (`tar xfC a.tar W`) that take a value: the words after them, in their order."""
+
+
+def _old_tar_value(given: list[str], letter: str) -> str | None:
+    """The value of `letter` in tar's old way, its first word letters with no dash; None when it is not there."""
+    first = given[0] if given else ""
+    if not re.fullmatch(r"[A-Za-z]+", first) or letter not in first:
+        return None
+    taking = [one for one in first if one in _OLD_TAR_TAKES]
+    at = taking.index(letter) + 1 if letter in taking else 0
+    return given[at] if at and at < len(given) else None
 
 
 def _expanded_into(given: list[str]) -> list[str]:

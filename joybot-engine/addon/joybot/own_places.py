@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import fnmatch
 import glob
-import itertools
 import os
 import re
 from collections.abc import Callable, Iterable
@@ -216,18 +215,23 @@ class Space(NamedTuple):
     member: bool
 
 
-def spaces(workspaces: Iterable[tuple[str, str, Iterable[str]]], *, agent: str, base: str | None) -> list[Space]:
+def spaces(workspaces: Iterable[tuple[str, str, Iterable[str]]], *, agent: str, base: str | None,
+           copies: Iterable[str] = ()) -> list[Space]:
     """The Workspaces this rule judges, from (name, folder, Members): every one but the Workspace the work stands in
-    (where `base` is) when the Agent is its Member, which stage 4's rule in `folder.outside` judges. Standing in a
-    Workspace (a `cd` moves the engine's folder) makes no Agent its Member (review 202, finding 2)."""
+    (where `base` is) when the Agent is its Member, or when it stands in a copy a Mission gave it (`copies`, from
+    the Mission's records: `teams.agent_copies`), Member or not (a Boss need not be one: `missions.checked_plan`).
+    Stage 4's rule in `folder.outside` judges that Workspace, holding a worker to its copy. Standing in a Workspace
+    or in a copy (a `cd` moves the engine's folder) makes no Agent its Member or its worker (review 202, finding
+    2; round 4, finding 3)."""
     listed = [(name, folder, agent in members) for name, folder, members in workspaces if folder]
-    standing = None
+    standing, given = None, False
     if base:
-        found = folder_rules.workspace_of(folder_rules._real(base), [(name, folder_rules._real(folder))
-                                                                      for name, folder, _ in listed])
+        real = folder_rules._real(base)
+        found = folder_rules.workspace_of(real, [(name, folder_rules._real(folder)) for name, folder, _ in listed])
         standing = found[0] if found else None
+        given = standing is not None and any(folder_rules.inside(real, folder_rules._real(copy)) for copy in copies)
     return [Space(name, frozenset(_forms(folder)), member) for name, folder, member in listed
-            if not (member and name == standing)]
+            if not (name == standing and (member or given))]
 
 
 def _workspace_kind(form: str, folder: str, member: bool) -> str | None:
@@ -491,11 +495,12 @@ def refusal(
 
 def workspace_verdict(
     tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
-    workspaces: Iterable[tuple[str, str, Iterable[str]]], agent: str,
+    workspaces: Iterable[tuple[str, str, Iterable[str]]], agent: str, copies: Iterable[str] = (),
 ) -> str | folder_rules.Outside | None:
     """For the notes and skills of every Workspace (`spaces`): the words that refuse the call, an `Outside` for the
-    card that asks the Owner about a Member's change to its Workspace's skills, or None."""
-    places = Places(None, workspaces=spaces(workspaces, agent=agent, base=base))
+    card that asks the Owner about a Member's change to its Workspace's skills, or None. `copies` are the copies
+    Missions gave this Agent, from the Missions' own records."""
+    places = Places(None, workspaces=spaces(workspaces, agent=agent, base=base, copies=copies))
     if not places.spaces:
         return None
     return _verdict(tool_name, args, base=base, resolve=resolve, places=places) or places.asked
@@ -832,7 +837,7 @@ def _options(words: list[str], writer: _Writer) -> tuple[list[tuple[str, str | N
             letters = "".join(one[1] for one in taking | writer.values if len(one) == 2 and one[1] != "-")
             found = folder_rules.clustered(word, letters)
             stop = word.index(found[0], 1) if found else len(word)
-            options += [("-" + letter, None) for letter in itertools.takewhile(str.isalpha, word[1:stop])]
+            options += [("-" + letter, None) for letter in word[1:stop]]
             if found:
                 take("-" + found[0], found[1])
             continue
@@ -944,9 +949,9 @@ def _tar_done(words: list[str]) -> list[tuple[str, str]]:
     return found
 
 
-_STANDING = frozenset({".", "./", ".\\"})
-"""The standing folder named alone in code (`os.listdir('.')`): reading (brief 209). A path built from it is as
-uncaught as any other path built in code (183's decision 4)."""
+_STANDING = frozenset({".", "./", ".\\", "~", "~/", "~\\"})
+"""The standing folder or the home named alone in code (`os.listdir('.')`, `os.path.expanduser('~')`): reading
+(brief 209). A path built from one is as uncaught as any other path built in code (183's decision 4)."""
 
 
 def _code_done(program: str, words: list[str]) -> list[tuple[str, str]]:
@@ -1070,7 +1075,7 @@ def _done_to(words: list[str], line: list[str]) -> list[tuple[str, str]]:
         loose = _loose(given)
         symbolic = any(folder_rules._long(word, "--symbolic") or re.fullmatch(r"-[A-Za-z]*s[A-Za-z]*", word)
                        for word in given)
-        named = folder_rules._value_after(given, ("-t", "--target-directory"))
+        named = folder_rules._value_after(given, ("-t", "--target-directory"), clusters=True)
         found += [(word, WRITES) for word in ([named] if named else loose[-1:] if len(loose) > 1 else [])
                   if symbolic] + [(word, WRITES) for word in (loose if not symbolic else [])]
     elif program in folder_rules._LINK_MAKERS and any(word.lower() in folder_rules._MKLINK_SWITCHES for word in given):

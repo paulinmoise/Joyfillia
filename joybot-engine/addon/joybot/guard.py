@@ -952,8 +952,9 @@ def _workspace_places(kwargs: dict[str, Any], books: Books, agent: str) -> str |
             base = folder_rules.hermes_base(task_id)
         except Exception:
             base = None
+        copies = teams.agent_copies(books.store, agent)  # the copies Missions gave this Agent (brief 209)
         return own_rules.workspace_verdict(tool_name, kwargs.get("args"), base=base, resolve=_resolver(kwargs),
-                                           workspaces=workspaces, agent=agent)
+                                           workspaces=workspaces, agent=agent, copies=copies)
     except Exception as error:
         _note("judge the Workspaces' notes and skills", error)
         return own_rules.NOT_CHECKED

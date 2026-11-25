@@ -652,7 +652,7 @@ _SPLIT = [
     ("echo '' x", [["echo", "", "x"]]),
     ("a|b&&c||d", [["a"], ["b"], ["c"], ["d"]]),
     ("x 2>>&1", [["x", "2>>&1"]]),
-    ("rm -rf site\\\nnext", [["rm", "-rf", "site\\"], ["next"]]),
+    ("rm -rf site\\\nnext", [["rm", "-rf", "sitenext"]]),  # a line that goes on is one command (brief 209)
     ('echo "un closed', [["echo", "un closed"]]),
 ]
 
