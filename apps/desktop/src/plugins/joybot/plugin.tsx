@@ -8,12 +8,14 @@
 import { COMPOSER_AREAS, type HermesPlugin, host, type RouteContribution, ROUTES_AREA } from '@hermes/plugin-sdk'
 
 import { Account } from './account/Account'
+import { bindAppsEngine } from './apps/client'
 import { bindBrainApi, call } from './brain/api'
 import { AsksFirst } from './chat/AsksFirst'
 import { OnACopy } from './chat/OnACopy'
 import { Shelf } from './plugins/Shelf'
 import { AiAccounts } from './screens/AiAccounts'
 import { Brain } from './screens/Brain'
+import { ConnectedApps } from './screens/ConnectedApps'
 import { Home } from './screens/Home'
 import { Inbox } from './screens/Inbox'
 import { Library } from './screens/Library'
@@ -52,6 +54,8 @@ const PLUGINS = '/plugins'
 const LOOPS = '/loops'
 /** The Vault (stage 5, phase 9): keys, passwords and saved logins, by name. */
 const VAULT = '/vault'
+/** Connected apps (stage 5, phase 10b): the apps Agents may use, and what they may do there. */
+const APPS = '/connected-apps'
 
 const plugin: HermesPlugin = {
   id: 'joybot',
@@ -62,6 +66,8 @@ const plugin: HermesPlugin = {
     bindBrainApi(ctx.rest)
     // An Agent's key goes to Hermes's own key store, through Hermes's own bridge.
     bindKeysApi(request => window.hermesDesktop.api(request))
+    // Stage 5, phase 10b: an app's connector goes into each allowed Agent's settings through the engine's own routes.
+    bindAppsEngine(request => window.hermesDesktop.api(request))
     // Before a model key is kept, JoyBot's own web API asks the provider whether it knows it.
     bindKeyCheck(async key => (await call<{ result: KeyCheck }>('/keys/check', { method: 'POST', body: { provider: 'openrouter', key } })).result)
     // Stage 5, phase 7: once an Agent's keys are in the Vault, a typed key goes there; the add-on says which place keeps it.
@@ -153,6 +159,13 @@ const plugin: HermesPlugin = {
         area: ROUTES_AREA,
         data: { path: VAULT } satisfies RouteContribution,
         render: () => <Vault />
+      },
+      // Stage 5, phase 10b (brief 204): Connected apps.
+      {
+        id: 'connected-apps',
+        area: ROUTES_AREA,
+        data: { path: APPS } satisfies RouteContribution,
+        render: () => <ConnectedApps />
       },
       // Under the message box: how much the Agent of this conversation asks.
       {

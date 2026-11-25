@@ -211,7 +211,7 @@ def public(address: str) -> bool:
     return all(one.is_global and not one.is_multicast for one in (ip, *inner))
 
 
-def _address_problem(address: object) -> str | None:
+def address_problem(address: object) -> str | None:
     """Why an app may not be reached at this address, or None. The host is resolved now."""
     if not isinstance(address, str) or not address or len(address) > _MOST_ADDRESS:
         return "it is not an address"
@@ -254,7 +254,7 @@ KEY_IN_ADDRESS = ("an address with a key, a name or a password in it is not take
 def checked_address(address: object) -> str:
     """The address of an app added by its address, when it is https to a host on the internet, kept as its
     scheme, host, port and path only: no query (refused, a key can sit there), no fragment."""
-    problem = _address_problem(address)
+    problem = address_problem(address)
     if problem is not None:
         raise Refused(f"Joyfillia cannot add an app at this address: {problem}.")
     parts = urlsplit(str(address))
@@ -606,6 +606,12 @@ def _spending_card(where: str, shown: str) -> actions.Ask:
     return actions.spending("", f"through {where}", command=shown)
 
 
+def held_off(action: Action | None, marked: bool | None) -> bool:
+    """Whether an action is off now: not on the list the Owner last saved, switched off there, or its app's
+    read-only mark changed since he saved it. The one answer for the guard and for the page."""
+    return action is None or not action.on or action.read_only is not marked
+
+
 def judge(book: Apps | None, tool_name: str, args: object, *, agent: str, conversations: tuple[str, ...] | None,
           unwatched: bool) -> Judged:
     """What the rules say of one connector call by `agent`. `conversations`: the call's conversation and every
@@ -638,11 +644,11 @@ def judge(book: Apps | None, tool_name: str, args: object, *, agent: str, conver
         if paused and (not conversations or paused.intersection(conversations)):
             return refused(PAUSED.format(app=app.name))
     if app.address is not None:
-        problem = _address_problem(app.address)
+        problem = address_problem(app.address)
         if problem is not None:
             return refused(ADDRESS_NOW.format(app=app.name, problem=problem))
     action = app.actions.get(tool.original) if tool.original is not None else None
-    if action is None or not action.on or action.read_only is not tool.marked:
+    if held_off(action, tool.marked):
         return refused(SWITCHED_OFF.format(app=app.name))
     reading = action.reads and reads(tool)
     spending = spends(tool)

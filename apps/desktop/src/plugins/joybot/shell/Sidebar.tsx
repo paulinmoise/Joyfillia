@@ -37,6 +37,7 @@ import {
 import { HireDialog } from '../hiring/HireDialog'
 import { t } from '../i18n'
 import { account } from '../i18n/en/account'
+import { apps as appsText } from '../i18n/en/apps'
 import { library as libraryText } from '../i18n/en/library'
 import { roadmap as roadmapText } from '../i18n/en/roadmap'
 import { vault as vaultText } from '../i18n/en/vault'
@@ -99,8 +100,10 @@ const ACCOUNT = '/account'
 const LOOPS = '/loops'
 /** Stage 5, phase 9 (brief 159). */
 const VAULT = '/vault'
+/** Stage 5, phase 10b (brief 204). */
+const APPS = '/connected-apps'
 /** JoyBot's own pages. Anything else in the main area is a conversation. */
-const PAGES = [HOME, BRAIN, ROADMAP, APPROVALS, SETTINGS, AI_ACCOUNTS, WELCOME, ACCOUNT, LOOPS, VAULT]
+const PAGES = [HOME, BRAIN, ROADMAP, APPROVALS, SETTINGS, AI_ACCOUNTS, WELCOME, ACCOUNT, LOOPS, VAULT, APPS]
 /** A Workspace with no Agent yet still gets a colour: one of the characters', by its place in the list. */
 const TILE_TINTS: readonly MascotName[] = MASCOT_NAMES.filter(name => name !== 'stella' && name !== 'helper')
 
@@ -466,7 +469,9 @@ export default function JoySidebar() {
       run: () => goTo(AI_ACCOUNTS)
     },
     // Stage 5, phase 9 (brief 159): the Vault.
-    { id: 'vault', kind: 'goto', icon: <IconLock size={17} />, label: vaultText.quick.label, hint: vaultText.quick.hint, run: () => goTo(VAULT) }
+    { id: 'vault', kind: 'goto', icon: <IconLock size={17} />, label: vaultText.quick.label, hint: vaultText.quick.hint, run: () => goTo(VAULT) },
+    // Stage 5, phase 10b (brief 204): Connected apps.
+    { id: 'connected-apps', kind: 'goto', icon: <IconGrid size={17} />, label: appsText.quick.label, hint: appsText.quick.hint, run: () => goTo(APPS) }
   ]
 
   // A file is shown in the Files tool, beside a conversation in its Workspace: the one on screen,
