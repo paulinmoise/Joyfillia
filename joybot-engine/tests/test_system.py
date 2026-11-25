@@ -628,3 +628,30 @@ TODAY = {
     "own_places.py": 2,
     "vault_keys.py": 15,
 }
+
+
+@posix_only
+def test_a_replace_flushes_its_folder_after_the_move_so_the_new_name_is_on_the_disk(tmp_path, monkeypatch):
+    """Review 194, round 3: nothing failed when the folder's flush was removed. Windows writes the move through
+    (`MoveFileExW` with write-through), which only Windows can show."""
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    old.write_text("old", encoding="utf-8")
+    new.write_text("new", encoding="utf-8")
+    done = []
+    real_replace, real_open = os.replace, os.open
+    folders = set()
+
+    def opened(path, flags, *more):
+        handle = real_open(path, flags, *more)
+        if os.path.isdir(path):
+            folders.add(handle)
+        return handle
+
+    monkeypatch.setattr(system.os, "replace", lambda a, b: (done.append("moved"), real_replace(a, b))[1])
+    monkeypatch.setattr(system.os, "open", opened)
+    monkeypatch.setattr(system.os, "fsync", lambda handle: done.append("folder flushed" if handle in folders else "?"))
+
+    system.replace_durably(str(new), old)
+
+    assert done == ["moved", "folder flushed"]
+    assert old.read_text(encoding="utf-8") == "new"

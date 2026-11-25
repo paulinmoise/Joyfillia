@@ -90,12 +90,20 @@ KEY_FILES = (".env", "auth.json", "auth.lock", "mcp-tokens", "auth")
 HOME_KEYS = (".git-credentials", ".netrc", "_netrc", ".npmrc", ".pypirc", ".ssh", ".gnupg", ".aws", ".azure",
              ".docker", ".kube", ".config")
 """Where a home's programs keep their keys (the engine gives each program `H/home` as its home)."""
-SIGN_IN_WORDS = ("token", "oauth", "credential")
-"""A name in a home that says one of these holds a sign-in (the engine keeps them as `*_oauth.json`, `*token*.json`)."""
+SIGN_IN_WORDS = ("token", "oauth", "credential", "secret", "password", "cookie")
+"""A name in a home that says one of these holds a sign-in (the engine keeps them as `*_oauth.json`, `*token*.json`;
+`client_secret.json`, `cookies.txt`: brief 211)."""
+KEY_ENDINGS = (".env", ".pem", ".key", ".p12", ".pfx")
+"""A name in a home that ends so is a key file: a key of the engine's, or a private key and its bundles (brief 211)."""
+_SSH_KEY = re.compile(r"^id_(rsa|dsa|ecdsa|ed25519)")
+"""A private key as `ssh-keygen` names it, and its `.pub` (brief 211). `id_card.md` is not one."""
+SETTINGS = "config.yaml"
+HOME_KEYS_AT_TOP = (SETTINGS, "state.db")
+"""What a home keeps at its top that carries a key, the engine reading it itself (brief 211): its settings may carry
+a key (`model.api_key`), its conversations whatever was pasted into one (and `state.db-wal`, its side files)."""
 COPIES = ("snapshot", "backup")
 """A home's folder whose name says one of these holds copies of the home, keys included (`state-snapshots/`,
 `backups/`): the whole of it is a key."""
-SETTINGS = "config.yaml"
 PLUGINS = "plugins"
 PROFILES = "profiles"
 TOOLS = low_rules.TOOLS_STORE
@@ -112,6 +120,9 @@ _TELLING = (ADDON_NAME, low_rules.OFF_FILE, "brain.db", "auth.json", "auth.lock"
 
 READING_TOOLS = frozenset({"read_file", "search_files"})
 WALKERS = frozenset({"search_files"})
+SKILL_READERS = frozenset({"skill_view"})
+"""Tools that read a file named below one of the Agent's skills (`file_path`, relative to the skill's folder)."""
+SKILLS = "skills"
 FILE_WRITERS = frozenset(folder_rules.WRITERS)
 COMMAND_TOOLS = frozenset({"terminal", "process_manage"})
 COMMAND_READERS = folder_rules._SETTINGS_READERS
@@ -152,6 +163,11 @@ WALK_REFUSED = (
     "JoyBot: a search from here would read every file in Joyfillia's own folder, keys included, so it did not run. "
     "Nothing was done. Name a folder inside this one to search there."
 )
+KEY_BELOW = (
+    "JoyBot: a search from here could read a key, a sign-in or another Agent's files kept below this folder, so it "
+    "did not run. Nothing was done. Search a folder that holds none, or read the files you need by name."
+)
+"""Brief 211: a search inside a home, or one that leads into it, judged as a read of every file it could give."""
 NOT_CHECKED = (
     "JoyBot could not check whether this call touches Joyfillia's own files, so it did not run. Nothing was changed. "
     "Tell the Owner what you wanted to do."
@@ -182,8 +198,12 @@ def _parts_below(path: str, top: str) -> list[str] | None:
 
 
 def _sign_in(name: str) -> bool:
-    return (name in KEY_FILES or name in HOME_KEYS or name.startswith(".env.") or name.endswith(".env")
-            or any(word in name for word in SIGN_IN_WORDS))
+    return (name in KEY_FILES or name in HOME_KEYS or name.startswith(".env.") or name.endswith(KEY_ENDINGS)
+            or bool(_SSH_KEY.match(name)) or any(word in name for word in SIGN_IN_WORDS))
+
+
+def _top_key(name: str) -> bool:
+    return any(name == top or name.startswith(top + "-") for top in HOME_KEYS_AT_TOP)
 
 
 try:
@@ -213,7 +233,7 @@ def _agents(parts: list[str]) -> bool:
 
 
 def _in_home(parts: list[str]) -> str | None:
-    if _sign_in(parts[0]) or _private(parts):
+    if _sign_in(parts[0]) or _top_key(parts[0]) or _private(parts):
         return SECRET
     if _agents(parts):
         return None
@@ -286,6 +306,7 @@ class Places:
         self.witnessed = {form for one in kept for form in _forms(one)}
         self.home = {folder_rules._spelled(form) for form in _forms(str(home))} if home else set()
         self.mine = self._mine(home)
+        self.home_path = str(home) if home and self.mine is not None else None
         self.holders = {_bare(str(parent)) for top in self.tops for parent in Path(top).parents}
 
     def _mine(self, home: str | Path | None) -> tuple[str, ...] | None:
@@ -318,6 +339,32 @@ class Places:
             if found is None and _bare(form) in self.holders:
                 found = ABOVE  # a folder that holds D
         return found
+
+    def skill_folders(self, name: object) -> list[str]:
+        """The folders of the caller's own skills that the engine could find by `name` (its folder's name, or its
+        path below `skills/`), looked for against the clock. None found: an empty list."""
+        if self.home_path is None or not isinstance(name, str) or ":" in name:
+            return []
+        wanted = [part.casefold() for part in re.split(r"[\\/]+", name.strip()) if part]
+        if not wanted or ".." in wanted:
+            return []
+        found = []
+        for folder, inner, _files in os.walk(os.path.join(self.home_path, SKILLS)):
+            _in_time()
+            below = [part.casefold() for part in Path(folder).parts[-len(wanted):]]
+            if below == wanted:
+                found.append(folder)
+            if len(found) >= _MOST_GLOB:
+                break
+        return found
+
+    def below(self, real: str) -> list[str] | None:
+        """The parts below D of a path already resolved (`os.path.realpath`), or None when it is not in D."""
+        for top in self.tops:
+            parts = _parts_below(real, top)
+            if parts is not None:
+                return parts
+        return None
 
     def inside(self, path: str) -> bool:
         """Whether `path` is D or in it, as any of its spellings."""
@@ -354,10 +401,30 @@ def _filled(word: str) -> str:
         return _Unknown(word)
 
 
+_FILE_DRIVE = re.compile(r"^/?([A-Za-z]:)")
+
+
+def _unfiled(path: str) -> str:
+    """A `file:` address as the path it names; any other word as it is (review 194, round 3: the engine's picture
+    reader takes that form, and the rule read it as an address)."""
+    if path[:5].casefold() != "file:":
+        return path
+    from urllib.parse import unquote, urlsplit
+
+    address = urlsplit(path)
+    local = unquote(address.path)
+    if _FILE_DRIVE.match(address.netloc + "/"):
+        return address.netloc + local  # `file://C:/x`
+    if address.netloc and address.netloc.casefold() != "localhost":
+        return f"//{address.netloc}{local}"  # a share
+    drive = _FILE_DRIVE.match(local)
+    return local[1:] if drive and local.startswith("/") else local
+
+
 def _whole(word: str, cwd: str | None) -> str | None:
     """The whole path a word names, or None when it names none that can be judged (a switch, an address, a relative
-    word with no known folder). An `_Unknown` when a variable in it is not set."""
-    word = folder_rules._unprefixed(word)
+    word with no known folder). An `_Unknown` when a variable in it is not set. A `file:` address is its path."""
+    word = _unfiled(folder_rules._unprefixed(word))
     if not word or "://" in word or word.lower() in ("nul", "$null", "-") or word.startswith("/dev/"):
         return None
     if word.startswith("-") and len(word) > 1:
@@ -546,7 +613,13 @@ def _refusal(tool_name: object, args: object, *, places: Places, base: str | Non
                 for whole in _turned(path, base, resolve):
                     if places.kind(whole) == ABOVE:
                         return WALK_REFUSED  # its own home too: a search reads its keys' text (send back 2)
+                    if _key_below(whole, places):
+                        return KEY_BELOW
         return None
+    if tool_name in SKILL_READERS and isinstance(args, dict):
+        found = _skill_file_refusal(args, places)
+        if found:
+            return found
     for text, command in strings:
         if command:
             if len(text) > vault_rules._LONGEST_COMMAND:
@@ -576,6 +649,59 @@ def _turned(path: str, base: str | None, resolve: Callable[[str], str] | None) -
         except Exception:
             pass
     return wholes
+
+
+def _key_below(top: str, places: Places) -> str | None:
+    """SECRET or OTHER when a search from `top`, a folder in D or one that leads there, could give a file of that kind
+    (brief 211: the engine's search names, counts and prints what is below). Every entry below is judged where it
+    leads, links followed, against the clock: a walk that runs out of time raises `_TooLate`. None when there is none,
+    or `top` is not in D."""
+    if not places.inside(top):
+        return None
+    seen: set[str] = set()
+    folders = [top]
+    while folders:
+        real = os.path.realpath(folders.pop())
+        if real in seen:
+            continue
+        seen.add(real)
+        parts = places.below(real)
+        try:
+            with os.scandir(real) as entries:
+                for entry in entries:
+                    _in_time()
+                    if entry.is_symlink() or entry.is_junction():
+                        kind = places.kind(entry.path)  # where it leads, every spelling
+                    else:  # by its name below D: a walk of thousands stays within the clock
+                        kind = _classify([*parts, _clean(entry.name)], places.mine) if parts is not None else None
+                    if kind in (SECRET, OTHER):
+                        return kind
+                    try:
+                        if entry.is_dir():
+                            folders.append(entry.path)
+                    except OSError:
+                        continue
+        except OSError:
+            continue  # a folder the search cannot read either
+    return None
+
+
+def _skill_file_refusal(args: dict, places: Places) -> str | None:
+    """A file asked for through a skill (`file_path`), judged as the path it leads to (review 194, round 3, block 2):
+    below the calling Agent's own skill of that name when it is found there, where it is judged whole, a link where
+    it leads; and wherever the skill is kept, as a file below a skill of a home, where a key's name is a key."""
+    asked = args.get("file_path")
+    if not isinstance(asked, str) or not asked.strip():
+        return None
+    asked = _unfiled(asked.strip())
+    parts = [_clean(part) for part in re.split(r"[\\/]+", asked) if part not in ("", ".")]
+    if parts and _in_home([SKILLS, "", *parts]) == SECRET:
+        return refusal_text(SECRET)
+    for folder in places.skill_folders(args.get("name")):
+        found = _file_refusal([os.path.join(folder, asked)], None, None, places, allowed=(OWN, RUN, ABOVE))
+        if found:
+            return found
+    return None
 
 
 def _file_refusal(paths: list[str], base: str | None, resolve: Callable[[str], str] | None, places: Places,

@@ -545,3 +545,60 @@ def test_ordinary_work_in_a_standing_conversation_is_not_refused_by_the_hook(wor
 
 def test_an_ordinary_turn_goes(world):
     assert not blocked(turn())
+
+
+# ── brief 211: review 194's round 3, blocks 1 and 2, on the engine's own tools ─────────────────────────────────
+
+
+def _engine_answer(world, monkeypatch, name, args):
+    """What an Agent gets for one call: the guard's hook first, then, only if it lets the call go, the engine's own
+    tool on a made-up home (frank's), as the gateway runs it."""
+    answer = tool(name, args, call=f"e-{name}")
+    if blocked(answer):
+        return answer["message"]
+    monkeypatch.setenv("HERMES_HOME", str(world["frank"]))
+    if name == "search_files":
+        from tools.file_tools import search_tool
+
+        return search_tool(**args)
+    from tools.skills_tool import skill_view
+
+    return skill_view(**args)
+
+
+@pytest.fixture
+def made_up_keys(world):
+    frank = world["frank"]
+    pairing = frank / "platforms" / "pairing"
+    pairing.mkdir(parents=True)
+    (pairing / "telegram-approved.json").write_text('{"code": "PAIRED-made-up"}\n')
+    skill = frank / "skills" / "deploy"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: deploy\ndescription: Deploys the site.\n---\nRun the steps.\n")
+    (skill / "token.json").write_text('{"t": "TOKEN-made-up"}\n')
+    (skill / ".env").write_text("KEY=ENV-made-up\n")
+    return frank
+
+
+@pytest.mark.parametrize("folder", ["platforms", "skills", "skills/deploy"])
+def test_the_engines_search_inside_its_own_home_gives_no_key(world, monkeypatch, made_up_keys, folder):
+    for target in ("content", "files"):
+        said = _engine_answer(world, monkeypatch, "search_files",
+                              {"pattern": "made-up" if target == "content" else "*", "target": target,
+                               "path": str(made_up_keys / folder)})
+        for told in ("PAIRED", "TOKEN", "ENV-made", "token.json", ".env", "telegram-approved", "omitted"):
+            assert told not in said, (folder, target, told)
+        assert said.startswith("JoyBot:")
+
+
+@pytest.mark.parametrize("asked", ["token.json", ".env"])
+def test_the_engines_skill_view_gives_no_key_kept_in_a_skill(world, monkeypatch, made_up_keys, asked):
+    said = _engine_answer(world, monkeypatch, "skill_view", {"name": "deploy", "file_path": asked})
+
+    assert "made-up" not in said and said.startswith("JoyBot:")
+
+
+def test_the_engines_skill_view_still_gives_the_skill(world, monkeypatch, made_up_keys):
+    said = _engine_answer(world, monkeypatch, "skill_view", {"name": "deploy"})
+
+    assert "Run the steps." in said

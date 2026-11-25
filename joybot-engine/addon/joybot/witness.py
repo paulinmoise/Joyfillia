@@ -11,7 +11,8 @@ one with no Budget and nothing spent. So the store keeps an id, the time it was 
   label), and `own_places.py` refuses it to every tool and command. Only `LOCALAPPDATA` says where: the tests replace
   `folder` itself, and nothing an Agent can set moves it.
 - the name is made from the store folder's path as written, its last part not followed: a link put in place of
-  `joybot` is not another store's folder (and `BrainStore` refuses a store folder that is a link).
+  `joybot` is not another store's folder (and `BrainStore` refuses a store folder that is a link, and a data folder
+  that is one: brief 211, a link in place of the data folder got a new name and so a fresh witness).
 - the count grows by one with every spend and every setting written (`BrainStore.counted`), in the store first. The
   witness is told at once for a setting (a Budget is one), and for spending at most once a minute in each program,
   and at every open where the store is ahead. What an attacker gains from the gap: a store put back from a copy made
@@ -99,11 +100,11 @@ def read(store_folder: str | Path) -> Seen | None:
     `Busy` when another program keeps it, `Damaged` when it says nothing that can be read: neither is "none"."""
     path = _file(store_folder)
     try:
-        text = _again(lambda: path.read_text(encoding="utf-8"))
+        data = _again(path.read_bytes)
     except FileNotFoundError:
         return None
     try:
-        found = json.loads(text)
+        found = json.loads(data.decode("utf-8"))  # bytes that are no text are damaged too (brief 211)
         return Seen(store=str(found["store"]), made=str(found["made"]), count=int(found["count"]),
                     mended=str(found.get("mended") or ""))
     except (ValueError, KeyError, TypeError, AttributeError) as error:

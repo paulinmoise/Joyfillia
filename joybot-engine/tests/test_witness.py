@@ -354,3 +354,48 @@ def test_the_witness_folder_is_refused_to_every_tool(world, tmp_path):
                             ("terminal", {"command": f'rm -f "{kept}"'}),
                             ("terminal", {"command": f'del "{witness.folder()}"'})):
         assert own.refusal(tool_name, args, data_folder=world["root"], base=str(world["cakes"])) is not None
+
+
+# ── brief 211: the last faults of review 194 ─────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("damage", [b"\xff\xfe\x00\x81", b'{"store": "\xff"}'])
+def test_a_witness_whose_bytes_are_no_text_is_mended_from_a_whole_store(world, damage):
+    """Review 194, round 3, should-fix 4: it held every turn under "Restart Joyfillia" and was never mended."""
+    store = store_part.BrainStore(store_folder(world))
+    books_part.Books(store).set_setting("x.y", "1")
+    store.close()
+    witness._file(store_folder(world)).write_bytes(damage)
+
+    assert not blocked(tool("read_file", {"path": "site/a.txt"}, call="t1"))
+    assert witness.read(store_folder(world)).mended
+
+
+def test_a_witness_whose_bytes_are_no_text_beside_no_store_holds_with_what_helps(world):
+    store_part.BrainStore(store_folder(world)).close()
+    for name in ("brain.db", "brain.db-wal", "brain.db-shm"):
+        (store_folder(world) / name).unlink(missing_ok=True)
+    witness._file(store_folder(world)).write_bytes(b"\xff\xfe\x81")
+
+    answer = tool("read_file", {"path": "site/a.txt"}, call="t2")
+    assert blocked(answer) and answer["message"].startswith(guard.STORE_NOT_THE_ONE)
+    assert "Restart Joyfillia" not in answer["message"]
+    with pytest.raises(store_part.StoreNotTheOne, match="cannot be read"):
+        store_part.BrainStore(store_folder(world))
+
+
+@pytest.mark.parametrize("copy", ["without the store", "with the store"])
+def test_a_link_put_in_place_of_the_data_folder_holds(world, tmp_path, copy):
+    """Review 194, round 3, should-fix 6: the data folder swapped for a link got a fresh witness and lost the Budget."""
+    reached(world)
+    elsewhere = tmp_path / "elsewhere"
+    shutil.copytree(world["root"], elsewhere, symlinks=True)
+    if copy == "without the store":
+        shutil.rmtree(elsewhere / "joybot")
+    shutil.rmtree(world["root"])
+    _link(world["root"], elsewhere)
+
+    held_everywhere(world)
+    with pytest.raises(store_part.StoreNotTheOne, match="leads somewhere else"):
+        store_part.BrainStore(store_folder(world))
+    assert not (elsewhere / "joybot" / "brain.db").exists() or copy == "with the store"  # nothing made there

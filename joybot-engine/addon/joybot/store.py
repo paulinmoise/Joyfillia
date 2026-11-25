@@ -1069,8 +1069,8 @@ class BrainStore:
         """`create=False`: a store that is not there, or is empty, raises `StoreMissing` and nothing is made (the
         guard's hooks: a store that went missing is not one with no Budget, brief 183). Whatever `create` says, a
         store the witness does not know as the one made here raises `StoreNotTheOne`, and nothing is made
-        (`witness.py`). A store folder that is a link or a junction raises `StoreNotTheOne` too: where it leads
-        cannot be told from the witness. A witness another program has open for longer than a moment raises
+        (`witness.py`). A store folder that is a link or a junction, or one in a data folder that is, raises
+        `StoreNotTheOne` too: where it leads cannot be told from the witness. A witness another program has open for longer than a moment raises
         `witness.Busy`."""
         self._folder = Path(folder)
         self._now = now
@@ -1078,8 +1078,8 @@ class BrainStore:
         self._write_attempts = max(1, write_attempts)
         self._told_at = time.monotonic()
         self._mended = ""  # when the witness was mended from this store, kept in every witness written after
-        if os.path.islink(self._folder) or os.path.isjunction(self._folder):
-            raise StoreNotTheOne(witness.STORE_LINKED)
+        if any(os.path.islink(one) or os.path.isjunction(one) for one in (self._folder, self._folder.parent)):
+            raise StoreNotTheOne(witness.STORE_LINKED)  # the data folder too (brief 211): its witness is named anew
         try:
             witnessed, damaged = witness.read(self._folder), False
         except witness.Damaged:
