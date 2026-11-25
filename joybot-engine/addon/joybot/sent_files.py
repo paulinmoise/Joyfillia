@@ -1,30 +1,38 @@
 """A file named in an Agent's answer, or in a tool's text the engine turns into attachments, sent to a chat (brief 212).
 
-The engine sends a local file with no tool call when the final answer names it: a `MEDIA:<path>` line (with a known
-ending, or with none: `brain.db` goes that way) and, when the answer is not streamed, a bare path to a file that is
-there (`gateway.platforms.base`: `extract_media`, `extract_local_files`). It reads the final answer after the hook
-`transform_llm_output`, on every road: a channel's chat streamed or not, `/background`, a Loop's run delivered to a chat
-and the app's server. Its own list of what may not go misses Joyfillia's files. The same text in `send_message`'s
-`message` and in `kanban_complete`'s `summary` and `result` is sent too, and `kanban_complete`'s `artifacts` by name.
+The engine sends a local file with no tool call when the final answer names it. It reads the final answer after the
+hook `transform_llm_output`, on every road, each with its own readers (`gateway.platforms.base`):
 
-The paths are found by the engine's own readers, so what is judged is what the engine would send; each is judged by
-`own_places.sent_kind`. A refused one is cut from the text with its `MEDIA:` mark, and one sentence says so, with the
-file's name and never its path. The text is then read again: if the engine would still send a refused file, nothing
-local is left in it (`none_sent`). Anything that fails ends in `none_sent` too.
+- a channel's chat not streamed: `extract_media`, then `extract_images`, then the `MEDIA:` marks stripped, then
+  `extract_local_files` on what is left, in that order (`BasePlatformAdapter`, at the send);
+- a channel's chat streamed, `/background`, a Loop's run delivered to a chat, `send_message`: `extract_media`;
+- the app's server for a front end elsewhere: `MEDIA_TAG_CLEANUP_RE` on the text before a closing `<|eos|>`
+  (`api_server._resolve_media_to_data_urls`);
+- a Task's `summary` and `result` (`kanban_watchers._deliver_kanban_artifacts`): `extract_local_files`; its files by
+  name (`artifacts`, `metadata.artifacts`).
 
-What it is not: the picture of a `![...](https://...)` mark is fetched from the web, not from this computer, and is
-the outside rule's; the files `text_to_speech` and `image_generate` add to an answer are their tools', judged before
-they run. The app's chat reads a `MEDIA:` line itself while it is streamed, on the Owner's own screen (known issues).
+This module has no pattern of its own (review 213): what the engine would send is found only by running those readers
+in that order (`found`), each path is judged by `own_places.sent_kind`, and what is cut is cut where the same reader
+found it: a `MEDIA:` mark by its span on the engine's masked copy and on the bare text, a bare path by the words the
+engine matched (`extract_local_files` takes them out the same way). After every cut the whole text is read again,
+until nothing refused is found or `ROUNDS` runs out; then nothing local is left (`none_sent`), and if even that cannot
+be shown, only `HELD` is sent.
+
+What it is not: the picture of a `![...](https://...)` mark is fetched from the web, and is the outside rule's; the
+files `text_to_speech` and `image_generate` add to an answer are their tools', judged before they run. The app's chat
+reads a `MEDIA:` line itself while it is streamed, on the Owner's own screen (known issues).
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from . import folder as folder_rules
 from . import own_places as own_rules
 
 REFUSED = (
@@ -35,18 +43,25 @@ NOT_CHECKED = (
     "JoyBot could not check the files named in this answer, so none of them was sent. The rest of this answer was "
     "sent."
 )
+HELD = "JoyBot could not check the files named in this answer, so neither they nor the answer were sent."
+"""The answer, whole, when nothing local could be shown to be left in it."""
 TOOL_REFUSED = (
     "JoyBot: the file {name} is {what}, and no Agent sends it to a chat, so this did not run. Nothing was sent. Send "
     "it again without that file."
 )
-SENDING_FIELDS = {"send_message": ("message",), "kanban_complete": ("summary", "result")}
+SENDING_FIELDS = {"send_message": ("message",), "kanban_complete": ("summary", "result"),
+                  "kanban_request_review": ("summary",)}
 """A tool's text the engine reads for files to send (`tools/send_message_tool.py`, `gateway/kanban_watchers.py`)."""
-NAMED_FILES = {"kanban_complete": ("artifacts",)}
-"""A tool's list of files the engine sends by name."""
+NAMED_FILES = {"kanban_complete": ("artifacts", "metadata"), "kanban_request_review": ("artifacts", "metadata")}
+"""A tool's files the engine sends by name: `artifacts`, and `metadata["artifacts"]`, which the engine joins to them
+(`tools/kanban_tools._merge_artifacts`, `hermes_cli/kanban_db._cleaned_artifact_paths`)."""
+COMMAND_FIELDS = {"complete": ("--result", "--summary"), "request-review": ("--summary",), "edit": ("--result",)}
+"""The engine's own command line for the board (`hermes kanban …`, `hermes_cli/kanban_parser.py`), which an Agent may
+run (`own_places.ENGINE_READS`): the same text and `--metadata`'s files."""
+ROUNDS = 8
+"""How many times a text is cut and read again before nothing local is left in it."""
 _NAME_MOST = 80
-_UNSAFE = re.compile(r"[\x00-\x1f\x7f\x85  ]")
-_BARE_MARK = re.compile(r"(?<![\w/:.\\])(?:~/|/|[A-Za-z]:[/\\])\S+")
-"""Without the engine's readers: anything that looks like a whole path is taken out."""
+_UNSAFE = re.compile("[\x00-\x1f\x7f\x85  ]")
 
 
 @dataclass(frozen=True)
@@ -56,7 +71,8 @@ class Refused:
 
 
 Judge = Callable[[str], "str | None"]
-"""The kind that keeps a whole path from being sent, or None (`own_places.sent_kind` for the calling Agent)."""
+"""The kind that keeps a whole path from being sent, or None (`own_places.sent_kind` for the calling Agent: where a
+link leads is its rule, `own_places._forms`)."""
 
 
 def _engine() -> Any:
@@ -72,133 +88,193 @@ def name_of(path: str) -> str:
     return name if len(name) <= _NAME_MOST else name[:_NAME_MOST - 1] + "…"
 
 
+def _expanded(path: str) -> str:
+    return os.path.expanduser(path)
+
+
 def _whole(path: str) -> str:
     """Where `path` leads: how two spellings of one file are told to be the same."""
-    return os.path.realpath(os.path.expanduser(path))
+    return os.path.realpath(_expanded(path))
 
 
-def _judged(judge: Judge, path: str) -> str | None:
-    """`judge` on the path as the engine would open it, and on where it leads."""
-    return judge(os.path.expanduser(path)) or judge(_whole(path))
+def _api_paths(text: str) -> list[str]:
+    """The app's server: every `MEDIA:` mark in the bare text before a closing `<|eos|>`."""
+    base = _engine()
+    start = base._terminal_sentinel_start(text)
+    scan = text[:start] if start >= 0 else text
+    return [base._normalize_media_tag_path(match.group("path")) for match in base.MEDIA_TAG_CLEANUP_RE.finditer(scan)]
 
 
 def found(text: str) -> list[str]:
-    """Every local path the engine would send from `text`, as it would find it."""
-    adapter = _engine().BasePlatformAdapter
+    """Every local path the engine would send from `text` on any road, read by its own readers in its own order."""
+    base = _engine()
+    adapter = base.BasePlatformAdapter
     media, rest = adapter.extract_media(text)
     paths = [path for path, _voice in media]
-    for scanned in (text, rest):
-        paths += adapter.extract_local_files(scanned)[0]
-    return list(dict.fromkeys(paths))
+    rest = base._strip_media_directives(adapter.extract_images(rest)[1]).strip()
+    paths += adapter.extract_local_files(rest)[0]
+    paths += adapter.extract_local_files(text)[0]  # a Task's summary and result, read whole
+    paths += _api_paths(text)
+    return [_expanded(path) for path in dict.fromkeys(path for path in paths if path)]
 
 
-def names_files(text: object) -> bool:
-    """Whether `text` may name a local file at all: the cheap look before anything is opened."""
-    return isinstance(text, str) and ("MEDIA:" in text or _BARE_MARK.search(text) is not None)
-
-
-def _spans(text: str, refused: set[str], judge: Judge) -> Iterator[tuple[int, int, str, str]]:
-    """(start, end, path, kind) of each mark in `text` that names a refused file, as the engine's readers match it."""
+def _cut(text: str, wanted: Callable[[str], bool]) -> str:
+    """`text` less every mark of a path `wanted` takes, where the engine's readers found it."""
     base = _engine()
-    for match in base.MEDIA_TAG_CLEANUP_RE.finditer(text):
-        path = base._normalize_media_tag_path(match.group("path"))
-        if path and _whole(path) in refused:
-            yield match.start(), match.end(), path, _judged(judge, path)
-    for match, safe, end in base._extensionless_media_matches(text):
-        if _whole(safe) in refused:
-            yield match.start(), end, safe, _judged(judge, safe)
-    endings = "|".join(ending.lstrip(".") for ending in base.MEDIA_DELIVERY_EXTS)
-    bare = re.compile(r"(?<![/:\w.])(?:~/|/|[A-Za-z]:[/\\])(?:[\w.\-]+[/\\])*[\w.\-]+\.(?:" + endings + r")\b",
-                      re.IGNORECASE)
-    for match in bare.finditer(text):
-        if _whole(match.group(0)) in refused:
-            yield match.start(), match.end(), match.group(0), _judged(judge, match.group(0))
+    spans = []
+    for scan in (base._mask_media_scan_text(text), text):
+        for match in base.MEDIA_TAG_CLEANUP_RE.finditer(scan):
+            if wanted(base._normalize_media_tag_path(match.group("path"))):
+                spans.append(match.span())
+        for match, safe, end in base._extensionless_media_matches(scan):
+            if wanted(safe) or wanted(base._normalize_media_tag_path(match.group("path"))):
+                spans.append((match.start(), end))
+    cut = base._delete_spans(text, spans)
+    home = os.path.expanduser("~")
+    for path in found(cut):
+        if not wanted(path):
+            continue
+        written = [path, *(["~" + path[len(home):]] if home and path.startswith(home + os.sep) else [])]
+        for words in written:  # as `extract_local_files` takes a bare path out: the words it matched
+            cut = cut.replace(words, "")
+    return cut
 
 
-def _cut(text: str, spans: list[tuple[int, int]]) -> str:
-    kept, at = [], 0
-    for start, end in sorted(spans):
-        if start >= at:
-            kept.append(text[at:start])
-        at = max(at, end)
-    kept.append(text[at:])
-    return re.sub(r"\n{3,}", "\n\n", "".join(kept)).strip()
+def _tidy(text: str) -> str:
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def _refused_of(text: str, judge: Judge) -> set[str]:
-    return {_whole(path) for path in found(text) if _judged(judge, path)}
+def _bad(judge: Judge, paths: list[str]) -> dict[str, tuple[str, str]]:
+    """{where it leads: (as written, kind)} of each path `judge` refuses."""
+    bad: dict[str, tuple[str, str]] = {}
+    for path in paths:
+        kind = judge(path)
+        if kind:
+            bad.setdefault(_whole(path), (path, kind))
+    return bad
 
 
 def rewrite(text: str, judge: Judge) -> tuple[str, list[Refused]] | None:
     """`text` with every refused file taken out and a sentence for each, and what was refused; None when nothing it
     names is refused. Raises when a path cannot be judged: the caller answers `none_sent`."""
-    refused = _refused_of(text, judge)
+    refused: dict[str, Refused] = {}
+    current = text
+    for _round in range(ROUNDS):
+        bad = _bad(judge, found(current))
+        if not bad:
+            break
+        for where, (path, kind) in bad.items():
+            refused.setdefault(where, Refused(name_of(path), kind))
+        current = _cut(current, lambda path: _whole(path) in bad)
+    else:
+        return _none_sent(current), list(refused.values())
     if not refused:
         return None
-    marks = list(_spans(text, refused, judge))
-    said: dict[str, Refused] = {}
-    for _start, _end, path, kind in marks:
-        said.setdefault(_whole(path), Refused(name_of(path), kind or own_rules.SECRET))
-    for path in refused - set(said):  # found by the engine, not matched here: named all the same
-        said[path] = Refused(name_of(path), _judged(judge, path) or own_rules.SECRET)
-    cut = _cut(text, [(start, end) for start, end, _path, _kind in marks])
-    if _refused_of(cut, judge):
-        return none_sent(text), list(said.values())
-    lines = [REFUSED.format(name=one.name, what=own_rules.sent_what(one.kind)) for one in said.values()]
-    return "\n\n".join(part for part in (cut, *lines) if part), list(said.values())
+    lines = [REFUSED.format(name=one.name, what=own_rules.sent_what(one.kind)) for one in refused.values()]
+    said = "\n\n".join(part for part in (_tidy(current), *lines) if part)
+    if _bad(judge, found(said)):
+        return HELD, list(refused.values())
+    return said, list(refused.values())
+
+
+def _none_sent(text: str) -> str:
+    """`text` cut until the engine's readers find no local path in it at all, with `NOT_CHECKED`; `HELD` alone when
+    that cannot be reached within `ROUNDS`."""
+    current = text
+    for _round in range(ROUNDS):
+        if not found(current):
+            said = "\n\n".join(part for part in (_tidy(current), NOT_CHECKED) if part)
+            return said if not found(said) else HELD
+        current = _cut(current, lambda path: True)
+    return HELD
 
 
 def none_sent(text: str) -> str:
-    """`text` with no local file left in it for the engine to send, and the sentence that says so. Used when the files
-    could not be judged: nothing local goes."""
+    """What is sent of an answer whose files could not be judged: `text` unchanged when the engine would send no local
+    file from it, else cut until it would send none (`NOT_CHECKED` said), else `HELD` alone. Never raises."""
     try:
-        base = _engine()
-        cleaned = base.MEDIA_TAG_CLEANUP_RE.sub("", text)
-        cleaned = base.MEDIA_EXTENSIONLESS_TAG_RE.sub("", cleaned)
+        if not found(text):
+            return text
+        return _none_sent(text)
     except Exception:
-        cleaned = text
-    cleaned = re.sub(r"MEDIA:\s*\S*", "", cleaned)
-    cleaned = _BARE_MARK.sub("", cleaned)
-    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
-    return "\n\n".join(part for part in (cleaned, NOT_CHECKED) if part)
+        return HELD
+
+
+# ── a tool's text, list of files, or the engine's command line for the board ─
+
+
+def _field(args: dict, name: str) -> list[str]:
+    """The files a tool names in `name`: a list, one path, or `metadata`'s `artifacts`."""
+    value = args.get(name)
+    if name in ("metadata", "--metadata"):
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return [value]
+        value = value.get("artifacts") if isinstance(value, dict) else None
+    listed = value if isinstance(value, (list, tuple)) else [value]
+    return [one.strip() for one in listed if isinstance(one, str) and one.strip()]
+
+
+def _board_commands(tool_name: object, args: object) -> list[dict]:
+    """Each `hermes kanban complete|request-review|edit` in a command, as {field: value} the way a tool is called."""
+    text = args.get("data") if tool_name == "process_manage" and isinstance(args, dict) else None
+    if tool_name == "terminal" and isinstance(args, dict):
+        text = folder_rules._command_text(args)
+    if not isinstance(text, str) or "kanban" not in text.casefold():
+        return []
+    calls = []
+    for command in folder_rules._commands(text):
+        engine = own_rules._engine_args(command.words) if command.words else None
+        if not engine or engine[0].casefold() != "kanban":
+            continue
+        verb = next((word for word in engine[1:] if word.casefold() in COMMAND_FIELDS), None)
+        if verb is None:
+            continue
+        options = (*COMMAND_FIELDS[verb.casefold()], "--metadata")
+        given: dict[str, str] = {}
+        words = engine[1:]
+        for index, word in enumerate(words):
+            name, equals, value = word.partition("=")
+            if name in options:
+                given[name] = value if equals else (words[index + 1] if index + 1 < len(words) else "")
+        calls.append(given)
+    return calls
+
+
+def _calls(tool_name: object, args: object) -> list[tuple[list[str], list[str]]]:
+    """(texts, files) the engine would send from this call."""
+    if not isinstance(args, dict):
+        return []
+    tool = str(tool_name)
+    if tool in SENDING_FIELDS or tool in NAMED_FILES:
+        texts = [args[name] for name in SENDING_FIELDS.get(tool, ()) if isinstance(args.get(name), str)]
+        files = [path for name in NAMED_FILES.get(tool, ()) for path in _field(args, name)]
+        return [(texts, files)]
+    return [([value for name, value in given.items() if name != "--metadata"], _field(given, "--metadata"))
+            for given in _board_commands(tool, args)]
 
 
 def tool_names_files(tool_name: object, args: object) -> bool:
     """Whether a tool's call names any file the engine would send from it: the look before the store is opened, so a
-    Task finishes with the store locked when it sends nothing (brief 183)."""
-    if not isinstance(args, dict):
-        return False
-    texts = [args.get(field) for field in SENDING_FIELDS.get(str(tool_name), ())]
-    if any(names_files(text) and found(text) for text in texts):
-        return True
-    for field in NAMED_FILES.get(str(tool_name), ()):
-        named = args.get(field)
-        listed = named if isinstance(named, (list, tuple)) else [named]
-        if any(isinstance(path, str) and path.strip() for path in listed):
-            return True
-    return False
+    Task finishes with the store locked when it sends nothing (brief 183). Raises when the engine cannot be read."""
+    return any(files or any(found(text) for text in texts) for texts, files in _calls(tool_name, args))
 
 
 def tool_refusal(tool_name: object, args: object, judge: Judge,
                  resolve: Callable[[str], str] | None = None) -> tuple[str, Refused] | None:
-    """The words that refuse a tool call whose text or list of files the engine would send a refused file from, and
-    what was refused; None for any other call. Raises when a path cannot be judged."""
-    if not isinstance(args, dict):
-        return None
-    for field in SENDING_FIELDS.get(str(tool_name), ()):
-        text = args.get(field)
-        if names_files(text):
+    """The words that refuse a tool call whose text or files the engine would send a refused file from, and what was
+    refused; None for any other call. Raises when a path cannot be judged."""
+    for texts, files in _calls(tool_name, args):
+        for text in texts:
             for path in found(text):
-                kind = _judged(judge, path)
+                kind = judge(path)
                 if kind:
                     return _tool_words(path, kind)
-    for field in NAMED_FILES.get(str(tool_name), ()):
-        named = args.get(field)
-        for path in named if isinstance(named, (list, tuple)) else [named] if isinstance(named, str) else []:
-            if not isinstance(path, str) or not path.strip():
-                continue
-            written = os.path.expanduser(path.strip())
-            kind = judge(resolve(written) if resolve else written) or judge(_whole(written))
+        for path in files:
+            written = _expanded(path)
+            kind = judge(resolve(written) if resolve else written) or judge(written)
             if kind:
                 return _tool_words(path, kind)
     return None

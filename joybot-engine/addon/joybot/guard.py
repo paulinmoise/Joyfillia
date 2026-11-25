@@ -2011,7 +2011,7 @@ def before_answer_sent(**kwargs: Any) -> str | None:
     hook on every road that sends files (`sent_files.py`). None: the answer goes as it is. The store is opened only when
     the engine would send a file from the answer."""
     text = kwargs.get("response_text")
-    if not sent_rules.names_files(text) or not sent_rules.found(text):
+    if not isinstance(text, str) or not text or not sent_rules.found(text):
         return None
     with _books() as books:
         judge = _send_judge(books)
@@ -2028,9 +2028,10 @@ def _send_judge(books: Books | None) -> Callable[[str], str | None]:
     """`own_places.sent_kind` for the calling Agent. Books that cannot be read raise: nothing local is sent."""
     if books is None:
         raise _Unread(False, getattr(_LOCAL, "open_error", None))
-    workspaces, agent, home = books.store.workspaces(), _agent(), _home()
+    workspaces, agent, home, task = books.store.workspaces(), _agent(), _home(), _task()
     data = brain_root(home)
-    return lambda path: own_rules.sent_kind(path, data_folder=data, home=home, workspaces=workspaces, agent=agent)
+    return lambda path: own_rules.sent_kind(path, data_folder=data, home=home, workspaces=workspaces, agent=agent,
+                                            task=task)
 
 
 SEND_REFUSED = "send a file to a chat"
@@ -2040,7 +2041,7 @@ SEND_REFUSED = "send a file to a chat"
 def _note_refused_send(books: Books | None, one: sent_rules.Refused, session_id: str) -> None:
     """The guard's record of a file kept from a chat, and a For your info note in a run nobody watched. Never raises:
     the refusal stands whether or not it could be noted."""
-    _note(SEND_REFUSED, PermissionError(one.kind))
+    _note(f"{SEND_REFUSED}: {own_rules.sent_what(one.kind)}", PermissionError())  # the kind, never the path or name
     try:
         if _unattended():
             loops.note_refused(books, _agent(), f"sending the file {one.name} to a chat", session_id)
@@ -2051,9 +2052,10 @@ def _note_refused_send(books: Books | None, one: sent_rules.Refused, session_id:
 def _answer_fallback(*, _why: BaseException, **kwargs: Any) -> str | None:
     """An answer the guard could not judge in time, or at all: nothing local in it is sent (brief 212)."""
     text = kwargs.get("response_text")
-    if not sent_rules.names_files(text):
+    if not isinstance(text, str) or not text:
         return None
-    return sent_rules.none_sent(text)
+    said = sent_rules.none_sent(text)
+    return None if said == text else said
 
 
 CALLBACKS: dict[str, Callable[..., Any]] = {
@@ -2187,7 +2189,7 @@ def _guarded(hook: str) -> Callable[..., Any]:
         except Exception as error:
             _note(hook, error)
         if hook == "transform_llm_output":
-            return sent_rules.NOT_CHECKED  # a dict here would be no answer to the engine: the answer would go as it is
+            return sent_rules.HELD  # a dict here would be no answer to the engine: the answer would go as it is
         words = STORE_UNREAD if hook == "pre_llm_call" else STORE_UNREAD + TOOL_TAIL
         return {"action": "block", "message": words}
 

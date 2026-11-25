@@ -5,10 +5,20 @@ Agent is neither Member nor Reader of. An ordinary file still goes. The clock is
 
 from __future__ import annotations
 
+import base64
+import json
+import random
+import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
 from conftest import part
+from gateway.platforms import api_server  # an engine that moves fails these tests, never skips them
+from gateway.platforms import base as engine
+from hermes_cli import plugins
+
+from agent import turn_finalizer
 
 own = part("own_places")
 store_part = part("store")
@@ -130,14 +140,25 @@ def test_a_workspace_inside_another_is_judged_by_the_closest_one(world):
     assert kind(world, inner / "report.pdf") is None
 
 
-# ── slice b: the answer's text, on each road the engine sends files from ─────
+def test_a_file_the_board_keeps_for_the_task_it_works_on_goes_and_another_tasks_does_not(world):
+    kept = world["root"] / "kanban" / "attachments" / "t_7" / "report.pdf"
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b"%PDF")
+
+    assert own.sent_kind(str(kept), data_folder=world["root"], home=world["frank"], workspaces=world["workspaces"],
+                         agent="frank", task="t_7") is None
+    assert own.sent_kind(str(kept), data_folder=world["root"], home=world["frank"], workspaces=world["workspaces"],
+                         agent="frank", task="t_8") == own.OWN
+    assert own.sent_kind(str(kept), data_folder=world["root"], home=world["frank"], workspaces=world["workspaces"],
+                         agent="frank") == own.OWN
+
+
+# ── the guard's real hooks, then the engine's own send functions on what they gave back (review 213) ──────────
 
 sent_files = part("sent_files")
-engine = pytest.importorskip("gateway.platforms.base")
-
-
-def judge_for(world, *, home=None, agent="frank"):
-    return lambda path: kind(world, path, home=home, agent=agent)
+guard = part("guard")
+in_time = part("in_time")
+Adapter = engine.BasePlatformAdapter
 
 
 def _whole(paths) -> set[str]:
@@ -145,223 +166,276 @@ def _whole(paths) -> set[str]:
 
 
 def channel(text: str) -> set[str]:
-    """A channel's chat, the answer not streamed (`BasePlatformAdapter` at the send, `base.py:4380`)."""
-    adapter = engine.BasePlatformAdapter
-    media, rest = adapter.extract_media(text)
-    sent = [path for path, _voice in adapter.filter_media_delivery_paths(media)]
-    rest = engine._strip_media_directives(adapter.extract_images(rest)[1]).strip()
-    return _whole(sent + adapter.filter_local_delivery_paths(adapter.extract_local_files(rest)[0]))
+    """A channel's chat, the answer not streamed (`BasePlatformAdapter`, at the send, `base.py:4380-4391`)."""
+    media, rest = Adapter.extract_media(text)
+    sent = [path for path, _voice in Adapter.filter_media_delivery_paths(media)]
+    rest = engine._strip_media_directives(Adapter.extract_images(rest)[1]).strip()
+    return _whole(sent + Adapter.filter_local_delivery_paths(Adapter.extract_local_files(rest)[0]))
 
 
 def explicit(text: str) -> set[str]:
-    """A streamed answer (`run_notifications._deliver_media_from_response`), `/background` (`run_background.py:134`)
-    and a Loop's run delivered to a chat (`cron/scheduler_delivery.py:1893`): the `MEDIA:` lines only."""
-    adapter = engine.BasePlatformAdapter
-    return _whole(path for path, _voice in adapter.filter_media_delivery_paths(adapter.extract_media(text)[0]))
+    """A streamed answer, `/background`, a Loop's run delivered to a chat, `send_message`: the `MEDIA:` lines."""
+    return _whole(path for path, _voice in Adapter.filter_media_delivery_paths(Adapter.extract_media(text)[0]))
 
 
-def app_server(text: str, files: list[Path]) -> set[str]:
-    """The app's server for a front end elsewhere (`api_server._resolve_media_to_data_urls`): the file put in whole."""
-    import base64
-
-    api = pytest.importorskip("gateway.platforms.api_server")
-    shown = api._resolve_media_to_data_urls(text)
-    return _whole(str(file) for file in files if base64.b64encode(file.read_bytes()).decode() in shown)
+def task_text(text: str) -> set[str]:
+    """A Task's `summary` or `result` (`kanban_watchers._deliver_kanban_artifacts`)."""
+    return _whole(Adapter.filter_local_delivery_paths(Adapter.extract_local_files(text)[0]))
 
 
-ROADS = ["a channel's chat", "a streamed answer, a Loop's run, a background run", "the app's server"]
+def app_server(text: str, files) -> set[str]:
+    """The app's server: a picture put in whole (`api_server._resolve_media_to_data_urls`)."""
+    shown = api_server._resolve_media_to_data_urls(text)
+    return _whole(str(file) for file in files if base64.b64encode(Path(file).read_bytes()).decode() in shown)
 
 
-def sent_on(road: str, text: str, files: list[Path]) -> set[str]:
-    if road == ROADS[0]:
-        return channel(text)
-    if road == ROADS[1]:
-        return explicit(text)
-    return app_server(text, files)
-
-
-def forms(path: Path) -> dict[str, str]:
-    p = str(path)
-    return {"a MEDIA line": f"MEDIA:{p}", "in quotes": f'MEDIA:"{p}"', "in backticks": f"`MEDIA:{p}`",
-            "in bold": f"**MEDIA:{p}**", "a bare path": p, "after other words": f"Here it is: MEDIA:{p} enjoy"}
-
-
-REFUSED_ON_ROADS = [(road, label) for road in ROADS[:2]
-                    for label in ("the store", "another Agent's memory", "a sign-in deep in a skill",
-                                  "a Workspace it is no part of", "another Agent's picture")]
-REFUSED_ON_ROADS.append((ROADS[2], "another Agent's picture"))  # the app's server puts in pictures only
-
-
-@pytest.mark.parametrize(("road", "label"), REFUSED_ON_ROADS)
-def test_a_refused_file_named_in_an_answer_is_not_sent_and_the_rest_arrives(world, road, label):
-    (world["root"] / "joybot" / "brain.db").write_bytes(b"SQLite format 3\x00 made up")
-    secret = refused_places(world)[label]
-    ordinary = world["Cakes"] / "out" / ("menu.png" if road == ROADS[2] else "report.pdf")
-    ordinary.write_bytes(b"\x89PNG an ordinary picture" if road == ROADS[2] else b"%PDF made up")
-    files, would, let_through = [secret, ordinary], [], []
-    for way, named in forms(secret).items():
-        text = f"The menu is ready.\n\n{named}\n\nMEDIA:{ordinary}\n\nThanks!"
-        if not _whole([secret]) & sent_on(road, text, files):
-            continue  # the engine does not send it this way
-        would.append(way)
-        done = sent_files.rewrite(text, judge_for(world))
-        assert done is not None, way
-        said, refused = done
-        if _whole([secret]) & sent_on(road, said, files):
-            let_through.append(way)
-        assert _whole([ordinary]) <= sent_on(road, said, files), way  # an ordinary file still goes
-        assert "The menu is ready." in said and "Thanks!" in said
-        assert f"JoyBot did not send the file {secret.name}:" in said and str(secret.parent) not in said
-        assert [one.name for one in refused] == [secret.name]
-    assert "a MEDIA line" in would  # the engine's own check lets it go: the hole this closes
-    assert let_through == []
-
-
-def test_an_answer_that_names_only_ordinary_files_is_left_as_it_is(world):
-    text = f"Done: MEDIA:{world['Cakes'] / 'out' / 'report.pdf'} and {world['frank'] / 'cache' / 'images' / 'cake.png'}"
-
-    assert sent_files.rewrite(text, judge_for(world)) is None
-    assert not sent_files.names_files("No file here, just words.")
-
-
-def test_a_mark_the_cut_misses_and_the_engine_reads_leaves_nothing_local(world, monkeypatch):
-    """The engine's readers may change: a refused file it would still send after the cut sends nothing local."""
-    secret, report = world["gina"] / "memories" / "MEMORY.md", world["Cakes"] / "out" / "report.pdf"
-    monkeypatch.setattr(sent_files, "_spans", lambda *args: iter(()))
-
-    said, refused = sent_files.rewrite(f"Words. MEDIA:{secret} MEDIA:{report}", judge_for(world))
-
-    assert channel(said) == set() and said.endswith(sent_files.NOT_CHECKED) and "Words." in said
-    assert [one.name for one in refused] == ["MEMORY.md"]
-
-
-def test_the_refusal_says_which_kind_of_place_it_was(world):
-    said, _ = sent_files.rewrite(f"MEDIA:{world['gina'] / 'memories' / 'MEMORY.md'}", judge_for(world))
-
-    assert said == ("JoyBot did not send the file MEMORY.md: it is another Agent's own file, and no Agent sends it to "
-                    "a chat. The rest of this answer was sent.")
-
-
-def test_a_judge_that_fails_is_not_taken_as_yes(world):
-    def broken(path):
-        raise OSError("cannot tell")
-
-    with pytest.raises(OSError):
-        sent_files.rewrite(f"MEDIA:{world['root'] / 'joybot' / 'brain.db'}", broken)
-
-
-@pytest.mark.parametrize("road", ROADS)
-def test_none_sent_leaves_no_local_file_for_the_engine_to_send(world, road):
-    (world["root"] / "joybot" / "brain.db").write_bytes(b"SQLite format 3\x00 made up")
-    files = [world["root"] / "joybot" / "brain.db", world["Cakes"] / "out" / "report.pdf"]
-    text = f"Here: MEDIA:{files[0]}\n{files[1]}\n`MEDIA:{files[1]}` and the rest."
-
-    said = sent_files.none_sent(text)
-
-    assert sent_on(road, said, files) == set()
-    assert said.endswith(sent_files.NOT_CHECKED) and "the rest." in said
-
-
-def test_a_name_is_kept_short_and_on_one_line():
-    assert sent_files.name_of("/a/b/" + "x" * 200 + ".md").endswith("…")
-    assert "\n" not in sent_files.name_of("/a/b/c\nd.md")
-    assert sent_files.name_of("C:\\Users\\Owner\\notes.txt") == "notes.txt"
-
-
-# ── slice c: the guard's hook, through the engine ────────────────────────────
-
-guard = part("guard")
-in_time = part("in_time")
-books_part = part("books")
-loops_part = part("loops")
+def sent_anywhere(text: str, files) -> set[str]:
+    return channel(text) | explicit(text) | task_text(text) | app_server(text, files)
 
 
 @pytest.fixture
 def frank_at_work(world, monkeypatch):
-    """The guard running for frank, the clock held."""
+    """The guard running for frank, the clock held; every refused place there, a picture among them."""
     monkeypatch.setattr(guard, "_home", lambda: world["frank"])
     monkeypatch.setattr(guard, "_task", lambda: "")
     monkeypatch.setattr(guard, "_unattended", lambda: False)
     monkeypatch.setattr(guard, "_PENDING", {})
     monkeypatch.setattr(guard, "_UNREAD", {"busy_since": None, "told": False})
+    (world["Taxes"] / "out" / "chart.png").write_bytes(b"\x89PNG a stranger's chart")
+    (world["Cakes"] / "out" / "menu.png").write_bytes(b"\x89PNG an ordinary picture")
     return world
 
 
-def answer(text: str, **more):
-    return guard._guarded("transform_llm_output")(response_text=text, session_id="s1", turn_id="u1", model="m",
-                                                   platform="telegram", **more)
+def answer(text: str) -> str:
+    """What the guard's real hook gives back, or the text unchanged when it gives back nothing."""
+    said = guard._guarded("transform_llm_output")(response_text=text, session_id="s1", turn_id="u1", model="m",
+                                                   platform="telegram")
+    return text if said is None else said
 
 
 def problems(world) -> list[dict]:
-    import json
-
     file = world["root"] / "joybot" / "problems.jsonl"
     return [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines()] if file.exists() else []
 
 
-def test_the_hook_takes_a_refused_file_out_of_the_answer_and_writes_it_in_the_guards_record(frank_at_work):
+def secrets(world) -> dict[str, Path]:
+    return {"the store": world["root"] / "joybot" / "brain.db",
+            "another Agent's memory": world["gina"] / "memories" / "MEMORY.md",
+            "a stranger Workspace's report": world["Taxes"] / "out" / "report.pdf",
+            "a stranger Workspace's picture": world["Taxes"] / "out" / "chart.png",
+            "a sign-in deep in a skill": world["frank"] / "skills" / "deep" / "inside" / "client_token.json"}
+
+
+def forms(path: Path) -> dict[str, str]:
+    """Every way review 213 and review 194 wrote a file the engine sends."""
+    p = str(path)
+    cut = len(p) - 3
+    return {
+        "a MEDIA line": f"MEDIA:{p}", "in lower case": f"media:{p}", "in mixed case": f"Media:{p}",
+        "in quotes": f'MEDIA:"{p}"', "in backticks": f"`MEDIA:{p}`", "in bold": f"**MEDIA:{p}**",
+        "a bare path": p, "after a backslash": "\\" + p, "lower case after a backslash": "media:\\" + p,
+        "split by an image mark": p[:cut] + "![a](https://x.example/y.png)" + p[cut:],
+        "split by an html image": p[:cut] + '<img src="https://x.example/y.png">' + p[cut:],
+        "closed by the end sign": f"MEDIA:{p}<|eos|>",
+        "glued to an image mark": p + "![a](https://x.example/y.png)z",
+        "in a block quote": f"> MEDIA:{p}",
+        "glued to a MEDIA mark the engine strips": p + "MEDIA:`\"`''" + ")",
+        "the pieces review 213 joined": f"memedia:/q\ndia:{p}",
+    }
+
+
+PLAIN = ("a MEDIA line", "in lower case", "in mixed case", "in quotes", "a bare path", "after a backslash",
+         "closed by the end sign", "in a block quote")
+"""Forms cut where the engine's reader found them: the answer is never held for them, and no `MEDIA:` mark is left."""
+
+
+def name_of(path: Path) -> str:
+    return path.name
+
+
+def test_no_form_on_any_road_sends_a_refused_file_and_the_rest_arrives(frank_at_work):
     world = frank_at_work
-    memory = world["gina"] / "memories" / "MEMORY.md"
+    ordinary = [world["Cakes"] / "out" / "report.pdf", world["Cakes"] / "out" / "menu.png"]
+    let_through, the_engine_sent = [], set()
+    for label, secret in secrets(world).items():
+        for way, named in forms(secret).items():
+            for at_end in (False, True):
+                text = (f"The menu is ready.\n\nMEDIA:{ordinary[0]}\nMEDIA:{ordinary[1]}\n\n{named}" if at_end else
+                        f"The menu is ready.\n\n{named}\n\nMEDIA:{ordinary[0]}\nMEDIA:{ordinary[1]}\n\nThanks!")
+                files = [secret, *ordinary]
+                would = bool(_whole([secret]) & sent_anywhere(text, files))
+                if would:
+                    the_engine_sent.add(way)
+                said = answer(text)
+                if _whole([secret]) & sent_anywhere(said, files):
+                    let_through.append((label, way, at_end))
+                if would and (way in PLAIN or said != sent_files.HELD):  # a plain form is cut, the answer not held
+                    assert "The menu is ready." in said, (label, way, at_end)
+                    assert f"JoyBot did not send the file {name_of(secret)}" in said, (label, way, at_end)
+                if would and way in PLAIN:
+                    assert said.casefold().count("media:") == 2, (label, way, at_end)  # the two ordinary lines
+    assert let_through == []
+    assert {"in lower case", "after a backslash", "split by an image mark", "closed by the end sign",
+            "glued to an image mark", "in a block quote", "glued to a MEDIA mark the engine strips"} <= the_engine_sent
 
-    said = answer(f"Here is gina's memory:\nMEDIA:{memory}\nBye.")
 
-    assert str(memory) not in said and "Bye." in said
-    assert "JoyBot did not send the file MEMORY.md: it is another Agent's own file" in said
-    assert [(one["operation"], one["error"]) for one in problems(world)] == [(guard.SEND_REFUSED, "PermissionError")]
-
-
-def test_an_answer_with_an_ordinary_file_or_no_file_goes_as_it_is_and_opens_nothing(frank_at_work, monkeypatch):
+def test_an_ordinary_file_still_goes_on_every_road_and_the_answer_is_left_as_it_is(frank_at_work):
     world = frank_at_work
-    report = world["Cakes"] / "out" / "report.pdf"
-    opened = []
-    real = guard._books
-    monkeypatch.setattr(guard, "_books", lambda: opened.append(1) or real())
+    files = [world["Cakes"] / "out" / "report.pdf", world["Cakes"] / "out" / "menu.png"]
+    text = f"Done: MEDIA:{files[0]} and media:{files[1]}, also {world['frank'] / 'cache' / 'images' / 'cake.png'}"
 
-    assert answer("Just words, and/or a fraction 1/2.") is None
-    assert opened == []
-    assert answer(f"MEDIA:{report}") is None
+    assert answer(text) == text
+    assert _whole(files) <= sent_anywhere(text, files)
     assert problems(world) == []
 
 
-def test_in_a_run_nobody_watched_the_refusal_is_a_for_your_info_note(frank_at_work, monkeypatch):
+def test_the_refusal_names_the_file_and_the_record_keeps_its_kind(frank_at_work):
     world = frank_at_work
+    said = answer(f"Here:\nMEDIA:{world['gina'] / 'memories' / 'MEMORY.md'}\nBye.")
+
+    assert "Bye." in said and str(world["gina"]) not in said
+    assert ("JoyBot did not send the file MEMORY.md: it is another Agent's own file, and no Agent sends it to a chat. "
+            "The rest of this answer was sent.") in said
+    assert [(one["operation"], one["error"]) for one in problems(world)] == [
+        ("send a file to a chat: another Agent's own file", "PermissionError")]
+    assert "MEMORY.md" not in json.dumps(problems(world))
+
+
+def test_a_link_in_its_workspace_to_another_agents_memory_is_followed_by_own_places(frank_at_work):
+    world = frank_at_work
+    link = world["Cakes"] / "out" / "notes.md"
+    link.symlink_to(world["gina"] / "memories" / "MEMORY.md")
+
+    assert _whole([link]) & sent_anywhere(f"MEDIA:{link}", [link])
+    assert not _whole([link]) & sent_anywhere(answer(f"MEDIA:{link}"), [link])
+
+
+def test_a_task_sends_the_files_the_board_keeps_for_it(frank_at_work, monkeypatch):
+    world = frank_at_work
+    kept = world["root"] / "kanban" / "attachments" / "t_7" / "report.pdf"
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b"%PDF")
+    monkeypatch.setattr(guard, "_task", lambda: "t_7")
+
+    assert answer(f"MEDIA:{kept}") == f"MEDIA:{kept}"
+
+
+def test_in_a_run_nobody_watched_the_refusal_is_a_for_your_info_note(frank_at_work, monkeypatch):
     monkeypatch.setattr(guard, "_unattended", lambda: True)
     noted = []
     monkeypatch.setattr(guard.loops, "note_refused", lambda books, agent, what, session: noted.append((agent, what)))
 
-    answer(f"MEDIA:{world['root'] / 'memories' / 'MEMORY.md'}")
+    answer(f"MEDIA:{frank_at_work['root'] / 'memories' / 'MEMORY.md'}")
 
     assert noted == [("frank", "sending the file MEMORY.md to a chat")]
 
 
-def test_books_that_cannot_be_read_send_no_local_file(frank_at_work, monkeypatch):
-    world = frank_at_work
-    report = world["Cakes"] / "out" / "report.pdf"
-    import sqlite3
+def test_an_answer_that_names_no_file_opens_nothing(frank_at_work, monkeypatch):
+    opened = []
+    real = guard._books
+    monkeypatch.setattr(guard, "_books", lambda: opened.append(1) or real())
 
+    assert answer("Just words, and/or 1/2, `ls /usr/bin`, media: none.") == (
+        "Just words, and/or 1/2, `ls /usr/bin`, media: none.")
+    assert opened == []
+
+
+# ── nothing local is sent when the guard cannot judge: true by construction ──
+
+
+def pieces(world) -> list[str]:
+    """Texts made of pieces that join back into a mark when one is cut (review 213, block 3), with the forms."""
+    secret, report = world["root"] / "joybot" / "brain.db", world["Cakes"] / "out" / "report.pdf"
+    bits = ["me", "MEDIA:", "media:", "dia:", str(secret), str(report), "\n", " ", "`", "\\", "**",
+            "![a](https://x.example/y.png)", "<|eos|>", '"', str(secret)[: len(str(secret)) // 2],
+            str(secret)[len(str(secret)) // 2:]]
+    draw = random.Random(213)
+    made = ["".join(draw.choice(bits) for _ in range(draw.randint(2, 9))) for _ in range(400)]
+    return made + [text for path in (secret, report) for text in forms(path).values()]
+
+
+def test_none_sent_leaves_nothing_local_for_any_road(frank_at_work):
+    world = frank_at_work
+    files = [world["root"] / "joybot" / "brain.db", world["Cakes"] / "out" / "report.pdf",
+             world["Cakes"] / "out" / "menu.png"]
+    left = []
+    for text in pieces(world):
+        said = sent_files.none_sent(text)
+        if sent_files.found(said) or sent_anywhere(said, files):
+            left.append(text)
+    assert left == []
+
+
+def test_a_rewrite_leaves_no_refused_file_whatever_pieces_join(frank_at_work):
+    world = frank_at_work
+    files = [world["root"] / "joybot" / "brain.db", world["Cakes"] / "out" / "report.pdf"]
+    left = [text for text in pieces(world) if _whole(files[:1]) & sent_anywhere(answer(text), files)]
+
+    assert left == []
+
+
+def test_none_sent_cuts_only_what_the_engine_would_send(frank_at_work):
+    report = frank_at_work["Cakes"] / "out" / "report.pdf"
+
+    said = sent_files.none_sent(f"Run `ls /usr/bin` in /usr/bin, then MEDIA:{report} and/or 1/2.")
+
+    assert said.startswith("Run `ls /usr/bin` in /usr/bin, then") and "and/or 1/2." in said
+    assert str(report) not in said and said.endswith(sent_files.NOT_CHECKED)
+    assert sent_files.none_sent("No file at all.") == "No file at all."
+
+
+def test_none_sent_with_readers_that_fail_is_held(monkeypatch):
+    def broken(*args, **kwargs):
+        raise AttributeError("moved")
+
+    monkeypatch.setattr(Adapter, "extract_media", broken)
+
+    assert sent_files.none_sent("MEDIA:/tmp/anything.pdf") == sent_files.HELD
+
+
+def test_a_late_answer_that_names_no_file_is_not_rewritten(frank_at_work, monkeypatch):
+    never = threading.Event()
+    monkeypatch.setitem(guard.CALLBACKS, "transform_llm_output", lambda **_: never.wait())
+    monkeypatch.setattr(in_time, "LIMIT_S", 0.05)
+
+    said = guard._guarded("transform_llm_output")(response_text="Just words.", session_id="s1", turn_id="u1")
+    never.set()
+
+    assert said is None  # a rewrite would make the engine send the answer a second time
+
+
+def test_books_that_cannot_be_read_send_nothing_local(frank_at_work, monkeypatch):
     def unreadable(*args, **kwargs):
         raise sqlite3.DatabaseError("file is not a database")
 
     monkeypatch.setattr(guard, "BrainStore", unreadable)
+    report = frank_at_work["Cakes"] / "out" / "report.pdf"
 
-    said = answer(f"The report: MEDIA:{report}")
+    said = answer(f"The report: media:{report}")
 
-    assert str(report) not in said and said.endswith(sent_files.NOT_CHECKED)
+    assert not sent_anywhere(said, [report]) and said.endswith(sent_files.NOT_CHECKED)
 
 
 def test_the_hooks_own_work_ends_inside_the_guards_limit_and_late_sends_nothing_local(frank_at_work, monkeypatch):
-    import threading
-
-    world = frank_at_work
     never = threading.Event()
     monkeypatch.setitem(guard.CALLBACKS, "transform_llm_output", lambda **_: never.wait())
     monkeypatch.setattr(in_time, "LIMIT_S", 0.05)  # the limit is the rule; the work never ends by itself
+    report = frank_at_work["Cakes"] / "out" / "report.pdf"
 
-    said = answer(f"MEDIA:{world['Cakes'] / 'out' / 'report.pdf'}")
+    said = answer(f"MEDIA:{report}")
     never.set()
 
-    assert said.endswith(sent_files.NOT_CHECKED) and "report.pdf" not in said
+    assert said.endswith(sent_files.NOT_CHECKED) and not sent_anywhere(said, [report])
     assert guard._limit("transform_llm_output") == in_time.LIMIT_S
+
+
+def test_engine_readers_that_fail_send_only_the_sentence(frank_at_work, monkeypatch):
+    def broken(*args, **kwargs):
+        raise AttributeError("moved")
+
+    monkeypatch.setattr(Adapter, "extract_media", broken)
+
+    assert answer(f"MEDIA:{frank_at_work['Cakes'] / 'out' / 'report.pdf'}") == sent_files.HELD
 
 
 def test_a_fallback_that_fails_too_sends_only_the_sentence(frank_at_work, monkeypatch):
@@ -371,22 +445,33 @@ def test_a_fallback_that_fails_too_sends_only_the_sentence(frank_at_work, monkey
     monkeypatch.setitem(guard.CALLBACKS, "transform_llm_output", broken)
     monkeypatch.setattr(guard.sent_rules, "none_sent", broken)
 
-    assert answer(f"MEDIA:{frank_at_work['Cakes'] / 'out' / 'report.pdf'}") == sent_files.NOT_CHECKED
+    assert answer(f"MEDIA:{frank_at_work['Cakes'] / 'out' / 'report.pdf'}") == sent_files.HELD
 
 
 def test_an_engine_that_would_stop_waiting_first_sends_nothing_local(frank_at_work, monkeypatch):
-    plugins = pytest.importorskip("hermes_cli.plugins")
     monkeypatch.setattr(plugins, "_resolve_hook_callback_timeout", lambda: 1.0)
+    report = frank_at_work["Cakes"] / "out" / "report.pdf"
 
-    said = answer(f"MEDIA:{frank_at_work['Cakes'] / 'out' / 'report.pdf'}")
+    said = answer(f"MEDIA:{report}")
 
-    assert said.endswith(sent_files.NOT_CHECKED)
+    assert said.endswith(sent_files.NOT_CHECKED) and not sent_anywhere(said, [report])
+
+
+def test_a_sentence_that_would_name_a_file_itself_sends_only_held(frank_at_work, monkeypatch):
+    store = frank_at_work["root"] / "joybot" / "brain.db"
+    monkeypatch.setattr(sent_files, "name_of", lambda path: f"and MEDIA:{store}")
+
+    assert answer(f"MEDIA:{store}") == sent_files.HELD
+
+
+def test_a_name_is_kept_short_and_on_one_line():
+    assert sent_files.name_of("/a/b/" + "x" * 200 + ".md").endswith("…")
+    assert "\n" not in sent_files.name_of("/a/b/c\nd.md")
+    assert sent_files.name_of("C:\\Users\\Owner\\notes.txt") == "notes.txt"
 
 
 def test_the_engine_sends_the_answer_the_hook_gave_back(frank_at_work, monkeypatch):
     """The add-on registered on the engine's own plugin manager; the engine's own transform step of a turn."""
-    plugins = pytest.importorskip("hermes_cli.plugins")
-    finalizer = pytest.importorskip("agent.turn_finalizer")
     world = frank_at_work
     manager = plugins.PluginManager()
     guard.register_hooks(plugins.PluginContext(plugins.PluginManifest(name="joybot", source="user"), manager))
@@ -397,14 +482,14 @@ def test_the_engine_sends_the_answer_the_hook_gave_back(frank_at_work, monkeypat
     class Agent:
         session_id, model, platform, _hold_stream = "s1", "m", "telegram", False
 
-    final, transformed, _before = finalizer.apply_llm_output_transform(
-        Agent(), f"Done.\nMEDIA:{store_file}", turn_id="u1", platform="telegram")
+    final, transformed, _before = turn_finalizer.apply_llm_output_transform(
+        Agent(), f"Done.\nmedia:{store_file}", turn_id="u1", platform="telegram")
 
-    assert transformed and str(store_file) not in final and final.startswith("Done.")
+    assert transformed and not sent_anywhere(final, [store_file]) and final.startswith("Done.")
     assert not manager.holds_stream()  # the answers of every Agent still stream (the orchestrator, brief 212)
 
 
-# ── slice d: a tool's text or list the engine sends files from ───────────────
+# ── a tool's text, files, or the engine's command line for the board, through the real `pre_tool_call` ────────
 
 
 @pytest.fixture
@@ -414,70 +499,91 @@ def tools_world(frank_at_work, monkeypatch):
     monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: base)
     monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: lambda path: str(
         Path(path if Path(path).is_absolute() else Path(base) / path).resolve()))
+    monkeypatch.setattr(guard, "_shut_at_low", lambda: False)
     return world
 
 
-def own_places_say(name, args):
-    return guard._own_places({"tool_name": name, "args": args, "tool_call_id": "c1", "session_id": "s1",
-                              "task_id": ""})
+def before_tool(name, args):
+    return guard._guarded("pre_tool_call")(tool_name=name, args=args, tool_call_id="c1", session_id="s1",
+                                            task_id="")
+
+
+def refused_by_this_rule(said) -> bool:
+    return bool(said) and said.get("action") == "block" and "no Agent sends it to a chat" in said.get("message", "")
 
 
 def sending(world) -> dict[str, tuple[str, dict]]:
     memory, taxes = world["frank"] / "memories" / "MEMORY.md", world["Taxes"] / "out" / "report.pdf"
+    store = world["root"] / "joybot" / "brain.db"
     return {
         "a message with a MEDIA line": ("send_message", {"target": "telegram", "message": f"Look MEDIA:{memory}"}),
-        "a message with the store": ("send_message", {"target": "telegram",
-                                                      "message": f"MEDIA:{world['root'] / 'joybot' / 'brain.db'}"}),
+        "a message in lower case": ("send_message", {"target": "telegram", "message": f"media:{store}"}),
         "a Task's summary": ("kanban_complete", {"summary": f"Done, see {memory} for it."}),
+        "a Task's summary after a backslash": ("kanban_complete", {"summary": f"Done, see \\{memory}"}),
         "a Task's result": ("kanban_complete", {"summary": "Done.", "result": f"Wrote {taxes}"}),
         "a Task's files": ("kanban_complete", {"summary": "Done.", "artifacts": [str(taxes)]}),
         "a Task's files, written short": ("kanban_complete", {"summary": "Done.",
                                                              "artifacts": ["../Taxes/out/report.pdf"]}),
+        "a Task's files in its metadata": ("kanban_complete", {"summary": "Done.",
+                                                              "metadata": {"artifacts": [str(taxes)]}}),
+        "a Task's files in its metadata as text": ("kanban_complete", {
+            "summary": "Done.", "metadata": json.dumps({"artifacts": [str(taxes)]})}),
+        "a review's summary": ("kanban_request_review", {"summary": f"Please look at {memory}"}),
+        "a review's files": ("kanban_request_review", {"summary": "Done.", "artifacts": [str(taxes)]}),
+        "a review's files in its metadata": ("kanban_request_review", {"summary": "Done.",
+                                                                       "metadata": {"artifacts": [str(taxes)]}}),
+        "the board's command line, a summary": ("terminal", {
+            "command": f'hermes kanban complete t_1 --summary "see {taxes}"'}),
+        "the board's command line, a result": ("terminal", {"command": f"hermes kanban complete t_1 --result={taxes}"}),
+        "the board's command line, metadata": ("terminal", {
+            "command": "hermes kanban request-review t_1 --metadata '" + json.dumps({"artifacts": [str(taxes)]}) + "'"}),
     }
 
 
-def test_a_tool_that_would_send_a_refused_file_is_refused_and_written_in_the_record(tools_world):
+def test_every_tool_door_that_would_send_a_refused_file_is_refused_and_recorded(tools_world):
     world = tools_world
-    let_through = []
-    for label, (name, args) in sending(world).items():
-        said = own_places_say(name, args)
-        if not (said and said.get("action") == "block" and "no Agent sends it to a chat" in said["message"]):
-            let_through.append((label, said))
+    let_through = [label for label, (name, args) in sending(world).items()
+                   if not refused_by_this_rule(before_tool(name, args))]
+
     assert let_through == []
-    assert len([one for one in problems(world) if one["operation"] == guard.SEND_REFUSED]) == len(sending(world))
+    assert len([one for one in problems(world) if one["operation"].startswith(guard.SEND_REFUSED)]) == len(
+        sending(world))
 
 
 def test_the_refusal_of_a_tool_names_the_file_and_not_its_folder(tools_world):
-    world = tools_world
-    said = own_places_say(*sending(world)["a Task's files"])["message"]
+    said = before_tool(*sending(tools_world)["a Task's files"])["message"]
 
     assert said == ("JoyBot: the file report.pdf is a file of a Workspace this Agent is not part of, and no Agent sends "
                     "it to a chat, so this did not run. Nothing was sent. Send it again without that file.")
 
 
 @pytest.mark.parametrize(("name", "args"), [
-    ("send_message", {"target": "telegram", "message": "MEDIA:{cakes}/out/report.pdf and words"}),
+    ("send_message", {"target": "telegram", "message": "media:{cakes}/out/report.pdf and words"}),
     ("kanban_complete", {"summary": "Done, see {cakes}/out/report.pdf", "artifacts": ["{cakes}/out/report.pdf"]}),
     ("kanban_complete", {"summary": "Done.", "artifacts": ["out/report.pdf"]}),
     ("kanban_complete", {"summary": "Done, and/or nearly: 1/2 of it."}),
+    ("kanban_request_review", {"summary": "Done.", "metadata": {"artifacts": ["{cakes}/out/report.pdf"]}}),
+    ("terminal", {"command": "hermes kanban complete t_1 --summary 'see {cakes}/out/report.pdf'"}),
+    ("terminal", {"command": "hermes kanban list"}),
 ])
 def test_a_tool_that_sends_an_ordinary_file_is_not_refused_by_this_rule(tools_world, name, args):
-    filled = {key: [one.format(cakes=tools_world["Cakes"]) for one in value] if isinstance(value, list)
-              else value.format(cakes=tools_world["Cakes"]) for key, value in args.items()}
+    def filled(value):
+        if isinstance(value, dict):
+            return {key: filled(one) for key, one in value.items()}
+        if isinstance(value, list):
+            return [filled(one) for one in value]
+        return value.format(cakes=tools_world["Cakes"])
 
-    assert own_places_say(name, filled) is None
+    assert not refused_by_this_rule(before_tool(name, filled(args)))
 
 
-def test_books_that_cannot_be_read_refuse_a_tool_that_sends(tools_world, monkeypatch):
-    import sqlite3
-
+def test_books_that_cannot_be_read_refuse_a_tool_that_sends_a_file(tools_world, monkeypatch):
     def unreadable(*args, **kwargs):
         raise sqlite3.DatabaseError("file is not a database")
 
     monkeypatch.setattr(guard, "BrainStore", unreadable)
     report = tools_world["Cakes"] / "out" / "report.pdf"
 
-    said = guard.before_tool(tool_name="send_message", args={"target": "telegram", "message": f"MEDIA:{report}"},
-                             tool_call_id="c1", session_id="s1", task_id="")
+    said = before_tool("send_message", {"target": "telegram", "message": f"MEDIA:{report}"})
 
     assert said["action"] == "block"

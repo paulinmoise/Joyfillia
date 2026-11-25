@@ -101,6 +101,7 @@ PROFILES = "profiles"
 TOOLS = low_rules.TOOLS_STORE
 AGENTS_SCRATCH = ("cache", "scratch")
 KANBAN, BOARDS, SCRATCH = "kanban", "boards", "workspaces"
+ATTACHMENTS = "attachments"
 NAMES = (ADDON_NAME, low_rules.OFF_FILE, TOOLS, PROFILES, PLUGINS, SETTINGS, *KEY_FILES, "brain.db", "kanban.db",
          "state.db", "hooks", "scripts", "cron", "skills", "memories", "sessions")
 """Names the list is made of, for a pattern (`conf*`) that could take one."""
@@ -325,6 +326,25 @@ class Places:
 
     def own_home(self, path: str) -> bool:
         return any(folder_rules._spelled(form) in self.home for form in _forms(path))
+
+    def task_files(self, path: str, task: str) -> bool:
+        """Whether every spelling of `path` in the data folder is a file the board keeps for `task`
+        (`kanban/attachments/<task>/`, or a named board's `kanban/boards/<board>/attachments/<task>/`)."""
+        task = _clean(task or "")
+        if not task:
+            return False
+        seen = False
+        for form in _forms(path):
+            for top in self.tops:
+                parts = _parts_below(form, top)
+                if parts is None:
+                    continue
+                kept = (parts[:3] == [KANBAN, ATTACHMENTS, task] and len(parts) > 3) or (
+                    len(parts) > 5 and parts[:2] == [KANBAN, BOARDS] and parts[3:5] == [ATTACHMENTS, task])
+                if not kept:
+                    return False
+                seen = True
+        return seen
 
     def sent_media(self, path: str) -> bool:
         """Whether every spelling of `path` that is in the data folder is in the caller's own media folders."""
@@ -788,16 +808,18 @@ def sent_what(kind: str) -> str:
     return _SENT_WHAT[kind]
 
 
-def sent_kind(path: str, *, data_folder: str | Path, home: str | Path | None, workspaces: Any, agent: str) -> str | None:
+def sent_kind(path: str, *, data_folder: str | Path, home: str | Path | None, workspaces: Any, agent: str,
+              task: str = "") -> str | None:
     """Why the file at the whole path `path` may not be sent to a chat in an Agent's answer or message, or None.
 
     A send hands the file to a person, where a read keeps it in the conversation: nothing in the data folder goes but
     the Agent's own scratch, a Task's scratch and its own media (`SENT_MEDIA`), and every spelling of the path, where
     its links lead included, must be one of those. Another Agent's home and a Workspace the Agent cannot read are
-    refused too. `workspaces` is the store's list of Workspaces."""
+    refused too. `workspaces` is the store's list of Workspaces. The files the board keeps for `task`, the Task the
+    Agent works on (`kanban/attachments/<task>/`), go too: the engine sends them from there (review 213)."""
     places = Places(data_folder, home=home)
     found = places.kind(path)
-    if found == OWN and places.sent_media(path):
+    if found == OWN and (places.sent_media(path) or places.task_files(path, task)):
         found = None
     if found is not None:
         return found
