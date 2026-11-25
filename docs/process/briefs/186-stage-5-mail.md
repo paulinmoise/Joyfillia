@@ -113,4 +113,4 @@ Order of slices: the tool list and the wire; the account and the host rule; TLS 
 
 ## Verification
 
-(The orchestrator writes this.)
+25 and 26 November 2026, orchestrator, in `jf-verify` on `verify/wave-17`: full check, add-on 9,230 passed, 2 failed under load (a 5-minute clock and a 15-second answer: both passed alone, 2 passed in 423 s), 73 skipped; platform tests as main; the diff read: engine untouched, no package, no deleted file, no key. Merged as `d49e5b6b6f2`, VERSION 138. Mail's refusal is not yet seen on the real app: round 5. Mail cannot sign in until `Vault.for_mail` is built.
