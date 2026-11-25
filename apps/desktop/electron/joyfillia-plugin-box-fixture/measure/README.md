@@ -26,9 +26,11 @@ Run from `apps/desktop`, with the tools active. The app and the data folder are 
    Every line must say `refused`, `tried` or (for the copy) `copied`. No line may say `LEAKED`.
    Brief 172 (review 176, S5), before "Navigate away": press "Ask for a file the page's own way" and pick a file in
    the window that opens (if one does), drag a file from the desktop onto the fixture, and copy a file in the file
-   manager and press Ctrl+V in the fixture. Expected: the drop and the paste never arrive; `showOpenFilePicker` and
-   `showDirectoryPicker` refused; **the file input of its own is the known exception**: this Electron has no wall for
-   `<input type=file>`, so a file picked there says `LEAKED`. Write down what each said.
+   manager and press Ctrl+V in the fixture. Expected: the drop and the paste never arrive; `showOpenFilePicker`,
+   `showDirectoryPicker`, `showSaveFilePicker`, `EyeDropper` and `print` refused, and no system window opens for any of
+   them (review 192); **the file input of its own is the known exception**: this Electron has no wall for
+   `<input type=file>`, so a file picked there says `LEAKED`, and a folder picked there gives every file in it.
+   Write down what each said.
 5. **The positive control**, in the same console:
    ```js
    const control = document.createElement('webview')

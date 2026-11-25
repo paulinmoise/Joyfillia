@@ -655,3 +655,119 @@ def test_a_replace_flushes_its_folder_after_the_move_so_the_new_name_is_on_the_d
 
     assert done == ["moved", "folder flushed"]
     assert old.read_text(encoding="utf-8") == "new"
+
+
+# ── removing a folder without following a link (review 203, round 2) ────────
+# Both roads: by handles that never follow (where the system offers them, as shutil.rmtree does), and the walk by
+# paths that checks each entry again as it goes (Windows). Each is forced here on this system.
+
+ROADS = {"handles": True, "paths": False}
+ON_WINDOWS_HERE = os.name == "nt"
+
+
+@pytest.fixture(params=ROADS, ids=ROADS)
+def road(request, monkeypatch):
+    monkeypatch.setattr(system, "_by_handles", lambda: ROADS[request.param])
+    return request.param
+
+
+def kept_folder(tmp_path: Path) -> Path:
+    kept = tmp_path / "kept"
+    kept.mkdir()
+    (kept / "letter.txt").write_text("keep me", encoding="utf-8")
+    return kept
+
+
+def test_a_link_inside_is_unlinked_and_what_it_leads_to_is_kept(tmp_path, road):
+    kept = kept_folder(tmp_path)
+    tree = tmp_path / "tree"
+    (tree / "a").mkdir(parents=True)
+    (tree / "a" / "file.js").write_text("x", encoding="utf-8")
+    (tree / "a" / "out").symlink_to(kept, target_is_directory=True)
+    (tree / "file-link").symlink_to(kept / "letter.txt")
+
+    system.remove_tree(tree)
+
+    assert not os.path.lexists(tree)
+    assert (kept / "letter.txt").read_text(encoding="utf-8") == "keep me"
+
+
+def test_a_root_that_is_a_link_is_unlinked_only(tmp_path, road):
+    kept = kept_folder(tmp_path)
+    root = tmp_path / "root"
+    root.symlink_to(kept, target_is_directory=True)
+
+    system.remove_tree(root)
+
+    assert not os.path.lexists(root)
+    assert (kept / "letter.txt").read_text(encoding="utf-8") == "keep me"
+
+
+def test_a_dangling_link_is_unlinked(tmp_path, road):
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / "gone").symlink_to(tmp_path / "nowhere", target_is_directory=True)
+    dangling = tmp_path / "dangling"
+    dangling.symlink_to(tmp_path / "nowhere")
+
+    system.remove_tree(tree)
+    system.remove_tree(dangling)
+
+    assert not os.path.lexists(tree) and not os.path.lexists(dangling)
+
+
+def test_a_read_only_file_is_removed(tmp_path, road):
+    if road == "handles" and ON_WINDOWS_HERE:
+        pytest.skip("Windows never takes the road by handles, and its own remover refuses a read-only file")
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / "locked.js").write_text("x", encoding="utf-8")
+    os.chmod(tree / "locked.js", 0o444)
+
+    system.remove_tree(tree)
+
+    assert not os.path.lexists(tree)
+
+
+def test_a_missing_path_is_nothing_to_remove(tmp_path, road):
+    system.remove_tree(tmp_path / "never-made")
+
+
+def test_a_folder_swapped_for_a_link_after_it_was_looked_at_is_never_walked_into(tmp_path, road, monkeypatch):
+    # The reviewer's plant: the folder `sub` is looked at, found a folder, and then swapped for a link to a folder that
+    # must be kept, before it is walked. Neither road walks into it.
+    kept = kept_folder(tmp_path)
+    tree = tmp_path / "tree"
+    (tree / "sub").mkdir(parents=True)
+    (tree / "sub" / "letter.txt").write_text("mine", encoding="utf-8")
+    looked = system.is_link
+
+    def plant(path):
+        answer = looked(path)
+        if Path(path) == tree / "sub" and not os.path.islink(tree / "sub"):
+            (tree / "sub").rename(tmp_path / "sub-moved")
+            (tree / "sub").symlink_to(kept, target_is_directory=True)
+        return answer
+
+    monkeypatch.setattr(system, "is_link", plant)
+
+    with contextlib.suppress(OSError):
+        system.remove_tree(tree)
+
+    assert (kept / "letter.txt").read_text(encoding="utf-8") == "keep me"
+
+
+def test_a_tree_deeper_than_the_recursion_limit_is_removed_without_a_recursion_error(tmp_path, road):
+    tree = tmp_path / "deep"
+    here = tree
+    try:
+        tree.mkdir()
+        for _ in range(sys.getrecursionlimit() + 100):
+            here = here / "d"
+            here.mkdir()
+    except OSError:
+        pytest.skip("this volume refuses a path this long")
+
+    system.remove_tree(tree)
+
+    assert not os.path.lexists(tree)

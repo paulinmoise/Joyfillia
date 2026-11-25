@@ -265,7 +265,8 @@ export interface NoteChange {
   file: string
   /** The page ('' for Notes); null for the Front page or a file that is no page. */
   page: null | string
-  /** The version shown: "Keep the change" sends it, so only what was shown is kept. */
+  /** The whole change as shown: "Keep the change" sends it, with how many lines were drawn, so only
+   *  what was on the screen, all of it, is kept. */
   digest: string
   changedAt: string
   /** False when any part cannot be read whole: then it can only be put back. */
@@ -287,6 +288,8 @@ export interface TidyProposal {
   kind: string
   memories: Memory[]
   madeAt: string
+  /** What the card shows, as the add-on fingerprints it: an answer sends it, and acts only while it holds. */
+  shown: string
 }
 
 export interface Tidy {
@@ -305,7 +308,7 @@ interface WireNoteChange {
 
 interface WireTidy {
   night: null | { night: string; ran_at: string; merged: number; proposed: number; line: string }
-  proposals: { id: number; kind: string; memories: WireMemory[]; made_at: string }[]
+  proposals: { id: number; kind: string; memories: WireMemory[]; made_at: string; shown: string }[]
 }
 
 const isLine = (line: unknown): line is NoteChange['lines'][number] => {
@@ -338,7 +341,7 @@ function toTidy(wire: WireTidy): Tidy {
       proposed: wire.night.proposed,
       line: wire.night.line
     },
-    proposals: wire.proposals.map(p => ({ id: p.id, kind: p.kind, memories: p.memories.map(toMemory), madeAt: p.made_at }))
+    proposals: wire.proposals.map(p => ({ id: p.id, kind: p.kind, memories: p.memories.map(toMemory), madeAt: p.made_at, shown: p.shown }))
   }
 }
 
@@ -503,9 +506,10 @@ export const brainApi = {
     return (await call<{ changes: WireNoteChange[] }>(withQuery('/notes/changes', { workspace_id: workspaceId }))).changes.map(toChange)
   },
 
-  /** "Keep the change", of the version shown. Refused (409) when the note changed again since. */
-  async keepNoteChange(workspaceId: number, file: string, digest: string): Promise<NoteChange[]> {
-    const body = { workspace_id: workspaceId, file, digest }
+  /** "Keep the change", of the change shown, `seen` being how many of its lines were drawn. Refused (409)
+   *  when the note changed again since, or when not every line was on the screen. */
+  async keepNoteChange(workspaceId: number, file: string, digest: string, seen: number): Promise<NoteChange[]> {
+    const body = { workspace_id: workspaceId, file, digest, seen }
 
     return (await call<{ changes: WireNoteChange[] }>('/notes/changes/keep', { method: 'POST', body })).changes.map(toChange)
   },
@@ -521,9 +525,10 @@ export const brainApi = {
     return toTidy(await call<WireTidy>('/tidy'))
   },
 
-  /** The Owner's answer to a proposal: 'merge' or 'keep-both'; 'move' or 'leave'. */
-  async answerTidy(id: number, answer: 'keep-both' | 'leave' | 'merge' | 'move'): Promise<Tidy> {
-    return toTidy(await call<WireTidy>(`/tidy/proposals/${id}`, { method: 'POST', body: { answer } }))
+  /** The Owner's answer to a proposal: 'merge' or 'keep-both'; 'move' or 'leave'. `shown` is the proposal's
+   *  as the card got it: refused (409) when one of its Memories changed since. */
+  async answerTidy(id: number, answer: 'keep-both' | 'leave' | 'merge' | 'move', shown: string): Promise<Tidy> {
+    return toTidy(await call<WireTidy>(`/tidy/proposals/${id}`, { method: 'POST', body: { answer, shown } }))
   }
 }
 

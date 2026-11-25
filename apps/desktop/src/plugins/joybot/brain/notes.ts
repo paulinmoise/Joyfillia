@@ -121,8 +121,84 @@ export function notePath(folder: string, notesFolder: string, file: string): nul
   return [top, notesFolder, file].join(separator)
 }
 
-/** One changed line of a note, as the card says it. */
-export function changeLine(line: { before: string; after: string; note: string }): string {
+// What the eye cannot see or trust on a card, by the add-on's rule (`shown.py`; one table of cases for both,
+// `unseen.cases.json`): Unicode's own classes (control, format, surrogate, private use, unassigned, line and
+// paragraph separators), its default-ignorable characters, and the fillers no class names (`FILLERS`).
+const UNSEEN = /^[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]$/u
+
+// The add-on's `DEFAULT_IGNORABLE`, written out there for want of the property; asked here too, so neither is wider.
+const DEFAULT_IGNORABLE: [number, number][] = [
+  [0x034f, 0x034f], [0x115f, 0x1160], [0x17b4, 0x17b5], [0x180b, 0x180d], [0x180f, 0x180f], [0x2065, 0x2065],
+  [0x3164, 0x3164], [0xfe00, 0xfe0f], [0xffa0, 0xffa0], [0xfff0, 0xfff8], [0xe0000, 0xe0fff]
+]
+
+const FILLERS = new Set([0x2800, 0x2d7f, 0x1107f, 0x113d0, 0x11a47, 0x11a99, 0x11f42, 0x13441, 0x13442, 0x16fe4, 0x1d159])
+const MARK = /^\p{M}$/u
+const SPACE = /^\s$/u
+const SYMBOL = /^\p{So}$/u
+const JOINER = '\u200d'
+const PRESENTATION = ['\ufe0e', '\ufe0f']
+const KEYCAP = '\u20e3'
+
+const code = (character: string) => character.codePointAt(0) ?? 0
+
+const unseen = (character: string) =>
+  UNSEEN.test(character) || FILLERS.has(code(character)) || DEFAULT_IGNORABLE.some(([low, high]) => code(character) >= low && code(character) <= high)
+
+const pictograph = (character: string) => SYMBOL.test(character) && !FILLERS.has(code(character))
+
+/** A joiner or a presentation selector that belongs to an emoji sequence, as the add-on reads it. */
+function partOfAnEmoji(characters: string[], at: number): boolean {
+  const character = characters[at]
+  const after = characters[at + 1] ?? ''
+
+  if (PRESENTATION.includes(character)) {
+    const before = characters[at - 1] ?? ''
+
+    return before !== '' && (pictograph(before) || ('0123456789#*'.includes(before) && after === KEYCAP))
+  }
+
+  if (character === JOINER) {
+    let back = at - 1
+
+    while (back >= 0 && (PRESENTATION.includes(characters[back]) || (code(characters[back]) >= 0x1f3fb && code(characters[back]) <= 0x1f3ff))) {
+      back -= 1
+    }
+
+    return back >= 0 && pictograph(characters[back]) && after !== '' && pictograph(after)
+  }
+
+  return false
+}
+
+/** `text` with every character the Owner cannot see written as its code in brackets, [U+202E], and a combining
+ *  mark that stands on nothing too, as the add-on writes it (`shown.visible`): what he reads is all there is. A
+ *  joiner inside an emoji sequence is part of it. */
+export function visible(text: string): string {
+  const characters = Array.from(text)
+  let base = false
+
+  return characters
+    .map((character, at) => {
+      const mark = MARK.test(character)
+
+      if ((unseen(character) && !partOfAnEmoji(characters, at)) || (mark && !base)) {
+        base = false
+
+        return `[U+${code(character).toString(16).toUpperCase().padStart(4, '0')}]`
+      }
+
+      base = mark ? base : !(SPACE.test(character) || character === '"')
+
+      return character
+    })
+    .join('')
+}
+
+/** One changed line of a note, as the card says it, nothing hidden in its words. */
+export function changeLine(raw: { before: string; after: string; note: string }): string {
+  const line = { before: visible(raw.before), after: visible(raw.after), note: visible(raw.note) }
+
   const said = line.before && line.after
     ? text.cards.change.became(line.before, line.after)
     : line.after
