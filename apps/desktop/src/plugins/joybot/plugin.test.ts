@@ -80,3 +80,21 @@ describe('the JoyBot plugin', () => {
     expect(plugin.defaultEnabled).not.toBe(false)
   })
 })
+
+describe('Loops (stage 5, 12b)', () => {
+  it('is a page of its own at /loops', () => {
+    const paths: (string | undefined)[] = []
+
+    plugin.register({
+      register: () => () => {},
+      registerMany: (cs: { area: string; data?: { path?: string } }[]) => {
+        paths.push(...cs.filter(c => c.area === 'routes').map(c => c.data?.path))
+
+        return () => {}
+      },
+      onDispose: vi.fn()
+    } as never)
+
+    expect(paths).toContain('/loops')
+  })
+})
