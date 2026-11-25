@@ -14,7 +14,9 @@ This module owns every rule of the look, and the dashboard door only calls `look
   does not change the time the file was last read. The text is parsed as data (`json`, `tomllib`): nothing in it is
   ever run, followed or taken as an instruction.
 - **what is kept.** Of each connector only its name (clean, at most `MOST_NAME` characters), where it came from,
-  and, when it is a plain https address, that address's scheme, host (and port) and path. Never a header, a
+  and, when it is a plain https address that carries no secret (`looks_like_a_secret`: plain characters only, no
+  label of the host, segment of the path or word of the name that looks like a key), its scheme, host (and port) and
+  path. A name that looks like a key is not returned, only counted in `hidden`. Never a header, a
   token, an environment value, an argument, a command, an address's user part, query or fragment. Of the
   file's other contents nothing is looked at.
 - **"Not yet".** A connector that starts a program (it has a `command`, or says it is `stdio`), whose address has
@@ -32,7 +34,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
+import threading
 import time
 import tomllib
 from pathlib import Path
@@ -159,6 +163,26 @@ def _read(home: Path, parts: tuple[str, ...], deadline: float) -> bytes | None:
 # ── what is kept of a connector ──────────────────────────────────────────────
 
 
+_PIECES = re.compile(r"[0-9A-Za-z]+")
+_RUNS = re.compile(r"[0-9]+|[A-Za-z]+")
+_HOST = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[0-9A-Za-z.\-]+)(:[0-9]{1,5})?")
+_PATH = re.compile(r"[0-9A-Za-z/._~:\-]*")
+
+
+def looks_like_a_secret(text: str) -> bool:
+    """The one rule for what looks like a key, applied to the host's labels, the path's segments and the connector's
+    name. `text` is cut into pieces, each a run of ASCII letters and digits; any other character ends a piece. A
+    piece looks like a secret when it is at least 20 characters long, or at least 12 with a letter and a digit
+    in it, or at least 6 with its letters and digits changing places four times or more (`a1b2c3`). An ordinary
+    word, number or version (`mcp`, `v1`, `oauth2`, `2024-11`, `h264`) is none of these. It errs towards a connector
+    too many held back, never one too few."""
+    for piece in _PIECES.findall(text):
+        runs = len(_RUNS.findall(piece))
+        if len(piece) >= 20 or (len(piece) >= 12 and runs > 1) or (len(piece) >= 6 and runs >= 4):
+            return True
+    return False
+
+
 def _clean(name: object) -> str | None:
     if not isinstance(name, str):
         return None
@@ -188,13 +212,18 @@ def _kept(source: str, name: str, entry: Any) -> dict | None:
         user = parts.username is not None or parts.password is not None
     except ValueError:
         return _not_yet(source, name, "no_address")
-    if user or "@" in parts.netloc or "?" in address:
+    if user or "@" in parts.netloc or "?" in address or "#" in address:
         return _not_yet(source, name, "key_in_address")  # where a token can sit: nothing of it is kept
     if parts.scheme != "https":
         return _not_yet(source, name, "not_https")
     host = parts.hostname
     if not host or len(parts.path) > _MOST_PATH:
         return _not_yet(source, name, "no_address")
+    # Kept only when it plainly carries no secret: plain characters only (no `;`, `%`, `=` and the like, which hide
+    # a key from the eye), and no label of the host or segment of the path that looks like one.
+    if not _HOST.fullmatch(parts.netloc) or not _PATH.fullmatch(parts.path) or looks_like_a_secret(host) \
+            or any(looks_like_a_secret(segment) for segment in parts.path.split("/")):
+        return _not_yet(source, name, "key_in_address")
     shown = f"[{host}]" if ":" in host else host
     return {
         "source": source, "name": name, "ready": True, "why_not": None,
@@ -203,37 +232,77 @@ def _kept(source: str, name: str, entry: Any) -> dict | None:
     }
 
 
-def _from(source: str, document: Any, key: str, room: int) -> list[dict]:
+def _from(source: str, document: Any, key: str, room: int) -> tuple[list[dict], int]:
+    """The connectors of one file, and how many were left out for a name that looks like a secret."""
     table = document.get(key) if isinstance(document, dict) else None
     if not isinstance(table, dict):
-        return []
+        return [], 0
     made: list[dict] = []
+    hidden = 0
     for name, entry in table.items():
         if len(made) >= room:
             break
         clean = _clean(name)
-        one = _kept(source, clean, entry) if clean else None
+        if not clean or not isinstance(entry, dict):
+            continue
+        if looks_like_a_secret(clean):
+            hidden += 1  # not its name, not a piece of it: only that there is one more
+            continue
+        one = _kept(source, clean, entry)
         if one is not None:
             made.append(one)
-    return made
+    return made, hidden
 
 
 # ── the look ─────────────────────────────────────────────────────────────────
 
 
+_reading = threading.Lock()
+"""Held while a read is running. A read that hangs (a file only in the cloud, a folder on a network) is given up on at
+the limit and left to finish alone; while it still hangs, another press starts no second one."""
+
+
 def look() -> dict:
     """The connectors found in the two programs' settings files, on the Owner's press: `{"found": [...], "message":
-    str | None}`. Raises `SwitchedOff` while the switch is off, before anything is touched. A file that cannot be
-    read gives the one plain message and no rows from it; the other is still read."""
+    str | None, "hidden": int}`, `hidden` being the connectors whose name looks like a secret and so is not shown.
+    Raises `SwitchedOff` while the switch is off, before anything is touched. A file that cannot be read gives the
+    one plain message and no rows from it; the other is still read. The reading runs in a worker of its own and is
+    waited for no longer than `MOST_SECONDS`, the open and the read included: a call that never returns costs the
+    caller that long, and the loop it runs on never stops."""
     if not SWITCHED_ON:
         raise SwitchedOff(OFF)
+    unreadable = {"found": [], "message": UNREADABLE, "hidden": 0}
+    if not _reading.acquire(blocking=False):
+        return unreadable
+    answer: list[dict] = []
+
+    def work() -> None:
+        try:
+            answer.append(_look())
+        except Exception:
+            pass  # whatever it was is dropped, unread
+        finally:
+            _reading.release()
+
+    try:
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+    except Exception:
+        _reading.release()
+        return unreadable
+    worker.join(MOST_SECONDS)
+    return answer[0] if answer else unreadable
+
+
+def _look() -> dict:
     found: list[dict] = []
+    hidden = 0
     unreadable = False
     try:
         home = _home()
         deadline = _clock() + MOST_SECONDS
     except Exception:
-        return {"found": [], "message": UNREADABLE}
+        return {"found": [], "message": UNREADABLE, "hidden": 0}
     for source, parts, key, kind in _FILES:
         try:
             data = _read(home, parts, deadline)
@@ -243,8 +312,10 @@ def look() -> dict:
             document = json.loads(text) if kind == "json" else tomllib.loads(text)
             if not isinstance(document, dict) or _clock() > deadline:
                 raise _Cannot
-            found += _from(source, document, key, MOST_CONNECTORS - len(found))
+            more, left_out = _from(source, document, key, MOST_CONNECTORS - len(found))
+            found += more
+            hidden += left_out
         except Exception:
             # Whatever it was (a parser's message can hold a piece of the file), it is dropped here, unread.
             unreadable = True
-    return {"found": found, "message": UNREADABLE if unreadable else (None if found else NOTHING)}
+    return {"found": found, "message": UNREADABLE if unreadable else (None if found or hidden else NOTHING), "hidden": hidden}

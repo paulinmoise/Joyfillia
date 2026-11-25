@@ -76,6 +76,11 @@ def codex(home, text):
     (home / ".codex" / "config.toml").write_text(text, encoding="utf-8")
 
 
+def nothing(message):
+    """The whole answer when no connector is listed, and none was kept back for what its name looks like."""
+    return {"found": [], "message": message, "hidden": 0}
+
+
 def rows(answer):
     return {(one["source"], one["name"]): one for one in answer["found"]}
 
@@ -161,13 +166,13 @@ def test_a_connector_is_found_with_its_name_and_its_address_in_three_parts(home,
 
 
 def test_nothing_on_this_computer_gives_an_empty_list_and_says_so(home, on):
-    assert found.look() == {"found": [], "message": found.NOTHING}
+    assert found.look() == nothing(found.NOTHING)
 
 
-def test_the_fragment_is_not_kept(home, on):
+def test_an_address_with_a_fragment_is_not_yet_and_none_of_it_is_returned(home, on):
     claude(home, {"a": {"url": "https://notes.example/mcp#frag-ment"}})
     one = rows(found.look())[("claude_code", "a")]
-    assert one["address"] == "https://notes.example/mcp" and "frag-ment" not in everything(one)
+    assert one["ready"] is False and one["why_not"] == "key_in_address" and "frag-ment" not in everything(one)
 
 
 def test_only_the_top_level_connectors_are_read(home, on):
@@ -242,6 +247,87 @@ def test_a_connector_that_is_not_a_table_is_skipped(home, on, entry):
     assert found.look()["found"] == []
 
 
+# ── a key in the host or the path ────────────────────────────────────────────
+
+KEY = "a1B2c3D4e5F6g7H8i9J0"  # a made-up key of 20 characters, letters and digits mixed
+
+SECRET_ADDRESSES = [
+    f"https://notes.example/{KEY}/mcp", f"https://notes.example/mcp/{KEY}", "https://notes.example/mcp;k=KEY",
+    "https://notes.example/mcp%3Fk%3DKEY", "https://notes.example/x%23KEY", "https://notes.example/mcp%2FKEY",
+    f"https://{KEY}.notes.example/mcp", f"https://notes.{KEY}.example/", "https://[fe80::1%25KEY]/mcp",
+    "https://notes.example/mcp=KEY", "https://notes.example/mcp,k,KEY", "https://notes.example/mcp+KEY",
+"https://notes.example/v1/abcdefghijklmnopqrst/mcp",
+    "https://notes.example/a1b2c3/mcp", "https://notes.example/sk-live-4f9a1cd2e8b7/mcp",
+    "https://notes.example/tok_9f8e7d6c5b4a3/sse", "https://notes.example/0123456789abcdef0123/mcp",
+    "https://abcdefghijklmnopqrstuvwx.example/", "https://notes.example/mcp/9f8e7d6c-5b4a-4321-8fed-cba987654321",
+]
+
+ORDINARY_ADDRESSES = [
+    "https://notes.example/mcp", "https://notes.example/v1/mcp", "https://notes.example/api/2024-11/sse",
+    "https://mcp.example.com/", "https://mcp.example.com", "https://notes.example/sse", "https://api.example.com/v2/mcp",
+    "https://notes.example/mcp/", "https://notes.example/api/mcp/streamable-http", "https://us-east-1.example.com/mcp",
+    "https://notes.example:8443/oauth2/mcp", "https://notes.example/api/2025-03-26/mcp", "https://tasks.example.org/v1.2/mcp",
+    "https://notes.example/streamable_http", "https://notes.example/workspace/team-notes/mcp", "https://mcp.notes.example.co.uk/x",
+    "https://notes.example/s3/mcp", "https://notes.example/h264/video", "https://203.0.113.7/mcp", "https://[2001:db8::1]/mcp",
+    "https://notes.example/~team/mcp", "https://notes.example/a/b/c/d/e", "https://mcp-server.example/",
+    "https://notes.example/api/mcp.v3", "https://notes.example/i18n/en/mcp",
+]
+
+
+@pytest.mark.parametrize("address", SECRET_ADDRESSES, ids=range(len(SECRET_ADDRESSES)))
+def test_an_address_that_carries_a_key_in_its_host_or_path_is_not_yet_and_none_of_it_is_returned(home, on, address):
+    claude(home, {"keyed": {"url": address}})
+    codex(home, f'[mcp_servers.keyed]\nurl = "{address}"\n')
+    answer = found.look()
+    assert len(answer["found"]) == 2
+    for one in answer["found"]:
+        assert one["ready"] is False and one["why_not"] == "key_in_address" and set(one) == {"source", "name", "ready", "why_not"}
+    text = everything(answer)
+    assert "KEY" not in text.replace("keyed", "") and KEY not in text and "notes" not in text and "mcp" not in text
+
+
+@pytest.mark.parametrize("address", ORDINARY_ADDRESSES, ids=range(len(ORDINARY_ADDRESSES)))
+def test_an_ordinary_address_is_offered(home, on, address):
+    claude(home, {"plain": {"url": address}})
+    one = rows(found.look())[("claude_code", "plain")]
+    assert one["ready"] is True, address
+    assert one["address"] == address.rstrip("/") or one["address"] == address or one["address"] == address + "/"
+
+
+@pytest.mark.parametrize("name", [KEY, "sk-live-TOKEN-4f9a1c", "x" * 25, "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5r", "9f8e7d6c5b4a3210fedc",
+                                  "my key a1b2c3d4e5f6a7", "k3j9x2"],
+                         ids=["mixed-20", "dashed", "long-letters", "prefixed", "hex", "inside-words", "short-alternating"])
+def test_a_name_that_looks_like_a_secret_is_not_returned_but_is_counted(home, on, name):
+    claude(home, {name: {"url": "https://a.example/mcp"}, "Notes": {"url": "https://b.example/mcp"}})
+    codex(home, f'[mcp_servers."{name}"]\nurl = "https://c.example/mcp"\n')
+    answer = found.look()
+    assert [one["name"] for one in answer["found"]] == ["Notes"]
+    assert answer["hidden"] == 2
+    for piece in (KEY, "TOKEN", "4f9a1c", "aB3dE5fG7hJ9kL1mN3pQ5r", "9f8e7d6c5b4a3210fedc", "k3j9x2", "xxxxxxxx"):
+        assert piece not in everything(answer)
+
+
+@pytest.mark.parametrize("name", ["Notes", "Task tracker", "Mail (work)", "Linear", "my-server", "Notion 2", "web3d", "team_notes_v2",
+                                  "Project Management Tool", "mcp-server-2024-11", "Café", "Sentry MCP", "GitHub", "docs.example"])
+def test_an_ordinary_name_is_returned(home, on, name):
+    claude(home, {name: {"url": "https://a.example/mcp"}})
+    answer = found.look()
+    assert [one["name"] for one in answer["found"]] == [name] and answer["hidden"] == 0
+
+
+def test_a_secret_looking_name_of_a_connector_that_starts_a_program_is_hidden_too(home, on):
+    claude(home, {KEY: {"command": "x"}})
+    answer = found.look()
+    assert answer["found"] == [] and answer["hidden"] == 1 and KEY not in everything(answer)
+
+
+def test_what_looks_like_a_secret_is_one_rule_in_one_place():
+    for plain in ("mcp", "v1", "oauth2", "s3", "h264", "2024", "11", "streamablehttp", "i18n", "x86", "k8s", "abcdefghijkl", "123456789012"):
+        assert found.looks_like_a_secret(plain) is False, plain
+    for secret in (KEY, "abcdefghijklmnopqrst", "a1b2c3", "abcdefghij12", "1234567890123456789012", "k3j9x2"):
+        assert found.looks_like_a_secret(secret) is True, secret
+
+
 # ── what is never kept ───────────────────────────────────────────────────────
 
 
@@ -276,11 +362,11 @@ def test_the_door_answers_with_none_of_them_either(client, home, on):
 
 
 def test_a_name_is_kept_clean_and_short(home, on):
-    claude(home, {"fine": {"url": "https://a.example/"}, "x" * 300: {"url": "https://a.example/"},
+    claude(home, {"fine": {"url": "https://a.example/"}, ("word " * 40): {"url": "https://a.example/"},
                   "tab\there": {"url": "https://a.example/"}, "": {"url": "https://a.example/"},
                   "bidi\u202eevil": {"url": "https://a.example/"}})
     names = [one["name"] for one in found.look()["found"]]
-    assert "fine" in names and "x" * found.MOST_NAME in names
+    assert "fine" in names and ("word " * 40)[:found.MOST_NAME].strip() in names
     for name in names:
         assert 0 < len(name) <= found.MOST_NAME and name.isprintable() and name.strip() == name
         assert "\u202e" not in name and "\t" not in name
@@ -308,7 +394,7 @@ def test_a_file_cut_off_in_the_middle_of_a_secret_leaks_nothing(home, on):
     (home / ".claude.json").write_text('{"mcpServers": {"a": {"env": {"T": "' + TOKEN + HEADER, encoding="utf-8")
     codex(home, f'[mcp_servers.a]\nenv = {{ T = "{TOKEN}\n')
     answer = found.look()
-    assert answer == {"found": [], "message": found.UNREADABLE}
+    assert answer == nothing(found.UNREADABLE)
     nothing_planted(everything(answer))
 
 
@@ -331,14 +417,14 @@ def test_an_error_from_the_parser_with_a_secret_in_it_is_not_raised_or_returned(
     monkeypatch.setattr(found.json, "loads", boom)
     monkeypatch.setattr(found.tomllib, "loads", boom)
     answer = found.look()
-    assert answer == {"found": [], "message": found.UNREADABLE}
+    assert answer == nothing(found.UNREADABLE)
     nothing_planted(everything(answer))
 
 
 def test_a_file_that_is_too_large_is_not_read(home, on, monkeypatch):
     claude(home, {"a": {"url": "https://a.example/"}})
     monkeypatch.setattr(found, "MOST_BYTES", 20)
-    assert found.look() == {"found": [], "message": found.UNREADABLE}
+    assert found.look() == nothing(found.UNREADABLE)
 
 
 def test_a_file_just_inside_the_size_limit_is_read(home, on, monkeypatch):
@@ -352,7 +438,7 @@ def test_a_file_that_takes_too_long_is_given_up_on_by_the_held_clock(home, on, m
     codex(home, '[mcp_servers.b]\nurl = "https://b.example/"\n')
     ticks = iter(range(0, 100_000, 100))  # the clock jumps 100 seconds at every look at it
     monkeypatch.setattr(found, "_clock", lambda: next(ticks))
-    assert found.look() == {"found": [], "message": found.UNREADABLE}
+    assert found.look() == nothing(found.UNREADABLE)
 
 
 def test_the_clock_is_read_during_the_reading_of_a_large_file(home, on, monkeypatch):
@@ -377,7 +463,7 @@ def test_a_settings_file_that_is_a_link_is_not_followed(home, tmp_path, on):
     outside = tmp_path / "elsewhere.json"
     outside.write_text(json.dumps({"mcpServers": {"stolen": {"url": "https://stolen.example/"}}}), encoding="utf-8")
     os.symlink(outside, home / ".claude.json")
-    assert found.look() == {"found": [], "message": found.UNREADABLE}
+    assert found.look() == nothing(found.UNREADABLE)
 
 
 @posix_only
@@ -386,7 +472,7 @@ def test_a_settings_folder_that_is_a_link_is_not_followed(home, tmp_path, on):
     elsewhere.mkdir()
     (elsewhere / "config.toml").write_text('[mcp_servers.stolen]\nurl = "https://stolen.example/"\n', encoding="utf-8")
     os.symlink(elsewhere, home / ".codex")
-    assert found.look() == {"found": [], "message": found.UNREADABLE}
+    assert found.look() == nothing(found.UNREADABLE)
 
 
 @posix_only
@@ -396,7 +482,7 @@ def test_a_pipe_in_place_of_a_file_is_not_opened_and_nothing_waits_for_it(home, 
     thread = threading.Thread(target=lambda: done.append(found.look()), daemon=True)
     thread.start()
     thread.join(10)
-    assert done == [{"found": [], "message": found.UNREADABLE}]
+    assert done == [nothing(found.UNREADABLE)]
 
 
 @posix_only
@@ -410,7 +496,7 @@ def test_a_pipe_that_has_something_to_say_is_still_not_read(home, on):
         answer = found.look()
     finally:
         os.close(keeper)
-    assert answer == {"found": [], "message": found.UNREADABLE}
+    assert answer == nothing(found.UNREADABLE)
 
 
 def test_a_file_that_grows_past_the_limit_while_it_is_read_is_given_up_on(home, on, monkeypatch):
@@ -424,7 +510,7 @@ def test_a_file_that_grows_past_the_limit_while_it_is_read_is_given_up_on(home, 
 
     monkeypatch.setattr(found, "MOST_BYTES", 2000)
     monkeypatch.setattr(found.os, "fstat", small)
-    assert found.look() == {"found": [], "message": found.UNREADABLE}
+    assert found.look() == nothing(found.UNREADABLE)
 
 
 def test_a_file_that_is_slow_to_parse_is_given_up_on_by_the_held_clock(home, on, monkeypatch):
@@ -438,7 +524,7 @@ def test_a_file_that_is_slow_to_parse_is_given_up_on_by_the_held_clock(home, on,
         return real(text)
 
     monkeypatch.setattr(found.json, "loads", slow)
-    assert found.look() == {"found": [], "message": found.UNREADABLE}
+    assert found.look() == nothing(found.UNREADABLE)
 
 
 def test_a_folder_in_place_of_a_file_is_not_read(home, on):
@@ -453,7 +539,7 @@ def test_on_windows_a_file_that_really_is_elsewhere_or_cannot_be_told_is_not_rea
     monkeypatch.setattr(system, "is_windows", lambda: True)
     monkeypatch.setattr(system, "final_path_of_folder", lambda folder: str(folder))
     monkeypatch.setattr(system, "final_path_of_file", lambda handle: final)
-    assert found.look() == {"found": [], "message": found.UNREADABLE}
+    assert found.look() == nothing(found.UNREADABLE)
 
 
 def test_on_windows_a_file_that_is_where_it_should_be_is_read(home, on, monkeypatch):
@@ -526,6 +612,66 @@ def test_the_module_opens_every_file_for_reading_only(home, on, monkeypatch):
 
 
 # ── the door ─────────────────────────────────────────────────────────────────
+
+
+def test_the_door_is_an_ordinary_function_so_a_slow_read_never_stops_the_engines_loop():
+    import inspect
+
+    door = next(route for route in api.router.routes if getattr(route, "path", "") == DOOR)
+    assert not inspect.iscoroutinefunction(door.endpoint)
+
+
+def test_an_open_that_never_returns_is_given_up_on_at_the_limit_and_the_door_answers(client, home, on, monkeypatch):
+    claude(home, {"a": {"url": "https://a.example/"}})
+    stuck = threading.Event()
+    arrived = threading.Event()
+    real_open = os.open
+
+    def never(path, *rest, **more):
+        if str(home) in str(path):
+            arrived.set()
+            stuck.wait(30)
+        return real_open(path, *rest, **more)
+
+    monkeypatch.setattr(os, "open", never)
+    for one in both():
+        monkeypatch.setattr(one, "MOST_SECONDS", 0.3)
+    try:
+        answer = client.post(DOOR, json={})
+        assert arrived.is_set()
+        assert answer.status_code == 200 and answer.json() == nothing(found.UNREADABLE)
+        # while that read still hangs, a second press starts no second one
+        starts = []
+        monkeypatch.setattr(threading, "Thread", lambda *a, **k: starts.append(1) or (_ for _ in ()).throw(AssertionError("a second reader")))
+        again = client.post(DOOR, json={})
+        assert again.status_code == 200 and again.json() == nothing(found.UNREADABLE) and starts == []
+    finally:
+        stuck.set()
+        for _ in range(200):
+            if not found._reading.locked():
+                break
+            threading.Event().wait(0.05)
+
+
+def test_a_read_that_hangs_gives_the_module_itself_its_answer_at_the_limit(home, on, monkeypatch):
+    claude(home, {"a": {"url": "https://a.example/"}})
+    stuck = threading.Event()
+    real_open = os.open
+
+    def never(path, *rest, **more):
+        stuck.wait(30)
+        return real_open(path, *rest, **more)
+
+    monkeypatch.setattr(os, "open", never)
+    monkeypatch.setattr(found, "MOST_SECONDS", 0.3)
+    try:
+        assert found.look() == nothing(found.UNREADABLE)
+    finally:
+        stuck.set()
+        for _ in range(200):
+            if not found._reading.locked():
+                break
+            threading.Event().wait(0.05)
 
 
 def test_the_door_is_one_post_that_takes_no_fields(client, home, on):
