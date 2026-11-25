@@ -93,6 +93,14 @@ Surprising: `.gitignore` hides `electron/**/*.js`, so `account.js` was force-add
 Checks run here: `test_plugin_account` 74 passed; `test_plugin_shelf` 196 (3 skipped); `test_plugin_door` 151; `test_plugin_build` 87 (2 skipped); `test_vault_match` 98 (1 skipped); `test_vault` 48 failed / 31 passed / 39 errors, the same as the base (Windows only); ruff passed; typecheck clean; lint 0 errors; box test 125 passed, 1 skipped; the engine diff prints nothing. Taking out each new rule once (site written, site from the row, missing site, broad refusal, one host, hash, row compare, door asking the row, box host, redirect header) fails a test each time.
 Tests changed: the account update test's network is now its one host; the box's account manifest and the fixture name one host. New sentences for the Owner: `PLUGIN_REFUSED`, `ACCOUNT_ONE_HOST`, the shelf's "not as they were installed". Made-up values only, made at run time in `test_plugin_account.py`. No instruction found in any file.
 
+**Send back 2 (review 217 round 2).** Built in `f08cf1961d`; `origin/main` had nothing new; `VERSION` 154. Each point first failed as a test, except 3, which tests a rule that was already there.
+1. It solves today's problem: the Change form shows and keeps the site a key really goes to, never the row's. 2. It makes the next change easier: one reader of the file's site (`_site_in`), used by the plugin's hand-over, the page's list and Change.
+- N1: `Vault.entries_shown` (the `/vault` door only, never a hook: it reads every key's file) gives a key's site from its protected file, or none. `Vault.change` with no host keeps the file's site; an empty host takes it away. The dialog sends a key's site only when the Owner changed it; `vaultApi.change` sends an emptied site as empty. No new words, the drawing unchanged.
+- N2 waits for brief 183, written in known issues under stage 6: the same row decides a command's key, a saved login and Mail, so a copy in the key's file would guard plugins alone and leave two records that disagree.
+- 3: a link in place of the installed `plugin.json`, or of its version folder, holding the very bytes recorded, is refused.
+Checks run here: `test_plugin_account` 78 passed; `test_vault_match` 98 (1 skipped); `test_vault` 48 failed / 31 passed / 39 errors, `test_vault_api` 24 failed, `test_vault_keys` 90 failed, each the same as the base (Windows only); `VaultAddDialog`, `vault.test.ts`, `Vault.test.tsx` 82 passed; ruff passed; typecheck clean; lint 0 errors (420 warnings); the engine diff prints nothing. Removing each new rule once (change keeps the site, page reads the file, list door, each link check, dialog, emptied site) fails a test.
+For you: a saved login's site is still read from the store's row (`Vault.for_page_field`), the same kind of fault as finding 1, for logins. Not touched. No test changed; no instruction found in any file.
+
 ## Verification
 
 (The orchestrator writes this.)
