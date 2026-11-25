@@ -39,11 +39,36 @@ The card on the Connected apps page (after brief 204). Switching it on. Anything
 
 ## Approach
 
-(The worker writes this.)
+1. Files: `joybot-engine/addon/joybot/apps_found.py` (new), `dashboard/apps_api.py` (one door), `tests/test_apps_found.py` (new), `VERSION`.
+2. Owner of every rule: `apps_found.py` (the switch `SWITCHED_ON`, the safe read, what is kept, "Not yet"). The door only calls `look()` and passes its words on.
+3. Slices, each test first: (1) off: the module and the door refuse and open no file; (2) on: the safe reader (read-only, size and time limit, no link, pipe or folder; `system.py` for the real place on Windows) and the two files' connectors; (3) "Not yet" (program, user part or query, not https, no address); (4) planted token, header, environment value, argument in no answer, log or error; bytes and times unchanged.
+4. The door is `POST /found-apps`, not under `/apps/`, so the existing door-set test of `test_apps_api.py` stays as it is. JSON body of `{}` only, behind the plugin's own `_from_the_app` check.
+5. No name lookup or network here: the address is checked by `apps.py` when the Owner presses Add.
+6. Risks: Windows links and junctions can only be shown on Windows (the system seam is faked in tests); Claude Code's file can be large (8 MB cap).
+7. Check: the plan's "Check" line by line, the apps tests, ruff, the engine diff.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Commit `7c52588aee` (merged with `origin/main` at `b97fd4e0a6`). VERSION 141, set as the brief asks.
+
+**Built.** `joybot-engine/addon/joybot/apps_found.py` owns every rule: the switch `SWITCHED_ON = False`, the safe read, what is kept, "Not yet". The door is `POST /found-apps` in `dashboard/apps_api.py`. It calls `look()` and passes its words on. Off, `look()` refuses before it asks for the home folder, so no file is opened; the door answers 403 with `OFF`. The tests switch it on for themselves only.
+- Read: only `~/.claude.json` and `~/.codex/config.toml`. Read-only open, `O_NOFOLLOW`, `O_NONBLOCK`, `O_NOATIME`. Regular files only, so a pipe, a folder or a link is refused. A folder that is a link is refused. On Windows the file and its folder go through `system.final_path_of_*`, and a place that cannot be told is not read. 8 MB and 2 s limits, checked while reading and again after the parse. Parsed with `json` and `tomllib` only.
+- Kept: name, source, scheme, host, port, path, and the address rebuilt from those. A command, user part, query or fragment is never kept. "Not yet" (`runs_a_program`, `key_in_address`, `not_https`, `no_address`) carries nothing but the name. Every failure is one fixed sentence, with the error dropped on the spot.
+- The door takes an empty JSON body only (422 otherwise), behind `_from_the_app`. No other file of the add-on names the module.
+
+**Check.** `test_apps_found.py` 70 passed, 1 skipped (the Windows-only 403 test). With the apps tests and `test_api.py`: 387 passed, 7 skipped. ruff: all checks passed. The engine diff against v0.23.1 prints nothing.
+
+**Each rule removed once (tests that failed).** Switch (`test_switched_off_the_module_refuses_and_opens_no_file`), no-follow on the file and on the folder (the two link tests), regular-file (the pipe test), size limit while reading, the clock while reading and while parsing, `command`, `stdio`, query, user part, https, name cleaning, name cap, count cap, the Windows file check, the Windows folder check, no-atime, the blanket `except`, the door body check, the door's 403 and the fragment. 21 of 22 removals fail a test. The one that does not is the door's content-type check: `payload` must be an empty dict, so an `application/json` header adds nothing there. I left the check in as a second line of defence against a cross-site form post. A form post is not JSON, so `Body(...)` already refuses it (the 422 test).
+
+**Drawn, not built / built, not drawn.** The card and its button on JF-18 are not built (brief 204). No screen words were added, so nothing is listed for the Owner. The reasons come back as ids for the screen to word.
+
+**Only Windows or the real app can show.** Real junctions and final paths (faked through the seam in tests). Claude Code's and Codex's real files, and whether their layout matches the two keys read here (`mcpServers`, `mcp_servers`). The caller-below-Medium 403 (written, Windows-only).
+
+**Full add-on suite on Linux.** 205 failed and 39 errors, all in the Vault, history and team files. The same files fail without my change (204 failed and 39 errors on a clean copy of `main`'s parent). The count of the flaky git tests varies from run to run (6 to 10 with my change stashed), so those are not mine. The Windows join is the real count.
+
+**Debt / surprising.** Nothing surprising in the files. `ruff format` would reformat my new files, as it does the existing ones, so format is not enforced here.
+
+**Two questions.** Does it solve today's problem: yes. The module is built, tested and off, and the one constant is the whole switch. Easier or harder next: easier. The card only needs `POST /found-apps` and the `why_not` ids, and adding a third program is one line of `_FILES`.
 
 ## Verification
 
