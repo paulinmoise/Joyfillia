@@ -225,7 +225,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 210 | [The first set's update and the comment catch: the last two faults](briefs/210-first-set-update-and-comment-catch.md) | Sonnet 5.5, high | cloud, on 195's branch | thr_skna6cxtbz | reported at `394c14f326f` on 195's branch; joined with 195 on `verify/wave-18` | the two tests fail before, pass after; the delta read; joined with 195 | | |
 | 211 | [No key in an Agent's own home: the last faults of review 194](briefs/211-no-key-in-an-agents-own-home.md) | Opus 5.5, high | cloud, on 183's branch | thr_9zwrsdhjam | reported at `room/211-no-key-in-an-agents-own-home` (VERSION 149), Linux only; review 194 reads the delta (round 4) | the reviewer's two reproductions refused, run by me on Windows; review 194 reads the delta; joined with 183 | | |
 | 212 | [A file named in an Agent's answer is not sent out past the guard](briefs/212-a-file-named-in-an-answer.md) | Opus 5.5, high | cloud, on 183's branch | thr_emb54i7x9x | reported at `room/212-a-file-named-in-an-answer` (VERSION 150), not seen on the real app; review 213 reads it | its approach approved; each road as a failing test; a security review by another model | | |
-| 213 | [Security review of 212, a file named in an Agent's answer](briefs/213-security-review-of-212.md) | Fable 5.2, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 213 | [Security review of 212, a file named in an Agent's answer](briefs/213-security-review-of-212.md) | Fable 5.2, high | cloud | thr_zwr3mwb236 | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 
