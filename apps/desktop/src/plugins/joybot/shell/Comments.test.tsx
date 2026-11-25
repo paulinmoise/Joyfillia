@@ -59,7 +59,10 @@ function EnginePane() {
   )
 }
 
+const said = vi.hoisted(() => ({ notify: vi.fn() }))
+
 vi.mock('@hermes/plugin-sdk', () => ({
+  host: { notify: said.notify },
   PreviewTab: () => <EnginePane />,
   TerminalPanel: () => null
 }))
@@ -321,12 +324,26 @@ describe('Send and Clear', () => {
     expect(arrived[0].text).not.toContain(PLANTED)
   })
 
-  it('puts nothing in the message box from an engine comment it cannot read, asked for or not (brief 195)', async () => {
+  // Review 206, F5: what the catch cannot read is refused in words, never dropped in silence.
+  it('puts nothing in the message box from an engine comment it cannot read, and says so, asked for or not', async () => {
     const text = THREE.replace('Comment 3', 'Something new\nComment 3')
     window.dispatchEvent(new CustomEvent(INSERT, { detail: { mode: 'block', target: 'main', text } }))
 
     await act(() => new Promise(resolve => window.setTimeout(resolve, 20)))
     expect(arrived).toHaveLength(0)
+    expect(said.notify).toHaveBeenCalledWith({
+      kind: 'error',
+      message: 'The comments could not be read, so nothing was put in the message box.'
+    })
+  })
+
+  it('takes only the engine’s comments: other words that start “I left ” reach the message box as they came', async () => {
+    const text = 'I left my notes in the folder called drafts. Read them.'
+    window.dispatchEvent(new CustomEvent(INSERT, { detail: { mode: 'block', target: 'main', text } }))
+
+    await waitFor(() => expect(arrived).toHaveLength(1))
+    expect(arrived[0].text).toBe(text)
+    expect(said.notify).not.toHaveBeenCalled()
   })
 
   it('lets every other text through to the message box while it waits', async () => {

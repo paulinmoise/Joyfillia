@@ -9,6 +9,10 @@ import { boxInTab, pluginPartition, pluginStartUrl } from './api'
 /** How far apart the box's focus and the Owner's let-go press in it may be, to hand it the keyboard (brief 195). */
 export const HAND_OVER_MS = 2000
 
+/** How long after the Owner's Tab left the app's page the box's focus may come, to hand it the keyboard (review 206,
+ *  F6). Measured: about 3 ms. */
+export const TAB_MS = 300
+
 const handing = new WeakSet<HTMLElement>()
 
 /**
@@ -92,13 +96,56 @@ export function Box({
       }
     }
 
-    const tookFocus = () => {
-      if (!handing.has(view)) {
-        focusedAt = Date.now()
-        handOver()
+    // Review 206, F6: the Owner's own Tab (or Shift+Tab) that moves the focus onto the box also hands it over.
+    // Measured on the real app (25 November 2026, Electron 44.9.3): in the Tab's own task the app's page loses the
+    // focus (a window blur); a few milliseconds later, in a task of its own, the window blurs again with the webview
+    // active, then the webview's focus comes. So a key the browser made (`isTrusted`: a page's script cannot make one)
+    // marks its own task; a window blur inside that task arms the box; the next settling of the focus decides: onto
+    // this webview within TAB_MS hands over, anywhere else (or the focus coming back to the app) disarms.
+    let tabTask = false
+    let tabbedOutAt = Number.NEGATIVE_INFINITY
+
+    const tabbed = (event: KeyboardEvent) => {
+      if (event.isTrusted && event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        tabTask = true
+        window.setTimeout(() => {
+          tabTask = false
+        }, 0)
       }
     }
 
+    const windowBlurred = () => {
+      if (tabTask) {
+        tabbedOutAt = Date.now()
+      } else if (document.activeElement !== view) {
+        tabbedOutAt = Number.NEGATIVE_INFINITY
+      }
+    }
+
+    const windowFocused = () => {
+      tabbedOutAt = Number.NEGATIVE_INFINITY
+    }
+
+    const tookFocus = () => {
+      if (handing.has(view)) {
+        return
+      }
+
+      if (Date.now() - tabbedOutAt <= TAB_MS && document.activeElement === view) {
+        tabbedOutAt = Number.NEGATIVE_INFINITY
+        handKeyboardToGuest(view)
+
+        return
+      }
+
+      tabbedOutAt = Number.NEGATIVE_INFINITY
+      focusedAt = Date.now()
+      handOver()
+    }
+
+    window.addEventListener('keydown', tabbed, true)
+    window.addEventListener('blur', windowBlurred)
+    window.addEventListener('focus', windowFocused)
     view.addEventListener('focus', tookFocus)
 
     const unheard =
@@ -111,6 +158,9 @@ export function Box({
 
     return () => {
       unheard()
+      window.removeEventListener('keydown', tabbed, true)
+      window.removeEventListener('blur', windowBlurred)
+      window.removeEventListener('focus', windowFocused)
       view.removeEventListener('focus', tookFocus)
       leave()
 

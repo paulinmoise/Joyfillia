@@ -1,6 +1,18 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import plugin from './plugin'
+import type * as CommentsModule from './shell/Comments'
+
+const comments = vi.hoisted(() => ({ stop: vi.fn(), started: 0 }))
+
+vi.mock('./shell/Comments', async importOriginal => ({
+  ...(await importOriginal<typeof CommentsModule>()),
+  startCommentCatch: () => {
+    comments.started += 1
+
+    return comments.stop
+  }
+}))
 
 describe('the JoyBot plugin', () => {
   it('adds Home as a page and claims nothing at the root', () => {
@@ -51,6 +63,17 @@ describe('the JoyBot plugin', () => {
     } as never)
 
     expect(contributions.filter(c => c.area === 'routes').map(c => c.data?.path)).toContain('/vault')
+  })
+
+  // Review 206, F2: without the catch, a comment on a page reaches the message box twice, once with the page's raw words.
+  it('starts the catch of the engine’s comments, and stops it when the plugin is turned off', () => {
+    const onDispose = vi.fn()
+    const before = comments.started
+
+    plugin.register({ register: () => () => {}, registerMany: () => () => {}, onDispose } as never)
+
+    expect(comments.started).toBe(before + 1)
+    expect(onDispose).toHaveBeenCalledWith(comments.stop)
   })
 
   it('is on without the Owner switching anything on', () => {

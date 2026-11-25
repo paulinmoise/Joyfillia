@@ -8,7 +8,7 @@ const brain = vi.hoisted(() => ({ call: vi.fn() }))
 vi.mock('../brain/api', async original => ({ ...(await original<Record<string, unknown>>()), call: brain.call }))
 
 import { closeAllPlugins, lookAtWaiting, pluginsApi, pluginsOpen } from './api'
-import { Box, HAND_OVER_MS } from './Box'
+import { Box, HAND_OVER_MS, TAB_MS } from './Box'
 
 const webviews = () => Array.from(document.querySelectorAll<HTMLElement>('webview'))
 
@@ -290,6 +290,109 @@ describe('the keyboard, handed to the box only after the Owner presses in it (br
     pressIn('joyfillia-plugin-notepad-3')
 
     expect(blur).toHaveBeenCalledTimes(1)
+  })
+
+  // Review 206, F6: the Owner's own Tab that moves the focus onto the box hands it the keyboard too. Measured on the
+  // real app: in the Tab's own task the app's page loses the focus (a window blur); a few milliseconds later, in a task
+  // of its own, the window blurs again with the webview active, then the webview's focus comes. A key the browser made
+  // is `isTrusted`, which jsdom cannot make, so the window's own key listener is called with one.
+  function shownWithKeys(id = 'notepad') {
+    const add = vi.spyOn(window, 'addEventListener')
+    const box = shown(id)
+    const keydown = add.mock.calls.find(([type]) => type === 'keydown')?.[1] as ((event: Partial<KeyboardEvent>) => void) | undefined
+    add.mockRestore()
+
+    return { ...box, press: (key: Partial<KeyboardEvent>) => keydown?.({ isTrusted: true, key: 'Tab', ...key }) }
+  }
+
+  const windowBlurs = () => window.dispatchEvent(new FocusEvent('blur'))
+
+  /** The Owner's Tab out of the app's page, then the focus settling on `view`, as measured. */
+  function tabsOnto(view: Element, press: (key: Partial<KeyboardEvent>) => void, key: Partial<KeyboardEvent> = {}) {
+    press(key)
+    windowBlurs()
+    vi.advanceTimersByTime(3)
+    active = view
+    windowBlurs()
+    takesFocus(view)
+  }
+
+  it("hands the keyboard over when the Owner's Tab, or Shift+Tab, moves the focus onto the box", () => {
+    const { view, blur, focus, press } = shownWithKeys()
+    tabsOnto(view, press)
+
+    expect(blur).toHaveBeenCalledTimes(1)
+    expect(focus).toHaveBeenCalledTimes(1)
+    expect(blur.mock.invocationCallOrder[0]).toBeLessThan(focus.mock.invocationCallOrder[0])
+
+    active = document.body
+    window.dispatchEvent(new FocusEvent('focus'))
+    tabsOnto(view, press, { shiftKey: true })
+
+    expect(blur).toHaveBeenCalledTimes(2)
+  })
+
+  it("never on a Tab a script made, on another key, or on Tab with Ctrl, Alt or the Windows key (the app's shortcuts)", () => {
+    const { view, blur, press } = shownWithKeys()
+    const scripted = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))
+    tabsOnto(view, scripted)
+
+    for (const key of [{ key: 'a' }, { ctrlKey: true }, { altKey: true }, { metaKey: true }]) {
+      active = document.body
+      tabsOnto(view, press, key)
+    }
+
+    expect(blur).not.toHaveBeenCalled()
+  })
+
+  it("never on a page's own focus(): a Tab that moved the focus inside the app's page, then the box focused", () => {
+    const { view, blur, press } = shownWithKeys()
+    press({})
+    vi.advanceTimersByTime(3)
+    windowBlurs()
+    takesFocus(view)
+
+    expect(blur).not.toHaveBeenCalled()
+  })
+
+  it('never when the Tab took the focus somewhere else first, and the box is focused after', () => {
+    const { view, blur, press } = shownWithKeys()
+    press({})
+    windowBlurs()
+    vi.advanceTimersByTime(3)
+    active = document.createElement('webview')
+    windowBlurs()
+    takesFocus(view)
+
+    expect(blur).not.toHaveBeenCalled()
+  })
+
+  it('never when the focus comes back to the app first, nor later than the Tab allows', () => {
+    const first = shownWithKeys()
+    first.press({})
+    windowBlurs()
+    window.dispatchEvent(new FocusEvent('focus'))
+    takesFocus(first.view)
+
+    expect(first.blur).not.toHaveBeenCalled()
+
+    active = document.body
+    first.press({})
+    windowBlurs()
+    vi.advanceTimersByTime(TAB_MS + 1)
+    takesFocus(first.view)
+
+    expect(first.blur).not.toHaveBeenCalled()
+  })
+
+  it('stops listening to the keys and the window when it is taken down', () => {
+    const remove = vi.spyOn(window, 'removeEventListener')
+    const shownBox = render(<Box id="notepad" workspace={3} />)
+    shownBox.unmount()
+    const types = remove.mock.calls.map(([type]) => type)
+    remove.mockRestore()
+
+    expect(types).toEqual(expect.arrayContaining(['keydown', 'blur', 'focus']))
   })
 
   it('gives the focus back before it is taken down while it holds it, and stops listening', () => {

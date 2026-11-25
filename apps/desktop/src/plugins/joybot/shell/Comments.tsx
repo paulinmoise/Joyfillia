@@ -1,5 +1,7 @@
+import { host } from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useState } from 'react'
 
+import { t } from '../i18n'
 import type { IconProps } from '../ui/components/icons'
 
 /**
@@ -213,8 +215,8 @@ function onAttach(event: Event): void {
 function onInsert(event: Event): void {
   const detail = (event as CustomEvent<unknown>).detail
 
-  // Only the engine's comments are caught; any other text goes on to the message box as it came.
-  if (relaying || !isInsert(detail) || !detail.text.startsWith('I left ')) {
+  // Only the engine's comments (its first line, word for word) are caught; any other text goes on as it came.
+  if (relaying || !isInsert(detail) || !HEADER.test(detail.text.split('\n', 1)[0])) {
     return
   }
 
@@ -231,7 +233,10 @@ function onInsert(event: Event): void {
   const text = frameComments(detail.text)
 
   if (text === null) {
-    finish('refused')
+    // Review 206, F5: refused in words, never in silence. A press of Send says it in the strip; without one, here.
+    if (!finish('refused')) {
+      host.notify({ kind: 'error', message: t.shell.panel.preview.commentsRefused })
+    }
 
     return
   }
@@ -245,7 +250,7 @@ function onInsert(event: Event): void {
  * message box listens. Measured on the real app: the listeners on `window` itself run in the order they were added,
  * capture or not, so a catch added at the press of Send ran after the message box's own listener and the page's raw
  * words reached the box beside the framed copy. From the start, every comment the engine hands over is caught: framed
- * (or dropped when it cannot be read), whether a press of Joyfillia's asked for it or not; Clear drops it.
+ * (or refused in words when it cannot be read), whether a press of Joyfillia's asked for it or not; Clear drops it.
  */
 export function startCommentCatch(): () => void {
   if (catching === 0) {
