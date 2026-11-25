@@ -645,6 +645,20 @@ def test_the_module_opens_every_file_for_reading_only(home, on, monkeypatch):
     flags: list[int] = []
     real_open = os.open
     monkeypatch.setattr(os, "open", lambda path, flag, *rest, **more: flags.append(flag) or real_open(path, flag, *rest, **more))
+    if os.name == "nt":  # Windows opens through the seam's own call, with no flag to read: the file it gives takes no write
+        seam, refused = found.system.open_read_only, []
+
+        def opened(path):
+            descriptor = seam(path)
+            with pytest.raises(OSError):
+                os.write(descriptor, b"x")
+            refused.append(path)
+            return descriptor
+
+        monkeypatch.setattr(found.system, "open_read_only", opened)
+        found.look()
+        assert len(refused) == 2
+        return
     found.look()
     assert flags
     for flag in flags:
@@ -674,15 +688,27 @@ class Hang:
 
     def __init__(self, monkeypatch, home, times=1):
         self.let_go, self.arrived, self.opened, self.left = threading.Event(), threading.Event(), [], times
-        self._home, self._real = home, os.open
+        self._home, self._real, self._seam = home, os.open, found.system.open_read_only
         monkeypatch.setattr(os, "open", self)
+        if os.name == "nt":  # Windows opens through the seam's own call, never `os.open`: the hang stands there
+            for one in both():  # the door has its own copy of the module
+                monkeypatch.setattr(one.system, "open_read_only", self._through_the_seam)
 
-    def __call__(self, path, *rest, **more):
+    def _wait(self, path):
         if str(self._home) in str(path) and self.left > 0:
             self.left -= 1
             self.arrived.set()
             self.let_go.wait(30)
+
+    def __call__(self, path, *rest, **more):
+        self._wait(path)
         descriptor = self._real(path, *rest, **more)
+        self.opened.append(descriptor)
+        return descriptor
+
+    def _through_the_seam(self, path):
+        self._wait(path)
+        descriptor = self._seam(path)
         self.opened.append(descriptor)
         return descriptor
 
@@ -847,7 +873,9 @@ def test_a_look_that_is_running_is_not_joined_by_a_second_at_the_same_time(home,
 
 def test_on_windows_the_file_is_opened_through_the_system_seam_shared_with_the_program_that_owns_it(home, on, monkeypatch):
     """The share flags are the seam's to give (`system.open_read_only`); this module opens nothing by itself there."""
-    import posix  # the plain open, past this test's guard on `os.open`
+    import importlib
+
+    plain = importlib.import_module(os.name)  # `posix` or `nt`: the plain open, past this test's guard on `os.open`
 
     claude(home, {"a": {"url": "https://a.example/"}})
     seen = []
@@ -855,7 +883,7 @@ def test_on_windows_the_file_is_opened_through_the_system_seam_shared_with_the_p
     monkeypatch.setattr(system, "is_windows", lambda: True)
     monkeypatch.setattr(system, "final_path_of_folder", lambda folder: str(folder))
     monkeypatch.setattr(system, "final_path_of_file", lambda handle: str(home / ".claude.json"))
-    monkeypatch.setattr(system, "open_read_only", lambda path: seen.append(path) or posix.open(path, os.O_RDONLY))
+    monkeypatch.setattr(system, "open_read_only", lambda path: seen.append(path) or plain.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0)))
     elsewhere = watch_opens(monkeypatch)
     assert [one["name"] for one in found.look()["found"]] == ["a"]
     assert seen == [str(home / ".claude.json")] and [path for path in elsewhere if str(home) in path] == []
