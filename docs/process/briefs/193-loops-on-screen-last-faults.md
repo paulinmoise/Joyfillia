@@ -52,4 +52,4 @@ Surprising: the commit hook needs `ruff` on PATH; I installed it with the pinned
 
 ## Verification
 
-(The orchestrator writes this.)
+25 November 2026, orchestrator, in `jf-verify` on `verify/wave-16`: its system-clock tests failed on Windows (no `time.tzset`): the tests now hand the zone in, the rule unchanged; then the full check, 8,971 passed, 0 failed. Merged with 185 as `88f5dc9edbd`, VERSION 129.
