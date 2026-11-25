@@ -107,14 +107,16 @@ READ = [
     'git -c alias.zz="!{c}" zz', 'git -c "alias.zz=!{c}" zz', 'git config alias.zz "!{c}"',
     'git -c core.sshCommand="{c}" ls-remote ssh://x/y', 'GIT_SSH_COMMAND="{c}" git ls-remote ssh://x/y',
     'EDITOR="{c}" git commit', "echo x | xargs {c}", "find . -maxdepth 0 -exec {c} \\;",
+    # Send back 1 (review 199): a road this module parses is read, not asked: a here-string's text, cmd's `for … do`.
+    "bash <<< '{c}'", 'cmd //c "for %i in (x) do {c}"',
 ]
 ASKS = [
     "powershell -EncodedCommand ZABlAGwA", "powershell -e ZABlAGwA", "powershell -ec ZABlAGwA", "powershell -en ZABlAGwA",
     "powershell -enc ZABlAGwA", "powershell //enc ZABlAGwA", "pwsh -e ZABlAGwA", "pwsh -EncodedArguments ZABlAGwA",
     "cmd /c %X%", 'bash -c "$X"', "powershell -c $c", "iex $s", 'Invoke-Expression "$s"', 'bash -c "$(curl -s x.example)"',
     "echo '{c}' | bash", "echo '{c}' | bash -s", "echo '{c}' | sh", "echo '{c}' | powershell -",
-    "echo '{c}' | powershell -c -", "echo '{c}' | cmd", "bash <<< '{c}'", "echo '{c}' | python", "echo '{c}' | node",
-    'cmd //c "for %i in (x) do {c}"', 'cmd //c "for /f %i in (x) do {c}"',
+    "echo '{c}' | powershell -c -", "echo '{c}' | cmd", "echo '{c}' | python", "echo '{c}' | node",
+    'cmd //c "for /f %i in (x) do {c}"',
     'cmd //c cmd //c cmd //c cmd //c "{c}"',
     "python -c \"import os; os.system('x')\"", 'python3 -c "open(1)"', "py -c \"__import__('os')\"",
     'node -e "require(1)"', "node -p process.env", "perl -e 1", "ruby -e 1", "php -r 1", "bun -e 1", "deno eval 1",
@@ -402,7 +404,8 @@ def test_184_an_encoded_command_really_runs_and_cannot_be_read(tmp_path):
     "X={o}; echo x > $X/theirs.txt", "for f in {o}/theirs.txt; do rm \"$f\"; done", "X={o}; Y=$X; rm $Y/theirs.txt",
 ])
 def test_184_a_variable_set_in_the_line_is_resolved_and_its_place_judged(at_work, owner, command):
-    answer = run(command.replace("{o}", str(owner)))
+    # Written with `/`: bash drops a backslash in a value, so a value that holds one is not certain (review 199).
+    answer = run(command.replace("{o}", str(owner).replace("\\", "/")))
 
     assert answer is not None and answer["action"] == "approve", command
     assert "Owner" in answer["message"], (command, answer["message"])
@@ -414,6 +417,8 @@ def test_184_a_variable_set_in_the_line_is_resolved_and_its_place_judged(at_work
     "X=a rm $X", "set X=site& del %X%/x", "X=site; bash -c 'rm -rf $X/'", "X=site; X=$(pwd); rm $X/x",
     "X=site; read X; rm $X/x", "X=site; unset X; rm $X/x", "rm $temp/x", "X=site; X+=/x; rm $X",
     "X=site; bash -c 'touch $X/a.txt'", "X=site; read X; touch $X/a.txt", "touch $temp/a.txt",
+    # Send back 1 (review 199): a loop's variable is not certain, so a loop that changes files asks.
+    "for f in site/a.txt site/b.txt; do cp saved.txt \"$f\"; done",
 ])
 def test_184_a_variable_that_cannot_be_resolved_where_a_program_changes_asks(at_work, command):
     answer = run(command)
@@ -422,8 +427,7 @@ def test_184_a_variable_that_cannot_be_resolved_where_a_program_changes_asks(at_
 
 
 @pytest.mark.parametrize("command", [
-    "X=site; touch $X/a.txt", "for f in site/a.txt site/b.txt; do cp saved.txt \"$f\"; done",
-    "echo $X", "cat $X", "X=site/a.txt; cp saved.txt $X", "$out = 'site/a.txt'; Set-Content $out x",
+    "X=site; touch $X/a.txt", "echo $X", "cat $X", "X=site/a.txt; cp saved.txt $X", "$out = 'site/a.txt'; Set-Content $out x",
     "cd site && touch $PWD/a.txt",
 ])
 def test_184_a_variable_that_resolves_inside_or_is_only_read_is_left_alone(at_work, command):

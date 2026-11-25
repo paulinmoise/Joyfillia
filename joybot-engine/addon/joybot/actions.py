@@ -160,6 +160,29 @@ def _shown_name(name: str) -> str:
     return _UNSHOWN.sub("?", name)
 
 
+_DRAWN = {"\n": "[new line]", "\r": "[return]", "\t": "[tab]"}
+
+
+def drawn(text: str) -> str:
+    """Text with each mark that would add a line to the card or turn its text around drawn by its name: `[new line]`,
+    `[tab]`, `[U+202E]` (review 199)."""
+    return _UNSHOWN.sub(lambda found: _DRAWN.get(found.group(), f"[U+{ord(found.group()):04X}]"), text)
+
+
+_PART_MOST = 300
+"""The most of the part that cannot be read a card shows, when the whole command does not fit."""
+
+
+def _shown_command(command: str) -> str:
+    """The command as the card shows it: whole, its marks drawn by name; past what a card holds, its first part and a
+    plain line saying how much is not shown."""
+    shown = drawn(command.strip())
+    if len(shown) <= sends.CARD_BODY_MAX:
+        return shown
+    head = shown[: sends.CARD_BODY_MAX - 60]
+    return f"{head} … ({len(shown) - len(head)} more characters not shown)"
+
+
 def deleting(
     lost: Mapping[str, Sequence[str]], *, unknown: Sequence[str] = (), command: str = "", where: str = "",
 ) -> Ask:
@@ -275,7 +298,7 @@ def card_text(send: sends.Send, redact: Callable[[str], str], request_number: in
     if send.body.strip():
         lines.append(sends._cut(sends._checked(send.body.strip(), redact), sends.CARD_BODY_MAX))
     if send.command.strip():
-        lines.append("It runs: " + sends._cut(sends._checked(send.command.strip(), redact), sends.CARD_BODY_MAX))
+        lines.append("It runs: " + _shown_command(sends._checked(send.command.strip(), redact)))
     if request_number is not None:
         lines.append(f"{sends.REQUEST_LINE}{request_number}")
     return sends.CARD_MARK + "\n" + "\n".join(lines)
@@ -325,11 +348,21 @@ def cannot_read(tool: object, args: object, *, base: str | None = None) -> Ask |
     text = _command(readable)
     if len(text) > MOST_READ:
         return replace(TOO_LONG, command=text)
-    why = handed.untold(text, handed.working_folder(readable, base))
-    if not why:
-        return None
-    return Ask(kind="install", headline=CANNOT_READ,
-               body=f"Joyfillia cannot tell what it would do: {why}. Approve only if you expected it.", command=text)
+    here = handed.working_folder(readable, base)
+    why, part = handed.remembered(("reading", text, here), lambda: handed.reading(text, here))
+    answer = None
+    if why:
+        # Past what a card holds it shows the command's first part: the part that cannot be read is named.
+        fits = len(drawn(text.strip())) <= sends.CARD_BODY_MAX
+        named = f" The part it cannot read: {drawn(part)[:_PART_MOST]}." if part and not fits else ""
+        answer = Ask(kind="install", headline=CANNOT_READ, command=text,
+                     body=f"Joyfillia cannot tell what it would do: {why}.{named} Approve only if you expected it.")
+    return answer
+
+
+one_call = handed.one_call
+"""While the guard judges one tool call (`handed.one_call`): the guard asks `cannot_read` twice (its own look and the
+rule check) and the reading has a deadline of its own, so the second answer is the first (review 199)."""
 
 
 def unread(tool: object, args: object, *, base: str | None = None) -> bool:
@@ -1424,10 +1457,10 @@ def _commands(text: str, depth: int = 0, here: str | None = None) -> list[folder
     """Every command a line runs, past `sudo`, `env` and the like, the ones it hands to another shell or program
     (`bash -c`, `cmd /c`, `powershell -Command`, a script, an `npm run`: `handed.read`) included, to
     `handed.MAX_DEPTH`. `here`: the folder it runs in, where a script is read from."""
-    return list(_commands_of(text, depth, here))
+    # Kept for the step being judged only: a script it runs may change before the next (review 199).
+    return list(handed.remembered(("actions", text, depth, here), lambda: _commands_of(text, depth, here)))
 
 
-@functools.lru_cache(maxsize=16)
 def _commands_of(text: str, depth: int, here: str | None = None) -> tuple[folder_rules._Command, ...]:
     found: list[folder_rules._Command] = []
     for piece in _lex(text):

@@ -982,7 +982,8 @@ def before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call (`pre_tool_call`): see `_before_tool`. A call refused here never runs,
     so the wall forgets it: it is not left counted as a worker's call still running."""
     kwargs = _as_typed(kwargs)
-    answer = _launcher_held(kwargs) or _before_tool(**kwargs)
+    with actions.one_call():  # the reading of a command is answered once per call (review 199)
+        answer = _launcher_held(kwargs) or _before_tool(**kwargs)
     if isinstance(answer, dict) and answer.get("action") == "block":
         _wall_forget(kwargs)
     return answer

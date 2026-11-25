@@ -535,7 +535,7 @@ class _Command:
     words: list[str]     # from the program on
     fed: bool = False    # `xargs` hands it more words, which cannot be read here
     named: tuple[str, ...] = ()  # places a GIT_DIR or GIT_CONFIG… given with it names
-    known: tuple[tuple[tuple[str, str], tuple[str, ...]], ...] = ()  # set before it in its own line (`handed.sets`)
+    known: tuple[tuple[tuple[str, str], tuple[str, ...]], ...] = ()  # its line's variables, as far as certain (`handed.settled`)
 
 
 def _named(words: list[str]) -> tuple[str, ...]:
@@ -552,43 +552,30 @@ def _looked_through(words: list[str], here: str | None = None) -> _Command:
     return _Command(words=read.words, fed=read.fed, named=_named(words))
 
 
-_RECENT: dict[tuple[str, int, str | None, tuple], tuple[_Command, ...]] = {}
-"""The commands of the last few lines read: the rules of one step read its line several times (send back 2
-of brief 085, time)."""
-_MOST_RECENT = 8
-
-
-def _commands(text: str, depth: int = 0, here: str | None = None, known: tuple = ()) -> list[_Command]:
+def _commands(text: str, depth: int = 0, here: str | None = None) -> list[_Command]:
     """Every command a command line runs, the ones it hands to another shell or program (`cmd /c`, `bash -c`,
     `powershell -Command`, a script, an `npm run`: `handed.read`) included. `here`: the folder it runs in."""
-    remembered = _RECENT.get((text, depth, here, known))
-    if remembered is not None:
-        return list(remembered)
-    found = _read_commands(text, depth, here, dict(known))
-    while len(_RECENT) >= _MOST_RECENT:
-        try:
-            del _RECENT[next(iter(_RECENT))]
-        except (KeyError, StopIteration, RuntimeError):
-            break
-    _RECENT[(text, depth, here, known)] = tuple(found)
-    return found
+    # The rules of one step read its line several times (send back 2 of brief 085, time): kept for that step only,
+    # since a script it runs may change before the next (review 199).
+    return list(handed.remembered(("folder", text, depth, here), lambda: tuple(_read_commands(text, depth, here))))
 
 
-def _read_commands(text: str, depth: int, here: str | None, known: handed.Known) -> list[_Command]:
-    """Each command carries the variables set before it in the same line. A line handed to another shell starts
-    with none: `X=a; bash -c 'rm -rf $X/'` runs `rm -rf /` (`X` is not handed on unless exported); a loop's body,
-    a branch, a block, `eval` or a script `source`d run in the same shell and keep them (`handed.SAME_SHELL`)."""
+def _read_commands(text: str, depth: int, here: str | None) -> list[_Command]:
+    """Each command carries its line's variables as far as they are certain (`handed.settled`): a name set once,
+    plainly, before it. A line handed on starts with none of the line that handed it, and reads its own: a value is
+    put in place only when it is certain, whatever else asks (send back 1 of brief 184, review 199)."""
     found: list[_Command] = []
+    plan = handed.settled(text)
+    known = dict(plan.start)
     for words in _command_words(text):
         read = handed.read(words, here)
         command = _Command(words=read.words, fed=read.fed, named=_named(words), known=tuple(known.items()))
         if command.words or command.named:
             found.append(command)
-        inherited = tuple(known.items()) if words and _program(words[0]) in handed.SAME_SHELL else ()
-        known = {**known, **handed.sets(words, known, here)}
+        known = {**known, **handed.sets(words, plan)}
         if depth < _MAX_DEPTH:
             for line in read.lines:
-                found += _commands(line, depth + 1, here, inherited)
+                found += _commands(line, depth + 1, here)
     return found
 
 
