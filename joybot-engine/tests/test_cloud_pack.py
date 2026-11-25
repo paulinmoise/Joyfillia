@@ -7,11 +7,12 @@ from __future__ import annotations
 import base64
 import json
 import os
-import re
 import secrets
+import shutil
 import string
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -45,15 +46,6 @@ def a_jwt() -> str:
         return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
 
     return f"{part_({'alg': 'RS256'})}.{part_({'sub': made_up(12), 'exp': 9})}.{made_up(43, ALNUM + '-_')}"
-
-
-def matcher(*values: str):
-    """A stand-in for the Vault's match call (`secretscan.VaultMatch`): where each value stands in a text."""
-
-    def match(text: str):
-        return [(found.start(), found.end()) for value in values for found in re.finditer(re.escape(value), text)]
-
-    return match
 
 
 def forms(value: str) -> list[bytes]:
@@ -118,8 +110,18 @@ class Company:
         self.sign_ins: list[Path] = []
 
     def vault(self, value: str | None = None) -> str:
+        """A value kept in the Vault: a row of the store and a file the Vault's own reader opens (the stand-in for
+        Windows' protection, `scrambled`)."""
         value = value or a_vault_value()
         self.secrets.append(value)
+        file = secrets.token_hex(16) + ".vault"
+        folder = Path(self.store.folder) / vault_part.FOLDER
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / file).write_bytes(scrambled(json.dumps({"value": value}).encode("utf-8"), protect=True))
+        name = f"Entry {len(self.secrets)}"
+        self.store.write(lambda db: db.execute(
+            "INSERT INTO vault_entries (name, command_name, kind, host, file, added_at, changed_at)"
+            " VALUES (?, ?, 'key', NULL, ?, 'now', 'now')", (name, vault_part.command_name(name), file)))
         return value
 
     def sign_in(self) -> dict:
@@ -139,14 +141,21 @@ class Company:
         return pack.make(into, **arguments)
 
 
+def scrambled(data: bytes, *, protect: bool) -> bytes:
+    """The stand-in for Windows' data protection (`vault._crypt`): what is on disk is not the value."""
+    return bytes(byte ^ 0x5A for byte in data)
+
+
 @pytest.fixture
 def company(tmp_path, monkeypatch):
-    """A Company, and a stand-in for the Vault's match call put where `vault.py` will have it (`Vault.match`): the
-    only way `make` reaches a Vault. No argument of `make` can give it one."""
+    """A Company whose Vault is the real one (`vault.Vault(store).match`, the only way `make` reaches a Vault; no
+    argument of `make` can give it one), with Windows' protection replaced by a stand-in."""
     made = Company(tmp_path)
-    monkeypatch.setattr(vault_part.Vault, "match", lambda _vault, text: matcher(*made.secrets)(text), raising=False)
+    monkeypatch.setattr(vault_part, "_crypt", scrambled)
+    vault_part._ASKED.clear()
     yield made
     made.store.close()
+    vault_part._ASKED.clear()
 
 
 def left(package, place: str) -> list:
@@ -201,9 +210,7 @@ def test_a_token_kind_other_than_key_or_credits_is_refused(company):
 
 def test_a_token_that_is_a_vault_value_is_refused(company):
     value = company.vault("jf-cloud-" + made_up(40))
-    with pytest.raises(pack.Refused, match="alone"):
-        company.make(token=value)
-    assert not (company.base / "out" / "package").exists()
+    assert_refused_for_a_vault_value(company, "the token", token=value)
 
 
 def test_a_token_taken_from_a_plan_sign_in_is_refused(company):
@@ -215,7 +222,8 @@ def test_a_token_taken_from_a_plan_sign_in_is_refused(company):
 
 
 def test_until_the_vault_has_its_match_call_nothing_is_made(company, monkeypatch):
-    monkeypatch.delattr(vault_part.Vault, "match")
+    assert pack.MATCH_CALL == "asking"
+    monkeypatch.delattr(vault_part.Vault, pack.MATCH_CALL)
     with pytest.raises(pack.Refused) as refused:
         company.make()
     assert str(refused.value) == pack.NO_MATCH_CALL
@@ -226,7 +234,7 @@ def test_until_the_vault_has_its_match_call_nothing_is_made(company, monkeypatch
 def test_no_argument_opens_make_for_a_vault_of_its_own(company, monkeypatch, name):
     import inspect
 
-    monkeypatch.delattr(vault_part.Vault, "match")
+    monkeypatch.delattr(vault_part.Vault, pack.MATCH_CALL)
     assert not [one for one in inspect.signature(pack.make).parameters if "vault" in one or "match" in one]
     with pytest.raises(TypeError):
         company.make(**{name: lambda _text: []})
@@ -234,14 +242,100 @@ def test_no_argument_opens_make_for_a_vault_of_its_own(company, monkeypatch, nam
 
 
 def test_a_vault_that_cannot_be_asked_makes_nothing(company, monkeypatch):
-    def locked(_vault, _text):
+    def locked(_vault, _caller):
         raise OSError("the Vault is locked")
 
-    monkeypatch.setattr(vault_part.Vault, "match", locked, raising=False)
+    monkeypatch.setattr(vault_part.Vault, pack.MATCH_CALL, locked)
     with pytest.raises(pack.Refused) as refused:
         company.make()
     assert str(refused.value) == pack.NO_VAULT
     assert not (company.base / "out" / "package").exists()
+
+
+def test_make_asks_the_vaults_own_call_once_as_cloud_pack_and_makes_a_package(company, monkeypatch):
+    company.vault()
+    real, asked, texts = vault_part.Vault.asking, [], []
+
+    def spied(vault, caller):
+        asked.append((type(vault).__name__, caller))
+        opened = real(vault, caller)
+        ask = opened.__class__.__call__
+        monkeypatch.setattr(opened.__class__, "__call__", lambda self, text: texts.append(1) or ask(self, text))
+        return opened
+
+    monkeypatch.setattr(vault_part.Vault, "asking", spied)
+    package = company.make()
+    assert "workspace/readme.md" in package.files
+    assert asked == [("Vault", "cloud_pack")] and texts
+
+
+def test_a_workspace_of_two_thousand_small_files_is_packaged_in_one_ask(company, monkeypatch):
+    company.vault()
+    for number in range(2_000):
+        write(company.folder / "notes" / f"{number // 100:02}" / f"note-{number}.md", f"Note {number}: ship it.\n")
+    monkeypatch.setattr(vault_part, "MOST_ASKS", 1)
+    package = company.make()
+    assert len([one for one in package.files if one.startswith("workspace/notes/")]) == 2_000
+    with pytest.raises(pack.Refused) as refused:
+        company.make(company.base / "out" / "second")
+    assert str(refused.value) == pack.ASKED_TOO_OFTEN
+
+
+def test_a_vault_that_stopped_answering_makes_nothing_in_its_own_words(company, monkeypatch):
+    value = company.vault()
+    write(company.folder / "notes" / "keys.txt", "the key: " + value + "\n")
+    monkeypatch.setattr(vault_part, "MOST_FINDS", 1)
+    assert_refused_for_a_vault_value(company, "workspace/notes/keys.txt")
+    with pytest.raises(pack.Refused) as refused:
+        company.make()
+    assert str(refused.value) == pack.VAULT_STOPPED
+
+
+def test_a_vault_whose_value_cannot_be_read_makes_nothing(company, monkeypatch):
+    company.vault()
+
+    def refused(data: bytes, *, protect: bool) -> bytes:
+        raise vault_part.NotSafe("Windows would not")
+
+    monkeypatch.setattr(vault_part, "_crypt", refused)
+    with pytest.raises(pack.Refused) as refused_make:
+        company.make()
+    assert str(refused_make.value) == pack.NO_VAULT
+    assert not (company.base / "out" / "package").exists()
+
+
+def _vault_forms(value: str) -> dict[str, str]:
+    return {"reversed": value[::-1], "hex": value.encode().hex(), "percent": quote(value, safe=""),
+            "split": "\n".join(value[at:at + 6] for at in range(0, len(value), 6)), "part": value[:16],
+            "json": json.dumps(value)[1:-1]}
+
+
+@pytest.mark.parametrize("form", sorted(_vault_forms("x" * 30)))
+def test_a_vault_value_in_another_form_or_in_part_in_a_workspace_file_refuses_the_package(company, form):
+    value = company.vault()
+    write(company.folder / "notes" / "keys.txt", "the key: " + _vault_forms(value)[form] + "\n")
+    assert_refused_for_a_vault_value(company, "workspace/notes/keys.txt")
+
+
+def test_one_guess_among_many_files_refuses_the_same_way_as_one_file(company):
+    """Review 188's oracle: one file per guess. Whichever file holds the value, the answer is the same sentence,
+    and no package (nor a list of what was left out) exists to tell which."""
+    value = company.vault("jfk" + made_up(37))
+    answers = []
+    for right in (3, 17):
+        folder = company.folder / f"guesses-{right}"
+        for number in range(20):
+            letter = value[15] if number == right else "#"
+            write(folder / f"guess-{number:02}.txt", value[:15] + letter + "\n")
+        with pytest.raises(pack.Refused) as refused:
+            company.make(company.base / "out" / f"package-{right}")
+        answers.append(str(refused.value))
+        assert not (company.base / "out" / f"package-{right}").exists()
+        for path in folder.iterdir():
+            path.unlink()
+        folder.rmdir()
+    assert answers == [pack.VAULT_FOUND, pack.VAULT_FOUND]
+    assert "guess" not in pack.VAULT_FOUND
 
 
 def test_an_agent_outside_the_workspace_is_refused(company):
@@ -263,55 +357,170 @@ def test_a_reader_of_the_workspace_may_have_its_package(company):
 # ── a Vault value, wherever it is planted, is nowhere in the package ────────────────────────
 
 
-def test_a_vault_value_in_the_settings_a_file_a_memory_and_an_environment_line_is_nowhere(company):
+def assert_refused_for_a_vault_value(company, where: str, **given) -> None:
+    """`make` refuses in the one sentence, leaves nothing, and the Vault's record (for the Owner) says where."""
+    with pytest.raises(pack.Refused) as refused:
+        company.make(**given)
+    assert str(refused.value) == pack.VAULT_FOUND
+    assert not (company.base / "out" / "package").exists()
+    finds = vault_part.Vault(company.store).finds()
+    assert finds and finds[0]["where"].startswith(where), finds[0]["where"] if finds else "no find"
+
+
+def _plant_setting(company, value):
+    write(company.homes["ada"] / "config.yaml", f"model:\n  default: {value}\n")
+
+
+def _plant_file(company, value):
+    write(company.folder / "notes" / "todo.txt", f"remember {value} for the bank\n")
+
+
+def _plant_base64(company, value):
+    write(company.folder / "coded.txt", "blob " + base64.b64encode(b"x" + value.encode()).decode() + "\n")
+
+
+def _plant_memory(company, value):
+    company.store.record(text=f"The door code is {value}.", layer="workspace", workspace_id=company.shop,
+                         recorded_by="ada", stated_by_owner=False, source_kind="conversation")
+
+
+def _plant_utf16(company, value):
+    (company.folder / "wide.txt").write_bytes("\ufeffsaved by a spreadsheet: ".encode("utf-16-le")
+                                              + value.encode("utf-16-le"))
+
+
+def _plant_character(company, value):
+    write(company.homes["ada"] / "SOUL.md", f"I am ada. My bank word is {value}.\n")
+
+
+def _plant_name(company, value):
+    write(company.folder / "drafts" / f"{value}.txt", "hello\n")
+
+
+PLANTED = {"setting": (_plant_setting, "agent/config.yaml"), "file": (_plant_file, "workspace/notes/todo.txt"),
+           "base64": (_plant_base64, "workspace/coded.txt"), "memory": (_plant_memory, "memory "),
+           "utf16": (_plant_utf16, "workspace/wide.txt"), "character": (_plant_character, "agent/SOUL.md"),
+           "name": (_plant_name, "a name that holds the secret itself")}
+
+
+@pytest.mark.parametrize("where", sorted(PLANTED))
+def test_a_vault_value_wherever_it_would_go_refuses_the_whole_package(company, where):
+    value = company.vault()
+    plant, place = PLANTED[where]
+    plant(company, value)
+    assert_refused_for_a_vault_value(company, place)
+    rows = company.store.read("SELECT caller, found_at, entries FROM vault_finds")
+    places = sorted((Path(company.store.folder) / vault_part.FOLDER / vault_part.PLACES).iterdir())
+    assert len(rows) == 1 and len(places) == 1
+    kept = repr(rows).encode("utf-8") + b"".join(one.read_bytes() for one in places)
+    assert all(form not in kept for form in forms(value))
+
+
+def _rooms(monkeypatch) -> list[Path]:
+    """Every work folder the Vault makes for a package, as it is made."""
+    rooms, workroom = [], vault_part.Vault.workroom
+
+    def made(self):
+        rooms.append(workroom(self))
+        return rooms[-1]
+
+    monkeypatch.setattr(vault_part.Vault, "workroom", made)
+    return rooms
+
+
+def test_a_refused_make_writes_nothing_where_an_agent_can_list_it(company, monkeypatch):
+    """The package is built in the Vault's work folder, which no Agent's tool may list or read, and moved to
+    `into` only whole and clean: the folder of `into`, watched at every file read of a refused make, stays empty."""
+    value = company.vault()
+    write(company.folder / "notes" / "todo.txt", f"remember {value} for the bank\n")
+    for number in range(6):
+        write(company.folder / "notes" / f"plain{number}.txt", f"plain words {number}\n")
+    into = company.base / "out" / "package"
+    into.parent.mkdir(parents=True, exist_ok=True)
+    seen, rooms, read_plain = [], _rooms(monkeypatch), pack._read_plain
+
+    def watched(path, most):  # the folder, and the store an Agent's tool can still read until brief 183
+        seen.append((sorted(os.listdir(into.parent)), company.store.read("SELECT count(*) FROM vault_finds")))
+        return read_plain(path, most)
+
+    monkeypatch.setattr(pack, "_read_plain", watched)
+    with pytest.raises(pack.Refused) as refused:
+        company.make(into)
+    assert str(refused.value) == pack.VAULT_FOUND
+    assert len(seen) > 6 and all(one == ([], [(0,)]) for one in seen)
+    assert os.listdir(into.parent) == [] and company.store.read("SELECT count(*) FROM vault_finds") == [(1,)]
+    [room] = rooms
+    assert room.parent == Path(company.store.folder) / vault_part.FOLDER / vault_part.WORKROOM
+    data_folder = Path(company.store.folder).parent
+    for tool, args in (("read_file", {"path": str(room / "manifest.json")}), ("search_files", {"path": str(room)}),
+                       ("terminal", {"command": f"ls {room}"})):
+        assert vault_part.tool_refusal(tool, args, data_folder=data_folder) is not None, tool
+    assert not room.exists() and list(room.parent.iterdir()) == []
+
+
+def test_a_clean_make_is_built_in_the_work_folder_and_moved_whole(company, monkeypatch):
+    rooms = _rooms(monkeypatch)
+    package = company.make()
+    [room] = rooms
+    assert not room.exists() and (package.folder / "manifest.json").is_file()
+    assert list(room.parent.iterdir()) == []
+
+
+def test_with_the_clock_held_the_steps_before_a_refusal_do_not_depend_on_which_file_hit(company, monkeypatch):
+    """A guess in the third file, in the fifteenth, or in none: the same files read, the same texts asked, in the
+    same order, up to the last step (refused, or made)."""
+    monkeypatch.setattr(pack, "_now", lambda: 0.0)
+    monkeypatch.setattr(vault_part, "_clock", lambda: 0.0)
+    value = company.vault()
+    filler = "plain" + "q" * (len(value) - 5)
+    rooms, steps = _rooms(monkeypatch), []
+    read_plain, asked = pack._read_plain, vault_part.Asking.__call__
+
+    def spoken(path) -> str:
+        path = os.fspath(path)
+        return path.replace(os.fspath(rooms[-1]), "<room>") if rooms else path
+
+    def reading(path, most):
+        steps.append(("read", spoken(path)))
+        return read_plain(path, most)
+
+    def asking(self, text):
+        steps.append(("ask", spoken(self.place)))
+        return asked(self, text)
+
+    monkeypatch.setattr(pack, "_read_plain", reading)
+    monkeypatch.setattr(vault_part.Asking, "__call__", asking)
+    runs = {}
+    for hit in (3, 15, None):
+        for number in range(20):
+            write(company.folder / "letters" / f"{number:02}.txt", f"line {value if number == hit else filler}\n")
+        steps.clear()
+        try:
+            company.make(company.base / "out" / "package")
+            outcome = "made"
+        except pack.Refused as refused:
+            outcome = str(refused)
+        runs[hit] = (list(steps), outcome)
+        shutil.rmtree(company.base / "out" / "package", ignore_errors=True)
+    assert [runs[hit][1] for hit in (3, 15, None)] == [pack.VAULT_FOUND, pack.VAULT_FOUND, "made"]
+    assert len(runs[None][0]) > 40
+    assert runs[3][0] == runs[15][0] == runs[None][0]
+
+
+def test_a_vault_value_only_in_what_stays_by_the_allow_list_is_nowhere_and_the_package_is_made(company):
     value = company.vault()
     write(company.homes["ada"] / "config.yaml",
           "model:\n  default: model-of-ada\n"
-          f"display:\n  motto: {value}\n"  # a plain name: only the Vault finds it
+          f"display:\n  motto: {value}\n"
           f"mcp_servers:\n  files:\n    command: run-files\n    env:\n      FILES_LOGIN: {value}\n")
     write(company.homes["ada"] / ".env", f"OPENROUTER_API_KEY={value}\n")
-    write(company.folder / "notes" / "todo.txt", f"remember {value} for the bank\n")
-    write(company.folder / "coded.txt", "blob " + base64.b64encode(b"x" + value.encode()).decode() + "\n")
-    company.store.record(text=f"The door code is {value}.", layer="workspace", workspace_id=company.shop,
-                         recorded_by="ada", stated_by_owner=False, source_kind="conversation")
-    company.store.record(text="Ship on Fridays.", layer="workspace", workspace_id=company.shop, recorded_by="ada",
-                         stated_by_owner=False, source_kind="conversation")
     package = company.make()
     assert_nowhere(package.folder, value)
     settings = (package.folder / "agent" / "config.yaml").read_text(encoding="utf-8")
     assert "model-of-ada" in settings and "run-files" not in settings
-    assert left(package, "agent/config.yaml › display")
-    assert left(package, "agent/config.yaml › mcp_servers")
+    assert left(package, "agent/config.yaml › display") and left(package, "agent/config.yaml › mcp_servers")
     assert left(package, "agent/.env")
-    assert left(package, "workspace/notes/todo.txt") and left(package, "workspace/coded.txt")
-    texts = [m["text"] for m in json.loads((package.folder / "memories.json").read_text(encoding="utf-8"))["memories"]]
-    assert texts == ["Ship on Fridays."]
-    assert [one for one in package.left_out if one.what.startswith("memory ")]
-    assert (package.folder / "workspace" / "readme.md").exists()
-
-
-def test_a_vault_value_in_utf16_text_is_nowhere(company):
-    value = company.vault()
-    (company.folder / "wide.txt").write_bytes("\ufeffsaved by a spreadsheet: ".encode("utf-16-le") + value.encode("utf-16-le"))
-    package = company.make()
-    assert_nowhere(package.folder, value)
-    assert left(package, "workspace/wide.txt")
-
-
-def test_a_vault_value_in_the_agents_character_leaves_it_out(company):
-    value = company.vault()
-    write(company.homes["ada"] / "SOUL.md", f"I am ada. My bank word is {value}.\n")
-    package = company.make()
-    assert_nowhere(package.folder, value)
-    assert left(package, "agent/SOUL.md")
-    assert not (package.folder / "agent" / "SOUL.md").exists()
-
-
-def test_a_vault_value_in_a_file_name_is_nowhere(company):
-    value = company.vault()
-    write(company.folder / "drafts" / f"{value}.txt", "hello\n")
-    package = company.make()
-    assert_nowhere(package.folder, value)
+    assert vault_part.Vault(company.store).finds() == []
 
 
 # ── the Agent's settings: only the names on the module's list, each with its kind of value ──
@@ -748,11 +957,19 @@ def test_a_memory_with_a_key_on_its_page_stays_and_is_named(company):
 
 
 def test_the_package_inside_the_workspace_is_never_walked_into_itself(company, monkeypatch):
-    """The second wall: were the refusal of a package inside the Workspace taken out, the walk still leaves the
-    package's own folder out and names it."""
+    """The second wall: were the refusal of a package inside the Workspace taken out, the walk still cannot walk
+    into the package: it is not there while the walk runs (built in the Vault's work folder, moved at the end)."""
     monkeypatch.setattr(pack, "_place_refusal", lambda real_target, root, joyfillia: None)
-    package = company.make(company.folder / "out")
-    assert left(package, "workspace/out")[0].why == pack.WHY["package"]
+    target, seen = company.folder / "out", []
+    read_plain = pack._read_plain
+
+    def watched(path, most):
+        seen.append(os.path.lexists(target))
+        return read_plain(path, most)
+
+    monkeypatch.setattr(pack, "_read_plain", watched)
+    package = company.make(target)
+    assert seen and not any(seen)
     assert not (package.folder / "workspace" / "out").exists()
 
 
@@ -995,7 +1212,7 @@ def test_without_the_shape_rule_a_key_in_a_memory_leaks(company, monkeypatch):
 def test_without_the_vault_rule_the_net_refuses(company, monkeypatch):
     value = company.vault()
     write(company.homes["ada"] / "config.yaml", f"model:\n  default: {value}\n")
-    _without(monkeypatch, "_holds_secret", lambda data, search: False)
+    _without(monkeypatch, "_holds_secret", lambda data, search, where="": False)
     with pytest.raises(pack.Refused):
         company.make()
 
@@ -1058,7 +1275,9 @@ def test_without_the_data_folder_rule_another_agents_home_leaks(company, monkeyp
     wide = company.store.create_workspace("Everything", folder=str(company.base))
     company.store.set_members(wide.id, ["ada"])
     write(company.homes["bo"] / "SOUL.md", "I am bo, plainbo241.\n")
-    _without(monkeypatch, "_judged", lambda real, root, places: None)
+    judged = pack._judged
+    _without(monkeypatch, "_judged", lambda real, root, places: judged(
+        real, root, tuple(place for place in places if place[1] != pack.WHY["joyfillia"])))
     package = company.make(company.base.parent / f"{company.base.name}-out" / "package", workspace_id=wide.id)
     with pytest.raises(AssertionError):
         assert_nowhere(package.folder, "plainbo241")
