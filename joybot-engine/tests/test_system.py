@@ -632,6 +632,7 @@ TODAY = {
 # paths that checks each entry again as it goes (Windows). Each is forced here on this system.
 
 ROADS = {"handles": True, "paths": False}
+ON_WINDOWS_HERE = os.name == "nt"
 
 
 @pytest.fixture(params=ROADS, ids=ROADS)
@@ -686,6 +687,8 @@ def test_a_dangling_link_is_unlinked(tmp_path, road):
 
 
 def test_a_read_only_file_is_removed(tmp_path, road):
+    if road == "handles" and ON_WINDOWS_HERE:
+        pytest.skip("Windows never takes the road by handles, and its own remover refuses a read-only file")
     tree = tmp_path / "tree"
     tree.mkdir()
     (tree / "locked.js").write_text("x", encoding="utf-8")

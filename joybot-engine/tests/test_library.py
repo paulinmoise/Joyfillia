@@ -891,6 +891,7 @@ def test_a_write_just_after_the_check_is_never_recorded_as_the_librarys(lib, wor
 
     lib.add(BAKERY, "plain")
 
-    shelf = {"SKILL.md": SKILL_TEXT.format("plain").encode("utf-8")}
+    # The shelf's file was written as text, so its line ends are this system's: the shelf's bytes, not the words.
+    shelf = {"SKILL.md": SKILL_TEXT.format("plain").replace("\n", os.linesep).encode("utf-8")}
     assert lib._skills(BAKERY)["plain"][1] == library._digest_of(shelf)
     assert lib.trusted_folder(BAKERY) is None
