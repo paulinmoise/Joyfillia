@@ -173,9 +173,8 @@ interface Asked {
 
 /** The one press of Send or Clear waiting for the engine's hand-off, if any. */
 let asked: Asked | null = null
-/** While Joyfillia hands the framed copy on, its own events pass the catch. */
-let relaying = false
 let catching = 0
+let unfilter: () => void = () => undefined
 
 function finish(handed: Handed): Asked | null {
   const was = asked
@@ -189,45 +188,35 @@ function finish(handed: Handed): Asked | null {
   return was
 }
 
-function relay(pictures: unknown[], detail: object, text: string): void {
-  relaying = true
-
-  try {
-    for (const each of pictures) {
-      window.dispatchEvent(new CustomEvent(ATTACH, { detail: each }))
+/**
+ * Review 206, F3: the catch is the engine's one hand-off filter (`host.composer.filterHandOff`, `focus.ts`), which every
+ * picture and insert passes before any message box sees it. Listeners on `window` run in the order they were added, so
+ * a catch that listened could come after the message box (brief 195), and again after the plugin was turned off and on.
+ * Returns what goes on to the message box, or null for nothing.
+ */
+function filterHandOff(name: string, detail: unknown): unknown {
+  if (name === ATTACH) {
+    if (!asked) {
+      return detail
     }
 
-    window.dispatchEvent(new CustomEvent(INSERT, { detail: { ...detail, text } }))
-  } finally {
-    relaying = false
+    asked.held.push(detail)
+
+    return null
   }
-}
-
-function onAttach(event: Event): void {
-  if (relaying || !asked) {
-    return
-  }
-
-  event.stopImmediatePropagation()
-  asked.held.push((event as CustomEvent).detail)
-}
-
-function onInsert(event: Event): void {
-  const detail = (event as CustomEvent<unknown>).detail
 
   // Only the engine's comments (its first line, word for word) are caught; any other text goes on as it came.
-  if (relaying || !isInsert(detail) || !HEADER.test(detail.text.split('\n', 1)[0])) {
-    return
+  if (name !== INSERT || !isInsert(detail) || !HEADER.test(detail.text.split('\n', 1)[0])) {
+    return detail
   }
 
-  event.stopImmediatePropagation()
   const kind = asked?.kind
   const pictures = asked?.held ?? []
 
   if (kind === 'clear') {
     finish('cleared')
 
-    return
+    return null
   }
 
   const text = frameComments(detail.text)
@@ -238,24 +227,27 @@ function onInsert(event: Event): void {
       host.notify({ kind: 'error', message: t.shell.panel.preview.commentsRefused })
     }
 
-    return
+    return null
   }
 
   finish('sent')
-  relay(pictures, detail, text)
+
+  // The pictures held for this press go first, as the engine sent them; the prompt follows, framed.
+  for (const each of pictures) {
+    window.dispatchEvent(new CustomEvent(ATTACH, { detail: each }))
+  }
+
+  return { ...detail, text }
 }
 
 /**
- * Brief 195, fault 3: the catch of the engine's comments, started once with the plugin (`plugin.tsx`), before any
- * message box listens. Measured on the real app: the listeners on `window` itself run in the order they were added,
- * capture or not, so a catch added at the press of Send ran after the message box's own listener and the page's raw
- * words reached the box beside the framed copy. From the start, every comment the engine hands over is caught: framed
- * (or refused in words when it cannot be read), whether a press of Joyfillia's asked for it or not; Clear drops it.
+ * Brief 195, fault 3: the catch of the engine's comments, started with the plugin (`plugin.tsx`) and stopped when it
+ * is turned off. Every comment the engine hands over is framed (or refused in words when it cannot be read), whether
+ * a press of Joyfillia's asked for it or not; Clear drops it.
  */
 export function startCommentCatch(): () => void {
   if (catching === 0) {
-    window.addEventListener(ATTACH, onAttach, true)
-    window.addEventListener(INSERT, onInsert, true)
+    unfilter = host.composer.filterHandOff(filterHandOff)
   }
 
   catching += 1
@@ -270,8 +262,8 @@ export function startCommentCatch(): () => void {
     catching -= 1
 
     if (catching === 0) {
-      window.removeEventListener(ATTACH, onAttach, true)
-      window.removeEventListener(INSERT, onInsert, true)
+      unfilter()
+      unfilter = () => undefined
       finish('refused')
     }
   }

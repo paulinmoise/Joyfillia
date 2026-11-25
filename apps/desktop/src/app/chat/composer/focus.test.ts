@@ -5,15 +5,18 @@ import { $hoveredTreeGroup } from '@/components/pane-shell/tree/store'
 import {
   ackComposerInsert,
   blurComposerInput,
+  filterComposerHandOff,
   focusComposerInput,
   getActiveComposer,
   markActiveComposer,
+  onComposerAttachImagesRequest,
   onComposerDictationRequest,
   onComposerDraftRequests,
   onComposerFocusRequest,
   onComposerInsertRequest,
   onComposerModelMenuRequest,
   releaseActiveComposer,
+  requestComposerAttachImages,
   requestComposerDictation,
   requestComposerFocus,
   requestComposerGetDraft,
@@ -509,5 +512,75 @@ describe('insert acknowledgement', () => {
     await new Promise(resolve => window.setTimeout(resolve, 5))
 
     expect(seen).toEqual(['untracked'])
+  })
+})
+
+// JOYBOT: the one filter on what is handed to a composer (brief 195, review 206): Joyfillia's plugin frames the
+// words a preview comment takes from a page before any composer sees them, whatever order the listeners came in.
+describe('the hand-off filter', () => {
+  const disposer: (() => void)[] = []
+
+  afterEach(() => {
+    disposer.splice(0).forEach(off => off())
+  })
+
+  const settle = () => new Promise(resolve => window.setTimeout(resolve, 5))
+
+  it('with no filter, hands every insert and picture on exactly as before', async () => {
+    const texts: string[] = []
+    const blobs: number[] = []
+    disposer.push(onComposerInsertRequest(detail => texts.push(detail.text)))
+    disposer.push(onComposerAttachImagesRequest(detail => blobs.push(detail.blobs.length)))
+
+    requestComposerAttachImages([new Blob(['a'])], { target: 'main' })
+    requestComposerInsert(' words ', { mode: 'block', target: 'main' })
+    await settle()
+
+    expect(texts).toEqual(['words'])
+    expect(blobs).toEqual([1])
+  })
+
+  it('lets the filter replace or drop what it is handed, even when the composer listened first', async () => {
+    const texts: string[] = []
+    const blobs: number[] = []
+    disposer.push(onComposerInsertRequest(detail => texts.push(detail.text)))
+    disposer.push(onComposerAttachImagesRequest(detail => blobs.push(detail.blobs.length)))
+    const seen: string[] = []
+
+    disposer.push(
+      filterComposerHandOff((name, detail) => {
+        seen.push(name)
+
+        if (name === 'hermes:composer-attach-images') {
+          return null
+        }
+
+        return { ...(detail as { text: string }), text: 'framed' }
+      })
+    )
+
+    requestComposerAttachImages([new Blob(['a'])], { target: 'main' })
+    requestComposerInsert('raw', { target: 'main' })
+    await settle()
+
+    expect(texts).toEqual(['framed'])
+    expect(blobs).toEqual([])
+    expect(seen).toEqual(['hermes:composer-attach-images', 'hermes:composer-insert'])
+  })
+
+  it('is gone once removed, and a stale remover does not remove a later filter', async () => {
+    const texts: string[] = []
+    disposer.push(onComposerInsertRequest(detail => texts.push(detail.text)))
+    const first = filterComposerHandOff(() => null)
+    first()
+    requestComposerInsert('after the first', { target: 'main' })
+    await settle()
+    const second = filterComposerHandOff(() => null)
+    first()
+    requestComposerInsert('dropped by the second', { target: 'main' })
+    await settle()
+    second()
+
+    expect(texts).toEqual(['after the first'])
   })
 })
