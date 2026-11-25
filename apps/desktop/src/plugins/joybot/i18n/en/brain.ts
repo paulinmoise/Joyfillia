@@ -130,7 +130,8 @@ export const brain = {
       merge: 'Merge',
       keepBoth: 'Keep both',
       move: 'Move to Company memory',
-      leave: 'Leave it'
+      leave: 'Leave it',
+      again: 'A Memory in this question changed since it was shown. Nothing was done. Look at it again.'
     },
     change: {
       title: 'A note was changed in the folder',

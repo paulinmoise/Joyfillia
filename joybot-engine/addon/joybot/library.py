@@ -382,6 +382,9 @@ def _raise(error: OSError) -> None:
     raise error
 
 
+_CHANGED_WHILE_ADDED = "A skill changed in the folder while it was being added, so it was taken out again. Nothing was recorded."
+
+
 def _digest_of(files: dict[str, bytes]) -> str:
     digest = hashlib.sha256()
     for relative in sorted(files):
@@ -638,6 +641,9 @@ class Library:
             result.kept = self._take_out(workspace_id, base, old_pack, pack_files=True)
             result.replaced = old_pack
             recorded = self._skills(workspace_id)
+        # The hash recorded for each skill: of the bytes checked here, before they land (`_record`).
+        hashes: dict[str, str] = {}
+        wrote: list[str] = []
         for name, files, owner in skills:
             where = base.joinpath(*SKILLS, name)
             if os.path.lexists(where):
@@ -657,6 +663,9 @@ class Library:
                     raise ValueError("The skills folder of this folder is not a plain folder. Nothing was added.")
                 result.skipped.append(f".agents/skills/{name}")
                 continue
+            else:
+                wrote.append(name)
+            hashes[name] = _digest_of(files)
             result.skills.append(name)
         for path in item.adds:
             if item.kind == "skill" or _pack_skill(path):
@@ -668,7 +677,7 @@ class Library:
                 result.copied.append(path)
             else:
                 result.skipped.append(path)
-        self._record(workspace_id, item, result, base)
+        self._record(workspace_id, item, result, base, hashes, wrote)
         saver = Prompts(self._store)
         for name, words in prompts:
             saver.save(workspace_id, name, words)
@@ -694,9 +703,21 @@ class Library:
             raise
         return True
 
-    def _record(self, workspace_id: int, item: Item, result: Added, base: Path) -> None:
+    def _record(
+        self, workspace_id: int, item: Item, result: Added, base: Path, hashes: dict[str, str], wrote: list[str]
+    ) -> None:
+        """Record what was added. A skill's hash is the one of the bytes the Library checked and wrote
+        (`hashes`), never read back from the folder, where an Agent can write. What is on disk now is
+        compared with it: any difference refuses the whole add, and the skills written by it are taken
+        out again, so a write between landing and recording is never certified as the Library's."""
+        if any(skill_digest(base.joinpath(*SKILLS, name)) != hashes[name] for name in result.skills):
+            skills = _plain_folder(base, list(SKILLS), make=False)
+            for name in wrote:
+                if skills is not None and os.path.lexists(skills / name):
+                    _remove_tree(skills / name)
+            raise ValueError(_CHANGED_WHILE_ADDED)
         now = self._store._now()
-        digests = {name: skill_digest(base.joinpath(*SKILLS, name)) for name in result.skills}
+        digests = {name: hashes[name] for name in result.skills}
         owners = {name: (item.id if item.kind == "design-pack" or name == item.id else name) for name in result.skills}
         kinds = {item.id: item.kind, **{name: "skill" for name in result.skills if owners[name] == name}}
         copied = {path: _file_digest(base, path) for path in result.copied}
@@ -708,8 +729,6 @@ class Library:
                     (workspace_id, ident, kind, now),
                 )
             for name, digest in digests.items():
-                if digest is None:
-                    raise ValueError("A skill just written could not be read back. Nothing was recorded.")
                 db.execute(
                     "INSERT OR REPLACE INTO library_skills (workspace_id, skill, item_id, digest, added_at) VALUES (?, ?, ?, ?, ?)",
                     (workspace_id, name, owners[name], digest, now),
