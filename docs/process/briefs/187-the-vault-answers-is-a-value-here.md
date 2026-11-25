@@ -103,4 +103,4 @@ The Vault's storage, its screen, keys moved into it. Sending anything anywhere. 
 
 ## Verification
 
-(The orchestrator writes this.)
+25 November 2026, orchestrator, in `jf-verify` on `verify/wave-16`: full check, add-on 8,971 passed, 0 failed; the `store.py` step joined by hand with main's first; the diff read: engine untouched, no package, no deleted test, no key. Merged as `88f5dc9edbd`, VERSION 129.

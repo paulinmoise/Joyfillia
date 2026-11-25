@@ -198,7 +198,7 @@ def _resolve(host: str, port: int) -> list[str]:
     return [info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
 
 
-def _public(address: str) -> bool:
+def public(address: str) -> bool:
     """Whether an address is on the internet: not this computer, a private or shared network, a link (a
     cloud's own address included), a multicast or a reserved one, nor one of those carried inside another."""
     ip = ipaddress.ip_address(address.split("%", 1)[0])
@@ -240,7 +240,7 @@ def _address_problem(address: object) -> str | None:
     if not found:
         return "its host cannot be found"
     try:
-        if not all(_public(one) for one in found):
+        if not all(public(one) for one in found):
             return "it leads to this computer, a private network or a cloud's own address"
     except ValueError:
         return "its host gives an address that cannot be read"

@@ -579,7 +579,9 @@ export function contentPolicy(hosts: readonly string[]): string {
     "manifest-src 'none'",
     "form-action 'none'",
     "base-uri 'none'",
-    "webrtc 'block'"
+    "webrtc 'block'",
+    // Review 192, finding 2: no allow-modals, so print() opens nothing; Electron 44 has no print event to refuse it in.
+    'sandbox allow-scripts allow-same-origin allow-forms'
   ].join('; ')
 }
 
@@ -1162,7 +1164,10 @@ export function overwriteGuestPreferences(webPreferences: Prefs, params: Prefs, 
     navigateOnDragDrop: false,
     enableWebSQL: false,
     spellcheck: false,
-    javascript: true
+    javascript: true,
+    // Review 192, finding 1: the page's own Save, Open and folder windows and the screen's colour picker are switched
+    // off; the box's files go only through the kit's calls (brief 172). Measured on 44.9.3.
+    disableBlinkFeatures: 'FileSystemAccessLocal,EyeDropperAPI'
   })
 
   for (const key of [
@@ -1174,6 +1179,7 @@ export function overwriteGuestPreferences(webPreferences: Prefs, params: Prefs, 
     'webpreferences',
     'plugins',
     'blinkfeatures',
+    'disableblinkfeatures',
     'httpreferrer',
     'useragent'
   ]) {

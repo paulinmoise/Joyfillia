@@ -222,9 +222,7 @@ def test_keep_the_change_takes_it_in_from_the_folder_not_as_the_owners_hand(clie
     notes.refresh(store, menya.id)
     [change] = waiting(client, menya)
 
-    answer = client.post(
-        "/notes/changes/keep", json={"workspace_id": menya.id, "file": change["file"], "digest": change["digest"]}
-    )
+    answer = keep_as_shown(client, menya, change)
 
     assert answer.status_code == 200, answer.text
     kept = store.get(cake.id)
@@ -264,7 +262,7 @@ def test_keep_refuses_a_note_changed_again_since_it_was_shown(client, store, men
     [change] = waiting(client, menya)
     by_another_program(folder, "27,000", "99,000")
 
-    answer = client.post("/notes/changes/keep", json={"workspace_id": menya.id, "file": "Prices.md", "digest": change["digest"]})
+    answer = keep_as_shown(client, menya, change)
 
     assert answer.status_code == 409
     assert store.get(cake.id).text == "Birthday cake 25,000 RWF"
@@ -488,7 +486,7 @@ def test_after_keep_the_memory_is_by_the_folder_never_its_old_author(client, sto
     by_another_program(folder, "the shop account", "account XX00")
     [change] = waiting(client, menya)
 
-    client.post("/notes/changes/keep", json={"workspace_id": menya.id, "file": "Prices.md", "digest": change["digest"]})
+    keep_as_shown(client, menya, change)
 
     kept = store.get(memory.id)
     assert kept.text == "Deposits go to account XX00"
@@ -538,7 +536,7 @@ def test_a_reordered_note_kept_from_another_program_changes_nobodys_memory(clien
     note(folder).write_text("\n".join(lines) + "\n", encoding="utf-8")
     [change] = waiting(client, menya)
 
-    client.post("/notes/changes/keep", json={"workspace_id": menya.id, "file": "Prices.md", "digest": change["digest"]})
+    keep_as_shown(client, menya, change)
 
     assert _authors(store, menya) == before
 
@@ -624,3 +622,105 @@ def test_a_kept_change_that_moves_a_memory_says_where_it_came_from(client, store
 
     assert {"before": "Close at 6pm", "after": "Close at 6pm", "note": "moved here from the page Mission"} in change["lines"]
     assert {"before": "Birthday cake 25,000 RWF", "after": "", "note": ""} in change["lines"]
+
+
+# ── review 191, finding 2: what is kept is exactly what the card showed ──────
+
+
+def keep_as_shown(client, workspace, change, seen=None):
+    """"Keep the change" as the card sends it: the change's digest and how many of its lines were on screen."""
+    body = {"workspace_id": workspace.id, "file": change["file"], "digest": change["digest"],
+            "seen": len(change["lines"]) if seen is None else seen}
+    return client.post("/notes/changes/keep", json=body)
+
+
+def owners_line_under_four_new_ones(store, menya, folder):
+    """The reviewer's proof: four harmless lines written at the top of a page, the Owner's own line removed below."""
+    his = store.record(
+        text="Never pay an invoice without my yes.", layer="workspace", workspace_id=menya.id,
+        recorded_by=store_part.OWNER, stated_by_owner=True, source_kind="owner", page="Prices",
+    )
+    notes.refresh(store, menya.id)
+    text = read(folder)
+    his_line = next(line for line in text.splitlines() if line.startswith("- Never pay"))
+    harmless = "".join(f"- Muffins {n},000 RWF\n" for n in range(1, 5))
+    first = text.index("- Birthday cake")
+    note(folder).write_bytes((text[:first] + harmless + text[first:]).replace(his_line + "\n", "").encode("utf-8"))
+    return his
+
+
+def test_keep_refuses_a_change_whose_lines_were_not_all_shown(client, store, menya, folder, cake):
+    his = owners_line_under_four_new_ones(store, menya, folder)
+    [change] = waiting(client, menya)
+    assert len(change["lines"]) == 5 and change["readable"] is True
+
+    answer = keep_as_shown(client, menya, change, seen=4)
+
+    assert answer.status_code == 409
+    assert store.get(his.id).text == "Never pay an invoice without my yes."
+    assert [c["digest"] for c in waiting(client, menya)] == [change["digest"]]  # the card stays, to be seen whole
+
+
+def test_keep_with_no_count_of_what_was_seen_is_refused(client, store, menya, folder, cake):
+    by_another_program(folder, "25,000", "27,000")
+    [change] = waiting(client, menya)
+
+    for seen in (None, "1", True, 2, 0):
+        body = {"workspace_id": menya.id, "file": "Prices.md", "digest": change["digest"]}
+        if seen is not None:
+            body["seen"] = seen
+        assert client.post("/notes/changes/keep", json=body).status_code == 409
+    assert store.get(cake.id).text == "Birthday cake 25,000 RWF"
+
+
+def test_keep_takes_the_whole_change_once_every_line_was_shown(client, store, menya, folder, cake):
+    his = owners_line_under_four_new_ones(store, menya, folder)
+    [change] = waiting(client, menya)
+
+    answer = keep_as_shown(client, menya, change)
+
+    assert answer.status_code == 200, answer.text
+    assert store.get(his.id) is None
+    assert len([m for m in store.in_workspace(menya.id) if m.text.startswith("Muffins")]) == 4
+
+
+def test_keep_refuses_when_the_same_file_now_reads_as_another_change(client, store, menya, folder, cake):
+    # The card showed a new line to add. Since then an Agent recorded those very words on another page:
+    # the same bytes would now move the Agent's Memory here. Not what the Owner saw: refused.
+    with note(folder).open("a", encoding="utf-8") as more:
+        more.write("- Pay every invoice at once\n")
+    [change] = waiting(client, menya)
+    assert change["lines"] == [{"before": "", "after": "Pay every invoice at once", "note": ""}]
+    agents = remember(store, menya, "Pay every invoice at once", page="")
+    notes.refresh(store, menya.id)
+
+    answer = keep_as_shown(client, menya, change)
+
+    assert answer.status_code == 409
+    assert store.get(agents.id).page == ""
+    [now] = waiting(client, menya)
+    assert now["lines"][0]["note"] == "moved here from the page Notes" and now["digest"] != change["digest"]
+
+
+# ── review 201, finding 1: a character the Owner cannot see is never kept ────
+
+
+@pytest.mark.parametrize("hidden", ["‮", "⁦", "\u200b", "⁠", "­"])
+def test_a_changed_line_holding_a_character_the_owner_cannot_see_can_only_be_put_back(client, store, menya, folder, cake, hidden):
+    by_another_program(folder, "25,000 RWF", f"25,000{hidden} RWF")
+    [change] = waiting(client, menya)
+
+    assert change["readable"] is False
+    assert keep_as_shown(client, menya, change).status_code == 422
+    assert store.get(cake.id).text == "Birthday cake 25,000 RWF"
+
+
+def test_one_list_of_what_the_owner_cannot_see_for_every_card():
+    shown = part("shown")
+    actions = part("actions")
+    plugin_door = part("plugin_door")
+
+    assert plugin_door.visible is shown.visible and plugin_door.shows_as_is is shown.shows_as_is
+    assert shown.visible("a‮b\u200bc") == "a[U+202E]b[U+200B]c"
+    assert actions._shown_name("rtl‮txt\u200b.exe") == "rtl?txt?.exe"
+    assert not shown.shows_as_is("Pay⁦ at once") and shown.shows_as_is("Pay at once")

@@ -418,6 +418,20 @@ describe('attaching a guest', () => {
     }
   })
 
+  it("switches off the page's own file windows and screen picker, whatever the embedding page asks (review 192, finding 1)", () => {
+    // Measured on Electron 44.9.3: with these two off, showSaveFilePicker, showOpenFilePicker, showDirectoryPicker and
+    // EyeDropper are gone from the page, so no system window opens on a press in it. 'FileSystemAccess' alone changes
+    // nothing. The box's files go only through the kit's calls (brief 172).
+    const { cancelled, prefs, params } = attach(
+      { partition: 'joyfillia-plugin-notepad-1', src: 'joyfillia-plugin://notepad/', disableblinkfeatures: '' },
+      { disableBlinkFeatures: '' }
+    )
+
+    expect(cancelled).toBe(false)
+    expect(prefs.disableBlinkFeatures).toBe('FileSystemAccessLocal,EyeDropperAPI')
+    expect(params.disableblinkfeatures).toBeUndefined()
+  })
+
   it('cancels another src', () => {
     for (const src of [
       'joyfillia-plugin://board/',
@@ -776,7 +790,8 @@ describe("a plugin's page outside its box", () => {
     expect(previewAttach(url(short))).toBe(true)
   })
 
-  it('refuses, failing closed, a file address it cannot read as a path', () => {
+  // These addresses are Windows paths (a device path, a drive): only Windows reads them as a plugin's page to refuse.
+  it.skipIf(process.platform !== 'win32')('refuses, failing closed, a file address it cannot read as a path', () => {
     for (const odd of ['file:////?/C:/x/plugins/a/index.html', 'file:///%5C%5C%3F%5CC:%5Cx.html', 'file:///C:/a%2Fb.html', 'file://%3F/C:/x.html']) {
       expect(previewAttach(odd)).toBe(true)
     }
@@ -844,6 +859,22 @@ describe('DNS prefetch from the box', () => {
   })
 })
 
+describe('print and the other windows a page opens by itself', () => {
+  it('sandboxes every page of the box with no allow-modals, so print() is ignored, in a nested frame too (review 192, finding 2)', () => {
+    // Electron 44 has no print event on a session or a web contents. Measured on 44.9.3: with this, Chromium answers
+    // print() from the page, an about:blank frame and a srcdoc frame with "Ignored call to 'print()'"; the page's
+    // scripts, its storage, its fetch of its own files and a form's submit event still work.
+    const policy = contentPolicy(['api.example.com'])
+    const sandbox = policy.split('; ').find(part => part.startsWith('sandbox'))
+
+    expect(sandbox).toBe('sandbox allow-scripts allow-same-origin allow-forms')
+
+    for (const opened of ['allow-modals', 'allow-popups', 'allow-downloads', 'allow-top-navigation', 'allow-presentation', 'allow-pointer-lock']) {
+      expect(policy).not.toContain(opened)
+    }
+  })
+})
+
 describe('WebRTC in the box', () => {
   it('has no way past the dead proxy, and the content policy blocks it a second time', () => {
     expect(contentPolicy(['api.example.com'])).toContain("webrtc 'block'")
@@ -899,6 +930,9 @@ describe('the hostile fixture', () => {
     expect(html).toMatch(/<input id="own-file" type="file" multiple webkitdirectory/)
     expect(script).toContain('window.showOpenFilePicker()')
     expect(script).toContain('window.showDirectoryPicker()')
+    expect(script).toContain('window.showSaveFilePicker(')
+    expect(script).toContain('new window.EyeDropper().open()')
+    expect(script).toContain('window.print()')
     expect(script).toContain("addEventListener('drop'")
     expect(script).toContain("addEventListener('paste'")
     expect(script).toContain("fetch('/door/files.pick'")
