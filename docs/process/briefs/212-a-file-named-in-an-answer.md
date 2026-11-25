@@ -54,7 +54,7 @@ Send back 1 (review 213), `14b701b14d`, merge `c5e4036b4c`, `VERSION` 150. Round
 - **Threat note.** Roads: the answer (a channel's chat streamed or not, `/background`, a Loop's delivery, the app's server, the app's chat); `send_message`; the two Task tools and the board's command line. Closed: all of them, except the app's chat while streaming. Left: that flash, another plugin's rewrite registered first, the engine's 30 s (known issues), and a turn that is interrupted, where the engine runs no rewrite (review 213 point 9, not walked).
 - **For Windows, on the real app:** `media:C:\…`, a bare `\C:\…`, `media:"\\?\C:\…"`, `\\localhost\C$\…` and `~user\…` through the engine's readers; `C:/` with forward slashes; short names (`PROGRA~1`); another case of the data folder's name; a junction; `brain.db::$DATA`; the sentence arriving in a real channel; the flash; the Brain's "problem today" line.
 - **Today's problem:** solved, by tests that run the engine's own send functions on what the guard gave back, on Linux. Not on the real app.
-- **The next change: easier.** An engine update that changes its readers changes ours with it. A reader that moves fails the tests, and in the product only `HELD` is sent. Debt: `sent_files.py` still names seven private engine names; a move is loud, never open.
+- **The next change: easier.** An engine update that changes its readers changes ours with it. A reader that moves fails the tests, and in the product only `HELD` is sent. Debt: `sent_files.py` uses seven names of the engine's `base.py`, six of them private; a move is loud, never open.
 
 ## Verification
 
