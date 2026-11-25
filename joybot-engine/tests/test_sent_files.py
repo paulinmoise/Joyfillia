@@ -113,7 +113,7 @@ def test_the_first_agents_own_picture_goes_and_its_settings_do_not(world):
     root = world["root"]
 
     assert kind(world, root / "cache" / "images" / "cake.png", home=root, agent="default") is None
-    assert kind(world, root / "config.yaml", home=root, agent="default") == own.OWN
+    assert kind(world, root / "config.yaml", home=root, agent="default") == own.SECRET  # a key file since brief 211; before it, Joyfillia's own
 
 
 def test_a_link_in_its_own_picture_folder_to_its_memory_is_not_sent(world):

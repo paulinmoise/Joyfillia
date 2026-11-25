@@ -774,7 +774,10 @@ def test_each_word_that_says_a_sign_in_is_refused_deep_in_its_own_home(world, wo
 @pytest.mark.parametrize("spelled", ["file://{p}", "FILE://{p}", "file://localhost{p}", "file:{p}"])
 def test_file_colon_before_a_path_is_read_as_the_path(world, spelled):
     key = world["gina"] / ".env"
-    url = spelled.format(p=key.as_posix())
+    place = key.as_posix()
+    if "localhost" in spelled and not place.startswith("/"):
+        place = "/" + place  # Windows: the drive comes after the slash that ends the host (`file://localhost/C:/…`)
+    url = spelled.format(p=place)
 
     assert judged(world, "read_file", {"path": url}) is not None
     assert judged(world, "vision_analyze", {"image_url": url, "question": "what is it?"}) is not None
