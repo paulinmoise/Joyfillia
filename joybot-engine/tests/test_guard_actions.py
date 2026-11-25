@@ -337,7 +337,7 @@ def test_a_delete_outside_the_folder_is_named_on_the_same_card(at_work, root, tm
     assert str(elsewhere) in answer["message"]
 
 
-def test_when_the_guard_itself_fails_an_install_still_waits_for_the_owner(at_work, monkeypatch):
+def test_when_the_guard_itself_fails_an_install_is_refused(at_work, monkeypatch):
     def broken(**_kwargs):
         raise RuntimeError("broken")
 
@@ -346,9 +346,9 @@ def test_when_the_guard_itself_fails_an_install_still_waits_for_the_owner(at_wor
 
     answer = hook(tool_name="terminal", args={"command": "winget install Git.Git"}, tool_call_id="t1", session_id="s1")
 
-    assert answer["action"] == "approve"
-    assert answer["message"].split("\n")[:2] == ["JoyBot: sending outside", "Install a program for the whole computer"]
-    assert hook(tool_name="terminal", args={"command": "rm saved.txt"}, tool_call_id="t2", session_id="s1")["action"] == "approve"
+    # Brief 183 (ruling of 24 November 2026): a hook that fails asks nothing; nothing about the call was judged.
+    assert answer == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}
+    assert hook(tool_name="terminal", args={"command": "rm saved.txt"}, tool_call_id="t2", session_id="s1")["action"] == "block"
 
 
 # ── after the security review (brief 066) ───────────────────────────────────
@@ -371,7 +371,7 @@ def test_review_1_a_listing_piped_into_remove_item_asks(at_work):
     assert answer["message"].split("\n")[1] == "Delete files in MenyaAI that Joyfillia cannot name"
 
 
-def test_review_mutation_with_books_that_will_not_open_a_delete_still_asks(at_work, monkeypatch):
+def test_review_mutation_with_books_that_will_not_open_a_delete_is_refused(at_work, monkeypatch):
     (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
 
     def closed(_folder):
@@ -381,7 +381,7 @@ def test_review_mutation_with_books_that_will_not_open_a_delete_still_asks(at_wo
 
     answer = run("rm draft.txt")
 
-    assert answer["action"] == "approve" and answer["message"].split("\n")[1].startswith("Delete")
+    assert answer == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}  # brief 183: not asked
 
 
 # ── after the re-check (brief 066) ──────────────────────────────────────────
@@ -890,7 +890,7 @@ def test_send_back_2_where_nobody_can_answer_a_step_unkept_is_refused(at_work, m
     assert run("ls") == {"action": "block", "message": actions.refusal("delete")}
 
 
-def test_send_back_2_when_the_guard_itself_fails_a_terminal_step_asks(at_work, monkeypatch):
+def test_send_back_2_when_the_guard_itself_fails_a_terminal_step_is_refused(at_work, monkeypatch):
     def broken(**_kwargs):
         raise RuntimeError("broken")
 
@@ -899,7 +899,7 @@ def test_send_back_2_when_the_guard_itself_fails_a_terminal_step_asks(at_work, m
     answer = guard._guarded("pre_tool_call")(tool_name="terminal", args={"command": "ls"}, tool_call_id="t1",
                                              session_id="s1")
 
-    assert answer["action"] == "approve" and actions.UNKEPT in answer["message"]
+    assert answer == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}  # brief 183: not asked
 
 
 @pytest.mark.parametrize("command", ["x;" * 4096, "rm a;" * 1638, "rm a b;" * 1170], ids=["x", "rm-a", "rm-a-b"])

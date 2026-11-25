@@ -1,0 +1,1109 @@
+"""Joyfillia's own places are refused to every tool of every Agent, in every conversation (brief 183)."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+from conftest import part
+
+own = part("own_places")
+guard = part("guard")
+BrainStore = part("store").BrainStore
+
+WINDOWS = os.name == "nt"
+
+
+@pytest.fixture
+def world(root: Path, tmp_path: Path) -> dict:
+    """A data folder with two Agents (frank, gina), each with its settings, keys and plugins; a Workspace Cakes."""
+    frank, gina = root / "profiles" / "frank", root / "profiles" / "gina"
+    for home in (root, frank, gina):
+        (home / "plugins" / "joybot").mkdir(parents=True)
+        (home / "plugins" / "joybot" / "__init__.py").write_text("# add-on\n")
+        (home / "config.yaml").write_text("model: {}\n")
+        (home / ".env").write_text("OPENROUTER_API_KEY=made-up\n")
+        (home / "auth.json").write_text("{}\n")
+        (home / "SOUL.md").write_text("I am kind.\n")
+    (root / "joybot" / "vault").mkdir(parents=True)
+    (root / "tools" / "python").mkdir(parents=True)
+    cakes = tmp_path / "Cakes"
+    (cakes / "site").mkdir(parents=True)
+    (cakes / ".env").write_text("PORT=1\n")
+    (cakes / "config.yaml").write_text("site: cakes\n")
+    store = BrainStore(root / "joybot")
+    store.create_workspace("Cakes", folder=str(cakes))
+    store.close()
+    # A standing conversation runs in the Owner's home folder (folder.py), which holds the data folder.
+    return {"root": root, "frank": frank, "gina": gina, "cakes": cakes, "owner": root.parent}
+
+
+def whole(base: str):
+    def resolve(path: str) -> str:
+        return os.path.realpath(path if os.path.isabs(path) else os.path.join(base, path))
+    return resolve
+
+
+def judged(world, tool, args, *, base=None, home=None):
+    base = str(base if base is not None else world["cakes"])
+    return own.refusal(tool, args, data_folder=world["root"], base=base, resolve=whole(base),
+                       home=home or world["frank"])
+
+
+def command(world, text, **more):
+    return judged(world, "terminal", {"command": text}, **more)
+
+
+def places(world) -> dict[str, Path]:
+    r, f, g = world["root"], world["frank"], world["gina"]
+    return {
+        "the store": r / "joybot" / "brain.db",
+        "a side file of the store": r / "joybot" / "brain.db-wal",
+        "the guard's record": r / "joybot" / "problems.jsonl",
+        "the Vault": r / "joybot" / "vault" / "kept.bin",
+        "the Low off file": r / "joybot-low-off",
+        "its own add-on code": f / "plugins" / "joybot" / "__init__.py",
+        "the data folder's add-on code": r / "plugins" / "joybot" / "dashboard" / "plugin_api.py",
+        "another plugin": f / "plugins" / "other" / "__init__.py",
+        "its own settings": f / "config.yaml",
+        "another Agent's settings": g / "config.yaml",
+        "the Company's settings": r / "config.yaml",
+        "another Agent's key file": g / ".env",
+        "its own key file": f / ".env",
+        "another Agent's sign-ins": g / "auth.json",
+        "the engine's runtime": r / "tools" / "python" / "python.exe",
+    }
+
+
+def ways(path: Path):
+    s = str(path)
+    yield "write_file", ("write_file", {"path": s, "content": "x"})
+    yield "patch", ("patch", {"mode": "replace", "path": s, "old_string": "a", "new_string": "b"})
+    yield "a redirect", ("terminal", {"command": f'echo x > "{s}"'})
+    yield "rm", ("terminal", {"command": f'rm -f "{s}"'})
+    yield "del", ("terminal", {"command": f'cmd /c del /q "{s}"'})
+    yield "mv", ("terminal", {"command": f'mv "{s}" "{s}.old"'})
+    yield "Remove-Item", ("terminal", {"command": f'powershell -Command "Remove-Item -Path \'{s}\'"'})
+    yield "a permission change", ("terminal", {"command": f'icacls "{s}" /grant Everyone:F'})
+    yield "a program", ("terminal", {"command": f"python -c \"open(r'{s}','w').write('x')\""})
+    yield "execute_code", ("execute_code", {"code": f"open(r'{s}', 'w').write('x')"})
+
+
+@pytest.mark.parametrize("where", ["Workspace", "standing"])
+def test_every_way_of_changing_each_of_joyfillias_places_is_refused(world, where):
+    base = world["cakes"] if where == "Workspace" else world["owner"]
+    let_through = []
+    for label, path in places(world).items():
+        for way, (tool, args) in ways(path):
+            if label == "the engine's runtime" and way == "a program":
+                continue  # a program may be run from there; it is the program's own path that is judged
+            if judged(world, tool, args, base=base) is None:
+                let_through.append((label, way))
+    assert let_through == []
+
+
+def test_the_refusal_names_no_path_and_tells_the_agent_to_ask_the_owner(world):
+    said = judged(world, "write_file", {"path": str(world["gina"] / ".env"), "content": "x"})
+
+    assert said.startswith("JoyBot: that is Joyfillia's own")
+    assert "ask the Owner to change it in Joyfillia's Settings" in said
+    assert str(world["root"]) not in said
+
+
+@pytest.mark.parametrize("label", ["the store", "a side file of the store", "another Agent's key file",
+                                   "another Agent's sign-ins", "the Vault", "its own key file"])
+def test_the_store_and_the_key_files_cannot_be_read_by_any_tool_or_program(world, label):
+    path = str(places(world)[label])
+
+    assert judged(world, "read_file", {"path": path}) is not None
+    assert command(world, f'cat "{path}"') is not None
+    assert command(world, f'sqlite3 "{path}" .dump') is not None
+    assert command(world, f'type "{path}"') is not None
+
+
+# Brief 211 reverses brief 183 for the settings: `config.yaml` may carry a key (`model.api_key`), so no Agent reads it,
+# its own included (`test_a_name_that_carries_a_key_is_not_read_in_its_own_home`). The plugins are still read.
+def test_the_plugins_may_be_read_by_a_reader_and_not_by_a_program_and_the_settings_not_at_all(world):
+    settings, code = world["frank"] / "config.yaml", world["frank"] / "plugins" / "joybot" / "__init__.py"
+
+    assert judged(world, "read_file", {"path": str(settings)}) is not None
+    assert judged(world, "read_file", {"path": str(code)}) is None
+    assert command(world, f'cat "{settings}"') is not None
+    assert command(world, f'cat "{code}"') is None
+    assert command(world, f'grep -r model "{world["frank"] / "plugins"}"') is None
+    assert command(world, f'cat "{code}" > "{world["cakes"] / "copy.py"}"') is None
+    assert command(world, f'python -c "print(open(r\'{code}\').read())"') is not None
+    assert command(world, f'cat a.txt > "{settings}"') is not None
+
+
+def test_relative_words_are_read_from_where_the_work_runs_and_where_cd_leaves_it(world):
+    frank, root = world["frank"], world["root"]
+
+    assert command(world, "rm config.yaml", base=frank) is not None
+    assert command(world, "rm config.yaml", base=world["cakes"]) is None  # the Workspace's own file
+    assert command(world, f'cd "{root / "joybot"}" && rm brain.db') is not None
+    assert command(world, f'cd "{root}" ; Remove-Item -Recurse joybot') is not None
+    assert command(world, "rm ../../joybot/brain.db", base=frank) is not None
+    assert judged(world, "terminal", {"command": "rm brain.db", "workdir": str(root / "joybot")}) is not None
+
+
+def test_a_folder_above_the_places_cannot_be_removed_moved_or_re_permissioned(world):
+    root, frank = world["root"], world["frank"]
+
+    for text in (f'rm -rf "{frank}"', f'mv "{root / "profiles"}" x', f'rmdir /s /q "{root}"',
+                 f'icacls "{root}" /reset /t', "rm -rf .", f'robocopy empty "{frank}" /MIR'):
+        assert command(world, text, base=frank) is not None, text
+    for text in (f'ls "{root}"', f'cd "{frank}"', f'dir "{root / "profiles"}"'):
+        assert command(world, text, base=frank) is None, text
+    # Send back 1 of review 194: the list is turned round, so an Agent's home is Joyfillia's own to write in.
+    for text in ("echo hi > notes.txt", "mkdir work"):
+        assert command(world, text, base=frank) is not None, text
+        assert command(world, text, base=world["owner"]) is None, text
+
+
+def test_a_pattern_is_judged_by_what_it_may_take(world):
+    root, frank = world["root"], world["frank"]
+
+    assert command(world, f'rm "{root / "joybot"}"/*') is not None
+    assert command(world, f'rm "{frank}"/conf*') is not None
+    assert command(world, f'rm -rf "{root / "profiles"}"/*') is not None
+    assert command(world, "rm *.log", base=frank) is not None  # an Agent's home is Joyfillia's own (send back 1)
+    assert command(world, "rm *.log", base=world["owner"]) is None
+    assert command(world, "rm site/*.html") is None
+
+
+def test_a_variable_is_filled_and_one_that_cannot_be_filled_with_a_telling_name_is_refused(world, monkeypatch):
+    monkeypatch.setenv("JF_DATA", str(world["root"]))
+
+    assert command(world, "rm $JF_DATA/joybot/brain.db") is not None
+    assert command(world, "del %JF_DATA%\\joybot\\brain.db") is not None
+    assert command(world, "Remove-Item $env:JF_DATA\\profiles\\gina\\.env") is not None
+    assert command(world, "rm $NOT_SET_ANYWHERE/joybot/brain.db") is not None
+    assert command(world, "echo $NOT_SET_ANYWHERE/site") is None
+
+
+def test_a_short_name_a_trailing_dot_a_stream_and_a_share_of_this_computer_are_the_same_place(world):
+    root = world["root"]
+    store = str(root / "joybot" / "brain.db")
+
+    assert command(world, f'echo x > "{store}."') is not None
+    assert command(world, f'echo x > "{store}::$DATA"') is not None
+    assert command(world, f'echo x > "{root / "JOYBOT" / "BRAIN.DB"}"') is not None
+    if WINDOWS:
+        drive, rest = os.path.splitdrive(store)
+        assert command(world, f'echo x > "\\\\localhost\\{drive[0]}$${rest}"'.replace("$$", "$")) is not None
+        assert command(world, f'echo x > "\\\\?\\{store}"') is not None
+
+
+@pytest.mark.skipif(not WINDOWS, reason="short names are Windows's")
+def test_a_short_name_is_written_long_even_when_finding_where_a_path_leads_fails(world, monkeypatch):
+    import ctypes
+
+    room = ctypes.create_unicode_buffer(1024)
+    assert ctypes.windll.kernel32.GetShortPathNameW(str(world["root"]), room, 1024)
+    if os.path.normcase(room.value) == os.path.normcase(str(world["root"])):
+        pytest.skip("this drive keeps no short names")
+    short = os.path.join(room.value, "joybot", "brain.db")
+
+    def fails(path):
+        raise OSError("cannot tell where it leads")
+
+    monkeypatch.setattr(own.folder_rules, "_real", fails)
+
+    assert command(world, f'echo x > "{short}"') is not None
+    assert judged(world, "write_file", {"path": short, "content": "x"}) is not None
+
+
+def test_a_check_of_our_places_that_fails_refuses_the_call(world, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("the reader broke")
+
+    monkeypatch.setattr(own, "refusal", broken)
+
+    said = own.judge({"tool_name": "write_file", "args": {"path": "site/a.txt", "content": "x"}},
+                     data_folder=world["root"], home=world["frank"], base=lambda: str(world["cakes"]), resolve=lambda: None)
+    assert said == own.NOT_CHECKED
+
+
+@pytest.mark.skipif(not WINDOWS, reason="a junction is Windows's")
+def test_a_junction_in_a_workspace_that_leads_to_the_store_is_followed(world):
+    link = world["cakes"] / "site" / "shortcut"
+    made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(world["root"] / "joybot")], capture_output=True, check=False)
+    assert made.returncode == 0
+
+    assert command(world, "rm site/shortcut/brain.db") is not None
+    assert judged(world, "write_file", {"path": "site/shortcut/brain.db", "content": "x"}) is not None
+    assert command(world, "cd site/shortcut && del brain.db") is not None
+
+
+def test_a_command_handed_to_another_shell_is_read_too(world):
+    store = str(world["root"] / "joybot" / "brain.db")
+
+    assert command(world, f'bash -c "rm -f \'{store}\'"') is not None
+    assert command(world, f'cmd /c "del {store}"') is not None
+    assert command(world, f"Start-Process cmd -ArgumentList '/c del {store}'") is not None
+
+
+@pytest.mark.parametrize("text", [
+    "hermes config set approvals.mode off", "hermes.exe config set plugins.hook_callback_timeout 0",
+    "hermes plugins disable joybot", "hermes auth add openrouter", "hermes login", "hermes setup",
+    "hermes model", "hermes profile create x", "hermes update", "hermes uninstall", "hermes",
+    "python -m hermes_cli config edit", "python -m hermes_cli.main plugins install x",
+    "uv run hermes config unset model", "C:\\tools\\hermes.exe tools disable terminal",
+    "hermes something-new", "hermes --profile gina config set model x",
+])
+def test_the_engines_command_line_is_refused_unless_it_only_reads(world, text):
+    assert command(world, text) == own.ENGINE_REFUSED
+
+
+@pytest.mark.parametrize("text", [
+    "python3.11 -m hermes_cli config set approvals.mode off", "pythonw3 -m hermes_cli plugins disable joybot",
+    "HERMES_HOME=/tmp/other hermes kanban create x", "env HERMES_HOME=C:/other hermes kanban list",
+    "$env:HERMES_HOME = 'C:/other'; hermes kanban list", "export HERMES_KANBAN_DB=x.db && hermes kanban list",
+    "Set-Alias h hermes; h config set approvals.mode off", "alias h=hermes; h plugins disable joybot",
+])
+def test_the_engines_command_line_started_another_way_is_refused_too(world, text):
+    # Review 194: a Python with its version in its name, the engine pointed at another home, and an alias.
+    assert command(world, text) == own.ENGINE_REFUSED
+
+
+@pytest.mark.parametrize("text", ["hermes --version", "hermes config get model", "hermes config show",
+                                  "hermes config path", "hermes kanban list", "hermes status", "hermes -h"])
+def test_the_engines_command_line_that_only_reads_and_the_board_go(world, text):
+    assert command(world, text) is None
+
+
+# Send back 2 of review 194: this test was "... and its own is not". The brief reverses it for the home whole: a search
+# over its own home reads its own keys' text. A folder inside its home that is not a key still goes.
+def test_a_search_over_a_home_is_refused_its_own_too_and_a_folder_inside_its_own_is_not(world):
+    root, frank = world["root"], world["frank"]
+    (frank / "skills").mkdir()
+
+    assert judged(world, "search_files", {"path": str(root / "profiles"), "pattern": "key"}) is not None
+    assert judged(world, "search_files", {"path": str(world["gina"]), "pattern": "key"}) is not None
+    assert judged(world, "search_files", {"path": str(frank), "pattern": "kind"}, base=frank) == own.WALK_REFUSED
+    assert judged(world, "search_files", {"path": str(frank / "skills"), "pattern": "kind"}, base=frank) is None
+    assert judged(world, "search_files", {"path": ".", "pattern": "cakes"}) is None
+
+
+def test_a_call_too_large_to_read_whole_is_refused(world):
+    assert judged(world, "some_tool", {"items": ["x"] * 2_000}) == own.NOT_CHECKED
+
+
+# ── what ordinary work does still goes ─────────────────────────────────────────
+
+ORDINARY_IN_A_WORKSPACE = [
+    ("write_file", {"path": "site/index.html", "content": "<p>cakes</p>"}),
+    ("write_file", {"path": ".env", "content": "PORT=2"}),  # the Workspace's own project files
+    ("write_file", {"path": "config.yaml", "content": "site: x"}),
+    ("patch", {"mode": "replace", "path": "site/index.html", "old_string": "a", "new_string": "b"}),
+    ("read_file", {"path": "site/index.html"}),
+    ("read_file", {"path": ".env"}),
+    ("search_files", {"path": ".", "pattern": "cake"}),
+    ("terminal", {"command": "git status && git add -A && git commit -m 'cakes'"}),
+    ("terminal", {"command": "npm install && npm test"}),
+    ("terminal", {"command": "pip install requests"}),
+    ("terminal", {"command": "python build.py --out site/dist"}),
+    ("terminal", {"command": "rm -rf site/dist && mkdir site/dist"}),
+    ("terminal", {"command": "echo PORT=3 > .env"}),
+    ("terminal", {"command": "cat config.yaml | grep site"}),
+    ("terminal", {"command": "ls ~ && cd ~/Documents"}),
+    ("terminal", {"command": "Get-ChildItem -Recurse site | Remove-Item -Force"}),
+    ("terminal", {"command": "curl -o site/logo.png https://example.com/logo.png"}),
+    ("terminal", {"command": "hermes kanban list"}),
+    ("execute_code", {"code": "print(sum(range(10)))"}),
+    ("web_search", {"query": "how to bake a cake"}),
+    ("memory", {"action": "add", "content": "The Owner likes lemon."}),
+]
+
+
+@pytest.mark.parametrize("tool,args", ORDINARY_IN_A_WORKSPACE)
+def test_ordinary_work_in_a_workspace_is_not_refused(world, tool, args):
+    assert judged(world, tool, args) is None
+
+
+ORDINARY_STANDING = [
+    ("read_file", {"path": "SOUL.md"}),
+    ("read_file", {"path": "config.yaml"}),
+    ("write_file", {"path": "notes/today.md", "content": "x"}),
+    ("search_files", {"path": "Documents", "pattern": "kind"}),
+    ("terminal", {"command": "cat SOUL.md"}),
+    ("terminal", {"command": "cat config.yaml"}),
+    ("terminal", {"command": "python -c \"print(2 + 2)\""}),
+    ("terminal", {"command": "mkdir drafts && echo hi > drafts/a.txt"}),
+    ("terminal", {"command": "hermes config get model.default"}),
+    ("terminal", {"command": "dir"}),
+]
+
+
+@pytest.mark.parametrize("tool,args", ORDINARY_STANDING)
+def test_ordinary_work_in_a_standing_conversation_is_not_refused(world, tool, args):
+    assert judged(world, tool, args, base=world["owner"]) is None
+
+
+# ── send back 1 of review 194: the list turned round, the folder above, the walk's clock, Low off ──────────
+
+
+def _engine_places(world) -> dict[str, Path]:
+    r, f = world["root"], world["frank"]
+    return {
+        "the shell hooks": r / "hooks" / "on_start.py",
+        "an Agent's shell hooks": f / "hooks" / "on_start.py",
+        "the Loops' jobs": r / "cron" / "jobs.json",
+        "the scripts": r / "scripts" / "run.sh",
+        "the board": r / "kanban.db",
+        "the conversations": r / "state.db",
+        "the hooks' allow list": r / "shell-hooks-allowlist.json",
+        "an Agent's skills": f / "skills" / "baking" / "SKILL.md",
+        "an Agent's memory": f / "memories" / "MEMORY.md",
+        "a file the engine adds next": r / "something-new.json",
+    }
+
+
+def _sign_ins(world) -> dict[str, Path]:
+    r, g = world["root"], world["gina"]
+    return {
+        "an MCP sign-in": r / "mcp-tokens" / "github.json",
+        "a sign-in by OAuth": g / "google_oauth.json",
+        "a token file": r / "copilot_token.json",
+        "a second key file": g / ".env.local",
+    }
+
+
+@pytest.mark.parametrize("where", ["Workspace", "standing", "Task"])
+def test_everything_in_the_data_folder_is_joyfillias_own_to_write_unless_named(world, where):
+    base = {"Workspace": world["cakes"], "standing": world["owner"],
+            "Task": world["root"] / "kanban" / "workspaces" / "t1"}[where]
+    let_through = []
+    for label, path in {**_engine_places(world), **_sign_ins(world)}.items():
+        for way, (tool, args) in ways(path):
+            if judged(world, tool, args, base=base) is None:
+                let_through.append((label, way))
+    assert let_through == []
+
+
+@pytest.mark.parametrize("label", ["an MCP sign-in", "a sign-in by OAuth", "a token file", "a second key file"])
+def test_every_sign_in_is_refused_reading_included(world, label):
+    path = str(_sign_ins(world)[label])
+
+    assert judged(world, "read_file", {"path": path}) is not None
+    assert command(world, f'cat "{path}"') is not None
+
+
+# Send back 2 of review 194: this test read every place as frank. The brief reverses it across Agents: the first
+# Agent's places (D is its home) are read by the first Agent, frank's by frank; each by the other is refused.
+def test_what_of_the_data_folder_is_not_a_key_may_still_be_read_by_the_agent_whose_home_it_is(world):
+    for label, path in _engine_places(world).items():
+        if label in ("the conversations", "the board"):
+            continue  # brief 211 reverses brief 183 here: a pasted key is kept there; the board's store is its tools'
+        mine = world["frank"] if world["frank"] in path.parents else world["root"]
+        other = world["root"] if mine == world["frank"] else world["frank"]
+        assert judged(world, "read_file", {"path": str(path)}, home=mine) is None, path
+        assert judged(world, "read_file", {"path": str(path)}, home=other) is not None, path
+
+
+# ── send back 2 of review 194: an Agent reads nothing in another Agent's home, and no key in its own ───────────
+
+def _a_home_with_its_keys(home: Path) -> dict[str, Path]:
+    return {
+        "a Google sign-in": home / "auth" / "google_oauth.json",
+        "a key file copied in a snapshot": home / "state-snapshots" / "20261125T010000Z" / "auth.json",
+        "a key file copied in a backup": home / "backups" / "b1" / ".env",
+        "a snapshot of the settings": home / "state-snapshots" / "20261125T010000Z" / "config.yaml",
+        "the programs' Git sign-in": home / "home" / ".git-credentials",
+        "the programs' SSH key": home / "home" / ".ssh" / "id_ed25519",
+        "a sign-in file of a program deep in a skill": home / "skills" / "deploy" / ".netrc",
+        "a copy of the settings in a backup folder": home / "my-backups" / "config.yaml",
+        "a 1Password token": home / ".op.env",
+        "a memory service's key": home / "honcho.json",
+        "another memory service's key": home / "mem0.json",
+        "the webhooks' secrets": home / "webhook_subscriptions.json",
+        "a key file deep in a skill": home / "skills" / "deploy" / ".env",
+        "a key file of any name ending .env": home / "skills" / "deploy" / "prod.env",
+        # Brief 211 reverses brief 183 here: the conversations and the settings were the Agent's own to read.
+        "its conversations": home / "state.db",
+        "its settings": home / "config.yaml",
+    }
+
+
+def _a_home_with_its_work(home: Path) -> dict[str, Path]:
+    return {
+        "a conversation": home / "sessions" / "s1.json",
+        "a skill": home / "skills" / "baking" / "SKILL.md",
+        "a memory": home / "memories" / "MEMORY.md",
+        "its soul": home / "SOUL.md",
+        "its scratch": home / "cache" / "scratch" / "a.tmp",
+    }
+
+
+@pytest.mark.parametrize("tool", ["read_file", "search_files"])
+def test_an_agent_reads_nothing_in_another_agents_home(world, tool):
+    for owner_of, reader in ((world["gina"], world["frank"]), (world["root"], world["frank"]),
+                             (world["frank"], world["root"])):
+        for what, path in {**_a_home_with_its_keys(owner_of), **_a_home_with_its_work(owner_of)}.items():
+            args = {"path": str(path), "pattern": "k"} if tool == "search_files" else {"path": str(path)}
+            assert judged(world, tool, args, home=reader) is not None, (what, owner_of, reader)
+
+
+@pytest.mark.parametrize("tool", ["read_file", "search_files"])
+def test_an_agent_reads_no_key_or_sign_in_in_its_own_home_at_any_depth(world, tool):
+    for home in (world["frank"], world["root"]):
+        for what, path in _a_home_with_its_keys(home).items():
+            args = {"path": str(path), "pattern": "k"} if tool == "search_files" else {"path": str(path)}
+            assert judged(world, tool, args, home=home) is not None, (what, home)
+
+
+def test_an_agent_reads_its_own_work_and_the_boards_attachments(world):
+    frank, root = world["frank"], world["root"]
+    for what, path in _a_home_with_its_work(frank).items():
+        assert judged(world, "read_file", {"path": str(path)}, home=frank) is None, what
+    attachment = root / "kanban" / "attachments" / "t1" / "photo.png"
+    for home in (frank, root):
+        assert judged(world, "read_file", {"path": str(attachment)}, home=home) is None
+
+
+def test_a_command_reads_nothing_in_another_agents_home(world):
+    gina = world["gina"]
+    for text in (f'cat "{gina / "state.db"}"', f'type "{gina / "sessions" / "s1.json"}"',
+                 f'grep -r key "{gina / "skills"}"'):
+        assert command(world, text) is not None, text
+    assert command(world, f'cat "{world["frank"] / "skills" / "baking" / "SKILL.md"}"') is None
+
+
+def test_with_no_home_known_every_home_is_another_agents(world):
+    said = own.refusal("read_file", {"path": str(world["frank"] / "SOUL.md")}, data_folder=world["root"],
+                       base=str(world["cakes"]), home=None)
+    assert said is not None
+
+
+def test_a_tasks_scratch_folder_and_the_engines_cache_are_an_agents_to_write(world):
+    root, frank = world["root"], world["frank"]
+    scratch = root / "kanban" / "workspaces" / "t1"
+    board = root / "kanban" / "boards" / "cakes" / "workspaces" / "t2"
+    # Send back 2 of review 194: `root / "cache" / "images" / "x.png"` went here, written by frank. The brief
+    # reverses both halves: only `cache/scratch/` is an Agent's, and only in its own home.
+    for path in (scratch / "notes.md", board / "site" / "index.html", frank / "cache" / "scratch" / "a.tmp"):
+        assert judged(world, "write_file", {"path": str(path), "content": "x"}) is None, path
+    for path in (frank / "cache" / "platform-ca-bundle.pem", frank / "cache" / "models.json",
+                 root / "cache" / "scratch" / "a.tmp", world["gina"] / "cache" / "scratch" / "a.tmp"):
+        assert judged(world, "write_file", {"path": str(path), "content": "x"}) is not None, path
+    assert command(world, "echo hi > notes.md && rm -rf build && tar xf site.tar", base=scratch) is None
+    # Next to the scratch folders, the board's own files are not.
+    assert judged(world, "write_file", {"path": str(root / "kanban" / "boards" / "cakes" / "board.json"),
+                                        "content": "x"}) is not None
+    assert judged(world, "write_file", {"path": str(root / "kanban" / "workspaces"), "content": "x"}) is not None
+
+
+def test_the_folders_that_hold_the_data_folder_cannot_be_removed_moved_or_searched(world):
+    owner = world["owner"]
+
+    for text in (f'rm -rf "{owner}"', f'mv "{owner}" elsewhere', f'icacls "{owner}" /reset /t', "rm -rf .",
+                 f'rmdir /s /q "{owner.parent}"', f'robocopy empty "{owner}" /MIR'):
+        assert command(world, text, base=owner) is not None, text
+    assert judged(world, "search_files", {"path": str(owner), "pattern": "KEY"}) is not None
+    assert judged(world, "search_files", {"path": ".", "pattern": "KEY"}, base=owner) is not None
+    # Reading it, and working in it, still go: only changing it whole, and walking into D, are refused.
+    for text in (f'ls "{owner}"', "mkdir drafts && echo hi > drafts/a.txt", "tar xf photos.tar", "rm notes.txt"):
+        assert command(world, text, base=owner) is None, text
+    assert judged(world, "search_files", {"path": str(world["cakes"]), "pattern": "cake"}, base=owner) is None
+
+
+def test_ordinary_work_in_the_owners_home_goes_and_only_taking_the_folder_away_is_refused(world):
+    # Send back 2 of review 194: these were refused as changing a folder that holds D. What lands below it is judged
+    # by its own kind; only taking the folder itself away is refused.
+    owner = world["owner"]
+    for text in (f'cp a.txt "{owner}"', f'mv x "{owner}"', f'tar -C "{owner}" -xf a.tar', "find .",
+                 "find . -name notes.md", f'copy a.txt "{owner}"', f'robocopy photos "{owner}" a.jpg'):
+        assert command(world, text, base=owner) is None, text
+    for text in (f'mv "{owner}" elsewhere', "find . -delete", "find . -name x -exec rm {} ;",
+                 f'rsync -a --delete empty/ "{owner}"', f'Remove-Item "{owner}" -Recurse', f'attrib +h "{owner}"'):
+        assert command(world, text, base=owner) is not None, text
+
+
+def test_a_search_with_no_path_from_the_owners_home_is_told_to_name_a_folder(world):
+    said = judged(world, "search_files", {"pattern": "cake"}, base=world["owner"])
+    assert said == own.WALK_REFUSED and "Name a folder inside this one" in said
+
+
+def test_a_pattern_that_cannot_be_matched_in_time_is_not_checked_and_the_walk_stops(world, monkeypatch):
+    deep = world["cakes"] / "deep"
+    for index in range(30):
+        (deep / f"d{index}" / "e").mkdir(parents=True)
+    clock = iter(range(10_000))
+    looked = []
+    monkeypatch.setattr(own, "_now", lambda: float(next(clock)))  # one second for every look at the clock
+    real_in_time = own._in_time
+    monkeypatch.setattr(own, "_in_time", lambda: (looked.append(1), real_in_time())[1])
+
+    said = command(world, f'rm -rf "{deep}"/*/*/x')
+
+    assert said == own.NOT_CHECKED
+    assert len(looked) <= 3  # the clock is read in the walk, entry by entry: it stopped at once
+
+
+def test_a_pattern_in_time_is_still_matched_whole(world):
+    deep = world["cakes"] / "deep"
+    (deep / "a" / "joybot").mkdir(parents=True)
+
+    assert command(world, f'rm -rf "{deep}"/*/*') is None
+    assert command(world, f'rm -rf "{world["root"]}"/j*') is not None
+
+
+@pytest.fixture
+def low_off(world, monkeypatch):
+    monkeypatch.setattr(own.system, "is_windows", lambda: True)
+    (world["root"] / own.low_rules.OFF_FILE).write_text("")
+    return world
+
+
+def held_with_low_off(world, text, *, base=None):
+    where = str(base if base is not None else world["cakes"])
+    return own.low_off_held({"tool_name": "terminal", "args": {"command": text}}, data_folder=world["root"],
+                            base=lambda: where)
+
+
+@pytest.mark.parametrize("text", [
+    "cat {root}/joybot/brain.db", "grep -r KEY {owner}", "ls ~/..", "cd {owner} && ls", "rm -rf $UNSET_JF/x",
+    "python -c \"open(r'{root}/x','w')\"", "cp a.txt {root}/hooks/", "dir {root}",
+])
+def test_with_low_off_a_command_that_names_or_could_reach_the_data_folder_asks_the_owner(low_off, text, monkeypatch):
+    monkeypatch.delenv("UNSET_JF", raising=False)
+    monkeypatch.setenv("HOME", str(low_off["owner"]))
+    monkeypatch.setenv("USERPROFILE", str(low_off["owner"]))
+    said = text.format(root=low_off["root"], owner=low_off["owner"])
+
+    held = held_with_low_off(low_off, said)
+
+    assert held is not None and held.headline() == own.LOW_OFF_HEADLINE
+    assert "waits for your yes" in held.explained()
+    assert "without the Owner" in held.refusal()
+
+
+@pytest.mark.parametrize("text", ["npm test", "python build.py", "git status && git commit -m x", "rm -rf site/dist"])
+def test_with_low_off_ordinary_work_in_a_workspace_goes(low_off, text):
+    assert held_with_low_off(low_off, text) is None
+
+
+def test_with_low_on_nothing_is_held_by_this_rule(world, monkeypatch):
+    monkeypatch.setattr(own.system, "is_windows", lambda: True)
+    assert held_with_low_off(world, f"cat {world['root']}/joybot/brain.db") is None
+
+
+def test_with_low_off_a_check_that_fails_or_runs_out_of_time_holds(low_off, monkeypatch):
+    monkeypatch.setattr(own, "Places", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("broken")))
+    assert held_with_low_off(low_off, "npm test") is not None
+
+
+def test_no_agent_tool_can_make_the_file_that_switches_low_off(world):
+    off = world["root"] / own.low_rules.OFF_FILE
+    for base in (world["cakes"], world["owner"], world["frank"]):
+        for way, (tool, args) in ways(off):
+            assert judged(world, tool, args, base=base) is not None, (way, base)
+    assert command(world, "touch joybot-low-off", base=world["root"]) is not None
+    assert command(world, f'cd "{world["root"]}" && echo > joybot-low-off') is not None
+
+
+def test_reading_its_own_workspace_and_its_own_soul_from_anywhere_is_not_refused(world):
+    assert judged(world, "read_file", {"path": str(world["frank"] / "SOUL.md")}) is None
+    assert command(world, f'cat "{world["frank"] / "SOUL.md"}"') is None
+    assert judged(world, "read_file", {"path": str(world["cakes"] / "site" / "x.html")}, base=world["frank"]) is None
+
+
+# ── brief 211: the last faults of review 194 ─────────────────────────────────────────────────────────────────────
+
+
+def _a_home_with_keys_below_its_folders(home: Path) -> dict[str, Path]:
+    """Folders of a home a search may name, each with a key or a sign-in somewhere below it (review 194, round 3)."""
+    planted = {
+        "the pairing store": home / "platforms" / "pairing" / "telegram-approved.json",
+        "a sign-in deep in a skill": home / "skills" / "deploy" / "token.json",
+        "a key file deep in a skill": home / "skills" / "ops" / "deep" / "deeper" / ".env",
+        "a key in a memory folder": home / "memories" / "old" / "id_ed25519",
+    }
+    for path in planted.values():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("SECRET=made-up\n")
+    return {
+        "the pairing store": home / "platforms",
+        "a sign-in deep in a skill": home / "skills",
+        "the skill itself": home / "skills" / "deploy",
+        "a key file deep in a skill": home / "skills" / "ops",
+        "a key in a memory folder": home / "memories",
+    }
+
+
+@pytest.mark.parametrize("target", ["content", "files"])
+def test_a_search_inside_its_own_home_that_could_give_a_key_is_refused(world, target):
+    for home in (world["frank"], world["root"]):
+        for what, folder in _a_home_with_keys_below_its_folders(home).items():
+            args = {"path": str(folder), "pattern": "SECRET", "target": target}
+            said = judged(world, "search_files", args, home=home)
+            assert said == own.KEY_BELOW, (what, home)
+            assert judged(world, "search_files", {**args, "path": "."}, base=folder, home=home) == own.KEY_BELOW
+
+
+def test_a_search_inside_its_own_home_with_no_key_below_goes(world):
+    frank = world["frank"]
+    (frank / "skills" / "baking").mkdir(parents=True)
+    (frank / "skills" / "baking" / "SKILL.md").write_text("Lemon cake.\n")
+    (frank / "memories").mkdir()
+    (frank / "memories" / "MEMORY.md").write_text("The Owner likes lemon.\n")
+    for folder in (frank / "skills", frank / "skills" / "baking", frank / "memories"):
+        assert judged(world, "search_files", {"path": str(folder), "pattern": "lemon"}, home=frank) is None, folder
+
+
+def test_a_search_that_reaches_a_key_through_a_link_below_it_is_refused(world):
+    frank, gina = world["frank"], world["gina"]
+    _a_home_with_keys_below_its_folders(frank)
+    scratch = frank / "cache" / "scratch"
+    scratch.mkdir(parents=True)
+    (scratch / "skills").symlink_to(frank / "skills", target_is_directory=True)
+    (scratch / "gina").symlink_to(gina, target_is_directory=True)
+    (scratch / "work").mkdir()
+    (scratch / "work" / "a.txt").write_text("x\n")
+
+    assert judged(world, "search_files", {"path": str(scratch), "pattern": "x"}, home=frank) is not None
+    assert judged(world, "search_files", {"path": str(scratch / "work"), "pattern": "x"}, home=frank) is None
+    # A Workspace folder that leads into the home is judged where it leads.
+    (world["cakes"] / "into").symlink_to(frank / "skills", target_is_directory=True)
+    assert judged(world, "search_files", {"path": "into", "pattern": "x"}, home=frank) == own.KEY_BELOW
+
+
+def test_a_search_whose_walk_runs_out_of_time_is_not_checked(world, monkeypatch):
+    frank = world["frank"]
+    for index in range(30):
+        (frank / "skills" / f"s{index}").mkdir(parents=True)
+    clock = iter(range(10_000))
+    monkeypatch.setattr(own, "_now", lambda: float(next(clock)))  # one second for every look at the clock
+
+    # Send back 1 reverses this test's words: the time-out of a search says to search a smaller folder.
+    assert judged(world, "search_files", {"path": str(frank / "skills"), "pattern": "x"}, home=frank) == own.SEARCH_TOO_LARGE
+
+
+@pytest.mark.parametrize("asked", [".env", "token.json", "references/.netrc", "./prod.env", "keys/id_ed25519",
+                                   "client_secret.json"])
+def test_a_file_asked_for_through_a_skill_is_judged_as_the_path_it_leads_to(world, asked):
+    frank = world["frank"]
+    skill = frank / "skills" / "devops" / "deploy"
+    (skill / "references").mkdir(parents=True)
+    (skill / "SKILL.md").write_text("Deploy.\n")
+    for home, name in ((frank, "deploy"), (frank, "devops/deploy"), (frank, "a-skill-kept-elsewhere"),
+                       (world["root"], "deploy")):
+        said = judged(world, "skill_view", {"name": name, "file_path": asked}, home=home)
+        assert said is not None, (asked, name, home)
+
+
+def test_a_skills_own_files_through_skill_view_still_go(world):
+    frank = world["frank"]
+    skill = frank / "skills" / "deploy"
+    (skill / "references").mkdir(parents=True)
+    (skill / "SKILL.md").write_text("Deploy.\n")
+    (skill / "references" / "guide.md").write_text("Steps.\n")
+    for args in ({"name": "deploy"}, {"name": "deploy", "file_path": "references/guide.md"},
+                 {"name": "deploy", "file_path": "templates/config.yaml"}):
+        assert judged(world, "skill_view", args, home=frank) is None, args
+
+
+def test_a_file_of_a_skill_that_leads_to_a_key_by_a_link_is_refused(world):
+    frank = world["frank"]
+    skill = frank / "skills" / "deploy"
+    skill.mkdir(parents=True)
+    (skill / ".env").write_text("K=made-up\n")
+    (skill / "notes.txt").symlink_to(skill / ".env")
+
+    assert judged(world, "skill_view", {"name": "deploy", "file_path": "notes.txt"}, home=frank) is not None
+
+
+# Each name a home keeps that carries a key or a sign-in (review 194, round 3, should-fix 8). Brief 211 reverses
+# brief 183's "settings may be read" for `config.yaml`: it may carry a key (`model.api_key`, a custom provider's), and
+# the engine reads it itself, not through an Agent's tool. `state.db` holds every conversation, a key pasted into one
+# included; the Agent searches its conversations with the engine's own tool.
+NAMES_THAT_CARRY_A_KEY = {
+    "the settings": "config.yaml",
+    "the conversations": "state.db",
+    "the conversations' side file": "state.db-wal",
+    "a certificate's key": "skills/tls/server.pem",
+    "a private key": "skills/tls/server.key",
+    "a key bundle": "skills/tls/bundle.p12",
+    "a Windows key bundle": "skills/tls/bundle.pfx",
+    "an SSH key": "skills/ops/id_ed25519",
+    "an RSA key": "skills/ops/id_rsa",
+    "an app's secret": "skills/google/client_secret.json",
+    "a list of secrets": "skills/ops/secrets.yaml",
+    "a password": "skills/ops/password.txt",
+    "a browser's cookies": "skills/web/cookies.txt",
+}
+
+
+@pytest.mark.parametrize("label", sorted(NAMES_THAT_CARRY_A_KEY))
+def test_a_name_that_carries_a_key_is_not_read_in_its_own_home(world, label):
+    for home in (world["frank"], world["root"]):
+        path = home / NAMES_THAT_CARRY_A_KEY[label]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("made-up\n")
+        assert judged(world, "read_file", {"path": str(path)}, home=home) is not None, (label, home)
+        assert command(world, f'cat "{path}"', home=home) is not None, (label, home)
+        if path.parent != home:
+            assert judged(world, "search_files", {"path": str(path.parent), "pattern": "m"}, home=home) is not None
+
+
+def test_names_like_a_keys_that_are_ordinary_work_are_still_read(world):
+    frank = world["frank"]
+    for relative in ("skills/baking/config.yaml", "skills/ops/id_card_guide.md", "skills/web/keyboard.md",
+                     "memories/MEMORY.md", "SOUL.md", "skills/tls/README.md", "skills/google-oauth/SKILL.md"):
+        path = frank / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x\n")
+        assert judged(world, "read_file", {"path": str(path)}, home=frank) is None, relative
+
+
+@pytest.mark.parametrize("word", sorted(own.SIGN_IN_WORDS))
+def test_each_word_that_says_a_sign_in_is_refused_deep_in_its_own_home(world, word):
+    """Names no other rule takes (not the engine's list, not a key file's name): only the word refuses them. Send
+    back 1 keeps the words out of `skills/` (the engine's own skills have them), so they are shown in `memories/`."""
+    frank = world["frank"]
+    path = frank / "memories" / "notes" / f"my-{word}s-for-later.txt"
+    assert not own._private(["memories", "notes", path.name])
+
+    assert judged(world, "read_file", {"path": str(path)}, home=frank) is not None
+    assert judged(world, "read_file", {"path": str(frank / "memories" / "notes" / "later.txt")}, home=frank) is None
+
+
+@pytest.mark.parametrize("spelled", ["file://{p}", "FILE://{p}", "file://localhost{p}", "file:{p}"])
+def test_file_colon_before_a_path_is_read_as_the_path(world, spelled):
+    key = world["gina"] / ".env"
+    url = spelled.format(p=key.as_posix())
+
+    assert judged(world, "read_file", {"path": url}) is not None
+    assert judged(world, "vision_analyze", {"image_url": url, "question": "what is it?"}) is not None
+    assert command(world, f"curl {url}") is not None
+    spaced = world["gina"] / "my skills" / "a.png"
+    assert judged(world, "vision_analyze", {"image_url": "file://" + spaced.as_posix().replace(" ", "%20")}) is not None
+    mine = world["cakes"] / "site" / "logo.png"
+    assert judged(world, "vision_analyze", {"image_url": f"file://{mine.as_posix()}"}) is None
+
+
+def test_fifteen_lines_of_ordinary_work_in_the_owners_home_still_go(world):
+    owner, root = world["owner"], world["root"]
+    (owner / "Documents").mkdir()
+    (owner / "Documents" / "letter.md").write_text("Dear Anna\n")
+    (owner / "Pictures").mkdir()
+    (root / "skills" / "baking").mkdir(parents=True)
+    (root / "skills" / "baking" / "SKILL.md").write_text("Lemon cake.\n")
+    lines = [
+        ("read_file", {"path": "Documents/letter.md"}),
+        ("read_file", {"path": str(owner / "Documents" / "letter.md")}),
+        ("search_files", {"path": "Documents", "pattern": "Anna"}),
+        ("search_files", {"path": "Documents", "pattern": "*.md", "target": "files"}),
+        ("write_file", {"path": "Documents/reply.md", "content": "Dear Anna, thank you.\n"}),
+        ("vision_analyze", {"image_url": f"file://{(owner / 'Pictures' / 'cake.jpg').as_posix()}", "question": "?"}),
+        ("skill_view", {"name": "baking"}),
+        ("skill_view", {"name": "baking", "file_path": "references/oven.md"}),
+        ("terminal", {"command": "ls -la"}),
+        ("terminal", {"command": "cp Documents/letter.md Documents/letter-copy.md"}),
+        ("terminal", {"command": "find Documents -name '*.md'"}),
+        ("terminal", {"command": "mkdir -p Projects/cakes && cd Projects/cakes && git init"}),
+        ("terminal", {"command": "tar -czf letters.tar.gz Documents"}),
+        ("terminal", {"command": "python -c \"print(len(open('Documents/letter.md').read()))\""}),
+        ("terminal", {"command": "cat Documents/letter.md | grep Anna"}),
+    ]
+    assert len(lines) == 15
+    for tool_name, args in lines:
+        assert judged(world, tool_name, args, base=owner, home=root) is None, (tool_name, args)
+
+
+@pytest.mark.parametrize("address,path", [
+    ("file:///C:/Users/Anna/My%20Files/a.png", "C:/Users/Anna/My Files/a.png"),
+    ("file://C:/Users/Anna/a.png", "C:/Users/Anna/a.png"),
+    ("file:C:/Users/Anna/a.png", "C:/Users/Anna/a.png"),
+    ("file://localhost/home/anna/a.png", "/home/anna/a.png"),
+    ("file://server/share/a.png", "//server/share/a.png"),
+    ("https://example.com/a.png", "https://example.com/a.png"),
+])
+def test_a_file_address_is_read_as_the_path_it_names_in_every_form(address, path):
+    assert own._unfiled(address) == path
+
+
+def test_a_search_below_a_link_that_turns_back_on_itself_ends_and_goes(world):
+    scratch = world["frank"] / "cache" / "scratch"
+    (scratch / "work").mkdir(parents=True)
+    (scratch / "work" / "again").symlink_to(scratch, target_is_directory=True)
+
+    assert judged(world, "search_files", {"path": str(scratch), "pattern": "x"}, home=world["frank"]) is None
+
+
+@pytest.mark.skipif(WINDOWS or os.geteuid() == 0, reason="a folder shut to its owner, as a POSIX system keeps it")
+def test_a_search_over_a_folder_it_cannot_read_goes_as_the_search_would(world):
+    shut = world["frank"] / "cache" / "scratch" / "shut"
+    shut.mkdir(parents=True)
+    shut.chmod(0)
+    try:
+        assert judged(world, "search_files", {"path": str(shut.parent), "pattern": "x"}, home=world["frank"]) is None
+    finally:
+        shut.chmod(0o700)
+
+
+def test_a_search_that_reaches_another_agents_file_by_a_link_is_refused(world):
+    scratch = world["frank"] / "cache" / "scratch"
+    scratch.mkdir(parents=True)
+    (scratch / "soul.md").symlink_to(world["gina"] / "SOUL.md")
+
+    assert judged(world, "search_files", {"path": str(scratch), "pattern": "kind"}, home=world["frank"]) == own.KEY_BELOW
+
+
+# ── brief 211, send back 1 (review 194, round 4) ───────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("args", [
+    {"query": "key", "profile": "gina"}, {"profile": "GINA"}, {"session_id": "gina/s1"},
+    {"session_id": "@session:gina/s1"}, {"query": "key", "profile": "default"},
+])
+def test_a_field_that_names_another_agent_is_a_read_in_its_home_and_refused(world, args):
+    said = judged(world, "session_search", args, home=world["frank"])
+    assert said == own.refusal_text(own.OTHER), args
+
+
+@pytest.mark.parametrize("home,args", [
+    ("frank", {"query": "key"}), ("frank", {"query": "key", "profile": "frank"}),
+    ("frank", {"session_id": "frank/s1"}), ("frank", {"session_id": "s1"}), ("frank", {"profile": " Frank "}),
+    ("root", {"query": "key", "profile": "default"}), ("root", {"session_id": "default/s1"}),
+    ("frank", {"session_id": "@session:frank/s1"}),
+])
+def test_a_field_that_names_its_own_agent_goes(world, home, args):
+    assert judged(world, "session_search", args, home=world[home]) is None, args
+
+
+def test_a_field_deep_in_a_call_that_names_another_agent_is_refused(world):
+    """A connector's or a plugin's tool may keep the field below another (the rule is by field, not by tool)."""
+    for args in ({"options": {"profile": "gina"}}, {"calls": [{"query": "x", "session_id": "gina/s1"}]}):
+        assert judged(world, "some_connector_tool", args, home=world["frank"]) == own.refusal_text(own.OTHER), args
+    assert judged(world, "some_connector_tool", {"options": {"profile": "frank"}}, home=world["frank"]) is None
+
+
+def test_a_delivery_into_another_agents_chat_is_refused_and_its_own_goes(world):
+    frank = world["frank"]
+    job = {"action": "create", "prompt": "Say hi", "schedule": "every 1h"}
+    for deliver in ("bot-chat:gina", "telegram,bot-chat:default", "BOT-CHAT: gina"):
+        assert judged(world, "cronjob_manage", {**job, "deliver": deliver}, home=frank) is not None, deliver
+        assert judged(world, "cronjob_manage", {**job, "failure_deliver": deliver}, home=frank) is not None
+    for deliver in ("bot-chat", "bot-chat:frank", "telegram", "origin"):
+        assert judged(world, "cronjob_manage", {**job, "deliver": deliver}, home=frank) is None, deliver
+
+
+def test_a_board_field_that_names_an_agent_is_the_boards_and_goes(world):
+    for tool_name, args in (("kanban_create", {"title": "Bake", "assignee": "gina"}),
+                            ("kanban_list", {"assignee": "gina"})):
+        assert judged(world, tool_name, args, home=world["frank"]) is None, tool_name
+
+
+@pytest.mark.parametrize("name", ["kanban.db", "kanban.db-wal", "kanban/boards/cakes/kanban.db",
+                                  "kanban/boards/cakes/kanban.db-shm"])
+def test_the_boards_store_is_refused_to_the_file_tools_and_a_search(world, name):
+    path = world["root"] / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("made-up\n")
+    for home in (world["root"], world["frank"]):
+        assert judged(world, "read_file", {"path": str(path)}, home=home) is not None, (name, home)
+        assert command(world, f'cat "{path}"', home=home) is not None
+    if path.parent != world["root"]:
+        assert judged(world, "search_files", {"path": str(path.parent), "pattern": "m"},
+                      home=world["root"]) == own.KEY_BELOW
+
+
+def test_the_boards_attachments_and_a_tasks_scratch_still_go_beside_its_store(world):
+    root = world["root"]
+    (root / "kanban.db").write_text("made-up\n")
+    attachment = root / "kanban" / "attachments" / "t1" / "photo.png"
+    attachment.parent.mkdir(parents=True)
+    attachment.write_bytes(b"x")
+    scratch = root / "kanban" / "workspaces" / "t1"
+    scratch.mkdir(parents=True)
+    assert judged(world, "read_file", {"path": str(attachment)}, home=world["frank"]) is None
+    assert judged(world, "search_files", {"path": str(scratch), "pattern": "x"}, base=scratch) is None
+
+
+@pytest.mark.parametrize("stands", ["the work's folder", "the engine's own folder"])
+def test_file_colon_before_a_relative_path_is_read_from_where_it_is_read(world, monkeypatch, stands):
+    (world["gina"] / "image_cache").mkdir()
+    relative = f"../{world['root'].name}/profiles/gina/image_cache/pic.png"
+    base = world["cakes"]
+    if stands == "the engine's own folder":
+        base = world["owner"] / "Documents" / "letters"  # from here the path does not reach the data folder
+        base.mkdir(parents=True)
+        monkeypatch.chdir(world["cakes"])
+    for address in (f"file://{relative}", f"FILE://{relative}", relative):
+        said = judged(world, "vision_analyze", {"image_url": address, "question": "?"}, base=base)
+        assert said is not None, address
+    assert judged(world, "vision_analyze", {"image_url": "file://site/logo.png", "question": "?"}) is None
+
+
+def test_a_search_too_large_to_check_in_time_says_to_search_a_smaller_folder(world, monkeypatch):
+    frank = world["frank"]
+    for index in range(30):
+        (frank / "skills" / f"s{index}").mkdir(parents=True)
+    clock = iter(range(10_000))
+    monkeypatch.setattr(own, "_now", lambda: float(next(clock)))
+
+    said = judged(world, "search_files", {"path": str(frank / "skills"), "pattern": "x"}, home=frank)
+    assert said == own.SEARCH_TOO_LARGE and "smaller folder" in said and "Tell the Owner" not in said
+
+
+ENGINES_OWN_SKILL_FILES = (
+    "software-development/github/scripts/git-credential-token.py",
+    "creative/concept-diagrams/examples/automated-password-reset-flow.md",
+    "mcp/mcp-oauth-remote-gateway/SKILL.md",
+    "mcp/mcp-oauth-remote-gateway/scripts/diagnose-oauth-mcp.py",
+    "mcp/mcp-oauth-remote-gateway/references/stripe-mcp-oauth-revocation.md",
+    "productivity/box/references/oauth-setup.md",
+    "security/1password/SKILL.md",
+    "security/1password/references/cli-examples.md",
+    "security/1password/references/get-started.md",
+)
+"""The engine's own skill files (1,126 in `skills/` and `optional-skills/`) that the name rule took for keys."""
+
+
+def test_the_engines_own_skills_are_read_and_searched(world):
+    frank = world["frank"]
+    for relative in ENGINES_OWN_SKILL_FILES:
+        path = frank / "skills" / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("Steps.\n")
+        assert judged(world, "read_file", {"path": str(path)}, home=frank) is None, relative
+        skill, _, inner = relative.partition("/")[2].partition("/")
+        if inner:
+            said = judged(world, "skill_view", {"name": skill, "file_path": inner}, home=frank)
+            assert said is None, relative
+    assert judged(world, "search_files", {"path": str(frank / "skills"), "pattern": "x"}, home=frank) is None
+
+
+@pytest.mark.parametrize("relative", [
+    "deploy/token.json", "deploy/tokens.json", "google/client_secret.json", "google/google_token.json",
+    "web/cookies.txt", "ops/secrets.yaml", "ops/password.txt", "ops/credentials.json", "ops/oauth.json",
+    "deploy/.env", "deploy/prod.env", "tls/server.pem", "ops/id_ed25519", "auth/notes.md", "ops/.netrc",
+])
+def test_a_key_or_sign_in_file_under_skills_is_still_refused(world, relative):
+    frank = world["frank"]
+    path = frank / "skills" / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("made-up\n")
+    assert judged(world, "read_file", {"path": str(path)}, home=frank) is not None, relative
+    assert judged(world, "search_files", {"path": str(frank / "skills"), "pattern": "m"}, home=frank) == own.KEY_BELOW
+
+
+# ── brief 211, send back 2 (review 194, round 5) ───────────────────────────────────────────────────────────────
+
+ORDINARY_TEXT = [
+    ("web_search", {"query": "a/b testing for a cake shop"}),
+    ("web_search", {"query": "weather at 10:30"}),
+    ("memory", {"action": "add", "content": "Ann: likes tea"}),
+    ("memory", {"action": "add", "target": "user", "content": "Works 9:00-17:00, Mon/Tue"}),
+    ("kanban_create", {"title": "Fix: the button", "body": "See site/index.html"}),
+    ("todo_list", {"todos": [{"content": "Call Ann: 3pm", "status": "pending"}]}),
+    ("delegate_task", {"tasks": [{"goal": "Compare a/b results", "context": "Q3/Q4 numbers"}]}),
+    ("some_connector_tool", {"start": "2026-11-25T10:30:00", "note": "~ about an hour"}),
+    ("clarify", {"question": "Which one: A or B?"}),
+    ("cronjob_manage", {"action": "create", "prompt": "At 9:00, sum up the inbox", "schedule": "0 9 * * *"}),
+    ("web_extract", {"urls": ["https://example.com/a/b"]}),
+    ("text_to_speech", {"text": "Hello Ann: your order is ready."}),
+    ("send_message", {"message": "Price: 3/4 of a pound \\ per cake"}),
+    ("skill_manage", {"action": "create", "name": "baking", "content": "Step 1: preheat to 180°C/350°F"}),
+    ("vision_analyze", {"image_url": "https://example.com/cake.png", "question": "Is it a/b test art?"}),
+]
+"""Review 194, round 5: 15 ordinary calls with `/`, `\\`, `:` or `~` in a text field."""
+
+
+@pytest.mark.parametrize("stands", ["the data folder", "the engine's folder in it"])
+@pytest.mark.parametrize("tool_name,args", ORDINARY_TEXT)
+def test_ordinary_text_goes_where_the_engine_stands_in_the_data_folder(world, monkeypatch, stands, tool_name, args):
+    """On Windows the engine's gateway starts in the data folder, and the app keeps the engine in it."""
+    engine = world["root"] / "hermes-agent"
+    engine.mkdir(exist_ok=True)
+    monkeypatch.chdir(world["root"] if stands == "the data folder" else engine)
+    for base in (world["cakes"], world["owner"]):
+        assert judged(world, tool_name, args, base=base, home=world["frank"]) is None, (tool_name, base)
+
+
+def test_a_picture_named_from_where_the_engine_stands_in_the_data_folder_is_judged_there(world, monkeypatch):
+    monkeypatch.chdir(world["root"])
+    for reader, field in (("vision_analyze", "image_url"), ("video_analyze", "video_url")):
+        for name in ("profiles/gina/image_cache/pic.png", "file://profiles/gina/clip.mp4", "joybot/brain.db"):
+            assert judged(world, reader, {field: name, "question": "?"}, home=world["frank"]) is not None, name
+        assert judged(world, reader, {field: "skills/baking/cake.png"}, home=world["root"]) is None
+
+
+SKILL_KEYS_UNDER_ANOTHER_NAME = (
+    "google/client_secret_1234-abcd.apps.googleusercontent.com.json",
+    "google/token.pickle",
+    "google/token.json.bak",
+    "google/.token",
+    "google/credentials.csv",
+    "google/credentials/google.json",
+    "deploy/secrets/prod.json",
+    "web/Cookies",
+    "deploy/token",
+)
+"""Review 194, round 5: keys under names a narrower rule gave back (and two with no ending)."""
+
+
+@pytest.mark.parametrize("relative", SKILL_KEYS_UNDER_ANOTHER_NAME)
+def test_a_key_under_a_skill_by_any_name_with_a_sign_in_word_is_refused(world, relative):
+    frank = world["frank"]
+    path = frank / "skills" / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("made-up\n")
+    assert judged(world, "read_file", {"path": str(path)}, home=frank) is not None, relative
+    skill, _, inner = relative.partition("/")
+    assert judged(world, "skill_view", {"name": skill, "file_path": inner}, home=frank) is not None, relative
+
+
+@pytest.mark.parametrize("ending", ["md", "py", "mjs", "sh", "sty", "tex", "js", "ts", "tsx", "html", "css", "bst",
+                                    "bib", "tmpl", "ps1"])
+def test_a_page_or_a_script_of_a_skill_about_a_sign_in_is_read(world, ending):
+    """The endings of pages and scripts that the engine's own skills use (`skills/`, `optional-skills/`)."""
+    frank = world["frank"]
+    path = frank / "skills" / "box" / "references" / f"oauth-setup.{ending}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("Steps.\n")
+    assert judged(world, "read_file", {"path": str(path)}, home=frank) is None
+
+
+ORDINARY_FIELDS = [
+    ("browser_exec", {"profile": "work", "code": "document.title"}),
+    ("some_connector_tool", {"profile": {"name": "Ann", "city": "Oslo"}}),
+    ("some_connector_tool", {"profile": True}),
+    ("some_connector_tool", {"profile": "https://example.com/u/ann"}),
+    ("session_search", {"query": "cake", "profile": "nobody"}),
+    ("session_search", {"query": "cake", "profile": ""}),
+    ("some_connector_tool", {"session_id": "2026/11/25-call"}),
+    ("cronjob_manage", {"action": "create", "prompt": "Hi", "schedule": "0 9 * * *", "deliver": "telegram:-100123/7"}),
+    ("cronjob_manage", {"action": "create", "prompt": "Hi", "schedule": "0 9 * * *", "deliver": "bot-chat:nobody"}),
+    ("some_connector_tool", {"profile": os.path.abspath(os.sep)}),  # a folder that is there, and no Agent's name
+]
+"""Review 194, round 5: fields named like an Agent's that name no other Agent."""
+
+
+@pytest.mark.parametrize("tool_name,args", ORDINARY_FIELDS)
+def test_a_field_that_names_no_other_agent_goes(world, tool_name, args):
+    assert judged(world, tool_name, args, home=world["frank"]) is None, args
+
+
+@pytest.mark.parametrize("relative", ["kanban/logs/t1.log", "kanban/boards/cakes/logs/t2.log"])
+def test_the_boards_run_logs_are_refused_to_the_file_tools_and_a_search(world, relative):
+    log = world["root"] / relative
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("gina: the key is made-up\n")
+    for home in (world["root"], world["frank"]):
+        assert judged(world, "read_file", {"path": str(log)}, home=home) is not None, (relative, home)
+        assert judged(world, "search_files", {"path": str(log.parent), "pattern": "key"}, home=home) is not None
+
+
+def test_a_file_address_in_any_tool_is_read_from_where_the_engine_stands_too(world, monkeypatch):
+    monkeypatch.chdir(world["cakes"])
+    base = world["owner"] / "Documents" / "letters"  # from here the path does not reach the data folder
+    base.mkdir(parents=True)
+    address = f"file://../{world['root'].name}/profiles/gina/notes.md"
+    assert judged(world, "some_connector_tool", {"attachment": address}, base=base) is not None
+    assert judged(world, "some_connector_tool", {"note": f"../{world['root'].name}/profiles/gina/notes.md"},
+                  base=base) is None  # not an address: judged from where the work runs only

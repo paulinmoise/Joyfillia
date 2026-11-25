@@ -325,7 +325,8 @@ def test_an_app_whose_rules_cannot_be_read_is_refused(mail, monkeypatch):
         yield None
 
     monkeypatch.setattr(guard, "_books", closed)
-    assert call("search_mail", {}) == {"action": "block", "message": apps.RULES_UNREAD}
+    # Brief 183: books that will not open refuse every call before the app's rule is asked, in the guard's words.
+    assert call("search_mail", {}) == {"action": "block", "message": guard.STORE_BUSY + guard.TOOL_TAIL}
 
 
 @pytest.mark.parametrize("tool, reads", [("search_mail", 0), ("send_message", 1)], ids=["saved-changing", "now-changing"])

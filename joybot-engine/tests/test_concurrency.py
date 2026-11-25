@@ -1,5 +1,6 @@
 """Several programs open the same brand-new store at once and all write to it."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -40,6 +41,7 @@ def test_four_programs_writing_at_once_lose_nothing(root, tmp_path):
         subprocess.Popen(
             [sys.executable, str(script), str(ADDON_DIR), str(folder), str(tag), str(EACH)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            env=dict(os.environ, LOCALAPPDATA=str(tmp_path / "local")),  # their witness, never the computer's
         )
         for tag in range(WRITERS)
     ]

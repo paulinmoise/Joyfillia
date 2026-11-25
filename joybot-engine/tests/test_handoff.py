@@ -276,7 +276,7 @@ def test_a_reached_budget_refuses_a_hand_off_before_anything_else(root, at_home)
     assert refused["action"] == "block" and "Budget" in refused["message"] and rows(root) == []
 
 
-def test_a_hand_off_that_cannot_be_counted_waits_for_the_owner(root, at_home, monkeypatch):
+def test_a_hand_off_that_cannot_be_counted_is_refused(root, at_home, monkeypatch):
     def locked(*_args, **_kwargs):
         raise OSError("the store is locked")
 
@@ -284,7 +284,8 @@ def test_a_hand_off_that_cannot_be_counted_waits_for_the_owner(root, at_home, mo
 
     asked = ask(FILE_ONLY, "c1")
 
-    assert asked["action"] == "approve" and "Hand-off to Claude Code" in asked["message"]
+    # Brief 183 (ruling of 24 November 2026): nothing is asked on books that cannot be read.
+    assert asked == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}
 
 
 def test_the_same_call_asked_about_twice_is_one_hand_off(root, at_home):

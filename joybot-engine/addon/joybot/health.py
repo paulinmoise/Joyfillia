@@ -56,6 +56,7 @@ import getpass
 import os
 import platform
 import re
+import sqlite3
 import stat
 import sys
 import unicodedata
@@ -410,8 +411,52 @@ def _fields(root: Path, memory: Memory) -> list[str]:
         f"Agents at work: {len(memory.agents)}",
         f"Agents hired: {hired}",
         f"Light mode: {light_line}",
+        f"JoyBot's records: {_records_line(root)}",
     ]
     return lines
+
+
+_RECORDS_HELD = "Every Agent waits. Restart Joyfillia; if this line stays, send this report."
+_RECORDS_NOT_THE_ONE = (
+    "Every Agent waits, and restarting does not change it. Joyfillia has no button yet to start JoyBot's records "
+    "afresh (Budgets, spending and settings would begin empty again); until it has one, send this report to the one "
+    "who supports you."
+)
+"""Send back 1 of review 194: the witness says the store is not the one made (`witness.py`)."""
+
+
+def _records_line(root: Path) -> str:
+    """Whether the store can be read, as the guard's hooks open it (brief 183): a store the guard cannot read holds
+    every Agent, so the report says so and what to do. Never makes a missing store."""
+    from . import in_time, witness
+    from .store import StoreMissing, StoreNotTheOne, _is_busy
+
+    try:
+        store = in_time.short_store(root / attach.ADDON_NAME)
+    except StoreNotTheOne as error:
+        return f"not the ones JoyBot kept: {error}. {_RECORDS_NOT_THE_ONE}"
+    except witness.Busy:
+        return "busy for a moment (another program is writing them)"
+    except StoreMissing:
+        return f"missing. {_RECORDS_HELD}"
+    except sqlite3.OperationalError as error:
+        return "busy for a moment (another program is writing them)" if _is_busy(error) else f"cannot be read. {_RECORDS_HELD}"
+    except Exception:
+        return f"cannot be read. {_RECORDS_HELD}"
+    try:
+        store.read("SELECT count(*) FROM spend")
+    except Exception:
+        return f"cannot be read. {_RECORDS_HELD}"
+    finally:
+        store.close()
+    try:
+        mended = witness.read(root / attach.ADDON_NAME)
+    except (OSError, ValueError):
+        mended = None
+    if mended is not None and mended.mended:
+        # Send back 2 of review 194: a witness a power cut damaged is mended from a whole store, and said here.
+        return f"read; the record that vouches for them was damaged and was mended from them ({mended.mended})"
+    return "read"
 
 
 def _engine_removal(text: str) -> str:

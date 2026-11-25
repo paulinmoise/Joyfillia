@@ -54,6 +54,16 @@ def no_limit_by_load(monkeypatch):
     monkeypatch.setattr(part("folder"), "READING_LIMIT", HELD)
 
 
+@pytest.fixture(autouse=True)
+def witnesses_of_its_own(tmp_path_factory, monkeypatch):
+    """Every test keeps the store's witnesses (send back 1 of review 194) in a folder of its own, never in the
+    computer's: a store a test makes is witnessed there, and nowhere else. The product reads only `LOCALAPPDATA`
+    (send back 2): a test replaces `witness.folder` itself, and a program a test starts gets a `LOCALAPPDATA` of its
+    own."""
+    own = tmp_path_factory.mktemp("witness")
+    monkeypatch.setattr(part("witness"), "folder", lambda: own)
+
+
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
     """An empty data folder."""
@@ -77,3 +87,13 @@ def a_16_gb_computer(monkeypatch):
     monkeypatch.setattr(light, "memory_gb", lambda: 16.0)
     monkeypatch.setattr(light, "_SWITCH", [])
     monkeypatch.setattr(light, "_HELD", {})
+
+
+@pytest.fixture(autouse=True)
+def the_guard_remembers_nothing_unread(monkeypatch):
+    """The guard's per-program memory of books it could not read, and of model calls kept until they can be
+    written (brief 183), starts empty in every test."""
+    guard = part("guard")
+    monkeypatch.setattr(guard, "_PENDING", {})
+    monkeypatch.setattr(guard, "_PENDING_NOTED", set())
+    monkeypatch.setattr(guard, "_UNREAD", {"busy_since": None, "told": False})

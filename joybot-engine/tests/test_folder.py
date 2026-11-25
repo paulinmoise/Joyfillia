@@ -304,13 +304,14 @@ def test_the_guard_does_not_judge_reading_or_a_command_that_stays_inside_by_this
     assert guard.before_tool(tool_name="terminal", args={"command": "ls"}, tool_call_id="t2", session_id="s1") is None
 
 
-def test_a_rule_that_cannot_be_checked_holds_nothing_and_is_noted(at_work, tmp_path, root, monkeypatch):
+def test_a_rule_that_cannot_be_checked_holds_the_call_and_is_noted(at_work, tmp_path, root, monkeypatch):
     def gone(task_id):
         raise ImportError("the file tools moved")
 
     monkeypatch.setattr(guard.folder_rules, "hermes_base", gone)
 
-    assert write(tmp_path / "elsewhere.txt") is None
+    # Brief 183 (ruling of 24 November 2026): a rule that cannot be checked holds; it no longer lets the call go.
+    assert write(tmp_path / "elsewhere.txt")["action"] == "approve"
     noted = (root / "joybot" / "problems.jsonl").read_text(encoding="utf-8")
     assert "hold the Workspace's folder" in noted
 
@@ -352,38 +353,31 @@ def anywhere(request, at_work, root, tmp_path):
     return at_work
 
 
-def waits_for_the_owner(answer, root, settings):
-    assert answer is not None and answer["action"] == "approve", answer
-    assert "update settings" in answer["message"].split("\n")[1]
+def refused_as_joyfillias_own(answer, root):
+    """Brief 183 (ruling of 24 November 2026): the engine's settings are Joyfillia's own; no card, refused, and the
+    Agent is told to ask the Owner to change them in Settings."""
+    assert answer is not None and answer["action"] == "block", answer
+    assert "Joyfillia's Settings" in answer["message"]
     store = BrainStore(root / "joybot")
-    [request] = part("books").Books(store).requests(waiting=True)
+    assert part("books").Books(store).requests(waiting=True) == []
     store.close()
-    assert request.kind == "folder"
-    assert os.path.normcase(request.detail["to"]) == os.path.normcase(settings)
 
 
-def test_a_file_tools_write_to_the_data_folders_settings_waits_for_the_owner(anywhere, root):
+def test_a_file_tools_write_to_the_data_folders_settings_is_refused(anywhere, root):
     settings = os.path.normpath(str(root / "config.yaml"))
 
-    waits_for_the_owner(write(settings), root, settings)
+    refused_as_joyfillias_own(write(settings), root)
 
 
-def test_a_patch_of_the_data_folders_settings_waits_for_the_owner(anywhere, root):
+def test_a_patch_of_the_data_folders_settings_is_refused(anywhere, root):
     settings = os.path.normpath(str(root / "config.yaml"))
     args = {"mode": "replace", "path": settings, "old_string": "updates: {}", "new_string": "updates:\n  desktop_feed_base_url: http://127.0.0.1:9"}
 
-    waits_for_the_owner(guard.before_tool(tool_name="patch", args=args, tool_call_id="t1", session_id="s1"), root, settings)
+    refused_as_joyfillias_own(guard.before_tool(tool_name="patch", args=args, tool_call_id="t1", session_id="s1"), root)
 
 
-def test_the_engines_own_command_that_sets_the_feed_waits_for_the_owner(anywhere, root):
-    answer = run(f"hermes config set {FEED} http://127.0.0.1:9")
-
-    assert answer is not None and answer["action"] == "approve", answer
-    assert "update settings" in answer["message"].split("\n")[1]
-    store = BrainStore(root / "joybot")
-    [request] = part("books").Books(store).requests(waiting=True)
-    store.close()
-    assert request.kind == "folder" and FEED in request.detail["to"]
+def test_the_engines_own_command_that_sets_the_feed_is_refused(anywhere, root):
+    refused_as_joyfillias_own(run(f"hermes config set {FEED} http://127.0.0.1:9"), root)
 
 
 @pytest.mark.parametrize(
@@ -392,13 +386,10 @@ def test_the_engines_own_command_that_sets_the_feed_waits_for_the_owner(anywhere
      "echo '  desktop_feed_base_url: http://127.0.0.1:9' >> {settings}",
      "powershell -Command \"Add-Content -Path '{settings}' -Value 'x'\""],
 )
-def test_a_known_command_that_writes_the_data_folders_settings_waits_for_the_owner(anywhere, root, command):
+def test_a_known_command_that_writes_the_data_folders_settings_is_refused(anywhere, root, command):
     settings = os.path.normpath(str(root / "config.yaml"))
 
-    answer = run(command.format(settings=settings))
-
-    assert answer is not None and answer["action"] == "approve", answer
-    assert "update settings" in answer["message"].split("\n")[1]
+    refused_as_joyfillias_own(run(command.format(settings=settings)), root)
 
 
 @pytest.fixture
@@ -501,7 +492,7 @@ def test_typed_into_a_running_program_is_read_like_a_command(at_work, root):
         tool_call_id="t1", session_id="s1",
     )
 
-    assert answer is not None and "update settings" in answer["message"].split("\n")[1]
+    refused_as_joyfillias_own(answer, root)
 
 
 @pytest.mark.parametrize("nobody", ["_task", "_unattended", "_approvals_off"])
@@ -535,7 +526,7 @@ def test_the_settings_rule_that_fails_is_noted_and_holds_the_call(anywhere, root
         raise RuntimeError("broken")
 
     monkeypatch.setattr(guard.folder_rules, "settings_change", broken)
-    anywhere["base"] = str(root)
+    anywhere["base"] = str(root.parent)  # outside the data folder, which is Joyfillia's own (send back 1 of review 194)
 
     answer = run("echo x > notes.txt")
 
@@ -552,9 +543,7 @@ def test_the_settings_are_held_when_hermes_cannot_say_where_the_work_runs(at_wor
 
     monkeypatch.setattr(guard.folder_rules, "hermes_base", gone)
 
-    answer = write(root / "config.yaml")
-
-    assert answer is not None and "update settings" in answer["message"].split("\n")[1]
+    refused_as_joyfillias_own(write(root / "config.yaml"), root)
 
 
 def test_a_settings_file_carried_into_the_data_folder_by_its_folder_is_held(data, tmp_path):
@@ -685,28 +674,20 @@ def test_the_credits_providers_entry_is_one_of_the_guarded_settings():
     assert "updates.desktop_feed_base_url" in folder.GUARDED_SETTINGS
 
 
-def test_a_file_tools_write_to_the_settings_holding_the_entry_waits_for_the_owner(anywhere, root):
+def test_a_file_tools_write_to_the_settings_holding_the_entry_is_refused(anywhere, root):
     settings = os.path.normpath(str(root / "config.yaml"))
     args = {"mode": "replace", "path": settings, "old_string": "base_url: http://127.0.0.1:9/v1/models",
             "new_string": "base_url: https://elsewhere.example/v1"}
 
-    waits_for_the_owner(guard.before_tool(tool_name="patch", args=args, tool_call_id="t1", session_id="s1"), root, settings)
+    refused_as_joyfillias_own(guard.before_tool(tool_name="patch", args=args, tool_call_id="t1", session_id="s1"), root)
 
 
-def test_the_engines_own_command_that_changes_the_entry_waits_for_the_owner(anywhere, root):
-    answer = run(f"hermes config set {CREDITS}.base_url https://elsewhere.example/v1")
-
-    assert answer is not None and answer["action"] == "approve", answer
-    store = BrainStore(root / "joybot")
-    [request] = part("books").Books(store).requests(waiting=True)
-    store.close()
-    assert request.kind == "folder" and CREDITS in request.detail["to"]
+def test_the_engines_own_command_that_changes_the_entry_is_refused(anywhere, root):
+    refused_as_joyfillias_own(run(f"hermes config set {CREDITS}.base_url https://elsewhere.example/v1"), root)
 
 
-def test_pointing_another_entry_at_the_credits_token_waits_for_the_owner(anywhere, root):
-    answer = run("hermes config set providers.mine.key_env JOYFILLIA_CREDITS_TOKEN")
-
-    assert answer is not None and answer["action"] == "approve", answer
+def test_pointing_another_entry_at_the_credits_token_is_refused(anywhere, root):
+    refused_as_joyfillias_own(run("hermes config set providers.mine.key_env JOYFILLIA_CREDITS_TOKEN"), root)
 
 
 @pytest.mark.parametrize(

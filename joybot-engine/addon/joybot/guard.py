@@ -8,7 +8,11 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import sys
+import threading
+import time
+import dataclasses
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -21,6 +25,8 @@ from . import apps
 from .attach import ADDON_NAME, brain_root
 from .books import Books, credits_middleware
 from . import folder as folder_rules
+from . import in_time
+from . import own_places as own_rules
 from . import handoff as handoff_rules
 from . import history
 from . import light as light_rules
@@ -34,13 +40,14 @@ from . import plugin_door, plugin_shelf
 from . import session_copies
 from . import teams
 from . import versions as version_rules
+from . import witness
 from . import worker_wall
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
 from .mission_books import MissionBooks
 from .actions import card_text, summary
 from .online import URL_ENV
-from .outside import CARD_MARK, UNCHECKED, UNREADABLE, Send, classify, detail, handoff, handoff_send, rule_key
-from .store import BrainStore, note_problem, utc_now
+from .outside import UNCHECKED, Send, classify, detail, handoff, handoff_send, rule_key
+from .store import BrainStore, StoreNotTheOne, _is_busy, note_problem, utc_now
 
 _MARK = "_joybot_hooks_registered"
 _TOKENS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "reasoning_tokens")
@@ -48,7 +55,126 @@ _TOKENS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_to
 # What this program last saw of each Agent's Budget: {agent: (day, Reached)}. It is what keeps a
 # reached Budget reached when the books stop opening.
 _REACHED: dict[str, tuple[str, Reached]] = {}
-_OPEN_FAILURE_NOTED = False
+_OPEN_FAILURE_NOTED = False  # kept for the tests' fresh program; `_UNREAD["told"]` says it now
+
+# ── when the guard cannot read what it needs (brief 183) ──────────────────────
+# A store busy for a moment holds the call with words for a moment; one that cannot be read (missing, not a
+# database, a folder, denied) holds every call with words for the Owner, who is told once. Busy without one good
+# open for `BUSY_BECOMES_UNREAD_S` is taken as cannot be read. A late hook is busy.
+
+STORE_BUSY = (
+    "JoyBot's records are busy for a moment, so this did not run. Nothing was changed. Send it again in a moment."
+)
+STORE_UNREAD = (
+    "JoyBot cannot read its records, so it cannot check the Budgets and the rules, and this did not run. Nothing "
+    "was changed. Restart Joyfillia; if it still says this, copy the report in Health and send it."
+)
+STORE_NOT_THE_ONE = (
+    "JoyBot's records are not the ones it kept: they were emptied, removed or put back from an older copy, so the "
+    "Budgets and the rules cannot be checked, and this did not run. Nothing was changed. Restarting does not change "
+    "this, and Joyfillia cannot yet start the records afresh: the Owner can send the report in Health to the one "
+    "who supports them."
+)
+"""Send backs 1 and 2 of review 194: the witness says a store was made, and this one is not it (`witness.py`). No
+press to start afresh exists yet, so the words do not offer one."""
+TOOL_TAIL = " Do not try another way: tell the Owner."
+UNREAD_OPERATION = "open the books"
+BUSY_BECOMES_UNREAD_S = 60.0
+_UNREAD: dict[str, Any] = {"busy_since": None, "told": False}
+_LOCAL = threading.local()  # the open's error, for the hook call on this thread
+
+# Model calls this program could not write yet: {call id: the record}. Written at the next open of the store, and
+# counted towards the Budgets until then.
+_PENDING: dict[tuple[str, str], dict[str, Any]] = {}
+_PENDING_LOCK = threading.Lock()
+_PENDING_NOTED: set[tuple[str, str]] = set()
+"""The model calls kept whose failure to be written has been noted."""
+
+
+class _Unread(Exception):
+    """The guard could not read what it needs to decide."""
+
+    def __init__(self, busy: bool, cause: BaseException | None = None) -> None:
+        super().__init__("busy" if busy else "cannot read")
+        self.busy = busy
+        self.cause = cause  # what the open raised, for words that say why (review 194)
+
+
+class _Late(Exception):
+    """A hook did not finish within its limit (`in_time.LIMIT_S`)."""
+
+
+def _monotonic() -> float:
+    return time.monotonic()
+
+
+def _busy(error: BaseException | None) -> bool:
+    if isinstance(error, _Unread):
+        return error.busy
+    if isinstance(error, (_Late, witness.Busy)):  # the witness kept open by another program for a moment is busy
+        return True
+    return isinstance(error, sqlite3.OperationalError) and _is_busy(error)
+
+
+def _unread() -> _Unread:
+    """Why the books are None on this thread."""
+    error = getattr(_LOCAL, "open_error", None)
+    return _Unread(busy=error is None or _busy(error), cause=error)
+
+
+def _tell_unread(error: BaseException | None) -> None:
+    if not _UNREAD["told"]:
+        _UNREAD["told"] = True
+        _note(UNREAD_OPERATION, error if isinstance(error, BaseException) else _Unread(False))
+
+
+def _words_for(error: BaseException | None) -> str:
+    """The sentence that holds a call the guard could not decide."""
+    if isinstance(error, _Late):
+        return COULD_NOT_CHECK  # slow, not unreadable: never counted towards "cannot read its records"
+    if isinstance(getattr(error, "cause", None) or error, StoreNotTheOne):
+        _tell_unread(error)
+        return STORE_NOT_THE_ONE
+    if _busy(error):
+        now = _monotonic()
+        since = _UNREAD["busy_since"]
+        if since is None:
+            _UNREAD["busy_since"] = since = now
+        if now - since < BUSY_BECOMES_UNREAD_S:
+            return STORE_BUSY
+        _tell_unread(error)  # busy for a minute is as good as unreadable; the Owner is told once
+    return STORE_UNREAD
+
+
+def _flush_pending(books: Books, folder: str) -> None:
+    with _PENDING_LOCK:
+        waiting = [(key, record) for key, record in _PENDING.items() if key[0] == folder]
+    for key, record in waiting:
+        try:
+            books.record_spend(**record)
+        except Exception as error:
+            if key not in _PENDING_NOTED:  # kept and tried again at each open; noted once
+                _PENDING_NOTED.add(key)
+                _note("count a model call", error)
+            if isinstance(error, (ValueError, TypeError)):
+                continue  # this record's own fault (review 194): it stays counted in memory; the others are written
+            return  # the store's: the next open tries them all again
+        with _PENDING_LOCK:
+            _PENDING.pop(key, None)
+            _PENDING_NOTED.discard(key)
+
+
+def _with_pending(spent: Any, folder: str) -> Any:
+    """`spent` with the model calls of `folder`'s books this program has not written yet added."""
+    with _PENDING_LOCK:
+        waiting = [record for key, record in _PENDING.items() if key[0] == folder and record.get("cost_usd") is not None]
+    if not waiting:
+        return spent
+    by_agent = dict(spent.by_agent)
+    for record in waiting:
+        by_agent[record["agent"]] = by_agent.get(record["agent"], 0.0) + float(record["cost_usd"])
+    added = sum(float(record["cost_usd"]) for record in waiting)
+    return dataclasses.replace(spent, company=spent.company + added, by_agent=by_agent)
 # The requests this program has put on the list: (conversation, tool call). It is what lets the
 # hook after every tool call do nothing at all for a call that was never a request.
 _ASKED: set[tuple[str, str]] = set()
@@ -141,20 +267,27 @@ def _note(operation: str, error: BaseException) -> None:
 
 @contextmanager
 def _books() -> Iterator[Books | None]:
-    """The books of the calling Agent's data folder, opened for one hook call. None when they will not open."""
-    global _OPEN_FAILURE_NOTED
+    """The books of the calling Agent's data folder, opened for one hook call with short waits
+    (`in_time.SHORT`). Made only for a data folder that never had JoyBot's folder: once that folder is there,
+    books gone from it are a store that cannot be read, not a fresh start with no Budgets. None when they will not
+    open; why is kept for `_unread` on this thread. A good open writes the model calls kept so far."""
     try:
-        store = BrainStore(_folder())
+        folder = _folder()
+        store = BrainStore(folder, create=not folder.exists(), **in_time.SHORT)
     except Exception as error:
-        # Asked again on every call while it lasts; noted once.
-        if not _OPEN_FAILURE_NOTED:
-            _OPEN_FAILURE_NOTED = True
-            _note("open the books", error)
+        _LOCAL.open_error = error
+        if not _busy(error):
+            _tell_unread(error)  # asked again on every call while it lasts; the Owner is told once
         yield None
         return
-    _OPEN_FAILURE_NOTED = False
+    _LOCAL.open_error = None
+    _UNREAD["busy_since"] = None
+    _UNREAD["told"] = False
     try:
-        yield Books(store, now=_stamp)
+        books = Books(store, now=_stamp)
+        if _PENDING:
+            _flush_pending(books, str(folder))
+        yield books
     finally:
         store.close()
 
@@ -222,13 +355,17 @@ def _record(kind: str, kwargs: dict[str, Any]) -> None:
     base_url = str(kwargs.get("base_url") or "")
     cost = price(model, provider, base_url, usage)
     billing = "priced" if cost is not None else "on_plan" if on_plan(model, provider, base_url, usage) else "unknown"
-    with _books() as books:
-        if books is not None:
-            books.record_spend(
-                call_id=call_id, agent=_agent(), kind=kind, model=model, provider=provider,
-                tokens=usage if isinstance(usage, Mapping) else {}, cost_usd=cost,
-                billing=billing, session_id=str(kwargs.get("session_id") or ""), task=_task(),
-            )
+    # Kept in this program first: a store that will not take it now, or a hook that runs out of time, loses no
+    # call. The next open of the store writes it (`_books`), and it counts towards the Budgets until then.
+    with _PENDING_LOCK:
+        _PENDING[(str(_folder()), call_id)] = dict(
+            call_id=call_id, agent=_agent(), kind=kind, model=model, provider=provider,
+            tokens=dict(usage) if isinstance(usage, Mapping) else {}, cost_usd=cost,
+            billing=billing, session_id=str(kwargs.get("session_id") or ""), task=_task(),
+            at=_stamp(),  # counted on the day it was made, however late it is written (review 194)
+        )
+    with _books():
+        pass  # the open writes what is kept
 
 
 def on_api_request(**kwargs: Any) -> None:
@@ -259,12 +396,10 @@ def _reached_now(agent: str, books: Books | None, now: datetime) -> Reached | No
     remembered = _REACHED.get(agent)
     still = remembered[1] if remembered and remembered[0] == day else None
     if books is None:
-        return still
-    try:
-        found = reached(agent, books.spent(since=day), read_budgets(books.setting))
-    except Exception as error:
-        _note("read the books", error)
-        return still
+        if still is not None:
+            return still
+        raise _unread()  # brief 183: books that cannot be read never let a call go
+    found = reached(agent, _with_pending(books.spent(since=day), str(_folder())), read_budgets(books.setting))
     if found is None:
         _REACHED.pop(agent, None)
     else:
@@ -382,11 +517,7 @@ def _stopped_mission(task: str, books: Books | None) -> bool:
         return True
     if books is None:
         return False
-    try:
-        mission = MissionBooks(books.store).mission_of(task)
-    except Exception as error:
-        _note("read the Missions", error)
-        return False
+    mission = MissionBooks(books.store).mission_of(task)  # a read that fails holds the call (brief 183)
     if mission is None or mission.state != "stopped":
         return False
     _STOPPED.add(task)
@@ -482,7 +613,10 @@ def before_turn(**kwargs: Any) -> dict | None:
     waits = light_rules.before_rules(**light)
     if waits:
         return {"action": "block", "message": waits}
-    answer = _before_turn_rules(**kwargs)
+    try:
+        answer = _before_turn_rules(**kwargs)
+    except _Unread as why:  # brief 183: books that cannot be read hold the turn, with what to do
+        answer = _turn_fallback(_why=why, **kwargs)
     if isinstance(answer, dict) and answer.get("action") == "block":
         return answer
     waits = light_rules.after_rules(**light)
@@ -668,7 +802,9 @@ def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None
             provider=plan_rules.PROVIDER, tokens={}, cost_usd=None, billing="on_plan", session_id=session, task=task,
         )
     except Exception as error:
+        # Brief 183: the day's limit of runs is a limit; a count that cannot be read or kept holds the turn.
         _note("count a run on the plan", error)
+        raise
     return None
 
 
@@ -709,7 +845,7 @@ def _unattended() -> bool:
 
         return bool(_unattended_contexts())
     except Exception:
-        return False
+        return True  # brief 183: not known to be watched, so nothing is sent unasked
 
 
 APPROVALS_OFF = (
@@ -731,7 +867,7 @@ def _approvals_off() -> bool:
 
         return bool(_yolo_active()) or approval_context._get_approval_mode() == "off"
     except Exception:
-        return False
+        return True  # brief 183: not known to ask, so nothing is sent unasked
 
 
 READS_ONLY = (
@@ -758,27 +894,19 @@ def reads_only_key(agent: str) -> str:
 
 
 def _reads_only(agent: str, books: Books | None) -> bool:
-    """Whether the Owner set this Agent to read only. Not known is taken as not set, and noted."""
+    """Whether the Owner set this Agent to read only. Not known holds the call (brief 183)."""
     if books is None:
-        return False
-    try:
-        return books.setting(reads_only_key(agent)) == "1"
-    except Exception as error:
-        _note("read the Agent's settings", error)
-        return False
+        raise _unread()
+    return books.setting(reads_only_key(agent)) == "1"  # a read that fails holds the call (brief 183)
 
 
 def _switched_off(program: str, books: Books | None) -> str | None:
     """The sentence for an Agent when that vendor's program is switched off for the whole Company, by
-    the Owner or by the online service's notice (`plan.off`), else None. The Owner's switch not known
-    is taken as not switched off, and noted; what the service switched off, not known, is off."""
+    the Owner or by the online service's notice (`plan.off`), else None. Not known holds the call
+    (brief 183)."""
     if books is None:
-        return None
-    try:
-        found = plan_rules.off(books, program)
-    except Exception as error:
-        _note("read the Company's settings", error)
-        return None
+        raise _unread()
+    found = plan_rules.off(books, program)  # a switch that cannot be read holds the call (brief 183)
     return None if found is None else found.sentence
 
 
@@ -786,16 +914,18 @@ def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_ru
     """The place outside its Workspace's folder that a file tool or a command would change.
 
     None when the call may go ahead. It leans on two functions of Hermes's file tools that are not
-    promised to stay; if they are gone, or the store cannot be read, the call is not held and the
-    problem is noted: a rule that cannot be checked must not stop all work.
+    promised to stay; if they are gone, or the store cannot be read, the problem is noted and the call
+    is held as one whose place cannot be told (brief 183: a rule that cannot be checked is not a yes).
     """
     tool_name, args = kwargs.get("tool_name"), kwargs.get("args")
     if tool_name == "process_manage":
         # Typed into a program that is already running: a shell there runs it like any command.
         typed = args.get("data") if isinstance(args, dict) and args.get("action") in ("write", "submit") else None
         tool_name, args = ("terminal", {"command": typed}) if isinstance(typed, str) else (None, None)
-    if (tool_name not in folder_rules.WRITERS and tool_name != "terminal") or books is None:
+    if tool_name not in folder_rules.WRITERS and tool_name != "terminal":
         return None
+    if books is None:
+        raise _unread()
     # A team's worker is held to its copy, known from its Mission. Its hold never fails open: until the
     # store has said a Task is no worker, it is held as one (review 018's re-check).
     worker = bool(_task())
@@ -820,9 +950,8 @@ def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_ru
         )
     except Exception as error:
         _note("hold the Workspace's folder", error)
-        if worker or isinstance(error, teams.NoCopy):
-            return folder_rules.Outside(workspace="", folder="", path=folder_rules.NO_BASE, reach=True)
-        return None
+        # Brief 183: a hold that cannot be checked is not a yes; it holds the call as a worker's always did.
+        return folder_rules.Outside(workspace="", folder="", path=folder_rules.NO_BASE, reach=True)
 
 
 def _resolver(kwargs: dict[str, Any]) -> Callable[[str], str] | None:
@@ -974,10 +1103,34 @@ def before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call (`pre_tool_call`): see `_before_tool`. A call refused here never runs,
     so the wall forgets it: it is not left counted as a worker's call still running."""
     kwargs = _as_typed(kwargs)
-    answer = _launcher_held(kwargs) or _before_tool(**kwargs)
+    try:
+        answer = _launcher_held(kwargs) or _own_places(kwargs) or _before_tool(**kwargs)
+    except _Unread as why:  # brief 183: books that cannot be read refuse the call, with what to do
+        answer = _tool_unread(why) if kwargs.get("tool_name") != plugin_door.USE_TOOL else _tool_fallback(**kwargs)
     if isinstance(answer, dict) and answer.get("action") == "block":
         _wall_forget(kwargs)
     return answer
+
+
+def _own_places(kwargs: dict[str, Any]) -> dict | None:
+    """Joyfillia's own places, refused to every tool in every conversation before anything else is asked, the store
+    not opened (brief 183, `own_places.py`). A check that fails refuses. The Vault's own rule speaks first for its
+    files (stage 5, phase 2: `vault.py` owns it), so its sentence is the one an Agent reads there."""
+    try:
+        data, home = brain_root(_home()), _home()
+    except Exception:
+        return {"action": "block", "message": own_rules.NOT_CHECKED}
+    try:
+        kept_out = vault_rules.tool_refusal(kwargs.get("tool_name"), kwargs.get("args"), data_folder=data,
+                                            resolve=_resolver(kwargs))
+    except Exception:
+        kept_out = vault_rules.NOT_CHECKED
+    if kept_out:
+        return {"action": "block", "message": kept_out}
+    task_id = str(kwargs.get("task_id") or "")
+    said = own_rules.judge(kwargs, data_folder=data, home=home, base=lambda: folder_rules.hermes_base(task_id),
+                           resolve=lambda: folder_rules.hermes_resolve(task_id))
+    return {"action": "block", "message": said} if said else None
 
 
 def _as_typed(kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -999,6 +1152,25 @@ def _launcher_held(kwargs: dict[str, Any]) -> dict | None:
     if isinstance(text, str) and low_rules.starts_launcher(text):
         return {"action": "block", "message": low_rules.LAUNCHER_TYPED}
     return None
+
+
+def _low_off(kwargs: dict[str, Any]) -> own_rules.LowOff | None:
+    """With Low switched off, a key Agent's command that names the data folder, a folder that holds it, or a place
+    that cannot be told waits for the Owner (send back 1 of review 194). An Agent on the plan is held by its own
+    program. Not known holds the command."""
+    if kwargs.get("tool_name") not in ("terminal", "process_manage"):
+        return None
+    task_id = str(kwargs.get("task_id") or "")
+    try:
+        if _thinks_on_plan():
+            return None
+        return own_rules.low_off_held(kwargs, data_folder=brain_root(_home()),
+                                      base=lambda: folder_rules.hermes_base(task_id))
+    except Exception as error:
+        _note("tell whether a command reaches Joyfillia's folder with Low off", error)
+        args = kwargs.get("args")
+        typed = args.get("command") if isinstance(args, dict) else None
+        return own_rules.LowOff(path=str(typed or kwargs.get("tool_name"))[:300])
 
 
 def _shut_at_low() -> bool:
@@ -1133,7 +1305,7 @@ def board_call_refusal(tool_name: str, args: dict[str, Any], call_id: str, *, ro
         return BOARD_CALL_UNCHECKED
     _SERVING[:] = [homes[card.assignee]]
     agent = _agent()
-    store = BrainStore(_folder())
+    store = BrainStore(_folder(), create=False)  # a missing store is not re-made empty (brief 183)
     try:
         books = Books(store, now=_stamp)
         mission = MissionBooks(store).mission_of(task)
@@ -1193,7 +1365,7 @@ def session_call_refusal(tool_name: str, args: dict[str, Any], call_id: str, *, 
     Books or a Budget that cannot be read raise, and the server refuses."""
     if not _SERVING:
         return SESSION_CALL_UNCHECKED
-    store = BrainStore(_folder())
+    store = BrainStore(_folder(), create=False)  # a missing store is not re-made empty (brief 183)
     try:
         books = Books(store, now=_stamp)
         found = reached(_agent(), books.spent(since=start_of_day(_now())), read_budgets(books.setting))
@@ -1275,23 +1447,14 @@ def _before_tool(**kwargs: Any) -> dict | None:
         held = _mission_budget_refusal(_task(), books, in_turn=False, tool=kwargs.get("tool_name"))
         if held:
             return {"action": "block", "message": held}
-        try:
-            blocked = budget_block(agent, books, _now())
-        except Exception as error:
-            _note("check the Budgets", error)
-            blocked = None
+        if books is None:
+            if _task() and kwargs.get("tool_name") in _FINISHING:
+                return None  # a worker may still say it finished or is stuck: neither spends (test_mission_guard.py)
+            raise _unread()  # brief 183: nothing is decided on books that cannot be read
+        blocked = budget_block(agent, books, _now())  # a Budget that cannot be read holds the call (brief 183)
         if blocked is not None:
             return blocked
         tool_name = kwargs.get("tool_name")
-        # Stage 5, phase 2: `vault.py` owns the rule; no tool of an Agent reaches the Vault's files. A rule that
-        # fails refuses the call: the engine runs a call whose hook raised.
-        try:
-            kept_out = vault_rules.tool_refusal(tool_name, kwargs.get("args"), data_folder=brain_root(_home()),
-                                                resolve=_resolver(kwargs))
-        except Exception:
-            kept_out = vault_rules.NOT_CHECKED
-        if kept_out:
-            return {"action": "block", "message": kept_out}
         if tool_name == plugin_door.USE_TOOL:
             # Stage 5, phase 6: a Loop's Budget per run holds a plugin's action too, after the daily Budgets above.
             looped = _rule_checks(kwargs, agent, books, rules=(loops.check,))
@@ -1337,7 +1500,7 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if outside is not None and outside.notes:
             return {"action": "block", "message": outside.refusal()}  # never asked, never listed (stage 4, phase 2)
         # Stage 7, 7e: a change to Joyfillia's settings waits for the Owner, in a Workspace or outside one.
-        held = None if unread else folder_rules.settings_held(kwargs, brain_root(_home()), _note) or outside
+        held = None if unread else folder_rules.settings_held(kwargs, brain_root(_home()), _note) or _low_off(kwargs) or outside
         if held is not None:
             # A change outside the folder, or in its hidden history: the Owner is asked in the same
             # way. A command that also sends is asked about once, on this card, which names the send too.
@@ -1600,20 +1763,23 @@ def _wall_key(kwargs: dict[str, Any]) -> str:
 
 def _wall_before(books: Books | None, kwargs: dict[str, Any]) -> bool:
     """Before a team's worker's call: the folder's state and each other copy's are noted (the wall,
-    `worker_wall`). False when that look could not be made: the call is then held, and the team's card
-    says so. Any other failure is noted and does not stop the call."""
+    `worker_wall`). False when that look could not be made, or failed: the call is then held, and the team's
+    card says so (brief 183: a look that fails is not a yes). A worker whose Workspace has no folder has no copy
+    to wall off; the folder's rule holds its every write (`_outside_workspace`)."""
     if books is None:
-        return True
+        raise _unread()
+    key = _wall_key(kwargs)
     try:
         own = teams.worker_copy(books.store, _task()) or _session_copy(books, kwargs)
         if not own:
             return True
-        key = _wall_key(kwargs)
         if worker_wall.before_call(books, key, os.path.dirname(os.path.dirname(own)), own):
             return True
+    except teams.NoCopy:
+        return True
     except Exception as error:
         _note(WALL_FAILED, error)
-        return True
+        return False
     try:
         agent = _agent()
         worker_wall.held(
@@ -1721,17 +1887,18 @@ def _wall_after(kwargs: dict[str, Any]) -> None:
 def _look_before(books: Books | None, tool_name: str) -> bool:
     """Just before a tool call: whatever appeared in a Workspace folder's hidden history since the
     last look, whoever wrote it, is put out of action and the Owner is asked. False when the look could
-    not read everything in its time (`history_watch.LOOK_MOST`): the call is then held, and the card
-    names what took too long. Any other failure is noted and does not stop the call."""
+    not read everything in its time (`history_watch.LOOK_MOST`), or failed: the call is then held, and the card
+    names what took too long (brief 183: a look that fails is not a yes)."""
     if books is None:
-        return True
+        raise _unread()
     try:
         history_watch.before(
-            books, agent=_agent(), tool=tool_name or "tool", unwatched=_nobody_watching(), redact=_redactor(), note=_note,
+            books, agent=_agent(), tool=tool_name or "tool", unwatched=_nobody_watching(), redact=_redactor(),
+            note=_note,
         )
     except Exception as error:
         _note(history_watch.FAILED_TO_LOOK, error)
-        return True
+        return False
     return not history_watch.ran_out()
 
 
@@ -1845,47 +2012,80 @@ def _remembered() -> Reached | None:
     return seen[1] if seen and seen[0] == day else None
 
 
-def _turn_fallback(**_kwargs: Any) -> dict | None:
-    """When `before_turn` itself failed: a Budget reached today stays reached, and a Task of a
-    stopped Mission stays refused."""
+def _turn_fallback(_why: BaseException | None = None, **_kwargs: Any) -> dict:
+    """When `before_turn` itself failed or ran out of time: a Task of a stopped Mission stays refused, a Budget
+    reached today stays reached, and anything else is held, in words that say why (brief 183)."""
     if _task() in _STOPPED:
         return {"action": "block", "message": MISSION_STOPPED}
     found = _remembered()
-    return {"action": "block", "message": pause_message(found)} if found else None
+    return {"action": "block", "message": pause_message(found) if found else _words_for(_why)}
 
 
-def _tool_fallback(**kwargs: Any) -> dict | None:
-    """When `before_tool` itself failed: a reached Budget still refuses, and a send still waits for
-    the Owner. It is asked about in the conversation only: nothing could be put on the list."""
+def _tool_fallback(_why: BaseException | None = None, **kwargs: Any) -> dict:
+    """When `before_tool` itself failed or ran out of time: a plugin's action, a launcher, Joyfillia's own places, a
+    stopped Mission and a reached Budget keep their own words; anything else is refused, in words that say why
+    (brief 183). Nothing is asked: nothing about the call could be judged."""
     if kwargs.get("tool_name") == plugin_door.USE_TOOL:
         # A plugin's action that could not be judged is never made (stage 6, phase 4).
         return {"action": "block", "message": plugin_door.COULD_NOT_JUDGE}
     kwargs = _as_typed(kwargs)
-    held = _launcher_held(kwargs)
-    if held is not None:
-        return held
+    if isinstance(_why, _Late):
+        # A hook out of time is not read again (review 194): the reading may be what took the time.
+        return _launcher_held(kwargs) or _tool_unread(_why)
+    return _launcher_held(kwargs) or _own_places(kwargs) or _tool_unread(_why)
+
+
+def _tool_unread(why: BaseException | None) -> dict:
+    """A tool call whose books could not be read: a stopped Mission and a reached Budget keep their own words;
+    anything else is refused, in words that say why (brief 183)."""
     if _task() in _STOPPED:
         return {"action": "block", "message": MISSION_STOPPED}
     found = _remembered()
     if found:
         return {"action": "block", "message": tool_refusal(found)}
-    unread = actions.unread(kwargs.get("tool_name"), kwargs.get("args"))
-    send = None if unread else classify(kwargs.get("tool_name"), kwargs.get("args"))
-    asked = actions.at_a_glance(kwargs.get("tool_name"), kwargs.get("args"))
-    typed, readable = actions._typed(kwargs.get("tool_name"), kwargs.get("args"))
-    if typed == "terminal":
-        # The wall may not have run: the step is not let through unkept in silence.
-        unkept = actions.unkept([""], command=actions._command(readable))
-        asked = actions.joined([ask for ask in (asked, unkept) if ask is not None])
-    if asked is not None:
-        send = actions.as_send(asked, also=send)
-    if send is None:
-        return None
-    return {"action": "approve", "message": card_text(send, _redactor()), "rule_key": rule_key(uuid4().hex)}
+    return {"action": "block", "message": _words_for(why) + TOOL_TAIL}
 
 
 # What a hook that can stop something answers when it fails. Hermes reads no answer as "go ahead".
 _FALLBACKS: dict[str, Callable[..., Any]] = {"pre_llm_call": _turn_fallback, "pre_tool_call": _tool_fallback}
+
+
+def _looks(hook: str) -> float:
+    """The clocks of the checks `hook` runs that answer in their own words when they run out, read when asked: before a
+    tool call the history look, the worker's wall and the hidden save; before a turn the check of the Agent's keys
+    (brief 179)."""
+    if hook == "pre_tool_call":
+        return history_watch.LOOK_MOST + worker_wall.LOOK_MOST + history.UNSAVED_SECONDS
+    if hook == "pre_llm_call":
+        return vault_key_rules.HOOK_SECONDS
+    return 0.0
+
+
+def _limit(hook: str) -> float:
+    """How long `hook` may take in all (brief 183): `in_time.LIMIT_S` for the guard's own work, and also the clocks of
+    the checks it runs that answer in their own words when they run out (`_looks`). Under the engine's 30 seconds as
+    shipped, so a late hook is held in Joyfillia's words, never let go."""
+    return in_time.LIMIT_S + _looks(hook)
+
+
+HOOK_TIME_SHORT = (
+    "The engine's settings give JoyBot's checks less time than they need, so this did not run. Nothing was "
+    "changed. The hooks' time limit in the engine's settings has to go back to 30 seconds."
+)
+
+
+def _engine_time_short(hook: str) -> bool:
+    """Whether the engine would stop waiting for `hook` before the guard's own limit for it (review 194): the engine
+    lets a turn go ahead when its hook is late (it refuses a tool call). Read as the engine reads it, at each call; not known is the engine's own
+    30 seconds. Zero is the engine waiting for as long as the hook takes."""
+    try:
+        from hermes_cli.plugins import _resolve_hook_callback_timeout
+
+        given = float(_resolve_hook_callback_timeout())
+    except Exception as error:
+        _note("read the engine's time limit for hooks", error)
+        return False
+    return 0 < given < _limit(hook)
 
 
 def _guarded(hook: str) -> Callable[..., Any]:
@@ -1893,21 +2093,27 @@ def _guarded(hook: str) -> Callable[..., Any]:
     A failure never opens what the hook is there to hold: see `_FALLBACKS`."""
 
     def run(**kwargs: Any) -> Any:
+        # Brief 183: every hook answers within `in_time.LIMIT_S`; a hook that raises or is late is never "go".
+        if hook == "pre_llm_call" and _engine_time_short(hook):
+            return {"action": "block", "message": HOOK_TIME_SHORT}  # a tool call the engine stops waiting for is refused by it
         try:
-            return CALLBACKS[hook](**kwargs)
+            done, answer = in_time.within(lambda: CALLBACKS[hook](**kwargs), _limit(hook))
+            if done:
+                return answer
+            why: BaseException = _Late(hook)
         except Exception as error:
-            _note(hook, error)
+            why = error
         fallback = _FALLBACKS.get(hook)
         if fallback is None:
-            return None
+            _note(hook, why)
+            return None  # an after-hook answers nothing; a model call it could not write is kept (`_record`)
+        _note(hook, why)
         try:
-            return fallback(**kwargs)
+            return fallback(_why=why, **kwargs)
         except Exception as error:
             _note(hook, error)
-        if hook != "pre_tool_call":
-            return None
-        # Nothing about the call can be judged any more: it waits for the Owner rather than run unseen.
-        return {"action": "approve", "message": f"{CARD_MARK}\n{UNREADABLE}", "rule_key": rule_key(uuid4().hex)}
+        words = STORE_UNREAD if hook == "pre_llm_call" else STORE_UNREAD + TOOL_TAIL
+        return {"action": "block", "message": words}
 
     return run
 

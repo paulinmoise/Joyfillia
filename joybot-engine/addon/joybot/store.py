@@ -14,12 +14,23 @@ import posixpath
 import re
 import sqlite3
 import threading
+import sys
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
+
+try:
+    from . import witness
+except ImportError:  # loaded by its file alone, as several programs at once load it in the tests
+    import importlib.util as _util
+
+    _spec = _util.spec_from_file_location("joyfillia_store_witness", Path(__file__).with_name("witness.py"))
+    witness = _util.module_from_spec(_spec)
+    sys.modules[_spec.name] = witness  # a dataclass finds its module here
+    _spec.loader.exec_module(witness)
 
 STORE_FILE = "brain.db"
 PROBLEMS_FILE = "problems.jsonl"
@@ -938,6 +949,22 @@ _COLUMNS = (
 )
 
 
+class StoreMissing(FileNotFoundError):
+    """The store's file is not there, and the caller asked that it not be made (`BrainStore(create=False)`)."""
+
+
+class StoreNotTheOne(StoreMissing):
+    """The witness says a store was made here, and this one is not it, or is gone or behind (`witness.py`). Nothing
+    is made: only the Owner's press starts a new store where one was witnessed."""
+
+
+WITNESS_EVERY_S = 60.0
+"""How often, at most, one program tells the witness what was spent (a setting is told at once)."""
+STORE_ID_KEY, STORE_MADE_KEY, STORE_COUNT_KEY = "joyfillia.store.id", "joyfillia.store.made", "joyfillia.store.count"
+"""The store's own id, when it was made, and the count of spends and settings written: the same three the witness
+keeps (send back 1 of review 194)."""
+
+
 def _is_busy(error: sqlite3.OperationalError) -> bool:
     message = str(error).lower()
     return "locked" in message or "busy" in message
@@ -1038,21 +1065,130 @@ class BrainStore:
         attempts: int = 5,
         wait_s: float = 0.2,
         busy_ms: int = 5000,
+        create: bool = True,
+        write_attempts: int = _WRITE_ATTEMPTS,
     ) -> None:
+        """`create=False`: a store that is not there, or is empty, raises `StoreMissing` and nothing is made (the
+        guard's hooks: a store that went missing is not one with no Budget, brief 183). Whatever `create` says, a
+        store the witness does not know as the one made here raises `StoreNotTheOne`, and nothing is made
+        (`witness.py`). A store folder that is a link or a junction, or one in a data folder that is, raises
+        `StoreNotTheOne` too: where it leads cannot be told from the witness. A witness another program has open for longer than a moment raises
+        `witness.Busy`."""
         self._folder = Path(folder)
         self._now = now
         self._lock = threading.RLock()
-        self._folder.mkdir(parents=True, exist_ok=True)
-        self._db = self._open(attempts, wait_s, busy_ms)
+        self._write_attempts = max(1, write_attempts)
+        self._told_at = time.monotonic()
+        self._mended = ""  # when the witness was mended from this store, kept in every witness written after
+        if any(os.path.islink(one) or os.path.isjunction(one) for one in (self._folder, self._folder.parent)):
+            raise StoreNotTheOne(witness.STORE_LINKED)  # the data folder too (brief 211): its witness is named anew
+        try:
+            witnessed, damaged = witness.read(self._folder), False
+        except witness.Damaged:
+            witnessed, damaged = None, True  # mended from the store below, if the store is whole
+        path = self._folder / STORE_FILE
+        empty = not path.is_file() or path.stat().st_size == 0
+        if empty and (witnessed is not None or damaged):
+            raise StoreNotTheOne(witness.STORE_GONE if witnessed is not None else witness.WITNESS_DAMAGED)
+        if create:
+            self._folder.mkdir(parents=True, exist_ok=True)
+        elif empty:
+            raise StoreMissing(str(path))
+        self._db = self._open(attempts, wait_s, busy_ms, create)
+        try:
+            self._match_witness(witnessed, damaged=damaged)
+        except BaseException:
+            self._db.close()
+            raise
+
+    # ── the witness (send back 1 of review 194) ──────────────────────────────
+
+    def _seen(self, db: sqlite3.Connection) -> witness.Seen | None:
+        rows = dict(db.execute("SELECT key, value FROM settings WHERE key IN (?, ?, ?)",
+                               (STORE_ID_KEY, STORE_MADE_KEY, STORE_COUNT_KEY)).fetchall())
+        if STORE_ID_KEY not in rows:
+            return None
+        return witness.Seen(store=rows[STORE_ID_KEY], made=rows.get(STORE_MADE_KEY, ""),
+                            count=int(rows.get(STORE_COUNT_KEY) or 0))
+
+    def _match_witness(self, witnessed: witness.Seen | None, *, damaged: bool = False) -> None:
+        with self._lock:
+            if self._db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").fetchone() is None:
+                if witnessed is not None or damaged:
+                    raise StoreNotTheOne(witness.STORE_OTHER if witnessed is not None else witness.WITNESS_DAMAGED)
+                return  # a store from before the books (an upgrade's first step): witnessed once it has them
+            seen = self._seen(self._db)
+        if damaged:
+            with self._lock:
+                whole = self._db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+            if seen is None or not whole:
+                raise StoreNotTheOne(witness.WITNESS_DAMAGED)
+            # The witness says nothing, and the store is whole and carries its id: mended from it, and said in Health.
+            self._mended = utc_now()
+            witness.write(self._folder, self._as_witnessed(seen))  # not `_tell_witness`: one not mended now holds
+            return
+        if witnessed is not None:
+            self._mended = witnessed.mended
+        if seen is None and witnessed is not None:
+            raise StoreNotTheOne(witness.STORE_OTHER)
+        if seen is None:
+            # A first start, or a store made before the witness: it gets its id now, and the witness its first word.
+            import uuid
+
+            def adopt(db: sqlite3.Connection) -> witness.Seen | None:
+                # The real clock, not the store's: the witness's stamp is not one of the records' times.
+                for key, value in ((STORE_ID_KEY, uuid.uuid4().hex), (STORE_MADE_KEY, utc_now()), (STORE_COUNT_KEY, "0")):
+                    db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (key, value))
+                return self._seen(db)
+
+            seen = self.write(adopt)
+            self._tell_witness(seen)
+            return
+        reason = witness.verdict(witnessed, seen)
+        if reason is not None:
+            raise StoreNotTheOne(reason)
+        if witnessed is None or seen.count > witnessed.count:
+            self._tell_witness(seen)  # the witness was started afresh, or a write stopped before it
+
+    def _as_witnessed(self, seen: witness.Seen) -> witness.Seen:
+        return witness.Seen(seen.store, seen.made, seen.count, mended=self._mended)
+
+    def _tell_witness(self, seen: witness.Seen) -> None:
+        """The witness told what the store has reached. One that cannot be written for now leaves the store ahead of
+        it, which the store may be: the next open or write tells it."""
+        try:
+            witness.write(self._folder, self._as_witnessed(seen))
+            self._told_at = time.monotonic()
+        except OSError:
+            pass
+
+    def counted(self, work: Callable[[sqlite3.Connection], object], *, tell_at_once: bool = True):
+        """`write`, and the store's count up by one in the same step; then the witness is told: at once, or with
+        `tell_at_once=False` (spending) at most every `WITNESS_EVERY_S` in this program (`witness.py` says what that
+        gap gives an attacker)."""
+
+        def both(db: sqlite3.Connection):
+            result = work(db)
+            db.execute("UPDATE settings SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = ?",
+                       (STORE_COUNT_KEY,))
+            return result, self._seen(db)
+
+        result, seen = self.write(both)
+        if seen is not None and (tell_at_once or time.monotonic() - self._told_at >= WITNESS_EVERY_S):
+            self._tell_witness(seen)
+        return result
 
     # ── opening ──────────────────────────────────────────────────────────────
 
-    def _open(self, attempts: int, wait_s: float, busy_ms: int) -> sqlite3.Connection:
+    def _open(self, attempts: int, wait_s: float, busy_ms: int, create: bool = True) -> sqlite3.Connection:
         # Two programs opening a brand-new file at the same moment: one of them is told
         # the file is locked straight away, whatever the busy timeout. Trying again works.
+        target: Any = self._folder / STORE_FILE
+        if not create:
+            target = (self._folder / STORE_FILE).resolve().as_uri() + "?mode=rw"  # never makes the file
         for attempt in range(1, attempts + 1):
             db = sqlite3.connect(
-                self._folder / STORE_FILE, timeout=busy_ms / 1000, isolation_level=None, check_same_thread=False
+                target, timeout=busy_ms / 1000, isolation_level=None, check_same_thread=False, uri=not create
             )
             try:
                 db.execute(f"PRAGMA busy_timeout = {int(busy_ms)}")
@@ -1109,13 +1245,13 @@ class BrainStore:
     def write(self, work: Callable[[sqlite3.Connection], object]):
         """Run `work` as one transaction. Nothing of it is kept unless all of it is."""
         with self._lock:
-            for attempt in range(1, _WRITE_ATTEMPTS + 1):
+            for attempt in range(1, self._write_attempts + 1):
                 try:
                     self._db.execute("BEGIN IMMEDIATE")
                 except sqlite3.OperationalError as error:
                     # With several programs writing, SQLite now and then says "locked" at once
                     # instead of waiting out the busy timeout. Nothing has started, so ask again.
-                    if not _is_busy(error) or attempt == _WRITE_ATTEMPTS:
+                    if not _is_busy(error) or attempt == self._write_attempts:
                         raise
                     time.sleep(_WRITE_WAIT_S * attempt)
                     continue
