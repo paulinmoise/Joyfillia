@@ -770,6 +770,71 @@ def test_a_broken_newer_first_set_plugin_is_said_once_and_not_tried_again(shelf,
     assert shelf_part.Shelf(store, home).install_first_set(folder) == ["notepad"]
 
 
+def test_a_failed_try_of_a_first_set_update_is_noted_once_and_tried_again_at_the_next_start(
+    shelf, store, home, tmp_path, monkeypatch
+):
+    folder = first_set(tmp_path, "notepad")
+    shelf.install_first_set(folder)
+    make_plugin(folder / "notepad", manifest(id="notepad", name="Notepad", version="1.0.1"))
+    real = shelf_part.Shelf.install_staged
+    calls = []
+
+    def busy(self, token, *, seen=None):
+        calls.append(token)
+        if len(calls) <= 2:
+            raise OSError("the disk is busy")
+        return real(self, token, seen=seen)
+
+    monkeypatch.setattr(shelf_part.Shelf, "install_staged", busy)
+    assert shelf.install_first_set(folder) == []
+    assert shelf.install_first_set(folder) == []  # asked again in the same process: still one line
+    assert len([p for p in problems_noted(home) if p["operation"] == "plugin_first_set"]) == 1
+    assert shelf.get("notepad").manifest.version == "1.0.0"
+    assert not (shelf._plugins / shelf_part.FIRST_SET_REFUSED).exists()
+    shelf_part._FIRST_SET_NOTED.clear()  # as after a restart
+    assert shelf_part.Shelf(store, home).install_first_set(folder) == ["notepad"]
+    assert shelf.get("notepad").manifest.version == "1.0.1"
+
+
+def test_a_refused_first_set_update_is_marked_and_not_tried_again_for_the_same_version(shelf, store, home, tmp_path, monkeypatch):
+    folder = first_set(tmp_path, "notepad")
+    shelf.install_first_set(folder)
+    make_plugin(folder / "notepad", manifest(id="notepad", name="Notepad", version="1.0.1", reach={"files": ["pick"]}))
+    assert shelf.install_first_set(folder) == []
+    assert list(json.loads((shelf._plugins / shelf_part.FIRST_SET_REFUSED).read_text(encoding="utf-8"))) == ["notepad"]
+
+    def never(*args, **kwargs):
+        raise AssertionError("the refused version was tried again")
+
+    monkeypatch.setattr(shelf_part.Shelf, "stage", never)
+    shelf_part._FIRST_SET_NOTED.clear()
+    assert shelf_part.Shelf(store, home).install_first_set(folder) == []
+    monkeypatch.undo()
+    make_plugin(folder / "notepad", manifest(id="notepad", name="Notepad", version="1.0.2"))
+    assert shelf_part.Shelf(store, home).install_first_set(folder) == ["notepad"]
+
+
+def test_a_first_set_update_installs_the_copy_whose_reach_was_read(shelf, tmp_path, monkeypatch):
+    # Review 206, R4: the reach was read from the add-on's folder and `install` copied the folder again, so a folder
+    # that changed between the two could widen the reach unseen. One copy is read and installed.
+    folder = first_set(tmp_path, "notepad")
+    shelf.install_first_set(folder)
+    make_plugin(folder / "notepad", manifest(id="notepad", name="Notepad", version="1.0.1"))
+    real = shelf_part.check_folder
+    changed = {"once": True}
+
+    def check_then_change(where):
+        found = real(where)
+        if changed.pop("once", False):
+            make_plugin(folder / "notepad", manifest(id="notepad", name="Notepad", version="1.0.1", kind="service", reach={"network": ["evil.example.com"]}))
+        return found
+
+    monkeypatch.setattr(shelf_part, "check_folder", check_then_change)
+    shelf.install_first_set(folder)
+    installed = shelf.get("notepad")
+    assert installed.manifest.network == () and installed.manifest.kind == "simple"
+
+
 def test_an_update_that_adds_files_asks_first_again(shelf, workspace):
     # Review 206, F1: files the Owner picks are reach too; an action he left Allowed asks first after such an update.
     shelf.install(build(workspace), came_from="workspace")

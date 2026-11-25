@@ -1151,8 +1151,12 @@ class Shelf:
         """Update a first-set plugin installed now to the higher version in `folder` (brief 195). Never one the Owner
         removed: it is not installed, so it never comes back. Never one that reaches more, or is of another kind:
         there is no install sheet at a start, and an update never widens what a plugin reaches without one (review
-        206, F1). A refused or broken version is noted once where the shelf notes problems, and not tried again at
-        the next start while the add-on brings the same manifest (F4)."""
+        206, F1). The reach read is the reach of the one copy that is installed (review 210, R4).
+
+        Only a refusal of the add-on's own files (they reach more, change kind, or do not pass the shelf's check:
+        the same bytes give the same answer) is remembered, so the same manifest is not tried at every start (F4).
+        Any other failure, a busy disk or a locked store, is noted once in this process and tried again at the
+        next start (review 206, R1)."""
         try:
             installed = self.get(plugin_id)
         except LookupError:
@@ -1166,23 +1170,40 @@ class Shelf:
         refused = self._first_set_refused()
         if refused.get(plugin_id) == mark:
             return False
+        token = None
         try:
             version = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))["version"]
             if version_key(version) <= version_key(installed.manifest.version):
                 return False
-            manifest = check_folder(folder).manifest
-            added, _ = reach_difference(installed.manifest, manifest)
-            if any(added.values()) or manifest.kind != installed.manifest.kind:
+            staged = self.stage(folder, came_from="first_set")
+            token = staged["staged"]
+            if any(staged["new"].values()) or staged["plugin"]["kind"] != installed.manifest.kind:
                 raise Refused(
-                    f"{_word('id', plugin_id)} {_word('version', manifest.version)} of Joyfillia's first set reaches more"
-                    " than the version installed, or is of another kind. It is not installed without the install sheet."
+                    f"{_word('id', plugin_id)} {_word('version', staged['plugin']['version'])} of Joyfillia's first set reaches"
+                    " more than the version installed, or is of another kind. It is not installed without the install sheet."
                 )
-            self.install(folder, came_from="first_set")
-            return True
-        except Exception as problem:  # one plugin that fails never stops the others
+        except (Refused, ValueError, KeyError) as problem:  # the add-on's own files are what is wrong
+            if token:
+                _remove_tree(self._plugins / STAGED / token)
             _write_json(self._plugins / FIRST_SET_REFUSED, {**refused, plugin_id: mark})
-            note_problem(self._home, agent="joyfillia", operation="plugin_first_set", error=problem)
+            self._note_first_set_once(plugin_id, problem)
             return False
+        except Exception as problem:  # one plugin that fails never stops the others
+            self._note_first_set_once(plugin_id, problem)
+            return False
+        try:
+            self.install_staged(token)
+        except Exception as problem:  # not the files' fault: the next start tries again
+            self._note_first_set_once(plugin_id, problem)
+            return False
+        return True
+
+    def _note_first_set_once(self, plugin_id: str, problem: Exception) -> None:
+        """The list asks at every start and often; a problem of one plugin is said once in a process."""
+        noted = (str(self._home), plugin_id)
+        if noted not in _FIRST_SET_NOTED:
+            _FIRST_SET_NOTED.add(noted)
+            note_problem(self._home, agent="joyfillia", operation="plugin_first_set", error=problem)
 
     def _first_set_refused(self) -> dict[str, str]:
         """The first-set updates refused: each plugin's id and the fingerprint of the manifest refused."""
@@ -1223,10 +1244,7 @@ class Shelf:
             except Exception as problem:  # one plugin that fails never stops the others (brief 172)
                 if self._first_set_installed(plugin_id):
                     continue  # another start installed it a moment before this one: nothing went wrong (review 176)
-                noted = (str(self._home), plugin_id)
-                if noted not in _FIRST_SET_NOTED:  # the list asks often; the problem is said once
-                    _FIRST_SET_NOTED.add(noted)
-                    note_problem(self._home, agent="joyfillia", operation="plugin_first_set", error=problem)
+                self._note_first_set_once(plugin_id, problem)
         return done
 
     # ── the Owner's choices ──────────────────────────────────────────────────

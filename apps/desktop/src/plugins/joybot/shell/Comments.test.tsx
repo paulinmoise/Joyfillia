@@ -8,6 +8,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useState } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+// The one test that reads the engine's own words: the fence is for the screen's code, and the engine's prompt is the
+// thing under test, never copied (review 210, R2).
+// eslint-disable-next-line no-restricted-imports
+import { annotateFlushPrompt, packageAnnotateStack } from '../../../lib/preview-annotate/pack'
+// eslint-disable-next-line no-restricted-imports
+import type { AnnotatePin } from '../../../lib/preview-annotate/stack'
 import type { Workspace } from '../brain/api'
 
 import { frameComments, startCommentCatch } from './Comments'
@@ -350,6 +356,53 @@ describe('Send and Clear', () => {
     await waitFor(() => expect(arrived).toHaveLength(1))
     expect(arrived[0].text).toBe(frameComments(THREE))
     expect(arrived[0].text).not.toContain(PLANTED)
+  })
+
+  // Review 206, R2: the catch lets through any insert whose first line it does not know, so the words of the engine's
+  // first line are the wall. These prompts are the real output of the engine's `pack.ts`, not a copy of its words: when
+  // the engine rewords its first line, this fails instead of the page's words reaching the message box as the Owner's.
+  const realPrompt = (count: number, url?: string) => {
+    const at = (number: number): AnnotatePin => ({
+      id: `annotate-${number}`,
+      imageDataUrl: 'data:image/png;base64,AAAA',
+      kind: 'element',
+      note: `Note ${number}.`,
+      number,
+      pageTitle: PLANTED,
+      pageUrl: url ?? '',
+      rect: { height: 40, width: 120, x: 8, y: 8 },
+      identity: {
+        css: { color: 'rgb(1, 1, 1)' },
+        html: `<p data-x="${PLANTED}">Hi</p>`,
+        selector: `body>main>section.part${number % 2}>p`,
+        tag: 'p',
+        text: PLANTED
+      }
+    })
+
+    return annotateFlushPrompt(packageAnnotateStack(Array.from({ length: count }, (_, index) => at(index + 1))), url)
+  }
+
+  it.each([
+    [1, undefined],
+    [1, 'http://localhost:5173/'],
+    [2, undefined],
+    [2, 'http://localhost:5173/'],
+    [6, undefined],
+    [6, 'http://localhost:5173/']
+  ])('frames what the engine’s own pack makes of %i comment(s) on %s, and never lets the page’s words through raw', async (count, url) => {
+    const text = realPrompt(count, url)
+
+    expect(text.split('\n', 1)[0]).toMatch(/^I left /)
+    expect(count < 4 || text.includes('Group 1 — ')).toBe(true)
+    handOff(INSERT, { mode: 'block', target: 'main', text })
+
+    await waitFor(() => expect(arrived).toHaveLength(1))
+    expect(said.notify).not.toHaveBeenCalled()
+    expect(arrived[0].text).toBe(frameComments(text))
+    expect(arrived[0].text).not.toBe(text)
+    expect(arrived[0].text).not.toContain(PLANTED)
+    expect(arrived[0].text).not.toContain('<p data-x')
   })
 
   // Review 206, F5: what the catch cannot read is refused in words, never dropped in silence.
