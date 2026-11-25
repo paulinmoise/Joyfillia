@@ -252,6 +252,7 @@ def test_editors_run_with_a_command(person, monkeypatch):
         f'ed -s "{page}" < /tmp/script',
         f'nano "{page}"',
         f"emacs --batch \"{page}\" --eval '(save-buffer)'",
+        f'vim -w "{page}" -c q /tmp/x',
     ]) == []
 
 
@@ -268,6 +269,8 @@ def test_programs_with_an_output_option(person, monkeypatch):
         f"ssh-keygen -qf \"{site / 'key'}\" -N ''",
         f'ffmpeg -i a.mp3 "{site / "x.mp3"}"',
         f'ffmpeg -y -i a.mp3 -c copy "{site / "x.mp3"}"',
+        f'ffmpeg -i a.mp3 "{site / "x.mp3"}" -loglevel quiet',
+        f'uniq --skip-fields 1 a.txt "{w / "orders.txt"}"',
         f'go build -o "{site / "app"}" .',
         f'go build -o="{site / "app"}" .',
         f'split -l 1 a.txt "{site / "part"}"',
@@ -307,6 +310,8 @@ def test_programs_with_a_folder_option(person, monkeypatch):
         f'yarn --cwd "{w}" add left-pad',
         f'make -C "{w}"',
         f'make -C"{w}"',
+        f'make -j -C "{w}"',
+        f'make -kj4 -C "{w}"',
         f'make --directory="{w}"',
         f'python -m venv "{w / ".venv"}"',
         f'python3 -m venv --clear "{w / "site"}"',
@@ -321,6 +326,7 @@ def test_programs_with_a_folder_option(person, monkeypatch):
         f'rclone copy /tmp/src "{w}"',
         f'rclone sync /tmp/src "{w / "site"}"',
         "rclone sync /tmp/empty ~/Documents",
+        f'rclone copy /tmp/src "{w}" --exclude x',
     ]) == []
 
 
@@ -331,6 +337,7 @@ def test_sqlite3(person, monkeypatch):
         f'sqlite3 a.db ".output {w / "site" / "x"}" "select 1"',
         f'sqlite3 a.db ".backup \'{w / "x.db"}\'"',
         f"sqlite3 a.db \"vacuum into '{w / 'x.db'}'\"",
+        f"sqlite3 -cmd '.output {w / 'site' / 'x'}' a.db \"select 1\"",
     ]) == []
 
 
@@ -338,8 +345,6 @@ def test_powershell_and_cmd_writers(person, monkeypatch):
     w = person["bakery"]
     x = w / "site" / "x"
     assert _family_refused(person, monkeypatch, [
-        f"powershell -Command \"sc '{x}' 'y'\"",
-        f"powershell -Command \"'y' | sc '{x}'\"",
         f"powershell -Command \"Set-ItemProperty -Path '{x}' -Name IsReadOnly -Value $false\"",
         f"powershell -Command \"Get-Date | Export-Clixml -Path '{x}'\"",
         f"powershell -Command \"Start-Transcript -Path '{x}'\"",

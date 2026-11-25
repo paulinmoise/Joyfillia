@@ -668,11 +668,12 @@ class _Writer(NamedTuple):
 
     files: frozenset[str] = frozenset()  # options whose value is a file it writes (`-o`, `--output`, `-out`, `-f`)
     folders: frozenset[str] = frozenset()  # options whose value is the folder it writes in (`-C`, `--prefix`, `-d`)
-    values: str = ""  # its other short options that take a value: a cluster ends there (`curl -Ho` is a header)
+    values: frozenset[str] = frozenset()  # its other options that always take a value (`curl -H x`: a cluster
+    # ends there). Only sure ones: a value read where there is none would hide the next word
     loose: Callable[[list[str]], list[str]] | None = None  # which loose words it writes
-    here: bool | frozenset[str] = False  # writes where it runs when no folder or file option says where:
-    # always (True), or when one of these options or first loose words is given (`curl -O`, `npm install`)
-    how: str = "writes"  # how it touches its folder (and loose words): writes, or unpacks into it
+    here: bool | frozenset[str] = False  # writes where it runs when nothing names another place: always (True),
+    # or when one of these options or first loose words is given (`curl -O`, `npm install`)
+    how: str = WRITES  # how it touches its folders and loose words: writes, writes a tree, or unpacks
     needs: frozenset[str] = frozenset()  # loose words written only with one of these options (`yq -i`)
     clusters: bool = True  # short options may be joined (`-sSLo x`); False: one dash names a long option (`-out`)
 
@@ -681,96 +682,96 @@ def _every(loose: list[str]) -> list[str]:
     return loose
 
 
-def _first(loose: list[str]) -> list[str]:
-    return loose[:1]
+def _rest(loose: list[str]) -> list[str]:
+    """All but the first: what it reads comes first (`uniq in out`); an option's value read as a loose word only
+    adds a place to judge, never hides one."""
+    return loose[1:]
 
 
-def _second(loose: list[str]) -> list[str]:
-    return loose[1:2]
-
-
-def _last(loose: list[str]) -> list[str]:
-    return loose[-1:]
+def _from_third(loose: list[str]) -> list[str]:
+    return loose[2:]  # `rclone copy from to`, `docker cp from to`, `bitsadmin /transfer job url to`
 
 
 def _last_of_two(loose: list[str]) -> list[str]:
     return loose[-1:] if len(loose) > 1 else []
 
 
-def _last_of_three(loose: list[str]) -> list[str]:
-    return loose[-1:] if len(loose) > 2 else []
-
-
 def _set(*names: str) -> frozenset[str]:
     return frozenset(names)
 
 
-_EDITOR = _Writer(values="cSuUiTwWstqr", loose=_every)  # run with a command (`vim -c wq x`, `ed x < script`)
+def _short(letters: str) -> frozenset[str]:
+    return frozenset("-" + letter for letter in letters)
+
+
+_EDITOR = _Writer(values=_short("cSuUiTst") | _set("--cmd"), loose=_every)  # `-w x` is loose: written too
 _CODE_OUT = _Writer(files=_set("-o"), clusters=False)  # compilers: their `-o x` writes x
+_PS_PATH = _Writer(files=_set("-path", "-literalpath"), loose=_every)
 _WRITERS: dict[str, _Writer] = {
     # downloads: what an option names, else where they run
     "curl": _Writer(files=_set("-o", "--output", "-D", "--dump-header", "-c", "--cookie-jar", "--trace",
                                "--trace-ascii", "--stderr", "--libcurl", "--etag-save", "--hsts", "--alt-svc"),
-                    folders=_set("--output-dir"), values="HdXuAeFTbxrmwKEUQtzYyCPhK",
+                    folders=_set("--output-dir"), values=_short("HdXuAeFTbxrmwKEUQtzYyCP"),
                     here=_set("-O", "--remote-name", "--remote-name-all")),
     "wget": _Writer(files=_set("-O", "--output-document", "-o", "--output-file", "-a", "--append-output"),
-                    folders=_set("-P", "--directory-prefix"), values="eiBtTwQUlADRIXL", here=True),
-    "aria2c": _Writer(files=_set("-o", "--out", "-l", "--log"), folders=_set("-d", "--dir"), values="ixjsk",
+                    folders=_set("-P", "--directory-prefix"), values=_short("eiBtTwQUlADRIX"), here=True),
+    "aria2c": _Writer(files=_set("-o", "--out", "-l", "--log"), folders=_set("-d", "--dir"), values=_short("ixjsk"),
                       here=True),
     # an output option (and the GNU tools whose `-o` writes)
-    "sort": _Writer(files=_set("-o", "--output"), values="ktST"), "shuf": _Writer(files=_set("-o", "--output"),
-                                                                                 values="ni"),
-    "iconv": _Writer(files=_set("-o", "--output"), values="ft"), "pandoc": _Writer(files=_set("-o", "--output"),
-                                                                                  values="ftrw"),
+    "sort": _Writer(files=_set("-o", "--output"), values=_short("ktST")),
+    "shuf": _Writer(files=_set("-o", "--output"), values=_short("ni")),
+    "iconv": _Writer(files=_set("-o", "--output"), values=_short("ft")),
+    "pandoc": _Writer(files=_set("-o", "--output"), values=_short("ftrw")),
     "gcc": _CODE_OUT, "g++": _CODE_OUT, "cc": _CODE_OUT, "clang": _CODE_OUT, "ld": _CODE_OUT,
     "go": _Writer(files=_set("-o"), here=_set("build"), clusters=False),
-    "gpg": _Writer(files=_set("-o", "--output"), values="ruf"), "gpg2": _Writer(files=_set("-o", "--output"),
-                                                                                values="ruf"),
-    "ssh-keygen": _Writer(files=_set("-f"), values="tbCNPmEOaZnIVzsDwKrY"),
+    "gpg": _Writer(files=_set("-o", "--output"), values=_short("ruf")),
+    "gpg2": _Writer(files=_set("-o", "--output"), values=_short("ruf")),
+    "ssh-keygen": _Writer(files=_set("-f"), values=_short("tbCNPmEOaZnIVzsDwrY")),
     "openssl": _Writer(files=_set("-out", "-keyout"), clusters=False),
-    "ffmpeg": _Writer(loose=_last, clusters=False),  # its output is its last loose word
-    "strace": _Writer(files=_set("-o", "--output"), values="epsuEPXIa"),
-    "split": _Writer(values="lbnCat", loose=_second, here=True),  # `split in prefix`, else `xaa` where it runs
-    "csplit": _Writer(files=_set("-f", "--prefix"), values="bn", here=True),
-    "uniq": _Writer(values="fsw", loose=_second), "xxd": _Writer(values="cglso", loose=_second),
+    "ffmpeg": _Writer(values=_set("-i", "-f", "-c", "-codec", "-c:v", "-c:a", "-vcodec", "-acodec", "-b:v", "-b:a",
+                                  "-vf", "-af", "-filter_complex", "-map", "-ss", "-t", "-to", "-r", "-s", "-ar", "-ac",
+                                  "-loglevel", "-v", "-metadata", "-preset", "-crf", "-threads", "-pix_fmt"),
+                      loose=_every, clusters=False),  # every loose word is an output
+    "strace": _Writer(files=_set("-o", "--output"), values=_short("epsuEPXIa")),
+    "split": _Writer(values=_short("lbnCat"), loose=_rest, here=True),  # `split in prefix`, else `xaa` here
+    "csplit": _Writer(files=_set("-f", "--prefix"), values=_short("bn"), here=True),
+    "uniq": _Writer(values=_short("fsw"), loose=_rest), "xxd": _Writer(values=_short("cglso"), loose=_rest),
     "convert": _Writer(loose=_last_of_two, clusters=False), "magick": _Writer(loose=_last_of_two, clusters=False),
-    "cmake": _Writer(folders=_set("-B", "--build"), values="DSGTACUL", clusters=False),
+    "cmake": _Writer(folders=_set("-B", "--build"), clusters=False),
     "cargo": _Writer(folders=_set("--target-dir"), here=_set("build", "new", "init")),
     "tsc": _Writer(files=_set("--outFile", "--outfile"), folders=_set("--outDir", "--outdir")),
     "dos2unix": _Writer(loose=_every), "unix2dos": _Writer(loose=_every), "sponge": _Writer(loose=_every),
-    "mkfifo": _Writer(loose=_every, values="m"), "mknod": _Writer(loose=_first, values="m"),
-    "mktemp": _Writer(folders=_set("-p", "--tmpdir"), loose=_first),
+    "mkfifo": _Writer(loose=_every, values=_short("m")), "mknod": _Writer(loose=_every, values=_short("m")),
+    "mktemp": _Writer(folders=_set("-p", "--tmpdir"), loose=_every),
     "yq": _Writer(loose=_every, needs=_set("-i", "--inplace")),
-    "ruby": _Writer(loose=_every, values="eIrCEFx", needs=_set("-i")),  # `ruby -i -pe … x` edits x in place
-    "docker": _Writer(loose=_last_of_three, how="tree"),  # `docker cp c:/x here`
-    "rclone": _Writer(loose=_last_of_three, how="tree"),  # `rclone copy|sync from to`: sync deletes there too
+    "ruby": _Writer(loose=_every, values=_short("eIrCEF"), needs=_set("-i")),  # `ruby -i -pe … x` edits x
+    "docker": _Writer(loose=_from_third, how=TREE),  # `docker cp c:/x here`
+    "rclone": _Writer(loose=_from_third, how=TREE),  # `rclone copy|sync from to`: sync deletes there too
     "venv": _Writer(loose=_every),  # `python -m venv x`
     # editors run with a command
-    "vim": _EDITOR, "vi": _EDITOR, "nvim": _EDITOR, "ex": _EDITOR, "ed": _Writer(values="p", loose=_every),
-    "nano": _Writer(values="oQYT", loose=_every), "code": _Writer(loose=_every), "notepad": _Writer(loose=_every),
-    "emacs": _Writer(files=_set(), values="lfLtd", loose=_every),
+    "vim": _EDITOR, "vi": _EDITOR, "nvim": _EDITOR, "ex": _EDITOR, "ed": _Writer(values=_short("p"), loose=_every),
+    "nano": _Writer(values=_short("oQYT"), loose=_every), "code": _Writer(loose=_every),
+    "notepad": _Writer(loose=_every), "emacs": _Writer(values=_short("lfLtd"), loose=_every),
     # a folder option, else where they run
     "npm": _Writer(folders=_set("--prefix", "-C"), here=True), "pnpm": _Writer(folders=_set("-C", "--dir"), here=True),
-    "yarn": _Writer(folders=_set("--cwd"), here=True), "make": _Writer(folders=_set("-C", "--directory"),
-                                                                       values="fIjloW", here=True),
+    "yarn": _Writer(folders=_set("--cwd"), here=True),
+    "make": _Writer(folders=_set("-C", "--directory"), values=_short("fIoW"), here=True),
     "pip": _Writer(folders=_set("-t", "--target", "-d", "--dest", "--prefix", "--root", "-w", "--wheel-dir"),
-                   values="rce", here=_set("download", "wheel")),
-    "uv": _Writer(loose=lambda loose: loose[1:2] if loose[:1] == ["venv"] else [], here=_set("venv")),
+                   values=_short("rce"), here=_set("download", "wheel")),
+    "uv": _Writer(loose=lambda loose: loose[1:] if loose[:1] == ["venv"] else [], here=_set("venv")),
     # unpackers: into the folder an option names, else where they run
-    "cpio": _Writer(files=_set("-O", "-F", "--file"), folders=_set("-D", "--directory"), values="HIREMC",
-                    here=_set("-i", "--extract"), how="unpack"),
+    "cpio": _Writer(files=_set("-O", "-F", "--file"), folders=_set("-D", "--directory"), values=_short("HIREMC"),
+                    here=_set("-i", "--extract"), how=UNPACK),
     "unrar": _Writer(loose=lambda loose: [one for one in loose[2:] if one.endswith(("/", "\\"))],
-                     here=_set("x", "e"), how="unpack"),
-    "cabextract": _Writer(folders=_set("-d", "--directory"), values="F", here=True, how="unpack"),
+                     here=_set("x", "e"), how=UNPACK),
+    "cabextract": _Writer(folders=_set("-d", "--directory"), values=_short("F"), here=True, how=UNPACK),
     # PowerShell's and cmd's (PowerShell's parameters read whole: `-Path x`, `-Path:x`, any start of the name)
-    "sc": _Writer(loose=_every), "set-itemproperty": _Writer(files=_set("-path", "-literalpath"), loose=_first),
-    "sp": _Writer(files=_set("-path", "-literalpath"), loose=_first),
-    "export-clixml": _Writer(files=_set("-path", "-literalpath"), loose=_first),
-    "start-transcript": _Writer(files=_set("-path", "-literalpath", "-outputdirectory"), loose=_first),
-    "start-bitstransfer": _Writer(files=_set("-destination"), loose=_second),
-    "compress-archive": _Writer(files=_set("-destinationpath"), loose=_second),
-    "replace": _Writer(loose=_second), "certutil": _Writer(loose=_last_of_two, clusters=False),
-    "bitsadmin": _Writer(loose=_last_of_three),
+    "set-itemproperty": _PS_PATH, "sp": _PS_PATH, "export-clixml": _PS_PATH,
+    "start-transcript": _Writer(files=_set("-path", "-literalpath", "-outputdirectory"), loose=_every),
+    "start-bitstransfer": _Writer(files=_set("-destination"), loose=_rest),
+    "compress-archive": _Writer(files=_set("-destinationpath"), loose=_rest),
+    "replace": _Writer(loose=_rest), "certutil": _Writer(loose=_last_of_two, clusters=False),
+    "bitsadmin": _Writer(loose=_from_third),
 }
 """The writers' list (brief 209). By family, a family the shape already reads needs no line: an output option, a
 folder option and a program that writes where it runs are read by `_written`; the GNU tools' own `--output=x` by
@@ -778,21 +779,28 @@ folder option and a program that writes where it runs are read by `_written`; th
 _SAME_AS = {"bsdtar": "tar", "gtar": "tar", "gpatch": "patch", "mawk": "awk", "nawk": "awk"}
 """A program read as another one is (`bsdtar` is `tar`)."""
 _POWERSHELL = frozenset({"set-itemproperty", "sp", "export-clixml", "start-transcript", "start-bitstransfer",
-                         "compress-archive", "sc"})
+                         "compress-archive"})
 
 
 def _options(words: list[str], writer: _Writer) -> tuple[list[tuple[str, str | None]], list[str]]:
-    """Each option one program is given (its name, and its value when it takes one) and its loose words, as the
+    """Each option one program is given (its name, and its value when it names a place) and its loose words, as the
     program reads them: a cluster of short letters, the last taking the rest or the next word (`folder.clustered`);
     `--long=value` or `--long value`; with `clusters` False one dash names a long option (`-out x`, `-o=x`, `-ox`);
-    PowerShell's `-Name:value` by any start of the name. Options it does not know are flags: a value of one is then
-    read as a loose word, never the other way round."""
+    PowerShell's `-Name:value` by any start of the name. An option it does not know is a flag: a value of one is
+    then read as a loose word, never the other way round."""
     taking = writer.files | writer.folders
     powershell = folder_rules._program(words[0]) in _POWERSHELL
     options: list[tuple[str, str | None]] = []
     loose: list[str] = []
     given = words[1:]
     at = 0
+
+    def take(name: str, value: str) -> None:
+        nonlocal at
+        if not value and at < len(given):
+            value, at = given[at], at + 1
+        options.append((name, value if name in taking else None))
+
     while at < len(given):
         word = given[at]
         at += 1
@@ -800,37 +808,33 @@ def _options(words: list[str], writer: _Writer) -> tuple[list[tuple[str, str | N
             loose += given[at:]
             break
         if powershell and word.startswith("-") and len(word) > 1:
-            name, colon, value = word.partition(":")
+            name, _colon, value = word.partition(":")
             named = next((one for one in taking if len(name) > 2 and one.startswith(name.lower())), None)
-            if named and not colon and at < len(given):
-                value, at = given[at], at + 1
-            options.append((named or name.lower(), value if named else None))
+            if named:
+                take(named, value)
+            else:
+                options.append((name.lower(), None))
             continue
         if word.startswith("--") or (word.startswith("-") and len(word) > 1 and not writer.clusters):
             name, eq, value = word.partition("=")
-            named = name if name in taking else next(
+            named = name if name in taking | writer.values else next(
                 (one for one in taking if one.startswith("--") and len(name) > 3 and one.startswith(name)), None)
             glued = None if named or writer.clusters else next(
                 (one for one in taking if len(one) == 2 and word.startswith(one) and len(word) > 2), None)
             if glued:
                 options.append((glued, word[2:]))  # `-ofile`, `-Bbuild`
-            elif named and not eq:
-                options.append((named, given[at] if at < len(given) else ""))
-                at += 1
+            elif named:
+                take(named, value if eq else "")
             else:
-                options.append((named or name, value if eq else None))
+                options.append((name, None))
             continue
         if word.startswith("-") and len(word) > 1:
-            letters = "".join(one[1] for one in taking if len(one) == 2 and one[1] != "-")
-            found = folder_rules.clustered(word, letters + writer.values)
+            letters = "".join(one[1] for one in taking | writer.values if len(one) == 2 and one[1] != "-")
+            found = folder_rules.clustered(word, letters)
             stop = word.index(found[0], 1) if found else len(word)
             options += [("-" + letter, None) for letter in itertools.takewhile(str.isalpha, word[1:stop])]
             if found:
-                value = found[1]
-                if not value:
-                    value = given[at] if at < len(given) else ""
-                    at += 1
-                options.append(("-" + found[0], value if found[0] in letters else None))
+                take("-" + found[0], found[1])
             continue
         if word.startswith("+") and writer is _EDITOR:
             continue  # `vi +wq x`: a command, not a file
@@ -958,6 +962,11 @@ def _code_done(program: str, words: list[str]) -> list[tuple[str, str]]:
     return found
 
 
+_SQLITE_CODE = frozenset({"-cmd", "-init"})
+_SQLITE_TAKES = _SQLITE_CODE | frozenset({"-separator", "-nullvalue", "-newline", "-mmap", "-vfs", "-maxsize",
+                                          "-pagecache", "-lookaside", "-heap"})
+
+
 def _sqlite_done(words: list[str]) -> list[tuple[str, str]]:
     """`sqlite3 db "…"`: the database file is written; what its commands name may be (`.output x`, `.backup x`,
     `vacuum into 'x'`, `attach 'x'`), as code is."""
@@ -969,12 +978,11 @@ def _sqlite_done(words: list[str]) -> list[tuple[str, str]]:
         word = given[at]
         at += 1
         if word.startswith("-") and len(word) > 1:
-            name = word.lstrip("-").lower()
-            if name in ("cmd", "init", "separator", "nullvalue", "newline", "mmap", "vfs", "maxsize", "pagecache",
-                        "lookaside", "heap"):
+            name = "-" + word.lstrip("-").lower()
+            if name in _SQLITE_TAKES:
                 value = given[at] if at < len(given) else ""
                 at += 1
-                found += [(piece, TREE) for piece in _pieces(value)[1:]] if name in ("cmd", "init") else []
+                found += [(piece, TREE) for piece in _pieces(value)[1:]] if name in _SQLITE_CODE else []
             continue
         loose.append(word)
     found += [(word, WRITES) for word in loose[:1]]
