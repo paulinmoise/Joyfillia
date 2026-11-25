@@ -587,6 +587,8 @@ export async function wallAllows(
 // ---------------------------------------------------------------------------
 // An account plugin's key (stage 6, phase 8b; brief 215)
 // ---------------------------------------------------------------------------
+// JOYBOT: the box's own file, beside the engine's app; the key is added here, in the main process, because only here is
+// it out of the page's sight (stage-6-design.md, threat "A plugin reads the Owner's keys"). The engine is not touched.
 
 /** What Electron tells of a request before its headers are sent, as far as the account's rule reads it. */
 export interface AccountRequest {
