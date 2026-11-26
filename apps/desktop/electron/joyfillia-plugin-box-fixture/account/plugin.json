@@ -1,0 +1,18 @@
+{
+  "id": "box-account",
+  "name": "Box account fixture",
+  "description": "A hostile test page: it tries every way to read or redirect the key the box adds for its account.",
+  "version": "1.0.0",
+  "kind": "account",
+  "start": "index.html",
+  "reach": {
+    "network": [
+      "jfbox-account.example.com"
+    ],
+    "account": {
+      "host": "jfbox-account.example.com",
+      "key": "jfbox-fixture-key"
+    }
+  },
+  "actions": []
+}

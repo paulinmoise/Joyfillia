@@ -16,8 +16,11 @@ import { Dialog } from '../ui/components/Dialog'
 export const KINDS = ['simple', 'service', 'account', 'paid'] as const
 export type Kind = (typeof KINDS)[number]
 
-/** Stage 5's Vault. Until it exists the own account tile is greyed, as `plugin_start` refuses it (VAULT_BUILT). */
-export const VAULT_BUILT = false
+/**
+ * Stage 5's Vault. Until it existed the own account tile was greyed, as `plugin_start` refused it (VAULT_BUILT); since
+ * stage 6's phase 8b the box adds the Vault's key to an account plugin's requests (brief 215).
+ */
+export const VAULT_BUILT = true
 /** The most the Owner's own words take: the request goes into one message. */
 export const MOST_WHAT = 1000
 

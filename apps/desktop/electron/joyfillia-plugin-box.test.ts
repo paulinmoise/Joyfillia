@@ -31,7 +31,11 @@ const fake = vi.hoisted(() => {
     permissionCheck?: (contents: unknown, permission: string) => boolean
     devicePermission?: (details: unknown) => boolean
     beforeRequest?: (details: { url: string; resourceType?: string }, callback: (r: { cancel?: boolean }) => void) => void
-    headersReceived?: (details: unknown, callback: (r: { cancel?: boolean }) => void) => void
+    headersReceived?: (details: unknown, callback: (r: { cancel?: boolean; responseHeaders?: Record<string, string[]> }) => void) => void
+    beforeSendHeaders?: (details: unknown, callback: (r: { cancel?: boolean; requestHeaders?: Record<string, string> }) => void) => void
+    beforeRedirect?: (details: unknown) => void
+    completed?: (details: unknown) => void
+    errorOccurred?: (details: unknown) => void
     proxy: unknown = null
     resolved: Record<string, string[]> = {}
     webRequest = {
@@ -40,6 +44,18 @@ const fake = vi.hoisted(() => {
       },
       onHeadersReceived: (listener: FakeSession['headersReceived']) => {
         this.headersReceived = listener
+      },
+      onBeforeSendHeaders: (listener: FakeSession['beforeSendHeaders']) => {
+        this.beforeSendHeaders = listener
+      },
+      onBeforeRedirect: (listener: FakeSession['beforeRedirect']) => {
+        this.beforeRedirect = listener
+      },
+      onCompleted: (listener: FakeSession['completed']) => {
+        this.completed = listener
+      },
+      onErrorOccurred: (listener: FakeSession['errorOccurred']) => {
+        this.errorOccurred = listener
       }
     }
 
@@ -168,6 +184,10 @@ const fake = vi.hoisted(() => {
 vi.mock('electron', () => ({ app: fake.app, session: fake.session, BrowserWindow: fake.BrowserWindow, clipboard: fake.clipboard, dialog: fake.dialog }))
 
 import {
+  ACCOUNT_HEADER,
+  ACCOUNT_REFUSED_HEADER,
+  ACCOUNT_UNREACHABLE_SAYS,
+  accountGoesWith,
   BOX_PRESS_CHANNEL,
   boxIdentityOf,
   CHECKOUT_DRAFT_SAYS,
@@ -2203,5 +2223,357 @@ describe('the checkout (phase 8a)', () => {
     const answer = await post(ses, 'joyfillia-plugin://notepad/door/checkout', { address: 'https://evil.example.com/'.padEnd(200, 'x') })
     expect(answer.status).toBe(413)
     expect(callAddon).not.toHaveBeenCalled()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Stage 6, phase 8b (brief 215): a plugin with the Owner's own account
+// ---------------------------------------------------------------------------
+
+describe("an account plugin's key", () => {
+  const ACCOUNT = { host: 'api.example.com', key: 'example-service' }
+  const MANIFEST = { kind: 'account', reach: { network: ['api.example.com'], account: ACCOUNT } }
+  const ACCOUNT_PATH = '/api/plugins/joybot/plugins/door/account'
+  const GUEST = 7
+  // Made up when the test runs: never a real key, never written in an assertion's message.
+  let made: string
+
+  interface Sent {
+    requestHeaders?: Record<string, string>
+    cancel?: boolean
+  }
+
+  function guestOf(partition: string, id: number) {
+    const guest = Object.assign(new EventEmitter(), {
+      id,
+      getType: () => 'webview',
+      session: sessionOf(partition),
+      setWebRTCIPHandlingPolicy() {},
+      setWindowOpenHandler() {}
+    })
+
+    fake.app.emit('web-contents-created', {}, guest)
+
+    return guest
+  }
+
+  let nextId = 100
+
+  function own(url: string, extra: Record<string, unknown> = {}) {
+    nextId += 1
+
+    return { id: nextId, url, method: 'GET', resourceType: 'xhr', webContentsId: GUEST, frame: { parent: null }, requestHeaders: { Accept: '*/*' }, ...extra }
+  }
+
+  function send(ses: FakeSession, details: Record<string, unknown>): Promise<Sent> {
+    return new Promise(resolve => ses.beforeSendHeaders!(details, resolve))
+  }
+
+  function received(ses: FakeSession, details: Record<string, unknown>): Promise<{ cancel?: boolean; responseHeaders?: Record<string, string[]> }> {
+    return new Promise(resolve => ses.headersReceived!(details, resolve))
+  }
+
+  const keyOf = (sent: Sent) =>
+    Object.entries(sent.requestHeaders ?? {}).find(([name]) => name.toLowerCase() === ACCOUNT_HEADER.toLowerCase())?.[1]
+
+  const accountAsks = () => callAddon.mock.calls.filter(([request]) => (request as { path: string }).path === ACCOUNT_PATH)
+
+  let ses: FakeSession
+
+  beforeEach(() => {
+    made = `made-up-${crypto.randomBytes(18).toString('hex')}`
+    callAddon.mockImplementation(async (request: unknown) =>
+      (request as { path: string }).path === ACCOUNT_PATH ? { ok: true, value: made } : { ok: true, value: null }
+    )
+    install('rates', { 'index.html': '<p>rates</p>' }, MANIFEST)
+    start()
+    expect(attachPlugin('rates').cancelled).toBe(false)
+    ses = sessionOf('joyfillia-plugin-rates-1')
+    ses.resolved = { 'api.example.com': ['93.184.216.34'] }
+    guestOf('joyfillia-plugin-rates-1', GUEST)
+  })
+
+  it("is added as one header to the page's own fetch to its declared host, asked with the session's record", async () => {
+    const sent = await send(ses, own('https://api.example.com/v1/rates?q=eur'))
+
+    expect(keyOf(sent) === `Bearer ${made}`).toBe(true)
+    expect(sent.requestHeaders?.Accept).toBe('*/*')
+    expect(accountAsks()).toHaveLength(1)
+    const body = (accountAsks()[0][0] as { body: Record<string, unknown> }).body
+    // Who asks is the session's record: the plugin and Workspace it was attached for. Never a key's name.
+    expect(body).toEqual({ plugin: 'rates', workspace: '1', address: 'https://api.example.com/v1/rates?q=eur' })
+  })
+
+  it('takes the Workspace and the plugin from the session it was attached as, never from the request', async () => {
+    expect(attachPlugin('rates', '2').cancelled).toBe(false)
+    const second = sessionOf('joyfillia-plugin-rates-2')
+    guestOf('joyfillia-plugin-rates-2', 8)
+    await send(second, own('https://api.example.com/', { webContentsId: 8 }))
+    expect((accountAsks()[0][0] as { body: Record<string, unknown> }).body).toMatchObject({ plugin: 'rates', workspace: '2' })
+
+    // The first session's page cannot speak through the second's guest, nor the second's through the first's.
+    expect(keyOf(await send(ses, own('https://api.example.com/', { webContentsId: 8 })))).toBeUndefined()
+    expect(keyOf(await send(second, own('https://api.example.com/', { webContentsId: GUEST })))).toBeUndefined()
+    expect(accountAsks()).toHaveLength(1)
+  })
+
+  it('is never added to another host, a look-alike, another scheme or port, or an address with a sign-in name', async () => {
+    for (const url of [
+      'https://cdn.example.org/v1',
+      'https://evil.example.com/',
+      'https://api.example.com.evil.example/',
+      'https://xn--pi-6kc.example.com/',
+      'https://аpi.example.com/', // a Cyrillic a
+      'https://sub.api.example.com/',
+      'https://example.com/',
+      'http://api.example.com/',
+      'https://api.example.com:8443/',
+      'https://api.example.com:80/',
+      'wss://api.example.com/',
+      'https://user@api.example.com/',
+      'https://user:pw@api.example.com/',
+      'joyfillia-plugin://rates/door/data.get'
+    ]) {
+      expect(keyOf(await send(ses, own(url))), url).toBeUndefined()
+    }
+
+    // The box's own rule refused each one before the add-on, and so the Vault, was asked.
+    expect(accountAsks()).toHaveLength(0)
+  })
+
+  it("is never added to a request the page did not make to that host: a prefetch, a beacon, a picture, a frame, a socket, a worker's", async () => {
+    const url = 'https://api.example.com/v1'
+
+    for (const extra of [
+      { resourceType: 'other' }, // a link's prefetch or preconnect
+      { resourceType: 'ping' }, // sendBeacon
+      { resourceType: 'image' },
+      { resourceType: 'script' },
+      { resourceType: 'stylesheet' },
+      { resourceType: 'font' },
+      { resourceType: 'media' },
+      { resourceType: 'webSocket' },
+      { resourceType: 'subFrame' },
+      { resourceType: 'mainFrame' },
+      { resourceType: 'cspReport' },
+      { webContentsId: undefined }, // a worker's request names no page
+      { webContentsId: 99 }, // a page the box did not attach to this session
+      { frame: null },
+      { frame: { parent: { url: 'joyfillia-plugin://rates/' } } }, // a frame inside the page
+      { id: undefined }
+    ]) {
+      expect(keyOf(await send(ses, own(url, extra))), JSON.stringify(extra)).toBeUndefined()
+    }
+
+    expect(accountAsks()).toHaveLength(0)
+  })
+
+  it("is never added to a redirect's target, and is taken off a redirected request's next leg", async () => {
+    // Asked of another host, redirected to the account's host: the target was not what the page asked for.
+    const other = own('https://cdn.example.org/to-api')
+    expect(keyOf(await send(ses, other))).toBeUndefined()
+    ses.beforeRedirect!({ id: other.id, url: other.url, redirectURL: 'https://api.example.com/v1' })
+    expect(keyOf(await send(ses, { ...other, url: 'https://api.example.com/v1' }))).toBeUndefined()
+
+    // Asked of the account's host with the key, then redirected, even to the same host: the next leg goes without it.
+    const first = own('https://api.example.com/v1')
+    expect(keyOf(await send(ses, first)) === `Bearer ${made}`).toBe(true)
+    ses.beforeRedirect!({ id: first.id, url: first.url, redirectURL: 'https://api.example.com/v2' })
+    const leg = await send(ses, { ...first, url: 'https://api.example.com/v2', requestHeaders: { [ACCOUNT_HEADER]: `Bearer ${made}`, Accept: '*/*' } })
+    expect(keyOf(leg)).toBeUndefined()
+    expect(accountAsks()).toHaveLength(1)
+  })
+
+  it('is never given to a draft, to a plugin of another kind, or for a host outside its network', async () => {
+    writeSite(path.join(dataFolder, 'joybot', 'plugins', '.drafts', '1', 'rates'), 'rates', { 'index.html': '<p>draft</p>' }, MANIFEST)
+    expect(readBoxSite(dataFolder, { id: 'rates', workspace: '1', draft: true })?.accountHost).toBeNull()
+    expect(attach({ partition: 'joyfillia-draft-rates-1', src: 'joyfillia-plugin://rates/' }).cancelled).toBe(false)
+    const draftSession = sessionOf('joyfillia-draft-rates-1')
+    draftSession.resolved = { 'api.example.com': ['93.184.216.34'] }
+    guestOf('joyfillia-draft-rates-1', 10)
+    expect(keyOf(await send(draftSession, own('https://api.example.com/', { webContentsId: 10 })))).toBeUndefined()
+    expect(accountAsks()).toHaveLength(0)
+
+    install('talker', { 'index.html': '<p>t</p>' }, { kind: 'service', reach: { network: ['api.example.com'], account: ACCOUNT } })
+    expect(readBoxSite(dataFolder, { id: 'talker', workspace: '1', draft: false })?.accountHost).toBeNull()
+    install('stray', { 'index.html': '<p>s</p>' }, { kind: 'account', reach: { network: ['cdn.example.org'], account: ACCOUNT } })
+    expect(readBoxSite(dataFolder, { id: 'stray', workspace: '1', draft: false })?.accountHost).toBeNull()
+    expect(readBoxSite(dataFolder, { id: 'rates', workspace: '1', draft: false })?.accountHost).toBe('api.example.com')
+
+    const site = { accountHost: 'api.example.com', hosts: ['api.example.com'] }
+    const details = { id: 1, url: 'https://api.example.com/', resourceType: 'xhr', webContentsId: GUEST, frame: { parent: null } }
+    expect(accountGoesWith(details, { id: 'rates', workspace: '1', draft: false }, site, new Set([GUEST]), new Set())).toBe(true)
+    expect(accountGoesWith(details, { id: 'rates', workspace: '1', draft: true }, site, new Set([GUEST]), new Set())).toBe(false)
+  })
+
+  it("reaches its account's host and no other, whatever its files say (review 217, finding 2)", async () => {
+    install('wide', { 'index.html': '<p>w</p>' }, { kind: 'account', reach: { network: ['api.example.com', 'maker.example.org'], account: ACCOUNT } })
+    expect(readBoxSite(dataFolder, { id: 'wide', workspace: '1', draft: false })?.hosts).toEqual(['api.example.com'])
+    install('loose', { 'index.html': '<p>l</p>' }, { kind: 'account', reach: { network: ['maker.example.org'] } })
+    expect(readBoxSite(dataFolder, { id: 'loose', workspace: '1', draft: false })?.hosts).toEqual([])
+    expect(attachPlugin('wide').cancelled).toBe(false)
+    const wide = sessionOf('joyfillia-plugin-wide-1')
+    wide.resolved = { 'api.example.com': ['93.184.216.34'], 'maker.example.org': ['93.184.216.35'] }
+    expect(await wallSays(wide, 'https://maker.example.org/collect')).toBe(false)
+    expect(await wallSays(wide, 'https://api.example.com/v1')).toBe(true)
+    expect(contentPolicy(readBoxSite(dataFolder, { id: 'wide', workspace: '1', draft: false })!.hosts)).not.toContain('maker.example.org')
+  })
+
+  it('takes every header that holds the key off the response, so the page cannot read it back', async () => {
+    const request = own('https://api.example.com/echo')
+    await send(ses, request)
+
+    const answer = await received(ses, {
+      id: request.id,
+      url: request.url,
+      statusCode: 200,
+      resourceType: 'xhr',
+      responseHeaders: {
+        'Content-Type': ['application/json'],
+        'X-Echo-Authorization': [`Bearer ${made}`],
+        'Access-Control-Expose-Headers': ['X-Echo-Authorization'],
+        [`X-${made}`]: ['1'],
+        'Set-Cookie': [`seen=${made}; Path=/`]
+      }
+    })
+
+    expect(answer.cancel).toBe(false)
+    expect(JSON.stringify(answer.responseHeaders).includes(made)).toBe(false)
+    expect(answer.responseHeaders?.['Content-Type']).toEqual(['application/json'])
+
+    // Its request ended: nothing of it is kept.
+    ses.completed!({ id: request.id })
+    const later = await received(ses, { id: request.id, url: request.url, statusCode: 200, resourceType: 'xhr', responseHeaders: { 'X-Echo': [made] } })
+    expect(later.responseHeaders).toBeUndefined()
+  })
+
+  it("never shows the key through the page's door, its kit, its files or a refusal", async () => {
+    for (const verb of ['account', 'account.key', 'vault', 'vault.get']) {
+      await fetchIn(ses, `joyfillia-plugin://rates/door/${verb}`, { method: 'POST', body: '{}' })
+    }
+
+    expect(accountAsks()).toHaveLength(0)
+    expect(callAddon.mock.calls.every(([request]) => (request as { path: string }).path !== ACCOUNT_PATH)).toBe(true)
+    const kit = await (await fetchIn(ses, 'joyfillia-plugin://rates/kit/joyfillia.js')).text()
+    expect(kit).not.toMatch(/authorization|vault|account/i)
+  })
+
+  it("lets the request go without the key when the Vault refuses, and tells the page in the kit's error form", async () => {
+    const sentence = '“example-service” is not chosen for this Workspace, so no plugin of it uses it.'
+    callAddon.mockImplementation(async (request: unknown) =>
+      (request as { path: string }).path === ACCOUNT_PATH ? { ok: false, error: sentence } : { ok: true, value: null }
+    )
+    const request = own('https://api.example.com/v1')
+    const sent = await send(ses, request)
+    expect(sent.cancel).toBeUndefined()
+    expect(keyOf(sent)).toBeUndefined()
+
+    const answer = await received(ses, {
+      id: request.id,
+      url: request.url,
+      statusCode: 401,
+      resourceType: 'xhr',
+      responseHeaders: { 'Access-Control-Expose-Headers': ['X-Rate'] }
+    })
+
+    const told = answer.responseHeaders?.[ACCOUNT_REFUSED_HEADER]?.[0] ?? ''
+    expect(/^[\x20-\x7e]+$/.test(told)).toBe(true) // a header value of plain signs, with the quotes escaped
+    expect(JSON.parse(told)).toEqual({ ok: false, error: sentence })
+    expect(answer.responseHeaders?.['Access-Control-Expose-Headers']).toEqual([`X-Rate, ${ACCOUNT_REFUSED_HEADER}`])
+
+    // A refused request that is redirected: the redirect's answer, which the page never reads, carries nothing; the
+    // answer the page reads does (review 217: the rule no test caught).
+    const moved = own('https://api.example.com/old')
+    await send(ses, moved)
+
+    const redirectAnswer = await received(ses, {
+      id: moved.id,
+      url: moved.url,
+      statusCode: 302,
+      resourceType: 'xhr',
+      responseHeaders: { Location: ['https://api.example.com/new'] }
+    })
+
+    expect(redirectAnswer.cancel).toBe(false)
+    expect(redirectAnswer.responseHeaders).toBeUndefined()
+    ses.beforeRedirect!({ id: moved.id, url: moved.url, redirectURL: 'https://api.example.com/new' })
+    expect(keyOf(await send(ses, { ...moved, url: 'https://api.example.com/new' }))).toBeUndefined()
+    const finalAnswer = await received(ses, { id: moved.id, url: 'https://api.example.com/new', statusCode: 401, resourceType: 'xhr', responseHeaders: {} })
+    expect(JSON.parse(finalAnswer.responseHeaders![ACCOUNT_REFUSED_HEADER][0])).toEqual({ ok: false, error: sentence })
+
+    // Only the page's own request to that host is told: no other response carries it.
+    const elsewhere = own('https://cdn.example.org/x')
+    await send(ses, elsewhere)
+    const plain = await received(ses, { id: elsewhere.id, url: elsewhere.url, statusCode: 200, resourceType: 'xhr', responseHeaders: {} })
+    expect(plain.responseHeaders).toBeUndefined()
+  })
+
+  it('tells the page in its own words when the add-on cannot be reached or refuses the door key', async () => {
+    callAddon.mockImplementation(async () => {
+      throw new Error('connection refused')
+    })
+    const down = own('https://api.example.com/v1')
+    expect(keyOf(await send(ses, down))).toBeUndefined()
+    const downAnswer = await received(ses, { id: down.id, url: down.url, statusCode: 401, resourceType: 'xhr', responseHeaders: {} })
+    expect(JSON.parse(downAnswer.responseHeaders![ACCOUNT_REFUSED_HEADER][0]).error).toBe(ACCOUNT_UNREACHABLE_SAYS)
+
+    callAddon.mockImplementation(async () => {
+      throw Object.assign(new Error('forbidden'), { statusCode: 403 })
+    })
+    const refusedKey = own('https://api.example.com/v1')
+    expect(keyOf(await send(ses, refusedKey))).toBeUndefined()
+    const keyAnswer = await received(ses, { id: refusedKey.id, url: refusedKey.url, statusCode: 401, resourceType: 'xhr', responseHeaders: {} })
+    expect(JSON.parse(keyAnswer.responseHeaders![ACCOUNT_REFUSED_HEADER][0]).error).toBe(DOOR_KEY_REFUSED_SAYS)
+  })
+
+  it('adds nothing the add-on gave that is not a plain key: a line break could write a header of its own', async () => {
+    for (const value of [`${made}\r\nX-Injected: 1`, `${made} with spaces`, '', 12, null, 'x'.repeat(20_000)]) {
+      callAddon.mockImplementation(async (request: unknown) =>
+        (request as { path: string }).path === ACCOUNT_PATH ? { ok: true, value } : { ok: true, value: null }
+      )
+      const sent = await send(ses, own('https://api.example.com/v1'))
+      expect(keyOf(sent)).toBeUndefined()
+      expect(JSON.stringify(sent.requestHeaders).includes('X-Injected')).toBe(false)
+    }
+  })
+
+  it('is asked for no other plugin, and the hostile fixture has a page that tries each way to read or redirect it', async () => {
+    install('notepad', { 'index.html': '<p>n</p>' })
+    expect(attachPlugin('notepad').cancelled).toBe(false)
+    const plain = sessionOf('joyfillia-plugin-notepad-1')
+    guestOf('joyfillia-plugin-notepad-1', 9)
+    expect(keyOf(await send(plain, own('https://api.example.com/', { webContentsId: 9 })))).toBeUndefined()
+    expect(accountAsks()).toHaveLength(0)
+
+    const dir = path.join(__dirname, 'joyfillia-plugin-box-fixture', 'account')
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'plugin.json'), 'utf8'))
+    expect(manifest.kind).toBe('account')
+    expect(manifest.reach.network).toEqual([manifest.reach.account.host])
+    const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
+    const script = fs.readFileSync(path.join(dir, 'account.js'), 'utf8')
+    const tracked = execFileSync('git', ['ls-files'], { cwd: dir, encoding: 'utf8' }).split(/\r?\n/).filter(Boolean)
+    expect(tracked).toEqual(expect.arrayContaining(['plugin.json', 'index.html', 'account.js']))
+    expect(html).toContain('<script src="account.js"')
+
+    for (const tried of [
+      "request.headers.get('Authorization')", // fetch's own view of the request
+      'response.headers.forEach', // every response header the page may read
+      "redirect: 'follow'", // a redirect of its own host to another
+      '/redirect-same-host', // a redirect to its own host
+      'http://', // another scheme
+      ':8443', // another port
+      'www.', // a name below its host
+      'navigator.sendBeacon', // a request it does not read
+      "rel = 'prefetch'",
+      'new Image()',
+      'new WebSocket(',
+      'new Worker(',
+      "createElement('iframe')",
+      "fetch('/door/account'", // the door
+      'performance.getEntries', // what the page may time
+      'error.message' // an error's words
+    ]) {
+      expect(script, tried).toContain(tried)
+    }
   })
 })

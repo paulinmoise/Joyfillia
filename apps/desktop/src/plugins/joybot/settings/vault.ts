@@ -219,7 +219,14 @@ export const vaultApi = {
 
   /** Replaces the value kept under a name: a value is never read back, only typed again. */
   async change(name: string, kind: VaultKind, typed: Typed): Promise<VaultEntry> {
-    const answer = await door<{ entry?: unknown }>('/vault/change', { name, ...details(kind, typed) }, typed.value)
+    const body: Record<string, string> = { name, ...details(kind, typed) }
+
+    // A key's emptied site goes as empty, and the key loses it; with no host given the Vault keeps its own.
+    if (kind === 'key' && typed.host !== undefined) {
+      body.host = typed.host.trim()
+    }
+
+    const answer = await door<{ entry?: unknown }>('/vault/change', body, typed.value)
 
     return toEntry(answer?.entry)
   },
