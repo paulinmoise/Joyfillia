@@ -28,9 +28,10 @@ from __future__ import annotations
 
 from typing import Any, NamedTuple
 
-STANDS, ENGINE, HOME = "stands", "engine", "home"
+STANDS, ENGINE, HOME, OWNER = "stands", "engine", "home", "owner"
 """The folders a relative value may be read from: where the Agent's work stands, the engine's own folder (where its
-process stands: on Windows the data folder, or `hermes-agent/` inside it), the Agent's home."""
+process stands: on Windows the data folder, or `hermes-agent/` inside it), the Agent's home, and the Owner's own home
+(the desktop app's: the preview pane looks there for a name it does not find where the work stands)."""
 
 TEXT = "text"
 """Opens nothing: words, numbers, ids, choices."""
@@ -239,7 +240,9 @@ LINES: dict[str, dict[str, Opens]] = {
     # ── the desktop app ──
     # A file path is shown in the preview pane, and its `read` gives the Agent the text
     # (`open_preview_tool.py:_local_fs_path`): a relative one from the engine's own folder too.
-    "desktop_preview": _line("action label start count", {"url": _PICTURE}),
+    # Where a relative name is not found, the app tries `<the Owner's home>/<name>` (`apps/desktop/electron/main.ts:
+    # 5678-5685`, `hardening.ts:474-484`): read from there too (review 222, round 7, should-fix 4).
+    "desktop_preview": _line("action label start count", {"url": Opens(READ, frozenset({STANDS, ENGINE, OWNER}))}),
     "desktop_project": _line("action name", {"path": Opens(STAND)}),  # `project_tools.py:112`: where the work stands
     "drive_preview": _line("action ref selector text submit key allow_shortcut amount to max full"),
     "annotate_preview": _line("action ref selector label"),

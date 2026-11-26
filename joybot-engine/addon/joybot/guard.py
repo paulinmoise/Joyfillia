@@ -6,6 +6,7 @@ Nothing here raises into a turn: a hook that cannot do its job says so in the pr
 
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import sqlite3
@@ -1134,18 +1135,85 @@ def _keep_versions_of(ident: int, folder: str, budget: version_rules.Budget) -> 
 
 def before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call (`pre_tool_call`): see `_before_tool`. A call refused here never runs,
-    so the wall forgets it: it is not left counted as a worker's call still running."""
+    so the wall forgets it: it is not left counted as a worker's call still running.
+
+    Every rule judges every reading of the call (brief 229, send-back 1: the Approval rule read a skill's
+    `operations` only as a list, and the engine parses a JSON string after this hook). The readings are made once,
+    here (`own_places.call_readings`); a call with no string that parses has one, and goes the way it always went.
+    With more, each is judged by every rule without anything being recorded (`_DRY`), and the strictest is the one
+    answered and recorded, once (`_strictest_reading`)."""
     kwargs = _as_typed(kwargs)
     try:
-        with actions.one_call():  # the reading of a command is answered once per call (review 199)
-            own = _launcher_held(kwargs) or _own_places(kwargs)
-            unknown = own if isinstance(own, own_rules.UnknownTool) else None
-            answer = own if isinstance(own, dict) else _before_tool(unknown_tool=unknown, **kwargs)
+        with actions.one_call(), _rulings():  # the reading of a command is answered once per call (review 199)
+            kwargs = _strictest_reading(kwargs)
+            answer = _judged_tool(kwargs)
     except _Unread as why:  # brief 183: books that cannot be read refuse the call, with what to do
         answer = _tool_unread(why) if kwargs.get("tool_name") != plugin_door.USE_TOOL else _tool_fallback(**kwargs)
     if isinstance(answer, dict) and answer.get("action") == "block":
         _wall_forget(kwargs)
     return answer
+
+
+_DRY: contextvars.ContextVar[bool] = contextvars.ContextVar("joyfillia_guard_dry", default=False)
+"""While a reading of a call is judged only to find the strictest (`_strictest_reading`): every rule is asked, and
+nothing is recorded, kept, counted or looked at (no request on the Approvals list, no version or hidden save, no
+hand-off counted, no note, the wall and the history not looked at). What does not hang on the call's arguments is
+asked again when the chosen reading is answered."""
+
+_RULED: contextvars.ContextVar[dict | None] = contextvars.ContextVar("joyfillia_guard_ruled", default=None)
+"""The rule checks' answer for each reading of the call being judged (`_rule_checks`): each rule is asked once per
+reading, the chosen reading's answer kept from its judging."""
+
+
+@contextmanager
+def _rulings() -> Iterator[None]:
+    token = _RULED.set({})
+    try:
+        yield
+    finally:
+        _RULED.reset(token)
+
+
+_REFUSED, _ASKED_RANK, _GOES = 2, 1, 0
+
+
+def _rank(answer: dict | None) -> int:
+    if not isinstance(answer, dict):
+        return _GOES
+    return _REFUSED if answer.get("action") == "block" else _ASKED_RANK
+
+
+def _strictest_reading(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """The call with the reading of its arguments whose verdict is the strictest: refused over asked over go. Of two
+    readings refused, the first (the call as given); of two that ask, the later, which is the engine's own (it comes
+    after the call as given): one card, which names what the Owner's yes lets run, never two; of readings that all go,
+    the call as given. A reading on books that cannot be read is the one answered: it is refused (brief 183)."""
+    try:
+        readings = own_rules.call_readings(kwargs.get("tool_name"), kwargs.get("args"))
+    except Exception:
+        return kwargs  # past what is read: the own places refuse the call as given (`own_places._verdict`)
+    if len(readings) < 2:
+        return kwargs
+    chosen, best = kwargs, -1
+    for one in readings:
+        reading = {**kwargs, "args": one}
+        token = _DRY.set(True)
+        try:
+            level = _rank(_judged_tool(reading))
+        except _Unread:
+            return reading
+        finally:
+            _DRY.reset(token)
+        if level > best or level == best == _ASKED_RANK:
+            chosen, best = reading, level
+    return chosen
+
+
+def _judged_tool(kwargs: dict[str, Any]) -> dict | None:
+    """One reading of a call, through every rule behind the hook, in the guard's order."""
+    own = _launcher_held(kwargs) or _own_places(kwargs)
+    unknown = own if isinstance(own, own_rules.UnknownTool) else None
+    return own if isinstance(own, dict) else _before_tool(unknown_tool=unknown, **kwargs)
 
 
 def _own_places(kwargs: dict[str, Any]) -> dict | own_rules.UnknownTool | None:
@@ -1185,7 +1253,7 @@ def _send_refused(kwargs: dict[str, Any]) -> dict | None:
         if found is None:
             return None
         words, one = found
-        if one is not None:
+        if one is not None and not _DRY.get():
             _note_refused_send(books, one, str(kwargs.get("session_id") or ""))
         return {"action": "block", "message": words}
 
@@ -1466,13 +1534,30 @@ def _rule_checks(
     """What the rule checks say of this call (`RULES`, or only `rules`). A check that fails holds the call, and is
     noted."""
     args = kwargs.get("args")
+    ruled, chosen = _RULED.get(), RULES if rules is None else rules
+    try:
+        key = (json.dumps(args, sort_keys=True, default=repr), tuple(id(rule) for rule in chosen))
+    except Exception:
+        key = None
+    if ruled is not None and key in ruled:
+        return ruled[key]
+    found = _ruled(kwargs, agent, books, chosen)
+    if ruled is not None and key is not None:
+        ruled[key] = found
+    return found
+
+
+def _ruled(
+    kwargs: dict[str, Any], agent: str, books: Books | None, rules: tuple[actions.Rule, ...],
+) -> actions.Ask | actions.Refuse | None:
+    args = kwargs.get("args")
     call = actions.Call(
         tool=str(kwargs.get("tool_name") or ""), args=args if isinstance(args, Mapping) else {}, agent=agent,
         session_id=str(kwargs.get("session_id") or ""), task=_task(),
         call_id=str(kwargs.get("tool_call_id") or "").strip(), books=books, home=_folder(), hook=dict(kwargs),
     )
     asks: list[actions.Ask] = []
-    for rule in RULES if rules is None else rules:
+    for rule in rules:
         try:
             found = rule(call)
         except Exception as error:
@@ -1496,12 +1581,13 @@ def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any
     it is refused instead.
     """
     agent = _agent()
+    dry = _DRY.get()  # a reading judged only to find the strictest: nothing is recorded (`_strictest_reading`)
     with _books() as books:
         if _stopped_mission(_task(), books):
             return {"action": "block", "message": MISSION_STOPPED}
         if kwargs.get("tool_name") in _NOT_IN_A_MISSION and _missions_task(_task(), books):
             return {"action": "block", "message": OWN_WORK_ONLY}
-        held = _mission_budget_refusal(_task(), books, in_turn=False, tool=kwargs.get("tool_name"))
+        held = None if dry else _mission_budget_refusal(_task(), books, in_turn=False, tool=kwargs.get("tool_name"))
         if held:
             return {"action": "block", "message": held}
         if books is None:
@@ -1553,12 +1639,13 @@ def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any
             return {"action": "block", "message": off_sentence}
         call_id = str(kwargs.get("tool_call_id") or "").strip()
         session_id = str(kwargs.get("session_id") or "")
-        if not _look_before(books, str(tool_name or "")) or not _wall_before(books, kwargs):
+        if not dry and (not _look_before(books, str(tool_name or "")) or not _wall_before(books, kwargs)):
             # A look that could not be made in time holds the call; its card says so (brief 016c).
             return {"action": "block", "message": COULD_NOT_CHECK}
         send = None if unread else classify(tool_name, kwargs.get("args"), base=here)
-        _keep_versions(kwargs, books)
-        unkept = _keep_unsaved(kwargs, books)
+        if not dry:
+            _keep_versions(kwargs, books)
+        unkept = None if dry else _keep_unsaved(kwargs, books)
         outside = None if unread else _outside_workspace(kwargs, books)
         if placed is not None and (outside is None or not outside.notes):
             outside = placed  # a Member's change to its Workspace's skills, from outside it: asked
@@ -1596,7 +1683,7 @@ def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any
             # A call that comes back while the program runs on (started in the background, or typed
             # into a program that is already running) is not finished when it comes back.
             runs_on = tool_name != "terminal" or bool((kwargs.get("args") or {}).get("background"))
-            started = _start_handoff(books, agent, session_id, call_id, handed.program, runs_on=runs_on)
+            started = True if dry else _start_handoff(books, agent, session_id, call_id, handed.program, runs_on=runs_on)
             if started is not None:
                 return {"action": "block", "message": handoff_rules.TWO_RUNNING} if started is False else None
             # It could not be counted, so it cannot be judged: it waits for the Owner.
@@ -1617,7 +1704,7 @@ def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any
         elif refusal and held is not None:
             refusal = (held.refusal(), refusal[1])
         number = None
-        if call_id and books is not None:
+        if call_id and books is not None and not dry:
             try:
                 number = books.open_request(
                     call_id=call_id, agent=agent, session_id=session_id,
@@ -1630,7 +1717,7 @@ def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any
                     _ASKED.add((session_id, call_id))
             except Exception as error:
                 _note("record a request", error)
-        if refusal and refusal[1] == "unattended":  # stage 5, phase 6: refused unwatched, noted in For your info
+        if refusal and refusal[1] == "unattended" and not dry:  # stage 5, phase 6: noted in For your info
             loops.note_refused(books, agent, summary(send, redact), session_id)
     if refusal:
         return {"action": "block", "message": refusal[0]}
@@ -1663,7 +1750,8 @@ def _plugin_use(agent: str, kwargs: dict[str, Any], books: Books | None) -> dict
     call_id = str(kwargs.get("tool_call_id") or "").strip()
     session_id = str(kwargs.get("session_id") or "")
     number = None
-    if call_id:
+    dry = _DRY.get()  # judged only to find the strictest reading: nothing is recorded
+    if call_id and not dry:
         send = verdict.send()
         try:
             number = books.open_request(
@@ -1676,11 +1764,11 @@ def _plugin_use(agent: str, kwargs: dict[str, Any], books: Books | None) -> dict
                 _ASKED.add((session_id, call_id))
         except Exception as error:
             _note("record a request", error)
-    if verdict.outcome == "unattended":  # stage 5, phase 6: refused unwatched, noted in For your info
+    if verdict.outcome == "unattended" and not dry:  # stage 5, phase 6: refused unwatched, noted in For your info
         loops.note_refused(books, agent, summary(verdict.send(), redact), session_id)
     if verdict.go != plugin_door.ASK:
         return {"action": "block", "message": verdict.words}
-    if call_id:
+    if call_id and not dry:
         _PLUGIN_ASKED[(session_id, call_id)] = verdict.yes_key(agent)
     return {
         "action": "approve", "message": plugin_door.card(verdict, redact, number),
@@ -1694,6 +1782,8 @@ def _plugin_install(agent: str, kwargs: dict[str, Any], books: Books | None) -> 
     Install does. Where nobody would see the sheet it is refused and kept on the list, decided."""
     if books is None:
         return {"action": "block", "message": COULD_NOT_CHECK}
+    if _DRY.get():
+        return {"action": "approve", "message": ""}  # it asks or refuses; staging is a write, done for the reading answered
     unwatched = "in_task" if _task() else "unattended" if _unattended() else "approvals_off" if _approvals_off() else None
     asked = plugin_shelf.ask_install(books.store, _folder(), kwargs.get("args"), agent=agent, unwatched=unwatched)
     if asked.go != "ask" or not asked.staged:

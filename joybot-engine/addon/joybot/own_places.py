@@ -72,7 +72,7 @@ its own (`UnknownTool`), asked where somebody watches.
 judging it and the engine did not: trimmed, filled, made an address's path, parsed). Whatever else the guard reads a
 value as, the value exactly as the engine will get it is always one of the readings, and the strictest verdict holds;
 no reading replaces it. One function gives every spelling of a value, as given first (`_spellings`); one gives every
-reading of a call's arguments, as given first (`_call_readings`); every road that judges a value calls them, and
+reading of a call's arguments, as given first (`call_readings`); every road that judges a value calls them, and
 `_readings` turns each spelling into its whole paths, the as-written one always among them. A new transformation is
 added to one of the two, never in place of the value; `tests/test_tool_lines.py` holds every one of them to this.
 The one exception the brief allows (`_engine_fills_home`): where the engine fills a leading `~` itself before it
@@ -807,13 +807,16 @@ def _unfiled(path: str) -> str:
 
 
 def _unfiled_forms(path: str) -> list[str]:
-    """A `file:` address as itself first (the file tools know no `file:` and join it as a name: review 222, round 6,
-    block 1), then as the path it names (`_unfiled`) and as the engine's picture reader takes it: what follows
-    `file://`, a relative path included (`file://../x`). Any other word: itself."""
+    """A `file:` address as the path it names (`_unfiled`) and as the engine's picture reader takes it: what follows
+    `file://`, a relative path included (`file://../x`). With a `..` part, as itself first: the file tools know no
+    `file:` and join it as a name, and the climb takes that part away (review 222, round 6, block 1). With none, the
+    address as a name lies under a part named `file:`, which Windows cannot make and nothing of ours is under
+    (round 7, should-fix 3). Any other word: itself."""
     if path[:5].casefold() != "file:":
         return [path]
     literal = path[7:] if path[:7].casefold() == "file://" else path[5:]
-    return list(dict.fromkeys((path, _unfiled(path), literal)))
+    itself = (path,) if any(_climb_part(part) for part in _SEPARATOR.split(path)) else ()
+    return list(dict.fromkeys((*itself, _unfiled(path), literal)))
 
 
 _JS_BLANKS = "".join(chr(code) for code in (*range(9, 14), 32, 0xA0, 0x1680, *range(0x2000, 0x200B), 0x2028, 0x2029,
@@ -1078,7 +1081,7 @@ def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Call
     token = _UNTIL.set(_now() + WALK_S)
     try:
         held = None
-        for one in _call_readings(tool_name, args):  # as given first; the strictest holds (brief 229)
+        for one in call_readings(tool_name, args):  # as given first; the strictest holds (brief 229)
             said = _judged_call(tool_name, one, base=base, resolve=resolve, places=places)
             if isinstance(said, str):
                 return said
@@ -1100,12 +1103,16 @@ def _engine_coerce() -> Callable[[str, dict], dict] | None:
     return coerce_tool_args
 
 
-def _call_readings(tool_name: object, args: object) -> list[object]:
+def call_readings(tool_name: object, args: object) -> list[object]:
     """Every reading of a call's arguments, as given first (brief 229, review 222 round 6, block 3): the hook gets
     them as the model wrote them (`agent/tool_executor.py:662-672`), and the engine then turns a string into the list
     or mapping its schema asks for (`coerce_tool_args`). So they are judged as given, as the engine's own function
     returns them (on a copy: it changes the mapping it is given), and, for a tool with no line or where that function
-    cannot be loaded, with every string that is a JSON list or mapping parsed, at any depth (`_parsed`)."""
+    cannot be loaded, with every string that is a JSON list or mapping parsed, at any depth (`_parsed`). A reading is
+    kept only where a string became a list or a mapping, or a field was renamed (`_parses_somewhere`): a number or a
+    yes given as text is no second reading, so a call with no string that parses has one. The guard's hook makes them
+    once and asks every rule for each (`guard.before_tool`, send-back 1); `_verdict` asks for them too, for the calls
+    `refusal` is handed directly, and a reading's own readings are itself."""
     readings = [args]
     if not isinstance(args, dict):
         return readings
@@ -1117,11 +1124,24 @@ def _call_readings(tool_name: object, args: object) -> list[object]:
             pass  # the engine's own repair fails there too, and runs the call as given
     if coerce is None or lines.line(tool_name) is None:
         readings.append(_parsed(args))
-    found: list[object] = []
-    for one in readings:
-        if not any(one == seen for seen in found):
+    found: list[object] = [args]
+    for one in readings[1:]:
+        if _parses_somewhere(args, one) and not any(one == seen for seen in found):
             found.append(one)
     return found
+
+
+def _parses_somewhere(given: object, read: object) -> bool:
+    """Whether `read` is `given` with a string somewhere made a list or a mapping, or a mapping's keys changed: what
+    a rule that reads a field as a list would see differently. A bare string wrapped in a list (`"x"` to `["x"]`), a
+    number or a yes given as text: no."""
+    if isinstance(given, str):
+        return isinstance(read, (list, dict)) and read != [given]
+    if isinstance(given, dict) and isinstance(read, dict):
+        return given.keys() != read.keys() or any(_parses_somewhere(given[key], read[key]) for key in given)
+    if isinstance(given, list) and isinstance(read, list):
+        return len(given) != len(read) or any(_parses_somewhere(one, other) for one, other in zip(given, read))
+    return False
 
 
 def _parsed(value: object, depth: int = 0) -> object:
@@ -1557,6 +1577,8 @@ def _froms(froms: frozenset[str], places: Places) -> list[str | None]:
         heres.append(os.getcwd())
     if lines.HOME in froms and places.home_path:
         heres.append(places.home_path)
+    if lines.OWNER in froms:
+        heres.append(os.path.expanduser("~"))
     return heres or [None]
 
 

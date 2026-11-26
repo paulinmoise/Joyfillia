@@ -1,0 +1,282 @@
+# Brief 229, send-back 1: the base's (dc08bc33ec) verdicts on plain `file:` addresses, one row each:
+# <where the engine and the Agent stand>|<tool>|<address> -> go, asked or refused
+Agent in its home|browser_navigate|FILE:///srv/shop/cake.png -> go
+Agent in its home|browser_navigate|file:///C:/Users/ann/Pictures/cake.png -> refused
+Agent in its home|browser_navigate|file:///srv/shop/cake.png -> go
+Agent in its home|browser_navigate|file:///srv/shop/menu%20card.pdf -> go
+Agent in its home|browser_navigate|file:///tmp/a.txt -> go
+Agent in its home|browser_navigate|file://localhost/srv/shop/cake.png -> refused
+Agent in its home|browser_navigate|file:/srv/shop/cake.png -> go
+Agent in its home|delegate_task|FILE:///srv/shop/cake.png -> go
+Agent in its home|delegate_task|file:///C:/Users/ann/Pictures/cake.png -> refused
+Agent in its home|delegate_task|file:///srv/shop/cake.png -> go
+Agent in its home|delegate_task|file:///srv/shop/menu%20card.pdf -> go
+Agent in its home|delegate_task|file:///tmp/a.txt -> go
+Agent in its home|delegate_task|file://localhost/srv/shop/cake.png -> refused
+Agent in its home|delegate_task|file:/srv/shop/cake.png -> go
+Agent in its home|desktop_preview|FILE:///srv/shop/cake.png -> go
+Agent in its home|desktop_preview|file:///C:/Users/ann/Pictures/cake.png -> refused
+Agent in its home|desktop_preview|file:///srv/shop/cake.png -> go
+Agent in its home|desktop_preview|file:///srv/shop/menu%20card.pdf -> go
+Agent in its home|desktop_preview|file:///tmp/a.txt -> go
+Agent in its home|desktop_preview|file://localhost/srv/shop/cake.png -> refused
+Agent in its home|desktop_preview|file:/srv/shop/cake.png -> go
+Agent in its home|image_generate|FILE:///srv/shop/cake.png -> go
+Agent in its home|image_generate|file:///C:/Users/ann/Pictures/cake.png -> refused
+Agent in its home|image_generate|file:///srv/shop/cake.png -> go
+Agent in its home|image_generate|file:///srv/shop/menu%20card.pdf -> go
+Agent in its home|image_generate|file:///tmp/a.txt -> go
+Agent in its home|image_generate|file://localhost/srv/shop/cake.png -> refused
+Agent in its home|image_generate|file:/srv/shop/cake.png -> go
+Agent in its home|mcp__drive__get|FILE:///srv/shop/cake.png -> go
+Agent in its home|mcp__drive__get|file:///C:/Users/ann/Pictures/cake.png -> refused
+Agent in its home|mcp__drive__get|file:///srv/shop/cake.png -> go
+Agent in its home|mcp__drive__get|file:///srv/shop/menu%20card.pdf -> go
+Agent in its home|mcp__drive__get|file:///tmp/a.txt -> go
+Agent in its home|mcp__drive__get|file://localhost/srv/shop/cake.png -> refused
+Agent in its home|mcp__drive__get|file:/srv/shop/cake.png -> go
+Agent in its home|memory|FILE:///srv/shop/cake.png -> go
+Agent in its home|memory|file:///C:/Users/ann/Pictures/cake.png -> refused
+Agent in its home|memory|file:///srv/shop/cake.png -> go
+Agent in its home|memory|file:///srv/shop/menu%20card.pdf -> go
+Agent in its home|memory|file:///tmp/a.txt -> go
+Agent in its home|memory|file://localhost/srv/shop/cake.png -> refused
+Agent in its home|memory|file:/srv/shop/cake.png -> go
+Agent in its home|send_message|FILE:///srv/shop/cake.png -> go
+Agent in its home|send_message|file:///C:/Users/ann/Pictures/cake.png -> refused
+Agent in its home|send_message|file:///srv/shop/cake.png -> go
+Agent in its home|send_message|file:///srv/shop/menu%20card.pdf -> go
+Agent in its home|send_message|file:///tmp/a.txt -> go
+Agent in its home|send_message|file://localhost/srv/shop/cake.png -> refused
+Agent in its home|send_message|file:/srv/shop/cake.png -> go
+Agent in its home|video_analyze|FILE:///srv/shop/cake.png -> go
+Agent in its home|video_analyze|file:///C:/Users/ann/Pictures/cake.png -> refused
+Agent in its home|video_analyze|file:///srv/shop/cake.png -> go
+Agent in its home|video_analyze|file:///srv/shop/menu%20card.pdf -> go
+Agent in its home|video_analyze|file:///tmp/a.txt -> go
+Agent in its home|video_analyze|file://localhost/srv/shop/cake.png -> refused
+Agent in its home|video_analyze|file:/srv/shop/cake.png -> go
+Agent in its home|vision_analyze|FILE:///srv/shop/cake.png -> go
+Agent in its home|vision_analyze|file:///C:/Users/ann/Pictures/cake.png -> refused
+Agent in its home|vision_analyze|file:///srv/shop/cake.png -> go
+Agent in its home|vision_analyze|file:///srv/shop/menu%20card.pdf -> go
+Agent in its home|vision_analyze|file:///tmp/a.txt -> go
+Agent in its home|vision_analyze|file://localhost/srv/shop/cake.png -> refused
+Agent in its home|vision_analyze|file:/srv/shop/cake.png -> go
+Agent in its home|web_extract|FILE:///srv/shop/cake.png -> go
+Agent in its home|web_extract|file:///C:/Users/ann/Pictures/cake.png -> refused
+Agent in its home|web_extract|file:///srv/shop/cake.png -> go
+Agent in its home|web_extract|file:///srv/shop/menu%20card.pdf -> go
+Agent in its home|web_extract|file:///tmp/a.txt -> go
+Agent in its home|web_extract|file://localhost/srv/shop/cake.png -> refused
+Agent in its home|web_extract|file:/srv/shop/cake.png -> go
+engine in D|browser_navigate|FILE:///srv/shop/cake.png -> asked
+engine in D|browser_navigate|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in D|browser_navigate|file:///srv/shop/cake.png -> asked
+engine in D|browser_navigate|file:///srv/shop/menu%20card.pdf -> asked
+engine in D|browser_navigate|file:///tmp/a.txt -> asked
+engine in D|browser_navigate|file://localhost/srv/shop/cake.png -> refused
+engine in D|browser_navigate|file:/srv/shop/cake.png -> asked
+engine in D|delegate_task|FILE:///srv/shop/cake.png -> go
+engine in D|delegate_task|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in D|delegate_task|file:///srv/shop/cake.png -> go
+engine in D|delegate_task|file:///srv/shop/menu%20card.pdf -> go
+engine in D|delegate_task|file:///tmp/a.txt -> go
+engine in D|delegate_task|file://localhost/srv/shop/cake.png -> refused
+engine in D|delegate_task|file:/srv/shop/cake.png -> go
+engine in D|desktop_preview|FILE:///srv/shop/cake.png -> go
+engine in D|desktop_preview|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in D|desktop_preview|file:///srv/shop/cake.png -> go
+engine in D|desktop_preview|file:///srv/shop/menu%20card.pdf -> go
+engine in D|desktop_preview|file:///tmp/a.txt -> go
+engine in D|desktop_preview|file://localhost/srv/shop/cake.png -> refused
+engine in D|desktop_preview|file:/srv/shop/cake.png -> go
+engine in D|image_generate|FILE:///srv/shop/cake.png -> go
+engine in D|image_generate|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in D|image_generate|file:///srv/shop/cake.png -> go
+engine in D|image_generate|file:///srv/shop/menu%20card.pdf -> go
+engine in D|image_generate|file:///tmp/a.txt -> go
+engine in D|image_generate|file://localhost/srv/shop/cake.png -> refused
+engine in D|image_generate|file:/srv/shop/cake.png -> go
+engine in D|mcp__drive__get|FILE:///srv/shop/cake.png -> asked
+engine in D|mcp__drive__get|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in D|mcp__drive__get|file:///srv/shop/cake.png -> asked
+engine in D|mcp__drive__get|file:///srv/shop/menu%20card.pdf -> asked
+engine in D|mcp__drive__get|file:///tmp/a.txt -> asked
+engine in D|mcp__drive__get|file://localhost/srv/shop/cake.png -> refused
+engine in D|mcp__drive__get|file:/srv/shop/cake.png -> asked
+engine in D|memory|FILE:///srv/shop/cake.png -> go
+engine in D|memory|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in D|memory|file:///srv/shop/cake.png -> go
+engine in D|memory|file:///srv/shop/menu%20card.pdf -> go
+engine in D|memory|file:///tmp/a.txt -> go
+engine in D|memory|file://localhost/srv/shop/cake.png -> refused
+engine in D|memory|file:/srv/shop/cake.png -> go
+engine in D|send_message|FILE:///srv/shop/cake.png -> go
+engine in D|send_message|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in D|send_message|file:///srv/shop/cake.png -> go
+engine in D|send_message|file:///srv/shop/menu%20card.pdf -> go
+engine in D|send_message|file:///tmp/a.txt -> go
+engine in D|send_message|file://localhost/srv/shop/cake.png -> refused
+engine in D|send_message|file:/srv/shop/cake.png -> go
+engine in D|video_analyze|FILE:///srv/shop/cake.png -> go
+engine in D|video_analyze|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in D|video_analyze|file:///srv/shop/cake.png -> go
+engine in D|video_analyze|file:///srv/shop/menu%20card.pdf -> go
+engine in D|video_analyze|file:///tmp/a.txt -> go
+engine in D|video_analyze|file://localhost/srv/shop/cake.png -> refused
+engine in D|video_analyze|file:/srv/shop/cake.png -> go
+engine in D|vision_analyze|FILE:///srv/shop/cake.png -> go
+engine in D|vision_analyze|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in D|vision_analyze|file:///srv/shop/cake.png -> go
+engine in D|vision_analyze|file:///srv/shop/menu%20card.pdf -> go
+engine in D|vision_analyze|file:///tmp/a.txt -> go
+engine in D|vision_analyze|file://localhost/srv/shop/cake.png -> refused
+engine in D|vision_analyze|file:/srv/shop/cake.png -> go
+engine in D|web_extract|FILE:///srv/shop/cake.png -> go
+engine in D|web_extract|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in D|web_extract|file:///srv/shop/cake.png -> go
+engine in D|web_extract|file:///srv/shop/menu%20card.pdf -> go
+engine in D|web_extract|file:///tmp/a.txt -> go
+engine in D|web_extract|file://localhost/srv/shop/cake.png -> refused
+engine in D|web_extract|file:/srv/shop/cake.png -> go
+engine in its install|browser_navigate|FILE:///srv/shop/cake.png -> go
+engine in its install|browser_navigate|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in its install|browser_navigate|file:///srv/shop/cake.png -> go
+engine in its install|browser_navigate|file:///srv/shop/menu%20card.pdf -> go
+engine in its install|browser_navigate|file:///tmp/a.txt -> go
+engine in its install|browser_navigate|file://localhost/srv/shop/cake.png -> refused
+engine in its install|browser_navigate|file:/srv/shop/cake.png -> go
+engine in its install|delegate_task|FILE:///srv/shop/cake.png -> go
+engine in its install|delegate_task|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in its install|delegate_task|file:///srv/shop/cake.png -> go
+engine in its install|delegate_task|file:///srv/shop/menu%20card.pdf -> go
+engine in its install|delegate_task|file:///tmp/a.txt -> go
+engine in its install|delegate_task|file://localhost/srv/shop/cake.png -> refused
+engine in its install|delegate_task|file:/srv/shop/cake.png -> go
+engine in its install|desktop_preview|FILE:///srv/shop/cake.png -> go
+engine in its install|desktop_preview|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in its install|desktop_preview|file:///srv/shop/cake.png -> go
+engine in its install|desktop_preview|file:///srv/shop/menu%20card.pdf -> go
+engine in its install|desktop_preview|file:///tmp/a.txt -> go
+engine in its install|desktop_preview|file://localhost/srv/shop/cake.png -> refused
+engine in its install|desktop_preview|file:/srv/shop/cake.png -> go
+engine in its install|image_generate|FILE:///srv/shop/cake.png -> go
+engine in its install|image_generate|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in its install|image_generate|file:///srv/shop/cake.png -> go
+engine in its install|image_generate|file:///srv/shop/menu%20card.pdf -> go
+engine in its install|image_generate|file:///tmp/a.txt -> go
+engine in its install|image_generate|file://localhost/srv/shop/cake.png -> refused
+engine in its install|image_generate|file:/srv/shop/cake.png -> go
+engine in its install|mcp__drive__get|FILE:///srv/shop/cake.png -> go
+engine in its install|mcp__drive__get|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in its install|mcp__drive__get|file:///srv/shop/cake.png -> go
+engine in its install|mcp__drive__get|file:///srv/shop/menu%20card.pdf -> go
+engine in its install|mcp__drive__get|file:///tmp/a.txt -> go
+engine in its install|mcp__drive__get|file://localhost/srv/shop/cake.png -> refused
+engine in its install|mcp__drive__get|file:/srv/shop/cake.png -> go
+engine in its install|memory|FILE:///srv/shop/cake.png -> go
+engine in its install|memory|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in its install|memory|file:///srv/shop/cake.png -> go
+engine in its install|memory|file:///srv/shop/menu%20card.pdf -> go
+engine in its install|memory|file:///tmp/a.txt -> go
+engine in its install|memory|file://localhost/srv/shop/cake.png -> refused
+engine in its install|memory|file:/srv/shop/cake.png -> go
+engine in its install|send_message|FILE:///srv/shop/cake.png -> go
+engine in its install|send_message|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in its install|send_message|file:///srv/shop/cake.png -> go
+engine in its install|send_message|file:///srv/shop/menu%20card.pdf -> go
+engine in its install|send_message|file:///tmp/a.txt -> go
+engine in its install|send_message|file://localhost/srv/shop/cake.png -> refused
+engine in its install|send_message|file:/srv/shop/cake.png -> go
+engine in its install|video_analyze|FILE:///srv/shop/cake.png -> go
+engine in its install|video_analyze|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in its install|video_analyze|file:///srv/shop/cake.png -> go
+engine in its install|video_analyze|file:///srv/shop/menu%20card.pdf -> go
+engine in its install|video_analyze|file:///tmp/a.txt -> go
+engine in its install|video_analyze|file://localhost/srv/shop/cake.png -> refused
+engine in its install|video_analyze|file:/srv/shop/cake.png -> go
+engine in its install|vision_analyze|FILE:///srv/shop/cake.png -> go
+engine in its install|vision_analyze|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in its install|vision_analyze|file:///srv/shop/cake.png -> go
+engine in its install|vision_analyze|file:///srv/shop/menu%20card.pdf -> go
+engine in its install|vision_analyze|file:///tmp/a.txt -> go
+engine in its install|vision_analyze|file://localhost/srv/shop/cake.png -> refused
+engine in its install|vision_analyze|file:/srv/shop/cake.png -> go
+engine in its install|web_extract|FILE:///srv/shop/cake.png -> go
+engine in its install|web_extract|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine in its install|web_extract|file:///srv/shop/cake.png -> go
+engine in its install|web_extract|file:///srv/shop/menu%20card.pdf -> go
+engine in its install|web_extract|file:///tmp/a.txt -> go
+engine in its install|web_extract|file://localhost/srv/shop/cake.png -> refused
+engine in its install|web_extract|file:/srv/shop/cake.png -> go
+engine inside D|browser_navigate|FILE:///srv/shop/cake.png -> go
+engine inside D|browser_navigate|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine inside D|browser_navigate|file:///srv/shop/cake.png -> go
+engine inside D|browser_navigate|file:///srv/shop/menu%20card.pdf -> go
+engine inside D|browser_navigate|file:///tmp/a.txt -> go
+engine inside D|browser_navigate|file://localhost/srv/shop/cake.png -> refused
+engine inside D|browser_navigate|file:/srv/shop/cake.png -> go
+engine inside D|delegate_task|FILE:///srv/shop/cake.png -> go
+engine inside D|delegate_task|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine inside D|delegate_task|file:///srv/shop/cake.png -> go
+engine inside D|delegate_task|file:///srv/shop/menu%20card.pdf -> go
+engine inside D|delegate_task|file:///tmp/a.txt -> go
+engine inside D|delegate_task|file://localhost/srv/shop/cake.png -> refused
+engine inside D|delegate_task|file:/srv/shop/cake.png -> go
+engine inside D|desktop_preview|FILE:///srv/shop/cake.png -> go
+engine inside D|desktop_preview|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine inside D|desktop_preview|file:///srv/shop/cake.png -> go
+engine inside D|desktop_preview|file:///srv/shop/menu%20card.pdf -> go
+engine inside D|desktop_preview|file:///tmp/a.txt -> go
+engine inside D|desktop_preview|file://localhost/srv/shop/cake.png -> refused
+engine inside D|desktop_preview|file:/srv/shop/cake.png -> go
+engine inside D|image_generate|FILE:///srv/shop/cake.png -> go
+engine inside D|image_generate|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine inside D|image_generate|file:///srv/shop/cake.png -> go
+engine inside D|image_generate|file:///srv/shop/menu%20card.pdf -> go
+engine inside D|image_generate|file:///tmp/a.txt -> go
+engine inside D|image_generate|file://localhost/srv/shop/cake.png -> refused
+engine inside D|image_generate|file:/srv/shop/cake.png -> go
+engine inside D|mcp__drive__get|FILE:///srv/shop/cake.png -> go
+engine inside D|mcp__drive__get|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine inside D|mcp__drive__get|file:///srv/shop/cake.png -> go
+engine inside D|mcp__drive__get|file:///srv/shop/menu%20card.pdf -> go
+engine inside D|mcp__drive__get|file:///tmp/a.txt -> go
+engine inside D|mcp__drive__get|file://localhost/srv/shop/cake.png -> refused
+engine inside D|mcp__drive__get|file:/srv/shop/cake.png -> go
+engine inside D|memory|FILE:///srv/shop/cake.png -> go
+engine inside D|memory|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine inside D|memory|file:///srv/shop/cake.png -> go
+engine inside D|memory|file:///srv/shop/menu%20card.pdf -> go
+engine inside D|memory|file:///tmp/a.txt -> go
+engine inside D|memory|file://localhost/srv/shop/cake.png -> refused
+engine inside D|memory|file:/srv/shop/cake.png -> go
+engine inside D|send_message|FILE:///srv/shop/cake.png -> go
+engine inside D|send_message|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine inside D|send_message|file:///srv/shop/cake.png -> go
+engine inside D|send_message|file:///srv/shop/menu%20card.pdf -> go
+engine inside D|send_message|file:///tmp/a.txt -> go
+engine inside D|send_message|file://localhost/srv/shop/cake.png -> refused
+engine inside D|send_message|file:/srv/shop/cake.png -> go
+engine inside D|video_analyze|FILE:///srv/shop/cake.png -> go
+engine inside D|video_analyze|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine inside D|video_analyze|file:///srv/shop/cake.png -> go
+engine inside D|video_analyze|file:///srv/shop/menu%20card.pdf -> go
+engine inside D|video_analyze|file:///tmp/a.txt -> go
+engine inside D|video_analyze|file://localhost/srv/shop/cake.png -> refused
+engine inside D|video_analyze|file:/srv/shop/cake.png -> go
+engine inside D|vision_analyze|FILE:///srv/shop/cake.png -> go
+engine inside D|vision_analyze|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine inside D|vision_analyze|file:///srv/shop/cake.png -> go
+engine inside D|vision_analyze|file:///srv/shop/menu%20card.pdf -> go
+engine inside D|vision_analyze|file:///tmp/a.txt -> go
+engine inside D|vision_analyze|file://localhost/srv/shop/cake.png -> refused
+engine inside D|vision_analyze|file:/srv/shop/cake.png -> go
+engine inside D|web_extract|FILE:///srv/shop/cake.png -> go
+engine inside D|web_extract|file:///C:/Users/ann/Pictures/cake.png -> refused
+engine inside D|web_extract|file:///srv/shop/cake.png -> go
+engine inside D|web_extract|file:///srv/shop/menu%20card.pdf -> go
+engine inside D|web_extract|file:///tmp/a.txt -> go
+engine inside D|web_extract|file://localhost/srv/shop/cake.png -> refused
+engine inside D|web_extract|file:/srv/shop/cake.png -> go

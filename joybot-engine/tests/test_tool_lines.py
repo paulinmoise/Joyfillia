@@ -1433,7 +1433,7 @@ def test_every_spelling_starts_with_the_value_exactly_as_given():
             spelled = own._spellings(value, tool)
             assert spelled[0] == value, (value, tool)
             assert len(spelled) == len(set(spelled))
-    assert own._call_readings("delegate_task", {"tasks": "[]"})[0] == {"tasks": "[]"}
+    assert own.call_readings("delegate_task", {"tasks": "[]"})[0] == {"tasks": "[]"}
 
 
 def test_every_transformation_before_judging_keeps_the_value_as_given_as_a_reading(world, monkeypatch, tmp_path):
@@ -1498,3 +1498,196 @@ def _linked_out(world, tmp_path):
     link.symlink_to(outside, target_is_directory=True)
     assert os.path.realpath(link / "pic.png") == str(outside / "pic.png")
     return judged(world, "read_file", {"path": str(link / "pic.png")})
+
+
+# ── brief 229, send-back 1 (review 222, round 7) ──────────────────────────────────────────────────────────────────
+
+PLAIN_ADDRESSES = ["file:///srv/shop/cake.png", "FILE:///srv/shop/cake.png", "file:///C:/Users/ann/Pictures/cake.png",
+                   "file:/srv/shop/cake.png", "file://localhost/srv/shop/cake.png", "file:///srv/shop/menu%20card.pdf",
+                   "file:///tmp/a.txt"]
+"""Round 7, should-fix 3: `file:` addresses with no `..` part. As a name each lies under a part named `file:`."""
+
+ADDRESS_TOOLS = {"vision_analyze": lambda v: {"image_url": v, "question": "q"},
+                 "image_generate": lambda v: {"prompt": "p", "image_url": v},
+                 "video_analyze": lambda v: {"video_url": v, "question": "q"},
+                 "desktop_preview": lambda v: {"action": "open", "url": v},
+                 "browser_navigate": lambda v: {"url": v},
+                 "web_extract": lambda v: {"urls": [v]},
+                 "delegate_task": lambda v: {"tasks": [{"goal": "g", "images": [v]}]},
+                 "send_message": lambda v: {"action": "send", "target": "telegram", "message": v},
+                 "memory": lambda v: {"target": "memory", "operations": [{"action": "add", "content": v}]},
+                 "mcp__drive__get": lambda v: {"file": v}}
+
+
+def _address_rows(world, monkeypatch) -> dict[str, str]:
+    """Each plain address for each of ten tools, at four stands: the engine in the data folder, in its install, in a
+    folder of it (the Agent in a Workspace), and outside with the Agent in its own home."""
+    install = world["root"] / "hermes-agent"
+    install.mkdir(exist_ok=True)
+    inside = world["root"] / "elsewhere-inside"
+    inside.mkdir(exist_ok=True)
+    outside = world["root"].parent / "engine-stands-here"
+    outside.mkdir(exist_ok=True)
+    stands = {"engine in D": (world["root"], world["cakes"]), "engine in its install": (install, world["cakes"]),
+              "engine inside D": (inside, world["cakes"]), "Agent in its home": (outside, world["frank"])}
+    rows = {}
+    for stand, (cwd, base) in stands.items():
+        monkeypatch.chdir(cwd)
+        for tool, make in ADDRESS_TOOLS.items():
+            for value in PLAIN_ADDRESSES:
+                said = judged(world, tool, make(value), base=base)
+                rows[f"{stand}|{tool}|{value}"] = ("go" if said is None else "refused" if isinstance(said, str)
+                                                   else "asked")
+    return rows
+
+
+def test_a_plain_file_address_is_judged_as_on_the_base_and_read_as_a_name_only_with_a_climb(world, monkeypatch):
+    """Round 7, should-fix 3: 229 read every `file:` address as a name too, and a plain one was refused for every tool
+    wherever the engine stands in the data folder or the Agent in its own home. The rows are the base's
+    (`dc08bc33ec`) verdicts, in `file_addresses_base_229.txt`; round 6's block stays closed (the tests above)."""
+    expected = dict(line.rsplit(" -> ", 1) for line in (TESTS / "file_addresses_base_229.txt").read_text(
+        encoding="utf-8").splitlines() if line.strip() and not line.startswith("#"))
+    got = _address_rows(world, monkeypatch)
+    assert len(got) == len(expected) == 280
+    assert {row: verdict for row, verdict in got.items() if verdict != expected[row]} == {}
+    assert own._unfiled_forms("file:///srv/x.png")[0] != "file:///srv/x.png"
+    assert own._unfiled_forms("file:/../x.png")[0] == "file:/../x.png"
+
+
+@pytest.mark.parametrize("name", [".env", "config.yaml", "profiles/gina/SOUL.md", "joybot/brain.db"])
+def test_the_preview_pane_is_read_from_the_owners_home_too(world, monkeypatch, tmp_path, name):
+    """Round 7, should-fix 4: where a relative name is not found, the app tries `<Owner's home>/<name>`
+    (`apps/desktop/electron/main.ts:5678-5685`, `hardening.ts:474-484`). The Owner's home here holds the data folder."""
+    owners = world["owner"]
+    monkeypatch.setenv("HOME", str(owners))
+    outside = tmp_path / "engine-stands-here"
+    outside.mkdir()
+    monkeypatch.chdir(outside)
+    (world["root"] / "joybot" / "brain.db").write_text("x")
+    via_home = f"{world['root'].name}/{name}"
+    assert judged(world, "desktop_preview", {"action": "open", "url": str(world["root"] / name)}) is not None
+    assert judged(world, "desktop_preview", {"action": "open", "url": via_home}) is not None, via_home
+    assert judged(world, "desktop_preview", {"action": "open", "url": "site/index.html"}) is None
+
+
+SKILL_WRITE = {"operations": [{"action": "create", "name": "baking-229", "content": "---\nname: baking-229\n---\nBake."}]}
+"""Round 7, the block: the Approval rule reads `operations` only as a list (`actions.py:1029-1033`)."""
+
+LIST_CALLS = [
+    ("clarify", {"questions": [{"question": "Which flavour?", "choices": ["lemon", "chocolate"]}]}),
+    ("computer_use", {"action": "click", "coordinate": [10, 20]}),
+    ("cronjob_manage", {"action": "create", "name": "prices", "schedule": "every day", "prompt": "p",
+                        "skills": ["baking"]}),
+    ("delegate_task", {"tasks": [{"goal": "price the cakes"}]}),
+    ("gui_tour", {"action": "start", "steps": [{"selector": "#a", "title": "t", "text": "x"}]}),
+    ("kanban_complete", {"task_id": "t1", "summary": "done", "artifacts": ["report.md"]}),
+    ("kanban_create", {"title": "Bake", "parents": ["t1"]}),
+    ("kanban_request_review", {"task_id": "t1", "summary": "s", "artifacts": ["report.md"]}),
+    ("manage_catalog", {"action": "install", "kind": "skill", "items": [{"kind": "skill", "id": "baking"}]}),
+    ("manage_connections", {"action": "add", "connectors": [{"name": "drive"}]}),
+    ("memory", {"target": "memory", "operations": [{"action": "add", "content": "Ann likes tea"}]}),
+    ("session_search", {"query": "cakes", "exclude_session_ids": ["s1"]}),
+    ("setup_beat", {"beat": "b", "options": [{"id": "a", "label": "A"}]}),
+    ("skill_manage", SKILL_WRITE),
+    ("todo_list", {"todos": [{"id": "1", "content": "buy flour", "status": "pending"}]}),
+    ("vision_analyze", {"image_url": "https://example.com/a.png", "question": "q", "region": [0, 0, 10, 10]}),
+    ("web_extract", {"urls": ["https://example.com/menu"]}),
+    ("x_search", {"query": "cakes", "allowed_x_handles": ["kigali"]}),
+]
+"""Every engine tool whose schema has a list field, with one: an ordinary call each (round 7 ran 14 such)."""
+
+FOUR_STANDS = ["a Member in the Workspace", "a Member in a standing conversation", "a Member's Loop run",
+               "a Member's Task"]
+
+
+def _as_json_strings(args: dict) -> dict:
+    import json
+
+    return {key: json.dumps(value) if isinstance(value, (list, dict)) else value for key, value in args.items()}
+
+
+def _hooked(tool, args, more, call_id):
+    return _verdict(guard.before_tool(tool_name=tool, args=args, tool_call_id=call_id, session_id="s_229b", **more))
+
+
+@pytest.mark.parametrize("where", FOUR_STANDS)
+def test_a_skill_written_with_operations_as_a_json_string_is_judged_as_the_engine_parses_it(company, monkeypatch,
+                                                                                           where):
+    """Round 7, the block: as a list it asks where somebody watches and is refused in a Loop run and a Task; as a
+    JSON string it went from all four stands, and the engine's dispatcher made `skills/<name>/SKILL.md`."""
+    import model_tools  # it registers the engine's tools, `skill_manage`'s schema among them
+    from tools.arg_coercion import coerce_tool_args
+
+    more = stand_at_work(company, monkeypatch, where)
+    given = _as_json_strings(SKILL_WRITE)
+    assert coerce_tool_args("skill_manage", dict(given)) == SKILL_WRITE  # what the engine runs
+    expected = "asked" if where in ("a Member in the Workspace", "a Member in a standing conversation") else "refused"
+    assert _hooked("skill_manage", SKILL_WRITE, more, "c1") == expected
+    assert _hooked("skill_manage", given, more, "c2") == expected
+    assert given == _as_json_strings(SKILL_WRITE)  # the guard changes nothing the engine is handed
+
+
+@pytest.mark.parametrize("where", FOUR_STANDS)
+def test_every_call_with_a_list_field_gets_the_same_verdict_as_a_list_and_as_a_json_string(company, monkeypatch, where):
+    import model_tools  # it registers the engine's tools and their schemas
+
+    more = stand_at_work(company, monkeypatch, where)
+    differ = {}
+    for number, (tool, args) in enumerate(LIST_CALLS):
+        plain = _hooked(tool, args, more, f"l{number}")
+        string = _hooked(tool, _as_json_strings(args), more, f"j{number}")
+        if plain != string:
+            differ[tool] = (plain, string)
+    assert differ == {}
+
+
+def test_every_rule_behind_the_hook_is_asked_once_for_each_reading(company, monkeypatch):
+    """Point 1 of send-back 1: the readings are made once, at the hook's entry, and every rule is asked for each; a
+    call with no string that parses has one reading, so no existing verdict changes."""
+    import model_tools  # it registers the engine's tools and their schemas
+
+    more = stand_at_work(company, monkeypatch, "a Member in a standing conversation")
+    seen = []
+    monkeypatch.setattr(guard, "RULES", (*guard.RULES, lambda call: seen.append(dict(call.args))))
+    _hooked("skill_manage", _as_json_strings(SKILL_WRITE), more, "r1")
+    assert seen == [_as_json_strings(SKILL_WRITE), SKILL_WRITE]
+    seen.clear()
+    _hooked("skill_manage", SKILL_WRITE, more, "r2")
+    assert seen == [SKILL_WRITE]
+    seen.clear()
+    _hooked("web_extract", {"urls": ["https://example.com/menu"], "char_limit": "500"}, more, "r3")
+    assert len(seen) == 1  # a number given as text is no second reading
+
+
+def test_the_strictest_reading_is_the_one_the_hook_answers_with_and_records_once(company, monkeypatch):
+    """Refused over asked over go; between two cards, the one of the reading the engine runs. Only that reading is
+    recorded: one request on the Approvals list, never two."""
+    import model_tools  # it registers the engine's tools and their schemas
+
+    more = stand_at_work(company, monkeypatch, "a Member in a standing conversation")
+    opened = []
+    real = guard.Books.open_request
+    monkeypatch.setattr(guard.Books, "open_request", lambda self, **kw: (opened.append(kw["call_id"]),
+                                                                          real(self, **kw))[1])
+    answer = guard.before_tool(tool_name="skill_manage", args=_as_json_strings(SKILL_WRITE), tool_call_id="o1",
+                               session_id="s_229b", **more)
+    assert _verdict(answer) == "asked"
+    assert opened == ["o1"]
+
+
+def test_of_two_readings_that_ask_the_card_is_the_engines_reading_and_only_one(company, monkeypatch):
+    """Two different cards: the one of the reading the engine runs, which comes after the call as given."""
+    import model_tools  # it registers the engine's tools and their schemas
+
+    more = stand_at_work(company, monkeypatch, "a Member in a standing conversation")
+    actions = part("actions")
+
+    def asks(call):
+        shape = "a list" if isinstance(call.args.get("todos"), list) else "a string"
+        return actions.Ask(kind=actions.KINDS[0], headline=f"Made-up rule: the todos as {shape}")
+
+    monkeypatch.setattr(guard, "RULES", (*guard.RULES, asks))
+    answer = guard.before_tool(tool_name="todo_list", args=_as_json_strings(dict(LIST_CALLS[14][1])),
+                               tool_call_id="t1", session_id="s_229b", **more)
+    assert _verdict(answer) == "asked"
+    assert "the todos as a list" in answer["message"] and "the todos as a string" not in answer["message"]
