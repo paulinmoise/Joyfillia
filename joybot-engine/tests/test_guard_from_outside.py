@@ -559,8 +559,10 @@ def test_standing_in_a_copy_the_mission_did_not_give_is_not_enough(person, monke
 
 
 def _escaped(path) -> str:
-    """A path as a POSIX shell takes it unquoted: each space kept in the word by a backslash before it."""
-    return str(path).replace(" ", "\\ ")
+    """A path as a POSIX shell takes it unquoted: each space kept in the word by a backslash before it. Written with
+    `/` on every system: bash, which runs the command on Windows too, takes an unquoted `\\` out of the word, so a
+    Windows path written with `\\` leads nowhere and the line would test nothing there (found joining wave 23)."""
+    return str(path).replace("\\", "/").replace(" ", "\\ ")
 
 
 @pytest.fixture
