@@ -12,15 +12,16 @@ Low may unprotect a blob it is handed. So:
   every file in it (`low.reads_shut`), and refuses, undoing the write, when it is not;
 - a Vault file, or a copy of one, never leaves the folder: a write goes to a temporary file beside it.
 
-Names, kinds, hosts, the names chosen for each Workspace and the first-use yeses are rows of the store; a
-value never is. A value leaves this module through five calls only: `for_secret_source` (the engine's
-secret source, stage 5 phase 7), `for_command` (one command's environment, phase 8), `for_page_field`
-(a field of a page in Joyfillia's browser, phase 13), `for_mail` (Mail's own server signing in, brief 214) and
-`for_plugin` (an account plugin's request, brief 215). Where a value may go is read from its own protected file, in
-the read that gives the value, never from a row of the store (which only says which file): a saved login is typed
+Names, kinds, hosts, the names chosen for each Workspace and the first-use yeses are rows of the store; a value
+never is. A value leaves this module through five calls only: `for_secret_source` (the engine's secret source, stage
+5 phase 7), `for_command` (one command's environment, phase 8), `for_page_field` (a field of a page in Joyfillia's
+browser, phase 13), `for_mail` (Mail's own server signing in, brief 214) and `for_plugin` (an account plugin's
+request, brief 215). `is_same_key` gives no value: only whether a key is one the caller already holds, for
+Joyfillia's own look at an Agent's old file (brief 227). Where a value may go is read from its own protected file,
+in the read that gives the value, never from a row of the store (which only says which file): a saved login is typed
 into a page of its own site only, goes to Mail only for the exact mail hosts the Owner marked at his press
 (`mark_for_mail`), and a key goes to a plugin only on its own site; one rule says whether an address is on a site
-(`on_site`). Every hand-over but the engine's secret source is counted before the value leaves (`_handed`), and
+(`on_site`). Every hand-over is counted before the value leaves (`_handed`), and
 refused from a frame that holds no value (`_handing`). Nothing here writes a value to a log, the store, an error or
 an answer.
 
@@ -34,6 +35,8 @@ from __future__ import annotations
 
 import base64
 import bisect
+import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -269,6 +272,14 @@ def _file_kind(payload: dict, row_kind: object) -> str | None:
     if "host" in payload:
         return "key"
     return row_kind if row_kind in ("key", "password") else None
+
+
+def _same_value(one: object, other: object) -> bool:
+    """Whether two values are the same, by fingerprints compared in memory and never kept."""
+    if not isinstance(one, str) or not isinstance(other, str):
+        return False
+    return hmac.compare_digest(hashlib.sha256(one.encode("utf-8")).digest(),
+                               hashlib.sha256(other.encode("utf-8")).digest())
 
 
 def _site_in(payload: dict, kind: str) -> str | None:
@@ -1294,17 +1305,34 @@ class Vault:
         command name."""
 
         def work() -> str:
-            self._still_shut()
-            _id, kept_name, kind, _host, _command, file = self._row(name)
-            if kind != "key":
-                raise _Stop(VaultRefused, f"“{kept_name}” is not a key.")
-            payload = self._read(kept_name, file)
-            if _file_kind(payload, kind) != "key":  # a password's or a login's file under a row that says key
-                raise _Stop(VaultRefused, f"“{kept_name}” is not a key.")
+            kept_name, payload = self._key(name)
             self._count(kept_name, command_name(kept_name), "secret source")
             return payload["value"]
 
         return self._handing(work)
+
+    def is_same_key(self, name: str, value: str) -> bool:
+        """Whether the key kept under `name` is exactly `value`; never the value itself. Joyfillia's own look at an
+        Agent's old file (`vault_keys.Keys.leftovers`, its one caller) takes a line out only when it holds the Vault's
+        key. Nothing leaves the add-on, so nothing is counted or written, and a store held by another writer changes
+        nothing in the answer (brief 227). Refused as `for_secret_source` refuses."""
+
+        def work() -> bool:
+            _kept_name, payload = self._key(name)
+            return _same_value(payload["value"], value)
+
+        return self._handing(work)
+
+    def _key(self, name: str) -> tuple[str, dict]:
+        """An engine key's kept name and its protected file, read: a key by its row and by its file (`_file_kind`)."""
+        self._still_shut()
+        _id, kept_name, kind, _host, _command, file = self._row(name)
+        if kind != "key":
+            raise _Stop(VaultRefused, f"“{kept_name}” is not a key.")
+        payload = self._read(kept_name, file)
+        if _file_kind(payload, kind) != "key":  # a password's or a login's file under a row that says key
+            raise _Stop(VaultRefused, f"“{kept_name}” is not a key.")
+        return kept_name, payload
 
     def for_command(self, name: str, workspace_id: int) -> dict[str, str]:
         """A key or a password, for one command's environment (phase 8), under its command name, if the name is

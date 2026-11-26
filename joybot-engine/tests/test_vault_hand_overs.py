@@ -578,6 +578,38 @@ def test_the_name_add_makes_is_an_entrys_file(vault, store, login):
     assert vault_part._own_file(file) == file
 
 
+def test_the_comparison_that_hands_nothing_over_has_one_caller_the_look_at_an_old_file():
+    """`is_same_key` needs no count; no tool, door or hook may ask it of a value it chose: its one caller is
+    `Keys.leftovers`, with a line of that Agent's old file, and the answer is only whether the line is taken out."""
+    callers = []
+    for path in sorted(ADDON_DIR.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for function in (node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)):
+            for call in (node for node in ast.walk(function) if isinstance(node, ast.Call)):
+                if isinstance(call.func, ast.Attribute) and call.func.attr == "is_same_key":
+                    callers.append((path.name, function.name, ast.unparse(call.args[1])))
+    assert callers == [("vault_keys.py", "leftovers", "value")]
+    leftovers = _method(ast.parse((ADDON_DIR / "vault_keys.py").read_text(encoding="utf-8")), "leftovers")
+    loops = [node for node in ast.walk(leftovers) if isinstance(node, ast.For) and ast.unparse(node.target) ==
+             "(key, value)"]
+    assert [ast.unparse(loop.iter) for loop in loops] == ["lines.items()"]  # `lines = self._in_file(home)`
+
+
+@pytest.mark.parametrize("given", [made_up(), "", None, 7], ids=["another key", "nothing", "none", "a number"])
+def test_the_comparison_says_only_whether_a_key_is_the_one_kept(vault, store, given):
+    key = made_up()
+    vault.add("Engine key", "key", key)
+    assert vault.is_same_key("Engine key", key) is True
+    assert vault.is_same_key("Engine key", given) is False
+    assert handed(store) == []  # nothing handed over, so nothing counted
+    guess = made_up()  # the caller's own value, which it holds anyway
+    assert isinstance(refused(lambda: vault.is_same_key("Nothing like it", guess), key), LookupError)
+    place, _ = protected(store, "Engine key")
+    place.write_bytes(_scrambled(b'{"value": "' + key.encode() + b'", ', protect=True))  # read, then not JSON
+    assert str(refused(lambda: vault.is_same_key("Engine key", guess), key)) == vault_part.UNREADABLE.format(
+        name="Engine key")  # refused in the Vault's words, the kept key in no frame
+
+
 # ── 1. a hand-over cannot leave uncounted ────────────────────────────────────────────────────
 
 

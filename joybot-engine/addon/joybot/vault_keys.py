@@ -620,7 +620,7 @@ class Keys:
                     if name not in kept:
                         continue
                     try:
-                        same = _same(vault.for_secret_source(name), value)
+                        same = vault.is_same_key(name, value)  # compared, not handed over: no count, no write
                     except (VaultRefused, LookupError):
                         same = False  # cannot be compared: never deleted
                     if not same:
