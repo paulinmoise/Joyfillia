@@ -45,7 +45,38 @@ The file tools and connector tools at Low (a later brief). Step 2 (one reader fo
 
 ## Report
 
-(The worker writes this. 12 lines at most.)
+**Threat note.**
+1. Who attacks and what they want: an Agent that follows a page or a file, using only tool calls. It wants the file that switches the Low wall off, the guard's code, the store, the settings or another Agent's files.
+2. What is now closed: a relative path read from the engine's folder (the speech file it writes, a child's pictures, the preview pane's file); and a tool with no line now meets the widest reading.
+3. What stays open: a tool with no line can make a new name at the top of the data folder, or a new key-named file. It can also join a path in its own code (known issues; what closes it is the tools at Low).
+4. What is trusted: each line is my reading of the engine as it stands here. The registry test catches a new or renamed tool or field. It does not catch a field marked `text` that a later engine starts to open: a line marked `door`, `board` or `stand` rests on the engine's own check, cited in that line's comment.
+5. The card names the tool only, never a value or a place (tested).
+
+**Report.**
+1. **The table:** `joybot-engine/addon/joybot/tool_lines.py` holds 85 lines: the 73 tools of the live registry, `send_message`, and the 11 tools of `BrainProvider`. Every field is listed, with what it opens, how and from where. Only `own_places.py` reads it. `PATH_FIELDS`, `READING_TOOLS`, `WALKERS`, `SKILL_READERS` and `FILE_WRITERS` are gone; `AGENT_FIELDS` and `COMMAND_TOOLS` are now taken from the table. Commits `56f09b53b1` `4005b329db` `af7f7dce51` `bce2161699` `2b024f7192` `303c1b9923` `7006894f81`, merge `c1506ce89c`, `b783c47fbb`.
+2. **Point 1:** the engine's own `_resolve_output_base` puts each of the five files at the engine's folder (the data folder, and `hermes-agent/` in it). 10 tests failed before; now the field is judged from there as a write, bare names included.
+3. **Two more holes the lines found, both open before** (their tests fail on slice 1's rule file):
+   - `delegate_task`'s pictures (`tasks[].images` and the older `images` field), which `agent/image_routing.py:550` reads from the engine's folder: another Agent's picture went to the child.
+   - `desktop_preview`'s file path, which the preview pane shows and gives back to the Agent as text.
+4. **Registry test:** it fails for a tool with no line, a field with no line, a renamed field, and a line no install could have. That last one is how it tells a made-up name from an optional part of the engine that is not installed: the engine's code names an absent optional tool somewhere in `tools/`, `plugins/`, `agent/` and the rest; a made-up name appears nowhere. Shown with a line taken out, a made-up tool, a renamed field, and the `feishu_` tools left out (those pass).
+5. **A tool with no line** gets the floor plus the widest reading. Where it cannot clear, there is a card where somebody watches and a refusal where nobody does, through `guard.py` (`_own_places`, `_before_tool`, the fallback when the books cannot be read). The new words on screen, one sentence: *"JoyBot does not know this tool yet and could not tell whether it touches Joyfillia's own files, so it does not run without the Owner."*
+6. **Cost:** all still go, from both places the work stands and both places the engine stands: the reviewer's 15 ordinary calls, 10 field calls (the 10th is `/`), and 5 connector calls of mine ("Reset your password", `cron`, `skills`, `sessions`).
+   - **Not the literal reading you approved:** a key by its name alone, and "the first part below the data folder", asked on mail subjects and on every value read from a home under `profiles/`. So the test is whether the value's own first part names what is in the folder it is read from (`_names_there`). `.` goes.
+7. **One existing test changed**, by point 3's reversal: the second assertion of `test_own_places.py::test_a_file_address_in_any_tool_is_read_from_where_the_engine_stands_too`. A connector's plain `../<data folder>/profiles/gina/notes.md` is now asked about; a tool with a line still goes.
+8. **Should-fixes, both done:**
+   - Inside `skills/`, a file with no ending that says a sign-in word is a key; the disk is asked whether it is a folder (7 names). Folders like `mcp-oauth-remote-gateway` are still read.
+   - A `data:` picture and a relative Workspace picture go: a read from the engine's folder is judged only where the value names what is there.
+9. **Removed once:** each of 19 new rules fails a test; so does each of the 8 old rules taken off its line. The rule for `process_manage`'s typed command had no test before; it has one now.
+10. **Runs (Linux, one at a time):**
+   - `test_tool_lines` 50 passed;
+   - `test_own_places` 2 failed, 279 passed (the base's same 2);
+   - `test_guard_fails_closed` 1 failed (the base's same 1);
+   - 22 other guard, 183 and 211 files all pass, the same as the base;
+   - `test_guard_actions` 140 passed, 8 skipped, the same as the base;
+   - ruff: "All checks passed!"; engine diff: empty; `VERSION` 147.
+   - Not run: the screens' tests (no screen file changed).
+11. **Only Windows and the real app can show:** the gateway standing in the data folder; backslash and stream spellings of a relative value; the new card on the real Approvals screen; a registry with other plugins installed.
+12. **Today's problem:** solved for the engine's tools, Joyfillia's own, and tools nobody knows yet. **Next change:** easier. A fifth tool now fails a test instead of opening a hole, and a new field is one line. It is harder only in that each line's comment must stay true when the engine changes, and no test can check that.
 
 ## Verification
 
