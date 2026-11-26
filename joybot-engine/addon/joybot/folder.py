@@ -515,15 +515,28 @@ _KEPT_IN_QUOTES = '"\\$`'
 
 
 def _command_words(text: str, shell: str = POSIX) -> list[list[str]]:
-    """A command line as commands, each a list of words. Quotes are honoured, and each shell's own sign that keeps
-    the next character (`_ESCAPE`); nothing is run.
+    """A command line as commands, each a list of words (`_signed_words`)."""
+    return [words for words, _before, _after in _signed_words(text, shell)]
+
+
+def _sign(gap: str) -> str:
+    """The signs between two commands as the shell reads them: a line end after `&&`, `||` or `|` goes on."""
+    return re.sub(r"(?<=[&|])\n+", "", gap)
+
+
+def _signed_words(text: str, shell: str = POSIX) -> list[tuple[list[str], str, str]]:
+    """A command line as commands, each a list of words with the signs that stand before it and after it (`&&`,
+    `;`, a line end, `||`, `|`, `&`, a bracket; '' at the line's start and end: brief 230, where a move is certain).
+    Quotes are honoured, and each shell's own sign that keeps the next character (`_ESCAPE`); nothing is run.
 
     An arrow starts a word of its own (`x>file` is `x` and `>file`), and a quoted path in
     parentheses (`(".git/config")`) is read as that path, not as a command of its own. A POSIX backslash before
     a sign that is no letter keeps that sign in the word (a space, a quote, an arrow); before a letter both are
     kept, as the path's own sign of a Windows path written in bash (`C:\\Users`; bash would drop it: step 2). A POSIX
-    comment ends at its line's end whatever its last character (review 202, round 5)."""
-    commands: list[list[str]] = []
+    comment ends at its line's end whatever its last character (review 202, round 5), and its words are a command of
+    their own, `#` its program: still read as names, never the arguments of the command before it (brief 230)."""
+    commands: list[tuple[list[str], str]] = []
+    gap = ""  # the signs since the command before ended
     words: list[str] = []
     word: list[str] = []
     quote = ""
@@ -539,6 +552,9 @@ def _command_words(text: str, shell: str = POSIX) -> list[list[str]]:
         # here, so a long word costs its length, not its square (brief 085).
         short = "".join(word) if len(word) <= 3 else None
         if ch == "#" and shell == POSIX and not quote and not started:
+            if words and not comment:
+                commands.append((words, gap))  # `cp a.txt b # x`: the target is `b` (review 221, round 3)
+                words, gap = [], "#"
             comment = True
         elif ch == "\n":
             comment = False
@@ -578,16 +594,20 @@ def _command_words(text: str, shell: str = POSIX) -> list[list[str]]:
                 words.append("".join(word))
             word, started = [], False
             if ch in _SEPARATORS and words:
-                commands.append(words)
-                words = []
+                commands.append((words, gap))
+                words, gap = [], ch
+            elif ch in _SEPARATORS:
+                gap += ch
         else:
             word.append(ch)
             started = True
     if started:
         words.append("".join(word))
     if words:
-        commands.append(words)
-    return commands
+        commands.append((words, gap))
+        gap = ""
+    after = [before for _words, before in commands[1:]] + [gap]
+    return [(words, _sign(before), _sign(sign)) for (words, before), sign in zip(commands, after)]
 
 
 # The program a word names, and what a command hands to another shell or program: one reader (`handed.py`, brief 184).
@@ -608,6 +628,10 @@ class _Command:
     named: tuple[str, ...] = ()  # places a GIT_DIR or GIT_CONFIG… given with it names
     known: tuple[tuple[tuple[str, str], tuple[str, ...]], ...] = ()  # its line's variables, as far as certain (`handed.settled`)
     defined: bool = False  # a line a command only defines, run later when it is called (`handed.Read.defined`)
+    top: bool = False    # written in the line itself, not handed to a shell or read through a program before it
+    plain: bool = False  # and its program as written: nothing before it looked past (`sudo`, `X=1`, `builtin`)
+    before: str = ""     # the signs before it and after it (`_signed_words`)
+    after: str = ""
 
 
 def _named(words: list[str]) -> tuple[str, ...]:
@@ -647,9 +671,13 @@ def _read_commands(text: str, depth: int, here: str | None, shell: str = POSIX) 
     found: list[_Command] = []
     plan = handed.settled(text)
     known = dict(plan.start)
-    for words in _command_words(text, shell):
-        read = handed.read(words, here)
-        command = _Command(words=read.words, fed=read.fed, named=_named(words), known=tuple(known.items()))
+    signed = _signed_words(text, shell)
+    sets = handed.git_sets(words for words, _before, _after in signed)
+    for words, before, after in signed:
+        read = handed.read(words, here, line=sets)
+        command = _Command(words=read.words, fed=read.fed, named=_named(words), known=tuple(known.items()),
+                           top=depth == 0, plain=depth == 0 and read.words[:1] == words[:1], before=before,
+                           after=after)
         if command.words or command.named:
             found.append(command)
         known = {**known, **handed.sets(words, plan)}

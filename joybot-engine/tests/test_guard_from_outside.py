@@ -1143,8 +1143,12 @@ def test_defining_a_git_alias_runs_nothing_and_goes_where_the_alias_would_be_jud
     assert len(ALIASES) == 19
     _stand(person, monkeypatch, "a standing conversation", agent=agent)  # at the home, Bakery below
     assert _going(ALIASES) == []
-    # Run, the alias is judged then: given with `-c` and run in the same command, its line is a run now.
+    # Run, the alias is judged then: given with `-c` and run in the same command, its line is a run now. git's whole
+    # tree from a home that is no repository changes nothing there (the orchestrator on brief 230); in one it holds
+    # Bakery.
     if agent == "gina":
+        assert _verdict("git -c alias.co='checkout -- .' co") == "go"
+        (person["home"] / ".git").mkdir()
         assert _verdict("git -c alias.co='checkout -- .' co") == "refused"
 
 
