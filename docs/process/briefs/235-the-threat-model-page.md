@@ -55,4 +55,4 @@ Any code or test. Known issues, the ledger, the board (read only). Fixing a hole
 
 ## Verification
 
-(The orchestrator writes this.)
+27 November 2026, by the orchestrator. Docs only: `git diff --stat` shows the page and this Report, nothing else. Eight of its rows read against the code by me, not the twenty the board named (the computer was running wave 24's full check): rows 1, 2, 7, 9, 13, 16 and 17 and the Low switch (`low.py:36`, `:101-103`; `outside.py:4-5`, `:51-58`; `guard.py:1535-1539`; `stand.py:13-14`; `own_places.py:1054-1057`; `mail_server.py:310-314`): each says what the page says. The two ways past it found fit the code (a GET is not among the sending methods; no rule in the guard names the Owner's `.ssh`); neither was run on Windows or on the real app. They are in known issues. Not checked by me: the 78 hole lines one by one, and its remark that three of wave 19's holes are refused on `main` now (to be run on Windows before known issues is changed). Merged to `main`.
