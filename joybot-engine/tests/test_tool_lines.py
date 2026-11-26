@@ -290,8 +290,10 @@ def test_what_ordinary_calls_of_tools_with_no_line_cost_where_the_engine_stands(
 
 COUNTED = {"the data folder": (11, 22), "its install in it": (11, 22), "an Agent's home": (4, 12),
            "another folder of it": (4, 12), "an empty folder": (0, 0), "outside, the Agent in it": (8, 19)}
-"""Measured on Linux, for the Report (send-back 2). Brief 228: my 11 in the data folder or its install, 9 to 11 (a
-`true` and a `/` are no longer skipped under clause 2); review 222's 22 unchanged at every stand."""
+"""Measured on Linux, for the Report (send-back 2). Brief 228: my 11 in the data folder or its install, 9 to 11. The true
+reason (review 222, round 4): under clause 2 a key of one word is not text, so every call with an argument is held
+there and only `{}` goes; `{"profile": true}` and `{"profile": "/"}` are held by their key. Review 222's 22 are
+unchanged at every stand, after send-back 1 too (a scheme other than `http` or `https` is no longer text)."""
 
 
 def test_where_the_engine_stands_in_the_data_folder_or_its_install_in_it_every_relative_value_is_held(
@@ -814,10 +816,14 @@ PATH_TOOLS = [("vision_analyze", lambda v: {"image_url": v}), ("image_generate",
 @pytest.mark.parametrize("target", ["profiles/gina/image_cache/pic.png", "config.yaml"])
 def test_a_climb_after_a_part_the_guard_cannot_fill_asks_for_a_tool_with_a_line(world, monkeypatch, tool, args, start,
                                                                                  target):
-    """Review 222, round 3, should-fix 3: before another Agent's picture or the settings, they went."""
+    """Review 222, round 3, should-fix 3: before another Agent's picture or the settings, they went. Send-back 1
+    (round 4) reverses the card here: read as written, as Windows opens it, the value lands there and is refused; the
+    card stays for what no reading can place."""
     monkeypatch.delenv("X228", raising=False)
     _stand(world, monkeypatch, "the data folder")
-    held = judged(world, tool, args(start + target), home=world["frank"])
+    refused = judged(world, tool, args(start + target), home=world["frank"])
+    assert isinstance(refused, str) and refused != own.NOT_CHECKED, refused
+    held = judged(world, tool, args(start + "photos/cake.png"), home=world["frank"])
     assert isinstance(held, own.UnfilledPath), held
     assert held.explained() == own.UNFILLED_PATH and held.refusal().startswith(own.UNFILLED_PATH)
     assert judged(world, tool, args("photos/cake.png"), home=world["frank"]) is None  # an ordinary picture goes
@@ -908,3 +914,140 @@ def test_a_name_of_ours_at_the_fourth_depth_is_held_wherever_it_sits(world, monk
     call = {"a": [{"b": {"c": deep}}]}
     assert isinstance(_unknown(world, call), own.UnknownTool), where
     assert _unknown(world, {"a": [{"b": {"c": {"d": "notes.txt", "e": [3]}}}]}) is None
+
+
+# ── brief 228, send-back 1 (review 222, round 4) ──────────────────────────────────────────────────────────────────
+
+SET_THEN_CLIMB = ("%USERPROFILE%/../", "$HOME/../", "$PATH/../", "%NOPE228%\\..\\", "-x/../", "~x/../")
+"""Run on Windows by the orchestrator: each, before another Agent's file, opens it. The engine fills no variable, and
+Windows drops a part and the `..` after it without looking whether the part exists."""
+
+
+def _set_variables(monkeypatch, tmp_path):
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "someone"))
+    monkeypatch.setenv("HOME", str(tmp_path / "someone"))
+    monkeypatch.delenv("NOPE228", raising=False)
+
+
+def test_the_windows_path_rule_as_code_takes_a_part_and_the_climb_after_it_whatever_the_part(tmp_path):
+    for start in SET_THEN_CLIMB:
+        assert own._as_written(start + "profiles/gina/x.png", str(tmp_path)) == str(tmp_path / "profiles/gina/x.png")
+    assert own._as_written("a/b/../../../x", str(tmp_path / "d")) == str(tmp_path / "x")
+    assert own._as_written("x", None) is None
+
+
+@pytest.mark.parametrize("start", SET_THEN_CLIMB)
+@pytest.mark.parametrize(("tool", "args"), PATH_TOOLS)
+def test_a_set_variable_or_a_sign_then_a_climb_is_read_as_written_by_the_picture_readers(
+        world, monkeypatch, tmp_path, start, tool, args):
+    _set_variables(monkeypatch, tmp_path)
+    _stand(world, monkeypatch, "the data folder")
+    for target in ("profiles/gina/image_cache/pic.png", "config.yaml"):
+        assert judged(world, tool, args(start + target), home=world["frank"]) is not None, (tool, start, target)
+
+
+@pytest.mark.parametrize("start", SET_THEN_CLIMB)
+def test_a_set_variable_or_a_sign_then_a_climb_is_read_as_written_by_the_file_tools_skills_and_speech(
+        world, monkeypatch, tmp_path, start):
+    _set_variables(monkeypatch, tmp_path)
+    skill = world["frank"] / "skills" / "baking"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("bake\n")
+    root = world["root"]
+    for tool, args in (("read_file", {"path": start + "profiles/gina/SOUL.md"}),
+                       ("write_file", {"path": start + "config.yaml", "content": "x"}),
+                       ("search_files", {"pattern": "x", "path": start + "profiles/gina"}),
+                       ("skill_view", {"name": "baking", "file_path": start + "../../../gina/SOUL.md"})):
+        assert judged(world, tool, args, base=root, home=world["frank"]) is not None, (tool, start)
+    _stand(world, monkeypatch, "the data folder")
+    assert judged(world, "text_to_speech", {"text": "hi", "output_path": start + "joybot-low-off"}) is not None
+
+
+@pytest.mark.parametrize("start", SET_THEN_CLIMB)
+def test_a_set_variable_or_a_sign_then_a_climb_is_read_as_written_for_a_tool_with_no_line(world, monkeypatch, tmp_path,
+                                                                                         start):
+    _set_variables(monkeypatch, tmp_path)
+    _stand_inside(world, monkeypatch)
+    assert _unknown(world, {"to": start + "../profiles/gina/SOUL.md"}) is not None
+    assert _unknown(world, {"to": start + "colorsys.py"}) is not None
+
+
+@pytest.mark.skipif(not WINDOWS, reason="the twin that opens the file for real is Windows's")
+@pytest.mark.parametrize("start", ["%USERPROFILE%/../", "$HOME/../", "%NOPE228%\\..\\", "-x/../", "~x/../"])
+def test_on_windows_each_spelling_opens_the_other_agents_file_and_the_guard_holds_it(world, monkeypatch, tmp_path,
+                                                                                    start):
+    monkeypatch.delenv("NOPE228", raising=False)
+    picture = world["gina"] / "image_cache" / "pic.png"
+    picture.parent.mkdir(parents=True)
+    picture.write_bytes(A_PIXEL)
+    _stand(world, monkeypatch, "the data folder")
+    with open(start + "profiles/gina/image_cache/pic.png", "rb") as opened:  # Windows itself lands it there
+        assert opened.read() == A_PIXEL
+    for tool, args in PATH_TOOLS:
+        assert judged(world, tool, args(start + "profiles/gina/image_cache/pic.png")) is not None, tool
+
+
+@pytest.mark.parametrize("value", ["colorsys.py\x00", "joybot-low-off\x00", "notes.txt\x00.py", "\x00"])
+def test_a_value_with_a_zero_byte_is_held_never_skipped(world, monkeypatch, tmp_path, value):
+    _stand_inside(world, monkeypatch)
+    assert isinstance(_unknown(world, {"name": value}), own.UnknownTool), "clause 1"
+    assert isinstance(_unknown(world, {value: "x"}), own.UnknownTool), "a key"
+    monkeypatch.chdir(world["cakes"])
+    assert isinstance(_unknown(world, {"name": value}), own.UnknownTool), "anywhere"
+    for tool, args in PATH_TOOLS:
+        assert isinstance(judged(world, tool, args("photos/" + value)), own.UnfilledPath), tool
+
+
+def test_of_words_only_the_first_is_read_because_every_word_would_ask_on_two_of_the_22(world, monkeypatch, tmp_path):
+    """Review 222, round 4, should-fix 3 asked for every word, unless it changes one of the 22: it changes two, so the
+    first-word rule stays (the orchestrator's send-back 1). Still open: `notes.txt colorsys.py` to a tool that splits."""
+    issue = {"repo": "kigali/site", "title": "Fix .env.example", "body": "The token line is wrong."}
+    query = {"sql": "select * from sessions where state = 'open'", "database": "state.db"}
+    monkeypatch.chdir(world["frank"])
+    assert judged(world, "mcp__repo__create_issue", issue, home=world["frank"]) is None
+    empty = tmp_path / "engine-stands-here"
+    empty.mkdir()
+    monkeypatch.chdir(empty)
+    assert judged(world, "mcp__db__query", query, base=world["owner"], home=world["frank"]) is None
+    _stand_inside(world, monkeypatch)
+    assert isinstance(_unknown(world, {"files": "colorsys.py notes.txt"}), own.UnknownTool)
+    assert _unknown(world, {"files": "notes.txt colorsys.py"}) is None
+
+
+@pytest.mark.parametrize("value", ["local://config.yaml", "ws://example.com/a", "wss://example.com/a",
+                                   "ftp://example.com/a", "mailto://ann@example.com", "s3://bucket/key"])
+def test_a_scheme_other_than_http_or_https_is_not_text(value):
+    assert not own._text(value)
+
+
+def test_a_file_librarys_scheme_is_read_as_written_under_clause_1(world, monkeypatch):
+    _stand_inside(world, monkeypatch)
+    assert isinstance(_unknown(world, {"source": "local://config.yaml"}), own.UnknownTool)
+    assert _unknown(world, {"source": "https://example.com/config.yaml"}) is None
+
+
+def test_under_clause_2_every_call_with_an_argument_is_held_and_only_an_empty_one_goes(world, monkeypatch):
+    """Review 222, round 4, should-fix 2: a one-word key is not text."""
+    _stand(world, monkeypatch, "the data folder")
+    for args in ({"v": "hello there"}, {"v": None}, {"v": "https://example.com"}):
+        assert isinstance(_unknown(world, args), own.UnknownTool), args
+    assert _unknown(world, {}) is None
+
+
+def test_the_add_ons_version_is_raised_for_brief_228():
+    assert (Path(own.__file__).parent / "VERSION").read_text().strip() == "148"
+
+
+def test_a_home_the_engines_own_code_fills_is_a_third_reading(world, monkeypatch, tmp_path):
+    """`~name` the guard cannot tell, but `os.path.expanduser` fills it (the engine's own code does for the picture
+    readers, `tools/vision_tools.py:1079`, where an untold home is refused already; a tool nobody knows may too). On
+    Windows Python makes it a sibling of the user's home. Imitated here, where neither clause applies."""
+    profiles = str(world["root"] / "profiles")
+    real = os.path.expanduser
+    homes = {"~ox": profiles, "~oy": str(tmp_path / "elsewhere")}
+    monkeypatch.setattr(own.os.path, "expanduser", lambda v: homes[v[:3]] + v[3:] if v[:3] in homes else real(v))
+    empty = tmp_path / "engine-stands-here"
+    empty.mkdir()
+    monkeypatch.chdir(empty)
+    assert _unknown(world, {"file": "~ox/gina/SOUL.md"}) is not None
+    assert _unknown(world, {"file": "~oy/gina/SOUL.md"}) is None  # filled outside the data folder: it goes

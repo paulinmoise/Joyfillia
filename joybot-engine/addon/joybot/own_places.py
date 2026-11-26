@@ -92,6 +92,7 @@ from __future__ import annotations
 
 import contextvars
 import fnmatch
+import ntpath
 import os
 import re
 import shlex
@@ -824,6 +825,29 @@ def _whole(word: str, cwd: str | None) -> str | None:
     return os.path.normpath(filled)
 
 
+def _rooted(value: str) -> bool:
+    """A value Windows reads from a root (`/`, `\\`, a share) or a drive, not from the folder it is read from."""
+    return value[:1] in "/\\" or bool(_FILE_DRIVE.match(value))
+
+
+def _as_written(value: str, folder: str | None) -> str | None:
+    """The path Windows opens for a value as it is written (brief 228, send-back 1; review 222, round 4): no variable
+    filled (`$HOME`, `%USERPROFILE%`, `~x` and `-x` are names like any other), `/` and `\\` alike, and each `..`
+    takes the part before it whatever that part is, without the disk being asked: Python's own Windows rule
+    (`ntpath.normpath`), written as code so it holds on every system. None for a relative value with no folder, or
+    one with a zero byte."""
+    if not value or "\x00" in value:
+        return None
+    lexical = ntpath.normpath(value)
+    if not system.is_windows():
+        lexical = lexical.replace("\\", "/")
+    if _rooted(value):
+        return os.path.normpath(lexical)
+    if not folder:
+        return None
+    return os.path.normpath(os.path.join(folder, lexical))
+
+
 class _TooLate(Exception):
     """The patterns of one call could not be matched within `WALK_S`."""
 
@@ -1104,8 +1128,11 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
 
 def _unfilled_card(values: list, tool_name: object, places: Places) -> UnfilledPath | None:
     """The card for a path field of a tool with a line whose value climbs after a part the guard cannot fill
-    (review 222, round 3, should-fix 3: `$X/../`, `%X%/../`, `-x/../` before another Agent's picture went)."""
-    if places.data is not None and any(isinstance(one, str) and _climbs_unfilled(one) for one in values):
+    (review 222, round 3, should-fix 3: `$X/../`, `%X%/../`, `-x/../` before another Agent's picture went), where
+    neither reading (`_readings`) found a place to refuse; or that holds a zero byte, which a tool written in C reads
+    up to that byte (round 4, should-fix 4)."""
+    if places.data is not None and any(isinstance(one, str) and (_climbs_unfilled(one) or "\x00" in one)
+                                       for one in values):
         return UnfilledPath(workspace="", folder="", path=str(tool_name)[:200], elsewhere=True)
     return None
 
@@ -1145,15 +1172,20 @@ def _unknown_held(args: object, base: str | None, places: Places) -> bool:
 
     - anywhere, a value that climbs (`..`) after a part the guard cannot fill, and a value too long to read that is
       not text, are held (`_climbs_unfilled`, review 222 rounds 1 and 3);
+    - a value with a zero byte is held anywhere: a tool written in C reads the name up to it (review 222, round 4);
     - clause 2: where the engine's process stands in the data folder itself or in the engine's own install
-      (`_engine_stands_in_joyfillias`), every value that is not text is held, whatever its name: a new `colorsys.py`
-      there is imported by the engine, a new `.container-mode` read at its start (review 222, block 4);
+      (`_engine_stands_in_joyfillias`), every value that is not text is held, whatever its name or form, whole paths
+      included: a new `colorsys.py` there is imported by the engine, a new `.container-mode` read at its start
+      (review 222, block 4). A key of one word is not text, so there every call with an argument is held; only `{}`
+      goes (review 222, round 4);
     - clause 1: a value that is not text, read as written from where the Agent stands and where the engine stands, is
       held when it lands in the data folder outside the Agent's own places and names what is there or is a new name
-      the engine may run or read (`_names_there`, `new=True`); of words, the first word alone is read so (a tool
-      nobody knows may split on the blank).
+      the engine may run or read (`_names_there`, `new=True`); of words, the first word is read so (a tool nobody
+      knows may split on the blank). Every word would make two of review 222's 22 ordinary calls ask (`Fix
+      .env.example`, `select * from sessions …`), so the orchestrator's answer keeps the first (send-back 1). Each value is read as written, as Windows opens it, and as the
+      guard fills it (`_lands_on_ours`); the stricter holds.
 
-    A whole path, a home or a drive's (`_relative` false) is the floor's, read by its form. A tool with no line is not
+    Under clause 1 a whole path, a home or a drive's, and a `file:` address are the floor's, read by their form. A tool with no line is not
     read from the Agent's home: the engine's tools read a relative path from where its process stands; a tool that
     reads from the home says so on its line."""
     if places.data is None:
@@ -1163,6 +1195,8 @@ def _unknown_held(args: object, base: str | None, places: Places) -> bool:
     listed: dict[str, frozenset[str]] = {}
     for found in _every_value(args):
         value = found.strip()
+        if "\x00" in found:
+            return True  # a tool written in C reads the name up to that byte (review 222, round 4)
         if not value:
             continue
         if _climbs_unfilled(value):
@@ -1176,22 +1210,27 @@ def _unknown_held(args: object, base: str | None, places: Places) -> bool:
             standing = _engine_stands_in_joyfillias(places)
         if standing and not text:
             return True
-        name = _BLANK.split(value, 1)[0] if text else value
-        if _relative(name) and _lands_on_ours(name, folders, places, listed):
+        name = _BLANK.split(value, 1)[0] if text else value  # every word would ask on two of review 222's 22
+        if _lands_on_ours(name, folders, places, listed):
             return True
     return False
 
 
 def _lands_on_ours(name: str, folders: list[str], places: Places, listed: dict[str, frozenset[str]]) -> bool:
-    """Clause 1 for one value: read as written from each folder (no tool fills a variable or reads a switch), it lands
-    in the data folder and names what is there or a new name the engine may run or read (`_names_there`)."""
+    """Clause 1 for one value: read from each folder as written (`_as_written`: no tool fills a variable or reads a
+    switch) and, when it is relative once filled, as the guard fills it (`_whole`), it lands in the data folder and
+    names what is there or a new name the engine may run or read (`_names_there`). A whole path, a home or a drive's
+    and a `file:` address are the floor's, by their form."""
+    if _file_address(name):
+        return False
     for folder in folders:
-        whole = _whole(name, folder)
-        if whole is None or isinstance(whole, _Unknown):
-            whole = os.path.normpath(os.path.join(folder, name))
-        for one in _candidates(whole):
-            if places.kind(one) is not None and _names_there(one, folder, listed, new=True):
-                return True
+        wholes = [] if _rooted(name) else [_as_written(name, folder)]
+        if _relative(name):
+            wholes += _readings(name, folder)
+        for whole in dict.fromkeys(one for one in wholes if one):
+            for one in _candidates(whole):
+                if places.kind(one) is not None and _names_there(one, folder, listed, new=True):
+                    return True
     return False
 
 
@@ -1218,7 +1257,7 @@ def _every_value(value: object, depth: int = 0):
 
 _BLANK = re.compile(r"\s")
 _END_WINDOWS_DROPS = re.compile(r"[\s.]+$")
-_WEB_ADDRESS = re.compile(r"(?!file:)[a-z][a-z0-9+-]+://[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d+)?(?:[/?#][^\s\\]*)?",
+_WEB_ADDRESS = re.compile(r"https?://[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d+)?(?:[/?#][^\s\\]*)?",
                           re.IGNORECASE)
 _SEPARATOR = re.compile(r"[\\/]")
 
@@ -1229,8 +1268,9 @@ def _text(value: str) -> bool:
 
     1. words (`_words`): a name with a blank in it, which nothing of the engine, Python or a shell opens, in the folder
        itself;
-    2. a whole web address: a scheme of two letters or more, not `file`, `://` and a host, a port of digits, no blank
-       and no `\\`: as a name, a new folder `scheme:` (a stream on Windows), never one of ours; one letter is a drive;
+    2. a whole web address: `http` or `https`, `://` and a host, a port of digits, no blank and no `\\`: as a name, a
+       new folder `http:` (a stream on Windows), never one of ours. Any other scheme is read as written: a file
+       library may read `local://config.yaml` as a local file (review 222, round 4);
     3. a `data:` address, at the value's start in any case: a folder `data:`, or a stream of a file named `data`."""
     value = value.strip()
     if any(_climb_part(part) for part in _SEPARATOR.split(value)):
@@ -1408,8 +1448,7 @@ def _turned(path: str, base: str | None, resolve: Callable[[str], str] | None, h
     listed: dict[str, frozenset[str]] = {}
     for one in _unfiled_forms(path):
         for where in dict.fromkeys((base, here or base)):
-            raw = _whole(one, where)
-            if raw is not None and not isinstance(raw, _Unknown):
+            for raw in _readings(one, where):
                 found = _candidates(raw)
                 if there_only and where is not None and where == here and here != base:
                     found = [whole for whole in found if _names_there(whole, where, listed)]
@@ -1420,6 +1459,21 @@ def _turned(path: str, base: str | None, resolve: Callable[[str], str] | None, h
             except Exception:
                 pass
     return wholes
+
+
+def _readings(value: str, where: str | None) -> list[str]:
+    """Every whole path a value may be, read from `where` (brief 228, send-back 1); the strictest verdict of them holds:
+
+    1. as the guard reads it: home and variables filled (`_whole`);
+    2. as written, as Windows opens it (`_as_written`): the engine fills no variable;
+    3. for a value that starts with `~`, as the engine's own code fills it (`os.path.expanduser`), then as Windows
+       opens it: the picture readers (`tools/vision_tools.py:1079`, `agent/image_routing.py:62`), the picture makers
+       (`tools/image_source.py:81`), the preview pane (`tools/open_preview_tool.py:54`) and speech
+       (`tools/tts_tool.py:383`). The file tools are read by the engine's own resolver (`resolve`)."""
+    raws = [_whole(value, where), _as_written(value, where)]
+    if value.startswith("~"):
+        raws.append(_as_written(os.path.expanduser(value), where))
+    return list(dict.fromkeys(raw for raw in raws if raw is not None and not isinstance(raw, _Unknown)))
 
 
 def _agents_named(args: object, depth: int = 0):
