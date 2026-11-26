@@ -1656,7 +1656,10 @@ def test_every_rule_behind_the_hook_is_asked_once_for_each_reading(company, monk
     assert seen == [SKILL_WRITE]
     seen.clear()
     _hooked("web_extract", {"urls": ["https://example.com/menu"], "char_limit": "500"}, more, "r3")
-    assert len(seen) == 1  # a number given as text is no second reading
+    assert len(seen) == 2  # a number given as text is the engine's second reading (review 222, round 8)
+    seen.clear()
+    _hooked("web_extract", {"urls": ["https://example.com/menu"], "char_limit": 500}, more, "r4")
+    assert len(seen) == 1
 
 
 def test_the_strictest_reading_is_the_one_the_hook_answers_with_and_records_once(company, monkeypatch):
@@ -1675,8 +1678,9 @@ def test_the_strictest_reading_is_the_one_the_hook_answers_with_and_records_once
     assert opened == ["o1"]
 
 
-def test_of_two_readings_that_ask_the_card_is_the_engines_reading_and_only_one(company, monkeypatch):
-    """Two different cards: the one of the reading the engine runs, which comes after the call as given."""
+def test_of_two_readings_that_ask_the_card_shows_the_call_as_given_and_how_it_will_run(company, monkeypatch):
+    """Two different cards: the call as given heads the card, the engine's reading is under `RUNS_AS` (review 222,
+    round 8, block 2: was the engine's alone). One card, one request."""
     import model_tools  # it registers the engine's tools and their schemas
 
     more = stand_at_work(company, monkeypatch, "a Member in a standing conversation")
@@ -1690,4 +1694,297 @@ def test_of_two_readings_that_ask_the_card_is_the_engines_reading_and_only_one(c
     answer = guard.before_tool(tool_name="todo_list", args=_as_json_strings(dict(LIST_CALLS[14][1])),
                                tool_call_id="t1", session_id="s_229b", **more)
     assert _verdict(answer) == "asked"
-    assert "the todos as a list" in answer["message"] and "the todos as a string" not in answer["message"]
+    head, runs = answer["message"].split(actions.RUNS_AS)
+    assert "the todos as a string" in head and "the todos as a list" in runs
+    assert answer["message"].count("Request ") <= 1
+
+
+# ── send-back 2 (review 222, round 8): every reading the engine gives; the card shows the call as given ──────────
+
+FIELD_ITEMS = {
+    ("clarify", "questions"): {"question": "Which flavour?", "choices": ["lemon"]},
+    ("computer_use", "coordinate"): 10, ("computer_use", "modifiers"): "ctrl",
+    ("computer_use", "from_coordinate"): 10, ("computer_use", "to_coordinate"): 20,
+    ("cronjob_manage", "skills"): "baking", ("cronjob_manage", "context_from"): "job_1",
+    ("cronjob_manage", "enabled_toolsets"): "web",
+    ("delegate_task", "tasks"): {"goal": "price the cakes"},
+    ("gui_tour", "steps"): {"selector": "#a", "title": "t", "text": "x"},
+    ("kanban_complete", "created_cards"): "t2", ("kanban_complete", "artifacts"): "report.md",
+    ("kanban_create", "parents"): "t1", ("kanban_create", "skills"): "baking",
+    ("kanban_request_review", "artifacts"): "report.md",
+    ("manage_catalog", "items"): {"kind": "skill", "id": "baking"},
+    ("manage_connections", "connectors"): {"name": "drive"},
+    ("memory", "operations"): {"action": "add", "content": "Ann likes tea"},
+    ("session_search", "exclude_session_ids"): "s1",
+    ("setup_beat", "suggest"): "a", ("setup_beat", "options"): {"id": "a", "label": "A"},
+    ("skill_manage", "operations"): SKILL_WRITE["operations"][0],
+    ("todo_list", "todos"): {"id": "1", "content": "buy flour", "status": "pending"},
+    ("vision_analyze", "region"): 0,
+    ("web_extract", "urls"): "https://example.com/menu",
+    ("x_search", "allowed_x_handles"): "kigali", ("x_search", "excluded_x_handles"): "spam",
+}
+"""Every list field of every engine tool, with one item: an ordinary one, or one that asks (`skill_manage`)."""
+
+OUR_FILE_ITEMS = {("kanban_complete", "artifacts"), ("kanban_request_review", "artifacts")}
+"""List fields of files sent on: also given one of the data folder's files, which is refused in every form."""
+
+
+def _registry_list_fields() -> set[tuple[str, str]]:
+    import model_tools  # it registers the engine's tools and their schemas
+    from tools.registry import registry
+    from tools.schema_sanitizer import resolve_local_schema_ref
+
+    found = set()
+    for tool in registry.get_all_tool_names():
+        parameters = (registry.get_schema(tool) or {}).get("parameters") or {}
+        for field, schema in (parameters.get("properties") or {}).items():
+            kind = resolve_local_schema_ref(schema, parameters).get("type")
+            if kind == "array" or (isinstance(kind, list) and "array" in kind):
+                found.add((tool, field))
+    return found
+
+
+def _forms(item) -> dict[str, object]:
+    """A list field of one item in every form the engine takes it: as a list, a JSON string, one bare value, a JSON
+    string of one mapping; and each nested once more: encoded once more, and a list of JSON strings."""
+    import json
+
+    forms = {"a list": [item], "a JSON string": json.dumps([item]), "one bare value": item,
+             "a JSON string encoded twice": json.dumps(json.dumps([item]))}
+    if isinstance(item, dict):
+        forms.update({"a JSON string of one mapping": json.dumps(item),
+                      "a JSON string of one mapping encoded twice": json.dumps(json.dumps(item)),
+                      "a list of one JSON string": [json.dumps(item)]})
+    return forms
+
+
+def _base_args(tool: str, field: str) -> dict:
+    args = dict(next(found for name, found in LIST_CALLS if name == tool))
+    return {key: value for key, value in args.items() if key != field}
+
+
+def test_every_list_field_of_the_live_registry_has_an_item_to_try():
+    assert _registry_list_fields() == set(FIELD_ITEMS)
+
+
+@pytest.mark.parametrize("where", FOUR_STANDS)
+def test_every_list_field_gets_one_verdict_in_every_form_the_engine_takes_it(company, monkeypatch, where):
+    """Round 8, block 1, as a rule: for every tool of the live registry with a list field, the field as a list, as a
+    JSON string, as one bare value, as a JSON string of one mapping, and each nested once more: one verdict."""
+    more = stand_at_work(company, monkeypatch, where)
+    ours = str(company["root"] / "config.yaml")
+    tried = [(tool, field, item) for (tool, field), item in FIELD_ITEMS.items()]
+    tried += [(tool, field, ours) for tool, field in sorted(OUR_FILE_ITEMS)]
+    differ, number = {}, 0
+    for tool, field, item in tried:
+        verdicts = {}
+        for form, value in _forms(item).items():
+            number += 1
+            verdicts[form] = _hooked(tool, {**_base_args(tool, field), field: value}, more, f"f{number}")
+        if len(set(verdicts.values())) > 1:
+            differ[(tool, field, str(item)[:20])] = verdicts
+    assert differ == {}
+    skill = {"operations": FIELD_ITEMS[("skill_manage", "operations")]}
+    expected = "asked" if where in FOUR_STANDS[:2] else "refused"
+    assert _hooked("skill_manage", skill, more, "f-skill") == expected
+    assert _hooked("kanban_complete", {"task_id": "t1", "summary": "s", "artifacts": ours}, more, "f-ours") == "refused"
+
+
+@pytest.mark.parametrize("where", FOUR_STANDS)
+def test_a_skill_written_with_operations_as_one_mapping_is_judged_as_the_engine_wraps_it(company, monkeypatch, where):
+    """Round 8, block 1: the engine wraps a value that is not a list into one after the hook
+    (`tools/arg_coercion.py:52-68`); the guard dropped that reading, and the call went from all four stands."""
+    from tools.arg_coercion import coerce_tool_args
+
+    more = stand_at_work(company, monkeypatch, where)
+    given = {"operations": SKILL_WRITE["operations"][0]}
+    assert coerce_tool_args("skill_manage", dict(given)) == SKILL_WRITE  # what the engine runs
+    expected = "asked" if where in FOUR_STANDS[:2] else "refused"
+    assert _hooked("skill_manage", given, more, "m1") == expected
+    assert given == {"operations": SKILL_WRITE["operations"][0]}  # the guard changes nothing the engine is handed
+
+
+PAYROLL = '{"payroll": "Ann 900, Bob 1200", "bank": "made-up account 0000"}'
+
+
+OPENED: list[dict] = []
+
+
+def _card(company, monkeypatch, tool, args, call_id="k1"):
+    """The card's text; the request put on the Approvals list is in `OPENED`."""
+    more = stand_at_work(company, monkeypatch, "a Member in a standing conversation")
+    OPENED.clear()
+    real = guard.Books.open_request
+    monkeypatch.setattr(guard.Books, "open_request", lambda self, **kw: (OPENED.append(kw), real(self, **kw))[1])
+    answer = guard.before_tool(tool_name=tool, args=args, tool_call_id=call_id, session_id="s_229c", **more)
+    assert _verdict(answer) == "asked" and len(OPENED) == 1
+    return answer["message"]
+
+
+def _register(monkeypatch, tool: str, properties: dict) -> None:
+    """A made-up connector's tool in the engine's own registry, as the engine registers one (`test_apps_guard.py`)."""
+    import model_tools  # it registers the engine's tools first
+    from tools.registry import registry
+
+    schema = {"name": tool, "description": "made up", "parameters": {"type": "object", "properties": properties}}
+    real = registry.get_schema
+    monkeypatch.setattr(registry, "get_schema", lambda name: schema if name == tool else real(name))
+
+
+def test_a_connectors_card_shows_the_mail_as_given_never_the_guards_own_parse(company, monkeypatch):
+    """Round 8, block 2: for a connector the later reading was the guard's own parse, which the engine never runs:
+    a body that starts with `{` became a mapping, the card skipped it and showed only the `html` beside it."""
+    tool = "mcp__mail__send_email"
+    message = _card(company, monkeypatch, tool, {"to": "ann@example.com", "body": PAYROLL, "html": "Lunch on Friday?"})
+    assert "payroll" in message and "Lunch on Friday?" not in message
+    assert guard.actions.RUNS_AS not in message  # the engine reads it as given: one card
+    listed = OPENED[0]
+    assert "payroll" in listed["detail"]["body"] and "Lunch on Friday?" not in listed["summary"] + listed["detail"]["body"]
+
+
+def test_a_connectors_card_names_a_reply_to_all_and_copies_as_given(company, monkeypatch):
+    """Round 8, should-fix 3: `replyAll` given as `"true"` was read as no, and `cc` as one mapping was not named."""
+    tool = "mcp__mail__reply_to_message"
+    cc = {"address": "board@example.com"}
+    message = _card(company, monkeypatch, tool, {"message_id": "m1", "text": "Yes.", "replyAll": "true", "cc": cc})
+    assert "everyone on the message it answers" in message and "board@example.com" in message
+
+
+def test_where_the_engine_repairs_a_connectors_call_the_card_shows_how_it_will_run_too(company, monkeypatch):
+    """Where the connector's schema makes the engine read the call another way, the card shows the call as given
+    and, marked, the call as it will run."""
+    tool = "mcp__mail__reply_to_message"
+    _register(monkeypatch, tool, {"message_id": {"type": "string"}, "text": {"type": "string"},
+                                  "replyAll": {"type": "boolean"}, "cc": {"type": "array", "items": {"type": "object"}}})
+    message = _card(company, monkeypatch, tool, {"message_id": "m1", "text": "Yes.", "replyAll": "false",
+                                                 "cc": {"address": "board@example.com"}})
+    head, runs = message.split(guard.actions.RUNS_AS)
+    assert "everyone on the message it answers" in head  # `"false"` given as text: a yes to a connector that reads text
+    assert "the sender of the message it answers" in runs and "board@example.com" in runs
+    body = OPENED[0]["detail"]["body"]
+    assert guard.actions.RUNS_AS in body and "the sender of the message it answers" in body.split(
+        guard.actions.RUNS_AS)[1]
+    assert message.count("Request ") <= 1 and message.splitlines()[0] == head.splitlines()[0]
+
+
+def test_where_only_the_engine_reads_a_card_the_call_as_given_heads_it(company, monkeypatch):
+    """A skill written with `operations` as a JSON string: the call as given makes no card; the card shows it as
+    written, its tool and arguments, then how it will run."""
+    import json
+
+    given = {"operations": json.dumps(SKILL_WRITE["operations"])}
+    message = _card(company, monkeypatch, "skill_manage", given)
+    head, runs = message.split(guard.actions.RUNS_AS)
+    assert "skill_manage" in head and '\\"action\\": \\"create\\"' in head
+    assert "baking-229" in runs
+    assert OPENED[0]["summary"] == "Install a skill"  # the list names it as the engine runs it: as given, no card
+
+
+def test_the_guards_own_parse_makes_a_verdict_stricter_and_never_its_card(company, monkeypatch):
+    """A made-up rule that asks only of a parsed mapping: the call asks, and its card is the call as written."""
+    import json
+
+    actions = part("actions")
+    monkeypatch.setattr(guard, "RULES", (*guard.RULES, lambda call: actions.Ask(
+        kind=actions.KINDS[0], headline="Made-up rule: a parsed mapping") if isinstance(call.args.get("data"), dict)
+        else None))
+    message = _card(company, monkeypatch, "mcp__notes__save", {"data": json.dumps({"page": "Prices"})})
+    assert "Made-up rule" not in message and "mcp__notes__save" in message and guard.actions.RUNS_AS not in message
+
+
+@pytest.mark.parametrize("refused_first", [True, False])
+def test_a_refused_reading_holds_over_one_that_asks(company, monkeypatch, refused_first):
+    """Round 8, should-fix 3: refused over asked, whichever reading refuses."""
+    actions = part("actions")
+
+    def rule(call):
+        as_list = isinstance(call.args.get("todos"), list)
+        return actions.Refuse("Made-up rule: refused") if as_list == refused_first else actions.Ask(
+            kind=actions.KINDS[0], headline="Made-up rule: asked")
+
+    monkeypatch.setattr(guard, "RULES", (*guard.RULES, rule))
+    more = stand_at_work(company, monkeypatch, "a Member in a standing conversation")
+    given = {"todos": FIELD_ITEMS[("todo_list", "todos")]}  # the engine wraps it: a second reading
+    answer = guard.before_tool(tool_name="todo_list", args=given, tool_call_id="x1", session_id="s_229c", **more)
+    assert _verdict(answer) == "refused" and answer["message"] == "Made-up rule: refused"
+
+
+def test_a_field_the_engine_names_back_is_judged_by_its_name(company, monkeypatch):
+    """Round 8, should-fix 3: a reading where the engine renames a field (`unrename_tool_args`) is judged."""
+    actions = part("actions")
+    monkeypatch.setattr(own, "_engine_coerce", lambda: lambda tool, args: {
+        ("$path" if key == "_path" else key): value for key, value in args.items()})
+    monkeypatch.setattr(guard, "RULES", (*guard.RULES, lambda call: actions.Refuse("Made-up rule: $path")
+                                         if "$path" in call.args else None))
+    more = stand_at_work(company, monkeypatch, "a Member in a standing conversation")
+    answer = guard.before_tool(tool_name="todo_list", args={"_path": "x"}, tool_call_id="x2", session_id="s_229c",
+                               **more)
+    assert _verdict(answer) == "refused"
+
+
+def _two_readings(monkeypatch):
+    monkeypatch.setattr(own, "readings_of", lambda tool, args: own.Readings(args, dict(args), None))
+
+
+def _counted(monkeypatch, owner, name, result=None, *, call_real=True):
+    calls = []
+    real = getattr(owner, name)
+
+    def spy(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs) if call_real else result
+
+    monkeypatch.setattr(owner, name, spy)
+    return calls
+
+
+POST = {"command": "curl -X POST https://example.com/orders -d cakes=2"}
+
+
+@pytest.mark.parametrize("switch", ["a version kept", "a hidden save kept", "the look and the wall", "a Budget",
+                                    "a hand-off counted", "a Loop's note", "a refused send's note"])
+def test_the_pass_that_judges_a_reading_records_nothing(company, monkeypatch, switch):
+    """Round 8, should-fix 3: each switch of the pass that records nothing. A call of two readings is judged twice and
+    answered once: what is recorded, kept, counted or looked at happens once."""
+    where = {"a Budget": "a Member's Task", "a Loop's note": "a Member's Loop run"}.get(switch,
+                                                                                       "a Member in the Workspace")
+    more = stand_at_work(company, monkeypatch, where)
+    _two_readings(monkeypatch)
+    tool, args = "terminal", POST
+    if switch == "a version kept":
+        calls = _counted(monkeypatch, guard, "_keep_versions")
+    elif switch == "a hidden save kept":
+        calls = _counted(monkeypatch, guard, "_keep_unsaved")
+    elif switch == "the look and the wall":
+        calls = _counted(monkeypatch, guard, "_look_before")
+    elif switch == "a Budget":
+        calls = _counted(monkeypatch, guard, "_mission_budget_refusal", None, call_real=False)
+    elif switch == "a hand-off counted":
+        handed = type("Handed", (), {"program": "claude", "file_tools_only": True})()
+        monkeypatch.setattr(guard, "handoff", lambda *a, **k: handed)
+        monkeypatch.setattr(guard, "_switched_off", lambda *a, **k: None)
+        calls = _counted(monkeypatch, guard, "_start_handoff", True, call_real=False)
+        tool, args = "terminal", {"command": "echo hi"}  # the hand-off is made up above
+    elif switch == "a Loop's note":
+        calls = _counted(monkeypatch, guard.loops, "note_refused", None, call_real=False)
+    else:
+        monkeypatch.setattr(guard.sent_rules, "tool_names_files", lambda tool, args: True)
+        monkeypatch.setattr(guard.sent_rules, "tool_refusal", lambda *a, **k: ("Made-up: not sent", object()))
+        calls = _counted(monkeypatch, guard, "_note_refused_send", None, call_real=False)
+        tool, args = "send_message", {"target": "telegram", "message": "hi"}
+    guard.before_tool(tool_name=tool, args=args, tool_call_id="d1", session_id="s_229c", **more)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("name", ["report.pdf", "zz/report.pdf", "zz\\report.pdf", "`report.pdf`"])
+def test_the_preview_pane_is_read_from_the_data_folders_attachments_too(world, monkeypatch, tmp_path, name):
+    """Round 8, should-fix 4: a relative name found nowhere else is shown from `<data folder>/attachments/<its base
+    name>` (`apps/desktop/electron/hardening.ts:483`)."""
+    attachments = world["root"] / "attachments"
+    attachments.mkdir(exist_ok=True)
+    (attachments / "report.pdf").write_text("x")
+    monkeypatch.chdir(tmp_path)
+    assert judged(world, "desktop_preview", {"action": "open", "url": str(attachments / "report.pdf")}) is not None
+    assert judged(world, "desktop_preview", {"action": "open", "url": name}) is not None, name
+    assert judged(world, "desktop_preview", {"action": "open", "url": "site/index.html"}) is None
+    assert judged(world, "desktop_preview", {"action": "open", "url": ".."}) is None

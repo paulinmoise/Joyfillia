@@ -460,7 +460,15 @@ def _field(args: Mapping, keys: tuple[str, ...]) -> str:
             return ", ".join(str(one) for one in value)
         if isinstance(value, (str, int)) and not isinstance(value, bool) and str(value).strip():
             return str(value)
-    return ""
+    # Only a mapping is given: it is shown as written, never left off the card (review 222, round 8).
+    return next((_written(args[key]) for key in keys if isinstance(args.get(key), Mapping) and args[key]), "")
+
+
+def _written(value: object) -> str:
+    try:
+        return json.dumps(value, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        return str(value)
 
 
 def _mail_recipients(args: Mapping, *, reply: bool) -> str:
@@ -468,7 +476,10 @@ def _mail_recipients(args: Mapping, *, reply: bool) -> str:
     could otherwise add unseen. A reply names no address, so it is said in words who gets it."""
     named = [_field(args, _TO_KEYS)]
     if reply and not named[0]:
-        to_all = args.get("replyAll") is True or args.get("reply_all") is True
+        # Given as text (`"true"`, even `"false"`) or as a number it is a yes to a connector that reads any value
+        # but no, nothing or empty as yes, and `"true"` to the engine where the connector's schema says yes or no
+        # (review 222, round 8): only those three are the sender alone.
+        to_all = any(args.get(key) not in (None, False, "") for key in ("replyAll", "reply_all"))
         named[0] = "everyone on the message it answers" if to_all else "the sender of the message it answers"
     for key in ("cc", "bcc"):
         copies = _field(args, (key,))
@@ -490,7 +501,13 @@ def connector_card(tool_name: str, args: Mapping) -> Send:
     return Send(kind="email", to=everyone, subject=_field(args, ("subject",)), body=body, command=shown)
 
 
-def _shown(tool_name: str, args: Mapping) -> str:
+def call_card(tool_name: str, args: object) -> Send:
+    """The card of a call shown as written, its tool and its arguments: where the call as given, or as the engine
+    runs it, makes no card of its own (`guard._card_of`, brief 229)."""
+    return Send(kind="tool", to="", subject="", body="", command=_shown(tool_name, args))
+
+
+def _shown(tool_name: str, args: object) -> str:
     try:
         return f"{tool_name} {json.dumps(dict(args), ensure_ascii=False, default=str)}"
     except (TypeError, ValueError):

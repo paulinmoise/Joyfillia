@@ -48,7 +48,7 @@ from .budget import Reached, pause_message, reached, read_budgets, start_of_day,
 from .mission_books import MissionBooks
 from .actions import card_text, summary
 from .online import URL_ENV
-from .outside import UNCHECKED, Send, classify, detail, handoff, handoff_send, rule_key
+from .outside import UNCHECKED, Send, call_card, classify, detail, handoff, handoff_send, rule_key
 from .store import BrainStore, StoreNotTheOne, _is_busy, note_problem, utc_now
 
 _MARK = "_joybot_hooks_registered"
@@ -1139,14 +1139,19 @@ def before_tool(**kwargs: Any) -> dict | None:
 
     Every rule judges every reading of the call (brief 229, send-back 1: the Approval rule read a skill's
     `operations` only as a list, and the engine parses a JSON string after this hook). The readings are made once,
-    here (`own_places.call_readings`); a call with no string that parses has one, and goes the way it always went.
-    With more, each is judged by every rule without anything being recorded (`_DRY`), and the strictest is the one
-    answered and recorded, once (`_strictest_reading`)."""
+    here (`own_places.readings_of`); a call the engine and the guard read only as given has one, and goes the way it
+    always went. With more, each is judged by every rule without anything being recorded (`_DRY`), and the strictest
+    is the one answered and recorded, once (`_strictest_reading`); its card shows the call as given, and how it will
+    run where the engine reads it another way (`_card_of`, review 222, round 8)."""
     kwargs = _as_typed(kwargs)
     try:
         with actions.one_call(), _rulings():  # the reading of a command is answered once per call (review 199)
-            kwargs = _strictest_reading(kwargs)
-            answer = _judged_tool(kwargs)
+            kwargs, shown = _strictest_reading(kwargs)
+            token = _SHOWN.set(shown)
+            try:
+                answer = _judged_tool(kwargs)
+            finally:
+                _SHOWN.reset(token)
     except _Unread as why:  # brief 183: books that cannot be read refuse the call, with what to do
         answer = _tool_unread(why) if kwargs.get("tool_name") != plugin_door.USE_TOOL else _tool_fallback(**kwargs)
     if isinstance(answer, dict) and answer.get("action") == "block":
@@ -1174,6 +1179,14 @@ def _rulings() -> Iterator[None]:
         _RULED.reset(token)
 
 
+_SENT: contextvars.ContextVar[dict | None] = contextvars.ContextVar("joyfillia_guard_sent", default=None)
+"""Where a reading judged dry leaves the send its card would show (`_strictest_reading`)."""
+
+_SHOWN: contextvars.ContextVar[tuple[Send, Send | None, Send] | None] = contextvars.ContextVar(
+    "joyfillia_guard_shown", default=None)
+"""For a call of several readings, what the answered reading's card shows (`_card_of`): the call as given; how it
+will run, where the engine reads it another way; and the send named on the Approvals list."""
+
 _REFUSED, _ASKED_RANK, _GOES = 2, 1, 0
 
 
@@ -1183,30 +1196,47 @@ def _rank(answer: dict | None) -> int:
     return _REFUSED if answer.get("action") == "block" else _ASKED_RANK
 
 
-def _strictest_reading(kwargs: dict[str, Any]) -> dict[str, Any]:
-    """The call with the reading of its arguments whose verdict is the strictest: refused over asked over go. Of two
-    readings refused, the first (the call as given); of two that ask, the later, which is the engine's own (it comes
-    after the call as given): one card, which names what the Owner's yes lets run, never two; of readings that all go,
-    the call as given. A reading on books that cannot be read is the one answered: it is refused (brief 183)."""
+def _strictest_reading(
+    kwargs: dict[str, Any],
+) -> tuple[dict[str, Any], tuple[Send, Send | None, Send] | None]:
+    """The call with the reading of its arguments whose verdict is the strictest, refused over asked over go, the
+    first of equals (the call as given, then the engine's reading, then the guard's own parse); and what its card
+    shows (`_card_of`). A reading on books that cannot be read is the one answered: it is refused (brief 183)."""
     try:
-        readings = own_rules.call_readings(kwargs.get("tool_name"), kwargs.get("args"))
+        found = own_rules.readings_of(kwargs.get("tool_name"), kwargs.get("args"))
     except Exception:
-        return kwargs  # past what is read: the own places refuse the call as given (`own_places._verdict`)
+        return kwargs, None  # past what is read: the own places refuse the call as given (`own_places._verdict`)
+    readings = [one for one in found if one is not None]
     if len(readings) < 2:
-        return kwargs
-    chosen, best = kwargs, -1
+        return kwargs, None
+    chosen, best, sent = kwargs, -1, []
     for one in readings:
-        reading = {**kwargs, "args": one}
-        token = _DRY.set(True)
+        reading, holder = {**kwargs, "args": one}, {}
+        token, held = _DRY.set(True), _SENT.set(holder)
         try:
             level = _rank(_judged_tool(reading))
         except _Unread:
-            return reading
+            return reading, None
         finally:
+            _SENT.reset(held)
             _DRY.reset(token)
-        if level > best or level == best == _ASKED_RANK:
+        sent.append(holder.get("send"))
+        if level > best:
             chosen, best = reading, level
-    return chosen
+    engine = sent[1] if found.engine is not None else None
+    return chosen, _card_of(str(kwargs.get("tool_name") or ""), found, sent[0], engine)
+
+
+def _card_of(tool: str, found: own_rules.Readings, given: Send | None,
+             engine: Send | None) -> tuple[Send, Send | None, Send]:
+    """What a card shows for a call of several readings (review 222, round 8, block 2): always the call as given,
+    which is what a tool receives where the engine does not repair it, as its own card, or as the tool and its
+    arguments where it has none; where the engine's own repair reads it another way, that reading too, marked as how
+    it will run (`actions.card_text`). The guard's own parse never chooses or changes what a card shows: it only
+    makes a verdict stricter. The Approvals list names the call as given, else as the engine runs it."""
+    head = given or call_card(tool, found.given)
+    runs = None if found.engine is None else engine or call_card(tool, found.engine)
+    return head, runs, given or engine or head
 
 
 def _judged_tool(kwargs: dict[str, Any]) -> dict | None:
@@ -1689,6 +1719,9 @@ def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any
             # It could not be counted, so it cannot be judged: it waits for the Owner.
             send = handoff_send(handed, str((kwargs.get("args") or {}).get("command") or ""))
         redact = _redactor()
+        if dry and (holder := _SENT.get()) is not None:
+            holder["send"] = send  # what this reading's card would show (`_strictest_reading`)
+        shown, runs, listed = _SHOWN.get() or (send, None, send)
         # Nobody can answer a card raised from a Task or a schedule, and with Hermes's approvals off
         # no card is raised at all. Each way the send is refused here, in JoyBot's own words, and
         # kept for the Owner to see: never left on the waiting list. A Task is known by itself, so
@@ -1708,8 +1741,8 @@ def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any
             try:
                 number = books.open_request(
                     call_id=call_id, agent=agent, session_id=session_id,
-                    tool=str(tool_name), kind=send.kind, summary=summary(send, redact),
-                    detail=detail(send, redact),
+                    tool=str(tool_name), kind=send.kind, summary=summary(listed, redact),
+                    detail=actions.detail(shown, redact, runs=runs),
                 ).id
                 if refusal:
                     books.close_request(call_id, refusal[1], session_id=session_id or None)
@@ -1718,11 +1751,12 @@ def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any
             except Exception as error:
                 _note("record a request", error)
         if refusal and refusal[1] == "unattended" and not dry:  # stage 5, phase 6: noted in For your info
-            loops.note_refused(books, agent, summary(send, redact), session_id)
+            loops.note_refused(books, agent, summary(listed, redact), session_id)
     if refusal:
         return {"action": "block", "message": refusal[0]}
     return {
-        "action": "approve", "message": card_text(send, redact, number), "rule_key": rule_key(call_id or uuid4().hex),
+        "action": "approve", "message": card_text(shown, redact, number, runs=runs),
+        "rule_key": rule_key(call_id or uuid4().hex),
     }
 
 

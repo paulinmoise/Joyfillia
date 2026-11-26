@@ -288,22 +288,43 @@ def summary(send: sends.Send, redact: Callable[[str], str] | None = None) -> str
     return line if len(line) <= sends.SUMMARY_MAX else line[: sends.SUMMARY_MAX - 1] + "…"
 
 
-def card_text(send: sends.Send, redact: Callable[[str], str], request_number: int | None = None) -> str:
+RUNS_AS = "How it will run:"
+"""On a card, before the call as the engine will run it, where that is not the call as written (brief 229)."""
+
+
+def card_text(send: sends.Send, redact: Callable[[str], str], request_number: int | None = None,
+              runs: sends.Send | None = None) -> str:
     """What the engine's approval card shows. Its first line is the send's (`outside.CARD_MARK`): the
-    plugin answers from Approvals only cards whose first line it knows. The request's line comes last."""
+    plugin answers from Approvals only cards whose first line it knows. `runs`: the call as the engine will run it,
+    shown under `RUNS_AS` where its card says something else (`guard._card_of`). The request's line comes last."""
+    text = _card_text(send, redact)
+    if runs is not None:
+        also = _card_text(runs, redact).split("\n", 1)[1]
+        if also != text.split("\n", 1)[1]:
+            text += "\n" + RUNS_AS + "\n" + also
+    return text if request_number is None else f"{text}\n{sends.REQUEST_LINE}{request_number}"
+
+
+def _card_text(send: sends.Send, redact: Callable[[str], str]) -> str:
     if send.kind not in KINDS:
-        return sends.card_text(send, redact, request_number)
+        return sends.card_text(send, redact)
     lines = [sends._checked(sends._one_line(send.headline), redact)]
     if send.body.strip():
         lines.append(sends._cut(sends._checked(send.body.strip(), redact), sends.CARD_BODY_MAX))
     if send.command.strip():
         lines.append("It runs: " + _shown_command(sends._checked(send.command.strip(), redact)))
-    if request_number is not None:
-        lines.append(f"{sends.REQUEST_LINE}{request_number}")
     return sends.CARD_MARK + "\n" + "\n".join(lines)
 
 
-detail = sends.detail
+def detail(send: sends.Send, redact: Callable[[str], str], runs: sends.Send | None = None) -> dict[str, str]:
+    """What is kept for the Owner to read before answering (`outside.detail`); with `runs`, its card's lines under
+    `RUNS_AS` after the body, where they say something else (`card_text`)."""
+    found = sends.detail(send, redact)
+    if runs is not None:
+        also = _card_text(runs, redact).split("\n", 1)[1]
+        if also != _card_text(send, redact).split("\n", 1)[1]:
+            found["body"] = f"{found['body']}\n{RUNS_AS}\n{also}".lstrip("\n")
+    return found
 
 
 # ── reading a step ───────────────────────────────────────────────────────────

@@ -72,7 +72,9 @@ its own (`UnknownTool`), asked where somebody watches.
 judging it and the engine did not: trimmed, filled, made an address's path, parsed). Whatever else the guard reads a
 value as, the value exactly as the engine will get it is always one of the readings, and the strictest verdict holds;
 no reading replaces it. One function gives every spelling of a value, as given first (`_spellings`); one gives every
-reading of a call's arguments, as given first (`call_readings`); every road that judges a value calls them, and
+reading of a call's arguments, as given first, then every other the engine's own repair gives, then the guard's own
+parse, which only makes a verdict stricter and never chooses a card (`readings_of`, `call_readings`; review 222
+round 8); every road that judges a value calls them, and
 `_readings` turns each spelling into its whole paths, the as-written one always among them. A new transformation is
 added to one of the two, never in place of the value; `tests/test_tool_lines.py` holds every one of them to this.
 The one exception the brief allows (`_engine_fills_home`): where the engine fills a leading `~` itself before it
@@ -1103,44 +1105,92 @@ def _engine_coerce() -> Callable[[str, dict], dict] | None:
     return coerce_tool_args
 
 
+class Readings(NamedTuple):
+    """The readings of one call's arguments (`readings_of`): as given; as the engine's own repair returns them, when
+    that is another; and the guard's own parse, when it finds a list or a mapping neither of those has."""
+
+    given: object
+    engine: object | None
+    own: object | None
+
+
 def call_readings(tool_name: object, args: object) -> list[object]:
-    """Every reading of a call's arguments, as given first (brief 229, review 222 round 6, block 3): the hook gets
-    them as the model wrote them (`agent/tool_executor.py:662-672`), and the engine then turns a string into the list
-    or mapping its schema asks for (`coerce_tool_args`). So they are judged as given, as the engine's own function
-    returns them (on a copy: it changes the mapping it is given), and, for a tool with no line or where that function
-    cannot be loaded, with every string that is a JSON list or mapping parsed, at any depth (`_parsed`). A reading is
-    kept only where a string became a list or a mapping, or a field was renamed (`_parses_somewhere`): a number or a
-    yes given as text is no second reading, so a call with no string that parses has one. The guard's hook makes them
-    once and asks every rule for each (`guard.before_tool`, send-back 1); `_verdict` asks for them too, for the calls
-    `refusal` is handed directly, and a reading's own readings are itself."""
-    readings = [args]
+    """Every reading of a call's arguments, as given first (`readings_of`). A call that neither the engine nor the
+    guard reads another way has one. The guard's hook makes them once and asks every rule for each
+    (`guard.before_tool`); `_verdict` asks for them too, for the calls `refusal` is handed directly."""
+    found = readings_of(tool_name, args)
+    return [found.given, *(one for one in (found.engine, found.own) if one is not None)]
+
+
+def readings_of(tool_name: object, args: object) -> Readings:
+    """The readings of a call (brief 229; review 222 rounds 6 to 8). The hook gets the arguments as the model wrote
+    them (`agent/tool_executor.py:662-672`); after it the engine repairs them by the tool's schema
+    (`coerce_tool_args`): a JSON string made a list or mapping, a bare value wrapped in a list, a number or a yes
+    given as text made one, a renamed field named back. Its reading is kept whenever it is not the call as given
+    (on a copy: it changes the mapping it is given). The guard's own parse goes further, and only makes a verdict
+    stricter, never what a card shows (`guard._strictest_reading`): for a tool with no line, or where the engine's
+    function cannot be loaded, every string that is a JSON list or mapping, at any depth (`_parsed`); for a tool with
+    a line, a field the engine's reading holds as a list or a mapping, decoded as often as it is encoded (`_decoded`).
+    The engine's repair is then run on that reading too, so a mapping it decoded is wrapped as the engine wraps one."""
     if not isinstance(args, dict):
-        return readings
-    coerce = _engine_coerce()
-    if coerce is not None and isinstance(tool_name, str):
-        try:
-            readings.append(coerce(tool_name, dict(args)))
-        except Exception:
-            pass  # the engine's own repair fails there too, and runs the call as given
+        return Readings(args, None, None)
+    coerce = _engine_coerce() if isinstance(tool_name, str) else None
+    engine = _engine_reading(coerce, tool_name, args)
     if coerce is None or lines.line(tool_name) is None:
-        readings.append(_parsed(args))
-    found: list[object] = [args]
-    for one in readings[1:]:
-        if _parses_somewhere(args, one) and not any(one == seen for seen in found):
-            found.append(one)
-    return found
+        own = _parsed(args)
+    else:
+        seen = engine if isinstance(engine, dict) else args
+        own = {key: _decoded(value) if isinstance(value, str) and isinstance(seen.get(key), (list, dict)) else value
+               for key, value in args.items()}
+    if not _parses_somewhere(args, own):
+        return Readings(args, engine, None)
+    repaired = _engine_reading(coerce, tool_name, own)
+    own = own if repaired is None else repaired
+    return Readings(args, engine, None if own in (args, engine) else own)
+
+
+def _engine_reading(coerce: Callable[[str, dict], dict] | None, tool_name: object, args: dict) -> object | None:
+    """What the engine's own repair makes of `args`, or None where it makes nothing else or fails (it then runs the
+    call as given)."""
+    if coerce is None:
+        return None
+    try:
+        found = coerce(str(tool_name), dict(args))
+    except Exception:
+        return None
+    return None if found == args else found
+
+
+def _decoded(value: str, depth: int = 0) -> object:
+    """`value` decoded as JSON as often as it is a JSON string, a list or a mapping (blanks around it allowed): what
+    the engine reads once (`tools/arg_coercion.py:226-238`), read to the end. Past `vault._DEEPEST` levels it raises
+    `vault._TooMuch`."""
+    import json
+
+    if depth > vault_rules._DEEPEST:
+        raise vault_rules._TooMuch
+    _in_time()
+    trimmed = value.strip()
+    if trimmed[:1] not in ("[", "{", '"'):
+        return value
+    try:
+        parsed = json.loads(trimmed)
+    except (ValueError, RecursionError):
+        return value
+    if isinstance(parsed, str):
+        return _decoded(parsed, depth + 1) if parsed.strip()[:1] in ("[", "{", '"') else value
+    return parsed if isinstance(parsed, (list, dict)) else value
 
 
 def _parses_somewhere(given: object, read: object) -> bool:
-    """Whether `read` is `given` with a string somewhere made a list or a mapping, or a mapping's keys changed: what
-    a rule that reads a field as a list would see differently. A bare string wrapped in a list (`"x"` to `["x"]`), a
-    number or a yes given as text: no."""
+    """Whether the guard's own parse (`read`) made a string of `given` a list or a mapping somewhere: a quoted word
+    left a word is no such place."""
     if isinstance(given, str):
-        return isinstance(read, (list, dict)) and read != [given]
+        return isinstance(read, (list, dict))
     if isinstance(given, dict) and isinstance(read, dict):
-        return given.keys() != read.keys() or any(_parses_somewhere(given[key], read[key]) for key in given)
+        return any(_parses_somewhere(one, read.get(key)) for key, one in given.items())
     if isinstance(given, list) and isinstance(read, list):
-        return len(given) != len(read) or any(_parses_somewhere(one, other) for one, other in zip(given, read))
+        return any(_parses_somewhere(one, other) for one, other in zip(given, read))
     return False
 
 
@@ -1224,6 +1274,10 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
                 else:  # written, as a whole argument that is a path (below), with a home that cannot be told held
                     found = _file_refusal([named], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS),
                                           here=here, home_filled=tool_name in _FILLS_HOME, tool=tool_name)
+                if found:
+                    return found
+            if lines.ATTACHMENTS in opens.froms:
+                found = _attachment_refusal(named, places, tool_name)
                 if found:
                     return found
     if _has(line, lines.SKILL_FILE) and isinstance(args, dict):
@@ -1567,6 +1621,29 @@ def _typed(line: dict[str, lines.Opens] | None, args: object) -> str | None:
         return None
     typed = [args.get(field) for field in _fields(line, lines.TYPED) if args.get(field) is not None]
     return next((one if isinstance(one, str) else str(one) for one in typed), None)  # the engine types `str(data)`
+
+
+def _attachment_refusal(named: str, places: Places, tool: object) -> str | None:
+    """The preview pane's last try (`tool_lines.ATTACHMENTS`): a relative name found nowhere else is shown from
+    `<data folder>/attachments/<its base name>` when a file is there (`apps/desktop/electron/hardening.ts:474-484`),
+    every spelling of it (`_spellings`). Refused as a read of that file is."""
+    if places.data is None:
+        return None
+    folder = os.path.join(places.data, "attachments")
+    for one in _spellings(named, tool):
+        text = one.strip()
+        if not text or text[:5].casefold() == "file:" or ntpath.isabs(text) or os.path.isabs(text):
+            continue
+        name = text.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+        whole = os.path.join(folder, name)
+        if name in ("", ".", "..") or not os.path.isfile(whole):
+            continue
+        kind = places.kind(whole)
+        if kind and kind not in (OWN, RUN, ABOVE, OVER, OVER_THEIRS):
+            said = places.said(kind)
+            if said:
+                return said
+    return None
 
 
 def _froms(froms: frozenset[str], places: Places) -> list[str | None]:
