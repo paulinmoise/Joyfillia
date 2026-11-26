@@ -1201,13 +1201,15 @@ def test_a_home_that_cannot_be_told_is_held_only_where_the_field_is_a_path_by_th
     for tool, args in (("write_file", {"path": "~bob/x.txt", "content": "x"}),
                        ("patch", {"path": "~bob/x.txt", "old_string": "a", "new_string": "b"}),
                        ("vision_analyze", {"image_url": "~bob/x.png"}),
+                       ("text_to_speech", {"text": "hi", "output_path": "~bob/x.mp3"}),
                        ("some_connector_tool", {"note": "file:~bob/x.txt"}),
                        ("terminal", {"command": "cp a.txt ~bob/x.txt"}),
                        ("terminal", {"command": "echo x > ~bob/x.txt"}),
                        ("terminal", {"command": "rm -rf ~-/joybot"})):
         assert judged(world, tool, args) == own.NOT_CHECKED, (tool, args)
     for tool, args in (("some_connector_tool", {"note": "~bob/x.txt"}), ("web_search", {"query": "~alice/notes"}),
-                       ("memory", {"content": "~bob/x"}), ("kanban_create", {"title": "~bob/x"})):
+                       ("memory", {"content": "~bob/x"}), ("kanban_create", {"title": "~bob/x"}),
+                       ("text_to_speech", {"text": "~bob/x", "output_path": "hello.mp3"})):
         assert judged(world, tool, args) is None, (tool, args)
 
 

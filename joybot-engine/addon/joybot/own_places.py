@@ -144,9 +144,13 @@ PAGE_ENDINGS = frozenset({"md", "py", "mjs", "sh", "sty", "tex", "js", "ts", "ts
 """The endings of the pages and scripts in the engine's own skills (`skills/`, `optional-skills/`; send back 2 of
 brief 211): inside `skills/` a page or a script whose name says a sign-in word is about one (`oauth-setup.md`,
 `git-credential-token.py`), not one. Data under any other ending (`token.json.bak`, `token.pickle`) stays a key."""
-MEDIA_READERS = {"vision_analyze": "image_url", "video_analyze": "video_url"}
-"""The engine's readers that open a relative path from the engine's own folder (`tools/image_source.py`): that one
-field is judged from there too, as a read (send back 2 of brief 211). On Windows the engine stands in D."""
+PATH_FIELDS = {"vision_analyze": ("image_url", "read"), "video_analyze": ("video_url", "read"),
+               "text_to_speech": ("output_path", "written")}
+"""The one place that says which field of a tool other than the file tools is a path by the tool's own meaning, and
+how the tool uses it. The picture and video readers open a relative path from the engine's own folder too
+(`tools/image_source.py`): judged from there as well, as a read (send back 2 of brief 211; on Windows the engine stands
+in D). The speech tool writes its sound to `output_path`: judged as a written path, a home that cannot be told held
+(send back 2 of brief 219); its relative path read from the engine's folder is brief 220's."""
 COPIES = ("snapshot", "backup")
 """A home's folder whose name says one of these holds copies of the home, keys included (`state-snapshots/`,
 `backups/`): the whole of it is a key."""
@@ -969,10 +973,14 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
                     except _TooLate:
                         return SEARCH_TOO_LARGE
         return None
-    media = args.get(MEDIA_READERS[tool_name]) if tool_name in MEDIA_READERS and isinstance(args, dict) else None
-    if isinstance(media, str) and media.strip() and len(media) <= vault_rules._LONGEST_PATH:
-        found = _file_refusal([media], base, resolve, places, allowed=(OWN, RUN, ABOVE, OVER, OVER_THEIRS),
-                              here=os.getcwd())
+    field, how = PATH_FIELDS.get(tool_name, ("", "")) if isinstance(tool_name, str) else ("", "")
+    named = args.get(field) if field and isinstance(args, dict) else None
+    if isinstance(named, str) and named.strip() and len(named) <= vault_rules._LONGEST_PATH:
+        if how == "read":
+            found = _file_refusal([named], base, resolve, places, allowed=(OWN, RUN, ABOVE, OVER, OVER_THEIRS),
+                                  here=os.getcwd())
+        else:  # written, as a whole argument that is a path (below), with a home that cannot be told held
+            found = _file_refusal([named.strip()], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS))
         if found:
             return found
     if tool_name in SKILL_READERS and isinstance(args, dict):
