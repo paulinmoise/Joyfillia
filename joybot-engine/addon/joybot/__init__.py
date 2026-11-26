@@ -594,7 +594,29 @@ def _install_first_set() -> None:
     plugin_shelf.install_first_set_at_start(home)
 
 
+def _stand_aside() -> None:
+    """First of all, the gateway leaves the folder the engine started it in (brief 223, `stand.py`). A failure never
+    stops the gateway: it is noted with the add-on's other start-up failures, and the guard holds a tool with no line
+    whole where the engine stands in the data folder or the install (brief 220)."""
+    from . import stand
+
+    try:
+        from hermes_cli._startup_fast import project_root_str
+        from hermes_constants import get_hermes_home
+
+        data_folder = brain_root(get_hermes_home())
+        stand.stand_aside(data_folder=data_folder, install=project_root_str(),
+                          note=lambda error: note_problem(data_folder / ADDON_NAME, agent="", operation="stand",
+                                                          error=error))
+    except Exception as error:
+        try:
+            note_problem(_addon_home(), agent="", operation="stand", error=error)
+        except Exception:
+            pass  # where the data folder is could not be told: nowhere to note it
+
+
 def register(ctx) -> None:
+    _stand_aside()
     _own_plan_folder()
     plan.respell_board_path()
     plan.mark_board_task()

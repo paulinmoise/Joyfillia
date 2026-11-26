@@ -1,5 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
+// JOYBOT: brief 223, the engine's gateway clients start in an empty folder of their own (engine-client-folder.ts).
+import { createEngineClientFolder } from './engine-client-folder'
 import { JOYFILLIA_PLUGIN_SCHEME_PRIVILEGE, startJoyfilliaPluginBox } from './joyfillia-plugin-box'
 import type { GatewayEndpoint } from './local-gateway'
 import { configurePythonGatewayTicketClient, createLocalGatewayDials, createStaleGatewayRestarter, ensureLocalGateway, gatewayOwnerProfile, localGatewayDial, nativeGatewayHttpHeaders, redialLocalGateway, runGatewayEnsure, runGatewayOwnerRestart } from './local-gateway'
@@ -11241,6 +11243,10 @@ function assertPoolEntryStillOwned(poolKey: string, entry: any) {
   assertDescriptorStillOwned(backendPool, poolKey, entry)
 }
 
+// JOYBOT: brief 223. Where the engine's `gateway ensure` and `gateway restart` clients stand: an empty folder of
+// their own for the whole app run, not the person's folder (engine-client-folder.ts).
+const engineClientFolder = createEngineClientFolder(os.tmpdir, rememberLog)
+
 // Resolve the connection descriptor for a named profile that is not the
 // primary: attach to (or start) its canonical local gateway via
 // `hermes gateway ensure`, or verify and describe its remote. Mirrors the local
@@ -11294,7 +11300,7 @@ async function dialPoolBackend(profile, entry, opts: { forceLocal?: boolean; poo
     // Never another profile's dotenv credentials from the Desktop env (#68367).
     return runGatewayEnsure(
       { ...backend, env: desktopBackendSpawnEnv(backend.env || {}) },
-      resolveHermesCwd(),
+      engineClientFolder.get(resolveHermesCwd),
       HERMES_HOME,
       profileBackendParentEnv({ hermesHome: HERMES_HOME, profile })
     )
@@ -11337,7 +11343,7 @@ async function restartLocalGatewayOwner(ownerProfile: string): Promise<void> {
 
     return runGatewayEnsure(
       { ...backend, env: desktopBackendSpawnEnv(backend.env || {}) },
-      resolveHermesCwd(),
+      engineClientFolder.get(resolveHermesCwd),
       HERMES_HOME,
       profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: ownerProfile }),
       { timeoutMs: GATEWAY_RESTART_CLIENT_TIMEOUT_MS, label: 'hermes gateway restart' }
@@ -11760,7 +11766,7 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
 
     const connection = await ensureLocalGateway(() => runGatewayEnsure(
       { ...setup.backend, env: desktopBackendSpawnEnv(setup.backend.env || {}) },
-      resolveHermesCwd(),
+      engineClientFolder.get(resolveHermesCwd),
       HERMES_HOME,
       profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: primaryProfile })
     ), undefined, restartStaleLocalGateway)
@@ -16481,6 +16487,7 @@ app.on('before-quit', () => {
 // Close the pooled keep-alive sockets on quit so lingering connections can't
 // hold the event loop open or leak FDs past app teardown.
 app.on('will-quit', () => {
+  engineClientFolder.remove() // JOYBOT: brief 223
   closeGatewayTicketBridges()
   killTimedGitChildren()
   sshIsolatedKeepalives.stopAll()
