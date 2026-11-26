@@ -338,3 +338,12 @@ def test_where_the_books_cannot_be_read_a_tool_with_no_line_is_refused_in_the_ho
     answer = guard._tool_fallback(tool_name="a_plugins_tool", args={"file": "plugins/joybot/__init__.py"},
                                   tool_call_id="u3", session_id="s_220")
     assert isinstance(answer, dict) and answer["action"] == "block", answer
+
+
+def test_what_is_typed_into_a_running_command_is_read_as_a_command(world):
+    """`process_manage`'s line: `data` is a command when the call writes or submits it (brief 183's rule, on the line)."""
+    for action in ("write", "submit"):
+        typed = {"action": action, "session_id": "p1", "data": "hermes config set model.api_key x"}
+        assert judged(world, "process_manage", typed) == own.ENGINE_REFUSED, action
+    assert judged(world, "process_manage", {"action": "poll", "session_id": "p1",
+                                            "data": "hermes config set model.api_key x"}) is None
