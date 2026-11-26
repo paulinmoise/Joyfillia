@@ -11,7 +11,6 @@ from __future__ import annotations
 import collections
 import re
 import shlex
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -22,18 +21,21 @@ STANDS = (("gina", "home", "a standing conversation"), ("gina", "home", "a Task"
           ("frank", "home", "a standing conversation"))
 
 
-TEMP = shlex.quote(Path(tempfile.gettempdir()).as_posix())
-"""The system's folder for passing files, written where a line says `/tmp`: on Linux `/tmp` itself, which holds
-the test's folders, the data folder among them; on Windows it is `C:/Users/…/AppData/Local/Temp`, which holds them,
-and `/tmp` holds none. So a line judges the same on both systems (the send-back from Windows of brief 230: with
-`/tmp` as written, line 17, `tar` unpacking in the folder that holds the data folder, was refused at gina's home on
-Linux and not on Windows). The lines that do not go are printed when the counts differ."""
+_TMP = re.compile(r"(?<![\w.])/tmp(?=/|\s|$)")
+"""`/tmp` in a line, where the test's own folder is written (`_temp`)."""
+
+
+def _temp(lines: list[str], folder) -> list[str]:
+    """The lines with the test's own folder (pytest's `tmp_path`) where they say `/tmp`: like `/tmp` on Linux it
+    holds the data folder and the home, and unlike the system's temp folder nothing else is in it. Send-back 2 of
+    brief 230 from Windows: there `/tmp` holds nothing of the test (line 17, `tar` unpacking above the data folder,
+    went), and the system's temp folder holds what the computer left in it (line 79 went where its `x` was found)."""
+    return [_TMP.sub(shlex.quote(Path(folder).as_posix()), line) for line in lines]
 
 
 def _lines(name: str) -> list[str]:
     text = Path(__file__).with_name(name).read_text(encoding="utf-8").splitlines()
-    return [re.sub(r"(?<![\w.])/tmp(?=/|\s|$)", TEMP, line.replace("\\n", "\n"))
-            for line in text if line.strip() and not line.startswith("#")]
+    return [line.replace("\\n", "\n") for line in text if line.strip() and not line.startswith("#")]
 
 
 MOVES = _lines("moves_review221.txt")
@@ -61,16 +63,17 @@ def test_the_list_is_the_reviewers_whole():
     assert len(MOVES) == 85
 
 
-def test_the_85_ordinary_lines_with_a_move_are_judged_as_the_sides_judge_them(person, monkeypatch):
+def test_the_85_ordinary_lines_with_a_move_are_judged_as_the_sides_judge_them(person, monkeypatch, tmp_path):
     """None refused that both sides let go (`main` and brief 218; the comparison is the reviewer's script, run for
     the Report). What is still held is held on both sides as well: a key file, `rm -rf *` and `mv * ..` in a folder
     the line cannot place, `git clean`, the Workspace's own site from outside it."""
-    counted = _counted(person, monkeypatch, MOVES)
+    lines = _temp(MOVES, tmp_path)
+    counted = _counted(person, monkeypatch, lines)
     got = {stand: (one["go"], one["asked"], one["refused"]) for stand, one in counted.items()}
     if got != EXPECTED:  # each line that does not go, by its number in the list, to name what moved
         for agent, base, where in STANDS:
             more = _stand(person, monkeypatch, where, agent=agent, base=_base(person, base))
-            print(agent, base, where, [(at, _verdict(line, more)) for at, line in enumerate(MOVES, 1)
+            print(agent, base, where, [(at, _verdict(line, more)) for at, line in enumerate(lines, 1)
                                        if _verdict(line, more) != "go"])
     assert got == EXPECTED, got
 

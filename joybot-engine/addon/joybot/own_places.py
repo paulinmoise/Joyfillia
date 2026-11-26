@@ -1992,12 +1992,12 @@ _MOST_STARTUP = 64_000
 """Characters of a shell's start-up file (`BASH_ENV`) read for a `cd` it defines."""
 
 
-def _certain(command, wrapped: bool, searched: bool) -> bool:
+def _certain(command, wrapped: bool, searched: bool, words: list[str]) -> bool:
     """Whether a move certainly happened for what follows it in its `&&` chain (brief 230): the shell's own `cd`,
     written in the line itself (not handed to a shell, not behind a program read through), to a place written out,
     at a command's start (the line's, or after `;`, a line's end, `&&` or a bracket: not after `||`, `|` or `&`),
-    and `&&` after it: nothing of that chain runs if it failed."""
-    words = command.words
+    and `&&` after it: nothing of that chain runs if it failed. `words`: one of its readings (`folder.readings`);
+    a move certain by each led to one of their places."""
     if not (command.top and command.plain and not wrapped and words and folder_rules._program(words[0]) == "cd"):
         return False
     target = folder_rules.cd_word(words)
@@ -2395,9 +2395,10 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
             if not words or folder_rules._program(words[0]) not in _MOVES:
                 continue
             made = command.after[:1] in ("`", "(")  # `` cd `echo x` ``, `cd $(…)`: its word is made when it runs
-            made = made or command.bent  # `cd hom\e`: bash leads to `home`, Windows to `hom`'s `e` (`_both_readings`)
-            moved = [_moved(words, one, searched, made) for one, _lost in wheres]
-            if as_written and _certain(command, wrapped, searched):
+            # `cd hom\e`: bash leads to `home`; on Windows the word as written leads to `hom`'s `e` as well.
+            read_as = folder_rules.readings(command, system.is_windows())
+            moved = [_moved(list(one), where, searched, made) for one in read_as for where, _lost in wheres]
+            if as_written and all(_certain(command, wrapped, searched, list(one)) for one in read_as):
                 passed, wheres = _bounded([*(passed or []), *wheres]), _bounded(moved)
             else:
                 wheres = _bounded([*wheres, *moved])

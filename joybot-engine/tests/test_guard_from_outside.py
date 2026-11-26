@@ -16,6 +16,7 @@ standing conversation, a Task, a Loop's run and a child:
 
 from __future__ import annotations
 
+import ntpath
 import os
 import shlex
 
@@ -44,10 +45,33 @@ def person(root, tmp_path, monkeypatch):
     store.close()
     for agent in ("frank", "gina"):
         (root / "profiles" / agent).mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.delenv("USERPROFILE", raising=False)  # the home is the engine's own, not a variable that happens to be set
+    _home_is(monkeypatch, home)
     monkeypatch.setattr(guard, "_approvals_off", lambda: False)
     return {"root": root, "home": home, "bakery": bakery}
+
+
+def _home_is(monkeypatch, home) -> None:
+    """The home the engine knows, `~`: `HOME`, and not a `USERPROFILE` that happens to be set; on Windows, where
+    Python reads the home from `USERPROFILE` and never from `HOME`, that one too (send-back 2 of brief 230)."""
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("USERPROFILE", raising=False)
+    if os.path.expanduser("~") != str(home):
+        monkeypatch.setenv("USERPROFILE", str(home))
+
+
+@pytest.fixture
+def windows_home(monkeypatch, tmp_path):
+    """Python's home as Windows reads it, on any system: `USERPROFILE`, else `HOMEDRIVE` and `HOMEPATH`, never `HOME`
+    (`ntpath.expanduser`); the user's own folder holds the test's, as `C:\\Users\\…\\AppData\\Local\\Temp` does."""
+    monkeypatch.setenv("HOMEPATH", str(tmp_path))
+    monkeypatch.setattr(os.path, "expanduser", ntpath.expanduser)
+
+
+def test_the_home_of_these_tests_is_the_one_python_reads_on_windows_too(windows_home, person, monkeypatch):
+    """Send-back 2 of brief 230 from Windows: 16 tests of this file judged the user's own folder as the home there."""
+    assert os.path.expanduser("~") == str(person["home"])
+    more = _stand(person, monkeypatch, "a standing conversation")
+    assert _let_through(HOME_LINES, more) == []
 
 
 PLACES = ("a standing conversation", "a Task", "a Loop's run", "a child")
@@ -568,7 +592,8 @@ def test_a_backslash_before_a_space_keeps_the_path_whole(person, monkeypatch, ki
     assert len(_spellings(kigali)) == 15
     assert _let_through(_spellings(kigali), more) == []
     note = _escaped(kigali / "brain" / "Prices.md")
-    assert _let_through([f"cp a.txt \\\n {note}", f"cp a.txt {note[:12]}\\\n{note[12:]}"], more) == []  # a line
+    cut = next(at for at in range(12, len(note)) if note[at - 1] != "\\")  # not after a backslash (a Windows path)
+    assert _let_through([f"cp a.txt \\\n {note}", f"cp a.txt {note[:cut]}\\\n{note[cut:]}"], more) == []  # a line
     # that goes on: one command
 
 
@@ -743,7 +768,8 @@ def test_the_letters_of_a_cluster_before_its_value_are_each_an_option(person, mo
 # as it is written, so the path itself is judged as well as what it matches as a pattern.
 
 
-@pytest.mark.parametrize("name", ["Shop [2]", "Cakes[old]", "a*b?"])
+@pytest.mark.parametrize("name", ["Shop [2]", "Cakes[old]", pytest.param("a*b?", marks=pytest.mark.skipif(
+    os.name == "nt", reason="Windows makes no folder with `*` or `?` in its name"))])
 def test_a_workspace_folder_with_pattern_signs_in_its_name_is_held_in_the_terminal(person, monkeypatch, name):
     folder = person["home"] / "Documents" / name
     (folder / "brain").mkdir(parents=True)
@@ -828,7 +854,7 @@ def far_home(person, tmp_path, monkeypatch):
     """gina's home holds no Workspace: Bakery is far from it."""
     home = tmp_path / "gina-home"
     (home / "proj").mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(home))
+    _home_is(monkeypatch, home)
     return home
 
 
@@ -1158,7 +1184,7 @@ def test_defining_a_git_alias_runs_nothing_and_goes_where_the_alias_would_be_jud
 @pytest.fixture
 def held_home(person, root, monkeypatch):
     """The person's home holds the data folder, as on Windows (`~/AppData/…`): here the folder above it."""
-    monkeypatch.setenv("HOME", str(root.parent))
+    _home_is(monkeypatch, root.parent)
     return {**person, "home": root.parent}
 
 

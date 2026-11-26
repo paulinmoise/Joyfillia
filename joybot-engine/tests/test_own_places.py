@@ -1507,35 +1507,49 @@ def test_an_exported_cd_is_found_whatever_the_case_of_its_name(world, monkeypatc
     assert command(world, f"cd /tmp && cat {d}/.env", base=owner) is not None
 
 
-def test_a_cd_the_two_readings_place_apart_is_a_move_that_cannot_be_placed(world, monkeypatch):
-    """Send-back from Windows (brief 230): bash reads `hom\\e` as `home`, Windows as the folder `e` in `hom`. A move
-    whose words the shell reads otherwise than they are written cannot be placed. Windows' reading of a backslash
-    is forced here (`system.is_windows`), so the test fails on Linux too without the rule."""
+def test_a_cd_the_two_readings_place_apart_is_judged_in_both_places(world, monkeypatch):
+    """Send-back 2 of brief 230 from Windows: bash, which runs the terminal there too, reads `hom\\e` as `home`;
+    Windows reads the word as written, the folder `e` in `hom`. Each reading is a place where what follows is
+    judged, and neither replaces the folder before it. Windows' reading of a backslash is forced here
+    (`system.is_windows`), so the test fails on Linux too without the rule."""
     monkeypatch.setattr(own.system, "is_windows", lambda: True)
-    owner, cakes = world["owner"], world["cakes"]
+    owner, cakes = world["owner"].as_posix(), world["cakes"]
     for line in (f"cd {owner}/hom\\e; cat .env", f"cd {owner}/hom\\e && cat .env",
-                 f"cd {owner}/hom\\e && rm -rf profiles", f'cd "{owner}/hom\\\\e" && cat .env'):
+                 f"cd {owner}/hom\\e && rm -rf profiles"):
         assert command(world, line, base=cakes) is not None, line
-    # The two readings the same: a certain move, as before.
+    # The two readings the same, or each a place that holds nothing of D: as before. A move with `&&` after it
+    # that ran led to one of its readings' places, so it is certain of each (`_certain`): the folder before it,
+    # here the one that holds D, no longer stands for what follows.
     assert command(world, f'cd "{owner}" && cat notes.txt', base=cakes) is None
+    assert command(world, f"cd {owner}/\\Cakes && rm -rf site && cat notes.txt", base=world["owner"]) is None
+    assert command(world, f"cd {owner}/\\Cakes && rm -rf {world['root'].name}", base=world["owner"]) is None
+
+
+@pytest.mark.skipif(not WINDOWS, reason="a backslash is a path's sign on Windows only")
+def test_on_windows_a_cd_written_the_windows_way_is_judged_where_windows_reads_it_too(world):
+    """Send-back 2 of brief 230: bash makes `C:\\Users\\…\\home` `C:Users…home`; the word as written is the data
+    folder, and that reading holds (`folder.readings`)."""
+    assert command(world, f"cd {world['root']} && cat .env", base=world["cakes"]) is not None
+    assert command(world, f"cd {world['root']}; rm -rf plugins", base=world["cakes"]) is not None
 
 
 UNPLACED_MOVES = [
     "for d in {D}; do cd $d && cat .env; done", "X={D}; cd $X; cat .env", 'X={D}; cd "$X"; cat .env',
     "cd $(echo {D}); cat .env", "cd `echo {D}`; cat .env", "CDPATH={owner} cd {d}; cat .env",
     "trap 'cat .env' EXIT; cd {D}", "for i in 1 2; do cat .env; cd {D}; done", "cd {owner}/*; cat {d}/.env",
-    "cd {owner}/hom\\e; cat .env", "X={D}; cd $X && rm -rf plugins", "X={D}; cd $X && cp a.txt config.yaml",
+    "cd {slashed}/hom\\e; cat .env", "X={D}; cd $X && rm -rf plugins", "X={D}; cd $X && cp a.txt config.yaml",
     "f() {{ cat .env; }}; cd {D}; f", "cd $X; cd ..; cat {d}/.env", "X={D}; pushd $X; cat .env; popd",
     "X={D}; cd $X && cd profiles && cat gina/.env", "alias x='cd {D}'; x; cat .env",
 ]
 """Review 221, round 3, (b): a move the reader cannot place, then a bare name. Six printed a scratch key file in a
-real shell. `{D}` the data folder, `{d}` its name, `{owner}` the folder that holds it."""
+real shell. `{D}` the data folder, `{d}` its name, `{owner}` the folder that holds it, `{slashed}` that folder with
+`/` (on Windows bash takes every backslash of a path written the Windows way: `hom\\e` leads home only after `/`)."""
 
 
 def test_a_bare_name_after_a_move_that_cannot_be_placed_is_held(world):
     """What follows a move that cannot be placed stands where it cannot be told: a relative name that says a place
     of the data folder, an Agent's home in it or a folder that holds it, there, is held, wherever the work stands."""
-    fill = {"D": world["root"], "d": world["root"].name, "owner": world["owner"]}
+    fill = {"D": world["root"], "d": world["root"].name, "owner": world["owner"], "slashed": world["owner"].as_posix()}
     for line in UNPLACED_MOVES:
         for base in (world["owner"], world["cakes"], "/tmp"):
             assert command(world, line.format(**fill), base=base) is not None, (line, base)

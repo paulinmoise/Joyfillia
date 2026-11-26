@@ -522,7 +522,7 @@ def _command_words(text: str, shell: str = POSIX) -> list[list[str]]:
 def _signed_words(text: str, shell: str = POSIX) -> list[tuple[list[str], str, str]]:
     """A command line as commands, each a list of words as the shell gives them, with the signs before and after
     it (`_both_readings`)."""
-    return [(words, before, after) for words, _written, _bent, before, after in _both_readings(text, shell)]
+    return [(words, before, after) for words, _written, _posix, before, after in _both_readings(text, shell)]
 
 
 def _sign(gap: str) -> str:
@@ -530,7 +530,7 @@ def _sign(gap: str) -> str:
     return re.sub(r"(?<=[&|])\n+", "", gap)
 
 
-def _both_readings(text: str, shell: str = POSIX) -> list[tuple[list[str], list[str], bool, str, str]]:
+def _both_readings(text: str, shell: str = POSIX) -> list[tuple[list[str], list[str], list[str], str, str]]:
     """A command line as commands, each a list of words with the signs that stand before it and after it (`&&`,
     `;`, a line end, `||`, `|`, `&`, a bracket; '' at the line's start and end: brief 230, where a move is certain).
     Quotes are honoured, and each shell's own sign that keeps the next character (`_ESCAPE`); nothing is run.
@@ -542,17 +542,19 @@ def _both_readings(text: str, shell: str = POSIX) -> list[tuple[list[str], list[
     comment ends at its line's end whatever its last character (review 202, round 5), and its words are a command of
     their own, `#` its program: still read as names, never the arguments of the command before it (brief 230).
 
-    Each command comes twice over: its words as the shell gives them, and as they are written (quotes taken off,
-    every backslash kept: how a Windows program is handed them, and how `main` read them), with `bent` when a
-    POSIX shell takes a backslash of it away, so that the two readings may place a word apart (the send-back from
-    Windows of brief 230: both readings are judged, the stricter answer kept)."""
-    commands: list[tuple[list[str], list[str], bool, str]] = []
+    Each command comes three times over: its words as read above; as they are written (quotes taken off, every
+    backslash kept: how a Windows program is handed them, and how `main` read them); and as a POSIX shell gives
+    them, every backslash it takes taken (`C:\\Users` is `C:Users`: bash runs the engine's terminal on Windows too).
+    The two last differ where the shell takes a backslash away, and may then place a word apart (the send-backs from
+    Windows of brief 230: both readings are judged, the stricter answer kept; `readings`)."""
+    commands: list[tuple[list[str], list[str], list[str], str]] = []
     gap = ""  # the signs since the command before ended
     words: list[str] = []
     word: list[str] = []
     written: list[str] = []  # the same words as written
     raw: list[str] = []
-    bent = False
+    posix: list[str] = []  # and as a POSIX shell gives them
+    plain: list[str] = []
     quote = ""
     started = False
     comment = False  # a POSIX `#` that begins a word: its quotes and its backslash are plain, and its line ends it
@@ -567,14 +569,15 @@ def _both_readings(text: str, shell: str = POSIX) -> list[tuple[list[str], list[
         short = "".join(word) if len(word) <= 3 else None
         if ch == "#" and shell == POSIX and not quote and not started:
             if words and not comment:
-                commands.append((words, written, bent, gap))  # `cp a.txt b # x`: the target is `b` (review 221)
-                words, written, bent, gap = [], [], False, "#"
+                commands.append((words, written, posix, gap))  # `cp a.txt b # x`: the target is `b` (review 221)
+                words, written, posix, gap = [], [], [], "#"
             comment = True
         elif ch == "\n":
             comment = False
         if comment and (ch == escape or ch in "'\""):
             word.append(ch)  # its words are still read, as any other: what the comment names is not hidden either
             raw.append(ch)
+            plain.append(ch)
             started = True
             continue
         if ch == escape and at < end and quote != "'":
@@ -585,8 +588,8 @@ def _both_readings(text: str, shell: str = POSIX) -> list[tuple[list[str], list[
             if shell == POSIX and quote == '"' and following not in _KEPT_IN_QUOTES:
                 word.append(ch)  # `"a\\b"` keeps both
                 raw.append(ch)
+                plain.append(ch)
                 continue
-            bent = bent or ch == "\\"  # a POSIX shell takes this backslash away
             if shell == POSIX and not quote and following.isalnum():
                 word.append(ch)  # `C:\\Users`: a path's sign (see above)
                 raw.append(ch)
@@ -594,6 +597,7 @@ def _both_readings(text: str, shell: str = POSIX) -> list[tuple[list[str], list[
             at += 1
             word.append(following)
             raw += [ch, following] if ch == "\\" else [following]
+            plain.append(following)
             started = True
             continue
         if quote:
@@ -602,38 +606,44 @@ def _both_readings(text: str, shell: str = POSIX) -> list[tuple[list[str], list[
             else:
                 word.append(ch)
                 raw.append(ch)
+                plain.append(ch)
         elif ch in "'\"":
             quote, started = ch, True
         elif ch == ">" and not (short is not None and _BEFORE_AN_ARROW.match(short)):
             words.append("".join(word))  # `x>file`: the arrow begins a word of its own
             written.append("".join(raw))
-            word, raw, started = [ch], [ch], True
+            posix.append("".join(plain))
+            word, raw, plain, started = [ch], [ch], [ch], True
         elif ch in "|&" and started and short is not None and _AN_ARROW_SO_FAR.match(short):
             word.append(ch)  # `>|`, `>&`, `2>&1` are one arrow
             raw.append(ch)
+            plain.append(ch)
         elif ch in " \t\r" or ch in _SEPARATORS:
             if started:
                 words.append("".join(word))
                 written.append("".join(raw))
-            word, raw, started = [], [], False
+                posix.append("".join(plain))
+            word, raw, plain, started = [], [], [], False
             if ch in _SEPARATORS and words:
-                commands.append((words, written, bent, gap))
-                words, written, bent, gap = [], [], False, ch
+                commands.append((words, written, posix, gap))
+                words, written, posix, gap = [], [], [], ch
             elif ch in _SEPARATORS:
                 gap += ch
         else:
             word.append(ch)
             raw.append(ch)
+            plain.append(ch)
             started = True
     if started:
         words.append("".join(word))
         written.append("".join(raw))
+        posix.append("".join(plain))
     if words:
-        commands.append((words, written, bent, gap))
+        commands.append((words, written, posix, gap))
         gap = ""
     after = [before for *_read, before in commands[1:]] + [gap]
-    return [(words, written, bent, _sign(before), _sign(sign))
-            for (words, written, bent, before), sign in zip(commands, after)]
+    return [(words, written, posix, _sign(before), _sign(sign))
+            for (words, written, posix, before), sign in zip(commands, after)]
 
 
 # The program a word names, and what a command hands to another shell or program: one reader (`handed.py`, brief 184).
@@ -658,7 +668,25 @@ class _Command:
     plain: bool = False  # and its program as written: nothing before it looked past (`sudo`, `X=1`, `builtin`)
     before: str = ""     # the signs before it and after it (`_signed_words`)
     after: str = ""
-    bent: bool = False   # a POSIX shell gives its words otherwise than they are written (`_both_readings`)
+    # Where a POSIX shell gives its words otherwise than they are written: (as the shell gives them, as written),
+    # each read through as `words` is (`_both_readings`, `readings`); the command as written beside it has them too.
+    shown: tuple[tuple[str, ...], ...] = ()
+
+    @property
+    def bent(self) -> bool:
+        return bool(self.shown)
+
+
+def readings(command: _Command, windows: bool) -> tuple[tuple[str, ...], ...]:
+    """The words a command may be read as where it runs, one each where they agree: as a POSIX shell gives them
+    (bash runs the engine's terminal, on Windows too: `tools/environments/local.py`), and on Windows as written as
+    well, where a backslash is a path's sign (`cd C:\\Users\\x` is that folder there, bash's `C:Usersx` beside it).
+    Elsewhere a word as written is not one the shell ever leads to: its backslashes are the shell's own signs. The
+    send-backs from Windows of brief 230: a move is placed by each reading, none of them a place that cannot be
+    told, and is certain where it is by each."""
+    if not command.shown:
+        return (tuple(command.words),)
+    return tuple(dict.fromkeys(command.shown if windows else command.shown[:1]))
 
 
 def _named(words: list[str]) -> tuple[str, ...]:
@@ -700,16 +728,18 @@ def _read_commands(text: str, depth: int, here: str | None, shell: str = POSIX) 
     known = dict(plan.start)
     signed = _both_readings(text, shell)
     sets = handed.git_sets(words for words, *_rest in signed)
-    for words, written, bent, before, after in signed:
+    for words, written, posix, before, after in signed:
         known_here = tuple(known.items())
         lines: dict[tuple[str, str], bool] = {}  # each line it hands on, read once: True where it only defines it
-        # As the shell gives the words, then as they are written where that differs: the second is never a move
-        # of the line's own (`top`), and judged as any other (the send-back from Windows of brief 230).
+        shown = tuple(tuple(handed.read(one, here, files=False, line=sets).words)
+                      for one in (posix, written)) if posix != written else ()
+        # As read, then as written where that differs: the second is never a move of the line's own (`top`), and
+        # judged as any other (the send-back from Windows of brief 230).
         for one, first in ((words, True), (written, False)) if written != words else ((words, True),):
             read = handed.read(one, here, line=sets)
             command = _Command(words=read.words, fed=read.fed, named=_named(one), known=known_here,
                                top=first and depth == 0, plain=first and depth == 0 and read.words[:1] == one[:1],
-                               before=before, after=after, bent=bent)
+                               before=before, after=after, shown=shown)
             if command.words or command.named:
                 found.append(command)
             if depth < _MAX_DEPTH:
