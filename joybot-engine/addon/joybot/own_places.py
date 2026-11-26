@@ -94,6 +94,7 @@ from . import folder as folder_rules
 from . import library as library_rules
 from . import low as low_rules
 from . import system
+from . import tool_lines as lines
 from . import vault as vault_rules
 from . import witness as witness_rules
 from .attach import ADDON_NAME
@@ -144,13 +145,6 @@ PAGE_ENDINGS = frozenset({"md", "py", "mjs", "sh", "sty", "tex", "js", "ts", "ts
 """The endings of the pages and scripts in the engine's own skills (`skills/`, `optional-skills/`; send back 2 of
 brief 211): inside `skills/` a page or a script whose name says a sign-in word is about one (`oauth-setup.md`,
 `git-credential-token.py`), not one. Data under any other ending (`token.json.bak`, `token.pickle`) stays a key."""
-PATH_FIELDS = {"vision_analyze": ("image_url", "read"), "video_analyze": ("video_url", "read"),
-               "text_to_speech": ("output_path", "written")}
-"""The one place that says which field of a tool other than the file tools is a path by the tool's own meaning, and
-how the tool uses it. The picture and video readers open a relative path from the engine's own folder too
-(`tools/image_source.py`): judged from there as well, as a read (send back 2 of brief 211; on Windows the engine stands
-in D). The speech tool writes its sound to `output_path`: judged as a written path, a home that cannot be told held
-(send back 2 of brief 219); its relative path read from the engine's folder is brief 220's."""
 COPIES = ("snapshot", "backup")
 """A home's folder whose name says one of these holds copies of the home, keys included (`state-snapshots/`,
 `backups/`): the whole of it is a key."""
@@ -169,20 +163,19 @@ past 240 seconds). Past it the call is not checked, and refused."""
 _TELLING = (ADDON_NAME, low_rules.OFF_FILE, "brain.db", "auth.json", "auth.lock")
 """Names no ordinary project uses: a word that says one where it leads cannot be told is refused."""
 
-READING_TOOLS = frozenset({"read_file", "search_files"})
-WALKERS = frozenset({"search_files"})
-SKILL_READERS = frozenset({"skill_view"})
-"""Tools that read a file named below one of the Agent's skills (`file_path`, relative to the skill's folder)."""
 SKILLS = "skills"
-AGENT_FIELDS = frozenset({"profile"})
+AGENT_FIELDS = lines.field_names(lines.AGENT)
 """A field, of any tool, that names an Agent whose home the tool opens for it (the engine's `session_search` opens
-that Agent's conversations). Also judged so: a session named `<Agent>/<id>` (`session_id`, the engine's
-`@session:` link) and a chat to deliver to, `bot-chat:<Agent>`, in a field that says deliver (the engine's
-`cronjob_manage`). A board's fields (`assignee`) are the board's: its tools say who may see what."""
+that Agent's conversations; `tool_lines.AGENT`). Also judged so: a session named `<Agent>/<id>` (`session_id`, the
+engine's `@session:` link: `tool_lines.SESSION`) and a chat to deliver to, `bot-chat:<Agent>`, in a field that says
+deliver (the engine's `cronjob_manage`: `tool_lines.DELIVER`). A board's fields (`assignee`) are the board's: its
+tools say who may see what."""
+SESSION_FIELDS = lines.field_names(lines.SESSION)
+COMMAND_TOOLS = frozenset(tool for tool, one in lines.LINES.items()
+                          if any(opens.how in (lines.COMMAND, lines.TYPED) for opens in one.values()))
+"""The tools whose line runs a command (`terminal`) or types into one (`process_manage`)."""
 _BOT_CHAT = re.compile(r"(?:^|,)\s*bot-chat\s*:\s*([^,]*)", re.IGNORECASE)
 _SESSION_LINK = re.compile(r"^\s*@session:", re.IGNORECASE)
-FILE_WRITERS = frozenset(folder_rules.WRITERS)
-COMMAND_TOOLS = frozenset({"terminal", "process_manage"})
 COMMAND_READERS = folder_rules._SETTINGS_READERS
 _PERMITTERS = frozenset({"chmod", "chown", "chgrp", "chattr", "setfacl", "icacls", "cacls", "takeown", "attrib",
                          "set-acl"})
@@ -942,10 +935,13 @@ def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Call
 
 def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
                  places: Places) -> str | None:
-    if tool_name == "process_manage":
-        typed = args.get("data") if isinstance(args, dict) and args.get("action") in ("write", "submit") else None
-        tool_name, args = ("terminal", {"command": typed}) if isinstance(typed, str) else (tool_name, args)
-    if tool_name == "terminal" and isinstance(args, dict):
+    """The verdict by the tool's line (`tool_lines.LINES`): what each of its fields opens, how and from where; then
+    the floor every tool meets (`tool_lines`' docstring); then, for a tool with no line, the widest reading."""
+    line = lines.line(tool_name)
+    typed = _typed(line, args)
+    if typed is not None:
+        tool_name, args, line = "terminal", {"command": typed}, lines.line("terminal")
+    if _has(line, lines.COMMAND) and isinstance(args, dict):
         return _command_refusal(args, base, places)
     try:
         strings = _named_strings(tool_name, args)
@@ -953,16 +949,16 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
         return NOT_CHECKED
     if any(places.another_agent(name) for name in _agents_named(args)):
         return refusal_text(OTHER)  # another Agent's home, opened by the tool for it (send back 1 of brief 211)
-    if tool_name in FILE_WRITERS:
-        paths = folder_rules.named_paths(tool_name, args)
+    if _has(line, lines.FILE_WRITE):
+        paths = folder_rules.named_paths(tool_name, args)  # the path, and the files a patch's text names
         return _file_refusal(paths, base, resolve, places, allowed=())
-    if tool_name in READING_TOOLS:
-        paths = [value for key, value in (args.items() if isinstance(args, dict) else []) if key in ("path", "file", "file_path") and isinstance(value, str)]
+    if _has(line, lines.FILE_READ, lines.LIST):
+        paths = [value for field in _fields(line, lines.FILE_READ, lines.LIST) for value in lines.values(args, field)]
         found = _file_refusal(paths, base, resolve, places, allowed=(*READ_ONLY, RUN, ABOVE, OVER, OVER_THEIRS),
                               writes=False)
         if found:
             return found
-        if tool_name in WALKERS:
+        if _has(line, lines.LIST):
             for path in paths or ["."]:
                 for whole in _turned(path, base, resolve):
                     if places.kind(whole) == ABOVE:
@@ -973,18 +969,21 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
                     except _TooLate:
                         return SEARCH_TOO_LARGE
         return None
-    field, how = PATH_FIELDS.get(tool_name, ("", "")) if isinstance(tool_name, str) else ("", "")
-    named = args.get(field) if field and isinstance(args, dict) else None
-    if isinstance(named, str) and named.strip() and len(named) <= vault_rules._LONGEST_PATH:
-        if how == "read":
-            found = _file_refusal([named], base, resolve, places, allowed=(OWN, RUN, ABOVE, OVER, OVER_THEIRS),
-                                  here=os.getcwd())
-        else:  # written, as a whole argument that is a path (below), with a home that cannot be told held
-            found = _file_refusal([named.strip()], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS),
-                                  here=os.getcwd())
-        if found:
-            return found
-    if tool_name in SKILL_READERS and isinstance(args, dict):
+    for field in _fields(line, lines.READ, lines.WRITE):
+        opens = line[field]
+        for named in lines.values(args, field):
+            if not named.strip() or len(named) > vault_rules._LONGEST_PATH:
+                continue
+            for here in _froms(opens.froms, places):
+                if opens.how == lines.READ:
+                    found = _file_refusal([named], base, resolve, places, allowed=(OWN, RUN, ABOVE, OVER, OVER_THEIRS),
+                                          here=here)
+                else:  # written, as a whole argument that is a path (below), with a home that cannot be told held
+                    found = _file_refusal([named.strip()], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS),
+                                          here=here)
+                if found:
+                    return found
+    if _has(line, lines.SKILL_FILE) and isinstance(args, dict):
         found = _skill_file_refusal(args, places)
         if found:
             return found
@@ -1015,6 +1014,33 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
     return None
 
 
+def _has(line: dict[str, lines.Opens] | None, *hows: str) -> bool:
+    return bool(line) and any(opens.how in hows for opens in line.values())
+
+
+def _fields(line: dict[str, lines.Opens] | None, *hows: str) -> list[str]:
+    return [field for field, opens in (line or {}).items() if opens.how in hows]
+
+
+def _typed(line: dict[str, lines.Opens] | None, args: object) -> str | None:
+    """What a call types into a running command (`tool_lines.TYPED`, when its `action` is write or submit)."""
+    if not isinstance(args, dict) or args.get("action") not in ("write", "submit"):
+        return None
+    typed = [args.get(field) for field in _fields(line, lines.TYPED)]
+    return next((one for one in typed if isinstance(one, str)), None)
+
+
+def _froms(froms: frozenset[str], places: Places) -> list[str | None]:
+    """The folders, besides where the Agent stands, a relative value is read from (`tool_lines.ENGINE`, `HOME`);
+    [None] for where the Agent stands only."""
+    heres: list[str | None] = []
+    if lines.ENGINE in froms:
+        heres.append(os.getcwd())
+    if lines.HOME in froms and places.home_path:
+        heres.append(places.home_path)
+    return heres or [None]
+
+
 def _turned(path: str, base: str | None, resolve: Callable[[str], str] | None, here: str | None = None) -> list[str]:
     """The whole paths `path` may be: from `base`, and from `here` too when given; a `file:` address both as an
     address and as the engine reads it (what follows `file://`, send back 1 of brief 211)."""
@@ -1042,7 +1068,7 @@ def _agents_named(args: object, depth: int = 0):
         field = str(key).casefold()
         if field in AGENT_FIELDS and value is not None and not (isinstance(value, str) and not value.strip()):
             yield value
-        elif field == "session_id" and isinstance(value, str) and "/" in value:
+        elif field in SESSION_FIELDS and isinstance(value, str) and "/" in value:
             yield _SESSION_LINK.sub("", value).partition("/")[0]
         elif field.endswith("deliver") and isinstance(value, str):
             yield from (found.group(1) for found in _BOT_CHAT.finditer(value) if found.group(1).strip())

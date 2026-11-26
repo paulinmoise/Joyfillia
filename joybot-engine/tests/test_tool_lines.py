@@ -55,3 +55,74 @@ def test_the_speech_tools_own_file_outside_the_data_folder_still_goes(world, mon
         assert judged(world, "text_to_speech", {"text": "hi", "output_path": name}) is None, name
     _stand(world, monkeypatch, "the data folder")
     assert judged(world, "text_to_speech", {"text": "hi", "output_path": str(world["cakes"] / "hello.mp3")}) is None
+
+
+# ── point 4: the lines against the engine's live registry ────────────────────────────────────────────────────
+
+lines = part("tool_lines")
+ENGINE_CODE = ("tools", "plugins", "agent", "gateway", "hermes_cli", "tui_gateway", "cron")
+
+
+def _present() -> dict[str, set[str]]:
+    """Every tool the engine's live registry has here, and Joyfillia's own (`BrainProvider`), with its fields."""
+    import model_tools  # it registers the engine's tools
+    from tools.registry import registry
+
+    joybot = part("__init__")
+    found = {name: lines.schema_fields((registry.get_schema(name) or {}).get("parameters"))
+             for name in registry.get_all_tool_names()}
+    for schema in joybot.BrainProvider.get_tool_schemas(None):
+        found[schema["name"]] = lines.schema_fields(schema.get("parameters"))
+    return found
+
+
+def _named_in_the_engines_code(names: set[str]) -> set[str]:
+    """Which of `names` the engine's own code writes as a quoted name: a tool of an optional part of the engine
+    that is not installed here is named there; a made-up one is not."""
+    root = Path(__file__).resolve().parents[2]
+    wanted = {name: (f'"{name}"', f"'{name}'") for name in names}
+    found: set[str] = set()
+    for top in ENGINE_CODE:
+        for path in (root / top).rglob("*.py"):
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            found |= {name for name, quoted in wanted.items() if name not in found and any(q in text for q in quoted)}
+            if found == set(names):
+                return found
+    return found
+
+
+def _differences(table: dict, present: dict[str, set[str]], named: set[str] | None = None) -> list[str]:
+    """What a table says that the engine does not, or the engine has that the table does not say."""
+    problems = [f"{name}: a tool with no line" for name in sorted(set(present) - set(table))]
+    for name in sorted(set(present) & set(table)):
+        declared = {field for field, opens in table[name].items() if opens.declared}
+        problems += [f"{name}.{field}: a field with no line" for field in sorted(present[name] - declared)]
+        problems += [f"{name}.{field}: a line for a field the tool does not have" for field in sorted(declared - present[name])]
+    absent = set(table) - set(present)
+    known = _named_in_the_engines_code(absent) if named is None else named
+    problems += [f"{name}: a line for a tool no install of the engine has" for name in sorted(absent - known)]
+    return problems
+
+
+def test_every_tool_of_the_live_registry_has_a_line_and_every_field_of_it_is_on_the_line():
+    assert _differences(lines.LINES, _present()) == []
+
+
+def test_a_line_taken_out_a_made_up_tool_or_a_renamed_field_fails():
+    present = _present()
+    table = dict(lines.LINES)
+    del table["text_to_speech"]
+    assert _differences(table, present) == ["text_to_speech: a tool with no line"]
+    assert _differences(lines.LINES, {**present, "made_up_tool": {"path"}}) == ["made_up_tool: a tool with no line"]
+    renamed = {**present, "vision_analyze": (present["vision_analyze"] - {"image_url"}) | {"image_path"}}
+    assert _differences(lines.LINES, renamed) == ["vision_analyze.image_path: a field with no line",
+                                                  "vision_analyze.image_url: a line for a field the tool does not have"]
+    made_up = {**lines.LINES, "made_up_tool": {"path": lines.Opens(lines.TEXT)}}
+    assert _differences(made_up, present) == ["made_up_tool: a line for a tool no install of the engine has"]
+
+
+def test_a_tool_of_an_optional_part_not_installed_here_is_not_a_made_up_one():
+    present = _present()
+    without = {name: one for name, one in present.items() if not name.startswith("feishu_")}
+    assert _differences(lines.LINES, without) == []
+    assert "send_message" not in present and "send_message" in lines.LINES  # named by the engine's code only
