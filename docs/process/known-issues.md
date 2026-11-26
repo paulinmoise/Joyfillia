@@ -607,12 +607,20 @@ In wave 19's whole run of the add-on's tests (11,390 passed, 2 failed, 2 hours 1
 Found by the reviewer of the join, in wave 19 as merged, tier 3. Until both are closed nobody is told the guard cannot be switched off. Owner: brief 219's last send-back (the same rule file); if it does not close them, a brief of their own at once.
 
 - **A move that does not happen is believed.** `sh -c 'cd /tmp'; cat AppData/…/.env`, `env cd /tmp; …`, `cd /no/such/place; …` go at a home that holds the data folder, in a conversation, a Task and a Loop's run; six of seven spellings printed a scratch key file in a real shell.
+- **A path whose first part is only blanks, then `..`** (review 222 round 5): the guard trims a value before judging it and the engine does not, so `read_file` and `write_file` with `" /../<way to the data folder>/…"` go, in a Loop's run too; on Linux the engine's real tools then read another Agent's file and wrote `joybot-low-off`. Brief 228's last send-back closes it (a value is judged as given as well as trimmed); until 228 is merged it is open on `main`.
+- **`file:` then a climb** (review 222 round 6): `read_file`, `write_file` and `search_files` with `file:/../<way to the data folder>/…` go, in a Loop's run too; the guard reads it as an address, the file tools as a name. Brief 229.
+- **A list given as a JSON string is not read** (same round): `delegate_task` with `tasks` as a string naming another Agent's picture goes. Brief 229.
+- **A `#` comment moves the target** (review 221 round 3): `cp a.txt <Workspace>/brain/Prices.md # x` goes everywhere, a Member in its own Workspace included, and replaced the note in a real shell. The data folder is safe. Brief 230.
+- **A move the reader cannot place, then a bare name** (same round): `X=<data folder>; cd $X; cat .env`, a `for` loop, `cd $(…)`, `CDPATH`, `trap`: all go; six printed a scratch key file. Brief 230.
 - **Git settings handed by the environment.** `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!rm -rf <data folder>/plugins' git x` goes everywhere and removed the scratch folder.
 
 ## Where the engine's processes stand: what brief 223 does not cover (26 November, review 226)
 
 - **A Task's tools run in a third process** (`agent.managed_worker`) that stands in the Task's workspace with that folder first on its module path: a file planted there under one of the engine's own module names ran in place of the engine's. Older than 223. Tier 3; its own brief once 223 is merged. Owner: the orchestrator.
 - **The guard does not know the two temp folders** (the gateway's stand folder, the app's client folder): `chmod`, `icacls … /remove:d` and `rmdir` on them go. With Low off the deny entry is only a speed bump. A line in `own_places.py` after briefs 219 and 220 are merged. Owner: the orchestrator.
+- **Nothing tells the Owner when the move failed** (review 226 round 2): `joybot/stand-problem.json` is read by no screen. A Health check, with its drawing first. Owner: the orchestrator.
+- **The start-up gap:** 6 of 9 standard-library names planted in the data folder were imported before the move. The guard holds a new program file at the data folder's top (briefs 220 and 228). Owner: the guard.
+- **A Task's worker, the fix is not one line** (review 226): moving the scratch root out of the data folder does not stop a module planted in the workspace from running in the waiting client, and a Task in a Workspace's own folder is not moved. Its own brief, approach first.
 - **What the move costs an Owner:** a connector whose settings give a relative `cwd` (on Windows a relative `command`), an engine hook named by a relative path. Joyfillia's own use neither. Real-app round 5: a Task on the plan and the browser from the closed folder.
 
 ## A plugin with the Owner's own account: what stays open (26 November, brief 215, review 217)
@@ -626,3 +634,10 @@ Found by the reviewer of the join, in wave 19 as merged, tier 3. Until both are 
 ## A live link's tests fail now and then inside the whole run (26 November, wave 20)
 
 `test_live.py`: one test failed in the whole run (a stalled program answered 502 where 504 was expected) and another in a first run alone; the file then passed whole, 114 of 114. Brief 215 does not touch it. Timing on a busy computer; time a stalled live link on the real app in round 5. Owner: the orchestrator.
+
+## The Vault after briefs 224 and 227: what stays open (26 November, review 225)
+
+- **The first Agent's key held at the wrong moment** is missing until its next Loop runs, a Change or a restart (the engine fetches the process's own home once). Rare: another writer must hold the store 20 s at that moment.
+- **Move and saving a typed key count a comparison as a hand-over** (`vault_keys.py` near lines 477 and 563): with the store held, a key the Owner typed is kept, he reads "nothing was handed out", and the engine keeps the old key until he types it again. Smallest fix: both ask `is_same_key`.
+- **An entry saved before 224** is told key from password by the store's row; the lasting fix is the entry's name kept in its file. An Owner with older logins loses first-use yeses at the first Change and reads "A saved login for " with nothing after it (screen words: the Owner).
+- For Windows and the real app: the lists in review 225's four Reports; first, a link or junction with a valid name inside the Vault's folder made from below Medium, and the turn check under a held store.
