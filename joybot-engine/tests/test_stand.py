@@ -1,12 +1,17 @@
 """Where the engine's process stands (brief 223): the gateway moves out of the data folder and the install into a new
-empty folder closed to writing; an Agent's own folder does not move."""
+empty folder closed to writing, as it starts; an Agent's own folder does not move. The gateway tests start the engine's
+real entry (`python -m hermes_cli.main ... gateway run`, as a service starts it) and send it no message."""
 
 from __future__ import annotations
 
+import contextlib
+import importlib
+import importlib.util
 import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -14,35 +19,88 @@ import pytest
 from conftest import ADDON_DIR, load_addon, part
 
 REPO = ADDON_DIR.parents[2]
-STAND = ADDON_DIR / "stand.py"
+PLANTED = "joyfillia_planted_223"
 
+# A test-only plugin, loaded by the engine with its general plugins right after `joybot_stand` (they load by name):
+# it writes down where the gateway stands, its module path, and whether a module planted in the data folder imports.
 PROBE = """
-import importlib, json, os, subprocess, sys, types
-# The add-on's folder as a package whose `__init__` is not run: `stand` and the `system` seam it uses.
-package = types.ModuleType("joybot_probe")
-package.__path__ = [os.path.dirname(os.environ["PROBE_STAND"])]
-sys.modules["joybot_probe"] = package
-stand = importlib.import_module("joybot_probe.stand")
-before = list(sys.path)
-folder = stand.stand_aside(data_folder=os.environ["PROBE_DATA"], install=os.environ["PROBE_INSTALL"])
-out = {"cwd": os.getcwd(), "folder": str(folder), "before": before[0], "path": list(sys.path), "listing": os.listdir(".")}
-try:
-    open("joybot-low-off", "w").close()
-    out["wrote"] = True
-except OSError:
-    out["wrote"] = False
-try:
-    import hermes_constants
-    out["engine"] = hermes_constants.__file__
-except Exception as error:
-    out["engine"] = repr(error)
-# A child the gateway starts without naming a folder (a Task's worker whose workspace is missing).
-child = subprocess.run([sys.executable, "-m", "probe_child"], capture_output=True, text=True)
-out["child"] = child.stdout.strip()
-print(json.dumps(out), flush=True)
-if "--wait" in sys.argv:
-    sys.stdin.readline()
-"""
+import importlib, json, os, sys
+from pathlib import Path
+
+
+def register(ctx):
+    out = {"cwd": os.getcwd(), "path": list(sys.path)}
+    try:
+        importlib.import_module("PLANTED_NAME")
+        out["planted"] = True
+    except ImportError:
+        out["planted"] = False
+    try:
+        importlib.import_module("hermes_cli.gateway_runtime_start")
+        out["engine"] = True
+    except Exception as error:
+        out["engine"] = repr(error)
+    Path(os.environ["STAND_PROBE_OUT"]).write_text(json.dumps(out), encoding="utf-8")
+""".replace("PLANTED_NAME", PLANTED)
+
+
+def _within(path: str | Path, folder: Path) -> bool:
+    where = Path(path).resolve()
+    return where == folder.resolve() or folder.resolve() in where.parents
+
+
+def _data_folder(tmp_path: Path, name: str = "data", *, piece: bool = True) -> Path:
+    attach = part("attach")
+    data = tmp_path / name
+    data.mkdir()
+    attach.place_copy(ADDON_DIR, data / "plugins" / attach.ADDON_NAME)
+    if piece:
+        attach.place_stand_start(data)
+    probe = data / "plugins" / "zz_probe"
+    probe.mkdir()
+    (probe / "plugin.yaml").write_text('name: zz_probe\nversion: "1"\nkind: standalone\n', encoding="utf-8")
+    (probe / "__init__.py").write_text(PROBE, encoding="utf-8")
+
+    def enable(settings: dict) -> bool:
+        plugins = settings.get("plugins") if isinstance(settings.get("plugins"), dict) else {}
+        settings["plugins"] = {**plugins, "enabled": [*plugins.get("enabled", []), "zz_probe"]}
+        return True
+
+    attach.edit_settings(data, enable)
+    (data / f"{PLANTED}.py").write_text(f"open({str(tmp_path / 'planted-ran')!r}, 'w').close()\n", encoding="utf-8")
+    return data
+
+
+@contextlib.contextmanager
+def _gateway(tmp_path: Path, data: Path, *, cwd: Path, temp: Path, engine_on_path: bool = True):
+    """The engine's real gateway, started as its service starts it, until the probe has written; then stopped."""
+    out = data.parent / f"{data.name}-probe.json"
+    env = {**os.environ, "HERMES_HOME": str(data), "TMPDIR": str(temp), "TEMP": str(temp), "TMP": str(temp),
+           "STAND_PROBE_OUT": str(out)}
+    env.pop("PYTHONPATH", None)
+    if engine_on_path:
+        env["PYTHONPATH"] = str(REPO)  # the Windows launchers set it so (hermes_cli/gateway_windows.py:752)
+    log = (data.parent / f"{data.name}-gateway.log").open("wb")
+    gateway = subprocess.Popen([sys.executable, "-m", "hermes_cli.main", "--profile", "default", "gateway", "run",
+                                "--quiet"], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    try:
+        deadline = time.monotonic() + 300  # a bound for a stuck start, not a measure of speed
+        while not out.exists() and gateway.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert out.exists(), (data.parent / f"{data.name}-gateway.log").read_text(errors="replace")[-3000:]
+        seen = json.loads(out.read_text(encoding="utf-8"))
+        seen["pid"] = gateway.pid
+        if Path(f"/proc/{gateway.pid}/cwd").exists():
+            seen["proc_cwd"] = os.readlink(f"/proc/{gateway.pid}/cwd")
+        yield seen
+    finally:
+        gateway.terminate()
+        try:
+            gateway.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            gateway.kill()
+            gateway.wait()
+        log.close()
 
 
 @pytest.fixture
@@ -53,65 +111,73 @@ def world(tmp_path: Path, monkeypatch) -> dict:
     temp.mkdir()
     probes = tmp_path / "probes"
     probes.mkdir()
-    (probes / "probe.py").write_text(PROBE, encoding="utf-8")
     (probes / "probe_child.py").write_text("import os, sys; print(os.getcwd(), sys.path[0])", encoding="utf-8")
     monkeypatch.setattr(part("stand"), "_MOVED", [])
     return {"data": data, "temp": temp, "probes": probes}
 
 
-def _probe(world: dict, cwd: Path, *, engine_on_path: bool, wait: bool = False):
-    path = [str(world["probes"])] + ([str(REPO)] if engine_on_path else [])
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join(path), "TMPDIR": str(world["temp"]), "TEMP": str(world["temp"]),
-           "TMP": str(world["temp"]), "PROBE_STAND": str(STAND), "PROBE_DATA": str(world["data"]),
-           "PROBE_INSTALL": str(REPO)}
-    command = [sys.executable, "-m", "probe", "--profile", "default", "gateway", "run", "--quiet"]
-    if wait:
-        return subprocess.Popen([*command, "--wait"], cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                text=True)
-    done = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, timeout=120, check=False)
-    assert done.returncode == 0, done.stderr
-    return json.loads(done.stdout)
+def test_the_real_gateway_moves_as_it_starts_with_no_message_and_the_data_folder_leaves_its_path(tmp_path):
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    data = _data_folder(tmp_path)
+    with _gateway(tmp_path, data, cwd=data, temp=temp) as seen:
+        folder = Path(seen["cwd"])
+        assert folder.parent == temp.resolve() and folder.name.startswith(f"joyfillia-stand-{seen['pid']}-")
+        assert seen.get("proc_cwd", str(folder)) == str(folder)
+        assert os.listdir(folder) == []
+        assert "" not in seen["path"]
+        assert [entry for entry in seen["path"] if _within(entry, data)] == []
+        assert seen["planted"] is False and not (tmp_path / "planted-ran").exists()
+        assert seen["engine"] is True  # the engine still imports
+        assert not (data / "joybot" / "stand-problem.json").exists()
 
 
-def test_the_gateway_moves_out_of_the_data_folder_into_an_empty_closed_folder(world):
-    out = _probe(world, world["data"], engine_on_path=True)
-    folder = Path(out["folder"])
-    assert Path(out["before"]).resolve() == world["data"].resolve()  # `python -m` put the data folder first
-    assert Path(out["cwd"]) == folder
-    assert folder.parent == world["temp"].resolve() and folder.name.startswith("joyfillia-stand-")
-    assert out["listing"] == []
-    assert out["wrote"] is False and not (world["data"] / "joybot-low-off").exists()
-    assert str(world["data"].resolve()) not in [str(Path(p).resolve()) for p in out["path"] if p]
-    assert out["engine"] == str(REPO / "hermes_constants.py")  # the engine still imports
-    child_cwd, child_path = out["child"].split(" ")
-    assert child_cwd == child_path == str(folder)  # a child without a folder of its own finds nothing there
+def test_without_the_piece_the_real_gateway_stays_in_the_data_folder(tmp_path):
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    data = _data_folder(tmp_path, piece=False)
+    with _gateway(tmp_path, data, cwd=data, temp=temp) as seen:
+        assert Path(seen["cwd"]) == data.resolve()  # what the piece changes: before it, the gateway stood here
+        assert seen["planted"] is True
 
 
-def test_standing_in_the_install_the_engines_only_path_stays_and_the_engine_imports(world):
-    out = _probe(world, REPO, engine_on_path=False)
-    assert Path(out["cwd"]).parent == world["temp"].resolve()
-    assert Path(out["path"][0]).resolve() == REPO  # the engine's own package path
-    assert out["engine"] == str(REPO / "hermes_constants.py")
+def test_started_in_the_install_the_real_gateway_moves_and_keeps_the_engines_only_path(tmp_path):
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    data = _data_folder(tmp_path)
+    with _gateway(tmp_path, data, cwd=REPO, temp=temp, engine_on_path=False) as seen:
+        assert Path(seen["cwd"]).parent == temp.resolve()
+        assert [Path(entry).resolve() for entry in seen["path"]].count(REPO) == 1  # the engine's own package road
+        assert seen["engine"] is True
 
 
-def test_standing_in_the_install_with_the_engine_on_its_path_the_front_entry_goes(world):
-    out = _probe(world, REPO, engine_on_path=True)
-    assert Path(out["path"][0]).resolve() != REPO  # the entry the folder it stood in put first is gone
-    assert [Path(p).resolve() for p in out["path"] if p].count(REPO) == 1  # the one on its path stays
-    assert out["engine"] == str(REPO / "hermes_constants.py")
+def test_two_real_gateways_at_once_get_two_folders_and_the_next_start_sweeps_both(tmp_path):
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    first, second = _data_folder(tmp_path, "one"), _data_folder(tmp_path, "two")
+    with _gateway(tmp_path, first, cwd=first, temp=temp) as one, _gateway(tmp_path, second, cwd=second,
+                                                                          temp=temp) as two:
+        assert one["cwd"] != two["cwd"]
+        assert Path(one["cwd"]).is_dir() and Path(two["cwd"]).is_dir()
+    # The engine ends its gateway with `os._exit` (gateway/run.py:5194) and gives plugins no hook at its end, so the
+    # empty, closed folders stay until the next gateway's sweep removes them (their processes are gone).
+    third = _data_folder(tmp_path, "three")
+    with _gateway(tmp_path, third, cwd=third, temp=temp) as three:
+        assert not Path(one["cwd"]).exists() and not Path(two["cwd"]).exists()
+        assert os.listdir(temp) == [Path(three["cwd"]).name]
 
 
 @pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="the mode of a folder binds an ordinary POSIX user")
-def test_the_folder_cannot_be_written_by_the_same_users_ordinary_program(world):
-    gateway = _probe(world, world["data"], engine_on_path=True, wait=True)
-    try:
-        folder = Path(json.loads(gateway.stdout.readline())["folder"])
+def test_the_folder_cannot_be_written_by_the_same_users_ordinary_program(tmp_path):
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    data = _data_folder(tmp_path)
+    with _gateway(tmp_path, data, cwd=data, temp=temp) as seen:
+        folder = Path(seen["cwd"])
         assert folder.stat().st_mode & 0o222 == 0
         shell = subprocess.run(["sh", "-c", "echo x > joybot-low-off; mkdir plugins"], cwd=folder, capture_output=True,
                                check=False)
         assert shell.returncode != 0 and os.listdir(folder) == []
-    finally:
-        gateway.communicate("\n", timeout=60)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows only: the deny entry on a real disk (for the orchestrator)")
@@ -121,24 +187,38 @@ def test_on_windows_the_deny_entry_stops_a_write_by_the_same_user(world, monkeyp
     folder = part("stand").stand_aside(data_folder=world["data"], install=REPO, argv=["gateway", "run"],
                                        temp=world["temp"], at_exit=lambda leave: None)
     shell = subprocess.run(["cmd", "/c", "echo x> joybot-low-off & mkdir plugins"], cwd=folder, capture_output=True,
-                               check=False)
+                           check=False)
     assert os.listdir(folder) == [], shell
     os.chdir(world["data"])
     os.rmdir(folder)  # the empty folder can still be removed
 
 
-def test_two_gateways_at_once_get_two_folders_and_neither_removes_the_other(world):
-    first = _probe(world, world["data"], engine_on_path=True, wait=True)
-    one = json.loads(first.stdout.readline())
-    second = _probe(world, world["data"], engine_on_path=True, wait=True)
-    two = json.loads(second.stdout.readline())
-    try:
-        assert one["folder"] != two["folder"]
-        assert Path(one["folder"]).is_dir() and Path(two["folder"]).is_dir()
-    finally:
-        for gateway in (first, second):
-            gateway.communicate("\n", timeout=60)
-    assert not Path(one["folder"]).exists() and not Path(two["folder"]).exists()  # removed on exit
+def test_the_installer_gives_every_agent_the_piece_switched_on(tmp_path):
+    attach = part("attach")
+    root = tmp_path / "root"
+    (root / "profiles" / "gina").mkdir(parents=True)
+    (root / "profiles" / "gina" / "config.yaml").write_text("model: {}\n", encoding="utf-8")
+    homes = attach.agent_homes(root)
+    attach.attach_all(root, ADDON_DIR, write_setting=lambda home: False)
+    for home in homes.values():
+        assert (home / "plugins" / attach.STAND_START / "__init__.py").is_file()
+        assert attach.STAND_START in attach.read_settings(home)["plugins"]["enabled"]
+
+
+def test_the_path_is_cleaned_wherever_the_entries_stand(world, monkeypatch, tmp_path):
+    stand = part("stand")
+    data, install = world["data"].resolve(), (tmp_path / "install").resolve()
+    (data / "hermes-agent").mkdir()
+    venv = data / "hermes-agent" / "venv" / "site-packages"
+    venv.mkdir(parents=True)
+    home = (tmp_path / "home").resolve()
+    home.mkdir()
+    monkeypatch.setattr(sys, "path", [str(install), str(data), "", str(data / "plugins"), str(venv),
+                                      str(home), *sys.path])
+    stand.clean_path(home, data, data / "hermes-agent")
+    assert sys.path[:2] == [str(install), str(venv)]  # the engine's road inside the data folder stays
+    assert str(data) not in sys.path and str(data / "plugins") not in sys.path
+    assert "" not in sys.path and str(home) not in sys.path
 
 
 def _dead_pid() -> int:
@@ -273,18 +353,94 @@ def test_a_connectors_server_and_a_loops_script_do_not_follow_the_gateways_folde
         _reopen(folder)
 
 
-def test_a_failed_move_is_noted_and_the_add_on_still_starts(monkeypatch, tmp_path):
-    addon, store, stand = load_addon(), part("store"), part("stand")
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setenv("HERMES_HOME", str(home))
+def test_a_failed_move_is_noted_kept_past_other_problems_and_cleared_by_a_good_move(world, monkeypatch):
+    stand, store = part("stand"), part("store")
+    monkeypatch.setenv("HERMES_HOME", str(world["data"]))
+    inside = world["data"] / "tmp"
+    inside.mkdir()
+    monkeypatch.chdir(world["data"])
+    assert stand.start(argv=["gateway", "run"], temp=inside) is None  # refused: the gateway stays, nothing raises
+    assert Path.cwd() == world["data"].resolve()
+    addon = world["data"] / "joybot"
+    assert store.last_problem(addon)["operation"] == "stand"
+    store.note_problem(addon, agent="gina", operation="notes", error=ValueError())  # a later problem of another kind
+    assert json.loads((addon / stand.RECORD).read_text(encoding="utf-8"))["error"] == "StandRefused"
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    folder = stand.start(argv=["gateway", "run"], temp=world["temp"])
+    try:
+        assert folder is not None and not (addon / stand.RECORD).exists()
+    finally:
+        _reopen(folder)
 
-    def refused(**_):
-        raise stand.StandRefused("inside")
 
-    monkeypatch.setattr(stand, "stand_aside", refused)
-    addon._stand_aside()  # raises nothing
-    assert store.last_problem(home / "joybot")["operation"] == "stand"
+def test_a_failed_close_is_noted_and_the_gateway_still_moves(world, monkeypatch):
+    stand, heard = part("stand"), []
+
+    def refuse(folder):
+        raise stand.StandOpen("no")
+
+    monkeypatch.setattr(stand, "close", refuse)
+    monkeypatch.chdir(world["data"])
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    folder = stand.stand_aside(data_folder=world["data"], install=REPO, argv=["gateway", "run"], temp=world["temp"],
+                               note=heard.append, at_exit=lambda leave: None)
+    assert Path.cwd() == folder and [type(error) for error in heard] == [stand.StandOpen]
+
+
+def test_the_sweep_never_removes_a_link_or_a_junction(world, monkeypatch):
+    stand, system, temp, dead = part("stand"), part("system"), world["temp"], _dead_pid()
+    removed = []
+    monkeypatch.setattr(stand, "_remove_empty", removed.append)
+    target = temp / "elsewhere"
+    target.mkdir()
+    link = temp / f"joyfillia-stand-{dead}-link01"
+    link.symlink_to(target, target_is_directory=True)
+    junction = temp / f"joyfillia-stand-{dead}-junc01"  # a folder the system reports as a junction (Windows)
+    junction.mkdir()
+    plain = temp / f"joyfillia-stand-{dead}-abc123"
+    plain.mkdir()
+    real_is_link = system.is_link
+    monkeypatch.setattr(system, "is_link", lambda path: Path(path).name == junction.name or real_is_link(path))
+    stand.sweep(temp)
+    assert removed == [str(plain)]
+
+
+def test_icacls_is_called_by_its_full_path_in_windows_own_folder(world, monkeypatch):
+    stand, system, low, calls = part("stand"), part("system"), part("low"), []
+    monkeypatch.setattr(system, "is_windows", lambda: True)
+    monkeypatch.setattr(system, "system_folder", lambda: "/the-system/System32")
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kwargs: calls.append(argv) or subprocess.CompletedProcess(
+        argv, 0, "", ""))
+    stand.close(world["temp"])
+    low._icacls(str(world["temp"]), "/setintegritylevel", "(OI)(CI)low")
+    assert [argv[0] for argv in calls] == [os.path.join("/the-system/System32", "icacls.exe")] * 2
+    assert calls[0][1:] == [str(world["temp"]), "/deny", "*S-1-1-0:(WD,AD)"]
+
+
+def test_the_other_road_finds_the_gateway_already_moved_and_makes_no_second_folder(world, monkeypatch):
+    folder = _moved(world, monkeypatch)
+    try:
+        spec = importlib.util.spec_from_file_location("joybot_stand_other_copy", ADDON_DIR / "__init__.py",
+                                                      submodule_search_locations=[str(ADDON_DIR)])
+        sys.modules["joybot_stand_other_copy"] = importlib.util.module_from_spec(spec)
+        other = importlib.import_module("joybot_stand_other_copy.stand")
+        again = other.stand_aside(data_folder=world["data"], install=REPO, argv=["gateway", "run"],
+                                  temp=world["temp"], at_exit=lambda leave: None)
+        assert again == folder and os.listdir(world["temp"]) == [folder.name]
+    finally:
+        for name in [name for name in sys.modules if name.startswith("joybot_stand_other_copy")]:
+            del sys.modules[name]
+        _reopen(folder)
+
+
+def test_a_child_with_no_folder_of_its_own_finds_only_the_empty_folder_on_its_path(world, monkeypatch):
+    folder = _moved(world, monkeypatch)
+    try:
+        child = subprocess.run([sys.executable, "-m", "probe_child"], capture_output=True, text=True, check=False,
+                               env={**os.environ, "PYTHONPATH": str(world["probes"])})
+        assert child.stdout.split() == [str(folder), str(folder)]
+    finally:
+        _reopen(folder)
 
 
 def test_the_move_comes_first_in_register_and_happens_once(world, monkeypatch):

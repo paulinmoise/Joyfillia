@@ -11243,9 +11243,9 @@ function assertPoolEntryStillOwned(poolKey: string, entry: any) {
   assertDescriptorStillOwned(backendPool, poolKey, entry)
 }
 
-// JOYBOT: brief 223. Where the engine's `gateway ensure` and `gateway restart` clients stand: an empty folder of
-// their own for the whole app run, not the person's folder (engine-client-folder.ts).
-const engineClientFolder = createEngineClientFolder(os.tmpdir, rememberLog)
+// JOYBOT: brief 223. Where the engine's short clients stand (`gateway ensure`, `gateway restart`, the sign-in
+// export): an empty, closed folder of their own, not the person's folder (engine-client-folder.ts).
+const engineClientFolder = createEngineClientFolder(rememberLog)
 
 // Resolve the connection descriptor for a named profile that is not the
 // primary: attach to (or start) its canonical local gateway via
@@ -15409,7 +15409,8 @@ registerPreviewSignins({
 
     return { profile: route.profile, local: connection.mode !== 'remote' }
   },
-  exportSignins: async profile => runSigninExport(await ensureRuntime(await resolveHermesBackend(['--profile', profile, 'browser', 'export-signins', '--json']), () => undefined), resolveHermesCwd(), HERMES_HOME, profileBackendParentEnv({ hermesHome: HERMES_HOME, profile }))
+  // JOYBOT: brief 223, the sign-in export reads nothing from its folder: it stands in the engine clients' folder.
+  exportSignins: async profile => runSigninExport(await ensureRuntime(await resolveHermesBackend(['--profile', profile, 'browser', 'export-signins', '--json']), () => undefined), engineClientFolder.get(resolveHermesCwd), HERMES_HOME, profileBackendParentEnv({ hermesHome: HERMES_HOME, profile }))
 })
 
 ipcMain.on('hermes:f12ShortcutActive', (event, active) => {
