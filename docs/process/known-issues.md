@@ -722,3 +722,10 @@ Seen on the real app on a new data folder. The whole story is in [brief 236](bri
 ### Fifteen lines in Settings name the engine, its maker or its cloud
 
 Listed in brief 236, from walking all 77 screens. Among them a second thing that sends outward: "Share usage stats with…" under Safety, Privacy & network. What it sends and whether it is on is not read yet. The Owner's direction, item 8: design first for what replaces them.
+
+## The Vault's rule looks up a network share named in an Agent's call (found by brief 237, 27 November 2026)
+
+- **What:** `vault._forms` (`vault.py:385`) follows links on every path it judges, as written. A path written as a place on another computer is looked up from the guard's own process, before any card. Windows may send the Owner's sign-in to that computer. `folder.py` keeps the hold on a Workspace's folder from doing this (`_network`); the Vault's rule does not. `history_watch` has the same lookup.
+- **Shown:** read in the code by the worker and by the orchestrator. Not run: running it sends a sign-in outward.
+- **Fix:** slice 237b of [the path module's plan](briefs/237-one-path-module-approach.md) for the Vault, 237e for `history_watch`. Until then it is open on `main`.
+- **Owner:** the orchestrator.
