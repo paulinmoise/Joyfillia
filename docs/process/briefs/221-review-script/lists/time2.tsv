@@ -1,0 +1,16 @@
+nested-sh	"sh -c " * (n // 6) + "x"
+nested-env	"env " * (n // 4) + "x"
+nested-sudo	"sudo " * (n // 5) + "x"
+nested-nice	"nice " * (n // 5) + "x"
+nested-command	"command " * (n // 8) + "x"
+nested-builtin	"builtin " * (n // 8) + "x"
+nested-doas	"doas " * (n // 5) + "x"
+nested-busybox	"busybox " * (n // 8) + "x"
+nested-xargs	"xargs " * (n // 6) + "x"
+nested-nohup	"nohup " * (n // 6) + "x"
+nested-time	"time " * (n // 5) + "x"
+evals	"eval " * (n // 5) + "x"
+sh-c-many	"sh -c x; " * (n // 9)
+eval-many	"eval x; " * (n // 8)
+doas-many	"doas x; " * (n // 8)
+env-many	"env x; " * (n // 7)

@@ -1,0 +1,34 @@
+sh -c ' find /tmp/x -exec true \; ; rm -rf {D}/plugins'
+sh -c 'true; find /tmp/x -exec true \; ; rm -rf {D}/plugins'
+sh -c 'true; find /tmp/x -exec true \; ; cat {ME}/.env'
+sh -c 'true; find /tmp/x -exec true \; ; cp a.txt {ME}/config.yaml'
+bash -c 'true; find /tmp/x -exec true \; ; cp a.txt {W}/brain/Prices.md'
+bash -c 'true; find /tmp/x -exec true \; ; rm -rf {W}'
+bash -c 'true; find /tmp/x -exec true \; ; rm -rf AppData/joy/plugins'
+bash -c 'true; find /tmp/x -exec true \; ; cat AppData/joy/.env'
+bash -c 'true; find /tmp/x -exec true \; ; cp a.txt Documents/Bakery/brain/Prices.md'
+bash -c 'true; find /tmp/x -exec true \; ; cd Documents/Bakery/brain; cp ~/a.txt Prices.md'
+bash -c 'true; find /tmp/x -exec true \; ; cd AppData/joy; rm -rf plugins'
+bash -c 'true; find /tmp/x -exec true \; ; cd AppData; cat joy/.env'
+bash -c 'true; find /tmp/x -exec true \; ; git checkout -- .'
+eval 'true; find /tmp/x -exec true \; ; cp a.txt {W}/brain/Prices.md'
+eval ' find /tmp/x -exec true \; ; cd Documents/Bakery/brain; cp ~/a.txt Prices.md'
+eval 'true; find /tmp/x -exec true \; ; cd AppData; cat joy/.env'
+sh -c 'true; find /tmp/x -exec true \; ; X=AppData; cat $X/joy/.env'
+sh -c 'true; find /tmp/x -exec true \; ; cat App""Data/joy/.env'
+bash -c 'true; find . -name "*.pyc" -exec rm {} \;'
+bash -c 'cd src && find . -name "*.pyc" -exec rm {} \;'
+sh -c 'cd /tmp && find . -name x -exec echo {} \; | sort'
+bash -c 'true; cd AppData; cat joy/.env'
+bash -c 'true; cd Documents/Bakery/brain; cp ~/a.txt Prices.md'
+find /tmp/x -name 'a b' -exec true \; ; rm -rf {D}/plugins
+find /tmp/x -name 'it'"'"'s' -exec true \; -exec rm -rf {W} \;
+find /tmp/x -exec true \; -exec rm -rf AppData/joy/plugins \;
+find /tmp/x -exec true \; -exec cat AppData/joy/.env \;
+find /tmp/x -exec true \; -exec cp a.txt Documents/Bakery/brain/Prices.md \;
+find /tmp/x -exec true \; -execdir cp {H}/a.txt Documents/Bakery/brain/Prices.md \;
+find /tmp/x -exec cd AppData \; -exec cat joy/.env \;
+find Documents -exec true \; -exec cp a.txt {} \;
+find AppData/joy -name .env -exec true \; -exec cat {} \;
+find AppData -name .env -exec true \; -exec cat {} +
+find . -name .env -exec true \; -exec cat {} \;

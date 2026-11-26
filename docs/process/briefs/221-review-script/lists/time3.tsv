@@ -1,0 +1,3 @@
+shells-and-tail	"sh " * 800 + "a " * ((n - 2400) // 2)
+shells-c-and-tail	"sh -c " * 450 + "a " * ((n - 2700) // 2)
+bash-and-paths	"bash " * 800 + "b/c " * ((n - 4000) // 4)

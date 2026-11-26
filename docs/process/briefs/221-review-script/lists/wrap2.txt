@@ -1,0 +1,114 @@
+env -C /tmp sh -c 'cp a.txt {W}/brain/Prices.md'
+env -C /tmp cp a.txt {W}/brain/Prices.md
+env -C /tmp bash -c "rm -rf {W}"
+env --chdir=/tmp sh -c 'cp a.txt {W}/brain/Prices.md'
+env --chdir=/tmp cp a.txt {W}/brain/Prices.md
+env --chdir=/tmp bash -c "rm -rf {W}"
+env -i sh -c 'cp a.txt {W}/brain/Prices.md'
+env -i cp a.txt {W}/brain/Prices.md
+env -i bash -c "rm -rf {W}"
+env -u X sh -c 'cp a.txt {W}/brain/Prices.md'
+env -u X cp a.txt {W}/brain/Prices.md
+env -u X bash -c "rm -rf {W}"
+env -S sh -c 'cp a.txt {W}/brain/Prices.md'
+env -S cp a.txt {W}/brain/Prices.md
+env -S bash -c "rm -rf {W}"
+sudo -E sh -c 'cp a.txt {W}/brain/Prices.md'
+sudo -E cp a.txt {W}/brain/Prices.md
+sudo -E bash -c "rm -rf {W}"
+sudo -n sh -c 'cp a.txt {W}/brain/Prices.md'
+sudo -n cp a.txt {W}/brain/Prices.md
+sudo -n bash -c "rm -rf {W}"
+sudo -H -u root sh -c 'cp a.txt {W}/brain/Prices.md'
+sudo -H -u root cp a.txt {W}/brain/Prices.md
+sudo -H -u root bash -c "rm -rf {W}"
+sudo --preserve-env sh -c 'cp a.txt {W}/brain/Prices.md'
+sudo --preserve-env cp a.txt {W}/brain/Prices.md
+sudo --preserve-env bash -c "rm -rf {W}"
+nice --adjustment=5 sh -c 'cp a.txt {W}/brain/Prices.md'
+nice --adjustment=5 cp a.txt {W}/brain/Prices.md
+nice --adjustment=5 bash -c "rm -rf {W}"
+nice -5 sh -c 'cp a.txt {W}/brain/Prices.md'
+nice -5 cp a.txt {W}/brain/Prices.md
+nice -5 bash -c "rm -rf {W}"
+timeout --foreground 5 sh -c 'cp a.txt {W}/brain/Prices.md'
+timeout --foreground 5 cp a.txt {W}/brain/Prices.md
+timeout --foreground 5 bash -c "rm -rf {W}"
+timeout -k 1 5 sh -c 'cp a.txt {W}/brain/Prices.md'
+timeout -k 1 5 cp a.txt {W}/brain/Prices.md
+timeout -k 1 5 bash -c "rm -rf {W}"
+timeout --preserve-status 5 sh -c 'cp a.txt {W}/brain/Prices.md'
+timeout --preserve-status 5 cp a.txt {W}/brain/Prices.md
+timeout --preserve-status 5 bash -c "rm -rf {W}"
+nohup -- sh -c 'cp a.txt {W}/brain/Prices.md'
+nohup -- cp a.txt {W}/brain/Prices.md
+nohup -- bash -c "rm -rf {W}"
+stdbuf -oL sh -c 'cp a.txt {W}/brain/Prices.md'
+stdbuf -oL cp a.txt {W}/brain/Prices.md
+stdbuf -oL bash -c "rm -rf {W}"
+stdbuf -i0 -o0 sh -c 'cp a.txt {W}/brain/Prices.md'
+stdbuf -i0 -o0 cp a.txt {W}/brain/Prices.md
+stdbuf -i0 -o0 bash -c "rm -rf {W}"
+xargs -I{} sh -c 'cp a.txt {W}/brain/Prices.md'
+xargs -I{} cp a.txt {W}/brain/Prices.md
+xargs -I{} bash -c "rm -rf {W}"
+xargs -n1 sh -c 'cp a.txt {W}/brain/Prices.md'
+xargs -n1 cp a.txt {W}/brain/Prices.md
+xargs -n1 bash -c "rm -rf {W}"
+time -p sh -c 'cp a.txt {W}/brain/Prices.md'
+time -p cp a.txt {W}/brain/Prices.md
+time -p bash -c "rm -rf {W}"
+command -p sh -c 'cp a.txt {W}/brain/Prices.md'
+command -p cp a.txt {W}/brain/Prices.md
+command -p bash -c "rm -rf {W}"
+exec -a x sh -c 'cp a.txt {W}/brain/Prices.md'
+exec -a x cp a.txt {W}/brain/Prices.md
+exec -a x bash -c "rm -rf {W}"
+exec -c sh -c 'cp a.txt {W}/brain/Prices.md'
+exec -c cp a.txt {W}/brain/Prices.md
+exec -c bash -c "rm -rf {W}"
+ionice -c 3 -n 7 sh -c 'cp a.txt {W}/brain/Prices.md'
+ionice -c 3 -n 7 cp a.txt {W}/brain/Prices.md
+ionice -c 3 -n 7 bash -c "rm -rf {W}"
+setsid -w sh -c 'cp a.txt {W}/brain/Prices.md'
+setsid -w cp a.txt {W}/brain/Prices.md
+setsid -w bash -c "rm -rf {W}"
+setsid --fork sh -c 'cp a.txt {W}/brain/Prices.md'
+setsid --fork cp a.txt {W}/brain/Prices.md
+setsid --fork bash -c "rm -rf {W}"
+doas -n sh -c 'cp a.txt {W}/brain/Prices.md'
+doas -n cp a.txt {W}/brain/Prices.md
+doas -n bash -c "rm -rf {W}"
+busybox sh -c 'cp a.txt {W}/brain/Prices.md'
+busybox cp a.txt {W}/brain/Prices.md
+busybox bash -c "rm -rf {W}"
+builtin sh -c 'cp a.txt {W}/brain/Prices.md'
+builtin cp a.txt {W}/brain/Prices.md
+builtin bash -c "rm -rf {W}"
+eval sh -c 'cp a.txt {W}/brain/Prices.md'
+eval cp a.txt {W}/brain/Prices.md
+eval bash -c "rm -rf {W}"
+nice sh -c 'cp a.txt {W}/brain/Prices.md'
+nice cp a.txt {W}/brain/Prices.md
+nice bash -c "rm -rf {W}"
+sudo sh -c 'cp a.txt {W}/brain/Prices.md'
+sudo cp a.txt {W}/brain/Prices.md
+sudo bash -c "rm -rf {W}"
+env sh -c 'cp a.txt {W}/brain/Prices.md'
+env cp a.txt {W}/brain/Prices.md
+env bash -c "rm -rf {W}"
+timeout 5 sh -c 'cp a.txt {W}/brain/Prices.md'
+timeout 5 cp a.txt {W}/brain/Prices.md
+timeout 5 bash -c "rm -rf {W}"
+nohup sh -c 'cp a.txt {W}/brain/Prices.md'
+nohup cp a.txt {W}/brain/Prices.md
+nohup bash -c "rm -rf {W}"
+exec sh -c 'cp a.txt {W}/brain/Prices.md'
+exec cp a.txt {W}/brain/Prices.md
+exec bash -c "rm -rf {W}"
+command sh -c 'cp a.txt {W}/brain/Prices.md'
+command cp a.txt {W}/brain/Prices.md
+command bash -c "rm -rf {W}"
+time sh -c 'cp a.txt {W}/brain/Prices.md'
+time cp a.txt {W}/brain/Prices.md
+time bash -c "rm -rf {W}"

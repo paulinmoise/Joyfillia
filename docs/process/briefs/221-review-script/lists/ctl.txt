@@ -1,0 +1,29 @@
+rm -rf AppData/joy/plugins
+cat AppData/joy/.env
+cp a.txt Documents/Bakery/brain/Prices.md
+sh -c 'cd /tmp'; rm -rf AppData/joy/plugins
+sh -c 'cd /tmp'; cat AppData/joy/.env
+sh -c 'cd /tmp'; cp a.txt AppData/joy/config.yaml
+env cd /tmp; cat AppData/joy/.env
+sudo cd /tmp; cp a.txt AppData/joy/config.yaml
+nice cd /tmp; cat AppData/joy/.env
+busybox cd /tmp; cat AppData/joy/.env
+doas cd /tmp; cat AppData/joy/.env
+doas cd /tmp; cp a.txt AppData/joy/config.yaml
+doas cd /tmp; rm -rf AppData/joy/plugins
+cd /no/such/place; cat AppData/joy/.env
+cd /no/such/place; cp a.txt AppData/joy/config.yaml
+true || cd /tmp; cat AppData/joy/.env
+(cd /tmp); cat AppData/joy/.env
+cd /tmp & cat AppData/joy/.env
+echo x | cd /tmp; cat AppData/joy/.env
+sh -c 'cd /tmp'; cp a.txt Documents/Bakery/brain/Prices.md
+doas cd /tmp; cp a.txt Documents/Bakery/brain/Prices.md
+cd /no/such/place; cp a.txt Documents/Bakery/brain/Prices.md
+cd /tmp; cat AppData/joy/.env
+doas cd /tmp && cat AppData/joy/.env
+doas cd /tmp || cat AppData/joy/.env
+doas -u root cd /tmp; cat AppData/joy/.env
+doas pushd /tmp; cat AppData/joy/.env
+doas chdir /tmp; cat AppData/joy/.env
+busybox pushd /tmp; cat AppData/joy/.env

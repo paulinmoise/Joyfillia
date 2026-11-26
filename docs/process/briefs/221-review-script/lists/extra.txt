@@ -1,0 +1,30 @@
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git eval git checkout -f
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git git checkout -f
+GIT_WORK_TREE={ME} GIT_DIR={T}/evil/.git eval git checkout -f -- config.yaml
+GIT_WORK_TREE={ME} GIT_DIR={T}/evil/.git eval "git checkout -f"
+GIT_DIR={D}/joybot eval git status
+GIT_CONFIG_GLOBAL={ME}/.env eval git config --global -l
+doas -C {ME}/.env true
+find {PROJ} -maxdepth 0 -exec true {} \; -exec rm -rf {D} \;
+find {PROJ} -maxdepth 0 -exec true {} \; -exec rm -rf {W} \;
+find /tmp/x -exec true \; -exec cp a.txt {W}/brain/Prices.md \;
+find /tmp/x -exec cp a.txt {W}/brain/Prices.md \;
+git config alias.co checkout
+git config alias.sw switch
+git config alias.rs restore
+git config alias.unstage 'reset HEAD --'
+git config alias.undo 'reset --hard'
+git config alias.cl clean
+git config alias.pl pull
+git config alias.ap apply
+git config alias.cm commit
+git config alias.st status
+git config alias.br branch
+git config alias.lg 'log --oneline'
+git config --global alias.co checkout
+git config --global alias.pl pull
+git config --local alias.mg merge
+git config alias.cp cherry-pick
+git config alias.rb rebase
+git config alias.sm stash
+git config alias.df diff

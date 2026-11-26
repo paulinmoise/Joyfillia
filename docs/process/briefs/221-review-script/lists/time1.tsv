@@ -1,0 +1,36 @@
+tee	"tee $x; " * (n // 8)
+dollar-paren	"$(" * (n // 2)
+many-commands	"a;" * (n // 2)
+evals	"eval " * (n // 5) + "x"
+eval-quoted	"eval \"eval 'eval " + "tee $x; " * (n // 8) + "'\""
+find-exec-no-end	"find x" + " -exec a" * (n // 8)
+find-exec-ends	"find x" + " -exec a \\\;" * (n // 11)
+find-many	"find x -exec a b \\\; ; " * (n // 22)
+alias-defs	"git config alias.a b; " * (n // 22)
+cd-flock	"".join(f"cd d{i}; flock x y; " for i in range(n // 22))
+cd-cp	"".join(f"cd d{i}; cp $x $y; " for i in range(n // 20))
+assign-subst	"X=$(echo a); " * (n // 13)
+cp-vars	"cp $x $y; " * (n // 10)
+nested-sh	"sh -c " * (n // 6) + "x"
+git-named	"GIT_DIR=a " * (n // 10) + "git status"
+one-word	"echo " + "a" * n
+many-words	"echo " + "a " * (n // 2)
+tilde-names	"cp a.txt " + "~a/b " * (n // 5)
+stars	"ls " + "*/" * (n // 2)
+braces	"echo " + "{a,b}" * (n // 5)
+backticks	"`" * n
+backslashes	"echo " + "\\\\" * n
+pipes	"a|" * (n // 2)
+ands	"a&&" * (n // 3)
+quoted-subst	"\"$(" * (n // 3)
+ws-paths	"cp a.txt " + " ".join(f"{W}/brain/a{i}" for i in range(n // (len(W) + 14)))
+d-paths	"ls " + " ".join(f"{H}/x{i}/../y" for i in range(n // (len(H) + 12)))
+rel-paths	"cp a.txt " + " ".join(f"p{i}/q" for i in range(n // 8))
+bash-c-long	"bash -c '" + "tee $x; " * (n // 8) + "'"
+python-c	"python -c \"" + "open(f); " * (n // 9) + "\""
+parens	"(" * (n // 2) + "a" + ")" * (n // 2)
+heredocs	"cat <<E\\n" + "$(a)\\n" * (n // 5) + "E\\n"
+redirects	"echo a " + "> $x " * (n // 5)
+xargs	"echo a | xargs " * (n // 15) + "rm"
+git-c	"git " + "-c a.b=c " * (n // 9) + "status"
+git-c-alias	"git " + "-c alias.x=y " * (n // 13) + "x"

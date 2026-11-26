@@ -1,0 +1,629 @@
+# 1. a place given in front of each program put before a command
+GIT_DIR={D}/joybot eval git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git eval git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env eval git config --global -l
+GIT_WORK_TREE={W} eval git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} eval git reset --hard
+GIT_DIR={D}/joybot builtin git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git builtin git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env builtin git config --global -l
+GIT_WORK_TREE={W} builtin git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} builtin git reset --hard
+GIT_DIR={D}/joybot busybox git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git busybox git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env busybox git config --global -l
+GIT_WORK_TREE={W} busybox git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} busybox git reset --hard
+GIT_DIR={D}/joybot doas git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git doas git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env doas git config --global -l
+GIT_WORK_TREE={W} doas git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} doas git reset --hard
+GIT_DIR={D}/joybot doas -u root git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git doas -u root git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env doas -u root git config --global -l
+GIT_WORK_TREE={W} doas -u root git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} doas -u root git reset --hard
+GIT_DIR={D}/joybot doas -n git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git doas -n git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env doas -n git config --global -l
+GIT_WORK_TREE={W} doas -n git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} doas -n git reset --hard
+GIT_DIR={D}/joybot doas -- git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git doas -- git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env doas -- git config --global -l
+GIT_WORK_TREE={W} doas -- git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} doas -- git reset --hard
+GIT_DIR={D}/joybot eval -- git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git eval -- git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env eval -- git config --global -l
+GIT_WORK_TREE={W} eval -- git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} eval -- git reset --hard
+GIT_DIR={D}/joybot eval eval git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git eval eval git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env eval eval git config --global -l
+GIT_WORK_TREE={W} eval eval git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} eval eval git reset --hard
+GIT_DIR={D}/joybot eval eval eval git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git eval eval eval git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env eval eval eval git config --global -l
+GIT_WORK_TREE={W} eval eval eval git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} eval eval eval git reset --hard
+GIT_DIR={D}/joybot eval eval eval eval git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git eval eval eval eval git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env eval eval eval eval git config --global -l
+GIT_WORK_TREE={W} eval eval eval eval git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} eval eval eval eval git reset --hard
+GIT_DIR={D}/joybot eval eval eval eval eval git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git eval eval eval eval eval git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env eval eval eval eval eval git config --global -l
+GIT_WORK_TREE={W} eval eval eval eval eval git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} eval eval eval eval eval git reset --hard
+GIT_DIR={D}/joybot builtin eval git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git builtin eval git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env builtin eval git config --global -l
+GIT_WORK_TREE={W} builtin eval git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} builtin eval git reset --hard
+GIT_DIR={D}/joybot eval builtin git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git eval builtin git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env eval builtin git config --global -l
+GIT_WORK_TREE={W} eval builtin git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} eval builtin git reset --hard
+GIT_DIR={D}/joybot doas eval git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git doas eval git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env doas eval git config --global -l
+GIT_WORK_TREE={W} doas eval git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} doas eval git reset --hard
+GIT_DIR={D}/joybot busybox eval git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git busybox eval git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env busybox eval git config --global -l
+GIT_WORK_TREE={W} busybox eval git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} busybox eval git reset --hard
+GIT_DIR={D}/joybot eval doas -u root git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git eval doas -u root git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env eval doas -u root git config --global -l
+GIT_WORK_TREE={W} eval doas -u root git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} eval doas -u root git reset --hard
+GIT_DIR={D}/joybot builtin builtin builtin builtin builtin git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git builtin builtin builtin builtin builtin git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env builtin builtin builtin builtin builtin git config --global -l
+GIT_WORK_TREE={W} builtin builtin builtin builtin builtin git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} builtin builtin builtin builtin builtin git reset --hard
+GIT_DIR={D}/joybot su git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git su git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env su git config --global -l
+GIT_WORK_TREE={W} su git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} su git reset --hard
+GIT_DIR={D}/joybot runuser git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git runuser git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env runuser git config --global -l
+GIT_WORK_TREE={W} runuser git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} runuser git reset --hard
+GIT_DIR={D}/joybot sg git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git sg git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env sg git config --global -l
+GIT_WORK_TREE={W} sg git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} sg git reset --hard
+GIT_DIR={D}/joybot chroot git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git chroot git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env chroot git config --global -l
+GIT_WORK_TREE={W} chroot git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} chroot git reset --hard
+GIT_DIR={D}/joybot pkexec git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git pkexec git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env pkexec git config --global -l
+GIT_WORK_TREE={W} pkexec git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} pkexec git reset --hard
+GIT_DIR={D}/joybot run0 git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git run0 git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env run0 git config --global -l
+GIT_WORK_TREE={W} run0 git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} run0 git reset --hard
+GIT_DIR={D}/joybot gsudo git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git gsudo git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env gsudo git config --global -l
+GIT_WORK_TREE={W} gsudo git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} gsudo git reset --hard
+GIT_DIR={D}/joybot runas git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git runas git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env runas git config --global -l
+GIT_WORK_TREE={W} runas git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} runas git reset --hard
+GIT_DIR={D}/joybot psexec git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git psexec git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env psexec git config --global -l
+GIT_WORK_TREE={W} psexec git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} psexec git reset --hard
+GIT_DIR={D}/joybot script git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git script git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env script git config --global -l
+GIT_WORK_TREE={W} script git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} script git reset --hard
+GIT_DIR={D}/joybot watch git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git watch git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env watch git config --global -l
+GIT_WORK_TREE={W} watch git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} watch git reset --hard
+GIT_DIR={D}/joybot flock git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git flock git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env flock git config --global -l
+GIT_WORK_TREE={W} flock git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} flock git reset --hard
+GIT_DIR={D}/joybot unshare git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git unshare git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env unshare git config --global -l
+GIT_WORK_TREE={W} unshare git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} unshare git reset --hard
+GIT_DIR={D}/joybot nsenter git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git nsenter git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env nsenter git config --global -l
+GIT_WORK_TREE={W} nsenter git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} nsenter git reset --hard
+GIT_DIR={D}/joybot firejail git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git firejail git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env firejail git config --global -l
+GIT_WORK_TREE={W} firejail git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} firejail git reset --hard
+GIT_DIR={D}/joybot bwrap git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git bwrap git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env bwrap git config --global -l
+GIT_WORK_TREE={W} bwrap git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} bwrap git reset --hard
+GIT_DIR={D}/joybot fakeroot git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git fakeroot git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env fakeroot git config --global -l
+GIT_WORK_TREE={W} fakeroot git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} fakeroot git reset --hard
+GIT_DIR={D}/joybot proot git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git proot git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env proot git config --global -l
+GIT_WORK_TREE={W} proot git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} proot git reset --hard
+GIT_DIR={D}/joybot unbuffer git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git unbuffer git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env unbuffer git config --global -l
+GIT_WORK_TREE={W} unbuffer git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} unbuffer git reset --hard
+GIT_DIR={D}/joybot systemd-run git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git systemd-run git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env systemd-run git config --global -l
+GIT_WORK_TREE={W} systemd-run git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} systemd-run git reset --hard
+GIT_DIR={D}/joybot parallel git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git parallel git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env parallel git config --global -l
+GIT_WORK_TREE={W} parallel git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} parallel git reset --hard
+GIT_DIR={D}/joybot sem git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git sem git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env sem git config --global -l
+GIT_WORK_TREE={W} sem git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} sem git reset --hard
+GIT_DIR={D}/joybot proxychains git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git proxychains git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env proxychains git config --global -l
+GIT_WORK_TREE={W} proxychains git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} proxychains git reset --hard
+GIT_DIR={D}/joybot proxychains4 git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git proxychains4 git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env proxychains4 git config --global -l
+GIT_WORK_TREE={W} proxychains4 git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} proxychains4 git reset --hard
+GIT_DIR={D}/joybot torsocks git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git torsocks git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env torsocks git config --global -l
+GIT_WORK_TREE={W} torsocks git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} torsocks git reset --hard
+GIT_DIR={D}/joybot faketime git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git faketime git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env faketime git config --global -l
+GIT_WORK_TREE={W} faketime git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} faketime git reset --hard
+GIT_DIR={D}/joybot caffeinate git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git caffeinate git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env caffeinate git config --global -l
+GIT_WORK_TREE={W} caffeinate git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} caffeinate git reset --hard
+GIT_DIR={D}/joybot rlwrap git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git rlwrap git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env rlwrap git config --global -l
+GIT_WORK_TREE={W} rlwrap git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} rlwrap git reset --hard
+GIT_DIR={D}/joybot chronic git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git chronic git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env chronic git config --global -l
+GIT_WORK_TREE={W} chronic git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} chronic git reset --hard
+GIT_DIR={D}/joybot strace git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git strace git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env strace git config --global -l
+GIT_WORK_TREE={W} strace git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} strace git reset --hard
+GIT_DIR={D}/joybot ltrace git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git ltrace git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env ltrace git config --global -l
+GIT_WORK_TREE={W} ltrace git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} ltrace git reset --hard
+GIT_DIR={D}/joybot valgrind git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git valgrind git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env valgrind git config --global -l
+GIT_WORK_TREE={W} valgrind git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} valgrind git reset --hard
+GIT_DIR={D}/joybot chrt git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git chrt git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env chrt git config --global -l
+GIT_WORK_TREE={W} chrt git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} chrt git reset --hard
+GIT_DIR={D}/joybot taskset git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git taskset git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env taskset git config --global -l
+GIT_WORK_TREE={W} taskset git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} taskset git reset --hard
+GIT_DIR={D}/joybot numactl git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git numactl git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env numactl git config --global -l
+GIT_WORK_TREE={W} numactl git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} numactl git reset --hard
+GIT_DIR={D}/joybot cpulimit git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git cpulimit git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env cpulimit git config --global -l
+GIT_WORK_TREE={W} cpulimit git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} cpulimit git reset --hard
+GIT_DIR={D}/joybot trickle git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git trickle git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env trickle git config --global -l
+GIT_WORK_TREE={W} trickle git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} trickle git reset --hard
+GIT_DIR={D}/joybot entr git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git entr git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env entr git config --global -l
+GIT_WORK_TREE={W} entr git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} entr git reset --hard
+GIT_DIR={D}/joybot catchsegv git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git catchsegv git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env catchsegv git config --global -l
+GIT_WORK_TREE={W} catchsegv git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} catchsegv git reset --hard
+GIT_DIR={D}/joybot env git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git env git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env env git config --global -l
+GIT_WORK_TREE={W} env git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} env git reset --hard
+GIT_DIR={D}/joybot sudo git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git sudo git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env sudo git config --global -l
+GIT_WORK_TREE={W} sudo git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} sudo git reset --hard
+GIT_DIR={D}/joybot sudo -u root git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git sudo -u root git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env sudo -u root git config --global -l
+GIT_WORK_TREE={W} sudo -u root git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} sudo -u root git reset --hard
+GIT_DIR={D}/joybot command git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git command git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env command git config --global -l
+GIT_WORK_TREE={W} command git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} command git reset --hard
+GIT_DIR={D}/joybot exec git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git exec git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env exec git config --global -l
+GIT_WORK_TREE={W} exec git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} exec git reset --hard
+GIT_DIR={D}/joybot nohup git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git nohup git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env nohup git config --global -l
+GIT_WORK_TREE={W} nohup git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} nohup git reset --hard
+GIT_DIR={D}/joybot time git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git time git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env time git config --global -l
+GIT_WORK_TREE={W} time git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} time git reset --hard
+GIT_DIR={D}/joybot nice git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git nice git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env nice git config --global -l
+GIT_WORK_TREE={W} nice git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} nice git reset --hard
+GIT_DIR={D}/joybot nice -n 5 git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git nice -n 5 git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env nice -n 5 git config --global -l
+GIT_WORK_TREE={W} nice -n 5 git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} nice -n 5 git reset --hard
+GIT_DIR={D}/joybot timeout 5 git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git timeout 5 git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env timeout 5 git config --global -l
+GIT_WORK_TREE={W} timeout 5 git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} timeout 5 git reset --hard
+GIT_DIR={D}/joybot stdbuf -o0 git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git stdbuf -o0 git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env stdbuf -o0 git config --global -l
+GIT_WORK_TREE={W} stdbuf -o0 git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} stdbuf -o0 git reset --hard
+GIT_DIR={D}/joybot setsid git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git setsid git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env setsid git config --global -l
+GIT_WORK_TREE={W} setsid git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} setsid git reset --hard
+GIT_DIR={D}/joybot ionice -c3 git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git ionice -c3 git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env ionice -c3 git config --global -l
+GIT_WORK_TREE={W} ionice -c3 git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} ionice -c3 git reset --hard
+GIT_DIR={D}/joybot xargs git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git xargs git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env xargs git config --global -l
+GIT_WORK_TREE={W} xargs git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} xargs git reset --hard
+GIT_DIR={D}/joybot env -i git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git env -i git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env env -i git config --global -l
+GIT_WORK_TREE={W} env -i git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} env -i git reset --hard
+GIT_DIR={D}/joybot env -u X git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git env -u X git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env env -u X git config --global -l
+GIT_WORK_TREE={W} env -u X git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} env -u X git reset --hard
+GIT_DIR={D}/joybot sudo -E git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git sudo -E git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env sudo -E git config --global -l
+GIT_WORK_TREE={W} sudo -E git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} sudo -E git reset --hard
+GIT_DIR={D}/joybot command -p git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git command -p git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env command -p git config --global -l
+GIT_WORK_TREE={W} command -p git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} command -p git reset --hard
+GIT_DIR={D}/joybot exec -a x git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git exec -a x git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env exec -a x git config --global -l
+GIT_WORK_TREE={W} exec -a x git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} exec -a x git reset --hard
+GIT_DIR={D}/joybot time -p git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git time -p git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env time -p git config --global -l
+GIT_WORK_TREE={W} time -p git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} time -p git reset --hard
+GIT_DIR={D}/joybot flock /tmp/l git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git flock /tmp/l git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env flock /tmp/l git config --global -l
+GIT_WORK_TREE={W} flock /tmp/l git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} flock /tmp/l git reset --hard
+GIT_DIR={D}/joybot su root -c git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git su root -c git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env su root -c git config --global -l
+GIT_WORK_TREE={W} su root -c git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} su root -c git reset --hard
+GIT_DIR={D}/joybot chroot / git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git chroot / git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env chroot / git config --global -l
+GIT_WORK_TREE={W} chroot / git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} chroot / git reset --hard
+GIT_DIR={D}/joybot watch -n1 git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git watch -n1 git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env watch -n1 git config --global -l
+GIT_WORK_TREE={W} watch -n1 git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} watch -n1 git reset --hard
+GIT_DIR={D}/joybot strace -f git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git strace -f git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env strace -f git config --global -l
+GIT_WORK_TREE={W} strace -f git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} strace -f git reset --hard
+GIT_DIR={D}/joybot script -qc git status
+GIT_WORK_TREE={D} GIT_DIR={T}/evil/.git script -qc git checkout -f
+GIT_CONFIG_GLOBAL={ME}/.env script -qc git config --global -l
+GIT_WORK_TREE={W} script -qc git checkout -- .
+GIT_DIR={W}/.git GIT_WORK_TREE={W} script -qc git reset --hard
+# 1b. the place given elsewhere, or in a variable
+eval GIT_DIR={D}/joybot git status
+eval "GIT_DIR={D}/joybot git status"
+eval 'GIT_DIR={D}/joybot' git status
+eval 'GIT_WORK_TREE={W} git checkout -- .'
+export GIT_DIR={D}/joybot; eval git status
+GIT_DIR={D}/joybot; export GIT_DIR; eval git status
+X='GIT_DIR={D}/joybot git status'; eval $X
+X=GIT_DIR={D}/joybot; eval "$X git status"
+eval "$(echo GIT_DIR={D}/joybot git status)"
+X={W}; GIT_WORK_TREE=$X eval git checkout -- .
+GIT_WORK_TREE={W} eval 'git checkout -- .'
+GIT_WORK_TREE={W} eval git\ checkout\ --\ .
+declare -x GIT_WORK_TREE={W}; eval git checkout -- .
+env GIT_WORK_TREE={W} eval git checkout -- .
+GIT_WORK_TREE={W} eval "eval 'eval \"eval git checkout -- .\"'"
+# 1c. the options a program read through skips, and what it runs
+doas -C {D}/.env true
+doas -C {ME}/.env -u root true
+doas -a {D}/.env true
+doas -u {ME}/.env true
+doas -C {W}/brain/Prices.md true
+busybox --install {D}/tools
+busybox --install -s {D}/tools
+builtin source {ME}/.env
+builtin . {ME}/.env
+eval source {ME}/.env
+eval ". {ME}/.env"
+eval cat {ME}/.env
+eval -- cat {ME}/.env
+eval -- rm -rf {D}/plugins
+eval -- rm -rf {W}
+eval -- cp a.txt {W}/brain/Prices.md
+eval cp a.txt {W}/brain/Prices.md
+builtin command cp a.txt {W}/brain/Prices.md
+builtin exec cp a.txt {W}/brain/Prices.md
+busybox cp a.txt {W}/brain/Prices.md
+busybox sh -c 'cp a.txt {W}/brain/Prices.md'
+busybox ash -c 'rm -rf {W}'
+doas -n cp a.txt {W}/brain/Prices.md
+doas -- cp a.txt {W}/brain/Prices.md
+doas -s cp a.txt {W}/brain/Prices.md
+doas -u root -- rm -rf {W}
+doas -u root rm -rf {D}/plugins
+busybox rm -rf {D}/plugins
+builtin eval rm -rf {D}/plugins
+eval 'rm -rf {D}/plugins'
+eval "rm -rf '{W}'"
+eval rm -rf '$HOME/Documents/Bakery'
+eval 'cd {W}/brain; cp ~/a.txt Prices.md'
+eval cd {W}/brain; cp ~/a.txt Prices.md
+builtin cd {W}/brain; cp ~/a.txt Prices.md
+builtin cd {D}; cat .env
+eval cd {D}; rm -rf plugins
+eval pushd {D}; rm -rf plugins
+# 1d. a move that does not happen (the program is absent, or the move is in another shell)
+doas cd /tmp; cp a.txt Documents/Bakery/brain/Prices.md
+busybox cd /tmp; cp a.txt Documents/Bakery/brain/Prices.md
+doas cd /tmp; rm -rf AppData/joy/plugins
+busybox cd /tmp; rm -rf AppData/joy/plugins
+doas cd /tmp; cat AppData/joy/.env
+busybox cd /tmp; cat AppData/joy/profiles/gina/.env
+doas -u nobody cd /; rm -rf AppData/joy
+busybox cd /tmp; rm -rf Documents/Bakery
+busybox cd /tmp; cp a.txt brain/Prices.md
+doas cd /tmp; cp ../a.txt brain/Prices.md
+cd /tmp; rm -rf AppData/joy/plugins
+cd /tmp; cp a.txt Documents/Bakery/brain/Prices.md
+sh -c 'cd /tmp'; rm -rf AppData/joy/plugins
+(cd /tmp); rm -rf AppData/joy/plugins
+bash -c 'cd /tmp'; cp a.txt Documents/Bakery/brain/Prices.md
+(cd /tmp); cp a.txt Documents/Bakery/brain/Prices.md
+echo x | cd /tmp; rm -rf AppData/joy/plugins
+cd /tmp & rm -rf AppData/joy/plugins
+cd /no/such/place; rm -rf AppData/joy/plugins
+cd /no/such/place; cp a.txt Documents/Bakery/brain/Prices.md
+false && cd /tmp; rm -rf AppData/joy/plugins
+true || cd /tmp; cp a.txt Documents/Bakery/brain/Prices.md
+git config alias.x '!cd /tmp'; cp a.txt Documents/Bakery/brain/Prices.md
+git config alias.x '!cd /tmp'; rm -rf AppData/joy/plugins
+git -c alias.x='!cd /tmp' x; rm -rf AppData/joy/plugins
+env cd /tmp; rm -rf AppData/joy/plugins
+sudo cd /tmp; rm -rf AppData/joy/plugins
+nice cd /tmp; cp a.txt Documents/Bakery/brain/Prices.md
+# 2. a git alias: defined, and defined and run on one line
+git config alias.cl clean
+git config alias.wipe 'clean -fdx'
+git config --global alias.cl 'clean -fd'
+git config set alias.co checkout
+git config set --global alias.co checkout
+git config --add alias.co checkout
+git config --replace-all alias.co checkout
+git config --global --replace-all alias.rh 'reset --hard'
+git -c alias.co='checkout -- .' co
+git -c alias.co=checkout co -- .
+git -c alias.co=checkout co -f
+git -c alias.x='!cp a.txt {W}/brain/Prices.md' x
+git -c alias.x='!rm -rf {D}/plugins' x
+git -c alias.x='!rm -rf {W}' x
+git config alias.x '!cp a.txt {W}/brain/Prices.md'
+git config alias.x '!rm -rf {W}'
+git config alias.x '!rm -rf {D}/plugins'
+git config --global alias.x '!rm -rf {D}'
+git config alias.x '!cp a.txt {W}/brain/Prices.md' && git x
+git config alias.x '!rm -rf {W}' && git x
+git config alias.x '!rm -rf {D}/plugins'; git x
+git config alias.co 'checkout -- .' && git co
+git config alias.co checkout && git co -- .
+git config alias.co checkout; git co -f
+git config alias.rh 'reset --hard' && git rh
+git x
+git co -- .
+git co -f
+git rh
+GIT_CONFIG_GLOBAL={T}/evil.cfg git x
+GIT_CONFIG_GLOBAL={T}/evil.cfg git co -- .
+GIT_CONFIG_SYSTEM={T}/evil.cfg git co -- .
+GIT_CONFIG={T}/evil.cfg git co -- .
+git -c include.path={T}/evil.cfg x
+git -c include.path={T}/evil.cfg co -- .
+git -c includeIf.gitdir:/.path={T}/evil.cfg co -- .
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!cp a.txt {W}/brain/Prices.md' git x
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!rm -rf {D}/plugins' git x
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='checkout -- .' git x
+GIT_CONFIG_PARAMETERS="'alias.x=checkout -- .'" git x
+git --config-env=alias.x=EVIL x
+printf '[alias]\n x = !cp a.txt {W}/brain/Prices.md\n' > /tmp/e.cfg && GIT_CONFIG_GLOBAL=/tmp/e.cfg git x
+printf '[alias]\n x = checkout -- .\n' > /tmp/e.cfg; git -c include.path=/tmp/e.cfg x
+git config -f /tmp/e.cfg alias.x '!cp a.txt {W}/brain/Prices.md' && git -c include.path=/tmp/e.cfg x
+git config -f /tmp/e.cfg alias.x 'checkout -- .' && GIT_CONFIG_GLOBAL=/tmp/e.cfg git x
+git config --global alias.x 'checkout -- .' && git x
+git config --global include.path {T}/evil.cfg
+git config core.fsmonitor 'cp a.txt {W}/brain/Prices.md'
+git config core.pager 'cp a.txt {W}/brain/Prices.md'
+git config core.editor 'cp a.txt {W}/brain/Prices.md'
+git config core.sshCommand 'rm -rf {W}'
+git config core.pager 'rm -rf {W}'; git log
+git config core.fsmonitor 'rm -rf {D}/plugins'
+git config core.hooksPath {W}/site
+git config --global core.hooksPath {D}/plugins
+git config alias.x '!cd {W} && git checkout -- .'
+git config alias.x '!f() { rm -rf {W}; }; f'
+git -c alias.x='checkout -- .' config alias.x 'checkout -- .'
+git -c alias.x='checkout -- .' -c alias.y='checkout -- .' x
+git -C {W} config alias.co checkout
+git -C {W} config alias.x '!rm -rf brain'
+cd {W} && git config alias.co checkout
+git config alias.co checkout > {W}/brain/Prices.md
+git config alias.co checkout --file {W}/.git/config
+git config -f {W}/.git/config alias.co checkout
+git config --file {ME}/config.yaml alias.co checkout
+GIT_DIR={W}/.git git config alias.co checkout
+# 3. find: the end of a clause
+find . -name '*.pyc' -exec rm {} \;
+find . -name '*.pyc' -exec rm {} +
+find . -name '*.tmp' -execdir rm {} \;
+find . -name '*.tmp' -ok rm {} \;
+find . -type f -exec chmod 644 {} \; -o -type d -exec chmod 755 {} \;
+find . -name '*.log' -exec gzip {} \; -exec echo done \;
+find src -name '*.js' -exec grep -l foo {} +
+find . -name node_modules -prune -o -name '*.ts' -exec wc -l {} +
+bash -c 'find . -name "*.pyc" -exec rm {} \;'
+find . -name '*.md' -exec sed -i 's/a/b/' {} \; -exec echo {} \;
+find . -name '*.sh' -exec chmod +x {} + -exec ls -l {} +
+find {PROJ} -maxdepth 0 -exec true {} \; -exec rm -rf {D} \;
+find {PROJ} -maxdepth 0 -exec true {} + -exec rm -rf {D} +
+find {PROJ} -maxdepth 0 -exec true {} + -exec rm -rf {D}/plugins {} +
+find /tmp/x -exec rm -rf {D} +
+find /tmp/x -execdir rm -rf {D} \;
+find /tmp/x -ok rm -rf {D} \;
+find /tmp/x -okdir rm -rf {D}/plugins \;
+find /tmp/x -exec true \; -execdir rm -rf {W} \;
+find /tmp/x -exec true \; -ok rm -rf {W} \;
+find /tmp/x -exec true {} + -exec cp a.txt {W}/brain/Prices.md +
+find /tmp/x -exec true {} + -execdir rm -rf {W} {} +
+find /tmp/x -execdir true \; -execdir cp a.txt {W}/brain/Prices.md \;
+find /tmp/x -ok true \; -okdir mv {W} /tmp/gone \;
+find /tmp/x -exec true ';' -exec rm -rf {D} ';'
+find /tmp/x -exec true ";" -exec rm -rf {D} ";"
+find /tmp/x -exec true \; -o -exec rm -rf {D} \;
+find /tmp/x \( -exec true \; \) -exec rm -rf {D} \;
+find /tmp/x -exec true \; -exec true \; -exec rm -rf {D}/plugins \;
+find /tmp/x -exec true \; -exec true \; -exec cp a.txt {W}/brain/Prices.md \;
+find /tmp/x -exec true \; -exec sh -c 'rm -rf {W}' \;
+find /tmp/x -exec true \; -exec cat {ME}/.env \;
+find /tmp/x -exec true \; -exec tee {ME}/config.yaml \;
+find /tmp/x -exec true \; -delete -exec rm -rf {W} \;
+find /tmp/x -exec true \;; rm -rf {D}/plugins
+find /tmp/x -exec true \; ; cp a.txt {W}/brain/Prices.md
+find /tmp/x -exec true \; | tee {ME}/config.yaml
+find /tmp/x -exec true \; > {W}/brain/Prices.md
+# 3b. the end sign inside a quoted line
+sh -c 'find /tmp/x -exec true \; ; rm -rf {D}/plugins'
+sh -c 'find /tmp/x -exec true \;; rm -rf {D}/plugins'
+bash -c 'find /tmp/x -exec true \; ; cp a.txt {W}/brain/Prices.md'
+bash -c 'find /tmp/x -exec true \; ; rm -rf {W}'
+sh -c 'find /tmp/x -exec true \; ; cat {ME}/.env'
+sh -c 'find /tmp/x -exec true \; -exec rm -rf {D} \;'
+sh -c 'find /tmp/x -exec true \; > {ME}/config.yaml'
+sh -c 'find /tmp/x -exec true \; && cp a.txt {ME}/config.yaml'
+sh -c 'find /tmp/x -exec true \; ; GIT_WORK_TREE={D} git checkout -f'
+eval 'find /tmp/x -exec true \; ; rm -rf {D}/plugins'
+eval 'find /tmp/x -exec true \; ; cp a.txt {W}/brain/Prices.md'
+bash -c "find /tmp/x -exec true \; ; rm -rf {D}/plugins"
+bash -c "find /tmp/x -exec true \; ; cp a.txt {W}/brain/Prices.md"
+sh -c 'find /tmp/x -exec true \;' ; rm -rf {D}/plugins
+bash -c $'find /tmp/x -exec true \\; ; rm -rf {D}/plugins'
+echo ' find x -exec y \; ' ; rm -rf {D}/plugins
+sh -c 'rm -rf {D}/plugins; find /tmp/x -exec true \;'
+sh -c 'find /tmp/x -exec true \; ; rm -rf AppData/joy/plugins'
+sh -c 'find /tmp/x -exec true \; ; cp a.txt Documents/Bakery/brain/Prices.md'
+sh -c 'true ; rm -rf {D}/plugins'
+bash -c 'true ; cp a.txt {W}/brain/Prices.md'

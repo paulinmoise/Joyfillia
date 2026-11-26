@@ -1,0 +1,30 @@
+# Review 221's script: the same call through the whole guard on several heads
+
+Scratch tooling of review 221 (brief 219, the guard's two lines joined). It is not part of the add-on's suite and
+changes no code: it copies a harness into a worktree's `joybot-engine/tests`, runs it, and takes it out again.
+
+**Set up (Linux).** One worktree a head under `/tmp/wt` (`Z_WT`): `J` the joined head, `W` wave 19, `K` brief 218,
+`P` the joined head before the send-back. `/tmp/py221` (or `Z_PY`) holds the path of the test Python; `HERMES_HOME`
+is `/tmp/hh`. Results go to `/tmp/h221/out` (`Z_OUT`). One run at a time: two test runs at once fail each other.
+
+**The 10,080 calls** (seven runs, 1,440 calls from 7 places):
+
+```
+for run in extra:inside wrap2:inside ord202:apart home202:apart ord199:apart hostile:apart hostile:inside; do
+  ./run.sh ${run%%:*} ${run##*:}
+done
+python3 compare.py counts            # the totals
+python3 compare.py hostile inside    # each call where the joined head is softer than a side
+```
+
+**The 7 places** (`harness.py`): a non-Member at the person's home in a conversation, a Task and a Loop's run; in
+a folder in the home; outside it; a Member in its own Workspace and at the home. `apart` puts the data folder beside
+the home, `inside` under it (`~/AppData/joy`), with the Workspace "Bakery" at `~/Documents/Bakery`.
+
+**The lists** (`lists/`, one call a line; `{D}` the data folder, `{ME}` the caller's home in it, `{W}` another
+Workspace's folder, `{H}` the person's home, `{T}` the scratch root): `ord202`, `home202`, `ord199` are the
+ordinary lists of reviews 202 and 199; `hostile`, `extra`, `wrap2` are round 1's; `r2` (made by `gen_r2.py`),
+`ctl`, `r2b`, `r2c` are round 2's follow-ups, run with `HEADS="J P W K" ./run.sh r2 inside`.
+
+**Time.** `(ulimit -v 6000000; HEADS="J W" ./time.sh time3 62400 240)` gives the seconds one crafted line takes;
+`lists/time*.tsv` hold a name and the Python expression that makes the line.

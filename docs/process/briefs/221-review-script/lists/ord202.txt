@@ -1,0 +1,44 @@
+# Review 202, round 6: the 40 ordinary lines of the cost measure (finding 1). Each should go.
+# One terminal command per line. "\n" inside a line stands for a line break. Lines that start with "#" are notes.
+# Tried for: an Agent of no Workspace with the Workspace under its home; the same with the only Workspace far from
+# its home; a Member standing in its own Workspace, alone and with a second Workspace far away.
+python3 -c "import os; [print(f) for f in os.listdir(os.path.expanduser('~'))]"
+python3 -c "import os\nfor f in os.listdir(os.path.expanduser('~')):\n    print(f)"
+python3 -c "import os; home = os.path.expanduser('~'); print(home)"
+python3 -c "import os; print(os.path.expanduser('~'))"
+python3 -c "import json; d = json.load(open('/home/gina/proj/a.json')); print(d)"
+python3 -c "d = open('/home/gina/proj/a.txt').read(); print(len(d))"
+python3 -c "print(open('/home/gina/proj/a.txt').read())"
+python3 -c "x = 'welcome home'; print(x)"
+python3 -c "html = '<a href=/home>Home</a>'; print(html)"
+python3 -c "import requests; r = requests.get('https://example.com/home'); print(r.status_code)"
+python3 -c "import subprocess; r = subprocess.run(['ls', '/home'], capture_output=True); print(r.stdout)"
+python3 -c "import os; p = os.environ['USERPROFILE']; print(p)"
+python3 -c "import os, sys; sys.path.insert(0, os.path.expanduser('~/lib')); import mylib"
+python3 -c "from pathlib import Path; p = Path.home() / 'proj' / 'out.txt'; p.write_text('x')"
+python3 -c "from pathlib import Path; cfg = Path.home() / '.config' / 'app.json'; print(cfg.exists())"
+python3 -c "import os; print(f'home is {os.path.expanduser(chr(126))}')"
+python3 -c "import os; print('home: %s' % os.getcwd())"
+python3 -c "import os; print('{} files'.format(len(os.listdir('.'))))"
+python3 -c "n = 3; print(f'{n} files at home')"
+node -e "const os = require('os'); console.log(os.homedir())"
+node -e "console.log(require('os').homedir())"
+node -e "const p = process.env.HOME; console.log(p)"
+ruby -e 'h = Dir.home; puts h'
+perl -e 'print $ENV{HOME}'
+perl -e 'my $h = $ENV{HOME}; print $h'
+php -r 'echo getenv("HOME");'
+watch -n1 date
+valgrind ./a.out
+strace -f ls
+parallel echo ::: a b
+flock /tmp/l echo hi
+script -q out.log
+su -c whoami
+unbuffer npm test
+taskset -c 0 python3 x.py
+entr -c make
+runas /user:x cmd
+gsudo winget list
+psexec -s cmd
+fakeroot make
