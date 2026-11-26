@@ -793,6 +793,63 @@ def test_230_a_cd_the_shell_reads_otherwise_than_written_is_still_a_place(from_e
     assert answer["message"].split("\n")[1].startswith("Run a command" if "python3" in command else "Delete files")
 
 
+_ON_WINDOWS = "C:\\Users\\shema\\MenyaAI"
+"""The Workspace's folder written the Windows way: bash takes the backslashes away (`C:UsersshemaMenyaAI`, a name
+below where the work stands), Windows reads the word as written."""
+
+
+@pytest.fixture
+def read_as_windows(from_elsewhere, at_work, monkeypatch):
+    """Windows' reading forced on any system: `system.is_windows`, and a word that starts with the Workspace's Windows
+    spelling, with `\\` or `/`, is that folder (`own_places._whole`, the one place a word becomes a path)."""
+    own_places = part("own_places")
+    monkeypatch.setattr(own_places.system, "is_windows", lambda: True)
+    whole = own_places._whole
+
+    def as_windows_reads(word: str, cwd):
+        for spelled in (_ON_WINDOWS, _ON_WINDOWS.replace("\\", "/")):
+            if word.startswith(spelled):
+                word = at_work.as_posix() + word[len(spelled):].replace("\\", "/")
+        return whole(word, cwd)
+
+    monkeypatch.setattr(own_places, "_whole", as_windows_reads)
+
+
+@pytest.mark.parametrize("slashes", ["\\", "/"], ids=["backslash", "slash"])
+@pytest.mark.parametrize(
+    "command",
+    ["cd {ws} && eval 'rm draft.txt'", 'cd {ws} && for f in *.txt; do rm "$f"; done',
+     'cd "{ws}" && for f in *.txt; do rm "$f"; done', 'cd {ws} && rm "$f"', "cd {ws} && rm draft.txt",
+     "cd {ws} && rm *.txt", "cd {ws}; ls | xargs rm", "cd {ws} && git clean -fd", "git -C {ws} clean -fd",
+     "rm $(echo {ws}/draft.txt)"],
+    ids=["eval", "loop", "loop-quoted", "variable", "name", "pattern", "xargs", "git-clean", "git-C", "substitution"],
+)
+def test_233_on_windows_a_loop_after_a_move_to_a_backslash_path_is_asked_like_its_neighbours(
+        read_as_windows, at_work, command, slashes):
+    """Brief 233, the orchestrator's table from Windows (wave 23c): from outside every Workspace, `cd C:\\Users\\…`
+    and a loop was refused as a line that could not be checked. A loop runs again what is written from its head on,
+    never the move before it: bash's reading of the move (`C:Users…`, below the start) is met once, not once more on
+    every reading. Each line asks on its card, with either spelling."""
+    (at_work / "draft.txt").write_bytes(NO_VERSION_HOLDS)
+
+    answer = run(command.format(ws=_ON_WINDOWS.replace("\\", slashes)))
+
+    assert answer is not None and answer["action"] == "approve", answer
+    assert answer["message"].split("\n")[1].startswith(("Delete files", "An Agent wants to change"))
+
+
+def test_233_a_move_written_before_a_loop_is_read_once(at_work, monkeypatch, tmp_path):
+    """The same rule on any system: from the folder that holds the Workspace, `cd MenyaAI` before a loop leads to
+    MenyaAI once, never to `MenyaAI/MenyaAI/…` read again from itself until no place could be told."""
+    (at_work / "draft.txt").write_bytes(NO_VERSION_HOLDS)
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(tmp_path))
+
+    answer = run('cd MenyaAI && for f in *.txt; do rm "$f"; done')
+
+    assert answer is not None and answer["action"] == "approve", answer
+    assert "Delete files" in answer["message"]
+
+
 def test_send_back_1_a_command_not_read_whole_walls_every_workspace(from_elsewhere, at_work, root, tmp_path):
     other = tmp_path / "Kigali"
     other.mkdir()

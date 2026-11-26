@@ -2039,11 +2039,18 @@ _REPEATING = frozenset({"for", "while", "until", "select", "do", "foreach", "for
                         "goto"})
 
 
-def _repeats(line: list) -> bool:
-    """Whether a line with a move may run a command after a move written after it: a loop, `trap`, a function."""
-    programs = {folder_rules._program(command.words[0]) for command, _wrapped in line if command.words}
-    defines = any(command.after.startswith("()") for command, _wrapped in line)
-    return bool(programs & _MOVES) and (bool(programs & _REPEATING) or defines)
+def _repeats(line: list) -> int | None:
+    """Where a line with a move may start to run commands again after a move written after them: the first loop,
+    `trap` or function; a line's start where `goto` may jump back to a label before it. None where nothing runs again.
+    What is written before it runs once (brief 233: `cd C:\\Users\\x && for …`, bash's `C:Usersx` is below where the
+    work stands, and read again from itself it led one folder deeper on every reading)."""
+    programs = [folder_rules._program(command.words[0]) if command.words else None for command, _wrapped in line]
+    if not set(programs) & _MOVES:
+        return None
+    if "goto" in programs:
+        return 0
+    return next((number for number, ((command, _wrapped), program) in enumerate(zip(line, programs))
+                 if program in _REPEATING or command.after.startswith("()")), None)
 
 
 _MAKES_A_REPOSITORY = re.compile(r"\b(?:init|clone|worktree|submodule)\b|\.git\b|GIT_DIR|GIT_WORK_TREE|"
@@ -2373,17 +2380,24 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
     # rest of its `&&` chain, as nothing in that chain runs if it failed; any other move adds the folder it may lead
     # to. Where the chain ends (`;`, a line's end, `||`, `&`, a bracket) the folders it started from stand again.
     # The folders are a set; past `MOST_PLACES` they are one place that cannot be told (`_bounded`). A line that may
-    # run a command again after a move written after it (a loop, `trap`, a function) is judged again from every
-    # folder the reading before met, until no reading meets a new one.
+    # run a command again after a move written after it (a loop, `trap`, a function: `_repeats`) is judged again from
+    # there, from the folders the first reading stood in there and every folder met from there on, until no reading
+    # meets a new one. What is written before it runs once, and is read once (brief 233).
     as_written = _cd_as_written(text)
     searched = _searched(text)
-    start = [(cwd, lost)]
+    again = _repeats(line)
+    begin, start, kept = 0, [(cwd, lost)], None
     for _reading in range(MOST_PLACES + 2):
-        wheres, passed = list(start), None
-        for number, (command, wrapped) in enumerate(line):
+        wheres, passed, met = list(start), kept, []
+        for number in range(begin, len(line)):
+            command, wrapped = line[number]
             _in_time()  # one clock for the whole line, in both checks (review 221)
+            if number == again and not begin:
+                start, kept = list(wheres), passed  # where it stands when it reaches what runs again
             if command.top and passed is not None and not _chained(command.before):
                 wheres, passed = _bounded([*passed, *wheres]), None
+            if again is not None and number >= again:
+                met.extend(wheres)
             for cwd, lost in tuple(wheres):
                 said = judged_from(number, command, wrapped, cwd, lost)
                 if said:
@@ -2402,10 +2416,12 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
                 passed, wheres = _bounded([*(passed or []), *wheres]), _bounded(moved)
             else:
                 wheres = _bounded([*wheres, *moved])
-        grown = _bounded([*start, *(passed or []), *wheres])
-        if not _repeats(line) or set(grown) <= set(start):
+        if again is None:
             break
-        start = grown
+        grown = _bounded([*start, *met, *wheres])
+        if set(grown) <= set(start):
+            break
+        begin, start = again, grown
     return waiting or (NOT_CHECKED if untold else None)
 
 
