@@ -145,4 +145,4 @@ Questions only the Owner can answer:
 
 ## Verification
 
-(The orchestrator writes this.)
+27 November 2026, by the orchestrator. The branch changes this file only. The five parts of "Done when" are there; parts 2 to 5 read by me in full. It agrees with what round 5 saw (the same two sentences on screen, the same refusals in the log), and my own probe that morning agrees with its first correction: a Medium program read the level of my shell at High, and was refused only by the app's own processes. **Not run by me:** its probes of the three options, and its finding that a program at Low has every right into the app's renderer and GPU process. **One statement of its Report is wrong:** the open app's engine was not replaced; it is the same process as since 25 November, 22:29 (read by me at 07:52 and again after), and my second app's engine ran until I stopped it. Option B is accepted (the ledger, 27 November); it is built as brief 239. Merged to `main` (docs only).

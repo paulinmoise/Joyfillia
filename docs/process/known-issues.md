@@ -704,8 +704,8 @@ Seen on the real app on a new data folder. The whole story is in [brief 236](bri
 ### An app started at High cannot talk to its own engine
 
 - **Symptom:** Home says "Missions cannot be read right now."; a message answers "That didn't send. Try again."; the log fills with 403, "Joyfillia's own settings can be changed only from the app."
-- **Cause:** the engine's Python lies in the data folder, which carries a Medium label, so Windows starts the engine at Medium whatever started it. An app at High (account control switched off, as on the Owner's computer, or "Run as administrator") has a token the engine may not read; `caller_level` gives nothing, and "cannot be found" counts as below Medium (`dashboard/plugin_api.py:184-203`). The app open since 25 November works only because its own program file carries a Medium label.
-- **Fix:** none yet. It is the Low wall's own check: tier 3, approach first. Ways to weigh: find the caller's level by a road that works upward (the engine knows which program started it); or have the app give the engine a secret at start that a Low program cannot read. Not: treating "cannot be found" as allowed.
+- **Cause:** the engine's Python lies in the data folder, which carries a Medium label, so Windows starts the engine at Medium whatever started it. An app at High (account control switched off, as on the Owner's computer, or "Run as administrator") has a token the engine may not read; `caller_level` gives nothing, and "cannot be found" counts as below Medium (`dashboard/plugin_api.py:184-203`). Corrected by brief 238: a Medium program can read a High program's level in general; it is the app's own processes at High that refuse. The app open since 25 November works because a program at Medium started it; its program file carries no label.
+- **Fix:** brief 239, to the approach of brief 238 (a key the app makes at each engine start; a caller whose level cannot be read passes only with it). Before that: Ways to weigh: find the caller's level by a road that works upward (the engine knows which program started it); or have the app give the engine a secret at start that a Low program cannot read. Not: treating "cannot be found" as allowed.
 - **Owner:** the orchestrator. Before the beta: an installed app on a computer like the Owner's would not work at all.
 - **Spot it early:** start the app from a shell at High and send one message.
 
@@ -728,4 +728,18 @@ Listed in brief 236, from walking all 77 screens. Among them a second thing that
 - **What:** `vault._forms` (`vault.py:385`) follows links on every path it judges, as written. A path written as a place on another computer is looked up from the guard's own process, before any card. Windows may send the Owner's sign-in to that computer. `folder.py` keeps the hold on a Workspace's folder from doing this (`_network`); the Vault's rule does not. `history_watch` has the same lookup.
 - **Shown:** read in the code by the worker and by the orchestrator. Not run: running it sends a sign-in outward.
 - **Fix:** slice 237b of [the path module's plan](briefs/237-one-path-module-approach.md) for the Vault, 237e for `history_watch`. Until then it is open on `main`.
+- **Owner:** the orchestrator.
+
+### Found in round 5's working session (brief 236, points 7 to 11)
+
+- **The Chief of Staff cannot work in a new Workspace, and the screen says she can.** New Session says "Stella is ready in the … folder"; the guard refuses her every change as not a Member, with no card; no screen makes her a Member. A new person's first job fails. Design first (what a new Workspace's first Agent is). Owner: the orchestrator; before the beta.
+- **A Member spoken to from the staff list is asked about his own Workspace's folder** (2 cards for two files): the conversation "does not run in that Workspace".
+- **A false alarm that shows no command:** "An Agent wants to change Joyfillia's settings, the update settings among them" over a pattern with `*\node_modules\*`. The card must show what would run.
+- **Git in a new Workspace's folder raises 2 cards** on a computer where the app runs above Medium: the folder is owned by Administrators, git calls it of dubious ownership, and the Agent's way round reads as "a command Joyfillia cannot read". `low._repository_of` was made for this and did not cover a folder the app itself made.
+- **"1 of 3 Workspaces on Free"** in New Workspace: a plan, in a beta without accounts.
+
+## A program at Low has every right into the app's renderer and GPU process (found by brief 238, 27 November 2026)
+
+- **What:** from Low, a program may write memory and start threads in the app's renderer and GPU process (run by the worker on a real second app; not run by the orchestrator). The renderer can ask the app's main process to call the engine, so code put there passes the door that keeps Low out of Joyfillia's settings, on every computer.
+- **Fix:** none yet. Its own tier-3 brief, approach first, after brief 239. Until then the key of brief 239 stays out of the renderer.
 - **Owner:** the orchestrator.
