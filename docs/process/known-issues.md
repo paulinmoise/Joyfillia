@@ -747,5 +747,5 @@ Listed in brief 236, from walking all 77 screens. Among them a second thing that
 ## A second upload of logs and settings: "Debug share" (found by brief 240, 27 November 2026)
 
 - **What:** the Command center's Maintenance panel has a "Debug share" button that uploads a report and a data folder's logs and settings to the engine's paste service and gives back links (`maintenance.tsx`, `api/system.ts:304`). The switch of brief 240 does not close it. Read in the code by the worker and the orchestrator; not pressed.
-- **Fix:** brief 241, the same constant. **Stays after it:** the engine's own `debug share` command, run by an Agent or in a terminal; whether the guard names it is asked in brief 241.
+- **Fix:** done, briefs 240 and 241, merged 27 November: one constant, `JOYBOT_SENDS_DIAGNOSTICS`, off. **Stays open:** the engine's own `debug share` command, run by an Agent or in a terminal: no rule of the guard names it (searched by 241's worker). It needs a rule that reads it as sending outside, or it goes behind the network wall with the rest.
 - **Owner:** the orchestrator.
