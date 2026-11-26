@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils'
 import { upsertDesktopActionTask } from '@/store/activity'
 import { confirm } from '@/store/confirm'
 import { notify, notifyError } from '@/store/notifications'
+import { JOYBOT_SENDS_DIAGNOSTICS } from '@/store/send-diagnostics'
 import type { ActionStatusResponse } from '@/types/hermes'
 
 import { MemoryLayersSummary } from '../settings/memory/memory-layers'
@@ -223,12 +224,16 @@ export function MaintenancePanel() {
           label={mm.backup}
           onRun={() => void launch(mm.backup, runBackup)}
         />
-        <OpRow
-          description={mm.debugShareDesc}
-          disabled={sharing}
-          label={sharing ? mm.debugShareRunning : mm.debugShare}
-          onRun={() => void shareDebug()}
-        />
+        {/* JOYBOT: "Debug share" uploads a report and a data folder's logs and settings to the engine's paste
+            service: not drawn while send diagnostics is off (brief 241). */}
+        {JOYBOT_SENDS_DIAGNOSTICS && (
+          <OpRow
+            description={mm.debugShareDesc}
+            disabled={sharing}
+            label={sharing ? mm.debugShareRunning : mm.debugShare}
+            onRun={() => void shareDebug()}
+          />
+        )}
 
         {share && Object.keys(share.urls).length > 0 && (
           <div className="mt-2 rounded-lg border border-(--ui-stroke-tertiary) bg-(--ui-bg-quinary) p-3">
