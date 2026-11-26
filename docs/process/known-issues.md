@@ -642,3 +642,7 @@ Found by the reviewer of the join, in wave 19 as merged, tier 3. Until both are 
 - **Move and saving a typed key count a comparison as a hand-over** (`vault_keys.py` near lines 477 and 563): with the store held, a key the Owner typed is kept, he reads "nothing was handed out", and the engine keeps the old key until he types it again. Smallest fix: both ask `is_same_key`.
 - **An entry saved before 224** is told key from password by the store's row; the lasting fix is the entry's name kept in its file. An Owner with older logins loses first-use yeses at the first Change and reads "A saved login for " with nothing after it (screen words: the Owner).
 - For Windows and the real app: the lists in review 225's four Reports; first, a link or junction with a valid name inside the Vault's folder made from below Medium, and the turn check under a held store.
+
+## A platform test that fails only in the verification checkout's whole run (26 November, wave 21)
+
+`scripts/probe-prepared-native.test.mjs` failed twice in the whole platform run in `jf-verify` (42 failed in 26 files against 41 in 25 on `main`) and passes alone there, 2 of 2; wave 21 touches no file of the app. If it fails again in the next wave's run, read its text before calling it a flake: `pnpm exec vitest run --project electron scripts/probe-prepared-native.test.mjs` through `cmd /c` (PowerShell's redirect hides vitest's error text). Owner: the orchestrator.
