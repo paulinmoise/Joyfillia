@@ -85,12 +85,16 @@ def test_the_copys_own_pointer_to_the_history_is_the_history(cakes):
 
 @pytest.fixture
 def at_work(root, cakes, monkeypatch):
-    """frank at work as a worker, in the copy mission-1-1 of the Workspace "Cakes"."""
+    """frank at work as a worker, in the copy mission-1-1 of the Workspace "Cakes", which a Mission gave him: he is
+    not a Member, and standing in a copy is not enough to make it his (brief 209, review 202's round 4)."""
     home = root / "profiles" / "frank"
     home.mkdir(parents=True)
     monkeypatch.setattr(guard, "_home", lambda: home)
     store = BrainStore(root / "joybot")
-    store.create_workspace("Cakes", folder=str(cakes))
+    workspace = store.create_workspace("Cakes", folder=str(cakes))
+    books = part("mission_books").MissionBooks(store)
+    books.keep_team(books.open_team("Launch week", workspace.id, "teta", "boss-session").id,
+                    [("t_frank", "The pricing page", "frank", "mission-1-1")])
     store.close()
     base = str(cakes / ".worktrees" / "mission-1-1")
     monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: base)

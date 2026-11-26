@@ -338,6 +338,67 @@ def test_a_folder_the_owner_trusted_by_hand_is_never_touched(lib, store, home, w
     assert trusted(home, "shema") == [own]
 
 
+def _trusts_by_hand(home: Path, agent: str, *folders: str) -> None:
+    """What the engine's `skills trust` writes, or a program that edits the settings: entries the Library did not."""
+    attach.edit_settings(home / "profiles" / agent,
+                         lambda s: s.update(skills={"trusted_project_dirs": list(folders)}) or True)
+
+
+@pytest.mark.parametrize("agent", ["frank", "teta"])  # a Member with no Library skill there; a Reader
+def test_a_workspace_folder_the_library_did_not_trust_is_taken_off_and_named(lib, home, workspace_folder, agent, caplog):
+    """Brief 196, review 191's finding 9: an Agent never widens what is trusted. A Workspace's folder is the
+    Library's to trust, for its Members, while its skills are the Library's (ruling 16)."""
+    _trusts_by_hand(home, agent, str(workspace_folder))
+    with caplog.at_level(logging.WARNING):
+        lib.trust(home)
+    assert trusted(home, agent) == []
+    assert 'the Workspace "Bakery"' in caplog.text and agent in caplog.text
+    assert str(workspace_folder) not in caplog.text  # named, never its path (review 191's note 11)
+
+
+def test_the_owner_is_told_once_in_the_inbox_for_each_workspace_folder_taken_off(lib, store, home, workspace_folder):
+    """Review 202 and the ledger: a trust entry for a Workspace folder the Library does not want is taken off at
+    start-up, and the Owner is told once for each entry, in the Inbox, by the Workspace's name, never a path."""
+    inbox = part("inbox")
+    _trusts_by_hand(home, "teta", str(workspace_folder))
+    _trusts_by_hand(home, "frank", str(workspace_folder))
+
+    lib.trust(home)
+    lib.trust(home)
+
+    notes = [item for item in inbox.Inbox(store).look(today_from="2000-01-01T00:00:00Z").for_your_info.items
+             if item.kind == "note"]
+    assert len(notes) == 2
+    for note in notes:
+        assert 'the Workspace "Bakery"' in note.line and str(workspace_folder) not in note.line
+    assert sorted(note.agent for note in notes) == ["frank", "teta"]
+
+
+def test_a_folder_inside_a_workspace_or_another_spelling_of_it_is_taken_off(lib, home, workspace_folder, tmp_path):
+    (workspace_folder / "site" / ".git").mkdir(parents=True)
+    link = tmp_path / "bakery-link"
+    os.symlink(workspace_folder, link)
+    _trusts_by_hand(home, "teta", str(workspace_folder / "site"), str(workspace_folder) + os.sep, str(link),
+                    str(workspace_folder / "site" / ".." / "site"))
+    lib.trust(home)
+    assert trusted(home, "teta") == []
+
+
+def test_a_workspace_folder_trusted_by_hand_is_taken_off_at_the_next_session_start(lib, home, workspace_folder):
+    _trusts_by_hand(home, "teta", str(workspace_folder))
+    start_session(home, "teta").shutdown()
+    assert trusted(home, "teta") == []
+
+
+def test_a_workspace_folder_the_library_trusts_stays_for_its_members_beside_the_owners_own(lib, home, workspace_folder, tmp_path):
+    own = str(tmp_path / "his-own-project")
+    _trusts_by_hand(home, "frank", own, str(workspace_folder))
+    lib.add(BAKERY, "plain")
+    lib.trust(home)
+    assert trusted(home, "frank") == [own, str(workspace_folder)]
+    assert trusted(home, "teta") == []
+
+
 def test_removing_a_skill_removes_its_folder_and_the_trust(lib, home, workspace_folder):
     lib.add(BAKERY, "plain")
     lib.trust(home)
@@ -832,6 +893,48 @@ def test_each_reason_shown_to_the_owner_is_a_whole_sentence_the_library_raises()
     source = Path(library.__file__).read_text(encoding="utf-8")
     for why in library.OWN_REASONS:
         assert f'_LeftOut("{why}")' in source or f'leave_out(label, "{why}")' in source, why
+
+
+# ── second lines, each with a test of its own (brief 196, review 191's finding 5) ─────────────────────────
+
+
+def test_a_skills_folder_that_is_a_link_inside_the_workspace_is_not_written_through(lib, workspace_folder):
+    """The link check of `_plain_folder` alone: the link leads inside the folder, so the check of where it leads
+    lets it by."""
+    inside = workspace_folder / "site"
+    inside.mkdir()
+    try:
+        os.symlink(inside, workspace_folder / ".agents", target_is_directory=True)
+    except OSError:
+        pytest.skip("a link needs Developer Mode or an administrator here: the orchestrator runs it on Windows")
+
+    with pytest.raises(ValueError, match="not a plain folder"):
+        lib.add(BAKERY, "plain")
+    assert list(inside.iterdir()) == []
+
+
+def test_a_kit_that_names_the_notes_the_skills_or_the_history_writes_none_of_them(store, workspace_folder, tmp_path):
+    """The kit's skip in `add` alone: an item made here, past the shelf's own check, names those places."""
+    (workspace_folder / "brain").mkdir()
+    (workspace_folder / "brain" / ".joyfillia-notes").write_text("")
+    folder = tmp_path / "kit"
+    names = ["brain/Prices.md", "BRAIN/x.md", ".agents/skills/x/SKILL.md", ".hermes/skills/x/SKILL.md",
+             ".git/hooks/pre-commit", "site/.git/config", "site/index.html"]
+    for name in names:
+        (folder / "files" / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / "files" / name).write_text("run me\n")
+    kit = library.Item(id="odd", kind="starter-kit", name="Odd", line="x", adds=tuple(names), skills=(), prompts=(),
+                       folder=folder)
+    lib = library.Library(store, library.Shelf({"odd": kit}, []))
+
+    result = lib.add(BAKERY, "odd")
+
+    assert result.copied == ["site/index.html"]
+    # `.agents/skills/…` is a design pack's skill path, written only for a pack: passed over before this skip.
+    assert sorted(result.skipped) == sorted(set(names[:-1]) - {".agents/skills/x/SKILL.md"})
+    assert not (workspace_folder / "brain" / "Prices.md").exists()
+    assert not (workspace_folder / ".agents").exists() and not (workspace_folder / ".hermes").exists()
+    assert not (workspace_folder / ".git" / "hooks").exists() and not (workspace_folder / "site" / ".git").exists()
 
 
 # ── review 191, finding 3: the hash is of the bytes the Library wrote ────────

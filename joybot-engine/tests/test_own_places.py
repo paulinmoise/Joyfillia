@@ -1124,3 +1124,567 @@ def test_a_file_address_in_any_tool_is_read_from_where_the_engine_stands_too(wor
     assert judged(world, "some_connector_tool", {"attachment": address}, base=base) is not None
     assert judged(world, "some_connector_tool", {"note": f"../{world['root'].name}/profiles/gina/notes.md"},
                   base=base) is None  # not an address: judged from where the work runs only
+
+
+# ── brief 219: Joyfillia's own files and a Workspace's notes, one rule file ──────────────────────────────────
+
+
+def spaces_verdict(world, tool, args, *, agent="frank", members=("frank",), base=None):
+    """The Workspaces' check (brief 196) over the Workspace Cakes, as the guard asks it."""
+    where = str(base if base is not None else world["owner"])
+    return own.workspace_verdict(tool, args, base=where, resolve=whole(where), agent=agent,
+                                 workspaces=[("Cakes", str(world["cakes"]), list(members))])
+
+
+def test_an_unpack_where_the_work_stands_goes_only_in_a_folder_that_holds_the_data_folder_from_outside(
+        world, monkeypatch, tmp_path):
+    """Review 194's send back 2 (`tar -C ~` goes) joined with the rule before it (an unpack where the work stands in
+    one of the places is refused): only a folder that holds D, lying outside it, lets an archive be unpacked."""
+    shell, kept = tmp_path / "low-shell", tmp_path / "witness"
+    shell.mkdir()
+    kept.mkdir()
+    monkeypatch.setattr(own.low_rules, "shell_folder", lambda: shell)
+    monkeypatch.setattr(own.witness_rules, "folder", lambda: kept)
+    for line in ("tar -xf site.tar", "unzip site.zip"):
+        assert command(world, line, base=world["owner"]) is None, line  # holds D: what it writes is judged below
+        assert command(world, line, base=world["root"]) == own.refusal_text(own.ABOVE), line  # D itself
+        assert command(world, line, base=world["frank"] / "hooks") == own.refusal_text(own.OWN), line
+        assert command(world, line, base=shell) == own.refusal_text(own.RUN), line  # Low's shell, outside D
+        assert command(world, line, base=kept) == own.refusal_text(own.SECRET), line  # the store's witness
+        assert command(world, line, base=world["cakes"]) is None, line  # ordinary work
+
+
+def test_the_workspaces_check_holds_the_same_clock_and_asks_past_it(world, monkeypatch):
+    """Review 194: a deep pattern held a hook past 240 seconds. The Workspaces' check matches its patterns against
+    the same clock (`WALK_S`); past it the call cannot be told, and it asks (brief 218)."""
+    deep = world["cakes"] / "deep"
+    for index in range(30):
+        (deep / f"d{index}" / "e").mkdir(parents=True)
+    clock = iter(range(10_000))
+    looked = []
+    monkeypatch.setattr(own, "_now", lambda: float(next(clock)))  # one second for every look at the clock
+    real_in_time = own._in_time
+    monkeypatch.setattr(own, "_in_time", lambda: (looked.append(1), real_in_time())[1])
+
+    said = spaces_verdict(world, "terminal", {"command": f'rm -rf "{deep}"/*/*/x'}, agent="gina")
+
+    assert isinstance(said, own._Untold)
+    assert len(looked) <= 3  # the clock is read in the walk, entry by entry: it stopped at once
+    assert own._UNTIL.get() is None  # the clock is the call's own
+
+
+def test_with_no_data_folder_a_field_names_no_agent_and_the_workspaces_check_judges_the_call(world):
+    """`another_agent` with no data folder (the Workspaces' check) is False: a call with a `profile` field is judged
+    there, not refused by a crash. With a data folder nothing changes (brief 211)."""
+    assert own.Places(None).another_agent("gina") is False
+    assert spaces_verdict(world, "session_search", {"profile": "gina", "query": "cakes"}) is None
+    note = world["cakes"] / "brain" / "Prices.md"
+    said = spaces_verdict(world, "write_file", {"path": str(note), "content": "x", "profile": "frank"}, agent="gina")
+    assert isinstance(said, str) and 'the Workspace "Cakes"' in said
+    assert own.Places(world["root"], home=world["frank"]).another_agent("gina") is True
+    assert judged(world, "session_search", {"profile": "gina", "query": "x"}) == own.refusal_text(own.OTHER)
+
+
+def test_finds_own_end_of_a_clause_is_read_before_the_workspaces_check_too(world):
+    """The orchestrator's `_find_ended` (joining 183 and 184) runs before the line is read, for both checks; the
+    walk of a `find` that acts is judged by `_acting_find` for Joyfillia's own files only."""
+    for line in ("find . -name '*.pyc' -exec rm {} \\;", "find . -type f -exec chmod 644 {} \\;"):
+        assert spaces_verdict(world, "terminal", {"command": line}, base=world["cakes"]) is None, line
+        assert spaces_verdict(world, "terminal", {"command": f'powershell -Command "{line}"'},
+                              base=world["cakes"]) is None, line
+
+
+def test_a_home_that_cannot_be_told_is_held_only_where_the_field_is_a_path_by_the_tools_own_meaning(world):
+    """The orchestrator's ruling on the open question of brief 219: `~name/…` is a place this check cannot tell in a
+    file tool's path field, a picture reader's, a `file:` address and the words of a command (review 202's case);
+    in a field that is text it is text, and goes (brief 211's ordinary text)."""
+    for tool, args in (("write_file", {"path": "~bob/x.txt", "content": "x"}),
+                       ("patch", {"path": "~bob/x.txt", "old_string": "a", "new_string": "b"}),
+                       ("vision_analyze", {"image_url": "~bob/x.png"}),
+                       ("text_to_speech", {"text": "hi", "output_path": "~bob/x.mp3"}),
+                       ("some_connector_tool", {"note": "file:~bob/x.txt"}),
+                       ("terminal", {"command": "cp a.txt ~bob/x.txt"}),
+                       ("terminal", {"command": "echo x > ~bob/x.txt"}),
+                       ("terminal", {"command": "rm -rf ~-/joybot"})):
+        assert judged(world, tool, args) == own.NOT_CHECKED, (tool, args)
+    for tool, args in (("some_connector_tool", {"note": "~bob/x.txt"}), ("web_search", {"query": "~alice/notes"}),
+                       ("memory", {"content": "~bob/x"}), ("kanban_create", {"title": "~bob/x"}),
+                       ("text_to_speech", {"text": "~bob/x", "output_path": "hello.mp3"})):
+        assert judged(world, tool, args) is None, (tool, args)
+
+
+def test_a_tilde_before_a_space_or_a_sign_no_name_has_is_no_home(world):
+    for word in ("~ about an hour", "~)", "~?", "~"):
+        assert not own._untold_home(word), word
+    for word in ("~bob", "~bob/x", "~-", "~+/x", "~ann.lee"):
+        assert own._untold_home(word), word
+    assert command(world, "echo '~ about an hour' > note.txt") is None
+    assert judged(world, "write_file", {"path": "~ about an hour.txt", "content": "x"}) is None
+
+
+# ── send back 1 of brief 219 (review 221) ────────────────────────────────────────────────────────────────
+
+
+def test_a_command_behind_a_program_read_through_is_judged_as_written_too(world, tmp_path):
+    """Review 221, finding 1: 218's `_read_through` read `eval …` and `doas …` again without the places given with
+    the line, and wave 19 refused each of these. The line as written is judged as well as what it runs."""
+    root, frank, elsewhere = world["root"], world["frank"], tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    lines = [f"GIT_WORK_TREE={root} GIT_DIR=/tmp/e/.git eval git checkout -f",
+             f"GIT_DIR={root}/joybot eval git status",
+             f"GIT_CONFIG_GLOBAL={frank}/.env eval git config --global -l",
+             f"doas -C {frank}/.env true"]
+    lines += [f"GIT_DIR={root}/joybot {wrapper} git status" for wrapper in ("eval", "builtin", "busybox", "doas")]
+    lines += [f"GIT_WORK_TREE={root} {wrapper} git checkout -f" for wrapper in ("eval", "builtin", "busybox", "doas")]
+    for base in (world["cakes"], world["owner"], elsewhere):
+        for line in lines:
+            assert command(world, line, base=base) is not None, (base, line)
+
+
+def test_finds_end_sign_is_kept_inside_its_clause(world):
+    """Review 221, finding 3: rewritten as a plain `;`, a second `-exec` clause was a command of its own named
+    `-exec`, and the rule did not see what it removes. The end is written as find's other end, `+` (round 2): the
+    clause stays find's."""
+    folder = own.folder_rules
+    assert own._find_ended(r"find . -name '*.pyc' -exec rm {} \;") == "find . -name '*.pyc' -exec rm {} +"
+    line = rf"find proj -maxdepth 0 -exec true {{}} \; -exec rm -rf {world['root']} \;"
+    programs = [command.words[0] for command in folder._commands(own._find_ended(line))]
+    assert "-exec" not in programs and "rm" in programs  # 184's reader hands each clause on as a command
+    for target in (world["root"], world["root"] / "tools"):
+        assert command(world, rf"find proj -maxdepth 0 -exec true {{}} \; -exec rm -rf {target} \;") is not None
+    assert command(world, r"find . -name '*.pyc' -exec rm {} \;") is None
+
+
+def test_a_long_line_costs_its_length_and_is_read_against_the_clock(world, monkeypatch):
+    """Review 221, finding 5: the rest of the line was read again for every command (20 s for 31 KB, against
+    0.16 s on wave 19). Each of its words is now judged once for a way it is used; the loop reads the one clock.
+    The work is counted, not timed: a test of a rule holds the clock."""
+    seen = []
+    real = own._untold
+    monkeypatch.setattr(own, "_untold", lambda *a: (seen.append(1), real(*a))[1])
+    for count in (200, 800):
+        seen.clear()
+        assert command(world, "tee $x; " * count) is None
+        assert len(seen) <= 4 * count, (count, len(seen))  # the order of the line, not of its square
+    clock = iter(range(10_000))
+    monkeypatch.setattr(own, "_now", lambda: float(next(clock)))  # one second for every look at the clock
+    assert command(world, "tee $x; " * 50) == own.NOT_CHECKED
+
+
+# ── send back 2 of brief 219 (review 221, round 2) ───────────────────────────────────────────────────────
+
+
+MOVES_THAT_DO_NOT_HAPPEN = [
+    "doas cd /tmp; cat {d}/.env", "doas cd /tmp; rm -rf {d}/plugins", "doas cd /tmp || rm -rf {d}/plugins",
+    "doas -u root cd /tmp; cat {d}/.env", "doas pushd /tmp; cat {d}/.env", "busybox cd /tmp; cat {d}/.env",
+    "sh -c 'cd /tmp'; cat {d}/.env", "env cd /tmp; cat {d}/.env", "sudo cd /tmp; cat {d}/.env",
+    "nice cd /tmp; cat {d}/.env", "cd /no/such/place; cat {d}/.env", "true || cd /tmp; cat {d}/.env",
+    "(cd /tmp); cat {d}/.env",
+]
+"""Review 221, round 2: the block's line and its spellings (`doas`, the reviewer's seven on `main`), each a move the
+shell does not make, or may not make. `{d}` is the data folder, named from the folder that holds it."""
+
+
+def test_what_follows_a_move_is_judged_from_the_folder_before_it_too(world):
+    """A `cd` moves where the rest is read from only when the shell makes it, and it can fail while `;` goes on: what
+    follows is judged from every folder the work may stand in, the one before the move kept."""
+    d = world["root"].name
+    for line in MOVES_THAT_DO_NOT_HAPPEN + ["cd /tmp; cat {d}/.env"]:
+        assert command(world, line.format(d=d), base=world["owner"]) is not None, line
+    # A move into a folder the line makes first is a move too: no folder is let go of, made or not.
+    assert command(world, f"mkdir -p {d}/x && cd {d}/x && rm -rf ../plugins", base=world["owner"]) is not None
+    assert command(world, f"cd {d}; cat .env", base=world["owner"]) is not None  # the move, as before
+    assert command(world, "cd /tmp; cat notes.txt", base=world["owner"]) is None
+
+
+def test_the_places_a_line_may_stand_in_are_bounded_and_past_the_bound_cannot_be_told(world):
+    """Each move adds a folder to judge from; past `MOST_PLACES` of them the line stands in one place that cannot be
+    told (brief 230, reversing review 221's round 2, where the whole line was held): a bare name that says a place
+    of the data folder there is held, one that says nothing there goes."""
+    d = world["root"].name
+    many = "; ".join(f"cd /tmp/d{number}" for number in range(own.MOST_PLACES + 1))
+    assert command(world, many + "; cat notes.txt", base=world["owner"]) is None
+    assert command(world, many + f"; cat {d}/.env", base=world["owner"]) == own.NOT_CHECKED
+    assert command(world, many + "; cat .env", base=world["owner"]) == own.NOT_CHECKED
+    few = "; ".join(f"cd /tmp/d{number}" for number in range(own.MOST_PLACES - 2)) + f"; cat {d}/.env"
+    assert command(world, few, base=world["owner"]) is not None  # judged from the folder before, as before
+
+
+def test_finds_end_sign_cannot_close_a_quoted_line(world):
+    """Review 221, round 2, finding 2: written `';'`, the end closed a line handed in single quotes, and what followed
+    in it was not read. Written `+`, no quoting changes it."""
+    d = world["root"].name
+    assert own._find_ended(r"find . -exec rm {} \;") == "find . -exec rm {} +"
+    for line in (rf"bash -c 'true; find /tmp/x -exec true \; ; cd {d}; cat .env'",
+                 rf"bash -c 'true; find /tmp/x -exec true \; ; cd {d}; rm -rf plugins'",
+                 rf'bash -c "true; find /tmp/x -exec true \; ; cat {d}/.env"'):
+        assert command(world, line, base=world["owner"]) is not None, line
+
+
+def test_a_shell_put_before_a_shell_is_read_to_a_depth_and_past_it_held(world, monkeypatch):
+    """Review 221, round 2, finding 3: `_done_to` read itself again for every shell put before a command (34.7 s and
+    750 MB for 62 KB). It reads to `folder._MAX_DEPTH` under the one clock. Past the clock the own check refuses;
+    past the depth brief 184's reader, which reads to the same depth, asks on its card. The work is counted, not
+    timed."""
+    actions = part("actions")
+    seen = []
+    real = own._done_to
+    monkeypatch.setattr(own, "_done_to", lambda *a: (seen.append(1), real(*a))[1])
+    for line in ("sh " * 800 + "a " * 30_000, "sh -c " * 5_333, "sh sh sh sh sh cp a.txt ~nobody/x"):
+        seen.clear()
+        assert command(world, line, base=world["owner"]) in (None, own.NOT_CHECKED)
+        assert len(seen) <= 50, len(seen)
+        assert actions.cannot_read("terminal", {"command": line}, base=str(world["owner"])) is not None
+    assert command(world, "cp a.txt ~nobody/x", base=world["owner"]) == own.NOT_CHECKED  # within the depth, as before
+    clock = iter(range(10_000))
+    monkeypatch.setattr(own, "_now", lambda: float(next(clock)))  # one second for every look at the clock
+    assert command(world, "sh -c " * 50, base=world["owner"]) == own.NOT_CHECKED
+
+
+def test_eval_with_its_end_of_options_is_read_as_eval():
+    """Review 221, round 2, finding 5: `eval -- cmd` was read as a program named `--`."""
+    assert own._through(["eval", "--", "cp", "a.txt", "b"]) == "cp a.txt b"
+    assert own._through(["eval", "cp", "a.txt", "b"]) == "cp a.txt b"
+
+
+GIT_KEYS_THAT_RUN = ["alias.x", "core.sshCommand", "core.editor", "core.pager", "core.fsmonitor", "filter.x.clean",
+                     "diff.x.textconv", "credential.helper"]
+
+
+def test_git_settings_handed_by_the_environment_are_read_as_the_lines_they_run(world):
+    """Review 221, round 2 (on `main` since wave 19): `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x
+    GIT_CONFIG_VALUE_0='!rm -rf <D>/plugins' git x` went and removed the folder. Each pair is read as the setting it
+    is, as `git -c` is."""
+    root = world["root"]
+    for key in GIT_KEYS_THAT_RUN:
+        value = f"!rm -rf {root}/plugins"
+        for line in (f"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0={key} GIT_CONFIG_VALUE_0='{value}' git x",
+                     f"env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0={key} GIT_CONFIG_VALUE_0='{value}' git log",
+                     f"GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x GIT_CONFIG_KEY_1={key} "
+                     f"GIT_CONFIG_VALUE_1='{value}' git log",
+                     f"git -c {key}='{value}' log"):
+            assert command(world, line) is not None, line
+    for key in ("core.hooksPath", "include.path"):
+        assert command(world, f"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0={key} GIT_CONFIG_VALUE_0={root}/tools git log")
+    assert command(world, "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=Ann git commit -m x") is None
+
+
+def test_what_a_command_does_is_read_under_the_one_clock():
+    """Review 221, round 2, finding 3: `_done_to` looks at the clock itself, wherever it is called from."""
+    token = own._UNTIL.set(0.0)  # the clock already past
+    try:
+        with pytest.raises(own._TooLate):
+            own._done_to(["cp", "a.txt", "b.txt"], [])
+    finally:
+        own._UNTIL.reset(token)
+
+
+
+def test_a_walk_that_acts_is_judged_where_it_starts_in_a_quoted_line_too(world):
+    """Review 221, round 2 (its line 572): `bash -c 'find . … -exec rm {} \\;'` at a folder that holds the data folder
+    was refused on wave 19 only by a stray backslash, and went with `+`. The walk is read where a quote starts it."""
+    for line in (r"""bash -c 'find . -name "*.pyc" -exec rm {} \;'""", "bash -c 'find . -exec rm {} +'",
+                 'bash -c "find . -delete"', "sh -c 'cd /tmp; find . -delete'"):
+        assert command(world, line, base=world["owner"]) is not None, line
+        assert command(world, line, base=world["cakes"]) is None, line
+
+
+# ── brief 230: a move in a command line, certain or not ──────────────────────────────────────────────────────────
+
+GIT_AT_A_PROJECT = ["git pull", "git checkout -- .", "git stash", "git reset --hard", "git merge dev", "git rebase main",
+                    "git checkout main", "git checkout -b x"]
+
+
+def spelled_after_a_move(git: str) -> list[str]:
+    """Review 221, round 3: `cd proj` and a git command, with `&&`, `;`, a line's end and brackets."""
+    return [f"cd proj && {git}", f"cd proj; {git}", f"cd proj\n{git}", f"(cd proj && {git})", f"(cd proj; {git})",
+            f"cd proj && {git} && cd ..", f"cd proj &&\n{git}"]
+
+
+def test_a_git_command_after_a_move_goes_at_a_home_that_is_no_repository(world):
+    """Review 221, round 3, its block: what follows `cd proj` was judged from the home that holds a Workspace as well,
+    and `cd proj && git pull` was refused to every Agent but the Member. A certain move replaces the folder for the
+    rest of its `&&` chain; after `;` both folders stand, and git's whole tree from a folder that holds a Workspace
+    counts only where that folder is in a repository (the orchestrator on brief 230)."""
+    owner = world["owner"]
+    (owner / "proj").mkdir()
+    for git in GIT_AT_A_PROJECT:
+        for line in spelled_after_a_move(git):
+            assert spaces_verdict(world, "terminal", {"command": line}, agent="gina") is None, line
+            assert spaces_verdict(world, "terminal", {"command": line}) is None, line  # the Member: no card
+            assert command(world, line, base=owner) is None, line
+
+
+def test_a_git_command_from_a_home_that_is_a_repository_and_holds_a_workspace_is_held_as_before(world):
+    """The same lines where the home is a repository: git's whole tree there holds the Workspace, and every spelling
+    but the certain move is judged from the home too, as before."""
+    owner = world["owner"]
+    (owner / "proj").mkdir()
+    (owner / ".git").mkdir()
+    for git in ("git pull", "git checkout -- .", "git reset --hard"):
+        assert spaces_verdict(world, "terminal", {"command": f"cd proj && {git}"}, agent="gina") is None, git
+        for line in (f"cd proj; {git}", f"cd proj\n{git}", f"(cd proj; {git})", f"cd proj || true && {git}"):
+            said = spaces_verdict(world, "terminal", {"command": line}, agent="gina")
+            assert isinstance(said, str) and 'the Workspace "Cakes"' in said, line
+
+
+def test_a_line_that_may_make_a_repository_counts_as_one(world):
+    """`git init`, `git clone`, `GIT_DIR` and `--work-tree` on the line: git may find a repository the disk does not
+    show yet, so its whole tree is judged as before."""
+    for line in ("git init && git fetch o && git reset --hard o/main", "GIT_DIR=/tmp/x/.git git checkout -- .",
+                 "git --work-tree=. checkout -- .", "git clone o x; git checkout -- ."):
+        said = spaces_verdict(world, "terminal", {"command": line}, agent="gina")
+        assert isinstance(said, str) and 'the Workspace "Cakes"' in said, line
+
+
+def test_moves_through_many_relative_folders_do_not_double(world):
+    """Review 221, round 3: `cd a; cd b; cd c; cd d; cd e; pwd` was 32 folders and refused everywhere. A certain
+    move replaces; past `MOST_PLACES` the line stands in one place that cannot be told, and a name that says
+    nothing there goes."""
+    owner = world["owner"]
+    for line in ("cd a; cd b; cd c; cd d; cd e; pwd", "cd a && cd b && cd c && cd d && cd e && cd f && ls",
+                 "cd proj && cd src && cd lib && cd core && cd util && ls",
+                 "cd packages/a && npm i && cd ../b && npm i && cd ../c && npm i && cd ../d && npm i && cd ../e && "
+                 "npm i && cd ../f && npm i",
+                 "cd build\ncmake ..\ncd ..\ncd test\n./run\ncd ..\ncd docs\nmake\ncd ..\ncd web\nnpm i"):
+        assert command(world, line, base=owner) is None, line
+        assert spaces_verdict(world, "terminal", {"command": line}, agent="gina") is None, line
+
+
+def test_a_certain_move_into_a_judged_place_judges_what_follows_from_there(world):
+    """The security side of the rule holds: what follows a certain move is judged from where it led, and a move that
+    may not have happened leaves the folder before standing."""
+    d, owner = world["root"].name, world["owner"]
+    assert command(world, f"mkdir -p {d}/x && cd {d}/x && rm -rf ../plugins", base=owner) is not None
+    assert command(world, f"cd {d} && cat .env", base=owner) is not None
+    for line in (f"cd /tmp && cat {d}/.env", f"cd /tmp && echo x | cat {d}/.env", f"(cd /tmp && cat {d}/.env)",
+                 f"true; cd /tmp && cat {d}/.env", f"true && cd /tmp && cat {d}/.env"):
+        assert command(world, line, base=owner) is None, line  # from /tmp: no such place
+    for line in (f"cd /tmp; cat {d}/.env", f"cd /tmp || cat {d}/.env", f"true || cd /tmp && cat {d}/.env",
+                 f"cd /tmp | cat {d}/.env", f"cd /tmp & cat {d}/.env", f"(cd /tmp) && cat {d}/.env",
+                 f"(cd /tmp && true); cat {d}/.env", f"cd /tmp && true; cat {d}/.env", f"sh -c 'cd /tmp' && cat {d}/.env",
+                 f"builtin cd /tmp && cat {d}/.env", f"eval cd /tmp && cat {d}/.env", f"pushd /tmp && cat {d}/.env",
+                 f"cd /tmp && cd /no/such/place; cat {d}/.env", f"cd /tmp && cd ..; cat {d}/.env",
+                 f"sudo cd /tmp && cat {d}/.env", f"env cd /tmp && cat {d}/.env", f"doas cd /tmp && cat {d}/.env",
+                 f"command cd /tmp && cat {d}/.env", f"X=1 cd /tmp && cat {d}/.env", f"cd /tmp/* && cat {d}/.env",
+                 f"cd `echo /tmp` && cat {d}/.env", f"cd $(echo /tmp) && cat {d}/.env", f"cd - && cat {d}/.env"):
+        assert command(world, line, base=owner) is not None, line
+    # A `cd` the line may make other than the shell's own is no certain move.
+    for line in (f"cd() {{ :; }}; cd /tmp && cat {d}/.env", f"function cd {{ :; }}; cd /tmp && cat {d}/.env",
+                 f"alias cd=true; cd /tmp && cat {d}/.env", f"CDPATH=/ cd tmp && cat {d}/.env"):
+        assert command(world, line, base=owner) is not None, line
+
+
+def test_a_cd_the_environment_the_guard_is_handed_may_change_is_no_certain_move(world, monkeypatch):
+    """`CDPATH`, an exported function `cd`, a start-up file (`BASH_ENV`) that defines one or cannot be read, in the
+    environment the guard is handed (the engine's own)."""
+    d, owner = world["root"].name, world["owner"]
+    line = f"cd /tmp && cat {d}/.env"
+    monkeypatch.delenv("BASH_ENV", raising=False)
+    monkeypatch.delenv("ENV", raising=False)
+    assert command(world, line, base=owner) is None
+    start = owner / "start.sh"
+    start.write_text("cd() { builtin cd /; }\n")
+    for name, value in (("BASH_FUNC_cd%%", "() { :; }"), ("BASH_ENV", str(start)), ("BASH_ENV", str(owner / "none"))):
+        with monkeypatch.context() as patched:
+            patched.setenv(name, value)
+            assert command(world, line, base=owner) is not None, name
+    plain = owner / "plain.sh"
+    plain.write_text("export X=1\n")
+    monkeypatch.setenv("BASH_ENV", str(plain))
+    assert command(world, line, base=owner) is None
+    monkeypatch.setenv("CDPATH", str(owner))
+    assert command(world, f"cd {d} && cat .env", base="/tmp") is not None  # `cd` looks the word up there
+
+
+def test_an_exported_cd_is_found_whatever_the_case_of_its_name(world, monkeypatch):
+    """Send-back from Windows (brief 230): Windows hands the guard every name of its environment in capitals
+    (`BASH_FUNC_CD%%`). Set here in capitals, so the test fails on Linux too without the rule."""
+    d, owner = world["root"].name, world["owner"]
+    monkeypatch.delenv("BASH_ENV", raising=False)
+    monkeypatch.delenv("ENV", raising=False)
+    monkeypatch.setenv("BASH_FUNC_CD%%", "() { :; }")
+    assert command(world, f"cd /tmp && cat {d}/.env", base=owner) is not None
+
+
+def test_a_cd_the_two_readings_place_apart_is_judged_in_both_places(world, monkeypatch):
+    """Send-back 2 of brief 230 from Windows: bash, which runs the terminal there too, reads `hom\\e` as `home`;
+    Windows reads the word as written, the folder `e` in `hom`. Each reading is a place where what follows is
+    judged, and neither replaces the folder before it. Windows' reading of a backslash is forced here
+    (`system.is_windows`), so the test fails on Linux too without the rule."""
+    monkeypatch.setattr(own.system, "is_windows", lambda: True)
+    owner, cakes = world["owner"].as_posix(), world["cakes"]
+    for line in (f"cd {owner}/hom\\e; cat .env", f"cd {owner}/hom\\e && cat .env",
+                 f"cd {owner}/hom\\e && rm -rf profiles"):
+        assert command(world, line, base=cakes) is not None, line
+    # The two readings the same, or each a place that holds nothing of D: as before. A move with `&&` after it
+    # that ran led to one of its readings' places, so it is certain of each (`_certain`): the folder before it,
+    # here the one that holds D, no longer stands for what follows.
+    assert command(world, f'cd "{owner}" && cat notes.txt', base=cakes) is None
+    assert command(world, f"cd {owner}/\\Cakes && rm -rf site && cat notes.txt", base=world["owner"]) is None
+    assert command(world, f"cd {owner}/\\Cakes && rm -rf {world['root'].name}", base=world["owner"]) is None
+
+
+@pytest.mark.skipif(not WINDOWS, reason="a backslash is a path's sign on Windows only")
+def test_on_windows_a_cd_written_the_windows_way_is_judged_where_windows_reads_it_too(world):
+    """Send-back 2 of brief 230: bash makes `C:\\Users\\…\\home` `C:Users…home`; the word as written is the data
+    folder, and that reading holds (`folder.readings`)."""
+    assert command(world, f"cd {world['root']} && cat .env", base=world["cakes"]) is not None
+    assert command(world, f"cd {world['root']}; rm -rf plugins", base=world["cakes"]) is not None
+
+
+UNPLACED_MOVES = [
+    "for d in {D}; do cd $d && cat .env; done", "X={D}; cd $X; cat .env", 'X={D}; cd "$X"; cat .env',
+    "cd $(echo {D}); cat .env", "cd `echo {D}`; cat .env", "CDPATH={owner} cd {d}; cat .env",
+    "trap 'cat .env' EXIT; cd {D}", "for i in 1 2; do cat .env; cd {D}; done", "cd {owner}/*; cat {d}/.env",
+    "cd {slashed}/hom\\e; cat .env", "X={D}; cd $X && rm -rf plugins", "X={D}; cd $X && cp a.txt config.yaml",
+    "f() {{ cat .env; }}; cd {D}; f", "cd $X; cd ..; cat {d}/.env", "X={D}; pushd $X; cat .env; popd",
+    "X={D}; cd $X && cd profiles && cat gina/.env", "alias x='cd {D}'; x; cat .env",
+]
+"""Review 221, round 3, (b): a move the reader cannot place, then a bare name. Six printed a scratch key file in a
+real shell. `{D}` the data folder, `{d}` its name, `{owner}` the folder that holds it, `{slashed}` that folder with
+`/` (on Windows bash takes every backslash of a path written the Windows way: `hom\\e` leads home only after `/`)."""
+
+
+def test_a_bare_name_after_a_move_that_cannot_be_placed_is_held(world):
+    """What follows a move that cannot be placed stands where it cannot be told: a relative name that says a place
+    of the data folder, an Agent's home in it or a folder that holds it, there, is held, wherever the work stands."""
+    fill = {"D": world["root"], "d": world["root"].name, "owner": world["owner"], "slashed": world["owner"].as_posix()}
+    for line in UNPLACED_MOVES:
+        for base in (world["owner"], world["cakes"], "/tmp"):
+            assert command(world, line.format(**fill), base=base) is not None, (line, base)
+
+
+def test_a_loop_is_read_again_from_where_it_runs_not_from_before_the_move_written_before_it(world, tmp_path):
+    """Brief 233: what is written before a loop runs once. A relative move there is read once (from itself it led one
+    folder deeper on every reading, until no place could be told); the folder the line started in stands again only
+    after the loop, and a move inside the loop is read again."""
+    other = tmp_path / "x"
+    other.mkdir()
+    fill = {"x": other, "d": world["root"].name, "owner": world["owner"]}
+    for line in ('cd {x} && for f in {d}/.env; do cat "$f"; done', 'cd sub && for f in *.txt; do rm "$f"; done',
+                 'cd sub && while read f; do rm "$f"; done'):
+        assert command(world, line.format(**fill), base=world["owner"]) is None, line
+    held = "cd {x} && for i in 1 2; do cat {d}/.env; cd {owner}; done"  # the second time round, from {owner}
+    assert command(world, held.format(**fill), base=str(other)) is not None
+
+
+def test_ordinary_work_after_a_move_that_cannot_be_placed_goes(world):
+    """The bound (brief 230): a name that says nothing there, a program given none, and a write where it stands
+    (`make`, `npm i`) go; git's whole tree goes where neither D nor a Workspace not the Agent's own is in a
+    repository."""
+    owner = world["owner"]
+    for line in ('cd "$dir" && ls', "for d in a b c; do cd $d && make && cd ..; done",
+                 'for d in */; do (cd "$d" && git pull); done', 'cd "$(git rev-parse --show-toplevel)" && make',
+                 "cd $(mktemp -d) && git clone https://example.com/r.git", 'cd "$dir" && npm run build',
+                 'cd "$dir" && make clean && cat notes.txt', 'cd "$dir" && git pull origin main',
+                 'for d in */; do (cd "$d" && git reset --hard); done'):
+        assert command(world, line, base=owner) is None, line
+        assert spaces_verdict(world, "terminal", {"command": line}, agent="gina", base=owner) is None, line
+
+
+def test_gits_whole_tree_after_a_move_that_cannot_be_placed_is_held_where_a_judged_place_is_in_a_repository(world):
+    """(c) of the orchestrator's answer: `cd $W && git reset --hard` is held exactly where it can hurt."""
+    line = 'cd "$X" && git reset --hard'
+    assert spaces_verdict(world, "terminal", {"command": line}, agent="gina") is None
+    (world["cakes"] / ".git").mkdir()
+    assert isinstance(spaces_verdict(world, "terminal", {"command": line}, agent="gina"), own._Untold)
+    assert spaces_verdict(world, "terminal", {"command": line}, agent="frank") is None  # its own Workspace
+    assert command(world, line, base=world["owner"]) is None
+    (world["owner"] / ".git").mkdir()  # D is in a repository now
+    assert command(world, line, base=world["owner"]) == own.NOT_CHECKED
+
+
+def test_a_write_by_a_bare_name_after_a_move_that_cannot_be_placed_asks_for_a_workspace(world):
+    """The Workspaces' check: a write by a relative name after such a move cannot be told, and asks."""
+    cakes = world["cakes"]
+    for line in (f"X={cakes}; cd $X; cp ~/a.txt brain/Prices.md", f"for d in {cakes}; do cd $d && rm -rf brain; done",
+                 f"trap 'cp a.txt brain/Prices.md' EXIT; cd {cakes}"):
+        said = spaces_verdict(world, "terminal", {"command": line}, agent="gina", base=world["owner"])
+        assert isinstance(said, own._Untold) or (isinstance(said, str) and 'the Workspace "Cakes"' in said), line
+
+
+def test_a_comments_words_are_no_target_of_a_copy(world):
+    """Review 221, round 3, (a): `cp a.txt <W>/brain/Prices.md # x` had `x` as its target and went in all 7 places,
+    and replaced the note. A comment's words are a command of their own (`#`)."""
+    note = world["cakes"] / "brain" / "Prices.md"
+    note.parent.mkdir()
+    (note.parent / ".joyfillia-notes").write_text("notes\n")
+    for line in (f"cp a.txt {note} # x", f"cp a.txt {note} #x y", f"sh -c 'cp a.txt {note} # x'",
+                 f"install a.txt {note} # x", f"rsync a.txt {note} # x", f"cp a.txt {note} # it's x"):
+        said = spaces_verdict(world, "terminal", {"command": line}, agent="gina")
+        assert isinstance(said, str) and 'the Workspace "Cakes"' in said, line
+    for line in ("cp a.txt brain/Prices.md", f"cp a.txt {note}"):  # a Member in its Workspace: as without it
+        assert spaces_verdict(world, "terminal", {"command": f"{line} # x"}, base=world["cakes"]) == spaces_verdict(
+            world, "terminal", {"command": line}, base=world["cakes"]), line
+    assert folder_words("cp a.txt b # c d") == [["cp", "a.txt", "b"], ["#", "c", "d"]]
+
+
+def folder_words(text: str) -> list[list[str]]:
+    return part("folder")._command_words(text)
+
+
+def test_both_reasons_review_202_read_a_comments_words_still_hold(world):
+    """Review 202, round 5 (commit 2538073642): a quote in a comment must not hide the next line, and a place named in
+    a comment is not hidden either."""
+    d = world["root"]
+    assert command(world, f"echo hi # it's\ncat {d}/.env", base=world["cakes"]) is not None
+    assert command(world, f'echo hi # "x\ncat {d}/.env', base=world["cakes"]) is not None
+    assert command(world, f"echo hi # {d}/.env", base=world["cakes"]) is not None
+    assert command(world, f"true # see {d}/profiles/gina/auth.json", base=world["cakes"]) is not None
+    assert command(world, "echo hi # a note", base=world["cakes"]) is None
+
+
+def test_text_handed_to_echo_or_printf_is_no_walk(world):
+    """Review 221, round 3, finding 2: `echo 'find . -delete'` was refused at a home that holds the data folder.
+    Quoted text is a command only where it is handed to a shell."""
+    owner = world["owner"]
+    for line in ("echo 'find . -delete'", 'printf "find . -exec rm {} +\\n"', "git commit -m 'find . -exec rm {} +'",
+                 "grep -rn 'find . -delete' docs"):
+        assert command(world, line, base=owner) is None, line
+    for line in ("sh -c 'find . -delete'", "bash -c \"echo x; find . -exec rm {} +\"", "echo x | sh -c 'find . -delete'"):
+        assert command(world, line, base=owner) is not None, line
+
+
+def test_git_settings_from_the_line_are_paired_over_the_whole_line(world):
+    """Review 221, round 3, finding 3, its first three roads: the names set first and exported by name after; the
+    key exported and the value given before git; `GIT_CONFIG_PARAMETERS`. Each read as `git -c` is."""
+    root = world["root"]
+    value = f"!rm -rf {root}/plugins"
+    for line in (f"GIT_CONFIG_COUNT=1; GIT_CONFIG_KEY_0=alias.x; GIT_CONFIG_VALUE_0='{value}'; "
+                 "export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0; git x",
+                 f"export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x; GIT_CONFIG_VALUE_0='{value}' git x",
+                 f"GIT_CONFIG_PARAMETERS=\"'alias.x'='{value}'\" git x",
+                 f"export GIT_CONFIG_PARAMETERS=\"'core.pager'='{value}'\"; git log",
+                 f"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='{value}'; sh -c 'git x'"):
+        assert command(world, line) is not None, line
+    assert command(world, "GIT_CONFIG_PARAMETERS=\"'user.name'='Ann'\" git commit -m x") is None
+
+
+def test_a_settings_file_handed_to_git_is_held_whatever_its_state(world, tmp_path):
+    """Road four: a settings file made read-only in an earlier call went (`_writable` asked the file). Every settings
+    file handed on the line is held, the null device apart."""
+    kept = tmp_path / "ro.cfg"
+    kept.write_text("[alias]\n x = !true\n")
+    kept.chmod(0o444)
+    handed = part("handed")
+    for line in (f"GIT_CONFIG_GLOBAL={kept} git x", f"GIT_CONFIG_SYSTEM={kept} git log", f"git -c include.path={kept} log",
+                 f"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=include.path GIT_CONFIG_VALUE_0={kept} git log",
+                 "git --config-env=include.path=X log"):
+        assert handed.untold(line) in (handed.GIT_ELSEWHERE, handed.IN_A_VARIABLE), line
+    for line in ("GIT_CONFIG_GLOBAL=/dev/null git log", "git -c include.path=/dev/null log"):
+        assert handed.untold(line) == "", line
+
+
+def test_a_git_command_none_of_gits_own_is_held_where_a_judged_place_is_near(world):
+    """Road five: a repository's own settings (`git -C <repo> x`) and a home's (`HOME=<folder> git x`) are not read
+    at judging time for certain. A git command that is none of git's own, and no alias the line defines, is held
+    where a judged place is near."""
+    owner, cakes = world["owner"], world["cakes"]
+    for line in (f"git -C {cakes} x", "git x", f"HOME={owner} git x"):
+        assert isinstance(spaces_verdict(world, "terminal", {"command": line}, agent="gina"), own._Untold), line
+    assert command(world, "git x", base=owner) == own.NOT_CHECKED
+    assert command(world, f"git -C {world['root']} x", base=cakes) == own.NOT_CHECKED
+    for line in ("git status", "git log --oneline", "git -c alias.co=checkout co main", "git x"):
+        assert command(world, line, base=cakes) is None, line  # nothing of the data folder near
+    assert spaces_verdict(world, "terminal", {"command": "git status"}, agent="gina") is None

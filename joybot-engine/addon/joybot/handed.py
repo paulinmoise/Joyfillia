@@ -27,12 +27,13 @@ import functools
 import json
 import os
 import re
+import shlex
 import stat
 import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
 MAX_DEPTH = 3
@@ -457,6 +458,7 @@ class Read:
     absent: str = ""               # a file whose absence makes it run nothing (`package.json`): a line that makes it asks
     opened: tuple[str, ...] = ()   # the files it runs or reads its scripts from (whole paths), present or not
     only_runs: bool = False        # it does nothing but run the lines it hands on (`lines`), each judged in its turn
+    defined: tuple[str, ...] = ()  # of `lines`, those it only defines, to run later (`git config alias.co …`)
 
 
 SHELLS = frozenset({"cmd", "powershell", "pwsh", "bash", "sh", "zsh", "dash", "ksh", "fish", "ash", "mksh", "csh",
@@ -796,6 +798,72 @@ _GIT_RUNS = re.compile(
     re.IGNORECASE,
 )
 _GIT_ELSEWHERE = re.compile(r"^core\.hookspath$", re.IGNORECASE)
+_GIT_INCLUDES = re.compile(r"^include(?:if\..+)?\.path$", re.IGNORECASE)
+_GIT_FILES = frozenset({"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"})
+"""Settings handed to git as a file of its own (`include.path` as well): what an alias or a hook in it runs is not
+read here (review 221, round 2)."""
+_GIT_PAIR = re.compile(r"^GIT_CONFIG_(KEY|VALUE)_(\d+)$", re.IGNORECASE)
+_NULL_DEVICES = frozenset({"/dev/null", "nul", "nul:", "$null"})
+
+
+def _a_file(path: str) -> bool:
+    """Whether a settings file handed to git names one: anything but the null device. Whatever its state now (a file
+    made read-only in an earlier call can be made writable again, or already holds what it runs), git reads what is
+    in it then, and that is not read here (review 221, round 3)."""
+    return path.strip().lower() not in _NULL_DEVICES
+
+
+_GIT_LINE_NAMES = re.compile(r"^(?:\$env:)?(GIT_CONFIG_(?:KEY|VALUE)_\d+|GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT"
+                             r"|GIT_CONFIG_GLOBAL|GIT_CONFIG_SYSTEM)(?:=(.*))?$", re.IGNORECASE | re.DOTALL)
+
+
+def git_sets(commands: Iterable[list[str]]) -> tuple[str, ...]:
+    """Every setting of git's environment a line makes, anywhere on it, as `NAME=value` (brief 230): before a
+    command, by `export`, `env`, `declare`, `set`, PowerShell's `$env:NAME = value`, the names set first and
+    exported by name after. Read by every command of the line as if given with it (`read`)."""
+    found: list[str] = []
+    for words in commands:
+        for at, word in enumerate(words):
+            named = _GIT_LINE_NAMES.match(word)
+            if not named:
+                continue
+            if named.group(2) is not None:
+                found.append(f"{named.group(1)}={named.group(2)}")
+            elif words[at + 1:at + 2] == ["="] and at + 2 < len(words):
+                found.append(f"{named.group(1)}={words[at + 2]}")
+    return tuple(dict.fromkeys(found))
+
+
+def _git_settings(assigned: tuple[str, ...], here: str | None) -> tuple[list[str], str]:
+    """What settings handed to git by its environment run (review 221, rounds 2 and 3): each `GIT_CONFIG_KEY_n`
+    with its `GIT_CONFIG_VALUE_n` and each pair of `GIT_CONFIG_PARAMETERS`, read as `git -c` reads it; and why they
+    cannot be read, when a settings file or a hook folder is handed that way (`GIT_CONFIG_GLOBAL`, `include.path`,
+    `core.hooksPath`), whatever the file's state, the null device apart."""
+    keys: dict[str, str] = {}
+    values: dict[str, str] = {}
+    pairs: list[tuple[str, str]] = []
+    for one in assigned:
+        name, _, value = one.partition("=")
+        if name.upper() in _GIT_FILES and _a_file(value):
+            return [], GIT_ELSEWHERE
+        if name.upper() == "GIT_CONFIG_PARAMETERS":
+            try:
+                given = shlex.split(value)
+            except ValueError:
+                return [], GIT_ELSEWHERE
+            pairs += [(key, setting) for key, _, setting in (one.partition("=") for one in given)]
+        pair = _GIT_PAIR.match(name)
+        if pair:
+            (keys if pair.group(1).upper() == "KEY" else values)[pair.group(2)] = value
+    pairs += [(key, values.get(number, "")) for number, key in keys.items()]
+    lines: list[str] = []
+    for key, value in pairs:
+        if _GIT_ELSEWHERE.match(key) or (_GIT_INCLUDES.match(key) and _a_file(value)):
+            return [], GIT_ELSEWHERE
+        line = _git_value_line(key, value) if _GIT_RUNS.match(key) else None
+        if line is not None:
+            lines.append(line)
+    return lines, ""
 
 
 def _git_value_line(key: str, value: str) -> str | None:
@@ -808,8 +876,9 @@ def _git_value_line(key: str, value: str) -> str | None:
     return value.removeprefix("!")
 
 
-def _git(given: list[str]) -> Read:
+def _git(given: list[str], here: str | None = None) -> Read:
     lines: list[str] = []
+    defined: list[str] = []  # what `git config` writes into git's settings: run later, when it is called
     index = 0
     while index < len(given):
         word = given[index]
@@ -820,13 +889,14 @@ def _git(given: list[str]) -> Read:
             setting = word[2:]
         elif word == "--config-env" or word.startswith("--config-env="):
             named = word.split("=", 1)[1] if "=" in word else (given[index + 1] if index + 1 < len(given) else "")
-            if _GIT_RUNS.match(named.split("=", 1)[0]) or _GIT_ELSEWHERE.match(named.split("=", 1)[0]):
+            key = named.split("=", 1)[0]
+            if _GIT_RUNS.match(key) or _GIT_ELSEWHERE.match(key) or _GIT_INCLUDES.match(key):
                 return Read(words=[], untold=IN_A_VARIABLE)
         elif word.lower().startswith("ext::"):
             return Read(words=[], untold=GIT_EXT)
         if setting is not None:
             key, _, value = setting.partition("=")
-            if _GIT_ELSEWHERE.match(key):
+            if _GIT_ELSEWHERE.match(key) or (_GIT_INCLUDES.match(key) and _a_file(value)):
                 return Read(words=[], untold=GIT_ELSEWHERE)
             if _GIT_RUNS.match(key):
                 line = _git_value_line(key, value)
@@ -844,10 +914,12 @@ def _git(given: list[str]) -> Read:
                 line = _git_value_line(word, value) if value is not None else None
                 if line is not None:
                     lines.append(line)
+                    if word.lower().startswith("alias.") and not value.startswith("!"):
+                        defined.append(line)  # git's own command, run when the alias is: a `!` line is judged now
                 break
     if any(_a_variable(line) for line in lines):
         return Read(words=[], untold=IN_A_VARIABLE)
-    return Read(words=[], lines=tuple(lines))
+    return Read(words=[], lines=tuple(lines), defined=tuple(defined))
 
 
 def _assigned_lines(assigned: tuple[str, ...]) -> list[str]:
@@ -1521,10 +1593,10 @@ def _substitutions(word: str) -> list[str]:
     return [line for line in found if line.strip()]
 
 
-def read(words: list[str], here: str | None = None, *, files: bool = True) -> Read:
+def read(words: list[str], here: str | None = None, *, files: bool = True, line: tuple[str, ...] = ()) -> Read:
     """One command, read: the program it runs, past what only runs it, and the command lines it hands on (`lines`),
     or why they cannot be read (`untold`). `here`: the folder the command runs in, where a script or a
-    `package.json` is read from. `files=False` reads no file."""
+    `package.json` is read from. `files=False` reads no file. `line`: git's settings its line makes (`git_sets`)."""
     _spend(0)
     through = _through(words)
     rest = through.words
@@ -1537,6 +1609,11 @@ def read(words: list[str], here: str | None = None, *, files: bool = True) -> Re
         return Read(**common, untold=MADE if rest[0] == "$" or rest[0].startswith(("$(", "`")) else IN_A_VARIABLE)
     found = _handed(rest, here, files, through.assigned)
     extra = _assigned_lines(through.assigned)
+    exported = tuple(rest[1:]) if rest and program(rest[0]) in ("export", "declare", "typeset") else ()
+    settings, why = _git_settings(through.assigned + exported + line, here)
+    if why:
+        return Read(**common, untold=why)
+    extra += settings
     if rest and (set_line := _set_line(rest)) is not None:
         extra.append(set_line)
     extra += _npm_pkg_set(rest) if rest else []
@@ -1553,7 +1630,8 @@ def read(words: list[str], here: str | None = None, *, files: bool = True) -> Re
     if found is None:
         return Read(**common, lines=tuple(extra + made))
     return Read(**common, lines=tuple(extra + made) + found.lines, untold=found.untold, from_file=found.from_file,
-                reader=found.reader, absent=found.absent, opened=found.opened, only_runs=found.only_runs)
+                reader=found.reader, absent=found.absent, opened=found.opened, only_runs=found.only_runs,
+                defined=found.defined)
 
 
 def _program_held(words: list[str]) -> bool:
@@ -1634,7 +1712,7 @@ def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[
     if name == "env":
         return _env_line(given)
     if name == "git":
-        return _git(given)
+        return _git(given, here)
     if _PYTHONS.match(name):
         return _python(given, here, files)
     if name in _NODES:
@@ -2017,11 +2095,12 @@ def _untold(text: str, here: str | None, files: bool, depth: int) -> _Seen:
     reads, written, opened = 0, [], []
     why, part = (HIDDEN, "") if "comment-quote" in notes else (ESCAPED, "") if "escaped" in notes else ("", "")
     moved = False
+    sets = git_sets(words for _before, words in found_pieces)
     for _before, words in ([] if why else found_pieces):
         _spend(1)
         reads += 1
         at = None if moved else here
-        found = read(words, at, files=files)
+        found = read(words, at, files=files, line=sets)
         shown = joined(words)
         budget.commands += 1
         number = budget.commands

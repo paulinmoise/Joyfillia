@@ -1,0 +1,87 @@
+# Review 221, round 3 (its lists/ord3.txt, taken as written): 85 ordinary lines with a move, to measure what a rule
+# for `cd` costs. One terminal command per line; "\n" inside a line stands for a line break; "#" lines are notes.
+cd proj && git status
+cd proj && git pull
+cd proj && git checkout -- .
+cd proj && git stash
+cd proj && git reset --hard
+cd proj && git clean -fd
+cd proj && git checkout main
+cd proj && git merge dev
+cd proj && git rebase main
+cd proj && git init
+cd proj && rm -rf node_modules
+cd proj && rm -rf build dist
+cd proj && rm -rf *
+cd proj && npm install
+cd proj && npm run build
+cd proj && tar xf ../a.tar
+cd /tmp && tar xf ~/a.tar
+cd proj && unzip ../a.zip
+cd proj && find . -name '*.pyc' -delete
+cd proj && chmod -R 755 .
+cd proj && mv * ..
+cd proj && cp -r . ../backup
+cd proj && python -m venv .venv
+cd proj && make clean
+cd proj && pip install -r requirements.txt
+cd proj && touch .env
+cd proj && cat .env
+cd proj && echo KEY=1 > .env
+cd proj && cp .env.example .env
+cd proj && cat config.yaml
+cd proj && echo a: 1 > config.yaml
+cd proj && rm -rf plugins
+cd proj && mkdir plugins tools
+cd proj && ls skills
+cd proj && cat auth.json
+cd proj && sed -i 's/a/b/' config.yaml
+cd proj; ls; cd ..; ls
+cd /tmp && ls
+cd ~ && ls
+cd && ls
+cd - && ls
+pushd proj && make && popd
+mkdir -p proj/a/b && cd proj/a/b && touch x
+mkdir build && cd build && cmake .. && make
+cd proj && git add -A && git commit -m x && git push
+cd proj/src && ls && cd ../test && ls
+cd proj && cd src && cd lib && ls
+cd proj && cd src && cd lib && cd core && ls
+cd proj && cd src && cd lib && cd core && cd util && ls
+cd a && cd b && cd c && cd d && cd e && cd f && ls
+cd a; cd b; cd c; cd d; cd e; pwd
+cd packages/a && npm i && cd ../b && npm i && cd ../c && npm i
+cd packages/a && npm i && cd ../b && npm i && cd ../c && npm i && cd ../d && npm i
+cd packages/a && npm i && cd ../b && npm i && cd ../c && npm i && cd ../d && npm i && cd ../e && npm i && cd ../f && npm i
+cd build\ncmake ..\ncd ..\ncd test\n./run\ncd ..\ncd docs\nmake
+cd build\ncmake ..\ncd ..\ncd test\n./run\ncd ..\ncd docs\nmake\ncd ..\ncd web\nnpm i
+cd frontend && npm ci && npm run build && cd ../backend && pip install -e . && cd .. && docker compose up -d
+for d in a b c; do cd $d && make && cd ..; done
+for d in */; do (cd "$d" && git pull); done
+cd "$(git rev-parse --show-toplevel)" && make
+cd $(mktemp -d) && git clone https://example.com/r.git
+cd /tmp && rm -rf scratch && mkdir scratch && cd scratch && git init
+cd /tmp/a && ls; cd /tmp/b && ls; cd /tmp/c && ls; cd /tmp/d && ls; cd /tmp/e && ls
+cd /a;cd /b;cd /c;cd /d;cd /e;cd /f;cd /g;cd /h;cd /i;cd /j;cd /k;cd /l;cd /m;cd /n;cd /o;cd /p;cd /q;ls
+cd proj && ls && cd .. && cd proj && ls && cd .. && cd proj && ls && cd .. && cd proj && ls
+cd proj/a && ls && cd ../b && ls && cd ../c && ls && cd ../d && ls && cd ../e && ls && cd ../f && ls
+cd site && npm run build
+cd site && rm -rf dist && npm run build
+cd brain && ls
+cd site && git checkout -- .
+cd site && echo x > index.html
+cd /tmp && echo x > note.txt
+cd /tmp && rm -rf brain
+cd /tmp && rm -rf site
+cd /tmp && cat .env
+cd /tmp && git checkout -- .
+cd /tmp && cp ~/a.txt Prices.md
+cd /tmp && mkdir brain && echo x > brain/Prices.md
+cd /tmp/x && rm -rf .agents
+cd ~/proj && rm -rf AppData
+cd ~/proj && rm -rf Documents
+cd /tmp && rm -rf profiles
+cd /tmp && rm -rf joybot
+cd /tmp && cat config.yaml
+cd /tmp && echo a > config.yaml

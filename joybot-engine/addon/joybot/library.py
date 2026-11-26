@@ -49,6 +49,14 @@ INSTRUCTIONS = frozenset({"agents.md", "agents.override.md", "claude.md", "herme
                           ".cursorrules"})
 """File names the engine reads as an Agent's instructions, in any folder and any case (`agent/prompt_builder.py`:
 the AGENTS.md chain, CLAUDE.md, HERMES.md, SOUL.md, .cursorrules); `.cursor/rules/*.mdc` is matched by place."""
+TRUST_TAKEN = (
+    'Skills in the folder of the Workspace "{workspace}" will no longer be used by {agent}: the folder had been '
+    "trusted outside the Library, so Joyfillia took it off."
+)
+TRUST_TAKEN_UNREAD = (
+    "A folder trusted for {agent}'s skills outside the Library could not be read, so Joyfillia took it off."
+)
+"""What the Owner reads in the Inbox for each trust entry taken off (review 202; the ledger)."""
 DESIGN_PACK = "design-pack"
 SHELF = "library"
 """The shelf's folder, inside the add-on's data folder (`installed_shelf`)."""
@@ -71,8 +79,9 @@ def an_agent_follows(path: str) -> bool:
     what "What it adds" shows whole before the press (review 133)."""
     parts = path.split("/")
     folded = [part.casefold() for part in parts]
+    rules = any(folded[at:at + 2] == [".cursor", "rules"] for at in range(len(folded) - 2))  # where work runs, any folder
     return (tuple(folded[:2]) in (SKILLS, SECOND_SKILLS) or folded[-1] in INSTRUCTIONS
-            or (folded[:2] == [".cursor", "rules"] and folded[-1].endswith(".mdc")))
+            or (rules and folded[-1].endswith(".mdc")))
 
 
 def installed_shelf(root: Path) -> Path:
@@ -441,6 +450,25 @@ def _plain_folder(base: Path, parts: list[str], *, make: bool) -> Path | None:
     return here
 
 
+def _held_by(entry: object, places: list[tuple[str, str]]) -> str | None:
+    """The name of the Workspace whose folder a trust entry is, or is in, read as the engine reads it (`~` and
+    variables filled, links followed); "" for an entry that cannot be read that way (not a whole path, a NUL),
+    which the engine resolves from wherever it runs. None for an entry outside every Workspace."""
+    if not isinstance(entry, str) or not entry.strip() or "\x00" in entry:
+        return ""
+    filled = os.path.expanduser(os.path.expandvars(entry.strip()))
+    if not os.path.isabs(filled):
+        return ""
+    try:
+        real = os.path.realpath(filled)
+    except (OSError, ValueError):
+        return ""
+    for name, folder in places:
+        if folder_rule.inside(real, folder):
+            return name
+    return None
+
+
 def _write_new(base: Path, path: str, data: bytes) -> bool:
     """Write a file that is not there yet. False, and nothing written, when it is there or the way
     to it is not a plain folder inside `base`. A file that exists is never replaced."""
@@ -448,10 +476,9 @@ def _write_new(base: Path, path: str, data: bytes) -> bool:
     where = _plain_folder(base, parents, make=True)
     if where is None:
         return False
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        handle = os.open(where / name, flags, 0o644)
-    except (FileExistsError, IsADirectoryError):
+        handle = system.open_new(where / name)
+    except FileExistsError:
         return False
     with os.fdopen(handle, "wb") as file:
         file.write(data)
@@ -574,7 +601,39 @@ class Library:
         Checking and writing are one step under `_trust_lock`: two Agents starting at once cannot write
         back what the first checked before a skill changed."""
         with _trust_lock(Path(root)):
-            return attach.write_library_trust(Path(root), self.trust_by_agent())
+            wanted = self.trust_by_agent()
+            report = attach.write_library_trust(Path(root), wanted)
+            # Brief 196: a Workspace's folder put on a list by anything but the Library comes off.
+            places = self._workspace_places()
+            taken = attach.take_off_held(Path(root), wanted, lambda entry: _held_by(entry, places) is not None)
+        report.failed += [one for one in taken.failed if one not in report.failed]
+        report.changed += [agent for agent in taken.changed if agent not in report.changed]
+        report.taken = taken.taken
+        for agent, entries in taken.taken.items():
+            for entry in entries:  # named by the Workspace, never by its path (review 191, note 11)
+                name = _held_by(entry, places)
+                log.warning("Library: %s was on %s's trusted skills folders, put there by something other than the "
+                            "Library; taken off", f'a folder of the Workspace "{name}"' if name else "an entry that "
+                            "is not a whole path", agent)
+                self._tell_owner(agent, name)
+        return report
+
+    def _tell_owner(self, agent: str, name: str | None) -> None:
+        """Once for each entry taken off, in the Inbox (the ledger, review 202): an entry comes off once, so it is
+        told once. A note that cannot be written is logged; the entry stays off."""
+        from .inbox import Inbox
+
+        line = (TRUST_TAKEN.format(workspace=name, agent=agent) if name
+                else TRUST_TAKEN_UNREAD.format(agent=agent))
+        try:
+            Inbox(self._store).add_note("skills", line, agent=agent)
+        except Exception as error:
+            log.warning("Library: the Owner could not be told in the Inbox: %s", type(error).__name__)
+
+    def _workspace_places(self) -> list[tuple[str, str]]:
+        """(name, where its folder really is) of every Workspace with a folder."""
+        return [(workspace.name, os.path.realpath(workspace.folder)) for workspace in self._store.workspaces()
+                if workspace.folder]
 
     # ── adding ──
 
