@@ -2,8 +2,8 @@
 part 4). The helpers are the frozen copy in `path_oracle.py`; the spellings come from `path_spellings.py`.
 
 1. Nothing refused before is allowed now. For each deny-list helper H: H says "ours" => `where(...).reaches()`. For
-   each allow-list helper H: `where(...).allows()`, with what H's caller keeps for itself, => H allowed it. Hard: no
-   exceptions list.
+   each allow-list helper H: `where(...).allows()`, with what H's caller keeps for itself, => H allowed it. A caller
+   that trims the value asks `where()` of it as given and trimmed (`World.given`). Hard: no exceptions list.
 2. Ordinary work is not refused: the plain spellings of a place in the folder, and the places the ordinary lines of the
    guard's own tests name in a Workspace, are each allowed. Hard.
 3. What is newly refused (an allow-list helper allowed it, `where` does not), outside the ordinary set, is counted and
@@ -51,20 +51,32 @@ class World:
                         case.path, place, self._base(helper, case))
                 except Exception as error:  # an old helper that raises is recorded, not hidden
                     self.old[(case.path + "\x00" + str(case.base), helper.name)] = error
-                self.where(helper, case)
+                self.answers(helper, case)
         self.took = time.perf_counter() - started
 
     def _base(self, helper, case) -> str | None:
         return {"case": case.base, "folder": self.tree.folder(helper.folder), "workspace": self.tree.work}[helper.base]
 
-    def given(self, helper, case) -> str:
-        return case.path.strip() if helper.trims else case.path
+    def given(self, helper, case) -> tuple[str, ...]:
+        """What the caller hands `where()`: the value, and for a caller that trims it, the value trimmed too. The old
+        side reads both (`vault.holds` trims, and its caller also judges the value made whole untrimmed), so the new
+        side is asked both: a deny-list refuses when either reaches, an allow-list allows when both are inside."""
+        return tuple(dict.fromkeys((case.path, case.path.strip()))) if helper.trims else (case.path,)
 
-    def where(self, helper, case) -> paths.Where:
-        key = (self.given(helper, case), self.tree.folder(helper.folder), self._base(helper, case))
-        if key not in self.new:
-            self.new[key] = paths.where(*key[:2], base=key[2])
-        return self.new[key]
+    def answers(self, helper, case) -> list[tuple[str, paths.Where]]:
+        found = []
+        for given in self.given(helper, case):
+            key = (given, self.tree.folder(helper.folder), self._base(helper, case))
+            if key not in self.new:
+                self.new[key] = paths.where(*key[:2], base=key[2])
+            found.append((given, self.new[key]))
+        return found
+
+    def reaches(self, helper, case) -> bool:
+        return any(found.reaches() for _given, found in self.answers(helper, case))
+
+    def allows(self, helper, case) -> bool:
+        return all(found.allows() and _keeps(helper, given, found) for given, found in self.answers(helper, case))
 
     def said(self, helper, case):
         return self.old[(case.path + "\x00" + str(case.base), helper.name)]
@@ -77,9 +89,9 @@ def world(tmp_path_factory):
     spellings.unmake_tree(made.tree)
 
 
-def _keeps(helper, case, found: paths.Where) -> bool:
+def _keeps(helper, given: str, found: paths.Where) -> bool:
     """What the caller keeps for itself, on top of the new answer (plan, part 3, last paragraph)."""
-    given = case.path.strip() if helper.trims else case.path
+    given = given.strip() if helper.trims else given
     for rule in helper.keeps:
         if rule == oracle.SELF and any(reading.below == () for reading in found.readings):
             return False
@@ -95,8 +107,9 @@ def _keeps(helper, case, found: paths.Where) -> bool:
     return True
 
 
-def _show(case, helper, said, found) -> str:
-    return (f"  {helper.name} ({helper.direction}) said {said!r}; where said {found.verdict.value} {found.why!r}: "
+def _show(case, helper, said, answers) -> str:
+    told = "; ".join(f"{found.verdict.value} {found.why!r}" for _given, found in answers)
+    return (f"  {helper.name} ({helper.direction}) said {said!r}; where said {told}: "
             f"{case.kind} / {case.target}: {case.path!r} base={case.base!r}")
 
 
@@ -111,20 +124,21 @@ def test_the_cases_are_counted_and_the_old_helpers_answer_each(world, capsys):
 
 
 def test_hard_check_1_nothing_refused_before_is_allowed_now(world, capsys):
-    loosened = []
+    loosened, kinds = [], Counter()
     for case in world.cases:
         for helper in world.helpers:
             said = world.said(helper, case)
             if said is None or isinstance(said, Exception):
                 continue
-            found = world.where(helper, case)
-            if helper.direction == oracle.DENY and said and not found.reaches():
-                loosened.append(_show(case, helper, said, found))
-            if helper.direction == oracle.ALLOW and not said and found.allows() and _keeps(helper, case, found):
-                loosened.append(_show(case, helper, said, found))
+            if helper.direction == oracle.DENY and said and not world.reaches(helper, case):
+                loosened.append(_show(case, helper, said, world.answers(helper, case)))
+                kinds[case.kind] += 1
+            if helper.direction == oracle.ALLOW and not said and world.allows(helper, case):
+                loosened.append(_show(case, helper, said, world.answers(helper, case)))
+                kinds[case.kind] += 1
     if loosened:
-        say(capsys, f"hard check 1: {len(loosened)} answers now let in what a helper kept out; the first 40:",
-            *loosened[:40])
+        say(capsys, f"hard check 1: {len(loosened)} answers now let in what a helper kept out; by kind of spelling: "
+                    f"{dict(kinds.most_common())}; the first 40:", *loosened[:40])
     assert loosened == []
 
 
@@ -156,11 +170,9 @@ def test_what_is_newly_refused_is_counted_by_kind_of_spelling(world, capsys):
             continue
         kind = case.kind.split(" + ")[0] if " + " not in case.kind else "two kinds combined"
         cases[kind] += 1
-        found = world.where(allow[0], case)
-        unknown[kind] += found.verdict is paths.Verdict.UNKNOWN
+        unknown[kind] += world.answers(allow[0], case)[0][1].verdict is paths.Verdict.UNKNOWN
         if any(world.said(helper, case) is True for helper in allow) and not any(
-                world.where(helper, case).allows() and _keeps(helper, case, world.where(helper, case))
-                for helper in allow if world.said(helper, case) is True):
+                world.allows(helper, case) for helper in allow if world.said(helper, case) is True):
             newly[kind] += 1
     width = max(len(kind) for kind in cases)
     rows = [f"  {kind:<{width}}  {cases[kind]:>6}  {newly[kind]:>6}  {unknown[kind]:>6}"

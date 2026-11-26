@@ -252,8 +252,8 @@ def _devices(text: str) -> None:
 
 def _whole(text: str, base: str | None, windows: bool) -> str:
     """The whole path a text names: a relative one read from `base` as the system joins it. On Windows `\\x` from
-    `base`'s drive, and `C:x` only from a base on drive C (the folder Windows keeps for each drive belongs to the
-    process that opens it)."""
+    `base`'s drive; `C:x` is never told: Windows reads it from the folder the opening process keeps for drive C, not
+    from `base` (D14, run on Windows: `C:file.txt` was read as `C:\\file.txt` with a base on drive C)."""
     if not windows:
         if posixpath.isabs(text):
             return text
@@ -262,11 +262,10 @@ def _whole(text: str, base: str | None, windows: bool) -> str:
         return posixpath.join(base, text)
     if text[:2] in ("\\\\", "//", "\\/", "/\\") or _ROOTED_DRIVE.match(text):
         return text
+    if ntpath.splitdrive(text)[0]:
+        raise _Untold(DRIVE_RELATIVE)
     if base is None:
         raise _Untold(NO_FOLDER)
-    drive = ntpath.splitdrive(text)[0]
-    if drive and drive.casefold() != ntpath.splitdrive(base)[0].casefold():
-        raise _Untold(DRIVE_RELATIVE)
     return ntpath.join(base, text)
 
 
@@ -292,10 +291,11 @@ def _as_written(whole: str, windows: bool, letters: bool) -> str:
 
 
 def _letters(whole: str, *, climbs: bool = True) -> str:
-    """The path as Windows reads its letters: one separator, `.` dropped, each `..` taking the part before it, each
-    part's trailing dots and spaces dropped and its stream (`:s`, `::$DATA`) taken off. A part of dots and blanks
-    alone (`...`, `.. `) can be read more than one way: it cannot be told. With `climbs` False each `..` is kept,
-    for the links to be followed first."""
+    """The path as Windows reads its letters: one separator, `.` dropped, each `..` taking the part before it. A part
+    with a stream (`:s`, `::$DATA`, `::$INDEX_ALLOCATION`), or that ends in a dot or a space, cannot be told: Windows
+    drops the ending on one part and keeps it on another (`vault.\\k` is the Vault, `vault \\k` is not), and what a
+    stream opens is not a name in the folder. So is a part of dots and blanks alone (`...`, `.. `). With `climbs`
+    False each `..` is kept, for the links to be followed first."""
     root, parts = _split(whole, True)
     kept: list[str] = []
     for part in parts:
@@ -305,12 +305,11 @@ def _letters(whole: str, *, climbs: bool = True) -> str:
             elif kept:
                 kept.pop()
             continue
-        plain = part.split(":", 1)[0].rstrip(". ")
-        if not plain:
-            if part == ".":
-                continue
+        if part == ".":
+            continue
+        if ":" in part or part[-1] in ". ":
             raise _Untold(CANNOT_READ)
-        kept.append(plain)
+        kept.append(part)
     return _join(root, kept, True)
 
 

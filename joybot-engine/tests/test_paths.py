@@ -114,7 +114,9 @@ def test_a_relative_path_is_read_from_the_base_and_with_no_base_it_cannot_be_tol
     assert alone.verdict is UNKNOWN and alone.why == paths.NO_FOLDER
 
 
-@pytest.mark.parametrize("given", ["", "a\x00b", "x" * 32_768, None, 7, b"bytes"])
+# Short ids: pytest puts the test's id in an environment variable, which Windows caps at 32,767 signs.
+@pytest.mark.parametrize("given", ["", "a\x00b", "x" * 32_768, None, 7, b"bytes"],
+                         ids=["empty", "a NUL", "too long", "None", "a number", "bytes"])
 def test_what_cannot_be_read_is_unknown(tree, given):
     _, work = tree
 
@@ -294,9 +296,24 @@ def test_on_windows_trailing_dots_spaces_and_streams_are_read_both_ways(windows,
     assert not found.allows() and found.reaches()
 
 
-def test_on_windows_a_stream_of_a_file_in_the_folder_is_inside(windows):
-    assert paths.where(W + "\\file.txt::$DATA", W).verdict is INSIDE
-    assert paths.where(W + "\\file.txt:notes", W).verdict is INSIDE
+@pytest.mark.parametrize("spelled", [
+    W + "\\file.txt::$DATA", W + "\\file.txt:notes", W + "\\file.txt::$INDEX_ALLOCATION", W + "\\sub\\x.txt.",
+    W + "\\Stra\u00dfe \\x.txt ", W + "\\sub/..\\file.txt:s",
+])
+def test_on_windows_a_stream_or_a_part_ending_in_a_dot_or_a_space_cannot_be_told(windows, spelled):
+    # Run on Windows (send-back 1): the old helpers refuse `file.txt::$INDEX_ALLOCATION`; `vault.\\k` is the Vault
+    # and `vault \\k` is not. One rule for every part: it cannot be told.
+    found = paths.where(spelled, W)
+
+    assert found.verdict is UNKNOWN and found.why == paths.CANNOT_READ
+
+
+def test_on_windows_a_blank_first_part_from_a_base_cannot_be_told(windows):
+    # Run on Windows (send-back 1): `vault.holds` took ` \\joybot\\vault` from the data folder as the Vault.
+    data = "C:\\Users\\Alice Smith\\Joyfillia data"
+    found = paths.where(" \\joybot\\vault\\k.txt", data + "\\joybot\\vault", base=data)
+
+    assert found.verdict is UNKNOWN and found.why == paths.CANNOT_READ
 
 
 @pytest.mark.parametrize("part_", ["...", ".. ", ". "])
@@ -349,10 +366,11 @@ def test_on_windows_a_folder_on_a_share_holds_what_is_on_that_share_by_its_lette
     assert not [asked for asked in windows if asked[:2] in ("\\\\", "//")]
 
 
-def test_on_windows_a_drive_relative_name_is_read_only_from_a_base_on_that_drive(windows):
-    assert paths.where("C:file.txt", W, base=W).verdict is INSIDE
-    found = paths.where("C:file.txt", W, base="D:\\elsewhere")
-    assert found.verdict is UNKNOWN and found.why == paths.DRIVE_RELATIVE
+def test_on_windows_a_drive_relative_name_is_never_told(windows):
+    # Run on Windows (D14): `C:file.txt` was read from the folder the process keeps for drive C, not from the base.
+    for base in (W, "D:\\elsewhere", None):
+        found = paths.where("C:file.txt", W, base=base)
+        assert found.verdict is UNKNOWN and found.why == paths.DRIVE_RELATIVE
     assert paths.where("\\Users\\Alice Smith\\Kigali Cakes\\x", W, base="C:\\Windows").verdict is INSIDE
     assert paths.where("\\Users\\Alice Smith\\Kigali Cakes\\x", W, base="D:\\x").verdict is OUTSIDE
 
@@ -444,7 +462,7 @@ def test_windows_tells_d6_d7_d8_and_step_5_shares_of_this_computer(capsys, on_di
     monkeypatch.undo()
     say(capsys, "D6, D7, D8, step 5: a share of this computer (the module never opens one; the test asks Windows):",
         *[f"    {spelled!r}: Windows says {_exists(spelled)}" for spelled in spellings], *_verdicts(found))
-    assert all(one.verdict is UNKNOWN and one.why == paths.ANOTHER_COMPUTER for one in found.values())
+    assert all(one.verdict is UNKNOWN and one.why in (paths.ANOTHER_COMPUTER, paths.DEVICE) for one in found.values())
     assert not [place for place in asked if place[:2] in ("\\\\", "//")]
 
 
