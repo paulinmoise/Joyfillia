@@ -64,7 +64,25 @@ Who gains if this is wrong: an Agent's command at Low, which must not reach Joyf
 
 ## Report
 
-(The worker writes this.)
+27 November 2026, by the worker (Opus 5.5, high). **Stopped before building**, under "Where it and the code disagree, stop and report". No code, no test, no process started; this file is the only change.
+
+**The disagreement (read, not run).** Part 4 of 238 has the app make the key "at each engine start" in `backend-env.ts`. The app never starts the engine. It runs a short client, `gateway ensure`, that **attaches to an engine already running** or starts one (`electron/local-gateway.ts:16-24`, "the gateway this starts outlives a dev session"; `main.ts` ~11344, "the per-host gateway Desktop attaches to (it never owns that process)"; `hermes_cli/gateway_runtime.py:414`, attach first, an existing service next). So a key made by the app matches only when that one client started the engine. It does not match:
+
+1. **The app closed and opened again while its engine runs** (`JOYFILLIA.md`: closing the window leaves the engine running). The new app has a new key; the engine has the old one. On the Owner's computer the app would be dead again after the first close.
+2. An engine started from a shell (`gateway restart --detach` after `install.py`, rule 4) or as a service: no key at all, so as today.
+3. A second profile's `gateway ensure` in the same session, if the key is made per call: it attaches to the same engine with a different key.
+
+A key made once per app process fixes 3 only. Building it would ship a fix that fails in the most common use, so I did not.
+
+**Options for the orchestrator (read, not run; none probed):**
+
+- **B1. The engine makes the key, not the app.** The add-on makes it at its own load and keeps it in the data folder behind the Medium "no read up" label, the wall that already keeps the Vault and the engine's ticket pointer (`gateway.sock.path`, `local-gateway.ts:605`) from Low. Main reads it for the engine it is talking to, adds the header as part 4 says. The key lives exactly as long as the engine that checks it: attach, restart, shell and service all work. Costs: it breaks this brief's "never written to a file"; it holds only while the wall holds (the launcher already refuses commands when it does not: `low.DATA_FOLDER_OPEN`). **My recommendation.**
+- **B2. Part 4 as written, plus a repair:** one key per app process; when the attached engine answers "only from the app" although the key was sent, restart it once with `restartLocalGatewayOwner` (exists). Costs: a restart at every app start above Medium when the engine outlived the app (a restart drains, but an Approval waiting is at risk: known issues); a service engine never gets the key.
+- **B3. The door accepts the engine's own one-use grant** (`nativeGatewayHttpHeaders`, minted in main over a SID-checked pipe). Needs the engine's ticket check from inside the add-on; 238 ruled tickets out because the renderer holds the interactive ones. Least known.
+
+**Does it solve today's problem?** Not yet: nothing is built. **Does it make the next change easier or harder?** Stopping keeps it easier: the key's owner should be the one process that checks it, and that is a ruling, not a build detail.
+
+Skills `tdd` and `agent-skills:security-and-hardening` not loaded: no building started. Checks not run: nothing changed to check. Nothing outside this file touched; `C:\j238` (238's folder) was listed, not used.
 
 ## Verification
 
