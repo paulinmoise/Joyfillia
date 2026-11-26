@@ -78,4 +78,12 @@ Not closed: the depth-limited reading in `_done_to` is a second reader beside 18
 
 ## Verification
 
-(The orchestrator writes this.)
+27 November 2026, by the orchestrator, on this computer (Windows 11): briefs 219, 230 and 233 together, joined on `main` as `verify/wave-23` (`68ffba2eb82`, `VERSION` 149) and merged as the twenty-third wave (`815e1ca1602`).
+
+- **Windows before anything else.** The first join (26 November, 20:04) failed on Windows: a write to a share of this computer, through a long-path prefix and to a network place inside double quotes went, where `main` holds them (seven tests, six of them `main`'s own). Two send-backs to 230's builder and brief 233 (a fresh worker) closed it; one test helper line is mine (`f7adbc2b5e7`: a path a POSIX shell takes unquoted is written with `/`). Two things I first read as faults of the guard were faults of the tests (`HOME` where Windows reads `USERPROFILE`); the builders showed it.
+- **The guard's files alone on Windows, last join:** `test_guard_moves` 9, `test_own_places` 313 (1 skipped), `test_folder` 454, `test_folder_history` 354, `test_guard_from_outside` 117 (1 skipped), `test_guard` 77, `test_guard_fails_closed` 112, `test_guard_notes` 85, `test_guard_ordinary_work` 5, `test_system` 76 (13 skipped), `test_guard_actions` 153 (22 skipped): no failure. Ruff passes.
+- **Full check (22:43 to 01:16):** types clean; lint 0 errors; screens' tests 2,269 passed; platform tests 25 files / 41 tests failed, exactly `main`'s; add-on suite 11,891 passed, 88 skipped, 4 failed inside the whole run (`test_cloud_pack` two thousand files, `test_guard_actions` 129 [substitution], `test_plan_board_task` small server, `test_sent_files` the hook's limit): each passed alone, twice, straight after. All four are bound to a clock.
+- **Diff read (`origin/main...HEAD`):** 41 files, the add-on and its tests plus three files of our own screens (the Inbox); the engine's folders untouched; no dependency; nothing deleted; no test removed; three new skips, each for what a system cannot do (a folder name Windows cannot make; a link without Developer Mode; a backslash test on Windows only); no key.
+- **Security review:** 221, five rounds, the last on the Windows delta: pass (a different model from the builders). Linux only; the Windows side is the runs above.
+- **Not seen on the real app.** Real-app round 5.
+- **Left open, in known issues:** a key file read through a name the guard cannot fill (brief 234, parked by the Owner's direction of 27 November); after a lost move every relative write is held; odd redefinitions of `cd`.

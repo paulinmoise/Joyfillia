@@ -505,6 +505,9 @@ Ruling (the Owner, 27 November 2026, in his own words in the orchestrator's thre
 Rejected by this: closing each way past the wall with another rule in the reader (twenty-three waves showed each rule opening the next question). Cost if wrong: the ways past the wall listed in known issues stay open on `main` until Low and the path module carry them.
 
 Ruling (made for the Owner, 27 November 2026): **brief 234 is parked** (a new rule in the command reader; its branch `room/234-unfilled-key-name` is kept, the gap stays in known issues for the threat model). **Brief 232 waits for the Owner's word**: it is the tool-call guard, built, reviewed (pass with should-fix) and passing on Windows; it removes rules more than it adds ("one reading"), but it is 4,000 lines on the guard the Owner wants made smaller. Recommended: merge it, because `main` is weaker without it. Not merged without his yes.
+
+Ruling (the Owner, 27 November 2026, answering three questions): brief 232 is merged ("yes go ahead"); "send diagnostics" is switched off after real-app round 5, with the walk of Settings; the number of workers a run may have without asking stays 8 only if it is needed to move fast, otherwise it changes. Made for him on that: it changes to 4, because the security core is done in order, one piece standing on the last; `CLAUDE.md` is edited to say so.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.

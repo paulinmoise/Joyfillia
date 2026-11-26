@@ -132,7 +132,7 @@ Never tell the Owner something passes unless you ran it in this session: otherwi
 - Builders working at the same time each get their own worktree (`--new-environment worktree`).
 - **Local** when the work needs uncommitted files, a tool or data only on this computer, or the real app: a few at a time, they share one processor. **Cloud** for large fan-outs, long runs, and work that goes on with the computer off: push the branch first, pass `--base-branch`; it comes back as a pull request.
 - **Outside Cloudroom** use the agents in `.claude/agents/`.
-- **Fan-outs.** Shape the fan-out to the task. Three or more independent pieces, or build-review-verify, is a fan-out: in Cloudroom several child threads and `room-cli thread wait --children`; outside it, a dynamic workflow. The Owner's standing yes covers 8 workers a run: say the count and rough cost before starting, ask before more. Every worker still gets a brief and a board row.
+- **Fan-outs.** Shape the fan-out to the task. Three or more independent pieces, or build-review-verify, is a fan-out: in Cloudroom several child threads and `room-cli thread wait --children`; outside it, a dynamic workflow. The Owner's standing yes covers 4 workers a run (27 November 2026): say the count and rough cost before starting, ask before more. Every worker still gets a brief and a board row.
 - One worker, one job, one brief. Never stop or edit a thread you did not start.
 
 ### 6. Tracking
