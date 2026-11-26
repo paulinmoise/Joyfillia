@@ -48,6 +48,12 @@ Anything else of the Vault. The entry's name kept in its file (a later brief). S
 - **Only Windows can show:** the 4 Windows-only files whole; a store held at a first start with several Agents; that Agent's next turn getting its key back without a restart.
 - **Questions.** (1) On the process-wide path the engine still prints `REMEDY` ("use Change") after `NOT_COUNTED`. I dropped my empty hint for `TIMEOUT`: `test_vault_source.py:370` wants a hint for every kind. Should a later brief change that? (2) Accept the process-wide trade-off above, or have a later brief look at it? Two questions: today's problem yes, on the multi-profile path. Next change easier: "held" is a kind the source reads, not a sentence it matches.
 
-## Verification
+### Send-back 1
+
+- **Built** (`32373c4f0d`). `fetch` fails only for an Agent that is not the process's own home (`vault_keys.py:863`). It uses `_process_home()`, now shared with `engine_refresh`. The process's own home answers as before 227, and so does a home the source cannot tell. 4 new tests, 3 of them on the engine's `_apply_external_secret_sources` with two first-Agent keys and one count held: (a) a first start, the other key arrives; (b) after a Change, the new key is in use; (c) after a Remove, the key is gone. The per-Agent tests stay. No test changed.
+- **Failed before, and with each rule removed:** no split → (a), (b), (c) and the "cannot tell" test fail; "cannot tell" made to fail → its test fails; no failing answer → the 2 per-Agent tests fail. The "use Change" hint is gone on the first Agent's path: (a) also holds that it is not printed, and that half fails alone with the split removed.
+- **Run:** hand_overs 84 passed; phone 110; vault_mail 84; vault_match 98, 1 skipped; plugin_account 78. vault_keys, _source, vault, _api: the same names pass as at base (49/12/31/8). Ruff: all checks passed. Engine diff: empty. `VERSION` 147.
+- **Only Windows can show:** which Agent the one engine process starts as on the real app. Questions: none left. The first Agent's held key, missing until its next Loop, a Change or a restart, is the orchestrator's known issue.
+
 
 (The orchestrator writes this.)
