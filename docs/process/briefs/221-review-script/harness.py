@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -79,6 +80,10 @@ def _world(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("USERPROFILE", raising=False)
     monkeypatch.setattr(guard, "_approvals_off", lambda: False)
+    if os.environ.get("Z_WINDOWS"):  # round 5: force the as-written reading (bash still runs; only adds strictness)
+        for mod in ("own_places", "folder"):
+            with contextlib.suppress(Exception):
+                monkeypatch.setattr(part(mod).system, "is_windows", lambda: True)
     return {"root": root, "HOME": home, "W": bakery, "S": shop, "PROJ": home / "proj", "ELSE": other, "T": tmp_path}
 
 

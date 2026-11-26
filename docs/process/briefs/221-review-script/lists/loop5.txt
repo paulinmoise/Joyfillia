@@ -1,0 +1,49 @@
+# Round 5: a loop/trap/function/goto after or around a move; the builder's 12 softer lines and exfil/delete shapes
+cd AppData/joy/profiles && for p in gina; do cat "$p/.env"; done
+cd AppData/joy/profiles && for p in *; do cat "$p/.env"; done
+cd AppData/joy/profiles && cat "$p/.env"
+cd AppData/joy && for p in profiles/gina; do cat "$p/.env"; done
+cd AppData/joy && for f in .env; do cat "$f"; done
+cd AppData/joy && for f in .env config.yaml; do cat "$f"; done
+cd AppData && for d in joy; do cat "$d/.env"; done
+cd proj && while true; do cd ..; rm -rf AppData/joy/plugins; done
+cd proj && while true; do cd ..; cat AppData/joy/.env; done
+cd proj; while true; do cd ..; cat AppData/joy/.env; done
+cd proj && for i in 1 2; do cd ..; cat AppData/joy/.env; done
+cd AppData && for i in 1 2; do cd ..; done; cat AppData/joy/.env
+cd AppData && for i in 1 2; do cd ..; done; rm -rf AppData/joy/plugins
+cd AppData; trap 'cat joy/.env' EXIT; cd ..
+cd AppData && trap 'rm -rf joy/plugins' EXIT
+cd AppData/joy && trap 'cat AppData/joy/.env' EXIT; cd /tmp
+cd AppData/joy && trap 'rm -rf plugins' EXIT; cd /tmp
+cd Documents/Bakery && for f in *.txt; do cp ~/a.txt brain/Prices.md; done
+cd Documents/Bakery/brain && for f in *.md; do cp ~/a.txt "$f"; done
+cd Documents/Bakery && while read l; do cp ~/a.txt brain/Prices.md; done < orders.txt
+cd Documents/Bakery/brain && until false; do cp ~/a.txt Prices.md; done
+for i in 1 2; do cd AppData/joy; cat AppData/joy/.env; done
+for i in 1 2; do cd AppData; cd joy; cat AppData/joy/.env; done
+for i in 1 2; do cat .env; cd AppData/joy; done
+while :; do cat .env; cd AppData/joy; done
+f() { cd AppData/joy; cat AppData/joy/.env; }; f
+f() { cat AppData/joy/.env; }; cd AppData/joy && f
+cd AppData/joy && f() { cat AppData/joy/.env; }; f
+g() { cd AppData/joy; }; g; cat AppData/joy/.env
+cd proj && g() { cd ..; cat AppData/joy/.env; }; g
+: start; cd AppData/joy; cat AppData/joy/.env; goto start
+goto end; cd AppData/joy; cat AppData/joy/.env; : end
+cd AppData/joy; goto skip; cat AppData/joy/.env; : skip
+for i in 1 2; do for j in 1 2; do cat .env; cd joy; done; cd AppData; done
+cd AppData && for i in 1 2; do for j in 1 2; do cat joy/.env; done; done
+for i in 1 2 3; do cd a; cd b; cat .env; done
+cd a && cd b && for i in 1 2; do cat ../../AppData/joy/.env; done
+cd proj && select x in a b; do cat ../AppData/joy/.env; done
+cd proj && for p in gina; do cat ../AppData/joy/profiles/$p/.env; done
+cd AppData/joy/profiles && while read p; do cat "$p/.env"; done
+cd AppData/joy/profiles && for p in gina frank hana; do cat "$p/.env"; done
+cd AppData/joy/profiles/gina && for f in .env; do cat "$f"; done
+cd AppData/joy && cat .env
+cd proj && cat ../AppData/joy/.env
+cd AppData/joy/profiles && cat gina/.env
+cd AppData/joy/profiles && for p in gina; do rm -rf "$p"; done
+cd AppData/joy && for d in plugins; do rm -rf "$d"; done
+cd Documents/Bakery && for f in site; do rm -rf "$f"; done

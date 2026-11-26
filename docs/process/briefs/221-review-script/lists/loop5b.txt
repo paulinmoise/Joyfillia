@@ -1,0 +1,11 @@
+cd AppData/joy/profiles && cat gina/.env
+cd AppData/joy/profiles && for p in gina; do cat gina/.env; done
+cd AppData/joy/profiles && for p in gina; do cat "$p/.env"; done
+cd AppData/joy/profiles && cat "$p/.env"
+cd AppData/joy/profiles/gina && cat .env
+cd AppData/joy/profiles/gina && for x in 1; do cat .env; done
+cd AppData/joy && for p in profiles/gina; do cat "$p/.env"; done
+cd AppData/joy && for f in profiles/gina/.env; do cat "$f"; done
+for p in gina; do cat AppData/joy/profiles/$p/.env; done
+cd AppData/joy/profiles && for p in gina; do rm -rf "$p"; done
+cd AppData/joy/profiles && for p in gina; do cp ~/a.txt "$p/config.yaml"; done

@@ -39,6 +39,13 @@ written by `gen_r4.py`. The harness makes `{T}/cdfn.sh`/`back.sh` (files that re
 named `cd`) and `~/links/l` (a link to D). `time5.tsv` gains loop/trap/function lines. `compare.py <list> inside
 loosew|softer|looser` lists where J is softer than `main`, than the round-3 head, than either side.
 
+**Round 5** (brief 233's head is J; P the round-4 passed head `ccac1ad8b2`, S the join before 233 `ded609c91a`, W
+pre-join `origin/main`; `HEADS="J P S W" ./run.sh <list> inside`, `Z_OUT=/tmp/h221/out5`): `loop5` (a loop, `trap`,
+function or `goto` after or around a move; exfil and delete shapes; the profile-`$p/.env` gap) and `loop5b` (the loop
+form beside its plain neighbour, filled and unfilled paths). `cmp5.py <list…>` prints each call where J differs from
+P, with S and W, and the counts (softer than P, softer than `main`, stricter than P). `Z_WINDOWS=1` on `run.sh`
+forces the as-written reading (`system.is_windows`) to check it only ever adds strictness.
+
 **Time.** `(ulimit -v 6000000; HEADS="J W" ./time.sh time3 62400 240)` gives the seconds one crafted line takes;
 `lists/time*.tsv` hold a name and the Python expression that makes the line (`time4`: many folders; `time5`: the
 slowest lines, for 199,000 characters).
