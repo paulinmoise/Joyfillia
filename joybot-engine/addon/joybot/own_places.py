@@ -1968,10 +1968,11 @@ def _searched(text: str) -> bool:
 
 def _cd_as_written(text: str) -> bool:
     """Whether `cd` on this line is the shell's own: none defined on the line (`_CD_DEFINED`), and none in the
-    environment the guard is handed (the engine's): no function `cd` exported, and none defined in the file a shell
-    reads first (`BASH_ENV`, `ENV`; one that cannot be read whole counts as one that defines it). What the engine's
-    own session keeps between calls (`tools/environments`) is not handed to the guard."""
-    if _CD_DEFINED.search(text) or any(name.startswith("BASH_FUNC_cd") for name in os.environ):
+    environment the guard is handed (the engine's): no function `cd` exported (`BASH_FUNC_cd%%`; on Windows every
+    name comes in capitals), and none defined in the file a shell reads first (`BASH_ENV`, `ENV`; one that cannot be
+    read whole counts as one that defines it). What the engine's own session keeps between calls
+    (`tools/environments`) is not handed to the guard."""
+    if _CD_DEFINED.search(text) or any(name.upper().startswith("BASH_FUNC_CD") for name in os.environ):
         return False
     for name in ("BASH_ENV", "ENV"):
         path = os.environ.get(name)
@@ -2394,6 +2395,7 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
             if not words or folder_rules._program(words[0]) not in _MOVES:
                 continue
             made = command.after[:1] in ("`", "(")  # `` cd `echo x` ``, `cd $(…)`: its word is made when it runs
+            made = made or command.bent  # `cd hom\e`: bash leads to `home`, Windows to `hom`'s `e` (`_both_readings`)
             moved = [_moved(words, one, searched, made) for one, _lost in wheres]
             if as_written and _certain(command, wrapped, searched):
                 passed, wheres = _bounded([*(passed or []), *wheres]), _bounded(moved)

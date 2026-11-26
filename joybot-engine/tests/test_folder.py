@@ -1387,6 +1387,33 @@ def test_173_sb2_a_network_place_asks_at_once_with_no_lookup(junctioned, monkeyp
     assert looked == []
 
 
+def _network_as_windows_reads_it(path):
+    """`folder._network` on any system, for a place written with two backslashes before it (`\\\\host\\share`)."""
+    return path.replace("/", "\\").startswith("\\\\")
+
+
+@pytest.mark.parametrize("place", ["\\\\192.0.2.1\\share\\x.txt", "\\\\?\\UNC\\192.0.2.1\\share\\x.txt"])
+def test_230_a_word_is_judged_as_written_and_as_the_shell_gives_it(junctioned, monkeypatch, place):
+    """Send-back from Windows (brief 230): in double quotes bash makes `\\\\` one backslash, so as the shell gives
+    it the word is no network place; as written it is one. Both readings are judged, the stricter answer kept.
+    Windows' reading of a network place is forced here (`_network`), so the test fails on Linux too without the
+    rule."""
+    monkeypatch.setattr(folder, "_network", _network_as_windows_reads_it)
+    assert hold(junctioned, "terminal", {"command": f'echo x > "{place}"'}) is not None
+
+
+@pytest.mark.parametrize("text, written", [
+    ('echo x > "\\\\a\\b"', ["echo", "x", ">", "\\\\a\\b"]), ("cat a\\ b", ["cat", "a\\ b"]),
+    ('cat "a\\$b"', ["cat", "a\\$b"]), ("cd hom\\e", ["cd", "hom\\e"]),
+])
+def test_230_a_line_the_shell_reads_otherwise_than_written_is_read_both_ways(text, written):
+    """Each command whose words the POSIX shell gives otherwise than they are written is marked (`bent`), and read
+    as written as well where that reading is not the shell's."""
+    read = folder._commands(text)
+    assert written in [one.words for one in read] and all(one.bent for one in read)
+    assert [one.bent for one in folder._commands('cat "a\\b" c')] == [False]
+
+
 def in_a_copy(junctioned, tool_name, args):
     """The hold for a team's worker in its copy of `junctioned`."""
     copy = junctioned / ".worktrees" / "mission-1-1"

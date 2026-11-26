@@ -1497,6 +1497,29 @@ def test_a_cd_the_environment_the_guard_is_handed_may_change_is_no_certain_move(
     assert command(world, f"cd {d} && cat .env", base="/tmp") is not None  # `cd` looks the word up there
 
 
+def test_an_exported_cd_is_found_whatever_the_case_of_its_name(world, monkeypatch):
+    """Send-back from Windows (brief 230): Windows hands the guard every name of its environment in capitals
+    (`BASH_FUNC_CD%%`). Set here in capitals, so the test fails on Linux too without the rule."""
+    d, owner = world["root"].name, world["owner"]
+    monkeypatch.delenv("BASH_ENV", raising=False)
+    monkeypatch.delenv("ENV", raising=False)
+    monkeypatch.setenv("BASH_FUNC_CD%%", "() { :; }")
+    assert command(world, f"cd /tmp && cat {d}/.env", base=owner) is not None
+
+
+def test_a_cd_the_two_readings_place_apart_is_a_move_that_cannot_be_placed(world, monkeypatch):
+    """Send-back from Windows (brief 230): bash reads `hom\\e` as `home`, Windows as the folder `e` in `hom`. A move
+    whose words the shell reads otherwise than they are written cannot be placed. Windows' reading of a backslash
+    is forced here (`system.is_windows`), so the test fails on Linux too without the rule."""
+    monkeypatch.setattr(own.system, "is_windows", lambda: True)
+    owner, cakes = world["owner"], world["cakes"]
+    for line in (f"cd {owner}/hom\\e; cat .env", f"cd {owner}/hom\\e && cat .env",
+                 f"cd {owner}/hom\\e && rm -rf profiles", f'cd "{owner}/hom\\\\e" && cat .env'):
+        assert command(world, line, base=cakes) is not None, line
+    # The two readings the same: a certain move, as before.
+    assert command(world, f'cd "{owner}" && cat notes.txt', base=cakes) is None
+
+
 UNPLACED_MOVES = [
     "for d in {D}; do cd $d && cat .env; done", "X={D}; cd $X; cat .env", 'X={D}; cd "$X"; cat .env',
     "cd $(echo {D}); cat .env", "cd `echo {D}`; cat .env", "CDPATH={owner} cd {d}; cat .env",
