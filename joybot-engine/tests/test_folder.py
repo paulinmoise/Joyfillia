@@ -189,7 +189,7 @@ def at_work(root, cakes, monkeypatch):
     home.mkdir(parents=True)
     monkeypatch.setattr(guard, "_home", lambda: home)
     store = BrainStore(root / "joybot")
-    store.create_workspace("Cakes", folder=str(cakes))
+    store.set_members(store.create_workspace("Cakes", folder=str(cakes)).id, ["frank"])  # review 202: standing in a Workspace makes no Agent its Member
     store.close()
     where = {"base": str(cakes)}
     monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: where["base"])
@@ -652,7 +652,7 @@ _SPLIT = [
     ("echo '' x", [["echo", "", "x"]]),
     ("a|b&&c||d", [["a"], ["b"], ["c"], ["d"]]),
     ("x 2>>&1", [["x", "2>>&1"]]),
-    ("rm -rf site\\\nnext", [["rm", "-rf", "site\\"], ["next"]]),
+    ("rm -rf site\\\nnext", [["rm", "-rf", "sitenext"]]),  # a line that goes on is one command (brief 209)
     ('echo "un closed', [["echo", "un closed"]]),
 ]
 

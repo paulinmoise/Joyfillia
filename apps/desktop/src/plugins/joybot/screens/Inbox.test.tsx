@@ -335,6 +335,26 @@ describe('For your info', () => {
     expect(hermes.goTo).not.toHaveBeenCalled()
   })
 
+  it('names a note about a trusted folder taken off as Skills, with nothing to open (brief 196)', async () => {
+    const SKILLS_NOTE = item({
+      id: 'note:7',
+      kind: 'note',
+      line: 'Skills in the folder of the Workspace "Cakes" will no longer be used by frank',
+      agentId: 'frank',
+      ref: '7',
+      note: 'skills',
+      at: '2026-11-16T09:10:00Z'
+    })
+
+    show(inboxOf({ forYourInfo: { count: 1, items: [SKILLS_NOTE] } }))
+    fireEvent.click(tab(/^For your info/))
+
+    expect(list('For your info').getAllByText(/Skills/).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: 'Read it' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }))
+    await waitFor(() => expect(books.markRead).toHaveBeenCalledWith('7'))
+  })
+
   it('says so when a note could not be marked read', async () => {
     books.markRead.mockRejectedValue(new Error('no'))
     show()
