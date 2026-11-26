@@ -594,7 +594,20 @@ def _install_first_set() -> None:
     plugin_shelf.install_first_set_at_start(home)
 
 
+def _stand_aside() -> None:
+    """The second chance to leave the folder the engine started the gateway in (brief 223, `stand.py`): the piece
+    `stand_start/` moves it as the gateway starts; this runs at the add-on's first load and notes it when it finds
+    the gateway unmoved (the piece did not load). Never raises."""
+    try:
+        from . import stand
+
+        stand.start(road="second")
+    except Exception:
+        pass  # `stand.start` notes its own failures; an import that fails leaves nowhere to note it
+
+
 def register(ctx) -> None:
+    _stand_aside()
     _own_plan_folder()
     plan.respell_board_path()
     plan.mark_board_task()

@@ -134,6 +134,11 @@ def attach_all(root: Path, source: Path, *, write_setting: Callable[[Path], bool
             report.failed.append({"agent": agent, "reason": type(error).__name__})
             continue
         (report.attached if changed else report.unchanged).append(agent)
+        try:
+            # The gateway leaves the data folder as it starts (brief 223): every Agent, since each may run one.
+            place_stand_start(home)
+        except Exception as error:
+            report.failed.append({"agent": agent, "reason": type(error).__name__})
         if (home / "plugins" / VAULT_START).is_dir():
             try:
                 # The Vault's piece, where an Agent's keys moved, is kept as new as the add-on (phase 7).
@@ -141,6 +146,30 @@ def attach_all(root: Path, source: Path, *, write_setting: Callable[[Path], bool
             except Exception as error:
                 report.failed.append({"agent": agent, "reason": type(error).__name__})
     return report
+
+
+# ── the folder the engine stands in, at its start (brief 223) ──────────────────
+# `stand.py` moves the gateway out of the data folder and the install. The add-on is a Memory provider, loaded only at
+# the first message; this puts the small piece that moves the gateway as it starts (`stand_start/`) into an Agent's
+# folder, as `plugins/joybot_stand`, with its name in `plugins.enabled`. Nothing else in the settings changes.
+
+STAND_START = "joybot_stand"
+_STAND_START_SOURCE = Path(__file__).resolve().parent / "stand_start"
+
+
+def _stand_start_settings(settings: dict) -> bool:
+    plugins = dict(settings["plugins"]) if isinstance(settings.get("plugins"), dict) else {}
+    enabled = list(plugins["enabled"]) if isinstance(plugins.get("enabled"), list) else []
+    if STAND_START in enabled:
+        return False
+    settings["plugins"] = {**plugins, "enabled": [*enabled, STAND_START]}
+    return True
+
+
+def place_stand_start(home: Path) -> bool:
+    """Put the piece into that Agent's folder and switch it on in its settings. True when anything changed."""
+    copied = place_copy(_STAND_START_SOURCE, Path(home) / "plugins" / STAND_START)
+    return _edit_settings(Path(home), _stand_start_settings) or copied
 
 
 # ── the Vault at the engine's start (stage 5, phase 7) ─────────────────────────

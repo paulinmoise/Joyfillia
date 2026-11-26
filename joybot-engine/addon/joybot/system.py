@@ -103,6 +103,34 @@ def own_group_kwargs() -> dict[str, Any]:
     return {"start_new_session": True}
 
 
+def system_folder() -> str:
+    """Windows's own program folder (`System32`), as Windows itself reports it (`GetSystemDirectoryW`), never read
+    from `PATH`, the folder a process stands in, or an environment variable (brief 223)."""
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetSystemDirectoryW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32]
+    kernel32.GetSystemDirectoryW.restype = ctypes.c_uint32
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = kernel32.GetSystemDirectoryW(buffer, len(buffer))
+    if not length or length >= len(buffer):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return buffer.value
+
+
+def system_program(name: str) -> str:
+    """The full path of one of Windows's own programs (`icacls.exe`): a bare name is looked up in the folder the
+    process stands in before Windows's own folder, so a program planted there would run instead."""
+    return os.path.join(system_folder(), name)
+
+
+def icacls(*args: str) -> bool:
+    """Windows's `icacls`, by its full path (`system_program`), with no window. True when it succeeded."""
+    result = subprocess.run([system_program("icacls.exe"), *args], check=False, capture_output=True, text=True,
+                            timeout=600, stdin=subprocess.DEVNULL, **hidden_window_kwargs())
+    return result.returncode == 0
+
+
 def hidden_window_kwargs() -> dict[str, Any]:
     """Arguments for `subprocess.run` or `Popen` so that no console window flashes up. Nothing elsewhere."""
     if is_windows():

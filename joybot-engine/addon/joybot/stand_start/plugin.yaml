@@ -1,0 +1,4 @@
+name: joybot_stand
+version: "1"
+description: "Joyfillia's own folder for the engine at its start: moves the gateway out of the data folder and the install into an empty folder closed to writing. It holds no rule and no key."
+kind: standalone

@@ -274,9 +274,12 @@ def prepare_shell() -> None:
 
 
 def _icacls(*args: str) -> bool:
-    result = subprocess.run(["icacls", *args], check=False, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    return result.returncode == 0
+    """`icacls` through the seam, by its full path in Windows's own folder (brief 223): by its bare name Windows looks
+    first in the folder the process stands in. Only ever called with the add-on loaded as a package, never by the
+    launcher."""
+    from . import system
+
+    return system.icacls(*args)
 
 
 def _may_label(folder: Path, data_folder: Path) -> bool:
