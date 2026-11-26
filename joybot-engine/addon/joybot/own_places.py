@@ -1109,7 +1109,9 @@ def _unknown_held(strings: list[tuple[str, bool]], base: str | None, places: Pla
             return True
         for folder in folders:
             whole = _whole(value, folder)
-            if whole is None or isinstance(whole, _Unknown):
+            if isinstance(whole, _Unknown):  # a tool's code fills no variable: read as written (review 222, block 1)
+                whole = os.path.normpath(os.path.join(folder, value))
+            if whole is None:
                 continue
             for one in _candidates(whole):
                 if places.kind(one) is not None and _names_there(one, folder, listed, new=True):
@@ -1174,8 +1176,10 @@ def _names_there(path: str, folder: str, listed: dict[str, frozenset[str]], *, n
     if folder not in listed:
         try:
             listed[folder] = frozenset(_clean(entry) for entry in os.listdir(folder))
-        except OSError:
+        except (FileNotFoundError, NotADirectoryError):
             listed[folder] = frozenset()
+        except OSError:
+            return True  # a folder that cannot be listed may hold any name: held, never read as empty (review 222)
     if len(parts) == 1:
         return parts[0] in _OWN_FILES or os.path.isfile(path) or (new and _runnable_name(parts[0]))
     return parts[0] in _OWN_NAMES or parts[0] in listed[folder]

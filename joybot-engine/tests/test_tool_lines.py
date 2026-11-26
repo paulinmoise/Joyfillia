@@ -504,6 +504,20 @@ def test_a_path_field_too_long_to_read_is_held_never_skipped(world, monkeypatch,
     assert held is not None, "a tool with no line"
 
 
+def test_a_value_of_a_tool_with_no_line_that_cannot_be_read_is_held(world, monkeypatch):
+    """Send-back 1, point 1 (no other place where "cannot read" means "go"): a variable that is not set is not filled
+    by a tool's code, so the value is read as it is written; a folder that cannot be listed may hold any name."""
+    monkeypatch.delenv("NOT_SET_220", raising=False)
+    inside = _stand_inside(world, monkeypatch)
+    assert isinstance(_unknown(world, {"file": "x/$NOT_SET_220/../../config.yaml"}), own.UnknownTool)
+    assert isinstance(_unknown(world, {"file": "x/%NOT_SET_220%/../../config.yaml"}), own.UnknownTool)
+    assert _unknown(world, {"price": "costs $5/month"}) is None  # ordinary text with a sign in it still goes
+    shut = inside / "shut"
+    (shut / "inner").mkdir(parents=True)
+    monkeypatch.setattr(own.os, "listdir", lambda folder: (_ for _ in ()).throw(PermissionError(folder)))
+    assert isinstance(_unknown(world, {"file": "inner/notes.txt"}), own.UnknownTool)
+
+
 def test_the_picture_makers_read_their_source_pictures_from_the_engines_folder_and_are_judged_there(world, monkeypatch):
     """Review 222, block 2: `image_generate` and `video_generate` read `image_url` and `reference_image_urls` through
     the picture readers' resolver (`tools/image_generation_tool.py:_inline_fal_sources`)."""
