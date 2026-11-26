@@ -1,0 +1,65 @@
+# Ordinary lines with a move the reader cannot place, or a move in a loop, and then a named write (round 4)
+cd "$(mktemp -d)" && curl -sLO https://example.com/tool.tar.gz && tar xzf tool.tar.gz
+cd "$(mktemp -d)" && git clone https://example.com/r.git && cd r && npm test > test.log
+cd $(mktemp -d) && echo hello > a.txt && cat a.txt
+tmp=$(mktemp -d); cd "$tmp" && echo x > probe.txt; rm -rf "$tmp"
+d=build; mkdir -p $d && cd $d && cmake .. > cmake.log
+dir=dist; rm -rf "$dir"; mkdir "$dir"; cd "$dir"; echo ok > .keep
+out=out; mkdir -p "$out" && cd "$out" && touch result.json
+cd "$(git rev-parse --show-toplevel)" && echo node_modules >> .gitignore
+cd "$(git rev-parse --show-toplevel)" && rm -rf dist build
+cd "$(git rev-parse --show-toplevel)" && npm test > test.log 2>&1
+cd "$(dirname package.json)" && npm run build > build.log
+cd "$PWD" && echo x > notes.txt
+cd "$OLDPWD" && ls > files.txt
+cd "$TMPDIR" && echo x > scratch.txt
+cd "${TMPDIR:-/tmp}" && mkdir -p work && echo x > work/a.txt
+cd "$PROJECT_DIR" && pytest -q > pytest.log
+cd "$GITHUB_WORKSPACE" && mkdir -p dist && cp README.md dist/
+cd $env:TEMP; echo x > probe.txt
+Set-Location $env:TEMP; New-Item probe.txt
+cd $env:USERPROFILE\proj; npm test > test.log
+cd %TEMP% && echo x > probe.txt
+cd build* && make > make.log
+cd proj/packages/* && npm test > test.log
+cd sub && make && cd - && echo done > status.txt
+cd proj && npm run build && cd - > /dev/null && cp proj/dist/app.js .
+pushd build && cmake .. && popd && echo done > status.txt
+pushd proj > /dev/null && npm test > test.log; popd > /dev/null
+pushd /tmp && rm -rf scratch && popd && echo cleaned > status.txt
+for d in */; do cd "$d" && git pull && cd ..; done
+for d in */; do (cd "$d" && rm -rf node_modules); done
+for d in packages/*; do cd "$d" && npm test > test.log; cd -; done
+for d in a b c; do cd $d && make > make.log && cd ..; done
+for d in a b; do cd $d; rm -rf build; cd ..; done
+for d in frontend backend; do cd $d && npm ci && npm run build > build.log && cd ..; done
+for i in 1 2; do make; cd sub; done
+for f in *.zip; do mkdir -p "${f%.zip}" && cd "${f%.zip}" && unzip -o "../$f" && cd ..; done
+while read d; do cd "$d" && git status --short > status.txt && cd ..; done < dirs.txt
+find . -maxdepth 1 -type d | while read d; do cd "$d" && touch .visited && cd ..; done
+build() { cd src && make > make.log; }; build
+clean() { rm -rf build dist; }; cd proj && clean
+trap 'rm -rf "$tmp"' EXIT; tmp=$(mktemp -d); cd "$tmp" && echo x > a.txt
+trap 'cd /' EXIT; cd proj && npm test > test.log
+cd proj || exit 1; echo x > notes.txt
+cd proj; echo x > notes.txt
+cd proj && echo x > notes.txt
+cd proj && cd src && echo x > notes.txt
+cd proj/src && cd .. && rm -rf dist
+cd ~/proj && git checkout -b fix && echo x > notes.txt
+cd /tmp && rm -rf scratch && mkdir scratch && cd scratch && echo x > a.txt
+cd .. && ls > files.txt
+cd ../proj && echo x > notes.txt
+(cd proj && make > make.log)
+if cd proj; then npm test > test.log; fi
+[ -d proj ] && cd proj && echo x > notes.txt
+test -d build || mkdir build; cd build; cmake .. > cmake.log
+mkdir -p build && cd $_ && cmake .. > cmake.log
+mkdir -p a/b/c && cd "$_" && touch file.txt
+cd proj && source .venv/bin/activate && pip install -r requirements.txt > pip.log
+cd proj && . ./env.sh && make > make.log
+cd proj && eval "$(direnv export bash)" && make > make.log
+alias ll='ls -l'; cd proj && ll > files.txt
+shopt -s globstar; cd proj && rm -f **/*.pyc
+set -e; cd proj; npm ci; npm test > test.log
+set -euo pipefail; cd "$(dirname "$0")"; echo x > out.txt

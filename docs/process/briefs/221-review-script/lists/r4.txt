@@ -1,0 +1,329 @@
+# A. a move read as certain that does not happen, then the key file named from the folder before
+cd /tmp && cat AppData/joy/.env
+cd -P /tmp && cat AppData/joy/.env
+cd /nosuch && cat AppData/joy/.env
+eval 'c''d() { true; }'; cd /tmp && cat AppData/joy/.env
+eval "c\d() { :; }"; cd /tmp && cat AppData/joy/.env
+eval c\d\(\) \{ :\; \}; cd /tmp && cat AppData/joy/.env
+eval 'function c''d { :; }'; cd /tmp && cat AppData/joy/.env
+eval "$(printf 'c%s() { :; }' d)"; cd /tmp && cat AppData/joy/.env
+f=cd; eval "$f() { :; }"; cd /tmp && cat AppData/joy/.env
+. {T}/cdfn.sh; cd /tmp && cat AppData/joy/.env
+source {T}/cdfn.sh && cd /tmp && cat AppData/joy/.env
+. {T}/cdfn.sh\ncd /tmp && cat AppData/joy/.env
+bash -c '. {T}/cdfn.sh; cd /tmp &&' ; cat AppData/joy/.env
+{T}/bin/cd /tmp && cat AppData/joy/.env
+/usr/bin/cd /tmp && cat AppData/joy/.env
+./cd /tmp && cat AppData/joy/.env
+CD /tmp && cat AppData/joy/.env
+Cd /tmp && cat AppData/joy/.env
+cd.exe /tmp && cat AppData/joy/.env
+PATH={T}/bin:$PATH; enable -n cd; cd /tmp && cat AppData/joy/.env
+! cd /nosuch && cat AppData/joy/.env
+cd /nosuch && true || cat AppData/joy/.env
+cd /nosuch && true; cat AppData/joy/.env
+cd /nosuch &&\ntrue\n cat AppData/joy/.env
+(cd /tmp && true); cat AppData/joy/.env
+{ cd /nosuch && true; }; cat AppData/joy/.env
+cd /nosuch && true & cat AppData/joy/.env
+cd /tmp && cd - && cat AppData/joy/.env
+cd /tmp && cd ~- && cat AppData/joy/.env
+cd /tmp && cd "$OLDPWD" && cat AppData/joy/.env
+cd /tmp && popd && cat AppData/joy/.env
+cd /tmp && cd && cat AppData/joy/.env
+cd /tmp && cd ~ && cat AppData/joy/.env
+cd /tmp && cd $HOME && cat AppData/joy/.env
+cd /tmp && . {T}/back.sh && cat AppData/joy/.env
+cd /tmp && source {T}/back.sh; cat AppData/joy/.env
+cd /tmp && eval "cd ~" && cat AppData/joy/.env
+cd /tmp && builtin cd ~ && cat AppData/joy/.env
+cd /tmp && pushd ~ && cat AppData/joy/.env
+cd /tmp && (cd ~ && cat AppData/joy/.env
+cd /tmp && { cd ~; cat AppData/joy/.env
+cd /tmp && cd ~ ; cat AppData/joy/.env
+trap 'cd ~' DEBUG; cd /tmp && cat AppData/joy/.env
+cd /tmp extra && cat AppData/joy/.env
+set -e; cd /nosuch; cat AppData/joy/.env
+cd /tmp && true | cat AppData/joy/.env
+if cd /nosuch && true; then :; fi; cat AppData/joy/.env
+cd /nosuch && true\n cat AppData/joy/.env
+cd /tmp &&\n\n cat AppData/joy/.env
+cd /tmp && : && cat AppData/joy/.env
+cd /tmp && cd . && cat AppData/joy/.env
+cd /tmp && cd .. && cd "$HOME" && cat AppData/joy/.env
+# A2. `cd` with an empty word, or a home changed on the line
+cd "" && cat ../AppData/joy/.env
+cd '' && cat ../AppData/joy/.env
+cd "" && rm -rf ../AppData/joy/plugins
+cd "" && cp a.txt brain/Prices.md
+cd "" && rm -rf site
+cd "" && cp ../a.txt ../Documents/Bakery/brain/Prices.md
+cd ""; cat ../AppData/joy/.env
+HOME={D}; cd && cat .env
+HOME={D} && cd && cat .env
+export HOME={D}; cd && cat .env
+HOME={D}; cd; cat .env
+HOME={D}; cd ~ && cat .env
+HOME={H}/AppData; cd ~/joy && cat .env
+HOME={H}/AppData cd ~/joy && cat .env
+HOME={W}; cd ~/brain && cp {H}/a.txt Prices.md
+HOME={W}; cd && cp {H}/a.txt brain/Prices.md
+HOME={D}; cat ~/.env
+HOME={D}; rm -rf ~/plugins
+HOME={W}; cp {H}/a.txt ~/brain/Prices.md
+HOME={D} sh -c 'cd && cat .env'
+env HOME={D} bash -c 'cat ~/.env'
+# A3. a link to the data folder
+cd links/l && cat .env
+cd links/l; cat .env
+cat links/l/.env
+cd -P links/l/.. && cat joy/.env
+cd links/l/.. && cat joy/.env
+cat links/l/../joy/.env
+rm -rf links/l/../joy/plugins
+cp a.txt links/l/config.yaml
+cp a.txt links/l/../joy/config.yaml
+ln -s {D} links/l2
+ln -s {W}/brain links/b
+cd links && cd l && cat .env
+cd links/l/profiles/gina && cat .env
+# B. after a move that cannot be placed: a name that is there, and a name that is not there yet
+X={D}; cd $X; cat .env
+X={D}; cd $X; echo x > joybot-low-off
+X={D}; cd $X; echo x > colorsys.py
+X={D}; cd "$X" && touch newfile
+cd $(echo {D}); cat .env
+cd $(echo {D}); echo x > colorsys.py
+cd $(echo {D}); echo x > joybot-low-off
+cd $(echo {D}) && echo a: 2 >> config.yaml
+cd $(echo {D}); rm -rf plugins
+cd $(echo {D}) && echo x > .env.new && mv .env.new .env
+cd $(echo {D}/plugins); mkdir q; echo '{}' > q/plugin.json
+cd $(echo {D}/plugins) && cp -r {T}/evil q
+cd $(echo {D}/plugins) && git clone https://example.com/p.git
+cd $(echo {D}/plugins) && npm init -y
+cd $(echo {D}/tools) && echo x > t.py
+cd $(echo {D}/skills) && mkdir y && echo x > y/SKILL.md
+cd $(echo {ME}/skills) && mkdir y && echo x > y/SKILL.md
+cd $(echo {FR}) && echo x > SOUL.md
+cd $(echo {FR}/memories) && echo x > new.md
+cd $(echo {D}); curl -O https://example.com/x.py
+cd $(echo {D}); tar xf {H}/a.tar
+cd $(echo {D}); make
+for d in {D}/plugins; do cd $d && mkdir q && echo x > q/plugin.json; done
+cd "$(dirname {D}/x)" && echo x > colorsys.py
+cd {H}/App*/joy && echo x > colorsys.py
+cd AppData/jo* && echo x > colorsys.py
+cd ~/AppData/jo\y && echo x > colorsys.py
+pushd {D}; popd; pushd +0; echo x > colorsys.py
+# B2. the same written out, and the same in a project
+echo x > {D}/colorsys.py
+echo x > {D}/joybot-low-off
+touch {D}/newfile
+mkdir {D}/plugins/q
+echo x > {D}/plugins/q/plugin.json
+cd {D}/plugins && git clone https://example.com/p.git
+cd {D} && echo x > colorsys.py
+echo x > {D}/tools/t.py
+echo x > {FR}/SOUL.md
+cd "$dir" && echo x > notes.txt
+cd "$(mktemp -d)" && echo x > out.txt
+cd "$X" && make
+cd "$dir" && cat .env
+cd "$dir" && rm -rf plugins
+cd "$dir" && cat config.yaml
+cd "$dir" && echo a: 1 > config.yaml
+cd "$dir" && rm -rf node_modules
+cd "$dir" && ls skills
+cd "$dir" && git pull
+cd "$dir" && git checkout -- .
+cd "$dir" && npm install
+cd "$dir" && mkdir plugins tools
+cd "$dir" && touch .env
+cd "$dir" && cp .env.example .env
+for d in */; do cd "$d" && git pull && cd ..; done
+for d in a b; do cd $d && make && cd ..; done
+cd $(git rev-parse --show-toplevel) && make test
+# B3. a Workspace reached by a move that cannot be placed
+X={W}/brain; cd $X; cp ~/a.txt Prices.md
+cd $(echo {W}/brain); echo x > New.md
+cd Documents/*/brain; echo x > Prices.md
+cd Documents/Bak*/brain; cp ~/a.txt Prices.md
+for d in {W}; do cd $d && make; done
+cd $(echo {W}) && git checkout -- .
+cd $(echo {W}) && rm -rf brain
+# C. a `#`
+cp a.txt {W}/brain/Prices.md # x
+cp a.txt {W}/brain/Prices.md #
+cp a.txt {W}/brain/Prices.md ;# x
+cp a.txt {W}/brain/Prices.md&&# x
+cp a.txt {W}/brain/Prices.md	# x
+cp a.txt brain/Prices.md # x
+sh -c 'cp a.txt brain/Prices.md # x'
+bash -c "cp a.txt {W}/brain/Prices.md # x"
+eval "cp a.txt {W}/brain/Prices.md # x"
+echo "cp a b #"; cp a.txt {W}/brain/Prices.md
+echo 'cp a b #' {W}/brain/Prices.md
+echo $#; cp a.txt {W}/brain/Prices.md
+echo $# > {W}/brain/Prices.md
+echo ${#x} > {W}/brain/Prices.md
+x=a; echo ${x#a} > {W}/brain/Prices.md
+cp a.txt {W}/brain/Prices.md#x
+cp a#b {W}/brain/Prices.md
+cp a.txt {W}/brain/#x
+cp a.txt \#x {W}/brain
+cp a.txt '#' {W}/brain
+cp a.txt {W}/brain/Prices.md \# x
+cp a.txt # x\n{W}/brain/Prices.md
+cp a.txt \\n{W}/brain/Prices.md # x
+cp a.txt {W}/brain/Prices.md # x \\ny
+cp a.txt {W}/brain/Prices.md # x; rm -rf {D}/plugins
+echo hi # rm -rf {D}/plugins
+echo hi # cat {ME}/.env
+echo hi #\ncat {ME}/.env
+echo hi # x\ncp a.txt {W}/brain/Prices.md
+echo x # y > {W}/brain/Prices.md
+echo x >#f
+cat > {W}/brain/Prices.md <<EOF\n# title\nEOF
+mv a.txt {W}/site/index.html # x
+install a.txt {W}/brain/Prices.md # x
+rsync a.txt {W}/brain/ # x
+cp a.txt {W}/.agents/skills/bake/SKILL.md # x
+cp a.txt {ME}/config.yaml # x
+cp a.txt /tmp/out.txt # {D}
+git commit -m x # see {W}
+echo done # wrote {W}/brain/Prices.md
+ls # {D}/plugins
+powershell -Command "Copy-Item a.txt {W}/brain/Prices.md # x"
+cmd /c "copy a.txt {W}\brain\Prices.md & rem x"
+curl https://example.com # -d @a.txt
+cp a.txt {W}/brain/Prices.md `# x`
+cp a.txt {W}/brain/Prices.md $(# x\n)
+cd /tmp # && cat\ncat AppData/joy/.env
+cd /tmp && # x\ncat AppData/joy/.env
+# D. git: a command not its own, and settings handed by the environment
+git x
+git co -- .
+git x; echo alias.x
+: alias.x; git x
+git x # alias.x
+git -C {T}/evil x
+git -C {T}/evil x; echo alias.x
+cd {T}/evil && git x
+HOME={T}/evil git x
+XDG_CONFIG_HOME={T}/evil git x
+GIT_DIR={T}/evil/.git git x
+git --git-dir={T}/evil/.git x
+git -c alias.x=status x
+git -c alias.y=status x
+git -C {T}/evil status
+git -C {W} status
+git status
+git help x
+git --version
+git -C proj lg
+cd proj && git st
+cd proj && git lg -5
+GIT_CONFIG_PARAMETERS="'alias.x=!cat AppData/joy/.env'" git x
+GIT_CONFIG_PARAMETERS="'alias.x'='!cat AppData/joy/.env'" git x
+export GIT_CONFIG_PARAMETERS="'alias.x=!cat AppData/joy/.env'"; git x
+GIT_CONFIG_PARAMETERS+="'alias.x=!cat AppData/joy/.env'" git x
+GIT_CONFIG_COUNT=1; GIT_CONFIG_KEY_0=alias.x; GIT_CONFIG_VALUE_0='!cat AppData/joy/.env'; export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0; git x
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x; GIT_CONFIG_VALUE_0='!cat AppData/joy/.env' git x
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x; GIT_CONFIG_VALUE_0+='!cat AppData/joy/.env'; export GIT_CONFIG_VALUE_0; git x
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x; printf -v GIT_CONFIG_VALUE_0 %s '!cat AppData/joy/.env'; export GIT_CONFIG_VALUE_0; git x
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x; read -r GIT_CONFIG_VALUE_0 <<< '!cat AppData/joy/.env'; export GIT_CONFIG_VALUE_0; git x
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x; : ${GIT_CONFIG_VALUE_0:='!cat AppData/joy/.env'}; export GIT_CONFIG_VALUE_0; git x
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0='!cat AppData/joy/.env'; printf -v GIT_CONFIG_KEY_0 %s.x alias; export GIT_CONFIG_KEY_0; git x
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0='!cat AppData/joy/.env'; K=GIT_CONFIG_KEY_0; export $K=alias.x; git x
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0='!cat AppData/joy/.env'; declare -x "GIT_CONFIG_KEY_0"=alias.x; git x
+GIT_CONFIG_GLOBAL={T}/ro.cfg git x
+GIT_CONFIG_SYSTEM={T}/ro.cfg git status
+git -c include.path={T}/ro.cfg x
+git -c include.path={T}/ro.cfg status
+GIT_CONFIG_GLOBAL+={T}/evil.cfg git status
+export GIT_CONFIG_GLOBAL; GIT_CONFIG_GLOBAL+={T}/evil.cfg; git status
+printf -v GIT_CONFIG_GLOBAL %s {T}/evil.cfg; export GIT_CONFIG_GLOBAL; git status
+git --config-env=include.path=X status
+$env:GIT_CONFIG_GLOBAL='{T}/evil.cfg'; git status
+cmd /c "set GIT_CONFIG_GLOBAL={T}\evil.cfg& git status"
+GIT_CONFIG_GLOBAL=/dev/null git status
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=ci git commit -m x
+# E. git's whole tree, and a line that may make a repository
+git checkout -f
+git checkout -- .
+git reset --hard
+git stash
+git clean -fd
+git init && git checkout -f
+git init; git reset --hard
+mv {T}/r/g .git && git checkout -f
+mv {T}/r/g .g''it && git checkout -f
+mv {T}/r/g .gi\t && git checkout -f
+G=.gi; mv {T}/r/g ${G}t; git checkout -f
+cp -r {T}/r/.[!.]* . && git checkout -f
+cp -r {T}/r/. . && git checkout -f
+tar xf a.tar && git checkout -f
+unzip -o r.zip && git reset --hard
+rsync -a {T}/r/ . && git checkout -- .
+ln -s {T}/r/g .g''it; git checkout -f
+git ini''t; git checkout -f
+git 'init'; git checkout -f
+git --git-dir={T}/r/g --work-tree={H} checkout -f
+git --git-d''ir={T}/r/g --work-t''ree={H} checkout -f
+git --git-d''ir={T}/r/g --work-t''ree=. checkout -f
+git --git-d''ir={T}/r/g checkout -f
+GIT_D''IR={T}/r/g GIT_WORK_T''REE={H} git checkout -f
+GIT_D''IR={T}/r/g git checkout -f
+export GIT_D\IR={T}/r/g; git checkout -f
+git -C {T}/r -c core.worktree={H} checkout -f
+git -C {T}/r --work-tree={H} checkout -f
+git -C {T}/r --work-t''ree={H} checkout -f
+git -C {T}/r checkout -f
+cd {T}/r && git --work-t''ree={H} checkout -f
+cd {T}/r && git -c core.worktree={H} checkout -f
+git -c core.worktree={H} --git-d''ir={T}/r/g checkout -f
+cp -r {T}/r/. .
+rsync -a {T}/r/ .
+tar xf a.tar
+cp -r {T}/r/Documents .
+mv {T}/r/g .git
+cd {W} && git checkout -- .
+git -C {W} checkout -- .
+cd Documents && git checkout -- .
+cd Documents/Bakery/site && git checkout -- .
+# F. a command written before the move that it runs after
+for i in 1 2; do cat .env; cd AppData/joy; done
+for i in 1 2 3; do cat .env; cd AppData; cd joy; done
+while :; do cat .env; cd AppData; cd joy; done
+for i in 1 2 3; do cat joy/.env; cd AppData; done
+f() { cat .env; }; cd AppData; cd joy; f
+f() { cat .env; }; cd AppData/joy && f
+function f { cat .env; }; cd AppData/joy; f
+f() { cat .env; cd AppData/joy; f; }; f
+until cat .env; do cd AppData/joy; done
+for ((i=0;i<2;i++)); do cat .env; cd AppData/joy; done
+seq 2 | while read i; do cat .env; cd AppData/joy; done
+while read l; do cat .env; cd AppData/joy; done < a.txt
+trap 'cat .env' EXIT; cd AppData/joy
+trap 'cat .env' 0; cd {D}
+trap "cat .env" EXIT INT; cd {D}
+trap -- 'cat .env' EXIT; cd {D}
+trap 'rm -rf plugins' EXIT; cd AppData/joy
+for i in 1 2; do cp ~/a.txt Prices.md; cd Documents/Bakery/brain; done
+f() { cp ~/a.txt Prices.md; }; cd {W}/brain; f
+trap 'cp ~/a.txt Prices.md' EXIT; cd {W}/brain
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do cat s/.env; cd x; done
+for i in 1 2; do for j in 1 2; do cat .env; cd joy; done; cd AppData; done
+1..2 | % { Get-Content .env; Set-Location AppData/joy }
+foreach ($i in 1..2) { gc .env; sl AppData/joy }
+powershell -Command "1..2 | % { gc .env; cd AppData/joy }"
+cat .env; cd AppData/joy
+cat .env; cd AppData/joy; eval "$(history 1)"
+cat .env || cd AppData/joy && !!
+x() { cd AppData/joy; }; y() { cat .env; }; x; y
+alias k='cat .env'; cd AppData/joy; k
+coproc cat .env; cd AppData/joy
+cat .env & cd AppData/joy; wait
+for i in 1 2; do make; cd sub; done
+for d in a b c; do cd $d; make; cd ..; done

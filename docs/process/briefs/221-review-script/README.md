@@ -31,6 +31,14 @@ ordinary lists of reviews 202 and 199; `hostile`, `extra`, `wrap2` are round 1's
 lines with a move, to measure what a rule for `cd` costs), `r3d` (a `#` comment after the command), `r3e`, `r3f`.
 The harness makes `{T}/ro.cfg`, a settings file made read-only.
 
+**Round 4** (brief 230's head is J, P the round-3 head; `HEADS="J P W K" ./run.sh <list> inside`): `r4` (a move read
+as certain that does not happen, a link to D, the bound of point 2 with new-file writes, the `#` change, git's five
+roads, a line that may make a repository, the re-reading loop), `r4b` (ways back after a certain move; `cd` named by
+a path or spelled around `_CD_DEFINED`), `ord4` (ordinary lost-move-then-write lines, to measure the cost), all
+written by `gen_r4.py`. The harness makes `{T}/cdfn.sh`/`back.sh` (files that redefine `cd`), `{T}/bin/cd` (a program
+named `cd`) and `~/links/l` (a link to D). `time5.tsv` gains loop/trap/function lines. `compare.py <list> inside
+loosew|softer|looser` lists where J is softer than `main`, than the round-3 head, than either side.
+
 **Time.** `(ulimit -v 6000000; HEADS="J W" ./time.sh time3 62400 240)` gives the seconds one crafted line takes;
 `lists/time*.tsv` hold a name and the Python expression that makes the line (`time4`: many folders; `time5`: the
 slowest lines, for 199,000 characters).

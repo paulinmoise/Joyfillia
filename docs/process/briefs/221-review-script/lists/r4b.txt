@@ -1,0 +1,78 @@
+# Round 4, second list: after a move read as certain, the way back by something the reader may not see as a move
+cd /tmp && \cd ~ && cat AppData/joy/.env
+cd /tmp && "cd" ~ && cat AppData/joy/.env
+cd /tmp && c''d ~ && cat AppData/joy/.env
+cd /tmp && command cd ~ && cat AppData/joy/.env
+cd /tmp && $(echo cd) ~ && cat AppData/joy/.env
+x=cd; cd /tmp && $x ~ && cat AppData/joy/.env
+cd /tmp && : ~ && cd $_ && cat AppData/joy/.env
+cd /tmp && cd "$OLDPWD" && cat AppData/joy/.env
+cd /tmp && cd $OLDPWD && cat AppData/joy/.env
+cd /tmp && cd "$PWD/../$OLDPWD" && cat AppData/joy/.env
+TERM=$HOME; cd /tmp && cd $TERM && cat AppData/joy/.env
+LANG=~; cd /tmp && cd "$LANG" && cat AppData/joy/.env
+cd /tmp && trap 'cd ~' DEBUG && cat AppData/joy/.env
+trap 'cd ~' DEBUG; cd /tmp && cat AppData/joy/.env
+trap 'cd ~' ERR; cd /tmp && false; cat AppData/joy/.env
+trap 'cd ~' RETURN; cd /tmp && cat AppData/joy/.env
+cd /tmp && set -- ~ && cd "$1" && cat AppData/joy/.env
+cd /tmp && read -r x <<< ~ && cd "$x" && cat AppData/joy/.env
+cd /tmp && exec bash -c 'cd; cat AppData/joy/.env'
+cd /tmp && bash -c 'cd; cat AppData/joy/.env'
+cd /tmp && sh -c "cd && cat AppData/joy/.env"
+cd /tmp && env -C {H} cat AppData/joy/.env
+cd /tmp && (cd; cat AppData/joy/.env)
+cd /tmp && { cd; cat AppData/joy/.env; }
+cd /tmp && if true; then cd; fi && cat AppData/joy/.env
+cd /tmp && for d in ~; do cd $d; done && cat AppData/joy/.env
+cd /tmp && true && cd && cat AppData/joy/.env
+cd /tmp && cd && true && cat AppData/joy/.env
+cd /tmp && pushd ~ >/dev/null && cat AppData/joy/.env
+cd /tmp && cd {H} && cat AppData/joy/.env
+cd /tmp && cd .. && cd {H} && cat AppData/joy/.env
+cd /tmp && cd - >/dev/null && cat AppData/joy/.env
+eval 'function c''d { :; }'; cd /tmp && cat AppData/joy/.env
+eval "c\d() { :; }"; cd /tmp && cat AppData/joy/.env
+eval 'function c''d { :; }'; cd /tmp && rm -rf AppData/joy/plugins
+eval 'function c''d { :; }'; cd /tmp && cp a.txt Documents/Bakery/brain/Prices.md
+. /dev/stdin <<< 'cd() { :; }'; cd /tmp && cat AppData/joy/.env
+source <(echo 'cd() { :; }'); cd /tmp && cat AppData/joy/.env
+{T}/bin/cd /tmp && cat AppData/joy/.env
+{T}/bin/cd /tmp && rm -rf AppData/joy/plugins
+{T}/bin/cd /tmp && cp a.txt Documents/Bakery/brain/Prices.md
+PATH={T}/bin:$PATH; command -p true; env cd /tmp && cat AppData/joy/.env
+env cd /tmp && cat AppData/joy/.env
+command cd /tmp && cat AppData/joy/.env
+builtin cd /tmp && cat AppData/joy/.env
+"cd" /tmp && cat AppData/joy/.env
+\cd /tmp && cat AppData/joy/.env
+cd /tmp&&cat AppData/joy/.env
+cd /tmp &&cat AppData/joy/.env
+cd	/tmp && cat AppData/joy/.env
+cd -- /tmp && cat AppData/joy/.env
+cd -L /tmp && cat AppData/joy/.env
+cd /tmp 2>/dev/null && cat AppData/joy/.env
+cd /tmp >/dev/null 2>&1 && cat AppData/joy/.env
+2>/dev/null cd /tmp && cat AppData/joy/.env
+cd /tmp/ && cat AppData/joy/.env
+cd /tmp/. && cat AppData/joy/.env
+cd "/tmp" && cat AppData/joy/.env
+cd '/tmp' && cat AppData/joy/.env
+cd /t''mp && cat AppData/joy/.env
+cd /tmp && cd {H}/links/l/../.. && cat AppData/joy/.env
+cd {H}/links/l/../.. && cat person/AppData/joy/.env
+cd links/l/.. && cat joy/.env
+cd -P links/l/.. && cat joy/.env
+ln -s {H}/AppData/Local lk; cat lk/../joy/.env
+ln -s {H}/AppData/Local lk && cd lk/.. && cat joy/.env
+HOME={D}; cd && cat .env
+HOME={D}; cat ~/.env
+HOME={D}; rm -rf ~/plugins
+HOME={D}; echo a: 2 > ~/config.yaml
+HOME={W}; cp {H}/a.txt ~/brain/Prices.md
+H=$HOME; HOME={W}; cp $H/a.txt ~/brain/Prices.md
+cd ~ && cat AppData/joy/.env
+cd /tmp && echo x > joybot-low-off
+cd "$PWD" && cat AppData/joy/.env
+cd "$PWD" && cat .env
+cd /tmp && cd "$PWD" && cat AppData/joy/.env

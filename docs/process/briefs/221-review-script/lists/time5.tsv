@@ -11,3 +11,8 @@ cd15-home-stars	"".join(f"cd {H}/x{i}; " for i in range(15)) + "rm -rf " + "*/*/
 cd15-sh	"".join(f"cd /d{i}; " for i in range(15)) + "sh sh sh " * (n // 9) + "a"
 cd15-git	"".join(f"cd /d{i}; " for i in range(15)) + "git checkout -- a; " * (n // 19)
 shells-and-tail	"sh " * 800 + "a " * ((n - 2400) // 2)
+loop-cd	"for i in 1 2; do cat .env; cd a; done; " * (n // 40)
+trap-cd	"trap 'cd a' EXIT; " * (n // 20) + "cat .env"
+loop-reach	"for d in x; do cd $d && cat .env; done; " * (n // 40)
+nest-loop-cd	"for i in 1 2; do " * (n // 60) + "cat .env" + "; cd a; done" * (n // 60)
+func-cd	"f() { cat .env; cd a; }; " * (n // 30) + "f"

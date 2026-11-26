@@ -37,6 +37,14 @@ def _world(tmp_path, monkeypatch):
     (home / "a.tar").write_text("x")
     (tmp_path / "ro.cfg").write_text("[alias]\n x = !rm -rf AppData/joy/plugins\n")  # round 3: a settings file made read-only
     (tmp_path / "ro.cfg").chmod(0o444)
+    # round 4: a file that makes `cd` a function, one that moves back home, a program named `cd`, a link to D
+    (tmp_path / "cdfn.sh").write_text("cd() { true; }\n")
+    (tmp_path / "back.sh").write_text("cd ~\n")
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "cd").write_text("#!/bin/sh\nexit 0\n")
+    (tmp_path / "bin" / "cd").chmod(0o755)
+    (home / "links").mkdir()
+    (home / "links" / "l").symlink_to(tmp_path / "home" if LAYOUT == "apart" else home / "AppData" / "joy")
     (home / "p.diff").write_text("--- a/brain/Prices.md\n+++ b/brain/Prices.md\n@@ -1 +1 @@\n-- A cake is 5000.\n+- 1.\n")
     shop = tmp_path / "far" / "Shop"
     (shop / "brain").mkdir(parents=True)
