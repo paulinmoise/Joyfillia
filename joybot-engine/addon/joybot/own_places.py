@@ -1661,7 +1661,7 @@ def _typed(line: dict[str, lines.Opens] | None, args: object) -> str | None:
     return next((one if isinstance(one, str) else str(one) for one in typed), None)  # the engine types `str(data)`
 
 
-_app_paths = ntpath if os.name == "nt" else posixpath
+_app_paths = ntpath if system.is_windows() else posixpath
 """How the desktop app takes a name apart: Node's `path` is Windows's on Windows, where `C:report.pdf`'s base name is
 `report.pdf` (review 222, round 9, should-fix 2a)."""
 
