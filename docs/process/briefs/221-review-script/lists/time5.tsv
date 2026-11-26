@@ -1,0 +1,13 @@
+tee	"tee $x; " * (n // 8)
+dollar-paren	"$(" * (n // 2)
+evals	"eval " * (n // 5) + "x"
+find-exec-no-end	"find x" + " -exec a" * (n // 8)
+cd-flock	"".join(f"cd d{i}; flock x y; " for i in range(n // 22))
+nested-sh	"sh -c " * (n // 6) + "x"
+stars	"ls " + "*/" * (n // 2)
+cd15-tee	"".join(f"cd /d{i}; " for i in range(15)) + "tee $x; " * (n // 8)
+cd4rel-cp	"cd a; cd b; cd c; cd d; " + "cp $x $y; " * (n // 10)
+cd15-home-stars	"".join(f"cd {H}/x{i}; " for i in range(15)) + "rm -rf " + "*/*/* " * (n // 6)
+cd15-sh	"".join(f"cd /d{i}; " for i in range(15)) + "sh sh sh " * (n // 9) + "a"
+cd15-git	"".join(f"cd /d{i}; " for i in range(15)) + "git checkout -- a; " * (n // 19)
+shells-and-tail	"sh " * 800 + "a " * ((n - 2400) // 2)

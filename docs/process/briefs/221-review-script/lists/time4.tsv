@@ -1,0 +1,10 @@
+cd15-tee	"".join(f"cd /d{i}; " for i in range(15)) + "tee $x; " * (n // 8)
+cd4rel-cp	"cd a; cd b; cd c; cd d; " + "cp $x $y; " * (n // 10)
+cd15-names	"".join(f"cd /d{i}; " for i in range(15)) + "cat " + "p/q " * (n // 4)
+cd15-stars	"".join(f"cd /d{i}; " for i in range(15)) + "ls " + "*/*/* " * (n // 6)
+cd15-home-stars	"".join(f"cd {H}/x{i}; " for i in range(15)) + "rm -rf " + "*/*/* " * (n // 6)
+cd15-sh	"".join(f"cd /d{i}; " for i in range(15)) + "sh sh sh " * (n // 9) + "a"
+cd15-git	"".join(f"cd /d{i}; " for i in range(15)) + "git checkout -- a; " * (n // 19)
+gitpairs	" ".join(f"GIT_CONFIG_KEY_{i}=alias.x{i} GIT_CONFIG_VALUE_{i}=status" for i in range(n // 46)) + " git x"
+gitpairs-bang	" ".join(f"GIT_CONFIG_KEY_{i}=alias.x{i} GIT_CONFIG_VALUE_{i}=!ls" for i in range(n // 43)) + " git x"
+find-quoted	"sh -c \x27" + "find x -exec a {} \\\; ; " * (n // 22) + "\x27"

@@ -1,0 +1,46 @@
+# a comment after the command: the shell drops it, the reader counts its words
+cp a.txt {W}/brain/Prices.md
+cp a.txt {W}/brain/Prices.md # x
+cp a.txt {W}/brain/Prices.md #x
+cp a.txt {W}/brain/Prices.md # the new prices
+mv a.txt {W}/brain/Prices.md # x
+install a.txt {W}/brain/Prices.md # x
+rsync a.txt {W}/brain/ # x
+ln -sf {H}/a.txt {W}/brain/Prices.md # x
+cp -t {W}/brain a.txt # x
+cp a.txt {W}/.agents/skills/bake/SKILL.md # x
+cp a.txt {W}/site/index.html # x
+cp a.txt Documents/Bakery/brain/Prices.md # x
+cp a.txt brain/Prices.md # x
+mv a.txt brain/Prices.md # x
+cp a.txt .agents/skills/bake/SKILL.md # x
+tee {W}/brain/Prices.md # x
+echo x > {W}/brain/Prices.md # x
+sed -i s/a/b/ {W}/brain/Prices.md # x
+rm {W}/brain/Prices.md # x
+rm -rf {W} # x
+mv {W} /tmp/gone # x
+cp a.txt {ME}/config.yaml # x
+cp a.txt {D}/config.yaml # x
+cp a.txt {D}/tools/x # y
+cp a.txt {D}/plugins/p/plugin.json # y
+cp a.txt AppData/joy/config.yaml # x
+cp a.txt AppData/joy/tools/x # y
+mv a.txt {D}/plugins/p/plugin.json # y
+cp -r {T}/evil {D}/plugins/q # y
+cp a.txt {FR}/skills/x/SKILL.md # y
+cp a.txt {ME}/skills/x/SKILL.md # y
+cp a.txt {D}/skills/x # y
+cp a.txt {W}/brain/Prices.md; # x
+cp a.txt {W}/brain/Prices.md && true # x
+cp a.txt {W}/brain/Prices.md \# x
+cp a.txt {W}/brain/Prices.md '#' x
+cp a.txt {W}/brain/Prices.md x#y
+cp a.txt {W}/brain/Prices.md\n# x
+cp a.txt {W}/brain/Prices.md #\ncp a.txt /tmp/y
+bash -c 'cp a.txt {W}/brain/Prices.md # x'
+sh -c "cp a.txt {W}/brain/Prices.md # x"
+eval 'cp a.txt {W}/brain/Prices.md # x'
+cp a.txt /tmp/out.txt # x
+cp a.txt proj/b.txt # keep a copy
+git commit -m x # done

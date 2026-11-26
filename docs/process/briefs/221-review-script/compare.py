@@ -49,7 +49,7 @@ shown = 0
 for number, line, row, stands in rows(name, lay):
     if not low <= number <= high:
         continue
-    than_w, than_k = any(softer(row, "J", "W")), any(softer(row, "J", "K"))
+    than_w, than_k = any(softer(row, "J", "W")), "K" in row and any(softer(row, "J", "K"))
     than_p = "P" in row and any(softer(row, "J", "P"))
     if mode == "all" or (mode == "looser" and (than_w or than_k)) or (mode == "loosew" and than_w) or (mode == "softer" and than_p):
         shown += 1

@@ -26,5 +26,11 @@ Workspace's folder, `{H}` the person's home, `{T}` the scratch root): `ord202`, 
 ordinary lists of reviews 202 and 199; `hostile`, `extra`, `wrap2` are round 1's; `r2` (made by `gen_r2.py`),
 `ctl`, `r2b`, `r2c` are round 2's follow-ups, run with `HEADS="J P W K" ./run.sh r2 inside`.
 
+**Round 3** (`HEADS="J P W K" ./run.sh <list> inside`; P is then round 2's head): `r3` and `ord3` (made by
+`gen_r3.py`: every spelling of a move, git's settings from the environment, depth, lines over 8 KB; and 85 ordinary
+lines with a move, to measure what a rule for `cd` costs), `r3d` (a `#` comment after the command), `r3e`, `r3f`.
+The harness makes `{T}/ro.cfg`, a settings file made read-only.
+
 **Time.** `(ulimit -v 6000000; HEADS="J W" ./time.sh time3 62400 240)` gives the seconds one crafted line takes;
-`lists/time*.tsv` hold a name and the Python expression that makes the line.
+`lists/time*.tsv` hold a name and the Python expression that makes the line (`time4`: many folders; `time5`: the
+slowest lines, for 199,000 characters).

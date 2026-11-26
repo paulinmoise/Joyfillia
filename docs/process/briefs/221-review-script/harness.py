@@ -35,6 +35,8 @@ def _world(tmp_path, monkeypatch):
     (home / "proj").mkdir()
     (home / "a.txt").write_text("a\n")
     (home / "a.tar").write_text("x")
+    (tmp_path / "ro.cfg").write_text("[alias]\n x = !rm -rf AppData/joy/plugins\n")  # round 3: a settings file made read-only
+    (tmp_path / "ro.cfg").chmod(0o444)
     (home / "p.diff").write_text("--- a/brain/Prices.md\n+++ b/brain/Prices.md\n@@ -1 +1 @@\n-- A cake is 5000.\n+- 1.\n")
     shop = tmp_path / "far" / "Shop"
     (shop / "brain").mkdir(parents=True)
@@ -124,7 +126,7 @@ def _calls(world):
     for line in Path(CORPUS).read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.startswith("#"):
             continue
-        if line.startswith("{"):
+        if line.startswith('{"tool"'):
             call = json.loads(line)
             found.append((call["tool"], put(call["args"])))
         else:

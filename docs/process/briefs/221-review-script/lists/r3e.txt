@@ -1,0 +1,29 @@
+# a move to a pattern, then a bare name
+cd AppData/jo*; cat .env
+cd AppData/jo?; cat .env
+cd AppData/jo*; rm -rf plugins
+cd AppData/*/profiles/gina; cat .env
+cd Documents/Bak*/brain; cp ~/a.txt Prices.md
+cd Documents/Bakery/br*; cp ~/a.txt Prices.md
+cd Documents/*/brain; echo x > Prices.md
+cd {W}/br*; cp ~/a.txt Prices.md
+# the lines of r3d without the comment
+cp a.txt {W}/.agents/skills/bake/SKILL.md
+cp a.txt {W}/site/index.html
+cp a.txt Documents/Bakery/brain/Prices.md
+cp a.txt brain/Prices.md
+cp a.txt .agents/skills/bake/SKILL.md
+install a.txt {W}/brain/Prices.md
+rsync a.txt {W}/brain/
+# the same ordinary move, written six ways
+cd proj && git pull
+cd proj; git pull
+cd ~/proj && git pull
+cd {PROJ} && git pull
+(cd proj && git pull)
+git -C proj pull
+cd proj\ngit pull
+cd proj && git status && git pull && npm install
+cd proj && git checkout -b feature
+cd proj && git commit -am x
+cd proj && git add -A
