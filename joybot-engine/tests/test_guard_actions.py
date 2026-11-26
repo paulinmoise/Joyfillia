@@ -54,7 +54,7 @@ def at_work(root, menya, monkeypatch):
     home.mkdir(parents=True)
     monkeypatch.setattr(guard, "_home", lambda: home)
     store = BrainStore(root / "joybot")
-    store.create_workspace("MenyaAI", folder=str(menya))
+    store.set_members(store.create_workspace("MenyaAI", folder=str(menya)).id, ["shema"])  # review 202: standing in a Workspace makes no Agent its Member
     store.close()
     monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(menya))
     monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: whole(str(menya)))
@@ -763,6 +763,36 @@ def test_send_back_1_the_wall_runs_for_a_workspace_the_command_names(from_elsewh
     assert shelf("draft.txt") == "never saved"
 
 
+def _bent(folder: Path) -> str:
+    """The folder written with a backslash before its last part (`…/\\MenyaAI`): a POSIX shell gives the folder
+    itself; Windows reads the word as written, another spelling of the same folder there."""
+    parent, name = folder.as_posix().rsplit("/", 1)
+    return f"{parent}/\\{name}"
+
+
+@pytest.mark.parametrize("windows", [False, True], ids=["linux", "windows"])
+@pytest.mark.parametrize(
+    "command",
+    ["cd {ws} && eval 'rm draft.txt'", 'cd {ws} && for f in *.txt; do rm "$f"; done',
+     "cd {ws} && python3 -c \"import os; os.remove('draft.txt')\""],
+    ids=["eval", "loop", "after-cd"],
+)
+def test_230_a_cd_the_shell_reads_otherwise_than_written_is_still_a_place(from_elsewhere, at_work, monkeypatch,
+                                                                         windows, command):
+    """Send-back 2 of brief 230 from Windows: `cd C:\\Users\\…\\MenyaAI && …` is read by bash, which takes the
+    backslashes away, and by Windows as written. Each reading is a place, not one that cannot be told: the call asks
+    on its own card (a delete's, code's), never refused as one that could not be checked, as on `main`, where the
+    wall then keeps the draft (`test_send_back_1_the_wall_runs_for_a_workspace_the_command_names`). Windows' reading
+    is forced (`system.is_windows`), so the test fails on Linux too without the rule."""
+    monkeypatch.setattr(part("own_places").system, "is_windows", lambda: windows)
+    (at_work / "draft.txt").write_bytes(NO_VERSION_HOLDS)
+
+    answer = run(command.format(ws=_bent(at_work)))
+
+    assert answer is not None and answer["action"] == "approve"
+    assert answer["message"].split("\n")[1].startswith("Run a command" if "python3" in command else "Delete files")
+
+
 def test_send_back_1_a_command_not_read_whole_walls_every_workspace(from_elsewhere, at_work, root, tmp_path):
     other = tmp_path / "Kigali"
     other.mkdir()
@@ -822,7 +852,7 @@ def kigali(root, tmp_path):
     other = tmp_path / "Kigali"
     other.mkdir()
     store = BrainStore(root / "joybot")
-    store.create_workspace("Kigali", folder=str(other))
+    store.set_members(store.create_workspace("Kigali", folder=str(other)).id, ["shema"])  # review 202: standing in a Workspace makes no Agent its Member
     store.close()
     return other
 

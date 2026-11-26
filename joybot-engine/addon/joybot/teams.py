@@ -93,6 +93,21 @@ def worker_copy(store: Any, task_id: str) -> str | None:
     return os.path.join(folder, COPIES, copy)
 
 
+def agent_copies(store: Any, agent: str) -> list[str]:
+    """Every copy a Mission gave `agent` to work in, as whole paths (the Boss's own Task's copy too: a Boss need
+    not be a Member). The guard's rule for another Workspace's folder takes such a copy as this Agent's place while
+    it stands in it (brief 209); `worker_copy` says which one a Task is held to."""
+    if not agent:
+        return []
+    rows = store.read(
+        "SELECT DISTINCT t.copy, m.workspace_id FROM mission_tasks t JOIN missions m ON m.id = t.mission_id"
+        " WHERE t.agent = ? AND t.copy != ''",
+        (agent,),
+    )
+    folders = {found.id: found.folder for found in store.workspaces() if found.folder}
+    return [os.path.join(folders[workspace_id], COPIES, copy) for copy, workspace_id in rows if workspace_id in folders]
+
+
 class NoBoard(Exception):
     """The board made no Tasks for the team. Everything made for it was taken back."""
 

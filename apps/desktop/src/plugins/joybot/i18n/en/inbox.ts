@@ -37,7 +37,8 @@ export const inbox = {
     loop_result: 'A Loop’s result',
     refused: 'Refused in a run nobody watched',
     key: 'A key',
-    app: 'An app'
+    app: 'An app',
+    skills: 'Skills'
   },
   /** What the chosen item offers, where it is not a request. */
   actions: {
@@ -48,7 +49,8 @@ export const inbox = {
       loop_result: 'Read it',
       refused: 'See it',
       key: 'Check it',
-      app: 'Sign in'
+      app: 'Sign in',
+      skills: 'Read it'
     },
     markRead: 'Mark as read',
     reading: 'Saving…',

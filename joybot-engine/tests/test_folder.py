@@ -189,7 +189,7 @@ def at_work(root, cakes, monkeypatch):
     home.mkdir(parents=True)
     monkeypatch.setattr(guard, "_home", lambda: home)
     store = BrainStore(root / "joybot")
-    store.create_workspace("Cakes", folder=str(cakes))
+    store.set_members(store.create_workspace("Cakes", folder=str(cakes)).id, ["frank"])  # review 202: standing in a Workspace makes no Agent its Member
     store.close()
     where = {"base": str(cakes)}
     monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: where["base"])
@@ -652,7 +652,7 @@ _SPLIT = [
     ("echo '' x", [["echo", "", "x"]]),
     ("a|b&&c||d", [["a"], ["b"], ["c"], ["d"]]),
     ("x 2>>&1", [["x", "2>>&1"]]),
-    ("rm -rf site\\\nnext", [["rm", "-rf", "site\\"], ["next"]]),
+    ("rm -rf site\\\nnext", [["rm", "-rf", "sitenext"]]),  # a line that goes on is one command (brief 209)
     ('echo "un closed', [["echo", "un closed"]]),
 ]
 
@@ -1385,6 +1385,33 @@ def test_173_sb2_a_network_place_asks_at_once_with_no_lookup(junctioned, monkeyp
         assert judged(junctioned, "terminal", {"command": f'echo x > "{place}"'}) is not None
         assert judged(junctioned, "write_file", {"path": place, "content": "x"}) is not None
     assert looked == []
+
+
+def _network_as_windows_reads_it(path):
+    """`folder._network` on any system, for a place written with two backslashes before it (`\\\\host\\share`)."""
+    return path.replace("/", "\\").startswith("\\\\")
+
+
+@pytest.mark.parametrize("place", ["\\\\192.0.2.1\\share\\x.txt", "\\\\?\\UNC\\192.0.2.1\\share\\x.txt"])
+def test_230_a_word_is_judged_as_written_and_as_the_shell_gives_it(junctioned, monkeypatch, place):
+    """Send-back from Windows (brief 230): in double quotes bash makes `\\\\` one backslash, so as the shell gives
+    it the word is no network place; as written it is one. Both readings are judged, the stricter answer kept.
+    Windows' reading of a network place is forced here (`_network`), so the test fails on Linux too without the
+    rule."""
+    monkeypatch.setattr(folder, "_network", _network_as_windows_reads_it)
+    assert hold(junctioned, "terminal", {"command": f'echo x > "{place}"'}) is not None
+
+
+@pytest.mark.parametrize("text, written", [
+    ('echo x > "\\\\a\\b"', ["echo", "x", ">", "\\\\a\\b"]), ("cat a\\ b", ["cat", "a\\ b"]),
+    ('cat "a\\$b"', ["cat", "a\\$b"]), ("cd hom\\e", ["cd", "hom\\e"]),
+])
+def test_230_a_line_the_shell_reads_otherwise_than_written_is_read_both_ways(text, written):
+    """Each command whose words the POSIX shell gives otherwise than they are written is marked (`bent`), and read
+    as written as well where that reading is not the shell's."""
+    read = folder._commands(text)
+    assert written in [one.words for one in read] and all(one.bent for one in read)
+    assert [one.bent for one in folder._commands('cat "a\\b" c')] == [False]
 
 
 def in_a_copy(junctioned, tool_name, args):

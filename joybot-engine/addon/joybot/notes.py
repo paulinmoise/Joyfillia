@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import stat
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -39,7 +40,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import folder as hold
-from . import history, shown
+from . import history, shown, system
+from .library import INSTRUCTIONS
 from .access import CHIEF_OF_STAFF
 from .store import FROM_FOLDER, MAX_PAGE, MAX_TEXT, OWNER, BrainStore, Memory, Workspace, note_problem, utc_now
 
@@ -72,6 +74,10 @@ _RESERVED = frozenset(
     | {f"{kind}{n}" for kind in ("COM", "LPT") for n in (*"123456789", "¹", "²", "³")}
 )
 """Names Windows keeps for devices, with or without an ending: a file called so cannot be made or read."""
+_INSTRUCTION_STEMS = frozenset(name.lstrip(".").split(".")[0] for name in INSTRUCTIONS)
+"""The names, before any ending, of the files the engine reads as an Agent's instructions (`library.INSTRUCTIONS`:
+`AGENTS.md`, `CLAUDE.md`, `SOUL.md`…): a page called so, in any case and with any ending, would be handed to every
+Agent that reads a note there as the folder's instructions (brief 196, review 191's finding 4)."""
 
 
 # ── page names ───────────────────────────────────────────────────────────────
@@ -81,7 +87,8 @@ def page_name(asked: object) -> str:
     """The page `asked` names, made safe for a Windows file name. '' means Notes.
 
     No `/ \\ : * ? " < > |` (nor the brackets, `#` and `^` that break a link), no dots or spaces at
-    either end (so no `..` and no hidden file), no name Windows keeps for a device. A fixed page is
+    either end (so no `..` and no hidden file), no name Windows keeps for a device, no name the engine reads
+    as an Agent's instructions in any case or ending (`_INSTRUCTION_STEMS`: such a name gets " page"). A fixed page is
     spelled as it is; the Front page is written by Joyfillia and is no Memory's page."""
     if not isinstance(asked, str):
         return ""
@@ -93,7 +100,8 @@ def page_name(asked: object) -> str:
     for fixed in NAMED:
         if folded == fixed.casefold():
             return fixed
-    if name.split(".")[0].strip().upper() in _RESERVED:
+    stem = name.split(".")[0].strip()
+    if stem.upper() in _RESERVED or stem.casefold() in _INSTRUCTION_STEMS:
         name = name[: MAX_PAGE_NAME - 5].strip(". ") + " page"
     return name
 
@@ -337,13 +345,13 @@ def _write(where: Path, files: Mapping[str, str]) -> list[str]:
                 continue
         except OSError:
             pass
-        beside = where / f".{path.name}.{os.getpid()}.tmp"
+        beside, handle = _beside(where, path.name)
         try:
-            with open(beside, "wb") as out:
+            with os.fdopen(handle, "wb") as out:
                 out.write(data)
                 out.flush()
                 os.fsync(out.fileno())
-            os.replace(beside, path)
+            os.replace(beside, path)  # a link at the note's own name is replaced itself, never followed
         except BaseException:
             try:
                 os.unlink(beside)
@@ -352,6 +360,22 @@ def _write(where: Path, files: Mapping[str, str]) -> list[str]:
             raise
         written.append(path.name)
     return written
+
+
+_TRIES = 8
+
+
+def _beside(where: Path, name: str) -> tuple[Path, int]:
+    """A new file beside the note, in the note's own folder, opened for writing: a name nobody can guess, made so that
+    a file or a link already there is never followed or replaced (`system.open_new`; brief 196, review 191's
+    finding 8). Another name is tried when one is taken."""
+    for _ in range(_TRIES):
+        beside = where / f".{name}.{secrets.token_hex(8)}.tmp"
+        try:
+            return beside, system.open_new(beside)
+        except FileExistsError:
+            continue
+    raise FileExistsError(f"no free name beside {name}")
 
 
 def _take_away_old(
