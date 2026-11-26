@@ -65,6 +65,14 @@ Brief 219's rules for commands (its own send-back is running: do not merge its b
 10. **Today's problem:** solved on Linux for review 222's round 3 blocks and its should-fixes 3 and 4.
 11. **The next change:** easier. "Text" is one small check and the walk is one function, so no gate skips what it cannot read. Clause 1's names are still a list (`_ENGINE_NAMES`) that a later engine must update.
 
+
+**Send-back 1** (review 222, round 4; commit `8d4d859ad7`).
+1. **Must fix 1:** every path the guard judges, for every tool, is read three ways and the strictest verdict holds (`_readings`): filled as before; as written, by Windows's rule written as code (`_as_written`: nothing filled, and each `..` takes the part before it); and, for `~`, as `expanduser` fills it. The engine fills `~` in `tools/vision_tools.py:1079`, `agent/image_routing.py:62`, `tools/image_source.py:81`, `tools/open_preview_tool.py:54` and `tools/tts_tool.py:383`; the file tools use the engine's own resolver. The six spellings are tested on the four picture tools, `read_file`, `write_file`, `search_files`, `skill_view`, `text_to_speech` and a tool with no line, with a Windows-only twin that opens the file. The card stays for what no reading can place (`$X/../photos/cake.png`).
+2. **Fixes 2 to 5:** a zero byte is held for every tool. Of words, the first word stays: reading every word makes two of the 22 ask (`mcp__repo__create_issue` "Fix .env.example", from an Agent's home or another folder; `mcp__db__query` "select * …", engine in an empty folder, the Agent in the Owner's home). Only `http` and `https` addresses are text. `COUNTED` now gives its true reason: under clause 2 a one-word key is not text, so only `{}` goes. `VERSION` is 148.
+3. **The 22, before → after, the same at every stand:** the data folder 22→22, its install 22→22, an Agent's home 12→12, another folder 12→12, an empty folder 0→0, outside with the Agent in the data folder or its home 19→19.
+4. **Tests:** 54 tests fail on 228's rule file and pass now. Each of the 7 new rules, taken out once, fails a test. Existing tests changed by this send-back's reversal: 228's own card test, where the value is now refused because reading it as written places it, and `COUNTED`'s comment.
+5. **Runs (Linux, one at a time):** `test_tool_lines` 310 passed, 6 skipped. `test_own_places` 2 failed, `test_guard_fails_closed` 1 failed: the base's same. `test_guard_actions` 140 passed, 8 skipped, and 8 other guard files pass. ruff passes, the engine diff is empty. Not run: the Windows twin. For the orchestrator: the ruling and known issues should now say "a tool with no line asks whenever it has an argument, where the engine stands in the data folder".
+
 ## Verification
 
 (The orchestrator writes this.)
