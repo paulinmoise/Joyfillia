@@ -73,6 +73,25 @@ Brief 219's rules for commands (its own send-back is running: do not merge its b
 4. **Tests:** 54 tests fail on 228's rule file and pass now. Each of the 7 new rules, taken out once, fails a test. Existing tests changed by this send-back's reversal: 228's own card test, where the value is now refused because reading it as written places it, and `COUNTED`'s comment.
 5. **Runs (Linux, one at a time):** `test_tool_lines` 310 passed, 6 skipped. `test_own_places` 2 failed, `test_guard_fails_closed` 1 failed: the base's same. `test_guard_actions` 140 passed, 8 skipped, and 8 other guard files pass. ruff passes, the engine diff is empty. Not run: the Windows twin. For the orchestrator: the ruling and known issues should now say "a tool with no line asks whenever it has an argument, where the engine stands in the data folder".
 
+
+**Send-back 2** (review 222, round 5; commit `f52296462f`).
+1. **Must fix:** every value is now read as given as well as trimmed, in all three readings, and the strictest verdict holds (`_turned`; `_given` is the first reading as given). The same applies to `folder.named_paths`, which `write_file` uses, to a value of a tool with no line that is not text, and to a command's quoted words and its `workdir` (`_command_refusal`, `_reaches`). Tested for a blank, a tab, a no-break space and a wide space, on the engine's real path function (`_anchor` and `_host_text`): `read_file`, `write_file` (`plugins/joybot/x.py`, `joybot-low-off`), the four picture tools, `search_files`, the terminal, and a tool with no line (`" /../colorsys.py"`, `" /../../.container-mode"`).
+2. **Every place where the guard changed a value first, looked at once:**
+   - Trimmed, and now judged as given too: `_file_refusal`, `_unknown_held`, `named_paths`, the floor, a `WRITE` field, `skill_view` (the engine also refuses a `..` there itself, `tools/skills_tool_plugin.py:77`), a quoted word, and `workdir` (the engine allows blanks there, `tools/terminal_tool_guards.py:29`).
+   - The same as the engine, so unchanged: a patch's file names (the engine trims them too, `tools/patch_parser.py:93`), and quotes, which are dropped as the shell drops them. No normal form of letters is used in the path rules.
+   - Stricter than the engine, so unchanged: lower case and a dropped trailing dot, blank or stream (`_clean`), used only to compare with Joyfillia's own names.
+   - `expanduser`: fix 2.
+3. **Fixes 2 and 3:** where the engine fills a leading `~` itself (the seven tools in `_FILLS_HOME`, and the file tools), its filling replaces the as-written reading. Speech to `~/Music/hello.mp3` goes again; a `~` that lands on Joyfillia's files is still refused. The Windows rule as code (`_as_written`): `ntpath.join` for a drive-relative `C:x`; a middle part of dots and blanks stays a name; `\\?\` and `\??\` are passed on as written, and `\??\` is added to `folder._LONG_PATH`. Its Windows twins (`test_on_windows_the_rule_as_code_lands_where_windows_opens_the_file`, `…_a_quoted_word_of_blanks…`) are written and not run: Linux only here.
+4. **Tests:** 38 new tests fail on send-back 1's code and pass now. Each of the 13 new rules, taken out once, fails a test. One existing test changed by this reversal: `test_folder.py::test_writing_a_file_names_that_file`, which now expects the path as given and then trimmed. Unchanged at every stand: review 222's 22 (22, 22, 12, 12, 0, 19). The ordinary texts and fields in `test_own_places.py` (25 calls, not 15) give 6, 6, 0, 0, 0, 19 before and after.
+5. **Runs (Linux, one at a time):**
+   - `test_tool_lines`: 349 passed, 8 skipped. `test_folder`: 429 passed, 19 skipped. `test_guard_actions`: 140 passed, 8 skipped. Eight other guard files and `test_versions` pass.
+   - `test_own_places`: 2 failed. `test_guard_fails_closed`: 1 failed. These are the base's same failures.
+   - ruff passes, the engine diff is empty, and `VERSION` is 148.
+6. **Still open:**
+   - A link in a Workspace that leads into the data folder (`cat l/../config.yaml`, POSIX only, older than this brief): `_whole` collapses a `..` before any link is followed (`own_places.py:807`).
+   - The Windows twins are not run.
+   - A tool nobody knows that splits words on a blank and gets `notes.txt colorsys.py` (the first-word rule).
+
 ## Verification
 
 (The orchestrator writes this.)
