@@ -21,6 +21,8 @@ import tempfile
 from pathlib import Path
 from typing import Callable, Iterable
 
+from . import system
+
 PREFIX = "joyfillia-stand-"
 _NAME = re.compile(r"joyfillia-stand-(\d+)-[A-Za-z0-9_]+\Z")
 _MOVED: list[Path] = []  # the folder this process moved into, once
@@ -45,7 +47,7 @@ def _within(path: Path, folder: Path) -> bool:
 
 
 def _alive(pid: int) -> bool:
-    if os.name == "nt":
+    if system.is_windows():
         return False  # Windows holds a process's folder open, so `rmdir` of a live one fails by itself
     try:
         os.kill(pid, 0)
@@ -71,7 +73,7 @@ def sweep(temp: Path) -> list[Path]:
         try:
             if not entry.is_dir(follow_symlinks=False):
                 continue
-            if os.name != "nt" and entry.stat(follow_symlinks=False).st_uid != os.getuid():
+            if not system.is_windows() and entry.stat(follow_symlinks=False).st_uid != os.getuid():
                 continue
             if _alive(int(found.group(1))):
                 continue
@@ -85,7 +87,7 @@ def sweep(temp: Path) -> list[Path]:
 def _close(folder: Path) -> None:
     """Closed to writing for the user himself: on POSIX by its mode; on Windows by a deny entry for the user on
     adding a file or a folder. Removing the empty folder later needs neither."""
-    if os.name == "nt":
+    if system.is_windows():
         from . import low
 
         sid = low._user_sid()
@@ -120,7 +122,7 @@ def _clean_path(launch: Path, data_folder: Path, install: Path) -> None:
 
 def _leave(folder: Path) -> None:
     try:
-        if os.name == "nt":
+        if system.is_windows():
             os.chdir(folder.parent)  # Windows cannot remove the folder a process stands in
         os.rmdir(folder)
     except OSError:

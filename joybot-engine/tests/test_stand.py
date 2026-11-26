@@ -17,10 +17,12 @@ REPO = ADDON_DIR.parents[2]
 STAND = ADDON_DIR / "stand.py"
 
 PROBE = """
-import importlib.util, json, os, subprocess, sys
-spec = importlib.util.spec_from_file_location("stand", os.environ["PROBE_STAND"])
-stand = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(stand)
+import importlib, json, os, subprocess, sys, types
+# The add-on's folder as a package whose `__init__` is not run: `stand` and the `system` seam it uses.
+package = types.ModuleType("joybot_probe")
+package.__path__ = [os.path.dirname(os.environ["PROBE_STAND"])]
+sys.modules["joybot_probe"] = package
+stand = importlib.import_module("joybot_probe.stand")
 before = list(sys.path)
 folder = stand.stand_aside(data_folder=os.environ["PROBE_DATA"], install=os.environ["PROBE_INSTALL"])
 out = {"cwd": os.getcwd(), "folder": str(folder), "before": before[0], "path": list(sys.path), "listing": os.listdir(".")}
