@@ -980,7 +980,8 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
             found = _file_refusal([named], base, resolve, places, allowed=(OWN, RUN, ABOVE, OVER, OVER_THEIRS),
                                   here=os.getcwd())
         else:  # written, as a whole argument that is a path (below), with a home that cannot be told held
-            found = _file_refusal([named.strip()], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS))
+            found = _file_refusal([named.strip()], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS),
+                                  here=os.getcwd())
         if found:
             return found
     if tool_name in SKILL_READERS and isinstance(args, dict):
