@@ -13,12 +13,16 @@ Low may unprotect a blob it is handed. So:
 - a Vault file, or a copy of one, never leaves the folder: a write goes to a temporary file beside it.
 
 Names, kinds, hosts, the names chosen for each Workspace and the first-use yeses are rows of the store; a
-value never is. A value leaves this module through four calls only: `for_secret_source` (the engine's
+value never is. A value leaves this module through five calls only: `for_secret_source` (the engine's
 secret source, stage 5 phase 7), `for_command` (one command's environment, phase 8), `for_page_field`
-(a field of a page in Joyfillia's browser, phase 13) and `for_mail` (Mail's own server signing in, brief 214).
-A saved login goes to a page of its own site only (`on_site`), and to Mail only for the exact mail hosts the Owner
-marked at his press (`mark_for_mail`), a mark kept in its protected file beside the value. Nothing here writes a
-value to a log, the store, an error or an answer.
+(a field of a page in Joyfillia's browser, phase 13), `for_mail` (Mail's own server signing in, brief 214) and
+`for_plugin` (an account plugin's request, brief 215). Where a value may go is read from its own protected file, in
+the read that gives the value, never from a row of the store (which only says which file): a saved login is typed
+into a page of its own site only, goes to Mail only for the exact mail hosts the Owner marked at his press
+(`mark_for_mail`), and a key goes to a plugin only on its own site; one rule says whether an address is on a site
+(`on_site`). Every hand-over but the engine's secret source is counted before the value leaves (`_handed`), and
+refused from a frame that holds no value (`_handing`). Nothing here writes a value to a log, the store, an error or
+an answer.
 
 Whether a text holds a value is asked of `Vault.asking` or `Vault.match` (brief 187), which answer only an entry's
 name and a place in the caller's own text. It is the one search for Vault values in the add-on: no other module is
@@ -79,6 +83,15 @@ MOST_MAIL_HOSTS = 2
 """Reading and sending."""
 MOST_HANDED_ROWS = 1_000
 """Rows of the record of hand-overs kept, the newest (one per name, host, to whom and day)."""
+LOGIN_WITHOUT_SITE = ("“{name}” was saved before the Vault kept its site with it, so it is typed into no page until "
+                      "you press “Change” on it once in the Vault.")
+"""A saved login whose protected file holds no site (kept before brief 224): typed nowhere until the Owner's Change."""
+LOGIN_TO_COMMAND = "“{name}” is a saved login: it is typed into its site's page, never given to a command."
+NOT_COUNTED = ("The Vault could not write down this hand-over in its record, so nothing was handed out. Try again in "
+               "a moment.")
+"""A hand-over that could not be counted (`_handed`): none leaves uncounted."""
+NOT_HANDED = "The Vault could not hand this out, so nothing was handed out. Look at the entry in the Vault."
+"""A fault inside a hand-over that has no sentence of its own: its words, which might hold a value, are never said."""
 PLUGIN_REFUSED = ("The Vault added no key to this request: only a key kept for this very site and chosen for this "
                   "Workspace goes. Check it in the Vault.")
 """Every refusal of `for_plugin`, whatever the cause: the plugin's page reads it, and learns nothing of the entries."""
@@ -202,7 +215,7 @@ def _a_number(label: str) -> bool:
 
 
 def _page_site(page: object) -> str | None:
-    """The site of a page a saved login may be typed into: https only, on its standard port. None otherwise."""
+    """The host an address names, as a page's or a request's: https only, on its standard port. None otherwise."""
     if not isinstance(page, str):
         return None
     try:
@@ -214,8 +227,17 @@ def _page_site(page: object) -> str | None:
     return _host_of(page)
 
 
-def _site_in(payload: dict) -> str | None:
-    """The site kept inside a key's protected file (`Vault._details`), or None."""
+def _signs_in(payload: dict) -> bool:
+    """Whether a protected file is a saved login's: only a login's holds a sign-in name (`Vault._details`). The file
+    says so, whatever kind the store's row names."""
+    return isinstance(payload.get("username"), str) and bool(payload["username"])
+
+
+def _site_in(payload: dict, kind: str) -> str | None:
+    """Where the value of a protected file may go: the site kept inside it for `kind` ("key" or "login"), read from
+    the file alone (`Vault._details`). None when the file holds none, or is not of that kind."""
+    if kind not in ("key", "login") or (kind == "login") != _signs_in(payload):
+        return None
     site = payload.get("host")
     return site if isinstance(site, str) and site else None
 
@@ -243,9 +265,9 @@ def checked_host(address: object) -> str:
 
 
 def _whole_host(word: object) -> str | None:
-    """`word` as a whole name on the internet, in lower case (`checked_host`'s spelling, written whole: no scheme,
-    port, path, sign-in name or space, no dot at the end, letters A to Z only before upper case is made lower, so a
-    coded `xn--` name is a name of its own; never numbers or this computer's name). None for anything else."""
+    """The spelling rule: `word` as a whole name on the internet, in lower case (`checked_host`'s spelling, written
+    whole: no scheme, port, path, sign-in name or space, no dot at the end, letters A to Z only before upper case is
+    made lower, so a coded `xn--` name is a name of its own; never numbers or this computer's name). None otherwise."""
     if not isinstance(word, str) or not word.isascii():
         return None
     try:
@@ -256,9 +278,11 @@ def _whole_host(word: object) -> str | None:
 
 
 def on_site(host: object, site: object) -> bool:
-    """The page field's site rule (its one user): `host` is the saved login's `site` itself, both whole names."""
+    """The one rule of whether an address is on a site, for every hand-over that judges one (Mail, a page, a
+    plugin): `host` asked, as a whole name (`_whole_host`; upper case is made lower), is `site` itself, exactly as
+    the Vault keeps it. Never a name under it, around it or like it."""
     host = _whole_host(host)
-    return host is not None and host == _whole_host(site)
+    return host is not None and host == site
 
 
 def _marked(payload: dict) -> tuple[str, ...]:
@@ -269,7 +293,7 @@ def _marked(payload: dict) -> tuple[str, ...]:
         return ()
     if not isinstance(hosts, list) or not 1 <= len(hosts) <= MOST_MAIL_HOSTS:
         return ()
-    return tuple(hosts)  # an entry that is not a whole host never equals the whole host asked
+    return tuple(hosts)  # an entry that is not a whole host as kept is never `on_site`
 
 
 # ── the engine's own tools never reach the Vault's files (review 156, finding 4) ─────────────────
@@ -581,7 +605,7 @@ class TooLong(CannotMatch):
 class _Stop(Exception):
     """Inside this module only: the error to raise, once out of every frame that held a value."""
 
-    def __init__(self, kind: type[CannotMatch], sentence: str) -> None:
+    def __init__(self, kind: type[VaultRefused], sentence: str) -> None:
         super().__init__(sentence)
         self.kind, self.sentence = kind, sentence
 
@@ -1032,6 +1056,7 @@ class Vault:
         elif kind == "login":
             kept_host = checked_host(host)
             payload["username"] = _checked_username(username)
+            payload["host"] = kept_host  # where it may be typed, inside its protected file (brief 224)
         else:
             if host not in (None, ""):
                 raise VaultRefused("A password is not tied to a site. Keep it as a saved login instead.")
@@ -1129,7 +1154,7 @@ class Vault:
     def _kept_site(self, name: str, file: str) -> str | None:
         """The site a key goes to, from its protected file; None when the file holds none or cannot be read."""
         try:
-            return _site_in(self._read(name, file))
+            return _site_in(self._read(name, file), "key")
         except VaultRefused:
             return None
 
@@ -1222,27 +1247,48 @@ class Vault:
 
     def for_command(self, name: str, workspace_id: int) -> dict[str, str]:
         """A key or a password, for one command's environment (phase 8), under its command name, if the name is
-        chosen for the Workspace. Whether the command may have it is the guard's to ask first."""
-        self._still_shut()
-        entry = self.check(name, workspace_id)
-        if entry.kind == "login":
-            raise VaultRefused(f"“{entry.name}” is a saved login: it is typed into its site's page, never given to a command.")
-        _id, kept_name, _kind, _host, command, file = self._row(entry.name)
-        return {command: self._read(kept_name, file)["value"]}
+        chosen for the Workspace. Never a saved login, by its row or by its file. Counted before it leaves
+        (`_handed`). Whether the command may have it is the guard's to ask first."""
+
+        def work() -> dict[str, str]:
+            self._still_shut()
+            entry = self.check(name, workspace_id)
+            if entry.kind == "login":
+                raise VaultRefused(LOGIN_TO_COMMAND.format(name=entry.name))
+            _id, kept_name, _kind, _host, command, file = self._row(entry.name)
+            payload = self._read(kept_name, file)
+            if _signs_in(payload):  # a login's file under a row that says otherwise
+                raise VaultRefused(LOGIN_TO_COMMAND.format(name=kept_name))
+            self._count(kept_name, command, "command")
+            return {command: payload["value"]}
+
+        return self._handing(work)
 
     def for_page_field(self, name: str, workspace_id: int, page: str) -> SavedLogin:
-        """A saved login, for its own site's page (phase 13), if the name is chosen for the Workspace and the
-        page's site is exactly the one it was saved for, over https on its standard port. Whether the Agent asks
-        first is the guard's."""
-        self._still_shut()
-        entry = self.check(name, workspace_id)
-        if entry.kind != "login":
-            raise VaultRefused(f"“{entry.name}” is not a saved login.")
-        if not on_site(_page_site(page), entry.host):
-            raise VaultRefused(f"“{entry.name}” is typed only into https://{entry.host}, so not into this page.")
-        _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
-        payload = self._read(kept_name, file)
-        return SavedLogin(site=entry.host, username=str(payload.get("username", "")), password=payload["value"])
+        """A saved login, for its own site's page (phase 13), if the name is chosen for the Workspace and the page is
+        `on_site` of the site kept in the login's protected file, over https on its standard port. The site, the
+        sign-in name and the value come from one read of the file; the store's row only says which file. A login whose
+        file holds no site (saved before brief 224) is typed nowhere until the Owner presses Change on it. Counted
+        before it leaves (`_handed`). Whether the Agent asks first is the guard's."""
+
+        def work() -> SavedLogin:
+            self._still_shut()
+            entry = self.check(name, workspace_id)
+            if entry.kind != "login":
+                raise VaultRefused(f"“{entry.name}” is not a saved login.")
+            _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
+            payload = self._read(kept_name, file)
+            if not _signs_in(payload):  # a key's or a password's file under a row that says login
+                raise VaultRefused(f"“{kept_name}” is not a saved login.")
+            site = _site_in(payload, "login")
+            if site is None:
+                raise VaultRefused(LOGIN_WITHOUT_SITE.format(name=kept_name))
+            if not on_site(_page_site(page), site):
+                raise VaultRefused(f"“{kept_name}” is typed only into https://{site}, so not into this page.")
+            self._count(kept_name, site, "page")
+            return SavedLogin(site=site, username=payload["username"], password=payload["value"])
+
+        return self._handing(work)
 
     def for_mail(self, name: str, host: str) -> SavedLogin:
         """A saved login, for Mail's own server signing in to `host` (brief 214): handed over only when `host` is one
@@ -1251,20 +1297,46 @@ class Vault:
         leaves (`_handed`). Every refusal is `MAIL_REFUSED` (a folder Low could read again is `LEFT_OPEN`, said
         before any name is looked at). Mail's server is the one caller, with its own account's name and hosts."""
         self._still_shut()
-        failed = False
-        try:
+
+        def work() -> SavedLogin:
             _id, kept_name, _kind, _host, _command, file = self._row(name)
-            asked = _whole_host(host)
             payload = self._read(kept_name, file)
-            if asked is None or asked not in _marked(payload):
+            marked = [one for one in _marked(payload) if on_site(host, one)]
+            if not marked:
                 raise VaultRefused(MAIL_REFUSED)
-            self._handed(kept_name, asked, "mail")
-            return SavedLogin(site=asked, username=payload["username"], password=payload["value"])
+            self._count(kept_name, marked[0], "mail")
+            return SavedLogin(site=marked[0], username=payload["username"], password=payload["value"])
+
+        return self._handing(work, every=MAIL_REFUSED)
+
+    @staticmethod
+    def _handing(work: Callable[[], object], *, every: str | None = None):
+        """One hand-over: `work`'s answer, or its refusal raised afresh from this frame, which never holds the value
+        (no cause, no context, no frame of `work` in its traceback). A refusal in the Vault's own words (or a
+        `LookupError` of a name or a Workspace) is said as it is, or as `every` when the hand-over has one sentence
+        for all; anything else is `NOT_HANDED`, its own words unsaid."""
+        refusal = None
+        try:
+            return work()
+        except _Stop as stop:
+            refusal = VaultRefused(every) if every else stop.kind(stop.sentence)
+        except Exception as error:
+            if every:
+                refusal = VaultRefused(every)
+            elif isinstance(error, VaultRefused) or type(error) is LookupError:
+                refusal = error.with_traceback(None)  # its words name no value; what it was raised from is dropped
+                refusal.__cause__ = refusal.__context__ = None
+                refusal.__suppress_context__ = False
+            else:
+                refusal = VaultRefused(NOT_HANDED)
+        raise refusal
+
+    def _count(self, name: str, where: str, to: str) -> None:
+        """`_handed`, or the hand-over is refused (`NOT_COUNTED`): none leaves uncounted."""
+        try:
+            self._handed(name, where, to)
         except Exception:
-            failed = True
-        if failed:  # raised here, from a frame that holds no value: no cause, no context
-            raise VaultRefused(MAIL_REFUSED)
-        raise AssertionError("unreachable")
+            raise _Stop(VaultRefused, NOT_COUNTED) from None
 
     def _handed(self, name: str, host: str, to: str) -> None:
         """One hand-over counted in the store, per name, host, to whom and day, with the last time; never the value.
@@ -1319,26 +1391,25 @@ class Vault:
 
     def for_plugin(self, name: str, workspace_id: int, address: str) -> str:
         """A key, for one request of an account plugin's box (stage 6, phase 8b), if the name is chosen for the
-        Workspace, it is a key, and the request's address is on the site kept with the key in its protected file, by
-        the rule of a page's saved login (`_page_site`): https on its standard port. The site and the value come from
-        one read of the file; the store's row only says which file, so an Agent that writes the store moves nothing
-        (review 217). Only the door asks, for the installed manifest's name; the box adds it as a header in the main
-        process. Every refusal is `PLUGIN_REFUSED`, raised from a frame that holds no value."""
-        failed = False
-        try:
+        Workspace, its file is a key's, and the request's address is `on_site` of the site kept with the key in its
+        protected file, by the rule of a page's saved login (`_page_site`): https on its standard port. The site and
+        the value come from one read of the file; the store's row only says which file, so an Agent that writes the
+        store moves nothing (review 217). Counted before it leaves (`_handed`). Only the door asks, for the installed
+        manifest's name; the box adds it as a header in the main process. Every refusal is `PLUGIN_REFUSED`, raised
+        from a frame that holds no value."""
+
+        def work() -> str:
             self._still_shut()
             entry = self.check(name, workspace_id)
             _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
             payload = self._read(kept_name, file)
-            site = _site_in(payload)  # only a key's file holds a site (`_details`): a password's or a login's never
-            if site is None or _page_site(address) != site:
+            site = _site_in(payload, "key")  # a key's file only: a password's holds no site, a login's a sign-in name
+            if site is None or not on_site(_page_site(address), site):
                 raise VaultRefused(PLUGIN_REFUSED)
+            self._count(kept_name, site, "plugin")
             return payload["value"]
-        except Exception:
-            failed = True
-        if failed:
-            raise VaultRefused(PLUGIN_REFUSED)
-        raise AssertionError("unreachable")
+
+        return self._handing(work, every=PLUGIN_REFUSED)
 
     # ── whether a text holds a value (brief 187) ──────────────────────────────
     #
