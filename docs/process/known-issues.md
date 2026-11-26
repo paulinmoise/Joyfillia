@@ -696,3 +696,29 @@ Read in the code; not yet shown on Windows or the real app. Both are on [the thr
 - **A fetch that carries data in its address is not a send.** The rules for sending outside count POST, PUT, PATCH and DELETE. A plain `curl` or `wget` to an address with data in it, or `web_extract` of such an address, raises no card. So what an Agent has read can leave on every road but a plugin's box. A net cannot close this (any address can carry data); a wall would be the network held per Agent. Owner: the orchestrator; for the Owner's decision with the threat model.
 - **The Owner's own keys outside the data folder can be read.** His home's `.ssh` and the like are read by `read_file` or `cat` from a Workspace under his home with no card. Low shuts only the data folder. With the line above, such a key can leave. Closing it by a wall means the file tools and the terminal at Low with the Owner's home, outside the Workspace, shut to Low reads: part of the security core's second step. Owner: the orchestrator.
 - **To check, not yet changed above:** the page's worker reports that three of the ways listed under "On `main` since wave 19" (a blank first part then `..`; `file:` then a climb; a list given as a JSON string) were refused in its probe of the path rule on Linux, and that `cat "$p/.env"` is refused on wave 24's branch. Run on Windows through the whole hook before any line is struck.
+
+## Found in real-app round 5 (brief 236, 27 November 2026)
+
+Seen on the real app on a new data folder. The whole story is in [brief 236](briefs/236-the-fifth-real-app-round.md).
+
+### An app started at High cannot talk to its own engine
+
+- **Symptom:** Home says "Missions cannot be read right now."; a message answers "That didn't send. Try again."; the log fills with 403, "Joyfillia's own settings can be changed only from the app."
+- **Cause:** the engine's Python lies in the data folder, which carries a Medium label, so Windows starts the engine at Medium whatever started it. An app at High (account control switched off, as on the Owner's computer, or "Run as administrator") has a token the engine may not read; `caller_level` gives nothing, and "cannot be found" counts as below Medium (`dashboard/plugin_api.py:184-203`). The app open since 25 November works only because its own program file carries a Medium label.
+- **Fix:** none yet. It is the Low wall's own check: tier 3, approach first. Ways to weigh: find the caller's level by a road that works upward (the engine knows which program started it); or have the app give the engine a secret at start that a Low program cannot read. Not: treating "cannot be found" as allowed.
+- **Owner:** the orchestrator. Before the beta: an installed app on a computer like the Owner's would not work at all.
+- **Spot it early:** start the app from a shell at High and send one message.
+
+### Starting from source on a new data folder
+
+- **A deep data folder cannot be set up.** The tools' install copies the engine's files below `<data folder>\installs\…\workspace\…`; from a folder under `%TEMP%` the longest name passes Windows's 260 characters and the install fails ("The system cannot find the path specified"). A folder with a short path works. **Not checked:** whether an installed app meets the same on a long user name.
+- **The Python the guide names does not start the engine on a new folder.** `JOYFILLIA.md` says `HERMES_DESKTOP_PYTHON = (Get-Command python).Source`. On a new data folder that Python has none of the engine's modules, and the app shows "Joyfillia couldn't start" (`No module named 'ruamel'`, then `'uvicorn'`). The Python of the environment under `<data folder>\installs\…\venv\Scripts` works. The guide is not changed yet: the development data folder starts with the Python the guide names, and why it differs was not found.
+- **"Repair install" changed nothing** in either case.
+
+### The failure screen shows the engine's own words
+
+"Joyfillia couldn't start" showed `hermes gateway ensure produced no result (exit 1): ModuleNotFoundError…`, `Gateway draining (ensure_failed). Use hermes gateway status for recovery.` and `Error invoking remote method 'hermes:connection'`, with buttons "Gateway settings" and "Open logs". The Owner's direction of 27 November, item 10: design first. Owner: the orchestrator.
+
+### Fifteen lines in Settings name the engine, its maker or its cloud
+
+Listed in brief 236, from walking all 77 screens. Among them a second thing that sends outward: "Share usage stats with…" under Safety, Privacy & network. What it sends and whether it is on is not read yet. The Owner's direction, item 8: design first for what replaces them.
