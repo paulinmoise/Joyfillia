@@ -4,7 +4,14 @@ Four times a tool the guard's rule did not know made the hole (review 194, round
 the search of past conversations, speech). Each line names every field of its tool and says what the field opens, how,
 and from which folder a relative value is read. A field that opens nothing is `TEXT`. Only `own_places.py` reads this
 table; `tests/test_tool_lines.py` holds it against the engine's live registry, so an engine that gains or renames a
-tool or a field fails a test instead of opening a hole.
+tool or a field fails a test instead of opening a hole. The test reads each tool's fixed schema and what its
+`dynamic_schema_overrides` show with every setting that adds a field switched on (a picture model that edits, a voice
+service, the other patch form, a browser consent).
+
+What no test can know (review 222, block 3): a field a handler reads that no schema shows, and the fields a delegation
+provider of another maker adds to a Task (`tools/delegate_tool_routes.py:schema_extension`; the engine ships only the
+default, which adds none). Such fields are on the lines as `declared=False`, found by reading every handler of the
+registry by hand (brief 220, send-back 1); a later engine is read again by whoever brings it in.
 
 What every tool meets whatever its line says (the floor, in `own_places._judged_call`): the Vault's rule; a `file:`
 address, read from the engine's own folder too; a whole value that is a path by its form, read as a write from where the
@@ -78,9 +85,11 @@ _PICTURE = Opens(READ, _FROM_BOTH)
 (`tools/image_source.py`, `agent/image_routing.py:550`); judged from where the Agent stands as well."""
 
 
-def _line(text: str = "", opened: dict[str, Opens] | None = None) -> dict[str, Opens]:
-    """A tool's line: the fields named in `text` open nothing; `opened` says what the others open."""
+def _line(text: str = "", opened: dict[str, Opens] | None = None, hidden: str = "") -> dict[str, Opens]:
+    """A tool's line: the fields named in `text` open nothing; `opened` says what the others open; `hidden` names
+    fields its handler reads that no schema shows (they open nothing; one that opens is in `opened`, not declared)."""
     line = dict.fromkeys(text.split(), _TEXT)
+    line.update(dict.fromkeys(hidden.split(), Opens(TEXT, declared=False)))
     line.update(opened or {})
     return line
 
@@ -103,13 +112,13 @@ LINES: dict[str, dict[str, Opens]] = {
         "file": Opens(LIST, frozenset({STANDS}), declared=False),
         "file_path": Opens(LIST, frozenset({STANDS}), declared=False),
     }),
-    "write_file": _line("content", {"path": Opens(FILE_WRITE, frozenset({STANDS}))}),
-    "patch": _line("old_string new_string replace_all", {
+    "write_file": _line("content", {"path": Opens(FILE_WRITE, frozenset({STANDS}))}, hidden="cross_profile"),
+    "patch": _line("old_string new_string replace_all mode", {
         "path": Opens(FILE_WRITE, frozenset({STANDS})),
-        "patch": Opens(FILE_WRITE, frozenset({STANDS}), declared=False),  # a patch's text names files (`folder.named_paths`)
-    }),
+        "patch": Opens(FILE_WRITE, frozenset({STANDS})),  # a patch's text names files (`folder.named_paths`)
+    }, hidden="cross_profile"),
     # ── commands and code ──
-    "terminal": _line("background timeout pty notify heartbeat persist_on_release", {
+    "terminal": _line("background timeout pty notify heartbeat persist_on_release", hidden="notify_on_complete watch_patterns", opened={
         "command": Opens(COMMAND, frozenset({STANDS})),
         "workdir": Opens(STAND),  # read with the command, as where it runs (`own_places._command_refusal`)
     }),
@@ -118,7 +127,7 @@ LINES: dict[str, dict[str, Opens]] = {
     "read_terminal": _line("start_line count"),
     "read_window_below": _line(),
     "execute_code": _line("reset", {"code": Opens(RUNS)}),
-    "browser_exec": _line("session timeout_s", {"code": Opens(RUNS)}),
+    "browser_exec": _line("session timeout_s local", {"code": Opens(RUNS)}),
     "browser_cdp": _line("target_id frame_id timeout", {"method": Opens(RUNS), "params": Opens(RUNS)}),
     "computer_use": _line(
         "action mode app pid window_id element coordinate button modifiers from_element to_element from_coordinate "
@@ -127,13 +136,20 @@ LINES: dict[str, dict[str, Opens]] = {
     # ── pictures, video, speech ──
     "vision_analyze": _line("question region", {"image_url": _PICTURE}),
     "video_analyze": _line("question", {"video_url": _PICTURE}),
-    "text_to_speech": _line("text speed instructions", {
+    "text_to_speech": _line(
+        "text speed instructions voice_id find_voices.query find_voices.page find_voices.page_size find_voices.sort "
+        "find_voices.source find_voices.gender find_voices.age find_voices.accent find_voices.language "
+        "find_voices.use_case", {
         # The engine writes a relative path from its own folder (`tools/tts_tool.py:_resolve_output_base`): review
         # 194, round 6, point 3. Judged from where the Agent stands as well.
         "output_path": Opens(WRITE, _FROM_BOTH),
     }),
-    "image_generate": _line("prompt aspect_ratio"),
-    "video_generate": _line("prompt duration aspect_ratio resolution"),
+    # The source pictures are read through the picture readers' resolver, from the engine's own folder too
+    # (`image_generation_tool.py:_inline_fal_sources`; review 222, block 2).
+    "image_generate": _line("prompt aspect_ratio upscale creativity thinking resolution intensity complexity movement",
+                            {"image_url": _PICTURE, "reference_image_urls": _PICTURE}),
+    "video_generate": _line("prompt duration aspect_ratio resolution negative_prompt audio seed upscale",
+                            {"image_url": _PICTURE, "reference_image_urls": _PICTURE}),
     "xai_video_edit": _line("prompt", {"video_url": Opens(SEND)}),  # an https address only (`xai_video_tools.py:92`)
     "xai_video_extend": _line("prompt duration", {"video_url": Opens(SEND)}),
     # ── skills, memory, conversations ──
@@ -153,12 +169,19 @@ LINES: dict[str, dict[str, Opens]] = {
     # ── work handed on ──
     "delegate_task": _line(
         "action subagent_id message tasks[].goal tasks[].context tasks[].output_schema tasks[].group",
+        hidden="goal context max_iterations role output_schema background", opened=
         {"tasks[].images": _PICTURE,
          "images": Opens(READ, _FROM_BOTH, declared=False)}),  # the older top-level field (`delegate_tool.py:942`)
     "cronjob_manage": _line(
         "action job_id paused paused_reason pinned prompt schedule name repeat skills catch_up no_agent context_from "
         "continuity enabled_toolsets timezone attach_to_session",
-        {"deliver": Opens(DELIVER), "failure_deliver": Opens(DELIVER),
+        hidden="skill model provider reasoning_effort include_disabled grace_minutes", opened={
+         "deliver": Opens(DELIVER), "failure_deliver": Opens(DELIVER),
+         "session_id": Opens(SESSION, declared=False),
+         "base_url": Opens(SEND, declared=False), "monitor_url": Opens(SEND, declared=False),
+         "monitor_script": Opens(DOOR, frozenset({HOME}), declared=False),
+         # An absolute path to an existing Python only (`cron/scheduler_script.py:369`); the floor judges it.
+         "interpreter": Opens(RUNS, declared=False),
          # A script under the home's `scripts/`, held inside it (`cronjob_job_args.py:416`); a command's field.
          "script": Opens(DOOR, frozenset({HOME})), "monitor": Opens(DOOR, frozenset({HOME})),
          "workdir": Opens(STAND)}),  # an absolute path only (`cron/jobs.py:1670`)
@@ -174,7 +197,8 @@ LINES: dict[str, dict[str, Opens]] = {
     "kanban_create": _line(
         "title body parents tenant priority workspace_kind project triage idempotency_key max_runtime_seconds "
         "initial_status skills goal_mode completion_contract goal_max_turns model provider",
-        {"board": Opens(BOARD), "assignee": Opens(BOARD), "workspace_path": Opens(STAND)}),
+        {"board": Opens(BOARD), "assignee": Opens(BOARD), "workspace_path": Opens(STAND),
+         "session_id": Opens(SESSION, declared=False)}, hidden="project_id"),
     "kanban_heartbeat": _kanban("note"),
     "kanban_link": _line("parent_id child_id", {"board": Opens(BOARD)}),
     "kanban_list": _line("status tenant include_archived limit", {"board": Opens(BOARD), "assignee": Opens(BOARD)}),
@@ -188,7 +212,8 @@ LINES: dict[str, dict[str, Opens]] = {
     "web_extract": _line("char_limit", {"urls": Opens(SEND)}),  # addresses, held by `url_safety`
     "x_search": _line("query allowed_x_handles excluded_x_handles from_date to_date enable_image_understanding "
                       "enable_video_understanding"),
-    "a2a_call": _line("message context_id", {"agent": Opens(SEND)}),  # a peer's name or an http address
+    "a2a_call": _line("message context_id", {  # a peer's name or an http address, by any of three names
+        "agent": Opens(SEND), "agent_name": Opens(SEND, declared=False), "name": Opens(SEND, declared=False)}),
     # A `file:` address reads only `<it>/.well-known/agent-card.json` (`a2a/tools.py:_fetch_card`); the floor judges it.
     "a2a_discover": _line("", {"url": Opens(SEND)}),
     "a2a_history": _line("context_id limit"),

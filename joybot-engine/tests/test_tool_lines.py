@@ -6,6 +6,7 @@ Four times a tool the guard's rule did not know made the hole (review 194, round
 
 from __future__ import annotations
 
+import base64
 import os
 from pathlib import Path
 
@@ -74,9 +75,67 @@ def _present() -> dict[str, set[str]]:
     joybot = part("__init__")
     found = {name: lines.schema_fields((registry.get_schema(name) or {}).get("parameters"))
              for name in registry.get_all_tool_names()}
+    for name, shown in _dynamic_fields(registry).items():
+        found[name] |= shown
     for schema in joybot.BrainProvider.get_tool_schemas(None):
         found[schema["name"]] = lines.schema_fields(schema.get("parameters"))
     return found
+
+
+def _dynamic_fields(registry) -> dict[str, set[str]]:
+    """What each tool's `dynamic_schema_overrides` show, as set up here and with every setting that adds a field
+    switched on (review 222, block 3)."""
+    import pytest as _pytest  # a MonkeyPatch of its own: undone before the lines are compared
+    import tools.browser_use_cli as browser
+    import tools.file_tools as files
+    import tools.image_generation_tool as image
+    import tools.tts_tool as speech
+    import tools.video_generation_tool as video
+
+    class _Maker:
+        name = "fal"
+
+        def capabilities(self):
+            return {"modalities": ["image", "text"], "max_reference_images": 3,
+                    **{flag: True for flag, _key, _param in video._CAPABILITY_PARAMS}}
+
+        def list_models(self):
+            return []
+
+        def default_model(self):
+            return "m"
+
+    switched = ({}, {"modalities": ["image", "text"], "max_reference_images": 4, "supports_upscale": True,
+                     "creative_controls": list(image._CREATIVE_CONTROL_PARAMS)},
+                {"modalities": ["image", "text"], "max_reference_images": 4, "source_image_role": "style"})
+    found: dict[str, set[str]] = {}
+    for capabilities in switched:
+        with _pytest.MonkeyPatch.context() as patch:
+            if capabilities:
+                patch.setattr(image, "_active_image_capabilities", lambda c=capabilities: c)
+                patch.setattr(video, "_resolve_active_provider", _Maker)
+                patch.setattr(video, "_read_configured_video_model", lambda: None)
+                patch.setattr(speech, "elevenlabs_voice_selection_active", lambda: True)
+                patch.setattr(files, "_is_openai_family_main", lambda: True)
+                patch.setattr(browser, "_real_profile_consented", lambda: True)
+            for name in registry.get_all_tool_names():
+                entry = registry._tools.get(name)
+                overrides = getattr(entry, "dynamic_schema_overrides", None)
+                shown = overrides() if overrides is not None else None
+                if isinstance(shown, dict) and isinstance(shown.get("parameters"), dict):
+                    found.setdefault(name, set()).update(lines.schema_fields(shown["parameters"]))
+    return found
+
+
+def test_the_registry_test_sees_what_a_dynamic_schema_shows():
+    """Review 222, block 3: with a picture model that edits, `image_generate` shows its source pictures."""
+    present = _present()
+    assert {"image_url", "reference_image_urls", "upscale"} <= present["image_generate"]
+    assert {"image_url", "reference_image_urls", "negative_prompt"} <= present["video_generate"]
+    assert {"mode", "patch"} <= present["patch"] and "voice_id" in present["text_to_speech"]
+    table = {**lines.LINES, "image_generate": {name: opens for name, opens in lines.LINES["image_generate"].items()
+                                               if name != "reference_image_urls"}}
+    assert _differences(table, present) == ["image_generate.reference_image_urls: a field with no line"]
 
 
 def _named_in_the_engines_code(names: set[str]) -> set[str]:
@@ -227,9 +286,8 @@ def test_the_card_for_a_tool_with_no_line_never_carries_a_path_of_the_data_folde
 
 # ── the fields found by the lines (brief 220) ────────────────────────────────────────────────────────────────
 
-A_PIXEL = bytes.fromhex(
-    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
-    "1f15c4890000000d49444154789c63fcff9f010007000301a6d3b6f50000000049454e44ae426082")
+A_PIXEL = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 
 
 def test_a_picture_handed_to_a_child_is_read_from_the_engines_folder_and_judged_there(world, monkeypatch):
@@ -298,8 +356,6 @@ def test_a_folder_of_a_skill_whose_longer_name_says_a_sign_in_word_is_still_read
 
 def test_a_small_data_picture_and_a_relative_workspace_picture_go_where_the_engine_stands_in_the_data_folder(
         world, monkeypatch):
-    import base64
-
     (world["cakes"] / "site" / "cake.png").write_bytes(A_PIXEL)
     data = "data:image/png;base64," + base64.b64encode(A_PIXEL * 50).decode()
     for stands in ("the data folder", "hermes-agent in it"):
@@ -347,3 +403,79 @@ def test_what_is_typed_into_a_running_command_is_read_as_a_command(world):
         assert judged(world, "process_manage", typed) == own.ENGINE_REFUSED, action
     assert judged(world, "process_manage", {"action": "poll", "session_id": "p1",
                                             "data": "hermes config set model.api_key x"}) is None
+
+
+# ── send-back 1 (review 222) ─────────────────────────────────────────────────────────────────────────────────
+
+LONG = "." + "/" * 32_800
+"""Review 222, block 1: a field longer than the longest path, which the engine's own path library makes short."""
+
+
+@pytest.mark.parametrize("name", ["joybot-low-off", "plugins/joybot/__init__.py"])
+def test_a_path_field_too_long_to_read_is_held_never_skipped(world, monkeypatch, name):
+    from tools.tts_tool import _resolve_output_base
+
+    where = _stand(world, monkeypatch, "the data folder")
+    picked, error = _resolve_output_base(LONG + name, "edge", None, False)
+    assert error is None and os.path.realpath(picked) == os.path.realpath(where / name)  # the engine writes there
+    assert judged(world, "text_to_speech", {"text": "hi", "output_path": LONG + name}) == own.NOT_CHECKED
+    for reader, field in (("vision_analyze", "image_url"), ("desktop_preview", "url")):
+        assert judged(world, reader, {field: LONG + name}) == own.NOT_CHECKED, reader
+    assert judged(world, "delegate_task", {"tasks": [{"goal": "g", "images": [LONG + name]}]}) == own.NOT_CHECKED
+    held = _unknown(world, {"file": LONG + name})
+    assert held is not None, "a tool with no line"
+
+
+def test_the_picture_makers_read_their_source_pictures_from_the_engines_folder_and_are_judged_there(world, monkeypatch):
+    """Review 222, block 2: `image_generate` and `video_generate` read `image_url` and `reference_image_urls` through
+    the picture readers' resolver (`tools/image_generation_tool.py:_inline_fal_sources`)."""
+    from tools.image_generation_tool import _inline_fal_sources
+
+    picture = world["gina"] / "image_cache" / "pic.png"
+    picture.parent.mkdir(parents=True)
+    picture.write_bytes(A_PIXEL)
+    _stand(world, monkeypatch, "the data folder")
+    relative = "profiles/gina/image_cache/pic.png"
+    assert _inline_fal_sources([relative])[0].startswith("data:image/")  # the engine hands gina's picture on
+    for tool in ("image_generate", "video_generate"):
+        for args in ({"prompt": "p", "image_url": relative}, {"prompt": "p", "reference_image_urls": [relative]},
+                     {"prompt": "p", "reference_image_urls": relative}):
+            assert judged(world, tool, args, home=world["frank"]) is not None, (tool, args)
+        assert judged(world, tool, {"prompt": "p", "image_url": "https://example.com/a.png"}) is None
+
+
+@pytest.mark.parametrize("data", [["\"';hermes config set model.api_key x #"],
+                                  {"a": "\"';hermes config set model.api_key x #"}])
+def test_what_is_typed_into_a_running_command_is_read_as_the_engine_types_it(world, data):
+    """Review 222, point 6: the engine types `str(data)` (`tools/process_registry.py:_SESSION_ACTIONS`)."""
+    for action in ("write", "submit"):
+        typed = {"action": action, "session_id": "p1", "data": data}
+        assert judged(world, "process_manage", typed) == own.ENGINE_REFUSED, (action, data)
+
+
+WINDOWS = os.name == "nt"
+
+
+def test_a_part_that_may_be_a_short_name_and_cannot_be_resolved_is_held(world, monkeypatch):
+    """Review 222, point 5: a part with `~` and a digit is resolved against the disk; one that cannot be is held."""
+    _stand(world, monkeypatch, "the data folder")
+    assert isinstance(_unknown(world, {"file": "MCP-TO~1/x.json"}), own.UnknownTool)
+    assert judged(world, "vision_analyze", {"image_url": "PROFIL~1/gina/pic.png"}) is not None
+    assert judged(world, "desktop_preview", {"url": "JOYBOT~1/brain.db"}) is not None
+
+
+@pytest.mark.skipif(not WINDOWS, reason="short names are Windows's")
+def test_a_short_name_read_from_the_engines_folder_is_written_long_before_it_is_judged(world, monkeypatch):
+    import ctypes
+
+    (world["root"] / "mcp-tokens").mkdir()
+    (world["root"] / "mcp-tokens" / "x.json").write_text("{}\n")
+    room = ctypes.create_unicode_buffer(1024)
+    assert ctypes.windll.kernel32.GetShortPathNameW(str(world["root"] / "mcp-tokens"), room, 1024)
+    short = os.path.basename(room.value)
+    if short.casefold() == "mcp-tokens":
+        pytest.skip("this drive keeps no short names")
+    _stand(world, monkeypatch, "the data folder")
+    assert judged(world, "desktop_preview", {"url": f"{short}\\x.json"}) is not None
+    assert judged(world, "vision_analyze", {"image_url": f"{short}\\x.json"}) is not None
+    assert isinstance(_unknown(world, {"file": f"{short}\\x.json"}), own.UnknownTool)

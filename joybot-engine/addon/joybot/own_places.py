@@ -1007,8 +1007,10 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
     for field in _fields(line, lines.READ, lines.WRITE):
         opens = line[field]
         for named in lines.values(args, field):
-            if not named.strip() or len(named) > vault_rules._LONGEST_PATH:
+            if not named.strip():
                 continue
+            if len(named) > vault_rules._LONGEST_PATH:
+                return NOT_CHECKED  # too long to read, never skipped: the engine's path library makes it short (review 222)
             for here in _froms(opens.froms, places):
                 if opens.how == lines.READ:
                     found = _file_refusal([named], base, resolve, places, allowed=(OWN, RUN, ABOVE, OVER, OVER_THEIRS),
@@ -1068,7 +1070,11 @@ def _unknown_held(strings: list[tuple[str, bool]], base: str | None, places: Pla
     listed: dict[str, frozenset[str]] = {}
     for text, command in strings:
         value = text.strip()
-        if command or not value or len(value) > vault_rules._LONGEST_PATH or "\n" in value or not _relative(value):
+        if command or not value or "\n" in value:
+            continue
+        if len(value) > vault_rules._LONGEST_PATH:
+            return True  # too long to read: held, never skipped (review 222, block 1)
+        if not _relative(value):
             continue
         for folder in folders:
             whole = _whole(value, folder)
@@ -1086,13 +1092,22 @@ def _relative(value: str) -> bool:
                 or "\x00" in value)
 
 
+_SHORT_NAME = re.compile(r"~\d")
+"""A part that may be a Windows 8.3 short name (`MCP-TO~1`)."""
+
+
 def _names_there(path: str, folder: str, listed: dict[str, frozenset[str]]) -> bool:
     """Whether `path`, read from `folder`, names what is there: a climb out of it (`..`); a name with more after it
     that is in the folder or is one of Joyfillia's (`NAMES`); a single name that is a file there or one of Joyfillia's
     own files. A word of ordinary text names nothing there (`Reset your password`, `10:30`, `3/4 cup`)."""
     parts = _parts_below(path, folder)
+    if parts and any(_SHORT_NAME.search(part) for part in parts):
+        longer = folder_rules.long_form(path)  # a Windows short name, written long against the disk (review 222)
+        parts = _parts_below(longer, folder) if longer != path else None
+        if parts and any(_SHORT_NAME.search(part) for part in parts):
+            parts = None
     if parts is None:
-        return True  # out of the folder by `..`: no text does that by chance
+        return True  # out of the folder by `..`, or maybe a short name the disk cannot say of what: no text does that
     if not parts:
         return False  # the folder itself (`.`): what a tool writes into it is judged by its own name, in its own field
     if folder not in listed:
@@ -1117,8 +1132,8 @@ def _typed(line: dict[str, lines.Opens] | None, args: object) -> str | None:
     """What a call types into a running command (`tool_lines.TYPED`, when its `action` is write or submit)."""
     if not isinstance(args, dict) or args.get("action") not in ("write", "submit"):
         return None
-    typed = [args.get(field) for field in _fields(line, lines.TYPED)]
-    return next((one for one in typed if isinstance(one, str)), None)
+    typed = [args.get(field) for field in _fields(line, lines.TYPED) if args.get(field) is not None]
+    return next((one if isinstance(one, str) else str(one) for one in typed), None)  # the engine types `str(data)`
 
 
 def _froms(froms: frozenset[str], places: Places) -> list[str | None]:
