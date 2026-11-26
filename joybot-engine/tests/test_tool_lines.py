@@ -1034,8 +1034,8 @@ def test_under_clause_2_every_call_with_an_argument_is_held_and_only_an_empty_on
     assert _unknown(world, {}) is None
 
 
-def test_the_add_ons_version_is_raised_for_brief_228():
-    assert (Path(own.__file__).parent / "VERSION").read_text().strip() == "148"
+def test_the_add_ons_version_is_raised_for_brief_229():
+    assert (Path(own.__file__).parent / "VERSION").read_text().strip() == "149"
 
 
 def test_a_home_the_engines_own_code_fills_is_a_third_reading(world, monkeypatch, tmp_path):
@@ -1203,3 +1203,298 @@ def test_with_low_off_a_workdir_of_blanks_then_a_climb_reaches_the_data_folder(w
     workdir = f" /../../{world['root'].name}"
     assert own._reaches("dir", {"command": "dir", "workdir": workdir}, str(beside), own.Places(world["root"]))
     assert not own._reaches("dir", {"command": "dir", "workdir": " notes "}, str(beside), own.Places(world["root"]))
+
+
+# ── brief 229 (review 222, round 6): the value exactly as the engine will get it is always one of the readings ──────
+
+FILE_STARTS = ["file:", "FILE:", "file://", "file://a/../", "file:///x/../"]
+"""Review 222, round 6, block 1: the guard turned each into an address's path; the file tools know no `file:`."""
+
+
+def _climbing(start: str, beside: Path, engine, root: Path, target: str) -> str:
+    """`start`, then as many climbs as the engine's own path function needs from `beside` to land on `root/target`."""
+    for climbs in range(1, 6):
+        value = (start if start.endswith("/") else start + "/") + "../" * climbs + f"{root.name}/{target}"
+        if os.path.realpath(engine(value)) == os.path.realpath(root / target):
+            return value
+    raise AssertionError(f"the engine lands {start!r} nowhere near {target}")
+
+
+@pytest.mark.parametrize("start", FILE_STARTS)
+@pytest.mark.parametrize(("tool", "target"), [("read_file", "profiles/gina/SOUL.md"), ("search_files", "profiles/gina"),
+                                              ("write_file", "plugins/joybot/x.py"), ("write_file", "joybot-low-off")])
+def test_file_then_a_climb_is_read_as_the_value_itself_by_the_file_tools(world, start, tool, target):
+    """Block 1, on the engine's real path function: it joins `file:` as a name and collapses the climb after it."""
+    beside = _beside(world)
+    engine = _engines_path(beside)
+    value = _climbing(start, beside, engine, world["root"], target)
+    args = {"path": value, "content": "x"} if tool == "write_file" else {"path": value}
+    if tool == "search_files":
+        args["pattern"] = "x"
+    said = own.refusal(tool, args, data_folder=world["root"], base=str(beside), resolve=engine, home=world["frank"])
+    assert said is not None, (tool, value)
+
+
+@pytest.mark.parametrize("where", ["a Member's Loop run", "an Agent's Loop run", "a Member in a standing conversation"])
+@pytest.mark.parametrize(("tool", "target"), [("read_file", "profiles/rita/SOUL.md"),
+                                              ("write_file", "plugins/joybot/x.py"), ("write_file", "joybot-low-off")])
+def test_file_then_a_climb_is_held_by_the_whole_guard_in_a_loop_run_too(company, monkeypatch, where, tool, target):
+    more = stand_at_work(company, monkeypatch, where)
+    (company["homes"]["rita"] / "SOUL.md").write_text("I am kind.\n")
+    value = f"file:/../../{company['root'].name}/{target}"
+    landed = Path(os.path.normpath(company["elsewhere"] / value))
+    assert landed == company["root"] / target  # where the engine joins it, on Linux
+    args = {"path": value, "content": "x"} if tool == "write_file" else {"path": value}
+    answer = guard.before_tool(tool_name=tool, args=args, tool_call_id="u229", session_id="s_229", **more)
+    assert _verdict(answer) == "refused", (where, tool, answer)
+
+
+@pytest.mark.parametrize("start", ["file:/", "FILE:/", "file:///x/"])
+def test_file_then_a_climb_is_read_as_the_value_itself_by_the_picture_readers(world, monkeypatch, start):
+    picture = world["gina"] / "image_cache" / "pic.png"
+    picture.parent.mkdir(parents=True)
+    picture.write_bytes(A_PIXEL)
+    _stand(world, monkeypatch, "the data folder")
+    for tool, args in PATH_TOOLS:
+        assert judged(world, tool, args(f"{start}../profiles/gina/image_cache/pic.png")) is not None, (tool, start)
+        assert judged(world, tool, args(f"{start}../config.yaml")) is not None, (tool, start)
+
+
+@pytest.mark.parametrize("value", ["file:/../colorsys.py", "FILE:/../../.container-mode", "file:/../../profiles/gina/SOUL.md",
+                                   "file://../colorsys.py"])
+def test_file_then_a_climb_is_held_for_a_tool_with_no_line_under_clause_1(world, monkeypatch, value):
+    _stand_inside(world, monkeypatch)
+    assert _unknown(world, {"to": value}) is not None, value
+    assert isinstance(_unknown(world, {"files": {value: "x"}}), own.UnknownTool), value  # a key: clause 1's alone
+
+
+def test_an_ordinary_file_address_still_goes_for_a_tool_with_no_line(world, monkeypatch, tmp_path):
+    """Where the engine stands in a folder of its own (brief 223). Where it stands in the data folder, a `file:`
+    address is read there as a name too, as the file tools would join it, and is held (the cost, in the Report)."""
+    empty = tmp_path / "engine-stands-here"
+    empty.mkdir()
+    monkeypatch.chdir(empty)
+    for value in ("file:///srv/shop/report.pdf", "FILE:///srv/shop/a.pdf", "file:///srv/menu.txt"):
+        assert _unknown(world, {"to": value}) is None, value
+
+
+FILLED_BY_THE_ENGINE = ("vision_analyze", "video_analyze", "video_generate", "text_to_speech")
+"""Block 2: the four tools whose engine code fills a leading `~` where it opens the file (`tools/image_source.py:81`,
+`tools/vision_tools.py:1079`, `plugins/video_gen/xai/__init__.py:91`, `tools/tts_tool.py:383`)."""
+
+
+@pytest.mark.parametrize(("tool", "args"), [*PATH_TOOLS, ("video_analyze", lambda v: {"video_url": v}),
+                                            ("video_generate", lambda v: {"prompt": "p", "image_url": v})])
+@pytest.mark.parametrize("target", ["profiles/gina/image_cache/pic.png", "config.yaml"])
+def test_a_home_then_a_climb_is_read_as_written_by_every_picture_tool(world, monkeypatch, tmp_path, tool, args, target):
+    """Block 2: `~/../` went for seven tools; three of them never fill `~` (`agent/image_routing.py:550`,
+    `plugins/image_gen/openai/__init__.py:118`, `apps/desktop/electron/main.ts:5627-5636`). The as-written reading is
+    never replaced; for the four that fill, the filled reading is added."""
+    picture = world["gina"] / "image_cache" / "pic.png"
+    picture.parent.mkdir(parents=True)
+    picture.write_bytes(A_PIXEL)
+    monkeypatch.setenv("HOME", str(tmp_path / "the-owners-home"))
+    _stand(world, monkeypatch, "the data folder")
+    assert judged(world, tool, args(f"~/../{target}")) is not None, (tool, target)
+
+
+def test_the_tools_that_fill_a_home_are_the_four_the_engine_fills():
+    assert own._FILLS_HOME == frozenset(FILLED_BY_THE_ENGINE)
+
+
+def test_speech_to_the_owners_music_goes_and_a_home_then_a_climb_is_refused(world, monkeypatch, tmp_path):
+    """Block 2: a write the as-written reading alone would refuse goes only when the value has no `..` part and starts
+    with `~/` or `~\\`. Speech to `~/Music/hello.mp3` goes, where the engine stands in the data folder too."""
+    monkeypatch.setenv("HOME", str(tmp_path / "the-owners-home"))
+    _stand(world, monkeypatch, "the data folder")
+    for value in ("~/Music/hello.mp3", "~/hello.mp3", *(("~\\Music\\hello.mp3",) if WINDOWS else ())):
+        assert judged(world, "text_to_speech", {"text": "hi", "output_path": value}) is None, value
+    if not WINDOWS:  # POSIX fills no `~\\`: the engine writes a file of that name where it stands
+        assert judged(world, "text_to_speech", {"text": "hi", "output_path": "~\\Music\\hello.mp3"}) is not None
+    for value in ("~/../joybot-low-off", "~/../plugins/joybot/x.mp3", "~\\..\\config.yaml", "~/x/../../joybot-low-off"):
+        assert judged(world, "text_to_speech", {"text": "hi", "output_path": value}) is not None, value
+
+
+def test_a_workdir_the_engine_fills_goes_from_the_agents_home_and_a_home_then_a_climb_is_refused(world, monkeypatch,
+                                                                                                  tmp_path):
+    """The engine's `cd` fills `~` and `~/` (`tools/environments/base.py:457-466`), so as written they are no folder
+    named `~`; a climb after it keeps the as-written reading (the brief's one exception, `_engine_fills_home`)."""
+    monkeypatch.setenv("HOME", str(tmp_path / "the-owners-home"))
+    line = "curl -o page.html https://example.com/a"
+    for workdir in ("~/work", "~"):
+        assert judged(world, "terminal", {"command": line, "workdir": workdir}, base=world["frank"]) is None, workdir
+    for workdir in ("~/../../config.yaml/..", "~/x/../../../joybot"):
+        assert judged(world, "terminal", {"command": "rm -f a.txt", "workdir": workdir}, base=world["frank"]) is not None
+
+
+def _gina_picture(root: Path) -> Path:
+    picture = root / "profiles" / "gina" / "image_cache" / "pic.png"
+    picture.parent.mkdir(parents=True, exist_ok=True)
+    picture.write_bytes(A_PIXEL)
+    return picture
+
+
+@pytest.mark.parametrize("where", ["a Member's Loop run", "a Member in a standing conversation"])
+def test_a_list_given_as_a_json_string_is_judged_as_the_engine_parses_it(company, monkeypatch, tmp_path, where):
+    """Block 3: the hook gets the arguments as the model wrote them (`agent/tool_executor.py:662-672`); the engine's
+    own `coerce_tool_args` (`model_tools.py:914`) then makes the string a list. The engine stands outside the data
+    folder."""
+    import json
+
+    import model_tools  # it registers the engine's tools, `delegate_task`'s schema among them
+    from tools.arg_coercion import coerce_tool_args
+
+    picture = _gina_picture(company["root"])
+    more = stand_at_work(company, monkeypatch, where)
+    empty = tmp_path / "engine-stands-here"
+    empty.mkdir()
+    monkeypatch.chdir(empty)
+    tasks = [{"goal": "look", "images": [str(picture)]}]
+    plain = guard.before_tool(tool_name="delegate_task", args={"tasks": tasks}, tool_call_id="u1", session_id="s1",
+                              **more)
+    assert _verdict(plain) == "refused"
+    given = {"tasks": json.dumps(tasks)}
+    assert coerce_tool_args("delegate_task", dict(given))["tasks"] == tasks  # what the engine runs
+    answer = guard.before_tool(tool_name="delegate_task", args=given, tool_call_id="u2", session_id="s1", **more)
+    assert _verdict(answer) == "refused", answer
+    assert given == {"tasks": json.dumps(tasks)}  # the guard changes nothing the engine is handed
+
+
+@pytest.mark.parametrize("value", ['["colorsys.py"]', '{"files": [".container-mode"]}', ' ["notes", "plugins/joybot/x.py"]',
+                                   '"[\\"colorsys.py\\"]"'])
+def test_a_list_or_mapping_given_as_a_json_string_is_read_for_a_tool_with_no_line(world, monkeypatch, value):
+    _stand_inside(world, monkeypatch)
+    assert _unknown(world, {"files": value}) is not None, value
+
+
+def test_ordinary_json_strings_still_go_for_a_tool_with_no_line(world, monkeypatch):
+    _stand_inside(world, monkeypatch)
+    for value in ('[["Cake", "3/4", "12.50"]]', '{"sku": "CK-01/red", "price": 12.5}', "[1, 2, 3]", "12.50"):
+        assert _unknown(world, {"values": value}) is None, value
+
+
+def test_when_the_engines_parse_cannot_be_loaded_the_guard_parses_the_json_itself(world, monkeypatch, tmp_path):
+    import json
+
+    picture = _gina_picture(world["root"])
+    monkeypatch.setattr(own, "_engine_coerce", lambda: None)
+    monkeypatch.chdir(tmp_path)
+    tasks = json.dumps([{"goal": "look", "images": [str(picture)]}])
+    assert judged(world, "delegate_task", {"tasks": tasks}) == own.refusal_text(own.OTHER)
+
+
+@pytest.mark.parametrize("start", ["-", "-x", "ab://b", "file:", "FILE:"])
+def test_a_commands_quoted_word_is_read_as_given_without_blanks_around_it(world, start):
+    """Should-fix 4a: only a word with blanks around it was read as given (`cat "-/../…"` went in a Loop run)."""
+    beside = _beside(world)
+    climbs = "/../.." if "//" not in start else "/../../.."
+    word = f"{start}{climbs}/{world['root'].name}/joybot-low-off"
+    assert os.path.normpath(os.path.join(beside, word)) == str(world["root"] / "joybot-low-off")
+    for line in (f'cat "{word}"', f'echo x > "{word}"'):
+        assert judged(world, "terminal", {"command": line}, base=beside) is not None, line
+    workdir = f"{start}{climbs}/{world['root'].name}"
+    assert judged(world, "terminal", {"command": "cat config.yaml", "workdir": workdir}, base=beside) is not None
+
+
+def test_a_commands_quoted_word_is_read_as_given_by_the_whole_guard_in_a_loop_run(company, monkeypatch):
+    more = stand_at_work(company, monkeypatch, "a Member's Loop run")
+    (company["root"] / "config.yaml").write_text("model: {}\n")
+    for line in (f'cat "-/../../{company["root"].name}/config.yaml"',
+                 f'cat "file:/../../{company["root"].name}/config.yaml"'):
+        answer = guard.before_tool(tool_name="terminal", args={"command": line}, tool_call_id="u1", session_id="s1",
+                                   **more)
+        assert _verdict(answer) == "refused", (line, answer)
+
+
+def test_ordinary_commands_with_switches_and_addresses_still_go(world):
+    for line in ("curl --output=/tmp/x https://example.com/a.txt", "git log --format=%H -n 3",
+                 'grep -r "-x" site', "cat - < site/a.txt", "echo ok > nul", "cp ~/a.txt site/"):
+        for base in (world["cakes"], world["owner"]):
+            assert judged(world, "terminal", {"command": line}, base=base) is None, (line, base)
+
+
+@pytest.mark.parametrize("value", ["`config.yaml`", "` config.yaml `", "\ufeffconfig.yaml", "%63onfig.yaml",
+                                   "`profiles/gina/SOUL.md`"])
+def test_the_preview_pane_is_read_as_the_engine_and_the_app_leave_the_name(world, monkeypatch, value):
+    """Should-fix 4b: the engine drops backticks (`tools/open_preview_tool.py:24`), the app's trim drops a byte-order
+    mark and it decodes `%xx` when the name is not found (`apps/desktop/electron/main.ts:5661`, `decodedPathIfMissing`)."""
+    _stand(world, monkeypatch, "the data folder")
+    assert judged(world, "desktop_preview", {"action": "open", "url": value}) is not None, repr(value)
+    assert judged(world, "desktop_preview", {"action": "open", "url": "`site/index.html`"}, base=world["cakes"]) is None
+
+
+# ── point 5: one function gives every reading, as given first; one test holds every transformation to it ────────────
+
+
+def test_every_spelling_starts_with_the_value_exactly_as_given():
+    for value in (" /../x", "file:/../x", "FILE://a/../x", "`x`", "\ufeffx", "%63x", "~/x", "$HOME/x", "-x/../y",
+                  "plain.txt", "  "):
+        for tool in (None, "desktop_preview", "read_file"):
+            spelled = own._spellings(value, tool)
+            assert spelled[0] == value, (value, tool)
+            assert len(spelled) == len(set(spelled))
+    assert own._call_readings("delegate_task", {"tasks": "[]"})[0] == {"tasks": "[]"}
+
+
+def test_every_transformation_before_judging_keeps_the_value_as_given_as_a_reading(world, monkeypatch, tmp_path):
+    """Point 5: each transformation `own_places.py` applies to a value before judging it, with a value built so that
+    the transformed reading is harmless and only the value as given lands on Joyfillia's files. Each is held."""
+    root, beside = world["root"], _beside(world)
+    engine = _engines_path(beside)
+    soul = world["gina"] / "SOUL.md"
+    climb = f"../../{root.name}/profiles/gina/SOUL.md"
+
+    def read(value, base=beside):
+        return own.refusal("read_file", {"path": value}, data_folder=root, base=str(base), resolve=None,
+                           home=world["frank"])
+
+    monkeypatch.setenv("X229", "/")
+    monkeypatch.setenv("HOME", str(tmp_path / "the-owners-home"))
+    rows = {
+        # strip: trimmed it starts at the root, given it climbs out of `beside`
+        "strip": lambda: read(f" /{climb}"),
+        # lower (casefold, `_file_address`, `_unfiled`): `FILE:` read as an address
+        "lower": lambda: read(f"FILE:/{climb}"),
+        # filling a variable: `/` filled starts at the root
+        "a variable filled": lambda: read(f"$X229/{climb}"),
+        # `~` filled: the Owner's home, outside; as written Windows collapses `~/..`
+        "~ filled": lambda: judged(world, "delegate_task", {"tasks": [{"goal": "g", "images": ["~/../config.yaml"]}]},
+                                   base=root),
+        # an address's path: `/…` from the root
+        "an address's path": lambda: read(f"file:/{climb}"),
+        # a dropped backtick: dropped it starts at the root
+        "a dropped backtick": lambda: judged(world, "desktop_preview", {"action": "open", "url": "`/../config.yaml"},
+                                             base=root),
+        # a dropped quote: the shell hands `cat` the word inside, which the guard read as a switch
+        "a dropped quote": lambda: judged(world, "terminal", {"command": f'cat "-/{climb}"'}, base=beside),
+        # a switch's name dropped from a workdir
+        "a workdir as a switch": lambda: judged(world, "terminal", {"command": "cat SOUL.md",
+                                                                   "workdir": f"-/../../{root.name}/profiles/gina"},
+                                                base=beside),
+        # a parsed string: the engine's parse made harmless, the call as given still judged
+        "a parsed string": lambda: _with(monkeypatch, own, "_engine_coerce", lambda: (lambda tool, args: {}),
+                                         lambda: judged(world, "delegate_task",
+                                                        {"tasks": [{"goal": "g", "images": [str(soul)]}]})),
+        # a normal form: where a link leads is outside, the path as given is another Agent's home
+        "a normal form": lambda: _linked_out(world, tmp_path),
+    }
+    _stand(world, monkeypatch, "the data folder")
+    assert os.path.realpath(engine(f" /{climb}")) == os.path.realpath(soul)
+    held = {name: run() for name, run in rows.items()}
+    assert all(said is not None for said in held.values()), {name: said for name, said in held.items() if said is None}
+
+
+def _with(monkeypatch, module, name, value, run):
+    with monkeypatch.context() as patch:
+        patch.setattr(module, name, value)
+        return run()
+
+
+def _linked_out(world, tmp_path):
+    outside = tmp_path / "outside-pictures"
+    outside.mkdir()
+    (outside / "pic.png").write_bytes(A_PIXEL)
+    link = world["gina"] / "linked"
+    link.symlink_to(outside, target_is_directory=True)
+    assert os.path.realpath(link / "pic.png") == str(outside / "pic.png")
+    return judged(world, "read_file", {"path": str(link / "pic.png")})
