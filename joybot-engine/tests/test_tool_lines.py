@@ -223,3 +223,44 @@ def test_the_card_for_a_tool_with_no_line_never_carries_a_path_of_the_data_folde
         assert _verdict(answer) == "asked", (args, answer)
         for told in (str(company["root"]), ".env", "brain.db", "auth.json", "made-up"):
             assert told not in answer["message"], (args, told)
+
+
+# ── the fields found by the lines (brief 220) ────────────────────────────────────────────────────────────────
+
+A_PIXEL = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c63fcff9f010007000301a6d3b6f50000000049454e44ae426082")
+
+
+def test_a_picture_handed_to_a_child_is_read_from_the_engines_folder_and_judged_there(world, monkeypatch):
+    """`delegate_task`'s pictures: the engine reads a relative one from its own folder (`agent/image_routing.py`)."""
+    from agent.image_routing import build_native_content_parts
+
+    picture = world["gina"] / "image_cache" / "pic.png"
+    picture.parent.mkdir(parents=True)
+    picture.write_bytes(A_PIXEL)
+    _stand(world, monkeypatch, "the data folder")
+    relative = "profiles/gina/image_cache/pic.png"
+    parts, skipped = build_native_content_parts("look", [relative], [])
+    assert skipped == [] and any(part.get("type") == "image_url" for part in parts)  # the engine hands it on
+    for args in ({"tasks": [{"goal": "look", "images": [relative]}]}, {"goal": "look", "images": [relative]},
+                 {"tasks": [{"goal": "a", "images": ["https://example.com/a.png"]}, {"goal": "b", "images": relative}]}):
+        assert judged(world, "delegate_task", args, home=world["frank"]) is not None, args
+    own_picture = world["root"] / "skills" / "baking" / "cake.png"
+    own_picture.parent.mkdir(parents=True)
+    own_picture.write_bytes(A_PIXEL)
+    assert judged(world, "delegate_task", {"tasks": [{"goal": "look", "images": ["skills/baking/cake.png"]}]},
+                  home=world["root"]) is None
+
+
+@pytest.mark.parametrize("stands", ["the data folder", "hermes-agent in it"])
+def test_a_file_shown_in_the_preview_pane_is_read_from_the_engines_folder_and_judged_there(world, monkeypatch, stands):
+    """`desktop_preview` shows a file path, and its `read` gives the Agent the text (`open_preview_tool.py`)."""
+    from tools.open_preview_tool import _local_fs_path
+
+    where = _stand(world, monkeypatch, stands)
+    climb = "" if stands == "the data folder" else "../"
+    for name in ("config.yaml", "profiles/gina/SOUL.md", "joybot/brain.db"):
+        assert os.path.realpath(_local_fs_path(climb + name)) == os.path.realpath(where / (climb + name))
+        assert judged(world, "desktop_preview", {"action": "open", "url": climb + name}) is not None, name
+    assert judged(world, "desktop_preview", {"action": "open", "url": "https://example.com/menu"}) is None
