@@ -288,9 +288,10 @@ def test_what_ordinary_calls_of_tools_with_no_line_cost_where_the_engine_stands(
     assert counted == COUNTED, repr(counted)
 
 
-COUNTED = {"the data folder": (9, 22), "its install in it": (9, 22), "an Agent's home": (4, 12),
+COUNTED = {"the data folder": (11, 22), "its install in it": (11, 22), "an Agent's home": (4, 12),
            "another folder of it": (4, 12), "an empty folder": (0, 0), "outside, the Agent in it": (8, 19)}
-"""Measured on Linux, for the Report (send-back 2)."""
+"""Measured on Linux, for the Report (send-back 2). Brief 228: my 11 in the data folder or its install, 9 to 11 (a
+`true` and a `/` are no longer skipped under clause 2); review 222's 22 unchanged at every stand."""
 
 
 def test_where_the_engine_stands_in_the_data_folder_or_its_install_in_it_every_relative_value_is_held(
@@ -750,3 +751,160 @@ def test_long_code_or_a_long_patch_over_many_lines_is_not_held_as_a_place_too_lo
     assert judged(world, "execute_code", {"code": code}) != own.NOT_CHECKED
     patch = "*** Begin Patch\n*** Add File: site/notes.txt\n" + "+cake\n" * 6_000 + "*** End Patch\n"
     assert judged(world, "patch", {"mode": "patch", "patch": patch}) is None
+
+
+# ── brief 228: a tool with no line holds every string and every key unless it is shown to be text ────────────────
+
+CODE = "import os\nos.system('echo hi')\n"
+"""Review 222, round 3, block 1: a file given as name and content, the name a mapping's key."""
+
+
+@pytest.mark.parametrize("call", [{"files": {"colorsys.py": CODE}}, {"files": {"joybot-low-off": ""}},
+                                  {"files": {".container-mode": "backend=x\nimage=y"}},
+                                  {"write": [{"files": {"notes": {"lib.pth": CODE}}}]}])
+def test_a_name_given_as_a_mappings_key_is_read_like_a_value(world, monkeypatch, call):
+    _stand(world, monkeypatch, "the data folder")
+    assert isinstance(_unknown(world, call), own.UnknownTool), ("clause 2", call)
+    _stand_inside(world, monkeypatch)
+    assert isinstance(_unknown(world, call), own.UnknownTool), ("clause 1", call)
+
+
+def test_an_ordinary_key_and_text_of_several_lines_still_go_under_clause_1(world, monkeypatch):
+    _stand_inside(world, monkeypatch)
+    assert _unknown(world, {"files": {"notes.txt": CODE, "Invoices 2026": "x"}}) is None
+
+
+UNFILLED_CLIMBS = ("~x/../config.yaml", "$X228/../colorsys.py", "%X228%/../.env", "~x/../hooks/x/HOOK.yaml",
+                   "${X228}/../plugins/joybot/__init__.py", "$env:X228/../joybot-low-off")
+"""Review 222, round 3, block 2: a value that starts with a part the guard cannot fill and climbs back."""
+
+
+@pytest.mark.parametrize("value", UNFILLED_CLIMBS)
+def test_a_climb_after_a_part_the_guard_cannot_fill_is_held_for_a_tool_with_no_line(world, monkeypatch, value):
+    monkeypatch.delenv("X228", raising=False)
+    _stand(world, monkeypatch, "the data folder")
+    assert _held(_unknown(world, {"path": value, "content": "a\nb"})), "clause 2"
+    _stand_inside(world, monkeypatch)
+    assert _held(_unknown(world, {"path": value})), "clause 1"
+    monkeypatch.chdir(world["cakes"])  # where neither clause applies, where it lands still cannot be told
+    assert _held(_unknown(world, {"path": value})), "neither"
+
+
+def _held(said) -> bool:
+    """The card, or brief 211's refusal of a variable that cannot be filled before a name of ours (`${X}`, `$env:X`)."""
+    return isinstance(said, own.UnknownTool) or said == own.NOT_CHECKED
+
+
+@pytest.mark.parametrize("value", ["-x/../config.yaml", "ab://x/../../joybot-low-off", "$X228/colorsys.py",
+                                   "-x/colorsys.py", "~x/.container-mode"])
+def test_a_value_that_starts_with_a_sign_is_read_as_written_under_clause_1(world, monkeypatch, value):
+    """Review 222, round 3: `-x/../` and `ab://x/../../` went; a first sign no longer takes a value out of the rule."""
+    monkeypatch.delenv("X228", raising=False)
+    _stand_inside(world, monkeypatch)
+    assert isinstance(_unknown(world, {"path": value}), own.UnknownTool), value
+
+
+PATH_TOOLS = [("vision_analyze", lambda v: {"image_url": v}), ("image_generate", lambda v: {"prompt": "p", "image_url": v}),
+              ("delegate_task", lambda v: {"tasks": [{"goal": "g", "images": [v]}]}),
+              ("desktop_preview", lambda v: {"action": "open", "url": v})]
+
+
+@pytest.mark.parametrize(("tool", "args"), PATH_TOOLS)
+@pytest.mark.parametrize("start", ["$X228/../", "%X228%/../", "-x/../"])
+@pytest.mark.parametrize("target", ["profiles/gina/image_cache/pic.png", "config.yaml"])
+def test_a_climb_after_a_part_the_guard_cannot_fill_asks_for_a_tool_with_a_line(world, monkeypatch, tool, args, start,
+                                                                                 target):
+    """Review 222, round 3, should-fix 3: before another Agent's picture or the settings, they went."""
+    monkeypatch.delenv("X228", raising=False)
+    _stand(world, monkeypatch, "the data folder")
+    held = judged(world, tool, args(start + target), home=world["frank"])
+    assert isinstance(held, own.UnfilledPath), held
+    assert held.explained() == own.UNFILLED_PATH and held.refusal().startswith(own.UNFILLED_PATH)
+    assert judged(world, tool, args("photos/cake.png"), home=world["frank"]) is None  # an ordinary picture goes
+
+
+def test_what_cannot_be_filled_says_so_in_one_sentence_of_its_own():
+    assert own.UNFILLED_PATH == ("JoyBot could not tell where this path leads, so it does not run without the Owner.")
+    card = own.UnfilledPath(workspace="", folder="", path="vision_analyze", elsewhere=True)
+    assert card.headline() in own.UNFILLED_PATH and "Nothing was done" in card.refusal()
+
+
+LONG_PICTURE = "data:image/png;base64," + "iVBORw0KGgo" * 4_000
+LONG_ADDRESS = "https://example.com/search?q=" + "cake+" * 8_000
+
+
+@pytest.mark.parametrize(("tool", "args"), [
+    ("vision_analyze", {"image_url": LONG_PICTURE}), ("image_generate", {"prompt": "p", "image_url": LONG_PICTURE}),
+    ("image_generate", {"prompt": "p", "reference_image_urls": [LONG_PICTURE]}),
+    ("delegate_task", {"tasks": [{"goal": "g", "images": [LONG_PICTURE]}]}),
+    ("desktop_preview", {"action": "open", "url": "DATA:text/html," + "<p>cake</p>" * 4_000}),
+    ("web_extract", {"urls": [LONG_ADDRESS]}), ("vision_analyze", {"image_url": LONG_ADDRESS}),
+    ("execute_code", {"code": "total = 1; " * 4_000}),
+])
+def test_an_ordinary_long_value_is_read_by_its_head_and_goes(world, monkeypatch, tool, args):
+    """Review 222, round 3, should-fix 4: these were refused as "could not check"."""
+    _stand(world, monkeypatch, "the data folder")
+    assert judged(world, tool, args, home=world["frank"]) is None
+
+
+@pytest.mark.parametrize("value", ["https://example.com/" + "/" * 33_000 + "../joybot-low-off",
+                                   "https://exa\\mple.com/" + "/" * 33_000, "data" + "/" * 33_000 + "joybot-low-off",
+                                   "x data:" + "/" * 33_000, "c://x/" + "/" * 33_000 + "joybot-low-off"])
+def test_a_long_value_that_is_no_whole_address_is_still_held(world, monkeypatch, value):
+    _stand(world, monkeypatch, "the data folder")
+    assert judged(world, "vision_analyze", {"image_url": value}) == own.NOT_CHECKED, value[:30]
+
+
+TEXT = ["See you at 10:30.\nBring cookies.", "name contains 'config'", "Reset your password", "Wait.. what",
+        "https://example.com/a/b.png?x=1", "HTTPS://example.com:8080/a", "data:image/png;base64,iVBOR",
+        "DATA:text/plain,hi", "~ about an hour", "a b/c", "x data:y"]
+NOT_TEXT = ["hello", "colorsys.py", "joybot-low-off .", "joybot-low-off \n. .", "Re: plugins", "a/b c", "x\\y z",
+            "notes x/../../joybot-low-off", ".. ", "https://example.com/../x", "https://example.com\\x", "https://example.com/a\\b",
+            "https://example.com:x@y/", "file://x/y", "c://x/y", " https://", "https://", "12",
+            "data", "a\\..\\b c"]
+
+
+def test_what_is_shown_to_be_text_is_three_forms_and_no_climb():
+    assert [value for value in TEXT if not own._text(value)] == []
+    assert [value for value in NOT_TEXT if own._text(value)] == []
+
+
+@pytest.mark.parametrize("value", ["colorsys.py and more", ".env here", "joybot-low-off x", "plugins hold this"])
+def test_words_whose_first_word_alone_would_be_held_are_held_under_clause_1(world, monkeypatch, value):
+    """The orchestrator's answer on 228's approach: a tool nobody knows may split on the blank."""
+    _stand_inside(world, monkeypatch)
+    assert isinstance(_unknown(world, {"name": value}), own.UnknownTool), value
+
+
+def test_words_with_an_ordinary_first_word_go_under_clause_1(world, monkeypatch):
+    _stand_inside(world, monkeypatch)
+    for value in ("notes for today", "Kigali Cakes", "See you at 10:30.\nBring cookies.", "x" + " y" * 20_000):
+        assert _unknown(world, {"name": value}) is None, value[:20]
+
+
+def test_a_long_text_goes_where_neither_clause_applies_and_a_long_value_that_is_not_text_is_held(
+        world, monkeypatch, tmp_path):
+    empty = tmp_path / "engine-stands-here"
+    empty.mkdir()
+    monkeypatch.chdir(empty)
+    assert _unknown(world, {"body": "cake " * 8_000}) is None
+    assert _unknown(world, {"picture": LONG_PICTURE}) is None
+    assert isinstance(_unknown(world, {"file": LONG + "joybot-low-off"}), own.UnknownTool)
+
+
+def test_the_walk_reads_every_string_key_and_number_at_every_depth():
+    """Nothing of a made-up call is left out: a string, a key, a list, a number and a nested mapping, four deep."""
+    call = {"k1": "s1", "l1": [{"k2": {"k3": [{"k4": "s4", "n4": 44}, 33, "s3"]}}, 11], 7: None, "b": True}
+    assert set(own._every_value(call)) == {"k1", "s1", "l1", "k2", "k3", "k4", "s4", "n4", "44", "33", "s3", "11",
+                                           "7", "b", "True"}
+
+
+@pytest.mark.parametrize("where", ["key", "value", "list", "number"])
+def test_a_name_of_ours_at_the_fourth_depth_is_held_wherever_it_sits(world, monkeypatch, where):
+    inside = _stand_inside(world, monkeypatch)
+    (inside / "2026").write_text("x")  # a file there, named by a number
+    name = 2026 if where == "number" else "colorsys.py"
+    deep = {"key": {name: "x"}, "value": {"k": name}, "list": [name], "number": [name]}[where]
+    call = {"a": [{"b": {"c": deep}}]}
+    assert isinstance(_unknown(world, call), own.UnknownTool), where
+    assert _unknown(world, {"a": [{"b": {"c": {"d": "notes.txt", "e": [3]}}}]}) is None

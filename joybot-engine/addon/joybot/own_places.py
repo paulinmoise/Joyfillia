@@ -305,6 +305,25 @@ class UnknownTool(folder_rules.Outside):
         return UNKNOWN_TOOL
 
 
+UNFILLED_PATH = "JoyBot could not tell where this path leads, so it does not run without the Owner."
+"""Brief 228: a path field of a tool with a line whose value climbs back (`..`) after a part the guard cannot fill
+(`_climbs_unfilled`): the card where somebody watches, the refusal where nobody does. A subclass of `UnknownTool`, so
+the guard asks it the same way."""
+
+
+class UnfilledPath(UnknownTool):
+    """The card for a path that climbs after a part the guard cannot fill (`UNFILLED_PATH`); `path` is the tool's name."""
+
+    def headline(self) -> str:
+        return UNFILLED_PATH.split(",", 1)[0]
+
+    def refusal(self) -> str:
+        return UNFILLED_PATH + " Nothing was done. Tell the Owner what you wanted to do; do not try another way."
+
+    def explained(self) -> str:
+        return UNFILLED_PATH
+
+
 # ── one path ─────────────────────────────────────────────────────────────────
 
 _LOCAL_SHARE = re.compile(r"^[\\/]{2}(localhost|127\.0\.0\.1|\.|\?)[\\/]([A-Za-z])\$([\\/].*)?$", re.IGNORECASE)
@@ -1012,13 +1031,16 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
         return refusal_text(OTHER)  # another Agent's home, opened by the tool for it (send back 1 of brief 211)
     if _has(line, lines.FILE_WRITE):
         paths = folder_rules.named_paths(tool_name, args)  # the path, and the files a patch's text names
-        return _file_refusal(paths, base, resolve, places, allowed=())
+        return _file_refusal(paths, base, resolve, places, allowed=()) or _unfilled_card(paths, tool_name, places)
     if _has(line, lines.FILE_READ, lines.LIST):
         paths = [value for field in _fields(line, lines.FILE_READ, lines.LIST) for value in lines.values(args, field)]
         found = _file_refusal(paths, base, resolve, places, allowed=(*READ_ONLY, RUN, ABOVE, OVER, OVER_THEIRS),
                               writes=False)
         if found:
             return found
+        card = _unfilled_card(paths, tool_name, places)
+        if card:
+            return card
         if _has(line, lines.LIST):
             for path in paths or ["."]:
                 for whole in _turned(path, base, resolve):
@@ -1072,8 +1094,19 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
                                   writes=address)
             if found:
                 return found
-    if line is None and _unknown_held(strings, base, places):
+    if line is None and _unknown_held(args, base, places):
         return UnknownTool(workspace="", folder="", path=str(tool_name)[:200], elsewhere=True)
+    if line is not None:
+        fields = _fields(line, lines.READ, lines.WRITE, lines.SKILL_FILE)
+        return _unfilled_card([one for field in fields for one in lines.values(args, field)], tool_name, places)
+    return None
+
+
+def _unfilled_card(values: list, tool_name: object, places: Places) -> UnfilledPath | None:
+    """The card for a path field of a tool with a line whose value climbs after a part the guard cannot fill
+    (review 222, round 3, should-fix 3: `$X/../`, `%X%/../`, `-x/../` before another Agent's picture went)."""
+    if places.data is not None and any(isinstance(one, str) and _climbs_unfilled(one) for one in values):
+        return UnfilledPath(workspace="", folder="", path=str(tool_name)[:200], elsewhere=True)
     return None
 
 
@@ -1086,56 +1119,148 @@ def _past_reading(line: dict[str, lines.Opens] | None, args: object) -> bool:
     """Whether a field whose line says it opens something gives a value too long to read (`_LONGEST_PATH`): held,
     never skipped, whatever the field opens (review 222: the engine's path library makes a long path short). A
     command and what is typed have their own limit (`_LONGEST_COMMAND`); code and a patch's text over more than one
-    line are not one path."""
+    line are not one path. Brief 228 (review 222, round 3, should-fix 4): a web or `data:` address in a field that
+    reads or sends is read by its head, not its length, and code that is text (`_text`) is not a path either."""
     for field, opens in (line or {}).items():
         if opens.how in (lines.TEXT, lines.COMMAND, lines.TYPED):
             continue
         for value in lines.values(args, field):
-            several = opens.how in (lines.RUNS, lines.FILE_WRITE) and "\n" in value.strip()
-            if len(value) > vault_rules._LONGEST_PATH and not several:
+            if len(value) <= vault_rules._LONGEST_PATH:
+                continue
+            if opens.how in (lines.RUNS, lines.FILE_WRITE) and "\n" in value.strip():
+                continue
+            if opens.how in (lines.READ, lines.SEND) and _text(value) and not _words(value):
+                continue  # a whole address
+            if opens.how == lines.RUNS and _text(value):
+                continue
+            return True
+    return False
+
+
+def _unknown_held(args: object, base: str | None, places: Places) -> bool:
+    """For a tool with no line (brief 220, turned round by brief 228): every string, every key of every mapping and
+    every number, at any depth (`_every_value`), is held unless it is shown to be text (`_text`). Nothing is skipped
+    because it could not be read: not a long value, not text over several lines, not a field by its name, not a value
+    that starts with a variable, `~` or `-`. The orchestrator's rulings on brief 220 and on 228's approach:
+
+    - anywhere, a value that climbs (`..`) after a part the guard cannot fill, and a value too long to read that is
+      not text, are held (`_climbs_unfilled`, review 222 rounds 1 and 3);
+    - clause 2: where the engine's process stands in the data folder itself or in the engine's own install
+      (`_engine_stands_in_joyfillias`), every value that is not text is held, whatever its name: a new `colorsys.py`
+      there is imported by the engine, a new `.container-mode` read at its start (review 222, block 4);
+    - clause 1: a value that is not text, read as written from where the Agent stands and where the engine stands, is
+      held when it lands in the data folder outside the Agent's own places and names what is there or is a new name
+      the engine may run or read (`_names_there`, `new=True`); of words, the first word alone is read so (a tool
+      nobody knows may split on the blank).
+
+    A whole path, a home or a drive's (`_relative` false) is the floor's, read by its form. A tool with no line is not
+    read from the Agent's home: the engine's tools read a relative path from where its process stands; a tool that
+    reads from the home says so on its line."""
+    if places.data is None:
+        return False
+    folders = [one for one in dict.fromkeys((base, os.getcwd())) if one]
+    standing = None  # asked once, when a value that is not an address is met
+    listed: dict[str, frozenset[str]] = {}
+    for found in _every_value(args):
+        value = found.strip()
+        if not value:
+            continue
+        if _climbs_unfilled(value):
+            return True  # where it lands cannot be told (review 222, round 3, block 2)
+        text = _text(value)
+        if text and not _words(value):
+            continue  # a whole web or `data:` address: read by its head
+        if not text and len(value) > vault_rules._LONGEST_PATH:
+            return True  # too long to read: held, never skipped (review 222, block 1)
+        if standing is None:
+            standing = _engine_stands_in_joyfillias(places)
+        if standing and not text:
+            return True
+        name = _BLANK.split(value, 1)[0] if text else value
+        if _relative(name) and _lands_on_ours(name, folders, places, listed):
+            return True
+    return False
+
+
+def _lands_on_ours(name: str, folders: list[str], places: Places, listed: dict[str, frozenset[str]]) -> bool:
+    """Clause 1 for one value: read as written from each folder (no tool fills a variable or reads a switch), it lands
+    in the data folder and names what is there or a new name the engine may run or read (`_names_there`)."""
+    for folder in folders:
+        whole = _whole(name, folder)
+        if whole is None or isinstance(whole, _Unknown):
+            whole = os.path.normpath(os.path.join(folder, name))
+        for one in _candidates(whole):
+            if places.kind(one) is not None and _names_there(one, folder, listed, new=True):
                 return True
     return False
 
 
-def _unknown_held(strings: list[tuple[str, bool]], base: str | None, places: Places) -> bool:
-    """For a tool with no line (brief 220): whether a field, read as a path written from where the Agent stands and
-    from the engine's own folder, bare names included, may land on Joyfillia's own files. The floor has already judged
-    a whole path by its form from where the Agent stands. The orchestrator's ruling on send-back 1 of brief 220:
+def _every_value(value: object, depth: int = 0):
+    """Every string, every key of every mapping and every number of a call, as text, at any depth (brief 228). Past
+    `vault._DEEPEST` levels it raises `vault._TooMuch`: a call not read whole is refused, never passed."""
+    if depth > vault_rules._DEEPEST:
+        raise vault_rules._TooMuch
+    _in_time()
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (bool, int, float)):
+        yield str(value)
+    elif isinstance(value, dict):
+        for key, one in value.items():
+            yield key if isinstance(key, str) else str(key)
+            yield from _every_value(one, depth + 1)
+    elif isinstance(value, (list, tuple)):
+        for one in value:
+            yield from _every_value(one, depth + 1)
 
-    - where the engine's process stands in the data folder itself or in the engine's own install
-      (`_engine_stands_in_joyfillias`), every relative value is held, whatever its name: a new `colorsys.py` there is
-      imported by the engine, a new `.container-mode` read at its start (review 222, block 4);
-    - elsewhere a value is held when it lands in the data folder outside the Agent's own places and names what is
-      there by its first part, or is a new name the engine may run or read (`_names_there`, `new=True`).
 
-    A tool with no line is not read from the Agent's home: the engine's tools read a relative path from where its
-    process stands; a tool that reads from the home says so on its line."""
-    if places.data is None:
+# ── what is shown to be text (brief 228) ─────────────────────────────────────
+
+_BLANK = re.compile(r"\s")
+_END_WINDOWS_DROPS = re.compile(r"[\s.]+$")
+_WEB_ADDRESS = re.compile(r"(?!file:)[a-z][a-z0-9+-]+://[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d+)?(?:[/?#][^\s\\]*)?",
+                          re.IGNORECASE)
+_SEPARATOR = re.compile(r"[\\/]")
+
+
+def _text(value: str) -> bool:
+    """Whether a value is shown to be text: it cannot land on a file of ours, whatever a tool does with it. With no
+    `..` part (`_climb_part`), one of three forms:
+
+    1. words (`_words`): a name with a blank in it, which nothing of the engine, Python or a shell opens, in the folder
+       itself;
+    2. a whole web address: a scheme of two letters or more, not `file`, `://` and a host, a port of digits, no blank
+       and no `\\`: as a name, a new folder `scheme:` (a stream on Windows), never one of ours; one letter is a drive;
+    3. a `data:` address, at the value's start in any case: a folder `data:`, or a stream of a file named `data`."""
+    value = value.strip()
+    if any(_climb_part(part) for part in _SEPARATOR.split(value)):
         return False
-    folders = [one for one in dict.fromkeys((base, os.getcwd())) if one]
-    standing = None  # asked once, when a relative value is met
-    listed: dict[str, frozenset[str]] = {}
-    for text, _command in strings:  # a command's text too: no field's name is spared (review 222, round 2)
-        value = text.strip()
-        if not value or "\n" in value:
-            continue
-        if len(value) > vault_rules._LONGEST_PATH:
-            return True  # too long to read: held, never skipped (review 222, block 1)
-        if not _relative(value):
-            continue
-        if standing is None:
-            standing = _engine_stands_in_joyfillias(places)
-        if standing:
+    return _words(value) or bool(_WEB_ADDRESS.fullmatch(value)) or value[:5].casefold() == "data:"
+
+
+def _words(value: str) -> bool:
+    """Words: with the ends a tool or Windows drops taken off (blanks, dots), a blank or a line break is left, and the
+    first word has no `/`, `\\` or `:` (no folder, no drive, no Windows stream)."""
+    trimmed = _END_WINDOWS_DROPS.sub("", value.strip())
+    if not _BLANK.search(trimmed):
+        return False
+    return not any(sign in _BLANK.split(trimmed, 1)[0] for sign in "/\\:")
+
+
+def _climb_part(part: str) -> bool:
+    """`..`, and what Windows reads as it: a part of dots and blanks only, two dots or more."""
+    return part.count(".") >= 2 and not part.strip(" .")
+
+
+def _climbs_unfilled(value: str) -> bool:
+    """Whether a value climbs (`_climb_part`) after a part the guard cannot fill: a variable that is not set, a home
+    that cannot be told (`~name`), or a first part that is a switch (`-x`). Where it lands cannot be told: a tool may
+    fill it, Windows drops `x\\..` before it opens the file (review 222, round 3)."""
+    unfilled = False
+    for at, part in enumerate(_SEPARATOR.split(value.strip())):
+        if unfilled and _climb_part(part):
             return True
-        for folder in folders:
-            whole = _whole(value, folder)
-            if isinstance(whole, _Unknown):  # a tool's code fills no variable: read as written (review 222, block 1)
-                whole = os.path.normpath(os.path.join(folder, value))
-            if whole is None:
-                continue
-            for one in _candidates(whole):
-                if places.kind(one) is not None and _names_there(one, folder, listed, new=True):
-                    return True
+        unfilled = unfilled or isinstance(_filled(part), _Unknown) or (at == 0 and part.startswith("-"))
     return False
 
 
@@ -1170,9 +1295,12 @@ def _engine_stands_in_joyfillias(places: Places) -> bool:
 
 
 def _relative(value: str) -> bool:
-    """A value read from a folder: not a whole path, a home, a drive's, an address or a variable's."""
-    return not (os.path.isabs(value) or value[0] in "\\/~$%" or _FILE_DRIVE.match(value) or _file_address(value)
-                or "\x00" in value)
+    """A value read from a folder: not a whole path, a home, a drive's or a `file:` address once its variables and
+    home are filled. One that cannot be filled is read as written (brief 228: `$X/colorsys.py`, `~x/.env`)."""
+    filled = _filled(value)
+    shown = value if isinstance(filled, _Unknown) else filled
+    return not (not shown or os.path.isabs(shown) or shown[0] in "\\/" or _FILE_DRIVE.match(shown)
+                or _file_address(shown) or "\x00" in shown)
 
 
 _SHORT_NAME = re.compile(r"~\d")
