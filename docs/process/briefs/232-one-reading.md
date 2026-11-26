@@ -74,6 +74,24 @@ Commands' rules (briefs 219 and 230: do not merge their branches). Where the eng
 9. **Only Windows and the real app:** `C:report.pdf` on Windows (its twin test is skipped here); the engine's real 30 s hook time with two callbacks; a real MCP server's schema; the card on screen for `timeout` as text.
 10. **Questions:** (a) a connector with no schema that parses JSON itself: refuse a JSON list or mapping in its text, or leave it (the ruling)? (b) The preview's race in (3): accept, or brief the app to say where it found the file?
 
+### Send-back 1
+
+1. **Commit** `1e83161dd2` (from `e0512c0ade`), `VERSION` 150; ruff by hand: "All checks passed!".
+2. **The preview, as the app looks** (`own_places._app_finds_first`, l. 1700): `~`, `~/`, `~\` filled from the Owner's home only (`main.ts:5627-5639`, `hardening.ts:429-430`), anything else from where the work stands (`hardening.ts:452-456`), found only as a file or a folder (`fs-probes.ts:6-24`); then `<home>/<the name as given>`, a file only (`hardening.ts:474-484`, `main.ts:5678-5685`); only then `attachments/`. The decoy `~/report.pdf` (and `~\report.pdf`) is judged as the attachments file; a named pipe is not "found"; `~/Documents/report.pdf` that is there goes (it was refused before too).
+3. **Text or a list** (`_left_as_text`, l. 1212): a field whose schema takes text too (a list of types or `anyOf`/`oneOf` with `string`) keeps JSON text as text; a field that takes only a list still refuses a list encoded twice. Items of a list of texts are still read (`x_search` `["[1]"]`: refused, where the sentence fits).
+4. **Tests:** 7 new; 6 failed before (`~\` passes on Linux, where it is a name, and holds it for Windows). Rules removed one at a time: the 3 new and the 14 of the first build, 17 caught; "only list or mapping fields" was no longer told apart from "text too", so one test was added (a field with no type).
+5. **Runs:** `test_tool_lines` 504 passed, 9 skipped; `test_guard` 77, `_actions` 140 (8 skipped), `_fails_closed` 111 + the base's 1, `_from_outside` 99, `_notes` 85, `_ordinary_work` 5, `test_own_places` 282 + the base's 2 (2 skipped), `test_system` 85 (4 skipped). Engine diff prints nothing.
+6. **Open, not mine:** the race between the guard's look and the app's (the orchestrator records it, with a brief for the app to say where it found the file).
+
+**Existing tests changed in place, one line each (before; now; why the attack still holds):**
+- `test_every_list_field_gets_one_verdict…`: every form, the two encoded twice too, one verdict (by the guard's own parse); now every form the repair finishes gets the plain list's verdict and the 38 encoded twice are refused, counted. No form goes where the list is held; encoded twice is now stricter.
+- `test_a_list_or_mapping_given_as_a_json_string_is_read_for_a_tool_with_no_line` (4 values): JSON text held by the guard's own parse, for `a_plugins_tool` with no schema; now the same values with a schema registered (`files`: list or mapping), held through the engine's repair, or refused encoded twice. Where the engine hands the tool a list it is held; with no schema the tool gets text, judged as text (ruling; answer (a)).
+- `test_every_spelling_starts_with_the_value_exactly_as_given`, its last line: `call_readings(…)[0] == {"tasks": "[]"}` (as given first); now `one_reading(…) == {"tasks": []}`. The spellings' assertions, the value rule, are unchanged.
+- `test_every_transformation…`, the row "a parsed string": a fake repair made the call harmless and the call as given was still held; now the real repair of `tasks` as JSON text naming another Agent's picture is held. The attack (a list as text reaching our files) is held on what runs; the fake row tested several readings, reversed by the ruling.
+- `test_a_connectors_card_shows_the_mail_as_given…`, one assert: `actions.RUNS_AS not in message`; now `"How it will run" not in message` (the constant is gone). The same check.
+- `test_guard.py` (3): eleven hooks and eleven registrations; now eleven names, twelve registrations, `pre_tool_call` twice with `hand_back` first. Registering twice still adds nothing. `FakeCtx.named` gives the judge and requires exactly two for `pre_tool_call`. Names and counts stay exact.
+- The version test: `…_for_brief_229`, 149; now `…_for_brief_232`, 150.
+
 ## Verification
 
 (The orchestrator writes this.)
