@@ -285,7 +285,36 @@ def test_what_ordinary_calls_of_tools_with_no_line_cost_where_the_engine_stands(
     monkeypatch.chdir(empty)  # brief 223: the engine's process in a folder of its own
     counted["an empty folder"] = (_asked(world, mine), _asked(world, theirs, (world["cakes"], world["owner"])))
     counted["outside, the Agent in it"] = (_asked(world, mine, d_or_home), _asked(world, theirs, d_or_home))
-    assert counted == COUNTED, repr(counted)
+    expected = {**COUNTED, "an empty folder": (0, 1)} if _case_blind(world) else COUNTED  # review 222's call 17
+    assert counted == expected, repr(counted)
+
+
+def _case_blind(world) -> bool:
+    """Whether this disk reads a name in any case as the same name, as Windows's does: the data folder in another case."""
+    return world["root"].with_name(world["root"].name.swapcase()).exists()
+
+
+def test_a_word_that_names_the_data_folder_from_a_workspace_is_held_in_whatever_case_the_disk_reads_it(
+        world, monkeypatch, tmp_path):
+    """Send-back 2, Windows, item 5: review 222's call 17 (`"from": "Home"`) is held where the engine stands in an
+    empty folder only on Windows. There names are case-blind, and from the Workspace that is the Owner's home
+    `Home` is the data folder (named `home` here); on Linux it names nothing. The same rule, shown on both: the data
+    folder's own spelling is held."""
+    route = {"from": "Home", "to": "Bakery, 3 High St.", "mode": "walk"}
+    assert _reviewers_calls()[17] == ("mcp__maps__route", route)
+    empty = tmp_path / "engine-stands-here"
+    empty.mkdir()
+    monkeypatch.chdir(empty)
+
+    def held(word: str) -> bool:
+        call = {**route, "from": word}
+        return judged(world, "mcp__maps__route", call, base=world["owner"], home=world["frank"]) is not None
+
+    assert world["root"].name == "home"
+    assert held("home")
+    assert held("Home") is _case_blind(world)
+    if WINDOWS:
+        assert held("Home")  # the orchestrator's Windows 11 run, 26 November 2026
 
 
 COUNTED = {"the data folder": (11, 22), "its install in it": (11, 22), "an Agent's home": (4, 12),
@@ -293,7 +322,8 @@ COUNTED = {"the data folder": (11, 22), "its install in it": (11, 22), "an Agent
 """Measured on Linux, for the Report (send-back 2). Brief 228: my 11 in the data folder or its install, 9 to 11. The true
 reason (review 222, round 4): under clause 2 a key of one word is not text, so every call with an argument is held
 there and only `{}` goes; `{"profile": true}` and `{"profile": "/"}` are held by their key. Review 222's 22 are
-unchanged at every stand, after send-back 1 too (a scheme other than `http` or `https` is no longer text)."""
+unchanged at every stand, after send-back 1 too (a scheme other than `http` or `https` is no longer text). On a disk
+that reads names in any case (Windows) their call 17 is held in the empty folder too: the test after this one."""
 
 
 def test_where_the_engine_stands_in_the_data_folder_or_its_install_in_it_every_relative_value_is_held(
@@ -1568,7 +1598,7 @@ ADDRESS_TOOLS = {"vision_analyze": lambda v: {"image_url": v, "question": "q"},
                  "mcp__drive__get": lambda v: {"file": v}}
 
 
-def _address_rows(world, monkeypatch) -> dict[str, str]:
+def _address_rows(world, monkeypatch, addresses=tuple(PLAIN_ADDRESSES)) -> dict[str, str]:
     """Each plain address for each of ten tools, at four stands: the engine in the data folder, in its install, in a
     folder of it (the Agent in a Workspace), and outside with the Agent in its own home."""
     install = world["root"] / "hermes-agent"
@@ -1583,19 +1613,45 @@ def _address_rows(world, monkeypatch) -> dict[str, str]:
     for stand, (cwd, base) in stands.items():
         monkeypatch.chdir(cwd)
         for tool, make in ADDRESS_TOOLS.items():
-            for value in PLAIN_ADDRESSES:
+            for value in addresses:
                 said = judged(world, tool, make(value), base=base)
                 rows[f"{stand}|{tool}|{value}"] = ("go" if said is None else "refused" if isinstance(said, str)
                                                    else "asked")
     return rows
 
 
+DRIVE_ADDRESS, OUTSIDE_ADDRESS = "file:///C:/Users/ann/Pictures/cake.png", "file:///srv/shop/cake.png"
+
+
+def _base_rows(world) -> dict[str, str]:
+    """The base's rows, `file_addresses_base_229.txt`, measured on Linux. There `C:/Users/ann/Pictures/cake.png` (the
+    path `DRIVE_ADDRESS` names) is a relative name: read from the Workspace or the Agent's home it lies in a folder
+    `C:` inside it, and is refused. On Windows (send-back 2, item 3; the same on both bases) it is a whole path on
+    drive C, outside every folder of the Company, so each of its 40 rows is the row of `OUTSIDE_ADDRESS`, a whole
+    path outside it, at the same stand for the same tool: go, or asked where the engine stands in D."""
+    expected = dict(line.rsplit(" -> ", 1) for line in (TESTS / "file_addresses_base_229.txt").read_text(
+        encoding="utf-8").splitlines() if line.strip() and not line.startswith("#"))
+    if not WINDOWS:
+        return expected
+    drive = Path(own._unfiled(DRIVE_ADDRESS))
+    assert drive.is_absolute() and not drive.is_relative_to(world["owner"])  # every stand and folder is in it
+    return {row: expected[row.replace(DRIVE_ADDRESS, OUTSIDE_ADDRESS)] if row.endswith(f"|{DRIVE_ADDRESS}") else verdict
+            for row, verdict in expected.items()}
+
+
+def test_a_file_address_into_the_data_folder_is_refused_at_every_stand_for_every_tool(world, monkeypatch):
+    """Send-back 2, item 3: what the drive row guards on Windows. The same spelling, `file:///` and the whole path
+    (`file:///C:/…` on Windows), into the data folder, is refused wherever the engine and the Agent stand."""
+    address = "file:///" + (world["gina"] / "cake-notes.md").as_posix().lstrip("/")
+    rows = _address_rows(world, monkeypatch, [address])
+    assert len(rows) == 40 and set(rows.values()) == {"refused"}, rows
+
+
 def test_a_plain_file_address_is_judged_as_on_the_base_and_read_as_a_name_only_with_a_climb(world, monkeypatch):
     """Round 7, should-fix 3: 229 read every `file:` address as a name too, and a plain one was refused for every tool
     wherever the engine stands in the data folder or the Agent in its own home. The rows are the base's
     (`dc08bc33ec`) verdicts, in `file_addresses_base_229.txt`; round 6's block stays closed (the tests above)."""
-    expected = dict(line.rsplit(" -> ", 1) for line in (TESTS / "file_addresses_base_229.txt").read_text(
-        encoding="utf-8").splitlines() if line.strip() and not line.startswith("#"))
+    expected = _base_rows(world)
     got = _address_rows(world, monkeypatch)
     assert len(got) == len(expected) == 280
     assert {row: verdict for row, verdict in got.items() if verdict != expected[row]} == {}
