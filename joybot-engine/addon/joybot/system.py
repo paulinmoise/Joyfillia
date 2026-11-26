@@ -299,6 +299,18 @@ def open_read_only(path: str) -> int:
 # ── where a path really is ──────────────────────────────────────────────────
 
 
+def open_new(path: Any, mode: int = 0o644) -> int:
+    """A new file at `path`, opened for writing, as a handle. Raises `FileExistsError` when anything is already there,
+    a link (dangling or not) included: nothing there is ever followed, opened or replaced (brief 196). On POSIX the
+    last part is not followed either (`O_NOFOLLOW`); on Windows `O_EXCL` refuses any name already taken, a link too.
+    Files are written as bytes on each system (`O_BINARY` where it exists)."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        return os.open(path, flags, mode)
+    except IsADirectoryError as error:
+        raise FileExistsError(str(path)) from error
+
+
 def short_path(path: str) -> str | None:
     """The short 8.3 form of a folder (`C:\\Users\\ALICES~1`) on Windows. None where there is no such thing,
     and when it cannot be told: a caller shows nothing then, never a guess."""

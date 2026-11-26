@@ -1124,3 +1124,71 @@ def test_a_file_address_in_any_tool_is_read_from_where_the_engine_stands_too(wor
     assert judged(world, "some_connector_tool", {"attachment": address}, base=base) is not None
     assert judged(world, "some_connector_tool", {"note": f"../{world['root'].name}/profiles/gina/notes.md"},
                   base=base) is None  # not an address: judged from where the work runs only
+
+
+# ── brief 219: Joyfillia's own files and a Workspace's notes, one rule file ──────────────────────────────────
+
+
+def spaces_verdict(world, tool, args, *, agent="frank", members=("frank",), base=None):
+    """The Workspaces' check (brief 196) over the Workspace Cakes, as the guard asks it."""
+    where = str(base if base is not None else world["owner"])
+    return own.workspace_verdict(tool, args, base=where, resolve=whole(where), agent=agent,
+                                 workspaces=[("Cakes", str(world["cakes"]), list(members))])
+
+
+def test_an_unpack_where_the_work_stands_goes_only_in_a_folder_that_holds_the_data_folder_from_outside(
+        world, monkeypatch, tmp_path):
+    """Review 194's send back 2 (`tar -C ~` goes) joined with the rule before it (an unpack where the work stands in
+    one of the places is refused): only a folder that holds D, lying outside it, lets an archive be unpacked."""
+    shell, kept = tmp_path / "low-shell", tmp_path / "witness"
+    shell.mkdir()
+    kept.mkdir()
+    monkeypatch.setattr(own.low_rules, "shell_folder", lambda: shell)
+    monkeypatch.setattr(own.witness_rules, "folder", lambda: kept)
+    for line in ("tar -xf site.tar", "unzip site.zip"):
+        assert command(world, line, base=world["owner"]) is None, line  # holds D: what it writes is judged below
+        assert command(world, line, base=world["root"]) == own.refusal_text(own.ABOVE), line  # D itself
+        assert command(world, line, base=world["frank"] / "hooks") == own.refusal_text(own.OWN), line
+        assert command(world, line, base=shell) == own.refusal_text(own.RUN), line  # Low's shell, outside D
+        assert command(world, line, base=kept) == own.refusal_text(own.SECRET), line  # the store's witness
+        assert command(world, line, base=world["cakes"]) is None, line  # ordinary work
+
+
+def test_the_workspaces_check_holds_the_same_clock_and_asks_past_it(world, monkeypatch):
+    """Review 194: a deep pattern held a hook past 240 seconds. The Workspaces' check matches its patterns against
+    the same clock (`WALK_S`); past it the call cannot be told, and it asks (brief 218)."""
+    deep = world["cakes"] / "deep"
+    for index in range(30):
+        (deep / f"d{index}" / "e").mkdir(parents=True)
+    clock = iter(range(10_000))
+    looked = []
+    monkeypatch.setattr(own, "_now", lambda: float(next(clock)))  # one second for every look at the clock
+    real_in_time = own._in_time
+    monkeypatch.setattr(own, "_in_time", lambda: (looked.append(1), real_in_time())[1])
+
+    said = spaces_verdict(world, "terminal", {"command": f'rm -rf "{deep}"/*/*/x'}, agent="gina")
+
+    assert isinstance(said, own._Untold)
+    assert len(looked) <= 3  # the clock is read in the walk, entry by entry: it stopped at once
+    assert own._UNTIL.get() is None  # the clock is the call's own
+
+
+def test_with_no_data_folder_a_field_names_no_agent_and_the_workspaces_check_judges_the_call(world):
+    """`another_agent` with no data folder (the Workspaces' check) is False: a call with a `profile` field is judged
+    there, not refused by a crash. With a data folder nothing changes (brief 211)."""
+    assert own.Places(None).another_agent("gina") is False
+    assert spaces_verdict(world, "session_search", {"profile": "gina", "query": "cakes"}) is None
+    note = world["cakes"] / "brain" / "Prices.md"
+    said = spaces_verdict(world, "write_file", {"path": str(note), "content": "x", "profile": "frank"}, agent="gina")
+    assert isinstance(said, str) and 'the Workspace "Cakes"' in said
+    assert own.Places(world["root"], home=world["frank"]).another_agent("gina") is True
+    assert judged(world, "session_search", {"profile": "gina", "query": "x"}) == own.refusal_text(own.OTHER)
+
+
+def test_finds_own_end_of_a_clause_is_read_before_the_workspaces_check_too(world):
+    """The orchestrator's `_find_ended` (joining 183 and 184) runs before the line is read, for both checks; the
+    walk of a `find` that acts is judged by `_acting_find` for Joyfillia's own files only."""
+    for line in ("find . -name '*.pyc' -exec rm {} \\;", "find . -type f -exec chmod 644 {} \\;"):
+        assert spaces_verdict(world, "terminal", {"command": line}, base=world["cakes"]) is None, line
+        assert spaces_verdict(world, "terminal", {"command": f'powershell -Command "{line}"'},
+                              base=world["cakes"]) is None, line

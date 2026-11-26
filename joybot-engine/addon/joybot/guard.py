@@ -963,6 +963,30 @@ def _work_base(kwargs: dict[str, Any]) -> str | None:
         return None
 
 
+def _workspace_places(kwargs: dict[str, Any], books: Books, agent: str) -> str | folder_rules.Outside | None:
+    """Every Workspace's notes and skills, wherever this work stands (brief 196, `own_places.workspace_verdict`):
+    words that refuse, a card for a Member's own skills, or None. A tool that only reads is not judged. When the
+    Workspaces cannot be read, or the check fails, the call is refused (brief 183: a rule that cannot tell holds)."""
+    tool_name = kwargs.get("tool_name")
+    if tool_name in READERS:
+        return None
+    task_id = str(kwargs.get("task_id") or "")
+    try:
+        workspaces = [(one.name, one.folder, one.member_ids) for one in books.store.workspaces() if one.folder]
+        if not workspaces:
+            return None
+        try:
+            base = folder_rules.hermes_base(task_id)
+        except Exception:
+            base = None
+        copies = teams.agent_copies(books.store, agent)  # the copies Missions gave this Agent (brief 209)
+        return own_rules.workspace_verdict(tool_name, kwargs.get("args"), base=base, resolve=_resolver(kwargs),
+                                           workspaces=workspaces, agent=agent, copies=copies)
+    except Exception as error:
+        _note("judge the Workspaces' notes and skills", error)
+        return own_rules.NOT_CHECKED
+
+
 def _resolver(kwargs: dict[str, Any]) -> Callable[[str], str] | None:
     """How the engine's file tools read a path for this work, or None where that cannot be had."""
     try:
@@ -1482,6 +1506,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
         blocked = budget_block(agent, books, _now())  # a Budget that cannot be read holds the call (brief 183)
         if blocked is not None:
             return blocked
+        placed = _workspace_places(kwargs, books, agent)  # every Workspace's notes and skills (brief 196)
+        if isinstance(placed, str):
+            return {"action": "block", "message": placed}
         tool_name = kwargs.get("tool_name")
         if tool_name == plugin_door.USE_TOOL:
             # Stage 5, phase 6: a Loop's Budget per run holds a plugin's action too, after the daily Budgets above.
@@ -1527,6 +1554,8 @@ def _before_tool(**kwargs: Any) -> dict | None:
         _keep_versions(kwargs, books)
         unkept = _keep_unsaved(kwargs, books)
         outside = None if unread else _outside_workspace(kwargs, books)
+        if placed is not None and (outside is None or not outside.notes):
+            outside = placed  # a Member's change to its Workspace's skills, from outside it: asked
         if outside is not None and outside.notes:
             return {"action": "block", "message": outside.refusal()}  # never asked, never listed (stage 4, phase 2)
         # Stage 7, 7e: a change to Joyfillia's settings waits for the Owner, in a Workspace or outside one.

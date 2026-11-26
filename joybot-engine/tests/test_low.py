@@ -298,7 +298,7 @@ def held_at_work(key_agent, root, tmp_path, monkeypatch):
     cakes = tmp_path / "Cakes"
     cakes.mkdir()
     store = part("store").BrainStore(root / "joybot")
-    store.create_workspace("Cakes", folder=str(cakes))
+    store.set_members(store.create_workspace("Cakes", folder=str(cakes)).id, ["shema"])  # review 202: standing in a Workspace makes no Agent its Member
     store.close()
     resolve = lambda path: os.path.normpath(path if os.path.isabs(path) else os.path.join(str(cakes), path))
     monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(cakes))

@@ -64,6 +64,13 @@ from the environment and a pattern by what it matches.
 A pattern is matched here entry by entry against a clock (`WALK_S`): what cannot be looked at in time is not
 checked, and the call is refused in the words for that (`NOT_CHECKED`, which tells the Agent to tell the Owner).
 
+Every Workspace's notes and skills (brief 196, review 191's finding 1), judged by the same reader and the same
+spellings, wherever the Agent stands: `workspace_verdict`, asked by the guard where the store is open. The
+Workspace the work stands in is left to stage 4's rule there (`folder.outside`: notes refused, skills asked); a
+Member elsewhere: its Workspace's notes are refused (`NOTES`) and a change to its skills is asked about (`ASK`);
+any other Agent, a Reader included, is refused both (`THEIRS`). They are read like `OWN`: a reader may read them.
+The Library's shelf is `D/joybot/library`, inside `D/joybot/` above.
+
 What it is not: a wall against a program the Agent writes and runs, or a path built inside one, or a link swapped
 between this check and the run. The Low launcher and the labels stand there where they are on. When the file that
 switches Low off is there, a key Agent's command that names D, a folder that holds it, or a place that cannot be
@@ -76,13 +83,15 @@ import contextvars
 import fnmatch
 import os
 import re
+import shlex
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import folder as folder_rules
+from . import library as library_rules
 from . import low as low_rules
 from . import system
 from . import vault as vault_rules
@@ -90,7 +99,27 @@ from . import witness as witness_rules
 from .attach import ADDON_NAME
 
 SECRET, OTHER, OWN, RUN, ABOVE = "secret", "other", "own", "run", "above"
-_RANK = {SECRET: 5, OTHER: 4, OWN: 3, RUN: 2, ABOVE: 1}
+NOTES, THEIRS, ASK, INSIDE = "notes", "theirs", "ask", "inside"
+"""In a Workspace judged here: its notes, for its Member; anything of it, for any other Agent; its skills or a file
+its Agents read as instructions, for its Member; anything else in it, for its Member."""
+SELF, SELF_THEIRS, OVER, OVER_THEIRS = "self", "self-theirs", "over", "over-theirs"
+"""A Workspace's folder itself, or a folder above it: for its Member, for any other Agent (send back 1 of review 202:
+the folder is the place, not only the names in it)."""
+_RANK = {SECRET: 13, OTHER: 12, THEIRS: 11, SELF_THEIRS: 10, OVER_THEIRS: 9, NOTES: 8, OWN: 7, RUN: 6, ABOVE: 5, SELF: 4,
+         OVER: 3, ASK: 2, INSIDE: 1}
+READ_ONLY = (OWN, NOTES, THEIRS, ASK, INSIDE, SELF, SELF_THEIRS)
+"""Kinds a reader may read and nothing else may name."""
+HOLDING = (SELF, SELF_THEIRS, OVER, OVER_THEIRS)
+"""A Workspace's folder or a folder above it: a program that deletes, moves or renames it takes the whole Workspace."""
+WORKSPACE_KINDS = (NOTES, THEIRS, ASK, INSIDE, *HOLDING)
+_ASKED = (ASK, INSIDE, SELF, OVER)
+"""The kinds of a Member standing outside its Workspace: the Owner is asked."""
+REMOVERS = frozenset({
+    "rm", "rmdir", "rd", "del", "erase", "remove-item", "ri", "mv", "move", "move-item", "mi", "ren", "rename",
+    "rename-item", "rni", "unlink", "shred", "srm", "wipe", "trash", "gio", "trash-put", "trash-rm",
+})
+"""Programs that delete, move or rename what they are pointed at."""
+
 
 KEY_FILES = (".env", "auth.json", "auth.lock", "mcp-tokens", "auth")
 HOME_KEYS = (".git-credentials", ".netrc", "_netrc", ".npmrc", ".pypirc", ".ssh", ".gnupg", ".aws", ".azure",
@@ -151,8 +180,11 @@ _SESSION_LINK = re.compile(r"^\s*@session:", re.IGNORECASE)
 FILE_WRITERS = frozenset(folder_rules.WRITERS)
 COMMAND_TOOLS = frozenset({"terminal", "process_manage"})
 COMMAND_READERS = folder_rules._SETTINGS_READERS
-CHANGERS = folder_rules._CHANGERS | folder_rules._FOLDER_WRITERS | frozenset({
-    "icacls", "cacls", "takeown", "attrib", "set-acl", "chattr", "setfacl", "fsutil", "link", "subst", "compact",
+_PERMITTERS = frozenset({"chmod", "chown", "chgrp", "chattr", "setfacl", "icacls", "cacls", "takeown", "attrib",
+                         "set-acl"})
+"""Programs that change the permissions of what they are given."""
+CHANGERS = folder_rules._CHANGERS | folder_rules._FOLDER_WRITERS | _PERMITTERS | frozenset({
+    "fsutil", "link", "subst", "compact",
     "cipher", "expand", "extrac32", "makecab", "unlink", "shred", "srm", "wipe", "trash", "gio", "find",
 })
 _MOST_GLOB = 500
@@ -204,8 +236,43 @@ NOT_CHECKED = (
 )
 
 
+THEIRS_REFUSED = (
+    'JoyBot: {path} is in the folder of the Workspace "{workspace}", or holds it, and this Agent is not a Member of '
+    "it, so it does not change anything there. Nothing was done. Tell the Owner what you wanted to change there and "
+    "why; do not try another way."
+)
+WHOLE_REFUSED = (
+    'JoyBot: that would delete, move or rename the folder of the Workspace "{workspace}", or a folder that holds it. '
+    "Only the Owner does that, in Joyfillia. Nothing was done. Do not try another way."
+)
+CANNOT_TELL = (
+    "JoyBot could not tell whether this changes a note or a skill of a Workspace, so it does not run without the "
+    "Owner."
+)
+"""Where the net around a Workspace's notes and skills cannot tell (brief 218; the ledger, 26 November): the card
+where somebody watches, the refusal where nobody does. Never 183's words about Joyfillia's own files."""
+UNPACK_REFUSED = (
+    'JoyBot: that command unpacks files into the folder of the Workspace "{workspace}", or a folder that holds it, '
+    "and this Agent is not a Member of it, so it is not run. Nothing was done. Tell the Owner what you wanted to do; "
+    "do not try another way."
+)
+
+
 def refusal_text(kind: str) -> str:
     return REFUSED.format(what=_WHAT[kind])
+
+
+class _Untold(folder_rules.Outside):
+    """The card for a call the net cannot tell about (`CANNOT_TELL`); `path` is the call as the Owner sees it."""
+
+    def headline(self) -> str:
+        return CANNOT_TELL.split(",", 1)[0]
+
+    def refusal(self) -> str:
+        return CANNOT_TELL + " Nothing was done. Tell the Owner what you wanted to do; do not try another way."
+
+    def explained(self) -> str:
+        return CANNOT_TELL
 
 
 # ── one path ─────────────────────────────────────────────────────────────────
@@ -353,16 +420,63 @@ def _forms(path: str) -> set[str]:
     return forms
 
 
-class Places:
-    """The list for one data folder, its spellings worked out once for a call."""
+class Space(NamedTuple):
+    """One Workspace as the calling Agent meets it."""
 
-    def __init__(self, data_folder: str | Path, *, home: str | Path | None = None) -> None:
-        self.data = str(data_folder)
-        self.tops = _forms(self.data)
-        try:
-            shell = [str(low_rules.shell_folder())]
-        except Exception:
-            shell = []
+    name: str
+    folders: frozenset[str]  # its folder's spellings
+    member: bool
+
+
+def spaces(workspaces: Iterable[tuple[str, str, Iterable[str]]], *, agent: str, base: str | None,
+           copies: Iterable[str] = ()) -> list[Space]:
+    """The Workspaces this rule judges, from (name, folder, Members): every one but the Workspace the work stands in
+    (where `base` is) when the Agent is its Member, or when it stands in a copy a Mission gave it (`copies`, from
+    the Mission's records: `teams.agent_copies`), Member or not (a Boss need not be one: `missions.checked_plan`).
+    Stage 4's rule in `folder.outside` judges that Workspace, holding a worker to its copy. Standing in a Workspace
+    or in a copy (a `cd` moves the engine's folder) makes no Agent its Member or its worker (review 202, finding
+    2; round 4, finding 3)."""
+    listed = [(name, folder, agent in members) for name, folder, members in workspaces if folder]
+    standing, given = None, False
+    if base:
+        real = folder_rules._real(base)
+        found = folder_rules.workspace_of(real, [(name, folder_rules._real(folder)) for name, folder, _ in listed])
+        standing = found[0] if found else None
+        given = standing is not None and any(folder_rules.inside(real, folder_rules._real(copy)) for copy in copies)
+    return [Space(name, frozenset(_forms(folder)), member) for name, folder, member in listed
+            if not (name == standing and (member or given))]
+
+
+def _workspace_kind(form: str, folder: str, member: bool) -> str | None:
+    """What one spelling of a path is to one Workspace's folder (one of its spellings), for a Member or not."""
+    if folder_rules.inside(form, folder):
+        if folder_rules._same_place(form, folder):
+            return SELF if member else SELF_THEIRS
+        if folder_rules.in_notes(form, folder):
+            return NOTES if member else THEIRS
+        below = "/".join(folder_rules._plain_name(part) for part in folder_rules._below(form, folder))
+        if folder_rules.in_skills(form, folder) or library_rules.an_agent_follows(below):
+            return ASK if member else THEIRS
+        return INSIDE if member else THEIRS
+    if folder_rules.inside(folder, form):
+        return OVER if member else OVER_THEIRS
+    return None
+
+
+class Places:
+    """The list for one data folder, its spellings worked out once for a call; with `workspaces`, the notes and
+    skills of those Workspaces (`spaces`). Without a data folder, only those."""
+
+    def __init__(self, data_folder: str | Path | None, *, home: str | Path | None = None,
+                 workspaces: Iterable[Space] = ()) -> None:
+        self.data = str(data_folder) if data_folder is not None else None
+        self.tops = _forms(self.data) if self.data is not None else set()
+        shell: list[str] = []
+        if self.data is not None:
+            try:
+                shell = [str(low_rules.shell_folder())]
+            except Exception:
+                shell = []
         self.runs = {form for one in shell for form in _forms(one)}
         try:
             kept = [str(witness_rules.folder())]
@@ -373,6 +487,11 @@ class Places:
         self.mine = self._mine(home)
         self.home_path = str(home) if home and self.mine is not None else None
         self.holders = {_bare(str(parent)) for top in self.tops for parent in Path(top).parents}
+        self.spaces = list(workspaces)
+        self.found: dict[str, tuple[str, str, str]] = {}
+        self.shown: set[str] = set()
+        """For each Workspace kind met: (the Workspace's name, its folder, the path), the first one."""
+        self.asked: folder_rules.Outside | None = None
 
     def _mine(self, home: str | Path | None) -> tuple[str, ...] | None:
         """The caller's home as its parts below D: () for D itself, ("profiles", name) for another; None when it is
@@ -403,6 +522,9 @@ class Places:
                 found = SECRET  # the store's witness (`witness.py`)
             if found is None and _bare(form) in self.holders:
                 found = ABOVE  # a folder that holds D
+            kind = self._in_a_workspace(form, path)
+            if kind and (found is None or _RANK[kind] > _RANK[found]):
+                found = kind
         return found
 
     def skill_folders(self, name: object) -> list[str]:
@@ -433,7 +555,10 @@ class Places:
 
     def another_agent(self, name: object) -> bool:
         """Whether `name` names an Agent whose home is in D and is not the caller's (send back 2 of brief 211: a
-        field is judged by the Agent it names, not by its shape). With no caller known, every Agent is another."""
+        field is judged by the Agent it names, not by its shape). With no caller known, every Agent is another. With no
+        data folder (the Workspaces' check, `workspace_verdict`) there is no home to name: False."""
+        if self.data is None:
+            return False
         home = self.home_of(name)
         return home is not None and home != self.mine and os.path.isdir(os.path.join(self.data, *home))
 
@@ -448,6 +573,49 @@ class Places:
     def inside(self, path: str) -> bool:
         """Whether `path` is D or in it, as any of its spellings."""
         return any(_parts_below(form, top) is not None for form in _forms(path) for top in self.tops)
+
+    def _in_a_workspace(self, form: str, path: str) -> str | None:
+        best: str | None = None
+        for space in self.spaces:
+            for folder in space.folders:
+                kind = _workspace_kind(form, folder, space.member)
+                if kind is None:
+                    continue
+                self.found.setdefault(kind, (space.name, min(space.folders, key=len), path))
+                if best is None or _RANK[kind] > _RANK[best]:
+                    best = kind
+        return best
+
+    def in_a_workspace(self, folder: str | None) -> bool:
+        """Whether work running in `folder` is inside one of the Workspaces judged here, or above one: every word is
+        read there, since a bare `brain`, `.agents` or the Workspace's name names a place."""
+        return folder is not None and any(folder_rules.inside(form, one) or folder_rules.inside(one, form)
+                                          for form in _forms(folder) for space in self.spaces for one in space.folders)
+
+    def whole(self, kind: str) -> str:
+        """The refusal of deleting, moving or renaming a Workspace's folder or a folder above it: for everyone."""
+        return WHOLE_REFUSED.format(workspace=self.found[kind][0])
+
+    def unpacked(self, kind: str) -> str | None:
+        """An archive unpacked where the work runs, there being a Workspace's place (review 202, finding 8)."""
+        if kind in (THEIRS, SELF_THEIRS, OVER_THEIRS):
+            return UNPACK_REFUSED.format(workspace=self.found[kind][0])
+        return self.said(kind)
+
+    def said(self, kind: str) -> str | None:
+        """The refusal for a kind of place; for `ASK`, None, the card kept in `asked` (a refusal of another word
+        of the same call still wins)."""
+        if kind not in WORKSPACE_KINDS:
+            return refusal_text(kind)
+        name, folder, path = self.found[kind]
+        if kind in _ASKED:
+            if self.asked is None or (kind == ASK and not self.asked.skills):
+                self.asked = folder_rules.Outside(workspace=name, folder=folder, path=path, skills=kind == ASK,
+                                                  elsewhere=True)
+            return None
+        if kind == NOTES:
+            return folder_rules.Outside(workspace=name, folder=folder, path=path, notes=True).refusal()
+        return THEIRS_REFUSED.format(path=path, workspace=name)
 
     def own_home(self, path: str) -> bool:
         return any(folder_rules._spelled(form) in self.home for form in _forms(path))
@@ -496,12 +664,29 @@ _PATTERN = re.compile(r"[*?\[]")
 
 
 class _Unknown(str):
-    """A word whose place cannot be told: a variable that is not set."""
+    """A word whose place cannot be told: a variable that is not set, or a home that is not this user's (`~name`,
+    `~-`)."""
+
+
+_HOME_SIGN = re.compile(r"\$\{HOME\}|\$HOME(?!\w)|(?i:%USERPROFILE%|\$env:USERPROFILE(?!\w))")
+"""The home folder's signs, filled from the home the engine knows (its user's), never from a variable that happens to
+be set or not (brief 209)."""
+
+
+def _untold_home(word: str) -> bool:
+    """A word that starts with a home that cannot be told: `~name`, `~-`, `~+`."""
+    return word.startswith("~") and not (word == "~" or word.startswith(("~/", "~\\")))
 
 
 def _filled(word: str) -> str:
+    """The one place where a word becomes a path (brief 209): the home signs put in place, then the variables of the
+    engine's environment. An `_Unknown` when it cannot be told."""
+    home = os.path.expanduser("~")
     if word == "~" or word.startswith(("~/", "~\\")):
-        word = os.path.expanduser("~") + word[1:]
+        word = home + word[1:]
+    elif _untold_home(word):
+        return _Unknown(word)
+    word = _HOME_SIGN.sub(lambda found: home, word)
 
     def fill(found: re.Match) -> str:
         name = next(group for group in found.groups() if group)
@@ -611,16 +796,19 @@ def _matches(path: str) -> tuple[list[str], bool]:
 
 
 def _candidates(path: str) -> list[str]:
-    """A pattern as the places it may take: what it matches now, and the list's own names its last part could be."""
+    """A pattern as the places it may take: itself as written, what it matches now, and the list's own names its last
+    part could be."""
     if not _PATTERN.search(path):
         return [path]
     _in_time()
+    found = [path]  # a quoted word, or one that matches nothing, is passed as written (`Shop [2]`)
     try:
-        found, capped = _matches(path)
+        matched, capped = _matches(path)
+        found += matched
     except _TooLate:
         raise
     except Exception:
-        found, capped = [], True
+        capped = True
     head, last = os.path.split(path)
     if not _PATTERN.search(head):
         found += [os.path.join(head, name) for name in NAMES if fnmatch.fnmatchcase(name, last.casefold())]
@@ -704,17 +892,41 @@ def refusal(
     `base` is the folder the work runs in (None: not known); `resolve` turns a path as a file tool names it into the
     whole path the tool would use; `home` is the calling Agent's own folder. A call past what is read
     (`vault._MOST_STRINGS`, `_DEEPEST`) is refused, never passed."""
+    return _verdict(tool_name, args, base=base, resolve=resolve, places=Places(data_folder, home=home))
+
+
+def workspace_verdict(
+    tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
+    workspaces: Iterable[tuple[str, str, Iterable[str]]], agent: str, copies: Iterable[str] = (),
+) -> str | folder_rules.Outside | None:
+    """For the notes and skills of every Workspace (`spaces`): the words that refuse the call, an `Outside` for the
+    card that asks the Owner about a Member's change to its Workspace's skills, or None. `copies` are the copies
+    Missions gave this Agent, from the Missions' own records. Its patterns are matched against the same clock as
+    `refusal`'s (`WALK_S`): past it the call cannot be told, and it asks."""
+    places = Places(None, workspaces=spaces(workspaces, agent=agent, base=base, copies=copies))
+    if not places.spaces:
+        return None
+    said = _verdict(tool_name, args, base=base, resolve=resolve, places=places)
+    if said == NOT_CHECKED:  # it cannot tell: it asks, in its own words (brief 218)
+        typed = folder_rules._command_text(args) if tool_name == "terminal" and isinstance(args, dict) else ""
+        return _Untold(workspace="", folder="", path=typed or str(tool_name), elsewhere=True)
+    return said or places.asked
+
+
+def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
+             places: Places) -> str | None:
+    """The verdict on one call, against the clock (`WALK_S`): past it, `NOT_CHECKED`."""
     token = _UNTIL.set(_now() + WALK_S)
     try:
-        return _refusal(tool_name, args, places=Places(data_folder, home=home), base=base, resolve=resolve)
+        return _judged_call(tool_name, args, base=base, resolve=resolve, places=places)
     except _TooLate:
         return NOT_CHECKED
     finally:
         _UNTIL.reset(token)
 
 
-def _refusal(tool_name: object, args: object, *, places: Places, base: str | None,
-             resolve: Callable[[str], str] | None) -> str | None:
+def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
+                 places: Places) -> str | None:
     if tool_name == "process_manage":
         typed = args.get("data") if isinstance(args, dict) and args.get("action") in ("write", "submit") else None
         tool_name, args = ("terminal", {"command": typed}) if isinstance(typed, str) else (tool_name, args)
@@ -731,7 +943,8 @@ def _refusal(tool_name: object, args: object, *, places: Places, base: str | Non
         return _file_refusal(paths, base, resolve, places, allowed=())
     if tool_name in READING_TOOLS:
         paths = [value for key, value in (args.items() if isinstance(args, dict) else []) if key in ("path", "file", "file_path") and isinstance(value, str)]
-        found = _file_refusal(paths, base, resolve, places, allowed=(OWN, RUN, ABOVE))
+        found = _file_refusal(paths, base, resolve, places, allowed=(*READ_ONLY, RUN, ABOVE, OVER, OVER_THEIRS),
+                              writes=False)
         if found:
             return found
         if tool_name in WALKERS:
@@ -747,7 +960,8 @@ def _refusal(tool_name: object, args: object, *, places: Places, base: str | Non
         return None
     media = args.get(MEDIA_READERS[tool_name]) if tool_name in MEDIA_READERS and isinstance(args, dict) else None
     if isinstance(media, str) and media.strip() and len(media) <= vault_rules._LONGEST_PATH:
-        found = _file_refusal([media], base, resolve, places, allowed=(OWN, RUN, ABOVE), here=os.getcwd())
+        found = _file_refusal([media], base, resolve, places, allowed=(OWN, RUN, ABOVE, OVER, OVER_THEIRS),
+                              here=os.getcwd())
         if found:
             return found
     if tool_name in SKILL_READERS and isinstance(args, dict):
@@ -758,17 +972,21 @@ def _refusal(tool_name: object, args: object, *, places: Places, base: str | Non
         if command:
             if len(text) > vault_rules._LONGEST_COMMAND:
                 return NOT_CHECKED
-            words = [word for word in vault_rules._PATH_WORDS.findall(text) if _worth_reading(word, False)]
+            found = [*vault_rules._PATH_WORDS.findall(text), *_quoted(text)]
+            words = [word for word in dict.fromkeys(found) if _worth_reading(word, False)]
             if len(words) > vault_rules._MOST_PATH_WORDS:
                 return NOT_CHECKED
             for word in words:
                 kind = _word_kind(word, base, places, near=False)
-                if kind:
-                    return NOT_CHECKED if kind == "unknown" else refusal_text(kind)
-        elif len(text) <= vault_rules._LONGEST_PATH and "\n" not in text and vault_rules._path_like(text):
+                said = NOT_CHECKED if kind == "unknown" else places.said(kind) if kind else None
+                if said:
+                    return said
+        elif len(text) <= vault_rules._LONGEST_PATH and "\n" not in text.strip() and vault_rules._path_like(text.strip()):
+            # A whole argument that is a path is judged as a place written (`text_to_speech(output_path=…)`, any tool's,
+            # a plugin's or a server's: review 202, finding 4); a path inside a longer text is no path here.
             # A `file:` address is read as a path from the engine's own folder too; any other text only from here.
             here = os.getcwd() if text.lstrip()[:5].casefold() == "file:" else None
-            found = _file_refusal([text], base, resolve, places, allowed=(ABOVE,), here=here)
+            found = _file_refusal([text.strip()], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS), here=here)
             if found:
                 return found
     return None
@@ -863,16 +1081,18 @@ def _skill_file_refusal(args: dict, places: Places) -> str | None:
 
 
 def _file_refusal(paths: list[str], base: str | None, resolve: Callable[[str], str] | None, places: Places,
-                  *, allowed: tuple[str, ...], here: str | None = None) -> str | None:
+                  *, allowed: tuple[str, ...], here: str | None = None, writes: bool = True) -> str | None:
     for path in paths:
         if not isinstance(path, str) or not path.strip():
             continue
-        if isinstance(_whole(path, base), _Unknown) and _telling(path):
+        if isinstance(_whole(path, base), _Unknown) and (_telling(path) or (writes and _untold_home(path.strip()))):
             return NOT_CHECKED
         for whole in _turned(path.strip(), base, resolve, here):
             kind = places.kind(whole)
             if kind and kind not in allowed:
-                return refusal_text(kind)
+                said = places.said(kind)
+                if said:
+                    return said
     return None
 
 
@@ -894,10 +1114,24 @@ def _word_kind(word: str, cwd: str | None, places: Places, *, near: bool) -> str
     return best
 
 
+_GLUED = re.compile(r"^-[A-Za-z]([\\/~.].*|[A-Za-z]:.*)$")
+_QUOTED = re.compile(r"'([^'\n]+)'" + r'|"([^"\n]+)"')
+
+
+def _quoted(text: str) -> list[str]:
+    """The strings quoted inside a program's text, whole: a path with a space in it (`open(r'C:/Kigali Cakes/x')`)
+    that the words alone split (brief 196)."""
+    return [one or other for one, other in _QUOTED.findall(text) if (one or other).strip()]
+
+
 def _pieces(word: str) -> list[str]:
-    """A word, and the paths inside it when it is more than a path (`open(r'C:/x','w')`, `--db=x`)."""
-    inner = [piece for piece in vault_rules._PATH_WORDS.findall(word) if piece != word]
-    return [word, *inner]
+    """A word, and the paths inside it when it is more than a path (`open(r'C:/x','w')`, `--db=x`), a quoted one
+    with a space in it whole."""
+    inner = [piece for piece in [*vault_rules._PATH_WORDS.findall(word), *_quoted(word)] if piece != word]
+    glued = _GLUED.match(word)  # `-oC:/x`, `-o/x`: a program's option with its folder joined to it (`7z x -o"W"`)
+    if glued:
+        inner.append(glued.group(1))
+    return [word, *dict.fromkeys(inner)]
 
 
 def _strongest(kinds) -> str | None:
@@ -910,6 +1144,727 @@ def _strongest(kinds) -> str | None:
     return best
 
 
+# ── what a command does to the places it names (send back 2 of review 202: reading is reading) ─────────────
+
+WRITES, TREE, UNPACK, GONE, PERMITS, UNTOLD = "writes", "tree", "unpack", "gone", "permits", "untold"
+"""How one command touches a place it names: writes a file there; writes a tree into it (a folder copied, git's
+work-tree verbs, `find -exec`, and what code or a script names, since what it does there cannot be told); unpacks into it what a file holds (an archive; `git apply`, `git am` and `patch`, which
+write where the patch says); deletes, moves or renames it; changes its permissions; or builds a place that cannot be
+told (`UNTOLD`: code that names the home and builds a path past reading), which asks where a Workspace lies under
+the home (brief 218). A place it names
+and is none of these to, it reads, whatever the program's name: the list is of what is known to write."""
+_UNPACKERS = frozenset({"tar", "unzip", "7z", "7za", "7zr", "expand-archive"})
+_FILE_MOVERS = frozenset({"mv", "move", "move-item", "mi"})
+_COMPRESSORS = frozenset({"gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz", "zstd", "unzstd", "lz4", "compress",
+                          "uncompress"})
+_CODE_OPTIONS = {
+    "python": ("-c",), "python3": ("-c",), "py": ("-c",), "pythonw": ("-c",), "node": ("-e", "--eval", "-p", "--print"),
+    "bun": ("-e", "--eval"), "deno": ("eval",), "ruby": ("-e",), "perl": ("-e", "-E"), "php": ("-r",), "lua": ("-e",),
+    "rscript": ("-e",),
+}
+"""Programs handed their code in the command: what the code names it may write, and that cannot be told from what it
+only reads (the ruling: a rule that cannot tell holds or asks)."""
+_OUTPUT_OPTIONS = frozenset({"--output", "--output-file", "--outfile", "--out", "--output-dir", "--output-directory",
+                             "--log-file", "-outfile"})
+_GIT_READS = frozenset({
+    "log", "show", "diff", "status", "blame", "annotate", "grep", "ls-files", "ls-tree", "ls-remote", "cat-file",
+    "rev-parse", "rev-list", "describe", "shortlog", "whatchanged", "help", "version", "range-diff", "name-rev",
+    "for-each-ref", "show-ref", "check-ignore", "check-attr", "count-objects", "var", "verify-commit", "verify-tag",
+    "show-branch", "merge-base", "diff-tree", "diff-files", "diff-index", "cherry",
+})
+"""git's verbs that only look: any other verb writes where git works (`-C`, `--work-tree`, `--git-dir`)."""
+_FIND_GONE = frozenset({"-delete"})
+_FIND_RUNS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+_FIND_WRITES = frozenset({"-fprint", "-fprint0", "-fprintf", "-fls"})
+_CODE_MARKS = re.compile(r"[()\[\]{}=,'$" + '"' + r"]|::")
+_KEYWORDS = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time"})
+"""A shell's words before a command: what follows is the command (`for f in W/*; do rm "$f"; done`)."""
+_FIND_LOOKS = frozenset({"-delete", "-depth", "-maxdepth", "-mindepth", "-xdev", "-mount", "-print"})
+
+
+class _Writer(NamedTuple):
+    """How one program says what it writes (brief 209, review 202's round 3: a list of writers is a net, so the
+    shape is read once, here, for every program on it)."""
+
+    files: frozenset[str] = frozenset()  # options whose value is a file it writes (`-o`, `--output`, `-out`, `-f`)
+    folders: frozenset[str] = frozenset()  # options whose value is the folder it writes in (`-C`, `--prefix`, `-d`)
+    values: frozenset[str] = frozenset()  # its other options that always take a value (`curl -H x`: a cluster
+    # ends there). Only sure ones: a value read where there is none would hide the next word
+    loose: Callable[[list[str]], list[str]] | None = None  # which loose words it writes
+    here: bool | frozenset[str] = False  # writes where it runs when nothing names another place: always (True),
+    # or when one of these options or first loose words is given (`curl -O`, `npm install`)
+    how: str = WRITES  # how it touches its folders and loose words: writes, writes a tree, or unpacks
+    needs: frozenset[str] = frozenset()  # loose words written only with one of these options (`yq -i`)
+    clusters: bool = True  # short options may be joined (`-sSLo x`); False: one dash names a long option (`-out`)
+
+
+def _every(loose: list[str]) -> list[str]:
+    return loose
+
+
+def _rest(loose: list[str]) -> list[str]:
+    """All but the first: what it reads comes first (`uniq in out`); an option's value read as a loose word only
+    adds a place to judge, never hides one."""
+    return loose[1:]
+
+
+def _from_third(loose: list[str]) -> list[str]:
+    return loose[2:]  # `rclone copy from to`, `docker cp from to`, `bitsadmin /transfer job url to`
+
+
+def _last_of_two(loose: list[str]) -> list[str]:
+    return loose[-1:] if len(loose) > 1 else []
+
+
+def _set(*names: str) -> frozenset[str]:
+    return frozenset(names)
+
+
+def _short(letters: str) -> frozenset[str]:
+    return frozenset("-" + letter for letter in letters)
+
+
+_EDITOR = _Writer(values=_short("cSuUiTst") | _set("--cmd"), loose=_every)  # `-w x` is loose: written too
+_CODE_OUT = _Writer(files=_set("-o"), clusters=False)  # compilers: their `-o x` writes x
+_PS_PATH = _Writer(files=_set("-path", "-literalpath"), loose=_every)
+_WRITERS: dict[str, _Writer] = {
+    # downloads: what an option names, else where they run
+    "curl": _Writer(files=_set("-o", "--output", "-D", "--dump-header", "-c", "--cookie-jar", "--trace",
+                               "--trace-ascii", "--stderr", "--libcurl", "--etag-save", "--hsts", "--alt-svc"),
+                    folders=_set("--output-dir"), values=_short("HdXuAeFTbxrmwKEUQtzYyCP"),
+                    here=_set("-O", "--remote-name", "--remote-name-all")),
+    "wget": _Writer(files=_set("-O", "--output-document", "-o", "--output-file", "-a", "--append-output"),
+                    folders=_set("-P", "--directory-prefix"), values=_short("eiBtTwQUlADRIX"), here=True),
+    "aria2c": _Writer(files=_set("-o", "--out", "-l", "--log"), folders=_set("-d", "--dir"), values=_short("ixjsk"),
+                      here=True),
+    # an output option (and the GNU tools whose `-o` writes)
+    "sort": _Writer(files=_set("-o", "--output"), values=_short("ktST")),
+    "shuf": _Writer(files=_set("-o", "--output"), values=_short("ni")),
+    "iconv": _Writer(files=_set("-o", "--output"), values=_short("ft")),
+    "pandoc": _Writer(files=_set("-o", "--output"), values=_short("ftrw")),
+    "gcc": _CODE_OUT, "g++": _CODE_OUT, "cc": _CODE_OUT, "clang": _CODE_OUT, "ld": _CODE_OUT,
+    "go": _Writer(files=_set("-o"), here=_set("build"), clusters=False),
+    "gpg": _Writer(files=_set("-o", "--output"), values=_short("ruf")),
+    "gpg2": _Writer(files=_set("-o", "--output"), values=_short("ruf")),
+    "ssh-keygen": _Writer(files=_set("-f"), values=_short("tbCNPmEOaZnIVzsDwrY")),
+    "openssl": _Writer(files=_set("-out", "-keyout"), clusters=False),
+    "ffmpeg": _Writer(values=_set("-i", "-f", "-c", "-codec", "-c:v", "-c:a", "-vcodec", "-acodec", "-b:v", "-b:a",
+                                  "-vf", "-af", "-filter_complex", "-map", "-ss", "-t", "-to", "-r", "-s", "-ar", "-ac",
+                                  "-loglevel", "-v", "-metadata", "-preset", "-crf", "-threads", "-pix_fmt"),
+                      loose=_every, clusters=False),  # every loose word is an output
+    "strace": _Writer(files=_set("-o", "--output"), values=_short("epsuEPXIa")),
+    "split": _Writer(values=_short("lbnCat"), loose=_rest, here=True),  # `split in prefix`, else `xaa` here
+    "csplit": _Writer(files=_set("-f", "--prefix"), values=_short("bn"), here=True),
+    "uniq": _Writer(values=_short("fsw"), loose=_rest), "xxd": _Writer(values=_short("cglso"), loose=_rest),
+    "convert": _Writer(loose=_last_of_two, clusters=False), "magick": _Writer(loose=_last_of_two, clusters=False),
+    "cmake": _Writer(folders=_set("-B", "--build"), clusters=False),
+    "cargo": _Writer(folders=_set("--target-dir"), here=_set("build", "new", "init")),
+    "tsc": _Writer(files=_set("--outFile", "--outfile"), folders=_set("--outDir", "--outdir")),
+    "dos2unix": _Writer(loose=_every), "unix2dos": _Writer(loose=_every), "sponge": _Writer(loose=_every),
+    "mkfifo": _Writer(loose=_every, values=_short("m")), "mknod": _Writer(loose=_every, values=_short("m")),
+    "mktemp": _Writer(folders=_set("-p", "--tmpdir"), loose=_every),
+    "yq": _Writer(loose=_every, needs=_set("-i", "--inplace")),
+    "ruby": _Writer(loose=_every, values=_short("eIrCEF"), needs=_set("-i")),  # `ruby -i -pe … x` edits x
+    "docker": _Writer(loose=_from_third, how=TREE),  # `docker cp c:/x here`
+    "rclone": _Writer(loose=_from_third, how=TREE),  # `rclone copy|sync from to`: sync deletes there too
+    "venv": _Writer(loose=_every),  # `python -m venv x`
+    # editors run with a command
+    "vim": _EDITOR, "vi": _EDITOR, "nvim": _EDITOR, "ex": _EDITOR, "ed": _Writer(values=_short("p"), loose=_every),
+    "nano": _Writer(values=_short("oQYT"), loose=_every), "code": _Writer(loose=_every),
+    "notepad": _Writer(loose=_every), "emacs": _Writer(values=_short("lfLtd"), loose=_every),
+    # a folder option, else where they run
+    "npm": _Writer(folders=_set("--prefix", "-C"), here=True), "pnpm": _Writer(folders=_set("-C", "--dir"), here=True),
+    "yarn": _Writer(folders=_set("--cwd"), here=True),
+    "make": _Writer(folders=_set("-C", "--directory"), values=_short("fIoW"), here=True),
+    "pip": _Writer(folders=_set("-t", "--target", "-d", "--dest", "--prefix", "--root", "-w", "--wheel-dir"),
+                   values=_short("rce"), here=_set("download", "wheel")),
+    "uv": _Writer(loose=lambda loose: loose[1:] if loose[:1] == ["venv"] else [], here=_set("venv")),
+    # unpackers: into the folder an option names, else where they run
+    "cpio": _Writer(files=_set("-O", "-F", "--file"), folders=_set("-D", "--directory"), values=_short("HIREMC"),
+                    here=_set("-i", "--extract"), how=UNPACK),
+    "unrar": _Writer(loose=lambda loose: [one for one in loose[2:] if one.endswith(("/", "\\"))],
+                     here=_set("x", "e"), how=UNPACK),
+    "cabextract": _Writer(folders=_set("-d", "--directory"), values=_short("F"), here=True, how=UNPACK),
+    # PowerShell's and cmd's (PowerShell's parameters read whole: `-Path x`, `-Path:x`, any start of the name)
+    "set-itemproperty": _PS_PATH, "sp": _PS_PATH, "export-clixml": _PS_PATH,
+    "start-transcript": _Writer(files=_set("-path", "-literalpath", "-outputdirectory"), loose=_every),
+    "start-bitstransfer": _Writer(files=_set("-destination"), loose=_rest),
+    "compress-archive": _Writer(files=_set("-destinationpath"), loose=_rest),
+    "replace": _Writer(loose=_rest), "certutil": _Writer(loose=_last_of_two, clusters=False),
+    "bitsadmin": _Writer(loose=_from_third),
+}
+"""The writers' list (brief 209). By family, a family the shape already reads needs no line: an output option, a
+folder option and a program that writes where it runs are read by `_written`; the GNU tools' own `--output=x` by
+`_OUTPUT_OPTIONS` for any program."""
+_SAME_AS = {"bsdtar": "tar", "gtar": "tar", "gpatch": "patch", "mawk": "awk", "nawk": "awk"}
+"""A program read as another one is (`bsdtar` is `tar`)."""
+_POWERSHELL = frozenset({"set-itemproperty", "sp", "export-clixml", "start-transcript", "start-bitstransfer",
+                         "compress-archive"})
+
+
+def _options(words: list[str], writer: _Writer) -> tuple[list[tuple[str, str | None]], list[str]]:
+    """Each option one program is given (its name, and its value when it names a place) and its loose words, as the
+    program reads them: a cluster of short letters, the last taking the rest or the next word (`folder.clustered`);
+    `--long=value` or `--long value`; with `clusters` False one dash names a long option (`-out x`, `-o=x`, `-ox`);
+    PowerShell's `-Name:value` by any start of the name. An option it does not know is a flag: a value of one is
+    then read as a loose word, never the other way round."""
+    taking = writer.files | writer.folders
+    powershell = folder_rules._program(words[0]) in _POWERSHELL
+    options: list[tuple[str, str | None]] = []
+    loose: list[str] = []
+    given = words[1:]
+    at = 0
+
+    def take(name: str, value: str) -> None:
+        nonlocal at
+        if not value and at < len(given):
+            value, at = given[at], at + 1
+        options.append((name, value if name in taking else None))
+
+    while at < len(given):
+        word = given[at]
+        at += 1
+        if word == "--":
+            loose += given[at:]
+            break
+        if powershell and word.startswith("-") and len(word) > 1:
+            name, _colon, value = word.partition(":")
+            named = next((one for one in taking if len(name) > 2 and one.startswith(name.lower())), None)
+            if named:
+                take(named, value)
+            else:
+                options.append((name.lower(), None))
+            continue
+        if word.startswith("--") or (word.startswith("-") and len(word) > 1 and not writer.clusters):
+            name, eq, value = word.partition("=")
+            named = name if name in taking | writer.values else next(
+                (one for one in taking if one.startswith("--") and len(name) > 3 and one.startswith(name)), None)
+            glued = None if named or writer.clusters else next(
+                (one for one in taking if len(one) == 2 and word.startswith(one) and len(word) > 2), None)
+            if glued:
+                options.append((glued, word[2:]))  # `-ofile`, `-Bbuild`
+            elif named:
+                take(named, value if eq else "")
+            else:
+                options.append((name, None))
+            continue
+        if word.startswith("-") and len(word) > 1:
+            letters = "".join(one[1] for one in taking | writer.values if len(one) == 2 and one[1] != "-")
+            found = folder_rules.clustered(word, letters)
+            stop = word.index(found[0], 1) if found else len(word)
+            options += [("-" + letter, None) for letter in word[1:stop]]
+            if found:
+                take("-" + found[0], found[1])
+            continue
+        if word.startswith("+") and writer is _EDITOR:
+            continue  # `vi +wq x`: a command, not a file
+        loose.append(word)
+    return options, loose
+
+
+def _written(program: str, words: list[str]) -> list[tuple[str, str]]:
+    """What a program on the writers' list writes: the files and folders its options name, the loose words it
+    writes, and the folder it runs in (`.`) when it writes there and nothing names another place."""
+    writer = _WRITERS.get(program)
+    if writer is None:
+        return []
+    options, loose = _options(words, writer)
+    named = {name for name, _value in options}
+    found = [(value, WRITES) for name, value in options if name in writer.files and value is not None]
+    found += [(value, writer.how) for name, value in options if name in writer.folders and value is not None]
+    written = writer.loose(loose) if writer.loose and (not writer.needs or writer.needs & named) else []
+    found += [(word, writer.how) for word in written]
+    here = writer.here is True or bool(writer.here and (writer.here & named or (loose[:1] and loose[0] in writer.here)))
+    return found + ([(".", writer.how)] if here and not found else [])
+
+
+def _loose(given: list[str]) -> list[str]:
+    return [folder_rules._value_of(word) for word in given if word and not word.startswith("-")]
+
+
+def _find_done(words: list[str]) -> list[tuple[str, str]]:
+    """`find` reads, but for `-delete` (its roots deleted in), `-exec` and its brothers (anything done in its roots)
+    and `-fprint` and its brothers (the file they name written)."""
+    roots: list[str] = []
+    index = 1
+    while index < len(words) and (words[index] in ("-H", "-L", "-P") or words[index].startswith("-O")):
+        index += 1
+    while index < len(words) and not words[index].startswith(("-", "(", "!", "\\(")):
+        roots.append(words[index])
+        index += 1
+    roots = roots or ["."]
+    rest = words[index:]
+    choosing = any(word.startswith("-") and word not in _FIND_LOOKS for word in rest)
+    found = [(root, TREE if choosing else GONE) for root in roots] if _FIND_GONE & set(rest) else []
+    found += [(root, TREE) for root in roots] if _FIND_RUNS & set(rest) else []
+    found += [(rest[at + 1], WRITES) for at, word in enumerate(rest[:-1]) if word in _FIND_WRITES]
+    return found
+
+
+def _git_done(words: list[str]) -> list[tuple[str, str]]:
+    where, verb, after = folder_rules._git_verb(words)
+    git_dir = folder_rules._value_after(words[1:], ("--git-dir",))
+    found = [(value, WRITES) for value in [folder_rules._value_after(after, tuple(folder_rules._GIT_PLACE_OPTIONS))]
+             if value]
+    if not verb or verb in _GIT_READS:
+        return found
+    found += [(git_dir, WRITES)] if git_dir else []
+    how = UNPACK if verb in ("apply", "am") else TREE  # `clean` deletes in the tree, not the folder
+    if verb in folder_rules._GIT_TREE_VERBS:  # `apply --check`, `stash list`, `reset --soft`: it only looks there
+        tree = folder_rules._git_tree(words)
+        found += [(place, how) for place in tree]
+        below = folder_rules._long_value(after, "--directory") if verb in ("apply", "am") else None
+        found += [(folder_rules._joined(place, below), UNPACK) for place in tree if below]
+    else:
+        found += [(where, WRITES)]
+    found += [(place, GONE) for place in folder_rules._git_moved(words)]
+    if verb in folder_rules._GIT_TARGETS:
+        found += [(word, WRITES) for word in _loose(after)]
+    return found
+
+
+def _patch_done(words: list[str]) -> list[tuple[str, str]]:
+    """`patch` writes where the patch says, below its folder (`-d`, `--directory`, else where it runs), and the file
+    it is given."""
+    given = words[1:]
+    into = folder_rules._value_after(given, ("-d",), joined=("-d",)) or folder_rules._long_value(given, "--directory")
+    found = [(into or ".", UNPACK)]
+    takes = ("-i", "--input", "-D", "-F", "-p", "-V", "-Y", "-z", "-B", "-d", "--directory")
+    skip = False
+    for word in given:
+        if skip:
+            skip = False
+            continue
+        if word in ("-o", "--output", "-r", "--reject-file"):
+            skip = True
+            found.append((given[given.index(word) + 1] if given.index(word) + 1 < len(given) else "", WRITES))
+            continue
+        if word in takes:
+            skip = True
+            continue
+        if not word.startswith("-"):
+            found.append((word, WRITES))
+            break
+    return found
+
+
+def _tar_done(words: list[str]) -> list[tuple[str, str]]:
+    given = words[1:]
+    found = [(place, UNPACK) for place in folder_rules._tree_words(words)]
+    first = given[0] if given else ""
+    looks = bool(re.fullmatch(r"-?[A-Za-z]*[xtd][A-Za-z]*", first)) or any(
+        folder_rules._long(word, "--extract", "--get", "--list", "--diff", "--compare") for word in given)
+    archive = folder_rules._value_after(given, ("-f", "--file"), joined=("--file=",))
+    if archive is None and re.fullmatch(r"-?[A-Za-z]*f[A-Za-z]*", first) and not first.startswith("--"):
+        archive = given[1] if len(given) > 1 else None
+    if archive and not looks:
+        found.append((archive, WRITES))
+    if any(folder_rules._long(word, "--remove-files") for word in given):
+        found += [(word, GONE) for word in _loose(given) if word != archive]
+    return found
+
+
+_STANDING = frozenset({".", "./", ".\\", "~", "~/", "~\\"})
+"""The standing folder or the home named alone in code (`os.listdir('.')`, `os.path.expanduser('~')`): reading
+(brief 209), but where the code removes or writes a tree (`_bare_changed`). What code joins to the home is read from
+the home as well, and what it joins to the standing folder from there (`_code_places`)."""
+_HOME_IN_CODE = re.compile(r"(?i)\b(?:home|homedir|gethomedir|homepath|homedrive|userprofile|expanduser|expand_path)\b")
+"""The ways code names the home: `os.path.expanduser`, `Path.home()`, `os.homedir()`, `Dir.home`, `File.expand_path`,
+the variables `HOME` and `USERPROFILE` read by any name (`os.environ['HOME']`, `process.env.HOME`, `$ENV{HOME}`).
+Looked for with the strings taken out (`_names_home`): `'welcome home'` and `/home/gina/a.json` name no home."""
+_HOME_VARIABLE = re.compile(r"(?i)\s*(?:home|userprofile|homepath|homedrive)\s*")
+"""A string that is only the name of the home's variable (`os.environ['HOME']`, `getenv("USERPROFILE")`)."""
+_CWD_IN_CODE = re.compile(r"(?i)\b(?:getcwdb?|cwd|pwd|getwd)\b|\b(?:abs|real)path\s*\(\s*S\s*\)")
+"""The ways code names the standing folder (`os.getcwd()`, `Path.cwd()`, `process.cwd()`, `Dir.pwd`,
+`os.path.abspath('.')`), with the strings taken out."""
+_UP_IN_CODE = re.compile(r"\b(?:parent|parents|dirname)\b")
+_REMOVES_IN_CODE = re.compile(
+    r"(?i)(?<![\w-])(?:rmtree|remove_tree|removedirs|rmdir|rmdirsync|rmsync|rm|rm_rf|rm_r|rm_f|unlink|unlinksync|"
+    r"remove|remove_dir|remove_entry|remove_entry_secure|remove-item|del|rd|emptydir|emptydirsync|mv|move|rename|"
+    r"renamesync|shred|send2trash)(?![\w-])")
+_TREES_IN_CODE = re.compile(r"(?i)(?<![\w-])(?:copytree|copy_tree|cpsync|copysync|cp_r|cp|rsync|xcopy|robocopy|"
+                            r"copy-item)(?![\w-])")
+"""Calls and programs (a shell-out's too) that remove, move, or copy a tree onto what they are given: beside a bare
+`.` or `~` in code they take the folder, and whatever Workspace lies below it (brief 218)."""
+_HOME_CALL = re.compile(r"(?i)[\w.$:]*\b(?:home|homedir|gethomedir|expanduser|expand_path)\b(?:\s*\([^()]*\))?"
+                        r"|[\w.$:]*\b(?:HOME|USERPROFILE|HOMEPATH)\b")
+_CODE_STRING = re.compile(r"(?i)(?:(?<!\w)([rbuf]{1,2}))?('''|\"\"\"|'|\"|`)")
+_FORMAT_INSIDE = re.compile(r"\$\{|#\{|\$(?!HOME\b|\{HOME\}|env:USERPROFILE\b)\w")
+_CODE_WORDS = frozenset({
+    "import", "from", "as", "for", "in", "if", "else", "elif", "not", "and", "or", "is", "None", "True", "False",
+    "with", "print", "return", "lambda", "def", "while", "try", "except", "finally", "pass", "await", "async", "of",
+    "const", "let", "var", "new", "true", "false", "null", "undefined", "require", "typeof", "puts", "do", "end", "my",
+    "use", "say", "then", "S", "H",
+})
+_IMPORTS = re.compile(r"\b(?:import|from)\b[^;\n]*")
+
+
+def _without_strings(code: str) -> tuple[str, bool]:
+    """The code with each string put as `S`, and whether a string is a format the reader cannot fill (`f"{…}"`, `` `${…}` ``, `"#{…}"`, `"$x"`)."""
+    text, formats, _ = _strings_out(code)
+    return text, formats
+
+
+def _strings_out(code: str) -> tuple[str, bool, list[tuple[str, bool]]]:
+    """`_without_strings`, and each string's inside with whether it is a format."""
+    out: list[str] = []
+    insides: list[tuple[str, bool]] = []
+    formats = False
+    at = 0
+    while True:
+        found = _CODE_STRING.search(code, at)
+        if not found:
+            out.append(code[at:])
+            return "".join(out), formats, insides
+        quote = found.group(2)
+        end = found.end()
+        while end < len(code) and not code.startswith(quote, end):
+            end += 2 if code[end] == "\\" else 1
+        inside = code[found.end():end]
+        format_ = ("f" in (found.group(1) or "").lower() and "{" in inside) or bool(_FORMAT_INSIDE.search(inside))
+        formats = formats or format_
+        insides.append((inside, format_))
+        out += [code[at:found.start()], " S "]
+        at = end + len(quote)
+
+
+def _names_home(code: str) -> bool:
+    """Whether code names the home: one of its names outside the strings, inside a format the code fills
+    (`f"{Path.home()}"`, `` `${os.homedir()}` ``, `"$ENV{HOME}"`), or a string that is only its variable's name."""
+    text, _, insides = _strings_out(code)
+    return bool(_HOME_IN_CODE.search(text)) or any(
+        (format_ and _HOME_IN_CODE.search(inside)) or _HOME_VARIABLE.fullmatch(inside) for inside, format_ in insides)
+
+
+_BUILDS = re.compile(r"[+/%]|(?i:\b(?:join|joinpath|resolve|path|chdir|__add__|concat|format)\s*\()")
+"""What makes a path of more than one piece, with the strings taken out: code with none of these builds no path from
+the home, whatever names it gives (`home = os.path.expanduser('~'); print(home)`)."""
+
+
+def _built_past_reading(code: str) -> bool:
+    """Whether code that names the home builds a path the reader cannot follow with certainty: a name it is given a
+    value by (`h = …`, `for f in …`), a format, or a call it does not know joined to a path (the ruling of 25
+    November: certain, or it asks). Strings and the home's own names are what it follows, joined by `+`, `/`,
+    `join(…)` or `,`. Code that joins nothing (`_BUILDS`) builds no path, and is followed (brief 218)."""
+    text, formats = _without_strings(code)
+    if formats or re.search(r"\.format\s*\(|\bS\s*%", text):
+        return True
+    if not _BUILDS.search(text):
+        return False
+    text = _HOME_CALL.sub(" H ", text)
+    depth = 0
+    for at, sign in enumerate(text):
+        depth += (sign in "([{") - (sign in ")]}")
+        near = text[at - 1:at + 2]
+        if sign == "=" and (":=" in near or "+=" in near or (depth == 0 and not re.search(r"[=!<>]=|=[=>]", near))):
+            return True
+    if re.search(r"[)\]]\s*[+/]|[+/]\s*[\w.]+\s*[(\[]", text):  # a call's answer joined to a path
+        return True
+    for joined in re.finditer(r"(?i)\b(?:join|joinpath|resolve|path)\s*\(|(?-i:\b[HS])\s*\.\s*\w+\s*\(", text):  # or a call on the home or a string
+        depth, end = 1, joined.end()
+        while end < len(text) and depth:
+            depth += (text[end] == "(") - (text[end] == ")")
+            end += 1
+        if re.search(r"[\w.\]]\s*[(\[]", text[joined.end():end - 1]):  # a call or an item inside a join
+            return True
+    words = list(re.finditer(r"[A-Za-z_$][\w$]*", text))
+    imported = [(found.start(), found.end()) for found in _IMPORTS.finditer(text)]
+    for number, word in enumerate(words):
+        before, after = text[:word.start()].rstrip(), text[word.end():].lstrip()
+        bound = (any(start <= word.start() < end for start, end in imported)  # `import os, sys`, `from x import y`
+                 or (number and words[number - 1].group() == "as"))
+        if (word.group() in _CODE_WORDS or bound or before.endswith(".") or after.startswith(("(", ".", "["))
+                or (after.startswith("=") and not after.startswith("=="))):
+            continue
+        return True  # a name given its value somewhere the reader does not follow
+    return False
+
+
+def _bare_changed(code: str, named: list[str]) -> list[tuple[str, str]]:
+    """The standing folder or the home named alone in code that removes, moves or copies a tree (`shutil.rmtree('.')`,
+    `fs.rmSync(os.homedir(), …)`, `os.system('rm -rf ~')`): the bare name is that folder taken whole, or written
+    into (brief 218). `named` are the code's pieces."""
+    how = GONE if _REMOVES_IN_CODE.search(code) else TREE if _TREES_IN_CODE.search(code) else None
+    if how is None:
+        return []
+    found = [("." if piece[:1] == "." else "~", how) for piece in dict.fromkeys(named) if piece in _STANDING]
+    text = _HOME_CALL.sub(" H ", re.sub(r"\b(?:require|import)\s*\(\s*S\s*\)", "os", _without_strings(code)[0]))
+    if re.search(r"(?:^|[(,\[+])\s*H\s*(?:[,)\]]|$)", text):  # the home's call alone, as a whole argument
+        found.append(("~", how))
+    return list(dict.fromkeys(found))
+
+
+def _code_places(text: str) -> list[tuple[str, str]]:
+    """What code names, each a tree it may write: every piece of path in it; where the code names the home, each
+    read from the home as well, and where it names the standing folder, from there (a piece that starts with a sign
+    `/` too, and from the folder above when the code goes up); a bare `.` or `~` the code removes or copies onto
+    (`_bare_changed`). Code that names the home and builds a path past reading cannot be told: `UNTOLD`, judged by
+    the caller where a Workspace lies under the home (brief 218)."""
+    quoted = _quoted(text)
+    named = _pieces(text)[1:]
+    pieces = [piece for piece in named if piece not in _STANDING and (piece not in "/\\" or piece in quoted)]
+    if not pieces and not named:
+        return [(text, TREE)]
+    found = [(piece, TREE) for piece in pieces] + _bare_changed(text, named)
+    plain = [piece for piece in pieces if not piece.startswith(("~", "$", "%")) and not re.match(r"[A-Za-z]:|[/\\]{2}", piece)]
+    stripped = _without_strings(text)[0]
+    if _CWD_IN_CODE.search(stripped) or any(piece[:1] == "." and piece in _STANDING for piece in named):
+        above = _UP_IN_CODE.search(stripped) or ".." in named
+        found += [(start + piece.lstrip("/\\"), TREE) for piece in plain if piece[:1] in "/\\"
+                  for start in ("./", *(("../",) if above else ()))]
+        found += [("../" + piece, TREE) for piece in plain if piece[:1] not in "/\\" and above]
+    if any(piece.startswith("~") for piece in named) or _names_home(text):
+        found += [("~" + piece if piece[:1] in "/\\" else "~/" + piece, TREE) for piece in plain]
+        if _built_past_reading(text):
+            found.append((text, UNTOLD))
+    return found
+
+
+def _code_done(program: str, words: list[str]) -> list[tuple[str, str]]:
+    options = _CODE_OPTIONS.get(program, ())
+    code = [words[at + 1] for at, word in enumerate(words[:-1]) if word in options]
+    found: list[tuple[str, str]] = []
+    for text in code:
+        found += _code_places(text)
+    module = words.index("-m") + 1 if "-m" in words[:-1] else 0
+    if module and words[module] in _WRITERS:  # `python -m venv x`, `python -m pip install -t x`
+        found += _written(words[module], words[module:])
+    return found
+
+
+_SQLITE_CODE = frozenset({"-cmd", "-init"})
+_SQLITE_TAKES = _SQLITE_CODE | frozenset({"-separator", "-nullvalue", "-newline", "-mmap", "-vfs", "-maxsize",
+                                          "-pagecache", "-lookaside", "-heap"})
+
+
+def _sqlite_done(words: list[str]) -> list[tuple[str, str]]:
+    """`sqlite3 db "…"`: the database file is written; what its commands name may be (`.output x`, `.backup x`,
+    `vacuum into 'x'`, `attach 'x'`), as code is."""
+    found: list[tuple[str, str]] = []
+    loose: list[str] = []
+    given = words[1:]
+    at = 0
+    while at < len(given):
+        word = given[at]
+        at += 1
+        if word.startswith("-") and len(word) > 1:
+            name = "-" + word.lstrip("-").lower()
+            if name in _SQLITE_TAKES:
+                value = given[at] if at < len(given) else ""
+                at += 1
+                found += [(piece, TREE) for piece in _pieces(value)[1:]] if name in _SQLITE_CODE else []
+            continue
+        loose.append(word)
+    found += [(word, WRITES) for word in loose[:1]]
+    return found + [(piece, TREE) for text in loose[1:] for piece in _pieces(text)[1:]]
+
+
+def _script_done(program: str, words: list[str]) -> list[tuple[str, str]]:
+    """`sed` and `awk`: every file they are given when they edit in place; else what their script writes (`w x`,
+    `print > "x"`)."""
+    given = words[1:]
+    if program == "sed" and any(re.match(r"^-[nrsuzEl]*i", word) or folder_rules._long(word, "--in-place")
+                                for word in given):
+        return [(word, WRITES) for word in _loose(given)]
+    if program != "sed" and folder_rules._writes_every_word(program, words):  # `awk -i inplace`
+        return [(word, WRITES) for word in _loose(given)]
+    scripts = [given[at + 1] for at, word in enumerate(given[:-1]) if word in ("-e", "--expression")]
+    if not scripts and not any(word in ("-f", "--file") for word in given):
+        scripts = _loose(given)[:1]
+    return [(piece, TREE) for text in scripts for piece in [text, *_pieces(text)[1:]]]  # `system()`, sed's `e`
+
+
+def _done_to(words: list[str], line: list[str]) -> list[tuple[str, str]]:
+    """Each place one command writes, deletes, moves, unpacks into or changes the permissions of, and how. `line` is
+    every other word of the command line: what a program is handed by `xargs` or `$(…)` comes from there."""
+    while len(words) > 1 and words[0] in _KEYWORDS:
+        words = words[1:]
+    program = folder_rules._program(words[0])
+    if program in _SAME_AS:
+        program = _SAME_AS[program]
+        words = [program, *words[1:]]
+    pointed = folder_rules._pointed(words)
+    given = [word for word, arrow in pointed if not arrow]
+    found = [(word, WRITES) for word, arrow in pointed if arrow]
+    found += [(word, WRITES) for word in folder_rules._option_values(program, words)]
+    found += [(word.split("=", 1)[1] if "=" in word else (given[at + 1] if at + 1 < len(given) else ""), WRITES)
+              for at, word in enumerate(given) if word.split("=", 1)[0].lower() in _OUTPUT_OPTIONS]
+    if _CODE_MARKS.search(words[0]) and words[0] not in ("[", "[["):  # not a program but code (`[IO.File]::WriteAllText`, `'W/x','y'`)
+        return found + [(piece, TREE) for word in words for piece in _pieces(word)]
+    if program in sends_shells():
+        start = next((at for at, word in enumerate(words[1:], 1) if not word.startswith(("-", "/"))), None)
+        if start is not None and " " not in words[start]:  # `cmd /c ren "W" x`: the quotes are lost when the line is split again
+            found += _done_to(words[start:], line)
+        return found
+    found += _written(program, words)
+    writer = True
+    if program == "find":
+        found += _find_done(words)
+    elif program == "git":
+        found += _git_done(words)
+    elif program == "patch":
+        found += _patch_done(words)
+    elif program == "tar":
+        found += _tar_done(words)
+    elif program in _UNPACKERS:
+        found += [(place, UNPACK) for place in folder_rules._tree_words(words)]
+        lowered = [word.lower() for word in _loose(given)]
+        if program.startswith("7z") and lowered[:1] and lowered[0] in ("a", "u", "d", "rn"):
+            found += [(word, WRITES) for word in _loose(given)[1:2]]
+    elif program in _PERMITTERS:
+        found += [(word, PERMITS) for word in _loose(given)]
+    elif program in _FILE_MOVERS:
+        target = folder_rules._copy_targets({"move": "copy", "mi": "copy-item", "move-item": "copy-item"}.get(
+            program, "cp"), given)
+        found += [(word, WRITES) for word in target]
+        found += [(word, GONE) for word in _loose(given)
+                  if word not in target and not (program == "move" and folder_rules._SWITCH.match(word))]
+    elif program in REMOVERS:
+        loose = _loose(given)
+        if program == "gio":
+            loose = loose[1:] if loose[:1] and loose[0] not in ("list", "info", "cat", "tree", "mime") else []
+        found += [(word, GONE) for word in loose]
+    elif program in folder_rules._COPIERS:
+        hard = folder_rules._hard_links(program, words)
+        found += [(word, WRITES) for word in (_loose(given) if hard else folder_rules._copy_targets(program, given))]
+        found += [(word, TREE) for word in folder_rules._tree_words(words)]
+        if program == "rsync" and any(folder_rules._long(word, "--recursive", "--archive")
+                                      or re.fullmatch(r"-[A-Za-z]*[ra][A-Za-z]*", word) for word in given):
+            found += [(word, TREE) for word in folder_rules._copy_targets(program, given)]
+        if program == "rsync" and any(folder_rules._long(word, "--remove-source-files") for word in given):
+            target = folder_rules._copy_targets(program, given)
+            found += [(word, GONE) for word in _loose(given) if word not in target]
+        if program == "install" and any(word in ("-d", "--directory") for word in given):
+            found += [(word, WRITES) for word in _loose(given)]
+    elif program == "ln":
+        loose = _loose(given)
+        symbolic = any(folder_rules._long(word, "--symbolic") or re.fullmatch(r"-[A-Za-z]*s[A-Za-z]*", word)
+                       for word in given)
+        named = folder_rules._value_after(given, ("-t", "--target-directory"), clusters=True)
+        found += [(word, WRITES) for word in ([named] if named else loose[-1:] if len(loose) > 1 else [])
+                  if symbolic] + [(word, WRITES) for word in (loose if not symbolic else [])]
+    elif program in folder_rules._LINK_MAKERS and any(word.lower() in folder_rules._MKLINK_SWITCHES for word in given):
+        # Windows's link maker: with `/H` a hard link, both names one file; with `/J` or `/D`, the name made
+        loose = [word for word in given if word.lower() not in folder_rules._MKLINK_SWITCHES]
+        hard = any(word.lower() == "/h" for word in given)
+        found += [(word, WRITES) for word in (loose if hard else loose[:1])]
+    elif program in ("sed", "awk", "gawk"):
+        found += _script_done(program, words)
+    elif program == "perl" and folder_rules._writes_every_word(program, words):
+        found += [(word, WRITES) for word in _loose(given)]
+    elif program in _CODE_OPTIONS:
+        found += _code_done(program, words)
+        writer = False
+    elif program in _COMPRESSORS:
+        loose = _loose(given)
+        if not any(word in ("-c", "--stdout", "-t", "--test", "-l", "--list") for word in given):
+            recursive = any(word in ("-r", "--recursive") for word in given)
+            found += [(word, TREE if recursive else WRITES) for word in loose]
+    elif program == "zip":
+        loose = _loose(given)
+        found += [(word, WRITES) for word in loose[:1]]
+        if any(word in ("-m", "--move") for word in given):
+            found += [(word, GONE) for word in loose[1:]]
+    elif program == "dd":
+        pass
+    elif program in ("sqlite3", "sqlite"):
+        found += _sqlite_done(words)
+    elif program in CHANGERS or folder_rules._writes_every_word(program, words):
+        found += [(word, WRITES) for word in _loose(given)]
+    else:
+        writer = False
+    if writer and line and (any("$" in word for word in words[1:]) or not _loose(given)):
+        # handed its places by `xargs` or `$(…)`: the places the rest of the line names stand for them
+        how = GONE if program in REMOVERS else PERMITS if program in _PERMITTERS else WRITES
+        found += [(word, how) for word in line]
+    return found
+
+
+def sends_shells() -> frozenset[str]:
+    """The shells, as the one reader of what a command hands on names them (`handed.SHELLS`, brief 184)."""
+    return frozenset(folder_rules.handed.SHELLS)
+
+
+def _judged(kind: str, how: str, places: Places, *, standing: bool) -> str | None:
+    """The answer for one place of a Workspace, by how it is touched (send back 2 of review 202). A folder above a
+    Workspace is refused only what deletes, moves or re-permissions it, or writes a tree or unpacks into it; an
+    archive or a patch unpacked in the very folder the work stands in goes (the Owner's list of ordinary work). A
+    Workspace's own folder is also refused a file put into it; inside it, anything that writes there."""
+    if kind in HOLDING:
+        if how == GONE:
+            return places.whole(kind)
+        if how == UNPACK:
+            return None if kind in (OVER, OVER_THEIRS) and standing else places.unpacked(kind)
+        if how == WRITES and kind in (OVER, OVER_THEIRS):
+            return None  # a single file put into a folder above
+        return places.said(kind)
+    return places.unpacked(kind) if how == UNPACK else places.said(kind)
+
+
+def _moved(words: list[str], cwd: str | None) -> tuple[str | None, bool]:
+    """Where a `cd` leaves the work, read by `_whole` (the one place a word becomes a path), and whether it went
+    to a home that cannot be told (`cd ~name`, `cd ~-`, `cd -`): what is then written there cannot be told either."""
+    target = folder_rules.cd_word(words)
+    if target is None:
+        return os.path.expanduser("~"), False
+    if target == "-" or _untold_home(target):
+        return None, True
+    whole = _whole(target, cwd)
+    return (None if isinstance(whole, _Unknown) else whole), False
+
+
+_READ_THROUGH = {"builtin": frozenset(), "busybox": frozenset(), "doas": frozenset({"-a", "-C", "-u"})}
+"""Programs put before a command that run it as it is, read through (review 202, round 5): what follows their own
+options is the command. `eval` runs its words joined (`_through`)."""
+_NOT_READ_THROUGH = frozenset({
+    "su", "runuser", "sg", "chroot", "pkexec", "run0", "gsudo", "runas", "psexec", "script", "watch", "flock",
+    "unshare", "nsenter", "firejail", "bwrap", "fakeroot", "proot", "unbuffer", "systemd-run", "parallel", "sem",
+    "proxychains", "proxychains4", "torsocks", "faketime", "caffeinate", "rlwrap", "chronic", "strace", "ltrace",
+    "valgrind", "chrt", "taskset", "numactl", "cpulimit", "trickle", "entr", "catchsegv",
+})
+"""Programs put before a command that this reader does not read through with certainty (their own options, a
+command handed as one word, a command after a place): a line that has one asks where a judged Workspace is near (the
+work stands in or above one) or is named on the line (`_names_a_workspace`), and goes elsewhere (brief 218; the
+ruling of 25 November: certain, or it asks). The rest of the family is brief 184's reader's (step 2)."""
+
+
+def _through(words: list[str]) -> str | None:
+    """The line a program put before the command runs, to be read again; None when it is not one of those read
+    through."""
+    program = folder_rules._program(words[0])
+    if program == "eval":
+        return " ".join(words[1:])  # as the shell does: the words joined, read again
+    if program not in _READ_THROUGH:
+        return None
+    rest = words[1:]
+    while rest and rest[0].startswith("-"):
+        rest = rest[2:] if rest[0] in _READ_THROUGH[program] else rest[1:]
+    return shlex.join(rest)
+
+
+def _read_through(commands: list, depth: int = 0) -> list:
+    """The commands of a line, each program put before a command read through (`eval cp …` is `cp …`)."""
+    found = []
+    for command in commands:
+        again = _through(command.words) if command.words and depth < folder_rules._MAX_DEPTH else None
+        found += [command] if again is None else _read_through(folder_rules._commands(again), depth + 1)
+    return found
+
+
+def _names_a_workspace(commands: list, cwd: str | None, places: Places) -> bool:
+    """Whether any word of the line names a judged Workspace's place: its folder, a folder above it, anything in it."""
+    words = [word for command in commands for word in [*command.words, *command.named]]
+    return any(_word_kind(one, cwd, places, near=False) in WORKSPACE_KINDS for word in words for one in _pieces(word))
+
+
+def _untold(word: str, cwd: str | None, lost: bool) -> bool:
+    """Whether a place a program writes cannot be told: it starts with a home that is not known (`~name/x`,
+    `~-/x`), or it is read from a folder a `cd` to one moved to."""
+    if any(_untold_home(one) for one in _pieces(word)):
+        return True
+    return lost and cwd is None and _whole(word, None) is None and _whole(word, os.sep) is not None
+
+
 def _command_refusal(args: dict, base: str | None, places: Places) -> str | None:
     text = folder_rules._command_text(args)
     if not text:
@@ -920,20 +1875,38 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         return ENGINE_REFUSED
     workdir = args.get("workdir")
     cwd = base
+    lost = False
     if isinstance(workdir, str) and workdir.strip():
         cwd = _whole(workdir.strip(), base)
         if isinstance(cwd, _Unknown):
-            cwd = None
-    acting = _acting_find(text, cwd, places)
-    if acting:
-        return acting
+            cwd, lost = None, _untold_home(workdir.strip())
+    workspaces = places.data is None
+    if not workspaces:  # a Workspace's places judge a walk by what it does (`_done_to`)
+        acting = _acting_find(text, cwd, places)
+        if acting:
+            return acting
     text = _find_ended(text)
-    for command in folder_rules._commands(text):
+    commands = _read_through(folder_rules._commands(text))
+    waiting: str | None = None
+    """A refusal for a Workspace's place, kept while the rest is read: deleting or moving the whole Workspace said
+    further on (inside `powershell -Command "…"`, after `cmd /c`) is told in its own words."""
+    untold = False
+    """For a Workspace's places: something the reader cannot tell, kept while the rest is read (a refusal still
+    wins); `workspace_verdict` asks with `CANNOT_TELL` (brief 218)."""
+    home_holds = workspaces and places.in_a_workspace(os.path.expanduser("~"))
+    for number, command in enumerate(commands):
         words = command.words
         for place in command.named:  # a GIT_DIR or GIT_CONFIG… given with it
             kind = _word_kind(place, cwd, places, near=True)
-            if kind:
-                return NOT_CHECKED if kind == "unknown" else refusal_text(kind)
+            if kind == "unknown" and workspaces:
+                untold = True
+                continue
+            if kind == "unknown":
+                return NOT_CHECKED
+            said = (_judged(kind, WRITES, places, standing=False) if kind in WORKSPACE_KINDS
+                    else places.said(kind) if kind else None)
+            if said:
+                return said
         if not words:
             continue
         program = folder_rules._program(words[0])
@@ -941,26 +1914,60 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         if engine is not None and not engine_allowed(engine):
             return ENGINE_REFUSED
         if program in folder_rules._MOVERS:
-            cwd = folder_rules._moved_to(words, cwd)  # what follows is read from there; None: it cannot be told
+            cwd, lost = _moved(words, cwd)  # what follows is read from there; None: it cannot be told
             continue
-        near = cwd is not None and places.kind(cwd) is not None
-        if near and places.inside(cwd) and folder_rules._unpacks_here(program, words):
-            return refusal_text(places.kind(cwd) or ABOVE)
+        if workspaces:
+            near = places.in_a_workspace(cwd)
+            if _through(words) is not None or (program in _NOT_READ_THROUGH and (
+                    near or _names_a_workspace(commands, cwd, places))):
+                untold = True  # a program put before the command that is not read through (`_read_through`)
+                continue
+            line = [word for other, one in enumerate(commands) if other != number and one.words
+                    and folder_rules._program(one.words[0]) not in folder_rules._MOVERS for word in one.words[1:]]
+            for word, how in _done_to(words, line):
+                if not word:
+                    continue
+                if how == UNTOLD:
+                    untold = untold or home_holds  # code that builds from the home, a Workspace under the home
+                    continue
+                if _untold(word, cwd, lost):
+                    untold = True  # where a program writes, a place that cannot be told is not let through
+                    continue
+                kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
+                if kind == "unknown":
+                    untold = True
+                    continue
+                if kind not in WORKSPACE_KINDS:
+                    continue
+                whole = _whole(word, cwd)
+                standing = (base is not None and isinstance(whole, str) and not isinstance(whole, _Unknown)
+                            and folder_rules._same_place(whole, base))
+                said = _judged(kind, how, places, standing=standing)
+                if said and how == GONE and kind in HOLDING:
+                    return said
+                waiting = waiting or said
+            continue
+        here = places.kind(cwd) if cwd is not None else None
+        near = here is not None
+        # Unpacking into a folder that holds D from outside it goes (`tar -C ~`, send back 2 of review 194):
+        # what it writes lands below, judged by its own kind. Every other place keeps the refusal.
+        holder = here == ABOVE and not places.inside(cwd)
+        if here is not None and not holder and folder_rules._unpacks_here(program, words) and places.said(here):
+            return places.said(here)
         for word, arrow in [(words[0], False), *folder_rules._pointed(words)]:
             kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
             if kind is None:
                 continue
             if kind == "unknown":
                 return NOT_CHECKED
-            if kind in (SECRET, OTHER):
-                return refusal_text(kind)
-            if kind == OWN and (arrow or program not in COMMAND_READERS):
-                return refusal_text(kind)
-            if kind == RUN and (arrow or program in CHANGERS) and word is not words[0]:
-                return refusal_text(kind)
-            if kind == ABOVE and word is not words[0] and (arrow or _takes_away(program, words, word)):
-                return refusal_text(kind)
-    return None
+            changes = (kind in (SECRET, OTHER)
+                       or (kind in READ_ONLY and (arrow or program not in COMMAND_READERS))
+                       or (kind == RUN and (arrow or program in CHANGERS) and word is not words[0])
+                       or (kind == ABOVE and word is not words[0] and (arrow or _takes_away(program, words, word))))
+            said = places.said(kind) if changes else None
+            if said:
+                return said
+    return waiting or (NOT_CHECKED if untold else None)
 
 
 _RENAMERS = frozenset({"mv", "move", "move-item", "mi", "rename-item", "rni", "ren", "rename"})
