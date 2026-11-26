@@ -241,43 +241,56 @@ ORDINARY_CONNECTOR_CALLS = [
 """Brief 220: what a connector's tools give in their fields, with words that are names in the data folder."""
 
 
-REVIEWERS_NAMED_CALLS = [
-    ("mcp__forms__fill", {"field": "auth"}),
-    ("mcp__github__get_file", {"path": "config.yaml"}),
-    ("mcp__github__get_file", {"path": "plugins/menu/index.js"}),
-    ("mcp__docs__create", {"title": "SOUL.md"}),
-    ("mcp__db__query", {"database": "state.db"}),
-]
-"""Review 222, point 7: the 5 of the reviewer's 22 ordinary connector calls that asked (the other 17 are not written
-down in the review)."""
+TESTS = Path(__file__).parent
+
+
+def _reviewers_calls() -> list[tuple[str, dict]]:
+    """Review 222's 22 ordinary calls of connector tools, from its data file (`ordinary_review222.txt`)."""
+    import json
+
+    text = (TESTS / "ordinary_review222.txt").read_text(encoding="utf-8")
+    return [tuple(json.loads(line)) for line in text.splitlines() if line.strip() and not line.startswith("#")]
 
 
 def _no_line_calls() -> list[tuple[str, dict]]:
-    """The fixture calls of tools with no line: the reviewer of 194's, mine, and review 222's five."""
-    every = [*ORDINARY_TEXT, *ORDINARY_FIELDS, *ORDINARY_CONNECTOR_CALLS, *REVIEWERS_NAMED_CALLS]
+    """The fixture calls of tools with no line: the reviewer of 194's and mine."""
+    every = [*ORDINARY_TEXT, *ORDINARY_FIELDS, *ORDINARY_CONNECTOR_CALLS]
     return [(tool, args) for tool, args in every if lines.line(tool) is None]
 
 
-def _asked(world, calls) -> int:
+def _asked(world, calls, bases=None) -> int:
+    bases = bases or (world["cakes"], world["owner"])
     return sum(1 for tool, args in calls
-               if any(judged(world, tool, args, base=base, home=world["frank"]) is not None
-                      for base in (world["cakes"], world["owner"])))
+               if any(judged(world, tool, args, base=base, home=world["frank"]) is not None for base in bases))
 
 
 def test_what_ordinary_calls_of_tools_with_no_line_cost_where_the_engine_stands(world, monkeypatch, tmp_path):
-    """Send-back 1 (the orchestrator's ruling): counted for the Report. Asked where somebody watches; refused in a Loop
-    or a Task. 11 of mine and the reviewer of 194's, and review 222's 5."""
-    mine, named = _no_line_calls()[:-5], _no_line_calls()[-5:]
-    assert (len(mine), len(named)) == (11, 5)
-    _stand(world, monkeypatch, "the data folder")
-    assert (_asked(world, mine), _asked(world, named)) == (9, 5)  # every one with a relative text: clause 2
-    install = _stand(world, monkeypatch, "hermes-agent in it")
-    monkeypatch.setattr(own, "_engine_install", lambda: str(install))  # the packaged app's engine
-    assert (_asked(world, mine), _asked(world, named)) == (9, 5)
+    """Counted for the Report: asked where somebody watches, refused in a Loop or a Task. My 11, and review 222's
+    22 at the five stands of its table (send-back 2)."""
+    mine, theirs = _no_line_calls(), _reviewers_calls()
+    assert (len(mine), len(theirs)) == (11, 22)
+    at_work, d_or_home = (world["cakes"],), (world["root"], world["frank"])
     empty = tmp_path / "engine-stands-here"
     empty.mkdir()
+    counted = {}
+    _stand(world, monkeypatch, "the data folder")
+    counted["the data folder"] = (_asked(world, mine), _asked(world, theirs, at_work))
+    install = _stand(world, monkeypatch, "hermes-agent in it")
+    monkeypatch.setattr(own, "_engine_install", lambda: str(install))  # the packaged app's engine
+    counted["its install in it"] = (_asked(world, mine), _asked(world, theirs, at_work))
+    monkeypatch.chdir(world["frank"])
+    counted["an Agent's home"] = (_asked(world, mine), _asked(world, theirs, at_work))
+    _stand_inside(world, monkeypatch)
+    counted["another folder of it"] = (_asked(world, mine), _asked(world, theirs, at_work))
     monkeypatch.chdir(empty)  # brief 223: the engine's process in a folder of its own
-    assert (_asked(world, mine), _asked(world, named)) == (0, 0)
+    counted["an empty folder"] = (_asked(world, mine), _asked(world, theirs, (world["cakes"], world["owner"])))
+    counted["outside, the Agent in it"] = (_asked(world, mine, d_or_home), _asked(world, theirs, d_or_home))
+    assert counted == COUNTED, repr(counted)
+
+
+COUNTED = {"the data folder": (9, 22), "its install in it": (9, 22), "an Agent's home": (4, 12),
+           "another folder of it": (4, 12), "an empty folder": (0, 0), "outside, the Agent in it": (8, 19)}
+"""Measured on Linux, for the Report (send-back 2)."""
 
 
 def test_where_the_engine_stands_in_the_data_folder_or_its_install_in_it_every_relative_value_is_held(
@@ -571,3 +584,169 @@ def test_a_short_name_read_from_the_engines_folder_is_written_long_before_it_is_
     assert judged(world, "desktop_preview", {"url": f"{short}\\x.json"}) is not None
     assert judged(world, "vision_analyze", {"image_url": f"{short}\\x.json"}) is not None
     assert isinstance(_unknown(world, {"file": f"{short}\\x.json"}), own.UnknownTool)
+
+
+# ── send-back 2 (review 222, round 2) ─────────────────────────────────────────────────────────────────────────────
+
+SPECIAL_FIELDS = sorted({*part("vault")._COMMAND_FIELDS, *own.AGENT_FIELDS, *own.SESSION_FIELDS, "deliver",
+                         "failure_deliver", "action", "path"})
+"""Every field name `own_places` reads by its name for a call (`_named_strings`' command fields, `_agents_named`'s,
+`_typed`'s `action`), and `path` as the one the reviewer compared them with."""
+
+
+@pytest.mark.parametrize("field", SPECIAL_FIELDS)
+def test_no_field_name_of_a_tool_with_no_line_escapes_the_two_clauses(world, monkeypatch, field):
+    """Review 222, round 2, the block: `{"script": "joybot-low-off"}`, `{"code": "colorsys.py"}` went."""
+    for value in ("joybot-low-off", "colorsys.py", ".container-mode", "hello", {"path": "plugins/joybot/x.py"},
+                  ["notes.txt"]):
+        _stand(world, monkeypatch, "the data folder")
+        assert _unknown(world, {field: value}) is not None, ("clause 2", field, value)
+    _stand_inside(world, monkeypatch)
+    for value in ("joybot-low-off", "colorsys.py", ".container-mode", {"file": "lib.pth"}, ["run.cmd"]):
+        assert _unknown(world, {field: value}) is not None, ("clause 1", field, value)
+    assert _unknown(world, {field: "notes.txt"}) is None  # an ordinary new name still goes
+
+
+@pytest.mark.parametrize("value", ["colorsys/__init__.py", "x/.container-mode", "notes/run.CMD", ".hermes/bin/hermes",
+                                   "skill-bundles/x.txt", "lsp/bin/prog", "pending_messages/x", "venv/Lib/x",
+                                   "notes/mcp-tokens", "keys/id_ed25519", "x/server.PEM"])
+def test_a_new_folder_whose_first_or_last_part_the_engine_may_run_or_read_is_held(world, monkeypatch, value):
+    """Review 222, round 2, fix 1: the new-name rule reads the first and the last part, not only a single name."""
+    _stand_inside(world, monkeypatch)
+    assert isinstance(_unknown(world, {"to": value}), own.UnknownTool), value
+
+
+def test_a_new_folder_with_an_ordinary_file_in_it_still_goes(world, monkeypatch):
+    _stand_inside(world, monkeypatch)
+    for value in ("notes/today.txt", "Invoices/2026", "CK-01/red", "kigali/site", "photos/cake.png"):
+        assert _unknown(world, {"to": value}) is None, value
+
+
+FLOOR_PLACES = [("kanban_create", "workspace_path"), ("desktop_project", "path"), ("cronjob_manage", "workdir"),
+                ("cronjob_manage", "interpreter")]
+
+
+@pytest.mark.parametrize(("tool", "field"), FLOOR_PLACES)
+def test_a_place_the_floor_judges_too_long_to_read_is_held(world, tool, field):
+    """Review 222, round 2, fix 2: short, it is refused; long, it went."""
+    long = str(world["root"]) + "/" * 33_000 + "joybot"
+    assert judged(world, tool, {"action": "create", field: str(world["root"] / "joybot")}) is not None
+    assert judged(world, tool, {"action": "create", field: long}) == own.NOT_CHECKED
+
+
+def test_a_long_value_in_any_field_a_line_says_opens_something_is_held_and_in_text_it_goes(world):
+    """The sentence in `own_places`' head: a value that cannot be read never goes."""
+    long = "a" * 33_000
+    for tool, opens in lines.LINES.items():
+        for field, how in opens.items():
+            if how.how in (lines.TEXT, lines.COMMAND, lines.TYPED) or "[]" in field or "." in field:
+                continue
+            args = {"action": "create", field: long}
+            assert judged(world, tool, args) is not None, (tool, field)
+    assert judged(world, "send_message", {"target": "telegram", "message": long}) is None  # words
+
+
+def _engine_names(section: str) -> list[str]:
+    """The names of `engine_names_review222.txt` in one of its sections, with each `<…>` filled."""
+    fill = {"<module>": "colorsys", "<platform>": "telegram", "<any>": "x", "<program>": "prog", "<id>": "x"}
+    names, now = [], None
+    for line in (TESTS / "engine_names_review222.txt").read_text(encoding="utf-8").splitlines():
+        if line.startswith("# ── read by me"):
+            now = "read"
+        elif line.startswith("# ── held by the rule"):
+            now = None
+        elif line.startswith("# ── found by a search"):
+            now = "found"
+        elif now == section and line.strip() and not line.startswith("#"):
+            for name in line.split("|")[0].split(","):
+                name = name.strip()
+                for key, value in fill.items():
+                    name = name.replace(key, value)
+                names.append(name)
+    return names
+
+
+NOT_OPENED_THERE = {
+    "blobs": "below `hosted-room-attachments/` (`gateway/hosted_room_attachments.py:96`), which is held",
+    "desktop": "a plugin's own folder (`hermes_cli/desktop_plugin_install.py:172`)",
+    "dist": "below `ui-tui/` (`hermes_cli/main_tui_launch.py:135`)",
+    "environments": "below `installs/<key>/` (`pm/environments.py:38`), which is held",
+    "live": "below `cache/` (`tools/delegation_live_log.py:51`)",
+    "memory": "below the engine's `plugins/` (`hermes_cli/web_server_dashboard.py:559`)",
+    "metrics.sqlite3": "below `telemetry/` (`hermes_cli/observability/shared_metrics.py:212`), which is held",
+    "model-providers": "below a home's `plugins/` (`hermes_cli/plugins_cmd.py:855`), already held",
+    "neutts_samples": "below the engine's `tools/` (`tools/tts_tool_local.py:24`)",
+    "outbox": "below `telemetry/` (`hermes_cli/observability/shared_metrics.py:214`), which is held",
+    "prebuilds": "below `node_modules/node-pty/` (`hermes_cli/main_desktop.py:97`)",
+    "sidecar": "a plugin's own folder (`plugins/platforms/photon/sidecar_paths.py:22`)",
+    "vendor": "a plugin's own folder (`plugins/config_backends/remote/values.py:27`)",
+    "web_dist": "below the engine's `hermes_cli/` (`hermes_cli/web_server.py:66`)",
+}
+"""Of the 71 names review 222 found and did not read: those the engine opens below a folder, not at the top of the
+data folder, a home or its install (read on 26 November 2026)."""
+
+
+@pytest.mark.parametrize("name", [*_engine_names("read"), *(n for n in _engine_names("found") if n not in
+                                                                 NOT_OPENED_THERE)])
+def test_a_name_the_engine_opens_at_the_top_of_its_folders_is_held_as_a_new_name(world, monkeypatch, name):
+    """Review 222, round 2, fix 3, read from its data file: the next engine update changes that file."""
+    _stand_inside(world, monkeypatch)
+    assert isinstance(_unknown(world, {"name": name}), own.UnknownTool), name
+
+
+def test_the_engine_names_are_counted_as_read():
+    found = _engine_names("found")
+    assert len(_engine_names("read")) >= 19 and len(found) == 71
+    assert set(NOT_OPENED_THERE) <= set(found)
+
+
+@pytest.mark.parametrize("ending", [".vbe", ".jse", ".wsf", ".wsh", ".msc"])
+def test_a_windows_shells_other_endings_are_held_as_new_names(world, monkeypatch, ending):
+    _stand_inside(world, monkeypatch)
+    assert isinstance(_unknown(world, {"name": "notepad" + ending.upper()}), own.UnknownTool)
+
+
+CAPABILITY_KEYS = {
+    "image_generate": {"aspect_ratio", "creative_controls", "image_url", "max_reference_images", "modalities",
+                       "parameters", "prompt", "properties", "reference_image_urls", "source_image_role",
+                       "supports_upscale", "text", "upscale"},
+    "video_generate": {"audio_always_on", "description", "duration", "enum", "id", "image_url", "max_duration",
+                       "max_reference_images", "maximum", "min_duration", "minimum", "modalities", "modality",
+                       "parameters", "prompt", "properties", "reference_image_urls", "supports_audio"},
+    "browser_exec": {"local", "parameters", "properties"},
+    "cronjob_manage": {"description", "parameters", "properties", "script"},
+    "delegate_task": {"description", "items", "parameters", "properties", "tasks"},
+    "memory": {"description", "enum", "parameters", "properties", "target"},
+    "patch": {"mode", "parameters", "patch", "properties"},
+    "read_file": {"description"},
+    "text_to_speech": {"description", "find_voices", "output_path", "parameters", "properties", "required",
+                       "voice_id"},
+}
+"""Every key each dynamic schema builder reads, as `_dynamic_fields` knows them: a capability it switches on, or a
+part of the schema itself. Video's own list of flags (`_CAPABILITY_PARAMS`) is switched on whole."""
+_READ_KEY = __import__("re").compile(r"""\.get\(\s*["']([\w-]+)["']|\[\s*["']([\w-]+)["']\s*\]""")
+
+
+def test_the_registry_test_fails_when_a_schema_builder_reads_a_capability_it_does_not_know():
+    """Review 222, round 2, fix 4: the engine keeps no one list of capability flags, so each builder's own code is
+    read for the keys it reads."""
+    import inspect
+
+    from tools.registry import registry
+
+    _present()
+    builders = {name: registry._tools[name].dynamic_schema_overrides for name in registry.get_all_tool_names()
+                if getattr(registry._tools.get(name), "dynamic_schema_overrides", None) is not None}
+    assert set(builders) == set(CAPABILITY_KEYS)
+    for name, builder in builders.items():
+        read = {a or b for a, b in _READ_KEY.findall(inspect.getsource(builder))}
+        assert read <= CAPABILITY_KEYS[name], (name, read - CAPABILITY_KEYS[name])
+    made_up = 'def b(info):\n    if info.get("supports_mask"):\n        return 1\n'
+    assert {a or b for a, b in _READ_KEY.findall(made_up)} - CAPABILITY_KEYS["image_generate"] == {"supports_mask"}
+
+
+def test_long_code_or_a_long_patch_over_many_lines_is_not_held_as_a_place_too_long(world):
+    code = "total = 1\n" * 4_000
+    assert judged(world, "execute_code", {"code": code}) != own.NOT_CHECKED
+    patch = "*** Begin Patch\n*** Add File: site/notes.txt\n" + "+cake\n" * 6_000 + "*** End Patch\n"
+    assert judged(world, "patch", {"mode": "patch", "patch": patch}) is None

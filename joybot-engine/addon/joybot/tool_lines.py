@@ -12,6 +12,8 @@ What no test can know (review 222, block 3): a field a handler reads that no sch
 provider of another maker adds to a Task (`tools/delegate_tool_routes.py:schema_extension`; the engine ships only the
 default, which adds none). Such fields are on the lines as `declared=False`, found by reading every handler of the
 registry by hand (brief 220, send-back 1); a later engine is read again by whoever brings it in.
+A field behind a capability flag the test does not switch on is not seen; the test fails when a schema builder reads
+a key it does not know (the engine keeps no one list of its capability flags).
 
 What every tool meets whatever its line says (the floor, in `own_places._judged_call`): the Vault's rule; a `file:`
 address, read from the engine's own folder too; a whole value that is a path by its form, read as a write from where the

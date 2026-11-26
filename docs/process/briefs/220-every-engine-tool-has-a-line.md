@@ -87,6 +87,32 @@ The file tools and connector tools at Low (a later brief). Step 2 (one reader fo
 6. **Removed once:** each of the 19 new rules fails a test. The new tests failed on the old rule files (10 on `d900026bf6`, 18 on `2d0eb5a7f6`). After the merge (Linux, one at a time): `test_tool_lines` 72 passed; `test_own_places` 2 failed and `test_guard_fails_closed` 1 failed (the base's); 13 other guard files pass; `test_guard_actions` 140 passed, 8 skipped; ruff passes; engine diff empty; `VERSION` 147. Not run: `test_vault` (needs Windows) and the Windows-only short-name test.
 7. **Still open:** a new name with another ending that a later engine reads (known issues); in commands, a variable that cannot be filled goes unless its word names a key (brief 211's rule, unchanged); connector calls asking with a yes that is not remembered (5 of 22) need a design; the root of all of these, the engine standing in the data folder, is brief 223.
 
+**Send-back 2** (review 222, round 2; both data files taken onto the branch as fixtures; 219 not merged again, still at `63be56a198`).
+1. **The block:** for a tool with no line, a command's text (`command`, `cmd`, `script`, `code`, at any depth) is now read as a value under both clauses too, as well as word by word. `test_no_field_name_of_a_tool_with_no_line_escapes_the_two_clauses` runs every name `own_places` reads by name (the 4 command fields, the Agent, session and deliver fields, `action`, and `path`) through clause 2 and clause 1: none escapes.
+2. **Fix 1:** a new folder is held when its first or its last part meets clause 1 (`colorsys/__init__.py`, `x/.container-mode`, `.hermes/bin/hermes`, `lsp/bin/prog`, `notes/mcp-tokens`). **Fix 2:** one rule, `_past_reading`: a value over 32,767 characters in any field whose line says it opens something is held. That covers the four fields and also `read_file.path`, which still went. Commands and typed text keep their own limit; code and patch text spread over several lines are not one path. The file's head now says "A value that cannot be read never goes", with the list.
+3. **Fix 3:** clause 1 also holds the 19 names read with file and line, the 5 Windows endings, a store's `-journal`, `-wal` and `-shm`, and a key's name or ending. I read the 71: 57 are opened at the top of the data folder, a home or the install and are added; 14 are opened below another folder and are not (`NOT_OPENED_THERE` in the test, each with file and line). I also added `telemetry`, `installs` and `hosted-room-attachments`, the folders at the top that hold three of the 14. **Not as asked:** the guard cannot read a file under `tests/`, because tests are not installed with the add-on. So the names sit in `own_places._ENGINE_NAMES`, and the test reads the fixture and fails for any name in it that is not held. An engine update therefore changes the fixture, then the set.
+4. **Fix 4:** the table's head says a field behind a capability flag the test does not switch on is not seen. The engine keeps no one list of its flags (video has `_CAPABILITY_PARAMS`; image reads keys one by one), so the test reads each dynamic schema builder's own code for the keys it reads, and fails on one it does not know (shown with a made-up `supports_mask`).
+5. **Counts.** "Ask" means asked where somebody watches, refused in a Loop or a Task. A count shown as "a → b" means review 222 counted a before this change and the test counts b now; the four stands of its table are the four rows marked with an asterisk.
+
+   | Where the engine's process stands | Review 222's 22 | My 11 |
+   |---|---|---|
+   | The data folder* | 22 → 22 | 9 |
+   | Its install inside the data folder | 22 | 9 |
+   | An Agent's home* | 11 → 12 | 4 |
+   | Another folder of the data folder | 10 → 12 | 4 |
+   | An empty folder* | 0 → 0 | 0 |
+   | Outside, with the Agent in the data folder or its home* | 18 → 19 | 8 |
+
+   The extra asks come from the engine's names: `"from": "Home"` now asks.
+6. **Earlier tests changed:** only my own brief 220 count test, which now reads the 22 from the fixture instead of my 5 copies.
+7. **Removed once:** each of the 13 new rules fails a test when it is taken out. On `8cc3d899cb`'s rule files, 111 of the new tests fail. The 4 that pass there are controls (ordinary values that still go, the fixture count, the capability scan).
+8. **Runs (Linux, one at a time):**
+   - `test_tool_lines`: 192 passed.
+   - `test_own_places`: 2 failed. `test_guard_fails_closed`: 1 failed. All 3 are the base's known failures.
+   - 13 other guard files pass, and `test_guard_actions` gives 140 passed, 8 skipped.
+   - ruff passes, the engine diff is empty, and `VERSION` is 147.
+   - Still open: a name a later engine adds; brief 223.
+
 ## Verification
 
 (The orchestrator writes this.)

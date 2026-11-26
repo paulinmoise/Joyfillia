@@ -63,12 +63,17 @@ from the environment and a pattern by what it matches.
 
 What each tool's fields open, how, and from which folder a relative value is read is its line in `tool_lines.py`
 (brief 220): `_judged_call` judges by the line, on top of the floor every tool meets. A tool with no line (a later
-engine's, a connector's, a plugin's) meets the widest reading (`_unknown_held`): every relative value of its fields,
-bare names included, read as a write from where the Agent stands, the engine's own folder and the Agent's home; what
-names Joyfillia's own files there is held on a card of its own (`UnknownTool`), asked where somebody watches.
+engine's, a connector's, a plugin's) meets the widest reading (`_unknown_held`): every relative value of every field,
+whatever the field's name (a command's text too), read as a write from where the Agent stands and from the engine's
+own folder; what may land on Joyfillia's own files, or is a new name the engine may run or read, is held on a card of
+its own (`UnknownTool`), asked where somebody watches.
 
-A pattern is matched here entry by entry against a clock (`WALK_S`): what cannot be looked at in time is not
-checked, and the call is refused in the words for that (`NOT_CHECKED`, which tells the Agent to tell the Owner).
+A value that cannot be read never goes. A call past what is read (`vault._MOST_STRINGS`, `_DEEPEST`), a command past
+`_LONGEST_COMMAND`, a value past `_LONGEST_PATH` in a field whose line says it opens something (`_past_reading`) or
+in any field of a tool with no line, a variable that is not set, a folder that cannot be listed, a short name the
+disk cannot write long: each is held. A pattern is matched here entry by entry against a clock (`WALK_S`): what
+cannot be looked at in time is not checked, and the call is refused in the words for that (`NOT_CHECKED`, which
+tells the Agent to tell the Owner). Text in a field whose line says it is text opens nothing, at any length.
 
 Every Workspace's notes and skills (brief 196, review 191's finding 1), judged by the same reader and the same
 spellings, wherever the Agent stands: `workspace_verdict`, asked by the guard where the store is open. The
@@ -995,6 +1000,8 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
     typed = _typed(line, args)
     if typed is not None:
         tool_name, args, line = "terminal", {"command": typed}, lines.line("terminal")
+    if _past_reading(line, args):
+        return NOT_CHECKED
     if _has(line, lines.COMMAND) and isinstance(args, dict):
         return _command_refusal(args, base, places)
     try:
@@ -1028,8 +1035,6 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
         for named in lines.values(args, field):
             if not named.strip():
                 continue
-            if len(named) > vault_rules._LONGEST_PATH:
-                return NOT_CHECKED  # too long to read, never skipped: the engine's path library makes it short (review 222)
             for here in _froms(opens.froms, places):
                 if opens.how == lines.READ:
                     found = _file_refusal([named], base, resolve, places, allowed=(OWN, RUN, ABOVE, OVER, OVER_THEIRS),
@@ -1077,6 +1082,21 @@ _OWN_FILES = frozenset(_clean(name) for name in (low_rules.OFF_FILE, SETTINGS, *
 _OWN_NAMES = frozenset(_clean(name) for name in NAMES)
 
 
+def _past_reading(line: dict[str, lines.Opens] | None, args: object) -> bool:
+    """Whether a field whose line says it opens something gives a value too long to read (`_LONGEST_PATH`): held,
+    never skipped, whatever the field opens (review 222: the engine's path library makes a long path short). A
+    command and what is typed have their own limit (`_LONGEST_COMMAND`); code and a patch's text over more than one
+    line are not one path."""
+    for field, opens in (line or {}).items():
+        if opens.how in (lines.TEXT, lines.COMMAND, lines.TYPED):
+            continue
+        for value in lines.values(args, field):
+            several = opens.how in (lines.RUNS, lines.FILE_WRITE) and "\n" in value.strip()
+            if len(value) > vault_rules._LONGEST_PATH and not several:
+                return True
+    return False
+
+
 def _unknown_held(strings: list[tuple[str, bool]], base: str | None, places: Places) -> bool:
     """For a tool with no line (brief 220): whether a field, read as a path written from where the Agent stands and
     from the engine's own folder, bare names included, may land on Joyfillia's own files. The floor has already judged
@@ -1095,9 +1115,9 @@ def _unknown_held(strings: list[tuple[str, bool]], base: str | None, places: Pla
     folders = [one for one in dict.fromkeys((base, os.getcwd())) if one]
     standing = None  # asked once, when a relative value is met
     listed: dict[str, frozenset[str]] = {}
-    for text, command in strings:
+    for text, _command in strings:  # a command's text too: no field's name is spared (review 222, round 2)
         value = text.strip()
-        if command or not value or "\n" in value:
+        if not value or "\n" in value:
             continue
         if len(value) > vault_rules._LONGEST_PATH:
             return True  # too long to read: held, never skipped (review 222, block 1)
@@ -1182,22 +1202,46 @@ def _names_there(path: str, folder: str, listed: dict[str, frozenset[str]], *, n
             return True  # a folder that cannot be listed may hold any name: held, never read as empty (review 222)
     if len(parts) == 1:
         return parts[0] in _OWN_FILES or os.path.isfile(path) or (new and _runnable_name(parts[0]))
-    return parts[0] in _OWN_NAMES or parts[0] in listed[folder]
+    return (parts[0] in _OWN_NAMES or parts[0] in listed[folder]
+            or (new and (_runnable_name(parts[0]) or _runnable_name(parts[-1]))))  # a new folder (review 222, round 2)
 
 
 _RUN_OR_READ_ENDINGS = (".py", ".pyc", ".pyw", ".pth", ".pyd", ".so", ".dylib", ".dll", ".exe", ".com", ".cmd", ".bat",
-                        ".ps1", ".vbs", ".js", ".mjs", ".cjs", ".toml", ".yaml", ".yml", ".json", ".cfg", ".ini", ".env")
+                        ".ps1", ".vbs", ".js", ".mjs", ".cjs", ".toml", ".yaml", ".yml", ".json", ".cfg", ".ini", ".env",
+                        ".vbe", ".jse", ".wsf", ".wsh", ".msc", "-journal", "-wal", "-shm")
 """Endings of a new file the engine, Python or the system may run or read as settings (the orchestrator's ruling on
-send-back 1 of brief 220)."""
+send-back 1 of brief 220), the other endings a Windows shell tries for a bare program's name, and a store's side
+files (review 222, round 2)."""
 _OWN_FOLDERS = frozenset({ADDON_NAME, TOOLS, PROFILES, PLUGINS, KANBAN, "hooks", "scripts", "cron", SKILLS, "memories",
                           "sessions"})
+_ENGINE_NAMES = frozenset({
+    # read with file and line by review 222 (`tests/engine_names_review222.txt`)
+    "active_profile", "gateway.parked", "soul.md", "agents.md", "claude.md", "agents.override.md", "pairing",
+    "pending_messages", "skill-bundles", "skins", "mcp-installs", "lsp", "bin", "desktop-plugins", "venv", "home",
+    "node_modules",
+    # of the 71 it found and did not read: those the engine opens at the top of the data folder, a home or its install
+    "a2a_audit.jsonl", "a2a_conversations", "assets", "backups", "bot-desktop", "browser-profile", "byterover",
+    "cache", "checkpoints", "chrome-debug", "cli-config.yaml.example", "dashboard-themes", "desktop-ssh",
+    "disk-cleanup", "free_tier", "gateway", "gateway-service", "gateway-starts.log", "gateway.lock", "gateway.pid",
+    "google_chat_user_oauth_pending", "google_chat_user_tokens", "hermes", "hermes-agent", "hermes_cli", "images",
+    "interrupt_debug.log", "locales", "locks", "logs", "models", "node", "optional-mcps", "optional-skills", "pastes",
+    "pending", "pets", "plugin-catalog", "plugin-data", "profile-exports", "projects.db", "proxy", "response_store.db",
+    "runs_idempotency.db", "sandboxes", "serve_restart_pending", "session-exports", "shared", "spawn-trees", "state",
+    "terminal-sessions", "ui-tui", "vault", "verification_evidence.db", "web", "worker-outboxes", "moa-traces",
+    # the folders at the top that hold three of the others
+    "telemetry", "installs", "hosted-room-attachments",
+})
+"""Names the engine opens by a fixed name at the top of the data folder, an Agent's home or its install, as it stands
+at v0.23.1 (review 222, round 2). A later engine's new name is the cost known issues names."""
 
 
 def _runnable_name(name: str) -> bool:
-    """A new single name (as `_clean` writes it: any case, no trailing dot, space or stream) a tool with no line may
-    not make where it lands in the data folder: one that starts with a dot, ends as a program or settings file, or is
-    a bare name of Joyfillia's own folders."""
-    return name.startswith(".") or name.endswith(_RUN_OR_READ_ENDINGS) or name in _OWN_FOLDERS
+    """A new name (as `_clean` writes it: any case, no trailing dot, space or stream) a tool with no line may not make
+    where it lands in the data folder: one that starts with a dot, ends as a program, a settings file or a store's side
+    file, is a bare name of Joyfillia's own folders or of the engine's (`_ENGINE_NAMES`), or is a key's by its name
+    (`KEY_FILES`, `HOME_KEYS`, `KEY_ENDINGS`, an `id_rsa`)."""
+    return (name.startswith(".") or name.endswith((*_RUN_OR_READ_ENDINGS, *KEY_ENDINGS)) or name in _OWN_FOLDERS
+            or name in _ENGINE_NAMES or name in KEY_FILES or bool(_SSH_KEY.match(name)))
 
 
 def _has(line: dict[str, lines.Opens] | None, *hows: str) -> bool:
