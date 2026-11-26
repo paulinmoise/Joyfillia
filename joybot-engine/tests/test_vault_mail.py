@@ -60,6 +60,7 @@ def plant(store, name: str, kind: str, value: str, *, host: str | None = None, u
     where = Path(store.folder) / vault_part.FOLDER
     where.mkdir(parents=True, exist_ok=True)
     payload = {"value": value, **({"username": username} if username is not None else {}),
+               **({"host": host} if kind == "login" and host else {}),  # a login's site, as `add` keeps it (brief 224)
                **({"mail": mail} if mail is not None else {})}
     (where / file).write_bytes(_scrambled(json.dumps(payload).encode("utf-8"), protect=True))
     store.write(lambda db: db.execute(

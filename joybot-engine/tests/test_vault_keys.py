@@ -1153,6 +1153,83 @@ def test_the_turn_check_answers_within_its_time_while_the_store_is_held_by_anoth
     assert took < vault_keys.HOOK_SECONDS + 1.0
 
 
+# ── brief 227, send-back 2: the turn check compares, it hands nothing over ────────────────────
+# Since brief 224 every hand-over is counted, which writes the store. The turn check only compares the Vault's key
+# with a line of an Agent's old file: it needs no count and no write, so another writer holding the store changes
+# nothing in its answer. Windows' protection is stood in for (`test_vault_hand_overs.py`), so these run everywhere,
+# and the Vault's clock is held: a count that is asked for is refused at once, never waited for.
+
+
+@pytest.fixture
+def stood_in(monkeypatch) -> list:
+    monkeypatch.setattr(vault_part, "_crypt", lambda data, *, protect: bytes(byte ^ 0x5A for byte in data))
+    monkeypatch.setattr(vault_part, "_shut", lambda folder: True)
+    monkeypatch.setattr(vault_part.Vault, "_ready", lambda self: self._folder.mkdir(parents=True, exist_ok=True))
+    ticks = [1000.0]
+
+    def clock() -> float:
+        ticks[0] += 1.0
+        return ticks[0]
+
+    monkeypatch.setattr(vault_part, "_clock", clock)
+    monkeypatch.setattr(vault_part, "_sleep", lambda wait: None)
+    monkeypatch.setattr(store_part, "_WRITE_WAIT_S", 0.0)
+    asked: list = []
+    real = vault_part.Vault._count
+
+    def count(self, name, where, to):
+        asked.append((name, to))
+        return real(self, name, where, to)
+
+    monkeypatch.setattr(vault_part.Vault, "_count", count)
+    return asked
+
+
+def turn_check_while_held(data: Path) -> str | None:
+    import sqlite3
+
+    holder = sqlite3.connect(data / "joybot" / store_part.STORE_FILE, isolation_level=None)
+    holder.execute("BEGIN IMMEDIATE")  # another writer holds the store
+    try:
+        return vault_keys.before_turn(data)
+    finally:
+        holder.execute("ROLLBACK")
+        holder.close()
+
+
+def test_the_turn_check_says_two_keys_differ_while_the_store_is_held_and_counts_nothing(data, second, refreshed,
+                                                                                         stood_in):
+    owner_keeps(data, "OpenRouter key", "sk-or-v1-" + "0e0e" * 16)
+    store, keys = keys_of(data)
+    try:
+        keys.move()  # the Company's OpenRouter key stays beside the Owner's own: its turns are held
+    finally:
+        store.close()
+    stood_in.clear()
+    assert turn_check_while_held(data) == vault_keys.TURN_TWO_KEYS
+    assert stood_in == []  # compared, not handed over: no count asked for
+
+
+def test_the_turn_check_takes_out_a_copy_of_the_vaults_own_key_while_the_store_is_held(data, second, refreshed,
+                                                                                        stood_in):
+    moved_both(data)
+    add_line(data, "OPENROUTER_API_KEY", COMPANY["OPENROUTER_API_KEY"])  # a copy of the Vault's own: to take out
+    stood_in.clear()
+    assert turn_check_while_held(data) is None
+    assert "OPENROUTER_API_KEY=" not in env_of(data)
+    assert stood_in == []
+
+
+def test_a_key_handed_to_the_engine_is_still_counted(data, second, refreshed, stood_in):
+    moved_both(data)
+    store = store_part.BrainStore(data / "joybot")
+    try:
+        assert vault_part.Vault(store).for_secret_source("OpenRouter key") == COMPANY["OPENROUTER_API_KEY"]
+    finally:
+        store.close()
+    assert stood_in[-1:] == [("OpenRouter key", "secret source")]
+
+
 def test_a_sweep_that_cannot_finish_in_its_time_holds_the_turn(data, second, refreshed, monkeypatch):
     import time
 
