@@ -43,7 +43,7 @@ from .attach import (
 from .keycheck import KEY_NAMES as MODEL_KEY_NAMES
 from .keycheck import PROVIDERS as KEYCHECK_PROVIDERS
 from .store import BrainStore
-from .vault import FOLDER, NotSafe, Vault, VaultRefused
+from .vault import FOLDER, NOT_COUNTED, NotCounted, NotSafe, Vault, VaultRefused
 
 SOURCE_NAME = VAULT_START
 """The source's name in the engine, and its section under `secrets:` in each Agent's settings."""
@@ -343,6 +343,17 @@ def moved(home: Path) -> bool:
     return vault_start_on(home)
 
 
+def _process_home() -> Path | None:
+    """The home the engine process started on (the first Agent's, as the app starts it); None when it cannot tell.
+    The engine reads that home's keys once for the whole process and every other Agent's per turn."""
+    try:
+        from hermes_constants import get_process_hermes_home
+
+        return Path(get_process_hermes_home()).resolve()
+    except Exception:
+        return None
+
+
 def engine_refresh(homes: Iterable[Path]) -> bool:
     """Make the engine read the source again in this process (the gateway's, where the doors run): its cache is
     reset for each home; the home the process started on is loaded again as the engine itself does after its
@@ -350,10 +361,11 @@ def engine_refresh(homes: Iterable[Path]) -> bool:
     False when any of it could not be done: then the change is seen at the next start."""
     try:
         from hermes_cli import env_loader
-        from hermes_constants import get_process_hermes_home, reset_hermes_home_override, set_hermes_home_override
-
-        launch = Path(get_process_hermes_home()).resolve()
+        from hermes_constants import reset_hermes_home_override, set_hermes_home_override
     except Exception:
+        return False
+    launch = _process_home()
+    if launch is None:
         return False
     every = True
     for home in homes:
@@ -460,15 +472,18 @@ class Keys:
                 vault.add(name, "key", value)
             except VaultRefused as refused:
                 return Step(agent, key, False, str(refused))
+        why = None
         try:
             back = vault.for_secret_source(name)
+        except NotCounted as refused:
+            back, why = None, str(refused)  # not compared: the record of hand-overs was not kept, said as it is
         except (VaultRefused, LookupError):
             back = None
         if back is None or not _same(back, value):
             if kept is None:
-                vault.remove(name)  # a copy that is not the same is not kept
-                return Step(agent, key, False, NOT_THE_SAME)
-            return Step(agent, key, False, DIFFERENT_IN_VAULT.format(name=name))
+                vault.remove(name)  # a copy that is not the same, or not checked, is not kept
+                return Step(agent, key, False, why or NOT_THE_SAME)
+            return Step(agent, key, False, why or DIFFERENT_IN_VAULT.format(name=name))
         self._env.remove(home, key)
         if key in self._in_file(home):
             return Step(agent, key, False, STILL_IN_FILE)
@@ -605,7 +620,7 @@ class Keys:
                     if name not in kept:
                         continue
                     try:
-                        same = _same(vault.for_secret_source(name), value)
+                        same = vault.is_same_key(name, value)  # compared, not handed over: no count, no write
                     except (VaultRefused, LookupError):
                         same = False  # cannot be compared: never deleted
                     if not same:
@@ -765,14 +780,21 @@ def after_tool(home: Path) -> None:
 def _for_home(root: Path, home: Path) -> tuple[dict[str, str], list[str]]:
     """That Agent's keys the Vault holds, and Joyfillia's sentence for each that could not be read. When the
     Vault's folder is no longer shut to Agents' programs, no key at all, and the Vault's own sentence."""
+    values, said, _held = _read_home(root, home)
+    return values, said
+
+
+def _read_home(root: Path, home: Path) -> tuple[dict[str, str], list[str], bool]:
+    """`_for_home`, and whether a key was refused only because its hand-over could not be counted (`NotCounted`:
+    the store was held, and it clears by itself)."""
     agent = _agent_of(root, home)
     if agent is None or not _vault_kept(root):
-        return {}, []
+        return {}, [], False
     store = BrainStore(Path(root) / ADDON_NAME)
     try:
         vault = Vault(store)
         kept = {entry.name for entry in vault.entries() if entry.kind == "key"}
-        values, said = {}, []
+        values, said, held = {}, [], False
         for key in KEY_NAMES:
             name = entry_name(agent, key)
             if name not in kept:
@@ -780,10 +802,13 @@ def _for_home(root: Path, home: Path) -> tuple[dict[str, str], list[str]]:
             try:
                 values[key] = vault.for_secret_source(name)
             except NotSafe as refused:
-                return {}, [str(refused)]  # a value read a moment before is not handed either
+                return {}, [str(refused)], False  # a value read a moment before is not handed either
+            except NotCounted as refused:
+                said.append(str(refused))  # the store was held: not "use Change"; the next read hands it again
+                held = True
             except (VaultRefused, LookupError):
                 said.append(UNREADABLE.format(name=name))
-        return values, said
+        return values, said, held
     finally:
         store.close()
 
@@ -830,9 +855,18 @@ class VaultSource(SecretSource):
         result = FetchResult()
         try:
             home = Path(home_path)
-            values, said = _for_home(brain_root(home), home)
+            values, said, held = _read_home(brain_root(home), home)
+            launch = _process_home() if held else None
+            another = launch is not None and home.resolve() != launch  # cannot tell: as before 227
         except Exception:
             return result.fail(NOT_OPENED, ErrorKind.INTERNAL)
+        if another:
+            # Another Agent's: the engine's failing answer. It hands none of this source's keys this time and does not
+            # mark the Agent read, so its next turn asks again (`hermes_cli/env_loader.py`,
+            # `_hydrate_profile_secret_sources`); answered "fine", the Agent went without that key until a restart.
+            # The process's own home answers "fine" as before: there a failure keeps the earlier keys and is not
+            # asked again, so a key the Owner changed or removed would stay in use (review 225, round 3).
+            return result.fail(NOT_COUNTED, ErrorKind.TIMEOUT)
         result.secrets.update(values)
         result.warnings.extend(said)
         return result
