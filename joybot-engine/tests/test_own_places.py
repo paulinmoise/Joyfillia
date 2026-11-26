@@ -1039,7 +1039,13 @@ def test_ordinary_text_goes_where_the_engine_stands_in_the_data_folder(world, mo
     engine.mkdir(exist_ok=True)
     monkeypatch.chdir(world["root"] if stands == "the data folder" else engine)
     for base in (world["cakes"], world["owner"]):
-        assert judged(world, tool_name, args, base=base, home=world["frank"]) is None, (tool_name, base)
+        said = judged(world, tool_name, args, base=base, home=world["frank"])
+        if stands == "the data folder" and own.lines.line(tool_name) is None:
+            # Brief 220, send-back 1 (the orchestrator's ruling): where the engine stands in the data folder itself,
+            # every relative value of a tool with no line is held, on the card for a tool Joyfillia does not know.
+            assert isinstance(said, own.UnknownTool), (tool_name, base)
+        else:
+            assert said is None, (tool_name, base)
 
 
 def test_a_picture_named_from_where_the_engine_stands_in_the_data_folder_is_judged_there(world, monkeypatch):

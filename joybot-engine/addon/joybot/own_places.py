@@ -1059,14 +1059,22 @@ _OWN_NAMES = frozenset(_clean(name) for name in NAMES)
 
 
 def _unknown_held(strings: list[tuple[str, bool]], base: str | None, places: Places) -> bool:
-    """For a tool with no line (brief 220): whether a field, read as a path written from where the Agent stands, the
-    engine's own folder and the Agent's home, bare names included, may land on Joyfillia's own files. The floor has
-    already judged a whole path by its form from where the Agent stands; this reads every relative value from every
-    folder, as narrowly as keeps ordinary text going (the orchestrator's ruling on brief 220): a value is held when it
-    lands in the data folder outside the Agent's own places and names what is there by its first part (`_names_there`)."""
+    """For a tool with no line (brief 220): whether a field, read as a path written from where the Agent stands and
+    from the engine's own folder, bare names included, may land on Joyfillia's own files. The floor has already judged
+    a whole path by its form from where the Agent stands. The orchestrator's ruling on send-back 1 of brief 220:
+
+    - where the engine's process stands in the data folder itself or in the engine's own install
+      (`_engine_stands_in_joyfillias`), every relative value is held, whatever its name: a new `colorsys.py` there is
+      imported by the engine, a new `.container-mode` read at its start (review 222, block 4);
+    - elsewhere a value is held when it lands in the data folder outside the Agent's own places and names what is
+      there by its first part, or is a new name the engine may run or read (`_names_there`, `new=True`).
+
+    A tool with no line is not read from the Agent's home: the engine's tools read a relative path from where its
+    process stands; a tool that reads from the home says so on its line."""
     if places.data is None:
         return False
-    folders = [one for one in dict.fromkeys((base, os.getcwd(), places.home_path)) if one]
+    folders = [one for one in dict.fromkeys((base, os.getcwd())) if one]
+    standing = None  # asked once, when a relative value is met
     listed: dict[str, frozenset[str]] = {}
     for text, command in strings:
         value = text.strip()
@@ -1076,14 +1084,48 @@ def _unknown_held(strings: list[tuple[str, bool]], base: str | None, places: Pla
             return True  # too long to read: held, never skipped (review 222, block 1)
         if not _relative(value):
             continue
+        if standing is None:
+            standing = _engine_stands_in_joyfillias(places)
+        if standing:
+            return True
         for folder in folders:
             whole = _whole(value, folder)
             if whole is None or isinstance(whole, _Unknown):
                 continue
             for one in _candidates(whole):
-                if places.kind(one) is not None and _names_there(one, folder, listed):
+                if places.kind(one) is not None and _names_there(one, folder, listed, new=True):
                     return True
     return False
+
+
+def _engine_install() -> str | None:
+    """The folder that holds the engine's code (the packaged app keeps it at `<data folder>/hermes-agent`), or None
+    when it cannot be found."""
+    try:
+        import hermes_cli
+        return str(Path(hermes_cli.__file__).resolve().parent.parent)
+    except Exception:
+        return None
+
+
+def _engine_stands_in_joyfillias(places: Places) -> bool:
+    """Whether the engine's process stands in the data folder itself, or in the engine's own install kept inside the
+    data folder (the packaged app's `<data folder>/hermes-agent`) or a folder of it: every relative name written
+    there may be read or run by the engine (review 222, block 4). Brief 223 moves the process into a folder of its
+    own; this is the wall for where that did not happen. A developer's copy of the engine outside the data folder is
+    not this case: there the narrowed reading stands. Not known: held."""
+    try:
+        here = _forms(os.getcwd())
+    except Exception:
+        return True
+    if any(_parts_below(form, top) == [] for form in here for top in places.tops):
+        return True
+    install = _engine_install()
+    if install is None:
+        return True
+    if not places.inside(install):
+        return False
+    return any(folder_rules.inside(form, one) for form in here for one in _forms(install))
 
 
 def _relative(value: str) -> bool:
@@ -1096,7 +1138,7 @@ _SHORT_NAME = re.compile(r"~\d")
 """A part that may be a Windows 8.3 short name (`MCP-TO~1`)."""
 
 
-def _names_there(path: str, folder: str, listed: dict[str, frozenset[str]]) -> bool:
+def _names_there(path: str, folder: str, listed: dict[str, frozenset[str]], *, new: bool = False) -> bool:
     """Whether `path`, read from `folder`, names what is there: a climb out of it (`..`); a name with more after it
     that is in the folder or is one of Joyfillia's (`NAMES`); a single name that is a file there or one of Joyfillia's
     own files. A word of ordinary text names nothing there (`Reset your password`, `10:30`, `3/4 cup`)."""
@@ -1109,15 +1151,30 @@ def _names_there(path: str, folder: str, listed: dict[str, frozenset[str]]) -> b
     if parts is None:
         return True  # out of the folder by `..`, or maybe a short name the disk cannot say of what: no text does that
     if not parts:
-        return False  # the folder itself (`.`): what a tool writes into it is judged by its own name, in its own field
+        return new  # the folder itself (`.`): held for a tool with no line, which may write into it by any name
     if folder not in listed:
         try:
             listed[folder] = frozenset(_clean(entry) for entry in os.listdir(folder))
         except OSError:
             listed[folder] = frozenset()
     if len(parts) == 1:
-        return parts[0] in _OWN_FILES or os.path.isfile(path)
+        return parts[0] in _OWN_FILES or os.path.isfile(path) or (new and _runnable_name(parts[0]))
     return parts[0] in _OWN_NAMES or parts[0] in listed[folder]
+
+
+_RUN_OR_READ_ENDINGS = (".py", ".pyc", ".pyw", ".pth", ".pyd", ".so", ".dylib", ".dll", ".exe", ".com", ".cmd", ".bat",
+                        ".ps1", ".vbs", ".js", ".mjs", ".cjs", ".toml", ".yaml", ".yml", ".json", ".cfg", ".ini", ".env")
+"""Endings of a new file the engine, Python or the system may run or read as settings (the orchestrator's ruling on
+send-back 1 of brief 220)."""
+_OWN_FOLDERS = frozenset({ADDON_NAME, TOOLS, PROFILES, PLUGINS, KANBAN, "hooks", "scripts", "cron", SKILLS, "memories",
+                          "sessions"})
+
+
+def _runnable_name(name: str) -> bool:
+    """A new single name (as `_clean` writes it: any case, no trailing dot, space or stream) a tool with no line may
+    not make where it lands in the data folder: one that starts with a dot, ends as a program or settings file, or is
+    a bare name of Joyfillia's own folders."""
+    return name.startswith(".") or name.endswith(_RUN_OR_READ_ENDINGS) or name in _OWN_FOLDERS
 
 
 def _has(line: dict[str, lines.Opens] | None, *hows: str) -> bool:
