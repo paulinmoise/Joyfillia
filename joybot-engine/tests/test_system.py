@@ -824,3 +824,72 @@ def test_a_file_is_opened_for_reading_only_and_a_link_or_a_missing_file_is_refus
 def test_a_pipe_is_opened_without_waiting_for_a_writer(tmp_path):
     os.mkfifo(tmp_path / "pipe")
     os.close(system.open_read_only(str(tmp_path / "pipe")))  # returns at once: the caller says it is not a file
+
+
+# ── what the path module asks of a place (brief 237a) ────────────────────────
+
+
+def test_a_file_is_known_by_its_number_and_a_link_to_it_by_the_same(tmp_path):
+    one, other = tmp_path / "one.txt", tmp_path / "other.txt"
+    one.write_text("x", encoding="utf-8")
+    other.write_text("x", encoding="utf-8")
+
+    assert system.file_id(one) is not None and system.file_id(one) == system.file_id(str(one))
+    assert system.file_id(one) != system.file_id(other)
+    assert system.file_id(tmp_path) != system.file_id(one)
+    if not ON_WINDOWS:
+        os.symlink(one, tmp_path / "link")
+        assert system.file_id(tmp_path / "link") == system.file_id(one)
+
+
+def test_a_place_that_is_not_there_has_no_number(tmp_path):
+    assert system.file_id(tmp_path / "not there") is None
+    assert system.file_id("a\x00b") is None
+
+
+def test_a_long_name_and_a_final_path_by_name_are_none_where_windows_has_none(tmp_path, monkeypatch):
+    (tmp_path / "x.txt").write_text("x", encoding="utf-8")
+    for name in ("mac", "linux", "other"):
+        as_system(monkeypatch, name)
+        assert system.long_name(str(tmp_path)) is None
+        assert system.final_path_by_name(str(tmp_path / "x.txt")) is None
+
+
+@windows_only
+def test_on_windows_a_file_named_says_where_it_really_is_and_a_missing_one_says_nothing(tmp_path):
+    real = tmp_path / "Quite A Long Folder Name"
+    real.mkdir()
+    (real / "x.txt").write_text("x", encoding="utf-8")
+
+    found = system.final_path_by_name(str(real / "x.txt"))
+
+    assert os.path.normcase(found) == os.path.normcase(str((real / "x.txt").resolve()))
+    assert os.path.normcase(system.final_path_by_name(str(real))) == os.path.normcase(str(real.resolve()))
+    assert system.final_path_by_name(str(real / "not there.txt")) is None
+
+
+@windows_only
+def test_on_windows_a_file_named_through_a_junction_is_where_the_junction_leads(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "x.txt").write_text("x", encoding="utf-8")
+    link = tmp_path / "link"
+    made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, check=False)
+    if made.returncode != 0:
+        pytest.skip("a junction could not be made here")
+
+    found = system.final_path_by_name(str(link / "x.txt"))
+
+    assert os.path.normcase(found) == os.path.normcase(str((target / "x.txt").resolve()))
+
+
+@windows_only
+def test_on_windows_a_short_name_is_written_long(tmp_path):
+    long_one = tmp_path / "A Folder With A Long Name"
+    long_one.mkdir()
+    short = system.short_path(str(long_one))
+
+    assert os.path.normcase(system.long_name(str(long_one))) == os.path.normcase(str(long_one))
+    if short is not None:
+        assert os.path.normcase(system.long_name(short)) == os.path.normcase(system.long_name(str(long_one)))
+    assert system.long_name(str(tmp_path / "not there")) is None
