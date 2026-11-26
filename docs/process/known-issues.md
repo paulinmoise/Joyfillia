@@ -743,3 +743,9 @@ Listed in brief 236, from walking all 77 screens. Among them a second thing that
 - **What:** from Low, a program may write memory and start threads in the app's renderer and GPU process (run by the worker on a real second app; not run by the orchestrator). The renderer can ask the app's main process to call the engine, so code put there passes the door that keeps Low out of Joyfillia's settings, on every computer.
 - **Fix:** none yet. Its own tier-3 brief, approach first, after brief 239. Until then the key of brief 239 stays out of the renderer.
 - **Owner:** the orchestrator.
+
+## A second upload of logs and settings: "Debug share" (found by brief 240, 27 November 2026)
+
+- **What:** the Command center's Maintenance panel has a "Debug share" button that uploads a report and a data folder's logs and settings to the engine's paste service and gives back links (`maintenance.tsx`, `api/system.ts:304`). The switch of brief 240 does not close it. Read in the code by the worker and the orchestrator; not pressed.
+- **Fix:** brief 241, the same constant. **Stays after it:** the engine's own `debug share` command, run by an Agent or in a terminal; whether the guard names it is asked in brief 241.
+- **Owner:** the orchestrator.
