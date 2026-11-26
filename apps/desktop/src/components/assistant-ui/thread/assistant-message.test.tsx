@@ -479,6 +479,14 @@ describe('error card layout (Error System Overhaul)', () => {
     expect(details.hidden).toBe(true)
   })
 
+  // JOYBOT: "send diagnostics" is switched off (the Owner, 27 November 2026); the card's other links stay.
+  it('offers no Send diagnostics link while it is switched off', async () => {
+    render(<Harness assistant={rateLimited()} />)
+
+    expect(await screen.findByRole('button', { hidden: true, name: en.assistant.thread.errorDetailsCopy })).toBeTruthy()
+    expect(screen.queryByRole('button', { hidden: true, name: en.assistant.thread.errorSendDiagnostics })).toBeNull()
+  })
+
   it('lets the user close a degraded card but not a blocking one', async () => {
     const onDismissError = vi.fn()
     const view = render(<Harness assistant={rateLimited()} onDismissError={onDismissError} />)

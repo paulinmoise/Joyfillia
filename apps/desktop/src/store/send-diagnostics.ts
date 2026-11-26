@@ -18,6 +18,12 @@ import { $gateway } from '@/store/gateway'
 
 // JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
+// JOYBOT: "send diagnostics" uploads a bundle (reports, settings, logs, the error, attached files) to the
+// engine maker's portal. The Owner switched it off on 27 November 2026 until he decides: while this is
+// false no screen offers it, the dialog never opens and diagnostics.share_nous is never called.
+// His later yes is this one line.
+export const JOYBOT_SENDS_DIAGNOSTICS: boolean = false
+
 export interface SendDiagnosticsResult {
   expiresAt?: string
   uploadId?: string
@@ -56,6 +62,10 @@ let generation = 0
 
 /** Open the consent modal. No network I/O happens until the user confirms. */
 export function requestSendDiagnostics(errorContext?: string, options: SendDiagnosticsOptions = {}): void {
+  if (!JOYBOT_SENDS_DIAGNOSTICS) {
+    return
+  }
+
   generation += 1
   $sendDiagnostics.set({ errorContext, phase: 'consent', ...options })
 }
@@ -95,7 +105,7 @@ const SHARE_TIMEOUT_MS = 120_000
 export async function confirmSendDiagnostics(): Promise<void> {
   const current = $sendDiagnostics.get()
 
-  if (!current || current.phase !== 'consent') {
+  if (!JOYBOT_SENDS_DIAGNOSTICS || !current || current.phase !== 'consent') {
     return
   }
 

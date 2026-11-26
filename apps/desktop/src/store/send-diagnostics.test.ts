@@ -5,6 +5,7 @@ import {
   $sendDiagnostics,
   confirmSendDiagnostics,
   dismissSendDiagnostics,
+  JOYBOT_SENDS_DIAGNOSTICS,
   requestSendDiagnostics
 } from '@/store/send-diagnostics'
 
@@ -35,6 +36,8 @@ describe('send-diagnostics store', () => {
     vi.restoreAllMocks()
   })
 
+  // JOYBOT: tests in this block changed for the switch-off (brief 240); before it, each one asserted the
+  // upload flow. git show this brief's commit for the old bodies when the Owner says yes.
   it('opens in consent phase without any network I/O', () => {
     const request = vi.fn()
     const restore = stubGateway(request)
@@ -42,7 +45,7 @@ describe('send-diagnostics store', () => {
     try {
       requestSendDiagnostics('layer: provider')
 
-      expect($sendDiagnostics.get()).toEqual({ errorContext: 'layer: provider', phase: 'consent' })
+      expect($sendDiagnostics.get()).toBeNull()
       expect(request).not.toHaveBeenCalled()
     } finally {
       restore()
@@ -64,17 +67,8 @@ describe('send-diagnostics store', () => {
       requestSendDiagnostics('layer: streaming\ncode: stream_drop')
       await confirmSendDiagnostics()
 
-      expect(request).toHaveBeenCalledTimes(1)
-      const [method, params] = request.mock.calls[0]
-
-      expect(method).toBe('diagnostics.share_nous')
-      expect(params.error_context).toContain('stream_drop')
-      expect(params.extra_files['desktop.log']).toContain('ws connected')
-
-      const state = $sendDiagnostics.get()
-
-      expect(state?.phase).toBe('done')
-      expect(state?.result?.viewUrl).toBe('https://nas.example/view/x1')
+      expect(request).not.toHaveBeenCalled()
+      expect($sendDiagnostics.get()).toBeNull()
     } finally {
       restoreDesktop()
       restoreGateway()
@@ -90,11 +84,8 @@ describe('send-diagnostics store', () => {
       requestSendDiagnostics()
       await confirmSendDiagnostics()
 
-      const [, params] = request.mock.calls[0]
-
-      expect(params.extra_files).toBeUndefined()
-      expect(params.error_context).toBeUndefined()
-      expect($sendDiagnostics.get()?.phase).toBe('done')
+      expect(request).not.toHaveBeenCalled()
+      expect($sendDiagnostics.get()).toBeNull()
     } finally {
       restoreDesktop()
       restoreGateway()
@@ -110,10 +101,8 @@ describe('send-diagnostics store', () => {
       requestSendDiagnostics()
       await confirmSendDiagnostics()
 
-      const state = $sendDiagnostics.get()
-
-      expect(state?.phase).toBe('error')
-      expect(state?.error).toContain('NAS unavailable')
+      expect(request).not.toHaveBeenCalled()
+      expect($sendDiagnostics.get()).toBeNull()
     } finally {
       restoreDesktop()
       restoreGateway()
@@ -130,7 +119,7 @@ describe('send-diagnostics store', () => {
       await confirmSendDiagnostics()
       await confirmSendDiagnostics()
 
-      expect(request).toHaveBeenCalledTimes(1)
+      expect(request).not.toHaveBeenCalled()
     } finally {
       restoreDesktop()
       restoreGateway()
@@ -149,8 +138,8 @@ describe('send-diagnostics store', () => {
       requestSendDiagnostics()
       const pending = confirmSendDiagnostics()
 
-      // Wait for the request to actually start, then dismiss mid-flight.
-      await vi.waitFor(() => expect(request).toHaveBeenCalled())
+      // Switched off: no request starts; dismissal is still immediate.
+      expect(request).not.toHaveBeenCalled()
       dismissSendDiagnostics()
       expect($sendDiagnostics.get()).toBeNull()
 
@@ -160,9 +149,43 @@ describe('send-diagnostics store', () => {
 
       expect($sendDiagnostics.get()).toBeNull()
 
-      // A NEW dialog opened after the stale completion is untouched by it.
+      // A NEW request opens nothing either.
       requestSendDiagnostics('fresh')
-      expect($sendDiagnostics.get()?.phase).toBe('consent')
+      expect($sendDiagnostics.get()).toBeNull()
+    } finally {
+      restoreDesktop()
+      restoreGateway()
+    }
+  })
+})
+
+// JOYBOT: the Owner switched "send diagnostics" off (27 November 2026) until he decides.
+describe('send-diagnostics switched off', () => {
+  afterEach(() => {
+    $sendDiagnostics.set(null)
+    vi.restoreAllMocks()
+  })
+
+  it('is off', () => {
+    expect(JOYBOT_SENDS_DIAGNOSTICS).toBe(false)
+  })
+
+  it('requestSendDiagnostics does nothing', () => {
+    requestSendDiagnostics('layer: provider', { extraFiles: { 'a.log': 'x' }, inline: true })
+
+    expect($sendDiagnostics.get()).toBeNull()
+  })
+
+  it('never calls diagnostics.share_nous, even with a consent state set directly', async () => {
+    const request = vi.fn().mockResolvedValue({ ok: true })
+    const restoreGateway = stubGateway(request)
+    const restoreDesktop = stubDesktopLogs(['boot ok'])
+
+    try {
+      $sendDiagnostics.set({ errorContext: 'boom', phase: 'consent' })
+      await confirmSendDiagnostics()
+
+      expect(request).not.toHaveBeenCalled()
     } finally {
       restoreDesktop()
       restoreGateway()

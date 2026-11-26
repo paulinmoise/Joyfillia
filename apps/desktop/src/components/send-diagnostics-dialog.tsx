@@ -27,6 +27,7 @@ import {
   $sendDiagnostics,
   confirmSendDiagnostics,
   dismissSendDiagnostics,
+  JOYBOT_SENDS_DIAGNOSTICS,
   type SendDiagnosticsResult
 } from '@/store/send-diagnostics'
 
@@ -41,7 +42,8 @@ export function SendDiagnosticsHost() {
   const copy = t.sendDiagnostics
   const state = useStore($sendDiagnostics)
 
-  if (!state || state.inline) {
+  // JOYBOT: "send diagnostics" is switched off until the Owner decides (store/send-diagnostics.ts).
+  if (!JOYBOT_SENDS_DIAGNOSTICS || !state || state.inline) {
     return null
   }
 

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { SendDiagnosticsHost } from '@/components/send-diagnostics-dialog'
@@ -27,6 +27,8 @@ afterEach((): void => {
   vi.restoreAllMocks()
 })
 
+// JOYBOT: this test and the next changed for the switch-off (brief 240): before it they pressed
+// Send diagnostics and Upload. git show this brief's commit for the old bodies when the Owner says yes.
 it('a failed backend update shares its output from the backend and shows the link in the error box', async () => {
   const request = vi.fn().mockResolvedValue({ ok: true, upload_id: 'u1', view_url: 'https://nas.example/view/u1' })
   $gateway.set({ request } as never)
@@ -57,20 +59,10 @@ it('a failed backend update shares its output from the backend and shows the lin
   // The updater output is readable in the box itself.
   expect(screen.getByText(/venv rebuild failed \(exit 3\)/)).toBeTruthy()
 
-  fireEvent.click(screen.getByRole('button', { name: en.errors.sendDiagnostics }))
-  // Consent is still explicit and per-upload, inline — not a second modal.
+  // Switched off: nothing to press, nothing sent.
+  expect(screen.queryByRole('button', { name: en.errors.sendDiagnostics })).toBeNull()
+  expect(screen.queryByRole('button', { name: en.sendDiagnostics.upload })).toBeNull()
   expect(request).not.toHaveBeenCalled()
-  expect(screen.queryByText(en.sendDiagnostics.title)).toBeNull()
-
-  await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: en.sendDiagnostics.upload }))
-  })
-
-  const [method, params] = request.mock.calls[0]
-  expect(method).toBe('diagnostics.share_nous')
-  expect(params.error_context).toContain('Backend update failed.')
-  expect(params.extra_files['update-output.log']).toContain('venv rebuild failed (exit 3)')
-  expect(screen.getByText('https://nas.example/view/u1')).toBeTruthy()
   expect(screen.getByText(en.updates.errorTitle)).toBeTruthy()
 })
 
@@ -100,12 +92,38 @@ it('a report never outlives its failure: switching the update target drops it', 
     )
   })
 
-  fireEvent.click(screen.getByRole('button', { name: en.errors.sendDiagnostics }))
-  expect($sendDiagnostics.get()?.errorContext).toContain('Backend update failed.')
+  expect(screen.queryByRole('button', { name: en.errors.sendDiagnostics })).toBeNull()
 
   await act(async () => $updateOverlayTarget.set('client'))
 
   expect($sendDiagnostics.get()).toBeNull()
   expect(screen.queryByRole('button', { name: en.sendDiagnostics.upload })).toBeNull()
-  expect(screen.getByRole('button', { name: en.errors.sendDiagnostics })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: en.errors.sendDiagnostics })).toBeNull()
+})
+
+// JOYBOT: "send diagnostics" is switched off (the Owner, 27 November 2026); the update output stays readable.
+it('a failed update offers no Send diagnostics button while it is switched off', async () => {
+  $gateway.set({ request: vi.fn() } as never)
+  $updateOverlayTarget.set('backend')
+  $updateOverlayOpen.set(true)
+  $backendUpdateApply.set({
+    applying: false,
+    command: null,
+    error: 'apply-failed',
+    log: [{ at: 1, message: 'error: venv rebuild failed (exit 3)', stage: 'pull' }],
+    message: 'Backend update failed.',
+    percent: null,
+    stage: 'error'
+  })
+
+  await act(async () => {
+    render(
+      <I18nProvider configClient={null} initialLocale="en">
+        <UpdatesOverlay />
+      </I18nProvider>
+    )
+  })
+
+  expect(screen.getByText(/venv rebuild failed \(exit 3\)/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: en.errors.sendDiagnostics })).toBeNull()
 })
