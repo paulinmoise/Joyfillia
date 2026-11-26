@@ -1,5 +1,6 @@
 // JOYBOT: brief 223. The engine's short clients start in an empty, closed folder of their own, replaced when it is not.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -23,8 +24,22 @@ function tempRoot(): string {
   return root
 }
 
+const WINDOWS = process.platform === 'win32'
+const ICACLS = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'icacls.exe')
+
+// On Windows itself a mode closes nothing, so the tests run the real icacls there: the deny entry is what is tested.
+function realIcacls(args: string[]): void {
+  execFileSync(ICACLS, args, { stdio: 'ignore', windowsHide: true, timeout: 60_000 })
+}
+
 function host(root: string, extra: Partial<EngineClientFolderSystem> = {}): EngineClientFolderSystem {
-  return { tmp: () => root, platform: process.platform, systemRoot: () => 'C:\\Windows', run: () => undefined, ...extra }
+  return {
+    tmp: () => root,
+    platform: process.platform,
+    systemRoot: () => process.env.SystemRoot || 'C:\\Windows',
+    run: WINDOWS ? (_program, args) => realIcacls(args) : () => undefined,
+    ...extra
+  }
 }
 
 // The app's own install folder's resources, as the fallback: read-only here as on an installed app.
@@ -40,6 +55,12 @@ function appFolder(): string {
 }
 
 function open(folder: string): void {
+  if (WINDOWS) {
+    realIcacls([folder, '/remove:d', '*S-1-1-0'])
+
+    return
+  }
+
   fs.chmodSync(folder, 0o700)
 }
 
@@ -80,7 +101,7 @@ test('the client folder is new, random, empty and closed, and the same one while
   assert.equal(folder.get(appFolder), first)
 })
 
-test.skipIf(!POSIX)('the same user cannot write into it', () => {
+test.skipIf(!POSIX && !WINDOWS)('the same user cannot write into it', () => {
   const root = tempRoot()
   const first = createEngineClientFolder(undefined, host(root)).get(appFolder)
 
@@ -126,7 +147,12 @@ test('on Windows it is closed by icacls at its full path, with a deny entry for 
     systemRoot: () => 'D:\\Win',
     run: (program, args) => {
       ran.push([program, args])
-      fs.chmodSync(args[0], 0o500) // what the deny entry does, so the read-back at each use finds it closed
+
+      if (WINDOWS) {
+        realIcacls(args) // the real deny entry, so the read-back at each use finds it closed
+      } else {
+        fs.chmodSync(args[0], 0o500) // what the deny entry does, so the read-back at each use finds it closed
+      }
     }
   }))
 
@@ -136,9 +162,9 @@ test('on Windows it is closed by icacls at its full path, with a deny entry for 
   assert.equal(folder.get(appFolder), first)
 })
 
-test.skipIf(!POSIX)('on Windows too, a folder whose closing was lifted is found open at its next use and replaced', () => {
+test.skipIf(!POSIX && !WINDOWS)('on Windows too, a folder whose closing was lifted is found open at its next use and replaced', () => {
   const root = tempRoot()
-  const folder = createEngineClientFolder(undefined, host(root, { platform: 'win32', run: (_program, args) => fs.chmodSync(args[0], 0o500) }))
+  const folder = createEngineClientFolder(undefined, host(root, { platform: 'win32', run: (_program, args) => (WINDOWS ? realIcacls(args) : fs.chmodSync(args[0], 0o500)) }))
   const first = folder.get(appFolder)
 
   open(first) // `icacls … /remove:d` by an ordinary program of the same user

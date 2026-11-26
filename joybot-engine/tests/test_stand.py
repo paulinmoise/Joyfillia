@@ -29,7 +29,7 @@ from pathlib import Path
 
 
 def register(ctx):
-    out = {"cwd": os.getcwd(), "path": list(sys.path)}
+    out = {"cwd": os.getcwd(), "path": list(sys.path), "pid": os.getpid()}
     try:
         importlib.import_module("PLANTED_NAME")
         out["planted"] = True
@@ -89,7 +89,8 @@ def _gateway(tmp_path: Path, data: Path, *, cwd: Path, temp: Path, engine_on_pat
             time.sleep(0.2)
         assert out.exists(), (data.parent / f"{data.name}-gateway.log").read_text(errors="replace")[-3000:]
         seen = json.loads(out.read_text(encoding="utf-8"))
-        seen["pid"] = gateway.pid
+        # The process that answers is the gateway itself: on Windows `gateway.pid` is the environment's launcher,
+        # which starts the real Python as its child, so the gateway says its own id.
         if Path(f"/proc/{gateway.pid}/cwd").exists():
             seen["proc_cwd"] = os.readlink(f"/proc/{gateway.pid}/cwd")
         yield seen
@@ -164,7 +165,8 @@ def test_two_real_gateways_at_once_get_two_folders_and_the_next_start_sweeps_bot
     third = _data_folder(tmp_path, "three")
     with _gateway(tmp_path, third, cwd=third, temp=temp) as three:
         assert not Path(one["cwd"]).exists() and not Path(two["cwd"]).exists()
-        assert os.listdir(temp) == [Path(three["cwd"]).name]
+        # Other programs make folders of their own in the temp folder (on Windows the launcher does): only ours count.
+        assert [name for name in os.listdir(temp) if name.startswith("joyfillia-stand-")] == [Path(three["cwd"]).name]
 
 
 @pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="the mode of a folder binds an ordinary POSIX user")
@@ -235,8 +237,11 @@ def test_a_folder_left_by_a_crashed_gateway_is_removed_only_when_empty_and_its_o
     full = temp / f"joyfillia-stand-{dead}-def456"
     full.mkdir()
     (full / "x").write_text("x", encoding="utf-8")
-    live = temp / f"joyfillia-stand-{os.getppid()}-ghi789"
-    live.mkdir()
+    # A live gateway's folder is one a living process stands in, named with that process's own id: on Windows the
+    # sweep leaves it because Windows refuses to remove a folder a process stands in, on POSIX because the id lives.
+    stander = subprocess.Popen([sys.executable, "-c", "import os, sys, time; p = os.path.join(sys.argv[1], 'joyfillia-stand-%d-ghi789' % os.getpid()); os.mkdir(p); os.chdir(p); print(p, flush=True); time.sleep(300)", str(temp)], stdout=subprocess.PIPE, text=True)
+    live = Path(stander.stdout.readline().strip())
+    assert live.is_dir()
     other = temp / "joyfillia-other-1-abc"
     other.mkdir()
     target = temp / "elsewhere"
@@ -244,10 +249,15 @@ def test_a_folder_left_by_a_crashed_gateway_is_removed_only_when_empty_and_its_o
     (temp / f"joyfillia-stand-{dead}-link01").symlink_to(target, target_is_directory=True)
     monkeypatch.chdir(world["data"])
     monkeypatch.setattr(sys, "path", list(sys.path))
-    folder = stand.stand_aside(data_folder=world["data"], install=REPO, argv=["gateway", "run"], temp=temp,
-                               at_exit=lambda leave: None)
+    try:
+        folder = stand.stand_aside(data_folder=world["data"], install=REPO, argv=["gateway", "run"], temp=temp,
+                                   at_exit=lambda leave: None)
+        assert live.is_dir()
+    finally:
+        stander.kill()
+        stander.wait()
     assert not empty.exists()
-    assert full.is_dir() and live.is_dir() and other.is_dir() and target.is_dir()
+    assert full.is_dir() and other.is_dir() and target.is_dir()
     assert (temp / f"joyfillia-stand-{dead}-link01").is_symlink()
     assert folder not in (empty, full, live) and folder.name.startswith(f"joyfillia-stand-{os.getpid()}-")
     os.chdir(world["data"])
