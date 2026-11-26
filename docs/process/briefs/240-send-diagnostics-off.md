@@ -54,7 +54,19 @@ From `apps/desktop`, with the tools active: `pnpm run typecheck` and `pnpm run l
 
 ## Report
 
-(The worker writes this.)
+Commit `a0affa9f71`. `JOYBOT_SENDS_DIAGNOSTICS: boolean = false` in `src/store/send-diagnostics.ts:25`. While it is false: the three buttons are not drawn (`assistant-message.tsx`, `error-boundary.tsx`, `update-error-report.tsx`), `requestSendDiagnostics` returns at once, `confirmSendDiagnostics` returns at once, and `SendDiagnosticsHost` returns null. The mount in `wiring.tsx` is unchanged. The engine's Python is unchanged.
+1. Today's problem: solved. Nothing in the app can start the `share_nous` upload, not even code that sets the store's state directly (tested). 2. Next change: easier. The yes is one line. But 8 existing tests were made untrue and were changed to check the "off" behaviour (each is marked `JOYBOT:`), so on a yes they must be restored from this commit's parent (debt, owner: the orchestrator, revisit at the Owner's decision): `send-diagnostics.test.ts` :41, :55, :78, :95, :112, :129 and `updates-overlay.report.test.tsx` :32, :69.
+New tests, each seen failing first: store "is off", "does nothing", "never calls share_nous" (:169-191); `send-diagnostics-dialog.test.tsx` (new); `error-boundary.test.tsx:322`; `assistant-message.test.tsx:482`; `updates-overlay.report.test.tsx` (last test).
+Callers: `requestSendDiagnostics` is called by the three buttons only (none drawn now). `confirm` is called by the dialog and the inline update box (both gated). `$sendDiagnostics` is read by the dialog and `update-error-report`. No shortcut, command-palette entry, menu or deep link calls them (`git grep` over `src` and `electron`).
+`git grep share_nous -- apps/desktop/src` gives 5 hits: comments at `update-error-report.tsx:4` and `send-diagnostics.ts:5` and `:23`; a test at `send-diagnostics.test.ts:179`; the one call at `send-diagnostics.ts:133`, which sits after the guard at `:108`.
+**Stop and report: a second way out, outside scope.** the Command center's Maintenance panel has a "Debug share" button (`src/app/command-center/maintenance.tsx:143,230`, which calls `runDebugShare` → `POST /api/ops/debug-share`, `src/api/system.ts:304`). It uploads "a redacted report + logs" to the engine's paste service and returns share links. It does not use `share_nous`, so this switch does not close it. Closing it means touching `maintenance.tsx`, so I left it alone. It needs its own brief, which could reuse the same constant.
+Checks (Linux cloud sandbox, 26 November 2026):
+- `pnpm run typecheck`: rc=0, but only with `NODE_OPTIONS=--max-old-space-size=6144`. Without it, tsc ran out of heap on this 7 GB sandbox (exit 134).
+- `pnpm run lint`: 0 errors, 431 warnings. Before the change it gave the same 431 warnings.
+- The touched tests (5 files): 70 passed.
+- `vitest src/plugins/joybot`: 181 files, 2269 passed.
+- Engine check: prints nothing.
+- Not run: the real app (no Windows here).
 
 ## Verification
 
