@@ -601,3 +601,10 @@ The guard keeps a refused file out of an Agent's answer with the engine's `trans
 ## Two tests that fail only inside the whole run on this computer (26 November, wave 19)
 
 In wave 19's whole run of the add-on's tests (11,390 passed, 2 failed, 2 hours 14 minutes) two tests failed on time and pass alone: `test_plan_board_task.py::test_the_small_server_offers_only_the_two_board_calls_and_answers_quickly` (23.5 s against the engine's 15 s for a turn's start) and `test_sent_files.py::test_no_form_on_any_road_sends_a_refused_file_and_the_rest_arrives` (brief 212's 2-second deadline came first on a busy processor, so the answer was the `HELD` sentence: no file was sent, the wall failed shut). Not a hole; it is what a slow, busy computer will show the Owner: an answer that names files held more often than it should be, and a Task's board slow to start. Time both on the real app in round 5. Owner: the orchestrator.
+
+## On `main` since wave 19: two ways past the wall around Joyfillia's own files (26 November, review 221 round 2)
+
+Found by the reviewer of the join, in wave 19 as merged, tier 3. Until both are closed nobody is told the guard cannot be switched off. Owner: brief 219's last send-back (the same rule file); if it does not close them, a brief of their own at once.
+
+- **A move that does not happen is believed.** `sh -c 'cd /tmp'; cat AppData/…/.env`, `env cd /tmp; …`, `cd /no/such/place; …` go at a home that holds the data folder, in a conversation, a Task and a Loop's run; six of seven spellings printed a scratch key file in a real shell.
+- **Git settings handed by the environment.** `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!rm -rf <data folder>/plugins' git x` goes everywhere and removed the scratch folder.
