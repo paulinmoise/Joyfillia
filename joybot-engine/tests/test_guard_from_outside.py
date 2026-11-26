@@ -1099,3 +1099,50 @@ def test_deleting_the_whole_workspace_is_told_in_its_own_words_after_a_refusal_e
     note, bakery = person["bakery"] / "brain" / "Prices.md", person["bakery"]
     said = _net(person, f'cp a.txt "{note}"; rm -rf "{bakery}"')
     assert isinstance(said, str) and "delete, move or rename the folder" in said
+
+
+# Send back 1 of brief 219 (review 221).
+
+
+@pytest.mark.parametrize("where", ["a standing conversation", "a Task", "a Loop's run"])
+def test_a_command_behind_eval_with_the_places_given_before_it_is_refused(person, monkeypatch, where):
+    """Review 221, finding 1: refused on wave 19, "go" joined; in a real shell it replaced `config.yaml`."""
+    more = _stand(person, monkeypatch, where, base=person["home"] / "proj")
+    root = person["root"]
+    for line in (f"GIT_WORK_TREE={root} GIT_DIR=/tmp/e/.git eval git checkout -f",
+                 f"GIT_DIR={root}/joybot eval git status", f"doas -C {root}/profiles/gina/.env true"):
+        assert _verdict(line, more) == "refused", line
+
+
+def test_a_workspace_named_before_a_program_read_through_is_judged(person, tmp_path):
+    """The same road into a Workspace, which 218 alone let go from outside the home."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    for wrapper in ("eval", "builtin", "busybox", "doas"):
+        said = _net(person, f"GIT_WORK_TREE={person['bakery']} {wrapper} git checkout -- .", base=outside)
+        assert isinstance(said, str) and 'the Workspace "Bakery"' in said, wrapper
+
+
+ALIASES = [
+    "git config alias.co checkout", "git config alias.sw switch", "git config alias.rs restore",
+    "git config alias.pl pull", "git config alias.mg merge", "git config alias.rb rebase",
+    "git config alias.st stash", "git config alias.cp cherry-pick", "git config alias.rh 'reset --hard'",
+    "git config --global alias.co checkout", "git config --local alias.rh 'reset --hard'",
+    "git config --local alias.pl pull", "git config alias.s status", "git config alias.br branch",
+    "git config alias.ci commit", "git config alias.lg 'log --oneline --graph'",
+    "git config alias.unstage 'reset HEAD --'", "git config --global alias.last 'log -1 HEAD'",
+    "git config alias.df diff",
+]
+"""Review 221, finding 2: usual definitions of a git alias, each "go" on wave 19 and on 218 alone (measured; `clean`
+is asked about by brief 184's delete card on both, and left out). Defining an alias runs nothing."""
+
+
+@pytest.mark.parametrize("agent", ["gina", "frank"])
+def test_defining_a_git_alias_runs_nothing_and_goes_where_the_alias_would_be_judged_when_run(person, monkeypatch,
+                                                                                            agent):
+    assert len(ALIASES) == 19
+    _stand(person, monkeypatch, "a standing conversation", agent=agent)  # at the home, Bakery below
+    assert _going(ALIASES) == []
+    # Run, the alias is judged then: given with `-c` and run in the same command, its line is a run now.
+    if agent == "gina":
+        assert _verdict("git -c alias.co='checkout -- .' co") == "refused"

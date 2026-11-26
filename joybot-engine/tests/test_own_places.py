@@ -1220,3 +1220,51 @@ def test_a_tilde_before_a_space_or_a_sign_no_name_has_is_no_home(world):
         assert own._untold_home(word), word
     assert command(world, "echo '~ about an hour' > note.txt") is None
     assert judged(world, "write_file", {"path": "~ about an hour.txt", "content": "x"}) is None
+
+
+# ── send back 1 of brief 219 (review 221) ────────────────────────────────────────────────────────────────
+
+
+def test_a_command_behind_a_program_read_through_is_judged_as_written_too(world, tmp_path):
+    """Review 221, finding 1: 218's `_read_through` read `eval …` and `doas …` again without the places given with
+    the line, and wave 19 refused each of these. The line as written is judged as well as what it runs."""
+    root, frank, elsewhere = world["root"], world["frank"], tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    lines = [f"GIT_WORK_TREE={root} GIT_DIR=/tmp/e/.git eval git checkout -f",
+             f"GIT_DIR={root}/joybot eval git status",
+             f"GIT_CONFIG_GLOBAL={frank}/.env eval git config --global -l",
+             f"doas -C {frank}/.env true"]
+    lines += [f"GIT_DIR={root}/joybot {wrapper} git status" for wrapper in ("eval", "builtin", "busybox", "doas")]
+    lines += [f"GIT_WORK_TREE={root} {wrapper} git checkout -f" for wrapper in ("eval", "builtin", "busybox", "doas")]
+    for base in (world["cakes"], world["owner"], elsewhere):
+        for line in lines:
+            assert command(world, line, base=base) is not None, (base, line)
+
+
+def test_finds_end_sign_is_kept_inside_its_clause(world):
+    """Review 221, finding 3: rewritten as a plain `;`, a second `-exec` clause was a command of its own named
+    `-exec`, and the rule did not see what it removes. The end is written as a quoted word: the clause stays find's."""
+    folder = own.folder_rules
+    assert own._find_ended(r"find . -name '*.pyc' -exec rm {} \;") == "find . -name '*.pyc' -exec rm {} ';'"
+    line = rf"find proj -maxdepth 0 -exec true {{}} \; -exec rm -rf {world['root']} \;"
+    programs = [command.words[0] for command in folder._commands(own._find_ended(line))]
+    assert "-exec" not in programs and "rm" in programs  # 184's reader hands each clause on as a command
+    for target in (world["root"], world["root"] / "tools"):
+        assert command(world, rf"find proj -maxdepth 0 -exec true {{}} \; -exec rm -rf {target} \;") is not None
+    assert command(world, r"find . -name '*.pyc' -exec rm {} \;") is None
+
+
+def test_a_long_line_costs_its_length_and_is_read_against_the_clock(world, monkeypatch):
+    """Review 221, finding 5: the rest of the line was read again for every command (20 s for 31 KB, against
+    0.16 s on wave 19). Each of its words is now judged once for a way it is used; the loop reads the one clock.
+    The work is counted, not timed: a test of a rule holds the clock."""
+    seen = []
+    real = own._untold
+    monkeypatch.setattr(own, "_untold", lambda *a: (seen.append(1), real(*a))[1])
+    for count in (200, 800):
+        seen.clear()
+        assert command(world, "tee $x; " * count) is None
+        assert len(seen) <= 4 * count, (count, len(seen))  # the order of the line, not of its square
+    clock = iter(range(10_000))
+    monkeypatch.setattr(own, "_now", lambda: float(next(clock)))  # one second for every look at the clock
+    assert command(world, "tee $x; " * 50) == own.NOT_CHECKED

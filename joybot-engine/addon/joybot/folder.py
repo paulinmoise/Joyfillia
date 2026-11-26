@@ -607,6 +607,7 @@ class _Command:
     fed: bool = False    # `xargs` hands it more words, which cannot be read here
     named: tuple[str, ...] = ()  # places a GIT_DIR or GIT_CONFIG… given with it names
     known: tuple[tuple[tuple[str, str], tuple[str, ...]], ...] = ()  # its line's variables, as far as certain (`handed.settled`)
+    defined: bool = False  # a line a command only defines, run later when it is called (`handed.Read.defined`)
 
 
 def _named(words: list[str]) -> tuple[str, ...]:
@@ -656,7 +657,8 @@ def _read_commands(text: str, depth: int, here: str | None, shell: str = POSIX) 
             program = handed.program(read.words[0]) if read.words else ""
             inner = shell_of(program) if program in handed.SHELLS else POSIX
             for line in read.lines:
-                found += _commands(line, depth + 1, here, inner)
+                inside = _commands(line, depth + 1, here, inner)
+                found += [replace(one, defined=True) for one in inside] if line in read.defined else inside
     return found
 
 
