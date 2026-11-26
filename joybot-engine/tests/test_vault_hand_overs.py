@@ -605,6 +605,17 @@ def test_rows_dated_ahead_do_not_prune_the_hand_over_just_counted(vault, store, 
     assert ("Shop admin", SITE, "page", WHEN[:10], 1) in rows and len(rows) == 3
 
 
+def test_the_record_keeps_the_rows_written_last_not_the_days_furthest_ahead(vault, store, shop, login, monkeypatch):
+    monkeypatch.setattr(vault_part, "MOST_HANDED_ROWS", 3)
+    for day in ("2099-01-09", "2099-01-08", "2099-01-07"):  # written in this order: the furthest ahead first
+        store.write(lambda db, day=day: db.execute(
+            "INSERT INTO vault_handed (name, host, handed_to, day, times, last_at) VALUES (?, 'x', 'x', ?, 1, ?)",
+            (day, day, f"{day}T00:00:00+00:00")))
+    vault.for_page_field(login, shop, f"https://{SITE}/")
+    assert handed(store) == [("2099-01-07", "x", "x", "2099-01-07", 1), ("2099-01-08", "x", "x", "2099-01-08", 1),
+                             ("Shop admin", SITE, "page", WHEN[:10], 1)]  # the first written goes, not the latest day
+
+
 # ── 2. a store held by another writer: its own sentence, and it clears by itself ─────────────
 
 
@@ -655,6 +666,83 @@ def test_the_engine_is_told_the_record_could_not_be_kept_not_to_use_change(store
     monkeypatch.setattr(vault_part.Vault, "for_secret_source", not_counted)
     values, said = keys_part._for_home(tmp_path, tmp_path)
     assert values == {} and said == [vault_part.NOT_COUNTED]
+
+
+def _engine_key_for_the_company(store, monkeypatch) -> tuple[str, str]:
+    """One made-up key of the Company in the Vault, the Company's folder being the store's parent."""
+    name = keys_part.entry_name(keys_part.COMPANY, keys_part.KEY_NAMES[0])
+    key = made_up()
+    vault_part.Vault(store).add(name, "key", key)
+    monkeypatch.setattr(keys_part, "_agent_of", lambda root, home: keys_part.COMPANY)
+    return keys_part.KEY_NAMES[0], key
+
+
+def test_a_key_refused_as_not_counted_makes_the_fetch_fail_so_the_engine_asks_again(store, monkeypatch):
+    def not_counted(self, name):
+        raise vault_part.NotCounted(vault_part.NOT_COUNTED)
+
+    _env, key = _engine_key_for_the_company(store, monkeypatch)
+    monkeypatch.setattr(vault_part.Vault, "for_secret_source", not_counted)
+    result = keys_part.VaultSource().fetch({}, Path(store.folder).parent)
+    assert not result.ok  # the engine's own failing answer: it keeps its earlier copy and does not mark the Agent
+    assert (result.error, result.error_kind) == (vault_part.NOT_COUNTED, keys_part.ErrorKind.TIMEOUT)
+    assert result.secrets == {} and key not in repr(result), "the key is in the failed answer"
+
+
+@pytest.mark.parametrize("kind", [vault_part.Unreadable, vault_part.VaultRefused, LookupError])
+def test_any_other_refusal_of_a_key_answers_as_before(store, monkeypatch, kind):
+    def other(self, name):
+        raise kind("made-up refusal")
+
+    _engine_key_for_the_company(store, monkeypatch)
+    monkeypatch.setattr(vault_part.Vault, "for_secret_source", other)
+    result = keys_part.VaultSource().fetch({}, Path(store.folder).parent)
+    assert result.ok and result.secrets == {}
+    assert result.warnings == [keys_part.UNREADABLE.format(name=keys_part.entry_name(keys_part.COMPANY,
+                                                                                     keys_part.KEY_NAMES[0]))]
+
+
+@pytest.fixture
+def engine_reads_the_vault(store, monkeypatch):
+    """The engine's own registry and its own once-per-Agent reader, with only the Vault's source in them."""
+    registry = pytest.importorskip("agent.secret_sources.registry")
+    env_loader = pytest.importorskip("hermes_cli.env_loader")
+    home = Path(store.folder).parent
+    (home / "config.yaml").write_text(f"secrets:\n  {keys_part.SOURCE_NAME}:\n    enabled: true\n", encoding="utf-8")
+    registry._reset_registry_for_tests()
+    env_loader.reset_secret_source_cache()
+    assert registry.register_source(keys_part.VaultSource())
+    yield env_loader, home
+    env_loader.reset_secret_source_cache()
+    registry._reset_registry_for_tests()
+
+
+def test_the_engine_asks_again_at_the_next_turn_after_a_count_refused(store, monkeypatch, engine_reads_the_vault):
+    env_loader, home = engine_reads_the_vault
+    env, key = _engine_key_for_the_company(store, monkeypatch)
+    real = vault_part.Vault.for_secret_source
+    held = [True]
+
+    def held_once(self, name):
+        if held[0]:
+            raise vault_part.NotCounted(vault_part.NOT_COUNTED)
+        return real(self, name)
+
+    monkeypatch.setattr(vault_part.Vault, "for_secret_source", held_once)
+    assert env_loader.hydrate_profile_secret_sources(home) == {}  # this turn: the store was held
+    held[0] = False
+    handed = env_loader.hydrate_profile_secret_sources(home) == {env: key}
+    assert handed, "the engine did not ask again"  # said without the value
+
+
+def test_the_engine_marks_the_agent_fetched_when_a_key_is_refused_otherwise(store, monkeypatch,
+                                                                            engine_reads_the_vault):
+    env_loader, home = engine_reads_the_vault
+    _env, _key = _engine_key_for_the_company(store, monkeypatch)
+    monkeypatch.setattr(vault_part.Vault, "for_secret_source",
+                        lambda self, name: (_ for _ in ()).throw(vault_part.Unreadable("made-up refusal")))
+    assert env_loader.hydrate_profile_secret_sources(home) == {}
+    assert str(home.resolve()) in env_loader._APPLIED_HOMES  # as before: an unreadable file is fixed with Change
 
 
 def test_moving_a_key_while_the_record_cannot_be_kept_says_so(store, tmp_path, monkeypatch):
@@ -710,6 +798,17 @@ def test_no_page_field_or_command_while_low_could_read_the_vault(vault, store, s
                         (lambda: vault.for_command("Database password", shop), secret)):
         error = refused(call, value)
         assert isinstance(error, vault_part.NotSafe) and str(error) == vault_part.LEFT_OPEN
+    assert handed(store) == []
+
+
+@pytest.mark.parametrize("kind", ["something else", None, 7])
+def test_a_key_whose_file_says_a_kind_that_is_no_kind_is_not_handed_whatever_the_row_says(vault, store, kind):
+    key = made_up()
+    vault.add("Engine key", "key", key)
+    _, payload = protected(store, "Engine key")
+    payload["kind"] = kind
+    rewrite(store, "Engine key", payload)
+    assert str(refused(lambda: vault.for_secret_source("Engine key"), key)) == "“Engine key” is not a key."
     assert handed(store) == []
 
 

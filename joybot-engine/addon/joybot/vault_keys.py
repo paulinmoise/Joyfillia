@@ -43,7 +43,7 @@ from .attach import (
 from .keycheck import KEY_NAMES as MODEL_KEY_NAMES
 from .keycheck import PROVIDERS as KEYCHECK_PROVIDERS
 from .store import BrainStore
-from .vault import FOLDER, NotCounted, NotSafe, Vault, VaultRefused
+from .vault import FOLDER, NOT_COUNTED, NotCounted, NotSafe, Vault, VaultRefused
 
 SOURCE_NAME = VAULT_START
 """The source's name in the engine, and its section under `secrets:` in each Agent's settings."""
@@ -768,14 +768,21 @@ def after_tool(home: Path) -> None:
 def _for_home(root: Path, home: Path) -> tuple[dict[str, str], list[str]]:
     """That Agent's keys the Vault holds, and Joyfillia's sentence for each that could not be read. When the
     Vault's folder is no longer shut to Agents' programs, no key at all, and the Vault's own sentence."""
+    values, said, _held = _read_home(root, home)
+    return values, said
+
+
+def _read_home(root: Path, home: Path) -> tuple[dict[str, str], list[str], bool]:
+    """`_for_home`, and whether a key was refused only because its hand-over could not be counted (`NotCounted`:
+    the store was held, and it clears by itself)."""
     agent = _agent_of(root, home)
     if agent is None or not _vault_kept(root):
-        return {}, []
+        return {}, [], False
     store = BrainStore(Path(root) / ADDON_NAME)
     try:
         vault = Vault(store)
         kept = {entry.name for entry in vault.entries() if entry.kind == "key"}
-        values, said = {}, []
+        values, said, held = {}, [], False
         for key in KEY_NAMES:
             name = entry_name(agent, key)
             if name not in kept:
@@ -783,12 +790,13 @@ def _for_home(root: Path, home: Path) -> tuple[dict[str, str], list[str]]:
             try:
                 values[key] = vault.for_secret_source(name)
             except NotSafe as refused:
-                return {}, [str(refused)]  # a value read a moment before is not handed either
+                return {}, [str(refused)], False  # a value read a moment before is not handed either
             except NotCounted as refused:
                 said.append(str(refused))  # the store was held: not "use Change"; the next read hands it again
+                held = True
             except (VaultRefused, LookupError):
                 said.append(UNREADABLE.format(name=name))
-        return values, said
+        return values, said, held
     finally:
         store.close()
 
@@ -835,9 +843,14 @@ class VaultSource(SecretSource):
         result = FetchResult()
         try:
             home = Path(home_path)
-            values, said = _for_home(brain_root(home), home)
+            values, said, held = _read_home(brain_root(home), home)
         except Exception:
             return result.fail(NOT_OPENED, ErrorKind.INTERNAL)
+        if held:
+            # The engine's failing answer: it hands none of this source's keys this time and does not mark the Agent
+            # fetched, so its next turn asks again (`hermes_cli/env_loader.py`, `_hydrate_profile_secret_sources`).
+            # Answered "fine" with the key missing, the Agent went without it until a restart (review 225, point 3).
+            return result.fail(NOT_COUNTED, ErrorKind.TIMEOUT)
         result.secrets.update(values)
         result.warnings.extend(said)
         return result
