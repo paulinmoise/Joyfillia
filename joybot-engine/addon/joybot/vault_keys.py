@@ -343,6 +343,17 @@ def moved(home: Path) -> bool:
     return vault_start_on(home)
 
 
+def _process_home() -> Path | None:
+    """The home the engine process started on (the first Agent's, as the app starts it); None when it cannot tell.
+    The engine reads that home's keys once for the whole process and every other Agent's per turn."""
+    try:
+        from hermes_constants import get_process_hermes_home
+
+        return Path(get_process_hermes_home()).resolve()
+    except Exception:
+        return None
+
+
 def engine_refresh(homes: Iterable[Path]) -> bool:
     """Make the engine read the source again in this process (the gateway's, where the doors run): its cache is
     reset for each home; the home the process started on is loaded again as the engine itself does after its
@@ -350,10 +361,11 @@ def engine_refresh(homes: Iterable[Path]) -> bool:
     False when any of it could not be done: then the change is seen at the next start."""
     try:
         from hermes_cli import env_loader
-        from hermes_constants import get_process_hermes_home, reset_hermes_home_override, set_hermes_home_override
-
-        launch = Path(get_process_hermes_home()).resolve()
+        from hermes_constants import reset_hermes_home_override, set_hermes_home_override
     except Exception:
+        return False
+    launch = _process_home()
+    if launch is None:
         return False
     every = True
     for home in homes:
@@ -844,12 +856,16 @@ class VaultSource(SecretSource):
         try:
             home = Path(home_path)
             values, said, held = _read_home(brain_root(home), home)
+            launch = _process_home() if held else None
+            another = launch is not None and home.resolve() != launch  # cannot tell: as before 227
         except Exception:
             return result.fail(NOT_OPENED, ErrorKind.INTERNAL)
-        if held:
-            # The engine's failing answer: it hands none of this source's keys this time and does not mark the Agent
-            # fetched, so its next turn asks again (`hermes_cli/env_loader.py`, `_hydrate_profile_secret_sources`).
-            # Answered "fine" with the key missing, the Agent went without it until a restart (review 225, point 3).
+        if another:
+            # Another Agent's: the engine's failing answer. It hands none of this source's keys this time and does not
+            # mark the Agent read, so its next turn asks again (`hermes_cli/env_loader.py`,
+            # `_hydrate_profile_secret_sources`); answered "fine", the Agent went without that key until a restart.
+            # The process's own home answers "fine" as before: there a failure keeps the earlier keys and is not
+            # asked again, so a key the Owner changed or removed would stay in use (review 225, round 3).
             return result.fail(NOT_COUNTED, ErrorKind.TIMEOUT)
         result.secrets.update(values)
         result.warnings.extend(said)

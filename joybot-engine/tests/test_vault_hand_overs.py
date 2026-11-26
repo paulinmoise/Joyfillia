@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import secrets
 import sqlite3
 from pathlib import Path
@@ -743,6 +744,90 @@ def test_the_engine_marks_the_agent_fetched_when_a_key_is_refused_otherwise(stor
                         lambda self, name: (_ for _ in ()).throw(vault_part.Unreadable("made-up refusal")))
     assert env_loader.hydrate_profile_secret_sources(home) == {}
     assert str(home.resolve()) in env_loader._APPLIED_HOMES  # as before: an unreadable file is fixed with Change
+
+
+# The first Agent's folder is the home the one engine process starts on: the engine reads its keys once for the whole
+# process (`_apply_external_secret_sources`), keeps a failed source's earlier writes and marks it read all the same.
+# For it the source answers as before brief 227 (review 225, round 3): the keys that were read, and the warning.
+
+MODEL_KEY, MAIL_KEY = keys_part.KEY_NAMES[0], keys_part.MAIL_KEY
+
+
+@pytest.fixture
+def first_agent(store, monkeypatch, engine_reads_the_vault):
+    """Two made-up keys of the first Agent in the Vault, its folder the process's own home, and the engine's
+    process-wide reader; `held` names the keys whose count the store refuses."""
+    env_loader, home = engine_reads_the_vault
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    for env in (MODEL_KEY, MAIL_KEY):
+        monkeypatch.delenv(env, raising=False)
+    monkeypatch.setattr(keys_part, "_agent_of", lambda root, home: keys_part.COMPANY)
+    keys = {env: made_up() for env in (MODEL_KEY, MAIL_KEY)}
+    vault = vault_part.Vault(store)
+    for env, key in keys.items():
+        vault.add(keys_part.entry_name(keys_part.COMPANY, env), "key", key)
+    real, held = vault_part.Vault.for_secret_source, set()
+
+    def counted_unless_held(self, name):
+        if name in {keys_part.entry_name(keys_part.COMPANY, env) for env in held}:
+            raise vault_part.NotCounted(vault_part.NOT_COUNTED)
+        return real(self, name)
+
+    monkeypatch.setattr(vault_part.Vault, "for_secret_source", counted_unless_held)
+
+    def read_again():  # what the engine does at a start, and what Joyfillia's refresh asks of it after a press
+        env_loader.reset_secret_source_cache(home)
+        env_loader._apply_external_secret_sources(home)
+
+    return vault, keys, held, read_again
+
+
+def entry(env: str) -> str:
+    return keys_part.entry_name(keys_part.COMPANY, env)
+
+
+def test_at_a_first_start_a_held_key_leaves_the_first_agents_other_key_arriving(first_agent, capsys):
+    _vault, keys, held, read_again = first_agent
+    held.add(MAIL_KEY)
+    read_again()
+    arrived = os.environ.get(MODEL_KEY) == keys[MODEL_KEY]
+    assert arrived, "the other key did not arrive"  # said without the value
+    held_in_use = MAIL_KEY in os.environ
+    assert not held_in_use, "the held key is in use"
+    said = capsys.readouterr().err
+    assert vault_part.NOT_COUNTED in said and keys_part.REMEDY not in said  # never "use Change" for a held store
+
+
+def test_a_key_the_owner_changed_is_in_use_though_the_other_keys_count_is_held(first_agent):
+    vault, _keys, held, read_again = first_agent
+    read_again()
+    newer = made_up()
+    vault.change(entry(MODEL_KEY), newer)
+    held.add(MAIL_KEY)
+    read_again()
+    in_use = os.environ.get(MODEL_KEY) == newer
+    assert in_use, "the changed key is not the one in use"
+
+
+def test_a_key_the_owner_removed_is_gone_though_the_other_keys_count_is_held(first_agent):
+    vault, _keys, held, read_again = first_agent
+    read_again()
+    vault.remove(entry(MODEL_KEY))
+    held.add(MAIL_KEY)
+    read_again()
+    still = MODEL_KEY in os.environ
+    assert not still, "the removed key is still in use"
+
+
+def test_a_held_key_answers_as_before_when_the_processs_own_home_cannot_be_told(store, monkeypatch):
+    def not_counted(self, name):
+        raise vault_part.NotCounted(vault_part.NOT_COUNTED)
+
+    _engine_key_for_the_company(store, monkeypatch)
+    monkeypatch.setattr(vault_part.Vault, "for_secret_source", not_counted)
+    monkeypatch.setattr(keys_part, "_process_home", lambda: None)
+    result = keys_part.VaultSource().fetch({}, Path(store.folder).parent)
+    assert result.ok and result.secrets == {} and result.warnings == [vault_part.NOT_COUNTED]
 
 
 def test_moving_a_key_while_the_record_cannot_be_kept_says_so(store, tmp_path, monkeypatch):
