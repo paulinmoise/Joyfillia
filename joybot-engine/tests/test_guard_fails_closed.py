@@ -62,7 +62,7 @@ def world(root: Path, tmp_path: Path, monkeypatch) -> dict:
     cakes = tmp_path / "Cakes"
     (cakes / "site").mkdir(parents=True)
     store = store_part.BrainStore(root / "joybot")
-    store.create_workspace("Cakes", folder=str(cakes))
+    store.set_members(store.create_workspace("Cakes", folder=str(cakes)).id, ["frank"])  # review 202: standing in a Workspace makes no Agent its Member
     books_part.Books(store).set_setting(budget.COMPANY_KEY, budget.store_value(0.05))
     store.close()
     monkeypatch.setattr(guard, "_home", lambda: frank)

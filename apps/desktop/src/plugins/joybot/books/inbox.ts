@@ -9,7 +9,7 @@ import { useLastGood } from './useBooks'
 /** What waits on the Owner (all but `note`), or a note that needs no answer. */
 export type InboxKind = 'agent_waiting' | 'budget' | 'mission' | 'mission_budget' | 'note' | 'request' | 'worker_stopped'
 /** What a note is about. */
-export type NoteKind = 'app' | 'key' | 'loop_result' | 'refused'
+export type NoteKind = 'app' | 'key' | 'loop_result' | 'refused' | 'skills'
 
 /** One card. */
 export interface InboxItem {
