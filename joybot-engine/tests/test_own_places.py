@@ -1555,6 +1555,20 @@ def test_a_bare_name_after_a_move_that_cannot_be_placed_is_held(world):
             assert command(world, line.format(**fill), base=base) is not None, (line, base)
 
 
+def test_a_loop_is_read_again_from_where_it_runs_not_from_before_the_move_written_before_it(world, tmp_path):
+    """Brief 233: what is written before a loop runs once. A relative move there is read once (from itself it led one
+    folder deeper on every reading, until no place could be told); the folder the line started in stands again only
+    after the loop, and a move inside the loop is read again."""
+    other = tmp_path / "x"
+    other.mkdir()
+    fill = {"x": other, "d": world["root"].name, "owner": world["owner"]}
+    for line in ('cd {x} && for f in {d}/.env; do cat "$f"; done', 'cd sub && for f in *.txt; do rm "$f"; done',
+                 'cd sub && while read f; do rm "$f"; done'):
+        assert command(world, line.format(**fill), base=world["owner"]) is None, line
+    held = "cd {x} && for i in 1 2; do cat {d}/.env; cd {owner}; done"  # the second time round, from {owner}
+    assert command(world, held.format(**fill), base=str(other)) is not None
+
+
 def test_ordinary_work_after_a_move_that_cannot_be_placed_goes(world):
     """The bound (brief 230): a name that says nothing there, a program given none, and a write where it stands
     (`make`, `npm i`) go; git's whole tree goes where neither D nor a Workspace not the Agent's own is in a
