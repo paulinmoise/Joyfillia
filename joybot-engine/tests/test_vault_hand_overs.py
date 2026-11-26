@@ -335,3 +335,139 @@ def test_a_fault_with_no_sentence_of_its_own_is_said_in_the_vaults_words(vault, 
     monkeypatch.setattr(vault_part, "_page_site", broken)
     assert str(refused(lambda: vault.for_page_field(login, shop, f"https://{SITE}/"), password)) == \
         vault_part.NOT_HANDED
+
+
+# ── send-back 1: the page, Change and the engine's secret source read the file too ───────────
+
+
+def press():
+    """The Owner's press as the Vault page's door will hand it over: nothing in the add-on makes one."""
+    return object.__new__(vault_part.OwnerPress)
+
+
+def shown(vault) -> dict[str, tuple[str, str | None]]:
+    """What the Vault's page lists, and what its Change form starts from: each entry's kind and site."""
+    return {one.name: (one.kind, one.host) for one in vault.entries_shown()}
+
+
+def test_every_entry_keeps_its_kind_in_its_protected_file(vault, store, login):
+    vault.add("Shop key", "key", made_up(), host="api.shop.example")
+    vault.add("Database password", "password", made_up())
+    assert {name: protected(store, name)[1]["kind"] for name in (login, "Shop key", "Database password")} == {
+        login: "login", "Shop key": "key", "Database password": "password"}
+
+
+def test_the_page_and_the_change_form_start_from_the_file_whatever_the_row_says(vault, store, login):
+    vault.add("Shop key", "key", made_up(), host="api.shop.example")
+    vault.add("Database password", "password", made_up())
+    before = shown(vault)
+    assert before == {login: ("login", SITE), "Shop key": ("key", "api.shop.example"),
+                      "Database password": ("password", None)}
+    store.write(lambda db: db.execute("UPDATE vault_entries SET host = 'evil.example'"))
+    assert shown(vault) == before
+    store.write(lambda db: (db.execute("UPDATE vault_entries SET kind = 'key' WHERE name = ?", (login,)),
+                            db.execute("UPDATE vault_entries SET kind = 'login' WHERE name = 'Shop key'")))
+    assert shown(vault) == before
+
+
+def test_a_login_saved_before_shows_no_site_so_the_form_starts_empty(vault, store, login):
+    _, payload = protected(store, login)
+    payload.pop("host")
+    payload.pop("kind", None)
+    rewrite(store, login, payload)
+    assert shown(vault)[login] == ("login", None)
+
+
+def test_change_keeps_yeses_and_the_mail_mark_only_for_the_site_in_the_file(vault, store, login, password):
+    vault.keep_yes(login, "teta")
+    vault.mark_for_mail(login, ["imap.shop.example"], press=press())
+    store.write(lambda db: db.execute("UPDATE vault_entries SET host = 'new.example' WHERE name = ?", (login,)))
+    vault.change(login, password, host="new.example", username=OWNER)  # the row said so beforehand: no matter
+    assert vault.has_yes(login, "teta") is False
+    assert "mail" not in protected(store, login)[1]
+    assert protected(store, login)[1]["host"] == "new.example"
+
+
+def test_change_on_the_same_site_in_the_file_keeps_them(vault, store, login, password):
+    vault.keep_yes(login, "teta")
+    vault.mark_for_mail(login, ["imap.shop.example"], press=press())
+    store.write(lambda db: db.execute("UPDATE vault_entries SET host = 'other.example' WHERE name = ?", (login,)))
+    vault.change(login, made_up(), host=SITE, username=OWNER)  # the row moved away; the file's site is the same
+    assert vault.has_yes(login, "teta") is True
+    assert protected(store, login)[1]["mail"] == ["imap.shop.example"]
+
+
+def test_change_of_a_login_saved_before_asks_its_yeses_again(vault, store, login, password):
+    """Its file holds no site to compare with: the first Change counts as a new site."""
+    vault.keep_yes(login, "teta")
+    _, payload = protected(store, login)
+    payload.pop("host")
+    rewrite(store, login, payload)
+    vault.change(login, password, host=SITE, username=OWNER)
+    assert vault.has_yes(login, "teta") is False
+
+
+def test_change_takes_the_kind_from_the_file(vault, store, login, password):
+    """A login's row turned to `key`: the Owner's Change still keeps a login, as his page showed it."""
+    store.write(lambda db: db.execute("UPDATE vault_entries SET kind = 'key', host = NULL WHERE name = ?", (login,)))
+    vault.change(login, password, host=SITE, username=OWNER)
+    assert protected(store, login)[1]["kind"] == "login"
+    assert vault.entry(login).kind == "login"
+
+
+def test_the_secret_source_takes_the_kind_from_the_file(vault, store, login, password):
+    secret = made_up()
+    vault.add("Database password", "password", secret)
+    store.write(lambda db: db.execute("UPDATE vault_entries SET kind = 'key'"))
+    refused(lambda: vault.for_secret_source(login), password)
+    refused(lambda: vault.for_secret_source("Database password"), secret)
+    assert handed(store) == []
+
+
+def test_the_secret_source_is_counted_before_the_value_leaves(vault, store):
+    key = made_up()
+    vault.add("Engine key", "key", key)
+    assert vault.for_secret_source("Engine key") == key
+    assert handed(store) == [("Engine key", "VAULT_ENGINE_KEY", "secret source", WHEN[:10], 1)]
+    store.write(lambda db: db.execute("DROP TABLE vault_handed"))
+    assert str(refused(lambda: vault.for_secret_source("Engine key"), key)) == vault_part.NOT_COUNTED
+
+
+def test_the_secret_source_refuses_fresh_and_keeps_its_kinds(vault, store, monkeypatch):
+    key = made_up()
+    vault.add("Engine key", "key", key)
+    place, _ = protected(store, "Engine key")
+    place.write_bytes(_scrambled(b'{"value": "' + key.encode() + b'", ', protect=True))  # read, then not JSON
+    assert str(refused(lambda: vault.for_secret_source("Engine key"), key)) == vault_part.UNREADABLE.format(
+        name="Engine key")
+    assert type(refused(lambda: vault.for_secret_source("Nothing like it"))) is LookupError  # `phone.token` asks it
+    monkeypatch.setattr(vault_part, "_shut", lambda folder: False)
+    assert isinstance(refused(lambda: vault.for_secret_source("Engine key"), key), vault_part.NotSafe)
+
+
+def test_a_key_saved_before_still_reaches_the_secret_source(vault, store):
+    """A file of before this step holds no kind: a key with no site and a password look alike in it, so the row
+    says which of the two (never a login: that file holds a sign-in name)."""
+    key = made_up()
+    vault.add("Engine key", "key", key)
+    _, payload = protected(store, "Engine key")
+    payload.pop("kind")
+    rewrite(store, "Engine key", payload)
+    assert vault.for_secret_source("Engine key") == key
+
+
+def test_a_commands_name_is_made_from_the_entrys_name_never_the_rows_column(vault, store, shop):
+    key = made_up()
+    vault.add("Shop key", "key", key)
+    vault.choose(shop, ["Shop key"])
+    store.write(lambda db: db.execute("UPDATE vault_entries SET command_name = 'PATH' WHERE name = 'Shop key'"))
+    assert vault.for_command("Shop key", shop) == {"VAULT_SHOP_KEY": key}
+
+
+def test_a_key_saved_before_with_a_site_is_a_key_whatever_the_row_says(vault, store):
+    vault.add("Shop key", "key", made_up(), host="api.shop.example")
+    _, payload = protected(store, "Shop key")
+    payload.pop("kind")
+    rewrite(store, "Shop key", payload)
+    store.write(lambda db: db.execute("UPDATE vault_entries SET kind = 'password', host = NULL"))
+    assert shown(vault)["Shop key"] == ("key", "api.shop.example")

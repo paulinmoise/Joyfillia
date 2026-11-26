@@ -233,6 +233,19 @@ def _signs_in(payload: dict) -> bool:
     return isinstance(payload.get("username"), str) and bool(payload["username"])
 
 
+def _file_kind(payload: dict, row_kind: object) -> str | None:
+    """What a protected file says it is: its kept kind (`Vault._details`, from brief 224). A file of before holds no
+    kind: a sign-in name makes it a login, a site a key; a key with no site and a password look alike in it, so only
+    between those two the store's row says which. None when the row names a login for a file with no sign-in name."""
+    if "kind" in payload:
+        return payload["kind"] if payload["kind"] in KINDS else None
+    if _signs_in(payload):
+        return "login"
+    if "host" in payload:
+        return "key"
+    return row_kind if row_kind in ("key", "password") else None
+
+
 def _site_in(payload: dict, kind: str) -> str | None:
     """Where the value of a protected file may go: the site kept inside it for `kind` ("key" or "login"), read from
     the file alone (`Vault._details`). None when the file holds none, or is not of that kind."""
@@ -1048,7 +1061,7 @@ class Vault:
     def _details(kind: str, value: object, host: object, username: object) -> tuple[str | None, dict]:
         if kind not in KINDS:
             raise VaultRefused("An entry is a key, a password or a saved login.")
-        payload = {"value": _checked_value(value)}
+        payload = {"value": _checked_value(value), "kind": kind}  # what it is, beside the value (brief 224)
         if kind == "key":
             kept_host = checked_host(host) if host not in (None, "") else None
             if kept_host:  # the site a key goes to, inside its protected file: never only a row of the store (review 217)
@@ -1091,34 +1104,33 @@ class Vault:
         return self.entry(name)
 
     def change(self, name: str, value: str, *, host: str | None = None, username: str | None = None) -> Entry:
-        """Replace the value (and the host, site or sign-in name) of an entry. Its Workspaces stay; a saved
-        login moved to another site, or given another sign-in name, loses its first-use yeses. A key given no host
-        keeps the site in its protected file; an empty host takes its site away."""
-        entry_id, kept_name, kind, old_host, _command, file = self._row(name)
+        """Replace the value (and the host, site or sign-in name) of an entry. Its kind, its old site and its old
+        sign-in name are read from its protected file, never the store's row (brief 224). Its Workspaces stay; a saved
+        login keeps its first-use yeses and its Mail mark only while the site in its file and its sign-in name both
+        stay (a login of before, with no site in its file, loses them at its first Change). A key given no host keeps
+        the site in its protected file; an empty host takes its site away."""
+        entry_id, kept_name, row_kind, _host, _command, file = self._row(name)
+        try:
+            old = self._read(kept_name, file)
+        except VaultRefused:
+            old = {}  # unreadable: typed again whole, nothing carried over
+        kind = _file_kind(old, row_kind) or row_kind
         if kind == "key" and host is None:  # only the value typed: the key keeps its file's site, never the row's
-            host = self._kept_site(kept_name, file)
+            host = _site_in(old, "key")
         kept_host, payload = self._details(kind, value, host, username)
+        old_site = _site_in(old, "login") if kind == "login" else None
+        same_login = old_site is not None and kept_host == old_site and old.get("username") == payload["username"]
+        if same_login and "mail" in old:
+            # The Owner's mark for Mail was his press for this site and this sign-in name: carried over as it is while
+            # both stay; with either changed it is taken off, and the Owner marks again.
+            payload["mail"] = old["mail"]
         now = self._now()
-        same_login = False
-        if kind == "login" and kept_host == old_host:
-            try:
-                same_login = self._read(kept_name, file).get("username") == payload["username"]
-            except VaultRefused:
-                pass
 
         def work(db: sqlite3.Connection) -> None:
-            db.execute("UPDATE vault_entries SET host = ?, changed_at = ? WHERE id = ?", (kept_host, now, entry_id))
+            db.execute("UPDATE vault_entries SET kind = ?, host = ?, changed_at = ? WHERE id = ?",
+                       (kind, kept_host, now, entry_id))
             if kind == "login" and not same_login:
                 db.execute("DELETE FROM vault_yes WHERE entry_id = ?", (entry_id,))
-            if kind == "login" and kept_host == old_host:
-                # The Owner's mark for Mail was his press for this site and this sign-in name: carried over as it is
-                # while both stay; with either changed it is taken off, and the Owner marks again.
-                try:
-                    old = self._read(kept_name, file)
-                except VaultRefused:
-                    old = {}
-                if "mail" in old and old.get("username") == payload["username"]:
-                    payload["mail"] = old["mail"]
             self._write(file, payload)
 
         self._store.write(work)
@@ -1144,19 +1156,20 @@ class Vault:
         return self._entry(self._row(name))
 
     def entries_shown(self) -> list[Entry]:
-        """Every entry as the Vault's page shows it: a key with the site read from its protected file, or none, so
-        the page and its "Change" never show the store's row's site (review 217 round 2). Reads every key's file:
-        for the page only, never a hook."""
+        """Every entry as the Vault's page shows it and its "Change" form starts from: its kind and its site read
+        from its protected file, never the store's row's (review 217 round 2, brief 224). A file with no site (a
+        login of before) or that cannot be read shows none, so the form starts empty. Reads every file: for the
+        page only, never a hook."""
         rows = self._store.read("SELECT id, name, kind, host, command_name, file FROM vault_entries ORDER BY name")
-        return [replace(self._entry(row), host=self._kept_site(row[1], row[5])) if row[2] == "key" else self._entry(row)
-                for row in rows]
+        return [self._shown_entry(row) for row in rows]
 
-    def _kept_site(self, name: str, file: str) -> str | None:
-        """The site a key goes to, from its protected file; None when the file holds none or cannot be read."""
+    def _shown_entry(self, row: tuple) -> Entry:
         try:
-            return _site_in(self._read(name, file), "key")
+            payload = self._read(row[1], row[5])
         except VaultRefused:
-            return None
+            payload = {}
+        kind = _file_kind(payload, row[2]) or row[2]
+        return replace(self._entry(row), kind=kind, host=_site_in(payload, kind))
 
     # ── names chosen per Workspace ────────────────────────────────────────────
 
@@ -1238,12 +1251,22 @@ class Vault:
             raise NotSafe(LEFT_OPEN)
 
     def for_secret_source(self, name: str) -> str:
-        """A key, for the engine's secret source (phase 7): engine keys belong to no Workspace."""
-        self._still_shut()
-        _id, kept_name, kind, _host, _command, file = self._row(name)
-        if kind != "key":
-            raise VaultRefused(f"“{kept_name}” is not a key.")
-        return self._read(kept_name, file)["value"]
+        """A key, for the engine's secret source (phase 7): engine keys belong to no Workspace. A key by its file
+        (`_file_kind`), not only by its row. Counted before it leaves (`_handed`), as "secret source" under its
+        command name."""
+
+        def work() -> str:
+            self._still_shut()
+            _id, kept_name, kind, _host, _command, file = self._row(name)
+            if kind != "key":
+                raise VaultRefused(f"“{kept_name}” is not a key.")
+            payload = self._read(kept_name, file)
+            if _file_kind(payload, kind) != "key":  # a password's or a login's file under a row that says key
+                raise VaultRefused(f"“{kept_name}” is not a key.")
+            self._count(kept_name, command_name(kept_name), "secret source")
+            return payload["value"]
+
+        return self._handing(work)
 
     def for_command(self, name: str, workspace_id: int) -> dict[str, str]:
         """A key or a password, for one command's environment (phase 8), under its command name, if the name is
@@ -1255,7 +1278,8 @@ class Vault:
             entry = self.check(name, workspace_id)
             if entry.kind == "login":
                 raise VaultRefused(LOGIN_TO_COMMAND.format(name=entry.name))
-            _id, kept_name, _kind, _host, command, file = self._row(entry.name)
+            _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
+            command = command_name(kept_name)  # made from the name, never the row's column
             payload = self._read(kept_name, file)
             if _signs_in(payload):  # a login's file under a row that says otherwise
                 raise VaultRefused(LOGIN_TO_COMMAND.format(name=kept_name))
