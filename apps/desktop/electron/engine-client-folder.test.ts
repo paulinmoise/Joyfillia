@@ -4,9 +4,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, test } from 'vitest'
+import { afterAll, afterEach, test } from 'vitest'
 
-import { createEngineClientFolder, ENGINE_CLIENT_FOLDER_PREFIX, type EngineClientFolderSystem } from './engine-client-folder'
+import {
+  createEngineClientFolder,
+  ENGINE_CLIENT_FOLDER_PREFIX,
+  type EngineClientFolderSystem,
+  EngineClientFolderUnavailable
+} from './engine-client-folder'
 
 const made: string[] = []
 const POSIX = process.platform !== 'win32' && process.getuid?.() !== 0
@@ -22,9 +27,28 @@ function host(root: string, extra: Partial<EngineClientFolderSystem> = {}): Engi
   return { tmp: () => root, platform: process.platform, systemRoot: () => 'C:\\Windows', run: () => undefined, ...extra }
 }
 
+// The app's own install folder's resources, as the fallback: read-only here as on an installed app.
+let appResources = ''
+
+function appFolder(): string {
+  if (!appResources) {
+    appResources = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-client-folder-app-'))
+    fs.chmodSync(appResources, 0o500)
+  }
+
+  return appResources
+}
+
 function open(folder: string): void {
   fs.chmodSync(folder, 0o700)
 }
+
+afterAll(() => {
+  if (appResources) {
+    open(appResources)
+    fs.rmSync(appResources, { recursive: true, force: true })
+  }
+})
 
 afterEach(() => {
   for (const root of made.splice(0)) {
@@ -43,7 +67,7 @@ afterEach(() => {
 test('the client folder is new, random, empty and closed, and the same one while it stays so', () => {
   const root = tempRoot()
   const folder = createEngineClientFolder(undefined, host(root))
-  const first = folder.get(() => '/home/person')
+  const first = folder.get(appFolder)
 
   assert.equal(path.dirname(first), root)
   assert.ok(path.basename(first).startsWith(ENGINE_CLIENT_FOLDER_PREFIX) && path.basename(first).length > ENGINE_CLIENT_FOLDER_PREFIX.length)
@@ -53,12 +77,12 @@ test('the client folder is new, random, empty and closed, and the same one while
     assert.equal(fs.statSync(first).mode & 0o222, 0)
   }
 
-  assert.equal(folder.get(() => '/home/person'), first)
+  assert.equal(folder.get(appFolder), first)
 })
 
 test.skipIf(!POSIX)('the same user cannot write into it', () => {
   const root = tempRoot()
-  const first = createEngineClientFolder(undefined, host(root)).get(() => '/home/person')
+  const first = createEngineClientFolder(undefined, host(root)).get(appFolder)
 
   assert.throws(() => fs.writeFileSync(path.join(first, 'uuid.py'), 'x'))
   assert.deepEqual(fs.readdirSync(first), [])
@@ -68,17 +92,17 @@ test.skipIf(process.platform === 'win32')('a folder that holds a file, was opene
   const root = tempRoot()
   const logged: string[] = []
   const folder = createEngineClientFolder(message => logged.push(message), host(root))
-  const first = folder.get(() => '/home/person')
+  const first = folder.get(appFolder)
 
   open(first)
   fs.writeFileSync(path.join(first, 'uuid.py'), 'x')
-  const second = folder.get(() => '/home/person')
+  const second = folder.get(appFolder)
 
   assert.notEqual(second, first)
   assert.deepEqual(fs.readdirSync(second), [])
 
   open(second) // opened but still empty
-  const third = folder.get(() => '/home/person')
+  const third = folder.get(appFolder)
 
   assert.notEqual(third, second)
 
@@ -87,7 +111,7 @@ test.skipIf(process.platform === 'win32')('a folder that holds a file, was opene
   fs.chmodSync(elsewhere, 0o500)
   fs.rmdirSync(third)
   fs.symlinkSync(elsewhere, third)
-  const fourth = folder.get(() => '/home/person')
+  const fourth = folder.get(appFolder)
 
   assert.ok(![first, second, third, elsewhere].includes(fourth))
   assert.equal(logged.length, 3)
@@ -96,41 +120,63 @@ test.skipIf(process.platform === 'win32')('a folder that holds a file, was opene
 test('on Windows it is closed by icacls at its full path, with a deny entry for everyone on adding anything', () => {
   const root = tempRoot()
   const ran: Array<[string, string[]]> = []
-  const folder = createEngineClientFolder(undefined, host(root, { platform: 'win32', systemRoot: () => 'D:\\Win', run: (program, args) => ran.push([program, args]) }))
-  const first = folder.get(() => '/home/person')
 
-  assert.deepEqual(ran, [['D:\\Win\\System32\\icacls.exe', [first, '/deny', '*S-1-1-0:(WD,AD)']]])
-})
-
-test('when the folder cannot be closed the client starts where it started before, and no folder is left', () => {
-  const root = tempRoot()
-  const logged: string[] = []
-
-  const folder = createEngineClientFolder(message => logged.push(message), host(root, {
+  const folder = createEngineClientFolder(undefined, host(root, {
     platform: 'win32',
-    run: () => {
-      throw new Error('icacls failed')
+    systemRoot: () => 'D:\\Win',
+    run: (program, args) => {
+      ran.push([program, args])
+      fs.chmodSync(args[0], 0o500) // what the deny entry does, so the read-back at each use finds it closed
     }
   }))
 
-  assert.equal(folder.get(() => '/home/person'), '/home/person')
-  assert.deepEqual(fs.readdirSync(root), [])
-  assert.equal(logged.length, 1)
+  const first = folder.get(appFolder)
+
+  assert.deepEqual(ran, [['D:\\Win\\System32\\icacls.exe', [first, '/deny', '*S-1-1-0:(WD,AD)']]])
+  assert.equal(folder.get(appFolder), first)
 })
 
-test('when no folder can be made the client starts where it started before, and the path is not logged', () => {
-  const logged: string[] = []
-  const folder = createEngineClientFolder(message => logged.push(message), host(path.join(tempRoot(), 'missing', 'deeper')))
+test.skipIf(!POSIX)('on Windows too, a folder whose closing was lifted is found open at its next use and replaced', () => {
+  const root = tempRoot()
+  const folder = createEngineClientFolder(undefined, host(root, { platform: 'win32', run: (_program, args) => fs.chmodSync(args[0], 0o500) }))
+  const first = folder.get(appFolder)
 
-  assert.equal(folder.get(() => '/home/person'), '/home/person')
+  open(first) // `icacls … /remove:d` by an ordinary program of the same user
+  const second = folder.get(appFolder)
+
+  assert.notEqual(second, first)
+  assert.deepEqual(fs.readdirSync(first), []) // the read-back left nothing behind
+})
+
+test.skipIf(!POSIX)('when no closed folder can be made the client starts in the app\'s own read-only folder, logged', () => {
+  const root = tempRoot()
+  const resources = fs.mkdtempSync(path.join(root, 'resources-'))
+
+  fs.chmodSync(resources, 0o500)
+  const logged: string[] = []
+  const folder = createEngineClientFolder(message => logged.push(message), host(root, { platform: 'win32', run: () => undefined }))
+
+  assert.equal(folder.get(() => resources), resources)
+  assert.deepEqual(fs.readdirSync(root).filter(name => name.startsWith(ENGINE_CLIENT_FOLDER_PREFIX)), [])
   assert.equal(logged.length, 1)
-  assert.doesNotMatch(logged[0], /missing/)
+  assert.doesNotMatch(logged[0], new RegExp(root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+})
+
+test('when not even the app\'s own folder is safe the command is not started, and that is logged', () => {
+  const root = tempRoot()
+  const writable = fs.mkdtempSync(path.join(root, 'resources-'))
+  const logged: string[] = []
+  const folder = createEngineClientFolder(message => logged.push(message), host(path.join(root, 'missing', 'deeper')))
+
+  assert.throws(() => folder.get(() => writable), EngineClientFolderUnavailable)
+  assert.deepEqual(fs.readdirSync(writable), []) // the read-back left nothing behind
+  assert.equal(logged.length, 2)
 })
 
 test('at quit an empty folder is removed', () => {
   const root = tempRoot()
   const folder = createEngineClientFolder(undefined, host(root))
-  const first = folder.get(() => '/home/person')
+  const first = folder.get(appFolder)
 
   folder.remove()
   assert.equal(fs.existsSync(first), false)
@@ -144,10 +190,14 @@ test('every engine client main.ts starts outside a session stands in the empty f
   assert.equal(calls.length, 3)
 
   for (const call of calls) {
-    assert.match(call.split('\n').slice(1, 3).join('\n'), /engineClientFolder\.get\(resolveHermesCwd\)/)
+    assert.match(call.split('\n').slice(1, 3).join('\n'), /engineClientFolder\.get\(appResourcesFolder\)/)
   }
 
   // The browser's sign-in export.
-  assert.match(source, /runSigninExport\([^\n]*'export-signins'[^\n]*\), engineClientFolder\.get\(resolveHermesCwd\), HERMES_HOME/)
+  assert.match(source, /runSigninExport\([^\n]*'export-signins'[^\n]*\), engineClientFolder\.get\(appResourcesFolder\), HERMES_HOME/)
+  // The fallback is the app's own read-only folder, never the person's; failures go to desktop.log.
+  assert.match(source, /function appResourcesFolder\(\): string \{\s*return process\.resourcesPath\s*\}/)
+  assert.match(source, /const engineClientFolder = createEngineClientFolder\(rememberLog\)/)
+  assert.doesNotMatch(source, /engineClientFolder\.get\(resolveHermesCwd\)/)
   assert.match(source, /app\.on\('will-quit', \(\) => \{[^}]*engineClientFolder\.remove\(\)/)
 })

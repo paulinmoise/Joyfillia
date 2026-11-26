@@ -197,24 +197,44 @@ def stand_aside(*, data_folder: str | Path, install: str | Path, argv: Iterable[
     return folder
 
 
-def _write_record(addon_folder: Path, error: BaseException | None) -> None:
+def _write_record(addon_folder: Path, error: BaseException | str | None, moved_by: str = "none") -> None:
+    """`error` None removes the record; else it holds the kind of failure and which road moved the gateway in the end
+    ("start piece", "add-on" or "none")."""
     record = addon_folder / RECORD
     try:
         if error is None:
             record.unlink(missing_ok=True)
         else:
             addon_folder.mkdir(parents=True, exist_ok=True)
-            record.write_text(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                                          "error": type(error).__name__}), encoding="utf-8")
+            kind = error if isinstance(error, str) else type(error).__name__
+            record.write_text(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "error": kind,
+                                          "moved_by": moved_by}), encoding="utf-8")
     except OSError:
         pass  # nowhere left to note it; the gateway still starts
 
 
-def start(argv: Iterable[str] | None = None, temp: str | Path | None = None) -> Path | None:
-    """What both roads call. Never raises: a failure is a line in the add-on's problems file (`store.note_problem`,
-    operation `stand`) and `stand-problem.json` beside it, which only a later good move removes."""
+PIECE_DID_NOT_MOVE = "StartPieceDidNotMove"
+"""The record's kind when the add-on's own load finds the gateway unmoved: the start piece did not load, or failed."""
+
+
+def _unmoved(argv: Iterable[str] | None, temp: str | Path | None) -> bool:
+    if not is_gateway(sys.argv if argv is None else argv) or _MOVED:
+        return False
+    try:
+        base = Path(temp if temp is not None else tempfile.gettempdir()).resolve()
+    except OSError:
+        return True
+    return _standing(base) is None
+
+
+def start(argv: Iterable[str] | None = None, temp: str | Path | None = None, road: str = "start") -> Path | None:
+    """What both roads call: `road` "start" (the piece, as the gateway starts) or "second" (the add-on's own load).
+    Never raises. A failure is a line in the add-on's problems file (`store.note_problem`, operation `stand`) and
+    `stand-problem.json` beside it, which no other problem overwrites. Only a good move by the start piece removes it.
+    The add-on's own load notes once, there, that it found the gateway unmoved, and which road moved it in the end."""
     addon_folder: Path | None = None
     failed: list[BaseException] = []
+    second_finds_it_unmoved = road == "second" and _unmoved(argv, temp)
 
     def noted(error: BaseException) -> None:
         failed.append(error)
@@ -228,6 +248,7 @@ def start(argv: Iterable[str] | None = None, temp: str | Path | None = None) -> 
         except Exception:
             pass
 
+    moved = None
     try:
         from hermes_cli._startup_fast import project_root_str
         from hermes_constants import get_hermes_home
@@ -239,7 +260,11 @@ def start(argv: Iterable[str] | None = None, temp: str | Path | None = None) -> 
         moved = stand_aside(data_folder=data_folder, install=project_root_str(), argv=argv, temp=temp, note=noted)
     except Exception as error:
         noted(error)
-        return None
-    if moved is not None and not failed:
-        _write_record(addon_folder, None)  # a good move: the last failure is over
+    if addon_folder is None:
+        return moved
+    if second_finds_it_unmoved:
+        _write_record(addon_folder, failed[-1] if failed and moved is None else PIECE_DID_NOT_MOVE,
+                      moved_by="add-on" if moved is not None else "none")
+    elif road == "start" and moved is not None and not failed:
+        _write_record(addon_folder, None)  # a good move as the gateway starts: the last failure is over
     return moved

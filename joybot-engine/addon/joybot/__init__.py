@@ -596,11 +596,12 @@ def _install_first_set() -> None:
 
 def _stand_aside() -> None:
     """The second chance to leave the folder the engine started the gateway in (brief 223, `stand.py`): the piece
-    `stand_start/` moves it as the gateway starts; this runs at the add-on's first load. Never raises."""
+    `stand_start/` moves it as the gateway starts; this runs at the add-on's first load and notes it when it finds
+    the gateway unmoved (the piece did not load). Never raises."""
     try:
         from . import stand
 
-        stand.start()
+        stand.start(road="second")
     except Exception:
         pass  # `stand.start` notes its own failures; an import that fails leaves nowhere to note it
 

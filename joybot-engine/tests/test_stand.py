@@ -465,3 +465,86 @@ def test_the_move_comes_first_in_register_and_happens_once(world, monkeypatch):
         assert again == folder and os.listdir(world["temp"]) == [folder.name]
     finally:
         _reopen(folder)
+
+
+def test_the_add_ons_own_load_notes_once_that_the_start_piece_did_not_move_the_gateway(world, monkeypatch):
+    stand = part("stand")
+    monkeypatch.setenv("HERMES_HOME", str(world["data"]))
+    monkeypatch.chdir(world["data"])
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    folder = stand.start(argv=["gateway", "run"], temp=world["temp"], road="second")  # no piece moved it before
+    try:
+        record = world["data"] / "joybot" / stand.RECORD
+        seen = json.loads(record.read_text(encoding="utf-8"))
+        assert folder is not None and Path.cwd() == folder
+        assert seen["error"] == "StartPieceDidNotMove" and seen["moved_by"] == "add-on"
+        record.unlink()
+        assert stand.start(argv=["gateway", "run"], temp=world["temp"], road="second") == folder
+        assert not record.exists()  # once: the gateway is no longer unmoved
+    finally:
+        _reopen(folder)
+
+
+def test_when_the_start_piece_moved_it_the_add_ons_load_notes_nothing_and_an_old_note_is_cleared(world, monkeypatch):
+    stand = part("stand")
+    monkeypatch.setenv("HERMES_HOME", str(world["data"]))
+    record = world["data"] / "joybot" / stand.RECORD
+    record.parent.mkdir(parents=True)
+    record.write_text(json.dumps({"error": "StartPieceDidNotMove", "moved_by": "add-on"}), encoding="utf-8")
+    monkeypatch.chdir(world["data"])
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    folder = stand.start(argv=["gateway", "run"], temp=world["temp"])  # the start piece's road
+    try:
+        assert not record.exists()
+        assert stand.start(argv=["gateway", "run"], temp=world["temp"], road="second") == folder
+        assert not record.exists()
+    finally:
+        _reopen(folder)
+
+
+def test_the_add_ons_load_keeps_the_start_pieces_note_of_a_failed_close(world, monkeypatch):
+    stand = part("stand")
+
+    def refuse(folder):
+        raise stand.StandOpen("no")
+
+    monkeypatch.setattr(stand, "close", refuse)
+    monkeypatch.setenv("HERMES_HOME", str(world["data"]))
+    monkeypatch.chdir(world["data"])
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    folder = stand.start(argv=["gateway", "run"], temp=world["temp"])  # moved, but left open
+    record = world["data"] / "joybot" / stand.RECORD
+    assert json.loads(record.read_text(encoding="utf-8"))["error"] == "StandOpen"
+    assert stand.start(argv=["gateway", "run"], temp=world["temp"], road="second") == folder
+    assert json.loads(record.read_text(encoding="utf-8"))["error"] == "StandOpen"
+
+
+def test_a_gateway_moved_by_the_start_piece_and_standing_elsewhere_since_is_not_noted_as_unmoved(world, monkeypatch):
+    stand = part("stand")
+    monkeypatch.setenv("HERMES_HOME", str(world["data"]))
+    monkeypatch.chdir(world["data"])
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    folder = stand.start(argv=["gateway", "run"], temp=world["temp"])
+    try:
+        os.chdir(world["temp"])  # the engine itself stands somewhere else later
+        assert stand.start(argv=["gateway", "run"], temp=world["temp"], road="second") == folder
+        assert not (world["data"] / "joybot" / stand.RECORD).exists()
+    finally:
+        _reopen(folder)
+
+
+def test_when_neither_road_moves_it_the_note_says_so(world, monkeypatch):
+    stand = part("stand")
+    monkeypatch.setenv("HERMES_HOME", str(world["data"]))
+    inside = world["data"] / "tmp"
+    inside.mkdir()
+    monkeypatch.chdir(world["data"])
+    assert stand.start(argv=["gateway", "run"], temp=inside, road="second") is None
+    seen = json.loads((world["data"] / "joybot" / stand.RECORD).read_text(encoding="utf-8"))
+    assert seen["error"] == "StandRefused" and seen["moved_by"] == "none"
+
+
+def test_the_add_ons_register_takes_the_second_road():
+    source = (ADDON_DIR / "__init__.py").read_text(encoding="utf-8")
+    piece = (ADDON_DIR / "stand_start" / "__init__.py").read_text(encoding="utf-8")
+    assert 'stand.start(road="second")' in source and "_stand().start()" in piece

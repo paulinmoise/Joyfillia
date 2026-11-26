@@ -11247,6 +11247,12 @@ function assertPoolEntryStillOwned(poolKey: string, entry: any) {
 // export): an empty, closed folder of their own, not the person's folder (engine-client-folder.ts).
 const engineClientFolder = createEngineClientFolder(rememberLog)
 
+// JOYBOT: brief 223. Where an engine client stands when no empty closed folder can be made: the app's own install
+// folder's resources, inside the Windows app package that no user's program may write to (checked before each use).
+function appResourcesFolder(): string {
+  return process.resourcesPath
+}
+
 // Resolve the connection descriptor for a named profile that is not the
 // primary: attach to (or start) its canonical local gateway via
 // `hermes gateway ensure`, or verify and describe its remote. Mirrors the local
@@ -11300,7 +11306,7 @@ async function dialPoolBackend(profile, entry, opts: { forceLocal?: boolean; poo
     // Never another profile's dotenv credentials from the Desktop env (#68367).
     return runGatewayEnsure(
       { ...backend, env: desktopBackendSpawnEnv(backend.env || {}) },
-      engineClientFolder.get(resolveHermesCwd),
+      engineClientFolder.get(appResourcesFolder),
       HERMES_HOME,
       profileBackendParentEnv({ hermesHome: HERMES_HOME, profile })
     )
@@ -11343,7 +11349,7 @@ async function restartLocalGatewayOwner(ownerProfile: string): Promise<void> {
 
     return runGatewayEnsure(
       { ...backend, env: desktopBackendSpawnEnv(backend.env || {}) },
-      engineClientFolder.get(resolveHermesCwd),
+      engineClientFolder.get(appResourcesFolder),
       HERMES_HOME,
       profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: ownerProfile }),
       { timeoutMs: GATEWAY_RESTART_CLIENT_TIMEOUT_MS, label: 'hermes gateway restart' }
@@ -11766,7 +11772,7 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
 
     const connection = await ensureLocalGateway(() => runGatewayEnsure(
       { ...setup.backend, env: desktopBackendSpawnEnv(setup.backend.env || {}) },
-      engineClientFolder.get(resolveHermesCwd),
+      engineClientFolder.get(appResourcesFolder),
       HERMES_HOME,
       profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: primaryProfile })
     ), undefined, restartStaleLocalGateway)
@@ -15410,7 +15416,7 @@ registerPreviewSignins({
     return { profile: route.profile, local: connection.mode !== 'remote' }
   },
   // JOYBOT: brief 223, the sign-in export reads nothing from its folder: it stands in the engine clients' folder.
-  exportSignins: async profile => runSigninExport(await ensureRuntime(await resolveHermesBackend(['--profile', profile, 'browser', 'export-signins', '--json']), () => undefined), engineClientFolder.get(resolveHermesCwd), HERMES_HOME, profileBackendParentEnv({ hermesHome: HERMES_HOME, profile }))
+  exportSignins: async profile => runSigninExport(await ensureRuntime(await resolveHermesBackend(['--profile', profile, 'browser', 'export-signins', '--json']), () => undefined), engineClientFolder.get(appResourcesFolder), HERMES_HOME, profileBackendParentEnv({ hermesHome: HERMES_HOME, profile }))
 })
 
 ipcMain.on('hermes:f12ShortcutActive', (event, active) => {
