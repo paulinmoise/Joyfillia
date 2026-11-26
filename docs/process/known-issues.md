@@ -608,6 +608,8 @@ Found by the reviewer of the join, in wave 19 as merged, tier 3. Until both are 
 
 - **A move that does not happen is believed.** `sh -c 'cd /tmp'; cat AppData/…/.env`, `env cd /tmp; …`, `cd /no/such/place; …` go at a home that holds the data folder, in a conversation, a Task and a Loop's run; six of seven spellings printed a scratch key file in a real shell.
 - **A path whose first part is only blanks, then `..`** (review 222 round 5): the guard trims a value before judging it and the engine does not, so `read_file` and `write_file` with `" /../<way to the data folder>/…"` go, in a Loop's run too; on Linux the engine's real tools then read another Agent's file and wrote `joybot-low-off`. Brief 228's last send-back closes it (a value is judged as given as well as trimmed); until 228 is merged it is open on `main`.
+- **`file:` then a climb** (review 222 round 6): `read_file`, `write_file` and `search_files` with `file:/../<way to the data folder>/…` go, in a Loop's run too; the guard reads it as an address, the file tools as a name. Brief 229.
+- **A list given as a JSON string is not read** (same round): `delegate_task` with `tasks` as a string naming another Agent's picture goes. Brief 229.
 - **Git settings handed by the environment.** `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!rm -rf <data folder>/plugins' git x` goes everywhere and removed the scratch folder.
 
 ## Where the engine's processes stand: what brief 223 does not cover (26 November, review 226)
@@ -630,3 +632,10 @@ Found by the reviewer of the join, in wave 19 as merged, tier 3. Until both are 
 ## A live link's tests fail now and then inside the whole run (26 November, wave 20)
 
 `test_live.py`: one test failed in the whole run (a stalled program answered 502 where 504 was expected) and another in a first run alone; the file then passed whole, 114 of 114. Brief 215 does not touch it. Timing on a busy computer; time a stalled live link on the real app in round 5. Owner: the orchestrator.
+
+## The Vault after briefs 224 and 227: what stays open (26 November, review 225)
+
+- **The first Agent's key held at the wrong moment** is missing until its next Loop runs, a Change or a restart (the engine fetches the process's own home once). Rare: another writer must hold the store 20 s at that moment.
+- **Move and saving a typed key count a comparison as a hand-over** (`vault_keys.py` near lines 477 and 563): with the store held, a key the Owner typed is kept, he reads "nothing was handed out", and the engine keeps the old key until he types it again. Smallest fix: both ask `is_same_key`.
+- **An entry saved before 224** is told key from password by the store's row; the lasting fix is the entry's name kept in its file. An Owner with older logins loses first-use yeses at the first Change and reads "A saved login for " with nothing after it (screen words: the Owner).
+- For Windows and the real app: the lists in review 225's four Reports; first, a link or junction with a valid name inside the Vault's folder made from below Medium, and the turn check under a held store.
