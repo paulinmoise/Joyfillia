@@ -563,6 +563,26 @@ def test_what_is_typed_into_a_running_command_is_read_as_the_engine_types_it(wor
 
 WINDOWS = os.name == "nt"
 
+HOME_RULES = ["POSIX's", "Windows's"]
+
+
+def _home_rule(monkeypatch, tmp_path, rule: str) -> None:
+    """Whose rule says where the home is. Windows's: Python's `expanduser` reads `USERPROFILE` and never `HOME`
+    (Python 3.8 on), as the app's `os.homedir()` does (`hardening.ts:429-430`); here the runner's own profile is
+    somewhere else, as on the orchestrator's Windows run (send-back 2). POSIX's: `HOME`."""
+    if rule == "Windows's":
+        import ntpath
+
+        monkeypatch.setattr(os.path, "expanduser", ntpath.expanduser)
+        monkeypatch.setenv("USERPROFILE", str(tmp_path / "the-runners-own-profile"))
+
+
+def _owners_home(monkeypatch, folder) -> None:
+    """The Owner's home, set the way each system reads it: `HOME` on POSIX, `USERPROFILE` on Windows (send-back 2: a
+    test that set `HOME` alone tested the runner's own profile on Windows)."""
+    monkeypatch.setenv("HOME", str(folder))
+    monkeypatch.setenv("USERPROFILE", str(folder))
+
 
 def test_a_part_that_may_be_a_short_name_and_cannot_be_resolved_is_held(world, monkeypatch):
     """Review 222, point 5: a part with `~` and a digit is resolved against the disk; one that cannot be is held."""
@@ -853,10 +873,19 @@ def test_an_ordinary_long_value_is_read_by_its_head_and_goes(world, monkeypatch,
     assert judged(world, tool, args, home=world["frank"]) is None
 
 
-@pytest.mark.parametrize("value", ["https://example.com/" + "/" * 33_000 + "../joybot-low-off",
-                                   "https://exa\\mple.com/" + "/" * 33_000, "data" + "/" * 33_000 + "joybot-low-off",
-                                   "x data:" + "/" * 33_000, "c://x/" + "/" * 33_000 + "joybot-low-off"])
-def test_a_long_value_that_is_no_whole_address_is_still_held(world, monkeypatch, value):
+LONG_VALUES = {"a web address then a climb": "https://example.com/" + "/" * 33_000 + "../joybot-low-off",
+               "a host with a backslash": "https://exa\\mple.com/" + "/" * 33_000,
+               "data then our file": "data" + "/" * 33_000 + "joybot-low-off",
+               "a word then data:": "x data:" + "/" * 33_000,
+               "a drive letter as a scheme": "c://x/" + "/" * 33_000 + "joybot-low-off"}
+"""Each past what is read, as the value itself. Named by a short id: pytest writes a test's id into an environment
+variable, which Windows holds to 32767 characters (send-back 2, item 6)."""
+
+
+@pytest.mark.parametrize("name", list(LONG_VALUES))
+def test_a_long_value_that_is_no_whole_address_is_still_held(world, monkeypatch, name):
+    value = LONG_VALUES[name]
+    assert len(value) > 33_000
     _stand(world, monkeypatch, "the data folder")
     assert judged(world, "vision_analyze", {"image_url": value}) == own.NOT_CHECKED, value[:30]
 
@@ -1130,12 +1159,14 @@ def test_ordinary_words_with_blanks_around_them_still_go(world, monkeypatch):
         assert _unknown(world, {"to": value}) is None, repr(value)
 
 
-def test_speech_to_a_home_the_engine_fills_goes_and_onto_ours_is_refused(world, monkeypatch):
+@pytest.mark.parametrize("rule", HOME_RULES)
+def test_speech_to_a_home_the_engine_fills_goes_and_onto_ours_is_refused(world, monkeypatch, tmp_path, rule):
     """Review 222, round 5, should-fix 2: the engine fills `~` there (`tools/tts_tool.py:383`), so its filling is the
     reading, not the value as written."""
+    _home_rule(monkeypatch, tmp_path, rule)
     _stand(world, monkeypatch, "the data folder")
     assert judged(world, "text_to_speech", {"text": "hi", "output_path": "~/Music/hello.mp3"}) is None
-    monkeypatch.setenv("HOME", str(world["root"]))
+    _owners_home(monkeypatch, world["root"])
     assert judged(world, "text_to_speech", {"text": "hi", "output_path": "~/joybot-low-off"}) is not None
 
 
@@ -1143,13 +1174,20 @@ MIDDLE_NAMES = ["x/.. /", ". ./", ".. /", "..../", "..././"]
 """A middle part of dots and blanks other than `.` and `..`: by Windows's rule as Python writes it, a name."""
 
 
-def test_the_windows_rule_as_code_for_blanks_dots_prefixes_and_drives(tmp_path):
+@pytest.mark.parametrize("windows", [False, True])
+def test_the_windows_rule_as_code_for_blanks_dots_prefixes_and_drives(tmp_path, monkeypatch, windows):
     import posixpath
 
+    monkeypatch.setattr(own.system, "is_windows", lambda: windows)
     folder = str(tmp_path)
-    assert own._as_written(" \\..\\x", folder) == str(tmp_path / "x")
+
+    def slashed(path: str) -> str:  # Windows writes `\\`, POSIX `/`; where it lands is the same (send-back 2, item 4)
+        return path.replace("\\", "/")
+
+    assert slashed(own._as_written(" \\..\\x", folder)) == slashed(str(tmp_path / "x"))
     for middle in MIDDLE_NAMES:
-        assert own._as_written(middle + "secret.txt", folder) == posixpath.normpath(f"{folder}/{middle}secret.txt")
+        assert slashed(own._as_written(middle + "secret.txt", folder)) == slashed(
+            posixpath.normpath(f"{folder}/{middle}secret.txt"))
     assert "..\\" in own._as_written("\\\\?\\C:\\Data\\x\\..\\y", None).replace("/", "\\")  # passed on as written
     assert own._as_written("C:profiles\\gina\\x", "C:\\Data").replace("\\", "/") == "C:/Data/profiles/gina/x"
     assert own._as_written("E:profiles\\x", "C:\\Data").replace("\\", "/") == "E:profiles/x"
@@ -1293,7 +1331,7 @@ def test_a_home_then_a_climb_is_read_as_written_by_every_picture_tool(world, mon
     picture = world["gina"] / "image_cache" / "pic.png"
     picture.parent.mkdir(parents=True)
     picture.write_bytes(A_PIXEL)
-    monkeypatch.setenv("HOME", str(tmp_path / "the-owners-home"))
+    _owners_home(monkeypatch, tmp_path / "the-owners-home")
     _stand(world, monkeypatch, "the data folder")
     assert judged(world, tool, args(f"~/../{target}")) is not None, (tool, target)
 
@@ -1305,7 +1343,7 @@ def test_the_tools_that_fill_a_home_are_the_four_the_engine_fills():
 def test_speech_to_the_owners_music_goes_and_a_home_then_a_climb_is_refused(world, monkeypatch, tmp_path):
     """Block 2: a write the as-written reading alone would refuse goes only when the value has no `..` part and starts
     with `~/` or `~\\`. Speech to `~/Music/hello.mp3` goes, where the engine stands in the data folder too."""
-    monkeypatch.setenv("HOME", str(tmp_path / "the-owners-home"))
+    _owners_home(monkeypatch, tmp_path / "the-owners-home")
     _stand(world, monkeypatch, "the data folder")
     for value in ("~/Music/hello.mp3", "~/hello.mp3", *(("~\\Music\\hello.mp3",) if WINDOWS else ())):
         assert judged(world, "text_to_speech", {"text": "hi", "output_path": value}) is None, value
@@ -1319,7 +1357,7 @@ def test_a_workdir_the_engine_fills_goes_from_the_agents_home_and_a_home_then_a_
                                                                                                   tmp_path):
     """The engine's `cd` fills `~` and `~/` (`tools/environments/base.py:457-466`), so as written they are no folder
     named `~`; a climb after it keeps the as-written reading (the brief's one exception, `_engine_fills_home`)."""
-    monkeypatch.setenv("HOME", str(tmp_path / "the-owners-home"))
+    _owners_home(monkeypatch, tmp_path / "the-owners-home")
     line = "curl -o page.html https://example.com/a"
     for workdir in ("~/work", "~"):
         assert judged(world, "terminal", {"command": line, "workdir": workdir}, base=world["frank"]) is None, workdir
@@ -1461,7 +1499,7 @@ def test_every_transformation_before_judging_keeps_the_value_as_given_as_a_readi
                            home=world["frank"])
 
     monkeypatch.setenv("X229", "/")
-    monkeypatch.setenv("HOME", str(tmp_path / "the-owners-home"))
+    _owners_home(monkeypatch, tmp_path / "the-owners-home")
     rows = {
         # strip: trimmed it starts at the root, given it climbs out of `beside`
         "strip": lambda: read(f" /{climb}"),
@@ -1565,12 +1603,14 @@ def test_a_plain_file_address_is_judged_as_on_the_base_and_read_as_a_name_only_w
     assert own._unfiled_forms("file:/../x.png")[0] == "file:/../x.png"
 
 
+@pytest.mark.parametrize("rule", HOME_RULES)
 @pytest.mark.parametrize("name", [".env", "config.yaml", "profiles/gina/SOUL.md", "joybot/brain.db"])
-def test_the_preview_pane_is_read_from_the_owners_home_too(world, monkeypatch, tmp_path, name):
+def test_the_preview_pane_is_read_from_the_owners_home_too(world, monkeypatch, tmp_path, name, rule):
     """Round 7, should-fix 4: where a relative name is not found, the app tries `<Owner's home>/<name>`
     (`apps/desktop/electron/main.ts:5678-5685`, `hardening.ts:474-484`). The Owner's home here holds the data folder."""
+    _home_rule(monkeypatch, tmp_path, rule)
     owners = world["owner"]
-    monkeypatch.setenv("HOME", str(owners))
+    _owners_home(monkeypatch, owners)
     outside = tmp_path / "engine-stands-here"
     outside.mkdir()
     monkeypatch.chdir(outside)
@@ -2296,7 +2336,7 @@ def test_the_attachments_reading_is_never_for_a_web_address_or_a_name_found_wher
     site = world["cakes"] / "site"
     site.mkdir(exist_ok=True)
     (site / "index.html").write_text("<p>cakes</p>")
-    monkeypatch.setenv("HOME", str(tmp_path / "the-owners-home"))
+    _owners_home(monkeypatch, tmp_path / "the-owners-home")
     monkeypatch.chdir(tmp_path)
     for url in ("https://example.com/index.html", "http://localhost:3000/index.html", "HTTPS://example.com/index.html",
                 "site/index.html"):
@@ -2415,3 +2455,10 @@ def test_a_field_whose_schema_names_no_type_keeps_json_text_as_text(monkeypatch)
     _register(monkeypatch, "mcp__notes__save", {"data": {"description": "anything"}})
     given = {"data": json.dumps(json.dumps(["Prices"]))}
     assert own.one_reading("mcp__notes__save", given) == given
+
+
+def test_every_test_id_here_fits_in_what_windows_holds_in_an_environment_variable(request):
+    """Send-back 2, item 6: pytest writes each test's id into `PYTEST_CURRENT_TEST`, and Windows refuses a variable
+    past 32767 characters, so a long value given as a test's parameter errors there before the test runs."""
+    mine = [item.nodeid for item in request.session.items if item.nodeid.startswith(request.node.nodeid.split("::")[0])]
+    assert mine and max(len(nodeid) for nodeid in mine) < 32_767 - 100
