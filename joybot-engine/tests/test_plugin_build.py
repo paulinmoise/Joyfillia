@@ -136,7 +136,7 @@ class FakeBox:
 # ── plugin_start ─────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("kind", ["simple", "service", "paid"])
+@pytest.mark.parametrize("kind", ["simple", "service", "account", "paid"])
 def test_each_starting_point_plugin_start_gives_passes_the_check_once_written(store, home, company, bakery_folder, kind):
     said = start(store, home, id="cake-orders", kind=kind, name="Cake orders")
 
@@ -164,10 +164,28 @@ def test_every_starting_point_as_shipped_passes_the_shelf_s_check():
         assert shelf_part.check_folder(STARTS / kind).manifest.kind == kind
 
 
-def test_own_account_is_refused_until_the_vault_exists(store, home, bakery_folder):
-    said = start(store, home, id="cake-orders", kind="account")
+def test_own_account_is_given_now_and_an_agent_building_from_it_has_no_road_to_the_key(store, home, company,
+                                                                                       bakery_folder, monkeypatch):
+    """Brief 215 reverses "refused until the Vault exists": the starting point is written, and neither it, the check of
+    its draft (which uses no account) nor the contract hands an Agent the key the Vault keeps for its host."""
+    vault_part = part("vault")
+    monkeypatch.setattr(vault_part, "_crypt", lambda data, *, protect: bytes(byte ^ 0x5A for byte in data))
+    monkeypatch.setattr(vault_part, "_shut", lambda folder: True)
+    monkeypatch.setattr(vault_part.Vault, "_ready", lambda self: self.folder.mkdir(parents=True, exist_ok=True))
+    value = "made-up-" + os.urandom(18).hex()
+    vault = vault_part.Vault(store)
+    vault.add("example-service", "key", value, host="api.example.com")
+    vault.choose(company["bakery"], ["example-service"])
 
-    assert said["ok"] is False and "Vault" in said["error"] and "files" not in said
+    said = start(store, home, id="cake-orders", kind="account")
+    report = check(store, home, path="plugins/cake-orders", examples={"look_up": {"query": "jam"}})
+
+    assert said["ok"] is True
+    written = json.loads(next(f["content"] for f in said["files"] if f["path"] == "plugin.json"))
+    assert written["reach"]["account"] == {"host": "api.example.com", "key": "example-service"}
+    assert value not in json.dumps(said) and value not in report
+    assert all(value not in path.read_text(encoding="utf-8") for path in (bakery_folder / "plugins").rglob("*.*"))
+    assert "never sees" in said["contract"] and "never asks" in said["contract"]
 
 
 @pytest.mark.parametrize("given", ["../escape", "Cake", "con", "kit/../x", "a"], ids=["dots", "caps", "device", "kit", "short"])

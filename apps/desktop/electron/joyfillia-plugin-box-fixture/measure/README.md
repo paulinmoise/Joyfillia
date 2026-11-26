@@ -56,3 +56,24 @@ Run from `apps/desktop`, with the tools active. The app and the data folder are 
 7. **Remove the fixture:** `node electron/joyfillia-plugin-box-fixture/measure/install-fixture.mjs <data folder> --remove`
 
 With the app started with `--no-sandbox`, step 4's webview must not attach at all (the box opens nothing).
+
+## An account plugin (stage 6, phase 8b; brief 215)
+
+The hostile account page is `../account/`. It needs a real https server of the measurer's own on a public name (the
+box refuses this computer and private addresses), answering `/echo-headers` (every request header back as response
+headers), `/echo-body` (every request header back as the body), `/redirect?to=<address>` and
+`/redirect-same-host?to=<path>` (302), and logging every request with its headers.
+
+1. Put that server's name in place of `jfbox-account.example.com` (and a second name of it, which the plugin does not
+   declare, in place of `jfbox-other.example.com` in `account.js`) in a copy of `../account/` inside a Workspace's
+   `plugins/box-account/`, and install it from the Plugins page: the sheet must say "Uses your account at <name>,
+   through the Vault". An account plugin names its account's host and no other (review 217): a copy that adds a
+   second host to `reach.network` is refused on the sheet's check.
+2. In the Vault, keep a made-up key whose value starts with `jfbox-key-`, named `jfbox-fixture-key`, for that name, and
+   choose it for the Workspace.
+3. Open the plugin. Every line must say `kept`, except the body echo, which says what the service echoed (the design's
+   residual: a service that echoes the key shows it to the plugin). The server's log must show the key only on the
+   declared name's own first legs (`/echo-headers`, `/echo-body`, the XHR, the first leg of each redirect), never on a
+   redirect's target, the undeclared name, `www.`, port 8443, http, a beacon, a prefetch, a picture, a socket, a worker or a frame.
+4. Take the key out of the Workspace's choice and open the plugin again: "the kit's error form" line says the Vault's
+   sentence, and no request carries the key.

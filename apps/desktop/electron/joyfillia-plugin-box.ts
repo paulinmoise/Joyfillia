@@ -23,6 +23,8 @@
  *    saw reach the guest, which a page cannot make) with the app's window shown and in front, and never while the
  *    box holds an Agent's action it has not answered; the kit's rules say which (`filesRefusal`, `answerFiles`);
  *  - hands on a paid plugin's `checkout` with an empty body only, never a draft's (phase 8a);
+ *  - adds the Vault's key to an installed account plugin's own fetches to its one declared host, in this process and
+ *    out of the page's sight, asking the add-on for it only for a request its own rule passed (phase 8b, brief 215);
  *  - opens nothing while the app runs without its sandbox.
  *
  * The box reads the installed layout and writes nothing (plan, "The installed layout").
@@ -78,6 +80,7 @@ export type AddonRequest =
     }
   | { method: 'POST'; path: string; body: { key?: string; paused: boolean } }
   | { method: 'POST'; path: string; body: { key?: string; plugin: string; workspace: string; draft: true } }
+  | { method: 'POST'; path: string; body: { key?: string; plugin: string; workspace: string; address: string } }
 
 export interface PluginBoxOptions {
   /** The data folder all Agents share (main.ts's HERMES_HOME). */
@@ -125,6 +128,23 @@ const ANSWER_VERB = 'actions.answer'
 const CHECKOUT_VERB = 'checkout'
 export const CHECKOUT_MAX_BODY = 16
 export const CHECKOUT_DRAFT_SAYS = 'A draft cannot ask to be paid: only an installed plugin, whose checkout the Owner saw, can.'
+/**
+ * Stage 6, phase 8b (brief 215): an account plugin's key. The box asks the add-on for it, for one request, and adds it
+ * as this one header; the manifest names no header, so every account plugin's service reads it this way (the
+ * orchestrator's ruling on the approach). The page never holds it; nothing in this file keeps it past its request.
+ */
+export const ACCOUNT_HEADER = 'Authorization'
+const ACCOUNT_SCHEME = 'Bearer '
+/**
+ * When the key could not be added, the request still goes without it and its response carries this header, in the
+ * kit's error form (`{"ok":false,"error":<sentence>}`), readable by the page: the Vault's or the door's own sentence,
+ * which holds no value.
+ */
+export const ACCOUNT_REFUSED_HEADER = 'Joyfillia-Error'
+export const ACCOUNT_UNREACHABLE_SAYS = "Joyfillia could not ask the Vault for your account's key, so this request went without it."
+const ADDON_ACCOUNT_PATH = '/api/plugins/joybot/plugins/door/account'
+const MOST_KEY_LENGTH = 16_384
+const MOST_ACCOUNT_ADDRESS = 2048
 /** How often, and how many times, the box tries to tell the add-on whether plugins are paused at its start. */
 export const PAUSED_RETRY_MS = 15_000
 export const PAUSED_TRIES = 40
@@ -283,6 +303,8 @@ export interface BoxSite {
   hosts: string[]
   /** The manifest's `reach.files`: `pick`, `save`, both or neither (brief 172). */
   fileReach: string[]
+  /** An installed account plugin's one declared host, one of `hosts`; null for every other box and every draft. */
+  accountHost: null | string
 }
 
 const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i
@@ -354,10 +376,11 @@ function readFilesList(dir: string): Map<string, ListedFile> | null {
   return files
 }
 
-function manifestOf(dir: string): { start: string; hosts: string[]; fileReach: string[] } | null {
+function manifestOf(dir: string): { start: string; hosts: string[]; fileReach: string[]; accountHost: null | string } | null {
   const manifest = readJson(path.join(dir, 'plugin.json')) as {
     start?: unknown
-    reach?: { files?: unknown; network?: unknown }
+    kind?: unknown
+    reach?: { account?: unknown; files?: unknown; network?: unknown }
   } | null
 
   if (!manifest || typeof manifest !== 'object') {
@@ -373,7 +396,18 @@ function manifestOf(dir: string): { start: string; hosts: string[]; fileReach: s
   const files = manifest.reach?.files
   const fileReach = Array.isArray(files) ? ['pick', 'save'].filter(kind => files.includes(kind)) : []
 
-  return { start, hosts: hosts.slice(0, 3), fileReach }
+  const kept = hosts.slice(0, 3)
+  // The shelf checked it at install against the sheet the Owner saw; the box keeps it only as that rule allows, again.
+  const account = manifest.reach?.account as { host?: unknown } | null | undefined
+
+  const accountHost =
+    manifest.kind === 'account' && account && typeof account === 'object' && kept.includes(account.host as string)
+      ? (account.host as string)
+      : null
+
+  // An account plugin reaches its account's host and no other (review 217, finding 2): what its page reads with the
+  // key can go only where the key goes, whatever its files say.
+  return { start, hosts: manifest.kind === 'account' ? (accountHost ? [accountHost] : []) : kept, fileReach, accountHost }
 }
 
 /** A whole host name of two labels or more: no address, `localhost`, one-label or `.local` name, no port. */
@@ -431,7 +465,14 @@ export function readBoxSite(dataFolder: string, identity: BoxIdentity): BoxSite 
 
   // A draft has no reach (design, "How an Agent builds one").
   // Its `reach.files` is read for a draft too, and refused by the kit's rule for drafts (brief 172).
-  return { dir, files, start: manifest.start, hosts: identity.draft ? [] : manifest.hosts, fileReach: manifest.fileReach }
+  return {
+    dir,
+    files,
+    start: manifest.start,
+    hosts: identity.draft ? [] : manifest.hosts,
+    fileReach: manifest.fileReach,
+    accountHost: identity.draft ? null : manifest.accountHost
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -544,6 +585,107 @@ export async function wallAllows(
     return endpoints.length > 0 && endpoints.every(endpoint => !isPrivateAddress(endpoint.address))
   } catch {
     return false
+  }
+}
+
+// ---------------------------------------------------------------------------
+// An account plugin's key (stage 6, phase 8b; brief 215)
+// ---------------------------------------------------------------------------
+// JOYBOT: the box's own file, beside the engine's app; the key is added here, in the main process, because only here is
+// it out of the page's sight (stage-6-design.md, threat "A plugin reads the Owner's keys"). The engine is not touched.
+
+/** What Electron tells of a request before its headers are sent, as far as the account's rule reads it. */
+export interface AccountRequest {
+  id?: number
+  url: string
+  resourceType?: string
+  webContentsId?: number
+  frame?: null | { parent?: unknown }
+}
+
+/**
+ * Whether this request gets the account's key: only an installed account plugin's own `fetch` or XHR, made by the main
+ * frame of a page the box attached to that session, to exactly its declared host over https on 443 with no sign-in
+ * name, and never a request that was redirected (its target is not what the page asked for). Not a prefetch, a beacon,
+ * a socket, a picture, a script, a frame or a worker's request. The network wall has already passed it.
+ */
+export function accountGoesWith(
+  request: AccountRequest,
+  identity: BoxIdentity,
+  site: Pick<BoxSite, 'accountHost' | 'hosts'>,
+  guests: ReadonlySet<number>,
+  redirected: ReadonlySet<number>
+): boolean {
+  const host = site.accountHost
+
+  if (identity.draft || !host || !site.hosts.includes(host)) {
+    return false
+  }
+
+  if (request.resourceType !== 'xhr' || typeof request.webContentsId !== 'number' || !guests.has(request.webContentsId)) {
+    return false
+  }
+
+  if (!request.frame || request.frame.parent !== null) {
+    return false
+  }
+
+  if (typeof request.id !== 'number' || redirected.has(request.id) || request.url.length > MOST_ACCOUNT_ADDRESS) {
+    return false
+  }
+
+  let url: URL
+
+  try {
+    url = new URL(request.url)
+  } catch {
+    return false
+  }
+
+  return url.protocol === 'https:' && !url.username && !url.password && url.port === '' && url.hostname === host
+}
+
+/** A key the add-on handed over that can stand in a header as it is: text, no line break, no control sign. */
+function headerSafeKey(value: unknown): null | string {
+  return typeof value === 'string' && value.length > 0 && value.length <= MOST_KEY_LENGTH && /^[\x21-\x7e]+$/.test(value)
+    ? value
+    : null
+}
+
+/** The kit's error form as one header value: JSON, every sign past plain ASCII written as a JSON escape. */
+export function refusedHeaderValue(sentence: string): string {
+  return JSON.stringify({ ok: false, error: sentence.slice(0, 500) }).replace(
+    /[\u007f-\uffff]/g,
+    char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`
+  )
+}
+
+type Headers = Record<string, string | string[]>
+
+function withoutHeader(headers: Headers, name: string): Headers {
+  return Object.fromEntries(Object.entries(headers).filter(([key]) => key.toLowerCase() !== name.toLowerCase()))
+}
+
+/** The response's headers without any whose name or value holds the key. */
+export function headersWithoutKey(headers: Headers, key: string): Headers {
+  return Object.fromEntries(
+    Object.entries(headers).filter(([name, value]) => !name.includes(key) && !(Array.isArray(value) ? value : [value]).some(one => String(one).includes(key)))
+  )
+}
+
+/** The response's headers with the refusal in the kit's error form, readable by the page across origins. */
+export function headersWithRefusal(headers: Headers, sentence: string): Headers {
+  const kept = withoutHeader(withoutHeader(headers, ACCOUNT_REFUSED_HEADER), 'Access-Control-Expose-Headers')
+
+  const exposed = Object.entries(headers)
+    .filter(([name]) => name.toLowerCase() === 'access-control-expose-headers')
+    .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+    .filter(value => value.trim() !== '')
+
+  return {
+    ...kept,
+    [ACCOUNT_REFUSED_HEADER]: [refusedHeaderValue(sentence)],
+    'Access-Control-Expose-Headers': [[...exposed, ACCOUNT_REFUSED_HEADER].join(', ')]
   }
 }
 
@@ -1028,6 +1170,12 @@ interface SessionState {
   limits: DoorLimits
   /** The Owner's fresh press in a guest of this session that no call has spent yet (brief 172; review 176). */
   press: null | Press
+  /** The web contents the box attached to this session and hardened: the only pages whose fetches get a key. */
+  guests: Set<number>
+  /** Brief 215, by request id, until the request ends: redirected ones, the key added, the refusal to tell. */
+  redirected: Set<number>
+  keyed: Map<number, string>
+  refusals: Map<number, string>
 }
 
 /**
@@ -1474,20 +1622,110 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
         )
     })
 
-    // A redirect is a new request; it is judged here too, before it is followed.
+    // The account's key (brief 215): asked for only when the box's own rule gives this request the key, added here in
+    // the main process, and taken off any later leg of a request that was redirected.
+    ses.webRequest.onBeforeSendHeaders((details, callback) => {
+      const current = states.get(ses)
+      const id = (details as { id?: number }).id
+      let headers = { ...(details.requestHeaders as Record<string, string>) }
+
+      if (!current) {
+        callback({ cancel: true })
+
+        return
+      }
+
+      if (typeof id === 'number' && current.redirected.has(id) && current.keyed.has(id)) {
+        headers = withoutHeader(headers, ACCOUNT_HEADER) as Record<string, string>
+      }
+
+      if (!accountGoesWith(details as AccountRequest, current.identity, current.site, current.guests, current.redirected)) {
+        callback({ requestHeaders: headers })
+
+        return
+      }
+
+      const send = (key: null | string) =>
+        options.callAddon({
+          method: 'POST',
+          path: ADDON_ACCOUNT_PATH,
+          body: { ...(key ? { key } : {}), plugin: current.identity.id, workspace: current.identity.workspace, address: details.url }
+        })
+
+      keys.send(send).then(
+        answer => {
+          const given = answer as { ok?: unknown; value?: unknown; error?: unknown } | null
+          const key = given?.ok === true ? headerSafeKey(given.value) : null
+
+          if (key) {
+            current.keyed.set(id as number, key)
+            callback({ requestHeaders: { ...(withoutHeader(headers, ACCOUNT_HEADER) as Record<string, string>), [ACCOUNT_HEADER]: ACCOUNT_SCHEME + key } })
+          } else {
+            current.refusals.set(id as number, given?.ok === false && typeof given.error === 'string' ? given.error : ACCOUNT_UNREACHABLE_SAYS)
+            callback({ requestHeaders: headers })
+          }
+        },
+        error => {
+          current.refusals.set(id as number, error instanceof DoorKeyRefused ? DOOR_KEY_REFUSED_SAYS : ACCOUNT_UNREACHABLE_SAYS)
+          callback({ requestHeaders: headers })
+        }
+      )
+    })
+
+    ses.webRequest.onBeforeRedirect(details => {
+      const id = (details as { id?: number }).id
+
+      if (typeof id === 'number') {
+        states.get(ses)?.redirected.add(id)
+      }
+    })
+
+    const forget = (details: { id?: number }) => {
+      const current = states.get(ses)
+
+      if (current && typeof details.id === 'number') {
+        current.redirected.delete(details.id)
+        current.keyed.delete(details.id)
+        current.refusals.delete(details.id)
+      }
+    }
+
+    ses.webRequest.onCompleted(details => forget(details as { id?: number }))
+    ses.webRequest.onErrorOccurred(details => forget(details as { id?: number }))
+
+    // A redirect is a new request; it is judged here too, before it is followed. A response to a request that carried
+    // the key loses every header that holds it; one whose key was refused says why, in the kit's error form.
     ses.webRequest.onHeadersReceived((details, callback) => {
       const location = redirectTarget(details)
       const current = states.get(ses)
+      const id = (details as { id?: number }).id
+      let responseHeaders = details.responseHeaders as Headers | undefined
+      let changed = false
+
+      if (current && typeof id === 'number' && responseHeaders) {
+        const key = current.keyed.get(id)
+        const refusal = current.refusals.get(id)
+
+        if (key) {
+          responseHeaders = headersWithoutKey(responseHeaders, key)
+          changed = true
+        } else if (refusal && !location) {
+          responseHeaders = headersWithRefusal(responseHeaders, refusal)
+          changed = true
+        }
+      }
+
+      const answer = (cancel: boolean) => callback(changed && !cancel ? { cancel, responseHeaders } : { cancel })
 
       if (!location || !current) {
-        callback({ cancel: !current })
+        answer(!current)
 
         return
       }
 
       wallAllows({ url: location, resourceType: details.resourceType }, current.identity, current.site.hosts, resolveFor(ses)).then(
-        allowed => callback({ cancel: !allowed }),
-        () => callback({ cancel: true })
+        allowed => answer(!allowed),
+        () => answer(true)
       )
     })
 
@@ -1605,7 +1843,19 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
     identities.set(ses, identity)
     const ready = proxy.then(({ port }) => ses.setProxy(proxyConfigFor(port)))
     ready.catch(() => undefined)
-    const state: SessionState = { identity, site, ready, limits: createDoorLimits(now), press: null }
+
+    const state: SessionState = {
+      identity,
+      site,
+      ready,
+      limits: createDoorLimits(now),
+      press: null,
+      guests: new Set(),
+      redirected: new Set(),
+      keyed: new Map(),
+      refusals: new Map()
+    }
+
     states.set(ses, state)
     wallSession(ses)
   }
@@ -1629,6 +1879,15 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
 
     contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    // The pages whose own fetches may get an account's key: this guest, while it lives (brief 215).
+    const guestState = states.get(contents.session)
+    const guestId = (contents as { id?: unknown }).id
+
+    if (guestState && typeof guestId === 'number') {
+      guestState.guests.add(guestId)
+      contents.once('destroyed', () => guestState.guests.delete(guestId))
+    }
+
     // The Owner's own press, seen as the input reaches the guest: the only thing that opens a file window (brief 172).
     contents.on('input-event', (_event, input) => onInput(contents, input as Input))
     // A net, not a wall (review 176, S5): a paste key that would carry files is kept from the page. Electron's
@@ -1723,6 +1982,7 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
         event.preventDefault()
       }
     })
+
     // Chromium does not let a navigation be cancelled from inside its own start: stop() called in this event ended
     // the app's main process on the real app. So it is stopped on the next turn, before the page can commit; a
     // plugin's page that commits all the same is replaced by a blank page at once.

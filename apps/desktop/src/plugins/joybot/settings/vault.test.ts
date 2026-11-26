@@ -119,6 +119,16 @@ describe('vaultApi', () => {
     })
   })
 
+  it("sends a key's emptied site as empty, and no site when none is given (review 217)", async () => {
+    call.mockResolvedValue({ entry: WIRE })
+
+    await vaultApi.change('Delivery service key', 'key', { value: PLANTED, host: '  ' })
+    await vaultApi.change('Delivery service key', 'key', { value: PLANTED })
+
+    expect(call.mock.calls[0][1].body).toStrictEqual({ name: 'Delivery service key', value: PLANTED, host: '' })
+    expect(call.mock.calls[1][1].body).toStrictEqual({ name: 'Delivery service key', value: PLANTED })
+  })
+
   it("gives the door's own refusal and never the bridge's message", async () => {
     call.mockRejectedValue(refused(422, 'That name is already in the Vault.'))
 
