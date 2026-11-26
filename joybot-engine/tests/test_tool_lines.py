@@ -1051,3 +1051,155 @@ def test_a_home_the_engines_own_code_fills_is_a_third_reading(world, monkeypatch
     monkeypatch.chdir(empty)
     assert _unknown(world, {"file": "~ox/gina/SOUL.md"}) is not None
     assert _unknown(world, {"file": "~oy/gina/SOUL.md"}) is None  # filled outside the data folder: it goes
+
+
+# ── brief 228, send-back 2 (review 222, round 5) ──────────────────────────────────────────────────────────────────
+
+BLANK_SIGNS = [" ", "\t", "\u00a0", "\u3000"]
+"""A blank, a tab, a no-break space, a wide space: the guard trimmed each, the engine's path function does not."""
+
+
+def _engines_path(base: Path):
+    """The engine's real path function for `read_file` and `write_file` (`tools/file_tools_paths.py:157-173`), from
+    `base`, on the host."""
+    from tools.file_tools_paths import _anchor, _host_text
+
+    return lambda value: str(_anchor(_host_text(value, False), lambda: str(base), False))
+
+
+def _beside(world) -> Path:
+    beside = world["root"].parent / "beside"
+    beside.mkdir(exist_ok=True)
+    return beside
+
+
+@pytest.mark.parametrize("blank", BLANK_SIGNS)
+@pytest.mark.parametrize(("tool", "target"), [("read_file", "profiles/gina/SOUL.md"),
+                                              ("write_file", "plugins/joybot/x.py"), ("write_file", "joybot-low-off")])
+def test_a_first_part_of_blanks_then_a_climb_is_read_as_given_by_the_file_tools(world, blank, tool, target):
+    """Review 222, round 5, the block: the engine read another Agent's `SOUL.md` and wrote into `plugins/joybot/`."""
+    beside = _beside(world)
+    engine = _engines_path(beside)
+    value = f"{blank}/../../{world['root'].name}/{target}"
+    assert os.path.realpath(engine(value)) == os.path.realpath(world["root"] / target)  # where the engine lands it
+    args = {"path": value, "content": "x"} if tool == "write_file" else {"path": value}
+    said = own.refusal(tool, args, data_folder=world["root"], base=str(beside), resolve=engine, home=world["frank"])
+    assert said is not None, (tool, repr(blank))
+
+
+@pytest.mark.parametrize("blank", BLANK_SIGNS)
+def test_a_first_part_of_blanks_then_a_climb_is_read_as_given_by_the_picture_readers_and_search(world, monkeypatch,
+                                                                                               blank):
+    picture = world["gina"] / "image_cache" / "pic.png"
+    picture.parent.mkdir(parents=True)
+    picture.write_bytes(A_PIXEL)
+    beside = _beside(world)
+    _stand(world, monkeypatch, "the data folder")
+    for tool, args in PATH_TOOLS:
+        assert judged(world, tool, args(f"{blank}/../profiles/gina/image_cache/pic.png")) is not None, tool
+    way = f"{blank}/../../{world['root'].name}/profiles/gina"
+    assert judged(world, "search_files", {"pattern": "x", "path": way}, base=beside) is not None
+
+
+@pytest.mark.parametrize("blank", BLANK_SIGNS)
+@pytest.mark.parametrize("value", ["{b}/../colorsys.py", "{b}/../../.container-mode", "{b}/../../profiles/gina/SOUL.md"])
+def test_a_first_part_of_blanks_then_a_climb_is_held_for_a_tool_with_no_line_under_clause_1(world, monkeypatch, blank,
+                                                                                           value):
+    _stand_inside(world, monkeypatch)
+    assert _unknown(world, {"to": value.format(b=blank)}) is not None, repr(value.format(b=blank))
+
+
+@pytest.mark.parametrize("blank", BLANK_SIGNS)
+def test_a_first_part_of_blanks_then_a_climb_is_read_as_given_in_a_command_and_its_workdir(world, blank):
+    beside = _beside(world)
+    word = f'"{blank}/../../{world["root"].name}/joybot-low-off"'
+    assert judged(world, "terminal", {"command": f"cat {word}"}, base=beside) is not None
+    workdir = f"{blank}/../../{world['root'].name}"
+    assert judged(world, "terminal", {"command": "cat config.yaml", "workdir": workdir}, base=beside) is not None
+
+
+def test_folders_reading_of_a_writes_path_keeps_the_value_as_given():
+    folder = part("folder")
+    assert folder.named_paths("write_file", {"path": " /../x"}) == [" /../x", "/../x"]
+    assert folder.named_paths("write_file", {"path": "notes.txt"}) == ["notes.txt"]
+
+
+def test_ordinary_words_with_blanks_around_them_still_go(world, monkeypatch):
+    _stand_inside(world, monkeypatch)
+    for value in (" notes.txt ", "\tKigali Cakes", " Invoices/2026 "):
+        assert _unknown(world, {"to": value}) is None, repr(value)
+
+
+def test_speech_to_a_home_the_engine_fills_goes_and_onto_ours_is_refused(world, monkeypatch):
+    """Review 222, round 5, should-fix 2: the engine fills `~` there (`tools/tts_tool.py:383`), so its filling is the
+    reading, not the value as written."""
+    _stand(world, monkeypatch, "the data folder")
+    assert judged(world, "text_to_speech", {"text": "hi", "output_path": "~/Music/hello.mp3"}) is None
+    monkeypatch.setenv("HOME", str(world["root"]))
+    assert judged(world, "text_to_speech", {"text": "hi", "output_path": "~/joybot-low-off"}) is not None
+
+
+MIDDLE_NAMES = ["x/.. /", ". ./", ".. /", "..../", "..././"]
+"""A middle part of dots and blanks other than `.` and `..`: by Windows's rule as Python writes it, a name."""
+
+
+def test_the_windows_rule_as_code_for_blanks_dots_prefixes_and_drives(tmp_path):
+    import posixpath
+
+    folder = str(tmp_path)
+    assert own._as_written(" \\..\\x", folder) == str(tmp_path / "x")
+    for middle in MIDDLE_NAMES:
+        assert own._as_written(middle + "secret.txt", folder) == posixpath.normpath(f"{folder}/{middle}secret.txt")
+    assert "..\\" in own._as_written("\\\\?\\C:\\Data\\x\\..\\y", None).replace("/", "\\")  # passed on as written
+    assert own._as_written("C:profiles\\gina\\x", "C:\\Data").replace("\\", "/") == "C:/Data/profiles/gina/x"
+    assert own._as_written("E:profiles\\x", "C:\\Data").replace("\\", "/") == "E:profiles/x"
+    spelled = part("folder")._spelled
+    assert spelled("\\??\\C:\\Data\\x") == spelled("C:\\Data\\x") == spelled("\\\\?\\C:\\Data\\x")
+
+
+@pytest.mark.skipif(not WINDOWS, reason="the twins that open a scratch file for real are Windows's")
+def test_on_windows_the_rule_as_code_lands_where_windows_opens_the_file(tmp_path, monkeypatch):
+    scratch = tmp_path / "scratch"
+    (scratch / "x").mkdir(parents=True)
+    (scratch / "secret.txt").write_text("s")
+    monkeypatch.chdir(scratch)
+    monkeypatch.delenv("NOPE228", raising=False)
+    spelled = part("folder")._spelled
+    secret = spelled(str(scratch / "secret.txt"))
+    givens = [" \\..\\", " /../", "x\\..\\", "%NOPE228%\\..\\", *MIDDLE_NAMES, f"\\\\?\\{scratch}\\",
+              f"\\??\\{scratch}\\", scratch.drive]
+    for given in givens:
+        value = given + "secret.txt"
+        try:
+            with open(value):
+                opened = True
+        except OSError:
+            opened = False
+        assert opened == (spelled(own._as_written(value, str(scratch))) == secret), repr(value)
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Windows's own path rule")
+def test_on_windows_a_quoted_word_of_blanks_then_a_climb_in_a_command_is_refused(world, monkeypatch):
+    _stand(world, monkeypatch, "the data folder")
+    assert judged(world, "terminal", {"command": 'type " \\..\\joybot-low-off"'}, base=world["root"] / "x") is not None
+
+
+def test_a_value_as_given_is_also_read_as_the_guard_fills_it(world, monkeypatch):
+    """The first reading, as given (`_given`): trimmed, `" /../$NAME/…"` starts at the root."""
+    monkeypatch.setenv("NAME228", world["root"].name)
+    value = " /../$NAME228/profiles/gina/SOUL.md"
+    assert judged(world, "read_file", {"path": value}, base=world["root"].parent) is not None
+
+
+def test_a_skills_file_is_judged_as_given_too(world):
+    skill = world["frank"] / "skills" / "baking"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("bake\n")
+    assert judged(world, "skill_view", {"name": "baking", "file_path": " /../../../../gina/SOUL.md"}) is not None
+
+
+def test_with_low_off_a_workdir_of_blanks_then_a_climb_reaches_the_data_folder(world):
+    beside = _beside(world)
+    workdir = f" /../../{world['root'].name}"
+    assert own._reaches("dir", {"command": "dir", "workdir": workdir}, str(beside), own.Places(world["root"]))
+    assert not own._reaches("dir", {"command": "dir", "workdir": " notes "}, str(beside), own.Places(world["root"]))

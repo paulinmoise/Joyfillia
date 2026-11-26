@@ -34,7 +34,9 @@ def check(tool_name, args, base, workspaces):
 
 
 def test_writing_a_file_names_that_file():
-    assert folder.named_paths("write_file", {"path": " site/index.html ", "content": "x"}) == ["site/index.html"]
+    # Brief 228, send-back 2 (review 222, round 5): as given too, for the engine trims nothing; then trimmed.
+    assert folder.named_paths("write_file", {"path": " site/index.html ", "content": "x"}) == [" site/index.html ",
+                                                                                            "site/index.html"]
 
 
 def test_a_patch_names_its_one_file_or_every_file_in_its_headers():

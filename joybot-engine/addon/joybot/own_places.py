@@ -831,21 +831,36 @@ def _rooted(value: str) -> bool:
 
 
 def _as_written(value: str, folder: str | None) -> str | None:
-    """The path Windows opens for a value as it is written (brief 228, send-back 1; review 222, round 4): no variable
-    filled (`$HOME`, `%USERPROFILE%`, `~x` and `-x` are names like any other), `/` and `\\` alike, and each `..`
-    takes the part before it whatever that part is, without the disk being asked: Python's own Windows rule
-    (`ntpath.normpath`), written as code so it holds on every system. None for a relative value with no folder, or
-    one with a zero byte."""
+    """The path Windows opens for a value as it is given (brief 228, send-backs 1 and 2; review 222, rounds 4 and 5):
+    nothing trimmed and no variable filled (`$HOME`, `%USERPROFILE%`, `~x`, `-x` and a part of blanks are names like
+    any other), `/` and `\\` alike, joined to `folder` as Python's own Windows rule joins it (`ntpath.join`: a
+    drive-relative `C:x` from a folder on drive C is read from that folder, from another drive's it stays `C:x`), and
+    each `..` takes the part before it, whatever that part is, without the disk being asked (`ntpath.normpath`). A
+    part of dots and blanks other than `.` and `..` (`.. `, `...`) stays a name. `\\\\?\\` and `\\??\\` are passed on as
+    written, nothing collapsed. Written as code, so it holds on every system. None for a relative value with no
+    folder, or one with a zero byte."""
     if not value or "\x00" in value:
         return None
-    lexical = ntpath.normpath(value)
-    if not system.is_windows():
-        lexical = lexical.replace("\\", "/")
-    if _rooted(value):
-        return os.path.normpath(lexical)
-    if not folder:
+    windows = system.is_windows()
+    if folder_rules._LONG_PATH.match(value):
+        return value if windows else value.replace("\\", "/")
+    if not folder and not _rooted(value):
         return None
-    return os.path.normpath(os.path.join(folder, lexical))
+    lexical = ntpath.normpath(ntpath.join(folder, value) if folder else value)
+    return lexical if windows else os.path.normpath(lexical.replace("\\", "/"))
+
+
+def _given(value: str, where: str | None) -> str | None:
+    """A value as the guard fills it (home, variables) but as it is given: nothing trimmed (review 222, round 5:
+    `" /../x"` trimmed starts at the root, given it climbs out of `where`)."""
+    filled = _filled(value)
+    if isinstance(filled, _Unknown) or "\x00" in filled:
+        return None
+    if not os.path.isabs(filled):
+        if not where:
+            return None
+        filled = os.path.join(where, filled)
+    return os.path.normpath(filled)
 
 
 class _TooLate(Exception):
@@ -1055,11 +1070,12 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
         return refusal_text(OTHER)  # another Agent's home, opened by the tool for it (send back 1 of brief 211)
     if _has(line, lines.FILE_WRITE):
         paths = folder_rules.named_paths(tool_name, args)  # the path, and the files a patch's text names
-        return _file_refusal(paths, base, resolve, places, allowed=()) or _unfilled_card(paths, tool_name, places)
+        return (_file_refusal(paths, base, resolve, places, allowed=(), fills_home=True)
+                or _unfilled_card(paths, tool_name, places))
     if _has(line, lines.FILE_READ, lines.LIST):
         paths = [value for field in _fields(line, lines.FILE_READ, lines.LIST) for value in lines.values(args, field)]
         found = _file_refusal(paths, base, resolve, places, allowed=(*READ_ONLY, RUN, ABOVE, OVER, OVER_THEIRS),
-                              writes=False)
+                              writes=False, fills_home=True)
         if found:
             return found
         card = _unfilled_card(paths, tool_name, places)
@@ -1067,7 +1083,7 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
             return card
         if _has(line, lines.LIST):
             for path in paths or ["."]:
-                for whole in _turned(path, base, resolve):
+                for whole in _turned(path, base, resolve, fills_home=True):
                     if places.kind(whole) == ABOVE:
                         return WALK_REFUSED  # its own home too: a search reads its keys' text (send back 2)
                     try:
@@ -1082,12 +1098,13 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
             if not named.strip():
                 continue
             for here in _froms(opens.froms, places):
+                fills = tool_name in _FILLS_HOME
                 if opens.how == lines.READ:
                     found = _file_refusal([named], base, resolve, places, allowed=(OWN, RUN, ABOVE, OVER, OVER_THEIRS),
-                                          here=here, there_only=True)
+                                          here=here, there_only=True, fills_home=fills)
                 else:  # written, as a whole argument that is a path (below), with a home that cannot be told held
-                    found = _file_refusal([named.strip()], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS),
-                                          here=here)
+                    found = _file_refusal([named], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS),
+                                          here=here, fills_home=fills)
                 if found:
                     return found
     if _has(line, lines.SKILL_FILE) and isinstance(args, dict):
@@ -1114,8 +1131,8 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
             # Only an address is a path by its form: in a text field a home that cannot be told is text (brief 219).
             address = _file_address(text)
             here = os.getcwd() if address else None
-            found = _file_refusal([text.strip()], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS), here=here,
-                                  writes=address)
+            found = _file_refusal([text], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS), here=here,
+                                  writes=address)  # as given and trimmed (`_turned`)
             if found:
                 return found
     if line is None and _unknown_held(args, base, places):
@@ -1210,8 +1227,9 @@ def _unknown_held(args: object, base: str | None, places: Places) -> bool:
             standing = _engine_stands_in_joyfillias(places)
         if standing and not text:
             return True
-        name = _BLANK.split(value, 1)[0] if text else value  # every word would ask on two of review 222's 22
-        if _lands_on_ours(name, folders, places, listed):
+        # every word would ask on two of review 222's 22; a value that is not text is read as given too (round 5)
+        names = [_BLANK.split(value, 1)[0]] if text else list(dict.fromkeys((value, found)))
+        if any(_lands_on_ours(name, folders, places, listed) for name in names):
             return True
     return False
 
@@ -1440,15 +1458,16 @@ def _froms(froms: frozenset[str], places: Places) -> list[str | None]:
 
 
 def _turned(path: str, base: str | None, resolve: Callable[[str], str] | None, here: str | None = None,
-            *, there_only: bool = False) -> list[str]:
+            *, there_only: bool = False, fills_home: bool = False) -> list[str]:
     """The whole paths `path` may be: from `base`, and from `here` too when given; a `file:` address both as an
     address and as the engine reads it (what follows `file://`, send back 1 of brief 211). With `there_only`, from
     `here` only what names what is there (`_names_there`): a read finds nothing else (review 194, round 6, point 5)."""
     wholes = []
     listed: dict[str, frozenset[str]] = {}
-    for one in _unfiled_forms(path):
+    for one in dict.fromkeys(form for given in (path, path.strip()) for form in _unfiled_forms(given)):
+        # as given and trimmed: the engine's tools trim nothing (review 222, round 5)
         for where in dict.fromkeys((base, here or base)):
-            for raw in _readings(one, where):
+            for raw in _readings(one, where, fills_home=fills_home):
                 found = _candidates(raw)
                 if there_only and where is not None and where == here and here != base:
                     found = [whole for whole in found if _names_there(whole, where, listed)]
@@ -1461,19 +1480,30 @@ def _turned(path: str, base: str | None, resolve: Callable[[str], str] | None, h
     return wholes
 
 
-def _readings(value: str, where: str | None) -> list[str]:
-    """Every whole path a value may be, read from `where` (brief 228, send-back 1); the strictest verdict of them holds:
+def _readings(value: str, where: str | None, *, fills_home: bool = False) -> list[str]:
+    """Every whole path a value may be, read from `where` (brief 228, send-backs 1 and 2); the strictest verdict of
+    them holds. The caller gives the value as given and trimmed (`_turned`):
 
-    1. as the guard reads it: home and variables filled (`_whole`);
-    2. as written, as Windows opens it (`_as_written`): the engine fills no variable;
-    3. for a value that starts with `~`, as the engine's own code fills it (`os.path.expanduser`), then as Windows
-       opens it: the picture readers (`tools/vision_tools.py:1079`, `agent/image_routing.py:62`), the picture makers
-       (`tools/image_source.py:81`), the preview pane (`tools/open_preview_tool.py:54`) and speech
-       (`tools/tts_tool.py:383`). The file tools are read by the engine's own resolver (`resolve`)."""
-    raws = [_whole(value, where), _as_written(value, where)]
-    if value.startswith("~"):
+    1. as the guard reads it: home and variables filled (`_whole` for a trimmed value, `_given` for one as given);
+    2. as Windows opens it, nothing filled (`_as_written`): the engine fills no variable;
+    3. for a value that starts with `~`, as `os.path.expanduser` fills it, then as Windows opens it. Where the
+       engine's own code fills a leading `~` in that field (`fills_home`), this reading stands in for the second
+       (review 222, round 5, should-fix 2): the picture readers (`tools/vision_tools.py:1079`,
+       `agent/image_routing.py:62`), the picture makers (`tools/image_source.py:81`), the preview pane
+       (`tools/open_preview_tool.py:54`), speech (`tools/tts_tool.py:383`) and the file tools
+       (`tools/file_tools_paths.py:153`, which are also read by the engine's own resolver, `resolve`)."""
+    raws = [_whole(value, where) if value == value.strip() else _given(value, where)]
+    home = value.startswith("~")
+    if not (home and fills_home):
+        raws.append(_as_written(value, where))
+    if home:
         raws.append(_as_written(os.path.expanduser(value), where))
     return list(dict.fromkeys(raw for raw in raws if raw is not None and not isinstance(raw, _Unknown)))
+
+
+_FILLS_HOME = frozenset({"vision_analyze", "video_analyze", "image_generate", "video_generate", "delegate_task",
+                         "desktop_preview", "text_to_speech"})
+"""The tools with a line whose `READ` or `WRITE` fields the engine's own code fills a leading `~` in (`_readings`)."""
 
 
 def _agents_named(args: object, depth: int = 0):
@@ -1541,8 +1571,11 @@ def _skill_file_refusal(args: dict, places: Places) -> str | None:
     parts = [_clean(part) for part in re.split(r"[\\/]+", asked) if part not in ("", ".")]
     if parts and _in_home([SKILLS, "", *parts], folder=False) == SECRET:  # it names a file
         return refusal_text(SECRET)
+    given = _unfiled(args["file_path"])
     for folder in places.skill_folders(args.get("name")):
-        found = _file_refusal([os.path.join(folder, asked)], None, None, places, allowed=(OWN, RUN, ABOVE))
+        # as given too: the engine joins it untrimmed, though it refuses a `..` itself (`skills_tool_plugin.py:77`)
+        found = _file_refusal(list(dict.fromkeys((os.path.join(folder, asked), os.path.join(folder, given)))), None,
+                              None, places, allowed=(OWN, RUN, ABOVE))
         if found:
             return found
     return None
@@ -1550,13 +1583,13 @@ def _skill_file_refusal(args: dict, places: Places) -> str | None:
 
 def _file_refusal(paths: list[str], base: str | None, resolve: Callable[[str], str] | None, places: Places,
                   *, allowed: tuple[str, ...], here: str | None = None, writes: bool = True,
-                  there_only: bool = False) -> str | None:
+                  there_only: bool = False, fills_home: bool = False) -> str | None:
     for path in paths:
         if not isinstance(path, str) or not path.strip():
             continue
         if isinstance(_whole(path, base), _Unknown) and (_telling(path) or (writes and _untold_home(_unfiled(path.strip())))):
             return NOT_CHECKED
-        for whole in _turned(path.strip(), base, resolve, here, there_only=there_only):
+        for whole in _turned(path, base, resolve, here, there_only=there_only, fills_home=fills_home):
             kind = places.kind(whole)
             if kind and kind not in allowed:
                 said = places.said(kind)
@@ -1583,7 +1616,8 @@ def _read_word_kind(word: str, cwd: str | None, places: Places, *, near: bool) -
     if whole is None:
         return "unknown" if cwd is None and _telling(word) else None
     best: str | None = None
-    for one in _candidates(whole):
+    given = _as_written(word, cwd) if word != word.strip() else None  # a quoted word as given (review 222, round 5)
+    for one in [*_candidates(whole), *([given] if given else [])]:
         kind = places.kind(one)
         if kind and (best is None or _RANK[kind] > _RANK[best]):
             best = kind
@@ -2384,6 +2418,11 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
     if _ENGINE_HOME.search(text):
         return ENGINE_REFUSED
     workdir = args.get("workdir")
+    if isinstance(workdir, str) and workdir != workdir.strip():  # the engine trims nothing (review 222, round 5)
+        given = (_as_written(workdir, base) or "").rstrip()  # a trailing blank: the folder's own name, or dropped
+        found = _command_refusal({**args, "workdir": given}, base, places) if given else None
+        if found:
+            return found
     cwd = base
     lost = False
     if isinstance(workdir, str) and workdir.strip():
@@ -2691,6 +2730,10 @@ def _reaches(text: str, args: dict, base: str | None, places: Places) -> bool:
     if len(text) > vault_rules._LONGEST_COMMAND:
         return True
     workdir = args.get("workdir")
+    if isinstance(workdir, str) and workdir != workdir.strip():  # the engine trims nothing (review 222, round 5)
+        given = (_as_written(workdir, base) or "").rstrip()  # a trailing blank: the folder's own name, or dropped
+        if given and _reaches(text, {**args, "workdir": given}, base, places):
+            return True
     cwd = _whole(workdir.strip(), base) if isinstance(workdir, str) and workdir.strip() else base
     cwd = None if isinstance(cwd, _Unknown) else cwd
     for command in folder_rules._commands(text):
