@@ -2381,8 +2381,9 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
     # to. Where the chain ends (`;`, a line's end, `||`, `&`, a bracket) the folders it started from stand again.
     # The folders are a set; past `MOST_PLACES` they are one place that cannot be told (`_bounded`). A line that may
     # run a command again after a move written after it (a loop, `trap`, a function: `_repeats`) is judged again from
-    # there, from the folders the first reading stood in there and every folder met from there on, until no reading
-    # meets a new one. What is written before it runs once, and is read once (brief 233).
+    # there, from the folders the first reading stood in there and every folder a move from there on led to, until no
+    # reading meets a new one. What is written before it runs once, and is read once (brief 233); the folders before
+    # it that stand again where a chain ends are where the work is after the loop, not where it runs again.
     as_written = _cd_as_written(text)
     searched = _searched(text)
     again = _repeats(line)
@@ -2396,8 +2397,6 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
                 start, kept = list(wheres), passed  # where it stands when it reaches what runs again
             if command.top and passed is not None and not _chained(command.before):
                 wheres, passed = _bounded([*passed, *wheres]), None
-            if again is not None and number >= again:
-                met.extend(wheres)
             for cwd, lost in tuple(wheres):
                 said = judged_from(number, command, wrapped, cwd, lost)
                 if said:
@@ -2405,6 +2404,7 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
             words = command.words
             if words and _aliases_a_move(words):
                 wheres = _bounded([*wheres, (None, True)])  # `alias x='cd …'; x`: where it leads cannot be placed
+                met.extend(wheres[-1:] if again is not None and number >= again else ())
                 continue
             if not words or folder_rules._program(words[0]) not in _MOVES:
                 continue
@@ -2416,9 +2416,11 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
                 passed, wheres = _bounded([*(passed or []), *wheres]), _bounded(moved)
             else:
                 wheres = _bounded([*wheres, *moved])
+            if again is not None and number >= again:  # where the next time round may start: led to, or past the bound
+                met.extend([*moved, *[where for where in wheres if where == (None, True)]])
         if again is None:
             break
-        grown = _bounded([*start, *met, *wheres])
+        grown = _bounded([*start, *met])
         if set(grown) <= set(start):
             break
         begin, start = again, grown
