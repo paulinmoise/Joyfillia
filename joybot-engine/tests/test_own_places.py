@@ -1039,7 +1039,13 @@ def test_ordinary_text_goes_where_the_engine_stands_in_the_data_folder(world, mo
     engine.mkdir(exist_ok=True)
     monkeypatch.chdir(world["root"] if stands == "the data folder" else engine)
     for base in (world["cakes"], world["owner"]):
-        assert judged(world, tool_name, args, base=base, home=world["frank"]) is None, (tool_name, base)
+        said = judged(world, tool_name, args, base=base, home=world["frank"])
+        if stands == "the data folder" and own.lines.line(tool_name) is None:
+            # Brief 220, send-back 1 (the orchestrator's ruling): where the engine stands in the data folder itself,
+            # every relative value of a tool with no line is held, on the card for a tool Joyfillia does not know.
+            assert isinstance(said, own.UnknownTool), (tool_name, base)
+        else:
+            assert said is None, (tool_name, base)
 
 
 def test_a_picture_named_from_where_the_engine_stands_in_the_data_folder_is_judged_there(world, monkeypatch):
@@ -1122,8 +1128,11 @@ def test_a_file_address_in_any_tool_is_read_from_where_the_engine_stands_too(wor
     base.mkdir(parents=True)
     address = f"file://../{world['root'].name}/profiles/gina/notes.md"
     assert judged(world, "some_connector_tool", {"attachment": address}, base=base) is not None
-    assert judged(world, "some_connector_tool", {"note": f"../{world['root'].name}/profiles/gina/notes.md"},
-                  base=base) is None  # not an address: judged from where the work runs only
+    # Not an address: the floor judges it from where the work runs only. Brief 220 reverses the rest for a tool with
+    # no line: read from the engine's folder too, it climbs into another Agent's home, and the Owner is asked.
+    assert isinstance(judged(world, "some_connector_tool", {"note": f"../{world['root'].name}/profiles/gina/notes.md"},
+                             base=base), own.UnknownTool)
+    assert judged(world, "web_search", {"query": f"../{world['root'].name}/profiles/gina/notes.md"}, base=base) is None
 
 
 # ── brief 219: Joyfillia's own files and a Workspace's notes, one rule file ──────────────────────────────────

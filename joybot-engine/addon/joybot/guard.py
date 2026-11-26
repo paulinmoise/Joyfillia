@@ -1134,11 +1134,22 @@ def _keep_versions_of(ident: int, folder: str, budget: version_rules.Budget) -> 
 
 def before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call (`pre_tool_call`): see `_before_tool`. A call refused here never runs,
-    so the wall forgets it: it is not left counted as a worker's call still running."""
+    so the wall forgets it: it is not left counted as a worker's call still running.
+
+    One reading (brief 232; ledger, 26 November 2026): the call is judged, shown and recorded as the engine's own
+    repair leaves its arguments (`own_places.one_reading`), which `hand_back` gives the engine; a call whose arguments
+    cannot be read so is refused (`own_places.ARGS_UNREAD`)."""
+    try:
+        kwargs = {**kwargs, "args": own_rules.one_reading(kwargs.get("tool_name"), kwargs.get("args"))}
+    except own_rules.ArgsUnread:
+        _wall_forget(kwargs)
+        return {"action": "block", "message": own_rules.ARGS_UNREAD}
     kwargs = _as_typed(kwargs)
     try:
         with actions.one_call():  # the reading of a command is answered once per call (review 199)
-            answer = _launcher_held(kwargs) or _own_places(kwargs) or _before_tool(**kwargs)
+            own = _launcher_held(kwargs) or _own_places(kwargs)
+            unknown = own if isinstance(own, own_rules.UnknownTool) else None
+            answer = own if isinstance(own, dict) else _before_tool(unknown_tool=unknown, **kwargs)
     except _Unread as why:  # brief 183: books that cannot be read refuse the call, with what to do
         answer = _tool_unread(why) if kwargs.get("tool_name") != plugin_door.USE_TOOL else _tool_fallback(**kwargs)
     if isinstance(answer, dict) and answer.get("action") == "block":
@@ -1146,10 +1157,29 @@ def before_tool(**kwargs: Any) -> dict | None:
     return answer
 
 
-def _own_places(kwargs: dict[str, Any]) -> dict | None:
+def hand_back(**kwargs: Any) -> dict | None:
+    """The add-on's other `pre_tool_call`, registered just before the judge (brief 232): the call's arguments as the engine's own repair leaves them
+    (`own_places.one_reading`), the very ones `before_tool` judges, handed to the engine as a `modify`
+    (`hermes_cli/plugins.py:1146-1151`; set as the arguments the tool runs with, `agent/tool_executor.py:674`, `:706`,
+    `model_tools.py:806-807`). A second hook because one callback answers one directive, and a card or a refusal is
+    `before_tool`'s. It keeps nothing: the repair is a function of the tool and the arguments alone, and both hooks get
+    the same `args` (`hermes_cli/plugins_dispatch.py:256-258`). Nothing when the repair changes nothing; a call that
+    cannot be read is refused here too, never let through in silence."""
+    args = kwargs.get("args")
+    try:
+        found = own_rules.one_reading(kwargs.get("tool_name"), args)
+    except own_rules.ArgsUnread:
+        return {"action": "block", "message": own_rules.ARGS_UNREAD}
+    if not isinstance(found, dict) or not found or own_rules.same(found, args):
+        return None
+    return {"action": "modify", "args": found}
+
+
+def _own_places(kwargs: dict[str, Any]) -> dict | own_rules.UnknownTool | None:
     """Joyfillia's own places, refused to every tool in every conversation before anything else is asked, the store
     not opened (brief 183, `own_places.py`). A check that fails refuses. The Vault's own rule speaks first for its
-    files (stage 5, phase 2: `vault.py` owns it), so its sentence is the one an Agent reads there."""
+    files (stage 5, phase 2: `vault.py` owns it), so its sentence is the one an Agent reads there. A tool Joyfillia does
+    not know yet that may touch them gives its card (`own_places.UnknownTool`, brief 220), asked in `_before_tool`."""
     try:
         data, home = brain_root(_home()), _home()
     except Exception:
@@ -1164,6 +1194,8 @@ def _own_places(kwargs: dict[str, Any]) -> dict | None:
     task_id = str(kwargs.get("task_id") or "")
     said = own_rules.judge(kwargs, data_folder=data, home=home, base=lambda: folder_rules.hermes_base(task_id),
                            resolve=lambda: folder_rules.hermes_resolve(task_id))
+    if isinstance(said, own_rules.UnknownTool):
+        return _send_refused(kwargs) or said
     return {"action": "block", "message": said} if said else _send_refused(kwargs)
 
 
@@ -1480,7 +1512,7 @@ def _rule_checks(
     return actions.joined(asks)
 
 
-def _before_tool(**kwargs: Any) -> dict | None:
+def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any) -> dict | None:
     """Before every tool call.
 
     A reached Budget refuses the call. An Agent set to read only is refused every call that is not
@@ -1509,6 +1541,7 @@ def _before_tool(**kwargs: Any) -> dict | None:
         placed = _workspace_places(kwargs, books, agent)  # every Workspace's notes and skills (brief 196)
         if isinstance(placed, str):
             return {"action": "block", "message": placed}
+        placed = placed or unknown_tool  # a tool Joyfillia does not know yet: asked like a card of the net (brief 220)
         tool_name = kwargs.get("tool_name")
         if tool_name == plugin_door.USE_TOOL:
             # Stage 5, phase 6: a Loop's Budget per run holds a plugin's action too, after the daily Budgets above.
@@ -2151,7 +2184,8 @@ def _tool_fallback(_why: BaseException | None = None, **kwargs: Any) -> dict:
     if isinstance(_why, _Late):
         # A hook out of time is not read again (review 194): the reading may be what took the time.
         return _launcher_held(kwargs) or _tool_unread(_why)
-    return _launcher_held(kwargs) or _own_places(kwargs) or _tool_unread(_why)
+    own = _launcher_held(kwargs) or _own_places(kwargs)
+    return own if isinstance(own, dict) else _tool_unread(_why)  # a tool Joyfillia does not know: nothing to ask on
 
 
 def _tool_unread(why: BaseException | None) -> dict:
@@ -2278,6 +2312,10 @@ def register_hooks(ctx: Any) -> None:
     if getattr(ctx, _MARK, False):
         return
     for hook in CALLBACKS:
+        if hook == "pre_tool_call":
+            # First, so a collector that keeps one callback per hook keeps the judge; the engine runs both, in order,
+            # on the same arguments, and applies the `modify` whatever the judge answers (`plugins.py:1144-1172`).
+            ctx.register_hook(hook, hand_back)
         ctx.register_hook(hook, _guarded(hook))
     # Not a hook: a hook can only rewrite a call before its Approval, and only one answer per hook comes back.
     register_middleware = getattr(ctx, "register_middleware", None)
