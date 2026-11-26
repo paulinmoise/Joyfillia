@@ -272,6 +272,28 @@ class _Untold(folder_rules.Outside):
         return CANNOT_TELL
 
 
+UNKNOWN_TOOL = (
+    "JoyBot does not know this tool yet and could not tell whether it touches Joyfillia's own files, so it does not "
+    "run without the Owner."
+)
+"""Brief 220: a tool with no line (`tool_lines.LINES`) whose field, read the widest way, may land on Joyfillia's own
+files (`_unknown_held`): the card where somebody watches, the refusal where nobody does. The card names the tool,
+never the place or the value."""
+
+
+class UnknownTool(folder_rules.Outside):
+    """The card for a tool Joyfillia does not know yet (`UNKNOWN_TOOL`); `path` is the tool's name."""
+
+    def headline(self) -> str:
+        return UNKNOWN_TOOL.split(",", 1)[0]
+
+    def refusal(self) -> str:
+        return UNKNOWN_TOOL + " Nothing was done. Tell the Owner what you wanted to do; do not try another way."
+
+    def explained(self) -> str:
+        return UNKNOWN_TOOL
+
+
 # ── one path ─────────────────────────────────────────────────────────────────
 
 _LOCAL_SHARE = re.compile(r"^[\\/]{2}(localhost|127\.0\.0\.1|\.|\?)[\\/]([A-Za-z])\$([\\/].*)?$", re.IGNORECASE)
@@ -894,8 +916,9 @@ def _named_strings(tool_name: object, args: object) -> list[tuple[str, bool]]:
 def refusal(
     tool_name: object, args: object, *, data_folder: str | Path, base: str | None,
     resolve: Callable[[str], str] | None = None, home: str | Path | None = None,
-) -> str | None:
-    """The words that refuse a tool call that would touch one of Joyfillia's own places, or None.
+) -> str | UnknownTool | None:
+    """The words that refuse a tool call that would touch one of Joyfillia's own places, the card for a tool Joyfillia
+    does not know yet (`UnknownTool`, brief 220), or None.
 
     `base` is the folder the work runs in (None: not known); `resolve` turns a path as a file tool names it into the
     whole path the tool would use; `home` is the calling Agent's own folder. A call past what is read
@@ -922,7 +945,7 @@ def workspace_verdict(
 
 
 def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
-             places: Places) -> str | None:
+             places: Places) -> str | UnknownTool | None:
     """The verdict on one call, against the clock (`WALK_S`): past it, `NOT_CHECKED`."""
     token = _UNTIL.set(_now() + WALK_S)
     try:
@@ -934,7 +957,7 @@ def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Call
 
 
 def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
-                 places: Places) -> str | None:
+                 places: Places) -> str | UnknownTool | None:
     """The verdict by the tool's line (`tool_lines.LINES`): what each of its fields opens, how and from where; then
     the floor every tool meets (`tool_lines`' docstring); then, for a tool with no line, the widest reading."""
     line = lines.line(tool_name)
@@ -1011,7 +1034,63 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
                                   writes=address)
             if found:
                 return found
+    if line is None and _unknown_held(strings, base, places):
+        return UnknownTool(workspace="", folder="", path=str(tool_name)[:200], elsewhere=True)
     return None
+
+
+_OWN_FILES = frozenset(_clean(name) for name in (low_rules.OFF_FILE, SETTINGS, *KEY_FILES, "brain.db", BOARD_STORE,
+                                                 "state.db"))
+_OWN_NAMES = frozenset(_clean(name) for name in NAMES)
+
+
+def _unknown_held(strings: list[tuple[str, bool]], base: str | None, places: Places) -> bool:
+    """For a tool with no line (brief 220): whether a field, read as a path written from where the Agent stands, the
+    engine's own folder and the Agent's home, bare names included, may land on Joyfillia's own files. The floor has
+    already judged a whole path by its form from where the Agent stands; this reads every relative value from every
+    folder, as narrowly as keeps ordinary text going (the orchestrator's ruling on brief 220): a value is held when it
+    lands in the data folder outside the Agent's own places and names what is there by its first part (`_names_there`)."""
+    if places.data is None:
+        return False
+    folders = [one for one in dict.fromkeys((base, os.getcwd(), places.home_path)) if one]
+    listed: dict[str, frozenset[str]] = {}
+    for text, command in strings:
+        value = text.strip()
+        if command or not value or len(value) > vault_rules._LONGEST_PATH or "\n" in value or not _relative(value):
+            continue
+        for folder in folders:
+            whole = _whole(value, folder)
+            if whole is None or isinstance(whole, _Unknown):
+                continue
+            for one in _candidates(whole):
+                if places.kind(one) is not None and _names_there(one, folder, listed):
+                    return True
+    return False
+
+
+def _relative(value: str) -> bool:
+    """A value read from a folder: not a whole path, a home, a drive's, an address or a variable's."""
+    return not (os.path.isabs(value) or value[0] in "\\/~$%" or _FILE_DRIVE.match(value) or _file_address(value)
+                or "\x00" in value)
+
+
+def _names_there(path: str, folder: str, listed: dict[str, frozenset[str]]) -> bool:
+    """Whether `path`, read from `folder`, names what is there: a climb out of it (`..`); a name with more after it
+    that is in the folder or is one of Joyfillia's (`NAMES`); a single name that is a file there or one of Joyfillia's
+    own files. A word of ordinary text names nothing there (`Reset your password`, `10:30`, `3/4 cup`)."""
+    parts = _parts_below(path, folder)
+    if parts is None:
+        return True  # out of the folder by `..`: no text does that by chance
+    if not parts:
+        return True  # the folder itself
+    if folder not in listed:
+        try:
+            listed[folder] = frozenset(_clean(entry) for entry in os.listdir(folder))
+        except OSError:
+            listed[folder] = frozenset()
+    if len(parts) == 1:
+        return parts[0] in _OWN_FILES or os.path.isfile(path)
+    return parts[0] in _OWN_NAMES or parts[0] in listed[folder]
 
 
 def _has(line: dict[str, lines.Opens] | None, *hows: str) -> bool:
@@ -2089,7 +2168,7 @@ def _takes_away(program: str, words: list[str], word: str) -> bool:
 
 
 def judge(kwargs: dict[str, Any], *, data_folder: str | Path, home: str | Path | None,
-          base: Callable[[], str | None], resolve: Callable[[], Callable[[str], str] | None]) -> str | None:
+          base: Callable[[], str | None], resolve: Callable[[], Callable[[str], str] | None]) -> str | UnknownTool | None:
     """`refusal` for one tool call as the guard's hook is handed it. Anything that fails refuses (`NOT_CHECKED`)."""
     try:
         try:

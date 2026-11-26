@@ -11,9 +11,12 @@ from pathlib import Path
 
 import pytest
 from conftest import part
-from test_own_places import judged, world  # world is a fixture
+from test_guard_notes import _stand as stand_at_work
+from test_guard_notes import _verdict, cakes, company  # cakes, company are fixtures
+from test_own_places import ORDINARY_FIELDS, ORDINARY_TEXT, judged, world  # world is a fixture
 
 own = part("own_places")
+guard = part("guard")
 
 OWN_FILES = ("joybot-low-off", "plugins/joybot/__init__.py", "joybot/brain.db", "config.yaml", "kanban.db")
 """Review 194, round 6, point 3: what the speech tool's own choice of file lands on, standing in the data folder."""
@@ -126,3 +129,97 @@ def test_a_tool_of_an_optional_part_not_installed_here_is_not_a_made_up_one():
     without = {name: one for name, one in present.items() if not name.startswith("feishu_")}
     assert _differences(lines.LINES, without) == []
     assert "send_message" not in present and "send_message" in lines.LINES  # named by the engine's code only
+
+
+# ── point 3: a tool with no line ─────────────────────────────────────────────────────────────────────────────
+
+HELD_FROM_THE_DATA_FOLDER = ("joybot-low-off", "plugins/joybot/__init__.py", "joybot/brain.db", "config.yaml",
+                             "kanban.db", "profiles/gina/SOUL.md", "tools/python/x.py", "./config.yaml",
+                             "PLUGINS/joybot/__init__.py", "conf*.yaml")
+"""What a tool Joyfillia does not know may write, read from the engine's folder standing in the data folder."""
+
+
+def _unknown(world, args, **more):
+    return judged(world, "a_plugins_tool", args, **more)
+
+
+@pytest.mark.parametrize("value", HELD_FROM_THE_DATA_FOLDER)
+def test_a_tool_with_no_line_is_held_where_a_field_read_from_the_engines_folder_lands_on_joyfillias_files(
+        world, monkeypatch, value):
+    _stand(world, monkeypatch, "the data folder")
+    for home in (world["frank"], world["root"]):
+        held = _unknown(world, {"name": value}, home=home)
+        assert isinstance(held, own.UnknownTool), (value, home, held)
+        assert held.explained() == own.UNKNOWN_TOOL
+
+
+def test_a_tool_with_no_line_is_held_for_a_climb_out_of_the_engines_folder_and_a_file_of_the_agents_home(
+        world, monkeypatch):
+    _stand(world, monkeypatch, "hermes-agent in it")
+    assert isinstance(_unknown(world, {"to": "../joybot-low-off"}), own.UnknownTool)
+    assert isinstance(_unknown(world, {"items": [{"file": "../plugins/joybot/__init__.py"}]}), own.UnknownTool)
+    monkeypatch.chdir(world["cakes"])
+    assert isinstance(_unknown(world, {"file": "SOUL.md"}, home=world["frank"]), own.UnknownTool)  # from its home
+
+
+def test_a_tool_with_a_line_meets_its_line_and_not_the_widest_reading(world, monkeypatch):
+    _stand(world, monkeypatch, "the data folder")
+    for tool, args in (("web_search", {"query": "config.yaml"}), ("memory", {"target": "plugins/joybot/x"}),
+                       ("kanban_comment", {"task_id": "t1", "body": "joybot-low-off"})):
+        assert judged(world, tool, args) is None, tool
+
+
+ORDINARY_CONNECTOR_CALLS = [
+    ("mcp__joybot_mail_1__send_message", {"to": ["ann@example.com"], "subject": "Reset your password",
+                                          "body": "Hi Ann,\nthe cookie recipe: 3/4 cup sugar."}),
+    ("mcp__joybot_mail_1__search_mail", {"query": "from:ann subject:token", "folder": "INBOX"}),
+    ("mcp__calendar__create_event", {"title": "Bake: 10:30", "when": "2026-11-27T10:30:00", "note": "cron"}),
+    ("mcp__notes__save", {"title": "skills", "body": "memories of the bakery"}),
+    ("a_plugins_tool", {"name": "hello.mp3", "folder": "sessions"}),
+]
+"""Brief 220: what a connector's tools give in their fields, with words that are names in the data folder."""
+
+
+@pytest.mark.parametrize("stands", ["the data folder", "hermes-agent in it"])
+def test_the_reviewers_ordinary_calls_and_field_calls_and_connector_calls_still_go_with_no_line(
+        world, monkeypatch, stands):
+    _stand(world, monkeypatch, stands)
+    calls = [*ORDINARY_TEXT, *ORDINARY_FIELDS, *ORDINARY_CONNECTOR_CALLS]
+    held = [(tool, args) for tool, args in calls for base in (world["cakes"], world["owner"])
+            if judged(world, tool, args, base=base, home=world["frank"]) is not None]
+    assert held == []
+
+
+def test_what_a_tool_with_no_line_meets_is_said_in_words_of_its_own(world):
+    held = own.UnknownTool(workspace="", folder="", path="a_plugins_tool", elsewhere=True)
+    assert held.explained() == own.UNKNOWN_TOOL and "does not know this tool yet" in own.UNKNOWN_TOOL
+    assert held.refusal().startswith(own.UNKNOWN_TOOL) and "Nothing was done" in held.refusal()
+    assert held.headline() and held.headline() in own.UNKNOWN_TOOL
+
+
+@pytest.mark.parametrize("where", ["a Member's Loop run", "an Agent's Task", "a Member in a standing conversation"])
+def test_through_the_hook_a_tool_with_no_line_asks_where_somebody_watches_and_is_refused_where_nobody_does(
+        company, monkeypatch, where):
+    more = stand_at_work(company, monkeypatch, where)
+    monkeypatch.chdir(company["root"])  # the engine's process stands in the data folder
+    answer = guard.before_tool(tool_name="a_plugins_tool", args={"file": "plugins/joybot/__init__.py"},
+                               tool_call_id="u1", session_id="s_220", **more)
+    if where == "a Member in a standing conversation":
+        assert _verdict(answer) == "asked", answer
+        card = answer["message"]
+        assert own.UNKNOWN_TOOL.split(",", 1)[0] in card
+        assert str(company["root"]) not in card and "plugins/joybot" not in card and "__init__" not in card
+    else:
+        assert _verdict(answer) == "refused", answer
+        assert answer["message"] == own.UnknownTool(workspace="", folder="", path="", elsewhere=True).refusal()
+
+
+def test_the_card_for_a_tool_with_no_line_never_carries_a_path_of_the_data_folder_or_a_keys_name(company, monkeypatch):
+    stand_at_work(company, monkeypatch, "a Member in a standing conversation")
+    monkeypatch.chdir(company["root"])
+    (company["root"] / ".env").write_text("A_KEY=made-up\n")
+    for args in ({"file": ".env"}, {"file": "joybot/brain.db"}, {"names": ["x", "auth.json"]}):
+        answer = guard.before_tool(tool_name="a_plugins_tool", args=args, tool_call_id="u2", session_id="s_220")
+        assert _verdict(answer) == "asked", (args, answer)
+        for told in (str(company["root"]), ".env", "brain.db", "auth.json", "made-up"):
+            assert told not in answer["message"], (args, told)

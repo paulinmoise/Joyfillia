@@ -1122,8 +1122,11 @@ def test_a_file_address_in_any_tool_is_read_from_where_the_engine_stands_too(wor
     base.mkdir(parents=True)
     address = f"file://../{world['root'].name}/profiles/gina/notes.md"
     assert judged(world, "some_connector_tool", {"attachment": address}, base=base) is not None
-    assert judged(world, "some_connector_tool", {"note": f"../{world['root'].name}/profiles/gina/notes.md"},
-                  base=base) is None  # not an address: judged from where the work runs only
+    # Not an address: the floor judges it from where the work runs only. Brief 220 reverses the rest for a tool with
+    # no line: read from the engine's folder too, it climbs into another Agent's home, and the Owner is asked.
+    assert isinstance(judged(world, "some_connector_tool", {"note": f"../{world['root'].name}/profiles/gina/notes.md"},
+                             base=base), own.UnknownTool)
+    assert judged(world, "web_search", {"query": f"../{world['root'].name}/profiles/gina/notes.md"}, base=base) is None
 
 
 # ── brief 219: Joyfillia's own files and a Workspace's notes, one rule file ──────────────────────────────────

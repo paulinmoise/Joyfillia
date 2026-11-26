@@ -1138,7 +1138,9 @@ def before_tool(**kwargs: Any) -> dict | None:
     kwargs = _as_typed(kwargs)
     try:
         with actions.one_call():  # the reading of a command is answered once per call (review 199)
-            answer = _launcher_held(kwargs) or _own_places(kwargs) or _before_tool(**kwargs)
+            own = _launcher_held(kwargs) or _own_places(kwargs)
+            unknown = own if isinstance(own, own_rules.UnknownTool) else None
+            answer = own if isinstance(own, dict) else _before_tool(unknown_tool=unknown, **kwargs)
     except _Unread as why:  # brief 183: books that cannot be read refuse the call, with what to do
         answer = _tool_unread(why) if kwargs.get("tool_name") != plugin_door.USE_TOOL else _tool_fallback(**kwargs)
     if isinstance(answer, dict) and answer.get("action") == "block":
@@ -1146,10 +1148,11 @@ def before_tool(**kwargs: Any) -> dict | None:
     return answer
 
 
-def _own_places(kwargs: dict[str, Any]) -> dict | None:
+def _own_places(kwargs: dict[str, Any]) -> dict | own_rules.UnknownTool | None:
     """Joyfillia's own places, refused to every tool in every conversation before anything else is asked, the store
     not opened (brief 183, `own_places.py`). A check that fails refuses. The Vault's own rule speaks first for its
-    files (stage 5, phase 2: `vault.py` owns it), so its sentence is the one an Agent reads there."""
+    files (stage 5, phase 2: `vault.py` owns it), so its sentence is the one an Agent reads there. A tool Joyfillia does
+    not know yet that may touch them gives its card (`own_places.UnknownTool`, brief 220), asked in `_before_tool`."""
     try:
         data, home = brain_root(_home()), _home()
     except Exception:
@@ -1164,6 +1167,8 @@ def _own_places(kwargs: dict[str, Any]) -> dict | None:
     task_id = str(kwargs.get("task_id") or "")
     said = own_rules.judge(kwargs, data_folder=data, home=home, base=lambda: folder_rules.hermes_base(task_id),
                            resolve=lambda: folder_rules.hermes_resolve(task_id))
+    if isinstance(said, own_rules.UnknownTool):
+        return _send_refused(kwargs) or said
     return {"action": "block", "message": said} if said else _send_refused(kwargs)
 
 
@@ -1480,7 +1485,7 @@ def _rule_checks(
     return actions.joined(asks)
 
 
-def _before_tool(**kwargs: Any) -> dict | None:
+def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any) -> dict | None:
     """Before every tool call.
 
     A reached Budget refuses the call. An Agent set to read only is refused every call that is not
@@ -1509,6 +1514,7 @@ def _before_tool(**kwargs: Any) -> dict | None:
         placed = _workspace_places(kwargs, books, agent)  # every Workspace's notes and skills (brief 196)
         if isinstance(placed, str):
             return {"action": "block", "message": placed}
+        placed = placed or unknown_tool  # a tool Joyfillia does not know yet: asked like a card of the net (brief 220)
         tool_name = kwargs.get("tool_name")
         if tool_name == plugin_door.USE_TOOL:
             # Stage 5, phase 6: a Loop's Budget per run holds a plugin's action too, after the daily Budgets above.
@@ -2145,7 +2151,8 @@ def _tool_fallback(_why: BaseException | None = None, **kwargs: Any) -> dict:
     if isinstance(_why, _Late):
         # A hook out of time is not read again (review 194): the reading may be what took the time.
         return _launcher_held(kwargs) or _tool_unread(_why)
-    return _launcher_held(kwargs) or _own_places(kwargs) or _tool_unread(_why)
+    own = _launcher_held(kwargs) or _own_places(kwargs)
+    return own if isinstance(own, dict) else _tool_unread(_why)  # a tool Joyfillia does not know: nothing to ask on
 
 
 def _tool_unread(why: BaseException | None) -> dict:
