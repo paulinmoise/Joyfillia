@@ -48,7 +48,65 @@ Any rule of the guard (`own_places.py`, `tool_lines.py`: briefs 219 and 220 hold
 
 (The worker writes this. 12 lines at most.)
 
-### Approach, for the orchestrator's yes (worker, 26 November; no code written)
+1. **Built (commits `d0771f1a64` and the seam fix after it):** `joybot-engine/addon/joybot/stand.py`, called first in `register` (`__init__.py`, `_stand_aside`); in the app, `electron/engine-client-folder.ts` and three `JOYBOT:` call sites plus the quit step in `main.ts`. `VERSION` 146. No engine file, no dependency, no new words on screen; no existing test changed.
+2. **What it does:** only the gateway process (`gateway run` on its command line), once per process. It makes `joyfillia-stand-<pid>-<random>` in the user's temp folder, closes it to writing (POSIX: mode 0500; Windows: a deny entry for the user on adding files and folders, through `low._icacls`), moves into it, and takes the folder it stood in off the front of the module path when that is the data folder or the install. The install stays when it is the engine's only way to import itself; the test venv has no installed engine, so that case is real. Before the move, the folders of crashed gateways are removed if they match the name in that temp folder, are empty, belong to this user, have a dead process id and are not links; they are never reused. On exit the folder is removed. A refusal or a failure is noted as `stand` in the add-on's problems file (`note_problem`) and the gateway starts where it stood. The app's `gateway ensure`/`restart` clients start in `joyfillia-client-<random>`, one per app run, removed at quit (the engine's after-update restart helper inherits its caller's folder, `hermes_cli/gateway.py:1152`).
+3. **Tests, `test_stand.py`, seen failing without `stand.py` (1 failed, 12 errors), then 14 passed, 1 skipped (the Windows-only test).** They run real `python -m` processes standing in a test data folder and in the repository:
+   - the empty folder, the data folder off the module path, the engine still imports;
+   - the engine's only path kept;
+   - a same-user `sh` write refused by the mode;
+   - two gateways get two folders and neither removes the other's;
+   - the crash sweep: empty yes; holding a file, alive, other name or a link, no;
+   - a temp folder inside the data folder or the install refused;
+   - processes that are not the gateway not moved;
+   - the engine's speech function puts `joybot-low-off` in the empty folder, where the write fails;
+   - an Agent's terminal call, a connector server and a Loop's script stand where they stood;
+   - a child with no folder of its own finds only the empty folder on its module path;
+   - the move comes first in `register`;
+   - a failed move is noted.
+4. **Checks run:**
+   - ruff: all passed;
+   - engine diff against `v0.23.1`: printed nothing;
+   - the electron tests that read `main.ts`, plus `engine-client-folder.test.ts`: 533 passed, 1 skipped, 1 failed. The failure is `portal-session-live`, which needs a real Electron and stops here on `xauth command not found`;
+   - `typecheck`: exit 0 (with `NODE_OPTIONS=--max-old-space-size=8192`: the default heap ran out on this machine);
+   - `lint`: 0 errors, 432 warnings, none in the touched files;
+   - the commit hook ran with the test venv's pinned ruff on the PATH;
+   - full add-on suite (11,317 tests) on this branch: 210 failed, 39 errors, 10,851 passed. On `main`, the same files: 205 failed, 39 errors (the Vault family, Windows paths, the known 2 in `test_own_places.py` and 1 in `test_guard_fails_closed.py`);
+   - one failure was mine, `test_system.py`'s seam rule: `stand.py` read `os.name` itself. Fixed in the second commit; now it goes through `system.is_windows()`;
+   - the rest of the difference is in the copy and merge tests (`test_history_copies`, `test_session_copies`, `test_team_api`). They fail on `main` too, different ones on each run (`KeyError: 'merged'`; 1 run in 5 alone on `main`).
+5. **Costs and debt, for the orchestrator** (point 4's list is below the table):
+   - a connector whose settings give a relative `cwd`, or on Windows a relative `command`, no longer finds it (Joyfillia writes none);
+   - an engine hook script named by a relative path breaks the same way;
+   - the plan's Codex program and the browser now inherit a closed folder.
+6. **Only Windows and the real app can show:**
+   - the running gateway's real folder and its `sys.path[0]`, both before and after start, whether the Scheduled Task or `gateway ensure` started it;
+   - the deny entry on a real disk (`test_on_windows_the_deny_entry_stops_a_write_by_the_same_user`);
+   - the folder removed at exit and the sweep after a killed gateway;
+   - a board Task on the plan and the browser still working from the closed folder;
+   - the client folder removed at quit;
+   - `problems` showing `stand` when `%TEMP%` lies in the data folder.
+7. **The two questions.** Today's problem: yes, at the root. A relative path from any tool, known or unknown, now lands in a closed, empty folder outside Joyfillia's files. The 1-second window before the add-on loads still belongs to the guard (220). The next change: easier. One module owns where the engine stands, and no new guard field is needed for each new tool.
+
+**Point 4: what the gateway hands on by the folder it stands in** (each checked in the engine; "test" means `test_stand.py` covers it):
+
+- **Connector servers:** they stand in the `cwd` from settings, otherwise the session's folder or `TERMINAL_CWD` (`tools/mcp_tool_transport.py:135-137`), so they do not move (test). A relative `cwd` in settings is resolved from the gateway's folder by the system: it breaks after the move. On Windows a relative or bare `command` is looked up in the current folder first (`tools/mcp_tool_config.py:256-257`): a `npx.cmd` planted in the data folder used to win; now nothing is found there, and a relative command that named a program in the data folder breaks. Joyfillia's own connectors use a web address or full paths (`attach.py:438`, `plan.py:255,494`). Cost, not fixed.
+- **A Loop's script:** found by name under `<data folder>/scripts`, run in its work folder or the script's folder (`cron/scheduler_script.py:327,490`). Unchanged (test).
+- **Engine hooks (shell hooks):** started with no folder (`agent/shell_hooks.py:511`), so they inherit the empty folder, and the payload's `cwd` field names it (`:90`). Joyfillia registers none; its hooks are add-on hooks. Cost: a hook named by a relative path.
+- **Dashboard and Sessions:** in the gateway's own process. The project add-on folders stay off (`gateway_runtime_start.py:29`).
+- **A Task's worker:** stands in its workspace. With no workspace it inherits the empty folder, so `-m` finds nothing there (test).
+- **Browser:** started by full path with no folder (`tools/browser_launcher.py:433`, `tools/browser_lightpanda.py:221`); it writes into its profile folder. For the real app.
+- **The plan's Codex program:** started with no folder (`agent/transports/codex_app_server.py:146`); its work folder is passed in the protocol (`codex_app_server_session.py:222`). For the real app.
+- **Relative paths in the engine's settings:**
+  - `terminal.cwd: "."` becomes `MESSAGING_CWD` or home, never the standing folder (`gateway/cwd_placeholder.py:36-40`; test);
+  - skill folders and the speech persona file are anchored at the data folder (`agent/skill_utils.py:270-273`, `tools/tts_tool_providers.py:477-480`);
+  - a connector's `cwd` and `command`: as above.
+
+**Threat note.**
+- *Gain for an attacker today:* `joybot-low-off`, the guard's code or a module the engine runs, written by any tool's relative path while the engine stands in the data folder or the install.
+- *After:* such a path lands in an empty folder that the same user cannot write to by ordinary means. A climb out of it is a whole path the guard already judges, and speech refuses `..` itself.
+- *Left open:* a module planted by another road runs once before the add-on loads (220 holds `.py`, `.pth` and dot-files at the data folder's top). If the move fails, the engine stands where it did, and 220 holds unknown tools whole there. On Windows the user can lift the deny entry with `icacls` (a command line, judged by the guard).
+- *Checked how:* real `python -m` processes and the engine's own functions on Linux. Windows is not run.
+
+### Approach (approved by the orchestrator on 26 November, with corrections)
 
 **Found: the app does not choose where the gateway stands. The engine does.** The app starts only short clients; the engine starts the gateway itself and passes its own `cwd`. Line numbers are on `main`.
 
@@ -64,7 +122,7 @@ Any rule of the guard (`own_places.py`, `tool_lines.py`: briefs 219 and 220 hold
 | Uninstall summary (`-m hermes_cli.main uninstall`) | app, `main.ts:17231` | the engine's install folder | unchanged (runs no tool) |
 | Updater | app, `main.ts:4444` | the data folder | **unchanged on purpose**: it runs the engine's update scripts, which pass their own folder along (`hermes_cli/desktop_update_verify.py:83`). It runs no Agent tool. For the orchestrator to judge |
 
-**Who reads the folder it stands in on purpose.** `python -m` puts that folder, as a full path, first on the module path (checked here: `sys.path[0]` = the folder). After start the engine reads it only when nothing else is set: `agent/runtime_cwd.py:109`, `agent/context_file_sources.py:70` and `agent/prompt_builder.py:1734` (project files such as `AGENTS.md`), `tools/file_tools_paths.py:278`, `tools/file_operations_search.py:41` (search), `tools/tts_tool_providers.py:483` (speech), `tools/process_registry.py:1191`, `tools/code_execution_env.py:312`. The project add-on folders `./.hermes/plugins` are read only when the variable that turns them on is set (`hermes_cli/plugins_discovery.py:213-214`, `plugins/memory/__init__.py:60`, `hermes_cli/web_server_dashboard.py:567-568`), and the engine strips that variable from the gateway (`gateway_runtime_start.py:29`). `.container-mode` is read from the data folder by name, not from the current folder (`hermes_cli/config.py:415`). Nothing saves the current folder when the engine loads (searched: no module-level `getcwd`). **The engine needs neither folder.** It already runs in two different ones depending on how it was started (install folder or data folder).
+**Who reads the folder it stands in on purpose.** `python -m` puts that folder, as a full path, first on the module path (checked here: `sys.path[0]` = the folder). After start the engine reads it only when nothing else is set: `agent/runtime_cwd.py:109`, `agent/context_file_sources.py:70` and `agent/prompt_builder.py:1734` (project files such as `AGENTS.md`), `tools/file_tools_paths.py:278`, `tools/file_operations_search.py:41` (search), `tools/tts_tool.py:383` (speech), `tools/process_registry.py:1191`, `tools/code_execution_env.py:312`. The project add-on folders `./.hermes/plugins` are read only when the variable that turns them on is set (`hermes_cli/plugins_discovery.py:213-214`, `plugins/memory/__init__.py:60`, `hermes_cli/web_server_dashboard.py:567-568`), and the engine strips that variable from the gateway (`gateway_runtime_start.py:29`). `.container-mode` is read from the data folder by name, not from the current folder (`hermes_cli/config.py:415`). Nothing saves the current folder when the engine loads (searched: no module-level `getcwd`). **The engine needs neither folder.** It already runs in two different ones depending on how it was started (install folder or data folder).
 
 **What breaks if it stands elsewhere:** nothing found. Each reader above falls back to the current folder only after the session folder or `TERMINAL_CWD`, and the gateway always sets `TERMINAL_CWD`. The guard reads `os.getcwd()` at each call (`own_places.py:750,770`), so it judges from wherever the engine stands.
 
