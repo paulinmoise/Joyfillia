@@ -522,6 +522,8 @@ class Places:
         self.shown: set[str] = set()
         """For each Workspace kind met: (the Workspace's name, its folder, the path), the first one."""
         self.asked: folder_rules.Outside | None = None
+        self.kinds: dict[str, str | None] = {}  # each path's kind, read once in a call (review 221, finding 5)
+        self.word_kinds: dict[tuple[str, str | None, bool], str | None] = {}  # the same for a word (`_word_kind`)
 
     def _mine(self, home: str | Path | None) -> tuple[str, ...] | None:
         """The caller's home as its parts below D: () for D itself, ("profiles", name) for another; None when it is
@@ -537,6 +539,11 @@ class Places:
 
     def kind(self, path: str) -> str | None:
         """The strongest kind of place `path` is, as any of its spellings; None when it is none of them."""
+        if path not in self.kinds:
+            self.kinds[path] = self._kind(path)
+        return self.kinds[path]
+
+    def _kind(self, path: str) -> str | None:
         if not path or "\x00" in path:
             return None
         found: str | None = None
@@ -808,6 +815,18 @@ def _in_time() -> None:
     until = _UNTIL.get()
     if until is not None and _now() > until:
         raise _TooLate
+
+
+def _off_the_clock(make: Callable[[], object]) -> object:
+    """`make()`, its time not counted against `WALK_S`: the reading of a command line by brief 184's reader, done
+    once in a call for every rule (`handed.remembered`), its length already bounded (`_command_refusal`)."""
+    started = _now()
+    try:
+        return make()
+    finally:
+        until = _UNTIL.get()
+        if until is not None:
+            _UNTIL.set(until + _now() - started)  # `_verdict` puts the clock back when the call ends
 
 
 def _matches(path: str) -> tuple[list[str], bool]:
@@ -1318,7 +1337,14 @@ def _file_refusal(paths: list[str], base: str | None, resolve: Callable[[str], s
 
 def _word_kind(word: str, cwd: str | None, places: Places, *, near: bool) -> str | None:
     """The kind of place one word names: one of the kinds, 'unknown' when it cannot be told and says a telling name,
-    or None."""
+    or None. Read once in a call for each folder it is read from (review 221, finding 5)."""
+    key = (word, cwd, near)
+    if key not in places.word_kinds:
+        places.word_kinds[key] = _read_word_kind(word, cwd, places, near=near)
+    return places.word_kinds[key]
+
+
+def _read_word_kind(word: str, cwd: str | None, places: Places, *, near: bool) -> str | None:
     if not _worth_reading(word, near):
         return None
     whole = _whole(word, cwd)
@@ -1996,7 +2022,7 @@ def _done_to(words: list[str], line: list[str]) -> list[tuple[str, str]]:
     if writer and line and (any("$" in word for word in words[1:]) or not _loose(given)):
         # handed its places by `xargs` or `$(…)`: the places the rest of the line names stand for them
         how = GONE if program in REMOVERS else PERMITS if program in _PERMITTERS else WRITES
-        found += [(word, how) for word in line]
+        found += [(word, how) for word in (line.take(how) if isinstance(line, _Rest) else line)]
     return found
 
 
@@ -2062,15 +2088,6 @@ def _through(words: list[str]) -> str | None:
     return shlex.join(rest)
 
 
-def _read_through(commands: list, depth: int = 0) -> list:
-    """The commands of a line, each program put before a command read through (`eval cp …` is `cp …`)."""
-    found = []
-    for command in commands:
-        again = _through(command.words) if command.words and depth < folder_rules._MAX_DEPTH else None
-        found += [command] if again is None else _read_through(folder_rules._commands(again), depth + 1)
-    return found
-
-
 def _names_a_workspace(commands: list, cwd: str | None, places: Places) -> bool:
     """Whether any word of the line names a judged Workspace's place: its folder, a folder above it, anything in it."""
     words = [word for command in commands for word in [*command.words, *command.named]]
@@ -2085,10 +2102,47 @@ def _untold(word: str, cwd: str | None, lost: bool) -> bool:
     return lost and cwd is None and _whole(word, None) is None and _whole(word, os.sep) is not None
 
 
-def _line_but(commands: list, number: int) -> list[str]:
-    """The words the rest of a line names (what `xargs` or `$(…)` may hand command `number`), `cd` left out."""
-    return [word for other, one in enumerate(commands) if other != number and one.words
-            and folder_rules._program(one.words[0]) not in folder_rules._MOVERS for word in one.words[1:]]
+def _as_written_and_read(commands: list, depth: int = 0) -> list[tuple[object, bool]]:
+    """Each command of a line as written, with whether a program put before it is read through (`_through`); after
+    one that is, the commands it runs, read the same way (review 221: nothing given with the line is lost)."""
+    found: list[tuple[object, bool]] = []
+    for command in commands:
+        again = _through(command.words) if command.words and depth < folder_rules._MAX_DEPTH else None
+        found.append((command, again is not None))
+        if again is not None:
+            found += _as_written_and_read(folder_rules._commands(again), depth + 1)
+    return found
+
+
+class _Rest:
+    """The words the rest of a line names: what `xargs` or `$(…)` may hand a command (`_done_to`), `cd` left out.
+    Each word is given once for a way it is used from a folder, so a long line costs its length, not its square
+    (review 221, finding 5)."""
+
+    def __init__(self, commands: list) -> None:
+        self.owners: dict[str, set[int]] = {}
+        for number, one in enumerate(commands):
+            if one.words and folder_rules._program(one.words[0]) not in folder_rules._MOVERS:
+                for word in one.words[1:]:
+                    self.owners.setdefault(word, set()).add(number)
+        self.numbers = {number for owners in self.owners.values() for number in owners}
+        self.left: dict[tuple[str, object], set[str]] = {}
+        self.number, self.where = -1, None
+
+    def at(self, number: int, where: object) -> _Rest:
+        """For command `number`, standing `where` (its folder and whether that is lost: what a word's verdict reads)."""
+        self.number, self.where = number, where
+        return self
+
+    def __bool__(self) -> bool:
+        return len(self.numbers) > 1 or bool(self.numbers - {self.number})
+
+    def take(self, how: str) -> list[str]:
+        """The words of the rest of the line not yet given for `how` from where it stands."""
+        left = self.left.setdefault((how, self.where), set(self.owners))
+        taken = [word for word in left if len(self.owners[word]) > 1 or self.number not in self.owners[word]]
+        left.difference_update(taken)
+        return taken
 
 
 def _command_refusal(args: dict, base: str | None, places: Places) -> str | None:
@@ -2112,7 +2166,13 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         if acting:
             return acting
     text = _find_ended(text)
-    commands = _read_through(folder_rules._commands(text))
+    # Each command as written and, where a program before it is read through, what it runs as well (review 221):
+    # what is given with the line (`GIT_WORK_TREE=…`, `doas -C …`) is judged on the line as written, so a wrapper
+    # read through next cannot forget to carry it.
+    line = _as_written_and_read(_off_the_clock(lambda: folder_rules._commands(text)))
+    commands = [command for command, _wrapped in line]
+    rest = _Rest(commands)
+    named_here: dict[str | None, bool] = {}
     waiting: str | None = None
     """A refusal for a Workspace's place, kept while the rest is read: deleting or moving the whole Workspace said
     further on (inside `powershell -Command "…"`, after `cmd /c`) is told in its own words."""
@@ -2120,7 +2180,8 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
     """For a Workspace's places: something the reader cannot tell, kept while the rest is read (a refusal still
     wins); `workspace_verdict` asks with `CANNOT_TELL` (brief 218)."""
     home_holds = workspaces and places.in_a_workspace(os.path.expanduser("~"))
-    for number, command in enumerate(commands):
+    for number, (command, wrapped) in enumerate(line):
+        _in_time()  # one clock for the whole line, in both checks (review 221)
         words = command.words
         for place in command.named:  # a GIT_DIR or GIT_CONFIG… given with it
             kind = _word_kind(place, cwd, places, near=True)
@@ -2143,12 +2204,17 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
             cwd, lost = _moved(words, cwd)  # what follows is read from there; None: it cannot be told
             continue
         if workspaces:
+            if wrapped:
+                continue  # what it runs is judged next, read through (`_as_written_and_read`)
+            if command.defined:
+                continue  # defined to run later (`git config alias.co checkout`): judged when it runs (review 221)
             near = places.in_a_workspace(cwd)
-            if _through(words) is not None or (program in _NOT_READ_THROUGH and (
-                    near or _names_a_workspace(commands, cwd, places))):
-                untold = True  # a program put before the command that is not read through (`_read_through`)
+            if program in _NOT_READ_THROUGH and not near and cwd not in named_here:
+                named_here[cwd] = _names_a_workspace(commands, cwd, places)
+            if _through(words) is not None or (program in _NOT_READ_THROUGH and (near or named_here[cwd])):
+                untold = True  # a program put before the command that is not read through, or read past the depth
                 continue
-            for word, how in _done_to(words, _line_but(commands, number)):
+            for word, how in _done_to(words, rest.at(number, (cwd, lost))):
                 if not word:
                     continue
                 if how == UNTOLD:
@@ -2171,7 +2237,7 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
                     return said
                 waiting = waiting or said
             continue
-        if any(word and how != UNTOLD and _untold(word, cwd, lost) for word, how in _done_to(words, _line_but(commands, number))):
+        if any(word and how != UNTOLD and _untold(word, cwd, lost) for word, how in _done_to(words, rest.at(number, (cwd, lost)))):
             return NOT_CHECKED  # where a program writes, a home that cannot be told (review 202's case; brief 219)
         here = places.kind(cwd) if cwd is not None else None
         near = here is not None
@@ -2223,7 +2289,7 @@ def _find_ended(text: str) -> str:
     clause is still judged, and so is where the walk starts (`_acting_find`)."""
     if not _FIND.search(text):
         return text
-    return _FIND_END.sub(lambda found: found.group("clause") + ";", text)
+    return _FIND_END.sub(lambda found: found.group("clause") + "';'", text)  # a word: the clause stays find's
 
 def _acting_find(text: str, cwd: str | None, places: Places) -> str | None:
     """`find` that deletes or runs a program on what it walks (`-delete`, `-exec … {}`), started in one of the

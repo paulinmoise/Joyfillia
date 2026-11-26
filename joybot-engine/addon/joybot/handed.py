@@ -457,6 +457,7 @@ class Read:
     absent: str = ""               # a file whose absence makes it run nothing (`package.json`): a line that makes it asks
     opened: tuple[str, ...] = ()   # the files it runs or reads its scripts from (whole paths), present or not
     only_runs: bool = False        # it does nothing but run the lines it hands on (`lines`), each judged in its turn
+    defined: tuple[str, ...] = ()  # of `lines`, those it only defines, to run later (`git config alias.co …`)
 
 
 SHELLS = frozenset({"cmd", "powershell", "pwsh", "bash", "sh", "zsh", "dash", "ksh", "fish", "ash", "mksh", "csh",
@@ -810,6 +811,7 @@ def _git_value_line(key: str, value: str) -> str | None:
 
 def _git(given: list[str]) -> Read:
     lines: list[str] = []
+    defined: list[str] = []  # what `git config` writes into git's settings: run later, when it is called
     index = 0
     while index < len(given):
         word = given[index]
@@ -844,10 +846,11 @@ def _git(given: list[str]) -> Read:
                 line = _git_value_line(word, value) if value is not None else None
                 if line is not None:
                     lines.append(line)
+                    defined.append(line)
                 break
     if any(_a_variable(line) for line in lines):
         return Read(words=[], untold=IN_A_VARIABLE)
-    return Read(words=[], lines=tuple(lines))
+    return Read(words=[], lines=tuple(lines), defined=tuple(defined))
 
 
 def _assigned_lines(assigned: tuple[str, ...]) -> list[str]:
@@ -1553,7 +1556,8 @@ def read(words: list[str], here: str | None = None, *, files: bool = True) -> Re
     if found is None:
         return Read(**common, lines=tuple(extra + made))
     return Read(**common, lines=tuple(extra + made) + found.lines, untold=found.untold, from_file=found.from_file,
-                reader=found.reader, absent=found.absent, opened=found.opened, only_runs=found.only_runs)
+                reader=found.reader, absent=found.absent, opened=found.opened, only_runs=found.only_runs,
+                defined=found.defined)
 
 
 def _program_held(words: list[str]) -> bool:
