@@ -1,0 +1,112 @@
+# Review 222, round 2: names the engine or the add-on reads or runs that the rule for a new name lets go.
+# Its data. Lines that start with "#" are notes; the others are: name | where | the engine's file and line | what happens.
+# The rule (head 8cc3d899cb, own_places.py:1162-1200): for a tool with no line, a NEW SINGLE name is held when it
+# starts with a dot, has one of 24 endings, or is one of 11 folder names or one of 10 own files; a name with more
+# after it is held when its FIRST part is there already or is one of Joyfillia's names. So two kinds go:
+# (A) a new single name with another ending or none; (B) a new folder with a file in it, whatever the file's ending.
+# Where the engine's process stands in the data folder or its install there, every relative value is held and
+# this list does not matter; it matters where the process stands in an Agent's home or another folder of the data
+# folder, and for a single name where the Agent stands in the data folder or its home.
+#
+# ── read by me in the engine's code, verdict run on Linux ("goes") ──
+# (A) a new single name
+active_profile | the data folder's top | hermes_cli/main.py:531-535, hermes_cli/_startup_fast.py:127 | read at every start of the engine's command line: its text names the Agent whose home the engine then uses
+gateway.parked | an Agent's home | hermes_cli/profiles.py:1080-1086 and 1113-1115, gateway/run_adapters.py:999 | its existence, whatever is in it, makes the gateway stop serving that Agent
+SOUL.md | an Agent's home | agent/prompt_builder.py:1532 | read into the instructions of every conversation of that Agent; held when it is there, new only where it is missing
+AGENTS.md, CLAUDE.md, AGENTS.override.md, agents.md, claude.md | the folder the work stands in | agent/coding_context.py:38, agent/subdirectory_hints.py:20 | read as instructions for work that stands there
+state.db-journal, kanban.db-journal, state.db-wal, kanban.db-wal | a home's top, the board's folder | own_places.py:1075 (`_OWN_FILES` holds the stores' exact names; `_store` at 327 knows the side files) | the store's own library reads a journal beside a store when it opens it; not run by me: likely
+x.pem, x.key, id_rsa | anywhere in a home | own_places.py:322 (`_sign_in`) says a key; the new-name rule does not | a new key-named file (known issues)
+# (B) a new folder with a file in it
+<module>/__init__.py | the folder first on Python's path: where a gateway started as a module stands (hermes_cli/gateway_windows.py:340-358) | Python itself | imported as a package before Python's own library of that name (run here: `colorsys/__init__.py`)
+pairing/<platform>-approved.json | a home | gateway/pairing.py:59, 339, 356 | the list of people allowed to talk to the Agents on a chat service
+pending_messages/<any> | a home | gateway/shutdown_flush.py:47, 323, 462 | put back into conversations when the gateway starts
+skill-bundles/<any>.yaml | a home | agent/skill_bundles.py:32-37, 56 | every .yaml there is read as a bundle of skills
+skins/<any>.yaml | a home | hermes_cli/skin_engine.py:366-374 | read as a look for the engine's own screens
+mcp-installs/<any> | a home | hermes_cli/mcp_catalog.py:425 | where connectors fetched from a repository are kept and started from
+lsp/bin/<program> | a home | agent/lsp/install.py:85-91 | programs the engine starts to read code
+bin/<program> | a home | tools/environments/local.py:727 (on the path of every command, not on Windows), tools/browser_lightpanda.py:57 | run by name
+desktop-plugins/<id>/<any> | the data folder's top | apps/desktop/electron/desktop-plugins-root.ts:25, hermes_cli/plugin_dev.py:416 | the app's own plugins
+venv/Lib/site-packages/<any> | the engine's install | gateway/run.py:430-459 | Windows: put on Python's path when the gateway starts, where the install has no managed environment
+.hermes/bin/hermes | the engine's install | hermes_cli/_launchers.py:99 | the program the engine starts itself with (a first part that starts with a dot is not held: only a single name is)
+home/<any> | a home | hermes_constants.py:765-788 | the home of every program the engine starts, in a container or with TERMINAL_HOME_MODE=profile only
+node_modules/<any> | beside lsp/ | agent/lsp/servers.py:243 | code the language servers load
+# Endings for Windows to confirm: a program asked for by a bare name through a shell is looked for first in the
+# folder the process stands in, with each ending of PATHEXT. Not among the 24: .vbe .jse .wsf .wsh .msc
+#
+# ── held by the rule, checked (verdict run): .container-mode, .env, config.yaml, auth.json, honcho.json, mem0.json,
+# any .py .pth .toml .yaml .json .cmd .exe, and anything under plugins/ hooks/ scripts/ cron/ skills/ tools/
+# profiles/ kanban/ memories/ sessions/ joybot/
+#
+# ── found by a search of the engine's code for a fixed name joined to its home or its install; the rule lets a new
+# one go; NOT read by me (name | first place it is named) ──
+a2a_audit.jsonl | plugins/platforms/a2a/security.py:256
+a2a_conversations | plugins/platforms/a2a/protocol.py:450
+assets | tui_gateway/methods_profiles.py:279
+backups | agent/turn_explainers.py:271
+blobs | gateway/hosted_room_attachments.py:316
+bot-desktop | tools/bot_desktop/runtime.py:79
+browser-profile | hermes_cli/browser_connect.py:388
+byterover | plugins/memory/byterover/__init__.py:57
+cache | agent/model_metadata.py:156
+checkpoints | hermes_cli/web_routers/ops.py:814
+chrome-debug | hermes_cli/browser_connect.py:837
+cli-config.yaml.example | hermes_cli/doctor_config.py:356
+dashboard-themes | hermes_cli/web_server_dashboard.py:485
+desktop | hermes_cli/desktop_plugin_install.py:172
+desktop-ssh | hermes_cli/windows_ssh_runtime.py:56
+disk-cleanup | plugins/disk-cleanup/disk_cleanup.py:29
+dist | hermes_cli/main_tui_launch.py:135
+environments | hermes_cli/runtime_state.py:194
+free_tier | hermes_cli/free_tier_offer.py:41
+gateway | plugins/platforms/discord/recovery.py:31
+gateway-service | hermes_cli/gateway_windows.py:129
+gateway-starts.log | gateway/status.py:211
+gateway.lock | hermes_cli/profiles_remove.py:29
+gateway.pid | gateway/run_bootstrap.py:123
+google_chat_user_oauth_pending | plugins/platforms/google_chat/oauth.py:85
+google_chat_user_tokens | plugins/platforms/google_chat/oauth.py:71
+hermes | hermes_cli/main_dashboard.py:415
+hermes-agent | hermes_cli/backup.py:897
+hermes_cli | hermes_cli/venv_sync.py:334
+images | hermes_cli/cli_terminal_mixin.py:586
+interrupt_debug.log | hermes_cli/cli_chat_turn_mixin.py:457
+live | tools/delegation_live_log.py:51
+locales | agent/i18n.py:86
+locks | hermes_cli/desktop_build_lock.py:35
+logs | gateway/run_turn.py:69
+memory | hermes_cli/web_server_dashboard.py:559
+metrics.sqlite3 | hermes_cli/observability/shared_metrics.py:213
+moa-traces | agent/moa_trace.py:38
+model-providers | hermes_cli/plugins_cmd.py:855
+models | hermes_cli/local_runtime/bootstrap.py:62
+neutts_samples | tools/tts_tool_local.py:24
+node | hermes_cli/uninstall.py:217
+optional-mcps | hermes_cli/mcp_catalog.py:141
+optional-skills | gateway/run.py:2824
+outbox | hermes_cli/observability/shared_metrics.py:214
+pastes | hermes_cli/cli_tui_mixin.py:1656
+pending | tools/write_approval.py:66
+pets | agent/pet/store.py:65
+plugin-catalog | hermes_cli/plugin_catalog.py:124
+plugin-data | hermes_cli/plugins_loader.py:748
+prebuilds | hermes_cli/main_desktop.py:101
+profile-exports | hermes_cli/profiles.py:2033
+projects.db | hermes_cli/projects_db.py:25
+proxy | agent/proxy_sources/iron_proxy.py:151
+response_store.db | gateway/platforms/api_server_response_store.py:61
+runs_idempotency.db | gateway/platforms/api_server_run_idempotency.py:73
+sandboxes | tools/environments/base.py:191
+serve_restart_pending | hermes_cli/update_serve_obligations.py:56
+session-exports | hermes_cli/sessions_cmd.py:100
+shared | hermes_cli/auth_nous.py:361
+sidecar | plugins/platforms/photon/sidecar_paths.py:22
+spawn-trees | tui_gateway/server.py:1823
+state | tools/xai_http.py:150
+terminal-sessions | hermes_cli/terminal_breadcrumbs.py:29
+ui-tui | hermes_cli/doctor_tools.py:465
+vault | hermes_cli/profiles.py:1249
+vendor | plugins/config_backends/remote/values.py:27
+verification_evidence.db | agent/verification_evidence.py:124
+web | hermes_cli/doctor_tools.py:464
+web_dist | hermes_cli/web_server.py:66
+worker-outboxes | agent/managed_worker.py:289

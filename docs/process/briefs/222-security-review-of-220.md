@@ -70,6 +70,31 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **The two questions.** Today's problem: not solved, point 1 is open by block 1. The next change: easier, the table is the right owner with a small interface; but its test must see what a handler reads, or it gives comfort it has not earned. This is the fifth hole from one cause: the engine's process stands in the data folder. A brief to ask whether it can stand elsewhere would close blocks 1 and 4 at the root.
 
+## Report, round 2
+
+**Verdict: block, on one finding.** Read: the builder's three commits (`2d0eb5a7f6`, `4cc1bfb238`, `9587e2ca43`) on head `8cc3d899cb`, with round 1's probes run again on Linux. No code changed; two data files added on this branch: `joybot-engine/tests/ordinary_review222.txt` (my 22 calls) and `joybot-engine/tests/engine_names_review222.txt` (the names).
+
+**Block**
+1. **A field named `command`, `cmd`, `script` or `code` is outside both clauses** (`own_places.py:1100`). For a tool with no line, engine in the data folder, `{"script": "joybot-low-off"}`, `{"code": "colorsys.py"}`, `{"cmd": ".container-mode"}` and `{"command": {"path": "plugins/joybot/__init__.py"}}` all go, while `{"path": "joybot-low-off"}` is held (run). Everything under such a key is read as a command's words, from where the Agent stands only. Gain: all of round 1's block 4, through any connector whose file field has one of those four names. It was there in round 1 and I missed it. Fix: `_unknown_held` reads a command's text as a value too. Certain.
+
+**Closed, each re-run on its line**
+2. Block 1: `own_places.py:1032` refuses and `1103` holds; thirteen long values stop (speech, the picture readers and makers, the preview pane, a tool with no line). Block 2: `tool_lines.py:149-152`, as a string or a list, with `file://`, from both stands. Should-fix 6: a list or a dict is read as the engine types it. The two extra places: a variable not set is read as written; a folder that cannot be listed is held (run with a folder shut).
+3. Block 3, as far as a test can go: a new creative control fails it; the engine's second way of changing a schema (`model_tools.py:487`, 8 tools) shows no field off the lines (both run). What is left is finding 6.
+4. Should-fix 5 as code (`own_places.py:1167-1171`): a part with `~` and a digit is written long against the disk; unchanged or still short, it is held. Right as written. The Windows test (`test_tool_lines.py:560`) is the orchestrator's to run.
+
+**Should-fix**
+5. **Clause 1 reads a single name only; clause 2 only the data folder itself and the install** (`own_places.py:1142`, `1184-1185`). Where the process stands in an Agent's home or another folder of the data folder, a new folder with a file in it goes: `colorsys/__init__.py` (Python imports it as a package before its own: run), `pairing/telegram-approved.json` (who may talk to the Agents: `gateway/pairing.py:356`), `pending_messages/x`. The app runs one host process for every Agent (`apps/desktop/electron/backend-discovery.ts:1-3`), so I know of no process that stands there today; brief 223's list will say. A block if one does. Fix: clause 2 for a process standing anywhere in the data folder.
+6. **The registry test sees only the capabilities it switches on** (`test_tool_lines.py:85-127`): a field behind a new capability flag passes (run with a made-up `mask_url`), and a field only a handler reads is found by hand. Fix: also scan each schema builder and handler for the names it sets and reads.
+7. **The floor still skips a long value** (`own_places.py:1059`) in fields whose line says the floor judges them: `kanban_create.workspace_path`, `desktop_project.path`, `cronjob_manage.workdir` and `interpreter` take the data folder, 33,000 slashes and `joybot` (short: refused; long: go; run). Gain found: the work then stands in the store's folder, where later calls are still judged. Fix: `NOT_CHECKED` there too.
+8. **The names** (19 read with file and line, 71 more found by search and not read: the data file). A new single name the rule lets go and the engine acts on: `active_profile` (`hermes_cli/main.py:531-535`: at every start it names the Agent whose home the engine uses); `gateway.parked` (`hermes_cli/profiles.py:1084`: its existence stops an Agent being served); a store's `-journal` and `-wal` (`own_places.py:1075` holds the stores' exact names only; likely, not run); `AGENTS.md` and four names like it where the work stands (`agent/coding_context.py:38`, `agent/subdirectory_hints.py:20`). New folders the engine lists and runs or reads from: `skill-bundles/`, `skins/`, `mcp-installs/`, `lsp/bin/`, `bin/`, `desktop-plugins/`, and in the install `venv/Lib/site-packages/` (`gateway/run.py:430-459`) and `.hermes/bin/hermes` (`hermes_cli/_launchers.py:99`). For Windows: `.vbe .jse .wsf .wsh .msc`, the endings a shell tries for a bare program name in the folder it stands in.
+9. **Cost of my 22:** 22 ask with the engine in the data folder; 11 in an Agent's home; 0 with it in an empty folder outside and the Agent in a Workspace; 18 with it outside and the Agent standing in the data folder or its home. Only brief 223 makes this bearable.
+
+**The narrowing of "its install".** It opens nothing I can find on the packaged app, whose gateway stands in the data folder itself. Two things for Windows: an install reached through a junction resolves outside the data folder and is then not counted (`own_places.py:1127`, `1147`); an engine installed as a package makes "the install" its packages folder, not `hermes-agent`. Print `hermes_cli.__file__` on the packaged app.
+
+**Checked.** Four new rules broken in a scratch copy and put back, each caught by `test_tool_lines.py`: a long field skipped, clause 1 off, clause 2 off, the picture makers' lines as text. `test_tool_lines` and `test_own_places` together: 354 passed, 3 skipped, 2 failed (the base's two). No engine file, dependency or CI file in the delta. `VERSION` is still 147: the send-back did not raise it. Not run: the Windows test, the screens.
+
+**The two questions.** Today's problem: the speech hole and the picture makers are closed; the tool with no line is not, by finding 1. The next change: easier. The clauses are two small functions with tests, and brief 223 takes the cause away.
+
 ## Verification
 
 (The orchestrator writes this.)
