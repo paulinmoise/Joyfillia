@@ -1,0 +1,61 @@
+# 240: "send diagnostics" is switched off until the Owner decides
+
+You are a worker. Your rules are `.claude/agents/builder.md` and "Rules for every thread" in `CLAUDE.md`. This file is the whole job.
+
+- **Tier:** 3 by the list (it is about data leaving the computer), small in size: it only removes a way out
+- **Way of working:** turn-based
+- **Runs on:** Opus 5.5 (`claude-opus-5-5`), medium effort, cloud, its own branch
+- **Base:** `main`
+- **Approach first:** no. One switch, as below. If it cannot be done with one switch, stop and report
+
+## Goal
+
+The Owner's direction of 27 November 2026, item 8, and his answer that day: the engine's "send diagnostics" feature is switched off after real-app round 5, until he decides. Today a person who presses "Send diagnostics" (on a failed answer, on the error screen, on a failed update) and then Upload sends a bundle (a system report, settings, the last 200 log lines, the app's log, the error, up to four files, with secrets blanked by the engine) to the engine maker's portal. After this job no screen of Joyfillia offers that, and the app cannot be made to send it.
+
+Today's problem: solved when nothing in the app can start the upload. The next change: one constant owns the answer, so the Owner's later yes is one line. Follow the pattern already there: `JOYBOT_ASKS_ABOUT_USAGE_STATISTICS` in `apps/desktop/src/app/chat/composer/status-stack/index.tsx:50-53`.
+
+## Read first
+
+- `docs/process/known-issues.md`, "Send diagnostics"; the ledger's entry of 27 November 2026
+- `apps/desktop/src/store/send-diagnostics.ts`; `src/components/send-diagnostics-dialog.tsx`; the three places that offer it: `src/components/assistant-ui/thread/assistant-message.tsx` (near line 1062), `src/components/error-boundary.tsx` (near 191), `src/app/update-error-report.tsx` (near 64); where the dialog is mounted: `src/app/contrib/wiring.tsx` (near 1424)
+- `JOYFILLIA.md` rule 5: every edit in the engine's app carries a `JOYBOT:` comment that says why
+
+## In scope
+
+The fewest `JOYBOT:`-marked edits in the files above, and tests beside them. "Report" in this file.
+
+## Not in scope
+
+The engine's Python (the upload code stays; nothing reaches it). The wording of the failure screens (design first, another job). "Share usage stats" (already never asked). Existing tests: none deleted or skipped; a test that asserts the button is there is changed only where this job makes it untrue, each one named in your Report with the line. Known issues, the ledger, the board.
+
+## Constraints
+
+- One constant, off, in the store that owns the feature. With it off: the three buttons are not drawn; `requestSendDiagnostics` does nothing; the dialog is not mounted or cannot open; no code path calls the engine's `diagnostics.share_nous`.
+- Tests first: one that fails today for each of the four statements above.
+- No new dependency. Nothing else on the three screens changes.
+
+## Threat note
+
+What could still send: a keyboard shortcut, a command-palette entry, a menu item, a deep link, or another caller of the store. Search for every caller of the store and of the RPC name and list them in the Report, each with what it does now.
+
+## Skills to load
+
+`tdd`.
+
+## Done when
+
+From `apps/desktop`, with the tools active: `pnpm run typecheck` and `pnpm run lint` pass; your new tests and the existing tests of the files you touched pass (`pnpm exec vitest run --project ui <those files>`); `pnpm exec vitest run --project ui src/plugins/joybot` passes. `git grep -n "share_nous" -- apps/desktop/src` shows no caller that can run with the constant off (explain each hit). The engine check prints nothing. The Report (20 lines at most) with the two questions and the list of callers.
+
+## Stop and report if
+
+- the same error or failed check comes a second time
+- a caller exists that cannot be closed from these files
+- something outside the scope must be touched
+
+## Report
+
+(The worker writes this.)
+
+## Verification
+
+(The orchestrator writes this.)
