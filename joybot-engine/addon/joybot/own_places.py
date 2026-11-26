@@ -600,6 +600,29 @@ class Places:
                 return parts
         return None
 
+    def own_folder(self, path: str) -> bool:
+        """Whether every spelling of `path` that is in D is in the caller's own home, and one is: for the Agent whose
+        home is D itself, in a folder of it that is no other home's and none of D's own (brief 234)."""
+        if self.mine is None:
+            return False
+        seen = False
+        for form in _forms(path):
+            for top in self.tops:
+                parts = _parts_below(form, top)
+                if parts is None:
+                    continue
+                if tuple(parts[:len(self.mine)]) != self.mine:
+                    return False
+                if not self.mine and (not parts or parts[0] in (PROFILES, KANBAN, TOOLS, ADDON_NAME.casefold(),
+                                                                 low_rules.OFF_FILE.casefold())):
+                    return False
+                seen = True
+        return seen
+
+    def holds(self, path: str) -> bool:
+        """Whether `path` is a folder that holds D, as any of its spellings."""
+        return any(_bare(form) in self.holders for form in _forms(path))
+
     def inside(self, path: str) -> bool:
         """Whether `path` is D or in it, as any of its spellings."""
         return any(_parts_below(form, top) is not None for form in _forms(path) for top in self.tops)
@@ -1199,13 +1222,89 @@ def _read_word_kind(word: str, cwd: str | None, places: Places, *, near: bool) -
     if not _worth_reading(word, near):
         return None
     whole = _whole(word, cwd)
+    named = _could_name(word, cwd, places)
     if isinstance(whole, _Unknown):
-        return "unknown" if _telling(word) else None
+        return _strongest(("unknown" if _telling(word) else None, named))
     if whole is None:
-        return "unknown" if cwd is None and _telling(word) else None
-    best: str | None = None
+        return _strongest(("unknown" if cwd is None and _telling(word) else None, named))
+    best: str | None = named
     for one in _candidates(whole):
         kind = places.kind(one)
+        if kind and (best is None or _RANK[kind] > _RANK[best]):
+            best = kind
+    return best
+
+
+_UNFILLED = re.compile(r"\$\{[^{}]*\}|\$\([^()]*\)|`[^`]*`|\$env:[A-Za-z_]\w*|\$[A-Za-z_]\w*|\$[0-9@*#?$!-]"
+                       r"|%[A-Za-z_][\w()]*%|\{[^{}]*,[^{}]*\}", re.IGNORECASE)
+"""A part of a word the guard cannot fill: a variable in any of the shells' forms, `${x…}` with an operator, a
+positional or special one (`$1`, `$@`), a substitution (`$(…)`, a backtick's), a brace list (`{a,b}`)."""
+
+
+def _shaped(word: str) -> str | None:
+    """The word with each part the guard cannot fill as `*` (brief 234), or None when it has none. The home's signs
+    and a variable of the engine's environment stay, to be filled by `_whole` (`_filled`)."""
+    changed = False
+
+    def one(found: re.Match) -> str:
+        nonlocal changed
+        text = found.group(0)
+        if _HOME_SIGN.fullmatch(text):
+            return text
+        named = _VARIABLE.fullmatch(text)
+        if named and os.environ.get(next(group for group in named.groups() if group)) is not None:
+            return text
+        changed = True
+        return "*"
+
+    shaped = _UNFILLED.sub(one, word)
+    return shaped if changed else None
+
+
+_TAIL_HELD_BACK = frozenset({"auth"})
+"""A key file's name the tail rule does not take yet (brief 234): as a folder's name it held 13 of the builder's
+ordinary lines (`ls "$d/auth"`, `mkdir -p "$out/auth"`), over the orchestrator's bound of five; its call is pending."""
+
+
+def _key_named(shaped: str) -> bool:
+    """Whether the last part of a shaped word is fixed and is a key file's name (`KEY_FILES`), whatever the case."""
+    last = _clean(re.split(r"[\\/]", shaped)[-1])
+    return not _PATTERN.search(last) and last in KEY_FILES and last not in _TAIL_HELD_BACK
+
+
+def _could_name(word: str, cwd: str | None, places: Places) -> str | None:
+    """Brief 234: the strongest kind of place of the data folder a word with a part the guard cannot fill could name,
+    read from `cwd`; None when it has no such part, or names nothing of ours.
+
+    Each such part is one part of a path (`*`), matched as any pattern is (`_candidates`: as written, what it
+    matches now part by part under `WALK_S`, D's own names). Its last part a key file's name (`$p/.env`), it is that
+    file somewhere in D (`SECRET`, as another Agent's `.env` spelled out), from a folder that is D, lies in it or holds
+    it, or a folder that cannot be placed: a variable may hold a slash (`joy/profiles/gina`), which no walk follows.
+    A word whose fixed part lies in the caller's own home keeps its answer; from a folder outside D only what is in
+    D counts, never D or a folder above it (`while read f; do rm "$f"` at the Owner's home)."""
+    if places.data is None:
+        return None
+    shaped = _shaped(word)
+    if shaped is None:
+        return None
+    key = _key_named(shaped)
+    whole = _whole(shaped, cwd)
+    if whole is None:  # relative, read from a folder that cannot be placed
+        return SECRET if key and cwd is None and _whole(shaped, os.sep) is not None else None
+    if isinstance(whole, _Unknown) or not _PATTERN.search(whole):
+        return None
+    fixed = whole[: _PATTERN.search(whole).start()]
+    head = fixed if fixed.endswith(("\\", "/")) else os.path.dirname(fixed)
+    if places.own_folder(head):
+        return None
+    inside = places.inside(head)
+    if key and (inside or places.holds(head)):
+        return SECRET
+    best = None
+    for one in _candidates(whole):
+        kind = places.kind(one)
+        if kind == ABOVE and not inside:
+            continue
         if kind and (best is None or _RANK[kind] > _RANK[best]):
             best = kind
     return best
