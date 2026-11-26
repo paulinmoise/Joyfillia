@@ -62,7 +62,7 @@ def named_paths(tool_name: Any, args: Any) -> list[str]:
         return []
     paths: list[str] = []
     if isinstance(args.get("path"), str) and args["path"].strip():
-        paths.append(args["path"].strip())
+        paths += dict.fromkeys((args["path"], args["path"].strip()))  # as given too: the engine trims nothing (228)
     if tool_name == "patch" and isinstance(args.get("patch"), str):
         text = args["patch"]
         paths += [found.strip() for found in _ONE_FILE.findall(text)]
@@ -71,8 +71,9 @@ def named_paths(tool_name: Any, args: Any) -> list[str]:
     return [path for path in paths if path]
 
 
-# `\\?\C:\…`, `//?/C:/…` and `\\.\C:\…` reach the same file as `C:\…`; `\\?\UNC\host\…` is `\\host\…`.
-_LONG_PATH = re.compile(r"^[\\/]{2}[?.][\\/](UNC[\\/])?", re.IGNORECASE)
+# `\\?\C:\…`, `//?/C:/…`, `\\.\C:\…` and `\??\C:\…` reach the same file as `C:\…`; `\\?\UNC\host\…` is
+# `\\host\…` (brief 228, send-back 2: `\??\`, the system's own prefix, passed on as written).
+_LONG_PATH = re.compile(r"^(?:[\\/]{2}[?.]|[\\/]\?\?)[\\/](UNC[\\/])?", re.IGNORECASE)
 
 
 def _spelled(path: str) -> str:

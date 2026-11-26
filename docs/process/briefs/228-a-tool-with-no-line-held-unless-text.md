@@ -46,7 +46,51 @@ Brief 219's rules for commands (its own send-back is running: do not merge its b
 
 ## Report
 
-(The worker writes this. 12 lines at most.)
+**Threat note.** (1) An Agent that follows a page calls a tool with no line (a connector's, a plugin's) or a picture reader, to write `joybot-low-off`, `colorsys.py`, `.container-mode`, a key or the settings, or to read another Agent's picture. (2) Closed: a name given as a key, text over several lines, a long value, a field by its name, a first `$ % ~ -`, a climb after what cannot be filled. (3) Open: a tool that splits words on something other than a blank, or runs a field as a command; a new name with an ending a later engine reads; where the engine stands (223). (4) Trusted: nothing opens a name with a blank in it as one of ours, and a `scheme:` or `data:` name is never ours, Windows streams included (Windows to confirm).
+
+1. **What "text" is** (`own_places._text`): a value with no `..` part (a part of dots and blanks only, two dots or more, split on `/` and `\`) that is either (a) words: with blanks and dots taken off its end, it still has a blank or a line break, and its first word has no `/`, `\` or `:`; or (b) a whole web address: a scheme of two or more letters (not `file`), `://`, a host, an optional port of digits, no blank and no `\`; or (c) `data:` at the start, in any case.
+2. **The rule** (`_unknown_held`): it walks every string, every key and every number at any depth (`_every_value`). Clause 2 holds anything that is not text. Under clause 1, a value that is not text is read as written and judged by clause 1's name rule, and so is the first word of words. So `colorsys.py and more`, `.env here` and `joybot-low-off x` are held, at no cost to the 22. A climb after a part the guard cannot fill is held anywhere. In a path field of a tool with a line it gets a card instead (`UnfilledPath`). A long web or `data:` address, and code that is text, now go (`_past_reading`).
+3. **Cost of the 22, before → after:** the data folder 22→22, its install 22→22, an Agent's home 12→12, another folder 12→12, an empty folder 0→0, outside with the Agent in the data folder or its home 19→19. Of my 11, those in the data folder or its install go from 9 to 11: a `true` and a `/` are no longer skipped.
+4. **New words for the Owner:** "JoyBot could not tell where this path leads, so it does not run without the Owner." The refusal adds: "Nothing was done. Tell the Owner what you wanted to do; do not try another way."
+5. **Tests:** 56 new tests fail on the base's rule file and pass now, the walk over four depths among them. Each of the 15 new rules, taken out once, fails a test. One existing test changed, by this brief's reversal: `COUNTED` in `test_what_ordinary_calls_of_tools_with_no_line_cost_where_the_engine_stands` (my 11, from 9 to 11).
+6. **Runs (Linux, one at a time):**
+   - `test_tool_lines`: 258 passed, 1 skipped.
+   - `test_own_places`: 2 failed, 282 passed, 2 skipped. `test_guard_fails_closed`: 1 failed, 111 passed. These 3 are the base's same failures.
+   - `test_guard_actions`: 140 passed, 8 skipped. Eight other guard files pass.
+   - ruff: "All checks passed!". The engine diff is empty and `VERSION` is 147.
+   - Not run: the screens' tests (no screen file changed).
+7. **Commit:** `78ce2e5e71`, through the hook. In the cloud the hook needs the root `pnpm install --frozen-lockfile` and the test venv's ruff on `PATH`.
+8. **Not as you might expect:** `${X}` and `$env:X` before a name of ours were already refused by brief 211's rule, which is stronger than a card, and that stays.
+9. **Only Windows can show:** the trailing dot and space being dropped, `%X%\..\` with backslashes, streams (`joybot-low-off:a b`), that a `scheme:` or `data:` name opens nothing of ours, and the new card on the real Approvals screen.
+10. **Today's problem:** solved on Linux for review 222's round 3 blocks and its should-fixes 3 and 4.
+11. **The next change:** easier. "Text" is one small check and the walk is one function, so no gate skips what it cannot read. Clause 1's names are still a list (`_ENGINE_NAMES`) that a later engine must update.
+
+
+**Send-back 1** (review 222, round 4; commit `8d4d859ad7`).
+1. **Must fix 1:** every path the guard judges, for every tool, is read three ways and the strictest verdict holds (`_readings`): filled as before; as written, by Windows's rule written as code (`_as_written`: nothing filled, and each `..` takes the part before it); and, for `~`, as `expanduser` fills it. The engine fills `~` in `tools/vision_tools.py:1079`, `agent/image_routing.py:62`, `tools/image_source.py:81`, `tools/open_preview_tool.py:54` and `tools/tts_tool.py:383`; the file tools use the engine's own resolver. The six spellings are tested on the four picture tools, `read_file`, `write_file`, `search_files`, `skill_view`, `text_to_speech` and a tool with no line, with a Windows-only twin that opens the file. The card stays for what no reading can place (`$X/../photos/cake.png`).
+2. **Fixes 2 to 5:** a zero byte is held for every tool. Of words, the first word stays: reading every word makes two of the 22 ask (`mcp__repo__create_issue` "Fix .env.example", from an Agent's home or another folder; `mcp__db__query` "select * …", engine in an empty folder, the Agent in the Owner's home). Only `http` and `https` addresses are text. `COUNTED` now gives its true reason: under clause 2 a one-word key is not text, so only `{}` goes. `VERSION` is 148.
+3. **The 22, before → after, the same at every stand:** the data folder 22→22, its install 22→22, an Agent's home 12→12, another folder 12→12, an empty folder 0→0, outside with the Agent in the data folder or its home 19→19.
+4. **Tests:** 54 tests fail on 228's rule file and pass now. Each of the 7 new rules, taken out once, fails a test. Existing tests changed by this send-back's reversal: 228's own card test, where the value is now refused because reading it as written places it, and `COUNTED`'s comment.
+5. **Runs (Linux, one at a time):** `test_tool_lines` 310 passed, 6 skipped. `test_own_places` 2 failed, `test_guard_fails_closed` 1 failed: the base's same. `test_guard_actions` 140 passed, 8 skipped, and 8 other guard files pass. ruff passes, the engine diff is empty. Not run: the Windows twin. For the orchestrator: the ruling and known issues should now say "a tool with no line asks whenever it has an argument, where the engine stands in the data folder".
+
+
+**Send-back 2** (review 222, round 5; commit `f52296462f`).
+1. **Must fix:** every value is now read as given as well as trimmed, in all three readings, and the strictest verdict holds (`_turned`; `_given` is the first reading as given). The same applies to `folder.named_paths`, which `write_file` uses, to a value of a tool with no line that is not text, and to a command's quoted words and its `workdir` (`_command_refusal`, `_reaches`). Tested for a blank, a tab, a no-break space and a wide space, on the engine's real path function (`_anchor` and `_host_text`): `read_file`, `write_file` (`plugins/joybot/x.py`, `joybot-low-off`), the four picture tools, `search_files`, the terminal, and a tool with no line (`" /../colorsys.py"`, `" /../../.container-mode"`).
+2. **Every place where the guard changed a value first, looked at once:**
+   - Trimmed, and now judged as given too: `_file_refusal`, `_unknown_held`, `named_paths`, the floor, a `WRITE` field, `skill_view` (the engine also refuses a `..` there itself, `tools/skills_tool_plugin.py:77`), a quoted word, and `workdir` (the engine allows blanks there, `tools/terminal_tool_guards.py:29`).
+   - The same as the engine, so unchanged: a patch's file names (the engine trims them too, `tools/patch_parser.py:93`), and quotes, which are dropped as the shell drops them. No normal form of letters is used in the path rules.
+   - Stricter than the engine, so unchanged: lower case and a dropped trailing dot, blank or stream (`_clean`), used only to compare with Joyfillia's own names.
+   - `expanduser`: fix 2.
+3. **Fixes 2 and 3:** where the engine fills a leading `~` itself (the seven tools in `_FILLS_HOME`, and the file tools), its filling replaces the as-written reading. Speech to `~/Music/hello.mp3` goes again; a `~` that lands on Joyfillia's files is still refused. The Windows rule as code (`_as_written`): `ntpath.join` for a drive-relative `C:x`; a middle part of dots and blanks stays a name; `\\?\` and `\??\` are passed on as written, and `\??\` is added to `folder._LONG_PATH`. Its Windows twins (`test_on_windows_the_rule_as_code_lands_where_windows_opens_the_file`, `…_a_quoted_word_of_blanks…`) are written and not run: Linux only here.
+4. **Tests:** 38 new tests fail on send-back 1's code and pass now. Each of the 13 new rules, taken out once, fails a test. One existing test changed by this reversal: `test_folder.py::test_writing_a_file_names_that_file`, which now expects the path as given and then trimmed. Unchanged at every stand: review 222's 22 (22, 22, 12, 12, 0, 19). The ordinary texts and fields in `test_own_places.py` (25 calls, not 15) give 6, 6, 0, 0, 0, 19 before and after.
+5. **Runs (Linux, one at a time):**
+   - `test_tool_lines`: 349 passed, 8 skipped. `test_folder`: 429 passed, 19 skipped. `test_guard_actions`: 140 passed, 8 skipped. Eight other guard files and `test_versions` pass.
+   - `test_own_places`: 2 failed. `test_guard_fails_closed`: 1 failed. These are the base's same failures.
+   - ruff passes, the engine diff is empty, and `VERSION` is 148.
+6. **Still open:**
+   - A link in a Workspace that leads into the data folder (`cat l/../config.yaml`, POSIX only, older than this brief): `_whole` collapses a `..` before any link is followed (`own_places.py:807`).
+   - The Windows twins are not run.
+   - A tool nobody knows that splits words on a blank and gets `notes.txt colorsys.py` (the first-word rule).
 
 ## Verification
 
