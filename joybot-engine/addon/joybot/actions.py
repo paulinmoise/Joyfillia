@@ -359,6 +359,14 @@ def cannot_read(tool: object, args: object, *, base: str | None = None) -> Ask |
     return answer
 
 
+def untold_key(command: str) -> Ask:
+    """Brief 234, send-back 1: the card for a command that may read or write a key file of Joyfillia's own folder
+    through a name it cannot fill, from a folder above that folder or one it cannot place (`own_places.ASK_OWNER`).
+    The words of brief 184's card, with no reason named."""
+    return Ask(kind="install", headline=CANNOT_READ, command=command,
+               body="Joyfillia cannot tell what it would do. Approve only if you expected it.")
+
+
 one_call = handed.one_call
 """While the guard judges one tool call (`handed.one_call`): the guard asks `cannot_read` twice (its own look and the
 rule check) and the reading has a deadline of its own, so the second answer is the first (review 199)."""

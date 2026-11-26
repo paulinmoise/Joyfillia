@@ -105,8 +105,11 @@ its Agents read as instructions, for its Member; anything else in it, for its Me
 SELF, SELF_THEIRS, OVER, OVER_THEIRS = "self", "self-theirs", "over", "over-theirs"
 """A Workspace's folder itself, or a folder above it: for its Member, for any other Agent (send back 1 of review 202:
 the folder is the place, not only the names in it)."""
+UNTOLD_KEY = "untold-key"
+"""A word that may name a key file of the data folder, read from a folder above it or from one that cannot be placed
+(brief 234, send-back 1): the Owner is asked, never let go (`ASK_OWNER`)."""
 _RANK = {SECRET: 13, OTHER: 12, THEIRS: 11, SELF_THEIRS: 10, OVER_THEIRS: 9, NOTES: 8, OWN: 7, RUN: 6, ABOVE: 5, SELF: 4,
-         OVER: 3, ASK: 2, INSIDE: 1}
+         OVER: 3, ASK: 2, INSIDE: 1, UNTOLD_KEY: 0}
 READ_ONLY = (OWN, NOTES, THEIRS, ASK, INSIDE, SELF, SELF_THEIRS)
 """Kinds a reader may read and nothing else may name."""
 HOLDING = (SELF, SELF_THEIRS, OVER, OVER_THEIRS)
@@ -262,6 +265,15 @@ UNPACK_REFUSED = (
     "and this Agent is not a Member of it, so it is not run. Nothing was done. Tell the Owner what you wanted to do; "
     "do not try another way."
 )
+
+
+class AskOwner(str):
+    """Not a refusal: the call waits for the Owner, on the card for a call Joyfillia cannot tell (the guard's
+    `actions.untold_key`); refused where nobody answers, as every asked call is. Read as a refusal anywhere else, it
+    refuses in `NOT_CHECKED`'s words."""
+
+
+ASK_OWNER = AskOwner(NOT_CHECKED)
 
 
 def refusal_text(kind: str) -> str:
@@ -1088,6 +1100,7 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
                 return NOT_CHECKED
             for word in words:
                 kind = _word_kind(word, base, places, near=False)
+                kind = SECRET if kind == UNTOLD_KEY else kind  # a tool's command text: no card here (brief 234)
                 said = NOT_CHECKED if kind == "unknown" else places.said(kind) if kind else None
                 if said:
                     return said
@@ -1278,8 +1291,10 @@ def _could_name(word: str, cwd: str | None, places: Places) -> str | None:
 
     Each such part is one part of a path (`*`), matched as any pattern is (`_candidates`: as written, what it
     matches now part by part under `WALK_S`, D's own names). Its last part a key file's name (`$p/.env`), it is that
-    file somewhere in D (`SECRET`, as another Agent's `.env` spelled out), from a folder that is D, lies in it or holds
-    it, or a folder that cannot be placed: a variable may hold a slash (`joy/profiles/gina`), which no walk follows.
+    file somewhere in D: refused from D or a folder in it (`SECRET`, as another Agent's `.env` spelled out); from a folder
+    that holds D, or one that cannot be placed, the Owner is asked (`UNTOLD_KEY`, send-back 1: `cat "$proj/.env"` at
+    the Owner's home is most often the Owner's own project). A variable may hold a slash (`joy/profiles/gina`), which
+    no walk follows.
     A word whose fixed part lies in the caller's own home keeps its answer; from a folder outside D only what is in
     D counts, never D or a folder above it (`while read f; do rm "$f"` at the Owner's home)."""
     if places.data is None:
@@ -1290,7 +1305,7 @@ def _could_name(word: str, cwd: str | None, places: Places) -> str | None:
     key = _key_named(shaped)
     whole = _whole(shaped, cwd)
     if whole is None:  # relative, read from a folder that cannot be placed
-        return SECRET if key and cwd is None and _whole(shaped, os.sep) is not None else None
+        return UNTOLD_KEY if key and cwd is None and _whole(shaped, os.sep) is not None else None
     if isinstance(whole, _Unknown) or not _PATTERN.search(whole):
         return None
     fixed = whole[: _PATTERN.search(whole).start()]
@@ -1298,9 +1313,10 @@ def _could_name(word: str, cwd: str | None, places: Places) -> str | None:
     if places.own_folder(head):
         return None
     inside = places.inside(head)
-    if key and (inside or places.holds(head)):
+    if key and inside:
         return SECRET
-    best = None
+    found = UNTOLD_KEY if key and places.holds(head) else None
+    best = found
     for one in _candidates(whole):
         kind = places.kind(one)
         if kind == ABOVE and not inside:
@@ -2376,13 +2392,19 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
     """For a Workspace's places: something the reader cannot tell, kept while the rest is read (a refusal still
     wins); `workspace_verdict` asks with `CANNOT_TELL` (brief 218)."""
     home_holds = workspaces and places.in_a_workspace(os.path.expanduser("~"))
+    key_untold = False
+    """A word that may name a key file of D, read from above D or where a move cannot be placed (`UNTOLD_KEY`):
+    kept while the rest is read (a refusal still wins); the Owner is asked (`ASK_OWNER`)."""
 
     def judged_from(number: int, command, wrapped: bool, cwd: str | None, lost: bool) -> str | None:
         """One command, judged standing in `cwd`; `lost`: put there by a move that cannot be placed (`_moved`)."""
-        nonlocal waiting, untold
+        nonlocal waiting, untold, key_untold
         words = command.words
         for place in command.named:  # a GIT_DIR or GIT_CONFIG… given with it
             kind = _word_kind(place, cwd, places, near=True)
+            if kind == UNTOLD_KEY:
+                key_untold = True
+                continue
             if kind == "unknown" and workspaces:
                 untold = True
                 continue
@@ -2470,6 +2492,9 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
                 continue
             if kind == "unknown":
                 return NOT_CHECKED
+            if kind == UNTOLD_KEY:
+                key_untold = True
+                continue
             said = places.said(kind) if _changes(kind, arrow, program, words, word) else None
             if said:
                 return said
@@ -2523,7 +2548,7 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         if set(grown) <= set(start):
             break
         begin, start = again, grown
-    return waiting or (NOT_CHECKED if untold else None)
+    return waiting or (NOT_CHECKED if untold else None) or (ASK_OWNER if key_untold else None)
 
 
 _RENAMERS = frozenset({"mv", "move", "move-item", "mi", "rename-item", "rni", "ren", "rename"})

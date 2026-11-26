@@ -6,6 +6,7 @@ Nothing here raises into a turn: a hook that cannot do its job says so in the pr
 
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import sqlite3
@@ -1136,14 +1137,22 @@ def before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call (`pre_tool_call`): see `_before_tool`. A call refused here never runs,
     so the wall forgets it: it is not left counted as a worker's call still running."""
     kwargs = _as_typed(kwargs)
+    untold_key = _UNTOLD_KEY.set(False)
     try:
         with actions.one_call():  # the reading of a command is answered once per call (review 199)
             answer = _launcher_held(kwargs) or _own_places(kwargs) or _before_tool(**kwargs)
     except _Unread as why:  # brief 183: books that cannot be read refuse the call, with what to do
         answer = _tool_unread(why) if kwargs.get("tool_name") != plugin_door.USE_TOOL else _tool_fallback(**kwargs)
+    finally:
+        _UNTOLD_KEY.reset(untold_key)
     if isinstance(answer, dict) and answer.get("action") == "block":
         _wall_forget(kwargs)
     return answer
+
+
+_UNTOLD_KEY: contextvars.ContextVar[bool] = contextvars.ContextVar("joyfillia_guard_untold_key", default=False)
+"""For one call (`before_tool`): `own_places` asks the Owner about it (`own_places.ASK_OWNER`, brief 234); the card
+is put with the rest of the call's (`_before_tool`)."""
 
 
 def _own_places(kwargs: dict[str, Any]) -> dict | None:
@@ -1164,6 +1173,9 @@ def _own_places(kwargs: dict[str, Any]) -> dict | None:
     task_id = str(kwargs.get("task_id") or "")
     said = own_rules.judge(kwargs, data_folder=data, home=home, base=lambda: folder_rules.hermes_base(task_id),
                            resolve=lambda: folder_rules.hermes_resolve(task_id))
+    if isinstance(said, own_rules.AskOwner):
+        _UNTOLD_KEY.set(True)  # not a refusal: the Owner is asked, with the rest of the call (`_before_tool`)
+        said = None
     return {"action": "block", "message": said} if said else _send_refused(kwargs)
 
 
@@ -1584,6 +1596,11 @@ def _before_tool(**kwargs: Any) -> dict | None:
             return {"action": "block", "message": asked.message}
         if unkept is not None:
             asked = actions.joined([ask for ask in (asked, unkept) if ask is not None])
+        if _UNTOLD_KEY.get() and (asked is None or asked.headline != actions.CANNOT_READ):
+            # Brief 234: a key file's name through a name the guard cannot fill, from above the data folder.
+            typed = (kwargs.get("args") or {}).get("command") or (kwargs.get("args") or {}).get("data") or ""
+            key_ask = actions.untold_key(str(typed))
+            asked = actions.joined([ask for ask in (asked, key_ask) if ask is not None])
         if asked is not None:
             # One card for all the call does: what was asked heads it, a send or a change outside is named under it.
             send = actions.as_send(asked, also=send)
