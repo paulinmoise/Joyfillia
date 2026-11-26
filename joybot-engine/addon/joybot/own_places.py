@@ -61,6 +61,12 @@ handed to, by `folder._commands`); a place is judged where it leads (`folder._re
 its place when it is on `main`), with short names written long, a trailing dot or stream dropped, a variable filled
 from the environment and a pattern by what it matches.
 
+What each tool's fields open, how, and from which folder a relative value is read is its line in `tool_lines.py`
+(brief 220): `_judged_call` judges by the line, on top of the floor every tool meets. A tool with no line (a later
+engine's, a connector's, a plugin's) meets the widest reading (`_unknown_held`): every relative value of its fields,
+bare names included, read as a write from where the Agent stands, the engine's own folder and the Agent's home; what
+names Joyfillia's own files there is held on a card of its own (`UnknownTool`), asked where somebody watches.
+
 A pattern is matched here entry by entry against a clock (`WALK_S`): what cannot be looked at in time is not
 checked, and the call is refused in the words for that (`NOT_CHECKED`, which tells the Agent to tell the Owner).
 
