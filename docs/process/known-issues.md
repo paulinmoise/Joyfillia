@@ -612,6 +612,7 @@ Found by the reviewer of the join, in wave 19 as merged, tier 3. Until both are 
 - **A list given as a JSON string is not read** (same round): `delegate_task` with `tasks` as a string naming another Agent's picture goes. Brief 229.
 - **A `#` comment moves the target** (review 221 round 3): `cp a.txt <Workspace>/brain/Prices.md # x` goes everywhere, a Member in its own Workspace included, and replaced the note in a real shell. The data folder is safe. Brief 230.
 - **A move the reader cannot place, then a bare name** (same round): `X=<data folder>; cd $X; cat .env`, a `for` loop, `cd $(…)`, `CDPATH`, `trap`: all go; six printed a scratch key file. Brief 230.
+- **A skill written with no card where nobody watches** (review 222 round 7): `skill_manage` with `operations` given as a JSON string passes the Approval rule, which reads it only as a list (`actions.py`); the engine parses the string afterwards and made the skill's file. Brief 229's send-back: every rule judges every reading at the hook's entry.
 - **Git settings handed by the environment.** `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!rm -rf <data folder>/plugins' git x` goes everywhere and removed the scratch folder.
 
 ## Where the engine's processes stand: what brief 223 does not cover (26 November, review 226)
