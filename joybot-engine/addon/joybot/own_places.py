@@ -327,11 +327,12 @@ def _top_key(name: str) -> bool:
     return any(_store(name, top) for top in HOME_KEYS_AT_TOP)
 
 
-def _skill_key(name: str) -> bool:
+def _skill_key(name: str, folder: bool = True) -> bool:
     """Inside `skills/` (send back 2 of brief 211): the wide rule (`_sign_in`), with two let through, as the engine's
-    own skills have them: a page or a script (`PAGE_ENDINGS`: `oauth-setup.md`), and a name with no ending (a folder)
-    where the sign-in word is only part of a longer name (`mcp-oauth-remote-gateway/`, `1password/`). A key file's
-    own name or ending is a key whatever it is."""
+    own skills have them: a page or a script (`PAGE_ENDINGS`: `oauth-setup.md`), and a folder (a name with no ending,
+    `folder`) where the sign-in word is only part of a longer name (`mcp-oauth-remote-gateway/`, `1password/`). A key
+    file's own name or ending is a key whatever it is; so is a file with no ending that says a sign-in word
+    (`access_token`, `client_secret`: review 194, round 6, point 4, the disk asked whether it is a folder)."""
     if not _sign_in(name):
         return False
     if (name in KEY_FILES or name in HOME_KEYS or name.startswith(".env.") or name.endswith(KEY_ENDINGS)
@@ -340,6 +341,8 @@ def _skill_key(name: str) -> bool:
     _stem, dot, ending = name.rpartition(".")
     if dot:
         return ending not in PAGE_ENDINGS  # `.token`, `token.json.bak`
+    if not folder:
+        return True  # `access_token`, `refresh_token`: a file
     return any(name.rstrip("s") == word for word in SIGN_IN_WORDS)  # `credentials/`, `Cookies`
 
 
@@ -377,7 +380,8 @@ def _agents(parts: list[str]) -> bool:
     return parts[1] == SCRATCH or (len(parts) >= 5 and parts[1] == BOARDS and parts[3] == SCRATCH)
 
 
-def _in_home(parts: list[str]) -> str | None:
+def _in_home(parts: list[str], folder: bool = True) -> str | None:
+    """The kind of `parts` below a home; `folder`: whether the last part is a folder (a file's name is read as one)."""
     if _sign_in(parts[0]) or _top_key(parts[0]) or any(_store(part, BOARD_STORE) for part in parts) or _private(parts):
         return SECRET
     if _agents(parts):
@@ -387,15 +391,16 @@ def _in_home(parts: list[str]) -> str | None:
     if _board_log(parts):
         return SECRET  # a run's whole output, of whichever Agent ran it (send back 2 of brief 211)
     if parts[0] == SKILLS:
-        keyed = any(_skill_key(part) for part in parts[1:])
+        last = len(parts) - 1
+        keyed = any(_skill_key(part, folder or number < last) for number, part in enumerate(parts) if number)
     else:
         keyed = any(_sign_in(part) for part in parts[1:])
     return SECRET if keyed else OWN  # a key file at any depth (send back 2)
 
 
-def _classify(parts: list[str], mine: tuple[str, ...] | None = None) -> str | None:
+def _classify(parts: list[str], mine: tuple[str, ...] | None = None, folder: bool = True) -> str | None:
     """The kind of `parts` below D for the Agent whose home is `mine` (its parts below D; None: not known, and then
-    every home is another's)."""
+    every home is another's); `folder`: whether the last part is a folder on the disk."""
     if not parts:
         return ABOVE
     if parts[0] in (ADDON_NAME, low_rules.OFF_FILE.casefold()):
@@ -403,14 +408,14 @@ def _classify(parts: list[str], mine: tuple[str, ...] | None = None) -> str | No
     if parts[0] == TOOLS:
         return RUN
     if parts[0] == KANBAN:
-        return _in_home(parts)  # the board's, shared by every Agent
+        return _in_home(parts, folder)  # the board's, shared by every Agent
     if parts[0] == PROFILES:
         if len(parts) <= 2:
             return ABOVE
         home, rest = tuple(parts[:2]), parts[2:]
     else:
         home, rest = (), parts
-    kind = _in_home(rest)
+    kind = _in_home(rest, folder)
     if home != mine:
         return SECRET if kind == SECRET else OTHER  # another Agent's home: nothing of it, its scratch included
     return kind
@@ -532,7 +537,8 @@ class Places:
         for form in _forms(path):
             for top in self.tops:
                 parts = _parts_below(form, top)
-                kind = _classify(parts, self.mine) if parts is not None else None
+                folder = parts is None or SKILLS not in parts or os.path.isdir(form)  # the disk asked inside skills only
+                kind = _classify(parts, self.mine, folder) if parts is not None else None
                 if kind and (found is None or _RANK[kind] > _RANK[found]):
                     found = kind
             if any(_parts_below(form, run) is not None for run in self.runs) and (found is None or _RANK[RUN] > _RANK[found]):
@@ -1000,7 +1006,7 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
             for here in _froms(opens.froms, places):
                 if opens.how == lines.READ:
                     found = _file_refusal([named], base, resolve, places, allowed=(OWN, RUN, ABOVE, OVER, OVER_THEIRS),
-                                          here=here)
+                                          here=here, there_only=True)
                 else:  # written, as a whole argument that is a path (below), with a home that cannot be told held
                     found = _file_refusal([named.strip()], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS),
                                           here=here)
@@ -1120,15 +1126,21 @@ def _froms(froms: frozenset[str], places: Places) -> list[str | None]:
     return heres or [None]
 
 
-def _turned(path: str, base: str | None, resolve: Callable[[str], str] | None, here: str | None = None) -> list[str]:
+def _turned(path: str, base: str | None, resolve: Callable[[str], str] | None, here: str | None = None,
+            *, there_only: bool = False) -> list[str]:
     """The whole paths `path` may be: from `base`, and from `here` too when given; a `file:` address both as an
-    address and as the engine reads it (what follows `file://`, send back 1 of brief 211)."""
+    address and as the engine reads it (what follows `file://`, send back 1 of brief 211). With `there_only`, from
+    `here` only what names what is there (`_names_there`): a read finds nothing else (review 194, round 6, point 5)."""
     wholes = []
+    listed: dict[str, frozenset[str]] = {}
     for one in _unfiled_forms(path):
         for where in dict.fromkeys((base, here or base)):
             raw = _whole(one, where)
             if raw is not None and not isinstance(raw, _Unknown):
-                wholes += _candidates(raw)
+                found = _candidates(raw)
+                if there_only and where is not None and where == here and here != base:
+                    found = [whole for whole in found if _names_there(whole, where, listed)]
+                wholes += found
         if resolve is not None:
             try:
                 wholes.append(resolve(one))
@@ -1174,17 +1186,18 @@ def _key_below(top: str, places: Places) -> str | None:
             with os.scandir(real) as entries:
                 for entry in entries:
                     _in_time()
+                    try:
+                        is_folder = entry.is_dir()
+                    except OSError:
+                        is_folder = False
                     if entry.is_symlink() or entry.is_junction():
                         kind = places.kind(entry.path)  # where it leads, every spelling
                     else:  # by its name below D: a walk of thousands stays within the clock
-                        kind = _classify([*parts, _clean(entry.name)], places.mine) if parts is not None else None
+                        kind = _classify([*parts, _clean(entry.name)], places.mine, is_folder) if parts is not None else None
                     if kind in (SECRET, OTHER):
                         return kind
-                    try:
-                        if entry.is_dir():
-                            folders.append(entry.path)
-                    except OSError:
-                        continue
+                    if is_folder:
+                        folders.append(entry.path)
         except OSError:
             continue  # a folder the search cannot read either
     return None
@@ -1199,7 +1212,7 @@ def _skill_file_refusal(args: dict, places: Places) -> str | None:
         return None
     asked = _unfiled(asked.strip())
     parts = [_clean(part) for part in re.split(r"[\\/]+", asked) if part not in ("", ".")]
-    if parts and _in_home([SKILLS, "", *parts]) == SECRET:
+    if parts and _in_home([SKILLS, "", *parts], folder=False) == SECRET:  # it names a file
         return refusal_text(SECRET)
     for folder in places.skill_folders(args.get("name")):
         found = _file_refusal([os.path.join(folder, asked)], None, None, places, allowed=(OWN, RUN, ABOVE))
@@ -1209,13 +1222,14 @@ def _skill_file_refusal(args: dict, places: Places) -> str | None:
 
 
 def _file_refusal(paths: list[str], base: str | None, resolve: Callable[[str], str] | None, places: Places,
-                  *, allowed: tuple[str, ...], here: str | None = None, writes: bool = True) -> str | None:
+                  *, allowed: tuple[str, ...], here: str | None = None, writes: bool = True,
+                  there_only: bool = False) -> str | None:
     for path in paths:
         if not isinstance(path, str) or not path.strip():
             continue
         if isinstance(_whole(path, base), _Unknown) and (_telling(path) or (writes and _untold_home(_unfiled(path.strip())))):
             return NOT_CHECKED
-        for whole in _turned(path.strip(), base, resolve, here):
+        for whole in _turned(path.strip(), base, resolve, here, there_only=there_only):
             kind = places.kind(whole)
             if kind and kind not in allowed:
                 said = places.said(kind)

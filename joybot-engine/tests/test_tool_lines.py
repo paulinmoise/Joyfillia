@@ -264,3 +264,51 @@ def test_a_file_shown_in_the_preview_pane_is_read_from_the_engines_folder_and_ju
         assert os.path.realpath(_local_fs_path(climb + name)) == os.path.realpath(where / (climb + name))
         assert judged(world, "desktop_preview", {"action": "open", "url": climb + name}) is not None, name
     assert judged(world, "desktop_preview", {"action": "open", "url": "https://example.com/menu"}) is None
+
+
+# ── review 194, round 6: the should-fixes ────────────────────────────────────────────────────────────────────
+
+SKILL_KEYS_WITH_NO_ENDING = ("google/access_token", "google/refresh_token", "google/client_secret", "api/mytoken",
+                             "deploy/db_password", "web/session_cookie", "accounts/oauth_credentials")
+"""Review 194, round 6, point 4: a key file with no ending and a longer name, inside `skills/`."""
+
+
+@pytest.mark.parametrize("relative", SKILL_KEYS_WITH_NO_ENDING)
+def test_a_key_file_with_no_ending_and_a_longer_name_under_skills_is_refused(world, relative):
+    frank = world["frank"]
+    path = frank / "skills" / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("made-up\n")
+    assert judged(world, "read_file", {"path": str(path)}, home=frank) is not None, relative
+    skill, _, inner = relative.partition("/")
+    assert judged(world, "skill_view", {"name": skill, "file_path": inner}, home=frank) is not None, relative
+    assert judged(world, "search_files", {"path": str(frank / "skills" / skill), "pattern": "m"},
+                  home=frank) == own.KEY_BELOW
+
+
+def test_a_folder_of_a_skill_whose_longer_name_says_a_sign_in_word_is_still_read(world):
+    frank = world["frank"]
+    for folder in ("mcp-oauth-remote-gateway", "1password", "google_token_tools"):
+        page = frank / "skills" / folder / "SKILL.md"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("Steps.\n")
+        assert judged(world, "read_file", {"path": str(page)}, home=frank) is None, folder
+        assert judged(world, "search_files", {"path": str(page.parent), "pattern": "S"}, home=frank) is None, folder
+
+
+def test_a_small_data_picture_and_a_relative_workspace_picture_go_where_the_engine_stands_in_the_data_folder(
+        world, monkeypatch):
+    import base64
+
+    (world["cakes"] / "site" / "cake.png").write_bytes(A_PIXEL)
+    data = "data:image/png;base64," + base64.b64encode(A_PIXEL * 50).decode()
+    for stands in ("the data folder", "hermes-agent in it"):
+        _stand(world, monkeypatch, stands)
+        for home in (world["frank"], world["root"]):
+            for reader, field in (("vision_analyze", "image_url"), ("video_analyze", "video_url")):
+                for picture in (data, "site/cake.png"):
+                    assert judged(world, reader, {field: picture}, home=home) is None, (stands, home, picture[:30])
+            assert judged(world, "delegate_task", {"tasks": [{"goal": "g", "images": [data, "site/cake.png"]}]},
+                          home=home) is None
+    _stand(world, monkeypatch, "the data folder")
+    assert judged(world, "vision_analyze", {"image_url": "joybot/brain.db"}, home=world["frank"]) is not None
