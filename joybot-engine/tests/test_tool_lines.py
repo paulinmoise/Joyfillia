@@ -312,3 +312,29 @@ def test_a_small_data_picture_and_a_relative_workspace_picture_go_where_the_engi
                           home=home) is None
     _stand(world, monkeypatch, "the data folder")
     assert judged(world, "vision_analyze", {"image_url": "joybot/brain.db"}, home=world["frank"]) is not None
+
+
+def test_a_tool_with_no_line_is_held_for_a_folder_that_is_in_the_data_folder_by_any_name(world, monkeypatch):
+    (world["root"] / "audio_cache").mkdir()
+    _stand(world, monkeypatch, "the data folder")
+    assert isinstance(_unknown(world, {"to": "audio_cache/x.mp3"}), own.UnknownTool)
+    assert _unknown(world, {"to": "audio_cachex/x.mp3"}) is None
+
+
+def test_a_key_file_with_no_ending_is_refused_by_its_name_through_a_skill_kept_elsewhere(world):
+    assert judged(world, "skill_view", {"name": "kept-elsewhere", "file_path": "access_token"}) is not None
+    assert judged(world, "skill_view", {"name": "kept-elsewhere", "file_path": "references/oauth-setup.md"}) is None
+
+
+def test_a_tool_with_no_line_given_the_folder_itself_goes(world, monkeypatch):
+    _stand(world, monkeypatch, "the data folder")
+    assert _unknown(world, {"delimiter": ".", "folder": "./"}) is None
+    assert isinstance(_unknown(world, {"delimiter": ".", "name": "config.yaml"}), own.UnknownTool)
+
+
+def test_where_the_books_cannot_be_read_a_tool_with_no_line_is_refused_in_the_hooks_own_words(company, monkeypatch):
+    stand_at_work(company, monkeypatch, "a Member in a standing conversation")
+    monkeypatch.chdir(company["root"])
+    answer = guard._tool_fallback(tool_name="a_plugins_tool", args={"file": "plugins/joybot/__init__.py"},
+                                  tool_call_id="u3", session_id="s_220")
+    assert isinstance(answer, dict) and answer["action"] == "block", answer

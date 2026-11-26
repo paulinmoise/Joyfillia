@@ -1088,7 +1088,7 @@ def _names_there(path: str, folder: str, listed: dict[str, frozenset[str]]) -> b
     if parts is None:
         return True  # out of the folder by `..`: no text does that by chance
     if not parts:
-        return True  # the folder itself
+        return False  # the folder itself (`.`): what a tool writes into it is judged by its own name, in its own field
     if folder not in listed:
         try:
             listed[folder] = frozenset(_clean(entry) for entry in os.listdir(folder))
