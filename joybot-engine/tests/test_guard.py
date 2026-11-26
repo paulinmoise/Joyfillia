@@ -33,8 +33,10 @@ class FakeCtx:
         self.hooks.append((name, callback))
 
     def named(self, name: str):
-        [callback] = [callback for hook, callback in self.hooks if hook == name]
-        return callback
+        """The judge: for `pre_tool_call` the second, after `guard.hand_back` (brief 232)."""
+        found = [callback for hook, callback in self.hooks if hook == name]
+        assert len(found) == (2 if name == "pre_tool_call" else 1)
+        return found[-1]
 
 
 @pytest.fixture
@@ -60,7 +62,9 @@ def test_the_add_on_registers_its_eleven_hooks(fake_ctx):
     guard.register_hooks(fake_ctx)
 
     assert {name for name, _ in fake_ctx.hooks} == HOOK_NAMES
-    assert len(fake_ctx.hooks) == len(HOOK_NAMES)
+    # Brief 232: `pre_tool_call` twice, the arguments handed back to the engine first, then the judge.
+    assert len(fake_ctx.hooks) == len(HOOK_NAMES) + 1
+    assert [callback for name, callback in fake_ctx.hooks if name == "pre_tool_call"][:1] == [guard.hand_back]
 
 
 def test_a_hook_that_fails_is_noted_and_holds_the_turn(fake_ctx, root, agent_home, monkeypatch):
@@ -83,7 +87,7 @@ def test_registering_twice_does_not_make_a_hook_run_twice(fake_ctx):
     guard.register_hooks(fake_ctx)
     guard.register_hooks(fake_ctx)
 
-    assert sorted(name for name, _ in fake_ctx.hooks) == sorted(HOOK_NAMES)
+    assert sorted(name for name, _ in fake_ctx.hooks) == sorted([*HOOK_NAMES, "pre_tool_call"])  # brief 232
 
 
 def test_the_add_on_registers_the_hooks_when_hermes_loads_it(fake_ctx):

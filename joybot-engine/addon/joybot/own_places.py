@@ -69,14 +69,14 @@ own folder; what may land on Joyfillia's own files, or is a new name the engine 
 its own (`UnknownTool`), asked where somebody watches.
 
 **The rule of every reading** (brief 229; review 222 rounds 3 to 6 each found a value the guard changed before
-judging it and the engine did not: trimmed, filled, made an address's path, parsed). Whatever else the guard reads a
-value as, the value exactly as the engine will get it is always one of the readings, and the strictest verdict holds;
-no reading replaces it. One function gives every spelling of a value, as given first (`_spellings`); one gives every
-reading of a call's arguments, as given first, then every other the engine's own repair gives, then the guard's own
-parse, which only makes a verdict stricter and never chooses a card (`readings_of`, `call_readings`; review 222
-round 8); every road that judges a value calls them, and
-`_readings` turns each spelling into its whole paths, the as-written one always among them. A new transformation is
-added to one of the two, never in place of the value; `tests/test_tool_lines.py` holds every one of them to this.
+judging it and the engine did not: trimmed, filled, made an address's path). Whatever else the guard reads a value as,
+the value exactly as the engine will get it is always one of the readings, and the strictest verdict holds; no reading
+replaces it. One function gives every spelling of a value, as given first (`_spellings`), and `_readings` turns each
+into its whole paths, the as-written one always among them; every road that judges a value calls them. A new
+transformation is added there, never in place of the value; `tests/test_tool_lines.py` holds every one to this.
+A call's arguments have one reading (brief 232; ledger, 26 November 2026): as the engine's own repair leaves them,
+which the guard's hook hands back to the engine (`one_reading`); this rule is about how a file's name is opened, not
+about how arguments are parsed.
 The one exception the brief allows (`_engine_fills_home`): where the engine fills a leading `~` itself before it
 writes or runs anything (speech, `_FILLS_HOME`; a command's `workdir`), a value `~/` (or `~\\` on Windows) with no
 `..` part is not also read as a folder named `~`.
@@ -107,6 +107,7 @@ import contextvars
 import fnmatch
 import ntpath
 import os
+import posixpath
 import re
 import shlex
 import time
@@ -1079,24 +1080,35 @@ def workspace_verdict(
 
 def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
              places: Places) -> str | UnknownTool | None:
-    """The verdict on one call, against the clock (`WALK_S`): past it, `NOT_CHECKED`."""
+    """The verdict on one call, against the clock (`WALK_S`): past it, `NOT_CHECKED`. The call is judged as the engine
+    will run it (`one_reading`): on what the guard's hook hands back that changes nothing, so a caller that hands a
+    call here directly gets the same verdict."""
     token = _UNTIL.set(_now() + WALK_S)
     try:
-        held = None
-        for one in call_readings(tool_name, args):  # as given first; the strictest holds (brief 229)
-            said = _judged_call(tool_name, one, base=base, resolve=resolve, places=places)
-            if isinstance(said, str):
-                return said
-            held = held or said
-        return held
-    except (_TooLate, vault_rules._TooMuch):
-        return NOT_CHECKED  # past the clock, or a string parsed past what is read
+        return _judged_call(tool_name, one_reading(tool_name, args), base=base, resolve=resolve, places=places)
+    except ArgsUnread:
+        return ARGS_UNREAD
+    except _TooLate:
+        return NOT_CHECKED
     finally:
         _UNTIL.reset(token)
 
 
+ARGS_UNREAD = ("Joyfillia could not read this call's arguments the way the tool would get them, so it was not made. "
+               "Send each list as a list and each number as a number, and try again.")
+"""Brief 232 (a refusal sentence, listed for the Owner): a call whose repair does not stop changing, would change again
+once handed to the engine, or leaves a list or a mapping written as text (`one_reading`)."""
+
+REPAIRS = 4
+"""The most times the engine's repair is run on one call's arguments before they must have stopped changing."""
+
+
+class ArgsUnread(Exception):
+    """A call's arguments cannot be read the way the tool would get them (`one_reading`): refused, `ARGS_UNREAD`."""
+
+
 def _engine_coerce() -> Callable[[str, dict], dict] | None:
-    """The engine's own repair of a call's arguments, run after the hook (`model_tools.py:914`), or None when it
+    """The engine's own repair of a call's arguments (`tools/arg_coercion.py`, `coerce_tool_args`), or None when it
     cannot be loaded. Imported read-only, as `hermes_cli.profiles` is above."""
     try:
         from tools.arg_coercion import coerce_tool_args
@@ -1105,119 +1117,145 @@ def _engine_coerce() -> Callable[[str, dict], dict] | None:
     return coerce_tool_args
 
 
-class Readings(NamedTuple):
-    """The readings of one call's arguments (`readings_of`): as given; as the engine's own repair returns them, when
-    that is another; and the guard's own parse, when it finds a list or a mapping neither of those has."""
-
-    given: object
-    engine: object | None
-    own: object | None
-
-
-def call_readings(tool_name: object, args: object) -> list[object]:
-    """Every reading of a call's arguments, as given first (`readings_of`). A call that neither the engine nor the
-    guard reads another way has one. The guard's hook makes them once and asks every rule for each
-    (`guard.before_tool`); `_verdict` asks for them too, for the calls `refusal` is handed directly."""
-    found = readings_of(tool_name, args)
-    return [found.given, *(one for one in (found.engine, found.own) if one is not None)]
-
-
-def readings_of(tool_name: object, args: object) -> Readings:
-    """The readings of a call (brief 229; review 222 rounds 6 to 8). The hook gets the arguments as the model wrote
-    them (`agent/tool_executor.py:662-672`); after it the engine repairs them by the tool's schema
-    (`coerce_tool_args`): a JSON string made a list or mapping, a bare value wrapped in a list, a number or a yes
-    given as text made one, a renamed field named back. Its reading is kept whenever it is not the call as given
-    (on a copy: it changes the mapping it is given). The guard's own parse goes further, and only makes a verdict
-    stricter, never what a card shows (`guard._strictest_reading`): for a tool with no line, or where the engine's
-    function cannot be loaded, every string that is a JSON list or mapping, at any depth (`_parsed`); for a tool with
-    a line, a field the engine's reading holds as a list or a mapping, decoded as often as it is encoded (`_decoded`).
-    The engine's repair is then run on that reading too, so a mapping it decoded is wrapped as the engine wraps one."""
-    if not isinstance(args, dict):
-        return Readings(args, None, None)
-    coerce = _engine_coerce() if isinstance(tool_name, str) else None
-    engine = _engine_reading(coerce, tool_name, args)
-    if coerce is None or lines.line(tool_name) is None:
-        own = _parsed(args)
-    else:
-        seen = engine if isinstance(engine, dict) else args
-        own = {key: _decoded(value) if isinstance(value, str) and isinstance(seen.get(key), (list, dict)) else value
-               for key, value in args.items()}
-    if not _parses_somewhere(args, own):
-        return Readings(args, engine, None)
-    repaired = _engine_reading(coerce, tool_name, own)
-    own = own if repaired is None else repaired
-    return Readings(args, engine, None if own in (args, engine) else own)
-
-
-def _engine_reading(coerce: Callable[[str, dict], dict] | None, tool_name: object, args: dict) -> object | None:
-    """What the engine's own repair makes of `args`, or None where it makes nothing else or fails (it then runs the
-    call as given)."""
-    if coerce is None:
-        return None
+def _parameters(tool_name: str) -> dict | None:
+    """The tool's parameters as the engine's registry holds them, or None where it holds none or cannot be read."""
     try:
-        found = coerce(str(tool_name), dict(args))
+        from tools.registry import registry
+
+        found = (registry.get_schema(tool_name) or {}).get("parameters")
     except Exception:
         return None
-    return None if found == args else found
+    return found if isinstance(found, dict) else None
 
 
-def _decoded(value: str, depth: int = 0) -> object:
-    """`value` decoded as JSON as often as it is a JSON string, a list or a mapping (blanks around it allowed): what
-    the engine reads once (`tools/arg_coercion.py:226-238`), read to the end. Past `vault._DEEPEST` levels it raises
-    `vault._TooMuch`."""
-    import json
-
-    if depth > vault_rules._DEEPEST:
-        raise vault_rules._TooMuch
-    _in_time()
-    trimmed = value.strip()
-    if trimmed[:1] not in ("[", "{", '"'):
-        return value
-    try:
-        parsed = json.loads(trimmed)
-    except (ValueError, RecursionError):
-        return value
-    if isinstance(parsed, str):
-        return _decoded(parsed, depth + 1) if parsed.strip()[:1] in ("[", "{", '"') else value
-    return parsed if isinstance(parsed, (list, dict)) else value
+def same(one: object, other: object) -> bool:
+    """Equal, and of the same kinds all the way down: `1`, `1.0` and `True` are three values here, as they are to a
+    tool (Python's `==` makes them one)."""
+    if type(one) is not type(other):
+        return False
+    if isinstance(one, dict):
+        return one.keys() == other.keys() and all(same(value, other[key]) for key, value in one.items())
+    if isinstance(one, (list, tuple)):
+        return len(one) == len(other) and all(same(a, b) for a, b in zip(one, other))
+    return one == other
 
 
-def _parses_somewhere(given: object, read: object) -> bool:
-    """Whether the guard's own parse (`read`) made a string of `given` a list or a mapping somewhere: a quoted word
-    left a word is no such place."""
-    if isinstance(given, str):
-        return isinstance(read, (list, dict))
-    if isinstance(given, dict) and isinstance(read, dict):
-        return any(_parses_somewhere(one, read.get(key)) for key, one in given.items())
-    if isinstance(given, list) and isinstance(read, list):
-        return any(_parses_somewhere(one, other) for one, other in zip(given, read))
+def one_reading(tool_name: object, args: object) -> object:
+    """The call's arguments as the tool will get them: the one reading the guard judges, shows, records and hands
+    back to the engine (brief 232; ledger, 26 November 2026, "one reading").
+
+    The engine repairs a call's arguments by the tool's schema after the guard's hook (`model_tools.py:914`): a JSON
+    string made a list or a mapping, a bare value wrapped in a list, a number or a yes given as text made one, a
+    renamed field named back. Here its own function runs on a copy, again and again until a pass changes nothing, at
+    most `REPAIRS` times; then once more on what the engine will hold after the hook hands it back (the call as given
+    with the repaired keys over it, `hermes_cli/plugins.py:1146-1151`), which it repairs again before the tool runs
+    (`agent/tool_executor.py:1714` into `model_tools.py:914`). A call still changing, or changing there, raises
+    `ArgsUnread`. So does one that still holds, where its schema says list or mapping, a list or a mapping written as
+    text (`_left_as_text`): the engine parses a string once, and a list encoded twice reaches the tool as text.
+
+    Where the engine's function cannot be loaded or raises, the call is judged as given, and `_left_as_text` is asked
+    of it as given: a list as text is never let go because nothing repaired it. A tool with no schema in the registry
+    (a `connectors__` tool, `tools/arg_coercion.py:25-30`) the engine runs as given: so is it read here."""
+    if not isinstance(args, dict) or not isinstance(tool_name, str):
+        return args
+    import copy
+
+    parameters = _parameters(tool_name)
+    coerce = _engine_coerce()
+    found = None
+    if coerce is not None:
+        try:
+            found = _repaired(coerce, tool_name, args)
+        except ArgsUnread:
+            raise
+        except Exception:
+            found = None  # the engine's function raised: as if it were not there
+    if found is None:  # no repair: judged as given, and no list as text lets it through unread
+        found = copy.deepcopy(args)
+        if _left_as_text(found, parameters):
+            raise ArgsUnread
+    elif parameters is not None and _left_as_text(found, parameters):
+        raise ArgsUnread
+    return found
+
+
+def _repaired(coerce: Callable[[str, dict], dict], tool_name: str, args: dict) -> dict:
+    import copy
+
+    now = copy.deepcopy(args)
+    for _ in range(REPAIRS):
+        after = coerce(tool_name, copy.deepcopy(now))
+        if not isinstance(after, dict):
+            raise ArgsUnread
+        if same(after, now):
+            break
+        now = after
+    else:
+        raise ArgsUnread  # every pass changed it: it has not stopped
+    handed = {**args, **now} if now else dict(args)  # an empty mapping handed back is no change to the engine
+    if not same(coerce(tool_name, copy.deepcopy(handed)), now):
+        raise ArgsUnread
+    return now
+
+
+def _left_as_text(args: dict, parameters: dict | None) -> bool:
+    """Whether a field the schema says is a list or a mapping holds a list or a mapping written as text: the field's
+    value, or an item of a list field (a JSON text, decoded as often as it is a JSON string). A field the schema says
+    is text is never read so: a file's content or a mail's body is text whatever its words are. With no schema, every
+    field is asked."""
+    properties = (parameters or {}).get("properties") if parameters is not None else None
+    for key, value in args.items():
+        if parameters is not None:
+            schema = _resolved(properties.get(key) if isinstance(properties, dict) else None, parameters)
+            if not (_accepts(schema, "array", parameters) or _accepts(schema, "object", parameters)):
+                continue
+        values = [value, *(value if isinstance(value, list) else ())]
+        if any(isinstance(one, str) and _json_container(one) for one in values):
+            return True
     return False
 
 
-def _parsed(value: object, depth: int = 0) -> object:
-    """`value` with every string that is a JSON list or mapping (blanks around it allowed, as the engine allows them)
-    parsed, at any depth, the parsed value read again. Past `vault._DEEPEST` levels it raises `vault._TooMuch`."""
+def _resolved(schema: object, root: dict) -> dict:
+    if not isinstance(schema, dict):
+        return {}
+    try:
+        from tools.schema_sanitizer import resolve_local_schema_ref
+
+        found = resolve_local_schema_ref(schema, root)
+    except Exception:
+        found = schema
+    return found if isinstance(found, dict) else {}
+
+
+def _accepts(schema: dict, kind: str, root: dict, depth: int = 0) -> bool:
+    """Whether a schema takes a JSON `kind` by its type or any of its branches (as `tools/arg_coercion.py` asks)."""
+    if depth > vault_rules._DEEPEST or not schema:
+        return False
+    found = schema.get("type")
+    if found == kind or (isinstance(found, list) and kind in found):
+        return True
+    return any(_accepts(_resolved(branch, root), kind, root, depth + 1)
+               for key in ("anyOf", "oneOf", "allOf") for branch in (schema.get(key) or ()) if isinstance(branch, dict))
+
+
+def _json_container(text: str) -> bool:
+    """Whether `text` is a JSON list or mapping, decoded as often as it is a JSON string, past `vault._DEEPEST` levels
+    read as one."""
     import json
 
-    if depth > vault_rules._DEEPEST:
-        raise vault_rules._TooMuch
-    _in_time()
-    if isinstance(value, str):
-        trimmed = value.strip()
+    for _ in range(vault_rules._DEEPEST + 1):
+        trimmed = text.strip()
         if trimmed[:1] not in ("[", "{", '"'):
-            return value
+            return False
         try:
-            parsed = json.loads(trimmed)
+            text = json.loads(trimmed)
         except (ValueError, RecursionError):
-            return value
-        if isinstance(parsed, str) and parsed.strip()[:1] not in ("[", "{"):
-            return value  # a quoted word: no list in it
-        return _parsed(parsed, depth + 1) if isinstance(parsed, (list, dict, str)) else value
-    if isinstance(value, dict):
-        return {key: _parsed(one, depth + 1) for key, one in value.items()}
-    if isinstance(value, list):
-        return [_parsed(one, depth + 1) for one in value]
-    return value
+            return False
+        if isinstance(text, (list, dict)):
+            return True
+        if not isinstance(text, str):
+            return False
+    return True
 
 
 def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
@@ -1277,7 +1315,7 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
                 if found:
                     return found
             if lines.ATTACHMENTS in opens.froms:
-                found = _attachment_refusal(named, places, tool_name)
+                found = _attachment_refusal(named, places, tool_name, base)
                 if found:
                     return found
     if _has(line, lines.SKILL_FILE) and isinstance(args, dict):
@@ -1623,18 +1661,30 @@ def _typed(line: dict[str, lines.Opens] | None, args: object) -> str | None:
     return next((one if isinstance(one, str) else str(one) for one in typed), None)  # the engine types `str(data)`
 
 
-def _attachment_refusal(named: str, places: Places, tool: object) -> str | None:
+_app_paths = ntpath if os.name == "nt" else posixpath
+"""How the desktop app takes a name apart: Node's `path` is Windows's on Windows, where `C:report.pdf`'s base name is
+`report.pdf` (review 222, round 9, should-fix 2a)."""
+
+_WEB = re.compile(r"https?://", re.IGNORECASE)
+
+
+def _attachment_refusal(named: str, places: Places, tool: object, base: str | None) -> str | None:
     """The preview pane's last try (`tool_lines.ATTACHMENTS`): a relative name found nowhere else is shown from
     `<data folder>/attachments/<its base name>` when a file is there (`apps/desktop/electron/hardening.ts:474-484`),
-    every spelling of it (`_spellings`). Refused as a read of that file is."""
+    every spelling of it (`_spellings`). Refused as a read of that file is. Only where the app would try it
+    (`apps/desktop/electron/main.ts:5660-5685`, `:5763-5767`; round 9, should-fix 2b): never for a web address, and
+    never for a name found, as a file or a folder, where the work stands or under the Owner's home."""
     if places.data is None:
         return None
     folder = os.path.join(places.data, "attachments")
+    found_at = [base or os.getcwd(), os.path.expanduser("~")]
     for one in _spellings(named, tool):
-        text = one.strip()
-        if not text or text[:5].casefold() == "file:" or ntpath.isabs(text) or os.path.isabs(text):
+        text = one.strip(_JS_BLANKS)
+        if not text or text[:5].casefold() == "file:" or _WEB.match(text) or ntpath.isabs(text) or os.path.isabs(text):
             continue
-        name = text.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+        if any(os.path.exists(os.path.join(where, text)) for where in found_at if where):
+            continue
+        name = _app_paths.basename(text.replace("\\", "/").rstrip("/"))
         whole = os.path.join(folder, name)
         if name in ("", ".", "..") or not os.path.isfile(whole):
             continue

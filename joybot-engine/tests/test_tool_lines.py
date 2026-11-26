@@ -1034,8 +1034,8 @@ def test_under_clause_2_every_call_with_an_argument_is_held_and_only_an_empty_on
     assert _unknown(world, {}) is None
 
 
-def test_the_add_ons_version_is_raised_for_brief_229():
-    assert (Path(own.__file__).parent / "VERSION").read_text().strip() == "149"
+def test_the_add_ons_version_is_raised_for_brief_232():
+    assert (Path(own.__file__).parent / "VERSION").read_text().strip() == "150"
 
 
 def test_a_home_the_engines_own_code_fills_is_a_third_reading(world, monkeypatch, tmp_path):
@@ -1363,6 +1363,9 @@ def test_a_list_given_as_a_json_string_is_judged_as_the_engine_parses_it(company
 @pytest.mark.parametrize("value", ['["colorsys.py"]', '{"files": [".container-mode"]}', ' ["notes", "plugins/joybot/x.py"]',
                                    '"[\\"colorsys.py\\"]"'])
 def test_a_list_or_mapping_given_as_a_json_string_is_read_for_a_tool_with_no_line(world, monkeypatch, value):
+    """Brief 232 (one reading): the guard's own parse is gone; the engine's repair reads the string by the tool's
+    schema, and that is judged. Encoded twice, it is refused in words."""
+    _register(monkeypatch, "a_plugins_tool", {"files": {"type": ["array", "object"]}})
     _stand_inside(world, monkeypatch)
     assert _unknown(world, {"files": value}) is not None, value
 
@@ -1373,14 +1376,17 @@ def test_ordinary_json_strings_still_go_for_a_tool_with_no_line(world, monkeypat
         assert _unknown(world, {"values": value}) is None, value
 
 
-def test_when_the_engines_parse_cannot_be_loaded_the_guard_parses_the_json_itself(world, monkeypatch, tmp_path):
+def test_when_the_engines_repair_cannot_be_loaded_a_list_given_as_json_is_refused(world, monkeypatch, tmp_path):
+    """Brief 232, point 3: never "go" because the repair was not there; refused in words."""
     import json
+
+    import model_tools  # it registers the engine's tools and their schemas
 
     picture = _gina_picture(world["root"])
     monkeypatch.setattr(own, "_engine_coerce", lambda: None)
     monkeypatch.chdir(tmp_path)
     tasks = json.dumps([{"goal": "look", "images": [str(picture)]}])
-    assert judged(world, "delegate_task", {"tasks": tasks}) == own.refusal_text(own.OTHER)
+    assert judged(world, "delegate_task", {"tasks": tasks}) == own.ARGS_UNREAD
 
 
 @pytest.mark.parametrize("start", ["-", "-x", "ab://b", "file:", "FILE:"])
@@ -1433,12 +1439,18 @@ def test_every_spelling_starts_with_the_value_exactly_as_given():
             spelled = own._spellings(value, tool)
             assert spelled[0] == value, (value, tool)
             assert len(spelled) == len(set(spelled))
-    assert own.call_readings("delegate_task", {"tasks": "[]"})[0] == {"tasks": "[]"}
+    import model_tools  # it registers the engine's tools and their schemas
+
+    assert own.one_reading("delegate_task", {"tasks": "[]"}) == {"tasks": []}  # a call's arguments: one reading
 
 
 def test_every_transformation_before_judging_keeps_the_value_as_given_as_a_reading(world, monkeypatch, tmp_path):
     """Point 5: each transformation `own_places.py` applies to a value before judging it, with a value built so that
     the transformed reading is harmless and only the value as given lands on Joyfillia's files. Each is held."""
+    import json
+
+    import model_tools  # it registers the engine's tools and their schemas
+
     root, beside = world["root"], _beside(world)
     engine = _engines_path(beside)
     soul = world["gina"] / "SOUL.md"
@@ -1471,10 +1483,9 @@ def test_every_transformation_before_judging_keeps_the_value_as_given_as_a_readi
         "a workdir as a switch": lambda: judged(world, "terminal", {"command": "cat SOUL.md",
                                                                    "workdir": f"-/../../{root.name}/profiles/gina"},
                                                 base=beside),
-        # a parsed string: the engine's parse made harmless, the call as given still judged
-        "a parsed string": lambda: _with(monkeypatch, own, "_engine_coerce", lambda: (lambda tool, args: {}),
-                                         lambda: judged(world, "delegate_task",
-                                                        {"tasks": [{"goal": "g", "images": [str(soul)]}]})),
+        # a parsed string: one reading (brief 232), the engine's own repair of the call, judged
+        "a parsed string": lambda: judged(world, "delegate_task",
+                                          {"tasks": json.dumps([{"goal": "g", "images": [str(soul)]}])}),
         # a normal form: where a link leads is outside, the path as given is another Agent's home
         "a normal form": lambda: _linked_out(world, tmp_path),
     }
@@ -1641,25 +1652,22 @@ def test_every_call_with_a_list_field_gets_the_same_verdict_as_a_list_and_as_a_j
     assert differ == {}
 
 
-def test_every_rule_behind_the_hook_is_asked_once_for_each_reading(company, monkeypatch):
-    """Point 1 of send-back 1: the readings are made once, at the hook's entry, and every rule is asked for each; a
-    call with no string that parses has one reading, so no existing verdict changes."""
+def test_every_rule_behind_the_hook_is_asked_once_of_the_one_reading(company, monkeypatch):
+    """Brief 232 (replaces 229's "asked once for each reading"): every rule sees the call once, as the engine's repair
+    leaves it; never the call as written as text."""
     import model_tools  # it registers the engine's tools and their schemas
 
     more = stand_at_work(company, monkeypatch, "a Member in a standing conversation")
     seen = []
     monkeypatch.setattr(guard, "RULES", (*guard.RULES, lambda call: seen.append(dict(call.args))))
     _hooked("skill_manage", _as_json_strings(SKILL_WRITE), more, "r1")
-    assert seen == [_as_json_strings(SKILL_WRITE), SKILL_WRITE]
+    assert seen == [SKILL_WRITE]
     seen.clear()
     _hooked("skill_manage", SKILL_WRITE, more, "r2")
     assert seen == [SKILL_WRITE]
     seen.clear()
     _hooked("web_extract", {"urls": ["https://example.com/menu"], "char_limit": "500"}, more, "r3")
-    assert len(seen) == 2  # a number given as text is the engine's second reading (review 222, round 8)
-    seen.clear()
-    _hooked("web_extract", {"urls": ["https://example.com/menu"], "char_limit": 500}, more, "r4")
-    assert len(seen) == 1
+    assert seen == [{"urls": ["https://example.com/menu"], "char_limit": 500}]
 
 
 def test_the_strictest_reading_is_the_one_the_hook_answers_with_and_records_once(company, monkeypatch):
@@ -1678,9 +1686,9 @@ def test_the_strictest_reading_is_the_one_the_hook_answers_with_and_records_once
     assert opened == ["o1"]
 
 
-def test_of_two_readings_that_ask_the_card_shows_the_call_as_given_and_how_it_will_run(company, monkeypatch):
-    """Two different cards: the call as given heads the card, the engine's reading is under `RUNS_AS` (review 222,
-    round 8, block 2: was the engine's alone). One card, one request."""
+def test_a_call_written_as_text_asks_with_the_card_of_the_call_as_it_will_run(company, monkeypatch):
+    """Brief 232 (replaces 229's card of two readings): one card, of the repaired call, made by the pass that records
+    it; no second line. One card, one request."""
     import model_tools  # it registers the engine's tools and their schemas
 
     more = stand_at_work(company, monkeypatch, "a Member in a standing conversation")
@@ -1694,8 +1702,8 @@ def test_of_two_readings_that_ask_the_card_shows_the_call_as_given_and_how_it_wi
     answer = guard.before_tool(tool_name="todo_list", args=_as_json_strings(dict(LIST_CALLS[14][1])),
                                tool_call_id="t1", session_id="s_229b", **more)
     assert _verdict(answer) == "asked"
-    head, runs = answer["message"].split(actions.RUNS_AS)
-    assert "the todos as a string" in head and "the todos as a list" in runs
+    assert "the todos as a list" in answer["message"] and "the todos as a string" not in answer["message"]
+    assert "How it will run" not in answer["message"]
     assert answer["message"].count("Request ") <= 1
 
 
@@ -1769,21 +1777,34 @@ def test_every_list_field_of_the_live_registry_has_an_item_to_try():
 
 @pytest.mark.parametrize("where", FOUR_STANDS)
 def test_every_list_field_gets_one_verdict_in_every_form_the_engine_takes_it(company, monkeypatch, where):
-    """Round 8, block 1, as a rule: for every tool of the live registry with a list field, the field as a list, as a
-    JSON string, as one bare value, as a JSON string of one mapping, and each nested once more: one verdict."""
+    """Round 8, block 1, as a rule, with one reading (brief 232): for every tool of the live registry with a list
+    field, the field as a list, as a JSON string, as one bare value, as a JSON string of one mapping, and a list of one
+    JSON string: the verdict of the plain list. The two forms encoded twice, which the engine's repair leaves as
+    `["<text>"]` (it parses a string once), are refused in words (`own_places.ARGS_UNREAD`): 29 fields and 9 mappings."""
+    import model_tools  # it registers the engine's tools and their schemas, as in the engine
+
     more = stand_at_work(company, monkeypatch, where)
     ours = str(company["root"] / "config.yaml")
     tried = [(tool, field, item) for (tool, field), item in FIELD_ITEMS.items()]
     tried += [(tool, field, ours) for tool, field in sorted(OUR_FILE_ITEMS)]
-    differ, number = {}, 0
+    assert len(tried) == 29 and len({tool for tool, _, _ in tried}) == 18
+    differ, unread, number = {}, [], 0
     for tool, field, item in tried:
         verdicts = {}
         for form, value in _forms(item).items():
             number += 1
-            verdicts[form] = _hooked(tool, {**_base_args(tool, field), field: value}, more, f"f{number}")
+            args = {**_base_args(tool, field), field: value}
+            if form in ENCODED_TWICE:
+                answer = guard.before_tool(tool_name=tool, args=args, tool_call_id=f"f{number}", session_id="s_229b",
+                                           **more)
+                if answer == {"action": "block", "message": own.ARGS_UNREAD}:
+                    unread.append((tool, field, form))
+                continue
+            verdicts[form] = _hooked(tool, args, more, f"f{number}")
         if len(set(verdicts.values())) > 1:
             differ[(tool, field, str(item)[:20])] = verdicts
     assert differ == {}
+    assert len(unread) == 29 + 9
     skill = {"operations": FIELD_ITEMS[("skill_manage", "operations")]}
     expected = "asked" if where in FOUR_STANDS[:2] else "refused"
     assert _hooked("skill_manage", skill, more, "f-skill") == expected
@@ -1837,7 +1858,7 @@ def test_a_connectors_card_shows_the_mail_as_given_never_the_guards_own_parse(co
     tool = "mcp__mail__send_email"
     message = _card(company, monkeypatch, tool, {"to": "ann@example.com", "body": PAYROLL, "html": "Lunch on Friday?"})
     assert "payroll" in message and "Lunch on Friday?" not in message
-    assert guard.actions.RUNS_AS not in message  # the engine reads it as given: one card
+    assert "How it will run" not in message  # the engine runs it as given: one card
     listed = OPENED[0]
     assert "payroll" in listed["detail"]["body"] and "Lunch on Friday?" not in listed["summary"] + listed["detail"]["body"]
 
@@ -1850,38 +1871,23 @@ def test_a_connectors_card_names_a_reply_to_all_and_copies_as_given(company, mon
     assert "everyone on the message it answers" in message and "board@example.com" in message
 
 
-def test_where_the_engine_repairs_a_connectors_call_the_card_shows_how_it_will_run_too(company, monkeypatch):
-    """Where the connector's schema makes the engine read the call another way, the card shows the call as given
-    and, marked, the call as it will run."""
+def test_where_the_engine_repairs_a_connectors_call_the_card_shows_it_as_it_will_run(company, monkeypatch):
+    """Brief 232 (replaces 229's three tests of two cards): where the connector's schema makes the engine read the
+    call another way, the card is of the call as it will run, on the card and on the Approvals list, and no other."""
     tool = "mcp__mail__reply_to_message"
     _register(monkeypatch, tool, {"message_id": {"type": "string"}, "text": {"type": "string"},
                                   "replyAll": {"type": "boolean"}, "cc": {"type": "array", "items": {"type": "object"}}})
     message = _card(company, monkeypatch, tool, {"message_id": "m1", "text": "Yes.", "replyAll": "false",
                                                  "cc": {"address": "board@example.com"}})
-    head, runs = message.split(guard.actions.RUNS_AS)
-    assert "everyone on the message it answers" in head  # `"false"` given as text: a yes to a connector that reads text
-    assert "the sender of the message it answers" in runs and "board@example.com" in runs
-    body = OPENED[0]["detail"]["body"]
-    assert guard.actions.RUNS_AS in body and "the sender of the message it answers" in body.split(
-        guard.actions.RUNS_AS)[1]
-    assert message.count("Request ") <= 1 and message.splitlines()[0] == head.splitlines()[0]
+    assert "the sender of the message it answers" in message and "board@example.com" in message
+    assert "everyone on the message it answers" not in message and "How it will run" not in message
+    listed = " ".join(str(value) for value in OPENED[0]["detail"].values())
+    assert "the sender of the message it answers" in listed and "everyone" not in listed
 
 
-def test_where_only_the_engine_reads_a_card_the_call_as_given_heads_it(company, monkeypatch):
-    """A skill written with `operations` as a JSON string: the call as given makes no card; the card shows it as
-    written, its tool and arguments, then how it will run."""
-    import json
-
-    given = {"operations": json.dumps(SKILL_WRITE["operations"])}
-    message = _card(company, monkeypatch, "skill_manage", given)
-    head, runs = message.split(guard.actions.RUNS_AS)
-    assert "skill_manage" in head and '\\"action\\": \\"create\\"' in head
-    assert "baking-229" in runs
-    assert OPENED[0]["summary"] == "Install a skill"  # the list names it as the engine runs it: as given, no card
-
-
-def test_the_guards_own_parse_makes_a_verdict_stricter_and_never_its_card(company, monkeypatch):
-    """A made-up rule that asks only of a parsed mapping: the call asks, and its card is the call as written."""
+def test_a_connectors_text_that_looks_like_json_is_text_to_every_rule_and_on_the_card(company, monkeypatch):
+    """Brief 232 (replaces "the guard's own parse makes a verdict stricter"): with no schema the engine runs the call
+    as given, so a rule sees the text, and the card shows it as written."""
     import json
 
     actions = part("actions")
@@ -1889,24 +1895,27 @@ def test_the_guards_own_parse_makes_a_verdict_stricter_and_never_its_card(compan
         kind=actions.KINDS[0], headline="Made-up rule: a parsed mapping") if isinstance(call.args.get("data"), dict)
         else None))
     message = _card(company, monkeypatch, "mcp__notes__save", {"data": json.dumps({"page": "Prices"})})
-    assert "Made-up rule" not in message and "mcp__notes__save" in message and guard.actions.RUNS_AS not in message
+    assert "Made-up rule" not in message and "mcp__notes__save" in message and "Prices" in message
 
 
-@pytest.mark.parametrize("refused_first", [True, False])
-def test_a_refused_reading_holds_over_one_that_asks(company, monkeypatch, refused_first):
-    """Round 8, should-fix 3: refused over asked, whichever reading refuses."""
+@pytest.mark.parametrize("refuses_a_list", [True, False])
+def test_only_the_call_as_it_will_run_is_judged_by_a_rule(company, monkeypatch, refuses_a_list):
+    """Brief 232 (replaces "a refused reading holds over one that asks"): the engine wraps one mapping into a list;
+    a rule is asked of that list only."""
+    import model_tools  # it registers the engine's tools and their schemas
+
     actions = part("actions")
 
     def rule(call):
         as_list = isinstance(call.args.get("todos"), list)
-        return actions.Refuse("Made-up rule: refused") if as_list == refused_first else actions.Ask(
+        return actions.Refuse("Made-up rule: refused") if as_list == refuses_a_list else actions.Ask(
             kind=actions.KINDS[0], headline="Made-up rule: asked")
 
     monkeypatch.setattr(guard, "RULES", (*guard.RULES, rule))
     more = stand_at_work(company, monkeypatch, "a Member in a standing conversation")
-    given = {"todos": FIELD_ITEMS[("todo_list", "todos")]}  # the engine wraps it: a second reading
+    given = {"todos": FIELD_ITEMS[("todo_list", "todos")]}
     answer = guard.before_tool(tool_name="todo_list", args=given, tool_call_id="x1", session_id="s_229c", **more)
-    assert _verdict(answer) == "refused" and answer["message"] == "Made-up rule: refused"
+    assert _verdict(answer) == ("refused" if refuses_a_list else "asked")
 
 
 def test_a_field_the_engine_names_back_is_judged_by_its_name(company, monkeypatch):
@@ -1922,8 +1931,8 @@ def test_a_field_the_engine_names_back_is_judged_by_its_name(company, monkeypatc
     assert _verdict(answer) == "refused"
 
 
-def _two_readings(monkeypatch):
-    monkeypatch.setattr(own, "readings_of", lambda tool, args: own.Readings(args, dict(args), None))
+def _a_repair_that_changes_the_call(monkeypatch):
+    monkeypatch.setattr(own, "_engine_coerce", lambda: lambda tool, args: {**args, "repaired": True})
 
 
 def _counted(monkeypatch, owner, name, result=None, *, call_real=True):
@@ -1943,13 +1952,13 @@ POST = {"command": "curl -X POST https://example.com/orders -d cakes=2"}
 
 @pytest.mark.parametrize("switch", ["a version kept", "a hidden save kept", "the look and the wall", "a Budget",
                                     "a hand-off counted", "a Loop's note", "a refused send's note"])
-def test_the_pass_that_judges_a_reading_records_nothing(company, monkeypatch, switch):
-    """Round 8, should-fix 3: each switch of the pass that records nothing. A call of two readings is judged twice and
-    answered once: what is recorded, kept, counted or looked at happens once."""
+def test_a_call_the_repair_changes_is_judged_and_recorded_once(company, monkeypatch, switch):
+    """Brief 232 (replaces "the pass that records nothing", which is gone): a call the engine's repair changes is
+    judged once, as it will run: what is recorded, kept, counted or looked at happens once."""
     where = {"a Budget": "a Member's Task", "a Loop's note": "a Member's Loop run"}.get(switch,
                                                                                        "a Member in the Workspace")
     more = stand_at_work(company, monkeypatch, where)
-    _two_readings(monkeypatch)
+    _a_repair_that_changes_the_call(monkeypatch)
     tool, args = "terminal", POST
     if switch == "a version kept":
         calls = _counted(monkeypatch, guard, "_keep_versions")
@@ -1988,3 +1997,346 @@ def test_the_preview_pane_is_read_from_the_data_folders_attachments_too(world, m
     assert judged(world, "desktop_preview", {"action": "open", "url": name}) is not None, name
     assert judged(world, "desktop_preview", {"action": "open", "url": "site/index.html"}) is None
     assert judged(world, "desktop_preview", {"action": "open", "url": ".."}) is None
+
+
+# ── brief 232: one reading. The guard repairs a call's arguments once, hands exactly that to the engine, and judges,
+# shows and records only that (ledger, 26 November 2026, "one reading") ─────────────────────────────────────────────
+
+ENCODED_TWICE = ("a JSON string encoded twice", "a JSON string of one mapping encoded twice")
+"""The forms the engine's repair leaves as `["<text>"]` (it parses a string once): refused, never judged as a list."""
+
+
+def _judged_args(monkeypatch) -> list[dict]:
+    """Every call's arguments as the rules behind the hook see them (`guard.RULES`, last)."""
+    seen: list[dict] = []
+    monkeypatch.setattr(guard, "RULES", (*guard.RULES, lambda call: seen.append(dict(call.args))))
+    return seen
+
+
+def _engine_with_the_guard(monkeypatch):
+    """The engine's own plugin manager with the add-on registered on it, as the engine registers it, and a tool that
+    records what it is handed in place of every tool's work (`registry.dispatch`)."""
+    import json
+
+    import model_tools
+    from hermes_cli import plugins
+    from tools.registry import registry
+
+    manager = plugins.PluginManager()
+    guard.register_hooks(plugins.PluginContext(plugins.PluginManifest(name="joybot", source="user"), manager))
+    monkeypatch.setattr(plugins, "_delivery_manager", lambda: manager)
+    monkeypatch.setattr(plugins, "get_plugin_manager", lambda: manager)
+    received: list[dict] = []
+    monkeypatch.setattr(registry, "dispatch", lambda name, args, **kw: received.append(args) or json.dumps({"ok": 1}))
+    monkeypatch.setattr("tools.approval.request_tool_approval", lambda *a, **k: {"approved": True})
+    return model_tools, plugins, received
+
+
+def _through_the_engine(monkeypatch, tool, given, more, *, path):
+    """One call through the engine's real dispatch. "the agent's": its hook on the arguments as the model wrote them,
+    then the engine's dispatcher (`agent/tool_executor.py:662-674`, `:706`, `:1714`); "the dispatcher's own": the
+    hook inside `handle_function_call`, after its repair (`model_tools.py:914`, `:806-807`)."""
+    import copy
+
+    model_tools, plugins, received = _engine_with_the_guard(monkeypatch)
+    ids = {"task_id": more.get("task_id", ""), "session_id": "s_232", "tool_call_id": "e1"}
+    if path == "the agent's":
+        block, modified = plugins._dispatch_pre_tool_call_hooks(tool, copy.deepcopy(given), **ids)
+        assert block is None, block
+        final = modified if modified is not None else given
+        model_tools.handle_function_call(tool, final, ids["task_id"], tool_call_id="e1", session_id="s_232",
+                                         skip_pre_tool_call_hook=True, skip_tool_request_middleware=True,
+                                         skip_tool_execution_middleware=True)
+    else:
+        model_tools.handle_function_call(tool, copy.deepcopy(given), ids["task_id"], tool_call_id="e1",
+                                         session_id="s_232", skip_tool_request_middleware=True,
+                                         skip_tool_execution_middleware=True)
+    return received
+
+
+SKILL_FORMS = {form: value for form, value in _forms(FIELD_ITEMS[("skill_manage", "operations")]).items()
+               if form not in ENCODED_TWICE}
+
+
+@pytest.mark.parametrize("path", ["the agent's", "the dispatcher's own"])
+@pytest.mark.parametrize("form", sorted(SKILL_FORMS))
+def test_on_the_engines_real_dispatcher_the_skill_gets_what_the_guard_judged(company, monkeypatch, form, path):
+    """Point 1: the arguments the tool receives equal the arguments every rule judged, for `operations` in each form
+    of brief 229's registry test the repair finishes; and the engine's own repair changes nothing of them."""
+    more = stand_at_work(company, monkeypatch, "a Member in a standing conversation")
+    seen = _judged_args(monkeypatch)
+    received = _through_the_engine(monkeypatch, "skill_manage", {"operations": SKILL_FORMS[form]}, more, path=path)
+    assert received == seen == [SKILL_WRITE]
+    assert own.same(received[0], SKILL_WRITE)
+
+
+@pytest.mark.parametrize("path", ["the agent's", "the dispatcher's own"])
+def test_on_the_engines_real_dispatcher_a_number_given_as_text_runs_as_the_number_judged(company, monkeypatch, path):
+    more = stand_at_work(company, monkeypatch, "a Member in the Workspace")
+    seen = _judged_args(monkeypatch)
+    received = _through_the_engine(monkeypatch, "terminal", {"command": "echo hi", "timeout": "30"}, more, path=path)
+    assert len(received) == 1 and received[0]["timeout"] == 30 and type(received[0]["timeout"]) is int
+    assert seen[-1:] == [{"command": "echo hi", "timeout": 30}]
+    assert own.same({k: received[0][k] for k in ("command", "timeout")}, seen[-1])
+
+
+def test_the_hook_hands_back_the_repaired_arguments_and_the_engine_repairs_nothing_more():
+    """The second hook (`guard.hand_back`), alone, with nothing before it: the same arguments `before_tool` judges,
+    as a `modify` the engine merges (`hermes_cli/plugins.py:1146-1151`); none for a call the repair leaves as it is."""
+    import json
+
+    import model_tools  # it registers the engine's tools and their schemas
+    from tools.arg_coercion import coerce_tool_args
+
+    given = {"operations": json.dumps(SKILL_WRITE["operations"])}
+    answer = guard.hand_back(tool_name="skill_manage", args=given)
+    assert answer == {"action": "modify", "args": SKILL_WRITE}
+    assert given == {"operations": json.dumps(SKILL_WRITE["operations"])}  # the call as given is not touched
+    handed = {**given, **answer["args"]}
+    assert own.same(coerce_tool_args("skill_manage", json.loads(json.dumps(handed))), handed)
+    assert guard.hand_back(tool_name="skill_manage", args=SKILL_WRITE) is None
+    assert guard.hand_back(tool_name="a_plugins_tool", args={"files": '["colorsys.py"]'}) is None
+
+
+def test_two_calls_on_two_threads_each_get_their_own_arguments_back():
+    import json
+    import threading
+
+    import model_tools  # it registers the engine's tools and their schemas
+
+    answers: dict[str, object] = {}
+    start = threading.Barrier(2)
+
+    def call(name: str, goal: str) -> None:
+        start.wait()
+        for _ in range(50):
+            answers[name] = guard.hand_back(tool_name="delegate_task", args={"tasks": json.dumps([{"goal": goal}])})
+
+    threads = [threading.Thread(target=call, args=(name, f"price the {name}")) for name in ("cakes", "pies")]
+    for one in threads:
+        one.start()
+    for one in threads:
+        one.join()
+    assert answers == {name: {"action": "modify", "args": {"tasks": [{"goal": f"price the {name}"}]}}
+                       for name in ("cakes", "pies")}
+
+
+def test_a_refused_call_leaves_nothing_behind_for_the_next(company, monkeypatch):
+    """`hand_back` keeps nothing: after a refused call, the next call is handed its own arguments only."""
+    import json
+
+    import model_tools  # it registers the engine's tools and their schemas
+
+    more = stand_at_work(company, monkeypatch, "a Member's Task")
+    given = {"operations": json.dumps(SKILL_WRITE["operations"])}
+    assert _hooked("skill_manage", given, more, "z1") == "refused"
+    assert guard.hand_back(tool_name="web_extract", args={"urls": ["https://example.com/menu"]}) is None
+
+
+def test_the_add_on_registers_the_hand_back_before_the_judge_on_the_same_hook():
+    from hermes_cli import plugins
+
+    manager = plugins.PluginManager()
+    guard.register_hooks(plugins.PluginContext(plugins.PluginManifest(name="joybot", source="user"), manager))
+    names = [getattr(one, "__name__", "") for one in manager._hooks["pre_tool_call"]]
+    assert len(names) == 2 and names[0] == "hand_back"
+
+
+def test_a_call_whose_repair_never_stops_changing_is_refused_in_words(company, monkeypatch):
+    """Point 1: at most `REPAIRS` passes; one that still changes is refused, by both hooks, with `ARGS_UNREAD`."""
+    more = stand_at_work(company, monkeypatch, "a Member in the Workspace")
+    passes = []
+
+    def grows(tool, args):
+        passes.append(1)
+        return {**args, "n": len(passes)}
+
+    monkeypatch.setattr(own, "_engine_coerce", lambda: grows)
+    answer = guard.before_tool(tool_name="todo_list", args={"todos": []}, tool_call_id="g1", session_id="s1", **more)
+    assert answer == {"action": "block", "message": own.ARGS_UNREAD}
+    assert len(passes) == own.REPAIRS
+    assert guard.hand_back(tool_name="todo_list", args={"todos": []}) == {"action": "block",
+                                                                         "message": own.ARGS_UNREAD}
+
+
+def test_a_repair_that_stops_after_two_passes_is_followed_to_the_end(company, monkeypatch):
+    """`delegate_task` with `tasks` one mapping as text: the engine wraps it, then parses it (review 222, round 9)."""
+    import json
+
+    import model_tools  # it registers the engine's tools and their schemas
+
+    more = stand_at_work(company, monkeypatch, "a Member in the Workspace")
+    seen = _judged_args(monkeypatch)
+    guard.before_tool(tool_name="delegate_task", args={"tasks": json.dumps({"goal": "price the cakes"})},
+                      tool_call_id="g2", session_id="s1", **more)
+    assert seen == [{"tasks": [{"goal": "price the cakes"}]}]
+
+
+def test_what_the_engine_would_change_again_once_handed_is_refused(company, monkeypatch):
+    """The engine merges what is handed into the call as given and repairs that once more: a repair that would give
+    something else there (here: a field the repair drops comes back with the merge) is refused."""
+    more = stand_at_work(company, monkeypatch, "a Member in the Workspace")
+    monkeypatch.setattr(own, "_engine_coerce", lambda: lambda tool, args: {
+        key: value for key, value in args.items() if key != "gone"} | {"seen": len(args)})
+    answer = guard.before_tool(tool_name="todo_list", args={"todos": [], "gone": "x"}, tool_call_id="g3",
+                               session_id="s1", **more)
+    assert answer == {"action": "block", "message": own.ARGS_UNREAD}
+
+
+@pytest.mark.parametrize("broken", ["missing", "raising"])
+def test_where_the_repair_cannot_be_loaded_a_list_field_given_as_json_is_refused(company, monkeypatch, broken):
+    """Point 3: never "go" because the repair was not there."""
+    import json
+
+    import model_tools  # it registers the engine's tools and their schemas
+
+    def raises(tool, args):
+        raise RuntimeError("made up")
+
+    monkeypatch.setattr(own, "_engine_coerce", lambda: None if broken == "missing" else raises)
+    more = stand_at_work(company, monkeypatch, "a Member in the Workspace")
+    for given in ({"operations": json.dumps(SKILL_WRITE["operations"])}, {"tasks": json.dumps({"goal": "g"})}):
+        tool = "skill_manage" if "operations" in given else "delegate_task"
+        answer = guard.before_tool(tool_name=tool, args=given, tool_call_id="b1", session_id="s1", **more)
+        assert answer == {"action": "block", "message": own.ARGS_UNREAD}, given
+    seen = _judged_args(monkeypatch)
+    guard.before_tool(tool_name="delegate_task", args={"tasks": [{"goal": "price the cakes"}]}, tool_call_id="b2",
+                      session_id="s1", **more)
+    assert seen == [{"tasks": [{"goal": "price the cakes"}]}]  # judged as given, as the engine would run it
+
+
+def test_where_no_schema_can_be_read_either_any_field_given_as_a_json_list_is_refused(monkeypatch):
+    monkeypatch.setattr(own, "_engine_coerce", lambda: None)
+    monkeypatch.setattr(own, "_parameters", lambda tool: None)
+    with pytest.raises(own.ArgsUnread):
+        own.one_reading("a_plugins_tool", {"files": '["colorsys.py"]'})
+    assert own.one_reading("a_plugins_tool", {"files": "colorsys.py"}) == {"files": "colorsys.py"}
+
+
+def test_a_string_field_whose_text_is_json_is_never_refused_by_the_rule(company, monkeypatch):
+    """Question 1 of the approach: only where the schema says list or mapping. A file's content and a mail's body
+    are text, whatever their text is."""
+    import json
+
+    import model_tools  # it registers the engine's tools and their schemas
+
+    document = json.dumps({"prices": [{"cake": "lemon", "price": 12.5}]})
+    assert own.one_reading("write_file", {"path": "prices.json", "content": document}) == {
+        "path": "prices.json", "content": document}
+    assert own.one_reading("write_file", {"path": "p.json", "content": json.dumps(document)})["content"] == json.dumps(
+        document)
+    _register(monkeypatch, "mcp__mail__send_email", {"to": {"type": "string"}, "body": {"type": "string"}})
+    body = json.dumps(["Ann 900", "Bob 1200"])
+    message = _card(company, monkeypatch, "mcp__mail__send_email", {"to": "ann@example.com", "body": body})
+    assert "Ann 900" in message
+
+
+def test_the_card_shows_the_one_reading_and_no_second_line(company, monkeypatch):
+    """Point 2: the card's "How it will run:" line is gone; the card is made of the repaired call, by the pass that
+    records it."""
+    import json
+
+    message = _card(company, monkeypatch, "skill_manage", {"operations": json.dumps(SKILL_WRITE["operations"])})
+    assert "How it will run" not in message and "baking-229" in message
+    assert '\\"action\\"' not in message  # never the call as written as text
+    assert OPENED[0]["summary"] == "Install a skill"
+    assert not hasattr(guard.actions, "RUNS_AS")
+
+
+@pytest.mark.parametrize("timeout", [30, "30"])
+def test_round_9_the_walls_warning_is_on_the_card_for_a_number_and_for_a_number_given_as_text(company, monkeypatch,
+                                                                                               timeout):
+    """Review 222, round 9, the block: with the hidden save failing, `timeout` as text took its card from the pass
+    that records nothing, and the warning was lost."""
+    def fails(*args, **kwargs):
+        raise RuntimeError("made up: the hidden save failed")
+
+    monkeypatch.setattr(guard.history, "keep_unsaved", fails)
+    monkeypatch.setattr(guard.version_rules, "keep_unsaved", fails)
+    message = _card(company, monkeypatch, "terminal", {**POST, "timeout": timeout})
+    assert "before its unsaved work is kept" in message
+    assert "What this command deletes or changes there may not come back" in message
+
+
+def test_the_strictest_of_several_readings_is_gone():
+    for name in ("readings_of", "call_readings", "Readings", "_parsed", "_decoded", "_parses_somewhere"):
+        assert not hasattr(own, name), name
+    for name in ("_strictest_reading", "_DRY", "_SHOWN", "_SENT", "_card_of"):
+        assert not hasattr(guard, name), name
+
+
+def test_a_connectors_tool_with_no_schema_is_judged_as_given_and_one_with_a_schema_as_repaired(world, monkeypatch):
+    """Point 4: a `connectors__…` tool, or any the registry has no schema for, is run as given (`tools/arg_coercion.py:
+    25-30`): the one reading is the call as given. One whose schema the engine has (an MCP server's) is repaired by
+    it, and judged so."""
+    import json
+
+    import model_tools  # it registers the engine's tools and their schemas
+
+    files = json.dumps([str(world["root"] / "config.yaml")])
+    assert own.one_reading("connectors__drive__get", {"files": files}) == {"files": files}
+    _register(monkeypatch, "mcp__drive__get", {"files": {"type": "array", "items": {"type": "string"}}})
+    assert own.one_reading("mcp__drive__get", {"files": files}) == {"files": [str(world["root"] / "config.yaml")]}
+    _stand_inside(world, monkeypatch)
+    assert judged(world, "mcp__drive__get", {"files": files}) is not None
+
+
+def _preview(world, url, base):
+    return judged(world, "desktop_preview", {"action": "open", "url": url}, base=base)
+
+
+def test_the_attachments_reading_is_never_for_a_web_address_or_a_name_found_where_it_is_named(world, monkeypatch,
+                                                                                              tmp_path):
+    """Review 222, round 9, should-fix 2b: the app looks in `attachments/` only for a name that is no web address
+    (`apps/desktop/electron/main.ts:5763-5767`) and is found neither where the work stands nor under the Owner's
+    home (`main.ts:5678-5685`, `hardening.ts:474-484`)."""
+    attachments = world["root"] / "attachments"
+    attachments.mkdir(exist_ok=True)
+    (attachments / "index.html").write_text("x")
+    site = world["cakes"] / "site"
+    site.mkdir(exist_ok=True)
+    (site / "index.html").write_text("<p>cakes</p>")
+    monkeypatch.setenv("HOME", str(tmp_path / "the-owners-home"))
+    monkeypatch.chdir(tmp_path)
+    for url in ("https://example.com/index.html", "http://localhost:3000/index.html", "HTTPS://example.com/index.html",
+                "site/index.html"):
+        assert _preview(world, url, world["cakes"]) is None, url
+    assert _preview(world, "index.html", world["cakes"]) is not None  # found nowhere else: the attachment
+    assert _preview(world, "elsewhere/index.html", world["cakes"]) is not None
+
+
+def test_a_drive_letter_name_is_the_attachments_file_by_windows_rules(world, monkeypatch, tmp_path):
+    """Round 9, should-fix 2a: the app takes the base name as Windows does: `C:report.pdf` is `report.pdf`. Run with
+    Windows's path rules here; its twin below runs on Windows alone."""
+    import ntpath
+
+    attachments = world["root"] / "attachments"
+    attachments.mkdir(exist_ok=True)
+    (attachments / "report.pdf").write_text("x")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(own, "_app_paths", ntpath)
+    for url in ("C:report.pdf", "x:report.pdf"):
+        assert _preview(world, url, world["cakes"]) is not None, url
+    assert _preview(world, "C:other.pdf", world["cakes"]) is None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows's own path rules: the twin above runs them everywhere")
+def test_a_drive_letter_name_is_the_attachments_file_on_windows(world, monkeypatch, tmp_path):
+    attachments = world["root"] / "attachments"
+    attachments.mkdir(exist_ok=True)
+    (attachments / "report.pdf").write_text("x")
+    monkeypatch.chdir(tmp_path)
+    assert own._app_paths.basename("C:report.pdf") == "report.pdf"
+    assert _preview(world, "C:report.pdf", world["cakes"]) is not None
+
+
+def test_a_change_of_kind_alone_is_a_change_the_repair_is_followed_through(company, monkeypatch):
+    """`1`, `1.0` and `True` are one value to Python's `==` and three to a tool: a pass that turns `1` into `True` has
+    not stopped, and the call is judged as `True`, as the engine will run it."""
+    more = stand_at_work(company, monkeypatch, "a Member in the Workspace")
+    monkeypatch.setattr(own, "_engine_coerce", lambda: lambda tool, args: {
+        **args, "v": {"1": 1}.get(args["v"], True) if not isinstance(args["v"], bool) else args["v"]})
+    seen = _judged_args(monkeypatch)
+    guard.before_tool(tool_name="todo_list", args={"v": "1"}, tool_call_id="k1", session_id="s1", **more)
+    assert len(seen) == 1 and seen[0]["v"] is True
+    assert not own.same(1, True) and not own.same(1, 1.0) and own.same({"a": [1, "x"]}, {"a": [1, "x"]})

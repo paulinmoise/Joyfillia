@@ -501,12 +501,6 @@ def connector_card(tool_name: str, args: Mapping) -> Send:
     return Send(kind="email", to=everyone, subject=_field(args, ("subject",)), body=body, command=shown)
 
 
-def call_card(tool_name: str, args: object) -> Send:
-    """The card of a call shown as written, its tool and its arguments: where the call as given, or as the engine
-    runs it, makes no card of its own (`guard._card_of`, brief 229)."""
-    return Send(kind="tool", to="", subject="", body="", command=_shown(tool_name, args))
-
-
 def _shown(tool_name: str, args: object) -> str:
     try:
         return f"{tool_name} {json.dumps(dict(args), ensure_ascii=False, default=str)}"
