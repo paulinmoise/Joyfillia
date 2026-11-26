@@ -1190,6 +1190,16 @@ def same(one: object, other: object) -> bool:
 
 
 def one_reading(tool_name: object, args: object) -> object:
+    """`_one_reading`, never raising anything but `ArgsUnread`: arguments nested too deep to copy or compare (a
+    `RecursionError`, found on Windows joining wave 24: the Vault's test of 2,000 levels) cannot be read the way the
+    tool would get them, so the call is refused, not left to whatever the engine does with a hook that raised."""
+    try:
+        return _one_reading(tool_name, args)
+    except (RecursionError, MemoryError):
+        raise ArgsUnread from None
+
+
+def _one_reading(tool_name: object, args: object) -> object:
     """The call's arguments as the tool will get them: the one reading the guard judges, shows, records and hands
     back to the engine (brief 232; ledger, 26 November 2026, "one reading").
 

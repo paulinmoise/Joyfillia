@@ -2518,3 +2518,13 @@ def test_every_test_id_here_fits_in_what_windows_holds_in_an_environment_variabl
     past 32767 characters, so a long value given as a test's parameter errors there before the test runs."""
     mine = [item.nodeid for item in request.session.items if item.nodeid.startswith(request.node.nodeid.split("::")[0])]
     assert mine and max(len(nodeid) for nodeid in mine) < 32_767 - 100
+
+
+def test_arguments_nested_too_deep_to_copy_are_refused_as_unread_and_nothing_else_is_raised():
+    """Found on Windows joining wave 24: 2,000 levels raised `RecursionError` out of the hook (the Vault's own test)."""
+    deep: object = {"where": "x"}
+    for _ in range(2000):
+        deep = {"in": deep}
+    for tool in ("read_file", "terminal", "a_tool_nobody_knows"):
+        with pytest.raises(own.ArgsUnread):
+            own.one_reading(tool, {"path": "notes.txt", "deep": deep})
