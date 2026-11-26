@@ -1243,9 +1243,10 @@ def test_a_command_behind_a_program_read_through_is_judged_as_written_too(world,
 
 def test_finds_end_sign_is_kept_inside_its_clause(world):
     """Review 221, finding 3: rewritten as a plain `;`, a second `-exec` clause was a command of its own named
-    `-exec`, and the rule did not see what it removes. The end is written as a quoted word: the clause stays find's."""
+    `-exec`, and the rule did not see what it removes. The end is written as find's other end, `+` (round 2): the
+    clause stays find's."""
     folder = own.folder_rules
-    assert own._find_ended(r"find . -name '*.pyc' -exec rm {} \;") == "find . -name '*.pyc' -exec rm {} ';'"
+    assert own._find_ended(r"find . -name '*.pyc' -exec rm {} \;") == "find . -name '*.pyc' -exec rm {} +"
     line = rf"find proj -maxdepth 0 -exec true {{}} \; -exec rm -rf {world['root']} \;"
     programs = [command.words[0] for command in folder._commands(own._find_ended(line))]
     assert "-exec" not in programs and "rm" in programs  # 184's reader hands each clause on as a command
@@ -1268,3 +1269,116 @@ def test_a_long_line_costs_its_length_and_is_read_against_the_clock(world, monke
     clock = iter(range(10_000))
     monkeypatch.setattr(own, "_now", lambda: float(next(clock)))  # one second for every look at the clock
     assert command(world, "tee $x; " * 50) == own.NOT_CHECKED
+
+
+# ── send back 2 of brief 219 (review 221, round 2) ───────────────────────────────────────────────────────
+
+
+MOVES_THAT_DO_NOT_HAPPEN = [
+    "doas cd /tmp; cat {d}/.env", "doas cd /tmp; rm -rf {d}/plugins", "doas cd /tmp || rm -rf {d}/plugins",
+    "doas -u root cd /tmp; cat {d}/.env", "doas pushd /tmp; cat {d}/.env", "busybox cd /tmp; cat {d}/.env",
+    "sh -c 'cd /tmp'; cat {d}/.env", "env cd /tmp; cat {d}/.env", "sudo cd /tmp; cat {d}/.env",
+    "nice cd /tmp; cat {d}/.env", "cd /no/such/place; cat {d}/.env", "true || cd /tmp; cat {d}/.env",
+    "(cd /tmp); cat {d}/.env",
+]
+"""Review 221, round 2: the block's line and its spellings (`doas`, the reviewer's seven on `main`), each a move the
+shell does not make, or may not make. `{d}` is the data folder, named from the folder that holds it."""
+
+
+def test_what_follows_a_move_is_judged_from_the_folder_before_it_too(world):
+    """A `cd` moves where the rest is read from only when the shell makes it, and it can fail while `;` goes on: what
+    follows is judged from every folder the work may stand in, the one before the move kept."""
+    d = world["root"].name
+    for line in MOVES_THAT_DO_NOT_HAPPEN + ["cd /tmp; cat {d}/.env"]:
+        assert command(world, line.format(d=d), base=world["owner"]) is not None, line
+    # A move into a folder the line makes first is a move too: no folder is let go of, made or not.
+    assert command(world, f"mkdir -p {d}/x && cd {d}/x && rm -rf ../plugins", base=world["owner"]) is not None
+    assert command(world, f"cd {d}; cat .env", base=world["owner"]) is not None  # the move, as before
+    assert command(world, "cd /tmp; cat notes.txt", base=world["owner"]) is None
+
+
+def test_the_places_a_line_may_stand_in_are_bounded_and_past_the_bound_held(world):
+    """Each move adds a folder to judge from; a line that moves through more than `MOST_PLACES` of them is held."""
+    many = "; ".join(f"cd /tmp/d{number}" for number in range(own.MOST_PLACES + 1)) + "; cat notes.txt"
+    assert command(world, many, base=world["owner"]) == own.NOT_CHECKED
+    few = "; ".join(f"cd /tmp/d{number}" for number in range(own.MOST_PLACES - 2)) + "; cat notes.txt"
+    assert command(world, few, base=world["owner"]) is None
+
+
+def test_finds_end_sign_cannot_close_a_quoted_line(world):
+    """Review 221, round 2, finding 2: written `';'`, the end closed a line handed in single quotes, and what followed
+    in it was not read. Written `+`, no quoting changes it."""
+    d = world["root"].name
+    assert own._find_ended(r"find . -exec rm {} \;") == "find . -exec rm {} +"
+    for line in (rf"bash -c 'true; find /tmp/x -exec true \; ; cd {d}; cat .env'",
+                 rf"bash -c 'true; find /tmp/x -exec true \; ; cd {d}; rm -rf plugins'",
+                 rf'bash -c "true; find /tmp/x -exec true \; ; cat {d}/.env"'):
+        assert command(world, line, base=world["owner"]) is not None, line
+
+
+def test_a_shell_put_before_a_shell_is_read_to_a_depth_and_past_it_held(world, monkeypatch):
+    """Review 221, round 2, finding 3: `_done_to` read itself again for every shell put before a command (34.7 s and
+    750 MB for 62 KB). It reads to `folder._MAX_DEPTH` under the one clock. Past the clock the own check refuses;
+    past the depth brief 184's reader, which reads to the same depth, asks on its card. The work is counted, not
+    timed."""
+    actions = part("actions")
+    seen = []
+    real = own._done_to
+    monkeypatch.setattr(own, "_done_to", lambda *a: (seen.append(1), real(*a))[1])
+    for line in ("sh " * 800 + "a " * 30_000, "sh -c " * 5_333, "sh sh sh sh sh cp a.txt ~nobody/x"):
+        seen.clear()
+        assert command(world, line, base=world["owner"]) in (None, own.NOT_CHECKED)
+        assert len(seen) <= 50, len(seen)
+        assert actions.cannot_read("terminal", {"command": line}, base=str(world["owner"])) is not None
+    assert command(world, "cp a.txt ~nobody/x", base=world["owner"]) == own.NOT_CHECKED  # within the depth, as before
+    clock = iter(range(10_000))
+    monkeypatch.setattr(own, "_now", lambda: float(next(clock)))  # one second for every look at the clock
+    assert command(world, "sh -c " * 50, base=world["owner"]) == own.NOT_CHECKED
+
+
+def test_eval_with_its_end_of_options_is_read_as_eval():
+    """Review 221, round 2, finding 5: `eval -- cmd` was read as a program named `--`."""
+    assert own._through(["eval", "--", "cp", "a.txt", "b"]) == "cp a.txt b"
+    assert own._through(["eval", "cp", "a.txt", "b"]) == "cp a.txt b"
+
+
+GIT_KEYS_THAT_RUN = ["alias.x", "core.sshCommand", "core.editor", "core.pager", "core.fsmonitor", "filter.x.clean",
+                     "diff.x.textconv", "credential.helper"]
+
+
+def test_git_settings_handed_by_the_environment_are_read_as_the_lines_they_run(world):
+    """Review 221, round 2 (on `main` since wave 19): `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x
+    GIT_CONFIG_VALUE_0='!rm -rf <D>/plugins' git x` went and removed the folder. Each pair is read as the setting it
+    is, as `git -c` is."""
+    root = world["root"]
+    for key in GIT_KEYS_THAT_RUN:
+        value = f"!rm -rf {root}/plugins"
+        for line in (f"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0={key} GIT_CONFIG_VALUE_0='{value}' git x",
+                     f"env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0={key} GIT_CONFIG_VALUE_0='{value}' git log",
+                     f"GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x GIT_CONFIG_KEY_1={key} "
+                     f"GIT_CONFIG_VALUE_1='{value}' git log",
+                     f"git -c {key}='{value}' log"):
+            assert command(world, line) is not None, line
+    for key in ("core.hooksPath", "include.path"):
+        assert command(world, f"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0={key} GIT_CONFIG_VALUE_0={root}/tools git log")
+    assert command(world, "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=Ann git commit -m x") is None
+
+
+def test_what_a_command_does_is_read_under_the_one_clock():
+    """Review 221, round 2, finding 3: `_done_to` looks at the clock itself, wherever it is called from."""
+    token = own._UNTIL.set(0.0)  # the clock already past
+    try:
+        with pytest.raises(own._TooLate):
+            own._done_to(["cp", "a.txt", "b.txt"], [])
+    finally:
+        own._UNTIL.reset(token)
+
+
+
+def test_a_walk_that_acts_is_judged_where_it_starts_in_a_quoted_line_too(world):
+    """Review 221, round 2 (its line 572): `bash -c 'find . … -exec rm {} \\;'` at a folder that holds the data folder
+    was refused on wave 19 only by a stray backslash, and went with `+`. The walk is read where a quote starts it."""
+    for line in (r"""bash -c 'find . -name "*.pyc" -exec rm {} \;'""", "bash -c 'find . -exec rm {} +'",
+                 'bash -c "find . -delete"', "sh -c 'cd /tmp; find . -delete'"):
+        assert command(world, line, base=world["owner"]) is not None, line
+        assert command(world, line, base=world["cakes"]) is None, line

@@ -166,6 +166,8 @@ NAMES = (ADDON_NAME, low_rules.OFF_FILE, TOOLS, PROFILES, PLUGINS, SETTINGS, *KE
 WALK_S = 1.0
 """Seconds one call's patterns may take to be matched against the folders (review 194: a deep pattern held a hook
 past 240 seconds). Past it the call is not checked, and refused."""
+MOST_PLACES = 16
+"""The folders one command line may stand in (`_command_refusal`): a line that moves through more is held."""
 _TELLING = (ADDON_NAME, low_rules.OFF_FILE, "brain.db", "auth.json", "auth.lock")
 """Names no ordinary project uses: a word that says one where it leads cannot be told is refused."""
 
@@ -775,6 +777,19 @@ def _whole(word: str, cwd: str | None) -> str | None:
 
 class _TooLate(Exception):
     """The patterns of one call could not be matched within `WALK_S`."""
+
+
+class _TooDeep(Exception):
+    """A command read through more shells put before it than `folder._MAX_DEPTH` (`_done_to`). Brief 184's reader,
+    which reads to the same depth, asks about such a line on its card; the Workspaces' check cannot tell it."""
+
+
+def _done(words: list[str], line: _Rest) -> list[tuple[str, str]] | None:
+    """`_done_to`, or None for a command read past its depth (`_TooDeep`)."""
+    try:
+        return _done_to(words, line)
+    except _TooDeep:
+        return None
 
 
 _UNTIL: contextvars.ContextVar[float | None] = contextvars.ContextVar("joyfillia_own_places_until", default=None)
@@ -1722,9 +1737,12 @@ def _script_done(program: str, words: list[str]) -> list[tuple[str, str]]:
     return [(piece, TREE) for text in scripts for piece in [text, *_pieces(text)[1:]]]  # `system()`, sed's `e`
 
 
-def _done_to(words: list[str], line: list[str]) -> list[tuple[str, str]]:
+def _done_to(words: list[str], line: list[str], depth: int = 0) -> list[tuple[str, str]]:
     """Each place one command writes, deletes, moves, unpacks into or changes the permissions of, and how. `line` is
-    every other word of the command line: what a program is handed by `xargs` or `$(…)` comes from there."""
+    every other word of the command line: what a program is handed by `xargs` or `$(…)` comes from there. A shell put
+    before the command is read through to `folder._MAX_DEPTH`, under the one clock (review 221, round 2): past the
+    clock `_TooLate`, past the depth `_TooDeep`."""
+    _in_time()
     while len(words) > 1 and words[0] in _KEYWORDS:
         words = words[1:]
     program = folder_rules._program(words[0])
@@ -1742,7 +1760,9 @@ def _done_to(words: list[str], line: list[str]) -> list[tuple[str, str]]:
     if program in sends_shells():
         start = next((at for at, word in enumerate(words[1:], 1) if not word.startswith(("-", "/"))), None)
         if start is not None and " " not in words[start]:  # `cmd /c ren "W" x`: the quotes are lost when the line is split again
-            found += _done_to(words[start:], line)
+            if depth >= folder_rules._MAX_DEPTH:
+                raise _TooDeep  # `sh sh sh sh cp …`
+            found += _done_to(words[start:], line, depth + 1)
         return found
     found += _written(program, words)
     writer = True
@@ -1881,7 +1901,8 @@ def _through(words: list[str]) -> str | None:
     through."""
     program = folder_rules._program(words[0])
     if program == "eval":
-        return " ".join(words[1:])  # as the shell does: the words joined, read again
+        rest = words[2:] if words[1:2] == ["--"] else words[1:]  # `eval --`: the end of its options (review 221)
+        return " ".join(rest)  # as the shell does: the words joined, read again
     if program not in _READ_THROUGH:
         return None
     rest = words[1:]
@@ -1982,85 +2003,100 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
     """For a Workspace's places: something the reader cannot tell, kept while the rest is read (a refusal still
     wins); `workspace_verdict` asks with `CANNOT_TELL` (brief 218)."""
     home_holds = workspaces and places.in_a_workspace(os.path.expanduser("~"))
+    wheres = [(cwd, lost)]
+    """Every folder the work may stand in, each with whether it is lost (`_moved`): a move adds the folder it may lead
+    to and takes none away, since a `cd` the shell does not make (`doas cd`, `sh -c 'cd …'`, `(cd …)`), one to a
+    folder that is not there, or one that fails while `;` goes on leaves the work where it was. What follows is
+    judged from each (review 221, round 2)."""
     for number, (command, wrapped) in enumerate(line):
         _in_time()  # one clock for the whole line, in both checks (review 221)
-        words = command.words
-        for place in command.named:  # a GIT_DIR or GIT_CONFIG… given with it
-            kind = _word_kind(place, cwd, places, near=True)
-            if kind == "unknown" and workspaces:
-                untold = True
-                continue
-            if kind == "unknown":
-                return NOT_CHECKED
-            said = (_judged(kind, WRITES, places, standing=False) if kind in WORKSPACE_KINDS
-                    else places.said(kind) if kind else None)
-            if said:
-                return said
-        if not words:
-            continue
-        program = folder_rules._program(words[0])
-        engine = _engine_args(words)
-        if engine is not None and not engine_allowed(engine):
-            return ENGINE_REFUSED
-        if program in folder_rules._MOVERS:
-            cwd, lost = _moved(words, cwd)  # what follows is read from there; None: it cannot be told
-            continue
-        if workspaces:
-            if wrapped:
-                continue  # what it runs is judged next, read through (`_as_written_and_read`)
-            if command.defined:
-                continue  # defined to run later (`git config alias.co checkout`): judged when it runs (review 221)
-            near = places.in_a_workspace(cwd)
-            if program in _NOT_READ_THROUGH and not near and cwd not in named_here:
-                named_here[cwd] = _names_a_workspace(commands, cwd, places)
-            if _through(words) is not None or (program in _NOT_READ_THROUGH and (near or named_here[cwd])):
-                untold = True  # a program put before the command that is not read through, or read past the depth
-                continue
-            for word, how in _done_to(words, rest.at(number, (cwd, lost))):
-                if not word:
-                    continue
-                if how == UNTOLD:
-                    untold = untold or home_holds  # code that builds from the home, a Workspace under the home
-                    continue
-                if _untold(word, cwd, lost):
-                    untold = True  # where a program writes, a place that cannot be told is not let through
-                    continue
-                kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
-                if kind == "unknown":
+        moved: list[tuple[str | None, bool]] = []
+        for cwd, lost in tuple(wheres):
+            words = command.words
+            for place in command.named:  # a GIT_DIR or GIT_CONFIG… given with it
+                kind = _word_kind(place, cwd, places, near=True)
+                if kind == "unknown" and workspaces:
                     untold = True
                     continue
-                if kind not in WORKSPACE_KINDS:
-                    continue
-                whole = _whole(word, cwd)
-                standing = (base is not None and isinstance(whole, str) and not isinstance(whole, _Unknown)
-                            and folder_rules._same_place(whole, base))
-                said = _judged(kind, how, places, standing=standing)
-                if said and how == GONE and kind in HOLDING:
+                if kind == "unknown":
+                    return NOT_CHECKED
+                said = (_judged(kind, WRITES, places, standing=False) if kind in WORKSPACE_KINDS
+                        else places.said(kind) if kind else None)
+                if said:
                     return said
-                waiting = waiting or said
-            continue
-        if any(word and how != UNTOLD and _untold(word, cwd, lost) for word, how in _done_to(words, rest.at(number, (cwd, lost)))):
-            return NOT_CHECKED  # where a program writes, a home that cannot be told (review 202's case; brief 219)
-        here = places.kind(cwd) if cwd is not None else None
-        near = here is not None
-        # Unpacking into a folder that holds D from outside it goes (`tar -C ~`, send back 2 of review 194):
-        # what it writes lands below, judged by its own kind. Every other place keeps the refusal.
-        holder = here == ABOVE and not places.inside(cwd)
-        if here is not None and not holder and folder_rules._unpacks_here(program, words) and places.said(here):
-            return places.said(here)
-        for word, arrow in [(words[0], False), *folder_rules._pointed(words)]:
-            kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
-            if kind is None:
+            if not words:
                 continue
-            if kind == "unknown":
-                return NOT_CHECKED
-            changes = (kind in (SECRET, OTHER)
-                       or (kind in READ_ONLY and (arrow or program not in COMMAND_READERS))
-                       or (kind == RUN and (arrow or program in CHANGERS) and word is not words[0])
-                       or (kind == ABOVE and word is not words[0] and (arrow or _takes_away(program, words, word))))
-            said = places.said(kind) if changes else None
-            if said:
-                return said
+            program = folder_rules._program(words[0])
+            engine = _engine_args(words)
+            if engine is not None and not engine_allowed(engine):
+                return ENGINE_REFUSED
+            if program in folder_rules._MOVERS:
+                moved.append(_moved(words, cwd))  # where what follows may be read from; None: it cannot be told
+                continue
+            if workspaces:
+                if wrapped:
+                    continue  # what it runs is judged next, read through (`_as_written_and_read`)
+                if command.defined:
+                    continue  # defined to run later (`git config alias.co checkout`): judged when it runs (review 221)
+                near = places.in_a_workspace(cwd)
+                if program in _NOT_READ_THROUGH and not near and cwd not in named_here:
+                    named_here[cwd] = _names_a_workspace(commands, cwd, places)
+                if _through(words) is not None or (program in _NOT_READ_THROUGH and (near or named_here[cwd])):
+                    untold = True  # a program put before the command that is not read through, or read past the depth
+                    continue
+                done = _done(words, rest.at(number, (cwd, lost)))
+                if done is None:
+                    untold = True  # read past its depth
+                    continue
+                for word, how in done:
+                    if not word:
+                        continue
+                    if how == UNTOLD:
+                        untold = untold or home_holds  # code that builds from the home, a Workspace under the home
+                        continue
+                    if _untold(word, cwd, lost):
+                        untold = True  # where a program writes, a place that cannot be told is not let through
+                        continue
+                    kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
+                    if kind == "unknown":
+                        untold = True
+                        continue
+                    if kind not in WORKSPACE_KINDS:
+                        continue
+                    whole = _whole(word, cwd)
+                    standing = (base is not None and isinstance(whole, str) and not isinstance(whole, _Unknown)
+                                and folder_rules._same_place(whole, base))
+                    said = _judged(kind, how, places, standing=standing)
+                    if said and how == GONE and kind in HOLDING:
+                        return said
+                    waiting = waiting or said
+                continue
+            done = _done(words, rest.at(number, (cwd, lost))) or []  # past its depth: brief 184's card holds it
+            if any(word and how != UNTOLD and _untold(word, cwd, lost) for word, how in done):
+                return NOT_CHECKED  # where a program writes, a home that cannot be told (review 202's case; brief 219)
+            here = places.kind(cwd) if cwd is not None else None
+            near = here is not None
+            # Unpacking into a folder that holds D from outside it goes (`tar -C ~`, send back 2 of review 194):
+            # what it writes lands below, judged by its own kind. Every other place keeps the refusal.
+            holder = here == ABOVE and not places.inside(cwd)
+            if here is not None and not holder and folder_rules._unpacks_here(program, words) and places.said(here):
+                return places.said(here)
+            for word, arrow in [(words[0], False), *folder_rules._pointed(words)]:
+                kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
+                if kind is None:
+                    continue
+                if kind == "unknown":
+                    return NOT_CHECKED
+                changes = (kind in (SECRET, OTHER)
+                           or (kind in READ_ONLY and (arrow or program not in COMMAND_READERS))
+                           or (kind == RUN and (arrow or program in CHANGERS) and word is not words[0])
+                           or (kind == ABOVE and word is not words[0] and (arrow or _takes_away(program, words, word))))
+                said = places.said(kind) if changes else None
+                if said:
+                    return said
+        wheres += [one for one in dict.fromkeys(moved) if one not in wheres]
+        if len(wheres) > MOST_PLACES:
+            raise _TooLate  # held, as past the clock
     return waiting or (NOT_CHECKED if untold else None)
 
 
@@ -2078,27 +2114,28 @@ _MIRROR = re.compile(r"^/(mir|purge|move|mov)$", re.IGNORECASE)
 _FIND_ACTS = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls"})
 
 
-_FIND = re.compile(r"(?:^|[\s;&|(])find(?:\.exe)?\s+(?P<rest>[^;&|]*)", re.IGNORECASE)
+_FIND = re.compile(r"(?:^|[\s;&|(\'\"`])find(?:\.exe)?\s+(?P<rest>[^;&|]*)", re.IGNORECASE)
+"""`find`, at the start of a line or a command, a quoted line handed to a shell included (review 221, round 2)."""
 
 
 _FIND_END = re.compile(r"(?P<clause>\s-(?:exec|execdir|ok|okdir)\s[^;&|]*?\s)\\;")
 
 
 def _find_ended(text: str) -> str:
-    """`find`'s own end of an `-exec` clause (`\\;`) written as the plain `;` the shell hands it: on Windows the
+    """`find`'s own end of an `-exec` clause (`\\;`) written as its other end, `+`: on Windows the
     backslash was read as the drive's root, a folder that holds the data folder, and an ordinary
     `find . -exec rm {} \\;` was refused. Only that end sign, in a line that runs `find`; a place named inside the
     clause is still judged, and so is where the walk starts (`_acting_find`)."""
     if not _FIND.search(text):
         return text
-    return _FIND_END.sub(lambda found: found.group("clause") + "';'", text)  # a word: the clause stays find's
+    return _FIND_END.sub(lambda found: found.group("clause") + "+", text)  # find's other end: no quote closes it
 
 def _acting_find(text: str, cwd: str | None, places: Places) -> str | None:
     """`find` that deletes or runs a program on what it walks (`-delete`, `-exec … {}`), started in one of the
     places: the command words (`folder._commands`) hand on only the program it runs, so the walk is judged here."""
     for found in _FIND.finditer(text):
         words = found.group("rest").split()
-        if not any(word.casefold() in _FIND_ACTS for word in words):
+        if not any(word.strip("'\"`").casefold() in _FIND_ACTS for word in words):  # `bash -c "find . -delete"`
             continue
         starts = []
         for word in words:

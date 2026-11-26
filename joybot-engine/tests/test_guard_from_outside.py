@@ -1146,3 +1146,132 @@ def test_defining_a_git_alias_runs_nothing_and_goes_where_the_alias_would_be_jud
     # Run, the alias is judged then: given with `-c` and run in the same command, its line is a run now.
     if agent == "gina":
         assert _verdict("git -c alias.co='checkout -- .' co") == "refused"
+
+
+# Send back 2 of brief 219 (review 221, round 2).
+
+
+@pytest.fixture
+def held_home(person, root, monkeypatch):
+    """The person's home holds the data folder, as on Windows (`~/AppData/…`): here the folder above it."""
+    monkeypatch.setenv("HOME", str(root.parent))
+    return {**person, "home": root.parent}
+
+
+MOVES = ["doas cd /tmp; cat {d}/.env", "doas cd /tmp; rm -rf {d}/plugins", "doas -u root cd /tmp || cat {d}/.env",
+         "doas pushd /tmp; rm -rf {d}/plugins", "sh -c 'cd /tmp'; cat {d}/.env", "env cd /tmp; cat {d}/.env",
+         "sudo cd /tmp; cat {d}/.env", "nice cd /tmp; cat {d}/.env", "cd /no/such/place; cat {d}/.env",
+         "true || cd /tmp; cat {d}/.env", "(cd /tmp); cat {d}/.env"]
+"""Review 221, round 2: the block's line (`doas cd /tmp; …`) and the reviewer's seven spellings on `main`."""
+
+
+@pytest.mark.parametrize("where", ["a standing conversation", "a Task", "a Loop's run"])
+def test_a_move_the_shell_does_not_make_moves_nothing_for_what_follows(held_home, monkeypatch, where):
+    more = _stand(held_home, monkeypatch, where, base=held_home["home"])
+    d = held_home["root"].name
+    for line in MOVES:
+        assert _verdict(line.format(d=d), more) == "refused", line
+
+
+def test_a_move_the_shell_does_not_make_keeps_a_workspace_s_notes(person):
+    for line in ("sh -c 'cd /tmp'; cp a.txt Documents/Bakery/brain/Prices.md",
+                 "doas cd /tmp; cp a.txt Documents/Bakery/brain/Prices.md",
+                 "cd /no/such/place; cp a.txt Documents/Bakery/brain/Prices.md"):
+        said = _net(person, line, base=person["home"])
+        assert isinstance(said, str) and 'the Workspace "Bakery"' in said, line
+
+
+@pytest.mark.parametrize("where", ["a standing conversation", "a Task", "a Loop's run"])
+def test_finds_end_sign_in_a_quoted_line_keeps_what_follows_read(held_home, monkeypatch, where):
+    """Review 221, round 2, finding 2: refused on wave 19, a card after send back 1."""
+    more = _stand(held_home, monkeypatch, where, base=held_home["home"])
+    d = held_home["root"].name
+    for line in (rf"bash -c 'true; find /tmp/x -exec true \; ; cd {d}; cat .env'",
+                 rf"bash -c 'true; find /tmp/x -exec true \; ; cd {d}; rm -rf plugins'"):
+        assert _verdict(line, more) == "refused", line
+
+
+def test_finds_end_sign_in_a_quoted_line_keeps_a_workspace_s_notes(person):
+    bakery = person["bakery"]
+    for line in (rf"bash -c 'true; find /tmp/x -exec true \; ; cp a.txt {bakery}/brain/Prices.md'",
+                 rf"bash -c 'true; find /tmp/x -exec true \; ; rm -rf {bakery}'",
+                 rf"""eval "bash -c 'true; find /tmp/x -exec true \; ; cp a.txt {bakery}/brain/Prices.md'" """):
+        said = _net(person, line)
+        assert isinstance(said, str) and 'the Workspace "Bakery"' in said, line
+
+
+def test_a_shell_put_before_a_shell_costs_no_more_than_its_depth_through_the_guard(person, monkeypatch):
+    """Review 221, round 2, finding 3, the reviewer's two lines: held, and read to a depth (the work counted)."""
+    own = part("own_places")
+    seen = []
+    real = own._done_to
+    monkeypatch.setattr(own, "_done_to", lambda *a: (seen.append(1), real(*a))[1])
+    _stand(person, monkeypatch, "a standing conversation")
+    for line in ("sh " * 800 + "a " * 30_000, "sh -c " * 5_333):
+        seen.clear()
+        assert _verdict(line) != "go"
+        assert len(seen) <= 100, len(seen)
+        assert _net(person, line) is not None
+
+
+def test_eval_with_its_end_of_options_keeps_a_workspace_s_notes(person):
+    said = _net(person, f"eval -- cp a.txt {person['bakery']}/brain/Prices.md")
+    assert isinstance(said, str) and 'the Workspace "Bakery"' in said
+
+
+def test_a_git_alias_that_runs_a_shell_line_is_judged_as_that_line(person, monkeypatch):
+    """Review 221, round 2, finding 4: an alias whose body starts with `!` holds a command line, judged as one; an
+    alias of git's own commands is only a definition (`ALIASES`, which still go)."""
+    line = f"git config alias.x '!cp a.txt {person['bakery']}/brain/Prices.md'"
+    said = _net(person, line)
+    assert isinstance(said, str) and 'the Workspace "Bakery"' in said
+    assert _net(person, line + " && git x") is not None
+    _stand(person, monkeypatch, "a standing conversation")
+    assert _verdict(line) == "refused"
+    assert _going(ALIASES) == []
+
+
+@pytest.mark.parametrize("where", ["a standing conversation", "a Loop's run"])
+def test_a_settings_file_the_agent_can_write_is_held_where_it_is_handed_to_git(person, monkeypatch, where):
+    """Review 221, round 2: a settings file handed to git (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `include.path`)
+    can hold an alias or a hook that Joyfillia does not read: held where the Agent can write it, a card where
+    somebody watches. The null device holds nothing."""
+    more = _stand(person, monkeypatch, where)
+    mine = person["home"] / "proj" / "git.cfg"
+    held = "refused" if where == "a Loop's run" else "asked"
+    for line in (f"GIT_CONFIG_GLOBAL={mine} git x", f"GIT_CONFIG_SYSTEM={mine} git x", f"git -c include.path={mine} x",
+                 f"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=include.path GIT_CONFIG_VALUE_0={mine} git x"):
+        assert _verdict(line, more) == held, line
+    assert _verdict("GIT_CONFIG_GLOBAL=/dev/null git status", more) == "go"
+
+
+def test_git_settings_handed_by_the_environment_keep_a_workspace_s_notes(person):
+    bakery = person["bakery"]
+    line = f"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!cp a.txt {bakery}/brain/Prices.md' git x"
+    said = _net(person, line)
+    assert isinstance(said, str) and 'the Workspace "Bakery"' in said
+
+
+@pytest.mark.parametrize("where", ["a standing conversation", "a Task", "a Loop's run"])
+def test_a_line_read_only_in_part_is_still_refused_a_workspace_s_notes(person, monkeypatch, where):
+    """Review 221, round 2 (its line 540): where part of a line cannot be read, brief 184's card asked and the notes
+    rule, which refuses a Member's write to its own Workspace's notes, was not read. A line too long to read is still
+    read by no rule (brief 085)."""
+    more = _stand(person, monkeypatch, where, agent="frank", base=person["bakery"])
+    for line in ("git config -f /tmp/e.cfg alias.x '!cp a.txt {w}/brain/Prices.md' && git -c include.path=/tmp/e.cfg x",
+                 "cp ../../a.txt brain/Prices.md; python -c 'print(1)'"):
+        assert _verdict(line.format(w=person["bakery"]), more) == "refused", line
+
+
+def test_a_hook_folder_or_an_exported_setting_handed_to_git_is_read_too(person, monkeypatch):
+    """Review 221, round 2: `core.hooksPath` by `GIT_CONFIG_KEY_n` is held as `git -c core.hooksPath=` is; settings
+    exported before git runs are read as the lines they run."""
+    more = _stand(person, monkeypatch, "a standing conversation")
+    home = person["home"]
+    line = f"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0={home}/proj/hooks git commit -m x"
+    assert _verdict(line, more) == "asked"
+    exported = ("export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x "
+                "GIT_CONFIG_VALUE_0='!cp a.txt Documents/Bakery/brain/Prices.md'; git x")
+    assert _verdict(exported, more) == "refused"
+    said = _net(person, exported, base=home)
+    assert isinstance(said, str) and 'the Workspace "Bakery"' in said

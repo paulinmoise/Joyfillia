@@ -1540,7 +1540,8 @@ def _before_tool(**kwargs: Any) -> dict | None:
         # A command too long to read, or one that hands on what cannot be read, is read by no rule: the rule checks
         # ask with `actions.cannot_read` (briefs 085 and 184). `here`: where a script the command runs is read from.
         here = _work_base(kwargs)
-        unread = actions.unread(tool_name, kwargs.get("args"), base=here)
+        unread_card = actions.cannot_read(tool_name, kwargs.get("args"), base=here)
+        unread = unread_card is not None
         handed_to = None if unread else handoff(tool_name, kwargs.get("args"), base=here)
         off_sentence = None if handed_to is None else _switched_off(handed_to.program, books)
         if off_sentence is not None:
@@ -1554,6 +1555,11 @@ def _before_tool(**kwargs: Any) -> dict | None:
         _keep_versions(kwargs, books)
         unkept = _keep_unsaved(kwargs, books)
         outside = None if unread else _outside_workspace(kwargs, books)
+        if unread and unread_card.headline != actions.TOO_LONG.headline:
+            # Read in part (brief 184's card): a write to a Workspace's notes it names is still refused (review 221,
+            # round 2). A line too long to read is read by no rule (brief 085).
+            noted = _outside_workspace(kwargs, books)
+            outside = noted if noted is not None and noted.notes else None
         if placed is not None and (outside is None or not outside.notes):
             outside = placed  # a Member's change to its Workspace's skills, from outside it: asked
         if outside is not None and outside.notes:
