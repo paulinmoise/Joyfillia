@@ -56,7 +56,7 @@ from . import secretscan
 from .books import Books, Request
 from .inbox import NEEDS_YOU, Inbox
 from .store import BrainStore, note_problem, utc_now
-from .vault import Vault
+from .vault import NotCounted, Vault
 
 PLATFORMS = ("telegram",)
 """The messaging apps that may be paired: the design's recommendation, option A."""
@@ -616,6 +616,8 @@ def token(store: BrainStore) -> str:
         return Vault(store).for_secret_source(TOKEN_NAME)
     except LookupError:
         refusal = f"Add the robot's token to the Vault as “{TOKEN_NAME}”."
+    except NotCounted as refused:
+        refusal = str(refused)  # the Vault's own words: its record could not be kept just now
     except Exception:
         refusal = "The robot's token could not be read from the Vault."
     raise PhoneRefused(refusal)

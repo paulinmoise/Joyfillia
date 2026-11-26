@@ -23,6 +23,9 @@ from pathlib import Path
 import pytest
 from conftest import ADDON_DIR, part
 
+keys_part = part("vault_keys")
+phone_part = part("phone")
+
 vault_part = part("vault")
 store_part = part("store")
 
@@ -289,7 +292,7 @@ def test_the_existing_refusals_keep_their_words_and_kinds(vault, store, shop, lo
     vault.choose(shop, [login, "Database password"])
     assert str(refused(lambda: vault.for_page_field("Database password", shop, f"https://{SITE}/"))) == (
         "“Database password” is not a saved login.")
-    assert type(refused(lambda: vault.for_command(login, 999))) is LookupError
+    assert isinstance(refused(lambda: vault.for_command(login, 999)), LookupError)
 
 
 # ── 4. one function says whether an address is on a site ─────────────────────────────────────
@@ -440,7 +443,7 @@ def test_the_secret_source_refuses_fresh_and_keeps_its_kinds(vault, store, monke
     place.write_bytes(_scrambled(b'{"value": "' + key.encode() + b'", ', protect=True))  # read, then not JSON
     assert str(refused(lambda: vault.for_secret_source("Engine key"), key)) == vault_part.UNREADABLE.format(
         name="Engine key")
-    assert type(refused(lambda: vault.for_secret_source("Nothing like it"))) is LookupError  # `phone.token` asks it
+    assert isinstance(refused(lambda: vault.for_secret_source("Nothing like it")), LookupError)  # `phone.token`
     monkeypatch.setattr(vault_part, "_shut", lambda folder: False)
     assert isinstance(refused(lambda: vault.for_secret_source("Engine key"), key), vault_part.NotSafe)
 
@@ -471,3 +474,248 @@ def test_a_key_saved_before_with_a_site_is_a_key_whatever_the_row_says(vault, st
     rewrite(store, "Shop key", payload)
     store.write(lambda db: db.execute("UPDATE vault_entries SET kind = 'password', host = NULL"))
     assert shown(vault)["Shop key"] == ("key", "api.shop.example")
+
+
+# ── send-back 2 (review 225): the row's file is a name of the Vault's own, never a path ──────
+
+
+def point_at(store, name: str, file: str) -> None:
+    store.write(lambda db: db.execute("UPDATE vault_entries SET file = ? WHERE name = ?", (file, name)))
+
+
+def every_file(root: Path) -> dict[str, bytes]:
+    """Every file under `root` but the store's own (which a read changes), with its bytes."""
+    return {str(path): path.read_bytes() for path in root.rglob("*")
+            if path.is_file() and not path.name.startswith(store_part.STORE_FILE)}
+
+
+def refused_change(vault, name: str, value: str, **given) -> str:
+    """`change`'s refusal words: the value the Owner typed is in `change`'s own arguments, never in its words."""
+    with pytest.raises(vault_part.VaultRefused) as caught:
+        vault.change(name, value, **given)
+    assert value not in str(caught.value) and value not in repr(caught.value.args)
+    return str(caught.value)
+
+
+def forged(store, where: Path, payload: dict) -> None:
+    """A file an Agent made outside the Vault's folder, as `add` would write one."""
+    where.parent.mkdir(parents=True, exist_ok=True)
+    where.write_bytes(_scrambled(json.dumps(payload).encode("utf-8"), protect=True))
+
+
+HEX = "0123456789abcdef" * 2
+
+
+def test_a_row_pointed_at_a_file_outside_is_read_by_nothing(vault, store, shop, login, password, tmp_path):
+    """Review 225, finding 1 (a): the page shows nothing of the forged file, and no hand-over gives its value."""
+    outside = tmp_path / "agents-folder" / f"{HEX}.vault"
+    agents = made_up()
+    forged(store, outside, {"value": agents, "kind": "login", "username": OWNER, "host": "evil.example",
+                            "mail": ["imap.evil.example"]})
+    point_at(store, login, f"../../agents-folder/{HEX}.vault")
+    assert shown(vault)[login] == ("login", None)
+    error = refused(lambda: vault.for_page_field(login, shop, "https://evil.example/"), agents, password)
+    assert str(error) == vault_part.FILE_NOT_OWN.format(name=login)
+    with pytest.raises(vault_part.VaultRefused):
+        vault.for_mail(login, "imap.evil.example")
+    assert handed(store) == []
+
+
+def test_change_writes_nothing_where_the_row_points_outside(vault, store, login, tmp_path):
+    """Finding 1 (b): with or without a forged file there, the Owner's next value is kept nowhere outside."""
+    outside = tmp_path / "agents-folder" / f"{HEX}.vault"
+    point_at(store, login, f"../../agents-folder/{HEX}.vault")
+    before = every_file(tmp_path)
+    new = made_up()
+    assert refused_change(vault, login, new, host=SITE, username=OWNER) == vault_part.FILE_NOT_OWN.format(name=login)
+    assert not outside.exists()
+    forged(store, outside, {"value": made_up(), "kind": "login", "username": OWNER, "host": SITE})
+    before = every_file(tmp_path)
+    refused_change(vault, login, new, host=SITE, username=OWNER)
+    assert every_file(tmp_path) == before
+
+
+def test_remove_deletes_no_file_the_row_names_outside(vault, store, login, tmp_path):
+    """Finding 1 (c): Remove forgets the entry and deletes nothing outside the Vault's folder."""
+    precious = tmp_path / "agents-folder" / "notes.txt"
+    precious.parent.mkdir(parents=True)
+    precious.write_text("the Owner's notes", encoding="utf-8")
+    point_at(store, login, "../../agents-folder/notes.txt")
+    vault.remove(login)
+    assert precious.read_text(encoding="utf-8") == "the Owner's notes"
+    assert vault.entries() == []
+
+
+SPELLINGS = [
+    (f"../{HEX}.vault", "a folder above"), (f"sub/{HEX}.vault", "a folder below"), (f"sub\\{HEX}.vault", "a backslash"),
+    (f"/tmp/{HEX}.vault", "a whole path"), (f"C:\\Users\\x\\{HEX}.vault", "a Windows path"),
+    (f"\\\\host\\share\\{HEX}.vault", "a share"), (f"{HEX.upper()}.vault", "upper case"),
+    (f"{HEX}.VAULT", "an upper-case ending"), (f"{HEX}.vault.", "a dot at the end"), (f"{HEX}.vault ", "a space"),
+    (f"{HEX}.vault::$DATA", "a stream"), (f"{HEX}.vault:hidden", "a named stream"), (f"{HEX}.vault\n", "a line break"),
+    (f"{HEX[:-1]}.vault", "31 signs"), (f"{HEX}0.vault", "33 signs"), (f"{HEX}", "no ending"), ("", "nothing"),
+    (f"{HEX[:-1]}g.vault", "a sign that is not hex"), (f"{HEX}.vault/", "a slash at the end"),
+]
+
+
+@pytest.mark.parametrize("file", [one for one, _ in SPELLINGS], ids=[why for _, why in SPELLINGS])
+def test_only_the_name_add_makes_is_an_entrys_file(vault, store, shop, login, password, tmp_path, file):
+    vault.add("Shop key", "key", made_up(), host="api.shop.example")
+    vault.choose(shop, [login, "Shop key"])
+    point_at(store, "Shop key", file)
+    before = every_file(tmp_path)
+    for call in (lambda: vault.for_command("Shop key", shop), lambda: vault.for_secret_source("Shop key"),
+                 lambda: vault.for_plugin("Shop key", shop, "https://api.shop.example/")):
+        refused(call)
+    assert refused_change(vault, "Shop key", made_up()) == vault_part.FILE_NOT_OWN.format(name="Shop key")
+    assert every_file(tmp_path) == before
+    vault.remove("Shop key")
+    assert every_file(tmp_path) == before  # nothing deleted but through a name of the Vault's own
+
+
+def test_the_name_add_makes_is_an_entrys_file(vault, store, login):
+    file = store.read("SELECT file FROM vault_entries WHERE name = ?", (login,))[0][0]
+    assert vault_part._own_file(file) == file
+
+
+# ── 1. a hand-over cannot leave uncounted ────────────────────────────────────────────────────
+
+
+def test_a_count_the_store_skips_refuses_the_hand_over(vault, store, shop, login, password):
+    store.write(lambda db: db.execute("CREATE TRIGGER skip BEFORE INSERT ON vault_handed BEGIN SELECT RAISE(IGNORE);"
+                                      " END"))
+    assert str(refused(lambda: vault.for_page_field(login, shop, f"https://{SITE}/"), password)) == \
+        vault_part.NOT_COUNTED
+    store.write(lambda db: db.execute("CREATE TRIGGER stay BEFORE UPDATE ON vault_handed BEGIN SELECT RAISE(IGNORE);"
+                                      " END"))
+    store.write(lambda db: db.execute("DROP TRIGGER skip"))
+    vault.for_page_field(login, shop, f"https://{SITE}/")  # the first is counted
+    later = vault_part.Vault(store, now=lambda: "2026-11-26T11:00:00+00:00")
+    assert str(refused(lambda: later.for_page_field(login, shop, f"https://{SITE}/"), password)) == \
+        vault_part.NOT_COUNTED  # the second would leave its count unchanged
+
+
+def test_rows_dated_ahead_do_not_prune_the_hand_over_just_counted(vault, store, shop, login, monkeypatch):
+    monkeypatch.setattr(vault_part, "MOST_HANDED_ROWS", 3)
+    for day in range(1, 4):
+        store.write(lambda db, day=day: db.execute(
+            "INSERT INTO vault_handed (name, host, handed_to, day, times, last_at) VALUES ('x', 'x', 'x', ?, 1, ?)",
+            (f"2099-01-0{day}", f"2099-01-0{day}T00:00:00+00:00")))
+    vault.for_page_field(login, shop, f"https://{SITE}/")
+    rows = handed(store)
+    assert ("Shop admin", SITE, "page", WHEN[:10], 1) in rows and len(rows) == 3
+
+
+# ── 2. a store held by another writer: its own sentence, and it clears by itself ─────────────
+
+
+def holding(store):
+    other = sqlite3.connect(Path(store.folder) / store_part.STORE_FILE, timeout=0, isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")
+    return other
+
+
+@pytest.fixture
+def quick_clock(monkeypatch):
+    ticks = [1000.0]
+
+    def clock() -> float:
+        ticks[0] += 1.0
+        return ticks[0]
+
+    monkeypatch.setattr(vault_part, "_clock", clock)
+    monkeypatch.setattr(vault_part, "_sleep", lambda wait: None)
+    monkeypatch.setattr(store_part, "_WRITE_WAIT_S", 0.0)
+
+
+def test_a_held_store_says_so_and_hands_over_again_once_free(store, quick_clock):
+    key = made_up()
+    vault_part.Vault(store).add("Engine key", "key", key)
+    quick = store_part.BrainStore(Path(store.folder), busy_ms=1)
+    vault = vault_part.Vault(quick, now=lambda: WHEN)
+    other = holding(store)
+    try:
+        error = refused(lambda: vault.for_secret_source("Engine key"), key)
+        assert isinstance(error, vault_part.NotCounted) and str(error) == vault_part.NOT_COUNTED
+    finally:
+        other.execute("ROLLBACK")
+        other.close()
+    try:
+        assert vault.for_secret_source("Engine key") == key  # the same Vault, no restart
+    finally:
+        quick.close()
+
+
+def test_the_engine_is_told_the_record_could_not_be_kept_not_to_use_change(store, tmp_path, monkeypatch):
+    def not_counted(self, name):
+        raise vault_part.NotCounted(vault_part.NOT_COUNTED)
+
+    name = keys_part.entry_name(keys_part.COMPANY, keys_part.KEY_NAMES[0])
+    vault_part.Vault(store).add(name, "key", made_up())
+    monkeypatch.setattr(keys_part, "_agent_of", lambda root, home: keys_part.COMPANY)
+    monkeypatch.setattr(vault_part.Vault, "for_secret_source", not_counted)
+    values, said = keys_part._for_home(tmp_path, tmp_path)
+    assert values == {} and said == [vault_part.NOT_COUNTED]
+
+
+def test_moving_a_key_while_the_record_cannot_be_kept_says_so(store, tmp_path, monkeypatch):
+    def not_counted(self, name):
+        raise vault_part.NotCounted(vault_part.NOT_COUNTED)
+
+    monkeypatch.setattr(vault_part.Vault, "for_secret_source", not_counted)
+    vault = vault_part.Vault(store)
+    step = keys_part.Keys(store, tmp_path)._move_one(vault, keys_part.COMPANY, tmp_path, keys_part.KEY_NAMES[0],
+                                                    made_up())
+    assert (step.moved, step.why) == (False, vault_part.NOT_COUNTED)
+    assert vault.entries() == []  # a copy not checked is not kept
+
+
+def test_the_phones_token_says_the_record_could_not_be_kept(store, monkeypatch):
+    def not_counted(self, name):
+        raise vault_part.NotCounted(vault_part.NOT_COUNTED)
+
+    monkeypatch.setattr(vault_part.Vault, "for_secret_source", not_counted)
+    with pytest.raises(phone_part.PhoneRefused) as caught:
+        phone_part.token(store)
+    assert str(caught.value) == vault_part.NOT_COUNTED
+
+
+# ── 4. only the Vault's own sentences are said ───────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("kind", [vault_part.VaultRefused, LookupError, vault_part.NotSafe])
+def test_a_planted_error_of_the_vaults_kinds_is_said_in_its_general_words(vault, shop, login, password, monkeypatch,
+                                                                          kind):
+    def reader(self, name, file):
+        raise kind(f"planted: {password}")
+
+    monkeypatch.setattr(vault_part.Vault, "_read", reader)
+    for call in (lambda: vault.for_page_field(login, shop, f"https://{SITE}/"), lambda: vault.for_command(login, shop),
+                 lambda: vault.for_secret_source(login)):
+        words = str(refused(call, password))
+        assert words in (vault_part.NOT_HANDED, vault_part.LOGIN_TO_COMMAND.format(name=login),
+                         f"“{login}” is not a key.")
+    assert str(refused(lambda: vault.for_page_field(login, shop, f"https://{SITE}/"), password)) == \
+        vault_part.NOT_HANDED
+
+
+# ── 5. rules no Linux test held ──────────────────────────────────────────────────────────────
+
+
+def test_no_page_field_or_command_while_low_could_read_the_vault(vault, store, shop, login, password, monkeypatch):
+    secret = made_up()
+    vault.add("Database password", "password", secret)
+    vault.choose(shop, [login, "Database password"])
+    monkeypatch.setattr(vault_part, "_shut", lambda folder: False)
+    for call, value in ((lambda: vault.for_page_field(login, shop, f"https://{SITE}/"), password),
+                        (lambda: vault.for_command("Database password", shop), secret)):
+        error = refused(call, value)
+        assert isinstance(error, vault_part.NotSafe) and str(error) == vault_part.LEFT_OPEN
+    assert handed(store) == []
+
+
+def test_a_file_whose_kind_is_no_kind_falls_to_the_row(vault, store, login):
+    _, payload = protected(store, login)
+    payload["kind"] = "something else"
+    rewrite(store, login, payload)
+    store.write(lambda db: db.execute("UPDATE vault_entries SET kind = 'password' WHERE name = ?", (login,)))
+    assert shown(vault)[login] == ("password", None)

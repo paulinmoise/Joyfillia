@@ -43,7 +43,7 @@ from .attach import (
 from .keycheck import KEY_NAMES as MODEL_KEY_NAMES
 from .keycheck import PROVIDERS as KEYCHECK_PROVIDERS
 from .store import BrainStore
-from .vault import FOLDER, NotSafe, Vault, VaultRefused
+from .vault import FOLDER, NotCounted, NotSafe, Vault, VaultRefused
 
 SOURCE_NAME = VAULT_START
 """The source's name in the engine, and its section under `secrets:` in each Agent's settings."""
@@ -460,15 +460,18 @@ class Keys:
                 vault.add(name, "key", value)
             except VaultRefused as refused:
                 return Step(agent, key, False, str(refused))
+        why = None
         try:
             back = vault.for_secret_source(name)
+        except NotCounted as refused:
+            back, why = None, str(refused)  # not compared: the record of hand-overs was not kept, said as it is
         except (VaultRefused, LookupError):
             back = None
         if back is None or not _same(back, value):
             if kept is None:
-                vault.remove(name)  # a copy that is not the same is not kept
-                return Step(agent, key, False, NOT_THE_SAME)
-            return Step(agent, key, False, DIFFERENT_IN_VAULT.format(name=name))
+                vault.remove(name)  # a copy that is not the same, or not checked, is not kept
+                return Step(agent, key, False, why or NOT_THE_SAME)
+            return Step(agent, key, False, why or DIFFERENT_IN_VAULT.format(name=name))
         self._env.remove(home, key)
         if key in self._in_file(home):
             return Step(agent, key, False, STILL_IN_FILE)
@@ -781,6 +784,8 @@ def _for_home(root: Path, home: Path) -> tuple[dict[str, str], list[str]]:
                 values[key] = vault.for_secret_source(name)
             except NotSafe as refused:
                 return {}, [str(refused)]  # a value read a moment before is not handed either
+            except NotCounted as refused:
+                said.append(str(refused))  # the store was held: not "use Change"; the next read hands it again
             except (VaultRefused, LookupError):
                 said.append(UNREADABLE.format(name=name))
         return values, said

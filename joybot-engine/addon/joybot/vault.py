@@ -68,10 +68,17 @@ _LONGEST_USERNAME = 320
 _ENTROPY = b"Joyfillia Vault 1"
 _LOCAL_NAMES = ("localhost", "localhost.localdomain")
 
+_FILE = re.compile(r"[0-9a-f]{32}" + re.escape(_SUFFIX))
+"""An entry's file, as `add` names it: 32 hex signs in lower case and `.vault`, a bare name and nothing else."""
+
 NOT_SAFE = ("The Vault's folder could not be shut to Agents' programs, so nothing was kept. Nothing an Agent "
             "runs can read it now either.")
 ONLY_WINDOWS = "The Vault keeps values with Windows' own protection, so it works only on Windows."
 UNREADABLE = "The value of “{name}” could not be read. Use “Change” to type it again."
+NOT_PROTECTED = "Windows would not protect the value, so nothing was kept."
+FILE_NOT_OWN = ("“{name}” does not point at a file of the Vault's own, so nothing of it was read or kept. Remove it "
+                "and add it again.")
+"""The store's row names a file that is not one `add` made (review 225): nothing is read, written or deleted there."""
 LEFT_OPEN = ("The Vault's folder can be read by Agents' programs again (its protection was lost, as a copy or a restore "
              "of the data folder can do), so no value was handed out. Joyfillia shuts it again the next time you add "
              "or change a value in the Vault.")
@@ -105,6 +112,12 @@ def _shown(word: object) -> str:
     return plain if len(plain) <= _SHOWN_NAME else plain[:_SHOWN_NAME] + "…"
 
 
+def _own_file(file: object) -> str | None:
+    """`file` as the name of an entry's file, only as `add` makes it (`_FILE`): a bare name, no folder, no other
+    case, no dot, space or stream after it. None for anything else: such a row is read, written and deleted nowhere."""
+    return file if isinstance(file, str) and _FILE.fullmatch(file) else None
+
+
 class VaultRefused(ValueError):
     """A refusal in words that may be shown as they are: never a value in them."""
 
@@ -120,6 +133,18 @@ class NotChosen(VaultRefused):
 
 class NotSafe(VaultRefused):
     """The folder is not shut to programs at Low, or Windows would not protect the value: nothing kept."""
+
+
+class NotFound(LookupError):
+    """No such entry or Workspace: raised by the Vault's own lookups, in its own words."""
+
+
+class Unreadable(VaultRefused):
+    """An entry's file could not be read, or is not one of the Vault's own: raised by `Vault._read` alone."""
+
+
+class NotCounted(VaultRefused):
+    """A hand-over the record could not count, so it was refused (`NOT_COUNTED`). It clears when the store answers."""
 
 
 @dataclass(frozen=True)
@@ -474,7 +499,7 @@ def _crypt(data: bytes, *, protect: bool) -> bytes:
     # CRYPTPROTECT_UI_FORBIDDEN; for the user, never for the whole machine.
     if not call(ctypes.byref(inward), None, ctypes.byref(salt), None, None, 0x1, ctypes.byref(out)):
         ctypes.memset(given, 0, len(data))
-        raise NotSafe("Windows would not protect the value, so nothing was kept.")
+        raise NotSafe(NOT_PROTECTED)
     try:
         return ctypes.string_at(out.pbData, out.cbData)
     finally:
@@ -1004,12 +1029,21 @@ class Vault:
             if not _shut(self._folder):
                 raise NotSafe(NOT_SAFE)
 
-    def _write(self, file: str, payload: dict) -> None:
+    def _place(self, name: str, file: object) -> Path:
+        """Where an entry's file is: inside the Vault's own folder, under a name `add` made (`_own_file`). Refused
+        otherwise (`FILE_NOT_OWN`), before anything is read, written or deleted."""
+        own = _own_file(file)
+        if own is None:
+            raise Unreadable(FILE_NOT_OWN.format(name=_shown(name)))
+        return self._folder / own
+
+    def _write(self, name: str, file: str, payload: dict) -> None:
         """Protect `payload` and keep it as `file`, made inside the folder so it takes the folder's label.
         Afterwards Low must be refused it, or the file is removed and the write refused."""
+        target = self._place(name, file)
         blob = _crypt(json.dumps(payload).encode("utf-8"), protect=True)
         self._ready()
-        target, temporary = self._folder / file, self._folder / f"{file}.{secrets.token_hex(4)}.new"
+        temporary = self._folder / f"{target.name}.{secrets.token_hex(4)}.new"
         try:
             with open(temporary, "xb") as out:
                 out.write(blob)
@@ -1023,12 +1057,13 @@ class Vault:
             raise NotSafe(NOT_SAFE)
 
     def _read(self, name: str, file: str) -> dict:
+        place = self._place(name, file)
         try:
-            payload = json.loads(_crypt((self._folder / file).read_bytes(), protect=False).decode("utf-8"))
+            payload = json.loads(_crypt(place.read_bytes(), protect=False).decode("utf-8"))
         except (OSError, ValueError):
-            raise VaultRefused(UNREADABLE.format(name=name)) from None
+            raise Unreadable(UNREADABLE.format(name=name)) from None
         if not isinstance(payload, dict) or not isinstance(payload.get("value"), str):
-            raise VaultRefused(UNREADABLE.format(name=name))
+            raise Unreadable(UNREADABLE.format(name=name))
         return payload
 
     # ── the rows ──────────────────────────────────────────────────────────────
@@ -1036,7 +1071,7 @@ class Vault:
     def _row(self, word: str) -> tuple:
         """(id, name, kind, host, command_name, file) of the entry named `word`, by its name or its command name."""
         if not isinstance(word, str) or not word.strip():
-            raise LookupError("Say which entry of the Vault.")
+            raise NotFound("Say which entry of the Vault.")
         word = " ".join(word.strip().lstrip("$").split())
         columns = "SELECT id, name, kind, host, command_name, file FROM vault_entries WHERE "
         # By its name first, then by its command name. `add` refuses a name that is another entry's command name,
@@ -1044,7 +1079,7 @@ class Vault:
         rows = (self._store.read(columns + "name = ? COLLATE NOCASE", (word,))
                 or self._store.read(columns + "command_name = ?", (word.upper(),)))
         if not rows:
-            raise LookupError(f"There is nothing named “{_shown(word)}” in the Vault.")
+            raise NotFound(f"There is nothing named “{_shown(word)}” in the Vault.")
         return rows[0]
 
     def _entry(self, row: tuple) -> Entry:
@@ -1094,12 +1129,12 @@ class Vault:
                                    "Choose another name.")
             db.execute("INSERT INTO vault_entries (name, command_name, kind, host, file, added_at, changed_at)"
                        " VALUES (?, ?, ?, ?, ?, ?, ?)", (name, command, kind, kept_host, file, now, now))
-            self._write(file, payload)
+            self._write(name, file, payload)
 
         try:
             self._store.write(work)
         except BaseException:
-            (self._folder / file).unlink(missing_ok=True)
+            self._place(name, file).unlink(missing_ok=True)
             raise
         return self.entry(name)
 
@@ -1131,19 +1166,22 @@ class Vault:
                        (kind, kept_host, now, entry_id))
             if kind == "login" and not same_login:
                 db.execute("DELETE FROM vault_yes WHERE entry_id = ?", (entry_id,))
-            self._write(file, payload)
+            self._write(kept_name, file, payload)
 
         self._store.write(work)
         return self.entry(kept_name)
 
     def remove(self, name: str) -> None:
-        """Forget an entry: its file, its Workspaces and its yeses."""
+        """Forget an entry: its file, its Workspaces and its yeses. A row that names a file not the Vault's own
+        (`_own_file`) is forgotten and no file is deleted: Remove is the Owner's way out of such a row."""
         entry_id, _name, _kind, _host, _command, file = self._row(name)
+        own = _own_file(file)
 
         def work(db: sqlite3.Connection) -> None:
             for table, column in (("vault_chosen", "entry_id"), ("vault_yes", "entry_id"), ("vault_entries", "id")):
                 db.execute(f"DELETE FROM {table} WHERE {column} = ?", (entry_id,))
-            (self._folder / file).unlink(missing_ok=True)
+            if own is not None:
+                (self._folder / own).unlink(missing_ok=True)
 
         self._store.write(work)
 
@@ -1175,9 +1213,9 @@ class Vault:
 
     def _workspace_exists(self, workspace_id: object) -> int:
         if isinstance(workspace_id, bool) or not isinstance(workspace_id, int):
-            raise LookupError("Say which Workspace.")
+            raise NotFound("Say which Workspace.")
         if not self._store.read("SELECT 1 FROM workspaces WHERE id = ?", (workspace_id,)):
-            raise LookupError("That Workspace does not exist.")
+            raise NotFound("That Workspace does not exist.")
         return workspace_id
 
     def choose(self, workspace_id: int, names: list[str]) -> list[str]:
@@ -1259,10 +1297,10 @@ class Vault:
             self._still_shut()
             _id, kept_name, kind, _host, _command, file = self._row(name)
             if kind != "key":
-                raise VaultRefused(f"“{kept_name}” is not a key.")
+                raise _Stop(VaultRefused, f"“{kept_name}” is not a key.")
             payload = self._read(kept_name, file)
             if _file_kind(payload, kind) != "key":  # a password's or a login's file under a row that says key
-                raise VaultRefused(f"“{kept_name}” is not a key.")
+                raise _Stop(VaultRefused, f"“{kept_name}” is not a key.")
             self._count(kept_name, command_name(kept_name), "secret source")
             return payload["value"]
 
@@ -1277,12 +1315,12 @@ class Vault:
             self._still_shut()
             entry = self.check(name, workspace_id)
             if entry.kind == "login":
-                raise VaultRefused(LOGIN_TO_COMMAND.format(name=entry.name))
+                raise _Stop(VaultRefused, LOGIN_TO_COMMAND.format(name=entry.name))
             _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
             command = command_name(kept_name)  # made from the name, never the row's column
             payload = self._read(kept_name, file)
             if _signs_in(payload):  # a login's file under a row that says otherwise
-                raise VaultRefused(LOGIN_TO_COMMAND.format(name=kept_name))
+                raise _Stop(VaultRefused, LOGIN_TO_COMMAND.format(name=kept_name))
             self._count(kept_name, command, "command")
             return {command: payload["value"]}
 
@@ -1299,16 +1337,16 @@ class Vault:
             self._still_shut()
             entry = self.check(name, workspace_id)
             if entry.kind != "login":
-                raise VaultRefused(f"“{entry.name}” is not a saved login.")
+                raise _Stop(VaultRefused, f"“{entry.name}” is not a saved login.")
             _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
             payload = self._read(kept_name, file)
             if not _signs_in(payload):  # a key's or a password's file under a row that says login
-                raise VaultRefused(f"“{kept_name}” is not a saved login.")
+                raise _Stop(VaultRefused, f"“{kept_name}” is not a saved login.")
             site = _site_in(payload, "login")
             if site is None:
-                raise VaultRefused(LOGIN_WITHOUT_SITE.format(name=kept_name))
+                raise _Stop(VaultRefused, LOGIN_WITHOUT_SITE.format(name=kept_name))
             if not on_site(_page_site(page), site):
-                raise VaultRefused(f"“{kept_name}” is typed only into https://{site}, so not into this page.")
+                raise _Stop(VaultRefused, f"“{kept_name}” is typed only into https://{site}, so not into this page.")
             self._count(kept_name, site, "page")
             return SavedLogin(site=site, username=payload["username"], password=payload["value"])
 
@@ -1336,9 +1374,10 @@ class Vault:
     @staticmethod
     def _handing(work: Callable[[], object], *, every: str | None = None):
         """One hand-over: `work`'s answer, or its refusal raised afresh from this frame, which never holds the value
-        (no cause, no context, no frame of `work` in its traceback). A refusal in the Vault's own words (or a
-        `LookupError` of a name or a Workspace) is said as it is, or as `every` when the hand-over has one sentence
-        for all; anything else is `NOT_HANDED`, its own words unsaid."""
+        (no cause, no context, no frame of `work` in its traceback). Only the Vault's own sentences are said: a
+        `_Stop` raised by a hand-over, the Vault's own kinds (`NotFound`, `NotChosen`, `Unreadable`) and a `NotSafe`
+        in one of its fixed sentences; or `every`, when the hand-over has one sentence for all. Anything else, a
+        `VaultRefused` or a `LookupError` of other words included, is `NOT_HANDED`, its own words unsaid."""
         refusal = None
         try:
             return work()
@@ -1347,7 +1386,8 @@ class Vault:
         except Exception as error:
             if every:
                 refusal = VaultRefused(every)
-            elif isinstance(error, VaultRefused) or type(error) is LookupError:
+            elif (type(error) in (NotFound, NotChosen, Unreadable)
+                  or (type(error) is NotSafe and str(error) in (LEFT_OPEN, NOT_SAFE, ONLY_WINDOWS, NOT_PROTECTED))):
                 refusal = error.with_traceback(None)  # its words name no value; what it was raised from is dropped
                 refusal.__cause__ = refusal.__context__ = None
                 refusal.__suppress_context__ = False
@@ -1360,7 +1400,7 @@ class Vault:
         try:
             self._handed(name, where, to)
         except Exception:
-            raise _Stop(VaultRefused, NOT_COUNTED) from None
+            raise _Stop(NotCounted, NOT_COUNTED) from None
 
     def _handed(self, name: str, host: str, to: str) -> None:
         """One hand-over counted in the store, per name, host, to whom and day, with the last time; never the value.
@@ -1368,12 +1408,20 @@ class Vault:
         `MOST_SECONDS` by the Vault's clock, then the hand-over is refused: none leaves uncounted."""
         now = self._now()
 
+        row = (name, host, to, now[:10])
+
         def work(db: sqlite3.Connection) -> None:
             db.execute("INSERT INTO vault_handed (name, host, handed_to, day, times, last_at) VALUES (?, ?, ?, ?, 1, ?)"
                        " ON CONFLICT (name, host, handed_to, day) DO UPDATE SET times = times + 1,"
-                       " last_at = excluded.last_at", (name, host, to, now[:10], now))
-            db.execute("DELETE FROM vault_handed WHERE rowid NOT IN (SELECT rowid FROM vault_handed"
-                       " ORDER BY day DESC, last_at DESC LIMIT ?)", (MOST_HANDED_ROWS,))
+                       " last_at = excluded.last_at", (*row, now))
+            # Kept: this hand-over's row, and the newest others by the order they were written (`rowid`), never by a
+            # day a writer of the store could set ahead (review 225).
+            mine = "name = ? AND host = ? AND handed_to = ? AND day = ?"
+            db.execute(f"DELETE FROM vault_handed WHERE NOT ({mine}) AND rowid NOT IN (SELECT rowid FROM vault_handed"
+                       f" WHERE NOT ({mine}) ORDER BY rowid DESC LIMIT ?)", (*row, *row, MOST_HANDED_ROWS - 1))
+            if not db.execute("SELECT 1 FROM vault_handed WHERE name = ? AND host = ? AND handed_to = ? AND day = ?"
+                              " AND last_at = ?", (*row, now)).fetchone():
+                raise _Stop(NotCounted, NOT_COUNTED)  # read back in the same write: a count the store skipped
 
         self._store.write_within(work, MOST_SECONDS, clock=lambda: _clock(), sleep=lambda wait: _sleep(wait))
 
@@ -1408,7 +1456,7 @@ class Vault:
             payload.pop("mail", None)
             if kept:
                 payload["mail"] = kept
-            self._write(file, payload)
+            self._write(kept_name, file, payload)
 
         self._store.write(work)
         return kept
