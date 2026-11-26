@@ -3,7 +3,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { ErrorState } from '@/components/ui/error-state'
 import { useI18n } from '@/i18n'
-import { requestSendDiagnostics } from '@/store/send-diagnostics'
+import { JOYBOT_SENDS_DIAGNOSTICS, requestSendDiagnostics } from '@/store/send-diagnostics'
 
 export interface ErrorBoundaryFallbackProps {
   error: Error
@@ -188,9 +188,12 @@ function RootErrorFallback({ error, reset }: ErrorBoundaryFallbackProps) {
         <Button onClick={() => void window.hermesDesktop?.revealLogs()?.catch(() => undefined)} variant="text">
           {t.errors.openLogs}
         </Button>
-        <Button onClick={() => requestSendDiagnostics(error.stack || error.message)} variant="text">
-          {t.errors.sendDiagnostics}
-        </Button>
+        {/* JOYBOT: "send diagnostics" is switched off until the Owner decides (store/send-diagnostics.ts). */}
+        {JOYBOT_SENDS_DIAGNOSTICS ? (
+          <Button onClick={() => requestSendDiagnostics(error.stack || error.message)} variant="text">
+            {t.errors.sendDiagnostics}
+          </Button>
+        ) : null}
       </ErrorState>
     </div>
   )

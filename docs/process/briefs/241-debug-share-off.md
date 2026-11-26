@@ -52,7 +52,14 @@ From `apps/desktop`: `pnpm run typecheck` and `pnpm run lint` pass (lint: 0 erro
 
 ## Report
 
-(The worker writes this.)
+Commit `2e92f7cf6b`. While `JOYBOT_SENDS_DIAGNOSTICS` is false, the "Debug share" row is not drawn (`maintenance.tsx:229`), and `runDebugShare` **rejects** with "Debug share is switched off" before any request (`system.ts:310`). Why reject: its type promises an answer with links, so an empty answer would be a quiet lie. A rejection goes down the caller's usual error path. No existing test was changed.
+1. Today's problem: solved. No screen can start this upload. Even code that calls `runDebugShare` directly sends nothing (tested). 2. Next change: easier. One constant still owns both uploads, and the yes is still one line.
+Debt: `api/system` now imports `store/send-diagnostics`, which leads through `store/gateway` and `@/hermes` back to `api/system`, a loop. It is safe because the constant is only read at call time. A cleaner home would be a file of its own with no imports (owner: the orchestrator; revisit at the Owner's yes).
+New tests, each seen failing first: `maintenance.test.tsx` "does not draw the Debug share button" (a button was found); `src/api/system.test.ts` (new) "rejects and never calls the engine" (the promise resolved).
+Callers: `runDebugShare` has one caller, `maintenance.tsx:149` (behind the hidden button). `/api/ops/debug-share` appears only in `system.ts`, plus a type comment at `types/hermes.ts:1967`. In `electron`, `connection-config.ts:785` sends all of `/api/ops/*` to the main engine; it is routing, not an upload.
+Other uploads found ("paste", "upload", "share" in `src/api` and `electron`). None of them sends logs or settings to an outside service: `api/plugins.ts:51` and `main.ts:5233` send a file the person chose to the app's own engine. `main.ts:16138` sends a chat attachment to the engine. `api/profiles.ts:102` writes a profile export to the engine's own disk. `remote-lifecycle.ts:1329` sends the sign-in token to the person's own remote engine over SSH. `linux-crash-diagnostics.ts:16` sets the crash reporter to `uploadToServer: false`. `composer-paste.ts` saves pasted text to a local file.
+Threat note: the guard has no rule that names `debug share`. The only "debug" hits in `joybot-engine/addon/joybot` are the `env --debug` flag (`handed.py:252`), debugger ports (`live.py`) and file names (`own_places.py:1686`).
+Checks (Linux cloud sandbox, 26 November 2026): `typecheck` rc=0 (with `--max-old-space-size=6144`, as in 240, and after a full root `pnpm install`; with only the app's packages it gave 19 errors, all in `tests-js` and `tests/install`). `lint`: 0 errors and 431 warnings, the same as before. The two files' tests: 5 passed. `vitest src/plugins/joybot`: 181 files, 2269 passed. Engine check: prints nothing. Not run: the real app (no Windows here).
 
 ## Verification
 

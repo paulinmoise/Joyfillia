@@ -1,3 +1,5 @@
+// JOYBOT: debug share is switched off with "send diagnostics" (brief 241); the same constant owns both.
+import { JOYBOT_SENDS_DIAGNOSTICS } from '@/store/send-diagnostics'
 import type {
   ActionResponse,
   ActionStatusResponse,
@@ -302,6 +304,13 @@ export function runBackup(): Promise<ActionResponse & { archive?: string }> {
 }
 
 export function runDebugShare(): Promise<DebugShareResponse> {
+  // JOYBOT: this uploads a report and a data folder's logs and settings to the engine's paste service. While
+  // send diagnostics is off it rejects before any request (brief 241): a rejection, not an empty answer, so a
+  // caller shows the failure instead of "no links".
+  if (!JOYBOT_SENDS_DIAGNOSTICS) {
+    return Promise.reject(new Error('Debug share is switched off'))
+  }
+
   return hermesApi<DebugShareResponse>({
     ...profileScoped(),
     path: '/api/ops/debug-share',

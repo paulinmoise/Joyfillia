@@ -15,6 +15,7 @@ import {
   $sendDiagnostics,
   confirmSendDiagnostics,
   dismissSendDiagnostics,
+  JOYBOT_SENDS_DIAGNOSTICS,
   requestSendDiagnostics
 } from '@/store/send-diagnostics'
 
@@ -84,7 +85,8 @@ export function UpdateErrorReport({ log, message }: { log: readonly string[]; me
         </details>
       ) : null}
 
-      {!report ? (
+      {/* JOYBOT: "send diagnostics" is switched off until the Owner decides (store/send-diagnostics.ts). */}
+      {!JOYBOT_SENDS_DIAGNOSTICS ? null : !report ? (
         <Button onClick={startReport} variant="text">
           {t.errors.sendDiagnostics}
         </Button>

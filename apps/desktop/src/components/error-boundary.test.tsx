@@ -318,3 +318,25 @@ describe('ErrorBoundary portal teardown recovery', () => {
     expect(portalRecoveryWarningCount(warnSpy.mock.calls)).toBe(1)
   })
 })
+
+// JOYBOT: "send diagnostics" is switched off (the Owner, 27 November 2026); the crash screen's other buttons stay.
+describe('RootErrorBoundary crash screen', () => {
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('offers no Send diagnostics button while it is switched off', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const Bomb = makeBomb({ error: new Error('some unrelated application error') })
+
+    render(
+      <RootErrorBoundary>
+        <Bomb />
+      </RootErrorBoundary>
+    )
+
+    expect(screen.getByRole(RELOAD_WINDOW.role, { name: RELOAD_WINDOW.name })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Send diagnostics' })).toBeNull()
+  })
+})

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as HermesApi from '@/hermes'
-import { getActionStatus } from '@/hermes'
+import { getActionStatus, runDebugShare } from '@/hermes'
 import { $desktopActionTasks } from '@/store/activity'
 
 import { MaintenancePanel } from './maintenance'
@@ -32,6 +32,7 @@ vi.mock('@/hermes', async importOriginal => ({
   })),
   getCuratorStatus: vi.fn(() => new Promise(() => {})),
   getMemoryStatus: vi.fn(() => new Promise(() => {})),
+  runDebugShare: vi.fn(() => Promise.resolve({ urls: {} })),
   runDoctor: vi.fn(() => spawn('doctor')),
   runSecurityAudit: vi.fn(() => spawn('security-audit'))
 }))
@@ -80,5 +81,18 @@ describe('MaintenancePanel action tail', () => {
     await screen.findByText('security-audit run 1 output')
     expect(vi.mocked(getActionStatus)).toHaveBeenLastCalledWith('security-audit', 200)
     expect(button('Security audit').disabled).toBe(true)
+  })
+})
+
+// JOYBOT: "Debug share" uploads a report and a data folder's logs and settings to the engine's paste
+// service. It is switched off with "send diagnostics" (JOYBOT_SENDS_DIAGNOSTICS, brief 241).
+describe('MaintenancePanel debug share while send diagnostics is off', () => {
+  it('does not draw the Debug share button', () => {
+    render(<MaintenancePanel />)
+
+    expect(button('Run doctor')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Debug share' })).toBeNull()
+    expect(screen.queryByText('Upload a redacted report + logs, get shareable links (auto-deletes in 6h)')).toBeNull()
+    expect(vi.mocked(runDebugShare)).not.toHaveBeenCalled()
   })
 })
