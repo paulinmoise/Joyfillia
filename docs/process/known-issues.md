@@ -608,3 +608,9 @@ Found by the reviewer of the join, in wave 19 as merged, tier 3. Until both are 
 
 - **A move that does not happen is believed.** `sh -c 'cd /tmp'; cat AppData/…/.env`, `env cd /tmp; …`, `cd /no/such/place; …` go at a home that holds the data folder, in a conversation, a Task and a Loop's run; six of seven spellings printed a scratch key file in a real shell.
 - **Git settings handed by the environment.** `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!rm -rf <data folder>/plugins' git x` goes everywhere and removed the scratch folder.
+
+## Where the engine's processes stand: what brief 223 does not cover (26 November, review 226)
+
+- **A Task's tools run in a third process** (`agent.managed_worker`) that stands in the Task's workspace with that folder first on its module path: a file planted there under one of the engine's own module names ran in place of the engine's. Older than 223. Tier 3; its own brief once 223 is merged. Owner: the orchestrator.
+- **The guard does not know the two temp folders** (the gateway's stand folder, the app's client folder): `chmod`, `icacls … /remove:d` and `rmdir` on them go. With Low off the deny entry is only a speed bump. A line in `own_places.py` after briefs 219 and 220 are merged. Owner: the orchestrator.
+- **What the move costs an Owner:** a connector whose settings give a relative `cwd` (on Windows a relative `command`), an engine hook named by a relative path. Joyfillia's own use neither. Real-app round 5: a Task on the plan and the browser from the closed folder.
