@@ -31,7 +31,8 @@ WAITING_KINDS = ("request", "budget", "agent_waiting", "mission", "mission_budge
 # What needs no answer. The kinds a note can have: the parts that write notes use these names.
 #   loop_result: a Loop's result, kept quietly   refused: an action refused in a run nobody watched
 #   key: a key that stopped answering            app: an app that signed out
-NOTE_KINDS = ("loop_result", "refused", "key", "app")
+#   skills: a Workspace folder taken off an Agent's trusted skills folders (brief 196, review 202)
+NOTE_KINDS = ("loop_result", "refused", "key", "app", "skills")
 
 DONE_KEPT_DAYS = 30
 MAX_LINE = 300

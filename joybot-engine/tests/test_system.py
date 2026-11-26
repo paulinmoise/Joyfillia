@@ -657,6 +657,32 @@ def test_a_replace_flushes_its_folder_after_the_move_so_the_new_name_is_on_the_d
     assert old.read_text(encoding="utf-8") == "new"
 
 
+# ── a new file, never through what is there (brief 196, review 191's finding 8) ───────────────────────────
+
+
+def test_a_new_file_is_made_and_one_already_there_is_never_opened_or_replaced(tmp_path):
+    new = tmp_path / "new.tmp"
+    handle = system.open_new(new)
+    os.write(handle, b"x")
+    os.close(handle)
+    assert new.read_bytes() == b"x"
+    with pytest.raises(FileExistsError):
+        system.open_new(new)
+    assert new.read_bytes() == b"x"
+
+
+@posix_only
+@pytest.mark.parametrize("dangling", [False, True])
+def test_a_link_where_a_new_file_is_made_is_never_followed(tmp_path, dangling):
+    target = tmp_path / "target.txt"
+    if not dangling:
+        target.write_bytes(b"mine")
+    os.symlink(target, tmp_path / "link.tmp")
+    with pytest.raises(FileExistsError):
+        system.open_new(tmp_path / "link.tmp")
+    assert (target.read_bytes() == b"mine") if not dangling else not target.exists()
+
+
 # ── removing a folder without following a link (review 203, round 2) ────────
 # Both roads: by handles that never follow (where the system offers them, as shutil.rmtree does), and the walk by
 # paths that checks each entry again as it goes (Windows). Each is forced here on this system.
