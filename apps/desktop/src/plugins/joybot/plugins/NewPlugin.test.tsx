@@ -35,7 +35,7 @@ describe('New plugin', () => {
   })
 
   it('greys own account with "Comes with the Vault" until the Vault exists', () => {
-    draw()
+    draw(undefined, undefined, false)
 
     const account = tile(words.kinds.account.name) as HTMLButtonElement
 
@@ -43,6 +43,13 @@ describe('New plugin', () => {
     expect(account.textContent).toContain(words.vaultLater)
     fireEvent.click(account)
     expect(tile(words.kinds.simple.name).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('takes own account now that the Vault is built (brief 215)', () => {
+    draw()
+
+    expect((tile(words.kinds.account.name) as HTMLButtonElement).disabled).toBe(false)
+    expect(tile(words.kinds.account.name).textContent).not.toContain(words.vaultLater)
   })
 
   it('takes own account once the Vault exists', () => {

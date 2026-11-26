@@ -81,9 +81,10 @@ def make_router(
 
     @router.get("/vault")
     def listed() -> dict:
-        """Every entry by name, kind and host, with its Workspaces and first-use yeses: never a value."""
+        """Every entry by name, kind and host (a key's from its protected file), with its Workspaces and first-use
+        yeses: never a value."""
         with store() as opened, refusals():
-            return {"entries": [entry.as_dict() for entry in Vault(opened).entries()]}
+            return {"entries": [entry.as_dict() for entry in Vault(opened).entries_shown()]}
 
     @router.post("/vault/add")
     def add(payload: dict = Depends(_body)) -> dict:

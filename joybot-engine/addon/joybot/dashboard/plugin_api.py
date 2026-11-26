@@ -2933,6 +2933,23 @@ def a_plugin_s_answer(payload: Any = Body(...)) -> dict:
     return _door_call(payload, answering=True)
 
 
+@router.post("/plugins/door/account")
+def a_plugin_s_account(payload: Any = Body(...)) -> dict:
+    """The box, for one request of an account plugin's page that its own rule would give the key to: the key, from the
+    Vault, for the main process alone (stage 6, phase 8b). Who asks is the box's stamp; the key's name is the installed
+    manifest's, never the caller's. No verb of a page's door reaches this, and without the door key it says nothing."""
+    _from_the_box(payload)
+    if set(payload) != {"key", "plugin", "workspace", "address"}:
+        raise HTTPException(status_code=422, detail="The box's ask names the plugin, the Workspace and the address only.")
+    door_part = _part("plugin_door")
+    with _store() as store:
+        try:
+            stamp = door_part.Stamp(door_part.checked_id(payload["plugin"]), door_part._workspace_id(payload["workspace"]))
+            return {"ok": True, "value": door_part.Door(store, _folder()).account_key(stamp, payload["address"])}
+        except (ValueError, LookupError) as refused:
+            return {"ok": False, "error": str(refused)}
+
+
 @router.post("/plugins/door/paused")
 def plugins_paused(payload: Any = Body(...)) -> dict:
     """The box, at its start: whether plugins are paused because the app runs without its sandbox."""

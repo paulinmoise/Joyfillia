@@ -42,7 +42,7 @@ import time
 import unicodedata
 from collections import deque
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from urllib.parse import quote, quote_plus, urlsplit
 
@@ -79,6 +79,9 @@ MOST_MAIL_HOSTS = 2
 """Reading and sending."""
 MOST_HANDED_ROWS = 1_000
 """Rows of the record of hand-overs kept, the newest (one per name, host, to whom and day)."""
+PLUGIN_REFUSED = ("The Vault added no key to this request: only a key kept for this very site and chosen for this "
+                  "Workspace goes. Check it in the Vault.")
+"""Every refusal of `for_plugin`, whatever the cause: the plugin's page reads it, and learns nothing of the entries."""
 _SHOWN_NAME = 64
 """A name the caller gave is written back at most this long, without control signs."""
 
@@ -209,6 +212,12 @@ def _page_site(page: object) -> str | None:
     except ValueError:
         return None
     return _host_of(page)
+
+
+def _site_in(payload: dict) -> str | None:
+    """The site kept inside a key's protected file (`Vault._details`), or None."""
+    site = payload.get("host")
+    return site if isinstance(site, str) and site else None
 
 
 def checked_host(address: object) -> str:
@@ -1018,6 +1027,8 @@ class Vault:
         payload = {"value": _checked_value(value)}
         if kind == "key":
             kept_host = checked_host(host) if host not in (None, "") else None
+            if kept_host:  # the site a key goes to, inside its protected file: never only a row of the store (review 217)
+                payload["host"] = kept_host
         elif kind == "login":
             kept_host = checked_host(host)
             payload["username"] = _checked_username(username)
@@ -1056,8 +1067,11 @@ class Vault:
 
     def change(self, name: str, value: str, *, host: str | None = None, username: str | None = None) -> Entry:
         """Replace the value (and the host, site or sign-in name) of an entry. Its Workspaces stay; a saved
-        login moved to another site, or given another sign-in name, loses its first-use yeses."""
+        login moved to another site, or given another sign-in name, loses its first-use yeses. A key given no host
+        keeps the site in its protected file; an empty host takes its site away."""
         entry_id, kept_name, kind, old_host, _command, file = self._row(name)
+        if kind == "key" and host is None:  # only the value typed: the key keeps its file's site, never the row's
+            host = self._kept_site(kept_name, file)
         kept_host, payload = self._details(kind, value, host, username)
         now = self._now()
         same_login = False
@@ -1103,6 +1117,21 @@ class Vault:
 
     def entry(self, name: str) -> Entry:
         return self._entry(self._row(name))
+
+    def entries_shown(self) -> list[Entry]:
+        """Every entry as the Vault's page shows it: a key with the site read from its protected file, or none, so
+        the page and its "Change" never show the store's row's site (review 217 round 2). Reads every key's file:
+        for the page only, never a hook."""
+        rows = self._store.read("SELECT id, name, kind, host, command_name, file FROM vault_entries ORDER BY name")
+        return [replace(self._entry(row), host=self._kept_site(row[1], row[5])) if row[2] == "key" else self._entry(row)
+                for row in rows]
+
+    def _kept_site(self, name: str, file: str) -> str | None:
+        """The site a key goes to, from its protected file; None when the file holds none or cannot be read."""
+        try:
+            return _site_in(self._read(name, file))
+        except VaultRefused:
+            return None
 
     # ── names chosen per Workspace ────────────────────────────────────────────
 
@@ -1287,6 +1316,29 @@ class Vault:
 
         self._store.write(work)
         return kept
+
+    def for_plugin(self, name: str, workspace_id: int, address: str) -> str:
+        """A key, for one request of an account plugin's box (stage 6, phase 8b), if the name is chosen for the
+        Workspace, it is a key, and the request's address is on the site kept with the key in its protected file, by
+        the rule of a page's saved login (`_page_site`): https on its standard port. The site and the value come from
+        one read of the file; the store's row only says which file, so an Agent that writes the store moves nothing
+        (review 217). Only the door asks, for the installed manifest's name; the box adds it as a header in the main
+        process. Every refusal is `PLUGIN_REFUSED`, raised from a frame that holds no value."""
+        failed = False
+        try:
+            self._still_shut()
+            entry = self.check(name, workspace_id)
+            _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
+            payload = self._read(kept_name, file)
+            site = _site_in(payload)  # only a key's file holds a site (`_details`): a password's or a login's never
+            if site is None or _page_site(address) != site:
+                raise VaultRefused(PLUGIN_REFUSED)
+            return payload["value"]
+        except Exception:
+            failed = True
+        if failed:
+            raise VaultRefused(PLUGIN_REFUSED)
+        raise AssertionError("unreachable")
 
     # ── whether a text holds a value (brief 187) ──────────────────────────────
     #

@@ -96,7 +96,15 @@ export function VaultAddDialog({
       return
     }
 
-    const typed = { value, host: kind === 'password' ? '' : host.trim(), username: kind === 'login' ? username.trim() : '' }
+    // A key's site untouched on "Change" is not sent: the Vault keeps the one in its protected file (review 217).
+    const keptSite = entry?.kind === 'key' && host.trim() === (entry.host ?? '')
+
+    const typed = {
+      value,
+      ...(keptSite ? {} : { host: kind === 'password' ? '' : host.trim() }),
+      username: kind === 'login' ? username.trim() : ''
+    }
+
     const work = entry ? vaultApi.change(entry.name, entry.kind, typed) : vaultApi.add({ name: name.trim(), kind, ...typed })
 
     setStep({ kind: 'sending' })

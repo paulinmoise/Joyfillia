@@ -478,6 +478,13 @@ def _start(value: Any, files: Iterable[str]) -> str:
     return named
 
 
+ACCOUNT_ONE_HOST = (
+    "A plugin that uses your account talks to its account's host and no other: reach.network names that one host, "
+    "and reach.account names it with the Vault's name of the key."
+)
+"""Review 217, finding 2 (ruled for the Owner): what an account plugin reads with the key can go only where the key goes."""
+
+
 def parse_manifest(data: Any, files: Iterable[str]) -> Manifest:
     """The manifest, every rule of the contract checked. `files` are the folder's files, with `/`."""
     if not isinstance(data, dict):
@@ -520,6 +527,8 @@ def parse_manifest(data: Any, files: Iterable[str]) -> Manifest:
         if not isinstance(account["key"], str) or not _KEY_NAME.fullmatch(account["key"]):
             raise Refused("reach.account's key must be the Vault's name of the key, not the key.")
         account = {"host": host, "key": account["key"]}
+    if kind == "account" and (account is None or network != (account["host"],)):
+        raise Refused(ACCOUNT_ONE_HOST)
 
     files_reach = reach.get("files") or []
     if not isinstance(files_reach, list) or not all(f in FILES_REACH for f in files_reach):
@@ -1000,6 +1009,32 @@ class Shelf:
         installed = self.get(plugin_id)
         kept = dict(self._store.read("SELECT action, choice FROM plugin_choices WHERE plugin_id = ?", (installed.manifest.id,)))
         return {action.name: kept.get(action.name, "not_allowed") for action in installed.manifest.actions}
+
+    def verified_manifest(self, plugin_id: Any) -> Manifest:
+        """The installed manifest as the shelf verified it at install: the version in use's `plugin.json`, held to the
+        size and hash `files.json` recorded then, read with the shelf's own rule, and the same as the store's row.
+        Refused when any two disagree: a row or a file changed after the Owner's yes (review 217, finding 1)."""
+        installed = self.get(plugin_id)
+        manifest = installed.manifest
+        folder = self._plugins / manifest.id / manifest.version
+        refused = Refused(
+            f"The files of the plugin {_word('id', manifest.id)} are not as they were installed, so it is not used. "
+            "Install it again."
+        )
+        try:
+            listing = json.loads((folder / FILES_LIST).read_text(encoding="utf-8"))["files"]
+            recorded = [one for one in listing if isinstance(one, dict) and one.get("path") == MANIFEST]
+            data = (folder / MANIFEST).read_bytes()
+            if _is_link(folder) or _is_link(folder / MANIFEST) or len(recorded) != 1:
+                raise refused
+            if recorded[0].get("size") != len(data) or recorded[0].get("sha256") != hashlib.sha256(data).hexdigest():
+                raise refused
+            verified = parse_manifest(json.loads(data.decode("utf-8")), [one.get("path") for one in listing])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            raise refused from None
+        if verified.as_dict() != manifest.as_dict():
+            raise refused
+        return verified
 
     def files_of(self, plugin_id: Any) -> Path:
         """The folder of the version in use."""
@@ -1632,8 +1667,9 @@ _COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 STARTS = Path(__file__).resolve().parent / "plugin_starts"
 """The four starting points, one folder per kind, each a plugin of the contract as it is."""
-VAULT_BUILT = False
-"""Stage 5's Vault. Until it exists, `plugin_start` refuses the account kind (design, choice 16)."""
+VAULT_BUILT = True
+"""Stage 5's Vault. Until it existed, `plugin_start` refused the account kind (design, choice 16); since stage 6's
+phase 8b the box adds its key to the account plugin's requests (brief 215)."""
 START_TOOL, CHECK_TOOL, INSTALL_TOOL = "plugin_start", "plugin_check", "plugin_install"
 ASKED = "asked.json"
 """Beside a staged copy an Agent asked to install: the facts the sheet shows and the Approval request's number."""
@@ -1676,7 +1712,7 @@ NOBODY_WATCHES_THE_CHECK = (
 
 CONTRACT = """A plugin is a folder of plain web files, with no build step. plugin_start gives you a starting point's files as text: write each with your file tools at plugins/<id>/<path>, then change them there; keep the plugin inside this Workspace's folder.
 - plugin.json is the manifest. id: 3 to 40 lowercase letters, digits and dashes, the same as the folder's name. name: at most 40 characters. description: one sentence, at most 200. version: three numbers, raised on every update. start: the first page, index.html if absent. kind: simple, service, account or paid.
-- reach says what it may touch, and the box allows nothing more: network, at most 3 whole host names over https (none for simple); account, one host of network and the Vault's name of the key (account only); files, pick and save, each the Owner's own press; checkout, the maker's https checkout (paid only).
+- reach says what it may touch, and the box allows nothing more: network, at most 3 whole host names over https (none for simple); account (account only), its one host, which network then names alone, and the Vault's name of the key: the box adds that key, as "Authorization: Bearer", to the page's own fetches to that host, so the page never sees it and never asks anyone for a key; files, pick and save, each the Owner's own press; checkout, the maker's https checkout (paid only).
 - actions are what an Agent may ask of it: name (lowercase letters, digits, _), says (the sentence the Owner reads), input and output (at most 12 named fields, each text with a longest length up to 4000, number, yes_no, one_of a list, or a list of these up to 100), changes (true when it changes its own data).
 - Files allowed: plugin.json, .html, .js, .css, .png, .svg, .webp, .woff2; at most 200 files and 10 MB; no links, no folder named kit.
 - The page loads Joyfillia's kit with <script src="/kit/joyfillia.js"></script>: joyfillia.data.get/set/list/remove keep its data in this Workspace; joyfillia.actions.on(name, handler) answers an action with an object of its output fields; a thrown error is the action's error.
@@ -1696,7 +1732,8 @@ TOOL_SCHEMAS = [
         "description": (
             "Start a plugin for the Owner: write a starting point into the Workspace's folder at plugins/<id>/ and get "
             "the contract a plugin keeps, in plain words. Kinds: simple (reaches nothing), service (talks to one "
-            "host), paid (sold through the maker's own checkout); account comes with the Vault."
+            "host), account (talks to one host with the Owner's own account: the box adds the key the Vault keeps, and "
+            "the plugin never sees or asks for it), paid (sold through the maker's own checkout)."
         ),
         "parameters": {
             "type": "object",
