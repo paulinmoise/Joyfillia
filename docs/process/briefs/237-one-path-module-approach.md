@@ -258,7 +258,13 @@ Questions for the Owner (recommended answer first):
 
 ## Report
 
-(The worker writes this. 12 lines at most.)
+- **Built:** "Approach" above: 43 rows, 85 functions or inline places in the nine and `low.py`, plus 19 places in 11 other files; 15 disagreements; `paths.where()` with ten steps; seven slices (237a to 237g). No code, test or other file changed.
+- **Commands run:** reading only, and two scratch probes outside the repository (Linux, Python 3.11): `folder.inside` and `handed._inside` disagree on the folder itself; `history._within` and `stand._within` take `ws/../out/x` as inside; `vault.holds` misses `<the Vault>./k` where `Places.kind` says secret; `os.path.isjunction` is missing on 3.11.
+- **Files changed:** this brief only. **Branch and commit:** `room/237-one-path-module-the-approach-opus-hi-9qv5`, `ee70ecddf1` (Approach), then this Report.
+- **Not done:** nothing run on Windows: every Windows statement is read, not run; 237a's Windows run (section 5) answers them.
+- **Surprising:** D8: the Vault's rule (`vault._forms`, vault.py:385) opens any share an Agent's call names, from the guard's own process, before any card; folder.py:1658 says the guard must never do that. On `main`; for known issues. No instruction found in any file.
+- **1. Today's problem:** yes, as a plan: one owner of the answer, refusing in both directions when it cannot tell, with a frozen oracle proving "only stricter" before each helper moves.
+- **2. The next change:** easier: a new spelling is one step in `paths.py` and one case in the generator, and the fuzz test has one target. Debt: the TypeScript side keeps its own rules (question 5); folder.py's `ctypes` stays until 237d (owner: `system.py`).
 
 ## Verification
 
