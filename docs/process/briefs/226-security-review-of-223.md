@@ -69,6 +69,33 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **The two questions.** Today's problem: not solved on the packaged app's road (blocks 1 and 2), and narrowed, not closed, for the app's own clients (block 3). The next change: easier. One module owns where the engine stands, with a small interface; but its tests must run the engine's own entry, or they prove a probe.
 
+## Report, round 2
+
+**Verdict: pass with should-fix.** Read: the delta `fbdbb9ee2f..6da9d84eb7` without the merge of `main` (11 files), and the 8 lines of "Send-back 1". Run on Linux: a real `gateway run` with the add-on installed by the real installer, standing in a scratch data folder as the service starts it, sent no message. The three blocks are closed here; none of it has been run on Windows.
+
+**Closed, each re-run**
+1. **Block 1.** The real gateway's path after start: the install, Python's own folders, its packages. The data folder is gone; a module planted there did not import; `sched` and `wave`, planted there too, came from Python's own folder. The kept entries inside the data folder (the install, the tools store) are walled: the guard refused a file tool's and a command's write of a new module into each (5 of 5).
+2. **Block 2.** With no message the gateway stood in `joyfillia-stand-<pid>-…`, mode 0500, 0 files. The guard refused every way I tried to switch the piece off or replace it (12 of 12): a write into `plugins/joybot_stand` at the top and in the Agent's own folder, a new plugin beside it, both settings files, `rm` and `mv` of the folder, `config set plugins.isolation host` by both spellings, `plugins disable` with and without `-p`. Only the settings file can set `plugins.isolation`.
+3. **Block 3.** Run directly: the folder is fresh, mode 0500, reused while empty and closed; replaced when a file was planted, when opened, when swapped for a link, when removed.
+4. **`icacls`** by `GetSystemDirectoryW` in the add-on; **the sweep** skips links and junctions; **the leftover**: after the gateway ended its folder stayed, closed and empty. Nothing reads or reuses it (`_standing` takes only this process's own id and the folder it stands in), so it allows nothing the live one does not.
+
+**Should-fix**
+5. **Nothing tells the Owner.** `joybot/stand-problem.json` is walled (write and `rm` refused) but read by no screen and no API (searched the add-on, the screens, `electron/`). And when the piece itself does not load (switched off, missing, `plugins.isolation: host`), nothing is noted at all: the gateway stands where it stood until the first message. Fix, its own brief: Health asks the gateway whether it stands in its own folder.
+6. **The client folder on Windows.** "Closed" is looked at only when it is made (`engine-client-folder.ts:59`), so the Report's "checked at every use" holds for empty and real only. When it cannot be made or closed, the client goes back to the person's folder (`:102`), the old hole, with one log line. The app takes `%SystemRoot%` from its environment (`:36`), not the system API; an Agent cannot set it. Fix: read the list back at each use; on failure prefer a fresh unclosed folder to the person's.
+7. **The race between check and start** stays for an ordinary program of the same user (Low off): the guard still knows neither temp folder (round 1, finding 5; briefs 219 and 220).
+8. **The start-up gap is now real and short, and still there:** 6 of 9 standard-library names planted in the data folder were imported before the move (`sqlite3`, `uuid`, `zipfile`, `webbrowser`, `secrets`, `colorsys`); the engine's own bundled plugins load before the piece, from the install. That is 220's wall, not 223's.
+9. **Notes.** `VIRTUAL_ENV` is a kept road read from the environment (`stand.py:127-128`): a value naming the data folder would keep everything; only the engine sets it (`gateway/run.py:461`) and the keys file is walled. A `.` entry is kept and then names the stand folder. Where a child outlives the gateway, the next start removes the folder under it (not on Windows; read, not run). The builder's point 4 list still names another product once; the brief says name none.
+
+**The Task's worker (another brief).** Half right: the variable moves scratch workspaces out of the data folder (round 1, 4a), and it must be set inside the gateway. It does not close 4b: a module planted in the workspace still runs in the waiting client, past Low and the guard, wherever the workspace lies; a Task in a Workspace's own folder is not moved; and one pin makes every board share one scratch root (`hermes_cli/kanban_db.py:552-555`).
+
+**Broken in a scratch copy and put back, each caught by `test_stand.py`:** only the starting folder dropped; the engine's own road not kept; the piece not placed by the installer; the sweep not asking for links; `icacls` by bare name; the failure record not written; the empty entry kept (7 of 7).
+
+**Runs.** `test_stand.py`: 21 passed, 1 skipped. ruff: passed. The engine against `v0.23.1`: nothing. No dependency, CI file, secret, skipped test or TODO; five tests on a probe were replaced by tests on the real gateway. Not run: the electron tests (the module run directly instead), typecheck, lint, the full add-on suite.
+
+**For Windows, added to round 1's list.** (a) The gateway's folder and path with no message, on the Scheduled Task's road and the usual one. (b) The deny entry for everyone on both folders: a write refused, and the folder still removable by the gateway and the app. (c) The client folder after an ordinary program ran `icacls … /remove:d`: is it still used. (d) The leftover after the app quits, and the next start's sweep. (e) `plugins list` shows `joybot_stand` on and in-process.
+
+**The two questions.** Today's problem: solved on Linux for every road I could start; Windows must confirm. The next change: easier, one owner module and a 30-line piece with no rule of its own; the cost is one more thing every Agent's settings must carry.
+
 ## Verification
 
 (The orchestrator writes this.)
