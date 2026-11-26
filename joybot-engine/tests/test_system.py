@@ -524,7 +524,7 @@ MOVED = ["plugin_link.py", "library.py", "health.py", "plan.py", "plugin_shelf.p
 #   them now; their callers move after.
 #   low.py and dashboard/plugin_api.py: the Low integrity level, moved with phase 4's "less permission".
 #   health.py: the report names the computer (`platform.system`), read for its words, never for a decision.
-#   outside.py, folder.py: the names of Windows' own programs as words in a command line (PowerShell, `mklink`):
+#   handed.py, folder.py: the names of Windows' own programs as words in a command line (PowerShell, `mklink`):
 #   what a command says, read on any system, not a call.
 LATER = {
     "folder.py": "brief 147: GetLongPathNameW (long_form), the drive of a bash path, command words",
@@ -532,9 +532,11 @@ LATER = {
     "low.py": "phase 4: Windows' integrity levels, icacls, the restricted token",
     "dashboard/plugin_api.py": "phase 4: the integrity level of a caller (_below_medium)",
     "health.py": "the report's line naming the computer: words, not a decision",
-    "outside.py": "command words: PowerShell's names read from a command line",
     "vault.py": "the Vault's own seam, made in that file by stage 5's brief 153 (stage 8's plan, phase 3): its Windows calls stay there",
     "actions.py": "command words: the names of Windows' shells read from a command line (stage 5, brief 058), not calls",
+    "own_places.py": "command words: Windows' programs that change permissions or links (icacls, fsutil), read from a "
+                     "command line (brief 183), not calls",
+    "handed.py": "command words: the names of Windows' shells and programs a command line hands on to (brief 184), not calls",
     "vault_keys.py": "the lock of Move and Put back (stage 5, brief 158), built beside the seam: it moves onto system.try_lock in a brief of its own",
 }
 
@@ -620,11 +622,39 @@ def test_a_file_for_later_does_not_gain_a_call(counted):
 # How many each file for later says today (brief 168, after review 174). It may fall; it may not rise.
 TODAY = {
     "folder.py": 17, "history.py": 10,  # 8 more in folder came with brief 173 (the junction reader), 5 in history with 129: built beside the seam; they move with the rest
-    "low.py": 206, "dashboard/plugin_api.py": 1, "health.py": 1, "outside.py": 4,
+    "low.py": 206, "dashboard/plugin_api.py": 1, "health.py": 1,
     "vault.py": 35,
-    "actions.py": 6,
+    "own_places.py": 2,
+    "actions.py": 6, "handed.py": 11,  # 184: outside.py's 4 moved here with every spelling; outside.py says none
     "vault_keys.py": 15,
 }
+
+
+@posix_only
+def test_a_replace_flushes_its_folder_after_the_move_so_the_new_name_is_on_the_disk(tmp_path, monkeypatch):
+    """Review 194, round 3: nothing failed when the folder's flush was removed. Windows writes the move through
+    (`MoveFileExW` with write-through), which only Windows can show."""
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    old.write_text("old", encoding="utf-8")
+    new.write_text("new", encoding="utf-8")
+    done = []
+    real_replace, real_open = os.replace, os.open
+    folders = set()
+
+    def opened(path, flags, *more):
+        handle = real_open(path, flags, *more)
+        if os.path.isdir(path):
+            folders.add(handle)
+        return handle
+
+    monkeypatch.setattr(system.os, "replace", lambda a, b: (done.append("moved"), real_replace(a, b))[1])
+    monkeypatch.setattr(system.os, "open", opened)
+    monkeypatch.setattr(system.os, "fsync", lambda handle: done.append("folder flushed" if handle in folders else "?"))
+
+    system.replace_durably(str(new), old)
+
+    assert done == ["moved", "folder flushed"]
+    assert old.read_text(encoding="utf-8") == "new"
 
 
 # ── removing a folder without following a link (review 203, round 2) ────────

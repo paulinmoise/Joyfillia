@@ -35,6 +35,7 @@ from urllib.parse import urlsplit
 
 from agent.secret_sources.base import ErrorKind, FetchResult, SecretSource
 
+from . import in_time
 from .attach import (
     ADDON_NAME, VAULT_START, agent_homes, brain_root, place_vault_start, read_settings, remove_vault_start,
     vault_start_on,
@@ -105,11 +106,11 @@ LEFTOVER_DIFFERENT = ("The old file of {agent} holds a key different from the on
                       "that Agent's messages wait. Type the right key on the AI accounts page, or remove the "
                       "Vault's one.")
 _LOCK = "vault-keys.lock"
-HOOK_SECONDS = 2.0
+HOOK_SECONDS = in_time.LIMIT_S  # the guard's one limit for a hook (brief 183)
 """The most a check before a turn or after a tool call takes: the engine drops a hook after 30 seconds and lets the
 turn go. When the check cannot finish in time, the turn is held."""
 _HOOK_LOCK_SECONDS = 1.5
-_HOOK_BUSY_MS = 200
+_HOOK_BUSY_MS = in_time.BUSY_MS
 _PRESS_WAIT_SECONDS = 2.0
 _TYPED_WAIT_SECONDS = 10.0
 _PROVIDERS = {

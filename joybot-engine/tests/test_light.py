@@ -8,6 +8,7 @@ No real data folder is read; the conftest gives every test a 16 GB computer unle
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
 import time
 from pathlib import Path
@@ -332,3 +333,33 @@ def test_a_turn_light_mode_refuses_runs_none_of_the_other_rules(company, monkeyp
 
     assert turn("s-teta") == {"action": "block", "message": light.WAITS}
     assert ran == []
+
+
+# ── send back 2 of review 194: light mode opens the store through the same door as every other opener ──────────
+
+
+def test_light_mode_never_makes_a_store_that_was_removed(folder, programs):
+    witness = part("witness")
+    assert witness.read(folder) is not None  # the store was made, and witnessed
+    for name in ("brain.db", "brain.db-wal", "brain.db-shm"):
+        (folder / name).unlink(missing_ok=True)
+
+    with pytest.raises(store_part.StoreNotTheOne):
+        light.look(folder, agent="teta", session="s-teta", now=1000.0, alive=programs.alive)
+    assert not (folder / "brain.db").exists()
+
+
+def test_light_mode_refuses_an_older_copy_of_the_store(folder, programs):
+    copy = folder.parent / "older.db"
+    store = store_part.BrainStore(folder)
+    store.close()
+    shutil.copy(folder / "brain.db", copy)
+    store = store_part.BrainStore(folder)
+    part("books").Books(store).set_setting("x.y", "1")
+    store.close()
+    for side in ("brain.db-wal", "brain.db-shm"):
+        (folder / side).unlink(missing_ok=True)
+    shutil.copy(copy, folder / "brain.db")
+
+    with pytest.raises(store_part.StoreNotTheOne):
+        light.look(folder, agent="teta", session="s-teta", now=1000.0, alive=programs.alive)

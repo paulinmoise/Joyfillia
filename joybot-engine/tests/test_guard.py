@@ -19,7 +19,8 @@ guard = part("guard")
 
 HOOK_NAMES = {"post_api_request", "post_auxiliary_call", "pre_llm_call", "pre_tool_call", "post_approval_response",
               "post_tool_call", "kanban_task_claimed", "kanban_task_completed", "kanban_task_blocked",
-              "post_llm_call"}  # the tenth: a Loop's run that had nothing new (stage 5, 12b; the orchestrator's yes)
+              "post_llm_call",  # the tenth: a Loop's run that had nothing new (stage 5, 12b; the orchestrator's yes)
+              "transform_llm_output"}  # the eleventh: a refused file kept out of an answer (brief 212)
 
 
 class FakeCtx:
@@ -55,21 +56,23 @@ def problems(root: Path) -> list[dict]:
     return [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines()] if file.exists() else []
 
 
-def test_the_add_on_registers_its_ten_hooks(fake_ctx):
+def test_the_add_on_registers_its_eleven_hooks(fake_ctx):
     guard.register_hooks(fake_ctx)
 
     assert {name for name, _ in fake_ctx.hooks} == HOOK_NAMES
     assert len(fake_ctx.hooks) == len(HOOK_NAMES)
 
 
-def test_a_hook_that_fails_is_noted_and_does_not_raise(fake_ctx, root, agent_home, monkeypatch):
+def test_a_hook_that_fails_is_noted_and_holds_the_turn(fake_ctx, root, agent_home, monkeypatch):
     def broken(**_kwargs):
         raise RuntimeError("the Owner's words must not be quoted here")
 
     monkeypatch.setitem(guard.CALLBACKS, "pre_llm_call", broken)
     guard.register_hooks(fake_ctx)
 
-    assert fake_ctx.named("pre_llm_call")(session_id="s1", user_message="hello") is None
+    # Brief 183 (ruling of 24 November 2026): a hook that fails holds, it never lets the turn go.
+    assert fake_ctx.named("pre_llm_call")(session_id="s1", user_message="hello") == {
+        "action": "block", "message": guard.STORE_UNREAD}
 
     [problem] = problems(root)
     assert (problem["agent"], problem["operation"], problem["error"]) == ("frank", "pre_llm_call", "RuntimeError")
@@ -346,14 +349,16 @@ def test_a_reached_budget_stays_reached_when_the_books_stop_opening(root, agent_
     assert guard.before_tool(tool_name="read_file", args={}, tool_call_id="t1", session_id="s1")["action"] == "block"
 
     day.now = datetime(2026, 11, 17, 0, 1, tzinfo=SEOUL)
-    assert "action" not in (guard.before_turn(session_id="s1", user_message="hello") or {})
+    # Brief 183: a new day does not open books that still cannot be read.
+    assert guard.before_turn(session_id="s1", user_message="hello") == {"action": "block", "message": guard.STORE_UNREAD}
 
 
-def test_books_that_never_opened_do_not_block_and_the_problem_is_noted_once(root, agent_home, day, monkeypatch):
+def test_books_that_never_opened_hold_the_turn_and_the_problem_is_noted_once(root, agent_home, day, monkeypatch):
     break_the_store(monkeypatch)
 
-    assert guard.before_turn(session_id="s1", user_message="hello") is None
-    assert guard.before_turn(session_id="s1", user_message="hello") is None
+    # Brief 183: books that cannot be read hold, they never let the turn go.
+    assert guard.before_turn(session_id="s1", user_message="hello") == {"action": "block", "message": guard.STORE_UNREAD}
+    assert guard.before_turn(session_id="s1", user_message="hello") == {"action": "block", "message": guard.STORE_UNREAD}
     call("r1")
 
     assert [(p["operation"], p["error"]) for p in problems(root)] == [("open the books", "OperationalError")]
@@ -516,20 +521,25 @@ def test_the_owner_is_still_asked_when_the_request_cannot_be_recorded(root, agen
     assert [(p["operation"], p["error"]) for p in problems(root)] == [("record a request", "RuntimeError")]
 
 
-def test_the_owner_is_still_asked_when_the_books_will_not_open(root, agent_home, day, monkeypatch):
+def test_a_send_is_refused_when_the_books_will_not_open(root, agent_home, day, monkeypatch):
     break_the_store(monkeypatch)
 
-    assert send_mail()["action"] == "approve"
+    # Brief 183: nothing is asked on books that cannot be read; the call is refused, with what to do.
+    assert send_mail() == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}
 
 
-def test_the_owner_is_still_asked_when_the_budget_cannot_be_checked(root, agent_home, day, monkeypatch):
+def test_a_send_is_refused_when_the_budget_cannot_be_checked(fake_ctx, root, agent_home, day, monkeypatch):
     def broken(*_args, **_kwargs):
         raise RuntimeError("the clock is broken")
 
     monkeypatch.setattr(guard, "budget_block", broken)
+    guard.register_hooks(fake_ctx)
 
-    assert send_mail()["action"] == "approve"
-    assert len(waiting(root)) == 1
+    # Brief 183: a Budget that cannot be checked holds the call; the engine calls the guard through its hook.
+    answer = fake_ctx.named("pre_tool_call")(tool_name="terminal", args={"command": AGENTMAIL_SEND},
+                                             tool_call_id="t1", session_id="s1")
+    assert answer == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}
+    assert waiting(root) == []
 
 
 def test_a_send_without_a_tool_call_id_is_asked_about_but_not_recorded(root, agent_home, day):
@@ -795,7 +805,9 @@ NOBODY_THERE = (
 
 
 def hermes_says_unattended(monkeypatch, contexts):
-    fake = types.SimpleNamespace(_unattended_contexts=lambda: contexts)
+    # Brief 183: what Hermes cannot say about its approvals now refuses a send, so the fake says they are on.
+    fake = types.SimpleNamespace(_unattended_contexts=lambda: contexts, _yolo_active=lambda: False,
+                                 approval_context=types.SimpleNamespace(_get_approval_mode=lambda: "manual"))
     monkeypatch.setitem(sys.modules, "tools.approval", fake)
 
 
@@ -823,18 +835,20 @@ def test_a_send_with_the_owner_there_still_asks(root, agent_home, day, monkeypat
     assert len(waiting(root)) == 1
 
 
-def test_when_hermes_cannot_say_whether_anyone_is_there_the_owner_is_asked(root, agent_home, day, monkeypatch):
+def test_when_hermes_cannot_say_whether_anyone_is_there_a_send_is_refused(root, agent_home, day, monkeypatch):
     monkeypatch.setitem(sys.modules, "tools.approval", None)
 
-    assert send_mail("t1")["action"] == "approve"
-    assert len(waiting(root)) == 1
+    # Brief 183: not known to be watched, so nothing is sent unasked.
+    assert send_mail("t1") == {"action": "block", "message": NOBODY_THERE}
+    assert waiting(root) == []
 
 
 def test_a_send_from_a_schedule_is_refused_even_when_it_cannot_be_recorded(root, agent_home, day, monkeypatch):
     hermes_says_unattended(monkeypatch, [object()])
     break_the_store(monkeypatch)
 
-    assert send_mail("t1") == {"action": "block", "message": NOBODY_THERE}
+    # Brief 183: still refused; the books that cannot be read are what it is told.
+    assert send_mail("t1") == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}
 
 
 # ── an Agent that thinks on the Owner's plan ─────────────────────────────────
@@ -910,14 +924,17 @@ def test_an_agent_on_a_key_is_not_counted_as_a_run(root, agent_home, day):
     assert today(root).on_plan_calls == 0
 
 
-def test_books_that_cannot_be_read_do_not_stop_a_run_on_the_plan(root, agent_home, day, on_plan, monkeypatch):
+def test_books_that_cannot_be_read_hold_a_run_on_the_plan(fake_ctx, root, agent_home, day, on_plan, monkeypatch):
     def broken(self, **kwargs):
         raise OSError("the disk is full")
 
     monkeypatch.setattr(books_part.Books, "plan_runs", broken)
+    guard.register_hooks(fake_ctx)
 
-    assert turn("t1") is None
-    assert problems(root)[-1]["operation"] == "count a run on the plan"
+    # Brief 183: a run on the plan that cannot be counted is held; the engine calls the guard through its hook.
+    answer = fake_ctx.named("pre_llm_call")(session_id="s1", turn_id="t1", model="gpt-5.5", user_message="hello")
+    assert answer == {"action": "block", "message": guard.STORE_UNREAD}
+    assert [p["operation"] for p in problems(root)][-2:] == ["count a run on the plan", "pre_llm_call"]
 
 
 def test_whether_an_agent_thinks_on_the_plan_is_read_from_its_own_settings(root, agent_home):

@@ -51,6 +51,7 @@ from pathlib import Path
 from typing import Any
 
 from . import folder as folder_rules
+from . import handed
 from . import history as _history
 from . import outside as sends
 from . import versions as version_rules
@@ -156,6 +157,29 @@ def _shown_name(name: str) -> str:
     """A file name on the card, each character that would add a line, turn the text around or hide written
     as "?": the one list of what the Owner cannot see (`shown.visible`)."""
     return visible(name, mark="?")
+
+
+_DRAWN = {"\n": "[new line]", "\r": "[return]", "\t": "[tab]"}
+
+
+def drawn(text: str) -> str:
+    """Text with each mark that would add a line to the card or turn its text around drawn by its name: `[new line]`,
+    `[tab]`, `[U+202E]` (review 199), by the one list of what the Owner cannot see (`shown.visible`)."""
+    return visible("".join(_DRAWN.get(c, c) for c in text))
+
+
+_PART_MOST = 300
+"""The most of the part that cannot be read a card shows, when the whole command does not fit."""
+
+
+def _shown_command(command: str) -> str:
+    """The command as the card shows it: whole, its marks drawn by name; past what a card holds, its first part and a
+    plain line saying how much is not shown."""
+    shown = drawn(command.strip())
+    if len(shown) <= sends.CARD_BODY_MAX:
+        return shown
+    head = shown[: sends.CARD_BODY_MAX - 60]
+    return f"{head} … ({len(shown) - len(head)} more characters not shown)"
 
 
 def deleting(
@@ -273,7 +297,7 @@ def card_text(send: sends.Send, redact: Callable[[str], str], request_number: in
     if send.body.strip():
         lines.append(sends._cut(sends._checked(send.body.strip(), redact), sends.CARD_BODY_MAX))
     if send.command.strip():
-        lines.append("It runs: " + sends._cut(sends._checked(send.command.strip(), redact), sends.CARD_BODY_MAX))
+        lines.append("It runs: " + _shown_command(sends._checked(send.command.strip(), redact)))
     if request_number is not None:
         lines.append(f"{sends.REQUEST_LINE}{request_number}")
     return sends.CARD_MARK + "\n" + "\n".join(lines)
@@ -308,10 +332,41 @@ TOO_LONG = Ask(
 )
 
 
-def unread(tool: object, args: object) -> bool:
-    """Whether a terminal step, or a command typed into a running program, is too long to be read."""
+CANNOT_READ = "Run a command Joyfillia cannot read"
+"""The headline of the card for a step that hands on what cannot be read (`handed.untold`, brief 184)."""
+
+
+def cannot_read(tool: object, args: object, *, base: str | None = None) -> Ask | None:
+    """The card for a terminal step, or a command typed into a running program, that no rule can read: too long
+    (`TOO_LONG`), or handing another shell or program what cannot be read (an encoded command, a line in a variable,
+    a shell fed its commands, a one-liner, a script that cannot be opened: `handed.untold`). None when it can be read.
+    `base`: the folder the work runs in, where a script it runs is read from."""
     tool, readable = _typed(tool, args)
-    return tool == "terminal" and len(_command(readable)) > MOST_READ
+    if tool != "terminal":
+        return None
+    text = _command(readable)
+    if len(text) > MOST_READ:
+        return replace(TOO_LONG, command=text)
+    here = handed.working_folder(readable, base)
+    why, part = handed.remembered(("reading", text, here), lambda: handed.reading(text, here))
+    answer = None
+    if why:
+        # Past what a card holds it shows the command's first part: the part that cannot be read is named.
+        fits = len(drawn(text.strip())) <= sends.CARD_BODY_MAX
+        named = f" The part it cannot read: {drawn(part)[:_PART_MOST]}." if part and not fits else ""
+        answer = Ask(kind="install", headline=CANNOT_READ, command=text,
+                     body=f"Joyfillia cannot tell what it would do: {why}.{named} Approve only if you expected it.")
+    return answer
+
+
+one_call = handed.one_call
+"""While the guard judges one tool call (`handed.one_call`): the guard asks `cannot_read` twice (its own look and the
+rule check) and the reading has a deadline of its own, so the second answer is the first (review 199)."""
+
+
+def unread(tool: object, args: object, *, base: str | None = None) -> bool:
+    """Whether a terminal step, or a command typed into a running program, is read by no rule (`cannot_read`)."""
+    return cannot_read(tool, args, base=base) is not None
 
 
 _UNREADABLE_WORD = re.compile(r"[$%`]|\{\}|^@")
@@ -678,20 +733,15 @@ def _simple(text: str, depth: int = 0) -> bool:
         program = folder_rules._program(first)
         unescaped = folder_rules._program(first.replace("\\", ""))
         if "\\" in first and unescaped != program and unescaped in (
-                DELETE_WORDS | INSTALL_WORDS | sends._SHELLS | _KEYWORDS | _MANAGERS):
+                DELETE_WORDS | INSTALL_WORDS | handed.SHELLS | _KEYWORDS | _MANAGERS):
             return False  # `r\\m`: an escape that hides a program's name, not a Windows folder
         if program in _KEYWORDS:
             return False
-        if program in sends._SHELLS:
-            inner = sends._shell_command(program, command.words)
-            if inner is None:
-                return False
-            if not inner:
-                loose = [word for word in command.words[1:] if not word.startswith(("-", "/"))]
-                if not loose:
-                    return False  # it reads its script from what it is fed
-            elif not _simple(inner, depth + 1):
-                return False
+        handed_on = handed.read(words)
+        if (handed_on.untold and not handed_on.from_file) or handed_on.reader:
+            return False  # it cannot be read, or it reads its script from what it is fed
+        if any(not _simple(line, depth + 1) for line in handed_on.lines):
+            return False
         if program == "git" and any(
                 word in ("--work-tree", "--git-dir", "--exec-path") or word.startswith(("--work-tree=", "--git-dir="))
                 or "alias." in word.lower() for word in command.words[1:]):
@@ -1005,7 +1055,7 @@ def installs(tool: object, args: object, *, base: str | None = None) -> str | No
         return "computer"
     if _runs_now_fetching(text, base):
         return "user"
-    for command in _commands(text):
+    for command in _commands(text, here=handed.working_folder(readable, base)):
         if command.words:
             scope = _install_scope(command.words, base)
             if scope:
@@ -1041,7 +1091,7 @@ def _runner_at(raw: list[str]) -> int | None:
         program = folder_rules._program(word)
         if program in _RUNS_NOW:
             return at
-        if program not in sends._WRAPPERS:
+        if program not in handed.RUNNERS:
             return None
     return None
 
@@ -1394,7 +1444,7 @@ def _through(words: list[str]) -> folder_rules._Command | None:
     `_MOST_IN_FRONT` words stand in front of it."""
     in_front = 0
     for word in words:
-        if not (_assignment(word) or word.startswith("-") or folder_rules._program(word) in sends._WRAPPERS):
+        if not (_assignment(word) or word.startswith("-") or folder_rules._program(word) in handed.RUNNERS):
             break
         in_front += 1
         if in_front > _MOST_IN_FRONT:
@@ -1402,14 +1452,15 @@ def _through(words: list[str]) -> folder_rules._Command | None:
     return folder_rules._looked_through(words)
 
 
-def _commands(text: str, depth: int = 0) -> list[folder_rules._Command]:
-    """Every command a line runs, past `sudo`, `env` and the like, the ones it hands to another shell
-    (`bash -c`, `cmd /c`, `powershell -Command`) included, to `folder_rules._MAX_DEPTH`."""
-    return list(_commands_of(text, depth))
+def _commands(text: str, depth: int = 0, here: str | None = None) -> list[folder_rules._Command]:
+    """Every command a line runs, past `sudo`, `env` and the like, the ones it hands to another shell or program
+    (`bash -c`, `cmd /c`, `powershell -Command`, a script, an `npm run`: `handed.read`) included, to
+    `handed.MAX_DEPTH`. `here`: the folder it runs in, where a script is read from."""
+    # Kept for the step being judged only: a script it runs may change before the next (review 199).
+    return list(handed.remembered(("actions", text, depth, here), lambda: _commands_of(text, depth, here)))
 
 
-@functools.lru_cache(maxsize=16)
-def _commands_of(text: str, depth: int) -> tuple[folder_rules._Command, ...]:
+def _commands_of(text: str, depth: int, here: str | None = None) -> tuple[folder_rules._Command, ...]:
     found: list[folder_rules._Command] = []
     for piece in _lex(text):
         if not piece.words:
@@ -1419,11 +1470,9 @@ def _commands_of(text: str, depth: int) -> tuple[folder_rules._Command, ...]:
             found.append(command)
         if not command.words:
             continue
-        program = sends._program(command.words[0])
-        if program in sends._SHELLS and depth < folder_rules._MAX_DEPTH:
-            inner = sends._shell_command(program, command.words)
-            if inner:
-                found += _commands(inner, depth + 1)
+        if depth < handed.MAX_DEPTH:
+            for line in handed.read(piece.words, here).lines:
+                found += _commands(line, depth + 1, here)
     return tuple(found)
 
 
@@ -1492,14 +1541,15 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
             continue
         program = folder_rules._program(words[0])
         piped = fed or command.fed or piece.before == "|"
-        if program in sends._SHELLS and depth < folder_rules._MAX_DEPTH:
-            inner = sends._shell_command(program, words)
-            if inner:
+        handed_on = handed.read(raw, reading.here)
+        if depth < handed.MAX_DEPTH:
+            for line in handed_on.lines:
                 shell = _Reading(here=reading.here, made=reading.made, walk=reading.walk)
-                _read_line(inner, shell, fed=piped, depth=depth + 1)
+                _read_line(line, shell, fed=piped, depth=depth + 1)
                 reading.paths += shell.paths
                 reading.unknown += shell.unknown
                 reading.made = reading.made or shell.made
+        if program in handed.SHELLS:
             continue
         if program in _MOVERS or program in _BACK:
             plain = [word for word in words[1:] if not word.startswith("-") and not _CMD_SWITCH.match(word)]
@@ -1782,7 +1832,8 @@ def _runs_code(words: list[str]) -> bool:
     if _INTERPRETERS.match(program) or program in _RUNNERS:
         return True
     if program in _SCRIPT_SHELLS:
-        return not ({"-c", "/c", "/k", "-command", "-encodedcommand"} & {word.lower() for word in words[1:]})
+        # A line handed to it is read (`handed.read`); a script file is not looked into here, so it may reach any place.
+        return not handed.read(words, None, files=False).lines
     if program in _JS_MANAGERS:
         return any(word in _RUNS_SCRIPTS for word in words[1:2])
     word = words[0]
@@ -1884,9 +1935,10 @@ def check(call: Call) -> Ask | None:
     if tool not in ("terminal", "patch", "skill_manage", "manage_catalog", "manage_connections"):
         return None
     shown = _command(readable) if tool == "terminal" else sends._shown(str(call.tool), call.args or {})
-    if unread(tool, readable):
-        return replace(TOO_LONG, command=shown)
     base = _base(call) if tool in ("terminal", "patch") else None
+    not_read = cannot_read(tool, readable, base=base)
+    if not_read is not None:
+        return not_read
     asks: list[Ask] = []
     scope = installs(tool, readable, base=base)
     if scope:
@@ -1906,8 +1958,9 @@ def at_a_glance(tool: object, args: object) -> Ask | None:
     try:
         tool, readable = _typed(tool, args)
         shown = _command(readable) if tool == "terminal" else str(tool)
-        if unread(tool, readable):
-            return replace(TOO_LONG, command=shown)
+        not_read = cannot_read(tool, readable)
+        if not_read is not None:
+            return not_read
         if hides_changes(tool, readable):
             return replace(HIDES, command=shown)
         scope = installs(tool, readable)

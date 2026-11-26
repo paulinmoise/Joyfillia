@@ -7,6 +7,7 @@ data folder under %TEMP% that the test made. Every value here is made up. No doo
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
 import socket
@@ -288,3 +289,23 @@ def test_the_type_and_the_length_are_checked_before_the_body_is_read(headers):
     with pytest.raises(HTTPException) as refused:
         asyncio.run(api._part("dashboard.vault_api")._body(_Unread(headers)))
     assert refused.value.status_code in (413, 415, 422)
+
+
+# ── brief 214, send back 1: no door of the screen marks a login for Mail ──────────────────────
+
+
+def test_no_door_of_the_screen_marks_a_login_for_mail(client, data):
+    """The mark is the Owner's press alone (`Vault.mark_for_mail`, which takes an `OwnerPress`): the screen's doors
+    refuse a mark in any body, no door is about Mail, and a page elsewhere cannot send one."""
+    assert hasattr(vault_part.Vault, "mark_for_mail")
+    mark = {"mail": ["imap.example.com", "smtp.example.com"]}
+    for door, body in [("/vault/add", {"name": "Work mail", "kind": "login", "value": PLANTED, "host": "example.com",
+                                       "username": "owner@example.com"}),
+                       ("/vault/change", {"name": "Work mail", "value": PLANTED})]:
+        answered = client.post(door, json={**body, **mark})
+        assert answered.status_code == 422 and "does not take" in answered.text
+        assert PLANTED not in answered.text
+        elsewhere = client.post(door, content=json.dumps({**body, **mark}), headers={"content-type": "text/plain"})
+        assert elsewhere.status_code == 415
+    vault_doors = [route.path for route in api.router.routes if getattr(route, "path", "").startswith("/vault")]
+    assert vault_doors and not [path for path in vault_doors if "mail" in path.lower() or "mark" in path.lower()]

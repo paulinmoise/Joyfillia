@@ -337,7 +337,7 @@ def test_a_delete_outside_the_folder_is_named_on_the_same_card(at_work, root, tm
     assert str(elsewhere) in answer["message"]
 
 
-def test_when_the_guard_itself_fails_an_install_still_waits_for_the_owner(at_work, monkeypatch):
+def test_when_the_guard_itself_fails_an_install_is_refused(at_work, monkeypatch):
     def broken(**_kwargs):
         raise RuntimeError("broken")
 
@@ -346,9 +346,9 @@ def test_when_the_guard_itself_fails_an_install_still_waits_for_the_owner(at_wor
 
     answer = hook(tool_name="terminal", args={"command": "winget install Git.Git"}, tool_call_id="t1", session_id="s1")
 
-    assert answer["action"] == "approve"
-    assert answer["message"].split("\n")[:2] == ["JoyBot: sending outside", "Install a program for the whole computer"]
-    assert hook(tool_name="terminal", args={"command": "rm saved.txt"}, tool_call_id="t2", session_id="s1")["action"] == "approve"
+    # Brief 183 (ruling of 24 November 2026): a hook that fails asks nothing; nothing about the call was judged.
+    assert answer == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}
+    assert hook(tool_name="terminal", args={"command": "rm saved.txt"}, tool_call_id="t2", session_id="s1")["action"] == "block"
 
 
 # ── after the security review (brief 066) ───────────────────────────────────
@@ -371,7 +371,7 @@ def test_review_1_a_listing_piped_into_remove_item_asks(at_work):
     assert answer["message"].split("\n")[1] == "Delete files in MenyaAI that Joyfillia cannot name"
 
 
-def test_review_mutation_with_books_that_will_not_open_a_delete_still_asks(at_work, monkeypatch):
+def test_review_mutation_with_books_that_will_not_open_a_delete_is_refused(at_work, monkeypatch):
     (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
 
     def closed(_folder):
@@ -381,7 +381,7 @@ def test_review_mutation_with_books_that_will_not_open_a_delete_still_asks(at_wo
 
     answer = run("rm draft.txt")
 
-    assert answer["action"] == "approve" and answer["message"].split("\n")[1].startswith("Delete")
+    assert answer == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}  # brief 183: not asked
 
 
 # ── after the re-check (brief 066) ──────────────────────────────────────────
@@ -654,11 +654,23 @@ def one_save(monkeypatch):
     monkeypatch.setattr(history, "keep_unsaved", once)
 
 
+_MODULES = [command for command in _ORDINARY if " python3 -m " in f" {command}"]
+"""Send back 2 of brief 184 (review 199, round 2): `python3 -m` runs a module of Python's that Joyfillia does not
+read, so it asks on the reader's card. More cards is the cost accepted that round; a module proved harmless (`json.tool`,
+`http.server`) is a later brief's."""
+
+
+def _module_card(answer: dict | None) -> bool:
+    return answer is not None and answer["action"] == "approve" and actions.CANNOT_READ in answer["message"] and (
+        "the module" in answer["message"])
+
+
 def test_net_none_of_the_ordinary_commands_asks(at_work, root, one_save):
-    asked = [command[:60] for command in _ORDINARY if run(command) is not None]
+    asked = [command[:60] for command in _ORDINARY if command not in _MODULES and run(command) is not None]
 
     assert asked == []
     assert len(_ORDINARY) >= 50
+    assert len(_MODULES) == 3 and all(_module_card(run(command)) for command in _MODULES)
 
 
 @pytest.mark.parametrize(
@@ -759,7 +771,13 @@ def test_send_back_1_a_command_not_read_whole_walls_every_workspace(from_elsewhe
     second = store.create_workspace("Kigali", folder=str(other)).id
     store.close()
 
-    run('eval "$TIDY"')
+    # Brief 184, changed by its send back 2 (review 199, round 2: never a refusal without a card): `eval "$TIDY"`
+    # hands on a line held in a variable, which cannot be read: it asks on the card and every Workspace is walled.
+    # A shell fed what it runs is not read whole either: walled.
+    asked = run('eval "$TIDY"')
+    assert asked["action"] == "approve" and actions.CANNOT_READ in asked["message"]
+
+    run('echo "$TIDY" | bash')
 
     assert shelf("draft.txt") == "never saved"
     found = versions.listed(guard._folder(), second, "menu.txt")
@@ -890,7 +908,7 @@ def test_send_back_2_where_nobody_can_answer_a_step_unkept_is_refused(at_work, m
     assert run("ls") == {"action": "block", "message": actions.refusal("delete")}
 
 
-def test_send_back_2_when_the_guard_itself_fails_a_terminal_step_asks(at_work, monkeypatch):
+def test_send_back_2_when_the_guard_itself_fails_a_terminal_step_is_refused(at_work, monkeypatch):
     def broken(**_kwargs):
         raise RuntimeError("broken")
 
@@ -899,7 +917,7 @@ def test_send_back_2_when_the_guard_itself_fails_a_terminal_step_asks(at_work, m
     answer = guard._guarded("pre_tool_call")(tool_name="terminal", args={"command": "ls"}, tool_call_id="t1",
                                              session_id="s1")
 
-    assert answer["action"] == "approve" and actions.UNKEPT in answer["message"]
+    assert answer == {"action": "block", "message": guard.STORE_UNREAD + guard.TOOL_TAIL}  # brief 183: not asked
 
 
 @pytest.mark.parametrize("command", ["x;" * 4096, "rm a;" * 1638, "rm a b;" * 1170], ids=["x", "rm-a", "rm-a-b"])
@@ -1115,9 +1133,10 @@ def test_108b_of_sixty_six_ordinary_harmless_commands_at_most_two_ask(shop, one_
     table = _REVIEW_114_ASKED + _ORDINARY
     assert len(table) >= 66
 
-    asked = [command[:60] for number, command in enumerate(table) if run(command, f"t{number}") is not None]
+    asked = [command[:60] for number, command in enumerate(table)
+             if command not in _MODULES and run(command, f"t{number}") is not None]
 
-    assert len(asked) <= 2, asked
+    assert len(asked) <= 2, asked  # the three lines of `python3 -m` ask on the reader's card (`_MODULES`)
     assert not set(asked) & set(_REVIEW_114_ASKED), asked
 
 
@@ -1162,8 +1181,9 @@ def test_108b_without_a_history_dependency_folders_do_not_ask_but_a_secret_in_on
 
 
 def test_108b_pip_installing_the_folder_itself_does_not_ask_but_a_package_from_the_web_does(at_work):
-    for command in ("pip install -e .", "pip install .", "pip3 install --editable ./", "python -m pip install -e ."):
+    for command in ("pip install -e .", "pip install .", "pip3 install --editable ./"):
         assert run(command) is None, command
+    assert _module_card(run("python -m pip install -e .", "t2"))  # `-m pip`: a module not read (`_MODULES`)
     for command in ("pip install requests", "pip install -e . requests", "pip install -r requirements.txt",
                     "pip install -e git+https://example.com/x.git#egg=x"):
         assert run(command)["action"] == "approve", command

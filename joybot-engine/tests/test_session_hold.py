@@ -312,7 +312,8 @@ def test_a_sessions_call_is_held_when_its_binding_cannot_be_read(on_a_copy, cake
         raise RuntimeError("the store is locked")
 
     monkeypatch.setattr(guard.session_copies, "held_copy", broken)
-    assert write("prices.md", call="t2")["action"] == "approve"
+    # Brief 183: the wall's look that fails holds the call itself, in its own words, before the folder's card.
+    assert write("prices.md", call="t2") == {"action": "block", "message": guard.COULD_NOT_CHECK}
 
 
 def test_a_first_turn_whose_binding_cannot_be_kept_does_not_run(on_a_copy, monkeypatch):

@@ -897,3 +897,67 @@ def test_the_checks_read_the_text_as_it_is_and_places_are_written_after(data, mo
     assert "| INFO read <home>/notes.txt" in text
     assert "/home/zorba/notes.txt" in seen[0]  # the engine's removal
     assert any("/home/zorba/notes.txt" in one for one in seen[1:])  # the key check on the line
+
+
+# ── brief 183: the report says whether JoyBot's records can be read, and what to do ──
+
+
+def _report(data):
+    return health.make_report(data, memory=health.memory_in_use(data, processes=a_computer(), me=20, total=16 * 1024 * MB))
+
+
+def test_the_report_says_the_records_are_read(data):
+    part("store").BrainStore(data / "joybot").close()
+
+    assert "JoyBot's records: read" in _report(data).text
+
+
+def test_the_report_says_when_the_record_that_vouches_for_the_records_was_mended(data):
+    # Send back 2 of review 194: a witness a power cut damaged is mended from a whole store, and Health says so.
+    part("store").BrainStore(data / "joybot").close()
+    part("witness")._file(data / "joybot").write_bytes(b"")
+
+    assert "JoyBot's records: read; the record that vouches for them was damaged and was mended" in _report(data).text
+
+
+def test_the_report_says_the_records_are_busy_when_their_witness_is_kept_by_another_program(data, monkeypatch):
+    part("store").BrainStore(data / "joybot").close()
+
+    def busy(folder):
+        raise part("witness").Busy("kept")
+
+    monkeypatch.setattr(part("witness"), "read", busy)
+
+    assert "JoyBot's records: busy for a moment" in _report(data).text
+
+
+def test_the_report_says_what_to_do_when_the_records_are_missing_and_does_not_make_them(data):
+    for name in ("brain.db", "brain.db-wal", "brain.db-shm"):
+        (data / "joybot" / name).unlink(missing_ok=True)
+
+    text = _report(data).text
+
+    assert "JoyBot's records: missing. Every Agent waits." in text
+    assert "Restart Joyfillia" in text
+    assert not (data / "joybot" / "brain.db").exists()
+
+
+def test_the_report_says_what_to_do_when_the_records_cannot_be_read(data):
+    (data / "joybot").mkdir(exist_ok=True)
+    for name in ("brain.db-wal", "brain.db-shm"):
+        (data / "joybot" / name).unlink(missing_ok=True)
+    (data / "joybot" / "brain.db").write_bytes(b"not a database " * 100)
+
+    assert "JoyBot's records: cannot be read. Every Agent waits." in _report(data).text
+
+
+def test_the_report_says_when_the_records_are_not_the_ones_kept_and_that_restarting_does_not_help(data):
+    part("store").BrainStore(data / "joybot").close()  # witnessed (send back 1 of review 194)
+    for name in ("brain.db", "brain.db-wal", "brain.db-shm"):
+        (data / "joybot" / name).unlink(missing_ok=True)
+
+    text = _report(data).text
+
+    assert "JoyBot's records: not the ones JoyBot kept: a store was made here and is not here now." in text
+    assert "restarting does not change it" in text
+    assert not (data / "joybot" / "brain.db").exists()

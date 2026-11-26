@@ -13,10 +13,12 @@ Low may unprotect a blob it is handed. So:
 - a Vault file, or a copy of one, never leaves the folder: a write goes to a temporary file beside it.
 
 Names, kinds, hosts, the names chosen for each Workspace and the first-use yeses are rows of the store; a
-value never is. A value leaves this module through three calls only: `for_secret_source` (the engine's
-secret source, stage 5 phase 7), `for_command` (one command's environment, phase 8) and `for_page_field`
-(a field of a page in Joyfillia's browser, phase 13). Nothing here writes a value to a log, the store, an
-error or an answer.
+value never is. A value leaves this module through four calls only: `for_secret_source` (the engine's
+secret source, stage 5 phase 7), `for_command` (one command's environment, phase 8), `for_page_field`
+(a field of a page in Joyfillia's browser, phase 13) and `for_mail` (Mail's own server signing in, brief 214).
+A saved login goes to a page of its own site only (`on_site`), and to Mail only for the exact mail hosts the Owner
+marked at his press (`mark_for_mail`), a mark kept in its protected file beside the value. Nothing here writes a
+value to a log, the store, an error or an answer.
 
 Whether a text holds a value is asked of `Vault.asking` or `Vault.match` (brief 187), which answer only an entry's
 name and a place in the caller's own text. It is the one search for Vault values in the add-on: no other module is
@@ -45,6 +47,7 @@ from pathlib import Path
 from urllib.parse import quote, quote_plus, urlsplit
 
 from . import folder as folder_rules
+from . import handed
 from . import low
 from . import system
 from .attach import ADDON_NAME
@@ -68,6 +71,14 @@ UNREADABLE = "The value of “{name}” could not be read. Use “Change” to t
 LEFT_OPEN = ("The Vault's folder can be read by Agents' programs again (its protection was lost, as a copy or a restore "
              "of the data folder can do), so no value was handed out. Joyfillia shuts it again the next time you add "
              "or change a value in the Vault.")
+MAIL_REFUSED = ("The Vault gave this mail server no sign-in: only a saved login you marked for Mail goes, and only to "
+                "the mail servers you named for it. Check it in the Vault, or try again later.")
+"""Every refusal of `for_mail`, whatever the cause: whoever chose the name learns nothing of the entries."""
+MAIL_HOSTS = "Name one or two mail servers for this login, like imap.example.com and smtp.example.com."
+MOST_MAIL_HOSTS = 2
+"""Reading and sending."""
+MOST_HANDED_ROWS = 1_000
+"""Rows of the record of hand-overs kept, the newest (one per name, host, to whom and day)."""
 _SHOWN_NAME = 64
 """A name the caller gave is written back at most this long, without control signs."""
 
@@ -116,7 +127,8 @@ class Entry:
 
 @dataclass(frozen=True)
 class SavedLogin:
-    """A saved login, for a page field on its own site only. The password is left out of its printed form."""
+    """A saved login, for a page field on its own site or for a mail server the Owner marked: `site` is where it
+    was handed. The password is left out of its printed form."""
 
     site: str
     username: str
@@ -221,6 +233,36 @@ def checked_host(address: object) -> str:
     return host
 
 
+def _whole_host(word: object) -> str | None:
+    """`word` as a whole name on the internet, in lower case (`checked_host`'s spelling, written whole: no scheme,
+    port, path, sign-in name or space, no dot at the end, letters A to Z only before upper case is made lower, so a
+    coded `xn--` name is a name of its own; never numbers or this computer's name). None for anything else."""
+    if not isinstance(word, str) or not word.isascii():
+        return None
+    try:
+        host = checked_host(word)
+    except VaultRefused:
+        return None
+    return host if host == word.lower() else None
+
+
+def on_site(host: object, site: object) -> bool:
+    """The page field's site rule (its one user): `host` is the saved login's `site` itself, both whole names."""
+    host = _whole_host(host)
+    return host is not None and host == _whole_host(site)
+
+
+def _marked(payload: dict) -> tuple[str, ...]:
+    """The mail hosts the Owner marked, as `mark_for_mail` keeps them in the protected file beside a login's value
+    and sign-in name: a list of one or two. Anything else is no mark."""
+    hosts = payload.get("mail")
+    if not isinstance(payload.get("username"), str) or not payload["username"]:
+        return ()
+    if not isinstance(hosts, list) or not 1 <= len(hosts) <= MOST_MAIL_HOSTS:
+        return ()
+    return tuple(hosts)  # an entry that is not a whole host never equals the whole host asked
+
+
 # ── the engine's own tools never reach the Vault's files (review 156, finding 4) ─────────────────
 #
 # Measured on a gateway of the worker's own (send back 1 of brief 153): the engine's `read_file` opens a Vault
@@ -232,6 +274,11 @@ KEPT_OUT = ("The Vault's files are Joyfillia's own: no Agent's tool may open, ch
             "Use a Vault entry by its name instead.")
 NOT_CHECKED = ("Joyfillia could not read this call whole to check that it keeps out of the Vault (it is too long or "
                "nested too deep), so it was not run. Split it into smaller calls.")
+NOT_READ = ("Joyfillia could not read this command whole to check that it keeps out of the Vault ({why}), so it was "
+            "not run. Write the command out plainly.")
+_READ_WHOLE = 8 * 1024
+"""A command up to this long is read for what it hands on (`handed.untold`); a longer one asks before it runs
+(`actions.TOO_LONG`)."""
 _WALKERS = frozenset({"search_files"})
 """Tools that go down into the folders below the one they are given: a folder above the Vault reaches it."""
 _COMMAND_TOOLS = frozenset({"terminal", "process_manage"})
@@ -341,6 +388,16 @@ def tool_refusal(tool_name: object, args: object, *, data_folder: str | Path,
             words.append(text)  # the whole value, as a tool that opens a path is given it
         if any(_held(word, vaults, resolve, walks) for word in words):
             return KEPT_OUT
+    # A command that hands on text written in code (an encoded command) may name the Vault unseen: refused, never
+    # passed (brief 184). Any other text is read word by word above, whatever wraps it; what else cannot be read,
+    # a line held in a variable included, asks on the guard's card (`actions.cannot_read`): ordinary work is never
+    # refused without a card (review 199, round 2). Scripts are not opened here; the label is the wall.
+    typed = args.get("command") if tool_name == "terminal" and isinstance(args, dict) else (
+        args.get("data") if tool_name == "process_manage" and isinstance(args, dict) else None)
+    if isinstance(typed, str) and len(typed) <= _READ_WHOLE:
+        why = handed.untold(typed, files=False)
+        if why == handed.ENCODED:
+            return NOT_READ.format(why=why)
     return None
 
 
@@ -483,6 +540,8 @@ NOT_SEARCHED = "The Vault could not search this, so it was not taken as holding 
 
 _clock: Callable[[], float] = time.monotonic
 """The clock of the deadlines and of the asks counted in memory. A test holds it."""
+_sleep: Callable[[float], object] = time.sleep
+"""The wait between two tries of a locked store (`Vault._handed`). A test holds it with the clock."""
 _ASKED: dict[tuple[str, str], deque] = {}
 """Per (Vault folder, caller): when it opened an ask, within the last hour."""
 _ASKED_LOCK = threading.Lock()
@@ -859,10 +918,11 @@ class Asking:
 
 
 class OwnerPress:
-    """The Owner's press on "Let it go on" on the Vault's page: the only thing `Vault.go_on` takes. The press is
-    known by the door that serves the page (refusing any caller below Medium, `dashboard/plugin_api.py`), and that
-    door is not built: its brief adds it with its drawing. Until then nothing in the add-on can make one, so every
-    call of `go_on` is refused. Code inside the add-on's process could still forge one: no wall against it."""
+    """The Owner's press: on "Let it go on" on the Vault's page, the only thing `Vault.go_on` takes; on marking a
+    saved login for Mail (brief 214), the only thing `Vault.mark_for_mail` takes. The press is known by the door
+    that serves the page (refusing any caller below Medium, `dashboard/plugin_api.py`), and that door is not built:
+    its brief adds it with its drawing. Until then nothing in the add-on can make one, so every call of either is
+    refused. Code inside the add-on's process could still forge one: no wall against it."""
 
     def __init__(self, *_given: object) -> None:
         raise VaultRefused(NO_PRESS)
@@ -1011,6 +1071,15 @@ class Vault:
             db.execute("UPDATE vault_entries SET host = ?, changed_at = ? WHERE id = ?", (kept_host, now, entry_id))
             if kind == "login" and not same_login:
                 db.execute("DELETE FROM vault_yes WHERE entry_id = ?", (entry_id,))
+            if kind == "login" and kept_host == old_host:
+                # The Owner's mark for Mail was his press for this site and this sign-in name: carried over as it is
+                # while both stay; with either changed it is taken off, and the Owner marks again.
+                try:
+                    old = self._read(kept_name, file)
+                except VaultRefused:
+                    old = {}
+                if "mail" in old and old.get("username") == payload["username"]:
+                    payload["mail"] = old["mail"]
             self._write(file, payload)
 
         self._store.write(work)
@@ -1104,7 +1173,7 @@ class Vault:
         return bool(self._store.read("SELECT 1 FROM vault_yes WHERE entry_id = ? AND agent_id = ?",
                                      (entry_id, str(agent_id).strip())))
 
-    # ── the three ways a value leaves the Vault ───────────────────────────────
+    # ── the four ways a value leaves the Vault ────────────────────────────────
     #
     # Each asks Windows first whether a program at Low is still refused the folder and every file in it, and hands
     # out nothing when it is not. The answer is not kept: a label lost a moment ago is seen at the next call.
@@ -1140,11 +1209,84 @@ class Vault:
         entry = self.check(name, workspace_id)
         if entry.kind != "login":
             raise VaultRefused(f"“{entry.name}” is not a saved login.")
-        if _page_site(page) != entry.host:
+        if not on_site(_page_site(page), entry.host):
             raise VaultRefused(f"“{entry.name}” is typed only into https://{entry.host}, so not into this page.")
         _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
         payload = self._read(kept_name, file)
         return SavedLogin(site=entry.host, username=str(payload.get("username", "")), password=payload["value"])
+
+    def for_mail(self, name: str, host: str) -> SavedLogin:
+        """A saved login, for Mail's own server signing in to `host` (brief 214): handed over only when `host` is one
+        of the mail hosts the Owner marked for it (`mark_for_mail`). The mark, the sign-in name and the value come
+        from one read of the entry's protected file; the store's row only says which file. Counted before it
+        leaves (`_handed`). Every refusal is `MAIL_REFUSED` (a folder Low could read again is `LEFT_OPEN`, said
+        before any name is looked at). Mail's server is the one caller, with its own account's name and hosts."""
+        self._still_shut()
+        failed = False
+        try:
+            _id, kept_name, _kind, _host, _command, file = self._row(name)
+            asked = _whole_host(host)
+            payload = self._read(kept_name, file)
+            if asked is None or asked not in _marked(payload):
+                raise VaultRefused(MAIL_REFUSED)
+            self._handed(kept_name, asked, "mail")
+            return SavedLogin(site=asked, username=payload["username"], password=payload["value"])
+        except Exception:
+            failed = True
+        if failed:  # raised here, from a frame that holds no value: no cause, no context
+            raise VaultRefused(MAIL_REFUSED)
+        raise AssertionError("unreachable")
+
+    def _handed(self, name: str, host: str, to: str) -> None:
+        """One hand-over counted in the store, per name, host, to whom and day, with the last time; never the value.
+        The newest `MOST_HANDED_ROWS` rows are kept. Another writer holding the store is waited for until
+        `MOST_SECONDS` by the Vault's clock, then the hand-over is refused: none leaves uncounted."""
+        now = self._now()
+
+        def work(db: sqlite3.Connection) -> None:
+            db.execute("INSERT INTO vault_handed (name, host, handed_to, day, times, last_at) VALUES (?, ?, ?, ?, 1, ?)"
+                       " ON CONFLICT (name, host, handed_to, day) DO UPDATE SET times = times + 1,"
+                       " last_at = excluded.last_at", (name, host, to, now[:10], now))
+            db.execute("DELETE FROM vault_handed WHERE rowid NOT IN (SELECT rowid FROM vault_handed"
+                       " ORDER BY day DESC, last_at DESC LIMIT ?)", (MOST_HANDED_ROWS,))
+
+        self._store.write_within(work, MOST_SECONDS, clock=lambda: _clock(), sleep=lambda wait: _sleep(wait))
+
+    def handed(self) -> list[dict]:
+        """The record of hand-overs, the newest first: name, host, to whom, day, how many times, the last. Never a
+        value. Read by nobody yet (the Vault's page and Health wait for their design)."""
+        rows = self._store.read("SELECT name, host, handed_to, day, times, last_at FROM vault_handed"
+                                " ORDER BY day DESC, last_at DESC, name, host")
+        return [{"name": name, "host": host, "to": to, "day": day, "times": times, "last": last}
+                for name, host, to, day, times, last in rows]
+
+    def mark_for_mail(self, name: str, hosts: list[str], *, press: OwnerPress) -> list[str]:
+        """The Owner's press: the saved login goes to Mail for these one or two exact mail hosts (reading and
+        sending), kept in its protected file beside the value; an empty list takes the mark off. Refused for
+        anything but an `OwnerPress`, which nothing makes yet: the Mail row of Connected apps, with its drawing,
+        brings the press."""
+        if type(press) is not OwnerPress:  # a kind of press made elsewhere is no press
+            raise VaultRefused(NO_PRESS)
+        if not isinstance(hosts, list) or len(hosts) > MOST_MAIL_HOSTS:
+            raise VaultRefused(MAIL_HOSTS)
+        kept = []
+        for one in hosts:
+            host = _whole_host(one)
+            if host is None:
+                raise VaultRefused(MAIL_HOSTS)
+            if host not in kept:
+                kept.append(host)
+        _id, kept_name, _kind, _host, _command, file = self._login(name)
+
+        def work(db: sqlite3.Connection) -> None:
+            payload = self._read(kept_name, file)
+            payload.pop("mail", None)
+            if kept:
+                payload["mail"] = kept
+            self._write(file, payload)
+
+        self._store.write(work)
+        return kept
 
     # ── whether a text holds a value (brief 187) ──────────────────────────────
     #

@@ -470,6 +470,12 @@ What costs time when building, each with how to spot it early. This page is the 
 - With the Low launcher off, or off Windows, a command still gets the email key from its environment; closes with stage 5 phase 8.
 - Review 165's item 8 (a), (b), (d), (f) wait, as its reviewer agreed.
 
+## The Vault hands Mail its login: what stays open (26 November, brief 214, send back 1 after review 216)
+
+- **Nobody reads the record of hand-overs yet.** `vault_handed` counts each login handed to Mail per name, host and day, with the last time (never the value), the newest 1,000 rows. `Vault.handed()` has no caller, door or screen: the Vault's page or Health shows it once its drawing is approved. It says "handed to Mail for this host", not "the server was reached". Until brief 183 shuts the store to Agents' file tools, an Agent could change or empty it. Owner: `vault.py`. Revisit: with the Vault's page.
+- **Nothing can mark a login for Mail yet.** `Vault.mark_for_mail` takes the Owner's press (`OwnerPress`), which nothing makes, so Mail signs in nowhere until the Mail row of Connected apps is drawn, approved and built with the press. Owner: the Mail row's brief.
+- **The other three hand-overs are not counted** (`for_secret_source`, `for_command`, `for_page_field`). The page field still judges the site from the store's row (review 216, finding 3). Owner: `vault.py`.
+
 ## What is sent to a cloud computer: what stays open (24 November, briefs 177 and 181)
 
 - `cloud_pack.make` asks `Vault.match` (brief 187) and makes a package. A Vault value is found in the forms `vault.py` names; a secret that is not a Vault value (a sign-in, a key file's string) written into a Workspace file on purpose in another form (hex, reversed, split over lines) would go. The list of what was left out names a Workspace's own files as they are.
@@ -556,6 +562,7 @@ Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that 
 - **No screen lifts the hold of a lost store.** `witness.start_afresh` exists and nothing calls it. Needs a drawing (Health: "Start afresh"). For the Owner. Until then: support removes that Company's record file.
 - A key file under another name, moved into an Agent's home with its own label, can still be read at Low. An Agent can no longer write in its own home outside `cache/`; a search over the whole home folder is refused: watch for ordinary work this stops.
 - Mission and Loop Budgets do not add model calls kept in memory while the store was away.
+- **A data folder that is itself a link (or a junction) holds every Agent for good, at a first start too** (brief 211). The witness is named by where the folder really is, so a link put in its place could not be told from another Company's folder; the guard now holds instead of starting afresh. What the Owner sees: every Agent waits; a refused call says the records are not the ones JoyBot kept and restarting does not help; Health says "not the ones JoyBot kept: the store's folder leads somewhere else". What puts it right: start Joyfillia with the data folder's real place (the folder the link leads to), or move the folder back and remove the link; the witness is named by the real place, so the Budgets and records are kept. Who meets it: an Owner who moved the data folder to another disk by a link. Owner: the guard. Revisit: when the Owner can choose the data folder's place in Settings.
 
 ## While a plugin holds the keyboard the app's shortcuts do not work (25 November, brief 195)
 
@@ -582,3 +589,15 @@ The engine puts the platform's trust in place of Python's TLS class at every sta
 ## Stage 6's design says two things that are no longer true (26 November, brief 215, review 217)
 
 `docs/plan/stage-6-design.md` near lines 261 and 274: an account plugin "can still send it only to that same host" holds only by the one-host rule ruled on 26 November; and whoever gets through the box's door can now get a Vault key, so `.door-key` is a key file. The design's lines are corrected when 215 is merged. A key saved before 215 goes to no plugin until the Owner presses Change on it once. A saved login's site is still read from the store's row (`Vault.for_page_field`): the same kind of fault as review 217's finding 1, for logins; a brief after 183 is on `main`.
+
+## The guard's door before an answer is sent: what stays open (25 November, brief 212)
+
+The guard keeps a refused file out of an Agent's answer with the engine's `transform_llm_output` hook (`sent_files.py`), not holding the stream (the orchestrator's choice). Three gaps are named, not closed:
+
+- **The app's chat can show the file for a moment, on the Owner's own screen.** The app reads a `MEDIA:` line itself (`readFileDataUrl`) while the answer is streamed, before the hook's answer replaces it. The file stays on this computer. Only the real app shows whether a picture or a card flashes. What would close it: holding the stream (no Agent's answer streams any more), or a `JOYBOT:` line in the app's chat that reads no `MEDIA:` line before the answer is final. Owner: the orchestrator, on the real app.
+- **Another plugin's rewrite can win.** The engine sends the first answer any plugin's `transform_llm_output` gives back; a plugin the Owner installs that registers it, and comes first, sends its text, and the guard's is dropped. None of the engine's own plugins registers it. What would close it: the plugin shelf refuses or cards a plugin that registers `transform_llm_output`; or the engine runs every rewrite in turn. Owner: `plugin_shelf.py`.
+- **The engine's 30 seconds let the answer go as it is.** A hook of this kind that runs out of the engine's time is skipped, and skipped again for a minute. The guard always answers before that, by construction (review 213, round 2): one deadline, `in_time.LIMIT_S` (2 s) from the hook's start, covers the hook and its fallback (`guard._answer_in_time`), is asked between the engine's readers (`sent_files.UNTIL`), and when it comes the answer is the `HELD` sentence alone, which costs nothing to make; a text past `MOST_CHARS` (100,000 letters) or `MOST_MARKS` (100 `media:` marks) is `HELD` unread. With the engine's limit set below 2 s, only the fallback runs, within half of the engine's time (`_engine_time_short`). What remains is a guard that never starts: a computer so busy that the hook's own thread is not run for 30 s. What would close it: holding the stream, where a failed or late rewrite gives the engine's own "withheld" notice. Owner: `guard.py`.
+
+## Two tests that fail only inside the whole run on this computer (26 November, wave 19)
+
+In wave 19's whole run of the add-on's tests (11,390 passed, 2 failed, 2 hours 14 minutes) two tests failed on time and pass alone: `test_plan_board_task.py::test_the_small_server_offers_only_the_two_board_calls_and_answers_quickly` (23.5 s against the engine's 15 s for a turn's start) and `test_sent_files.py::test_no_form_on_any_road_sends_a_refused_file_and_the_rest_arrives` (brief 212's 2-second deadline came first on a busy processor, so the answer was the `HELD` sentence: no file was sent, the wall failed shut). Not a hole; it is what a slow, busy computer will show the Owner: an answer that names files held more often than it should be, and a Task's board slow to start. Time both on the real app in round 5. Owner: the orchestrator.

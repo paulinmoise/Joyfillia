@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
+from . import handed
 from . import handoff as handoff_part
 from .handoff import Handoff
 
@@ -49,163 +50,15 @@ class Send:
 
 # ── reading a command line ───────────────────────────────────────────────────
 
-_SEPARATORS = ";\n|&()`"
-_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://\S+$")
 _HOSTLIKE = re.compile(r"^(localhost|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(:\d+)?(/\S*)?$")
 _REMOTE_PATH = re.compile(r"^(?:[^@/\\:\s]+@)?([A-Za-z0-9][A-Za-z0-9.-]+):")
-# Programs that only run another program: their flags that take a value, and how many words of
-# their own stand before the program they run.
-_WRAPPERS: dict[str, tuple[frozenset[str], int]] = {
-    "sudo": (frozenset({"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group"}), 0),
-    "env": (frozenset({"-u", "-C", "-S", "--unset", "--chdir"}), 0),
-    "time": (frozenset({"-f", "-o", "--format", "--output"}), 0),
-    "timeout": (frozenset({"-k", "-s", "--kill-after", "--signal"}), 1),
-    "nice": (frozenset({"-n", "--adjustment"}), 0),
-    "ionice": (frozenset({"-c", "-n", "-p"}), 0),
-    "stdbuf": (frozenset({"-i", "-o", "-e"}), 0),
-    "xargs": (frozenset({"-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a", "--max-args", "--max-procs", "--replace",
-                         "--delimiter", "--arg-file", "--max-lines", "--max-chars", "--eof"}), 0),
-    "exec": (frozenset({"-a"}), 0),
-    "start": (frozenset({"/d"}), 0),
-    "nohup": (frozenset(), 0), "call": (frozenset(), 0), "command": (frozenset(), 0), "winpty": (frozenset(), 0),
-    "setsid": (frozenset(), 0),
-}
-_FIND_RUNS = {"-exec", "-execdir", "-ok", "-okdir"}
-_PROXY_NAMES = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}
-_RUNNERS = {"npx", "pnpx", "bunx", "uvx"}
-_POWERSHELLS = {"powershell", "pwsh"}
-_SHELLS = {"bash", "sh", "zsh", "dash", "cmd"} | _POWERSHELLS
-_SHELL_VALUE_FLAGS = {"--rcfile", "--init-file", "-executionpolicy", "-ex", "-ep", "-windowstyle", "-w",
-                      "-workingdirectory", "-wd", "-configurationname", "-inputformat", "-outputformat", "-version",
-                      "-psconsolefile", "-settingsfile", "-custompipename"}
-_EXTENSIONS = (".exe", ".cmd", ".bat", ".ps1")
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 _SENDING = {"POST", "PUT", "PATCH", "DELETE"}
 _METHODS = _SENDING | {"GET", "HEAD", "OPTIONS"}
-_MAX_DEPTH = 3
-
-
-def _commands(text: str) -> list[list[str]]:
-    """The command line as a list of commands, each a list of words. Quotes are honoured; nothing is run."""
-    commands: list[list[str]] = []
-    words: list[str] = []
-    word: list[str] = []
-    quote = ""
-    started = False
-
-    def end_word() -> None:
-        nonlocal started
-        if started:
-            words.append("".join(word))
-        word.clear()
-        started = False
-
-    def end_command() -> None:
-        nonlocal words
-        end_word()
-        if words:
-            commands.append(words)
-        words = []
-
-    i = 0
-    while i < len(text):
-        ch = text[i]
-        if quote:
-            if ch == "\\" and quote == '"' and i + 1 < len(text) and text[i + 1] in '"\\':
-                word.append(text[i + 1])
-                i += 1
-            elif ch == quote:
-                quote = ""
-            else:
-                word.append(ch)
-        elif ch in "'\"":
-            quote, started = ch, True
-        elif ch in "\\`" and text[i + 1: i + 3] == "\r\n":
-            i += 2  # a line continued, the shell's way or PowerShell's
-        elif ch in "\\`" and text[i + 1: i + 2] == "\n":
-            i += 1
-        elif ch in " \t\r":
-            end_word()
-        elif ch in _SEPARATORS:
-            end_command()
-        else:
-            word.append(ch)
-            started = True
-        i += 1
-    end_command()
-    return commands
-
-
-@functools.lru_cache(maxsize=4096)
-def _program(word: str) -> str:
-    """Remembered: a long command asks it of the same few words thousands of times (brief 129)."""
-    name = re.split(r"[/\\]", word.lower())[-1]
-    for extension in _EXTENSIONS:
-        if name.endswith(extension):
-            return name[: -len(extension)]
-    return name
-
-
-def _unwrapped(words: list[str]) -> tuple[list[str], bool]:
-    """The words from the program on: without `NAME=value`, `sudo`, `timeout 30` and the like, or an
-    `npx` in front. And whether a proxy was named on the way, which sends a "local" request elsewhere."""
-    rest, proxied = list(words), False
-    while rest:
-        if _ASSIGNMENT.match(rest[0]):
-            proxied = proxied or rest[0].split("=", 1)[0].upper() in _PROXY_NAMES
-            rest = rest[1:]
-            continue
-        program = _program(rest[0])
-        if program == "find":
-            runs = next((index for index, word in enumerate(rest) if word in _FIND_RUNS), None)
-            if runs is None:
-                break
-            rest = rest[runs + 1:]
-            continue
-        if program not in _WRAPPERS:
-            break
-        value_flags, own_words = _WRAPPERS[program]
-        rest = rest[1:]
-        while rest and (rest[0].startswith("-") or (program == "start" and re.match(r"^/[A-Za-z]+$", rest[0]))):
-            takes_value = rest[0] in value_flags or rest[0].lower() in value_flags
-            rest = rest[2:] if takes_value else rest[1:]
-        rest = rest[own_words:]
-        if program == "start" and rest and rest[0] == "":
-            rest = rest[1:]  # the window's title, given empty
-    if rest and _program(rest[0]) in _RUNNERS:
-        rest = rest[1:]
-        while rest and rest[0].startswith("-"):
-            rest = rest[1:]
-    return rest, proxied
-
-
-def _shell_command(program: str, words: list[str]) -> str | None:
-    """The command line a shell is handed to run. '': none that can be judged here, such as a script
-    file. None: it is there but cannot be read (PowerShell's encoded form)."""
-    given = words[1:]
-    if program == "cmd":
-        at = next((index for index, word in enumerate(given) if word.lower() in ("/c", "/k")), None)
-        return "" if at is None else " ".join(given[at + 1:])
-    index = 0
-    while index < len(given):
-        word = given[index]
-        flag = word.lower()
-        if not word.startswith(("-", "+")):
-            # PowerShell runs loose words as a command; the other shells take them as a script file.
-            return " ".join(given[index:]) if program in _POWERSHELLS else ""
-        if program in _POWERSHELLS:
-            if flag == "-ec" or (len(flag) >= 2 and "-encodedcommand".startswith(flag)):
-                return None
-            if len(flag) >= 2 and "-command".startswith(flag):
-                return " ".join(given[index + 1:])
-            if len(flag) >= 2 and "-file".startswith(flag):
-                return ""
-        elif re.match(r"^-[A-Za-z]*c$", word):
-            return " ".join(given[index + 1:])
-        takes_value = flag in _SHELL_VALUE_FLAGS or (program not in _POWERSHELLS and re.match(r"^[-+][A-Za-z]*[oO]$", word))
-        index += 2 if takes_value else 1
-    return ""
+# What a command hands to another shell or program is read by one reader (`handed.py`, brief 184).
+_commands = handed.commands
+_program = handed.program
 
 
 def _option(words: list[str], *names: str) -> str:
@@ -520,25 +373,19 @@ def _other(words: list[str]) -> Send | None:
     return None
 
 
-def _terminal(command: str, depth: int = 0) -> Send | None:
+def _terminal(command: str, depth: int = 0, here: str | None = None) -> Send | None:
     for words in _commands(command):
-        words, proxied = _unwrapped(words)
-        if not words:
-            continue
-        program = _program(words[0])
-        if program == "eval" and depth < _MAX_DEPTH:
-            found = _terminal(" ".join(words[1:]), depth + 1)
-        elif program in _SHELLS and depth < _MAX_DEPTH:
-            # What the shell is handed to run is a command line of its own.
-            inner = _shell_command(program, words)
-            if inner is None:
-                found = Send(kind="tool", to="", subject="", body=UNREADABLE, command="")
-            else:
-                found = _terminal(inner, depth + 1) if inner else None
-        elif program == "agentmail":
-            found = _agentmail(words)
-        else:
-            found = _handoff_send(words) or _web(words, proxied) or _other(words)
+        read = handed.read(words, here)
+        found = None
+        if read.untold and not read.from_file:
+            found = Send(kind="tool", to="", subject="", body=UNREADABLE, command="")
+        elif read.words and _program(read.words[0]) == "agentmail":
+            found = _agentmail(read.words)
+        elif read.words:
+            found = _handoff_send(read.words) or _web(read.words, read.proxied) or _other(read.words)
+        if found is None and depth < handed.MAX_DEPTH:
+            # What a shell or a program is handed to run is a command line of its own.
+            found = next((send for line in read.lines if (send := _terminal(line, depth + 1, here)) is not None), None)
         if found is not None:
             return replace(found, command=command)
     return None
@@ -564,27 +411,22 @@ def _handoff_send(words: list[str]) -> Send | None:
     return handoff_send(handed) if handed is not None and not handed.file_tools_only else None
 
 
-def _handoffs(command: str, depth: int = 0) -> list[Handoff]:
+def _handoffs(command: str, depth: int = 0, here: str | None = None) -> list[Handoff]:
     found: list[Handoff] = []
     for words in _commands(command):
-        words, _ = _unwrapped(words)
-        if not words:
-            continue
-        program = _program(words[0])
-        if program == "eval" and depth < _MAX_DEPTH:
-            found += _handoffs(" ".join(words[1:]), depth + 1)
-        elif program in _SHELLS and depth < _MAX_DEPTH:
-            inner = _shell_command(program, words)
-            found += _handoffs(inner, depth + 1) if inner else []
-        else:
-            handed = handoff_part.read(words)
-            found += [handed] if handed is not None else []
+        read = handed.read(words, here)
+        started = handoff_part.read(read.words) if read.words else None
+        found += [started] if started is not None else []
+        if depth < handed.MAX_DEPTH:
+            for line in read.lines:
+                found += _handoffs(line, depth + 1, here)
     return found
 
 
-def handoff(tool_name: object, args: object) -> Handoff | None:
+def handoff(tool_name: object, args: object, *, base: str | None = None) -> Handoff | None:
     """The hand-off that call starts, if it starts one: one that may do more than file tools
-    before one that may not. None for any other call, and for anything that cannot be read."""
+    before one that may not. None for any other call, and for anything that cannot be read.
+    `base`: the folder the work runs in, where a script it runs is read from."""
     try:
         readable: Mapping = args if isinstance(args, Mapping) else {}
         if tool_name == "terminal":
@@ -593,7 +435,8 @@ def handoff(tool_name: object, args: object) -> Handoff | None:
             command = readable.get("data")
         else:
             return None
-        found = _handoffs(command) if isinstance(command, str) else []
+        here = handed.working_folder(readable, base) if tool_name == "terminal" else base
+        found = _handoffs(command, here=here) if isinstance(command, str) else []
     except Exception:
         return None
     return next((handed for handed in found if not handed.file_tools_only), found[0] if found else None)
@@ -654,30 +497,33 @@ def _shown(tool_name: str, args: Mapping) -> str:
         return tool_name
 
 
-def classify(tool_name: str, args: Mapping[str, object]) -> Send | None:
+def classify(tool_name: str, args: Mapping[str, object], *, base: str | None = None) -> Send | None:
     """What this tool call sends outside the Company. None: it sends nothing outside. Never raises.
 
-    A call that cannot be judged because a rule failed counts as a send: the Owner is asked.
+    A call that cannot be judged because a rule failed counts as a send: the Owner is asked. `base`: the folder the
+    work runs in, where a script the command runs, or its `package.json`, is read from (`handed.py`).
     """
     try:
-        return _classify(tool_name, args)
+        return _classify(tool_name, args, base)
     except Exception:
         if not isinstance(tool_name, str) or not tool_name:
             return None
         return Send(kind="tool", to="", subject="", body=UNREADABLE, command=tool_name)
 
 
-def _classify(tool_name: object, args: object) -> Send | None:
+def _classify(tool_name: object, args: object, base: str | None = None) -> Send | None:
     if not isinstance(tool_name, str) or not tool_name:
         return None
     readable: Mapping = args if isinstance(args, Mapping) else {}
     if tool_name == "terminal":
         command = readable.get("command")
-        return _terminal(command) if isinstance(command, str) else None
+        return _terminal(command, here=handed.working_folder(readable, base)) if isinstance(command, str) else None
     if tool_name == "process_manage":
         # Typed into a program that is already running: a shell there runs it like any command.
         typed = readable.get("data")
-        return _terminal(typed) if readable.get("action") in ("write", "submit") and isinstance(typed, str) else None
+        if readable.get("action") in ("write", "submit") and isinstance(typed, str):
+            return _terminal(typed, here=base)
+        return None
 
     shown = _shown(tool_name, readable)
     to, body = _field(readable, _TO_KEYS), _field(readable, _BODY_KEYS)
