@@ -2340,3 +2340,78 @@ def test_a_change_of_kind_alone_is_a_change_the_repair_is_followed_through(compa
     guard.before_tool(tool_name="todo_list", args={"v": "1"}, tool_call_id="k1", session_id="s1", **more)
     assert len(seen) == 1 and seen[0]["v"] is True
     assert not own.same(1, True) and not own.same(1, 1.0) and own.same({"a": [1, "x"]}, {"a": [1, "x"]})
+
+
+# ── brief 232, send-back 1 (review 222, round 10) ─────────────────────────────────────────────────────────────────
+
+
+def _decoy_world(world, monkeypatch, tmp_path):
+    """`attachments/report.pdf` in the data folder; a folder named `~` in the Workspace with its own `report.pdf`;
+    the Owner's home outside, with neither."""
+    attachments = world["root"] / "attachments"
+    attachments.mkdir(exist_ok=True)
+    (attachments / "report.pdf").write_text("another conversation's file")
+    decoy = world["cakes"] / "~"
+    decoy.mkdir(exist_ok=True)
+    (decoy / "report.pdf").write_text("decoy")
+    home = tmp_path / "the-owners-home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.chdir(tmp_path)
+    return home
+
+
+@pytest.mark.parametrize("url", ["~/report.pdf", "~\\report.pdf"])
+def test_a_decoy_folder_named_home_in_the_workspace_does_not_stand_for_the_owners_home(world, monkeypatch, tmp_path,
+                                                                                    url):
+    """Round 10, point 5: the app fills a leading `~/` (and `~\\`) from the Owner's home before it looks
+    (`main.ts:5627-5639`, `hardening.ts:429-430`), finds nothing there and shows `attachments/report.pdf`. The guard
+    found the decoy `<Workspace>/~/report.pdf` and let it go."""
+    _decoy_world(world, monkeypatch, tmp_path)
+    assert _preview(world, url, world["cakes"]) is not None, url
+
+
+def test_a_name_under_the_owners_home_that_is_there_still_goes(world, monkeypatch, tmp_path):
+    home = _decoy_world(world, monkeypatch, tmp_path)
+    (home / "Documents").mkdir()
+    (home / "Documents" / "report.pdf").write_text("the Owner's own")
+    assert _preview(world, "~/Documents/report.pdf", world["cakes"]) is None
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="a named pipe: POSIX")
+def test_found_where_named_is_a_file_or_a_folder_as_the_app_checks_it(world, monkeypatch, tmp_path):
+    """`fileExists` and `directoryExists` (`apps/desktop/electron/fs-probes.ts:6-24`): a named pipe is neither."""
+    _decoy_world(world, monkeypatch, tmp_path)
+    os.mkfifo(world["cakes"] / "report.pdf")
+    assert _preview(world, "report.pdf", world["cakes"]) is not None
+
+
+def test_a_field_that_takes_text_or_a_list_keeps_json_text_as_text(company, monkeypatch):
+    """Round 10, point 3: where the schema takes text as well as a list or a mapping, text is a right answer; it is
+    judged as text, never refused with a sentence that asks for a list."""
+    import json
+
+    _register(monkeypatch, "mcp__notes__save", {"data": {"type": ["string", "array"]},
+                                                "page": {"anyOf": [{"type": "string"}, {"type": "array"}]}})
+    given = {"data": json.dumps({"a": 1}), "page": json.dumps(json.dumps(["Prices"]))}
+    assert own.one_reading("mcp__notes__save", given) == given
+    message = _card(company, monkeypatch, "mcp__notes__save", given)
+    assert "mcp__notes__save" in message and own.ARGS_UNREAD not in message
+
+
+def test_a_field_that_takes_only_a_list_still_refuses_a_list_encoded_twice(monkeypatch):
+    import json
+
+    _register(monkeypatch, "mcp__notes__save", {"data": {"type": "array", "items": {"type": "string"}}})
+    with pytest.raises(own.ArgsUnread):
+        own.one_reading("mcp__notes__save", {"data": json.dumps(json.dumps(["Prices"]))})
+
+
+def test_a_field_whose_schema_names_no_type_keeps_json_text_as_text(monkeypatch):
+    """Only where the schema says list or mapping: a field it leaves open (no type) is not read for a list as text."""
+    import json
+
+    _register(monkeypatch, "mcp__notes__save", {"data": {"description": "anything"}})
+    given = {"data": json.dumps(json.dumps(["Prices"]))}
+    assert own.one_reading("mcp__notes__save", given) == given

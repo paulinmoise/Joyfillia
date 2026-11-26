@@ -1201,7 +1201,7 @@ def _repaired(coerce: Callable[[str, dict], dict], tool_name: str, args: dict) -
 def _left_as_text(args: dict, parameters: dict | None) -> bool:
     """Whether a field the schema says is a list or a mapping holds a list or a mapping written as text: the field's
     value, or an item of a list field (a JSON text, decoded as often as it is a JSON string). A field the schema says
-    is text is never read so: a file's content or a mail's body is text whatever its words are. With no schema, every
+    is text, or text as well as a list or a mapping, is never read so: a file's content or a mail's body is text whatever its words are. With no schema, every
     field is asked."""
     properties = (parameters or {}).get("properties") if parameters is not None else None
     for key, value in args.items():
@@ -1209,6 +1209,8 @@ def _left_as_text(args: dict, parameters: dict | None) -> bool:
             schema = _resolved(properties.get(key) if isinstance(properties, dict) else None, parameters)
             if not (_accepts(schema, "array", parameters) or _accepts(schema, "object", parameters)):
                 continue
+            if _accepts(schema, "string", parameters):
+                continue  # text or a list: text is a right answer there (review 222, round 10, point 3)
         values = [value, *(value if isinstance(value, list) else ())]
         if any(isinstance(one, str) and _json_container(one) for one in values):
             return True
@@ -1673,16 +1675,15 @@ def _attachment_refusal(named: str, places: Places, tool: object, base: str | No
     `<data folder>/attachments/<its base name>` when a file is there (`apps/desktop/electron/hardening.ts:474-484`),
     every spelling of it (`_spellings`). Refused as a read of that file is. Only where the app would try it
     (`apps/desktop/electron/main.ts:5660-5685`, `:5763-5767`; round 9, should-fix 2b): never for a web address, and
-    never for a name found, as a file or a folder, where the work stands or under the Owner's home."""
+    never for a name the app finds first (`_app_finds_first`)."""
     if places.data is None:
         return None
     folder = os.path.join(places.data, "attachments")
-    found_at = [base or os.getcwd(), os.path.expanduser("~")]
     for one in _spellings(named, tool):
         text = one.strip(_JS_BLANKS)
         if not text or text[:5].casefold() == "file:" or _WEB.match(text) or ntpath.isabs(text) or os.path.isabs(text):
             continue
-        if any(os.path.exists(os.path.join(where, text)) for where in found_at if where):
+        if _app_finds_first(text, base or os.getcwd()):
             continue
         name = _app_paths.basename(text.replace("\\", "/").rstrip("/"))
         whole = os.path.join(folder, name)
@@ -1694,6 +1695,22 @@ def _attachment_refusal(named: str, places: Places, tool: object, base: str | No
             if said:
                 return said
     return None
+
+
+def _app_finds_first(text: str, here: str) -> bool:
+    """Whether the preview pane finds `text` before it tries `attachments/` (review 222, round 10, point 5), looking as
+    the app looks: a leading `~`, `~/` or `~\\` filled from the Owner's home only, never read as a folder named `~`
+    where the work stands (`main.ts:5627-5639`, `hardening.ts:429-430`), anything else from where the work stands
+    (`hardening.ts:452-456`), found when it is a file or a folder (`fs-probes.ts:6-24`: a named pipe is neither); then
+    `<the Owner's home>/<the name as given>`, found when it is a file (`hardening.ts:474-484`, `main.ts:5678-5685`)."""
+    home = os.path.expanduser("~")
+    if text == "~":
+        first = home
+    elif text.startswith(("~/", "~\\")):
+        first = os.path.join(home, text[2:])
+    else:
+        first = os.path.join(here, text)
+    return os.path.isfile(first) or os.path.isdir(first) or os.path.isfile(os.path.join(home, text.replace("\\", "/")))
 
 
 def _froms(froms: frozenset[str], places: Places) -> list[str | None]:
