@@ -646,3 +646,7 @@ Found by the reviewer of the join, in wave 19 as merged, tier 3. Until both are 
 ## A platform test that fails only in the verification checkout's whole run (26 November, wave 21)
 
 `scripts/probe-prepared-native.test.mjs` failed twice in the whole platform run in `jf-verify` (42 failed in 26 files against 41 in 25 on `main`) and passes alone there, 2 of 2; wave 21 touches no file of the app. If it fails again in the next wave's run, read its text before calling it a flake: `pnpm exec vitest run --project electron scripts/probe-prepared-native.test.mjs` through `cmd /c` (PowerShell's redirect hides vitest's error text). Owner: the orchestrator.
+
+## A second platform test file that fails only in some whole runs (26 November 2026, wave 22)
+
+`electron/plugin-files-hardening.test.ts` failed in two of three whole runs of the platform tests on this computer with brief 223's new test file present (3 and 7 tests: a grant on a fresh temp folder refused), passed in the third, passes alone and beside the new file. Without the new file one whole run passed. Cause not known: the new file runs the real `icacls` on its own temp folders and changes nothing global. Owner: the orchestrator. Revisit: if it fails in a whole run again, print the grant's error (`expect(granted).toMatchObject({ ok: true })` shows it) and find the cause before the next wave is merged.
