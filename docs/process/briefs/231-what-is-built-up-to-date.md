@@ -54,4 +54,4 @@ Docs only, no code and no test run. Branch `room/231-what-is-built-up-to-date-do
 
 ## Verification
 
-(The orchestrator writes this.)
+26 November: read by the orchestrator: the diff is that file and the brief only, 158 lines added and none removed; no other product's name, no path of a person's computer, no key; nothing marked Seen; the guard's section read whole against known issues: the three ways open on `main` are named as known issues names them, with the five found after; one stale line corrected by me (227's second path is tested since its send-back). Merged as docs. Its numbers were not re-counted against each wave's Verification beyond the worker's own twenty pairs.
