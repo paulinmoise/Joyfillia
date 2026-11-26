@@ -92,6 +92,15 @@ Commands' rules (briefs 219 and 230: do not merge their branches). Where the eng
 - `test_guard.py` (3): eleven hooks and eleven registrations; now eleven names, twelve registrations, `pre_tool_call` twice with `hand_back` first. Registering twice still adds nothing. `FakeCtx.named` gives the judge and requires exactly two for `pre_tool_call`. Names and counts stay exact.
 - The version test: `…_for_brief_229`, 149; now `…_for_brief_232`, 150.
 
+### Send-back 2, Windows
+
+1. **Commit** `b83af6a48e`; tests only, no rule changed; `VERSION` 150; ruff by hand "All checks passed!". Each fix shown first on Linux under Windows's rule, then removed once: caught.
+2. **Items 1 and 2: the tests, not the guard.** Python reads the home from `USERPROFILE` on Windows and never `HOME` (3.8 on), as the app's `os.homedir()` and `app.getPath('home')` and the engine's own `expanduser` (speech, `tools/tts_tool.py:383`) do; the guard asks the same `os.path.expanduser`. The tests set `HOME` alone, so on Windows the Owner's home was the runner's own profile and our files were never under it: `None` is the right answer there, and the app finds nothing there either. Shown here with `ntpath.expanduser` forced (`_home_rule`, "Windows's"): the same 5 fail on the same two assertions; set as each system reads it (`_owners_home`), all pass. Five more tests that set `HOME` alone now set both (no assertion changed).
+3. **Item 4: the test.** `_as_written` gives Windows's own separators on Windows (`own_places.py:884-890`); its Windows twin that opens real files passed there. The test now compares where it lands with `/` and `\` alike, and runs under Windows's rule here too (`system.is_windows` forced).
+4. **Item 6: the test.** The long value was the test's parameter, and pytest writes a test's id to `PYTEST_CURRENT_TEST`. Now each case has a short name and the value is read from `LONG_VALUES` (each still past 33,000 characters, asserted); a new test holds every id of the file under Windows's limit (it fails on the old form).
+5. **Items 3 and 5: waiting on Windows numbers.** The frozen rows and the cost table were measured on Linux, and the Windows output was cut. `probe_232_windows.py` prints both on any system (Linux: 0 rows differ, the table as `COUNTED`); asked of the orchestrator on this branch and on `dc08bc33ec` and `078fbe3463`.
+6. **Runs:** `test_tool_lines` 511 passed, 9 skipped (504 + 7 new cases); the seven guard files as in send-back 1, with the base's 3 failures. Engine diff prints nothing.
+
 ## Verification
 
 (The orchestrator writes this.)
