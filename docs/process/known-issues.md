@@ -610,6 +610,8 @@ Found by the reviewer of the join, in wave 19 as merged, tier 3. Until both are 
 - **A path whose first part is only blanks, then `..`** (review 222 round 5): the guard trims a value before judging it and the engine does not, so `read_file` and `write_file` with `" /../<way to the data folder>/…"` go, in a Loop's run too; on Linux the engine's real tools then read another Agent's file and wrote `joybot-low-off`. Brief 228's last send-back closes it (a value is judged as given as well as trimmed); until 228 is merged it is open on `main`.
 - **`file:` then a climb** (review 222 round 6): `read_file`, `write_file` and `search_files` with `file:/../<way to the data folder>/…` go, in a Loop's run too; the guard reads it as an address, the file tools as a name. Brief 229.
 - **A list given as a JSON string is not read** (same round): `delegate_task` with `tasks` as a string naming another Agent's picture goes. Brief 229.
+- **A `#` comment moves the target** (review 221 round 3): `cp a.txt <Workspace>/brain/Prices.md # x` goes everywhere, a Member in its own Workspace included, and replaced the note in a real shell. The data folder is safe. Brief 230.
+- **A move the reader cannot place, then a bare name** (same round): `X=<data folder>; cd $X; cat .env`, a `for` loop, `cd $(…)`, `CDPATH`, `trap`: all go; six printed a scratch key file. Brief 230.
 - **Git settings handed by the environment.** `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!rm -rf <data folder>/plugins' git x` goes everywhere and removed the scratch folder.
 
 ## Where the engine's processes stand: what brief 223 does not cover (26 November, review 226)
