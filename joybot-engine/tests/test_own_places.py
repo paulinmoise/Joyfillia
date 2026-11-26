@@ -1192,3 +1192,29 @@ def test_finds_own_end_of_a_clause_is_read_before_the_workspaces_check_too(world
         assert spaces_verdict(world, "terminal", {"command": line}, base=world["cakes"]) is None, line
         assert spaces_verdict(world, "terminal", {"command": f'powershell -Command "{line}"'},
                               base=world["cakes"]) is None, line
+
+
+def test_a_home_that_cannot_be_told_is_held_only_where_the_field_is_a_path_by_the_tools_own_meaning(world):
+    """The orchestrator's ruling on the open question of brief 219: `~name/…` is a place this check cannot tell in a
+    file tool's path field, a picture reader's, a `file:` address and the words of a command (review 202's case);
+    in a field that is text it is text, and goes (brief 211's ordinary text)."""
+    for tool, args in (("write_file", {"path": "~bob/x.txt", "content": "x"}),
+                       ("patch", {"path": "~bob/x.txt", "old_string": "a", "new_string": "b"}),
+                       ("vision_analyze", {"image_url": "~bob/x.png"}),
+                       ("some_connector_tool", {"note": "file:~bob/x.txt"}),
+                       ("terminal", {"command": "cp a.txt ~bob/x.txt"}),
+                       ("terminal", {"command": "echo x > ~bob/x.txt"}),
+                       ("terminal", {"command": "rm -rf ~-/joybot"})):
+        assert judged(world, tool, args) == own.NOT_CHECKED, (tool, args)
+    for tool, args in (("some_connector_tool", {"note": "~bob/x.txt"}), ("web_search", {"query": "~alice/notes"}),
+                       ("memory", {"content": "~bob/x"}), ("kanban_create", {"title": "~bob/x"})):
+        assert judged(world, tool, args) is None, (tool, args)
+
+
+def test_a_tilde_before_a_space_or_a_sign_no_name_has_is_no_home(world):
+    for word in ("~ about an hour", "~)", "~?", "~"):
+        assert not own._untold_home(word), word
+    for word in ("~bob", "~bob/x", "~-", "~+/x", "~ann.lee"):
+        assert own._untold_home(word), word
+    assert command(world, "echo '~ about an hour' > note.txt") is None
+    assert judged(world, "write_file", {"path": "~ about an hour.txt", "content": "x"}) is None

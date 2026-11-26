@@ -1065,3 +1065,37 @@ def test_a_quote_or_a_backslash_after_a_comments_line_keeps_its_sign_again(perso
     assert _let_through([f"echo x # a note\ncp a.txt '{note}'", f"ls # a\ncp a.txt \"{note}\"",
                          f"echo x # a note\ncp a.txt {spaced}", f"ls # a\r\necho x > {spaced}"], more) == []
     assert guard.folder_rules._command_words("echo # a\ncp a b\\ c")[-1] == ["cp", "a", "b c"]
+
+
+# Brief 219: three rules no test caught, each at its own level (the orchestrator, send back 1).
+
+
+def _net(person, command_or_args, *, agent="gina", base=None, tool="terminal"):
+    """The net itself (`own_places.workspace_verdict`), not through the guard, where brief 184's reader asks first."""
+    args = {"command": command_or_args} if tool == "terminal" else command_or_args
+    return part("own_places").workspace_verdict(
+        tool, args, base=str(base or person["home"] / "proj"), resolve=None, agent=agent,
+        workspaces=[("Bakery", str(person["bakery"]), ["frank"])])
+
+
+def test_code_that_builds_from_the_home_asks_where_a_workspace_lies_under_the_home(person, tmp_path):
+    own = part("own_places")
+    line = _py("import os; h = os.path.expanduser('~'); open(h + '/x.txt', 'w')")
+    assert isinstance(_net(person, line), own._Untold)  # `home_holds`: Bakery lies under the home
+    far = tmp_path / "far" / "Bakery"
+    far.mkdir(parents=True)
+    assert own.workspace_verdict("terminal", {"command": line}, base=str(person["home"] / "proj"), resolve=None,
+                                 agent="gina", workspaces=[("Bakery", str(far), ["frank"])]) is None
+
+
+def test_a_whole_argument_that_names_a_folder_above_a_workspace_goes_but_one_inside_it_does_not(person):
+    documents = str(person["home"] / "Documents")
+    assert _net(person, {"folder": documents}, tool="some_connector_tool") is None  # above Bakery: no change to it
+    said = _net(person, {"folder": str(person["bakery"] / "brain" / "Prices.md")}, tool="some_connector_tool")
+    assert isinstance(said, str) and 'the Workspace "Bakery"' in said
+
+
+def test_deleting_the_whole_workspace_is_told_in_its_own_words_after_a_refusal_earlier_on_the_line(person):
+    note, bakery = person["bakery"] / "brain" / "Prices.md", person["bakery"]
+    said = _net(person, f'cp a.txt "{note}"; rm -rf "{bakery}"')
+    assert isinstance(said, str) and "delete, move or rename the folder" in said

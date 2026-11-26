@@ -673,9 +673,20 @@ _HOME_SIGN = re.compile(r"\$\{HOME\}|\$HOME(?!\w)|(?i:%USERPROFILE%|\$env:USERPR
 be set or not (brief 209)."""
 
 
+_UNTOLD_HOME = re.compile(r"^~[\w.+-]")
+"""`~` before a sign a user's name, `-` or `+` begins with. Before a space, a slash, the end or any other sign it names
+no home (the orchestrator's ruling on brief 219: `~ about an hour` is text)."""
+
+
 def _untold_home(word: str) -> bool:
     """A word that starts with a home that cannot be told: `~name`, `~-`, `~+`."""
-    return word.startswith("~") and not (word == "~" or word.startswith(("~/", "~\\")))
+    return bool(_UNTOLD_HOME.match(word))
+
+
+def _file_address(text: str) -> bool:
+    """A `file:` address: a path by its own form in any field, which the engine reads as one, from its own folder too
+    (send back 2 of brief 211). The one test, outside the fields whose tool means a path, that a text is a path."""
+    return text.lstrip()[:5].casefold() == "file:"
 
 
 def _filled(word: str) -> str:
@@ -985,8 +996,11 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
             # A whole argument that is a path is judged as a place written (`text_to_speech(output_path=…)`, any tool's,
             # a plugin's or a server's: review 202, finding 4); a path inside a longer text is no path here.
             # A `file:` address is read as a path from the engine's own folder too; any other text only from here.
-            here = os.getcwd() if text.lstrip()[:5].casefold() == "file:" else None
-            found = _file_refusal([text.strip()], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS), here=here)
+            # Only an address is a path by its form: in a text field a home that cannot be told is text (brief 219).
+            address = _file_address(text)
+            here = os.getcwd() if address else None
+            found = _file_refusal([text.strip()], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS), here=here,
+                                  writes=address)
             if found:
                 return found
     return None
@@ -1085,7 +1099,7 @@ def _file_refusal(paths: list[str], base: str | None, resolve: Callable[[str], s
     for path in paths:
         if not isinstance(path, str) or not path.strip():
             continue
-        if isinstance(_whole(path, base), _Unknown) and (_telling(path) or (writes and _untold_home(path.strip()))):
+        if isinstance(_whole(path, base), _Unknown) and (_telling(path) or (writes and _untold_home(_unfiled(path.strip())))):
             return NOT_CHECKED
         for whole in _turned(path.strip(), base, resolve, here):
             kind = places.kind(whole)
@@ -1865,6 +1879,12 @@ def _untold(word: str, cwd: str | None, lost: bool) -> bool:
     return lost and cwd is None and _whole(word, None) is None and _whole(word, os.sep) is not None
 
 
+def _line_but(commands: list, number: int) -> list[str]:
+    """The words the rest of a line names (what `xargs` or `$(…)` may hand command `number`), `cd` left out."""
+    return [word for other, one in enumerate(commands) if other != number and one.words
+            and folder_rules._program(one.words[0]) not in folder_rules._MOVERS for word in one.words[1:]]
+
+
 def _command_refusal(args: dict, base: str | None, places: Places) -> str | None:
     text = folder_rules._command_text(args)
     if not text:
@@ -1922,9 +1942,7 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
                     near or _names_a_workspace(commands, cwd, places))):
                 untold = True  # a program put before the command that is not read through (`_read_through`)
                 continue
-            line = [word for other, one in enumerate(commands) if other != number and one.words
-                    and folder_rules._program(one.words[0]) not in folder_rules._MOVERS for word in one.words[1:]]
-            for word, how in _done_to(words, line):
+            for word, how in _done_to(words, _line_but(commands, number)):
                 if not word:
                     continue
                 if how == UNTOLD:
@@ -1947,6 +1965,8 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
                     return said
                 waiting = waiting or said
             continue
+        if any(word and how != UNTOLD and _untold(word, cwd, lost) for word, how in _done_to(words, _line_but(commands, number))):
+            return NOT_CHECKED  # where a program writes, a home that cannot be told (review 202's case; brief 219)
         here = places.kind(cwd) if cwd is not None else None
         near = here is not None
         # Unpacking into a folder that holds D from outside it goes (`tar -C ~`, send back 2 of review 194):
