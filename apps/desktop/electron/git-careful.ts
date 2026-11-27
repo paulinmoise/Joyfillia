@@ -100,13 +100,42 @@ export function filterPins(keys: string): string[] {
     .flatMap(name => ['clean=', 'smudge=', 'process=', 'required=false'].map(part => `filter.${name}.${part}`))
 }
 
+// JOYBOT: the variables with which an environment names the repository git works on (`git rev-parse
+// --local-env-vars`). The app's own asking of where a repository is, and of which filters it names, leaves them out:
+// the answer is about the folder, and the call that follows is fixed to that answer (git-place.ts; send-back 2 of
+// brief 268). simple-git, which ran the Review doors, always left them out.
+export const REPO_ENV_KEYS = [
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_CONFIG',
+  'GIT_CONFIG_PARAMETERS',
+  'GIT_CONFIG_COUNT',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_IMPLICIT_WORK_TREE',
+  'GIT_GRAFT_FILE',
+  'GIT_INDEX_FILE',
+  'GIT_NO_REPLACE_OBJECTS',
+  'GIT_REPLACE_REF_BASE',
+  'GIT_PREFIX',
+  'GIT_SHALLOW_FILE',
+  'GIT_COMMON_DIR'
+]
+
+export function envWithoutRepo(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const keys = new Set(REPO_ENV_KEYS)
+
+  return Object.fromEntries(Object.entries(base).filter(([key]) => !keys.has(key.toUpperCase())))
+}
+
 // JOYBOT: the careful settings and every filter the folder's config names emptied, as `name=value` (brief 268: `gh`
-// gets them through the environment). Rejects, so git is not run, when the names cannot be read.
-export async function carefulGitSettingsIn(gitBin: string, cwd: string): Promise<string[]> {
+// gets them through the environment). Rejects, so git is not run, when the names cannot be read. `pin` (git-place.ts,
+// pinned) reads the filters of the repository the call is fixed to (send-back 2 of brief 268).
+export async function carefulGitSettingsIn(gitBin: string, cwd: string, pin: string[] = []): Promise<string[]> {
   const found = await execGit(
     gitBin,
-    carefulGitArgs(['config', '--includes', '-z', '--name-only', '--get-regexp', FILTER_KEYS]),
-    { cwd, timeoutMs: 30_000 }
+    carefulGitArgs([...pin, 'config', '--includes', '-z', '--name-only', '--get-regexp', FILTER_KEYS]),
+    { cwd, env: envWithoutRepo(), timeoutMs: 30_000 }
   )
 
   if (found.code !== 0 && found.code !== 1) {
@@ -117,9 +146,14 @@ export async function carefulGitSettingsIn(gitBin: string, cwd: string): Promise
 }
 
 // carefulGitArgs, plus every filter the folder's config names emptied. Rejects, so git is not run,
-// when the names cannot be read.
-export async function carefulGitArgsIn(gitBin: string, cwd: string, args: string[]): Promise<string[]> {
-  return [...(await carefulGitSettingsIn(gitBin, cwd)).flatMap(setting => ['-c', setting]), ...args]
+// when the names cannot be read. JOYBOT: `pin` goes between the settings and `args` (send-back 2 of brief 268).
+export async function carefulGitArgsIn(
+  gitBin: string,
+  cwd: string,
+  args: string[],
+  pin: string[] = []
+): Promise<string[]> {
+  return [...(await carefulGitSettingsIn(gitBin, cwd, pin)).flatMap(setting => ['-c', setting]), ...pin, ...args]
 }
 
 // JOYBOT: what a folder's own settings may not name when the app's git talks to a remote (send-back 1 of brief 268,
@@ -129,19 +163,22 @@ export async function carefulGitArgsIn(gitBin: string, cwd: string, args: string
 // `uploadpack`/`receivepack` (a command run here for a local remote), `proxy` and `vcs`. A folder that names one
 // is refused: no remote call runs there. `-c` cannot always beat them (`http.<url>.*` is chosen by the URL, not by
 // order), so they are refused, not overridden.
-export const TRANSPORT_KEYS = /^(credential|http|url|protocol)\.|^remote\..+\.(receivepack|uploadpack|proxy|proxyauthmethod|vcs)$/
+export const TRANSPORT_KEYS =
+  /^(credential|http|url|protocol)\.|^remote\..+\.(receivepack|uploadpack|proxy|proxyauthmethod|vcs)$/
 
 // JOYBOT: the careful settings for a call that talks to a remote (send-back 1 of brief 268). The folder's own settings
 // (`.git/config`, a worktree's, and the files they include) are read first, which runs nothing; one of TRANSPORT_KEYS
 // refuses the folder. Then the credential helpers are reset (`credential.helper=` empties the list git built from
 // every file) and only the Owner's own come back, read from the system and global settings, outside the folder. So
-// a helper the folder gains after the read never runs either.
-export async function remoteGitSettingsIn(gitBin: string, cwd: string): Promise<string[]> {
+// a helper the folder gains after the read never runs either. `pin`: the settings read are those of the repository the
+// call is fixed to (git-place.ts, pinned; send-back 2 of brief 268).
+export async function remoteGitSettingsIn(gitBin: string, cwd: string, pin: string[] = []): Promise<string[]> {
   for (const scope of ['--local', '--worktree']) {
-    const own = await execGit(gitBin, carefulGitArgs(['config', scope, '--includes', '-z', '--name-only', '--list']), {
-      cwd,
-      timeoutMs: 30_000
-    })
+    const own = await execGit(
+      gitBin,
+      carefulGitArgs([...pin, 'config', scope, '--includes', '-z', '--name-only', '--list']),
+      { cwd, env: envWithoutRepo(), timeoutMs: 30_000 }
+    )
 
     if (own.code !== 0 || own.stdout.split('\0').some(name => TRANSPORT_KEYS.test(name.toLowerCase()))) {
       throw new Error(PLACE_BLOCKED)
@@ -168,7 +205,7 @@ export async function remoteGitSettingsIn(gitBin: string, cwd: string): Promise<
     }
   }
 
-  return [...(await carefulGitSettingsIn(gitBin, cwd)), 'credential.helper=', ...owners]
+  return [...(await carefulGitSettingsIn(gitBin, cwd, pin)), 'credential.helper=', ...owners]
 }
 
 // JOYBOT: a value from the window that git reads as a ref (a base, a commit), or null (send-back 1 of brief 268,
@@ -190,7 +227,8 @@ export async function refFromWindow(gitBin: string, value: unknown): Promise<nul
 export async function carefulGitEnvFor(
   gitBin: string,
   cwd: string,
-  base: NodeJS.ProcessEnv = process.env
+  base: NodeJS.ProcessEnv = process.env,
+  pin: string[] = []
 ): Promise<NodeJS.ProcessEnv | null> {
   const version = await execGit(gitBin, ['version'], { timeoutMs: 30_000 })
 
@@ -199,7 +237,7 @@ export async function carefulGitEnvFor(
   }
 
   // JOYBOT: gh's git talks to the remote: the remote settings, its credential helpers reset (send-back 1, brief 268).
-  const settings = await remoteGitSettingsIn(gitBin, cwd)
+  const settings = await remoteGitSettingsIn(gitBin, cwd, pin)
   const env: NodeJS.ProcessEnv = { ...base, GIT_CONFIG_COUNT: String(settings.length) }
 
   settings.forEach((setting, index) => {

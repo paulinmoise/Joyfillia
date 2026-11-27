@@ -90,7 +90,9 @@ registerGitIpc({ resolveGitBinary: () => 'git', resolveGhBinary: () => 'gh', ref
 const call = (channel: string, ...args: unknown[]) => electron.handlers.get(`hermes:git:${channel}`)!({}, ...args)
 
 const git = (cwd: string, ...args: string[]) =>
-  execFileSync('git', ['-c', 'user.email=t@localhost', '-c', 'user.name=t', ...args], { cwd }).toString().trim()
+  execFileSync('git', ['-c', 'user.email=t@localhost', '-c', 'user.name=t', ...args], { cwd })
+    .toString()
+    .trim()
 
 let n = 0
 
@@ -100,6 +102,9 @@ function workspace(): string {
 
   fs.mkdirSync(dir)
   git(dir, 'init', '-q', '-b', 'main')
+  // The repository's own line endings, so what git writes back is byte for byte what was committed (Git for Windows
+  // turns `\n` into `\r\n` on checkout by its own system setting).
+  git(dir, 'config', 'core.autocrlf', 'false')
   fs.writeFileSync(path.join(dir, 'work.txt'), 'first\n')
   git(dir, 'add', 'work.txt')
   git(dir, 'commit', '-q', '-m', 'work')
@@ -142,7 +147,7 @@ describe("a Workspace's own git settings name another folder as the work tree (c
     expect(fs.readFileSync(path.join(other, 'letter.txt'), 'utf8')).toBe('precious\n')
   })
 
-  it("a branch switch is refused and writes nothing into the Start-up folder", async () => {
+  it('a branch switch is refused and writes nothing into the Start-up folder', async () => {
     const w = workspace()
 
     git(w, 'config', 'core.worktree', startup)
@@ -248,7 +253,7 @@ describe('a .git that belongs to another repository', () => {
     expect(git(owners, 'status', '--porcelain')).toBe('')
   })
 
-  it("a worktree inside its own repository still reverts", async () => {
+  it('a worktree inside its own repository still reverts', async () => {
     const w = workspace()
     const made = (await call('worktreeAdd', w, { name: 'lane' })) as { path: string }
 
@@ -377,9 +382,9 @@ describe("the Owner's ssh folder is one of the Owner's places (review 267, findi
     fs.mkdirSync(path.join(home, '.ssh'), { recursive: true })
     const config = path.join(home, '.ssh', 'config')
 
-    await expect(electron.handlers.get('hermes:fs:writeText')!({}, config, 'Host *\n  ProxyCommand x\n')).rejects.toThrow(
-      PLACE_BLOCKED
-    )
+    await expect(
+      electron.handlers.get('hermes:fs:writeText')!({}, config, 'Host *\n  ProxyCommand x\n')
+    ).rejects.toThrow(PLACE_BLOCKED)
     expect(fs.existsSync(config)).toBe(false)
   })
 })
@@ -415,6 +420,18 @@ describe('F1: a new worktree never lands through a link', () => {
     expect(fs.readdirSync(other)).toEqual(['letter.txt'])
   })
 
+  // Send-back 2 (review 272, step 4): the check that `.worktrees` is a folder had no test of its own.
+  it('a .worktrees that is a file: worktreeAdd is refused and the file stays as it was', async () => {
+    const w = workspace()
+
+    fs.writeFileSync(path.join(w, '.worktrees'), 'gitdir: elsewhere\n')
+
+    await expect(call('worktreeAdd', w, { name: 'p', base: 'evil' })).rejects.toThrow(PLACE_BLOCKED)
+    await expect(call('worktreeAdd', w, { existingBranch: 'evil' })).rejects.toThrow(PLACE_BLOCKED)
+    expect(fs.readFileSync(path.join(w, '.worktrees'), 'utf8')).toBe('gitdir: elsewhere\n')
+    expect(git(w, 'worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1)
+  })
+
   it('a worktree to remove that lies through a link out of the repository is refused', async () => {
     const w = workspace()
     const other = ownersFolder()
@@ -433,8 +450,8 @@ describe('F1: a new worktree never lands through a link', () => {
   })
 })
 
-describe('F2: a value from the window never becomes one of git\'s options', () => {
-  it("review:list and review:diff with a baseRef of --output write nothing anywhere", async () => {
+describe("F2: a value from the window never becomes one of git's options", () => {
+  it('review:list and review:diff with a baseRef of --output write nothing anywhere', async () => {
     const w = workspace()
 
     await expect(call('review:list', w, 'lastTurn', `--output=${path.join(data, 'vault.json')}`)).resolves.toEqual({
@@ -497,7 +514,12 @@ describe("F3: the folder's own credential helper never runs", () => {
 
     // The plant works: plain git runs it.
     await new Promise(resolve =>
-      execFile('git', ['push', '-q', 'origin', 'main'], { cwd: w, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, resolve)
+      execFile(
+        'git',
+        ['push', '-q', 'origin', 'main'],
+        { cwd: w, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
+        resolve
+      )
     )
 
     expect(fs.existsSync(marker)).toBe(true)

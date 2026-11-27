@@ -16,7 +16,7 @@
 import path from 'node:path'
 
 import type { PlaceHow } from './fs-ipc'
-import { carefulGitArgsIn } from './git-careful'
+import { carefulGitArgsIn, envWithoutRepo } from './git-careful'
 import { execGit } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 import { pathTools } from './plugin-files-guards'
@@ -79,7 +79,7 @@ export async function pinRepo(gitBin: string, folder: string, guard: GitGuard): 
       '--absolute-git-dir',
       '--git-common-dir'
     ]),
-    { cwd: tree, timeoutMs: 30_000 }
+    { cwd: tree, env: envWithoutRepo(), timeoutMs: 30_000 }
   )
 
   if (asked.code !== 0) {
@@ -88,7 +88,10 @@ export async function pinRepo(gitBin: string, folder: string, guard: GitGuard): 
 
   const [top, gitDirRaw, commonRaw] = asked.stdout.split(/\r?\n/)
   const { inside } = pathTools(process.platform)
-  const [topReal, gitDir, common] = await Promise.all([top, gitDirRaw, commonRaw].map(p => (p ? realpathOrNull(p) : null)))
+
+  const [topReal, gitDir, common] = await Promise.all(
+    [top, gitDirRaw, commonRaw].map(p => (p ? realpathOrNull(p) : null))
+  )
 
   if (!topReal || !gitDir || !common || path.resolve(topReal) !== path.resolve(tree)) {
     return blocked()
@@ -110,16 +113,30 @@ export async function pinRepo(gitBin: string, folder: string, guard: GitGuard): 
  *  these calls write the work tree: git keeps refusing a name Windows would read as `.git` (`core.protectNTFS`, on by
  *  default; a folder's settings could switch it off), and a checkout does not go on into submodules on the folder's
  *  say (`submodule.recurse`). */
+export const PIN_SETTINGS = ['core.protectNTFS=true', 'submodule.recurse=false']
+
 export function pinned(place: GitPlace | null | undefined, args: string[]): string[] {
   return place
     ? [
-        '-c',
-        'core.protectNTFS=true',
-        '-c',
-        'submodule.recurse=false',
+        ...PIN_SETTINGS.flatMap(setting => ['-c', setting]),
         `--git-dir=${place.gitDir}`,
         `--work-tree=${place.tree}`,
         ...args
       ]
     : args
+}
+
+/** The same pin for a program that takes no git options (simple-git, gh): git's own variables, which beat the
+ *  folder's files as the command line does, and which git clears for a submodule's own git. */
+export function pinnedEnv(place: GitPlace): NodeJS.ProcessEnv {
+  return { GIT_DIR: place.gitDir, GIT_WORK_TREE: place.tree }
+}
+
+/** For a caller inside main that has no window behind it (and the tests of the ops): the place is checked as the
+ *  bridge checks it, without the refusal, which is the bridge's (git-ipc.ts). */
+export const NO_WINDOW: GitGuard = {
+  refuse: async () => {},
+  trash: async () => {
+    throw new Error(PLACE_BLOCKED)
+  }
 }

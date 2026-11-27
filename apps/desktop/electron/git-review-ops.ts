@@ -11,8 +11,15 @@ import path from 'node:path'
 import { isGitEnvKey } from '@simple-git/argv-parser'
 import { simpleGit } from 'simple-git'
 
-import { carefulGitArgsIn, carefulGitEnv, carefulGitEnvFor, refFromWindow, remoteGitSettingsIn } from './git-careful'
-import { type GitGuard, pinned, pinRepo } from './git-place'
+import {
+  carefulGitArgsIn,
+  carefulGitEnv,
+  carefulGitEnvFor,
+  carefulGitSettingsIn,
+  refFromWindow,
+  remoteGitSettingsIn
+} from './git-careful'
+import { type GitGuard, type GitPlace, NO_WINDOW, PIN_SETTINGS, pinned, pinnedEnv, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit, noConsoleGitEnv, simpleGitBinary, windowsGitHost } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
@@ -95,8 +102,17 @@ function ghEnv(ghBin, gitBin = '') {
 // (git-careful.ts, carefulGitEnvFor; brief 268, review 267 finding 2), so no program the folder's settings name runs.
 // When they cannot be given (a git older than 2.31, filters that cannot be read), gh is not run: the answer is the
 // one for gh missing.
-async function runGh(args, cwd, ghBin, gitBin = 'git'): Promise<{ ok: boolean; stdout: string; stderr: string }> {
-  const env = await carefulGitEnvFor(gitBin, cwd, ghEnv(ghBin, gitBin)).catch(() => null)
+// JOYBOT: and on the checked place, through git's own variables, when the bridge checked one (git-place.ts, pinnedEnv;
+// send-back 2 of brief 268).
+async function runGh(
+  args,
+  cwd,
+  ghBin,
+  gitBin = 'git',
+  place: GitPlace | null = null
+): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+  const careful = await carefulGitEnvFor(gitBin, cwd, ghEnv(ghBin, gitBin), pinned(place, [])).catch(() => null)
+  const env = careful && place ? { ...careful, ...pinnedEnv(place) } : careful
 
   if (!env) {
     return { ok: false, stdout: '', stderr: '' }
@@ -113,6 +129,8 @@ async function runGh(args, cwd, ghBin, gitBin = 'git'): Promise<{ ok: boolean; s
   })
 }
 
+// JOYBOT: no door uses gitFor any more: carefulGit below runs the careful settings on every platform (send-back 2 of
+// brief 268). It stays as it was for the tests of the host's own behaviour.
 function gitFor(cwd, gitBin) {
   // `gitBin` is resolved inside the Electron main process from known install
   // locations or PATH — never renderer/user input, and the Windows tuple below is
@@ -145,6 +163,55 @@ function gitFor(cwd, gitBin) {
   // JOYBOT: through the host, git starts no program the folder's history names
   // (git-careful.ts). simple-git would refuse these settings on its own command line.
   return Array.isArray(binary) ? git.env(carefulGitEnv(simpleGitHostEnv(process.env, gitBin || 'git'))) : git
+}
+
+// JOYBOT: what simple-git's own guards must let through for the careful settings (send-back 2 of brief 268, review 272
+// finding 4). gitFor above gave them to git only through the Windows host: off Windows, or with no bundled Python, the
+// doors below ran plain git, and a commit ran the folder's pre-commit hook, a status its fsmonitor. Each switch lets
+// one kind of setting reach git's command line; the only settings there are the app's own (carefulGit's `config`):
+// the window gives no option to these calls (its paths go after `--`, its refs through refFromWindow).
+const CAREFUL_UNSAFE = {
+  ...SIMPLE_GIT_ALLOWED_ENV_UNSAFE,
+  allowUnsafeEditor: true,
+  allowUnsafeFilter: true,
+  allowUnsafeFsMonitor: true,
+  allowUnsafeGitProxy: true,
+  allowUnsafeGpgProgram: true,
+  allowUnsafeHooksPath: true,
+  allowUnsafePager: true,
+  allowUnsafeProtocolOverride: true
+}
+
+// The checked place for `cwd`: the bridge's, or for a caller with no window behind it, checked here without the
+// refusal (git-place.ts, NO_WINDOW). Null when no repository holds `cwd`.
+async function placeOf(cwd: string, gitBin: string, given?: GitPlace | null): Promise<GitPlace | null> {
+  return given === undefined ? pinRepo(gitBin || 'git', cwd, NO_WINDOW) : given
+}
+
+// JOYBOT: the simple-git every door below uses, on every platform and with the host or without it (send-back 2 of
+// brief 268, review 272 finding 4): the careful settings and every filter the folder names emptied (git-careful.ts)
+// on git's command line, and the checked repository and work tree in git's own variables (git-place.ts). It rejects,
+// so git is not run, when there is no repository or the folder's filters cannot be read: never plain git instead.
+async function carefulGit(cwd: string, gitBin: string, given?: GitPlace | null) {
+  const place = await placeOf(cwd, gitBin, given)
+
+  if (!place) {
+    throw new Error('Not a git repository.')
+  }
+
+  const config = [...PIN_SETTINGS, ...(await carefulGitSettingsIn(gitBin || 'git', place.tree, pinned(place, [])))]
+  const binary = simpleGitBinary(gitBin, windowsGitHost())
+  const unsafeBinary = Boolean(gitBin) || Array.isArray(binary)
+
+  return simpleGit({
+    allowEnvironment: [...SIMPLE_GIT_ALLOWED_ENV, 'GIT_DIR', 'GIT_WORK_TREE'],
+    baseDir: cwd,
+    binary,
+    config,
+    maxConcurrentProcesses: 4,
+    trimmed: false,
+    unsafe: { ...CAREFUL_UNSAFE, ...(unsafeBinary ? { allowUnsafeCustomBinary: true } : {}) }
+  }).env({ ...simpleGitHostEnv(process.env, gitBin || 'git'), ...pinnedEnv(place) })
 }
 
 // simple-git reports renames as `old => new` (and `dir/{old => new}/f`); resolve
@@ -319,7 +386,7 @@ function statusLetter(file) {
 
 const isStaged = file => Boolean(file.index && file.index !== ' ' && file.index !== '?')
 
-async function reviewList(repoPath, scope, baseRef, gitBin) {
+async function reviewList(repoPath, scope, baseRef, gitBin, place?: GitPlace | null) {
   let cwd
 
   try {
@@ -328,9 +395,9 @@ async function reviewList(repoPath, scope, baseRef, gitBin) {
     return { files: [], base: null }
   }
 
-  const git = gitFor(cwd, gitBin)
-
   try {
+    const git = await carefulGit(cwd, gitBin, place)
+
     if (scope === 'branch' || scope === 'lastTurn') {
       // JOYBOT: the window's base is a ref, never one of git's options: `--output=<path>` wrote any file
       // (git-careful.ts, refFromWindow; send-back 1 of brief 268, review 270 finding 2).
@@ -414,7 +481,7 @@ async function reviewList(repoPath, scope, baseRef, gitBin) {
   }
 }
 
-async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
+async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin, place?: GitPlace | null) {
   let cwd
 
   try {
@@ -423,7 +490,12 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
     return ''
   }
 
-  const git = gitFor(cwd, gitBin)
+  const git = await carefulGit(cwd, gitBin, place).catch(() => null)
+
+  if (!git) {
+    return ''
+  }
+
   // JOYBOT: no external diff program and no textconv a folder's config names (git-careful.ts).
   const safe = args => git.diff(['--no-ext-diff', '--no-textconv', ...args]).catch(() => '')
 
@@ -466,7 +538,7 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
 // commit" view used by the file preview. Unlike reviewDiff this never synthesizes
 // a full-add for a clean tracked file (so a pristine file shows no diff); it only
 // all-adds a genuinely untracked file.
-async function fileDiffVsHead(repoPath, filePath, gitBin) {
+async function fileDiffVsHead(repoPath, filePath, gitBin, place?: GitPlace | null) {
   let cwd
 
   try {
@@ -475,7 +547,12 @@ async function fileDiffVsHead(repoPath, filePath, gitBin) {
     return ''
   }
 
-  const git = gitFor(cwd, gitBin)
+  const git = await carefulGit(cwd, gitBin, place).catch(() => null)
+
+  if (!git) {
+    return ''
+  }
+
   // JOYBOT: no external diff program and no textconv a folder's config names (git-careful.ts).
   const head = await git.diff(['--no-ext-diff', '--no-textconv', 'HEAD', '--', filePath]).catch(() => '')
 
@@ -500,18 +577,18 @@ async function fileDiffVsHead(repoPath, filePath, gitBin) {
     )
 }
 
-async function reviewStage(repoPath, filePath, gitBin) {
+async function reviewStage(repoPath, filePath, gitBin, place?: GitPlace | null) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review stage' })
 
-  await gitFor(cwd, gitBin).raw(filePath ? ['add', '--', filePath] : ['add', '-A'])
+  await (await carefulGit(cwd, gitBin, place)).raw(filePath ? ['add', '--', filePath] : ['add', '-A'])
 
   return { ok: true }
 }
 
-async function reviewUnstage(repoPath, filePath, gitBin) {
+async function reviewUnstage(repoPath, filePath, gitBin, place?: GitPlace | null) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review unstage' })
 
-  await gitFor(cwd, gitBin).raw(filePath ? ['reset', '-q', 'HEAD', '--', filePath] : ['reset', '-q', 'HEAD'])
+  await (await carefulGit(cwd, gitBin, place)).raw(filePath ? ['reset', '-q', 'HEAD', '--', filePath] : ['reset', '-q', 'HEAD'])
 
   return { ok: true }
 }
@@ -533,7 +610,7 @@ async function reviewRevert(repoPath, filePath, gitBin, guard: GitGuard) {
   }
 
   const run = async (args: string[]) =>
-    execGit(gitBin, await carefulGitArgsIn(gitBin, cwd, pinned(place, args)), { cwd, timeoutMs: 30_000 })
+    execGit(gitBin, await carefulGitArgsIn(gitBin, cwd, args, pinned(place, [])), { cwd, timeoutMs: 30_000 })
 
   const scope = filePath ? ['--', filePath] : []
   const listed = await run(['ls-files', '-z', '--others', '--exclude-standard', '--directory', ...scope])
@@ -575,10 +652,10 @@ async function reviewRevert(repoPath, filePath, gitBin, guard: GitGuard) {
 // remoteGitSettingsIn; send-back 1 of brief 268, review 270 finding 3): a folder whose own settings name a credential
 // helper or a transport setting is refused, and only the Owner's own helpers run. It went through simple-git, which
 // runs plain git off Windows and reset no helper on it.
-async function pushCarefully(gitBin, cwd, args: string[]) {
-  const settings = await remoteGitSettingsIn(gitBin || 'git', cwd)
+async function pushCarefully(gitBin, cwd, args: string[], place: GitPlace) {
+  const settings = await remoteGitSettingsIn(gitBin || 'git', cwd, pinned(place, []))
 
-  const pushed = await execGit(gitBin || 'git', [...settings.flatMap(setting => ['-c', setting]), ...args], {
+  const pushed = await execGit(gitBin || 'git', [...settings.flatMap(setting => ['-c', setting]), ...pinned(place, args)], {
     cwd,
     env: { ...process.env, GIT_TERMINAL_PROMPT: process.env.GIT_TERMINAL_PROMPT || '0' }
   })
@@ -589,7 +666,7 @@ async function pushCarefully(gitBin, cwd, args: string[]) {
 }
 
 // Resolve a ref to a commit sha (captures the turn baseline for "Last turn").
-async function reviewRevParse(repoPath, ref, gitBin) {
+async function reviewRevParse(repoPath, ref, gitBin, place?: GitPlace | null) {
   let cwd
 
   try {
@@ -606,7 +683,7 @@ async function reviewRevParse(repoPath, ref, gitBin) {
   }
 
   try {
-    return (await gitFor(cwd, gitBin).revparse([asked])).trim() || null
+    return (await (await carefulGit(cwd, gitBin, place)).revparse([asked])).trim() || null
   } catch {
     return null
   }
@@ -615,9 +692,10 @@ async function reviewRevParse(repoPath, ref, gitBin) {
 // Commit the working tree. Mirrors VS Code: if nothing is staged, stage
 // everything first ("commit all"), then commit. Optionally push afterward,
 // setting upstream on the first push.
-async function reviewCommit(repoPath, message, push, gitBin) {
+async function reviewCommit(repoPath, message, push, gitBin, place?: GitPlace | null) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review commit' })
-  const git = gitFor(cwd, gitBin)
+  const at = await placeOf(cwd, gitBin, place)
+  const git = await carefulGit(cwd, gitBin, at)
   const status = await git.status()
 
   if (status.staged.length === 0) {
@@ -630,9 +708,9 @@ async function reviewCommit(repoPath, message, push, gitBin) {
     const fresh = await git.status()
 
     if (fresh.tracking) {
-      await pushCarefully(gitBin, cwd, ['push'])
+      await pushCarefully(gitBin, cwd, ['push'], at)
     } else if (fresh.current) {
-      await pushCarefully(gitBin, cwd, ['push', '-u', 'origin', fresh.current])
+      await pushCarefully(gitBin, cwd, ['push', '-u', 'origin', fresh.current], at)
     }
   }
 
@@ -644,7 +722,7 @@ async function reviewCommit(repoPath, message, push, gitBin) {
 // vs HEAD — mirroring reviewCommit's "stage all when nothing staged" rule),
 // the names of untracked files (which carry no diff), and recent commit
 // subjects for style. Diff is capped so the payload stays bounded. Reads only.
-async function reviewCommitContext(repoPath, gitBin) {
+async function reviewCommitContext(repoPath, gitBin, place?: GitPlace | null) {
   let cwd
 
   try {
@@ -653,7 +731,12 @@ async function reviewCommitContext(repoPath, gitBin) {
     return { diff: '', recent: '' }
   }
 
-  const git = gitFor(cwd, gitBin)
+  const git = await carefulGit(cwd, gitBin, place).catch(() => null)
+
+  if (!git) {
+    return { diff: '', recent: '' }
+  }
+
   // JOYBOT: no external diff program and no textconv a folder's config names (git-careful.ts).
   const safe = args => git.diff(['--no-ext-diff', '--no-textconv', ...args]).catch(() => '')
 
@@ -691,15 +774,16 @@ async function reviewCommitContext(repoPath, gitBin) {
   return { diff: diff || '', recent: String(recent || '').trim() }
 }
 
-async function reviewPush(repoPath, gitBin) {
+async function reviewPush(repoPath, gitBin, place?: GitPlace | null) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review push' })
-  const git = gitFor(cwd, gitBin)
+  const at = await placeOf(cwd, gitBin, place)
+  const git = await carefulGit(cwd, gitBin, at)
   const status = await git.status()
 
   if (status.tracking) {
-    await pushCarefully(gitBin, cwd, ['push'])
+    await pushCarefully(gitBin, cwd, ['push'], at)
   } else if (status.current) {
-    await pushCarefully(gitBin, cwd, ['push', '-u', 'origin', status.current])
+    await pushCarefully(gitBin, cwd, ['push', '-u', 'origin', status.current], at)
   }
 
   return { ok: true }
@@ -708,7 +792,7 @@ async function reviewPush(repoPath, gitBin) {
 // gh availability + auth + whether this branch already has a PR. Reads only;
 // drives the PR button's enabled/label state. `ghReady` is false when gh is
 // missing OR not authenticated — either way the PR action can't run.
-async function reviewShipInfo(repoPath, ghBin, gitBin = 'git') {
+async function reviewShipInfo(repoPath, ghBin, gitBin = 'git', place: GitPlace | null = null) {
   let cwd
 
   try {
@@ -717,13 +801,13 @@ async function reviewShipInfo(repoPath, ghBin, gitBin = 'git') {
     return { ghReady: false, pr: null }
   }
 
-  const auth = await runGh(['auth', 'status'], cwd, ghBin, gitBin)
+  const auth = await runGh(['auth', 'status'], cwd, ghBin, gitBin, place)
 
   if (!auth.ok) {
     return { ghReady: false, pr: null }
   }
 
-  const view = await runGh(['pr', 'view', '--json', 'url,state,number'], cwd, ghBin, gitBin)
+  const view = await runGh(['pr', 'view', '--json', 'url,state,number'], cwd, ghBin, gitBin, place)
 
   if (!view.ok) {
     // gh exits non-zero when no PR exists for the branch — that's not an error.
@@ -777,7 +861,7 @@ const prPayload = pr => ({
 // branches we actually have sessions on rather than listing the repo's newest
 // PRs and hoping ours are in the page — on a busy repo they are not. One
 // GraphQL request per 50 branches; reads only.
-async function reviewPrList(repoPath, ghBin, branches, numbers, gitBin = 'git') {
+async function reviewPrList(repoPath, ghBin, branches, numbers, gitBin = 'git', place: GitPlace | null = null) {
   let cwd
 
   try {
@@ -793,7 +877,7 @@ async function reviewPrList(repoPath, ghBin, branches, numbers, gitBin = 'git') 
     return { ghReady: false, prs: [] }
   }
 
-  const repo = await runGh(['repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner'], cwd, ghBin, gitBin)
+  const repo = await runGh(['repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner'], cwd, ghBin, gitBin, place)
   const [owner, name] = repo.stdout.trim().split('/')
 
   if (!repo.ok || !owner || !name) {
@@ -814,7 +898,7 @@ async function reviewPrList(repoPath, ghBin, branches, numbers, gitBin = 'git') 
 
   for (const [branchChunk, numberChunk] of chunks) {
     const query = prQueryFor(owner, name, branchChunk, numberChunk)
-    const res = await runGh(['api', 'graphql', '-f', `query=${query}`], cwd, ghBin, gitBin)
+    const res = await runGh(['api', 'graphql', '-f', `query=${query}`], cwd, ghBin, gitBin, place)
 
     if (!res.ok) {
       continue
@@ -846,12 +930,12 @@ async function reviewPrList(repoPath, ghBin, branches, numbers, gitBin = 'git') 
 
 // Create a PR for the current branch (pushing first so gh has a remote ref),
 // letting gh fill title/body from the commits. Returns the new PR url.
-async function reviewCreatePr(repoPath, gitBin, ghBin) {
+async function reviewCreatePr(repoPath, gitBin, ghBin, place?: GitPlace | null) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review create PR' })
 
-  await reviewPush(repoPath, gitBin).catch(() => undefined)
+  await reviewPush(repoPath, gitBin, place).catch(() => undefined)
 
-  const created = await runGh(['pr', 'create', '--fill'], cwd, ghBin, gitBin)
+  const created = await runGh(['pr', 'create', '--fill'], cwd, ghBin, gitBin, place ?? null)
 
   if (!created.ok) {
     // gh's own stderr says why the create failed (e.g. "no commits between
@@ -869,7 +953,7 @@ async function reviewCreatePr(repoPath, gitBin, ghBin) {
 
 // Compact working-tree status for the composer coding rail: branch, ahead/behind,
 // per-state change counts, +/- vs HEAD, and a capped changed-file list.
-async function repoStatus(repoPath, gitBin) {
+async function repoStatus(repoPath, gitBin, place?: GitPlace | null) {
   let cwd
 
   try {
@@ -894,7 +978,7 @@ async function repoStatus(repoPath, gitBin) {
   let git
 
   try {
-    git = gitFor(cwd, gitBin)
+    git = await carefulGit(cwd, gitBin, place)
   } catch {
     return null
   }

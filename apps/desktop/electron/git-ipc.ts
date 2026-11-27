@@ -5,7 +5,7 @@
 // plugin installs.
 import { ipcMain } from 'electron'
 
-import { type GitGuard, pinRepo, type RefusePlace } from './git-place'
+import { type GitGuard, type GitPlace, pinRepo, type RefusePlace } from './git-place'
 import { scanGitRepos } from './git-repo-scan'
 import {
   fileDiffVsHead,
@@ -48,28 +48,32 @@ export function registerGitIpc({ resolveGitBinary, resolveGhBinary, refusePlace,
   // names the folder, and a Workspace's own `.git` may name another; reading is not refused.
   const guard: GitGuard = { refuse: refusePlace, trash: trashItem }
 
-  const checked = async (repoPath, purpose: string) => {
-    await pinRepo(resolveGitBinary(), resolveRequestedPathForIpc(repoPath, { purpose }), guard)
-  }
+  // JOYBOT: the checked place goes on to the op, which runs git there and only there (send-back 2 of brief 268).
+  const checked = async (repoPath, purpose: string): Promise<GitPlace | null> =>
+    pinRepo(resolveGitBinary(), resolveRequestedPathForIpc(repoPath, { purpose }), guard)
 
   // JOYBOT: the read doors refuse the same places, and answer what they answer for a folder they cannot read
   // (send-back 1 of brief 268, review 270 finding 2): a read door reached the data folder and wrote with `--output`.
-  const readOr = <T>(empty: T, purpose: string, read: (...args) => Promise<T>) =>
+  // The place comes first to `read`, then the window's arguments.
+  const readOr =
+    <T>(empty: T, purpose: string, read: (place: GitPlace | null, ...args) => Promise<T>) =>
     async (_event, repoPath, ...args) => {
+      let place: GitPlace | null
+
       try {
-        await checked(repoPath, purpose)
+        place = await checked(repoPath, purpose)
       } catch {
         return empty
       }
 
-      return read(repoPath, ...args)
+      return read(place, repoPath, ...args)
     }
 
   // Git-driven worktree management ("Start work" flow). Errors surface to the
   // renderer as rejected promises so it can toast a friendly message.
   ipcMain.handle(
     'hermes:git:worktreeList',
-    readOr([], 'Worktree list', repoPath => listWorktrees(repoPath, resolveGitBinary()))
+    readOr([], 'Worktree list', (place, repoPath) => listWorktrees(repoPath, resolveGitBinary(), place))
   )
 
   ipcMain.handle('hermes:git:worktreeAdd', async (_event, repoPath, options) =>
@@ -86,12 +90,12 @@ export function registerGitIpc({ resolveGitBinary, resolveGhBinary, refusePlace,
 
   ipcMain.handle(
     'hermes:git:branchList',
-    readOr([], 'Branch list', repoPath => listBranches(repoPath, resolveGitBinary()))
+    readOr([], 'Branch list', (place, repoPath) => listBranches(repoPath, resolveGitBinary(), place))
   )
 
   ipcMain.handle(
     'hermes:git:baseBranchList',
-    readOr([], 'Base branch list', repoPath => listBaseBranches(repoPath, resolveGitBinary()))
+    readOr([], 'Base branch list', (place, repoPath) => listBaseBranches(repoPath, resolveGitBinary(), place))
   )
 
   // Compact repo status (branch, ahead/behind, change counts + files) for the
@@ -99,7 +103,7 @@ export function registerGitIpc({ resolveGitBinary, resolveGhBinary, refusePlace,
   // hides cleanly rather than erroring.
   ipcMain.handle(
     'hermes:git:repoStatus',
-    readOr(null, 'Repo status', repoPath => repoStatus(repoPath, resolveGitBinary()))
+    readOr(null, 'Repo status', (place, repoPath) => repoStatus(repoPath, resolveGitBinary(), place))
   )
 
   // Codex-style review pane: list changed files for a scope, fetch one file's
@@ -107,30 +111,32 @@ export function registerGitIpc({ resolveGitBinary, resolveGhBinary, refusePlace,
   // mutations reject so the renderer can toast.
   ipcMain.handle(
     'hermes:git:review:list',
-    readOr({ files: [], base: null }, 'Review list', (repoPath, scope, baseRef) =>
-      reviewList(repoPath, scope, baseRef, resolveGitBinary())
+    readOr({ files: [], base: null }, 'Review list', (place, repoPath, scope, baseRef) =>
+      reviewList(repoPath, scope, baseRef, resolveGitBinary(), place)
     )
   )
   ipcMain.handle(
     'hermes:git:review:diff',
-    readOr('', 'Review diff', (repoPath, filePath, scope, baseRef, staged) =>
-      reviewDiff(repoPath, filePath, scope, baseRef, staged, resolveGitBinary())
+    readOr('', 'Review diff', (place, repoPath, filePath, scope, baseRef, staged) =>
+      reviewDiff(repoPath, filePath, scope, baseRef, staged, resolveGitBinary(), place)
     )
   )
   // Working-tree-vs-HEAD diff for one file (the preview's "show the diff" view).
   ipcMain.handle(
     'hermes:git:fileDiff',
-    readOr('', 'File diff', (repoPath, filePath) => fileDiffVsHead(repoPath, filePath, resolveGitBinary()))
+    readOr('', 'File diff', (place, repoPath, filePath) =>
+      fileDiffVsHead(repoPath, filePath, resolveGitBinary(), place)
+    )
   )
   ipcMain.handle('hermes:git:review:stage', async (_event, repoPath, filePath) => {
-    await checked(repoPath, 'Review stage')
+    const place = await checked(repoPath, 'Review stage')
 
-    return reviewStage(repoPath, filePath ?? null, resolveGitBinary())
+    return reviewStage(repoPath, filePath ?? null, resolveGitBinary(), place)
   })
   ipcMain.handle('hermes:git:review:unstage', async (_event, repoPath, filePath) => {
-    await checked(repoPath, 'Review unstage')
+    const place = await checked(repoPath, 'Review unstage')
 
-    return reviewUnstage(repoPath, filePath ?? null, resolveGitBinary())
+    return reviewUnstage(repoPath, filePath ?? null, resolveGitBinary(), place)
   })
   // JOYBOT: a revert bins the files git does not know, never `git clean` (brief 268).
   ipcMain.handle('hermes:git:review:revert', async (_event, repoPath, filePath) =>
@@ -138,41 +144,41 @@ export function registerGitIpc({ resolveGitBinary, resolveGhBinary, refusePlace,
   )
   ipcMain.handle(
     'hermes:git:review:revParse',
-    readOr(null, 'Review rev-parse', (repoPath, ref) => reviewRevParse(repoPath, ref, resolveGitBinary()))
+    readOr(null, 'Review rev-parse', (place, repoPath, ref) => reviewRevParse(repoPath, ref, resolveGitBinary(), place))
   )
   ipcMain.handle('hermes:git:review:commit', async (_event, repoPath, message, push) => {
-    await checked(repoPath, 'Review commit')
+    const place = await checked(repoPath, 'Review commit')
 
-    return reviewCommit(repoPath, message, Boolean(push), resolveGitBinary())
+    return reviewCommit(repoPath, message, Boolean(push), resolveGitBinary(), place)
   })
   ipcMain.handle(
     'hermes:git:review:commitContext',
-    readOr({ diff: '', recent: '' }, 'Review commit context', repoPath =>
-      reviewCommitContext(repoPath, resolveGitBinary())
+    readOr({ diff: '', recent: '' }, 'Review commit context', (place, repoPath) =>
+      reviewCommitContext(repoPath, resolveGitBinary(), place)
     )
   )
   ipcMain.handle('hermes:git:review:push', async (_event, repoPath) => {
-    await checked(repoPath, 'Review push')
+    const place = await checked(repoPath, 'Review push')
 
-    return reviewPush(repoPath, resolveGitBinary())
+    return reviewPush(repoPath, resolveGitBinary(), place)
   })
   // JOYBOT: gh runs git with the app's careful settings (git-review-ops.ts, runGh; brief 268), so it needs the app's git.
   ipcMain.handle(
     'hermes:git:review:shipInfo',
-    readOr({ ghReady: false, pr: null }, 'Review ship info', repoPath =>
-      reviewShipInfo(repoPath, resolveGhBinary(), resolveGitBinary())
+    readOr({ ghReady: false, pr: null }, 'Review ship info', (place, repoPath) =>
+      reviewShipInfo(repoPath, resolveGhBinary(), resolveGitBinary(), place)
     )
   )
   ipcMain.handle(
     'hermes:git:review:prList',
-    readOr({ ghReady: false, prs: [] }, 'Review PR list', (repoPath, branches, numbers) =>
-      reviewPrList(repoPath, resolveGhBinary(), branches, numbers, resolveGitBinary())
+    readOr({ ghReady: false, prs: [] }, 'Review PR list', (place, repoPath, branches, numbers) =>
+      reviewPrList(repoPath, resolveGhBinary(), branches, numbers, resolveGitBinary(), place)
     )
   )
   ipcMain.handle('hermes:git:review:createPr', async (_event, repoPath) => {
-    await checked(repoPath, 'Review create PR')
+    const place = await checked(repoPath, 'Review create PR')
 
-    return reviewCreatePr(repoPath, resolveGitBinary(), resolveGhBinary())
+    return reviewCreatePr(repoPath, resolveGitBinary(), resolveGhBinary(), place)
   })
 
   // Repo-first project discovery: scan bounded roots for git repos (pure fs walk,

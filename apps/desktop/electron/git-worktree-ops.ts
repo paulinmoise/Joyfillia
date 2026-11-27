@@ -6,25 +6,28 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { carefulGitArgsIn, refFromWindow, remoteGitSettingsIn } from './git-careful'
-import { type GitGuard, pinned, pinRepo } from './git-place'
+import { type GitGuard, type GitPlace, pinned, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 import { pathTools } from './plugin-files-guards'
 import { lstatOrNull, realpathOrNull } from './plugin-files-ops'
 
-async function runGit(gitBin, args, cwd): Promise<string> {
+// JOYBOT: `place`, when the bridge checked one, is fixed on git's command line (git-place.ts; send-back 2 of brief 268).
+async function runGit(gitBin, args, cwd, place?: GitPlace | null): Promise<string> {
   // JOYBOT: git starts no program the folder's history names, its filters included (git-careful.ts).
-  return execGit(gitBin, await carefulGitArgsIn(gitBin, cwd, args), { cwd, timeoutMs: 30_000 }).then(result => {
-    if (result.code !== 0) {
-      const error = new Error(result.stderr || `git exited ${result.code}`) as Error & { stderr?: string }
+  return execGit(gitBin, await carefulGitArgsIn(gitBin, cwd, args, pinned(place, [])), { cwd, timeoutMs: 30_000 }).then(
+    result => {
+      if (result.code !== 0) {
+        const error = new Error(result.stderr || `git exited ${result.code}`) as Error & { stderr?: string }
 
-      error.stderr = result.stderr
-      throw error
+        error.stderr = result.stderr
+        throw error
+      }
+
+      return result.stdout
     }
-
-    return result.stdout
-  })
+  )
 }
 
 // Fetch `<remote>/<branch>` by explicit refspec; true when the remote has the
@@ -35,12 +38,12 @@ async function runGit(gitBin, args, cwd): Promise<string> {
 // JOYBOT: a fetch talks to a remote: the remote settings, so no credential helper or transport setting of the
 // folder's own runs (git-careful.ts, remoteGitSettingsIn; send-back 1 of brief 268). A folder that names one gets no
 // fetch, as an offline one does.
-async function fetchTrackingRef(gitBin, root, remote, branch): Promise<boolean> {
+async function fetchTrackingRef(gitBin, root, remote, branch, place?: GitPlace | null): Promise<boolean> {
   try {
-    const settings = await remoteGitSettingsIn(gitBin, root)
+    const settings = await remoteGitSettingsIn(gitBin, root, pinned(place, []))
     const args = ['fetch', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]
 
-    const result = await execGit(gitBin, [...settings.flatMap(setting => ['-c', setting]), ...args], {
+    const result = await execGit(gitBin, [...settings.flatMap(setting => ['-c', setting]), ...pinned(place, args)], {
       cwd: root,
       timeoutMs: 30_000
     })
@@ -86,7 +89,7 @@ function parseWorktrees(out) {
   return trees
 }
 
-async function listWorktrees(repoPath, gitBin) {
+async function listWorktrees(repoPath, gitBin, place?: GitPlace | null) {
   let resolved
 
   try {
@@ -96,7 +99,7 @@ async function listWorktrees(repoPath, gitBin) {
   }
 
   try {
-    const out = await runGit(gitBin, ['worktree', 'list', '--porcelain'], resolved)
+    const out = await runGit(gitBin, ['worktree', 'list', '--porcelain'], resolved, place)
 
     return parseWorktrees(out).map((tree, index) => ({
       path: tree.path,
@@ -139,9 +142,9 @@ function slugify(name) {
 
 const TRUNK_BRANCHES = ['main', 'master']
 
-async function gitLine(gitBin, args, cwd) {
+async function gitLine(gitBin, args, cwd, place?: GitPlace | null) {
   try {
-    return (await runGit(gitBin, args, cwd)).trim()
+    return (await runGit(gitBin, args, cwd, place)).trim()
   } catch {
     return ''
   }
@@ -150,9 +153,9 @@ async function gitLine(gitBin, args, cwd) {
 // True when the command exits 0. Use this function and not `gitLine` for a
 // `--quiet` probe. A `--quiet` probe prints nothing when it finds the ref, and
 // that output is the same as the output of a failure.
-async function gitOk(gitBin, args, cwd) {
+async function gitOk(gitBin, args, cwd, place?: GitPlace | null) {
   try {
-    await runGit(gitBin, args, cwd)
+    await runGit(gitBin, args, cwd, place)
 
     return true
   } catch {
@@ -164,35 +167,35 @@ async function gitOk(gitBin, args, cwd) {
 // name is not a remote-tracking ref in this repo. This function asks git. It
 // does not assume that the remote has the name "origin", because a repo can
 // give its remotes any name.
-async function remoteOfRef(gitBin, cwd, name) {
+async function remoteOfRef(gitBin, cwd, name, place?: GitPlace | null) {
   if (!name.includes('/')) {
     return ''
   }
 
-  if (!(await gitOk(gitBin, ['show-ref', '--verify', '--quiet', `refs/remotes/${name}`], cwd))) {
+  if (!(await gitOk(gitBin, ['show-ref', '--verify', '--quiet', `refs/remotes/${name}`], cwd, place))) {
     return ''
   }
 
   return name.slice(0, name.indexOf('/'))
 }
 
-async function defaultBranch(gitBin, cwd) {
+async function defaultBranch(gitBin, cwd, place?: GitPlace | null) {
   const remote = (
-    await gitLine(gitBin, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], cwd)
+    await gitLine(gitBin, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], cwd, place)
   ).replace(/^origin\//, '')
 
   if (remote) {
     return remote
   }
 
-  const configured = await gitLine(gitBin, ['config', '--get', 'init.defaultBranch'], cwd)
+  const configured = await gitLine(gitBin, ['config', '--get', 'init.defaultBranch'], cwd, place)
 
   if (configured) {
     return configured
   }
 
   for (const branch of TRUNK_BRANCHES) {
-    if (await gitLine(gitBin, ['show-ref', '--verify', `refs/heads/${branch}`], cwd)) {
+    if (await gitLine(gitBin, ['show-ref', '--verify', `refs/heads/${branch}`], cwd, place)) {
       return branch
     }
   }
@@ -216,7 +219,9 @@ async function initEmpty(gitBin, dir) {
   await runGit(gitBin, ['init'], dir)
 }
 
-async function ensureGitRepo(gitBin, dir) {
+// JOYBOT: from the bridge (`guard`), the seed commit runs on the checked place (git-place.ts; send-back 2 of brief 268);
+// the two probes before it are the asking itself, as pinRepo's own is.
+async function ensureGitRepo(gitBin, dir, guard?: GitGuard) {
   let needsRoot = false
 
   try {
@@ -243,6 +248,12 @@ async function ensureGitRepo(gitBin, dir) {
   }
 
   if (needsRoot) {
+    const place = guard ? await pinRepo(gitBin, dir, guard) : undefined
+
+    if (place === null) {
+      throw new Error(PLACE_BLOCKED)
+    }
+
     // Inline identity so the seed commit lands even with no global git config.
     await runGit(
       gitBin,
@@ -256,7 +267,8 @@ async function ensureGitRepo(gitBin, dir) {
         '-m',
         'Initial commit'
       ],
-      dir
+      dir,
+      place
     )
   }
 }
@@ -313,7 +325,8 @@ function uniqueDir(base) {
   return dir
 }
 
-async function addExistingBranchWorktree(gitBin, root, name, guard?: GitGuard) {
+// JOYBOT: `at` is the repository's own folder as checked (git-place.ts), fixed on every git call here (brief 268).
+async function addExistingBranchWorktree(gitBin, root, name, guard?: GitGuard, at?: GitPlace | null) {
   const requested = sanitizeBranch(name)
 
   if (!requested) {
@@ -324,13 +337,13 @@ async function addExistingBranchWorktree(gitBin, root, name, guard?: GitGuard) {
   // check out. `git worktree add <dir> origin/feature` detaches HEAD. Make a
   // local branch with the same short name that tracks the remote ref. This is
   // what `git switch feature` does for a branch on exactly one remote.
-  let remote = await remoteOfRef(gitBin, root, requested)
+  let remote = await remoteOfRef(gitBin, root, requested, at)
   let fetched = false
 
   if (
     !remote &&
     requested.includes('/') &&
-    !(await gitOk(gitBin, ['show-ref', '--verify', '--quiet', `refs/heads/${requested}`], root))
+    !(await gitOk(gitBin, ['show-ref', '--verify', '--quiet', `refs/heads/${requested}`], root, at))
   ) {
     // A tag-pinned narrow clone has no tracking ref for any branch, so the
     // ref-based reading above misreads "origin/feature" as a local branch. When
@@ -339,8 +352,8 @@ async function addExistingBranchWorktree(gitBin, root, name, guard?: GitGuard) {
     const maybeRemote = requested.slice(0, requested.indexOf('/'))
 
     if (
-      (await gitLine(gitBin, ['remote', 'get-url', maybeRemote], root)) &&
-      (await fetchTrackingRef(gitBin, root, maybeRemote, requested.slice(maybeRemote.length + 1)))
+      (await gitLine(gitBin, ['remote', 'get-url', maybeRemote], root, at)) &&
+      (await fetchTrackingRef(gitBin, root, maybeRemote, requested.slice(maybeRemote.length + 1), at))
     ) {
       remote = maybeRemote
       fetched = true
@@ -349,9 +362,9 @@ async function addExistingBranchWorktree(gitBin, root, name, guard?: GitGuard) {
 
   const branch = remote ? requested.slice(remote.length + 1) : requested
 
-  if (!remote && branch === (await defaultBranch(gitBin, root))) {
+  if (!remote && branch === (await defaultBranch(gitBin, root, at))) {
     // JOYBOT: the switch rewrites the main checkout's files: there, as checked (git-place.ts, brief 268).
-    await runGit(gitBin, pinned(guard && (await pinRepo(gitBin, root, guard)), ['switch', branch]), root)
+    await runGit(gitBin, ['switch', branch], root, at)
 
     return { path: root, branch, repoRoot: root }
   }
@@ -361,28 +374,44 @@ async function addExistingBranchWorktree(gitBin, root, name, guard?: GitGuard) {
   if (remote) {
     // Best effort freshness: after a failure (offline, branch gone from the
     // remote) the last known ref is still there to branch from.
-    fetched = fetched || (await fetchTrackingRef(gitBin, root, remote, branch))
+    fetched = fetched || (await fetchTrackingRef(gitBin, root, remote, branch, at))
 
-    if (!(await gitOk(gitBin, ['worktree', 'add', '--track', '-b', branch, dir, requested], root))) {
+    if (!(await gitOk(gitBin, ['worktree', 'add', '--track', '-b', branch, dir, requested], root, at))) {
       // `--track` needs remote.<remote>.fetch to map the ref back to a remote
       // branch; a narrow clone maps only its tag. Branch untracked, then
       // register the branch and wire upstream, but only for a branch the fetch
       // just proved exists: a configured refspec whose source is gone makes
       // every later plain `git fetch` fail.
-      await runGit(gitBin, ['worktree', 'add', '-b', branch, dir, requested], root)
+      await runGit(gitBin, ['worktree', 'add', '-b', branch, dir, requested], root, at)
 
       if (fetched) {
-        await gitOk(gitBin, ['remote', 'set-branches', '--add', remote, branch], root)
-        await gitOk(gitBin, ['branch', `--set-upstream-to=${requested}`, branch], root)
+        await gitOk(gitBin, ['remote', 'set-branches', '--add', remote, branch], root, at)
+        await gitOk(gitBin, ['branch', `--set-upstream-to=${requested}`, branch], root, at)
       }
     }
 
     return { path: dir, branch, repoRoot: root }
   }
 
-  await runGit(gitBin, ['worktree', 'add', dir, branch], root)
+  await runGit(gitBin, ['worktree', 'add', dir, branch], root, at)
 
   return { path: dir, branch, repoRoot: root }
+}
+
+// The checked place of the repository's own folder, which every call in it is fixed to: the place itself when the
+// folder asked is the main checkout, else asked again of that folder, through the same refusal.
+async function rootPlace(gitBin, place: GitPlace | null, guard?: GitGuard): Promise<GitPlace | null> {
+  if (!place || !guard || place.tree === place.root) {
+    return place
+  }
+
+  const at = await pinRepo(gitBin, place.root, guard)
+
+  if (!at || at.tree !== place.root) {
+    throw new Error(PLACE_BLOCKED)
+  }
+
+  return at
 }
 
 // JOYBOT: from the bridge, `guard` is the one refusal and the bin (git-place.ts, brief 268): the folder is asked
@@ -396,7 +425,7 @@ async function addWorktree(repoPath, options, gitBin, guard?: GitGuard) {
 
   // A new project's folder may not be a git repo yet — init it (with a root
   // commit) so the worktree has something to branch from.
-  await ensureGitRepo(gitBin, resolved)
+  await ensureGitRepo(gitBin, resolved, guard)
   const place = guard ? await pinRepo(gitBin, resolved, guard) : null
 
   if (guard && !place) {
@@ -404,10 +433,11 @@ async function addWorktree(repoPath, options, gitBin, guard?: GitGuard) {
   }
 
   const root = place ? place.root : await mainRoot(gitBin, resolved)
+  const at = await rootPlace(gitBin, place, guard)
   const opts = options || {}
 
   if (opts.existingBranch) {
-    return addExistingBranchWorktree(gitBin, root, opts.existingBranch, guard)
+    return addExistingBranchWorktree(gitBin, root, opts.existingBranch, guard, at)
   }
 
   const slug = slugify(opts.name || `work-${Date.now().toString(36)}`)
@@ -435,8 +465,8 @@ async function addWorktree(repoPath, options, gitBin, guard?: GitGuard) {
       // "origin/*" would fetch every branch: only fetch valid branch names.
       // The fetch is best effort; git uses the local ref or raises a clear
       // error below if it is entirely missing.
-      if (await gitOk(gitBin, ['check-ref-format', '--branch', remoteBranch], root)) {
-        await fetchTrackingRef(gitBin, root, 'origin', remoteBranch)
+      if (await gitOk(gitBin, ['check-ref-format', '--branch', remoteBranch], root, at)) {
+        await fetchTrackingRef(gitBin, root, 'origin', remoteBranch, at)
       }
 
       // When branching off a remote-tracking ref, git auto-sets up tracking
@@ -451,12 +481,12 @@ async function addWorktree(repoPath, options, gitBin, guard?: GitGuard) {
   }
 
   try {
-    await runGit(gitBin, args, root)
+    await runGit(gitBin, args, root, at)
   } catch (err) {
     // Branch name may already exist — retry checking out the existing branch
     // into a fresh worktree dir instead of failing the whole flow.
     if (/already exists/i.test(err.stderr || '')) {
-      await runGit(gitBin, ['worktree', 'add', dir, branch], root)
+      await runGit(gitBin, ['worktree', 'add', dir, branch], root, at)
     } else {
       throw err
     }
@@ -495,7 +525,7 @@ async function removeWorktree(repoPath, worktreePath, options, gitBin, guard?: G
   }
 
   args.push(resolvedTree)
-  await runGit(gitBin, args, root)
+  await runGit(gitBin, args, root, await rootPlace(gitBin, place, guard))
 
   return { removed: resolvedTree }
 }
@@ -508,7 +538,7 @@ async function removeWorktree(repoPath, worktreePath, options, gitBin, guard?: G
 // Each branch carries a flag for a checkout in a worktree, and the path of that
 // worktree. Empty on a non-repo or a remote backend, where the probe cannot
 // run.
-async function listBranches(repoPath, gitBin) {
+async function listBranches(repoPath, gitBin, place?: GitPlace | null) {
   let resolved
 
   try {
@@ -521,8 +551,18 @@ async function listBranches(repoPath, gitBin) {
     // Both children own cwd handles: a failed probe must still wait for its
     // sibling before the caller may remove or switch the repository directory.
     const probes = await Promise.allSettled([
-      runGit(gitBin, ['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/heads'], resolved),
-      runGit(gitBin, ['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/remotes'], resolved)
+      runGit(
+        gitBin,
+        ['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/heads'],
+        resolved,
+        place
+      ),
+      runGit(
+        gitBin,
+        ['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/remotes'],
+        resolved,
+        place
+      )
     ])
 
     const [local, remote] = probes
@@ -533,9 +573,9 @@ async function listBranches(repoPath, gitBin) {
 
     const [localOut, remoteOut] = [local.value, remote.value]
 
-    const trees = await listWorktrees(resolved, gitBin)
+    const trees = await listWorktrees(resolved, gitBin, place)
     const pathByBranch = new Map(trees.filter(tree => tree.branch).map(tree => [tree.branch, tree.path]))
-    const trunk = await defaultBranch(gitBin, resolved)
+    const trunk = await defaultBranch(gitBin, resolved, place)
 
     const names = (out: string) =>
       out
@@ -600,7 +640,7 @@ async function switchBranch(repoPath, branch, gitBin, guard?: GitGuard) {
   let inside = 'false'
 
   try {
-    inside = (await runGit(gitBin, pinned(place, ['rev-parse', '--is-inside-work-tree']), resolved)).trim()
+    inside = (await runGit(gitBin, ['rev-parse', '--is-inside-work-tree'], resolved, place)).trim()
   } catch {
     // Not a git repo (or git unavailable): fall through to the short-circuit.
   }
@@ -615,7 +655,7 @@ async function switchBranch(repoPath, branch, gitBin, guard?: GitGuard) {
     throw new Error('Branch name is required.')
   }
 
-  await runGit(gitBin, pinned(place, ['switch', target]), resolved)
+  await runGit(gitBin, ['switch', target], resolved, place)
 
   return { branch: target }
 }
@@ -624,7 +664,7 @@ async function switchBranch(repoPath, branch, gitBin, guard?: GitGuard) {
 // refs. Listed most-recently-committed first; the remote's default branch
 // (origin/HEAD) is flagged so the UI can preselect it. Empty on a non-repo /
 // remote backend where the probe can't run.
-async function listBaseBranches(repoPath, gitBin) {
+async function listBaseBranches(repoPath, gitBin, place?: GitPlace | null) {
   let resolved
 
   try {
@@ -643,16 +683,18 @@ async function listBaseBranches(repoPath, gitBin) {
         'refs/heads',
         'refs/remotes'
       ],
-      resolved
+      resolved,
+      place
     )
 
     const remoteDefault = await gitLine(
       gitBin,
       ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'],
-      resolved
+      resolved,
+      place
     )
 
-    const localDefault = await defaultBranch(gitBin, resolved)
+    const localDefault = await defaultBranch(gitBin, resolved, place)
 
     return out
       .split('\n')

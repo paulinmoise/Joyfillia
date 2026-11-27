@@ -51,7 +51,9 @@ describe("the environment gh's git runs with", () => {
     fs.mkdirSync(dir)
     execFileSync('git', ['init', '-q'], { cwd: dir })
     fs.writeFileSync(path.join(dir, 'work.txt'), 'x\n')
-    execFileSync('git', ['config', 'core.fsmonitor', `echo ran > '${marker.replace(/\\/g, '/')}'; exit 1`], { cwd: dir })
+    execFileSync('git', ['config', 'core.fsmonitor', `echo ran > '${marker.replace(/\\/g, '/')}'; exit 1`], {
+      cwd: dir
+    })
 
     // The plant works: plain git runs it.
     execFileSync('git', ['status', '--short'], { cwd: dir, stdio: 'ignore' })
@@ -75,7 +77,7 @@ describe("the environment gh's git runs with", () => {
 })
 
 describe('gh is given that environment', () => {
-  it('reviewShipInfo runs gh with the careful settings in git\'s environment', async () => {
+  it("reviewShipInfo runs gh with the careful settings in git's environment", async () => {
     const dir = path.join(scratch, 'ship')
 
     fs.mkdirSync(dir)
