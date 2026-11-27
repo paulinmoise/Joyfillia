@@ -780,3 +780,25 @@ Read from the code by the reviewer, not run: `plugin_install` in a Task, a Loop'
 ## On Linux the add-on suite has 13 failures that are not "needs Windows" (brief 245, 27 November 2026)
 
 The worker's run, not the orchestrator's. Real faults on Linux: `history_copies._in_use` moves each file aside and back, which changes its change-time there, and git then refuses the merge; `plugin_shelf._same` tells a file by a number Linux gives straight to its replacement; one test writes a git hook without the run bit; one assumes there is no `~/.bashrc`. The rest are merge tests that fail in a different mix each run, most likely from the first fault. The beta is for Windows, so none is a fault a person meets; they matter only for a Linux CI job, which must list them and not fail on them, or wait until they are mended. Also clock-bound on Windows under load: `test_vault_keys.py` `test_a_sweep_that_cannot_finish_in_its_time_holds_the_turn` (passes alone).
+
+## Test runs write into the Owner's real folder of store witnesses (found by brief 249, 27 November 2026)
+
+Suites that load the add-on fresh (the owner API, the live and publish doors) write the store's witness files into the real `LOCALAPPDATA` folder of this computer, past the tests' own redirect. Counted here on 27 November, not read: 7,875 files, 3,685 of them written that day by the verification runs. What it can do: the real app's own witness lies among them; no harm is known, none is ruled out, and a run can differ from the one before it (it made the first pair of trace runs differ). Nothing there is deleted by the orchestrator: the Owner's own witness is in that folder. Owner: the orchestrator; a brief for the tests' set-up to redirect every suite, then the Owner decides about the files already there. Tier 3 (it touches where a real store's record lives).
+
+## Inside a second profile's plugin host the door refuses every Joyfillia route on Windows (found by brief 250, 27 November 2026)
+
+The worker ran the door's own check on that host's requests in a scratch folder: refused with or without a key. Not seen on the real app. What a person would meet, if it is so: a second profile whose Joyfillia pages do not load. Owner: the orchestrator; review 253 is asked whether it is a fault met today.
+
+## On `main`, every computer: an Agent's command at Low can open the app's window process, and through it reach everything the app may do (brief 252, 27 November 2026)
+
+**Tier 3, the most serious open hole.** Measured by the worker on a scratch app of its own, from Low through the add-on's real launcher; not yet repeated by the orchestrator. The app's window process (the renderer), its graphics process and a plugin's page process give a program at Low every right asked (15 of 15, and on every thread); up to 489 MB of their memory was read from Low. The app's main process, its network process and the engine refuse, but a program at Low can close them. This is the browser engine's own design; what is ours is that an Agent's command runs as the same Windows user, so the Low label does not keep it from these processes (`low.py:727-779`).
+
+**How far it reaches (read in the code, not run):** code put into the window process can use the app's bridge (about 240 calls): every route of the engine with the app's standing (Approvals, Budgets, the Vault), text files written anywhere, and a shell started by the app's main process at its own level, which on a computer with account control off is High. So the Low wall, the door's key, Approvals and Budgets can all be passed by a command that does this.
+
+**What closes it (tried by the worker):** starting each command with a restricted token, in `low.py` only: then every right on every process of the app is refused, the engine included, threads and windows made later too. **Its cost is the Owner's to accept:** a command can then read the Owner's own files only in folders that are granted. Raising the label on the app's own processes does not close it (threads and windows made later come back open). Owner: the orchestrator. Brief 256 measures which common tools break; review 257 reads the approach; nothing is built before the Owner's yes.
+
+Also from that job: its probe once opened and closed a connection to the open app's own port (no request sent); and a debugging port is open on this computer, held by a process the worker did not start (the open app's development run): anything on this computer can drive that app through it. That port is never on in an installed app.
+
+## One of the guard's hook tests is clock-bound under load (27 November 2026)
+
+`test_guard_hooks.py` `test_answer_a_file_of_joyfillias_own_places_the_vault_or_anothers_workspace_is_taken_out[the store]` failed once on Windows while two local workers ran real processes: the answer check ran out of its time and said it could not check the files, which is the safe answer but not the one the test expects. Brief 244 promised no test bound to a clock; this one is, through `_answer_in_time`. Owner: the orchestrator; to mend in slice 1 of the guard's restructure or its own small brief.
