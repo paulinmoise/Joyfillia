@@ -50,4 +50,13 @@ Review 276 (`docs/process/briefs/276-review-of-the-fix-for-274.md` on `main`, Re
 **Broken (step 4): nothing.** In an ordinary repository, one with `git submodule add`, and with a GLOBAL `includeIf` (`gitdir:/**`, `onbranch:main`; its include took effect): status, list, diff, stage, unstage, commit with push, push, new worktree, remove and switch all worked, host present and absent.
 **Last lines** (from `apps/desktop`, umask 022): `Test Files  2 passed (2)`, `Tests  27 passed | 11 skipped (38)`.
 
+**Second look** (27 November 2026, Opus 5.5, head `658464ec3f5`, read-only). **Finding 1 is closed.** I ran these through the handlers, the fix's 27 calls, host present and absent: 12 of 12 ran nothing.
+- **Deleted from the work tree**, with and without `git rm --cached`: nothing ran. Plain git ran the plant in both.
+- **Unborn `HEAD`** (`--orphan`, `.gitmodules` only in the index): nothing ran. Plain git ran the plant.
+- **Unmerged `.gitmodules`** (three stages, names `alpha`/`beta`, file deleted): nothing ran. Git gives an unmerged `.gitmodules` no name and ignores the submodule, and the HEAD copy is also read.
+- **`.gitmodules` as a folder:** refused. The read doors give empty, the write doors "filters could not be read" (finding 2 again). **A broken link:** the doors work and git reads nothing from it.
+- **Missing blob:** reading `:.gitmodules` with the blob missing cannot fetch it (`execGit` always sets `GIT_NO_LAZY_FETCH`). I found no other way round the same read.
+- **Note:** any failed blob read counts as "not there" (`git-careful.ts`, `kept.map`). That is safe only because git's own read fails the same way. A narrower check would refuse when the object is in the index but cannot be read.
+- **Last lines:** `Test Files  2 passed (2)`, `Tests  30 passed | 11 skipped (41)`.
+
 ## Verification
