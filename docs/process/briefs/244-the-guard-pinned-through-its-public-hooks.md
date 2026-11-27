@@ -185,6 +185,25 @@ Order, one call per neighbouring pair, the earlier rule's words win: 0/4 (unsett
 
 ## Report
 
-(The worker writes this. 30 lines at most: built, commands run with the last lines of their real output, files changed, branch and commit, not done, surprising, and the two questions.)
+**Built:** `joybot-engine/tests/test_guard_hooks.py`, 80 test functions (88 cases). Every call goes `register(ctx)` → the kept callbacks, merged as `plugins.py:1139-1172` merges them. State comes only from the environment, `config.yaml` and the public store classes. The file imports no `guard` name and patches nothing (the conftest's own autouse fixtures still run). Covered: rules 0, 4, 6–18, 22, 23 (the look), 25–32 with go, ask and refuse where the rule has them; 19, 20 and the Low-off part of 28 on Windows; 17 order pairs; 4 `pre_llm_call` and 5 `transform_llm_output` cases (every one judges something today).
+**Commands, Linux, Python 3.14.9:**
+- `python -m pytest joybot-engine/tests -q -p no:cacheprovider -k test_guard_hooks` → `84 passed, 3 skipped, 12438 deselected, 1 xfailed in 10.22s`. Skips: `Low exists only on Windows (low.is_on)` (lines 547, 553, 659; the condition is `os.name == "nt"`, the same as `low.is_on` and `system.is_windows`).
+- `ruff check joybot-engine/tests/test_guard_hooks.py` → `All checks passed!`. `git diff --stat origin/main -- joybot-engine/addon` → nothing. The engine check against `v0.23.1` → nothing.
+- Five rules taken out of `guard.py` one at a time, in a scratch copy under `/tmp` (each line put back after): 4 launcher → `2 failed, 82 passed`; 9 stopped Mission → `2 failed`; 13 Workspaces' notes and skills → `5 failed`; 16 read only → `3 failed`; 27 the folder's hold → `5 failed`. The copy was compared with `main`'s file afterwards: the same.
+- Full add-on run, once: `208 failed, 12031 passed, 247 skipped, 1 xfailed, 39 errors in 1326.29s`. None is in my file. The 15 files that failed, run again without it: `205 failed, 2256 passed, 27 skipped, 39 errors`, the same tests except 7 of `test_team_api.py` that come and go between runs. Most are the Vault (`test_vault*.py`, 224). This is Linux's baseline (brief 245), not this change.
+**Branch:** `room/244-the-guard-pinned-through-its-public-3srq`; tests in `23512f1231`, this Report in the next commit.
+**Wrong today (pinned as a strict xfail, not fixed):** `send_message` with `{"target": "telegram:123456", "message": "The new prices are attached."}`: both `pre_tool_call` callbacks answer `[None, None]`, so it goes with no card, in a Loop's run too. `outside.classify` (rule 24) sees nothing: `outside._MESSAGE_TOOLS` (`outside.py:447`) does not name it, and `_classify` has no branch for it. The engine's tool asks nothing either (`tools/send_message_tool.py` has no approval). `sent_files.SENDING_FIELDS` names it, but only for the files it sends (rule 8).
+**Not reached through the hooks (for the restructure's brief to cover another way):**
+- 1, a hook that raises or is late: needs a failing or slow check.
+- 3, Low's rewrite undone: needs the middleware's rewrite on Windows.
+- 5, a data folder that cannot be told: `HERMES_HOME` always tells it.
+- 20, the `LINT_UNWRAPPED` refusal: needs the engine's checkers missing.
+- 23, "could not look" and the worker's wall: needs a look that fails, and a team's copies.
+- 26, the "not kept" card: needs a hidden save that fails or runs out.
+- 30, a hand-off that cannot be counted: needs a store that fails while writing.
+- Not written, though reachable: 21 (the "cannot read" card); 29's delete card (no call found that asks: `rm -rf` of a folder goes, outside a Workspace and inside one); 14's go and card, and 17's card (need a real plugin installed, or staged).
+**Surprising:** a store whose file is removed answers "not the ones it kept", never "busy" (WAL readers pass a writer's lock). In a Task with the store unread, `kanban_create` still gets `OWN_WORK_ONLY`, because a Mission that cannot be read counts as one. 0/4 is no order pair: rule 4 reads only a command, so 0/7 shows the hand-back's place instead.
+**Not done:** no Windows run (no Windows here); the 3 Windows tests are written but have never run.
+**Q1, today's problem:** solved for the rules above. Taking out any of the five rules tried fails tests, and nothing breaks if `guard.py` is split. **Q2, the next change:** easier. The restructure can move every name: the file uses only `register`, the engine's environment, and constants of `budget`, `plan`, `low` and `vault`.
 
 ## Verification
