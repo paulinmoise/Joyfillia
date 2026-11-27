@@ -776,3 +776,7 @@ The engine's `send_message` tool with a chat as its target (a messaging channel 
 ## A plugin's install refused where nobody watches is not put on the Approvals list (found by review 248, 27 November 2026)
 
 Read from the code by the reviewer, not run: `plugin_install` in a Task, a Loop's run or with approvals off is refused, but the request is not recorded on the list, though the function's own words say it is. The refusal holds; what is lost is the Owner seeing afterwards that it was asked. Owner: the orchestrator; slice 0 of the guard's restructure writes the test that shows it.
+
+## On Linux the add-on suite has 13 failures that are not "needs Windows" (brief 245, 27 November 2026)
+
+The worker's run, not the orchestrator's. Real faults on Linux: `history_copies._in_use` moves each file aside and back, which changes its change-time there, and git then refuses the merge; `plugin_shelf._same` tells a file by a number Linux gives straight to its replacement; one test writes a git hook without the run bit; one assumes there is no `~/.bashrc`. The rest are merge tests that fail in a different mix each run, most likely from the first fault. The beta is for Windows, so none is a fault a person meets; they matter only for a Linux CI job, which must list them and not fail on them, or wait until they are mended. Also clock-bound on Windows under load: `test_vault_keys.py` `test_a_sweep_that_cannot_finish_in_its_time_holds_the_turn` (passes alone).

@@ -78,3 +78,13 @@ None.
 - **Question 2.** Which CI shape for the Owner: both jobs on every push (guess $585 a month at 50 runs a day), or Linux on every push with older runs cancelled and Windows only on pull requests to `main` (under about $30 a month for Windows)? And should a brief fix `_in_use` and `_same` on Linux first, so the Linux job can gate at all?
 
 ## Verification
+
+27 November 2026, by the orchestrator, on Windows, in the verification checkout.
+
+- **The eleven touched test files on `main`:** 1,930 passed, 1 skipped (14.5 min). **The same files with this branch joined:** 1,929 passed, 1 failed, 1 skipped (30 min, this computer under load). The same 1,931 tests ran: no test stopped running on Windows. The one failure, `test_vault_keys.py` `test_a_sweep_that_cannot_finish_in_its_time_holds_the_turn`, is clock-bound; its whole file alone on the join: 142 passed.
+- **Ruff:** all checks passed.
+- **The diff read:** eleven test files, `docs/engineering/foundations.md` and this brief. 17 skip marks added, every one conditional (`not WINDOWS`, `os.name != "nt"`, `not plan._on_windows()`), none unconditional; one line removed (a `parametrize` list in `test_handed.py`, rewritten to mark only the `.cmd` case). No test body or assertion changed. No add-on or engine file.
+- **Not checked by me:** the Linux numbers (205 failed and 39 errors before, 13 failed after), the app's three checks on Linux, the minutes and prices in the CI proposal. All are the worker's.
+- **"Done when" is met in part:** no failure left on Linux "needs Windows", by the worker's run; the Linux run is not green: 13 failures stay, classed as real faults on Linux or flaky, listed and not skipped, as the brief required.
+
+The CI shape and its cost, and whether the Linux faults are mended, are the Owner's (the day's page, decisions 10 and 11). Merged to `main`.
