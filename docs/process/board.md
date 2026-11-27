@@ -275,7 +275,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 259 | [A command at Low and the app's window process: a second approach](briefs/259-low-and-the-window-process-a-second-approach.md) | Opus 5.5, high | local, own worktree | thr_rv7ixh5trh | **merged**, 27 November (docs only): every wall run on this computer; none closes the hole for the beta without taking Git's shell from Agents. A net instead: the main process refuses or asks before three one-step roads. The refusals: 261. The dialogs and the Owner's terminal: his decision |
 | 260 | [A security review of 251, round 3: the two findings of review 258](briefs/260-security-review-of-251-round-3.md) | Fable 5.2, high | cloud | thr_z47mr8dpyq | **merged**, 27 November (docs only): pass with two should-fix findings; the orchestrator made the fix (263 reviews it) |
 | 261 | [The app's main process refuses the one-step roads from a driven window (nothing new on screen)](briefs/261-the-main-process-refuses-the-one-step-roads.md) | Opus 5.5, high | cloud | thr_5mc8ikvmjh | reported, 27 November; not verified: the Windows run is queued. One fixture moved by ruling. Three more calls switch Low off (known issues): 262 |
-| 263 | [Review of the orchestrator's fix on 251](briefs/263-review-of-the-fix-on-251.md) | Opus 5.5, high | cloud | thr_mgjawfmjee | reviewing, 27 November |
+| 263 | [Review of the orchestrator's fix on 251](briefs/263-review-of-the-fix-on-251.md) | Opus 5.5, high | cloud | thr_mgjawfmjee | report taken, 27 November: pass, no findings; each new line taken out fails a test. Its branch sits on 251 code, so only its brief file is on main |
 
 ## Scheduled jobs
 
