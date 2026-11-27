@@ -64,6 +64,24 @@ None.
 
 ## Report
 
-(The worker writes this. 30 lines at most: built, commands run with the last lines of their real output, files changed, branch and commit, not done, surprising, and the two questions.)
+**Built:** `docs/engineering/engine-release-trial.md` holds the tables. Branch `room/246-a-trial-merge-of-the-engine-s-next-r-9dbi`, commit 3df31c2f0d. Nothing else changed.
+**Release:** `v0.23.4`, 23 November 2026. It has 10,972 commits after `v0.23.1` (339 of them in `apps/desktop`) and changes 9,203 files (655 in `apps/desktop`).
+**Conflicts:** 11 files with 21 hunks, all in `apps/desktop`: 3 in `electron`, 7 in `src`, 1 in `scripts`. Joyfillia's side of all 11 has a `JOYBOT:` edit. By kind: 7 hunks are imports, 4 are the product name in a string, 1 is strings moved to a new file, 2 are both sides adding at the same place, 3 are an engine signature change around a Joyfillia edit, and 4 are real logic. Another 55 files were changed by both sides and merged without a conflict. They are unread.
+**Trial:** 9 of the 11 resolved mechanically in about 45 minutes. Not resolved: `electron/hardening.ts` (the door-key security rule inside the engine's rebuilt check) and `maintenance.test.tsx` (the engine's new tests press the Debug share button that Joyfillia hides). Two breaks the type check found outside the conflicts: `electron/main.ts:5079` calls `bundledPayload`, which the release removed, and `src/api/system.test.ts:24` is missing the new `owner` argument.
+**Full merge:** 15 to 30 hours. The breakdown is in the doc. The largest unknown is the full test run.
+**Modified files:** 279 against `v0.23.1` (the Owner counted 266 earlier). 152 are word renames only, 41 are tests, 80 are code and 6 are pictures or style. Proposal: four low-risk moves take it to about 187: strings through one word seam, tests back to the engine's, added cases into sibling test files, and the icons. A build-time rename takes it to about 100. Five seams offered to the engine's maker remove 3 of this release's conflicts.
+**Package fields:** a 14-row table in the doc. The author, repository, issue tracker, homepage, Mac artwork, publisher and feed are marked "the Owner decides".
+Commands, last lines of the real output:
+- `git merge --no-ff --no-commit v0.23.4` → `Automatic merge failed; fix conflicts and then commit the result.`
+- `pnpm install --frozen-lockfile` (pinned node 26.12.1, pnpm 12.15.0) → `Done in 17.3s using pnpm v12.15.0`
+- `pnpm run typecheck` → `src/app/command-center/maintenance.test.tsx(158,1): error TS1185: Merge conflict marker encountered.` exit 2. With the two unresolved files set aside (a measurement only): renderer `src/api/system.test.ts(24,18): error TS2554: Expected 1 arguments, but got 0.`; electron `electron/main.ts(5091,12): error TS2304: Cannot find name 'bundledPayload'.`
+- engine check against `v0.23.4` → printed nothing (against `v0.23.1`: `1527 files changed`, as expected)
+- `eslint` on the 12 merged files → `✖ 2 problems (2 errors, 0 warnings)`: the conflict markers in the 2 unresolved files
+- `git commit` of the merge → refused by the pre-commit hook: `🥊 lint python` (the sandbox had no ruff 0.15.22) and `🥊 lint desktop app` (the markers)
+**Not done:** the trial branch was not pushed. A merge with conflict markers cannot pass the hook, and bypassing a hook is forbidden. The merge was aborted. To redo it: `git merge v0.23.4`, then resolve as in the doc's table (under an hour). The add-on's tests on the new engine were not run because the engine's Python is not set up here. The engine functions are present by name only. Lint and tests of the merged tree were not run.
+**Surprising:** the release adds 21 engine names to English strings Joyfillia had renamed, and nothing flags them. `pnpm install` installs a pre-commit hook. On `main` it is skipped (`git hooks skipped: this checkout has no scripts/run-lefthook`), but the release brings that script, so after the merge every commit runs the engine's lint. No instruction was found in the release's text.
+**Strategic:** today's problem is solved, because the cost is now a number with named files. The next change gets easier if seam 1 (strings) goes first: it removes 26 files and catches new names automatically.
+**Question 1:** Should Debug share stay hidden (then the engine's 3 new consent tests need the Owner's yes to be dropped), or come back behind the engine's new consent step?
+**Question 2:** Take `v0.23.4` now (15 to 30 hours), or first build seams 1, 2, 4 and 5 so this merge and the next cost less?
 
 ## Verification
