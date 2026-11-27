@@ -98,9 +98,23 @@ def tool_off(tool: str) -> str:
             "folder is not shut. Use the terminal instead.")
 
 
+def off_file_there(data_folder: str | Path) -> bool:
+    """Whether the off file is in the data folder as a regular file: not a folder, a link or a junction
+    (brief 262). The app's bridge can make a folder or a link of any name in one step, which must not switch
+    Low off. Anything that goes wrong in asking counts as not there, so Low stays on."""
+    import stat
+
+    try:
+        found = os.lstat(Path(data_folder) / OFF_FILE)
+    except OSError:
+        return False
+    reparse = getattr(found, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    return stat.S_ISREG(found.st_mode) and not reparse
+
+
 def is_on(data_folder: str | Path) -> bool:
     """Whether commands start at Low: on Windows, until the off file is in the data folder."""
-    return os.name == "nt" and not (Path(data_folder) / OFF_FILE).exists()
+    return os.name == "nt" and not off_file_there(data_folder)
 
 
 def posix(path: str | Path) -> str:
