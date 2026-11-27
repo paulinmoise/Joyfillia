@@ -255,6 +255,8 @@ def test_a_compressed_session_goes_on_where_it_started(world, engine):
     session = started_in(world, engine, world.cakes)
     memory = load_addon().BrainProvider()
     memory.initialize(session, hermes_home=str(world.root), agent_context="primary", platform="desktop")
+    memory.wait_for_credits()
+    memory.wait_for_notice()
     try:
         memory.on_session_switch(f"{session}-after", parent_session_id=session, reset=False, reason="compression")
     finally:
@@ -282,6 +284,8 @@ def test_a_session_switched_to_for_another_reason_than_compression_does_not_carr
     session = started_in(world, engine, world.cakes)
     memory = load_addon().BrainProvider()
     memory.initialize(session, hermes_home=str(world.root), agent_context="primary", platform="desktop")
+    memory.wait_for_credits()
+    memory.wait_for_notice()
     try:
         memory.on_session_switch(f"{session}-branch", parent_session_id=session, reset=False, reason="branch")
     finally:
