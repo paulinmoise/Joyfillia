@@ -110,7 +110,7 @@ class World:
         for folder in (self.notes, self.bakery / "site", self.skills, self.home / "proj", self.out):
             folder.mkdir(parents=True)
         (self.notes / ".joyfillia-notes").write_text("notes\n")
-        (self.notes / "Prices.md").write_text("- A cake is 5000.\n")
+        (self.notes / "Prices.md").write_bytes(b"- A cake is 5000.\n")  # exact bytes: compared as kept (brief 249)
         (self.bakery / "site" / "index.html").write_bytes(b"<p>cakes</p>\n")  # exact bytes: compared as kept (test 25)
         (self.skills / "bake.md").write_text("# Bake\n")
         (self.home / "a.txt").write_text("a\n")
