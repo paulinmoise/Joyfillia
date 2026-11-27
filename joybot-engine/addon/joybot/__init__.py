@@ -19,7 +19,8 @@ from typing import Any
 from agent.memory_provider import MemoryProvider
 
 from . import (
-    attach, handoff, library, missions, notes, online, plan, plugin_door, plugin_shelf, publish, recall, roadmap, teams,
+    attach, handoff, library, missions, notes, online, plan, plugin_door, plugin_shelf, publish, recall, roadmap,
+    session_copies, teams,
 )
 from . import live  # stage 7, phase 11
 from .access import CHIEF_OF_STAFF, home_for, scope_for, target_for, writable_for
@@ -226,10 +227,18 @@ class BrainProvider(MemoryProvider):
     def on_session_switch(self, new_session_id: str, *, parent_session_id: str = "", reset: bool = False,
                           rewound: bool = False, **kwargs: Any) -> None:
         """The same Agent under a new session id: what its start held it to follows (re-check of 124). Only
-        that: the add-on's other uses of the session keep the id they started with, as before."""
+        that: the add-on's other uses of the session keep the id they started with, as before. A compressed
+        conversation also goes on in the Workspace it started in (brief 251); any other switch starts nowhere."""
         if getattr(self, "_credits_home", None) is not None:
             online.carry_held(self._credits_home, self._credits_session, new_session_id)
             self._credits_session = new_session_id or ""
+        if kwargs.get("reason") == "compression" and not reset:
+            store = self._opened()
+            if store is not None:
+                try:
+                    session_copies.carry_start(Books(store), parent_session_id, new_session_id)
+                except Exception as error:
+                    self._problem("carry where a Session started", error)
 
     def shutdown(self) -> None:
         if getattr(self, "_credits_home", None) is not None:

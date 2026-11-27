@@ -190,6 +190,10 @@ Owner for each: brief 219's last send-back, then a brief of its own, as known is
 77. The app runs as administrator on this computer; `safe.directory` set to everything would switch off a guard against a planted history. Roads 23 and 1. Not a way past today. Low: the commands still start at Low. Orchestrator.
 78. On a system whose file names ignore case, the hold's spelling check is not proved (no such build exists). Road 1. Net. Low: no, there is no Low there. Orchestrator.
 
+### The Chief of Staff in a Workspace's folder (brief 251)
+
+79. A planted instruction that the Chief of Staff reads (a mail, a page, a chat message), in a Session the Owner opened in a Workspace, changes that Workspace's ordinary files with no card, as it can for every Member. Notes are refused, skills, the folder's history, deletes and installs are asked about, and what a tool changes is kept first, so the Owner can put it back. Elsewhere (another Workspace, a conversation that moved into the folder later, a Task, a Loop's run, approvals off) it is refused as before. Roads 1 and 6. Net. Low: no, the Workspace carries the Low label. Owner: `access.py` (`works_in`).
+
 Not counted as ways past (in known issues, but each is a choice, a fault that fails shut, or a process note): a file of secrets deleted cannot be brought back (a choice); two tests that fail on a busy computer (fail shut); cards near a Workspace are many; Move counting a comparison as a hand-over; an account key sent only as one header.
 
 ## Part 4. What the Owner's order would change

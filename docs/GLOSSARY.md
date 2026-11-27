@@ -41,7 +41,7 @@ A temporary assistant an Agent starts to finish part of a Task. It has no name o
 _Avoid_: Subagent, child agent
 
 **Chief of Staff**:
-The Agent every Company starts with. It is the Owner's default conversation, passes requests to the right Agent, and proposes who to hire.
+The Agent every Company starts with. It is the Owner's default conversation, passes requests to the right Agent, and proposes who to hire. In a Session the Owner opens in a Workspace's folder, it changes that folder's files as the Workspace's Members do, though it is not listed among them.
 _Avoid_: Main agent, orchestrator, manager
 
 **Team**:

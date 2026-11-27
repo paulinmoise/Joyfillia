@@ -767,6 +767,12 @@ Also open, from the guard's reviews of 26 November:
 
 The numbers for these waves are in the next section.
 
+## The Chief of Staff in a Workspace's folder (brief 251, 27 November 2026)
+
+Round 5 found that the first job in a new Workspace could not be done: the guard refused every change by the Chief of Staff, because it is never a Member. Now **in a Session the Owner opens in a Workspace's folder, the Chief of Staff changes that folder's files as the Workspace's Members do**, with no card. One function says who may: `access.works_in`. Being let in writes no Member, so every screen shows the same Members, counts and amounts as before, and the Brain, the Library's skills, teams, Missions and files sent to a chat still go by the stored Members.
+
+It holds only where somebody watches and only in the Workspace the Session started in. At a Session's first turn, before anything can hold it, the add-on keeps which Workspace its folder is in, once and for good: a Session begun outside every Workspace, in a Task, where nobody watches, or whose first turn it never saw (one opened before this change, a branch) keeps none, even if a later turn starts afresh in a Workspace's folder. A Helper goes by the Session that started it, and a compressed conversation goes on where it started. Everywhere else the Chief of Staff is refused as before: another Workspace, a conversation that moved into the folder later, a Session older than this change, a Task, a Loop's run, approvals off. What stays open is hole 79 of the [threat model](threat-model.md). Not yet seen on the real app.
+
 ## Checks after each wave (23 to 26 November 2026)
 
 Each bullet is the board's cell or the Verification for that wave, as written. Where a number is not written, the bullet says "not written down". The engine's folders are "unchanged" only where the cell says the engine check was empty or the diff was read.

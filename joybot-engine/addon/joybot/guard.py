@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import dataclasses
+import functools
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from . import access
 from . import actions
 from . import apps
 from .attach import ADDON_NAME, brain_root
@@ -607,6 +609,9 @@ def before_turn(**kwargs: Any) -> dict | None:
     """Before a turn's first model call (`pre_llm_call`): light mode looks first, then every rule below,
     then light mode takes the turn's place. A turn another rule refuses takes no place; a turn light mode
     refuses before the rules uses up none of their one-time notes."""
+    # Brief 251 (review 255, finding 3): where a Session started is kept before anything can hold its first turn,
+    # since a held turn stays in the history and the next turn is not a first one.
+    _keep_start(kwargs)
     # Stage 7, phase 6b (brief 149): the Chief of Staff and one more at work at once; `light.py` decides,
     # within its own limit of 2 s. The engine's hook can only refuse a turn, never hold it.
     light = {"folder": _folder(), "data_root": brain_root(_home()), "agent": _agent(), "task": _task(),
@@ -972,9 +977,19 @@ def _workspace_places(kwargs: dict[str, Any], books: Books, agent: str) -> str |
         return None
     task_id = str(kwargs.get("task_id") or "")
     try:
-        workspaces = [(one.name, one.folder, one.member_ids) for one in books.store.workspaces() if one.folder]
-        if not workspaces:
+        stored = [one for one in books.store.workspaces() if one.folder]
+        if not stored:
             return None
+        # Who changes a Workspace's files as its Members do is `access.works_in`'s to say (brief 251); the guard hands
+        # it the facts, read once and only if asked: whether anybody watches, and where this Session started. A
+        # watch that cannot be told is nobody's; a start that cannot be read raises, and the call is refused below.
+        watched = functools.cache(lambda: _unwatched_for_check() is None)
+        started = functools.cache(lambda: session_copies.started_in(books, _session_of(kwargs)))
+        workspaces = [
+            (one.name, one.folder,
+             (*one.member_ids, agent) if access.works_in(agent, one, watched=watched, started_in=started) else one.member_ids)
+            for one in stored
+        ]
         try:
             base = folder_rules.hermes_base(task_id)
         except Exception:
@@ -1929,6 +1944,40 @@ def _on_a_copy_note(kwargs: dict[str, Any], books: Books | None) -> str | None:
             _note("read which copy a Session works on", error)
         return None
     return session_copies.note(copy) if copy else None
+
+
+def _keep_start(kwargs: dict[str, Any]) -> None:
+    """Before any rule can hold the turn, at every turn (brief 251; reviews 255 and 258): where the Session started.
+
+    At a first turn this program keeps the folder it stands in before the books are opened: its own where somebody
+    watches, none in a Task, where nobody watches, or where the folder cannot be told. Then, at every turn, a Session
+    with no row and no parent gets one (`session_copies.keep_start`): what this program kept, else none. What cannot
+    be kept is noted, and the next turn tries again: never a reason to stop the turn."""
+    session = _session_of(kwargs)
+    parent = str(kwargs.get("parent_session_id") or "").strip()
+    if not session or parent:
+        return  # a Helper goes by the Session that started it
+    if kwargs.get("is_first_turn"):
+        place = ""
+        try:
+            if _unwatched_for_check() is None:  # a Task, a run nobody watches, approvals off: none
+                base = folder_rules.hermes_base(str(kwargs.get("task_id") or ""))
+                place = folder_rules._real(base) if base else ""
+        except Exception as error:
+            _note("tell where a Session started", error)
+            place = ""
+        session_copies.note_first_turn(session, place)
+    else:
+        # Review 260, finding 1: a later turn of a Session this program never saw starting keeps "none" before the
+        # books open, so a first turn that comes after it (an emptied history) cannot choose the start.
+        session_copies.note_first_turn(session, "")
+    try:
+        with _books() as books:
+            if books is None:
+                return  # already noted where they were opened; the next turn tries again
+            session_copies.keep_start(books, session, parent=parent)
+    except Exception as error:
+        _note("keep where a Session started", error)
 
 
 def _starts_named_like_a_copy(kwargs: dict[str, Any]) -> bool:

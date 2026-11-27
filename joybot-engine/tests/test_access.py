@@ -82,3 +82,36 @@ def test_an_agent_removed_from_a_workspace_stops_seeing_it_and_its_memories_stay
     [still_there] = store.search("supplier", scope_for("shema", store.workspaces()))
     assert still_there.recorded_by == "frank"
     store.close()
+
+
+# ── who may change a Workspace's folder as its Members do (brief 251) ─────────────────────────────────────────────
+
+NEW = workspace(3, "Kigali Cakes")
+
+
+def facts(watched, started_in):
+    """The two facts as the guard hands them: asked only when they decide."""
+    def unasked():
+        raise AssertionError("asked")
+
+    return {"watched": (lambda: watched) if watched is not None else unasked,
+            "started_in": (lambda: started_in) if started_in != "unasked" else unasked}
+
+
+def test_a_member_works_in_its_workspace_and_no_fact_is_asked():
+    assert access.works_in("frank", BAKERY, **facts(None, "unasked"))
+
+
+def test_the_chief_of_staff_works_in_a_workspace_in_a_watched_session_that_started_there():
+    assert access.works_in(access.CHIEF_OF_STAFF, NEW, **facts(True, NEW.id))
+    assert access.works_in(access.CHIEF_OF_STAFF, BAKERY, **facts(True, BAKERY.id))
+
+
+@pytest.mark.parametrize(("watched", "started_in"), [(False, 3), (True, None), (True, 1)])
+def test_the_chief_of_staff_does_not_work_in_a_workspace_unwatched_or_from_a_session_started_elsewhere(watched, started_in):
+    assert not access.works_in(access.CHIEF_OF_STAFF, NEW, **facts(watched, started_in))
+
+
+def test_another_agent_that_is_no_member_does_not_work_there_and_no_fact_is_asked():
+    assert not access.works_in("teta", NEW, **facts(None, "unasked"))
+    assert not access.works_in("ganza", BAKERY, **facts(None, "unasked"))  # a Reader
