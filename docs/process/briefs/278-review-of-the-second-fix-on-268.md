@@ -59,4 +59,12 @@ Review 276 (`docs/process/briefs/276-review-of-the-fix-for-274.md` on `main`, Re
 - **Note:** any failed blob read counts as "not there" (`git-careful.ts`, `kept.map`). That is safe only because git's own read fails the same way. A narrower check would refuse when the object is in the index but cannot be read.
 - **Last lines:** `Test Files  2 passed (2)`, `Tests  30 passed | 11 skipped (41)`.
 
+**Third look** (27 November 2026, Opus 5.5, head `e07bc17ff64`, read-only). **Block: finding 1 is closed for status and diff, but open through `branchSwitch`** (`git-worktree-ops.ts:658`, and `:367` for `worktreeAdd` to the default branch). Checked through the handlers, host present and absent.
+- **Held:** `.gitmodules` deleted (S1), also with `git rm --cached` (S2), and unborn `HEAD` (S4) ran nothing, on the 33 calls of the old list plus `worktreeAdd` from `origin/main`. Commit, revert (one file and all), stage, unstage, push and worktree add/remove all held.
+- **Ran:** `git switch <branch>` without `-q` prints the local changes, using a diff of its own that `--ignore-submodules` cannot reach (switch has no such option). With no name pinned, it went into the submodule: its filter and hook ran on `branchSwitch` in S1, S2, S4, and S7 (a second branch at the same commit). Even a switch to the branch already checked out ran them.
+- **Why the test missed it:** its `other` branch has no submodule, so the diff after the switch is empty.
+- **Fix, tried on plain git:** `switch -q` starts nothing. With `submodule.sub.ignore=all` pinned it also starts nothing.
+- **Plain git, with the app's settings:** `commit -m`, `commit -am`, `checkout HEAD -- .`, `reset -q HEAD` and `worktree add` start no git in the submodule.
+- **Last lines:** `Test Files  2 passed (2)`, `Tests  30 passed | 11 skipped (41)`.
+
 ## Verification
