@@ -308,8 +308,8 @@ export function registerFsIpc({
   // Open a DIRECTORY in the OS file manager, creating it first if needed. Unlike
   // `reveal` (which selects an existing item and silently no-ops on a missing
   // path — the "Open plugins folder" Windows bug), this is for the plugins door,
-  // which often doesn't exist on first use. `shell.openPath` returns '' on
-  // success or an error string; both mkdir + openPath failures are surfaced.
+  // which often doesn't exist on first use. A mkdir failure is surfaced.
+  // JOYBOT: the folder is shown, not opened (brief 262, below).
   ipcMain.handle('hermes:fs:openDir', async (_event, dirPath) => {
     const dir = String(dirPath || '').trim()
 
@@ -322,9 +322,12 @@ export function registerFsIpc({
       // there once switched Low off.
       await refusePlace(dir, 'make')
       await fs.promises.mkdir(dir, { recursive: true })
-      const error = await shell.openPath(path.normalize(dir))
+      // JOYBOT: shown in the file manager, never opened by its name (brief 262): between the making and an open, the
+      // folder could be swapped for a script of the same name (`x.bat`), and the open would run it. Showing starts
+      // nothing. The cost: the file manager opens on the folder that holds it, with it selected.
+      shell.showItemInFolder(path.normalize(dir))
 
-      return error ? { ok: false, error } : { ok: true }
+      return { ok: true }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }

@@ -142,6 +142,21 @@ describe('openDir and the data folder', () => {
 
   it('still shows a folder that is already in the data folder, as "Open logs" asks: nothing is made', async () => {
     await expect(openDir(path.join(data, 'logs'))).resolves.toEqual({ ok: true })
+    expect(electron.showItemInFolder).toHaveBeenCalledWith(path.join(data, 'logs'))
+  })
+
+  // Point 4: the folder is shown in the file manager, never opened by its name, so a folder swapped for `x.bat` between
+  // the making and the showing starts nothing.
+  it('makes a folder in a Workspace and shows it, never opens it, whatever its name', async () => {
+    for (const name of ['new-folder', 'x.bat']) {
+      const target = path.join(work, name)
+
+      await expect(openDir(target), name).resolves.toEqual({ ok: true })
+      expect(fs.statSync(target).isDirectory(), name).toBe(true)
+      expect(electron.showItemInFolder, name).toHaveBeenCalledWith(target)
+    }
+
+    expect(electron.openPath).not.toHaveBeenCalled()
   })
 })
 
