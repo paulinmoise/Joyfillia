@@ -297,6 +297,78 @@ function isDoorKeyName(name) {
   return /^\.door-key(?:\.[0-9a-f]{32})?$/.test(basename.replace(/:.*$/, '').replace(/[. ]+$/, ''))
 }
 
+// JOYBOT: the kinds of file that start a program when the system opens them (brief 261, from brief 259 part 5). A
+// local path handed to `hermes:openExternal` is opened at the app's own level, so a script a command at Low wrote in
+// a Workspace, opened at a driven window's request, would run above Low. The list: Windows' default PATHEXT; the
+// attachment types Windows' own mail client blocks outright as programs, scripts, installers, shortcuts and control
+// panel items; the scripts a shell installed beside Git runs on a double click (`.sh`); and the files that start a
+// program on a Mac or a Linux desktop. A shortcut (`.lnk`, `.url`, `.desktop`…) is refused by its own kind, since what
+// it starts is decided when it is opened.
+const PROGRAM_OR_SCRIPT_EXTENSIONS = new Set(
+  (
+    // Windows: PATHEXT, and the blocked attachment types
+    'ade adp app appcontent-ms application appref-ms appx appxbundle asp aspx asx bas bat bgi cab cer chm cmd cnt com ' +
+    'cpl crt csh der diagcab exe fxp gadget grp hlp hpj hta htc inf ins isp its jar jnlp js jse ksh library-ms lnk ' +
+    'mad maf mag mam maq mar mas mat mau mav maw mcf mda mdb mde mdt mdw mdz msc msh msh1 msh1xml msh2 msh2xml ' +
+    'mshxml msi msix msixbundle msp mst msu ops osd pcd pif pl plg prf prg printerexport ps1 ps1xml ps2 ps2xml psc1 ' +
+    'psc2 psd1 psdm1 psm1 pst py pyc pyo pyw pyz pyzw reg scf scr sct searchconnector-ms search-ms ' +
+    'settingcontent-ms shb shs theme tmp url vb vbe vbp vbs vhd vhdx vsmacros vsw webpnp website ws wsb wsc wsf wsh ' +
+    'xbap xll xnk ' +
+    // shells, and Mac and Linux programs, installers and launchers
+    'sh bash zsh fish command tool workflow scpt applescript terminal pkg mpkg dmg desktop appimage run deb rpm'
+  ).split(' ')
+)
+
+/** Whether a path names a program or a script by its extension, read the way Windows reads a name: in any case,
+ *  without trailing dots and spaces, before a `:stream`. Both the whole name and the name before a colon count. */
+function isProgramOrScriptName(name) {
+  const basename = path.basename(String(name || '').replace(/\\/g, '/')).toLowerCase()
+
+  return [basename, basename.replace(/:.*$/, '')].some(spelling => {
+    const bare = spelling.replace(/[. ]+$/, '')
+    const dot = bare.lastIndexOf('.')
+
+    return dot > 0 && PROGRAM_OR_SCRIPT_EXTENSIONS.has(bare.slice(dot + 1))
+  })
+}
+
+/** Whether `raw`, a local path or a `file:` address handed to the opener, must not be opened: it names a program or a
+ *  script as written or as it really is (through a link, or by a short name). Fails closed: a path that is there but
+ *  cannot be followed to its real file is refused. A path that cannot be read at all, or is not there, is left to the
+ *  opener, which refuses the first and says "not found" for the second. */
+function refusesToOpen(raw: string): boolean {
+  let resolved: string
+
+  try {
+    resolved = resolveRequestedPathForIpc(raw, { purpose: 'Open external file' })
+  } catch {
+    return false
+  }
+
+  if (isProgramOrScriptName(raw) || isProgramOrScriptName(resolved)) {
+    return true
+  }
+
+  try {
+    return isProgramOrScriptName(fs.realpathSync.native(resolved))
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code
+
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      // Nothing there to follow, unless a link is there that leads nowhere: refused.
+      try {
+        fs.lstatSync(resolved)
+
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    return true
+  }
+}
+
 function sensitiveFileBlockReason(filePath) {
   const normalized = String(filePath || '')
     .replace(/\\/g, '/')
@@ -662,8 +734,10 @@ export {
   homeRelativeAttachmentCandidates,
   isDoorKeyName,
   isMissingFileError,
+  isProgramOrScriptName,
   missingFileResult,
   readFileDataUrlForIpc,
+  refusesToOpen,
   rejectUnsafePathSyntax,
   resolveDirectoryForIpc,
   resolvePersistedRemoteToken,

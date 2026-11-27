@@ -454,10 +454,12 @@ export function registerTerminalIpc({
     return true
   })
 
-  ipcMain.handle('hermes:terminal:write', (_event, id, data) => {
+  ipcMain.handle('hermes:terminal:write', (event, id, data) => {
     const sessionInfo = terminalSessions.get(String(id || ''))
 
-    if (!sessionInfo) {
+    // JOYBOT: only the window that started a session types into it, as attach checks (brief 261, from 259 part 5):
+    // another window, a driven one included, cannot type into the Owner's shell.
+    if (!sessionInfo || sessionInfo.webContentsId !== event.sender.id) {
       return false
     }
 
