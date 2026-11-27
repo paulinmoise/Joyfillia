@@ -442,10 +442,19 @@ export function registerTerminalIpc({
     return { connectionId: spawnedOn(owner, sshTarget), cwd: remote ? null : cwd, id, shell: remote ? 'ssh' : name }
   })
 
-  ipcMain.handle('hermes:terminal:attach', (event, id) => {
+  // JOYBOT: a session is the window's that started it (briefs 261 and 262): `attach`, `write`, `resize`, `cwd` and
+  // `dispose` all ask here, so another window, a driven one included, cannot type into the Owner's shell, read where it
+  // is, change its size or close it. An event that names no window gets nothing.
+  function sessionFor(event, id) {
     const sessionInfo = terminalSessions.get(String(id || ''))
 
-    if (!sessionInfo || sessionInfo.webContentsId !== event.sender.id) {
+    return sessionInfo && sessionInfo.webContentsId === event?.sender?.id ? sessionInfo : null
+  }
+
+  ipcMain.handle('hermes:terminal:attach', (event, id) => {
+    const sessionInfo = sessionFor(event, id)
+
+    if (!sessionInfo) {
       return false
     }
 
@@ -455,11 +464,10 @@ export function registerTerminalIpc({
   })
 
   ipcMain.handle('hermes:terminal:write', (event, id, data) => {
-    const sessionInfo = terminalSessions.get(String(id || ''))
+    // JOYBOT: only the window that started a session types into it (sessionFor, brief 261, from 259 part 5).
+    const sessionInfo = sessionFor(event, id)
 
-    // JOYBOT: only the window that started a session types into it, as attach checks (brief 261, from 259 part 5):
-    // another window, a driven one included, cannot type into the Owner's shell.
-    if (!sessionInfo || sessionInfo.webContentsId !== event.sender.id) {
+    if (!sessionInfo) {
       return false
     }
 
@@ -468,8 +476,9 @@ export function registerTerminalIpc({
     return true
   })
 
-  ipcMain.handle('hermes:terminal:resize', (_event, id, size = {}) => {
-    const sessionInfo = terminalSessions.get(String(id || ''))
+  ipcMain.handle('hermes:terminal:resize', (event, id, size = {}) => {
+    // JOYBOT: only the window that started it (sessionFor, brief 262).
+    const sessionInfo = sessionFor(event, id)
 
     if (!sessionInfo) {
       return false
@@ -482,8 +491,9 @@ export function registerTerminalIpc({
 
     return true
   })
-  ipcMain.handle('hermes:terminal:cwd', async (_event, id) => {
-    const sessionInfo = terminalSessions.get(String(id || ''))
+  ipcMain.handle('hermes:terminal:cwd', async (event, id) => {
+    // JOYBOT: only the window that started it (sessionFor, brief 262).
+    const sessionInfo = sessionFor(event, id)
 
     if (!sessionInfo) {
       return null
@@ -492,7 +502,10 @@ export function registerTerminalIpc({
     return sessionInfo.sshScope !== undefined ? null : readProcessCwd(sessionInfo.pty.pid)
   })
 
-  ipcMain.handle('hermes:terminal:dispose', (_event, id) => disposeTerminalSession(String(id || '')))
+  // JOYBOT: only the window that started it (sessionFor, brief 262).
+  ipcMain.handle('hermes:terminal:dispose', (event, id) =>
+    sessionFor(event, id) ? disposeTerminalSession(String(id || '')) : false
+  )
 
   return { disposeTerminalSession, disposeTerminalSessionsForSshScope, disposeAllTerminalSessions }
 }
