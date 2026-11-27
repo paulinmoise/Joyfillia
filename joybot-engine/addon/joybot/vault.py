@@ -486,7 +486,7 @@ def tool_refusal(tool_name: object, args: object, *, data_folder: str | Path,
 # ── Windows' data protection, for the Owner's user ────────────────────────────────────────────
 
 
-def _crypt(data: bytes, *, protect: bool) -> bytes:
+def _crypt(data: bytes, *, protect: bool, entropy: bytes = _ENTROPY) -> bytes:
     if os.name != "nt":
         raise NotSafe(ONLY_WINDOWS)
     import ctypes
@@ -503,9 +503,9 @@ def _crypt(data: bytes, *, protect: bool) -> bytes:
     call.restype = w.BOOL
     kernel32.LocalFree.argtypes = [ctypes.c_void_p]
     given = ctypes.create_string_buffer(data, len(data))
-    entropy = ctypes.create_string_buffer(_ENTROPY, len(_ENTROPY))
+    salted = ctypes.create_string_buffer(entropy, len(entropy))
     inward = Blob(len(data), ctypes.cast(given, ctypes.POINTER(ctypes.c_char)))
-    salt = Blob(len(_ENTROPY), ctypes.cast(entropy, ctypes.POINTER(ctypes.c_char)))
+    salt = Blob(len(entropy), ctypes.cast(salted, ctypes.POINTER(ctypes.c_char)))
     out = Blob()
     # CRYPTPROTECT_UI_FORBIDDEN; for the user, never for the whole machine.
     if not call(ctypes.byref(inward), None, ctypes.byref(salt), None, None, 0x1, ctypes.byref(out)):
@@ -527,6 +527,21 @@ def _shut(folder: Path) -> bool:
         return bool(low.reads_shut(folder))
     except Exception:
         return False
+
+
+def _ready(folder: Path) -> None:
+    """`folder` exists and Low is refused it, or nothing is written (`NotSafe`). Needs no store: the Vault's own
+    files and the door's key (brief 254) are kept through it."""
+    if os.name != "nt":
+        raise NotSafe(ONLY_WINDOWS)
+    folder.mkdir(parents=True, exist_ok=True)
+    if not _shut(folder):
+        try:
+            low.shut_reads(folder)
+        except Exception:
+            pass
+        if not _shut(folder):
+            raise NotSafe(NOT_SAFE)
 
 
 # ── whether a text holds a value: the one search (brief 187) ──────────────────────────────────
@@ -1029,16 +1044,7 @@ class Vault:
 
     def _ready(self) -> None:
         """The folder exists and Low is refused it, or nothing is written."""
-        if os.name != "nt":
-            raise NotSafe(ONLY_WINDOWS)
-        self._folder.mkdir(parents=True, exist_ok=True)
-        if not _shut(self._folder):
-            try:
-                low.shut_reads(self._folder)
-            except Exception:
-                pass
-            if not _shut(self._folder):
-                raise NotSafe(NOT_SAFE)
+        _ready(self._folder)
 
     def _place(self, name: str, file: object) -> Path:
         """Where an entry's file is: inside the Vault's own folder, under a name `add` made (`_own_file`). Refused
