@@ -84,7 +84,7 @@ The attacker is code running in the window process, put there by an Agent's comm
 
 **Threat note:** these refusals do not stop a driven window acting as you on what the screens do: answering a card, raising a Budget.
 
-**After the orchestrator's yes (a).** Held branch merged (`2768f85d65`); fixture `6200f05b2a`. The only line changed is the plain file's folder at `fs-ipc.test.ts:163`, now a temp folder outside the data folder, with a `JOYBOT:` comment. The assertion line is word for word; no other test changed.
+**After the orchestrator's yes (a).** Held branch brought in (`714de0c7ab`; a pull with rebase made it a straight line, same content); fixture `091223c9ec`. The only line changed is the plain file's folder at `fs-ipc.test.ts:163`, now a temp folder outside the data folder, with a `JOYBOT:` comment. The assertion line is word for word; no other test changed.
 Done-when rerun: typecheck `EXIT 0`. Lint `✖ 431 problems (0 errors, 431 warnings)`. Touched files: `Test Files 15 passed`, `Tests 236 passed`. Joybot: `Test Files 181 passed`, `Tests 2269 passed`. `test:desktop:platforms`: `6 failed | 4469 passed | 49 skipped`, the same 6 sandbox failures as before. Engine check prints nothing.
 
 ## Verification
