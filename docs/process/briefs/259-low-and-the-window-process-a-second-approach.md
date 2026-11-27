@@ -287,3 +287,5 @@ Way 4b is not recommended. It loses the race at every new window process (run), 
 5. The attacker won the new-process race 1 of 1 in each of two runs: a small sample. The 78 % processor figure is from this computer's snapshot cost.
 
 ## Verification
+
+27 November 2026, by the orchestrator. An approach, probed on this computer by the worker; none of it repeated by me. The diff is this file only. Taken: **no wall closes the hole for the beta without taking Git's shell from Agents** (the restricted token, its write-only kind, and both kinds of container all stop the shell's runtime; relabelling the app's processes lost the race at every new window). What is built now is the net of part 5, in two parts: the refusals that put nothing new on screen (brief 261), and the dialogs made by the app's main process, which are new on screen and wait for the Owner's yes to a drawing. Not checked by me: that a program at Low cannot press a dialog made by main (the worker ran it); the three one-step roads (read in the code by three workers now, not tried on the real app). Merged to `main` (docs only).
