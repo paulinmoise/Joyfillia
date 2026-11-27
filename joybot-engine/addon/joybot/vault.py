@@ -16,7 +16,9 @@ Names, kinds, hosts, the names chosen for each Workspace and the first-use yeses
 never is. A value leaves this module through five calls only: `for_secret_source` (the engine's secret source, stage
 5 phase 7), `for_command` (one command's environment, phase 8), `for_page_field` (a field of a page in Joyfillia's
 browser, phase 13), `for_mail` (Mail's own server signing in, brief 214) and `for_plugin` (an account plugin's
-request, brief 215). `is_same_key` gives no value: only whether a key is one the caller already holds, for
+request, brief 215). A sixth road is not an entry's: the door's key (brief 254, `keep_door_key`), kept in `door/`
+inside the folder and read only by the app's helper (`door.py`), neither counted by `_handed` nor known to the search.
+`is_same_key` gives no value: only whether a key is one the caller already holds, for
 Joyfillia's own look at an Agent's old file (brief 227). Where a value may go is read from its own protected file,
 in the read that gives the value, never from a row of the store (which only says which file): a saved login is typed
 into a page of its own site only, goes to Mail only for the exact mail hosts the Owner marked at his press
@@ -53,6 +55,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from urllib.parse import quote, quote_plus, urlsplit
 
+from . import door
 from . import folder as folder_rules
 from . import handed
 from . import low
@@ -542,6 +545,87 @@ def _ready(folder: Path) -> None:
             pass
         if not _shut(folder):
             raise NotSafe(NOT_SAFE)
+
+
+# ── the door's key (brief 254): a sixth road out of the Vault, to the app's helper only ──────────
+#
+# The engine's door makes one key per engine process the first time it refuses a caller whose level it cannot read
+# (`dashboard/plugin_api.py`), and keeps it here: `<Vault's folder>/door/<id>.door`, protected for the Owner's user
+# with the door's own salt (`door.SALT`), made inside the folder so it takes the folder's label, beside the port the
+# engine listens on and its process number. It is not an entry: no row in the store, never on the Vault's page, never
+# chosen for a Workspace, never in a command, not counted by `_handed` and not known to the Vault's search (`asking`).
+# It leaves through one road: `door.py`, which the app's main process runs, and which gives it only for the port its
+# engine listens on. What the wall is: the folder's label, as for every Vault value. A program at Low cannot list or
+# open the folder; a program of the Owner's at Medium can read the file, unprotect it and start the helper, so the key
+# never tells the app from such a program (brief 238, question 3): it lets the app above Medium in, nothing more.
+
+
+def _door_folder(data_folder: str | Path) -> Path:
+    return folder_of(data_folder) / door.FOLDER
+
+
+def _sweep_door_keys(place: Path, keep: str) -> None:
+    """Take away the files of engines that are gone, and writes left half done. Only names the door makes."""
+    try:
+        names = os.listdir(place)
+    except OSError:
+        return
+    for name in names:
+        one = place / name
+        stem, _, suffix = name.partition(".")
+        if not door.ID.fullmatch(stem) or stem == keep:
+            continue
+        try:
+            if name.endswith(".new"):
+                if time.time() - one.stat().st_mtime > 60:
+                    one.unlink()
+            elif f".{suffix}" == door.SUFFIX:
+                held = door.kept(one)
+                if held is None or not door.alive(held["pid"]):
+                    one.unlink()
+        except OSError:
+            continue
+
+
+def keep_door_key(data_folder: str | Path, key: str, *, port: int, pid: int, door_id: str) -> bool:
+    """Keep the door's key under `door_id` (see above). False, with nothing left behind, when the folder cannot be shut
+    to Low, Windows will not protect it, or the file could not be written; the door then keeps no key and judges as it
+    did before the key existed."""
+    place = door.file_of(data_folder, door_id)
+    if place is None or not door.KEY.fullmatch(key) or not system.is_windows():
+        return False
+    folder = place.parent
+    temporary = folder / f"{door_id}.{secrets.token_hex(4)}.new"
+    try:
+        _ready(folder_of(data_folder))
+        _ready(folder)
+        _sweep_door_keys(folder, door_id)
+        blob = _crypt(door.payload(key, port=port, pid=pid), protect=True, entropy=door.SALT)
+        with open(temporary, "xb") as out:
+            out.write(blob)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temporary, place)
+        # Another engine's sweep may take a file away while this looks: asked again once before it counts as open.
+        if not (_shut(folder) or _shut(folder)):
+            place.unlink(missing_ok=True)
+            return False
+        return True
+    except (VaultRefused, OSError):
+        place.unlink(missing_ok=True)
+        return False
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def forget_door_key(data_folder: str | Path, door_id: str) -> None:
+    """Take the door's file away (a clean stop of its engine)."""
+    place = door.file_of(data_folder, door_id)
+    try:
+        if place is not None:
+            place.unlink(missing_ok=True)
+    except OSError:
+        pass  # the next engine's sweep takes it away
 
 
 # ── whether a text holds a value: the one search (brief 187) ──────────────────────────────────
