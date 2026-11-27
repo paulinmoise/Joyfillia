@@ -85,3 +85,5 @@ Commands, last lines of the real output:
 **Question 2:** Take `v0.23.4` now (15 to 30 hours), or first build seams 1, 2, 4 and 5 so this merge and the next cost less?
 
 ## Verification
+
+27 November 2026, by the orchestrator. Docs only: the diff is this brief and `docs/engineering/engine-release-trial.md` (133 lines); the engineering page names no other product (searched). Checked by me: the release tag `v0.23.4` exists at the engine's repository; the files modified against `v0.23.1` on `main` count 279 here too. **Not checked by me:** the 11 conflicts, the 45 minutes, the two type breaks, the 21 new on-screen names, the 15 to 30 hours: the trial merge was aborted and not pushed (the commit hook refuses conflict markers, and the worker rightly did not bypass it), so these are the worker's measures, repeatable by `git merge v0.23.4` in under an hour. "Done when" asked for a pushed trial branch: not met, for that reason; accepted. Two questions go to the Owner (the day's page): whether "Debug share" stays hidden when the release's three new tests press it, and whether to take the release now or after the four low-risk moves. Merged to `main`.
