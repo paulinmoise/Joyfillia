@@ -229,7 +229,25 @@ describe('a .git that belongs to another repository', () => {
     expect(fs.existsSync(path.join(owners, '.worktrees'))).toBe(false)
   })
 
-  it("a worktree inside its own repository still reverts and switches", async () => {
+  it('a .git that is a link (a junction on Windows) to another repository is refused', async () => {
+    const owners = workspace()
+    const w = path.join(scratch, `W${(n += 1)}`)
+
+    fs.mkdirSync(w)
+    fs.symlinkSync(path.join(owners, '.git'), path.join(w, '.git'), 'junction')
+
+    for (const [door, ...args] of [
+      ['review:revert', w, null],
+      ['review:stage', w, null],
+      ['branchSwitch', w, 'evil']
+    ] as const) {
+      await expect(call(door, ...args), door).rejects.toThrow(PLACE_BLOCKED)
+    }
+
+    expect(git(owners, 'status', '--porcelain')).toBe('')
+  })
+
+  it("a worktree inside its own repository still reverts", async () => {
     const w = workspace()
     const made = (await call('worktreeAdd', w, { name: 'lane' })) as { path: string }
 
