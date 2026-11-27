@@ -768,3 +768,7 @@ Not on `main`: brief 237a is blocked by review 242 (a drive written `C|` in a `f
 ## A key check test of the health page fails inside the whole run (27 November 2026, brief 237a's join)
 
 `test_health.py` `test_the_key_check_holds_when_the_engine_removal_lets_a_key_through` gave `assert 4 == 2` once in the whole add-on run on Windows and passes alone. Cause not looked for; it shares a run with 12,000 other tests, so something before it leaves state behind. Owner: the orchestrator; look when it comes a second time.
+
+## On `main`: a message to a chat goes with no card (found by brief 244, 27 November 2026)
+
+The engine's `send_message` tool with a chat as its target (a messaging channel the Owner connected) passes both of the guard's hooks with no card, in a Loop's run too: `outside._MESSAGE_TOOLS` (`outside.py:447`) does not name it, so the rule for what is sent outside never sees it, and the engine's own tool asks nothing. Shown by the worker on Linux through the public hooks and pinned as a test that is expected to fail (`test_guard_hooks.py`); not yet run by the orchestrator on the real app. What it means: an Agent that read an instruction in a page or a file can send text to the Owner's connected chat without being asked. A file named in such a message is still judged (rule 8). Tier 3. Owner: the orchestrator; it needs a new rule in the list of sends, which the Owner's direction of 27 November holds back (no new rules in the command reader: this is the tool list, not the reader): put to the Owner.
