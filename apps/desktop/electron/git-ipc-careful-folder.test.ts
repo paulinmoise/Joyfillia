@@ -116,6 +116,19 @@ const PLANTS: {
     plain: ({ dir }) => quietly(() => git(dir, 'commit', '-q', '-am', 'plain'))
   },
   {
+    // Review 278: with the file gone from the folder, git reads `.gitmodules` from the index, then from the last
+    // commit, where `ignore = none` still stands.
+    name: 'a submodule with .gitmodules deleted',
+    bites: true,
+    plant: planted => {
+      PLANTS.find(plant => plant.name === "a submodule's own settings")!.plant(planted)
+      // Named nowhere the app's read looks: not in the folder's settings, not in a file of the folder.
+      git(planted.dir, 'config', '--remove-section', 'submodule.sub')
+      fs.rmSync(path.join(planted.dir, '.gitmodules'))
+    },
+    plain: ({ dir }) => quietly(() => git(dir, 'status', '--short'))
+  },
+  {
     name: 'a missing object that makes git fetch',
     bites: true,
     plant: ({ dir, marks }) => {
@@ -240,15 +253,17 @@ const python = (() => {
 })()
 
 // The doors, each with the arguments the window would send, in an order that leaves something for the next: one call
-// for each git command a door runs (git-ipc-careful.test.ts asks every door in every form; this file is kept light,
-// since each call starts several gits and the platform suite times out when the computer is busy).
+// for each form of each git command a door runs (git-ipc-careful.test.ts asks every door in every form; this file is
+// kept lighter, since each call starts several gits and the platform suite times out when the computer is busy).
 const DOORS: [string, (w: string) => unknown[]][] = [
   ['repoStatus', w => [w]],
   ['review:list', w => [w, 'uncommitted', null]],
   ['review:list', w => [w, 'branch', null]],
+  ['review:list', w => [w, 'lastTurn', 'HEAD']],
   ['review:diff', w => [w, 'work.txt', 'worktree', null, false]],
   ['review:diff', w => [w, 'new.txt', 'worktree', null, false]],
   ['fileDiff', w => [w, 'work.txt']],
+  ['fileDiff', w => [w, 'new.txt']],
   ['review:revParse', w => [w, 'HEAD']],
   ['review:commitContext', w => [w]],
   ['review:shipInfo', w => [w]],
@@ -259,12 +274,15 @@ const DOORS: [string, (w: string) => unknown[]][] = [
   ['review:unstage', w => [w, 'work.txt']],
   ['review:stage', w => [w, null]],
   ['review:stage', w => [w, 'sub']],
+  ['review:unstage', w => [w, null]],
   ['review:push', w => [w]],
   ['review:commit', w => [w, 'from the window', true]],
   ['worktreeAdd', w => [w, { name: 'side' }]],
+  ['worktreeAdd', w => [w, { existingBranch: 'other' }]],
   ['worktreeRemove', w => [w, path.join(w, '.worktrees', 'side')]],
   ['branchSwitch', w => [w, 'other']],
-  ['review:revert', w => [w, 'work.txt']]
+  ['review:revert', w => [w, 'work.txt']],
+  ['review:revert', w => [w, null]]
 ]
 
 describe.each([
