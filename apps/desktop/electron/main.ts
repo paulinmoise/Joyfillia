@@ -16990,7 +16990,13 @@ const fsIpc = registerFsIpc({
 })
 
 // Git-driven features (worktrees, review pane, repo scan) — see git-ipc.ts.
-registerGitIpc({ resolveGitBinary, resolveGhBinary })
+// JOYBOT: the git doors ask the same refusal as the file doors, and a revert bins instead of deleting (brief 268).
+registerGitIpc({
+  resolveGitBinary,
+  resolveGhBinary,
+  refusePlace: fsIpc.refusePlace,
+  trashItem: target => shell.trashItem(target)
+})
 
 // Client-side loopback callback for MCP OAuth against remote backends — see
 // mcp-oauth-callback-ipc.ts.
