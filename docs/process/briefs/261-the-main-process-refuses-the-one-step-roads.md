@@ -64,6 +64,24 @@ The attacker is code running in the window process, put there by an Agent's comm
 
 ## Report
 
-(The worker writes this.)
+27 November 2026, worker (Opus 5.5, high). Code commit `9970a6b8d9`. **Stopped on point 1**: an existing test must change (below). Points 2, 3, 5 done; 4 read.
+
+1. **`writeTextFile`, built and held, not on this branch.** Branch `room/261-held-writetext-data-folder`, commit `fc45bd1c75`: `refuseDataFolder` (`fs-ipc.ts:64`, called at `:339`), built from the plugin file door's comparison (`plugin-files-guards.ts`: `realRoots`, `insideLoose`, `loopbackShare`, `protectedIdentityWithin`). The data folder list is shared with that door. `refuseDoorKey` asks only a name, so there was no "inside" check to reuse. Test `fs-ipc-data-folder.test.ts`, 8 tests: the off switch as written; `..`; a folder link or junction; a file link; a link to nothing; a hard link; `\\?\`, `\\.\` and `\\?\UNC\localhost`; another case (win32 and darwin rules); a folder that does not resolve. First run red: today the off switch **is written**. All 8 pass. **Stop:** existing `fs-ipc.test.ts:150` writes `plain.txt` inside its own data folder (`hermesHome: scratch`) and fails (1 failed, 147 passed). Fix, needing your yes: that test's plain file goes outside its data folder. Callers today: `store/projects.ts:1054` (IDEA.md in a project folder; it catches errors) and the preview's Save (`preview-file.tsx:1073`; it shows the error). Neither needs the data folder: Workspaces sit outside it.
+2. **`openExternal`, done.** `refusesToOpen` (`hardening.ts:339`) is called for bare paths (`external-open.ts:97`) and `file:` (`:126`). It answers `invalid`, the answer callers already get for a bad path. It checks the name as written, as resolved and as real (`realpathSync.native`, which also expands short names); a link that leads nowhere is refused. List (`hardening.ts:307`): Windows' default PATHEXT, Outlook's Level 1 blocked attachment types, `.sh` (Git for Windows), Mac and Linux launchers and installers. Shortcuts (`.lnk`, `.url`, `.desktop`) are refused as a kind. Test `external-open-programs.test.ts`, 6, red then green. Local-path callers: only engine screens (`preview-pane.tsx:1144`, `preview-artifact.tsx:73`, `preview-browser-bar.tsx:106`, `markdown-text.tsx:142`); Joyfillia's five pass web addresses. This also closes `saveImageBuffer` (any short extension, `main.ts:5600`) followed by an open.
+3. **`terminal.write`, done.** `terminal-ipc.ts:460`. Test `terminal-ipc-write.test.ts`, 3, red then green.
+4. **`terminal.start`, unchanged.** Called at `ToolPanel.tsx:122` (`wantTerminal`, `hermes.tsx:516`); drawn at `ToolPanel.tsx:317`; started at `terminal-session-attempt.ts:165`.
+5. **Slice 0 as a reading:** `docs/engineering/the-bridge-and-who-calls-it.md`. No renderer code calls `getGatewayWsUrl` or `stopFindInPage`.
+
+**Found, outside scope (stop):** `low.py:103` treats Low as off when `joybot-low-off` **exists**, a folder included. So `hermes:fs:openDir` (`fs-ipc.ts:175`, `mkdir -p` on any path) switches Low off in one step. `hermes:fs:rename` can turn any data-folder file into the switch; `hermes:fs:trash` can bin Joyfillia's settings. The held `refuseDataFolder` fits all three: one more brief.
+
+**Commands** (from `apps/desktop`; umask 022, since this sandbox's 0077 fails 2 `hardening.test.ts` tests before and after): typecheck `EXIT 0` (needs `NODE_OPTIONS=--max-old-space-size=12288` here, else out of memory). Lint `✖ 431 problems (0 errors, 431 warnings)`, the same before. Touched files and new tests: `Test Files 10 passed`, `Tests 97 passed`. Joybot: `Test Files 181 passed`, `Tests 2269 passed`. Full `test:desktop:platforms`: `6 failed | 4461 passed | 49 skipped`. The same 6 fail without my changes (`backend-probes-runtime`, `channel-build-version`, `managed-ssh-update`, `portal-session-live`, `source-backend`, `stage-native-deps`). Engine check prints nothing. Every edit carries `JOYBOT:`.
+
+**Two questions for you.** (a) Yes to the one fixture change, so point 1 lands? (b) For the beta: no terminal of your own, or a terminal behind a dialog?
+
+**Not done:** the dialogs; `terminal.resize`, `.cwd` and `.dispose` still have no sender check; Office files with macros (`.docm`, `.xlsm`) are not refused; a race between the check and the write (a folder swapped for a junction) is not closed.
+
+**Only Windows or the real app can show:** short names and junctions (argued from `realpath.native`); the `\\?\` path through the real resolver; refusals called from the window's developer tools.
+
+**Threat note:** these refusals do not stop a driven window acting as you on what the screens do: answering a card, raising a Budget.
 
 ## Verification
