@@ -131,35 +131,39 @@ def _parent(books: Any, session_id: str) -> str | None:
 
 _STARTED = "session_started_in:"
 """Store setting: the id of the Workspace whose folder a Session's first turn stood in, by the Session, or `NOWHERE`.
-Written once, at the first first turn seen, and carried to the id a compressed conversation goes on under; never
-taken over by a later `cd`, nor by a later turn the engine also calls first (an edited or regenerated first message
-empties the history under the same Session: review 255, finding 1)."""
+Written once and never taken over: not by a later `cd`, nor by a later turn the engine also calls first (an edited or
+regenerated first message empties the history under the same Session: review 255, finding 1). Carried to the id a
+compressed conversation goes on under."""
 NOWHERE = "0"
-"""Kept for a Session that started in no Workspace, in a Task, or where nobody watches: it never counts as started
-in one, whatever later turns do. No Workspace has id 0 (`store.py`: ids count up from 1 and are never reused)."""
+"""Kept for a Session that started in no Workspace, in a Task, where nobody watches, where its folder could not be
+told, and for every Session whose first turn this add-on did not see (one opened before brief 251, a branch): it never
+counts as started in one, whatever later turns do. No Workspace has id 0 (`store.py`: ids count up from 1)."""
 
-# Kept in this program too, before the store, as `_parents` is: a first turn whose row could not be written still
-# cannot be followed by another that takes a different start while this program runs.
+# What this program saw of a Session's first turn, before any store is opened, as `_parents` is: the whole path of the
+# folder it stood in, or "" for none. A first turn the books held, or whose row was not written, still leaves this
+# program's answer, and the next turn writes it (`keep_start`). Shared by every copy of the add-on in the program.
 if not hasattr(_SHARED, "starts"):
     _SHARED.starts = {}
 _starts: dict[str, str] = _SHARED.starts
 
 
-def note_start(books: Any, session_id: str, base: str | None, workspaces: list[tuple[int, str]], *, counts: bool,
-               parent: str = "") -> None:
-    """At a Session's first turn: keep where it started, from (id, folder): the Workspace its folder `base` is in when
-    the turn `counts` (somebody watches, not a Task), else `NOWHERE`. Nothing for a sub-agent (`parent`, or one known
-    to the store), which is held as the Session that started it (`started_in`). Raised when the store cannot be read or
-    written; this program still keeps it (`_starts`)."""
-    from . import folder as _folder
+def note_first_turn(session_id: str, place: str) -> None:
+    """At a Session's first turn, before the books are opened: the folder it stands in, "" where it starts in none.
+    The first one this program sees wins."""
+    if session_id:
+        _starts.setdefault(session_id, place)
 
+
+def keep_start(books: Any, session_id: str, *, parent: str = "") -> None:
+    """At every turn: a Session with no row gets one, from what this program saw of its first turn, else `NOWHERE`
+    (review 258: no Session is left with no row, so no later first turn can choose its start). Nothing for a
+    sub-agent (`parent`, or one known to the store), which is held as the Session that started it (`started_in`).
+    Raised when the store cannot be read or written; the next turn tries again."""
     if not session_id or parent or _parent(books, session_id):
         return
-    value = NOWHERE
-    if counts and base:
-        found = _folder.workspace_of(_folder._real(base), [(str(ident), _folder._real(folder)) for ident, folder in workspaces])
-        value = found[0] if found is not None else NOWHERE
-    _keep_start(books, session_id, value)
+    if books.setting(f"{_STARTED}{session_id}") is not None:
+        return
+    _write_start(books, session_id, _program_start(books, session_id) or NOWHERE)
 
 
 def carry_start(books: Any, old_id: str, new_id: str) -> None:
@@ -168,18 +172,32 @@ def carry_start(books: Any, old_id: str, new_id: str) -> None:
         return
     kept = _kept_start(books, old_id)
     if kept:
-        _keep_start(books, new_id, kept)
+        _write_start(books, new_id, kept)
 
 
-def _keep_start(books: Any, session_id: str, value: str) -> None:
-    """Keep the start once: the first one this program saw for the Session wins here, the first row in the store."""
-    value = _starts.setdefault(session_id, value)
+def _write_start(books: Any, session_id: str, value: str) -> None:
+    """The store's row, written once: a row already there is never replaced."""
     key = f"{_STARTED}{session_id}"
     books.store.counted(lambda db: db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (key, value)))
 
 
+def _program_start(books: Any, session_id: str) -> str | None:
+    """What this program saw of the Session's first turn, as a Workspace's id or `NOWHERE`; None when it saw none."""
+    from . import folder as _folder
+
+    place = _starts.get(session_id)
+    if place is None:
+        return None
+    if not place:
+        return NOWHERE
+    held = [(str(one.id), _folder._real(one.folder)) for one in books.store.workspaces() if one.folder]
+    found = _folder.workspace_of(place, held)
+    return found[0] if found is not None else NOWHERE
+
+
 def _kept_start(books: Any, session_id: str) -> str | None:
-    return books.setting(f"{_STARTED}{session_id}") or _starts.get(session_id)
+    """The store's row; else what this program saw (a row not written yet)."""
+    return books.setting(f"{_STARTED}{session_id}") or _program_start(books, session_id)
 
 
 def started_in(books: Any, session_id: str) -> int | None:
@@ -192,7 +210,8 @@ def started_in(books: Any, session_id: str) -> int | None:
         seen.add(asked)
         kept = _kept_start(books, asked)
         if kept:
-            return int(kept) if kept.isdigit() and kept != NOWHERE else None
+            number = int(kept) if kept.isascii() and kept.isdigit() else 0
+            return number if number > 0 else None
         asked = _parent(books, asked) or ""
     return None
 

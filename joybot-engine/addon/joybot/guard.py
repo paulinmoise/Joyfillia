@@ -1947,21 +1947,31 @@ def _on_a_copy_note(kwargs: dict[str, Any], books: Books | None) -> str | None:
 
 
 def _keep_start(kwargs: dict[str, Any]) -> None:
-    """At a Session's first turn, before any rule can hold it: keep where it started (brief 251,
-    `session_copies.note_start`): its Workspace where somebody watches, else none. What cannot be kept is noted; the
-    Session then started nowhere unless this program kept it, so its calls are held as before: never a reason to stop
-    the turn."""
-    if not kwargs.get("is_first_turn"):
-        return
+    """Before any rule can hold the turn, at every turn (brief 251; reviews 255 and 258): where the Session started.
+
+    At a first turn this program keeps the folder it stands in before the books are opened: its own where somebody
+    watches, none in a Task, where nobody watches, or where the folder cannot be told. Then, at every turn, a Session
+    with no row and no parent gets one (`session_copies.keep_start`): what this program kept, else none. What cannot
+    be kept is noted, and the next turn tries again: never a reason to stop the turn."""
+    session = _session_of(kwargs)
+    parent = str(kwargs.get("parent_session_id") or "").strip()
+    if not session or parent:
+        return  # a Helper goes by the Session that started it
+    if kwargs.get("is_first_turn"):
+        place = ""
+        try:
+            if _unwatched_for_check() is None:  # a Task, a run nobody watches, approvals off: none
+                base = folder_rules.hermes_base(str(kwargs.get("task_id") or ""))
+                place = folder_rules._real(base) if base else ""
+        except Exception as error:
+            _note("tell where a Session started", error)
+            place = ""
+        session_copies.note_first_turn(session, place)
     try:
         with _books() as books:
             if books is None:
-                raise RuntimeError("the books will not open")
-            counts = _unwatched_for_check() is None  # a Task, a run nobody watches, approvals off: none of them
-            base = folder_rules.hermes_base(str(kwargs.get("task_id") or "")) if counts else None
-            workspaces = [(one.id, one.folder) for one in books.store.workspaces() if one.folder] if counts else []
-            session_copies.note_start(books, _session_of(kwargs), base, workspaces, counts=counts,
-                                      parent=str(kwargs.get("parent_session_id") or "").strip())
+                return  # already noted where they were opened; the next turn tries again
+            session_copies.keep_start(books, session, parent=parent)
     except Exception as error:
         _note("keep where a Session started", error)
 

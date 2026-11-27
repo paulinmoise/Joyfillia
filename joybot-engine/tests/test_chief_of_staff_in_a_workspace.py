@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import itertools
 import os
+import sqlite3
+import sys
 from contextlib import contextmanager
 
 import pytest
@@ -444,3 +446,151 @@ def test_a_start_whose_row_cannot_be_written_is_still_kept_by_this_program_and_n
     engine.first_turn(session)  # a later first turn writes the start this program kept, not this folder
     verdict = engine.tool(*write(world.bakery / "site" / "index.html"), session=session)
     assert verdict.kind == "refuse" and not_a_member("Bakery") in verdict.message
+
+
+# ── a Session with no row never takes a start later (review 258) ──────────────────────────────────────────────────
+
+
+def later_turn(engine: Engine, session: str) -> list:
+    """`pre_llm_call` for a turn that is not a Session's first: its history holds earlier messages."""
+    n = next(_ids)
+    return engine.run("pre_llm_call", session_id=session, task_id="", turn_id=f"t_251_{n}", user_message="Go on",
+                      conversation_history=[{"role": "user", "content": "Hello"}], is_first_turn=False, model="m",
+                      platform="", parent_session_id="", sender_id="")
+
+
+def restart() -> None:
+    """What a restart of the engine's program empties: what it kept of where Sessions started. It is reached where the
+    add-on shares it between its copies in one program (`sys.modules["joyfillia_session_children"]`, `starts`)."""
+    sys.modules["joyfillia_session_children"].starts.clear()
+
+
+def emptied_in_cakes_is_refused(world: World, engine: Engine, session: str) -> None:
+    """The Owner edits or regenerates the first message while the Agent stands in Kigali Cakes: still refused."""
+    world.stand(world.cakes)
+    engine.first_turn(session)
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=session)
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
+
+def test_written_once_holds_after_a_restart(world, engine):
+    session = started_in(world, engine, world.home)
+    restart()
+    emptied_in_cakes_is_refused(world, engine, session)
+
+
+def test_road_a_a_conversation_opened_before_this_change_keeps_no_workspace_at_its_next_turn(world, engine):
+    session = f"s_251_{next(_ids)}"  # its first turn was before the change: no row, nothing kept
+    world.stand(world.cakes)
+    later_turn(engine, session)
+    emptied_in_cakes_is_refused(world, engine, session)
+
+
+def test_road_b_a_first_turn_whose_books_will_not_open_keeps_where_it_stood(world, engine):
+    session = f"s_251_{next(_ids)}"
+    store_class = part("store").BrainStore
+    opening = store_class.__init__
+
+    def will_not_open(self, *args, **kwargs):
+        raise OSError("the records will not open")
+
+    world.monkeypatch.setattr(store_class, "__init__", will_not_open)
+    engine.first_turn(session)  # on Home; held, as every rule is when the books will not open
+    world.monkeypatch.setattr(store_class, "__init__", opening)
+    later_turn(engine, session)
+    emptied_in_cakes_is_refused(world, engine, session)
+
+
+def test_a_session_whose_first_turn_could_not_open_the_books_in_a_workspace_works_there_from_its_next_turn(world, engine):
+    session = f"s_251_{next(_ids)}"
+    store_class = part("store").BrainStore
+    opening = store_class.__init__
+
+    def will_not_open(self, *args, **kwargs):
+        raise OSError("the records will not open")
+
+    world.stand(world.cakes)
+    world.monkeypatch.setattr(store_class, "__init__", will_not_open)
+    engine.first_turn(session)
+    world.monkeypatch.setattr(store_class, "__init__", opening)
+    later_turn(engine, session)  # "send it again"
+    assert engine.tool(*write(world.cakes / "index.html"), session=session).kind == "go"
+
+
+def test_road_c_a_store_read_that_fails_at_the_first_turn_still_leaves_no_workspace(world, engine):
+    session = f"s_251_{next(_ids)}"
+    books_class = part("books").Books
+    reading = books_class.setting
+
+    def unread(self, key):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    world.monkeypatch.setattr(books_class, "setting", unread)
+    engine.first_turn(session)  # on Home
+    world.monkeypatch.setattr(books_class, "setting", reading)
+    later_turn(engine, session)
+    emptied_in_cakes_is_refused(world, engine, session)
+
+
+def test_road_d_a_first_turn_whose_folder_cannot_be_told_keeps_no_workspace(world, engine):
+    import tools.file_tools_paths as engine_paths
+
+    session = f"s_251_{next(_ids)}"
+    root = engine_paths._authoritative_workspace_root
+
+    def untold(task_id="default"):
+        raise OSError("the folder cannot be told")
+
+    world.stand(world.cakes)
+    world.monkeypatch.setattr(engine_paths, "_authoritative_workspace_root", untold)
+    engine.first_turn(session)
+    world.monkeypatch.setattr(engine_paths, "_authoritative_workspace_root", root)
+    emptied_in_cakes_is_refused(world, engine, session)
+
+
+def test_road_e_a_row_a_busy_store_would_not_take_is_written_at_the_next_turn_and_outlives_a_restart(world, engine):
+    session = f"s_251_{next(_ids)}"
+    other = sqlite3.connect(world.store_folder / "brain.db", timeout=0)
+    try:
+        other.execute("BEGIN IMMEDIATE")  # a second writer holds the records through the first message
+        engine.first_turn(session)  # on Home
+    finally:
+        other.rollback()
+        other.close()
+    later_turn(engine, session)
+    restart()
+    emptied_in_cakes_is_refused(world, engine, session)
+
+
+def test_road_f_a_branch_keeps_no_workspace_at_its_first_turn_seen(world, engine):
+    branch = f"s_251_{next(_ids)}"  # a new id with the history copied: the engine calls none of its turns first
+    world.stand(world.cakes)  # the folder the conversation it came from had moved to
+    later_turn(engine, branch)
+    emptied_in_cakes_is_refused(world, engine, branch)
+
+
+def test_a_session_that_starts_in_a_workspace_keeps_it_through_its_later_turns_and_a_restart(world, engine):
+    session = started_in(world, engine, world.cakes)
+    later_turn(engine, session)
+    restart()
+    later_turn(engine, session)
+    assert engine.tool(*write(world.cakes / "index.html"), session=session).kind == "go"
+
+
+def test_written_once_holds_when_two_programs_read_no_row_at_once(world, engine):
+    """Two programs of the engine at once (the engine and its child for turns): this one read no row just before the
+    other's row landed. The store's own "once" decides: the row already there is never replaced."""
+    session = started_in(world, engine, world.home)  # the other program's row: no Workspace
+    restart()  # this program kept nothing of that first turn
+    books_class = part("books").Books
+    reading = books_class.setting
+    late = {f"session_started_in:{session}"}
+
+    def read_before_the_other_wrote(self, key):
+        if key in late:
+            late.discard(key)
+            return None
+        return reading(self, key)
+
+    world.monkeypatch.setattr(books_class, "setting", read_before_the_other_wrote)
+    emptied_in_cakes_is_refused(world, engine, session)
