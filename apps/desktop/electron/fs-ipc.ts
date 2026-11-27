@@ -74,6 +74,7 @@ export interface OwnerPlacesFrom {
 // install folder holds the files main runs at its next start. `cmd`'s AutoRun is in the registry: no door writes it.
 export function ownerPlaces({ platform, home, appData, documents, userData, exe, programData }: OwnerPlacesFrom): OwnerPlaces {
   const startMenu = ['Microsoft', 'Windows', 'Start Menu', 'Programs']
+
   const others = [
     ...['.bashrc', '.bash_profile', '.bash_login', '.profile', '.bash_logout', '.gitconfig'].map(name => path.join(home, name)),
     path.join(home, '.config', 'git')

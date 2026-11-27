@@ -61,7 +61,9 @@ describe('the list of places', () => {
         path.join(programData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'StartUp'),
         path.join(documents, 'PowerShell'),
         path.join(documents, 'WindowsPowerShell'),
-        ...['.bashrc', '.bash_profile', '.bash_login', '.profile', '.bash_logout', '.gitconfig'].map(name => path.join(home, name)),
+        ...['.bashrc', '.bash_profile', '.bash_login', '.profile', '.bash_logout', '.gitconfig'].map(name =>
+          path.join(home, name)
+        ),
         path.join(home, '.config', 'git')
       ])
     )
@@ -77,7 +79,9 @@ describe('the list of places', () => {
   })
 
   it('leaves out a place the system did not give', () => {
-    expect(ownerPlaces({ ...where, programData: undefined, platform: 'win32' }).others.join('\n')).not.toContain('StartUp')
+    expect(ownerPlaces({ ...where, programData: undefined, platform: 'win32' }).others.join('\n')).not.toContain(
+      'StartUp'
+    )
   })
 })
 
@@ -135,6 +139,8 @@ describe('the doors and those places', () => {
 
   it('still writes and renames in a Workspace', async () => {
     await expect(writeText(path.join(work, 'IDEA.md'))).resolves.toEqual({ path: path.join(work, 'IDEA.md') })
-    await expect(rename(path.join(work, 'IDEA.md'), 'IDEA-1.md')).resolves.toEqual({ path: path.join(work, 'IDEA-1.md') })
+    await expect(rename(path.join(work, 'IDEA.md'), 'IDEA-1.md')).resolves.toEqual({
+      path: path.join(work, 'IDEA-1.md')
+    })
   })
 })
