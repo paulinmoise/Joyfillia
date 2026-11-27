@@ -368,3 +368,79 @@ def test_with_the_store_not_the_one_kept_the_call_is_refused(world, engine):
         kept.unlink()
     verdict = engine.tool(*write(world.cakes / "index.html"), session=session)
     assert verdict.kind == "refuse"
+
+
+# ── where a Session started is kept once, at its first turn, whatever stood in the way (review 255) ───────────────
+
+
+def test_a_conversation_started_on_home_whose_history_is_emptied_in_a_workspaces_folder_is_still_refused(world, engine):
+    session = started_in(world, engine, world.home)
+    world.stand(world.cakes)  # the Agent moves into the Workspace's folder
+    assert engine.tool(*write(world.cakes / "index.html"), session=session).kind == "refuse"
+    engine.first_turn(session)  # the Owner edits or regenerates the first message: same Session, history emptied
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=session)
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
+
+def test_a_second_first_turn_in_another_workspace_does_not_move_the_start(world, engine):
+    session = started_in(world, engine, world.cakes)
+    world.stand(world.bakery)
+    engine.first_turn(session)
+    verdict = engine.tool(*write(world.bakery / "site" / "index.html"), session=session)
+    assert verdict.kind == "refuse" and not_a_member("Bakery") in verdict.message
+    world.stand(world.cakes)
+    assert engine.tool(*write(world.cakes / "index.html"), session=session).kind == "go"
+
+
+def test_a_conversation_begun_in_a_loops_run_does_not_carry_its_folder_as_its_start(world, engine):
+    world.in_loop_run()
+    session = started_in(world, engine, world.cakes)
+    world.monkeypatch.delenv("HERMES_CRON_SESSION")  # the same Session, now where somebody watches
+    engine.first_turn(session)
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=session)
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
+
+def test_a_conversation_begun_with_approvals_off_does_not_carry_its_folder_as_its_start(world, engine):
+    world.chiefs_approvals_off()
+    session = started_in(world, engine, world.cakes)
+    (world.root / "config.yaml").unlink()  # approvals on again
+    engine.first_turn(session)
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=session)
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
+
+def test_a_tasks_first_turn_keeps_no_workspace_as_its_start(world, engine):
+    world.in_task(f"t_251_{next(_ids)}")
+    session = started_in(world, engine, world.cakes)
+    world.monkeypatch.delenv("HERMES_KANBAN_TASK")  # the same Session id, outside the Task
+    engine.first_turn(session)
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=session)
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
+
+def test_a_first_turn_held_by_light_mode_still_keeps_where_it_started(world, engine):
+    part("attach").write_light_mode(world.root, True, memory_gb=16)
+    started_in(world, engine, world.home)  # another Session of the Chief of Staff takes its one place
+    held = f"s_251_{next(_ids)}"
+    world.stand(world.cakes)
+    [answer] = [said for said in engine.first_turn(held) if said is not None]
+    assert answer["action"] == "block"  # the light-mode wait: this turn does not start
+    assert engine.tool(*write(world.cakes / "index.html"), session=held).kind == "go"
+
+
+def test_a_start_whose_row_cannot_be_written_is_still_kept_by_this_program_and_not_taken_later(world, engine):
+    store_class = part("store").BrainStore
+    counted = store_class.counted
+
+    def refusing(self, work, **kwargs):
+        raise OSError("the store will not take this row")
+
+    world.monkeypatch.setattr(store_class, "counted", refusing)
+    session = started_in(world, engine, world.cakes)  # the turn goes on; the row is not written
+    world.monkeypatch.setattr(store_class, "counted", counted)
+    assert engine.tool(*write(world.cakes / "index.html"), session=session).kind == "go"
+    world.stand(world.bakery)
+    engine.first_turn(session)  # a later first turn writes the start this program kept, not this folder
+    verdict = engine.tool(*write(world.bakery / "site" / "index.html"), session=session)
+    assert verdict.kind == "refuse" and not_a_member("Bakery") in verdict.message

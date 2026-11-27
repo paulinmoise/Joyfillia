@@ -130,48 +130,69 @@ def _parent(books: Any, session_id: str) -> str | None:
 # ── which Workspace a Session started in (brief 251) ─────────────────────────
 
 _STARTED = "session_started_in:"
-"""Store setting: the id of the Workspace whose folder a Session's first turn stood in, by the Session. Written once,
-at that turn, and carried to the id a compressed conversation goes on under; never taken over by a later `cd`."""
+"""Store setting: the id of the Workspace whose folder a Session's first turn stood in, by the Session, or `NOWHERE`.
+Written once, at the first first turn seen, and carried to the id a compressed conversation goes on under; never
+taken over by a later `cd`, nor by a later turn the engine also calls first (an edited or regenerated first message
+empties the history under the same Session: review 255, finding 1)."""
+NOWHERE = "0"
+"""Kept for a Session that started in no Workspace, in a Task, or where nobody watches: it never counts as started
+in one, whatever later turns do. No Workspace has id 0 (`store.py`: ids count up from 1 and are never reused)."""
+
+# Kept in this program too, before the store, as `_parents` is: a first turn whose row could not be written still
+# cannot be followed by another that takes a different start while this program runs.
+if not hasattr(_SHARED, "starts"):
+    _SHARED.starts = {}
+_starts: dict[str, str] = _SHARED.starts
 
 
-def note_start(books: Any, session_id: str, base: str | None, workspaces: list[tuple[int, str]]) -> None:
-    """At a Session's first turn: keep the Workspace its folder `base` is in, from (id, folder). Nothing for a place in
-    no Workspace, nor for a sub-agent, which is held as the Session that started it (`started_in`). Raised when the
-    store cannot be read or written: the Session then started nowhere, which holds its calls as before."""
+def note_start(books: Any, session_id: str, base: str | None, workspaces: list[tuple[int, str]], *, counts: bool,
+               parent: str = "") -> None:
+    """At a Session's first turn: keep where it started, from (id, folder): the Workspace its folder `base` is in when
+    the turn `counts` (somebody watches, not a Task), else `NOWHERE`. Nothing for a sub-agent (`parent`, or one known
+    to the store), which is held as the Session that started it (`started_in`). Raised when the store cannot be read or
+    written; this program still keeps it (`_starts`)."""
     from . import folder as _folder
 
-    if not session_id or not base or _parent(books, session_id):
+    if not session_id or parent or _parent(books, session_id):
         return
-    found = _folder.workspace_of(_folder._real(base), [(str(ident), _folder._real(folder)) for ident, folder in workspaces])
-    if found is not None:
-        _keep_start(books, session_id, found[0])
+    value = NOWHERE
+    if counts and base:
+        found = _folder.workspace_of(_folder._real(base), [(str(ident), _folder._real(folder)) for ident, folder in workspaces])
+        value = found[0] if found is not None else NOWHERE
+    _keep_start(books, session_id, value)
 
 
 def carry_start(books: Any, old_id: str, new_id: str) -> None:
     """A compressed conversation goes on under `new_id`: it started where `old_id` started."""
     if not old_id or not new_id or old_id == new_id:
         return
-    kept = books.setting(f"{_STARTED}{old_id}")
+    kept = _kept_start(books, old_id)
     if kept:
         _keep_start(books, new_id, kept)
 
 
-def _keep_start(books: Any, session_id: str, workspace_id: str) -> None:
+def _keep_start(books: Any, session_id: str, value: str) -> None:
+    """Keep the start once: the first one this program saw for the Session wins here, the first row in the store."""
+    value = _starts.setdefault(session_id, value)
     key = f"{_STARTED}{session_id}"
-    books.store.counted(lambda db: db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (key, workspace_id)))
+    books.store.counted(lambda db: db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (key, value)))
+
+
+def _kept_start(books: Any, session_id: str) -> str | None:
+    return books.setting(f"{_STARTED}{session_id}") or _starts.get(session_id)
 
 
 def started_in(books: Any, session_id: str) -> int | None:
     """The id of the Workspace this Session started in, or the one the Session that started it did; None when it
-    started in none or was never seen starting. Raised when the store cannot be read."""
+    started in none (`NOWHERE`) or was never seen starting. Raised when the store cannot be read."""
     asked, seen = session_id, set()
     for _ in range(_MOST_DEPTH):
         if not asked or asked in seen:
             return None
         seen.add(asked)
-        kept = books.setting(f"{_STARTED}{asked}")
+        kept = _kept_start(books, asked)
         if kept:
-            return int(kept) if kept.isdigit() else None
+            return int(kept) if kept.isdigit() and kept != NOWHERE else None
         asked = _parent(books, asked) or ""
     return None
 

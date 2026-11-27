@@ -609,6 +609,9 @@ def before_turn(**kwargs: Any) -> dict | None:
     """Before a turn's first model call (`pre_llm_call`): light mode looks first, then every rule below,
     then light mode takes the turn's place. A turn another rule refuses takes no place; a turn light mode
     refuses before the rules uses up none of their one-time notes."""
+    # Brief 251 (review 255, finding 3): where a Session started is kept before anything can hold its first turn,
+    # since a held turn stays in the history and the next turn is not a first one.
+    _keep_start(kwargs)
     # Stage 7, phase 6b (brief 149): the Chief of Staff and one more at work at once; `light.py` decides,
     # within its own limit of 2 s. The engine's hook can only refuse a turn, never hold it.
     light = {"folder": _folder(), "data_root": brain_root(_home()), "agent": _agent(), "task": _task(),
@@ -652,7 +655,6 @@ def _before_turn_rules(**kwargs: Any) -> dict | None:
             # A first turn whose binding could not be kept does not run: its calls would not be held.
             _note("bind a Session to its copy", error)
             return {"action": "block", "message": COPY_UNKNOWN}
-        _note_start(kwargs, books)
         if _stopped_mission(task, books):
             return {"action": "block", "message": MISSION_STOPPED}
         held = _mission_budget_refusal(task, books, in_turn=True)
@@ -1944,16 +1946,22 @@ def _on_a_copy_note(kwargs: dict[str, Any], books: Books | None) -> str | None:
     return session_copies.note(copy) if copy else None
 
 
-def _note_start(kwargs: dict[str, Any], books: Books | None) -> None:
-    """At a Session's first turn, outside a Task: keep the Workspace its folder is in (brief 251,
-    `session_copies.note_start`). What cannot be kept is noted, and the Session has then started nowhere, so its
-    calls are held as they were before: never a reason to stop the turn."""
-    if not kwargs.get("is_first_turn") or _task() or books is None:
+def _keep_start(kwargs: dict[str, Any]) -> None:
+    """At a Session's first turn, before any rule can hold it: keep where it started (brief 251,
+    `session_copies.note_start`): its Workspace where somebody watches, else none. What cannot be kept is noted; the
+    Session then started nowhere unless this program kept it, so its calls are held as before: never a reason to stop
+    the turn."""
+    if not kwargs.get("is_first_turn"):
         return
     try:
-        base = folder_rules.hermes_base(str(kwargs.get("task_id") or ""))
-        workspaces = [(one.id, one.folder) for one in books.store.workspaces() if one.folder]
-        session_copies.note_start(books, _session_of(kwargs), base, workspaces)
+        with _books() as books:
+            if books is None:
+                raise RuntimeError("the books will not open")
+            counts = _unwatched_for_check() is None  # a Task, a run nobody watches, approvals off: none of them
+            base = folder_rules.hermes_base(str(kwargs.get("task_id") or "")) if counts else None
+            workspaces = [(one.id, one.folder) for one in books.store.workspaces() if one.folder] if counts else []
+            session_copies.note_start(books, _session_of(kwargs), base, workspaces, counts=counts,
+                                      parent=str(kwargs.get("parent_session_id") or "").strip())
     except Exception as error:
         _note("keep where a Session started", error)
 
