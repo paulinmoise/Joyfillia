@@ -332,11 +332,26 @@ function isProgramOrScriptName(name) {
   })
 }
 
-/** Whether `raw`, a local path or a `file:` address handed to the opener, must not be opened: it names a program or a
- *  script as written or as it really is (through a link, or by a short name). Fails closed: a path that is there but
- *  cannot be followed to its real file is refused. A path that cannot be read at all, or is not there, is left to the
- *  opener, which refuses the first and says "not found" for the second. */
-function refusesToOpen(raw: string): boolean {
+// JOYBOT: a path on a Windows share (`\\server\share\…`, or `//server/…`); the check never follows one (brief 261).
+const WINDOWS_SHARE_RE = /^[\\/]{2}[^\\/]/
+
+interface RefusesToOpenOptions {
+  platform?: NodeJS.Platform
+  fs?: { lstatSync: (p: string) => { isSymbolicLink: () => boolean }; realpathSync: { native: (p: string) => string } }
+}
+
+/** Whether `raw`, a local path or a `file:` address handed to the opener, must not be opened (brief 261).
+ *  - Refused when its name names a program or a script, as written or as resolved by the path rules alone.
+ *  - A path on a Windows share is judged by that name only and never followed: following it waits on the network,
+ *    and Windows chooses the program it starts by the name it is given.
+ *  - Any other path is followed to its real file (through a link or a junction, and from a short name to the long
+ *    one), and refused when the real file is a program or a script.
+ *  - When it cannot be followed, only a link at its end is refused (one that leads nowhere, or loops): nothing is
+ *    there to open. Any other failure (not there, no access, an error of the disk) goes on to the opener, judged by
+ *    its name, as before. */
+function refusesToOpen(raw: string, options: RefusesToOpenOptions = {}): boolean {
+  const platform = options.platform ?? process.platform
+  const fsImpl = options.fs ?? fs
   let resolved: string
 
   try {
@@ -349,23 +364,18 @@ function refusesToOpen(raw: string): boolean {
     return true
   }
 
+  if (platform === 'win32' && (WINDOWS_SHARE_RE.test(raw) || WINDOWS_SHARE_RE.test(resolved))) {
+    return false
+  }
+
   try {
-    return isProgramOrScriptName(fs.realpathSync.native(resolved))
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException)?.code
-
-    if (code === 'ENOENT' || code === 'ENOTDIR') {
-      // Nothing there to follow, unless a link is there that leads nowhere: refused.
-      try {
-        fs.lstatSync(resolved)
-
-        return true
-      } catch {
-        return false
-      }
+    return isProgramOrScriptName(fsImpl.realpathSync.native(resolved))
+  } catch {
+    try {
+      return fsImpl.lstatSync(resolved).isSymbolicLink()
+    } catch {
+      return false
     }
-
-    return true
   }
 }
 

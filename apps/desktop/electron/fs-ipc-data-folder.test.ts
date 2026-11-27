@@ -99,15 +99,30 @@ describe('hermes:fs:writeText and the data folder', () => {
     }
   })
 
-  it('refuses another letter case where the system reads names without case', async () => {
+  it('refuses another letter case of the data folder', async () => {
     const upper = path.join(scratch, 'COMPANY')
-    fs.mkdirSync(upper)
+    // Where names are read without case (Windows, a Mac) COMPANY is the data folder itself; elsewhere it is made
+    // here as another folder.
+    const sameFolder = fs.existsSync(upper)
+
+    if (!sameFolder) {
+      fs.mkdirSync(upper)
+    }
+
     const target = path.join(upper, 'joybot-low-off')
 
+    // The rule of a system that reads names without case, shown on any computer.
     await expect(refuseDataFolder(target, [data], 'win32')).rejects.toThrow(JOYFILLIA_DATA_BLOCKED)
     await expect(refuseDataFolder(target, [data], 'darwin')).rejects.toThrow(JOYFILLIA_DATA_BLOCKED)
-    // On a system that reads case, COMPANY is another folder.
-    await expect(refuseDataFolder(target, [data], 'linux')).resolves.toBeUndefined()
+
+    if (sameFolder) {
+      // The real case, on Windows: the door itself refuses, and the switch is not made.
+      await expect(writeText(target)).rejects.toThrow(JOYFILLIA_DATA_BLOCKED)
+      expect(fs.existsSync(path.join(data, 'joybot-low-off'))).toBe(false)
+    } else {
+      // On a system that reads case, COMPANY is another folder.
+      await expect(refuseDataFolder(target, [data], 'linux')).resolves.toBeUndefined()
+    }
   })
 
   it('refuses when the folder cannot be resolved', async () => {

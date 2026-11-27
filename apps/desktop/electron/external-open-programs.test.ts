@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { test } from 'vitest'
 
 import { type ExternalOpenDeps, openExternalUrl } from './external-open'
-import { isProgramOrScriptName } from './hardening'
+import { isProgramOrScriptName, refusesToOpen } from './hardening'
 
 function makeDeps() {
   const calls = { opened: [] as string[], fileOpened: [] as string[], localOpened: [] as string[], logged: [] as string[] }
@@ -118,4 +118,80 @@ test('the name rule on its own', () => {
   assert.equal(isProgramOrScriptName('/w/settings.settingcontent-ms'), true)
   assert.equal(isProgramOrScriptName('/w/report.pdf'), false)
   assert.equal(isProgramOrScriptName('/w/README'), false)
+})
+
+// The file system as `refusesToOpen` sees it, so a Windows share and each way of failing to follow a path can be shown
+// on any computer. `followed` records every path the check tried to follow.
+function fakeFs(realpath: (p: string) => string, lstat: (p: string) => { isSymbolicLink: () => boolean }) {
+  const followed: string[] = []
+
+  return {
+    followed,
+    fs: {
+      realpathSync: {
+        native: (p: string) => {
+          followed.push(p)
+
+          return realpath(p)
+        }
+      },
+      lstatSync: (p: string) => {
+        followed.push(p)
+
+        return lstat(p)
+      }
+    }
+  }
+}
+
+const fails = (code: string) => () => {
+  throw Object.assign(new Error(code), { code })
+}
+
+const plainFile = () => ({ isSymbolicLink: () => false })
+const aLink = () => ({ isSymbolicLink: () => true })
+
+test('a path on a Windows share is judged by its name and never followed, so the check does not wait on the network', () => {
+  const { followed, fs } = fakeFs(fails('UNKNOWN'), fails('UNKNOWN'))
+
+  for (const share of ['\\\\server\\share\\a.md', '//server/share/a.md']) {
+    assert.equal(refusesToOpen(share, { platform: 'win32', fs }), false, share)
+  }
+
+  for (const share of ['\\\\server\\share\\run.cmd', '//server/share/RUN.CMD.']) {
+    assert.equal(refusesToOpen(share, { platform: 'win32', fs }), true, share)
+  }
+
+  assert.deepEqual(followed, [])
+})
+
+test('a local path that cannot be followed for another reason goes on to the opener, judged by its name', () => {
+  for (const code of ['EACCES', 'EPERM', 'UNKNOWN', 'EIO', 'ENOENT', 'ENOTDIR']) {
+    for (const platform of ['win32', 'linux'] as const) {
+      const { fs } = fakeFs(fails(code), plainFile)
+
+      assert.equal(refusesToOpen(path.join(scratch, 'locked.md'), { platform, fs }), false, `${platform} ${code}`)
+      assert.equal(refusesToOpen(path.join(scratch, 'locked.cmd'), { platform, fs }), true, `${platform} ${code}`)
+    }
+  }
+
+  // Not there at all: the opener says "not found", as before.
+  const { fs } = fakeFs(fails('ENOENT'), fails('ENOENT'))
+  assert.equal(refusesToOpen(path.join(scratch, 'gone.md'), { platform: 'win32', fs }), false)
+})
+
+test('a local link that cannot be followed is refused, whatever the system calls the failure', () => {
+  for (const code of ['ENOENT', 'ELOOP', 'UNKNOWN', 'EACCES']) {
+    for (const platform of ['win32', 'linux'] as const) {
+      const { fs } = fakeFs(fails(code), aLink)
+
+      assert.equal(refusesToOpen(path.join(scratch, 'notes.md'), { platform, fs }), true, `${platform} ${code}`)
+    }
+  }
+})
+
+test('a local link is followed on Windows too, and judged by where it leads (a short name is expanded the same way)', () => {
+  const { fs } = fakeFs(() => 'C:\\Work\\x.settingcontent-ms', plainFile)
+
+  assert.equal(refusesToOpen('C:\\Work\\XSETTI~1.SET', { platform: 'win32', fs }), true)
 })
