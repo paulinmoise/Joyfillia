@@ -145,7 +145,15 @@ describe("the plugin door key's name at the doors that change a file", () => {
 
     expect(fs.readFileSync(key, 'utf8')).toBe('a'.repeat(64))
     expect(fs.existsSync(other)).toBe(true)
-    await expect(rename(other, 'plain.txt')).resolves.toEqual({ path: path.join(folder, 'plain.txt') })
+
+    {
+      // JOYBOT: the plain file sits outside the data folder (brief 262: rename refuses the data folder; this line is about an ordinary rename).
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-fs-ipc-plain-'))
+      const other = path.join(folder, 'notes.txt')
+      fs.writeFileSync(other, 'x')
+
+      await expect(rename(other, 'plain.txt')).resolves.toEqual({ path: path.join(folder, 'plain.txt') })
+    }
   })
 
   it('hermes:fs:writeText refuses to write the key, under its name or through a link to it', async () => {
@@ -174,9 +182,14 @@ describe("the plugin door key's name at the doors that change a file", () => {
     await expect(trash(path.join(folder, '.door-key::$DATA'))).rejects.toThrow(blocked)
     expect(electron.trashItem).not.toHaveBeenCalled()
 
-    const other = path.join(folder, 'plain.txt')
-    fs.writeFileSync(other, 'x')
-    await expect(trash(other)).resolves.toBe(true)
-    expect(electron.trashItem).toHaveBeenCalledWith(other)
+    {
+      // JOYBOT: the plain file sits outside the data folder (brief 262: trash refuses the data folder; this line is about an ordinary bin).
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-fs-ipc-plain-'))
+
+      const other = path.join(folder, 'plain.txt')
+      fs.writeFileSync(other, 'x')
+      await expect(trash(other)).resolves.toBe(true)
+      expect(electron.trashItem).toHaveBeenCalledWith(other)
+    }
   })
 })
