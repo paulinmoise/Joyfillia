@@ -158,7 +158,12 @@ describe("the plugin door key's name at the doors that change a file", () => {
     await expect(writeText(link, 'b'.repeat(64))).rejects.toThrow(blocked)
     expect(fs.readFileSync(key, 'utf8')).toBe('a'.repeat(64))
 
-    await expect(writeText(path.join(folder, 'plain.txt'), 'hello')).resolves.toEqual({ path: path.join(folder, 'plain.txt') })
+    {
+      // JOYBOT: the plain file sits outside the data folder (brief 261: writeText refuses the data folder; this line is about an ordinary write).
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-fs-ipc-plain-'))
+
+      await expect(writeText(path.join(folder, 'plain.txt'), 'hello')).resolves.toEqual({ path: path.join(folder, 'plain.txt') })
+    }
   })
 
   it('hermes:fs:trash refuses to trash the key, under its name or its real name behind a link', async () => {
