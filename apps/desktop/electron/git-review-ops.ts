@@ -16,6 +16,7 @@ import {
   carefulGitEnv,
   carefulGitEnvFor,
   carefulGitSettingsIn,
+  NO_SUBMODULES,
   refFromWindow,
   remoteGitSettingsIn
 } from './git-careful'
@@ -203,7 +204,7 @@ async function carefulGit(cwd: string, gitBin: string, given?: GitPlace | null) 
   const binary = simpleGitBinary(gitBin, windowsGitHost())
   const unsafeBinary = Boolean(gitBin) || Array.isArray(binary)
 
-  return simpleGit({
+  const git = simpleGit({
     allowEnvironment: [...SIMPLE_GIT_ALLOWED_ENV, 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_NO_LAZY_FETCH'],
     baseDir: cwd,
     binary,
@@ -212,6 +213,30 @@ async function carefulGit(cwd: string, gitBin: string, given?: GitPlace | null) 
     trimmed: false,
     unsafe: { ...CAREFUL_UNSAFE, ...(unsafeBinary ? { allowUnsafeCustomBinary: true } : {}) }
   }).env({ ...simpleGitHostEnv(process.env, gitBin || 'git'), ...pinnedEnv(place), ...NO_LAZY_FETCH_ENV })
+
+  return keptOutOfSubmodules(git)
+}
+
+// JOYBOT: every status and diff this git runs carries NO_SUBMODULES on its own command line (review 278 of brief
+// 268). A setting cannot do it: a submodule's own `ignore`, read from `.gitmodules` in the folder, the index or the
+// last commit, beats `diff.ignoreSubmodules`, and git then starts a second git inside the submodule, which reads that
+// submodule's own hooks and filters. The option beats them all and starts nothing more. Done here, once, so that no
+// door's own call can forget it.
+function keptOutOfSubmodules(git) {
+  const { diff, diffSummary, raw, status } = git
+  const first = options => [NO_SUBMODULES, ...(Array.isArray(options) ? options : [])]
+
+  git.status = (options, ...rest) => status.call(git, first(options), ...rest)
+  git.diff = (options, ...rest) => diff.call(git, first(options), ...rest)
+  git.diffSummary = (options, ...rest) => diffSummary.call(git, first(options), ...rest)
+  git.raw = (args, ...rest) =>
+    raw.call(
+      git,
+      Array.isArray(args) && (args[0] === 'status' || args[0] === 'diff') ? [args[0], NO_SUBMODULES, ...args.slice(1)] : args,
+      ...rest
+    )
+
+  return git
 }
 
 // JOYBOT: the branch a first push sends, as a full refspec (review 274 of brief 268, finding 4). The name comes from

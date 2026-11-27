@@ -233,36 +233,37 @@ export async function carefulGitSettingsIn(gitBin: string, cwd: string, pin: str
   ]
 }
 
-// The names in the `.gitmodules` git will use, as `git config -z --name-only` gives them; empty when there is none.
-// Git takes the work tree's file; with that file gone it takes the one in the index, then the one in the last commit
-// (review 278: deleting the file from the folder brought `ignore = none` back from there). So with no file in the work
-// tree both of those are read, and every name in either is kept out. Reading runs nothing, and git follows no include
-// from a file or a blob named this way. Rejects when the work tree's file is there and cannot be read: git is not run.
+// The names in the work tree's `.gitmodules`, as `git config -z --name-only` gives them; empty when there is none.
+// Reading it runs nothing, and git follows no include from a file named this way. Rejects when the file is there and
+// cannot be read: git is not run. With the file gone from the folder git takes the index's copy, then the last
+// commit's (review 278): those are NOT read here, since two more gits on every call made every door half as fast
+// again (measured, 28 November 2026). For that case every status and diff of the doors carries NO_SUBMODULES on its
+// own command line, which beats any setting, and an add leaves submodules out by path (git-review-ops.ts).
 async function gitmodulesKeys(gitBin: string, cwd: string, pin: string[]): Promise<string> {
   const tree = pin.find(arg => arg.startsWith('--work-tree='))?.slice('--work-tree='.length) || cwd
   const file = path.join(tree, '.gitmodules')
-  const names = (from: string[]) =>
-    execGit(gitBin, carefulGitArgs([...pin, 'config', ...from, '-z', '--name-only', '--list']), {
-      cwd,
-      env: envWithoutRepo(),
-      timeoutMs: 30_000
-    })
 
-  if (fs.existsSync(file)) {
-    const found = await names(['--file', file])
-
-    if (found.code !== 0) {
-      throw new Error("The folder's git filters could not be read; git was not run.")
-    }
-
-    return found.stdout
+  if (!fs.existsSync(file)) {
+    return ''
   }
 
-  // Neither may be there (git then exits with an error): no names from it.
-  const kept = await Promise.all([names(['--blob', ':.gitmodules']), names(['--blob', 'HEAD:.gitmodules'])])
+  const found = await execGit(gitBin, carefulGitArgs(['config', '--file', file, '-z', '--name-only', '--list']), {
+    cwd,
+    env: envWithoutRepo(),
+    timeoutMs: 30_000
+  })
 
-  return kept.map(found => (found.code === 0 ? found.stdout : '')).join('\0')
+  if (found.code !== 0) {
+    throw new Error("The folder's git filters could not be read; git was not run.")
+  }
+
+  return found.stdout
 }
+
+// JOYBOT: the option a status or a diff of the app carries so that git goes into no submodule, whatever any setting
+// or `.gitmodules` (the folder's, the index's or the last commit's) says of it (review 278 of brief 268).
+export const NO_SUBMODULES = '--ignore-submodules=all'
+
 // carefulGitArgs, plus every filter the folder's config names emptied. Rejects, so git is not run,
 // when the names cannot be read. JOYBOT: `pin` goes between the settings and `args` (send-back 2 of brief 268).
 export async function carefulGitArgsIn(
