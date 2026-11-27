@@ -280,7 +280,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 264 | [Security review of 261](briefs/264-security-review-of-261.md) | Fable 5.2, high | cloud | thr_r7f5txzkqm | report taken, 27 November: **block** on one finding, confirmed on Windows; the rest should-fix or recorded |
 | 265 | [Second security review of 261](briefs/265-second-security-review-of-261.md) | Fable 5.2, high | cloud | thr_ezf5vwjsbq | report taken, 27 November: pass with should-fix; all five closed, each fixing line taken out fails a test. The should-fix is in known issues for the next brief |
 | 266 | [Security review of 254](briefs/266-security-review-of-254.md) | Fable 5.2, high | cloud | thr_e93rvat7d8 | report taken, 27 November: pass with should-fix; no road found for a program at Low to the key |
-| 267 | [Security review of 262](briefs/267-security-review-of-262.md) | Fable 5.2, high | cloud | thr_h53n9i6d7m | reviewing, 27 November |
+| 267 | [Security review of 262](briefs/267-security-review-of-262.md) | Fable 5.2, high | cloud | thr_h53n9i6d7m | report taken, 27 November: pass with should-fix; 262 does what it says. A fifth door found: the git calls delete a folder in two steps (known issues): 268 |
+| 268 | [The app's git doors take a folder from the window with no check](briefs/268-the-git-doors-take-a-folder-with-no-check.md) | Opus 5.5, high | cloud | thr_6j7f9f264f | approach first, 27 November |
 
 ## Scheduled jobs
 

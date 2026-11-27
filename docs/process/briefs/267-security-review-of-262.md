@@ -35,6 +35,38 @@ Brief 262 (`docs/process/briefs/262-the-other-bridge-calls-that-undo-low.md` on 
 
 ## Report
 
-(The worker writes this.)
+27 November 2026, reviewer (Fable 5.2, high). Read-only; nothing in the code changed. Lines at `a4e9dee978`; base `0b09a3009ec`. My one destructive probe ran in `/tmp`, on a fake data folder, removed after.
+
+**Verdict: pass with should-fix.** Brief 262 does what it declares: the three fs doors, the fourth (default project folder), `low.py`, `openVerdict` and the terminal are closed, fail-closed, and well-tested (each refusal has an asserting test). The should-fix is the **fifth door the review was asked to find: the git bridge doors reach the data folder with no check.** It does not switch Low off or run a program, but a driven window loses the whole data folder in two calls.
+
+**The doors (every `ipcMain.handle`/`on` that takes a path, name or folder from the window).**
+| Door (file) | make/move/remove/write | through the check? | reaches data folder / a protected place? |
+|---|---|---|---|
+| `openDir`, `rename`, `writeText`, `trash` (`fs-ipc.ts`) | make / move / write / move | **yes** (`refusePlace`) | refused |
+| `setting:defaultProjectDir:set` (`main.ts:16848`) | make | **yes** | refused |
+| `git:worktreeAdd` → `ensureGitRepo` git init (`git-ipc.ts:44`, `git-worktree-ops.ts:186,194`) | **writes `.git`/`.worktrees/` in any folder** | **no** | **yes — inits a repo in the data folder** |
+| `git:review:revert` → `checkout .` + `clean -fd` (`git-ipc.ts:86`, `git-review-ops.ts:497,503-506`) | **removes untracked files/dirs** | **no** | **yes — wipes the data folder** |
+| `git:review:stage/commit/unstage` (`:80,92,84`) | write (index/worktree) | no | yes (cwd is window-chosen) |
+| `plugin:installDesktop`/`removeDesktop`, `saveImageBuffer`, `savePastedText`, `saveClipboardImage`, `saveGatewayFile`, `logsRoot`, `desktopPluginsRoot` | write | no (main picks folder+name) | fixed subfolder / random name — cannot name the switch |
+| `saveTextFileAs`, `selectSavePath`, `selectPaths`, `saveImageFromUrl`, `defaultProjectDir:pick`, downloads (`will-download`) | write | n/a | the Owner picks the path in a dialog |
+| `pluginFiles:op` | make/move/write | its own data-folder guard | refused |
+| read/show only: `readDir`, `gitRoot`, `reveal`, `readFileText`, `readFileDataUrl*`, `watchPreviewFile`, `normalizePreviewTarget`, `logs:reveal`, every `git:*` list/diff/status | — | — | read (not refused, by design) |
+
+**Findings, ranked.**
+1. **Should-fix (certain; pre-existing, out of 262's declared scope, but the hole the review asks for). The git doors are an ungated road into the data folder.** `git-ipc.ts` registers every handler with no `refusePlace` and no sender check; `resolveRequestedPathForIpc` (`hardening.ts:542`) hardens only path *syntax*, not the root. Two calls from a driven window: `git.worktreeAdd('<data folder>')` runs `git init` + an `--allow-empty` root commit there (`git-worktree-ops.ts:186-224`), then `git.review.revert('<data folder>')` runs `git clean -fd` (`git-review-ops.ts:503,506`), which **permanently deletes every untracked file** — the Vault, `config`, logs. Shown on real git in `/tmp`: a fake data folder with `vault.json`/`config.yaml`/`logs/` → after init + `clean -fd`, only `.git` remained (`Removing config.yaml / logs/ / vault.json`). It does **not** switch Low off (no regular file named `joybot-low-off` is made) and does **not** run a program (`git-careful.ts` empties hooks/filters/pager for the app's git); the harm is data loss. Fix: route the git doors' cwd (and worktree/tree ends) through the same `refusePlace('move'/'make')`, or restrict them to a known project root. 262's part-A inventory and `the-bridge-and-who-calls-it.md` cover only `fs-ipc.ts`; `git-ipc.ts` was never inventoried.
+2. **Note (certain). `gh` runs without careful-git in a window-chosen cwd.** `reviewShipInfo`/`reviewPrList`/`reviewCreatePr` (`git-review-ops.ts:85,625,763`) shell `gh` (which shells `git`) in `repoPath` with the folder's own config active — unlike every other git call here. Narrow (needs a real GitHub remote + auth), so a note, but it is the one git path careful-git does not cover.
+3. **Note (low). `ownerPlaces` omits `~/.ssh/config` and an editor's `tasks.json`.** `fs-ipc.ts:66` protects `.gitconfig` (runs when the Owner types `git`) but not `~/.ssh/config` (runs when the Owner `ssh`s — same bar) nor `.vscode/tasks.json` `runOn:folderOpen`. Each needs a further Owner act, so weaker than Start-up/profiles; worth adding for parity. OneDrive-redirected Documents and PowerShell 7 are handled (`app.getPath('documents')`).
+4. **Note (expected, named in the brief). The version pin fails.** `test_tool_lines.py:1097` still pins `151`; `VERSION` is `153` → `1 failed, 513 passed`. Brief item 6 says the orchestrator moves it at the merge. No builder fault.
+
+**Checked and sound.** `low.py:101` `off_file_there`: `os.lstat` + `S_ISREG` and no reparse point; a folder, symlink, junction or `OSError` all leave Low on (`is_on` → `nt and not False`); `test_low_switch.py` (6) covers each. `openVerdict` (`hardening.ts:370`) fails closed: an unreadable path and a `statSync` error → `refuse`; only the kept missing-local-file case → `open` (review 265 finding 2). Share → `show`, never followed (finding 1 of 265). `sessionFor` (`terminal-ipc.ts:448`) uses `event?.sender?.id`, so `resize`/`cwd`/`dispose` reject another window and an event naming none; `terminal-ipc-window.test.ts` proves it. No test deleted or skipped; the three changed match the approved Q1/Q2 word-for-word; every edit carries `JOYBOT:`.
+
+**Only Windows / the real app can show** (developer tools; the data folder is `%LOCALAPPDATA%\…`):
+1. `hermesDesktop.git.worktreeAdd('<data folder>')` then `hermesDesktop.git.review.revert('<data folder>')`: the data folder's files are gone, `.git` remains — finding 1 on Windows (shown on Linux git here).
+2. `writeTextFile`/`rename`/`openDir` into the Start-up folder, a PowerShell profile, `.gitconfig`, `userData`: each refused, also by an 8.3 short name and a junction (262's own list).
+3. A hand-made folder `joybot-low-off` in the data folder: the next command still runs at Low.
+
+**Commands (last lines).** From `apps/desktop`, umask 022, node 26.13.1: `Test Files 15 passed (15)`, `Tests 139 passed (139)`. From root (test-env python): `test_low*.py` → `59 passed, 54 skipped`; `test_tool_lines.py` → `1 failed, 513 passed, 9 skipped` (the pin, finding 4). Ruff `All checks passed!`. Engine untouched (`git diff --stat v0.23.1 -- agent gateway …`): empty.
 
 ## Verification
+
+27 November 2026, by the orchestrator. Taken as written: **pass with should-fix**; none of it repeated by me yet. Finding 1 (the git doors) is wider than the data folder: the same two calls on any folder that is not yet a repository bin every file in it, the Owner's documents included. It is older than brief 262 and gets its own brief, 268, approach first. Findings 2 and 3 go with it. Only this file is on `main`.
