@@ -277,7 +277,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 261 | [The app's main process refuses the one-step roads from a driven window (nothing new on screen)](briefs/261-the-main-process-refuses-the-one-step-roads.md) | Opus 5.5, high | cloud | thr_5mc8ikvmjh | reported after its last send-back, 27 November; not verified: the Windows run and the second review (265) are going |
 | 263 | [Review of the orchestrator's fix on 251](briefs/263-review-of-the-fix-on-251.md) | Opus 5.5, high | cloud | thr_mgjawfmjee | report taken, 27 November: pass, no findings; each new line taken out fails a test. Its branch sits on 251 code, so only its brief file is on main |
 | 264 | [Security review of 261](briefs/264-security-review-of-261.md) | Fable 5.2, high | cloud | thr_r7f5txzkqm | report taken, 27 November: **block** on one finding, confirmed on Windows; the rest should-fix or recorded |
-| 265 | [Second security review of 261](briefs/265-second-security-review-of-261.md) | Fable 5.2, high | cloud | thr_ezf5vwjsbq | reviewing, 27 November |
+| 265 | [Second security review of 261](briefs/265-second-security-review-of-261.md) | Fable 5.2, high | cloud | thr_ezf5vwjsbq | report taken, 27 November: pass with should-fix; all five closed, each fixing line taken out fails a test. The should-fix is in known issues for the next brief |
 
 ## Scheduled jobs
 
