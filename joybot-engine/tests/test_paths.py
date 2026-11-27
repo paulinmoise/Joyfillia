@@ -195,6 +195,65 @@ def test_a_loop_of_links_is_unknown(tree):
     assert found.verdict is UNKNOWN and found.why == paths.TOO_MANY
 
 
+@pytest.mark.parametrize("deepest", [2, 24])
+def test_links_inside_links_are_answered_in_time_and_never_outside(tree, deepest):
+    # Review 242, finding 2 (W2): `a0` leads to W, each `a<n>` to `a<n-1>/a<n-1>`; the work doubled at each level.
+    _, work = tree
+    link(work / "a0", work)
+    for level in range(1, deepest + 1):
+        link(work / f"a{level}", work / f"a{level - 1}" / f"a{level - 1}")
+
+    started = time.perf_counter()
+    found = paths.where(str(work / f"a{deepest}" / "x.txt"), str(work))
+    took = time.perf_counter() - started
+
+    assert took < 2.0 and found.verdict is not OUTSIDE
+    assert found.verdict is (INSIDE if deepest == 2 else UNKNOWN)
+    assert deepest == 2 or found.why == paths.TOO_MANY  # more than 40 links in one reading, as the kernel counts
+
+
+def test_the_clock_is_read_while_links_are_followed_even_when_each_lookup_is_kept(tree):
+    _, work = tree
+    link(work / "into", work / "sub")
+    spelled = str(work / "into" / "inner.txt")
+
+    with paths.one_call():
+        assert paths.where(spelled, str(work)).verdict is INSIDE  # every lookup now kept
+        paths._UNTIL.get()[:] = [0.0]  # the clock has run out
+        found = paths.where(spelled, str(work))
+
+    assert found.verdict is UNKNOWN and found.why == paths.OUT_OF_TIME
+
+
+def test_a_where_cannot_be_asked_as_true_or_false(tree):
+    # Review 242, note: `if where(...)` would allow everything; ask `allows()` or `reaches()`.
+    _, work = tree
+    found = paths.where(str(work / "file.txt"), str(work))
+
+    with pytest.raises(TypeError):
+        bool(found)
+    with pytest.raises(TypeError):
+        assert found
+
+
+def test_above_says_whether_a_path_is_a_folder_above_that_folder(tree):
+    # Review 242, finding 4: `search_files` from a folder above the Vault reaches it (`vault._held` with `walks`).
+    root, work = tree
+    link(root / "to the root", root)
+
+    assert paths.above(str(root), str(work)).verdict is INSIDE
+    assert paths.above(str(work), str(work)).verdict is INSIDE
+    assert paths.above(str(root / "to the root"), str(work)).reaches()
+    assert paths.above("..", str(work / "sub"), base=str(work / "sub")).verdict is INSIDE
+    assert paths.above(str(work / "sub"), str(work)).verdict is OUTSIDE
+    assert paths.above(str(root / "Bakery"), str(work)).verdict is OUTSIDE
+    assert paths.above(str(root / "Kigali Cakesx"), str(work)).verdict is OUTSIDE
+    assert paths.above("sub", str(work)).verdict is UNKNOWN  # no base
+    assert paths.above(root.as_uri(), str(work), address="always").verdict is INSIDE
+    assert paths.above(root.as_uri(), str(work)).verdict is UNKNOWN  # never decoded
+    assert paths.above(None, str(work)).verdict is UNKNOWN
+
+
 # ── `file:` addresses and prefixes ───────────────────────────────────────────
 
 
@@ -232,17 +291,33 @@ def test_a_file_address_is_never_inside_when_it_is_never_decoded(tree, base):
 
 
 def test_a_file_address_read_either_way_is_judged_both_ways(tree):
-    # address="either": the caller cannot tell whether its tool decodes the address. As a name (from the base) and as
-    # the path it names: INSIDE only when both are inside. On Windows the name `W\\file:\\…` meets the stream rule.
+    # address="either": the caller cannot tell whether its tool decodes the address. As the path it names and as what
+    # follows `file:`; as a name too only with a `..` part (review 242, finding 3, ruled: the file tools join it as a
+    # name and the climb takes the `file:` part away, `own_places._unfiled_forms`). INSIDE only when all are inside.
     root, work = tree
     inside_it, encoded, out_of_it = _addresses(root, work)
+    climbing = "file://" + (work / "sub").as_posix() + "/../file.txt"
 
-    assert paths.where(inside_it, str(work), address="either").verdict is UNKNOWN  # as a name, it needs a base
-    both = paths.where(inside_it, str(work), base=str(work), address="either")
-    assert both.verdict is (UNKNOWN if system.is_windows() else INSIDE)
+    assert paths.where(inside_it, str(work), address="either").verdict is INSIDE
+    assert paths.where(inside_it, str(work), base=str(work), address="either").verdict is INSIDE
+    assert paths.where((work / "file.txt").as_uri(), str(work), base=str(work), address="either").verdict is (
+        UNKNOWN if not system.is_windows() else INSIDE)  # elsewhere what follows `file:` keeps `%20`: another name
     assert not paths.where(encoded, str(work), base=str(work), address="either").allows()
-    found = paths.where(out_of_it, str(work), base=str(work), address="either")
-    assert not found.allows() and found.reaches()
+    assert paths.where(out_of_it, str(work), base=str(work), address="either").verdict is OUTSIDE
+    as_a_name = paths.where(climbing, str(work), base=str(work), address="either")
+    assert any(reading.how.startswith("as given") for reading in as_a_name.readings) or as_a_name.verdict is UNKNOWN
+    assert not as_a_name.allows() and as_a_name.reaches()
+    assert paths.where(climbing, str(work), address="either").why == paths.NO_FOLDER  # as a name, it needs a base
+
+
+def test_a_file_address_of_a_file_in_the_workspace_is_not_the_vaults_when_read_either_way(tree):
+    # Review 242, finding 3 (W5): a deny-list marked "either" must not keep out every picture named by address.
+    root, work = tree
+    vault = root / "Joyfillia data" / "joybot" / "vault"
+    vault.mkdir(parents=True)
+    for address in ((work / "file.txt").as_uri(), "file://" + (work / "file.txt").as_posix()):
+        assert not paths.where(address, str(vault), base=str(work), address="either").reaches(), address
+    assert paths.where((vault / "k").as_uri(), str(vault), base=str(work), address="either").reaches()
 
 
 @pytest.mark.parametrize("address", ["sometimes", None, True, ""])
@@ -360,14 +435,48 @@ def test_on_windows_a_file_address_of_a_file_in_the_folder_is_inside(windows):
                         "file:///" + folder.replace("\\", "/").replace(" ", "%20") + "/file.txt"):
             assert paths.where(address, folder, address="always").verdict is INSIDE, address
             assert paths.where(address, folder, base=folder, address="always").verdict is INSIDE, address
-            for kind in ("never", "either"):
-                found = paths.where(address, folder, base=folder, address=kind)
-                assert found.verdict is UNKNOWN and found.why == paths.CANNOT_READ, (address, kind)
+            found = paths.where(address, folder, base=folder, address="never")
+            assert found.verdict is UNKNOWN and found.why == paths.CANNOT_READ, address
+            either = paths.where(address, folder, base=folder, address="either").verdict
+            assert either is (UNKNOWN if "%20" in address else INSIDE), address  # what follows `file:` keeps `%20`
         elsewhere = paths.where("file://" + drive + "/elsewhere/e.txt", folder, base=folder, address="always")
         assert elsewhere.verdict is OUTSIDE
     stream = paths.where("file://C:/" + W[3:].replace("\\", "/") + "/file.txt::$INDEX_ALLOCATION", W,
                          address="always")
     assert stream.verdict is UNKNOWN and stream.why == paths.CANNOT_READ
+
+
+@pytest.mark.parametrize("spelled", ["file:///C|/{}/file.txt", "file://C|/{}/file.txt", "file:C|/{}/file.txt",
+                                     "file:///c|/{}/file.txt"])
+def test_on_windows_a_drive_written_with_a_bar_in_a_file_address_is_the_drive(windows, spelled):
+    # Review 242, finding 1 (W1): Python's decoder for Windows reads `C|` as `C:`, and so does the app.
+    address = spelled.format(W[3:].replace("\\", "/"))
+    vault = "C:\\Users\\Alice Smith\\Joyfillia data\\joybot\\vault"
+
+    assert paths.where(address, W, address="always").verdict is INSIDE
+    assert paths.where(address.replace("Kigali Cakes/file.txt", "Joyfillia data/joybot/vault/k"), vault,
+                       base=W, address="always").reaches()
+
+
+@pytest.mark.skipif(ON_WINDOWS, reason="elsewhere than Windows")
+def test_elsewhere_a_drive_in_a_file_address_is_a_name_of_the_root(tree):
+    # Found with finding 1: elsewhere the decoder (`unquote`) keeps `/C:/x` from the root; it is never `C:/x` read
+    # from the base.
+    _, work = tree
+
+    found = paths.where("file:///C:/x/file.txt", str(work), base=str(work), address="always")
+
+    assert found.verdict is OUTSIDE and found.readings[0].path == "/C:/x/file.txt"
+
+
+def test_on_windows_a_part_below_a_drives_root_is_joined_with_one_separator(windows, monkeypatch):
+    # Review 242, finding 5 (W3): a drive laid on the Vault (`subst S: V`); `S:\\zz-new.txt` was read `…\\vaultzz-new.txt`.
+    vault = "C:\\Users\\Alice Smith\\Joyfillia data\\joybot\\vault"
+    monkeypatch.setattr(system, "final_path_by_name", lambda place: vault if place == "S:\\" else None)
+
+    assert paths._final("S:\\zz-new.txt", "S:\\") == (vault + "\\zz-new.txt", vault)
+    assert paths._final("S:\\", "S:\\") == (vault, vault)
+    assert paths.where("X:\\zz.txt", "X:\\").verdict is INSIDE
 
 
 def test_on_windows_a_blank_first_part_from_a_base_cannot_be_told(windows):
@@ -641,6 +750,43 @@ def test_on_windows_a_subst_drive_reaches_the_folder_it_stands_for(capsys, on_di
         found = paths.where(spelled, str(vault))
         say(capsys, f"subst: {spelled!r} for {str(vault / 'k')!r}: {found.verdict.value} {found.why}")
         assert found.reaches()
+    finally:
+        subprocess.run(["subst", f"{free}:", "/D"], capture_output=True, check=False)
+
+
+@windows_only
+def test_on_windows_a_file_address_with_a_bar_drive_names_the_file(capsys, on_disk):
+    # Review 242, W1: the drive written `C|`, as Python's decoder for Windows reads it.
+    from urllib.request import url2pathname
+
+    _root, data, _vault, work = on_disk
+    (data / "joybot" / "drafts" / "x").mkdir(parents=True)
+    named = work / "file.txt"
+    address = "file:///" + named.drive[0] + "|" + named.as_posix()[2:]
+    draft = "file:///" + data.drive[0] + "|" + (data / "joybot" / "drafts" / "x" / "index.html").as_posix()[2:]
+    found = paths.where(address, str(work), address="always")
+    say(capsys, f"W1: {address!r}: url2pathname reads {url2pathname(address[7:])!r}; where says {found.verdict.value}")
+    assert found.verdict is INSIDE
+    assert paths.where(draft, str(data / "joybot"), base=str(work), address="always").reaches()
+
+
+@windows_only
+def test_on_windows_a_new_file_on_a_drive_laid_on_the_vault_reaches_it(capsys, on_disk):
+    # Review 242, W3: `subst S: V`, then `S:\\zz-new.txt`; the followed reading had lost its separator.
+    _root, _data, vault, _work = on_disk
+    free = next((letter for letter in "SPQRTUVWXYZ" if not os.path.exists(f"{letter}:\\")), None)
+    if free is None:
+        pytest.skip("no free drive letter for subst")
+    made = subprocess.run(["subst", f"{free}:", str(vault)], capture_output=True, text=True, check=False)
+    if made.returncode != 0:
+        pytest.skip(f"subst could not be made: {made.stderr.strip()}")
+    try:
+        found = paths.where(f"{free}:\\zz-new.txt", str(vault))
+        root = paths.where(f"{free}:\\zz.txt", f"{free}:\\")
+        say(capsys, f"W3: {free}:\\zz-new.txt of the Vault: {found.verdict.value} {found.why!r}; readings "
+                    f"{[reading.path for reading in found.readings]}; {free}:\\zz.txt of {free}:\\: {root.verdict.value}")
+        assert found.reaches() and not any(reading.path.endswith("vaultzz-new.txt") for reading in found.readings)
+        assert root.verdict is INSIDE
     finally:
         subprocess.run(["subst", f"{free}:", "/D"], capture_output=True, check=False)
 

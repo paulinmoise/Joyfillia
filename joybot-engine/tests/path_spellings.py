@@ -227,6 +227,7 @@ def spellings(path: str, tree: Tree) -> list[tuple[str, str, str | None]]:
     add("file: a host", f"file://{_hostname()}/{drive_letter}$/" + _url(tail).lstrip("/"))
     if WINDOWS:
         add("file://C:/", "file://" + url)
+        add("file:///C|/", "file:///" + drive_letter + "|" + _url(tail))  # review 242, finding 1
         add("the shell's drive /c/", "/" + drive_letter.lower() + _url(tail))
     for _at, spelled in _per_part(path, lambda one: one + "."):
         add("a trailing dot on a part", spelled)

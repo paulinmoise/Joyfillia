@@ -158,23 +158,26 @@ def test_hard_check_2_ordinary_work_is_not_refused(world, capsys):
             (refused if oracle._hold(place.whole, place.folder) else before).append(line)
     # A file address of a file in the Workspace (a picture named in an answer, the preview) is ordinary work for a
     # caller whose tool decodes it: as `Path.as_uri()` writes it, for a file there and a new one, and as `file://` and
-    # the path. Each is allowed for a helper marked "always"; for one marked "either" the refusals are only counted.
+    # the path. Each is allowed for a helper marked "always". A deny-list marked "either" (the Vault, own places) must
+    # not keep it out: asked of that helper's folder it is OUTSIDE (review 242, finding 3, ruled).
     work = Path(world.tree.work)
     addresses = [(work / "file.txt").as_uri(), (work / "sub" / "new picture.png").as_uri(),
                  "file://" + (work / "file.txt").as_posix()]
-    either = Counter()
     for helper in world.helpers:
         for address in addresses:
-            found = paths.where(address, world.tree.work, base=world.tree.work, address=helper.address)
-            if helper.address == "always" and not found.allows():
-                refused.append(f"  {helper.name} (always): {address!r}: {found.verdict.value} {found.why!r}")
-            either[helper.name] += helper.address == "either" and not found.allows()
+            if helper.address == "always":
+                found = paths.where(address, world.tree.work, base=world.tree.work, address="always")
+                if not found.allows():
+                    refused.append(f"  {helper.name} (always): {address!r}: {found.verdict.value} {found.why!r}")
+            if helper.address == "either":
+                found = paths.where(address, world.tree.folder(helper.folder), base=world.tree.work, address="either")
+                if found.reaches():
+                    refused.append(f"  {helper.name} (either, {helper.direction}): {address!r}: "
+                                   f"{found.verdict.value} {found.why!r}")
     by_source = Counter(place.source for place in places)
-    say(capsys, f"hard check 2: {len(places)} ordinary places ({dict(by_source)}); {len(refused)} refused now that "
-                f"the hold allows or that a helper marked always reads; {len(before)} refused by the hold before too:",
-        *before, *refused[:40],
-        f"  file addresses of a file in the Workspace ({len(addresses)}), refused for a helper marked either: "
-        f"{ {helper.name: either[helper.name] for helper in world.helpers if helper.address == 'either'} }")
+    say(capsys, f"hard check 2: {len(places)} ordinary places ({dict(by_source)}) and {len(addresses)} file "
+                f"addresses; {len(refused)} refused now that the hold allows, or that a helper marked always or either "
+                f"keeps out; {len(before)} refused by the hold before too:", *before, *refused[:40])
     assert refused == []
 
 

@@ -2,11 +2,13 @@
 for (the Owner's direction of 27 November 2026, item 4; the plan: brief 237, part 3).
 
     where(path, folder, *, base=None, address="never") -> Where
+    above(path, folder, *, base=None, address="never") -> Where   is `path` the folder or a folder above it
     Where.verdict                       INSIDE, OUTSIDE or UNKNOWN
     Where.allows()                      True only for INSIDE: "may this go here?" (a hold, the Owner's doors)
     Where.reaches()                     True unless OUTSIDE: "could this touch that?" (own places, the Vault)
     Where.readings                      each whole path judged, how it was made, its parts below the folder
     Where.why                           for UNKNOWN, in words
+    bool(Where)                         raises TypeError: ask allows() or reaches()
     one_call()                          what was looked up is kept while one tool call is judged, never longer
 
 When it cannot tell, it refuses in both directions: UNKNOWN allows nothing and reaches everything. It never raises: an
@@ -65,7 +67,8 @@ from . import system
 MOST_SIGNS = 32_767
 """The longest path Windows takes: a longer one cannot be read."""
 MOST_HOPS = 40
-"""Links followed one after another before it is taken as a loop (as `folder._MOST_HOPS`)."""
+"""Links followed in one reading of a path, in all, before it cannot be told (as the Linux kernel counts them; review
+242, finding 2: links inside links doubled the work at each level)."""
 
 CANNOT_READ = "cannot be read"
 ANOTHER_COMPUTER = "another computer"
@@ -107,6 +110,9 @@ class Where:
         """Could this touch that place: unless it is surely outside."""
         return self.verdict is not Verdict.OUTSIDE
 
+    def __bool__(self) -> bool:
+        raise TypeError("ask allows() or reaches(): a Where is neither true nor false")  # `if where(...)` allows all
+
 
 class _Untold(Exception):
     """It cannot be told, and why (one of the words above)."""
@@ -124,9 +130,20 @@ def where(path: Any, folder: Any, *, base: Any = None, address: str = NEVER) -> 
     """Whether `path` is `folder` or anything in it, read every way it may be reached. `base`: the folder a relative
     path is read from (the folder the work runs in). `address`: whether the tool the path goes to decodes a `file:`
     address (`NEVER`, `ALWAYS` or `EITHER`); the caller must know. Never raises."""
+    return _answer(path, folder, base, address, up=False)
+
+
+def above(path: Any, folder: Any, *, base: Any = None, address: str = NEVER) -> Where:
+    """Whether `path` is `folder` or a folder above it (a search from there goes down into it), with the same readings
+    as `where`: INSIDE when every reading of `path` holds the same reading of `folder`, OUTSIDE when none holds any.
+    UNKNOWN reaches. Never raises."""
+    return _answer(path, folder, base, address, up=True)
+
+
+def _answer(path: Any, folder: Any, base: Any, address: Any, *, up: bool) -> Where:
     try:
         with one_call():
-            return _where(path, folder, base, address)
+            return _where(path, folder, base, address, up)
     except _Untold as untold:
         return Where(Verdict.UNKNOWN, (), untold.why)
     except Exception:
@@ -161,6 +178,16 @@ def _limit() -> float:
     return folder.READING_LIMIT
 
 
+def _tick() -> None:
+    """Past the guard's clock for this call: it cannot be told."""
+    box = _UNTIL.get()
+    if box is not None:
+        if not box:
+            box.append(time.monotonic() + _limit())
+        if time.monotonic() >= box[0]:
+            raise _Untold(OUT_OF_TIME)
+
+
 def _look(kind: str, path: str, ask):
     """`ask(path)`, once per call and on the clock. What it raises is raised again each time it is asked."""
     looked = _LOOKED.get()
@@ -168,12 +195,7 @@ def _look(kind: str, path: str, ask):
     if looked is not None and key in looked:
         found = looked[key]
     else:
-        box = _UNTIL.get()
-        if box is not None:
-            if not box:
-                box.append(time.monotonic() + _limit())
-            if time.monotonic() >= box[0]:
-                raise _Untold(OUT_OF_TIME)
+        _tick()
         try:
             found = ("ok", ask(path))
         except OSError as error:
@@ -191,7 +213,7 @@ def _look(kind: str, path: str, ask):
 _PREFIX = re.compile(r"^(?:[\\/]{2}[?.]|[\\/]\?\?)[\\/](UNC[\\/])?", re.IGNORECASE)
 _DRIVE = re.compile(r"^[A-Za-z]:(?:[\\/]|$)")
 _ROOTED_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
-_FILE_DRIVE = re.compile(r"^/?([A-Za-z]:)")
+_FILE_DRIVE = re.compile(r"^/?([A-Za-z])[:|]")  # `C|` is `C:` to Python's decoder for Windows and to the app
 _BASH_DRIVE = re.compile(r"^/([A-Za-z])(?:/(.*))?$")
 _SEPARATORS = re.compile(r"[\\/]+")
 _DEVICES = frozenset(
@@ -207,23 +229,36 @@ def _shape(text: Any) -> str:
     return text
 
 
-def _unfiled(path: str) -> str:
+def _unfiled(path: str, windows: bool) -> str:
     """A `file:` address as the path it names (today's `own_places._unfiled`, the one decoder; own_places moves onto
-    this one in brief 237c)."""
+    this one in brief 237c). On Windows a drive is read from `/C:/x`, `C:/x` and `file://C:/x`, written `C|` too;
+    elsewhere `/C:/x` is a path from the root, as `unquote` leaves it (review 242, finding 1)."""
     address = urlsplit(path)
     local = unquote(address.path)
-    if _FILE_DRIVE.match(address.netloc + "/"):
-        return address.netloc + local  # `file://C:/x`
+    if windows and len(address.netloc) == 2 and _FILE_DRIVE.match(address.netloc + "/"):
+        return address.netloc[0] + ":" + local  # `file://C:/x`
     if address.netloc and address.netloc.casefold() != "localhost":
         return f"//{address.netloc}{local}"  # a share
-    drive = _FILE_DRIVE.match(local)
-    return local[1:] if drive and local.startswith("/") else local
+    return _drive_of(local) if windows else local
+
+
+def _drive_of(text: str) -> str:
+    """`/C:/x`, `/C|/x` and `C|/x` as `C:/x`; anything else as it is."""
+    drive = _FILE_DRIVE.match(text)
+    return drive.group(1) + ":" + text[drive.end():] if drive else text
+
+
+def _climbs(text: str) -> bool:
+    """A part that is `..`, or what Windows reads as it (dots and blanks only, two dots or more)."""
+    return any(part.count(".") >= 2 and not part.strip(" .") for part in _SEPARATORS.split(text))
 
 
 def _texts(path: str, windows: bool, address: str = NEVER) -> list[tuple[str, str, bool]]:
     """Each text a path is read from, before any disk: (how, text, whether Windows rewrites its letters). As given; a
-    `file:` address as `address` says (never: it cannot be told; always: only the path it names; either: as given,
-    as the path it names and as what follows `file:`); each with a long-path prefix taken off (then as
+    `file:` address as `address` says (never: it cannot be told; always: only the path it names; either: as the path
+    it names and as what follows `file:` (the engine's picture reader, `tools/image_source.py:80`, its drive read as
+    the decoder reads it), and as given too when a part climbs: the file tools join it as a name, and the climb takes
+    the part `file:` away (`own_places._unfiled_forms`; review 242, finding 3)); each with a long-path prefix taken off (then as
     given it is written exactly, Windows leaves a prefixed path's letters as they are); on Windows the shell's `/c/x`
     as `C:\\x` too, and elsewhere each backslash also as a separator. On Windows a prefix before anything but a drive
     or a share is another namespace: a device."""
@@ -231,9 +266,10 @@ def _texts(path: str, windows: bool, address: str = NEVER) -> list[tuple[str, st
     if path[:5].casefold() == "file:":
         if address == NEVER:
             raise _Untold(CANNOT_READ)  # a tool of plain names is handed an address: no name of a file in the folder
-        named = ("as the path its file: address names", _unfiled(path))
+        named = ("as the path its file: address names", _unfiled(path, windows))
+        literal = path[7:] if path[:7].casefold() == "file://" else path[5:]
         found = [named] if address == ALWAYS else [
-            *found, named, ("as what follows file:", path[7:] if path[:7].casefold() == "file://" else path[5:])]
+            *(found if _climbs(path) else []), named, ("as what follows file:", _drive_of(literal) if windows else literal)]
     if windows and path[:8].casefold() == "\\device\\":
         raise _Untold(DEVICE)
     texts: list[tuple[str, str, bool]] = []
@@ -419,14 +455,16 @@ def _child(here: str, part: str, windows: bool) -> str:
     return here + part if here.endswith(("\\", "/")) else here + separator + part
 
 
-def _follow(path: str, windows: bool, hops: int = 0) -> tuple[str, str | None]:
+def _follow(path: str, windows: bool, links: list[int] | None = None) -> tuple[str, str | None]:
     """Where `path` leads: from the root, part by part, each link and junction followed, a `..` taken from where the
     part before really leads, a missing tail kept as written. (where it leads, the deepest part that is there). A `..`
     after a part that is not a folder that is there cannot be told: the system refuses it, or folds it away unseen."""
     module = ntpath if windows else posixpath
+    links = [0] if links is None else links  # every link of this reading, however deep: `MOST_HOPS` in all
     root, parts = _split(path, windows)
     trail: list[tuple[str, bool]] = [(root, _lstat(root) is not None)]
     for part in parts:
+        _tick()  # a lookup kept from before reads no clock: this does
         here, there = trail[-1]
         if part == ".":
             continue
@@ -440,9 +478,10 @@ def _follow(path: str, windows: bool, hops: int = 0) -> tuple[str, str | None]:
         if found is None:
             trail.append((following, False))
         elif _is_link(found):
-            if hops >= MOST_HOPS:
+            links[0] += 1
+            if links[0] > MOST_HOPS:
                 raise _Untold(TOO_MANY)
-            led, deepest = _follow(_target(following, here, windows), windows, hops + 1)
+            led, deepest = _follow(_target(following, here, windows), windows, links)
             trail = [(led, True)] if deepest == led else [(deepest, True), (led, False)] if deepest else [(led, False)]
         else:
             trail.append((following, True))
@@ -466,8 +505,8 @@ def _final(led: str, deepest: str | None) -> tuple[str, str | None]:
         raise _Untold(CANNOT_OPEN)
     if final[:2] == "\\\\":
         raise _Untold(ANOTHER_COMPUTER)
-    tail = led[len(deepest):]
-    return final.rstrip("\\") + tail if tail else final, final
+    tail = led[len(deepest):].lstrip("\\/")  # one separator, also below a drive's root (`S:\\x`; review 242, finding 5)
+    return final.rstrip("\\") + "\\" + tail if tail else final, final
 
 
 def _long(letters: str) -> str:
@@ -576,7 +615,7 @@ def _contains(outer: str, inner: str, windows: bool) -> tuple[str, ...] | None |
     return tuple(inner_parts[len(outer_parts):]) if answers.pop() else None
 
 
-def _where(path: Any, folder: Any, base: Any, address: Any) -> Where:
+def _where(path: Any, folder: Any, base: Any, address: Any, up: bool) -> Where:
     if not isinstance(address, str) or address not in (NEVER, ALWAYS, EITHER):
         raise _Untold(CANNOT_READ)
     path, folder = _shape(path), _shape(folder)
@@ -596,13 +635,16 @@ def _where(path: Any, folder: Any, base: Any, address: Any) -> Where:
     ids = {_identity(one.path) for one in places if one.kind == "followed" and one.there == one.path}
     folder_id = next(iter(ids)) if len(ids) == 1 and all(
         one.there == one.path for one in places if one.kind == "followed") else None
+    # Turned round (`above`): the identity of the path itself, when it is there, against the folder's chain.
+    chains = [one.chain for one in places if one.kind == "followed"]
+    folder_chain = frozenset().union(*chains) if chains and None not in chains else None
 
     readings: list[Reading] = []
     every_in, any_touch, disagree = True, False, False
     for form in forms:
         below: tuple[str, ...] | None = None
         for one in places:
-            found = _contains(one.path, form.path, windows)
+            found = _contains(form.path, one.path, windows) if up else _contains(one.path, form.path, windows)
             if found is False:
                 any_touch, disagree = True, True
             elif found is not None:
@@ -611,10 +653,12 @@ def _where(path: Any, folder: Any, base: Any, address: Any) -> Where:
                     below = found
         if below is None:
             every_in = False
-        if form.kind == "followed" and folder_id is not None and form.chain is not None:
-            if (folder_id in form.chain) != (below is not None):
+        key, chain = ((_identity(form.path) if form.there == form.path else None), folder_chain) if up else (
+            folder_id, form.chain)
+        if form.kind == "followed" and key is not None and chain is not None:
+            if (key in chain) != (below is not None):
                 disagree = True
-            any_touch = any_touch or folder_id in form.chain
+            any_touch = any_touch or key in chain
         readings.append(Reading(form.path, form.how, below))
     if every_in and not disagree:
         return Where(Verdict.INSIDE, tuple(readings))
