@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import dataclasses
+import functools
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -978,9 +979,10 @@ def _workspace_places(kwargs: dict[str, Any], books: Books, agent: str) -> str |
         if not stored:
             return None
         # Who changes a Workspace's files as its Members do is `access.works_in`'s to say (brief 251); the guard hands
-        # it the facts: whether anybody watches, and where this Session started. Unknown is "nobody", "nowhere".
-        watched = _unwatched_for_check() is None
-        started = session_copies.started_in(books, _session_of(kwargs))
+        # it the facts, read once and only if asked: whether anybody watches, and where this Session started. A
+        # watch that cannot be told is nobody's; a start that cannot be read raises, and the call is refused below.
+        watched = functools.cache(lambda: _unwatched_for_check() is None)
+        started = functools.cache(lambda: session_copies.started_in(books, _session_of(kwargs)))
         workspaces = [
             (one.name, one.folder,
              (*one.member_ids, agent) if access.works_in(agent, one, watched=watched, started_in=started) else one.member_ids)
