@@ -210,8 +210,9 @@ def _opens_the_door(scope: Mapping[str, Any]) -> bool:
 
 
 def _judge(scope: Mapping[str, Any]) -> tuple[bool, bool]:
-    """(the caller counts as below Medium, its level could not be read). See `_below_medium`."""
-    if os.name != "nt":
+    """(the caller counts as below Medium, its level could not be read). See `_below_medium`. Which system this is
+    comes from the seam (`system.is_windows`), where a test sets it, never from this process's own `os.name`."""
+    if not _part("system").is_windows():
         return False, False
     client, server = scope.get("client"), scope.get("server")
     if not client or not server:

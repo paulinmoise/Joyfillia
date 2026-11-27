@@ -8,9 +8,10 @@ import { hiddenWindowsChildOptions } from './windows-child-options'
 // call carries the key the running engine made. The engine keeps it in the Vault's own folder and names its id on
 // the refusal; this module, in the main process only, reads it through the add-on's helper (`door.py`, run with the
 // engine's own Python, `-I`, in the engine clients' closed folder, with the least environment, the id and the port on
-// its standard input, its answer on a private pipe), holds it for that engine's exact address, and adds it to calls
-// to that address only. It never goes to the renderer, a remote engine, another port, or `/api/ws` (served in front
-// of the door, `gateway/run_api.py`), and it is taken off any other request, a redirect's next hop included. A call
+// its standard input, its answer on a private pipe), holds it for that engine's loopback address and port, and adds
+// it to calls and sockets (`http://`, `ws://`) to that address and port only. It never goes to the renderer, a remote
+// engine, another port, or the main socket `/api/ws` (served in front of the door, `gateway/run_api.py`), judged on
+// the path as the engine decodes it, and it is taken off any other request, a redirect's next hop included. A call
 // refused by the door is repeated once after the key is read (the door refuses before any route runs); a second
 // refusal is the call's own failure, with the words it has today. Nothing here logs or shows the key.
 
@@ -54,12 +55,55 @@ function originOf(url: string): URL | null {
   }
 }
 
-/** The door's header for `url`: the key held for exactly its origin, never for `/api/ws`; else nothing. */
+/** Which engine a call or socket goes to: its loopback address and port, the same for `http://` and `ws://` (the
+ *  local engine speaks neither `https` nor `wss`); null for anything else. */
+function engineOf(parsed: URL): string | null {
+  if (!['http:', 'ws:'].includes(parsed.protocol) || !['127.0.0.1', '[::1]'].includes(parsed.hostname) || !parsed.port) {
+    return null
+  }
+
+  return `${parsed.hostname}:${parsed.port}`
+}
+
+/** Whether `pathname` reaches the main socket, `/api/ws`, as the engine's server matches it: percent-decoded (again
+ *  and again, to be safe), slashes doubled or backwards, dot segments, any case. One that cannot be decoded counts. */
+function mainSocket(pathname: string): boolean {
+  let path = pathname
+
+  for (let round = 0; round < 4; round++) {
+    let decoded: string
+
+    try {
+      decoded = decodeURIComponent(path)
+    } catch {
+      return true
+    }
+
+    if (decoded === path) {break}
+    path = decoded
+  }
+
+  const flat = path.replace(/\\/g, '/').replace(/\/{2,}/g, '/').toLowerCase()
+  let resolved: string
+
+  try {
+    resolved = new URL(flat.startsWith('/') ? flat : `/${flat}`, 'http://engine').pathname
+  } catch {
+    return true
+  }
+
+  resolved = resolved.replace(/\/{2,}/g, '/').replace(/\/+$/, '')
+
+  return resolved === '/api/ws' || resolved.startsWith('/api/ws/')
+}
+
+/** The door's header for `url`: the key held for its engine (`engineOf`), never for the main socket; else nothing. */
 export function doorHeaderFor(url: string): Record<string, string> {
   const parsed = originOf(url)
-  const kept = parsed && held.get(parsed.origin)
+  const engine = parsed && engineOf(parsed)
+  const kept = engine && held.get(engine)
 
-  if (!parsed || !kept || parsed.pathname === '/api/ws') {return {}}
+  if (!parsed || !kept || mainSocket(parsed.pathname)) {return {}}
 
   return { [DOOR_HEADER]: kept.key }
 }
@@ -112,12 +156,13 @@ export function doorRefusalId(statusCode: number | undefined, headers: Record<st
 export function learnDoorKey(url: string, id: string): Promise<boolean> {
   const parsed = originOf(url)
 
-  if (!parsed || !reader || !DOOR_ID.test(id) || !['127.0.0.1', '[::1]'].includes(parsed.hostname) || !parsed.port) {
+  const engine = parsed && engineOf(parsed)
+
+  if (!engine || !reader || !DOOR_ID.test(id)) {
     return Promise.resolve(false)
   }
 
-  const origin = parsed.origin
-  const flight = `${origin}\n${id}`
+  const flight = `${engine}\n${id}`
   const pending = reading.get(flight)
 
   if (pending) {return pending}
@@ -125,13 +170,13 @@ export function learnDoorKey(url: string, id: string): Promise<boolean> {
 
   const work = (async () => {
     try {
-      const key = await read(id, Number(parsed.port))
+      const key = await read(id, Number(parsed!.port))
 
       if (!key || !DOOR_KEY.test(key)) {return false}
-      const before = held.get(origin)
+      const before = held.get(engine)
 
       if (before?.key === key) {return false}
-      held.set(origin, { key, id })
+      held.set(engine, { key, id })
 
       return true
     } catch {

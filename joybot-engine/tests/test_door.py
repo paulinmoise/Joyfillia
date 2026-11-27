@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -288,6 +289,23 @@ def test_a_key_file_taken_away_while_its_engine_runs_is_written_again_under_the_
 
 
 @windows_only
+def test_a_dead_engines_file_with_another_program_on_its_port_is_answered_listener(data, engines):
+    """Review 266, W3: the helper gives the key only when the program on the port is the engine that kept it."""
+    engine = Engine(data)
+    engines.append(engine)
+    door_id, _ = key_of(engine)
+    port = engine.port
+    engine.kill()  # no clean stop: its file stays
+    stand_in = socket.socket()
+    try:
+        stand_in.bind(("127.0.0.1", port))
+        stand_in.listen(1)
+        assert helper_says(data, door_id, port) == "listener"
+    finally:
+        stand_in.close()
+
+
+@windows_only
 def test_a_stand_in_on_a_dead_engines_port_is_not_handed_the_new_engines_key(data, engines):
     """W2: the engine restarted on another port; a program at Low takes the old port and names the new engine's id."""
     old = Engine(data)
@@ -361,7 +379,7 @@ def test_the_router_alone_names_no_id_and_makes_no_key(root, monkeypatch):
     from fastapi.testclient import TestClient
 
     monkeypatch.setenv("HERMES_HOME", str(root))
-    monkeypatch.setattr(api.os, "name", "nt")
+    monkeypatch.setattr(api._part("system"), "is_windows", lambda: True)  # the seam, never the real os.name
     monkeypatch.setattr(low, "caller_level", lambda client, server: None)
     app = FastAPI()
     app.include_router(api.router, prefix="/api/plugins/joybot")

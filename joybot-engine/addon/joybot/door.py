@@ -147,12 +147,15 @@ def _answer(reply: dict) -> int:
 
 
 def main() -> int:
-    if not system.is_windows():
-        return _answer({"refused": "windows"})
     try:
         # Only into a pipe, which only the program that started this one reads: never a console or a file.
         if not stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode):
             return 2
+    except Exception:
+        return 2
+    if not system.is_windows():
+        return _answer({"refused": "windows"})
+    try:
         line = sys.stdin.buffer.readline(_LARGEST + 1)
         asked = json.loads(line) if len(line) <= _LARGEST else None
         data_folder = asked.get("data_folder") if isinstance(asked, dict) else None

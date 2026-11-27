@@ -46,12 +46,38 @@ test('the key goes only to the exact address of the engine whose key was read, n
   assert.deepEqual(doorHeaderFor(`${ENGINE}/api/status`), {})
   await holdKey()
   assert.deepEqual(doorHeaderFor(`${ENGINE}/api/plugins/joybot/health?x=1`), { [DOOR_HEADER]: KEY })
-  assert.deepEqual(doorHeaderFor(`${ENGINE.replace('http', 'ws')}/api/audio/speak-stream`), {})
+  assert.deepEqual(doorHeaderFor(`${ENGINE.replace('http', 'ws')}/api/audio/speak-stream`), { [DOOR_HEADER]: KEY })
+  assert.deepEqual(doorHeaderFor(`${ENGINE.replace('http', 'ws')}/api/plugins/kanban/events`), { [DOOR_HEADER]: KEY })
+  assert.deepEqual(doorHeaderFor(`${ENGINE.replace('http', 'https')}/api/status`), {})
+  assert.deepEqual(doorHeaderFor(`${ENGINE.replace('http', 'wss')}/api/audio/speak-stream`), {})
+  assert.deepEqual(doorHeaderFor('ws://localhost:47254/api/audio/speak-stream'), {})
   assert.deepEqual(doorHeaderFor(`${ENGINE}/api/ws?native_dial=x`), {})
   assert.deepEqual(doorHeaderFor('http://127.0.0.1:47255/api/status'), {})
   assert.deepEqual(doorHeaderFor('http://localhost:47254/api/status'), {})
   assert.deepEqual(doorHeaderFor('https://engine.example.com/api/status'), {})
   assert.deepEqual(doorHeaderFor('not a url'), {})
+})
+
+test('the main socket never carries the key, however its path is written: the engine matches the decoded path', async () => {
+  await holdKey()
+  const SOCKET = ENGINE.replace('http', 'ws')
+
+  for (const written of ['/api/ws', '/api/ws/', '/api/%77s', '/api/%2577s', '//api/ws', '/api//ws', '/api/./ws', '/api/x/../ws',
+    '/api/%2e/ws', '/api/x/%2e%2e/ws', '/API/WS', '/Api/Ws?native_dial=x', '/api%2Fws', '/api/ws/x', '/api\\ws', '/api/%E0%A4%A']) {
+    for (const base of [ENGINE, SOCKET]) {
+      assert.deepEqual(doorHeaderFor(`${base}${written}`), {}, `${base}${written}`)
+      assert.deepEqual(withDoorHeader(`${base}${written}`, { 'x-joyfillia-door': 'planted' }), {}, `${base}${written}`)
+    }
+  }
+
+  assert.deepEqual(doorHeaderFor(`${SOCKET}/api/wsx`), { [DOOR_HEADER]: KEY })
+  assert.deepEqual(doorHeaderFor(`${ENGINE}/api/sessions/ws`), { [DOOR_HEADER]: KEY })
+})
+
+test('the request hook puts the key on a voice or plugin socket to the engine whose key is held', async () => {
+  await holdKey()
+  assert.deepEqual(withDoorHeader(`${ENGINE.replace('http', 'ws')}/api/audio/speak-stream`, { Origin: 'o' }), { Origin: 'o', [DOOR_HEADER]: KEY })
+  assert.equal(withDoorHeader('ws://127.0.0.1:47255/api/audio/speak-stream', { Origin: 'o' }), null)
 })
 
 test('the request hook takes the key off a redirect to another address and adds it only where it belongs', async () => {
@@ -167,8 +193,9 @@ test.skipIf(!PYTHON)('the helper is run isolated, in the folder given, with the 
     'import json, os, sys',
     'asked = json.loads(sys.stdin.readline())',
     'checks = [sys.flags.isolated == 1, sys.argv[1:] == [], os.path.samefile(os.getcwd(), ' + JSON.stringify(cwd) + '),',
-    // Node (libuv) gives every child on Windows these names of the computer's own; nothing of the app's goes with them.
-    '          set(k.upper() for k in os.environ) <= {"SYSTEMROOT", "HOMEDRIVE", "HOMEPATH", "LOGONSERVER", "PATH", "SYSTEMDRIVE", "TEMP", "USERDOMAIN", "USERNAME", "USERPROFILE", "WINDIR"},',
+    // Node (libuv) gives every child on Windows these names of the computer's own, and Python off Windows adds LC_CTYPE
+    // to its own (its locale coercion); nothing of the app's goes with them.
+    '          set(k.upper() for k in os.environ) <= {"SYSTEMROOT", "HOMEDRIVE", "HOMEPATH", "LOGONSERVER", "PATH", "SYSTEMDRIVE", "TEMP", "USERDOMAIN", "USERNAME", "USERPROFILE", "WINDIR", "LC_CTYPE"},',
     '          "JOYFILLIA_DOOR_TEST_MARK" not in os.environ, asked == {"data_folder": ' + JSON.stringify(data) + ', "id": "' + ID + '", "port": 47254}]',
     'print(json.dumps({"key": "' + KEY + '"} if all(checks) else {"refused": "checks"}), flush=True)'
   ].join('\n'))
@@ -192,6 +219,40 @@ test.skipIf(!PYTHON)('a helper that answers with something other than a key give
   }
 
   assert.deepEqual(lines, ["[door] the engine's key was not given (listener)"])
+})
+
+test.skipIf(!PYTHON)('the helper\'s error output goes nowhere: not a pipe the app leaves unread, not the app\'s own', async () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'door-key-test-'))
+  made.push(data)
+  fs.mkdirSync(path.join(data, 'plugins', 'joybot'), { recursive: true })
+  // Much more than a pipe holds, before the answer: an unread pipe would stall it until the read gives up.
+  fs.writeFileSync(path.join(data, 'plugins', 'joybot', 'door.py'), [
+    'import json, os, stat, sys',
+    'sys.stdin.readline()',
+    'mode = os.fstat(2).st_mode',
+    'nowhere = not stat.S_ISFIFO(mode) and not stat.S_ISREG(mode)',
+    'os.write(2, b"x" * (1 << 20))',
+    'print(json.dumps({"key": "' + KEY + '"} if nowhere else {"refused": "stderr"}), flush=True)'
+  ].join('\n'))
+
+  assert.equal(await readDoorKeyWithHelper({ python: PYTHON!, dataFolder: data, cwd: data, id: ID, port: 47254 }) === KEY, true)
+}, 30_000)
+
+test('main.ts and local-gateway.ts wire the door: the repeat, the refusal\'s id, the request hook and the helper', () => {
+  const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+  const gateway = fs.readFileSync(path.join(__dirname, 'local-gateway.ts'), 'utf8')
+  const fetchJson = main.slice(main.indexOf('function fetchJson('), main.indexOf('function fetchJsonOnce('))
+
+  assert.match(fetchJson, /return withDoorKey\(url, Boolean\(options\.gatewayDescriptor\), \(\) => fetchJsonOnce\(url, token, options\)\)/)
+  assert.match(main, /reject\(Object\.assign\(httpStatusError\([^)]*\), \{ doorId: doorRefusalId\(res\.statusCode, res\.headers, text\) \}\)\)/)
+  const hook = main.slice(main.indexOf('sess.webRequest.onBeforeSendHeaders('), main.indexOf('const forgetInjected'))
+  assert.match(hook, /const door = withDoorHeader\(details\.url, details\.requestHeaders\)/)
+  assert.match(hook, /localGatewayDials\.headers\(seen\)/)
+  assert.match(hook, /applyRemoteRequestHeaders\(seen, door \?/)
+  const wired = main.slice(main.indexOf('configureDoorKeys({'))
+  assert.match(wired.slice(0, 600), /readDoorKeyWithHelper\(\{ python: command, dataFolder: HERMES_HOME, cwd: engineClientFolder\.get\(appResourcesFolder\), id, port \}\)/)
+  assert.match(wired.slice(0, 600), /log: rememberLog/)
+  assert.match(gateway, /'X-Hermes-Gateway-Ticket': [^\n]*\.\.\.doorHeaderFor\(url\) \}/)
 })
 
 test('the renderer never names the door\'s key', () => {

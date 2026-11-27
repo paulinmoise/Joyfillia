@@ -8291,8 +8291,9 @@ function installRemoteHeaderRulesOnSession(sess) {
 
     sess.webRequest.onBeforeSendHeaders((details, callback) => {
       // JOYBOT: brief 254. The door's key goes on the network process's requests to a local engine whose key is
-      // held (its sockets through the door included, never `/api/ws`), and comes off every other request and every
-      // redirect hop, whatever set it (door-key.ts).
+      // held, at its loopback address and port: its calls and its voice and plugin sockets (`ws://`), never the main
+      // socket `/api/ws` however its path is written; it comes off every other request and every redirect hop,
+      // whatever set it (door-key.ts).
       const door = withDoorHeader(details.url, details.requestHeaders)
       const seen = door ? { ...details, requestHeaders: door } : details
       const nativeHeaders = localGatewayDials.headers(seen)
