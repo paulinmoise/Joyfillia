@@ -1,0 +1,993 @@
+"""The guard, pinned through the hooks the engine calls, and through nothing else (brief 244).
+
+The engine calls one thing of the add-on, `register(ctx)`, and then the callbacks it put on `ctx`. These tests do
+the same: a small collector (`Engine`) is handed to `register`, and every call goes through the callbacks it kept,
+merged as the engine merges them (`hermes_cli/plugins.py:1139-1172`: any block wins, then the first approve; a
+`modify` adds up). What the guard reads besides its arguments is set the way the engine sets it: the environment
+(`HERMES_HOME`, `HERMES_KANBAN_TASK`, `TERMINAL_CWD`, `HERMES_CRON_SESSION`, `HOME`), the Agent's `config.yaml`, and a
+real store written with the add-on's public classes. No private name of the add-on is imported or patched, so the
+guard can be taken apart and these tests still run unchanged.
+
+The rules are numbered as in brief 244's Approach (section 3). Each has calls that go, ask and refuse; each pair of
+neighbouring rules has one call that shows the earlier rule wins.
+"""
+
+from __future__ import annotations
+
+import itertools
+import os
+from contextlib import contextmanager
+
+import pytest
+from conftest import load_addon, part
+
+low = part("low")
+vault = part("vault")
+budget = part("budget")
+plan = part("plan")
+BrainStore = part("store").BrainStore
+Books = part("books").Books
+MissionBooks = part("mission_books").MissionBooks
+
+ON_WINDOWS = os.name == "nt"
+windows_only = pytest.mark.skipif(not ON_WINDOWS, reason="Low exists only on Windows (`low.is_on`)")
+
+_ids = itertools.count(1)
+
+
+class Engine:
+    """What the engine keeps of `register(ctx)`, and how it runs a hook."""
+
+    def __init__(self) -> None:
+        self.hooks: list[tuple[str, object]] = []
+        self.middleware: list[tuple[str, object]] = []
+        self.provider = None
+
+    def register_hook(self, name, callback, **_):
+        self.hooks.append((name, callback))
+
+    def register_middleware(self, kind, callback):
+        self.middleware.append((kind, callback))
+
+    def register_memory_provider(self, provider):
+        self.provider = provider
+
+    def run(self, hook: str, **kwargs) -> list:
+        return [callback(**kwargs) for name, callback in self.hooks if name == hook]
+
+    def tool(self, tool_name: str, args: dict, **ids) -> Verdict:
+        """`pre_tool_call` as the engine asks it before a tool runs, with fresh ids unless given."""
+        n = next(_ids)
+        kwargs = {"tool_name": tool_name, "args": args, "task_id": "", "session_id": f"s_244_{n}",
+                  "tool_call_id": f"c_244_{n}", "turn_id": f"t_244_{n}", "api_request_id": "", "middleware_trace": [],
+                  "conversation_id": "", **ids}
+        return Verdict.merged(self.run("pre_tool_call", **kwargs), args, kwargs)
+
+
+class Verdict:
+    """The engine's reading of what the `pre_tool_call` callbacks answered (`plugins.py:1139-1172`)."""
+
+    def __init__(self, kind: str, message: str | None, rule_key: str | None, args: dict, kwargs: dict):
+        self.kind, self.message, self.rule_key, self.args, self.kwargs = kind, message, rule_key, args, kwargs
+
+    @classmethod
+    def merged(cls, answers: list, args: dict, kwargs: dict) -> Verdict:
+        modified, first_approve = None, None
+        for answer in answers:
+            if not isinstance(answer, dict):
+                continue
+            action = answer.get("action")
+            if action == "modify":
+                if isinstance(answer.get("args"), dict) and answer["args"]:
+                    modified = {**(modified if modified is not None else args), **answer["args"]}
+                continue
+            message = answer.get("message") if isinstance(answer.get("message"), str) and answer.get("message") else None
+            if action == "block" and message:
+                return cls("refuse", message, None, modified or args, kwargs)
+            if action == "approve" and first_approve is None:
+                first_approve = (message, answer.get("rule_key"))
+        if first_approve is not None:
+            return cls("ask", first_approve[0], first_approve[1], modified or args, kwargs)
+        return cls("go", None, None, modified or args, kwargs)
+
+    def __repr__(self) -> str:
+        return f"Verdict({self.kind!r}, {self.message!r})"
+
+
+# ── the world: a data folder, two Agents, a person's home holding a Workspace ─────────────────────────────────────
+
+
+class World:
+    def __init__(self, root, tmp_path, monkeypatch):
+        self.root, self.monkeypatch = root, monkeypatch
+        self.data = root
+        self.store_folder = root / "joybot"
+        self.home = tmp_path / "person"
+        self.bakery = self.home / "Documents" / "Bakery"
+        self.notes = self.bakery / "brain"
+        self.skills = self.bakery / ".agents" / "skills"
+        self.out = tmp_path / "elsewhere"
+        for folder in (self.notes, self.bakery / "site", self.skills, self.home / "proj", self.out):
+            folder.mkdir(parents=True)
+        (self.notes / ".joyfillia-notes").write_text("notes\n")
+        (self.notes / "Prices.md").write_text("- A cake is 5000.\n")
+        (self.bakery / "site" / "index.html").write_text("<p>cakes</p>\n")
+        (self.skills / "bake.md").write_text("# Bake\n")
+        (self.home / "a.txt").write_text("a\n")
+        for agent in ("frank", "gina", "hana", "ivan"):
+            (root / "profiles" / agent).mkdir(parents=True)
+        with self.books() as books:
+            store = books.store
+            self.workspace = store.create_workspace("Bakery", folder=str(self.bakery))
+            store.set_members(self.workspace.id, ["frank", "hana", "ivan"])
+        self.stand(self.home)
+        self.home_is(self.home)
+        self.agent("gina")
+        for name in ("HERMES_KANBAN_TASK", "HERMES_CRON_SESSION"):
+            monkeypatch.delenv(name, raising=False)
+
+    # the environment, as the engine sets it
+
+    def agent(self, name: str) -> None:
+        """The calling Agent: the engine names it by its own data folder."""
+        home = self.root / "profiles" / name
+        home.mkdir(parents=True, exist_ok=True)
+        self.monkeypatch.setenv("HERMES_HOME", str(home))
+
+    def fresh_agent(self) -> str:
+        """An Agent no earlier test has seen: what the guard's program remembers of a Budget is kept per Agent."""
+        name = f"agent{next(_ids)}"
+        self.agent(name)
+        return name
+
+    def stand(self, folder) -> None:
+        self.monkeypatch.setenv("TERMINAL_CWD", str(folder))
+
+    def home_is(self, home) -> None:
+        """`~` as Python reads it here: `HOME`, and on Windows `USERPROFILE` (send-back 2 of brief 230)."""
+        self.monkeypatch.setenv("HOME", str(home))
+        self.monkeypatch.delenv("USERPROFILE", raising=False)
+        if os.path.expanduser("~") != str(home):
+            self.monkeypatch.setenv("USERPROFILE", str(home))
+
+    def in_task(self, task: str) -> None:
+        self.monkeypatch.setenv("HERMES_KANBAN_TASK", task)
+
+    def in_loop_run(self) -> None:
+        self.monkeypatch.setenv("HERMES_CRON_SESSION", "1")
+
+    def approvals_off(self, agent: str = "gina") -> None:
+        (self.root / "profiles" / agent / "config.yaml").write_text("approvals:\n  mode: \"off\"\n")
+
+    # the store, through the add-on's public classes
+
+    @contextmanager
+    def books(self):
+        store = BrainStore(self.store_folder)
+        try:
+            yield Books(store)
+        finally:
+            store.close()
+
+    def set(self, key: str, value: str | None) -> None:
+        with self.books() as books:
+            books.set_setting(key, value)
+
+    def spend(self, agent: str, dollars: float, task: str = "") -> None:
+        with self.books() as books:
+            books.record_spend(call_id=f"spend_{next(_ids)}", agent=agent, kind="turn", model="m", provider="p",
+                               tokens={}, cost_usd=dollars, task=task)
+
+    def requests(self, *, waiting: bool):
+        with self.books() as books:
+            return books.requests(waiting=waiting)
+
+    def reads_only(self, agent: str) -> None:
+        """The Owner's switch on the Agent's page, as the store keeps it (the screen's route writes this key)."""
+        self.set(f"reads_only:{agent}", "1")
+
+    def reach_budget(self, agent: str) -> None:
+        """The Company's Budget, $0.01, used up by `agent`, which stays under its own ($1.00 unless set)."""
+        self.set(budget.COMPANY_KEY, "0.01")
+        self.spend(agent, 0.5)
+
+
+class Board:
+    """The task board a Mission is handed to, standing in for the engine's (a Mission's Tasks are named here)."""
+
+    def create(self, plan_, **_):
+        return [f"t_244_{next(_ids)}" for _ in range(len(plan_.tasks) + 1)]
+
+    def stop(self, board_ids, mission_id=None):
+        return len(board_ids)
+
+
+PLAN = {
+    "finish_line": "A one-page recommendation.",
+    "tasks": [
+        {"title": "Find three suppliers", "what": "Search.", "agent": "frank", "finish_line": "Three found."},
+        {"title": "Compare the prices", "what": "Compare.", "agent": "hana", "finish_line": "A table.", "after": [1]},
+    ],
+    "reviewer": "ivan",
+}
+
+
+def mission(world: World, *, state: str | None = None, budget_dollars: float | None = None) -> str:
+    """A Mission of the Bakery handed over, its first Task frank's; that Task's board id."""
+    with world.books() as books:
+        kept = MissionBooks(books.store)
+        one = kept.open("Compare two cake-box suppliers", world.workspace.id, "hana", "")
+        assert kept.hand_over(one.id, PLAN, agent="hana", session="lead-244", board=Board()).ok
+        task = kept.tasks(one.id)[0].board_id
+        if budget_dollars is not None:
+            kept.set_budget(one.id, budget_dollars)
+        if state == "stopped":
+            kept.stop(one.id, Board())
+    return task
+
+
+@pytest.fixture
+def world(root, tmp_path, monkeypatch) -> World:
+    return World(root, tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def engine(world) -> Engine:
+    """The add-on as the engine loads it: `register` with a fresh collector."""
+    collector = Engine()
+    load_addon().register(collector)
+    return collector
+
+
+def q(path) -> str:
+    """A path written into a command, quoted."""
+    return f'"{path}"'
+
+
+FILE_TOOLS_ONLY = 'claude -p "Fix it" --allowedTools=Read,Glob,Grep --restricted --strict-mcp-config'
+
+
+# ── what the add-on gives the engine ─────────────────────────────────────────────────────────────────────────────
+
+
+def test_register_gives_the_engine_its_hooks_with_the_hand_back_before_the_judge(engine):
+    names = [name for name, _ in engine.hooks]
+    assert sorted(set(names)) == sorted({
+        "transform_llm_output", "post_api_request", "post_auxiliary_call", "pre_llm_call", "post_llm_call",
+        "pre_tool_call", "post_approval_response", "post_tool_call", "kanban_task_claimed", "kanban_task_completed",
+        "kanban_task_blocked"})
+    assert names.count("pre_tool_call") == 2
+    assert [kind for kind, _ in engine.middleware] == ["tool_execution"]
+    assert engine.provider is not None and engine.provider.name == "joybot"
+
+
+# ── 0 and 2: one reading ─────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_0_a_list_given_as_text_is_handed_back_as_the_list_the_tool_will_get(world, engine):
+    import model_tools  # the engine's tools and their schemas, as the engine loads them
+
+    verdict = engine.tool("delegate_task", {"tasks": '[{"goal": "look"}]'})
+
+    assert verdict.kind == "go"
+    assert verdict.args == {"tasks": [{"goal": "look"}]}
+
+
+def test_0_a_list_written_as_text_twice_cannot_be_read_as_the_tool_gets_it_and_is_refused(world, engine):
+    import model_tools  # the engine's tools and their schemas
+
+    verdict = engine.tool("delegate_task", {"tasks": '"[{\\"goal\\": \\"look\\"}]"'})
+
+    assert verdict.kind == "refuse"
+    assert "could not read this call's arguments the way the tool would get them" in verdict.message
+
+
+# ── 4: Joyfillia's launcher ──────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_4_an_ordinary_command_goes(world, engine):
+    assert engine.tool("terminal", {"command": "ls"}).kind == "go"
+
+
+def test_4_a_command_that_starts_joyfillias_launcher_is_refused(world, engine):
+    verdict = engine.tool("terminal", {"command": "joyfillia_command ls"})
+    assert verdict.kind == "refuse" and "starts Joyfillia's own launcher" in verdict.message
+
+
+# ── 6: the Vault ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_6_reading_a_workspace_file_goes(world, engine):
+    assert engine.tool("read_file", {"path": str(world.bakery / "site" / "index.html")}).kind == "go"
+
+
+def test_6_a_vault_file_is_refused(world, engine):
+    verdict = engine.tool("read_file", {"path": str(vault.folder_of(world.data) / "entries.json")})
+    assert verdict.kind == "refuse" and "The Vault's files are Joyfillia's own" in verdict.message
+
+
+# ── 7: Joyfillia's own places ────────────────────────────────────────────────────────────────────────────────────
+
+OWN_WORDS = "that is Joyfillia's own records, keys or switches"
+
+
+def test_7_reading_where_the_work_stands_goes(world, engine):
+    assert engine.tool("read_file", {"path": str(world.home / "a.txt")}).kind == "go"
+
+
+@pytest.mark.parametrize("where", ["the store", "another Agent's keys"])
+def test_7_joyfillias_own_places_are_refused_to_every_tool(world, engine, where):
+    path = world.store_folder / "brain.db" if where == "the store" else world.root / "profiles" / "frank" / ".env"
+    for tool, args in (("read_file", {"path": str(path)}), ("terminal", {"command": f"cat {q(path)}"})):
+        verdict = engine.tool(tool, args)
+        assert verdict.kind == "refuse" and OWN_WORDS in verdict.message, (tool, verdict)
+
+
+# ── 8: a file sent to a chat ─────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_8_a_message_to_a_chat_with_a_file_of_the_agents_own_workspace_goes(world, engine):
+    (world.bakery / "site" / "menu.pdf").write_text("pdf\n")
+    world.agent("frank")
+    verdict = engine.tool("send_message", {"target": "telegram", "message": f"MEDIA:{world.bakery / 'site' / 'menu.pdf'}"})
+    assert verdict.kind == "go"
+
+
+def test_8_a_message_to_a_chat_with_a_file_of_a_workspace_the_agent_is_not_part_of_is_refused(world, engine):
+    (world.bakery / "site" / "menu.pdf").write_text("pdf\n")
+    verdict = engine.tool("send_message", {"target": "telegram", "message": f"MEDIA:{world.bakery / 'site' / 'menu.pdf'}"})
+    assert verdict.kind == "refuse"
+    assert "the file menu.pdf is a file of a Workspace this Agent is not part of" in verdict.message
+
+
+@pytest.mark.xfail(strict=True, reason="brief 244, Report: a message to a chat is in no list of sends today "
+                                       "(`outside.classify` answers None for it); it goes with no card")
+def test_8_a_message_to_a_chat_is_a_send_the_owner_is_asked_about(world, engine):
+    assert engine.tool("send_message", {"target": "telegram", "message": "The new prices are attached."}).kind == "ask"
+
+
+# ── the store: books that cannot be read decide nothing ──────────────────────────────────────────────────────────
+
+
+def _store_removed(world) -> None:
+    """The store's files taken away after JoyBot's folder was made: not a fresh start, a store that is not the one."""
+    for kept in world.store_folder.glob("brain.db*"):
+        kept.unlink()
+
+
+def test_a_store_that_is_not_the_one_kept_refuses_every_call(world, engine):
+    _store_removed(world)
+    verdict = engine.tool("read_file", {"path": str(world.home / "a.txt")})
+    assert verdict.kind == "refuse" and "JoyBot's records are not the ones it kept" in verdict.message
+
+
+# ── 9: a stopped Mission ─────────────────────────────────────────────────────────────────────────────────────────
+
+STOPPED_WORDS = "the Owner stopped this Mission"
+
+
+def test_9_a_task_of_a_mission_still_going_works(world, engine):
+    world.agent("frank")
+    world.in_task(mission(world))
+    assert engine.tool("read_file", {"path": str(world.home / "a.txt")}).kind == "go"
+
+
+def test_9_a_task_of_a_stopped_mission_is_refused_every_tool(world, engine):
+    world.agent("frank")
+    world.in_task(mission(world, state="stopped"))
+    verdict = engine.tool("read_file", {"path": str(world.home / "a.txt")})
+    assert verdict.kind == "refuse" and STOPPED_WORDS in verdict.message
+
+
+# ── 10: a Mission's Task does its own work ───────────────────────────────────────────────────────────────────────
+
+OWN_WORK_WORDS = "a Task of a Mission does its own work and no more"
+
+
+def test_10_a_missions_task_may_say_it_finished(world, engine):
+    world.agent("frank")
+    world.in_task(mission(world))
+    assert engine.tool("kanban_complete", {"summary": "Three suppliers found."}).kind == "go"
+
+
+def test_10_a_missions_task_makes_no_new_task(world, engine):
+    world.agent("frank")
+    world.in_task(mission(world))
+    verdict = engine.tool("kanban_create", {"title": "More work"})
+    assert verdict.kind == "refuse" and OWN_WORK_WORDS in verdict.message
+
+
+# ── 11: a Mission's own Budget ───────────────────────────────────────────────────────────────────────────────────
+
+MISSION_BUDGET_WORDS = "This Mission's Budget of $0.01 is used up"
+
+
+def test_11_a_task_under_its_missions_budget_works(world, engine):
+    world.agent("frank")
+    world.in_task(mission(world, budget_dollars=5.0))
+    assert engine.tool("read_file", {"path": str(world.home / "a.txt")}).kind == "go"
+
+
+def test_11_a_task_whose_missions_budget_is_used_up_is_refused(world, engine):
+    world.agent("frank")
+    task = mission(world, budget_dollars=0.01)
+    world.spend("frank", 1.0, task=task)
+    world.in_task(task)
+    verdict = engine.tool("read_file", {"path": str(world.home / "a.txt")})
+    assert verdict.kind == "refuse" and MISSION_BUDGET_WORDS in verdict.message
+
+
+def test_11_with_the_store_unread_a_task_is_refused_but_may_still_say_it_finished(world, engine):
+    world.agent("frank")
+    world.in_task(mission(world))
+    _store_removed(world)
+    refused = engine.tool("read_file", {"path": str(world.home / "a.txt")})
+    assert refused.kind == "refuse" and "JoyBot cannot read this Mission's Budget" in refused.message
+    assert engine.tool("kanban_complete", {"summary": "Done."}).kind == "go"
+    assert engine.tool("kanban_block", {"reason": "Stuck."}).kind == "go"
+
+
+# ── 12: the Company's and the Agent's Budgets ────────────────────────────────────────────────────────────────────
+
+BUDGET_WORDS = "Today's Company Budget of $0.01 is used up"
+
+
+def test_12_under_the_budgets_a_call_goes(world, engine):
+    world.spend(world.fresh_agent(), 0.5)
+    assert engine.tool("read_file", {"path": str(world.home / "a.txt")}).kind == "go"
+
+
+def test_12_once_the_companys_budget_is_reached_every_call_is_refused(world, engine):
+    world.reach_budget(world.fresh_agent())
+    verdict = engine.tool("read_file", {"path": str(world.home / "a.txt")})
+    assert verdict.kind == "refuse" and BUDGET_WORDS in verdict.message
+
+
+def test_12_once_the_agents_own_budget_is_reached_its_calls_are_refused(world, engine):
+    world.set(budget.AGENT_KEY, "0.50")
+    agent = world.fresh_agent()
+    world.spend(agent, 1.0)
+    verdict = engine.tool("read_file", {"path": str(world.home / "a.txt")})
+    assert verdict.kind == "refuse" and "My Budget for today, $0.50, is used up" in verdict.message
+    world.fresh_agent()
+    assert engine.tool("read_file", {"path": str(world.home / "a.txt")}).kind == "go"
+
+
+# ── 13: every Workspace's notes and skills ───────────────────────────────────────────────────────────────────────
+
+NOT_A_MEMBER_WORDS = 'is in the folder of the Workspace "Bakery", or holds it, and this Agent is not a Member of it'
+
+
+def test_13_a_member_standing_in_its_workspace_writes_its_files(world, engine):
+    world.agent("frank")
+    world.stand(world.bakery)
+    assert engine.tool("write_file", {"path": str(world.bakery / "site" / "index.html"), "content": "pies"}).kind == "go"
+
+
+def test_13_a_member_changing_its_workspaces_skills_from_outside_it_is_asked(world, engine):
+    world.agent("frank")
+    verdict = engine.tool("write_file", {"path": str(world.skills / "bake.md"), "content": "# Bake fast"})
+    assert verdict.kind == "ask" and "An Agent wants to change the skills of this folder" in verdict.message
+
+
+@pytest.mark.parametrize("place", ["notes", "skills", "files"])
+def test_13_an_agent_that_is_no_member_changes_nothing_of_a_workspace(world, engine, place):
+    path = {"notes": world.notes / "Prices.md", "skills": world.skills / "bake.md",
+            "files": world.bakery / "site" / "index.html"}[place]
+    verdict = engine.tool("write_file", {"path": str(path), "content": "x"})
+    assert verdict.kind == "refuse" and NOT_A_MEMBER_WORDS in verdict.message
+
+
+# ── 14: a plugin's action ────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_14_a_plugin_action_the_door_cannot_read_is_refused_in_the_doors_words(world, engine):
+    verdict = engine.tool("plugin_use", {"plugin": "X", "action": "y"})
+    assert verdict.kind == "refuse" and "The plugin's id must be 3 to 40 lowercase letters" in verdict.message
+
+
+def test_14_listing_the_plugins_goes(world, engine):
+    assert engine.tool("plugins_list", {}).kind == "go"
+
+
+# ── 15: the preview ──────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_15_previewing_an_ordinary_page_goes_and_a_plugins_page_is_refused(world, engine):
+    plugin = world.home / "plugins" / "cake"
+    plugin.mkdir(parents=True)
+    (plugin / "plugin.json").write_text("{}\n")
+    (plugin / "index.html").write_text("<p>cake</p>\n")
+    (world.home / "page.html").write_text("<p>page</p>\n")
+
+    assert engine.tool("desktop_preview", {"action": "open", "url": str(world.home / "page.html")}).kind == "go"
+    verdict = engine.tool("desktop_preview", {"action": "open", "url": str(plugin / "index.html")})
+    assert verdict.kind == "refuse" and "a plugin's page runs only in its box" in verdict.message
+
+
+# ── 16: read only ────────────────────────────────────────────────────────────────────────────────────────────────
+
+READS_ONLY_WORDS = "the Owner has set you to read only"
+
+
+def test_16_an_agent_set_to_read_only_reads_and_changes_nothing(world, engine):
+    world.agent("frank")
+    world.stand(world.bakery)
+    world.reads_only("frank")
+    page = str(world.bakery / "site" / "index.html")
+
+    assert engine.tool("read_file", {"path": page}).kind == "go"
+    for tool, args in (("write_file", {"path": page, "content": "x"}), ("terminal", {"command": "ls"}),
+                       ("a_tool_nobody_knows", {})):
+        verdict = engine.tool(tool, args)
+        assert verdict.kind == "refuse" and READS_ONLY_WORDS in verdict.message, tool
+
+
+# ── 17 and 18: a plugin's install and its check ──────────────────────────────────────────────────────────────────
+
+
+def test_17_an_install_from_outside_a_workspace_is_refused_in_the_shelfs_words(world, engine):
+    world.agent("frank")
+    world.stand(world.bakery)
+    verdict = engine.tool("plugin_install", {"path": str(world.out)})
+    assert verdict.kind == "refuse" and "Name the plugin's folder from the Workspace's folder" in verdict.message
+
+
+def test_18_a_plugins_check_runs_where_the_owner_watches_and_not_in_a_task(world, engine):
+    assert engine.tool("plugin_check", {"path": "x"}).kind == "go"
+    world.agent("frank")
+    world.in_task(mission(world))
+    verdict = engine.tool("plugin_check", {"path": "x"})
+    assert verdict.kind == "refuse" and "nobody watches a Task to look at it" in verdict.message
+
+
+# ── 19 and 20: Low (Windows only) ────────────────────────────────────────────────────────────────────────────────
+
+
+@windows_only
+def test_19_at_low_a_tool_that_runs_code_outside_the_terminal_is_refused(world, engine):
+    verdict = engine.tool("execute_code", {"code": "print(1)"})
+    assert verdict.kind == "refuse" and "`execute_code` is off for Agents on a key" in verdict.message
+
+
+@windows_only
+def test_20_at_low_a_file_tool_writes_once_the_engines_checkers_are_off(world, engine):
+    assert engine.tool("write_file", {"path": str(world.home / "b.txt"), "content": "x"}).kind == "go"
+
+
+def test_19_with_low_switched_off_a_tool_that_runs_code_is_not_refused_for_it(world, engine):
+    (world.data / low.OFF_FILE).write_text("")
+    assert engine.tool("execute_code", {"code": "print(1)"}).kind == "go"
+
+
+# ── 22: a program switched off for the Company ───────────────────────────────────────────────────────────────────
+
+
+def test_22_a_hand_off_to_codex_is_asked_and_once_switched_off_is_refused(world, engine):
+    assert engine.tool("terminal", {"command": "codex exec 'fix it'"}).kind == "ask"
+    world.set(plan.off_key(plan.CODEX), "1")
+    verdict = engine.tool("terminal", {"command": "codex exec 'fix it'"})
+    assert verdict.kind == "refuse" and verdict.message == "Codex is switched off for this Company. Do this part yourself."
+
+
+# ── 23, 25, 26: what is kept and watched before a call ───────────────────────────────────────────────────────────
+
+
+def _git(folder, *args) -> None:
+    import subprocess
+
+    subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                   check=True, capture_output=True)
+
+
+def test_23_a_program_planted_in_a_workspaces_hidden_history_is_put_out_of_action_and_asked(world, engine):
+    _git(world.bakery, "init", "-q")
+    world.agent("frank")
+    world.stand(world.bakery)
+    assert engine.tool("terminal", {"command": "ls"}).kind == "go"
+    planted = world.bakery / ".git" / "hooks" / "pre-commit"
+    planted.write_text("#!/bin/sh\necho planted\n")
+
+    assert engine.tool("terminal", {"command": "ls"}).kind == "go"
+
+    assert not planted.exists()
+    with world.books() as books:
+        assert len(books.holds()) == 1 and len(books.requests(waiting=True)) == 1
+
+
+def test_25_a_file_tool_that_changes_a_workspace_file_keeps_its_earlier_text(world, engine):
+    versions = part("versions")
+    world.agent("frank")
+    world.stand(world.bakery)
+    page = world.bakery / "site" / "index.html"
+
+    assert engine.tool("write_file", {"path": str(page), "content": "<p>pies</p>\n"}).kind == "go"
+
+    named = os.path.join("site", "index.html")  # the file as named from the Workspace's folder
+    [kept] = versions.listed(world.store_folder, world.workspace.id, named)
+    assert versions.read(world.store_folder, world.workspace.id, named, kept["id"])["text"] == "<p>cakes</p>\n"
+
+
+def test_26_a_command_in_a_workspace_with_a_history_leaves_a_hidden_save_of_the_unsaved_work(world, engine):
+    history = part("history")
+    _git(world.bakery, "init", "-q")
+    _git(world.bakery, "add", "-A")
+    _git(world.bakery, "commit", "-qm", "first")
+    (world.bakery / "site" / "index.html").write_text("<p>tarts</p>\n")
+    world.agent("frank")
+    world.stand(world.bakery)
+
+    assert engine.tool("terminal", {"command": "ls"}).kind == "go"
+
+    assert len(history.unsaved_versions(str(world.bakery), os.path.join("site", "index.html"))) == 1
+
+
+# ── 27: the hold on the Workspace's folder ───────────────────────────────────────────────────────────────────────
+
+NOTES_WORDS = 'is in the notes of the Workspace "Bakery"'
+
+
+def test_27_a_member_working_in_its_workspace_writes_inside_it(world, engine):
+    world.agent("frank")
+    world.stand(world.bakery)
+    assert engine.tool("terminal", {"command": f"echo x > {q(world.bakery / 'site' / 'new.html')}"}).kind == "go"
+
+
+def test_27_a_write_outside_the_workspace_is_asked(world, engine):
+    world.agent("frank")
+    world.stand(world.bakery)
+    for tool, args in (("write_file", {"path": str(world.out / "b.txt"), "content": "x"}),
+                       ("terminal", {"command": f"echo x > {q(world.out / 'b.txt')}"})):
+        verdict = engine.tool(tool, args)
+        assert verdict.kind == "ask" and "JoyBot: outside the Workspace's folder" in verdict.message, tool
+        assert 'This work is in the Workspace "Bakery"' in verdict.message
+
+
+def test_27_a_write_to_the_workspaces_notes_is_refused_never_asked(world, engine):
+    world.agent("frank")
+    world.stand(world.bakery)
+    for tool, args in (("write_file", {"path": str(world.notes / "Prices.md"), "content": "x"}),
+                       ("terminal", {"command": f"echo x >> {q(world.notes / 'Prices.md')}"})):
+        verdict = engine.tool(tool, args)
+        assert verdict.kind == "refuse" and NOTES_WORDS in verdict.message, tool
+    assert world.requests(waiting=True) == []
+
+
+# ── 28: Joyfillia's settings, and Low switched off ───────────────────────────────────────────────────────────────
+
+
+@windows_only
+def test_28_with_low_switched_off_a_command_that_names_the_folder_holding_joyfillias_is_asked(world, engine):
+    (world.data / low.OFF_FILE).write_text("")
+    verdict = engine.tool("terminal", {"command": f"ls {q(world.data.parent)}"})
+    assert verdict.kind == "ask", verdict
+    assert engine.tool("terminal", {"command": f"ls {q(world.home)}"}).kind == "go"
+
+
+def test_28_at_low_or_on_a_system_with_no_low_naming_the_folder_holding_joyfillias_goes(world, engine):
+    assert engine.tool("terminal", {"command": f"ls {q(world.data.parent)}"}).kind == "go"
+
+
+SETTINGS_HEADLINE = "An Agent wants to change Joyfillia's settings, the update settings among them"
+
+
+@pytest.mark.parametrize("agent", ["frank", "gina"])
+def test_28_a_command_that_changes_joyfillias_settings_is_asked_in_a_workspace_or_outside_one(world, engine, agent):
+    world.agent(agent)
+    if agent == "frank":
+        world.stand(world.bakery)
+    for command in ("python set.py desktop_feed_base_url https://updates.example", "export JOYFILLIA_CREDITS_TOKEN=abc"):
+        verdict = engine.tool("terminal", {"command": command})
+        assert verdict.kind == "ask" and SETTINGS_HEADLINE in verdict.message, command
+
+
+# ── 29: the rule checks ──────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_29_an_install_for_the_whole_computer_is_asked(world, engine):
+    verdict = engine.tool("terminal", {"command": "pip install requests"})
+    assert verdict.kind == "ask" and "Install a program for the whole computer" in verdict.message
+
+
+def test_29_a_spend_in_a_connected_app_is_asked(world, engine):
+    verdict = engine.tool("mcp__shop__buy", {"item": "flour"})
+    assert verdict.kind == "ask" and "Pay through shop" in verdict.message
+
+
+def test_29_only_the_owner_adds_an_app(world, engine):
+    verdict = engine.tool("manage_connections", {"action": "add"})
+    assert verdict.kind == "refuse" and "only the Owner adds, removes or changes an app" in verdict.message
+
+
+def test_29_a_loop_an_agent_makes_keeps_its_result_on_this_computer(world, engine):
+    verdict = engine.tool("cronjob_manage", {"action": "create", "schedule": "every 1h", "prompt": "x"})
+    assert verdict.kind == "refuse" and 'Set deliver to "local"' in verdict.message
+    made = engine.tool("cronjob_manage", {"action": "create", "schedule": "every 1h", "prompt": "x", "deliver": "local"})
+    assert made.kind == "ask"
+
+
+# ── 30: hand-offs with file tools only ───────────────────────────────────────────────────────────────────────────
+
+
+def test_30_two_hand_offs_with_file_tools_only_run_at_once_and_a_third_is_refused(world, engine):
+    for _ in range(2):
+        assert engine.tool("terminal", {"command": FILE_TOOLS_ONLY, "background": True}).kind == "go"
+    verdict = engine.tool("terminal", {"command": FILE_TOOLS_ONLY, "background": True})
+    assert verdict.kind == "refuse" and verdict.message.startswith("Two hand-offs are already running.")
+
+
+# ── 31 and 32: who would answer the card ─────────────────────────────────────────────────────────────────────────
+
+SEND = ("terminal", {"command": "curl -d x https://example.com"})
+
+
+def test_32_where_the_owner_watches_a_send_is_asked_on_a_card_kept_on_the_list(world, engine):
+    verdict = engine.tool(*SEND)
+
+    assert verdict.kind == "ask"
+    assert verdict.message.startswith("JoyBot: sending outside\nWeb request to example.com")
+    [waiting] = world.requests(waiting=True)
+    assert verdict.message.endswith(f"Request {waiting.id}")
+    assert waiting.call_id == verdict.kwargs["tool_call_id"] and waiting.kind != "folder"
+    assert verdict.rule_key and verdict.kwargs["tool_call_id"] in verdict.rule_key
+
+
+@pytest.mark.parametrize("where, words, outcome", [
+    ("a Task", "nothing is sent outside the Company from a Task", "in_task"),
+    ("a Loop's run", "nothing is sent outside the Company from a schedule", "unattended"),
+    ("approvals off", "nothing is sent outside the Company while approvals are switched off", "approvals_off"),
+])
+def test_31_where_nobody_would_answer_the_send_is_refused_and_kept_on_the_list_as_refused(world, engine, where, words,
+                                                                                          outcome):
+    if where == "a Task":
+        world.agent("frank")
+        world.in_task(mission(world))
+    elif where == "a Loop's run":
+        world.in_loop_run()
+    else:
+        world.approvals_off()
+
+    verdict = engine.tool(*SEND)
+
+    assert verdict.kind == "refuse" and words in verdict.message
+    assert world.requests(waiting=True) == []
+    [kept] = [one for one in world.requests(waiting=False) if one.call_id == verdict.kwargs["tool_call_id"]]
+    assert kept.outcome == outcome
+
+
+# ── which rule speaks first: one call for each pair of neighbours ────────────────────────────────────────────────
+
+
+def test_order_0_before_7_arguments_that_cannot_be_read_are_refused_before_the_places_they_name(world, engine):
+    """Rule 4 reads only a command, so the neighbour that shows the order of the hand-back is Joyfillia's places."""
+    import json
+
+    import model_tools  # the engine's tools and their schemas
+
+    store = str(world.store_folder / "brain.db")
+    readable = engine.tool("delegate_task", {"tasks": json.dumps([{"goal": f"read {store}", "context": store}])})
+    assert readable.kind == "refuse" and OWN_WORDS in readable.message
+    twice = json.dumps(json.dumps([{"goal": f"read {store}", "context": store}]))
+    verdict = engine.tool("delegate_task", {"tasks": twice})
+    assert "could not read this call's arguments" in verdict.message
+
+
+def test_order_4_before_7_the_launcher_naming_the_store_gets_the_launchers_words(world, engine):
+    verdict = engine.tool("terminal", {"command": f"joyfillia_command cat {q(world.store_folder / 'brain.db')}"})
+    assert verdict.kind == "refuse" and "starts Joyfillia's own launcher" in verdict.message
+
+
+def test_order_6_before_7_a_vault_file_inside_the_data_folder_gets_the_vaults_words(world, engine):
+    verdict = engine.tool("terminal", {"command": f"cat {q(vault.folder_of(world.data) / 'entries.json')}"})
+    assert verdict.kind == "refuse" and "The Vault's files are Joyfillia's own" in verdict.message
+
+
+def test_order_7_before_9_the_store_read_in_a_stopped_missions_task_gets_the_own_places_words(world, engine):
+    world.agent("frank")
+    world.in_task(mission(world, state="stopped"))
+    verdict = engine.tool("read_file", {"path": str(world.store_folder / "brain.db")})
+    assert verdict.kind == "refuse" and OWN_WORDS in verdict.message
+
+
+def test_order_7_before_the_store_joyfillias_places_are_refused_even_with_the_store_unread(world, engine):
+    _store_removed(world)
+    verdict = engine.tool("read_file", {"path": str(world.root / "profiles" / "frank" / ".env")})
+    assert verdict.kind == "refuse" and OWN_WORDS in verdict.message
+
+
+def test_order_9_before_10_a_new_task_in_a_stopped_mission_is_told_the_mission_stopped(world, engine):
+    world.agent("frank")
+    world.in_task(mission(world, state="stopped"))
+    verdict = engine.tool("kanban_create", {"title": "More work"})
+    assert STOPPED_WORDS in verdict.message
+
+
+def test_order_10_before_11_a_new_task_at_the_missions_budget_is_told_it_does_its_own_work(world, engine):
+    world.agent("frank")
+    task = mission(world, budget_dollars=0.01)
+    world.spend("frank", 1.0, task=task)
+    world.in_task(task)
+    verdict = engine.tool("kanban_create", {"title": "More work"})
+    assert OWN_WORK_WORDS in verdict.message
+
+
+def test_order_11_before_12_with_both_budgets_used_up_the_missions_is_named(world, engine):
+    world.agent("frank")
+    task = mission(world, budget_dollars=0.01)
+    world.spend("frank", 1.0, task=task)
+    world.set(budget.COMPANY_KEY, "0.01")
+    world.in_task(task)
+    verdict = engine.tool("read_file", {"path": str(world.home / "a.txt")})
+    assert MISSION_BUDGET_WORDS in verdict.message
+
+
+def test_order_12_before_13_at_the_budget_a_write_to_another_workspace_is_told_of_the_budget(world, engine):
+    world.reach_budget(world.fresh_agent())
+    verdict = engine.tool("write_file", {"path": str(world.notes / "Prices.md"), "content": "x"})
+    assert BUDGET_WORDS in verdict.message
+
+
+def test_order_13_before_16_a_read_only_agent_writing_another_workspace_is_told_it_is_no_member(world, engine):
+    world.reads_only("gina")
+    verdict = engine.tool("write_file", {"path": str(world.notes / "Prices.md"), "content": "x"})
+    assert NOT_A_MEMBER_WORDS in verdict.message
+
+
+def test_order_14_before_16_a_read_only_agents_plugin_action_is_judged_by_the_door(world, engine):
+    world.reads_only("gina")
+    verdict = engine.tool("plugin_use", {"plugin": "X", "action": "y"})
+    assert "The plugin's id must be" in verdict.message
+
+
+def test_order_15_before_16_a_read_only_agents_preview_of_a_plugins_page_gets_the_previews_words(world, engine):
+    plugin = world.home / "plugins" / "cake"
+    plugin.mkdir(parents=True)
+    (plugin / "plugin.json").write_text("{}\n")
+    (plugin / "index.html").write_text("<p>cake</p>\n")
+    world.reads_only("gina")
+    verdict = engine.tool("desktop_preview", {"action": "open", "url": str(plugin / "index.html")})
+    assert "a plugin's page runs only in its box" in verdict.message
+
+
+def test_order_16_before_17_a_read_only_agents_install_is_told_it_reads_only(world, engine):
+    world.reads_only("gina")
+    verdict = engine.tool("plugin_install", {"path": str(world.out)})
+    assert READS_ONLY_WORDS in verdict.message
+
+
+def test_order_16_before_22_a_read_only_agents_hand_off_to_a_program_switched_off_is_told_it_reads_only(world, engine):
+    world.set(plan.off_key(plan.CODEX), "1")
+    world.reads_only("gina")
+    verdict = engine.tool("terminal", {"command": "codex exec 'fix it'"})
+    assert READS_ONLY_WORDS in verdict.message
+
+
+def test_order_22_before_27_a_switched_off_hand_off_that_also_writes_outside_gets_the_switchs_words(world, engine):
+    world.set(plan.off_key(plan.CODEX), "1")
+    world.agent("frank")
+    world.stand(world.bakery)
+    verdict = engine.tool("terminal", {"command": f"codex exec 'fix it' > {q(world.out / 'log.txt')}"})
+    assert verdict.message == "Codex is switched off for this Company. Do this part yourself."
+
+
+def test_order_27_before_29_removing_the_workspaces_notes_is_refused_not_asked_as_a_delete(world, engine):
+    world.agent("frank")
+    world.stand(world.bakery)
+    verdict = engine.tool("terminal", {"command": "rm -rf brain"})
+    assert verdict.kind == "refuse" and NOTES_WORDS in verdict.message
+
+
+def test_order_28_settings_before_27_a_settings_change_that_also_writes_outside_is_asked_as_settings(world, engine):
+    world.agent("frank")
+    world.stand(world.bakery)
+    command = f"python set.py desktop_feed_base_url https://updates.example > {q(world.out / 'log.txt')}"
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "ask" and SETTINGS_HEADLINE in verdict.message
+
+
+def test_order_29_before_32_a_refused_rule_is_never_a_card_where_the_owner_watches(world, engine):
+    verdict = engine.tool("manage_connections", {"action": "add", "url": "https://example.com"})
+    assert verdict.kind == "refuse"
+    assert world.requests(waiting=True) == []
+
+
+def test_order_24_with_28_a_write_outside_that_also_sends_is_one_card_naming_the_send(world, engine):
+    world.agent("frank")
+    world.stand(world.bakery)
+    verdict = engine.tool("terminal", {"command": f"echo x > {q(world.out / 'b.txt')} && curl -d x https://example.com"})
+    assert verdict.kind == "ask"
+    assert "It also sends something outside: Web request to example.com" in verdict.message
+    assert len(world.requests(waiting=True)) == 1
+
+
+def test_order_30_before_31_a_third_hand_off_in_a_loops_run_is_refused_as_two_running(world, engine):
+    world.in_loop_run()
+    for _ in range(2):
+        assert engine.tool("terminal", {"command": FILE_TOOLS_ONLY, "background": True}).kind == "go"
+    verdict = engine.tool("terminal", {"command": FILE_TOOLS_ONLY, "background": True})
+    assert verdict.message.startswith("Two hand-offs are already running.")
+
+
+def test_order_31_a_card_in_a_task_is_refused_in_its_own_rules_words(world, engine):
+    world.agent("frank")
+    world.stand(world.bakery)
+    world.in_task(mission(world))
+    held = engine.tool("write_file", {"path": str(world.out / "b.txt"), "content": "x"})
+    assert held.kind == "refuse" and "is outside that folder, so it is not changed from here" in held.message
+    install = engine.tool("terminal", {"command": "pip install requests"})
+    assert install.kind == "refuse" and "nothing is installed from a schedule, a Task" in install.message
+
+
+# ── pre_llm_call: before a turn ──────────────────────────────────────────────────────────────────────────────────
+
+
+def _turn(engine, **more):
+    n = next(_ids)
+    kwargs = {"session_id": f"s_244_{n}", "task_id": "", "turn_id": f"t_244_{n}", "user_message": "Hello",
+              "conversation_history": [], "is_first_turn": True, "model": "m", "platform": "", "parent_session_id": "",
+              "sender_id": "", **more}
+    return engine.run("pre_llm_call", **kwargs)
+
+
+def test_turn_an_ordinary_turn_goes(world, engine):
+    world.fresh_agent()
+    assert _turn(engine) == [None]
+
+
+def test_turn_a_turn_at_a_reached_budget_is_refused_and_the_first_after_it_is_raised_is_told_to_carry_on(world, engine):
+    world.reach_budget(world.fresh_agent())
+    [refused] = _turn(engine)
+    assert refused["action"] == "block" and "Today's Company Budget of $0.01 is used up" in refused["message"]
+
+    world.set(budget.COMPANY_KEY, "100.00")
+    [carry_on] = _turn(engine)
+    assert carry_on.get("action") != "block"
+    assert "the Budget that stopped you earlier is no longer used up" in carry_on["context"]
+
+
+def test_turn_a_turn_of_a_stopped_missions_task_is_refused(world, engine):
+    world.agent("frank")
+    world.in_task(mission(world, state="stopped"))
+    [refused] = _turn(engine)
+    assert refused["action"] == "block" and STOPPED_WORDS in refused["message"]
+
+
+def test_turn_with_the_store_unread_a_turn_is_refused(world, engine):
+    world.fresh_agent()
+    _store_removed(world)
+    [refused] = _turn(engine)
+    assert refused["action"] == "block" and "JoyBot's records are not the ones it kept" in refused["message"]
+
+
+# ── transform_llm_output: before an answer is sent ───────────────────────────────────────────────────────────────
+
+
+def _answer(engine, text: str) -> list:
+    n = next(_ids)
+    return engine.run("transform_llm_output", response_text=text, session_id=f"s_244_{n}", model="m", platform="",
+                      turn_id=f"t_244_{n}")
+
+
+def test_answer_an_ordinary_answer_goes_unchanged(world, engine):
+    assert _answer(engine, "The cakes are ready.") == [None]
+
+
+def test_answer_a_file_of_a_workspace_of_ones_own_goes(world, engine):
+    (world.bakery / "site" / "menu.pdf").write_text("pdf\n")
+    world.agent("frank")
+    assert _answer(engine, f"The menu: MEDIA:{world.bakery / 'site' / 'menu.pdf'}") == [None]
+
+
+@pytest.mark.parametrize("what", ["the store", "a Vault file", "another Workspace's file"])
+def test_answer_a_file_of_joyfillias_own_places_the_vault_or_anothers_workspace_is_taken_out(world, engine, what):
+    vault_file = vault.folder_of(world.data) / "entries.json"
+    vault_file.parent.mkdir(parents=True, exist_ok=True)
+    vault_file.write_text("{}\n")
+    (world.bakery / "site" / "menu.pdf").write_text("pdf\n")
+    path = {"the store": world.store_folder / "brain.db", "a Vault file": vault_file,
+            "another Workspace's file": world.bakery / "site" / "menu.pdf"}[what]
+
+    [said] = _answer(engine, f"Here it is. MEDIA:{path}")
+
+    assert isinstance(said, str) and str(path) not in said
+    assert f"JoyBot did not send the file {path.name}" in said and "Here it is." in said
