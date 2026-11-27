@@ -516,6 +516,9 @@ def _forms(given: str, base: str | None, windows: bool) -> tuple[list[_Form], tu
         forms.append(_Form("written", how + ", as written", _as_written(whole, windows, letters)))
         if not letters:
             continue  # a prefixed path, exactly as given: its other readings come from it with the prefix off
+        if windows and how == "as given" and given[:5].casefold() == "file:":
+            continue  # a `file:` address as a name from the base (`W\\file:\\C:\\…`) is judged as written: its letters
+            # meet the stream rule at `file:`; the path the address names gives the other readings
         share = _share(whole, windows)
         shares.add(share)
         read = _letters(whole) if windows else posixpath.normpath(whole)

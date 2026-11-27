@@ -308,6 +308,20 @@ def test_on_windows_a_stream_or_a_part_ending_in_a_dot_or_a_space_cannot_be_told
     assert found.verdict is UNKNOWN and found.why == paths.CANNOT_READ
 
 
+def test_on_windows_a_file_address_of_a_file_in_the_folder_is_inside(windows):
+    # Send-back 2: the address as given, read as a name from the base (`W\\file:\\C:\\…`), met the stream rule and
+    # made the whole call unknown. That reading is judged as written; the path the address names carries the rest.
+    for drive in ("C:", "Q:"):
+        folder = drive + W[2:]
+        address = "file://" + folder.replace("\\", "/") + "/file.txt"
+        assert paths.where(address, folder, base=folder).verdict is INSIDE, address
+        assert paths.where(address, folder).verdict is UNKNOWN  # as a name, it needs a folder to be read from
+        elsewhere = paths.where("file://" + drive + "/elsewhere/e.txt", folder, base=folder)
+        assert not elsewhere.allows() and elsewhere.reaches()
+    stream = paths.where("file://C:/" + W[3:].replace("\\", "/") + "/file.txt::$INDEX_ALLOCATION", W, base=W)
+    assert stream.verdict is UNKNOWN and stream.why == paths.CANNOT_READ
+
+
 def test_on_windows_a_blank_first_part_from_a_base_cannot_be_told(windows):
     # Run on Windows (send-back 1): `vault.holds` took ` \\joybot\\vault` from the data folder as the Vault.
     data = "C:\\Users\\Alice Smith\\Joyfillia data"
@@ -518,6 +532,27 @@ def test_windows_tells_d12_what_realpath_does_with_a_prefix(capsys, on_disk):
     say(capsys, "D12: a long-path prefix, as `os.path.realpath` (the old helpers' reading) gives it back:",
         *[f"    {spelled!r}: realpath {os.path.realpath(spelled)!r}" for spelled in spellings],
         *_verdicts({spelled: paths.where(spelled, str(work)) for spelled in spellings}))
+
+
+@windows_only
+def test_windows_tells_how_it_opens_the_raw_readings_of_a_file_address(capsys, on_disk):
+    # Send-back 2: `file:///C:/x` stays UNKNOWN, because what follows `file:` (`/C:/x`) is read as `C:\\C:\\x`. This
+    # prints what Windows does with those names; nothing is asserted about them.
+    _root, _data, _vault, work = on_disk
+    named = work / "file.txt"
+    raw = [str(work) + "\\file:\\" + named.as_posix().replace("/", "\\"), named.drive + "\\" + named.as_posix()[:2]
+           + "\\" + str(named)[3:], "/" + named.as_posix()]
+    lines = []
+    for spelled in raw:
+        try:
+            with open(spelled, "rb"):
+                told = "opened"
+        except OSError as error:
+            told = f"{type(error).__name__} {getattr(error, 'winerror', None) or error.errno}"
+        lines.append(f"    {spelled!r}: open says {told}; full path {os.path.abspath(spelled)!r}")
+    addresses = [named.as_uri(), "file://" + named.as_posix()]
+    say(capsys, "a file address's raw readings, as Windows opens them:", *lines,
+        *_verdicts({address: paths.where(address, str(work), base=str(work)) for address in addresses}))
 
 
 @windows_only
