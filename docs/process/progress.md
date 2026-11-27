@@ -4,26 +4,27 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; [the day's page](daily/2026-11-27.md) is the short form for the Owner. As of 09:40 on 27 November.
+The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; [the day's page](daily/2026-11-27.md) is the short form for the Owner, with decisions 1 to 19. As of 02:40 on 28 November.
 
-- **On `main` (`VERSION` 150):** twenty-four waves; the guard's tool-call stack with one reading is in. Both uploads of diagnostics are off (240, 241). The threat model page (235), the path module's plan (237) and the approach for an app above Medium (238) are written.
-- **Real-app round 5 is done** (236): first run to a working session, 77 Settings screens. Its faults are in known issues.
-- **237a (the path module beside the old helpers), thr_rkp7b28abw, cloud:** two send-backs used, third Windows run failed for 3 answers of one kind. Ruled (ledger, 27 November: the caller says how a `file:` text is read) and given back as a corrected job. When it reports: join on `verify/237a` in `jf-verify`, run `test_paths.py`, `test_paths_old_and_new.py`, `test_system.py` on Windows, change the pin `"150"` to `"151"` in `tests/test_tool_lines.py`, then a review by another thread (brief 242) before the merge.
-- **239 (the door key) is stopped:** waits for the Owner's choice (the day's page, decision 1).
-- **How a second app is started beside the open one:** brief 236, "How a second app is started beside the first". The Owner's open app and its engine are never stopped.
+- **On `main` (`VERSION` 154):** the Chief of Staff in every Workspace (251), the net under the window hole (261, 262), the door key (254), the path module's first slice (237a, nothing asks it yet), the guard's hook tests and slice 0 (244, 249).
+- **268 (the app's git doors) is NOT on `main`.** Its last code is on `fix/268-review-274` (head `522b32c6d22`): 268 as built, plus the orchestrator's two fixes after reviews 274 and 276. Windows, 28 November, quiet computer: touched tests 354 passed, types pass, lint 0 errors, platform suite 41 failing = `main`'s 41, screens 2,269; real app, 28 calls from the window, no planted program ran. **Review 278 (thr_x4t8sb4der) is reading the second fix.** On a pass: merge the branch to `main` in `jf-verify` (no `VERSION` change: the add-on is untouched), write Verification in brief 268, board, archive thr_6j7f9f264f. One finding stays open on purpose (a push to a folder remote; ledger, 28 November).
+- **269 (the window's `api` door), thr_qxpfr23u92:** approach approved (allow by name). Slice 0 (records, refuses nothing) is reported on `origin/room/269-the-api-door-approach-opus-high-3u92`, not verified. To verify: merge `main` into it in `jf-verify`, run `electron/api-door`, types, lint; build; start the second app, walk the screens, read `desktop.log` for `[api-door]`. Then slice 1 (refuse).
+- **275 (the window's main socket), thr_rdttxmkfw2:** the hole is confirmed by a run. It waits for the Owner (decision 16). No code.
+- **The Owner's open app (electron 10452, engine 3616) is never stopped.** The second app for real-app checks: brief 236, and `D:\jf-r5\start.ps1`; at Medium it is started through the engine's own Python and `%TEMP%\jf-msgs\start-medium.py`.
+- **A trap of this night:** a platform-suite run beside any other heavy job (a commit hook, leftover processes) times out at 30 s in tests that differ each run. Run it alone; check for leftover `bash` processes first.
 
 ## Next
 
-**The Owner's direction of 27 November 2026 governs (ledger, that day).** No new feature briefs; stage 8 parked; ask before more than 4 workers.
+**The Owner's direction of 27 November 2026 governs (ledger, that day).** No new feature briefs; ask before more than 4 workers.
 
-1. 237a to a pass on Windows, review, merge. Then slices 237b to 237g, the Vault first.
-2. On the Owner's answer: the door key (a new brief in place of 239).
-3. Security core, in order: file tools and connector tools at Low, then the one reader; the fuzz test on Windows.
-4. Designs for the Owner's yes: the first run; failure screens, "Joyfillia couldn't start" first; the 15 Settings lines; the shelf with no "talks to".
-5. Code quality: tests through the guard's public hooks; then the hook as an ordered list of rules; the lint gate for the security path, counted daily.
-6. Speed and proof: Windows-only tests skip elsewhere with a reason; the two CI jobs with their cost (wait for his yes); the trial merge of the engine's next release; the package's own name, author and address.
-7. Every day: the page in `daily/`. Cloud spend cannot be read from the tools: ask the Owner for the figure or say "not measured".
-8. Owed: "what is built" for waves 22 to 24; the three wave-19 holes run on Windows; a rule or wall for the engine's own `debug share` command.
+1. 268: review 278, merge, Verification.
+2. 269: slice 0 verified on Windows and the real app, then slice 1.
+3. Brief 277: measure the app's git on a Workspace's folder at Low (decision 17). The add-on's own careful list gets the same five plants (known issues).
+4. On the Owner's answers: the main socket (16), folder remotes (18), the four calls of the app's frame (19), and decisions 7 to 15 of the day's page.
+5. The whole add-on suite on `main` (about 2 h 10; baseline 12,344 passed, 92 skipped, 2 flaky): not run since 251, 254 and 262 merged.
+6. Then, in his order: 237b (the path module, the Vault first); the guard's restructure slice 1; file and connector tools at Low, then the one reader; the fuzz test; the designs; the lint gate.
+7. Every day: the page in `daily/`. Cloud spend cannot be read from the tools.
+8. Owed: "what is built" for waves 22 to 24 and for 251, 254, 261, 262; 251's seven unrun real-app roads; 254's W1, W2, W5, W7 to W10; leftovers to delete with the Owner's yes (`C:\w253`, the test Workspace "Evening cakes", `D:\jf-r5\s268*` and `x27*` scratch folders are mine and may go).
 ## Done
 
 - 023 and 025 (board Tasks on the plan), 026 (a Boss on the plan makes a Plan), 027 (a Budget for one Mission), with reviews 024, 028 and 029. Verified and merged on 22 November 2026.
@@ -64,3 +65,4 @@ One dated line per session, newest last.
 - 27 November 2026: wave 24 merged (220, 228, 229, 232; `VERSION` 150) after the full check on Windows; one real failure found and fixed (arguments nested too deep raised out of the hook). Next: real-app round 5 on a new data folder.
 - 27 November 2026, morning: real-app round 5 (brief 236) part done on a new data folder: an app started at High cannot talk to its engine (the Owner's computer has account control off); the failure screen shows the engine's words and a command; 15 lines in Settings name the engine's maker; the first run stops at the key. A working session waits for a model key.
 - 27 November 2026, 08:00: round 5 done with a model key (brief 236): the Chief of Staff cannot work in a new Workspace; 0 to 3 cards a job; target proposed: 0 cards inside the Workspace's folder. Brief 238's approach merged (a key between the app and its engine); brief 239 builds it; 237a (path module, slice one) still running.
+- 27 to 28 November 2026: 251, 254, 261, 262 merged (VERSION 154). 268 through three reviews, fixed twice by the orchestrator, waits for review 278. 269 approach and slice 0; 275 confirms the window's socket runs commands and answers cards. Decisions 16 to 19 on the day's page.
