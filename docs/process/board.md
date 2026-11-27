@@ -290,6 +290,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 274 | [Third look at 268: the diff of its last send-back](briefs/274-third-look-at-268.md) | Fable 5.2, high | cloud | thr_zidgy7v8dq | reported, 27 November: block, five findings, all reproduced on this computer |
 | 275 | [The window's main socket runs commands at the app's level](briefs/275-the-main-socket.md) | Opus 5.5, high | cloud | thr_rdttxmkfw2 | approach reported, 28 November: the hole is confirmed by a run. Waits for the Owner on the shape (main owns the socket) |
 | 276 | [Review of the orchestrator's fix for 274's five findings](briefs/276-review-of-the-fix-for-274.md) | Opus 5.5, high | cloud | thr_dzy7q2rhvv | reported, 28 November: block. Four of five closed; A, B, D, E fixed by the orchestrator, C to known issues and brief 277 |
+| 278 | [A short review of the second fix on 268](briefs/278-review-of-the-second-fix-on-268.md) | Opus 5.5, high | cloud | thr_x4t8sb4der | reviewing, 28 November |
 
 ## Scheduled jobs
 
