@@ -19,6 +19,11 @@ The names below are fixed (stage 8's plan): the phases that follow build on them
                                     (on Windows read, write and delete by others stay allowed); the descriptor, or OSError
     final_path_of_file(handle)      where an open file really is, read from the handle; None when it cannot be told
     final_path_of_folder(folder)    where a folder really is, junction followed; None when it cannot be told
+    final_path_by_name(path)        where a file or folder named by its path really is, links followed, read from a
+                                    handle opened for its attributes only (Windows); None elsewhere or when untold
+    long_name(path)                 a path that is there with its 8.3 short names written long (Windows); None
+                                    elsewhere or when it cannot be told
+    file_id(path)                   which file or folder a path is, links followed: (its volume, its number there)
     replace_durably(new, path)      put the file `new` in place of `path` and on the disk before it returns: a
                                     power cut leaves the old file or the new one, never none
 
@@ -419,3 +424,67 @@ def final_path_of_folder(folder: Any) -> str | None:
         return _final_of_handle(handle)
     finally:
         kernel.CloseHandle(handle)
+
+
+def final_path_by_name(path: Any) -> str | None:
+    """Where the file or folder named `path` really is: on Windows opened for its attributes only (links and junctions
+    followed, a folder too, its contents never read and nothing written, shared with every other program) and read
+    from its handle: short names long, the letters as the disk keeps them, a `subst` drive as the drive it stands for,
+    no prefix. None elsewhere, and whenever it cannot be opened or told. A caller never names a share here: opening
+    one reaches another computer (the path module asks only of its own disk, brief 237a)."""
+    if not is_windows():
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = kernel.CreateFileW
+        create.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        create.restype = wintypes.HANDLE
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        read_attributes, share_all, open_existing, backup_semantics = 0x80, 0x1 | 0x2 | 0x4, 3, 0x02000000
+        handle = create(str(path), read_attributes, share_all, None, open_existing, backup_semantics, None)
+    except (OSError, AttributeError, ValueError, ImportError):
+        return None
+    if handle is None or handle == wintypes.HANDLE(-1).value:
+        return None
+    try:
+        return _final_of_handle(handle)
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def long_name(path: str) -> str | None:
+    """`path`, which is there, with Windows's 8.3 short names written long (`KIGALI~1` is `Kigali Cakes`), by
+    GetLongPathNameW: links are not followed. None elsewhere, and when it is not there or cannot be told."""
+    if not is_windows():
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        get = kernel.GetLongPathNameW
+        get.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+        get.restype = wintypes.DWORD
+        room = 32768
+        written = ctypes.create_unicode_buffer(room)
+        length = get(str(path), written, room)
+    except (OSError, AttributeError, ValueError, ImportError):
+        return None
+    return written.value if 0 < length < room else None
+
+
+def file_id(path: Any) -> tuple[int, int] | None:
+    """Which file or folder `path` is, links followed: (the volume it is on, its number there), as `os.stat` reads them
+    (on Windows the volume's serial number and the file's index). Two paths with the same answer are one place. None
+    when it is not there, cannot be asked, or the disk numbers nothing (0)."""
+    try:
+        found = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return (found.st_dev, found.st_ino) if found.st_ino else None
