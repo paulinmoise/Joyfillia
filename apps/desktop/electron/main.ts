@@ -260,7 +260,12 @@ import { preReadyDockLaunchSteps } from './dock-launch-order'
 import { embedHostOrigin } from './embed-host'
 import { installEmbedReferer } from './embed-referer'
 import { createAmbientClaimArbiter } from './event-dedupe'
-import { openExternalUrl as externalOpen, type ExternalOpenDeps, reportPreOpenStatFailure } from './external-open'
+import {
+  openExternalUrl as externalOpen,
+  type ExternalOpenDeps,
+  openOrShow,
+  reportPreOpenStatFailure
+} from './external-open'
 import {
   buildTerminalScript,
   resolveTerminalLaunch,
@@ -2325,7 +2330,12 @@ async function openLocalFilesystemPath(rawPath: string): Promise<boolean> {
   }
 
   try {
-    const errorMessage = await shell.openPath(localPath)
+    // JOYBOT: through the one answer to "would opening this run something" (openOrShow, brief 262): a file on a share
+    // and a folder named like a program are shown in their folder, never opened.
+    const errorMessage = await openOrShow(localPath, {
+      openPath: target => shell.openPath(target),
+      showItemInFolder: target => shell.showItemInFolder(target)
+    })
 
     if (!errorMessage) {
       return true

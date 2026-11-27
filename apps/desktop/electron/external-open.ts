@@ -17,7 +17,7 @@ import type { ChildProcess, SpawnOptions } from 'node:child_process'
 
 import { externalUrlTarget } from '../../shared/src/external-url'
 
-import { refusesToOpen } from './hardening'
+import { openVerdict, refusesToOpen } from './hardening'
 import { absolutizeProtocolRelativeUrl, looksLikeLocalFilesystemPath } from './local-filesystem-path'
 
 export type ExternalOpenResult =
@@ -179,6 +179,33 @@ async function openViaWsl(url: string, deps: ExternalOpenDeps): Promise<External
   }
 
   return { ok: true }
+}
+
+// JOYBOT: the opener's last step for a local path main has resolved (brief 262): it asks openVerdict again, as close to
+// the open as it can, and shows in its folder what is to be shown (a file on a share, a folder named like a program).
+// Answers as `shell.openPath` does: '' when done, or an error. A refusal opens nothing here (main's fallback for an
+// error then shows it in its folder, which starts nothing).
+export async function openOrShow(
+  localPath: string,
+  deps: {
+    openPath: (p: string) => Promise<string>
+    showItemInFolder: (p: string) => void
+    platform?: NodeJS.Platform
+  }
+): Promise<string> {
+  const verdict = openVerdict(localPath, { platform: deps.platform })
+
+  if (verdict === 'refuse') {
+    return 'Refused to open a program or a script'
+  }
+
+  if (verdict === 'show') {
+    deps.showItemInFolder(localPath)
+
+    return ''
+  }
+
+  return deps.openPath(localPath)
 }
 
 // JOYBOT: answered as an address the route does not open, which every caller already handles (brief 261).

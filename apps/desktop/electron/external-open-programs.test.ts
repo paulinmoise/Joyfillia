@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { test } from 'vitest'
 
 import { type ExternalOpenDeps, openExternalUrl } from './external-open'
-import { isProgramOrScriptName, refusesToOpen } from './hardening'
+import { isProgramOrScriptName, openVerdict, refusesToOpen } from './hardening'
 
 function makeDeps() {
   const calls = { opened: [] as string[], fileOpened: [] as string[], localOpened: [] as string[], logged: [] as string[] }
@@ -226,15 +226,17 @@ test('the kinds review 264 found missing are on the list; a disk image is not', 
   assert.equal(isProgramOrScriptName('C:\\ws\\disk.img'), false)
 })
 
-test('on a share, a last part with a short name is refused: it cannot be expanded without the network', () => {
+// JOYBOT: brief 262 replaces the short-name rule (review 265, finding 1): on a share every file is shown in its folder
+// and never opened, so a short name there is shown too. Approved by the orchestrator (brief 262, Q2).
+test('on a share, a last part with a short name is shown in its folder, never opened: it cannot be expanded without the network', () => {
   const { followed, fs } = fakeFs(fails('UNKNOWN'), fails('UNKNOWN'))
 
   for (const share of ['\\\\server\\share\\X~1.THE', '//server/share/notes~2.txt', '\\\\server\\share\\DOC~10']) {
-    assert.equal(refusesToOpen(share, { platform: 'win32', fs }), true, share)
+    assert.equal(openVerdict(share, { platform: 'win32', fs }), 'show', share)
   }
 
   for (const share of ['\\\\server\\share\\notes~draft.md', '\\\\server\\X~1\\a.md']) {
-    assert.equal(refusesToOpen(share, { platform: 'win32', fs }), false, share)
+    assert.equal(openVerdict(share, { platform: 'win32', fs }), 'show', share)
   }
 
   assert.deepEqual(followed, [])
