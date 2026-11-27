@@ -4,25 +4,26 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; this is the short form, as of 21:20 on 26 November.
+The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; [the day's page](daily/2026-11-27.md) is the short form for the Owner. As of 09:40 on 27 November.
 
-- **On `main` (`a6bf9e9e8bd` and docs after it, `VERSION` 148):** twenty-two waves. Since wave 19: a plugin with the Owner's own account (215, wave 20); the Vault says where a login goes and counts every hand-over (224, 227, wave 21); the engine's process stands in an empty, closed folder (223, wave 22). ["What is built"](../engineering/what-is-built.md) is up to wave 21.
-- **Open on `main`, tier 3, in known issues:** the ways past the wall listed under "On `main` since wave 19". Nobody is told the guard cannot be switched off until they are merged shut.
-- **The guard's stack is not on `main` and fails on Windows.** 219 + 230 (command lines; review 221: pass with should-fix) and, on top of 219, 220 + 228 + 229 + 232 (tool calls; review 222 round 10: pass with should-fix, after the design changed to **one reading**, ledger 26 November). Every round was on Linux. Joined here (`verify/wave-23`, `verify/wave-23b`), the guard's own test files fail on Windows: see known issues. 230's builder (thr_gjgvwn2cw4) is on its second and last send-back: one line of the 85-line table, 21 in `test_guard_from_outside.py`, 3 in `test_guard_actions.py`. 232's builder (thr_bywz8fjp5s) is on its second and last: two tables of `test_tool_lines.py`; it then takes 230's fix by a merge.
-- **Ruling of the evening:** a change to the guard is run on Windows by the orchestrator when the builder first reports, before the reviewer's first round.
-- **How a wave is checked:** `run-all.ps1` in `jf-verify`, about two hours. Known flakes are in known issues (two add-on tests on time; two platform test files). Scripts: never keep a path in `$root` (the tools' set-up overwrites it); write long checks to a file from a detached process, a shell call ends at ten minutes.
+- **On `main` (`VERSION` 150):** twenty-four waves; the guard's tool-call stack with one reading is in. Both uploads of diagnostics are off (240, 241). The threat model page (235), the path module's plan (237) and the approach for an app above Medium (238) are written.
+- **Real-app round 5 is done** (236): first run to a working session, 77 Settings screens. Its faults are in known issues.
+- **237a (the path module beside the old helpers), thr_rkp7b28abw, cloud:** two send-backs used, third Windows run failed for 3 answers of one kind. Ruled (ledger, 27 November: the caller says how a `file:` text is read) and given back as a corrected job. When it reports: join on `verify/237a` in `jf-verify`, run `test_paths.py`, `test_paths_old_and_new.py`, `test_system.py` on Windows, change the pin `"150"` to `"151"` in `tests/test_tool_lines.py`, then a review by another thread (brief 242) before the merge.
+- **239 (the door key) is stopped:** waits for the Owner's choice (the day's page, decision 1).
+- **How a second app is started beside the open one:** brief 236, "How a second app is started beside the first". The Owner's open app and its engine are never stopped.
 
 ## Next
 
-**The Owner's direction of 27 November 2026 governs (ledger, that day). Read it before anything below.** No new feature briefs; stage 8 parked; ask before more than 4 workers.
+**The Owner's direction of 27 November 2026 governs (ledger, that day).** No new feature briefs; stage 8 parked; ask before more than 4 workers.
 
-1. Wave 23: read `%TEMP%\jf-msgs\verify-all.txt` (ended about 00:50 on 27 November). If it holds: diff, merge (`VERSION` 149). If not: parked. 234 is parked. 232 waits for the Owner's word (recommended: merge).
-2. Real-app round 5 on a new data folder from the first run, before any build brief. Walk every screen of Settings and list every string that names the engine, its maker or its cloud; find what "send diagnostics" sends and to whom, and switch it off.
-3. Security core, each tier 3 with its approach first, in order: the one path module; file tools and connector tools at Low, then the one reader; the fuzz test on Windows; the threat model page.
-4. Designs for the Owner's yes: the first run (a plan beside the key; "another provider"; the key-file sentence); failure screens in Joyfillia's words, "Joyfillia couldn't start" first; the shelf with no "talks to" and account and paid plugins marked not working.
+1. 237a to a pass on Windows, review, merge. Then slices 237b to 237g, the Vault first.
+2. On the Owner's answer: the door key (a new brief in place of 239).
+3. Security core, in order: file tools and connector tools at Low, then the one reader; the fuzz test on Windows.
+4. Designs for the Owner's yes: the first run; failure screens, "Joyfillia couldn't start" first; the 15 Settings lines; the shelf with no "talks to".
 5. Code quality: tests through the guard's public hooks; then the hook as an ordered list of rules; the lint gate for the security path, counted daily.
-6. Speed and proof: Windows-only tests skip elsewhere with a reason; the two CI jobs with their cost (wait for his yes); cards per ordinary session; the trial merge of the engine's next release; the package's own name, author and address.
-7. Every day: the one page for the Owner and the cloud spend.
+6. Speed and proof: Windows-only tests skip elsewhere with a reason; the two CI jobs with their cost (wait for his yes); the trial merge of the engine's next release; the package's own name, author and address.
+7. Every day: the page in `daily/`. Cloud spend cannot be read from the tools: ask the Owner for the figure or say "not measured".
+8. Owed: "what is built" for waves 22 to 24; the three wave-19 holes run on Windows; a rule or wall for the engine's own `debug share` command.
 ## Done
 
 - 023 and 025 (board Tasks on the plan), 026 (a Boss on the plan makes a Plan), 027 (a Budget for one Mission), with reviews 024, 028 and 029. Verified and merged on 22 November 2026.
