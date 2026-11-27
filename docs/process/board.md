@@ -285,7 +285,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 270 | [Security review of 268](briefs/270-security-review-of-268.md) | Fable 5.2, high | cloud | thr_chnxb4fatd | report taken, 27 November: **the goal of 268 is not met**; three findings, two of them on `main` today |
 | 271 | [Second security review of 254](briefs/271-second-security-review-of-254.md) | Fable 5.2, high | cloud | thr_j6nvegwpxi | report taken, 27 November: pass with should-fix; review 266's findings closed; no road found to the main socket or away from the held engine |
 | 272 | [Second security review of 268](briefs/272-second-security-review-of-268.md) | Fable 5.2, high | cloud | thr_ie8vmz87c8 | report taken, 27 November: F1 to F3 closed; a fourth open (hooks and fsmonitor run through the simple-git doors) |
-| 273 | [Third look at 254: the diff of its last send-back](briefs/273-third-look-at-254.md) | Fable 5.2, high | cloud | thr_csdujp6sph | reviewing, 27 November |
+| 273 | [Third look at 254: the diff of its last send-back](briefs/273-third-look-at-254.md) | Fable 5.2, high | cloud | thr_csdujp6sph | report taken, 27 November: pass with one should-fix (a test line, added by the orchestrator at the merge); 4,005 real upgrades, none carried the key to the main socket |
 
 ## Scheduled jobs
 
