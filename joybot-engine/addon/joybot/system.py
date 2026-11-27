@@ -26,6 +26,9 @@ The names below are fixed (stage 8's plan): the phases that follow build on them
     file_id(path)                   which file or folder a path is, links followed: (its volume, its number there)
     replace_durably(new, path)      put the file `new` in place of `path` and on the disk before it returns: a
                                     power cut leaves the old file or the new one, never none
+    tcp_listeners(port)             (address, process) of every TCP listener on `port` (Windows)
+    process_running(pid)            whether a process still runs (Windows)
+    unprotect_for_user(blob, salt)  Windows' data protection undone for this user (the door's key, brief 254)
 
 Every answer that says "I could not tell" is None or False, never a guess: a caller refuses or asks on it.
 
@@ -488,3 +491,94 @@ def file_id(path: Any) -> tuple[int, int] | None:
     except (OSError, ValueError):
         return None
     return (found.st_dev, found.st_ino) if found.st_ino else None
+
+
+# ── the door's key (brief 254): who listens on a port, whether a process runs, a protected file read ──
+
+
+def tcp_listeners(port: int) -> list[tuple[str, int]]:
+    """(address, process) of every TCP listener on `port`, IPv4 and IPv6, from Windows' tables (the door's
+    key, brief 254). OSError when the table cannot be read."""
+    import ctypes
+    import socket
+    from ctypes import wintypes as w
+
+    class Row4(ctypes.Structure):
+        _fields_ = [("state", w.DWORD), ("local_addr", w.DWORD), ("local_port", w.DWORD),
+                    ("remote_addr", w.DWORD), ("remote_port", w.DWORD), ("pid", w.DWORD)]
+
+    class Row6(ctypes.Structure):
+        _fields_ = [("local_addr", ctypes.c_ubyte * 16), ("local_scope", w.DWORD), ("local_port", w.DWORD),
+                    ("remote_addr", ctypes.c_ubyte * 16), ("remote_scope", w.DWORD), ("remote_port", w.DWORD),
+                    ("state", w.DWORD), ("pid", w.DWORD)]
+
+    iphlpapi = ctypes.WinDLL("iphlpapi")
+    found: list[tuple[str, int]] = []
+    for family, row_type in ((socket.AF_INET, Row4), (socket.AF_INET6, Row6)):
+        size = w.DWORD(0)
+        iphlpapi.GetExtendedTcpTable(None, ctypes.byref(size), False, family, 3, 0)  # TCP_TABLE_OWNER_PID_LISTENER
+        table = ctypes.create_string_buffer(size.value + 4096)
+        size = w.DWORD(len(table))
+        if iphlpapi.GetExtendedTcpTable(table, ctypes.byref(size), False, family, 3, 0):
+            raise OSError("the table of listeners could not be read")
+        rows = ctypes.cast(ctypes.addressof(table) + ctypes.sizeof(w.DWORD), ctypes.POINTER(row_type))
+        for i in range(w.DWORD.from_buffer(table).value):
+            row = rows[i]
+            if socket.ntohs(row.local_port & 0xFFFF) != port:
+                continue
+            if family == socket.AF_INET:
+                address = socket.inet_ntop(family, int(row.local_addr).to_bytes(4, "little"))
+            else:
+                address = socket.inet_ntop(family, bytes(row.local_addr))
+            found.append((address, int(row.pid)))
+    return found
+
+
+def process_running(pid: int) -> bool:
+    """Whether process `pid` still runs (Windows); one this user may not open counts as running."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = w.HANDLE
+    kernel32.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    kernel32.GetExitCodeProcess.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
+    kernel32.CloseHandle.argtypes = [w.HANDLE]
+    process = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        return ctypes.get_last_error() == 5
+    try:
+        code = w.DWORD()
+        return bool(kernel32.GetExitCodeProcess(process, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(process)
+
+
+def unprotect_for_user(blob: bytes, salt: bytes) -> bytes:
+    """Windows' data protection (`CryptUnprotectData`) undone for this user with `salt`; ValueError when it
+    is not one. The copy Windows hands back is wiped before it is freed."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("cbData", w.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    crypt32.CryptUnprotectData.argtypes = [ctypes.POINTER(Blob), ctypes.c_void_p, ctypes.POINTER(Blob),
+                                           ctypes.c_void_p, ctypes.c_void_p, w.DWORD, ctypes.POINTER(Blob)]
+    crypt32.CryptUnprotectData.restype = w.BOOL
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    given = ctypes.create_string_buffer(blob, len(blob))
+    salted = ctypes.create_string_buffer(salt, len(salt))
+    inward = Blob(len(blob), ctypes.cast(given, ctypes.POINTER(ctypes.c_char)))
+    salt_blob = Blob(len(salt), ctypes.cast(salted, ctypes.POINTER(ctypes.c_char)))
+    out = Blob()
+    if not crypt32.CryptUnprotectData(ctypes.byref(inward), None, ctypes.byref(salt_blob), None, None, 0x1,
+                                      ctypes.byref(out)):
+        raise ValueError("not protected for this user with this salt")
+    try:
+        return ctypes.string_at(out.pbData, out.cbData)
+    finally:
+        ctypes.memset(out.pbData, 0, out.cbData)
+        kernel32.LocalFree(out.pbData)

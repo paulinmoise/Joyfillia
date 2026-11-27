@@ -1,11 +1,13 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
+// JOYBOT: brief 254, the door's key between the app and its local engine (door-key.ts).
+import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, sendWithDoorHeader, withDoorKey } from './door-key'
 // JOYBOT: brief 223, the engine's gateway clients start in an empty folder of their own (engine-client-folder.ts).
 import { createEngineClientFolder } from './engine-client-folder'
 import { JOYFILLIA_PLUGIN_SCHEME_PRIVILEGE, startJoyfilliaPluginBox } from './joyfillia-plugin-box'
 import type { GatewayEndpoint } from './local-gateway'
 import { configurePythonGatewayTicketClient, createLocalGatewayDials, createStaleGatewayRestarter, ensureLocalGateway, gatewayOwnerProfile, localGatewayDial, nativeGatewayHttpHeaders, redialLocalGateway, runGatewayEnsure, runGatewayOwnerRestart } from './local-gateway'
-import { closeGatewayTicketBridges, createGatewayTicketResolver } from './local-gateway-python'
+import { closeGatewayTicketBridges, createGatewayTicketResolver, ticketRuntimeFor } from './local-gateway-python'
 import { createPluginWsUrlHandler } from './plugin-ws-url'
 
 // JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
@@ -5257,7 +5259,13 @@ function multipartBody(upload) {
   return { body, contentType: `multipart/form-data; boundary=${boundary}` }
 }
 
+// JOYBOT: brief 254. A call to a local engine its door refused (its level unreadable above Medium) is repeated once
+// with the door's key, read through the add-on's helper; the door refuses before any route runs (door-key.ts).
 function fetchJson(url, token, options: any = {}) {
+  return withDoorKey(url, Boolean(options.gatewayDescriptor), () => fetchJsonOnce(url, token, options))
+}
+
+function fetchJsonOnce(url, token, options: any = {}) {
   // Retry policy lives in api-transport.ts: idempotent verbs retry on any
   // transient transport error; POST/PUT/DELETE only when the request provably
   // never reached the server (see shouldRetryRequest) — never double-submit.
@@ -5314,7 +5322,8 @@ function fetchJson(url, token, options: any = {}) {
               const text = Buffer.concat(chunks).toString('utf8')
 
               if ((res.statusCode || 500) >= 400) {
-                reject(httpStatusError(res.statusCode, text, res.statusMessage))
+                // JOYBOT: brief 254, the id the door's own refusal names, for fetchJson's one repeat.
+                reject(Object.assign(httpStatusError(res.statusCode, text, res.statusMessage), { doorId: doorRefusalId(res.statusCode, res.headers, text) }))
 
                 return
               }
@@ -8291,15 +8300,14 @@ function installRemoteHeaderRulesOnSession(sess) {
     const injectedByRequest: InjectedHeadersByRequest = new Map()
 
     sess.webRequest.onBeforeSendHeaders((details, callback) => {
-      const nativeHeaders = localGatewayDials.headers(details)
-
-      if (nativeHeaders) {
-        callback({ requestHeaders: nativeHeaders })
-
-        return
-      }
-
-      applyRemoteRequestHeaders(details, callback, headersForRemoteRequest, injectedByRequest)
+      // JOYBOT: brief 254. The door's key goes on every request from the app's own window to a local engine whose key
+      // is held, at its loopback address and port: its calls and every socket but the main one (`/api/ws`, however
+      // its path is written), so the voice, plugin, terminal, console and display sockets too; it comes off every
+      // other request and every redirect hop, whatever set it (door-key.ts, `sendWithDoorHeader`).
+      sendWithDoorHeader(details, callback, {
+        native: seen => localGatewayDials.headers(seen),
+        remote: (seen, answer) => applyRemoteRequestHeaders(seen, answer, headersForRemoteRequest, injectedByRequest)
+      })
     })
 
     const forgetInjected = (details: { id?: number }) => {
@@ -11256,6 +11264,17 @@ function assertPoolEntryStillOwned(poolKey: string, entry: any) {
 // JOYBOT: brief 223. Where the engine's short clients stand (`gateway ensure`, `gateway restart`, the sign-in
 // export): an empty, closed folder of their own, not the person's folder (engine-client-folder.ts).
 const engineClientFolder = createEngineClientFolder(rememberLog)
+
+// JOYBOT: brief 254. The door's key is read by the add-on's helper, run with the engine's own Python in the engine
+// clients' closed folder; only its one-word refusals reach the log (door-key.ts).
+configureDoorKeys({
+  read: async (id, port) => {
+    const { command } = await ticketRuntimeFor(await ensureRuntime(await resolveHermesBackend([]), () => undefined))
+
+    return readDoorKeyWithHelper({ python: command, dataFolder: HERMES_HOME, cwd: engineClientFolder.get(appResourcesFolder), id, port })
+  },
+  log: rememberLog
+})
 
 // JOYBOT: brief 223. Where an engine client stands when no empty closed folder can be made: the app's own install
 // folder's resources, inside the Windows app package that no user's program may write to (checked before each use).

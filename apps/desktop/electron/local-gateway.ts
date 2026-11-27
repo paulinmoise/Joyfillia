@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 
+// JOYBOT: brief 254, the door's key rides with each main-process call to an ensured local engine (door-key.ts).
+import { doorHeaderFor } from './door-key'
 import { profileCollectionRoute, profileRouteSuffix } from './profile-routes'
 import { hiddenWindowsChildOptions, windowsShellCommand } from './windows-child-options'
 
@@ -522,7 +524,8 @@ export async function nativeGatewayHttpHeaders(descriptor: { gatewayEndpoint: Ga
 
   const purpose = nativeGrantPurpose(url, method)
 
-  return { 'X-Hermes-Gateway-Ticket': await mintLocalGatewayTicket(await routedTicketEndpoint(descriptor.gatewayEndpoint, nativeGrantRoute(url, body, method), launchHome, method), purpose) }
+  // JOYBOT: brief 254, plus the door's key when one is held for exactly this engine's address (door-key.ts).
+  return { 'X-Hermes-Gateway-Ticket': await mintLocalGatewayTicket(await routedTicketEndpoint(descriptor.gatewayEndpoint, nativeGrantRoute(url, body, method), launchHome, method), purpose), ...doorHeaderFor(url) }
 }
 
 // The installed runtime's own ticket client: every Windows mint (SID-validated pipe), and a POSIX

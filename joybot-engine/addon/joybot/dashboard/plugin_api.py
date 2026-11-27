@@ -11,13 +11,17 @@ store, does its work and closes it: the store is one small local file.
 
 from __future__ import annotations
 
+import atexit
+import hmac
 import importlib
 import importlib.util
 import ipaddress
 import json
 import os
+import secrets
 import sys
 import threading
+import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -181,26 +185,110 @@ def _agent_list(value: Any, what: str) -> list[str]:
 ONLY_FROM_THE_APP = "Joyfillia's own settings can be changed only from the app."
 
 
-def _below_medium(scope: Mapping[str, Any]) -> bool:
-    """Whether a connection comes from a program on this computer below Windows' Medium level (review 032).
-    An Agent's command runs at Low; the app is Medium. The caller is found from the connection itself, never
-    from anything it sent. One on this computer that cannot be found counts as below. Another computer is left
-    to the engine's own sign-in. A caller with no network address (the tests' own client) cannot be a program
-    at Low."""
-    if os.name != "nt":
+_DOOR_VERDICT = "joyfillia.door.verdict"
+"""Where `_OnlyFromTheApp` leaves its verdict in the scope, for the routes' own check: the key's header is gone by then."""
+_DOOR_HEADERS = frozenset({b"x-joyfillia-door", b"x-joyfillia-door-id", b"x-joyfillia-door-reason"})
+_DOOR_AGAIN = 60.0
+"""Seconds before an engine that could keep no key tries again (its folder may be shut by then)."""
+_DOOR: dict[str, Any] = {"key": None, "id": None, "port": None, "root": None, "tried": None}
+"""This engine's door key (brief 254): made at the first refusal of a caller whose level cannot be read, held in this
+process's memory only (never its environment, a command line or a log) and kept by the Vault (`vault.keep_door_key`)."""
+_DOOR_LOCK = threading.Lock()
+
+
+def _door_shown(scope: Mapping[str, Any]) -> list[bytes]:
+    return [value for name, value in scope.get("headers") or [] if bytes(name).lower() == b"x-joyfillia-door"]
+
+
+def _opens_the_door(scope: Mapping[str, Any]) -> bool:
+    """Whether the request shows, once, the key this engine made, on the port it was made for."""
+    key, port = _DOOR["key"], _DOOR["port"]
+    if key is None or int(scope["server"][1]) != port:
         return False
+    shown = _door_shown(scope)
+    return len(shown) == 1 and hmac.compare_digest(bytes(shown[0]), key.encode("ascii"))
+
+
+def _judge(scope: Mapping[str, Any]) -> tuple[bool, bool]:
+    """(the caller counts as below Medium, its level could not be read). See `_below_medium`. Which system this is
+    comes from the seam (`system.is_windows`), where a test sets it, never from this process's own `os.name`."""
+    if not _part("system").is_windows():
+        return False, False
     client, server = scope.get("client"), scope.get("server")
     if not client or not server:
-        return True
+        return True, False
     try:
         caller = ipaddress.ip_address(client[0])
     except ValueError:
-        return False
+        return False, False
     caller = getattr(caller, "ipv4_mapped", None) or caller
     if not caller.is_loopback and str(caller) != server[0]:
-        return False
+        return False, False
     level = _part("low").caller_level((str(caller), int(client[1])), (str(server[0]), int(server[1])))
-    return level is None or level < _part("low").MEDIUM
+    if level is not None:
+        return level < _part("low").MEDIUM, False  # a key shown by a caller that can be read changes nothing
+    return not _opens_the_door(scope), True
+
+
+def _below_medium(scope: Mapping[str, Any]) -> bool:
+    """Whether a connection comes from a program on this computer below Windows' Medium level (review 032).
+    An Agent's command runs at Low; the app is Medium. The caller is found from the connection itself, never
+    from anything it sent. One on this computer that cannot be found counts as below, unless it shows the key this
+    engine made (brief 254): above Medium the engine cannot read the app's level, and the app holds the key. One that
+    can be found is judged by its level alone, key or not: a program at Low is refused with the right key. Another
+    computer is left to the engine's own sign-in. A caller with no network address (the tests' own client) cannot be
+    a program at Low. Once `_OnlyFromTheApp` has judged a request, its verdict is the one read here."""
+    verdict = scope.get(_DOOR_VERDICT)
+    if isinstance(verdict, bool):
+        return verdict
+    return _judge(scope)[0]
+
+
+def _make_door_key(scope: Mapping[str, Any]) -> bool:
+    """Make and keep this engine's key, for the loopback port the request came in on: only when this process alone
+    listens there, on 127.0.0.1 alone. False, keeping none, otherwise or when the Vault cannot keep it."""
+    door = _part("door")
+    host, port = str(scope["server"][0]), int(scope["server"][1])
+    if host != "127.0.0.1":
+        return False
+    listening = door.listeners(port)
+    if not listening or any(pid != os.getpid() or address != "127.0.0.1" for address, pid in listening):
+        return False
+    key, door_id, root = secrets.token_hex(32), secrets.token_hex(8), _root()
+    if not _part("vault").keep_door_key(root, key, port=port, pid=os.getpid(), door_id=door_id):
+        return False
+    _DOOR.update(key=key, id=door_id, port=port, root=root)
+    atexit.register(_part("vault").forget_door_key, root, door_id)
+    return True
+
+
+def _door_refusal(scope: Mapping[str, Any]) -> dict[str, str]:
+    """What the door's refusal of a caller it cannot read says beside its sentence: the id of this engine's key
+    (made at the first such refusal, written again if its file is gone), or why there is none."""
+    door = _part("door")
+    unkept = {door.REASON_HEADER: door.UNKEPT}
+    try:
+        with _DOOR_LOCK:
+            if _DOOR["key"] is None:
+                tried = _DOOR["tried"]
+                if tried is not None and time.monotonic() - tried < _DOOR_AGAIN:
+                    return unkept
+                _DOOR["tried"] = time.monotonic()
+                if not _make_door_key(scope):
+                    return unkept
+            elif int(scope["server"][1]) != _DOOR["port"]:
+                return unkept
+            elif not os.path.lexists(door.file_of(_DOOR["root"], _DOOR["id"])):
+                if not _part("vault").keep_door_key(_DOOR["root"], _DOOR["key"], port=_DOOR["port"], pid=os.getpid(),
+                                                    door_id=_DOOR["id"]):
+                    return unkept
+            return {door.ID_HEADER: _DOOR["id"]}
+    except Exception:
+        return unkept
+
+
+def _without_door_headers(headers: Any) -> list:
+    return [(name, value) for name, value in headers or [] if bytes(name).lower() not in _DOOR_HEADERS]
 
 
 def _from_the_app(conn: HTTPConnection) -> None:
@@ -211,19 +299,33 @@ def _from_the_app(conn: HTTPConnection) -> None:
 
 class _OnlyFromTheApp:
     """The same check in front of the engine's whole app: every route and socket, `/` and the engine's own
-    settings included (send back 2 of brief 031)."""
+    settings included (send back 2 of brief 031). It owns the door's headers both ways (review 253, change 5): the
+    key and any id or reason a caller sent are taken out before the engine's app runs (a hosted plugin's forward
+    copies headers), and an id or reason in any answer from behind the door is taken out before it leaves."""
 
     def __init__(self, app: Any) -> None:
         self.app = app
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        if scope["type"] in ("http", "websocket") and _below_medium(scope):
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        below, hidden = _judge(scope)
+        judged = {**scope, "headers": _without_door_headers(scope.get("headers")), _DOOR_VERDICT: below}
+        if below:
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1008})
             else:
-                await JSONResponse({"detail": ONLY_FROM_THE_APP}, status_code=403)(scope, receive, send)
+                told = _door_refusal(judged) if hidden else {}
+                await JSONResponse({"detail": ONLY_FROM_THE_APP}, status_code=403, headers=told)(judged, receive, send)
             return
-        await self.app(scope, receive, send)
+
+        async def send_without_door_headers(message: Any) -> None:
+            if "headers" in message:
+                message = {**message, "headers": _without_door_headers(message["headers"])}
+            await send(message)
+
+        await self.app(judged, receive, send_without_door_headers)
 
 
 def guard_the_engine(server: Any) -> bool:
