@@ -215,6 +215,18 @@ Keep a picture of each step.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** the approach only, in seven parts, above. No code, test or drawing was changed. It recommends way (b): one function in `access.py` answers "may this Agent work in this Workspace's folder", with no stored Member row and no migration. The cause today is `guard.py:975` handing `member_ids` to `own_places.spaces` (`:518-519`); the Chief of Staff is never in them.
+- **Commands run:** reading only (`grep`, `sed`, the locked drawings JF-04, 05, 07 and 13). No test was run, because none is needed for an approach.
+- **Files changed:** this brief.
+- **Branch and commit:** `room/251-the-chief-of-staff-in-every-workspac-d9m7`, approach in de9be5d9a1.
+- **Not done:** all building, which waits for approval. Slice 4 (memory) asks for its own yes.
+- **Surprising:**
+  - (a) would silently move the Chief of Staff's memory into its oldest Workspace (`access.py:38,48-50`).
+  - (a) would also make New Session offer only Stella in a new Workspace (`Sessions.tsx:114-116`).
+  - A message to a chat has no card today (`test_guard_hooks.py:343`, xfail). So widening the Chief of Staff's memory reading must not widen what it may send to a chat (part 3, item 6).
+- **Next change:** easier. "Who may work here" gets one owner, `access.works_in`, and the guard hands it plain facts (watched; where the Session started). Debt: Home's per-Workspace "spent today" leaves out the Chief of Staff's spend (`home.ts:98`). It belongs to the screen's owner, to revisit when the Chief of Staff's Workspace work is common.
+- **Questions for the Owner:**
+  - Should New Session offer Stella in a Workspace that has Members? That needs a drawing.
+  - Should he be able to keep the Chief of Staff out of one Workspace? That is a later design.
 
 ## Verification
