@@ -303,7 +303,8 @@ function isDoorKeyName(name) {
 // attachment types Windows' own mail client blocks outright as programs, scripts, installers, shortcuts and control
 // panel items; the scripts a shell installed beside Git runs on a double click (`.sh`); and the files that start a
 // program on a Mac or a Linux desktop. A shortcut (`.lnk`, `.url`, `.desktop`…) is refused by its own kind, since what
-// it starts is decided when it is opened.
+// it starts is decided when it is opened. Added after review 264 (finding 2): the kinds below, each with where it comes
+// from. A disk image (`.iso`, `.img`) only mounts a disk and stays off the list.
 const PROGRAM_OR_SCRIPT_EXTENSIONS = new Set(
   (
     // Windows: PATHEXT, and the blocked attachment types
@@ -314,6 +315,12 @@ const PROGRAM_OR_SCRIPT_EXTENSIONS = new Set(
     'psc2 psd1 psdm1 psm1 pst py pyc pyo pyw pyz pyzw reg scf scr sct searchconnector-ms search-ms ' +
     'settingcontent-ms shb shs theme tmp url vb vbe vbp vbs vhd vhdx vsmacros vsw webpnp website ws wsb wsc wsf wsh ' +
     'xbap xll xnk ' +
+    // Windows' own programs that act on open: App Installer installs a package, Remote Desktop connects, a theme pack is applied
+    'appinstaller rdp themepack deskthemepack ' +
+    // Office files that carry code (macros, add-ins, databases)
+    'docm dotm xlsm xlam xltm pptm potm ppam ppsm sldm wll accdb accde accda ' +
+    // scripts their language runs on open, where it is installed
+    'ahk au3 rb rbw tcl lua php ' +
     // shells, and Mac and Linux programs, installers and launchers
     'sh bash zsh fish command tool workflow scpt applescript terminal pkg mpkg dmg desktop appimage run deb rpm'
   ).split(' ')
@@ -328,12 +335,16 @@ function isProgramOrScriptName(name) {
     const bare = spelling.replace(/[. ]+$/, '')
     const dot = bare.lastIndexOf('.')
 
-    return dot > 0 && PROGRAM_OR_SCRIPT_EXTENSIONS.has(bare.slice(dot + 1))
+    // JOYBOT: `>= 0`, so a file named only by its kind (`.bat`) is judged too: Windows runs it (review 264, finding 1).
+    return dot >= 0 && PROGRAM_OR_SCRIPT_EXTENSIONS.has(bare.slice(dot + 1))
   })
 }
 
 // JOYBOT: a path on a Windows share (`\\server\share\…`, or `//server/…`); the check never follows one (brief 261).
 const WINDOWS_SHARE_RE = /^[\\/]{2}[^\\/]/
+// JOYBOT: a short name (`X~1.THE`): on a share it cannot be expanded to its long name without the network (review 264,
+// finding 3).
+const SHORT_NAME_RE = /~\d/
 
 interface RefusesToOpenOptions {
   platform?: NodeJS.Platform
@@ -343,7 +354,8 @@ interface RefusesToOpenOptions {
 /** Whether `raw`, a local path or a `file:` address handed to the opener, must not be opened (brief 261).
  *  - Refused when its name names a program or a script, as written or as resolved by the path rules alone.
  *  - A path on a Windows share is judged by that name only and never followed: following it waits on the network,
- *    and Windows chooses the program it starts by the name it is given.
+ *    and Windows chooses the program it starts by the name it is given. A short name there (`X~1.THE`) is refused.
+ *  - A device or long-path prefix the path rules refuse is refused here too.
  *  - Any other path is followed to its real file (through a link or a junction, and from a short name to the long
  *    one), and refused when the real file is a program or a script.
  *  - When it cannot be followed, only a link at its end is refused (one that leads nowhere, or loops): nothing is
@@ -356,8 +368,10 @@ function refusesToOpen(raw: string, options: RefusesToOpenOptions = {}): boolean
 
   try {
     resolved = resolveRequestedPathForIpc(raw, { purpose: 'Open external file' })
-  } catch {
-    return false
+  } catch (error) {
+    // JOYBOT: a device or long-path prefix (`\\?\`, `\\.\`) is refused here, not left to the opener (review 264,
+    // finding 4). Any other path the rules cannot read goes on, and the opener refuses it with the same rules.
+    return (error as { code?: unknown })?.code === 'device-path'
   }
 
   if (isProgramOrScriptName(raw) || isProgramOrScriptName(resolved)) {
@@ -365,7 +379,7 @@ function refusesToOpen(raw: string, options: RefusesToOpenOptions = {}): boolean
   }
 
   if (platform === 'win32' && (WINDOWS_SHARE_RE.test(raw) || WINDOWS_SHARE_RE.test(resolved))) {
-    return false
+    return [raw, resolved].some(spelling => SHORT_NAME_RE.test(path.win32.basename(spelling.replace(/\//g, '\\'))))
   }
 
   try {

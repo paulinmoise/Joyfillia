@@ -195,3 +195,57 @@ test('a local link is followed on Windows too, and judged by where it leads (a s
 
   assert.equal(refusesToOpen('C:\\Work\\XSETTI~1.SET', { platform: 'win32', fs }), true)
 })
+
+test('a file named only by its extension is refused (review 264, finding 1)', async () => {
+  for (const name of ['.bat', '.cmd', '.exe', '.vbs', '.lnk', '.BAT', '.cmd.']) {
+    assert.equal(isProgramOrScriptName(`C:\\ws\\${name}`), true, name)
+  }
+
+  for (const name of ['.bat', '.cmd', '.exe', '.vbs', '.lnk']) {
+    const { calls, deps } = makeDeps()
+    const at = file(name)
+
+    assert.deepEqual(await openExternalUrl(at, deps), { ok: false, reason: 'invalid' }, name)
+    assert.deepEqual(calls.localOpened, [], name)
+  }
+
+  assert.equal(isProgramOrScriptName('/w/.gitignore'), false)
+})
+
+test('the kinds review 264 found missing are on the list; a disk image is not', () => {
+  for (const kind of [
+    'appinstaller', 'rdp', 'themepack', 'deskthemepack',
+    'docm', 'dotm', 'xlsm', 'xlam', 'xltm', 'pptm', 'potm', 'ppam', 'ppsm', 'sldm', 'wll', 'xll',
+    'accdb', 'accde', 'accda', 'mdb', 'mde',
+    'ahk', 'au3', 'rb', 'rbw', 'tcl', 'lua', 'php'
+  ]) {
+    assert.equal(isProgramOrScriptName(`C:\\ws\\x.${kind}`), true, kind)
+  }
+
+  assert.equal(isProgramOrScriptName('C:\\ws\\disk.iso'), false)
+  assert.equal(isProgramOrScriptName('C:\\ws\\disk.img'), false)
+})
+
+test('on a share, a last part with a short name is refused: it cannot be expanded without the network', () => {
+  const { followed, fs } = fakeFs(fails('UNKNOWN'), fails('UNKNOWN'))
+
+  for (const share of ['\\\\server\\share\\X~1.THE', '//server/share/notes~2.txt', '\\\\server\\share\\DOC~10']) {
+    assert.equal(refusesToOpen(share, { platform: 'win32', fs }), true, share)
+  }
+
+  for (const share of ['\\\\server\\share\\notes~draft.md', '\\\\server\\X~1\\a.md']) {
+    assert.equal(refusesToOpen(share, { platform: 'win32', fs }), false, share)
+  }
+
+  assert.deepEqual(followed, [])
+})
+
+test('a device or long-path prefix that cannot be resolved is refused by the check itself', async () => {
+  for (const raw of ['\\\\?\\C:\\ws\\a.md', '\\\\.\\C:\\ws\\a.md', '\\\\?\\UNC\\server\\share\\a.md', '//?/C:/ws/a.md']) {
+    assert.equal(refusesToOpen(raw, { platform: 'win32' }), true, raw)
+
+    const { calls, deps } = makeDeps()
+    assert.deepEqual(await openExternalUrl(raw, deps), { ok: false, reason: 'invalid' }, raw)
+    assert.deepEqual(calls.localOpened, [], raw)
+  }
+})

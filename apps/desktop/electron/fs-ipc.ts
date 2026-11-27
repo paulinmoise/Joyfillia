@@ -60,6 +60,9 @@ function refuseDoorKey(target: string): void {
 // door asks it (plugin-files-guards.ts): every spelling the system opens as the same place counts, and a place that
 // cannot be resolved is refused.
 export const JOYFILLIA_DATA_BLOCKED = "Joyfillia's own folder cannot be written from here."
+// JOYBOT: a file with a second name (a hard link) is refused wherever it is: its other names cannot be asked cheaply,
+// and one may be in the data folder. It gets words of its own (review 264, finding 6).
+export const HARD_LINK_BLOCKED = 'A file that has a second name elsewhere cannot be written from here.'
 
 export async function refuseDataFolder(
   target: string,
@@ -88,11 +91,6 @@ export async function refuseDataFolder(
     return blocked()
   }
 
-  // A hard link is the same file under a second name; where its other names are cannot be asked cheaply.
-  if (here?.isFile() && here.nlink > 1) {
-    blocked()
-  }
-
   if ([target, real].some(spelling => roots.some(root => insideLoose(path.resolve(spelling), root)))) {
     blocked()
   }
@@ -100,6 +98,13 @@ export async function refuseDataFolder(
   // By the folder's identity too: a bind mount or another spelling of the data folder above the file.
   if (await protectedIdentityWithin(path.dirname(real), path.parse(real).root, roots)) {
     blocked()
+  }
+
+  // A hard link is the same file under a second name. Asked of the real file, so a link to one is caught too.
+  const file = here ? await fs.promises.stat(real) : null
+
+  if (file?.isFile() && file.nlink > 1) {
+    throw new Error(HARD_LINK_BLOCKED)
   }
 }
 

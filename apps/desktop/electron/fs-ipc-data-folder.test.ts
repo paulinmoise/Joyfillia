@@ -28,7 +28,7 @@ vi.mock('./desktop-plugins-root', () => ({
   reconcileUnifiedDesktopHalves: vi.fn()
 }))
 
-import { JOYFILLIA_DATA_BLOCKED, refuseDataFolder, registerFsIpc } from './fs-ipc'
+import { HARD_LINK_BLOCKED, JOYFILLIA_DATA_BLOCKED, refuseDataFolder, registerFsIpc } from './fs-ipc'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-write-data-'))
 const data = path.join(scratch, 'Company')
@@ -83,12 +83,27 @@ describe('hermes:fs:writeText and the data folder', () => {
     expect(fs.existsSync(path.join(data, 'joybot-low-off'))).toBe(false)
   })
 
-  it('refuses a hard link to a file, which is the same file under another name', async () => {
+  // Review 264, finding 6: a file with a second name outside the data folder is still refused, since its other names
+  // cannot be asked, but in words of its own. Seen by a name inside the data folder, it is the data folder's refusal.
+  it('refuses a file with a second hard link, in its own words unless a name in the data folder shows', async () => {
     const hard = path.join(work, 'copy.yaml')
     fs.linkSync(path.join(data, 'config.yaml'), hard)
+    const twice = path.join(work, 'twice.md')
+    fs.writeFileSync(twice, 'x')
+    fs.linkSync(twice, path.join(work, 'twice-again.md'))
+    const viaLink = path.join(work, 'via-link.md')
+    fs.symlinkSync(twice, viaLink)
 
-    await expect(writeText(hard)).rejects.toThrow(JOYFILLIA_DATA_BLOCKED)
+    for (const target of [hard, twice, viaLink]) {
+      const refusal = writeText(target)
+
+      await expect(refusal, target).rejects.toThrow(HARD_LINK_BLOCKED)
+      await expect(refusal, target).rejects.not.toThrow(JOYFILLIA_DATA_BLOCKED)
+    }
+
+    await expect(writeText(path.join(data, 'config.yaml'))).rejects.toThrow(JOYFILLIA_DATA_BLOCKED)
     expect(fs.readFileSync(path.join(data, 'config.yaml'), 'utf8')).toBe('low: on\n')
+    expect(fs.readFileSync(twice, 'utf8')).toBe('x')
   })
 
   it('refuses a long-path or device prefix, which names the same folder a second way', async () => {
