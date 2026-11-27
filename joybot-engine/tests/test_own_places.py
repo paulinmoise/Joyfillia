@@ -174,6 +174,7 @@ def test_a_pattern_is_judged_by_what_it_may_take(world):
     assert command(world, "rm site/*.html") is None
 
 
+@pytest.mark.skipif(not WINDOWS, reason="del %VAR% and Remove-Item $env:VAR with backslashes are cmd's and PowerShell's: Windows paths")
 def test_a_variable_is_filled_and_one_that_cannot_be_filled_with_a_telling_name_is_refused(world, monkeypatch):
     monkeypatch.setenv("JF_DATA", str(world["root"]))
 
@@ -600,6 +601,7 @@ def test_with_low_off_ordinary_work_in_a_workspace_goes(low_off, text):
     assert held_with_low_off(low_off, text) is None
 
 
+@pytest.mark.skipif(not WINDOWS, reason="Low is on only on Windows (low.is_on): off Windows the rule always sees Low off")
 def test_with_low_on_nothing_is_held_by_this_rule(world, monkeypatch):
     monkeypatch.setattr(own.system, "is_windows", lambda: True)
     assert held_with_low_off(world, f"cat {world['root']}/joybot/brain.db") is None

@@ -187,6 +187,7 @@ def junction(link, target) -> bool:
     return subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, check=False).returncode == 0
 
 
+@pytest.mark.skipif(os.name != "nt", reason="a junction is made with Windows' cmd /c mklink /J: only Windows has one")
 def test_a_workspace_stored_through_a_junction_still_holds_its_workers(tmp_path):
     real = tmp_path / "real"
     for copy in ("mission-1-1", "mission-1-2"):
@@ -294,6 +295,7 @@ def test_more_git_commands_that_reach_outside_the_workers_copy_are_held(cakes, c
 # ── send back 2: an ordinary Session through a link (review 018's re-check, new problem 1) ──
 
 
+@pytest.mark.skipif(os.name != "nt", reason="a junction is made with Windows' cmd /c mklink /J: only Windows has one")
 def test_an_ordinary_session_working_through_a_link_in_its_folder_is_still_held(tmp_path):
     made = tmp_path / "Cakes"
     made.mkdir()

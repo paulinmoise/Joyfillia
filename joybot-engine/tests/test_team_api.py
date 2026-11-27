@@ -468,6 +468,7 @@ def test_only_a_workers_own_copy_still_there_is_kept_into(client, home, cakes, k
     assert client.post("/teams/1/keep-folders", json={"position": "2", "paths": ["prices.md"]}).status_code == 422
 
 
+@pytest.mark.skipif(os.name != "nt", reason="a junction is made with Windows' cmd /c mklink /J: only Windows has one")
 def test_a_link_out_of_the_copy_is_never_written_through(client, home, cakes, kb, conn, tmp_path):
     clashed(client, home, cakes, kb, conn)
     outside = tmp_path / "outside"

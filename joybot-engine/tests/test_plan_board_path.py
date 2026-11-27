@@ -114,6 +114,7 @@ def _read_like_the_program(value: str):
     return tomllib.loads(f"v = {value}")["v"]
 
 
+@pytest.mark.skipif(not plan._on_windows(), reason="the backslashes are those of a Windows path: elsewhere the path has none")
 def test_unchanged_the_board_folder_is_unreadable_for_the_program(board_worker, monkeypatch):
     """Brief 020, reproduced: the backslashes are not valid in the setting's language."""
     import tomllib

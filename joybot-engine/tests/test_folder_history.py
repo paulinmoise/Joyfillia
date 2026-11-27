@@ -518,6 +518,7 @@ def test_f11_git_s_settings_for_you_and_for_every_user_say_so(cakes):
 
 
 @pytest.mark.parametrize("prefix", ["\\\\?\\", "//?/"])
+@pytest.mark.skipif(os.name != "nt", reason="\\\\?\\ and //?/ are Windows' long-path prefixes: only Windows reads them as a path")
 def test_f11_a_long_path_prefix_to_the_history_is_read_as_history(cakes, prefix):
     path = prefix + str(cakes / ".git" / "config")
 

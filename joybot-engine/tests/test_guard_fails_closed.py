@@ -133,6 +133,7 @@ def blocked(answer) -> bool:
 # ── 1. Joyfillia's own places, through the hook ───────────────────────────────
 
 
+@pytest.mark.skipif(os.name != "nt", reason="with Windows pretended, the store calls Windows' own system library (ctypes.WinDLL): run on Windows")
 def test_with_low_off_the_hook_asks_the_owner_before_a_command_that_reaches_the_data_folder(world, monkeypatch):
     # Send back 1 of review 194: with the off file there, the reader alone stands between a command and the store.
     monkeypatch.setattr(own.system, "is_windows", lambda: True)
