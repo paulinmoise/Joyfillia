@@ -264,7 +264,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 248 | [A review of the plan to take the guard's hook apart, before any code](briefs/248-a-review-of-the-plan-for-the-guards-hook.md) | Fable 5.2, high | cloud | thr_ca5n2xtz2z | **build with changes**, 27 November: three blocking points in the plan (slice 7 makes new cycles; the loop moves where the store closes; the fallback is under-written), all taken into the build briefs. It advises cutting slices 3 to 7: ruled (the ledger) |
 | 249 | [The guard's restructure, slice 0: the tests that must exist before any rule moves](briefs/249-the-guards-restructure-slice-0-tests-first.md) | Opus 5.5, high | cloud | thr_jsbu9gyage | building, 27 November (tests only) |
 | 250 | [The key between the app and its engine, made by the engine and kept in the Vault: the approach](briefs/250-the-door-key-kept-in-the-vault-approach.md) | Opus 5.5, high | local, own worktree | thr_kyxz6zejw3 | approach only, 27 November (the Owner's answer 1; it replaces 239) |
-| 251 | [The Chief of Staff is a Member of every Workspace: the approach](briefs/251-the-chief-of-staff-in-every-workspace-approach.md) | Opus 5.5, high | cloud | thr_th4qy3d9m7 | approach only, 27 November (the Owner's answer 2) |
+| 251 | [The Chief of Staff is a Member of every Workspace](briefs/251-the-chief-of-staff-in-every-workspace-approach.md) | Opus 5.5, high | cloud | thr_th4qy3d9m7 | approach approved 27 November (ruling in the ledger): one rule in `access`, yes for the Chief of Staff in a Session started in that Workspace where somebody watches; nothing stored, no screen. Building slices 0 to 3; memory (slice 4) waits for the Owner |
 
 ## Scheduled jobs
 
