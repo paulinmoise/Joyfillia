@@ -21,7 +21,7 @@ import {
 } from './git-careful'
 import { type GitGuard, type GitPlace, NO_WINDOW, PIN_SETTINGS, pinned, pinnedEnv, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
-import { execGit, noConsoleGitEnv, simpleGitBinary, windowsGitHost } from './no-console-git'
+import { execGit, NO_LAZY_FETCH_ENV, noConsoleGitEnv, simpleGitBinary, windowsGitHost } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 import { pathTools } from './plugin-files-guards'
 import { lstatOrNull, realpathOrNull } from './plugin-files-ops'
@@ -204,14 +204,21 @@ async function carefulGit(cwd: string, gitBin: string, given?: GitPlace | null) 
   const unsafeBinary = Boolean(gitBin) || Array.isArray(binary)
 
   return simpleGit({
-    allowEnvironment: [...SIMPLE_GIT_ALLOWED_ENV, 'GIT_DIR', 'GIT_WORK_TREE'],
+    allowEnvironment: [...SIMPLE_GIT_ALLOWED_ENV, 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_NO_LAZY_FETCH'],
     baseDir: cwd,
     binary,
     config,
     maxConcurrentProcesses: 4,
     trimmed: false,
     unsafe: { ...CAREFUL_UNSAFE, ...(unsafeBinary ? { allowUnsafeCustomBinary: true } : {}) }
-  }).env({ ...simpleGitHostEnv(process.env, gitBin || 'git'), ...pinnedEnv(place) })
+  }).env({ ...simpleGitHostEnv(process.env, gitBin || 'git'), ...pinnedEnv(place), ...NO_LAZY_FETCH_ENV })
+}
+
+// JOYBOT: the branch a first push sends, as a full refspec (review 274 of brief 268, finding 4). The name comes from
+// the folder's `.git/HEAD`, and git accepts a branch named `--receive-pack=<a shell line>`: handed to `git push -u
+// origin` bare, it was read as that option and the line ran. A refspec starts with `refs/`, so it is never an option.
+function firstPush(branch: string): string[] {
+  return ['push', '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]
 }
 
 // simple-git reports renames as `old => new` (and `dir/{old => new}/f`); resolve
@@ -580,9 +587,23 @@ async function fileDiffVsHead(repoPath, filePath, gitBin, place?: GitPlace | nul
 async function reviewStage(repoPath, filePath, gitBin, place?: GitPlace | null) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review stage' })
 
-  await (await carefulGit(cwd, gitBin, place)).raw(filePath ? ['add', '--', filePath] : ['add', '-A'])
+  const git = await carefulGit(cwd, gitBin, place)
+
+  await git.raw([...(filePath ? ['add', '--', filePath] : ['add', '-A', '--', ':/']), ...(await exceptSubmodules(git))])
 
   return { ok: true }
+}
+
+// JOYBOT: pathspecs that leave every submodule out of a `git add` (review 274 of brief 268, finding 3). To add a
+// submodule git starts a second git inside it, whatever `diff.ignoreSubmodules` says, and that git reads the
+// submodule's own settings: its hooks ran. The submodules are the index's entries of mode 160000. The cost is the
+// one git-careful.ts names: a submodule's new commit is not staged from Review.
+async function exceptSubmodules(git: { raw: (args: string[]) => Promise<string> }): Promise<string[]> {
+  const entries = (await git.raw(['ls-files', '-s', '-z'])).split('\0')
+
+  return entries
+    .filter(entry => entry.startsWith('160000 '))
+    .map(entry => `:(exclude,literal,top)${entry.slice(entry.indexOf('\t') + 1)}`)
 }
 
 async function reviewUnstage(repoPath, filePath, gitBin, place?: GitPlace | null) {
@@ -699,7 +720,7 @@ async function reviewCommit(repoPath, message, push, gitBin, place?: GitPlace | 
   const status = await git.status()
 
   if (status.staged.length === 0) {
-    await git.raw(['add', '-A'])
+    await git.raw(['add', '-A', '--', ':/', ...(await exceptSubmodules(git))])
   }
 
   await git.commit(message)
@@ -710,7 +731,7 @@ async function reviewCommit(repoPath, message, push, gitBin, place?: GitPlace | 
     if (fresh.tracking) {
       await pushCarefully(gitBin, cwd, ['push'], at)
     } else if (fresh.current) {
-      await pushCarefully(gitBin, cwd, ['push', '-u', 'origin', fresh.current], at)
+      await pushCarefully(gitBin, cwd, firstPush(fresh.current), at)
     }
   }
 
@@ -783,7 +804,7 @@ async function reviewPush(repoPath, gitBin, place?: GitPlace | null) {
   if (status.tracking) {
     await pushCarefully(gitBin, cwd, ['push'], at)
   } else if (status.current) {
-    await pushCarefully(gitBin, cwd, ['push', '-u', 'origin', status.current], at)
+    await pushCarefully(gitBin, cwd, firstPush(status.current), at)
   }
 
   return { ok: true }

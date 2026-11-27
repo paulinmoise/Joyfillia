@@ -25,7 +25,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { execGit } from './no-console-git'
+import { execGit, NO_LAZY_FETCH_ENV } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 
 export const CAREFUL_GIT_ENV = 'HERMES_GIT_CAREFUL'
@@ -63,6 +63,15 @@ export function carefulGitConfig(): string[] {
     'gpg.openpgp.program=gpg',
     'gpg.ssh.program=ssh-keygen',
     'gpg.x509.program=gpgsm',
+    // JOYBOT: the command git runs to find an ssh signing key when the folder asks for one (review 274 of brief 268,
+    // finding 5). Emptied: a commit in a folder that asks for ssh signing and names no key fails, and runs nothing.
+    'gpg.ssh.defaultKeyCommand=',
+    // JOYBOT: git looks into no submodule (review 274, finding 3). A status or a diff started a second git inside
+    // each submodule, which read that submodule's own settings: its hooks and filters ran, and the names of its
+    // filters are not the outer folder's, so they cannot be emptied from here. The cost: a change inside a submodule
+    // does not show in Review; a commit there is made from the submodule's own folder.
+    'diff.ignoreSubmodules=all',
+    'status.submoduleSummary=false',
     'protocol.ext.allow=never'
   ]
 }
@@ -87,7 +96,7 @@ export function filterPins(keys: string): string[] {
   const names = new Set(
     keys
       .split('\0')
-      .filter(Boolean)
+      .filter(key => key.startsWith('filter.'))
       .map(key => key.slice('filter.'.length, key.lastIndexOf('.')))
   )
 
@@ -98,6 +107,31 @@ export function filterPins(keys: string): string[] {
   return [...names]
     .sort()
     .flatMap(name => ['clean=', 'smudge=', 'process=', 'required=false'].map(part => `filter.${name}.${part}`))
+}
+
+// JOYBOT: from git 2.54 a folder's settings name hooks themselves (`hook.<name>.command`, `hook.<name>.event`), and
+// `core.hooksPath` does not stop those: a status ran one (review 274 of brief 268, finding 1). Like the filters, the
+// names are the folder's own, so they are read first (reading runs nothing) and each is switched off by name.
+export const HOOK_KEYS = '^hook\\..*\\.(command|event|enabled)$'
+
+// What carefulGitSettingsIn reads in one call: the filters and the hooks a folder's settings name.
+export const NAMED_KEYS = `${FILTER_KEYS}|${HOOK_KEYS}`
+
+// `git config -z --name-only` output to the settings that switch off each hook it names. Throws, so git is not run,
+// when a name holds `=` or a line break (the same sentence as for a filter: the Owner's remedy is the same).
+export function hookPins(keys: string): string[] {
+  const names = new Set(
+    keys
+      .split('\0')
+      .filter(key => key.startsWith('hook.'))
+      .map(key => key.slice('hook.'.length, key.lastIndexOf('.')))
+  )
+
+  if ([...names].some(name => /[=\r\n]/.test(name))) {
+    throw new Error(FILTER_REFUSED)
+  }
+
+  return [...names].sort().map(name => `hook.${name}.enabled=false`)
 }
 
 // JOYBOT: the variables with which an environment names the repository git works on (`git rev-parse
@@ -134,7 +168,7 @@ export function envWithoutRepo(base: NodeJS.ProcessEnv = process.env): NodeJS.Pr
 export async function carefulGitSettingsIn(gitBin: string, cwd: string, pin: string[] = []): Promise<string[]> {
   const found = await execGit(
     gitBin,
-    carefulGitArgs([...pin, 'config', '--includes', '-z', '--name-only', '--get-regexp', FILTER_KEYS]),
+    carefulGitArgs([...pin, 'config', '--includes', '-z', '--name-only', '--get-regexp', NAMED_KEYS]),
     { cwd, env: envWithoutRepo(), timeoutMs: 30_000 }
   )
 
@@ -142,7 +176,7 @@ export async function carefulGitSettingsIn(gitBin: string, cwd: string, pin: str
     throw new Error("The folder's git filters could not be read; git was not run.")
   }
 
-  return [...carefulGitConfig(), ...filterPins(found.stdout)]
+  return [...carefulGitConfig(), ...filterPins(found.stdout), ...hookPins(found.stdout)]
 }
 
 // carefulGitArgs, plus every filter the folder's config names emptied. Rejects, so git is not run,
@@ -238,7 +272,7 @@ export async function carefulGitEnvFor(
 
   // JOYBOT: gh's git talks to the remote: the remote settings, its credential helpers reset (send-back 1, brief 268).
   const settings = await remoteGitSettingsIn(gitBin, cwd, pin)
-  const env: NodeJS.ProcessEnv = { ...base, GIT_CONFIG_COUNT: String(settings.length) }
+  const env: NodeJS.ProcessEnv = { ...base, ...NO_LAZY_FETCH_ENV, GIT_CONFIG_COUNT: String(settings.length) }
 
   settings.forEach((setting, index) => {
     const at = setting.indexOf('=')
