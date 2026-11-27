@@ -114,8 +114,37 @@ export function filterPins(keys: string): string[] {
 // names are the folder's own, so they are read first (reading runs nothing) and each is switched off by name.
 export const HOOK_KEYS = '^hook\\..*\\.(command|event|enabled)$'
 
-// What carefulGitSettingsIn reads in one call: the filters and the hooks a folder's settings name.
-export const NAMED_KEYS = `${FILTER_KEYS}|${HOOK_KEYS}`
+// JOYBOT: a submodule's own `ignore` setting beats `diff.ignoreSubmodules` (review 276, finding A): with
+// `submodule.<name>.ignore=none`, in the folder's settings or in its tracked `.gitmodules`, a status went into the
+// submodule again and ran its hooks and filters. Each submodule the settings or `.gitmodules` name gets
+// `submodule.<name>.ignore=all` on the command line, which beats both files.
+export const SUBMODULE_KEYS = '^submodule\\..*\\.[^.]+$'
+
+// JOYBOT: a conditional include in the folder's own settings is read only where its condition holds, for one inside a
+// new worktree, so the names read here miss what it brings: its hooks and filters ran on a new worktree (review 276,
+// finding B). A folder whose own settings (not the Owner's global ones) hold one is refused: git is not run there.
+export const INCLUDE_IF_KEYS = '^includeif\\..*\\.path$'
+
+// What carefulGitSettingsIn reads in one call: the filters, the hooks and the submodules a folder's settings name,
+// and its conditional includes.
+export const NAMED_KEYS = `${FILTER_KEYS}|${HOOK_KEYS}|${SUBMODULE_KEYS}|${INCLUDE_IF_KEYS}`
+
+// `git config -z --name-only` output (the settings', `.gitmodules`') to the settings that keep git out of each
+// submodule it names. Throws, so git is not run, when a name holds `=` or a line break.
+export function submodulePins(keys: string): string[] {
+  const names = new Set(
+    keys
+      .split('\0')
+      .filter(key => key.startsWith('submodule.') && key.lastIndexOf('.') > 'submodule.'.length)
+      .map(key => key.slice('submodule.'.length, key.lastIndexOf('.')))
+  )
+
+  if ([...names].some(name => /[=\r\n]/.test(name))) {
+    throw new Error(FILTER_REFUSED)
+  }
+
+  return [...names].sort().map(name => `submodule.${name}.ignore=all`)
+}
 
 // `git config -z --name-only` output to the settings that switch off each hook it names. Throws, so git is not run,
 // when a name holds `=` or a line break (the same sentence as for a filter: the Owner's remedy is the same).
@@ -168,7 +197,7 @@ export function envWithoutRepo(base: NodeJS.ProcessEnv = process.env): NodeJS.Pr
 export async function carefulGitSettingsIn(gitBin: string, cwd: string, pin: string[] = []): Promise<string[]> {
   const found = await execGit(
     gitBin,
-    carefulGitArgs([...pin, 'config', '--includes', '-z', '--name-only', '--get-regexp', NAMED_KEYS]),
+    carefulGitArgs([...pin, 'config', '--show-scope', '--includes', '-z', '--name-only', '--get-regexp', NAMED_KEYS]),
     { cwd, env: envWithoutRepo(), timeoutMs: 30_000 }
   )
 
@@ -176,7 +205,56 @@ export async function carefulGitSettingsIn(gitBin: string, cwd: string, pin: str
     throw new Error("The folder's git filters could not be read; git was not run.")
   }
 
-  return [...carefulGitConfig(), ...filterPins(found.stdout), ...hookPins(found.stdout)]
+  // `--show-scope -z --name-only` gives `scope NUL name NUL` for each setting.
+  const parts = found.stdout.split('\0')
+  const names: string[] = []
+
+  for (let at = 0; at + 1 < parts.length; at += 2) {
+    const [scope, name] = [parts[at], parts[at + 1]]
+
+    if (name.startsWith('includeif.')) {
+      if (scope === 'local' || scope === 'worktree') {
+        throw new Error(PLACE_BLOCKED)
+      }
+
+      continue
+    }
+
+    names.push(name)
+  }
+
+  const keys = names.join('\0')
+
+  return [
+    ...carefulGitConfig(),
+    ...filterPins(keys),
+    ...hookPins(keys),
+    ...submodulePins(`${keys}\0${await gitmodulesKeys(gitBin, cwd, pin)}`)
+  ]
+}
+
+// The names in the work tree's `.gitmodules`, as `git config -z --name-only` gives them; empty when there is none.
+// Reading it runs nothing, and git follows no include from a file named this way. Rejects when the file is there and
+// cannot be read: git is not run.
+async function gitmodulesKeys(gitBin: string, cwd: string, pin: string[]): Promise<string> {
+  const tree = pin.find(arg => arg.startsWith('--work-tree='))?.slice('--work-tree='.length) || cwd
+  const file = path.join(tree, '.gitmodules')
+
+  if (!fs.existsSync(file)) {
+    return ''
+  }
+
+  const found = await execGit(gitBin, carefulGitArgs(['config', '--file', file, '-z', '--name-only', '--list']), {
+    cwd,
+    env: envWithoutRepo(),
+    timeoutMs: 30_000
+  })
+
+  if (found.code !== 0) {
+    throw new Error("The folder's git filters could not be read; git was not run.")
+  }
+
+  return found.stdout
 }
 
 // carefulGitArgs, plus every filter the folder's config names emptied. Rejects, so git is not run,

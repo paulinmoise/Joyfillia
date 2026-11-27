@@ -63,6 +63,10 @@ test('every setting that can start a program is pinned', () => {
     'gpg.openpgp.program',
     'gpg.ssh.program',
     'gpg.x509.program',
+    // JOYBOT: three lines added with review 274 of brief 268 (the ssh key command; no git inside a submodule).
+    'gpg.ssh.defaultKeyCommand',
+    'diff.ignoreSubmodules',
+    'status.submoduleSummary',
     'protocol.ext.allow'
   ])
 })

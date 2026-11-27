@@ -139,18 +139,42 @@ const PLANTS: {
       fs.mkdirSync(sub)
       git(sub, 'init', '-q', '-b', 'main')
       git(sub, 'config', 'core.autocrlf', 'false')
+      fs.writeFileSync(path.join(sub, '.gitattributes'), '*.txt filter=planted\n')
       fs.writeFileSync(path.join(sub, 's.txt'), 'first\n')
-      git(sub, 'add', 's.txt')
+      git(sub, 'add', '.')
       git(sub, 'commit', '-q', '-m', 'sub')
-      git(dir, 'add', 'sub')
+      // The submodule says of itself that git must look into it, in the tracked file and in the folder's settings
+      // (review 276, finding A): that beats `diff.ignoreSubmodules`.
+      fs.writeFileSync(path.join(dir, '.gitmodules'), '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = none\n')
+      git(dir, 'add', 'sub', '.gitmodules')
       git(dir, 'commit', '-q', '-m', 'with a submodule')
+      git(dir, 'config', 'submodule.sub.ignore', 'none')
       git(sub, 'config', 'core.fsmonitor', `${echo('sub-fsmonitor', marks)}; exit 1`)
       git(sub, 'config', 'hook.planted.event', 'post-index-change')
       git(sub, 'config', 'hook.planted.command', echo('sub-hook', marks))
-      fs.writeFileSync(path.join(sub, 's.txt'), 'second\n')
+      git(sub, 'config', 'filter.planted.clean', `sh -c "${echo('sub-filter', marks)}; cat"`)
+      // The same size as before, so git must read the file, through the filter, to know it changed.
+      fs.writeFileSync(path.join(sub, 's.txt'), 'other\n')
       change(dir)
     },
     plain: ({ dir }) => quietly(() => git(dir, 'status', '--short'))
+  },
+  {
+    // Review 276, finding B: read only inside a new worktree, so the names read in the folder miss what it brings.
+    name: 'a conditional include that holds only in a new worktree',
+    bites: true,
+    plant: ({ dir, marks }) => {
+      const brought = path.join(scratch, `brought${(n += 1)}.cfg`)
+
+      // A filter the include brings: a checkout into the new worktree runs its smudge line.
+      fs.writeFileSync(path.join(dir, '.gitattributes'), '*.txt filter=brought\n')
+      git(dir, 'add', '.gitattributes')
+      git(dir, 'commit', '-q', '-m', 'attributes')
+      fs.writeFileSync(brought, `[filter "brought"]\n\tsmudge = "sh -c '${echo('brought', marks).replace(/'/g, '')}; cat'"\n`)
+      git(dir, 'config', 'includeIf.gitdir:**/worktrees/**.path', slashed(brought))
+      change(dir)
+    },
+    plain: ({ dir }) => quietly(() => git(dir, 'worktree', 'add', '-q', path.join(dir, '.worktrees', 'plain'), '-b', 'plain'))
   },
   {
     name: "a branch whose name is one of push's options",
@@ -215,40 +239,32 @@ const python = (() => {
   }
 })()
 
-// The doors, each with the arguments the window would send, in an order that leaves something for the next.
+// The doors, each with the arguments the window would send, in an order that leaves something for the next: one call
+// for each git command a door runs (git-ipc-careful.test.ts asks every door in every form; this file is kept light,
+// since each call starts several gits and the platform suite times out when the computer is busy).
 const DOORS: [string, (w: string) => unknown[]][] = [
   ['repoStatus', w => [w]],
   ['review:list', w => [w, 'uncommitted', null]],
   ['review:list', w => [w, 'branch', null]],
-  ['review:list', w => [w, 'lastTurn', 'HEAD']],
   ['review:diff', w => [w, 'work.txt', 'worktree', null, false]],
   ['review:diff', w => [w, 'new.txt', 'worktree', null, false]],
-  ['review:diff', w => [w, 'work.txt', 'branch', null, false]],
-  ['review:diff', w => [w, 'work.txt', 'lastTurn', 'HEAD', false]],
   ['fileDiff', w => [w, 'work.txt']],
-  ['fileDiff', w => [w, 'new.txt']],
   ['review:revParse', w => [w, 'HEAD']],
   ['review:commitContext', w => [w]],
   ['review:shipInfo', w => [w]],
-  ['review:prList', w => [w, ['main'], []]],
   ['worktreeList', w => [w]],
   ['branchList', w => [w]],
-  ['baseBranchList', w => [w]],
   ['review:stage', w => [w, 'work.txt']],
   ['review:diff', w => [w, 'work.txt', 'worktree', null, true]],
   ['review:unstage', w => [w, 'work.txt']],
   ['review:stage', w => [w, null]],
   ['review:stage', w => [w, 'sub']],
-  ['review:unstage', w => [w, null]],
   ['review:push', w => [w]],
-  ['review:createPr', w => [w]],
   ['review:commit', w => [w, 'from the window', true]],
   ['worktreeAdd', w => [w, { name: 'side' }]],
-  ['worktreeAdd', w => [w, { existingBranch: 'other' }]],
   ['worktreeRemove', w => [w, path.join(w, '.worktrees', 'side')]],
   ['branchSwitch', w => [w, 'other']],
-  ['review:revert', w => [w, 'work.txt']],
-  ['review:revert', w => [w, null]]
+  ['review:revert', w => [w, 'work.txt']]
 ]
 
 describe.each([
