@@ -1967,6 +1967,10 @@ def _keep_start(kwargs: dict[str, Any]) -> None:
             _note("tell where a Session started", error)
             place = ""
         session_copies.note_first_turn(session, place)
+    else:
+        # Review 260, finding 1: a later turn of a Session this program never saw starting keeps "none" before the
+        # books open, so a first turn that comes after it (an emptied history) cannot choose the start.
+        session_copies.note_first_turn(session, "")
     try:
         with _books() as books:
             if books is None:

@@ -182,12 +182,13 @@ def _write_start(books: Any, session_id: str, value: str) -> None:
 
 
 def _program_start(books: Any, session_id: str) -> str | None:
-    """What this program saw of the Session's first turn, as a Workspace's id or `NOWHERE`; None when it saw none."""
+    """What this program saw of the Session's first turn, as a Workspace's id or `NOWHERE`; None when it saw none, and
+    for a Session known as a Helper."""
     from . import folder as _folder
 
     place = _starts.get(session_id)
-    if place is None:
-        return None
+    if place is None or _parent(books, session_id):
+        return None  # a Helper goes by its parent, whatever its own first turn said (review 260, finding 2)
     if not place:
         return NOWHERE
     held = [(str(one.id), _folder._real(one.folder)) for one in books.store.workspaces() if one.folder]

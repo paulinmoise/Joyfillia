@@ -562,6 +562,27 @@ def test_road_e_a_row_a_busy_store_would_not_take_is_written_at_the_next_turn_an
     emptied_in_cakes_is_refused(world, engine, session)
 
 
+def test_a_later_turn_the_busy_store_would_not_take_still_keeps_no_workspace(world, engine):
+    session = f"s_251_{next(_ids)}"  # its first turn was before the change: no row, nothing kept (review 260, finding 1)
+    other = sqlite3.connect(world.store_folder / "brain.db", timeout=0)
+    try:
+        other.execute("BEGIN IMMEDIATE")  # a second writer holds the records through the later message
+        later_turn(engine, session)
+    finally:
+        other.rollback()
+        other.close()
+    emptied_in_cakes_is_refused(world, engine, session)
+
+
+def test_a_helpers_own_first_turn_that_names_no_parent_does_not_choose_its_start(world, engine):
+    parent = started_in(world, engine, world.home)
+    helper = f"s_251_{next(_ids)}"
+    engine.first_turn(helper, parent=parent)
+    world.stand(world.cakes)
+    engine.first_turn(helper)  # reopened as a conversation of its own: no parent named (review 260, finding 2)
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=helper)
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
 def test_road_f_a_branch_keeps_no_workspace_at_its_first_turn_seen(world, engine):
     branch = f"s_251_{next(_ids)}"  # a new id with the history copied: the engine calls none of its turns first
     world.stand(world.cakes)  # the folder the conversation it came from had moved to
