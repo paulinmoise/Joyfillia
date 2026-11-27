@@ -749,3 +749,12 @@ Listed in brief 236, from walking all 77 screens. Among them a second thing that
 - **What:** the Command center's Maintenance panel has a "Debug share" button that uploads a report and a data folder's logs and settings to the engine's paste service and gives back links (`maintenance.tsx`, `api/system.ts:304`). The switch of brief 240 does not close it. Read in the code by the worker and the orchestrator; not pressed.
 - **Fix:** done, briefs 240 and 241, merged 27 November: one constant, `JOYBOT_SENDS_DIAGNOSTICS`, off. **Stays open:** the engine's own `debug share` command, run by an Agent or in a terminal: no rule of the guard names it (searched by 241's worker). It needs a rule that reads it as sending outside, or it goes behind the network wall with the rest.
 - **Owner:** the orchestrator.
+
+## The path module before its callers move: what review 242 left (27 November 2026)
+
+Not on `main`: brief 237a is blocked by review 242 (a drive written `C|` in a `file:` address; links inside links that double the work), both reproduced on Windows, both with the builder. Open for the later slices, owner the orchestrator:
+
+- **Before 237d:** a path written the shell's way (`/c/…`) of a file in the Workspace is never "inside" (seen on Windows): a card each. The caller knows its shell and should say, as it says for `file:`.
+- **Before the caller that meets it:** a short name (`~`) below a link to a share is looked up through the link first (today's helper does the same); letters that two foldings join but the disk may not (`K` for `k`); a junction below a path longer than 260 signs; a disk that is not NTFS. Not run on Windows.
+- **The first hard check is blind in one place:** for the Vault and own places the frozen helpers are asked without their callers' own decoding of `file:`, so they say "ours" for no generated address. 237b and 237e must ask through the caller.
+- **Cost:** a command of 400 path words is 2,400 questions: on Windows most of the 2-second clock. Callers keep their cheap text test first.
