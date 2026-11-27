@@ -15,9 +15,12 @@ import {
   doorRefusalId,
   readDoorKeyWithHelper,
   resetDoorKeys,
+  sendWithDoorHeader,
   withDoorHeader,
   withDoorKey
 } from './door-key'
+import { createLocalGatewayDials } from './local-gateway'
+import { applyRemoteRequestHeaders } from './remote-ws-headers'
 
 const ENGINE = 'http://127.0.0.1:47254'
 const KEY = 'a1'.repeat(32)
@@ -63,7 +66,8 @@ test('the main socket never carries the key, however its path is written: the en
   const SOCKET = ENGINE.replace('http', 'ws')
 
   for (const written of ['/api/ws', '/api/ws/', '/api/%77s', '/api/%2577s', '//api/ws', '/api//ws', '/api/./ws', '/api/x/../ws',
-    '/api/%2e/ws', '/api/x/%2e%2e/ws', '/API/WS', '/Api/Ws?native_dial=x', '/api%2Fws', '/api/ws/x', '/api\\ws', '/api/%E0%A4%A']) {
+    '/api/%2e/ws', '/api/x/%2e%2e/ws', '/API/WS', '/Api/Ws?native_dial=x', '/api%2Fws', '/api/ws/x', '/api\\ws',
+    '/api/%252577s', '/api%252Fws', '/api/%77s/%E0', '/api/%E0/../ws']) {
     for (const base of [ENGINE, SOCKET]) {
       assert.deepEqual(doorHeaderFor(`${base}${written}`), {}, `${base}${written}`)
       assert.deepEqual(withDoorHeader(`${base}${written}`, { 'x-joyfillia-door': 'planted' }), {}, `${base}${written}`)
@@ -72,6 +76,77 @@ test('the main socket never carries the key, however its path is written: the en
 
   assert.deepEqual(doorHeaderFor(`${SOCKET}/api/wsx`), { [DOOR_HEADER]: KEY })
   assert.deepEqual(doorHeaderFor(`${ENGINE}/api/sessions/ws`), { [DOOR_HEADER]: KEY })
+})
+
+test('a name with a percent sign in its path carries the key: only the main socket, at some depth of decoding, is kept from it', async () => {
+  await holdKey()
+
+  for (const named of ['/api/mcp/servers/50%25%20off', '/api/webhooks/100%25', '/api/profiles/%25', '/api/profiles/%25zz',
+    '/api/profiles/%2525', '/apps/caf%C3%A9', '/api/profiles/%E0%A4%A', '/api/mcp/servers/a%2Fb']) {
+    assert.deepEqual(doorHeaderFor(`${ENGINE}${named}`), { [DOOR_HEADER]: KEY }, named)
+  }
+})
+
+test('the key is held for its engine\'s own loopback address: the other one, on the same port, gets none', async () => {
+  for (const [holder, other] of [[ENGINE, 'http://[::1]:47254'], ['http://[::1]:47254', ENGINE]]) {
+    resetDoorKeys()
+    await holdKey(KEY, `${holder}/api/status`)
+    assert.deepEqual(doorHeaderFor(`${holder}/api/status`), { [DOOR_HEADER]: KEY }, holder)
+
+    for (const url of [`${other}/api/status`, `${other.replace('http', 'ws')}/api/audio/speak-stream`, 'http://localhost:47254/api/status',
+      'http://127.0.0.2:47254/api/status', 'http://[::ffff:127.0.0.1]:47254/api/status']) {
+      assert.deepEqual(doorHeaderFor(url), {}, url)
+      assert.equal(withDoorHeader(url, { Accept: 'a' }), null, url)
+    }
+  }
+})
+
+test('a refusal from an address that is not the engine\'s loopback one, even one called local, reads and holds nothing', async () => {
+  for (const url of ['http://localhost:47254/api/status', 'http://engine.example.com:47254/api/status', 'https://127.0.0.1:47254/api/status',
+    'http://127.0.0.2:47254/api/status', 'http://127.0.0.1/api/status']) {
+    resetDoorKeys()
+    let reads = 0
+    configureDoorKeys({ read: async () => { reads++
+
+      return KEY } })
+    await assert.rejects(withDoorKey(url, true, async () => { throw doorRefused() }), /403/)
+    assert.equal(reads, 0, url)
+    assert.deepEqual(doorHeaderFor(url), {}, url)
+    assert.deepEqual(doorHeaderFor(`${ENGINE}/api/status`), {}, url)
+  }
+})
+
+test('the request hook, run as main.ts runs it, hands the key on: calls and sockets to the held engine, never the main socket', async () => {
+  await holdKey()
+  const dials = createLocalGatewayDials()
+  const injected = new Map<number, Set<string>>()
+
+  const send = (url: string, requestHeaders: Record<string, string>, resourceType = 'xhr', remote: Record<string, string> = {}) => {
+    const sent: Array<{ requestHeaders?: Record<string, string> }> = []
+    sendWithDoorHeader({ id: 1, url, requestHeaders, resourceType, webContentsId: 7 }, answer => sent.push(answer), {
+      native: seen => dials.headers(seen),
+      remote: (seen, callback) => applyRemoteRequestHeaders(seen, callback, () => remote, injected)
+    })
+    assert.equal(sent.length, 1, url)
+
+    return sent[0]
+  }
+
+  const SOCKET = ENGINE.replace('http', 'ws')
+  assert.deepEqual(send(`${ENGINE}/api/status`, { Accept: 'a' }), { requestHeaders: { Accept: 'a', [DOOR_HEADER]: KEY } })
+
+  for (const socket of ['/api/audio/speak-stream', '/api/pty', '/api/console', '/api/display/ws']) {
+    assert.deepEqual(send(`${SOCKET}${socket}`, { Origin: 'o' }, 'webSocket'), { requestHeaders: { Origin: 'o', [DOOR_HEADER]: KEY } }, socket)
+  }
+
+  assert.deepEqual(send(`${SOCKET}/api/ws`, { Origin: 'o', 'x-joyfillia-door': 'planted' }, 'webSocket'), { requestHeaders: { Origin: 'o' } })
+  assert.deepEqual(send('ws://[::1]:47254/api/pty', { Origin: 'o' }, 'webSocket'), {})
+  assert.deepEqual(send('https://elsewhere.example.com/x', { Accept: 'a', 'x-joyfillia-door': KEY }), { requestHeaders: { Accept: 'a' } })
+  // A plugin's socket dialled natively: its grant and the key, from the headers the door left.
+  const plugin = dials.preparePlugin(ENGINE, '/api/plugins/kanban/events?board=b', 'grant-1', 7)
+  assert.deepEqual(send(plugin, { Origin: 'file://' }, 'webSocket'), { requestHeaders: { [DOOR_HEADER]: KEY, 'X-Hermes-Gateway-Ticket': 'grant-1' } })
+  // A remote engine's own headers still win where they apply.
+  assert.deepEqual(send('https://remote.example.com/api/status', { Accept: 'a' }, 'xhr', { Authorization: 'r' }), { requestHeaders: { Accept: 'a', Authorization: 'r' } })
 })
 
 test('the request hook puts the key on a voice or plugin socket to the engine whose key is held', async () => {
@@ -229,8 +304,10 @@ test.skipIf(!PYTHON)('the helper\'s error output goes nowhere: not a pipe the ap
   fs.writeFileSync(path.join(data, 'plugins', 'joybot', 'door.py'), [
     'import json, os, stat, sys',
     'sys.stdin.readline()',
-    'mode = os.fstat(2).st_mode',
-    'nowhere = not stat.S_ISFIFO(mode) and not stat.S_ISREG(mode)',
+    // The null device itself: on Windows NUL is a character device (a pipe or a file is not); elsewhere the same file as
+    // os.devnull (Node's pipes there are sockets, so "not a pipe" alone would let the app's own error output pass).
+    'st = os.fstat(2)',
+    'nowhere = stat.S_ISCHR(st.st_mode) if os.name == "nt" else os.path.samestat(st, os.stat(os.devnull))',
     'os.write(2, b"x" * (1 << 20))',
     'print(json.dumps({"key": "' + KEY + '"} if nowhere else {"refused": "stderr"}), flush=True)'
   ].join('\n'))
@@ -246,9 +323,8 @@ test('main.ts and local-gateway.ts wire the door: the repeat, the refusal\'s id,
   assert.match(fetchJson, /return withDoorKey\(url, Boolean\(options\.gatewayDescriptor\), \(\) => fetchJsonOnce\(url, token, options\)\)/)
   assert.match(main, /reject\(Object\.assign\(httpStatusError\([^)]*\), \{ doorId: doorRefusalId\(res\.statusCode, res\.headers, text\) \}\)\)/)
   const hook = main.slice(main.indexOf('sess.webRequest.onBeforeSendHeaders('), main.indexOf('const forgetInjected'))
-  assert.match(hook, /const door = withDoorHeader\(details\.url, details\.requestHeaders\)/)
-  assert.match(hook, /localGatewayDials\.headers\(seen\)/)
-  assert.match(hook, /applyRemoteRequestHeaders\(seen, door \?/)
+  // What the hook does is run in the test above (`sendWithDoorHeader`); here, that main.ts hands it the real parts.
+  assert.match(hook, /sendWithDoorHeader\(details, callback, \{\s*native: seen => localGatewayDials\.headers\(seen\),\s*remote: \(seen, answer\) => applyRemoteRequestHeaders\(seen, answer, headersForRemoteRequest, injectedByRequest\)\s*\}\)/)
   const wired = main.slice(main.indexOf('configureDoorKeys({'))
   assert.match(wired.slice(0, 600), /readDoorKeyWithHelper\(\{ python: command, dataFolder: HERMES_HOME, cwd: engineClientFolder\.get\(appResourcesFolder\), id, port \}\)/)
   assert.match(wired.slice(0, 600), /log: rememberLog/)

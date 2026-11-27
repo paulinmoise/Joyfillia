@@ -1,7 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
 // JOYBOT: brief 254, the door's key between the app and its local engine (door-key.ts).
-import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, withDoorHeader, withDoorKey } from './door-key'
+import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, sendWithDoorHeader, withDoorKey } from './door-key'
 // JOYBOT: brief 223, the engine's gateway clients start in an empty folder of their own (engine-client-folder.ts).
 import { createEngineClientFolder } from './engine-client-folder'
 import { JOYFILLIA_PLUGIN_SCHEME_PRIVILEGE, startJoyfilliaPluginBox } from './joyfillia-plugin-box'
@@ -8290,22 +8290,14 @@ function installRemoteHeaderRulesOnSession(sess) {
     const injectedByRequest: InjectedHeadersByRequest = new Map()
 
     sess.webRequest.onBeforeSendHeaders((details, callback) => {
-      // JOYBOT: brief 254. The door's key goes on the network process's requests to a local engine whose key is
-      // held, at its loopback address and port: its calls and its voice and plugin sockets (`ws://`), never the main
-      // socket `/api/ws` however its path is written; it comes off every other request and every redirect hop,
-      // whatever set it (door-key.ts).
-      const door = withDoorHeader(details.url, details.requestHeaders)
-      const seen = door ? { ...details, requestHeaders: door } : details
-      const nativeHeaders = localGatewayDials.headers(seen)
-
-      if (nativeHeaders) {
-        callback({ requestHeaders: nativeHeaders })
-
-        return
-      }
-
-      applyRemoteRequestHeaders(seen, door ? answer => callback(answer.requestHeaders ? answer : { requestHeaders: door }) : callback,
-        headersForRemoteRequest, injectedByRequest)
+      // JOYBOT: brief 254. The door's key goes on every request from the app's own window to a local engine whose key
+      // is held, at its loopback address and port: its calls and every socket but the main one (`/api/ws`, however
+      // its path is written), so the voice, plugin, terminal, console and display sockets too; it comes off every
+      // other request and every redirect hop, whatever set it (door-key.ts, `sendWithDoorHeader`).
+      sendWithDoorHeader(details, callback, {
+        native: seen => localGatewayDials.headers(seen),
+        remote: (seen, answer) => applyRemoteRequestHeaders(seen, answer, headersForRemoteRequest, injectedByRequest)
+      })
     })
 
     const forgetInjected = (details: { id?: number }) => {

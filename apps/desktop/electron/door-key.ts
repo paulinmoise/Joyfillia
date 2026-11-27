@@ -10,10 +10,11 @@ import { hiddenWindowsChildOptions } from './windows-child-options'
 // engine's own Python, `-I`, in the engine clients' closed folder, with the least environment, the id and the port on
 // its standard input, its answer on a private pipe), holds it for that engine's loopback address and port, and adds
 // it to calls and sockets (`http://`, `ws://`) to that address and port only. It never goes to the renderer, a remote
-// engine, another port, or the main socket `/api/ws` (served in front of the door, `gateway/run_api.py`), judged on
-// the path as the engine decodes it, and it is taken off any other request, a redirect's next hop included. A call
-// refused by the door is repeated once after the key is read (the door refuses before any route runs); a second
-// refusal is the call's own failure, with the words it has today. Nothing here logs or shows the key.
+// engine, another address or port, or the main socket `/api/ws` (served in front of the door, `gateway/run_api.py`),
+// judged on the path as written and at each depth of decoding, and it is taken off any other request, a redirect's
+// next hop included. A call refused by the door is repeated once after the key is read (the door refuses before any
+// route runs); a second refusal is the call's own failure, with the words it has today. Nothing here logs or shows
+// the key.
 
 export const DOOR_HEADER = 'X-Joyfillia-Door'
 const DOOR_ID_HEADER = 'x-joyfillia-door-id'
@@ -65,36 +66,42 @@ function engineOf(parsed: URL): string | null {
   return `${parsed.hostname}:${parsed.port}`
 }
 
-/** Whether `pathname` reaches the main socket, `/api/ws`, as the engine's server matches it: percent-decoded (again
- *  and again, to be safe), slashes doubled or backwards, dot segments, any case. One that cannot be decoded counts. */
-function mainSocket(pathname: string): boolean {
-  let path = pathname
+/** One round of the engine's own decoding (its server's `unquote`): each run of `%XX` read as UTF-8, a sequence that is
+ *  not UTF-8 replaced by U+FFFD; a `%` not followed by two hex signs stays as it is. Never fails. */
+function decodeOnce(path: string): string {
+  return path.replace(/(?:%[0-9a-fA-F]{2})+/g, run => new TextDecoder().decode(Uint8Array.from(run.slice(1).split('%'), hex => parseInt(hex, 16))))
+}
 
-  for (let round = 0; round < 4; round++) {
-    let decoded: string
-
-    try {
-      decoded = decodeURIComponent(path)
-    } catch {
-      return true
-    }
-
-    if (decoded === path) {break}
-    path = decoded
-  }
-
+/** Whether `path`, as it stands, is the main socket's: slashes doubled or backwards, dot segments, any case. */
+function isMainPath(path: string): boolean {
   const flat = path.replace(/\\/g, '/').replace(/\/{2,}/g, '/').toLowerCase()
   let resolved: string
 
   try {
     resolved = new URL(flat.startsWith('/') ? flat : `/${flat}`, 'http://engine').pathname
   } catch {
-    return true
+    return true // a relative path with a base cannot fail to parse; were it to, the key is kept back
   }
 
   resolved = resolved.replace(/\/{2,}/g, '/').replace(/\/+$/, '')
 
   return resolved === '/api/ws' || resolved.startsWith('/api/ws/')
+}
+
+/** Whether `pathname` reaches the main socket, `/api/ws`: as written or at any of four rounds of decoding (the engine
+ *  decodes once). A path that only holds a percent sign, a name like `50% off`, is not it and carries the key. */
+function mainSocket(pathname: string): boolean {
+  let path = pathname
+
+  for (let round = 0; round < 4; round++) {
+    if (isMainPath(path)) {return true}
+    const decoded = decodeOnce(path)
+
+    if (decoded === path) {return false}
+    path = decoded
+  }
+
+  return isMainPath(path)
 }
 
 /** The door's header for `url`: the key held for its engine (`engineOf`), never for the main socket; else nothing. */
@@ -127,6 +134,30 @@ export function withDoorHeader(url: string, headers: Record<string, string> | un
   }
 
   return changed ? out : null
+}
+
+/** The network process's request hook for the app's own window (main.ts): the door's header put right first
+ *  (`withDoorHeader`), then a native dial's own headers (`native`), else the remote engines' (`remote`), which answer
+ *  nothing for a local engine: then the headers the door left are the ones sent. */
+export function sendWithDoorHeader<D extends { url: string; requestHeaders?: Record<string, string> }>(
+  details: D,
+  callback: (answer: { requestHeaders?: Record<string, string> }) => void,
+  next: {
+    native: (seen: D) => Record<string, string> | null
+    remote: (seen: D, callback: (answer: { requestHeaders?: Record<string, string> }) => void) => void
+  }
+): void {
+  const door = withDoorHeader(details.url, details.requestHeaders)
+  const seen = door ? { ...details, requestHeaders: door } : details
+  const nativeHeaders = next.native(seen)
+
+  if (nativeHeaders) {
+    callback({ requestHeaders: nativeHeaders })
+
+    return
+  }
+
+  next.remote(seen, door ? answer => callback(answer.requestHeaders ? answer : { requestHeaders: door }) : callback)
 }
 
 /** The id the door's own refusal names: a 403 with the door's sentence and an id of 16 hex signs; else null. The
