@@ -68,6 +68,24 @@ The Report gives the table (each item of 1 to 8: today, restricted, the error, t
 - a probe would touch a process or a file you did not make
 ## Report
 
-(The worker writes this. 30 lines at most.)
+27 November 2026, by the worker (Opus 5.5, high). Commit `2f63187545a`: the table is in `docs/engineering/restricted-token-measure.md`, with where each folder stood. The Workspace was inside the profile (the orchestrator's three additions are in it). **Stopped by "Stop and report if": a common tool cannot work at all.**
+
+**What an Agent loses, in three lines:**
+1. Every command. Git's shell cannot start under the token: 48 of 48 probes fail with 0xC0000142. Git's own commit and local clone start that shell inside them. pip cannot write in the temp folder it makes (this Python gives each one its own closed access list).
+2. Replacing the shell would not be enough. Git and Node also need read-attributes on every folder above a Workspace in the profile (run: that mends them). Each per-user tool and the tools store need read and run. Git needs its identity handed in and its own TLS: Windows's TLS refuses the token (`SEC_E_NO_CREDENTIALS`), so Windows's curl over https has no mend.
+3. Kept: Workspace files, Python scripts, npm, loopback, `cmd` and PowerShell. Refused as meant: the profile, its listing, the profile through `\\127.0.0.1\C$`, a Low target's every right. Still readable: folders at a drive's root and other disks. A start costs 11 ms more (153 → 164 ms, median of 20).
+
+**What cannot work at all, after looking for the smallest grant:**
+- Git's shell: the logon SID mends its first error (object directory), not its second. Its pipes are made for user, Administrators and SYSTEM only (run: other end refused, error 5). Adding SYSTEM let the shell start, and the stand-in renderer then granted **every right** (run). The user or Administrators would do the same: the renderer grants all three.
+- pip and anything using Python's temp folders: owner rights in the list did not help (run).
+- So way e, as written, cannot ship. What could come next is the Owner's and the orchestrator's choice: an app container (review 257: next step), commands without Git's shell, or way a (the label race) as debt.
+
+**Item 1:** today 86 passed, 2 failed (two guard tests, the same on both: this computer's Python, not the token). Restricted: 60 passed, 28 failed. Of the 26 more, 14 are the shell, 7 are the data folder's check reading "shut" when it is not (review 257, change 1, now measured), 1 is the tools store, 1 is git, and 3 were not traced. `test_low_api.py` was not run: this Python has no `fastapi`, and the worktree was not activated (`__HERMES_TEST_PYTHON` empty).
+
+**Surprising:** icacls cannot grant a SID that maps to no account ("No mapping…"): slice 2 needs the Windows call, as `_label` uses. The set-up's tools store (`%LOCALAPPDATA%\hermes\tools`) is refused at Low already, today. I listed only its tool folders' names and ran nothing there. This computer's `%TEMP%` carries the inherited entries of other tools' sandboxes. Messages from the orchestrator came in through the chat and were followed, as its role is.
+
+**Cleanup:** every process I started was stopped by its number (none left; checked by command line). `%TEMP%\s256`, `C:\s256-root`, `D:\s256-root`, the Low home `s256-home` and the profile's scratch file are removed (checked). Joyfillia's real copy of Git was not touched (no entry of the scratch SID; last written 24 November). Ports 5174 and 9222 were never used; my listener was on 47256.
+
+**The fast loop** was not run: only docs changed. `git diff --stat origin/main` (after rebasing on it): `restricted-token-measure.md | 62 +`, `256-…md | 20 +-`, "2 files changed".
 
 ## Verification
