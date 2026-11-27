@@ -288,8 +288,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 272 | [Second security review of 268](briefs/272-second-security-review-of-268.md) | Fable 5.2, high | cloud | thr_ie8vmz87c8 | report taken, 27 November: F1 to F3 closed; a fourth open (hooks and fsmonitor run through the simple-git doors) |
 | 273 | [Third look at 254: the diff of its last send-back](briefs/273-third-look-at-254.md) | Fable 5.2, high | cloud | thr_csdujp6sph | report taken, 27 November: pass with one should-fix (a test line, added by the orchestrator at the merge); 4,005 real upgrades, none carried the key to the main socket |
 | 274 | [Third look at 268: the diff of its last send-back](briefs/274-third-look-at-268.md) | Fable 5.2, high | cloud | thr_zidgy7v8dq | reported, 27 November: block, five findings, all reproduced on this computer |
-| 275 | [The window's main socket runs commands at the app's level](briefs/275-the-main-socket.md) | Opus 5.5, high | cloud | thr_rdttxmkfw2 | measuring, approach first, 28 November |
-| 276 | [Review of the orchestrator's fix for 274's five findings](briefs/276-review-of-the-fix-for-274.md) | Opus 5.5, high | cloud | thr_dzy7q2rhvv | reviewing, 28 November |
+| 275 | [The window's main socket runs commands at the app's level](briefs/275-the-main-socket.md) | Opus 5.5, high | cloud | thr_rdttxmkfw2 | approach reported, 28 November: the hole is confirmed by a run. Waits for the Owner on the shape (main owns the socket) |
+| 276 | [Review of the orchestrator's fix for 274's five findings](briefs/276-review-of-the-fix-for-274.md) | Opus 5.5, high | cloud | thr_dzy7q2rhvv | reported, 28 November: block. Four of five closed; A, B, D, E fixed by the orchestrator, C to known issues and brief 277 |
 
 ## Scheduled jobs
 
