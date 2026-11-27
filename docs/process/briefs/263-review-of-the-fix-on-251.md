@@ -4,7 +4,7 @@ You are a worker. Your rules are `.claude/agents/reviewer.md` and "Rules for eve
 
 - **Tier:** 3 (the guard). **Way of working:** turn-based
 - **Runs on:** Opus 5.5 (`claude-opus-5-5`), high effort, cloud
-- **Base:** `fix/251-review-260` (head `9643e391c41`)
+- **Base:** `fix/251-review-260` (head `796f8fa8700`)
 
 ## Goal
 
@@ -12,7 +12,7 @@ Review 260 (`docs/process/briefs/260-security-review-of-251-round-3.md` on `main
 
 ## Do
 
-1. Read the one commit (`git show 9643e391c41`): `guard.py` (`_keep_start`, the new `else`), `session_copies.py` (`_program_start`), two tests in `joybot-engine/tests/test_chief_of_staff_in_a_workspace.py`.
+1. Read the one commit (`git show 796f8fa8700`): `guard.py` (`_keep_start`, the new `else`), `session_copies.py` (`_program_start`), two tests in `joybot-engine/tests/test_chief_of_staff_in_a_workspace.py`.
 2. Does it close finding 1 and finding 2 of review 260, as that report's own "Fix" lines ask? Take each new line out in a scratch copy: does a test fail?
 3. Does it open anything? Think of: a Session whose true first turn this program sees *after* a later turn (two programs, W16 of review 260); a Helper whose parent is known only to the store; a Session that is rightly started in a Workspace now refused (name each case and say whether it fails shut).
 4. Run `python -m pytest joybot-engine/tests/test_chief_of_staff_in_a_workspace.py joybot-engine/tests/test_access.py joybot-engine/tests/test_session_copies.py joybot-engine/tests/test_guard.py -q -p no:cacheprovider` and ruff on `joybot-engine`.
