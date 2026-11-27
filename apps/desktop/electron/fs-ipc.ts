@@ -24,7 +24,9 @@ import { DESKTOP_PROFILE_NAME_RE } from './desktop-profile'
 import { readDirForIpc } from './fs-read-dir'
 import { gitRootForIpc } from './git-root'
 import { DOOR_KEY_BLOCKED, isDoorKeyName } from './hardening'
+import { loopbackShare, pathTools, protectedIdentityWithin, realRoots, wslProtectedPath } from './plugin-files-guards'
 import { registerPluginFilesIpc } from './plugin-files-ipc'
+import { lstatOrNull, realpathOrNull } from './plugin-files-ops'
 
 export interface FsIpcDeps {
   hermesHome: string
@@ -52,6 +54,55 @@ function refuseDoorKey(target: string): void {
   }
 }
 
+// JOYBOT: the renderer's text write never lands in the data folder (brief 261, from brief 259 part 5). Joyfillia's
+// settings, the file that switches Low off and the Vault are there, so a driven window that wrote one would undo Low at
+// the next command. No screen of the beta writes there through this door. "Inside" is asked the way the plugin file
+// door asks it (plugin-files-guards.ts): every spelling the system opens as the same place counts, and a place that
+// cannot be resolved is refused.
+export const JOYFILLIA_DATA_BLOCKED = "Joyfillia's own folder cannot be written from here."
+
+export async function refuseDataFolder(
+  target: string,
+  dataFolders: string[],
+  platform: NodeJS.Platform = process.platform
+): Promise<void> {
+  const blocked = () => {
+    throw new Error(JOYFILLIA_DATA_BLOCKED)
+  }
+
+  // A long-path or device prefix, a share of this computer or a WSL home: a second name no comparison can match.
+  if (loopbackShare(target) || (platform === 'win32' && wslProtectedPath(target))) {
+    blocked()
+  }
+
+  const { insideLoose } = pathTools(platform)
+  const roots = [...new Set([...(await realRoots(dataFolders)), ...dataFolders.filter(Boolean).map(f => path.resolve(f))])]
+  const parent = await realpathOrNull(path.dirname(target))
+  const here = await lstatOrNull(target)
+
+  // The folder must resolve, and an existing name must lead to a real file: a link that leads nowhere is followed
+  // by the write to make its target.
+  const real = parent && (here ? await realpathOrNull(target) : path.join(parent, path.basename(target)))
+
+  if (!parent || !real) {
+    return blocked()
+  }
+
+  // A hard link is the same file under a second name; where its other names are cannot be asked cheaply.
+  if (here?.isFile() && here.nlink > 1) {
+    blocked()
+  }
+
+  if ([target, real].some(spelling => roots.some(root => insideLoose(path.resolve(spelling), root)))) {
+    blocked()
+  }
+
+  // By the folder's identity too: a bind mount or another spelling of the data folder above the file.
+  if (await protectedIdentityWithin(path.dirname(real), path.parse(real).root, roots)) {
+    blocked()
+  }
+}
+
 export function registerFsIpc({
   hermesHome,
   readActiveDesktopProfile,
@@ -60,6 +111,13 @@ export function registerFsIpc({
   directoryExists,
   resolveGitBinary
 }: FsIpcDeps) {
+  // JOYBOT: one list of the data folder's places, for the plugin file door and the text write (brief 261).
+  const dataFolders = () => [
+    hermesHome,
+    platformDefaultHermesHome(app.getPath('home')),
+    path.join(app.getPath('home'), '.hermes')
+  ]
+
   ipcMain.handle('hermes:fs:readDir', async (_event, dirPath) => readDirForIpc(dirPath))
 
   // `ctx.files`: a plugin's own data folder plus folders the user grants it.
@@ -75,11 +133,7 @@ export function registerFsIpc({
       }
     },
     userDataDir: () => app.getPath('userData'),
-    hermesHomes: () => [
-      hermesHome,
-      platformDefaultHermesHome(app.getPath('home')),
-      path.join(app.getPath('home'), '.hermes')
-    ],
+    hermesHomes: dataFolders,
     trashItem: target => shell.trashItem(target)
   })
 
@@ -280,6 +334,9 @@ export function registerFsIpc({
     if (!directoryExists(path.dirname(resolved))) {
       throw new Error('Parent directory does not exist')
     }
+
+    // JOYBOT: never inside the data folder (refuseDataFolder, brief 261).
+    await refuseDataFolder(resolved, dataFolders())
 
     await fs.promises.writeFile(resolved, text, 'utf8')
 
