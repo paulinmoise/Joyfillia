@@ -6,8 +6,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { carefulGitArgsIn } from './git-careful'
+import { type GitGuard, pinned, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit } from './no-console-git'
+import { PLACE_BLOCKED } from './place-words'
 
 async function runGit(gitBin, args, cwd): Promise<string> {
   // JOYBOT: git starts no program the folder's history names, its filters included (git-careful.ts).
@@ -184,6 +186,17 @@ async function defaultBranch(gitBin, cwd) {
 // with a root commit on the user's behalf so worktrees "just work". No-op for a
 // repo that already has commits; never touches the user's files (the seed commit
 // is `--allow-empty`), and never inits a dir that already lives inside a repo.
+// JOYBOT: and only a folder that holds nothing at all, judged at the moment of the init (brief 268). Once a repository
+// with an empty first commit, every file in it was "untracked", and a revert removed them all; from a driven window
+// that was any folder of the Owner's in two calls. A hidden file or a lone `desktop.ini` counts as something.
+async function initEmpty(gitBin, dir) {
+  if ((await fs.promises.readdir(dir)).length > 0) {
+    throw new Error(PLACE_BLOCKED)
+  }
+
+  await runGit(gitBin, ['init'], dir)
+}
+
 async function ensureGitRepo(gitBin, dir) {
   let needsRoot = false
 
@@ -191,7 +204,7 @@ async function ensureGitRepo(gitBin, dir) {
     const inside = (await runGit(gitBin, ['rev-parse', '--is-inside-work-tree'], dir)).trim()
 
     if (inside !== 'true') {
-      await runGit(gitBin, ['init'], dir)
+      await initEmpty(gitBin, dir)
       needsRoot = true
     } else {
       // Repo exists; a worktree still needs a HEAD to branch from.
@@ -201,8 +214,12 @@ async function ensureGitRepo(gitBin, dir) {
         needsRoot = true
       }
     }
-  } catch {
-    await runGit(gitBin, ['init'], dir)
+  } catch (error) {
+    if (error instanceof Error && error.message === PLACE_BLOCKED) {
+      throw error
+    }
+
+    await initEmpty(gitBin, dir)
     needsRoot = true
   }
 
@@ -246,7 +263,7 @@ function uniqueDir(base) {
   return dir
 }
 
-async function addExistingBranchWorktree(gitBin, root, name) {
+async function addExistingBranchWorktree(gitBin, root, name, guard?: GitGuard) {
   const requested = sanitizeBranch(name)
 
   if (!requested) {
@@ -283,7 +300,8 @@ async function addExistingBranchWorktree(gitBin, root, name) {
   const branch = remote ? requested.slice(remote.length + 1) : requested
 
   if (!remote && branch === (await defaultBranch(gitBin, root))) {
-    await runGit(gitBin, ['switch', branch], root)
+    // JOYBOT: the switch rewrites the main checkout's files: there, as checked (git-place.ts, brief 268).
+    await runGit(gitBin, pinned(guard && (await pinRepo(gitBin, root, guard)), ['switch', branch]), root)
 
     return { path: root, branch, repoRoot: root }
   }
@@ -317,16 +335,29 @@ async function addExistingBranchWorktree(gitBin, root, name) {
   return { path: dir, branch, repoRoot: root }
 }
 
-async function addWorktree(repoPath, options, gitBin) {
+// JOYBOT: from the bridge, `guard` is the one refusal and the bin (git-place.ts, brief 268): the folder is asked
+// before a repository is made in it, and the new worktree goes under the repository's own checked folder.
+async function addWorktree(repoPath, options, gitBin, guard?: GitGuard) {
   const resolved = resolveRequestedPathForIpc(repoPath, { purpose: 'Worktree add' })
+
+  if (guard) {
+    await guard.refuse(resolved, 'move')
+  }
+
   // A new project's folder may not be a git repo yet — init it (with a root
   // commit) so the worktree has something to branch from.
   await ensureGitRepo(gitBin, resolved)
-  const root = await mainRoot(gitBin, resolved)
+  const place = guard ? await pinRepo(gitBin, resolved, guard) : null
+
+  if (guard && !place) {
+    throw new Error(PLACE_BLOCKED)
+  }
+
+  const root = place ? place.root : await mainRoot(gitBin, resolved)
   const opts = options || {}
 
   if (opts.existingBranch) {
-    return addExistingBranchWorktree(gitBin, root, opts.existingBranch)
+    return addExistingBranchWorktree(gitBin, root, opts.existingBranch, guard)
   }
 
   const slug = slugify(opts.name || `work-${Date.now().toString(36)}`)
@@ -379,10 +410,17 @@ async function addWorktree(repoPath, options, gitBin) {
   return { path: dir, branch, repoRoot: root }
 }
 
-async function removeWorktree(repoPath, worktreePath, options, gitBin) {
+// JOYBOT: from the bridge, the worktree to remove and the repository are asked first (git-place.ts, brief 268).
+async function removeWorktree(repoPath, worktreePath, options, gitBin, guard?: GitGuard) {
   const resolvedRepo = resolveRequestedPathForIpc(repoPath, { purpose: 'Worktree remove (repo)' })
   const resolvedTree = resolveRequestedPathForIpc(worktreePath, { purpose: 'Worktree remove (tree)' })
-  const root = await mainRoot(gitBin, resolvedRepo)
+
+  if (guard) {
+    await guard.refuse(resolvedTree, 'move')
+  }
+
+  const place = guard ? await pinRepo(gitBin, resolvedRepo, guard) : null
+  const root = place ? place.root : await mainRoot(gitBin, resolvedRepo)
   const args = ['worktree', 'remove']
 
   if (options && options.force) {
@@ -477,8 +515,14 @@ async function listBranches(repoPath, gitBin) {
   }
 }
 
-async function switchBranch(repoPath, branch, gitBin) {
+// JOYBOT: from the bridge, the switch writes only the checked work tree (git-place.ts, brief 268).
+async function switchBranch(repoPath, branch, gitBin, guard?: GitGuard) {
   const resolved = resolveRequestedPathForIpc(repoPath, { purpose: 'Branch switch' })
+  const place = guard ? await pinRepo(gitBin, resolved, guard) : undefined
+
+  if (place === null) {
+    return { branch: null }
+  }
 
   // Sidebar lanes exist for plain folders too (non-repo explicit projects),
   // and their lane label is the folder basename — not a branch. `git switch`
@@ -489,7 +533,7 @@ async function switchBranch(repoPath, branch, gitBin) {
   let inside = 'false'
 
   try {
-    inside = (await runGit(gitBin, ['rev-parse', '--is-inside-work-tree'], resolved)).trim()
+    inside = (await runGit(gitBin, pinned(place, ['rev-parse', '--is-inside-work-tree']), resolved)).trim()
   } catch {
     // Not a git repo (or git unavailable): fall through to the short-circuit.
   }
@@ -504,7 +548,7 @@ async function switchBranch(repoPath, branch, gitBin) {
     throw new Error('Branch name is required.')
   }
 
-  await runGit(gitBin, ['switch', target], resolved)
+  await runGit(gitBin, pinned(place, ['switch', target]), resolved)
 
   return { branch: target }
 }

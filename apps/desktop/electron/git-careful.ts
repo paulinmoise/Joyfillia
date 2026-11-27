@@ -96,9 +96,9 @@ export function filterPins(keys: string): string[] {
     .flatMap(name => ['clean=', 'smudge=', 'process=', 'required=false'].map(part => `filter.${name}.${part}`))
 }
 
-// carefulGitArgs, plus every filter the folder's config names emptied. Rejects, so git is not run,
-// when the names cannot be read.
-export async function carefulGitArgsIn(gitBin: string, cwd: string, args: string[]): Promise<string[]> {
+// JOYBOT: the careful settings and every filter the folder's config names emptied, as `name=value` (brief 268: `gh`
+// gets them through the environment). Rejects, so git is not run, when the names cannot be read.
+export async function carefulGitSettingsIn(gitBin: string, cwd: string): Promise<string[]> {
   const found = await execGit(
     gitBin,
     carefulGitArgs(['config', '--includes', '-z', '--name-only', '--get-regexp', FILTER_KEYS]),
@@ -109,7 +109,53 @@ export async function carefulGitArgsIn(gitBin: string, cwd: string, args: string
     throw new Error("The folder's git filters could not be read; git was not run.")
   }
 
-  return carefulGitArgs([...filterPins(found.stdout).flatMap(setting => ['-c', setting]), ...args])
+  return [...carefulGitConfig(), ...filterPins(found.stdout)]
+}
+
+// carefulGitArgs, plus every filter the folder's config names emptied. Rejects, so git is not run,
+// when the names cannot be read.
+export async function carefulGitArgsIn(gitBin: string, cwd: string, args: string[]): Promise<string[]> {
+  return [...(await carefulGitSettingsIn(gitBin, cwd)).flatMap(setting => ['-c', setting]), ...args]
+}
+
+// JOYBOT: the careful settings for a program that runs git itself (`gh`), in git's own environment variables, which
+// beat the folder's files (brief 268, review 267 finding 2). Git reads them from 2.31 on; an older git would ignore
+// them, so for it there is no environment and the caller does not run the program.
+export async function carefulGitEnvFor(
+  gitBin: string,
+  cwd: string,
+  base: NodeJS.ProcessEnv = process.env
+): Promise<NodeJS.ProcessEnv | null> {
+  const version = await execGit(gitBin, ['version'], { timeoutMs: 30_000 })
+
+  if (version.code !== 0 || !readsSettingsFromEnv(version.stdout)) {
+    return null
+  }
+
+  const settings = await carefulGitSettingsIn(gitBin, cwd)
+  const env: NodeJS.ProcessEnv = { ...base, GIT_CONFIG_COUNT: String(settings.length) }
+
+  settings.forEach((setting, index) => {
+    const at = setting.indexOf('=')
+
+    env[`GIT_CONFIG_KEY_${index}`] = setting.slice(0, at)
+    env[`GIT_CONFIG_VALUE_${index}`] = setting.slice(at + 1)
+  })
+
+  return env
+}
+
+// `git version 2.45.1.windows.1` → true from 2.31 on.
+export function readsSettingsFromEnv(versionLine: string): boolean {
+  const found = /git version (\d+)\.(\d+)/.exec(versionLine)
+
+  if (!found) {
+    return false
+  }
+
+  const [major, minor] = [Number(found[1]), Number(found[2])]
+
+  return major > 2 || (major === 2 && minor >= 31)
 }
 
 export function carefulGitArgs(args: string[]): string[] {

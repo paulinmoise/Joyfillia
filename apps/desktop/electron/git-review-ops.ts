@@ -11,9 +11,13 @@ import path from 'node:path'
 import { isGitEnvKey } from '@simple-git/argv-parser'
 import { simpleGit } from 'simple-git'
 
-import { carefulGitArgsIn, carefulGitEnv } from './git-careful'
+import { carefulGitArgsIn, carefulGitEnv, carefulGitEnvFor } from './git-careful'
+import { type GitGuard, pinned, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit, noConsoleGitEnv, simpleGitBinary, windowsGitHost } from './no-console-git'
+import { PLACE_BLOCKED } from './place-words'
+import { pathTools } from './plugin-files-guards'
+import { lstatOrNull, realpathOrNull } from './plugin-files-ops'
 
 const COMMIT_CONTEXT_DIFF_MAX_CHARS = 120_000
 const COMMIT_CONTEXT_UNTRACKED_MAX = 80
@@ -72,22 +76,37 @@ export function simpleGitHostEnv(base: NodeJS.ProcessEnv | undefined, gitBin: st
 // /opt/homebrew/bin or /usr/local/bin), so `gh` — and the `git` gh shells out
 // to — aren't found. Augment PATH with the resolved gh dir + the common
 // package-manager bins so gh runs the same way it does in a terminal.
-function ghEnv(ghBin) {
-  const extra = [ghBin ? path.dirname(ghBin) : '', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'].filter(
-    dir => dir && dir !== '.'
-  )
+// JOYBOT: the app's own git first, so the git gh runs is the one whose version was asked (runGh, brief 268).
+function ghEnv(ghBin, gitBin = '') {
+  const extra = [
+    gitBin ? path.dirname(gitBin) : '',
+    ghBin ? path.dirname(ghBin) : '',
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    '/usr/bin'
+  ].filter(dir => dir && dir !== '.')
 
   return { ...process.env, PATH: [...extra, process.env.PATH].filter(Boolean).join(path.delimiter) }
 }
 
 // Run the `gh` CLI in a repo. Resolves { ok, stdout, stderr } so callers branch
 // on availability/auth without a throw. gh missing/unauthed → ok:false.
-function runGh(args, cwd, ghBin): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+// JOYBOT: gh runs git itself, in the window's folder; it gets the app's careful settings through git's environment
+// (git-careful.ts, carefulGitEnvFor; brief 268, review 267 finding 2), so no program the folder's settings name runs.
+// When they cannot be given (a git older than 2.31, filters that cannot be read), gh is not run: the answer is the
+// one for gh missing.
+async function runGh(args, cwd, ghBin, gitBin = 'git'): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+  const env = await carefulGitEnvFor(gitBin, cwd, ghEnv(ghBin, gitBin)).catch(() => null)
+
+  if (!env) {
+    return { ok: false, stdout: '', stderr: '' }
+  }
+
   return new Promise(resolve => {
     execFile(
       ghBin || 'gh',
       args,
-      { cwd, env: ghEnv(ghBin), windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 },
+      { cwd, env, windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 },
       (err, stdout, stderr) =>
         resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(err?.stderr ?? stderr ?? '') })
     )
@@ -494,17 +513,55 @@ async function reviewUnstage(repoPath, filePath, gitBin) {
 
 // Discard changes back to the committed state. Destructive — the renderer
 // confirms first. Restores tracked files and removes untracked ones.
-async function reviewRevert(repoPath, filePath, gitBin) {
+// JOYBOT: the untracked ones go to the bin, never through `git clean` (brief 268, from review 267): from a driven
+// window a revert removed every file of any folder for good. They are what `git clean -fd` would take (a folder with
+// its own `.git` is left, as clean leaves it); each is asked of the one refusal, must really lie in the checked work
+// tree (a link that leads out is refused), and goes to the bin. If the bin refuses one, the revert stops there: what
+// is already in the bin stays there, nothing is deleted and no tracked file is restored. Git runs on the checked
+// work tree only (git-place.ts).
+async function reviewRevert(repoPath, filePath, gitBin, guard: GitGuard) {
   const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review revert' })
-  const git = gitFor(cwd, gitBin)
+  const place = await pinRepo(gitBin, cwd, guard)
 
-  if (filePath) {
-    await git.raw(['checkout', 'HEAD', '--', filePath]).catch(() => undefined)
-    await git.raw(['clean', '-fd', '--', filePath]).catch(() => undefined)
-  } else {
-    await git.raw(['checkout', 'HEAD', '--', '.']).catch(() => undefined)
-    await git.raw(['clean', '-fd']).catch(() => undefined)
+  if (!place) {
+    return { ok: true }
   }
+
+  const run = async (args: string[]) =>
+    execGit(gitBin, await carefulGitArgsIn(gitBin, cwd, pinned(place, args)), { cwd, timeoutMs: 30_000 })
+
+  const scope = filePath ? ['--', filePath] : []
+  const listed = await run(['ls-files', '-z', '--others', '--exclude-standard', '--directory', ...scope])
+
+  if (listed.code !== 0) {
+    throw new Error(listed.stderr || `git exited ${listed.code}`)
+  }
+
+  const { inside } = pathTools(process.platform)
+  const untracked: string[] = []
+
+  for (const entry of listed.stdout.split('\0').filter(Boolean)) {
+    const target = path.join(cwd, entry)
+
+    if (entry.endsWith('/') && (await lstatOrNull(path.join(target, '.git')))) {
+      continue
+    }
+
+    const real = await realpathOrNull(target)
+
+    if (!real || !inside(real, place.tree)) {
+      throw new Error(PLACE_BLOCKED)
+    }
+
+    await guard.refuse(target, 'move', { onlyOwn: true })
+    untracked.push(target)
+  }
+
+  for (const target of untracked) {
+    await guard.trash(target)
+  }
+
+  await run(['checkout', 'HEAD', '--', filePath || '.'])
 
   return { ok: true }
 }
@@ -622,7 +679,7 @@ async function reviewPush(repoPath, gitBin) {
 // gh availability + auth + whether this branch already has a PR. Reads only;
 // drives the PR button's enabled/label state. `ghReady` is false when gh is
 // missing OR not authenticated — either way the PR action can't run.
-async function reviewShipInfo(repoPath, ghBin) {
+async function reviewShipInfo(repoPath, ghBin, gitBin = 'git') {
   let cwd
 
   try {
@@ -631,13 +688,13 @@ async function reviewShipInfo(repoPath, ghBin) {
     return { ghReady: false, pr: null }
   }
 
-  const auth = await runGh(['auth', 'status'], cwd, ghBin)
+  const auth = await runGh(['auth', 'status'], cwd, ghBin, gitBin)
 
   if (!auth.ok) {
     return { ghReady: false, pr: null }
   }
 
-  const view = await runGh(['pr', 'view', '--json', 'url,state,number'], cwd, ghBin)
+  const view = await runGh(['pr', 'view', '--json', 'url,state,number'], cwd, ghBin, gitBin)
 
   if (!view.ok) {
     // gh exits non-zero when no PR exists for the branch — that's not an error.
@@ -691,7 +748,7 @@ const prPayload = pr => ({
 // branches we actually have sessions on rather than listing the repo's newest
 // PRs and hoping ours are in the page — on a busy repo they are not. One
 // GraphQL request per 50 branches; reads only.
-async function reviewPrList(repoPath, ghBin, branches, numbers) {
+async function reviewPrList(repoPath, ghBin, branches, numbers, gitBin = 'git') {
   let cwd
 
   try {
@@ -707,7 +764,7 @@ async function reviewPrList(repoPath, ghBin, branches, numbers) {
     return { ghReady: false, prs: [] }
   }
 
-  const repo = await runGh(['repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner'], cwd, ghBin)
+  const repo = await runGh(['repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner'], cwd, ghBin, gitBin)
   const [owner, name] = repo.stdout.trim().split('/')
 
   if (!repo.ok || !owner || !name) {
@@ -728,7 +785,7 @@ async function reviewPrList(repoPath, ghBin, branches, numbers) {
 
   for (const [branchChunk, numberChunk] of chunks) {
     const query = prQueryFor(owner, name, branchChunk, numberChunk)
-    const res = await runGh(['api', 'graphql', '-f', `query=${query}`], cwd, ghBin)
+    const res = await runGh(['api', 'graphql', '-f', `query=${query}`], cwd, ghBin, gitBin)
 
     if (!res.ok) {
       continue
@@ -765,7 +822,7 @@ async function reviewCreatePr(repoPath, gitBin, ghBin) {
 
   await reviewPush(repoPath, gitBin).catch(() => undefined)
 
-  const created = await runGh(['pr', 'create', '--fill'], cwd, ghBin)
+  const created = await runGh(['pr', 'create', '--fill'], cwd, ghBin, gitBin)
 
   if (!created.ok) {
     // gh's own stderr says why the create failed (e.g. "no commits between

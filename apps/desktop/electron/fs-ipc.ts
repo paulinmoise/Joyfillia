@@ -24,6 +24,7 @@ import { DESKTOP_PROFILE_NAME_RE } from './desktop-profile'
 import { readDirForIpc } from './fs-read-dir'
 import { gitRootForIpc } from './git-root'
 import { DOOR_KEY_BLOCKED, isDoorKeyName } from './hardening'
+import { PLACE_BLOCKED } from './place-words'
 import {
   loopbackShare,
   overlapsByIdentity,
@@ -77,7 +78,10 @@ export function ownerPlaces({ platform, home, appData, documents, userData, exe,
 
   const others = [
     ...['.bashrc', '.bash_profile', '.bash_login', '.profile', '.bash_logout', '.gitconfig'].map(name => path.join(home, name)),
-    path.join(home, '.config', 'git')
+    path.join(home, '.config', 'git'),
+    // JOYBOT: the Owner's ssh folder (brief 268, review 267 finding 3): its `config` names commands (`ProxyCommand`,
+    // `Match exec`) that run at the app's own next push, and `authorized_keys` and `rc` let others in.
+    path.join(home, '.ssh')
   ]
 
   if (platform === 'win32') {
@@ -119,9 +123,9 @@ export const JOYFILLIA_DATA_BLOCKED = "Joyfillia's own folder cannot be written 
 // and one may be in the data folder. It gets words of its own (review 264, finding 6).
 export const HARD_LINK_BLOCKED = 'A file that has a second name elsewhere cannot be written from here.'
 
-// JOYBOT: places outside the data folder where a written text file runs at the Owner's level (brief 262): a Start-up
-// folder, a shell profile, Git's own settings. They are not Joyfillia's, so their refusal has words of its own.
-export const PLACE_BLOCKED = 'This place cannot be written from here.'
+// JOYBOT: the words for a place that is not Joyfillia's (brief 262) live in place-words.ts, so the git operations can
+// say them too (brief 268).
+export { PLACE_BLOCKED }
 
 /** JOYBOT: what a door does with the path (brief 262). `write` puts text in a file; `make` makes the folders that are
  *  not there yet (`mkdir -p`); `move` renames or bins what is there, so a folder that holds a protected place counts
