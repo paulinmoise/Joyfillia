@@ -208,3 +208,13 @@ Order, one call per neighbouring pair, the earlier rule's words win: 0/4 (unsett
 **After the Windows run (27 November):** test 25's file is now written as exact bytes (`write_bytes`), the only text in the file compared as written; assertion unchanged. 346 s on Windows: not measured there. From the code, each test gets a new data folder, so `register` installs the first set of plugins into it again (`plugin_shelf.install_first_set_at_start` skips only a folder it has seen), and every hook call opens and closes the store. Both are file-heavy, and Windows file work is slower. Here the setup is 0.1 s a test and a call 5–50 ms. Git runs in two tests only, and the data folder's label is set by the terminal's middleware, which these tests never call. `--durations=10` on Windows would tell which.
 
 ## Verification
+
+27 November 2026, by the orchestrator, on Windows, the branch joined on `main` in the verification checkout.
+
+- **`pytest joybot-engine/tests/test_guard_hooks.py`:** first run 86 passed, 1 failed (the test wrote a file in text mode, so Windows gave `\r\n`), 1 expected failure, in 346 s; sent back once. After `5ac8bdcff6`: **87 passed, 1 expected failure, in 75 s.** The three Windows-only tests ran and passed. The slowest test takes 2.5 s; the first run's 346 s was this computer under load, not the file.
+- **Ruff:** all checks passed. **The add-on diff and the engine check:** both print nothing.
+- **The diff read:** one new test file (993 lines) and this brief. It imports `load_addon` and `part` from the tests' own set-up and the engine's tool list; no private name of the add-on, no patch. One skip condition (not Windows, with its reason) and one strict expected failure (a message to a chat, known issues).
+- **Not checked by me:** the five rules taken out in a scratch copy (the worker's table); the whole add-on suite with this file in it on Windows.
+- **Left for the restructure's brief:** the rules its Report lists as out of reach through the public surface (1, 3, 5, 20's refusal, 23's two, 26's card, 30's uncountable hand-off) and four cards reachable but not written.
+
+Merged to `main`.
