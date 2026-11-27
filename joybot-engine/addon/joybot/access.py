@@ -7,6 +7,9 @@
   a newly hired Agent, a Reader, or one removed from its Workspace must not write where
   every Agent reads.
 
+- A Workspace's folder: its Members change its files, and so does the Chief of Staff in a watched Session that
+  started there (`works_in`). That is about the folder only: it records and reads in the Brain as above.
+
 Pure functions over the Workspace list, so the rules can be read and tested in one place.
 """
 
@@ -36,6 +39,18 @@ def writable_for(agent_id: str, workspaces: Sequence[Workspace]) -> Scope:
     """Where that Agent may write now."""
     mine = frozenset(w.id for w in _memberships(agent_id, workspaces))
     return Scope(company=agent_id == CHIEF_OF_STAFF and not mine, workspace_ids=mine)
+
+
+def works_in(agent_id: str, workspace: Workspace, *, watched: bool, started_in: int | None) -> bool:
+    """Whether that Agent changes the files of that Workspace's folder as its Members do (brief 251): its Members,
+    wherever their work runs; and the Chief of Staff, which speaks with the Owner and manages every other Agent,
+    in every Workspace, but only in a Session somebody watches that started in that Workspace's folder
+    (`started_in`, its id). So an instruction it picks up reaches one folder, the one the Owner opened the Session
+    in, and never one where nobody watches. Being let in here writes no Member: what it may record and read in the
+    Brain, and what may be sent from the folder, stay with the stored Members."""
+    if agent_id in workspace.member_ids:
+        return True
+    return agent_id == CHIEF_OF_STAFF and watched and started_in == workspace.id
 
 
 def _memberships(agent_id: str, workspaces: Sequence[Workspace]) -> list[Workspace]:

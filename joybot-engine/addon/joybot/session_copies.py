@@ -127,6 +127,55 @@ def _parent(books: Any, session_id: str) -> str | None:
     return _parents.get(session_id) or books.setting(f"{_CHILD}{session_id}")
 
 
+# ── which Workspace a Session started in (brief 251) ─────────────────────────
+
+_STARTED = "session_started_in:"
+"""Store setting: the id of the Workspace whose folder a Session's first turn stood in, by the Session. Written once,
+at that turn, and carried to the id a compressed conversation goes on under; never taken over by a later `cd`."""
+
+
+def note_start(books: Any, session_id: str, base: str | None, workspaces: list[tuple[int, str]]) -> None:
+    """At a Session's first turn: keep the Workspace its folder `base` is in, from (id, folder). Nothing for a place in
+    no Workspace, nor for a sub-agent, which is held as the Session that started it (`started_in`). Raised when the
+    store cannot be read or written: the Session then started nowhere, which holds its calls as before."""
+    from . import folder as _folder
+
+    if not session_id or not base or _parent(books, session_id):
+        return
+    found = _folder.workspace_of(_folder._real(base), [(str(ident), _folder._real(folder)) for ident, folder in workspaces])
+    if found is not None:
+        _keep_start(books, session_id, found[0])
+
+
+def carry_start(books: Any, old_id: str, new_id: str) -> None:
+    """A compressed conversation goes on under `new_id`: it started where `old_id` started."""
+    if not old_id or not new_id or old_id == new_id:
+        return
+    kept = books.setting(f"{_STARTED}{old_id}")
+    if kept:
+        _keep_start(books, new_id, kept)
+
+
+def _keep_start(books: Any, session_id: str, workspace_id: str) -> None:
+    key = f"{_STARTED}{session_id}"
+    books.store.counted(lambda db: db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (key, workspace_id)))
+
+
+def started_in(books: Any, session_id: str) -> int | None:
+    """The id of the Workspace this Session started in, or the one the Session that started it did; None when it
+    started in none or was never seen starting. Raised when the store cannot be read."""
+    asked, seen = session_id, set()
+    for _ in range(_MOST_DEPTH):
+        if not asked or asked in seen:
+            return None
+        seen.add(asked)
+        kept = books.setting(f"{_STARTED}{asked}")
+        if kept:
+            return int(kept) if kept.isdigit() else None
+        asked = _parent(books, asked) or ""
+    return None
+
+
 def own_copy(base: str, workspaces: list[tuple[str, str]]) -> str | None:
     """The Session copy that work running in `base` is in: named as one by its path
     (`folder.session_copy`), and listed by git as a copy of that very Workspace folder, whose own

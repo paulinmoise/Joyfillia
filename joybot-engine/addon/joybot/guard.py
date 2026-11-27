@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from . import access
 from . import actions
 from . import apps
 from .attach import ADDON_NAME, brain_root
@@ -650,6 +651,7 @@ def _before_turn_rules(**kwargs: Any) -> dict | None:
             # A first turn whose binding could not be kept does not run: its calls would not be held.
             _note("bind a Session to its copy", error)
             return {"action": "block", "message": COPY_UNKNOWN}
+        _note_start(kwargs, books)
         if _stopped_mission(task, books):
             return {"action": "block", "message": MISSION_STOPPED}
         held = _mission_budget_refusal(task, books, in_turn=True)
@@ -972,9 +974,18 @@ def _workspace_places(kwargs: dict[str, Any], books: Books, agent: str) -> str |
         return None
     task_id = str(kwargs.get("task_id") or "")
     try:
-        workspaces = [(one.name, one.folder, one.member_ids) for one in books.store.workspaces() if one.folder]
-        if not workspaces:
+        stored = [one for one in books.store.workspaces() if one.folder]
+        if not stored:
             return None
+        # Who changes a Workspace's files as its Members do is `access.works_in`'s to say (brief 251); the guard hands
+        # it the facts: whether anybody watches, and where this Session started. Unknown is "nobody", "nowhere".
+        watched = _unwatched_for_check() is None
+        started = session_copies.started_in(books, _session_of(kwargs))
+        workspaces = [
+            (one.name, one.folder,
+             (*one.member_ids, agent) if access.works_in(agent, one, watched=watched, started_in=started) else one.member_ids)
+            for one in stored
+        ]
         try:
             base = folder_rules.hermes_base(task_id)
         except Exception:
@@ -1929,6 +1940,20 @@ def _on_a_copy_note(kwargs: dict[str, Any], books: Books | None) -> str | None:
             _note("read which copy a Session works on", error)
         return None
     return session_copies.note(copy) if copy else None
+
+
+def _note_start(kwargs: dict[str, Any], books: Books | None) -> None:
+    """At a Session's first turn, outside a Task: keep the Workspace its folder is in (brief 251,
+    `session_copies.note_start`). What cannot be kept is noted, and the Session has then started nowhere, so its
+    calls are held as they were before: never a reason to stop the turn."""
+    if not kwargs.get("is_first_turn") or _task() or books is None:
+        return
+    try:
+        base = folder_rules.hermes_base(str(kwargs.get("task_id") or ""))
+        workspaces = [(one.id, one.folder) for one in books.store.workspaces() if one.folder]
+        session_copies.note_start(books, _session_of(kwargs), base, workspaces)
+    except Exception as error:
+        _note("keep where a Session started", error)
 
 
 def _starts_named_like_a_copy(kwargs: dict[str, Any]) -> bool:

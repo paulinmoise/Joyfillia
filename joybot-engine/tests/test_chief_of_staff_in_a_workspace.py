@@ -1,0 +1,366 @@
+"""The Chief of Staff works in a Workspace's folder as its Members do, in a Session that started there (brief 251).
+
+Pinned through the hooks the engine calls, and through nothing else, as `test_guard_hooks.py` does: a small collector
+(`Engine`) is handed to `register`, and every call goes through the callbacks it kept, merged as the engine merges
+them. What the guard reads besides its arguments is set the way the engine sets it: the environment (`HERMES_HOME`,
+`HERMES_KANBAN_TASK`, `TERMINAL_CWD`, `HERMES_CRON_SESSION`, `HOME`), the Agent's `config.yaml`, and a real store
+written with the add-on's public classes. The Chief of Staff is the engine's first profile: its folder is the data
+folder itself (`agent_id_for`), never `profiles/default`.
+
+A Session starts with its first turn (`pre_llm_call`, `is_first_turn`), standing where the engine started it. Its
+calls then name the same `session_id`. A compressed conversation goes on under a new id, which the engine tells the
+add-on's memory part (`on_session_switch`, `reason="compression"`).
+"""
+
+from __future__ import annotations
+
+import itertools
+import os
+from contextlib import contextmanager
+
+import pytest
+from conftest import load_addon, part
+
+vault = part("vault")
+BrainStore = part("store").BrainStore
+Books = part("books").Books
+
+_ids = itertools.count(1)
+
+
+class Engine:
+    """What the engine keeps of `register(ctx)`, and how it runs a hook."""
+
+    def __init__(self) -> None:
+        self.hooks: list[tuple[str, object]] = []
+        self.middleware: list[tuple[str, object]] = []
+        self.provider = None
+
+    def register_hook(self, name, callback, **_):
+        self.hooks.append((name, callback))
+
+    def register_middleware(self, kind, callback):
+        self.middleware.append((kind, callback))
+
+    def register_memory_provider(self, provider):
+        self.provider = provider
+
+    def run(self, hook: str, **kwargs) -> list:
+        return [callback(**kwargs) for name, callback in self.hooks if name == hook]
+
+    def tool(self, tool_name: str, args: dict, *, session: str) -> Verdict:
+        """`pre_tool_call` as the engine asks it before a tool runs, in that Session."""
+        n = next(_ids)
+        kwargs = {"tool_name": tool_name, "args": args, "task_id": "", "session_id": session,
+                  "tool_call_id": f"c_251_{n}", "turn_id": f"t_251_{n}", "api_request_id": "", "middleware_trace": [],
+                  "conversation_id": ""}
+        return Verdict.merged(self.run("pre_tool_call", **kwargs), args)
+
+    def first_turn(self, session: str, *, parent: str = "") -> list:
+        """`pre_llm_call` for a Session's first turn, as the engine asks it (`agent/turn_context.py`)."""
+        n = next(_ids)
+        return self.run("pre_llm_call", session_id=session, task_id="", turn_id=f"t_251_{n}", user_message="Hello",
+                        conversation_history=[], is_first_turn=True, model="m", platform="", parent_session_id=parent,
+                        sender_id="")
+
+
+class Verdict:
+    """The engine's reading of what the `pre_tool_call` callbacks answered (`plugins.py:1139-1172`)."""
+
+    def __init__(self, kind: str, message: str | None) -> None:
+        self.kind, self.message = kind, message
+
+    @classmethod
+    def merged(cls, answers: list, args: dict) -> Verdict:
+        first_approve = None
+        for answer in answers:
+            if not isinstance(answer, dict):
+                continue
+            action = answer.get("action")
+            message = answer.get("message") if isinstance(answer.get("message"), str) and answer.get("message") else None
+            if action == "block" and message:
+                return cls("refuse", message)
+            if action == "approve" and first_approve is None:
+                first_approve = message
+        if first_approve is not None:
+            return cls("ask", first_approve)
+        return cls("go", None)
+
+    def same_as(self, other: Verdict) -> bool:
+        """The same answer, but for the number each card is given on the Approvals list ("Request 2")."""
+        return (self.kind, _unnumbered(self.message)) == (other.kind, _unnumbered(other.message))
+
+    def __repr__(self) -> str:
+        return f"Verdict({self.kind!r}, {self.message!r})"
+
+
+def _unnumbered(message: str | None) -> list[str]:
+    return [line for line in (message or "").splitlines() if not line.startswith("Request ")]
+
+
+# ── the world: a data folder, the Chief of Staff and two other Agents, two Workspaces ──────────────────────────────
+
+
+class World:
+    def __init__(self, root, tmp_path, monkeypatch):
+        self.root, self.monkeypatch = root, monkeypatch
+        self.store_folder = root / "joybot"
+        self.home = tmp_path / "person"
+        self.bakery = self.home / "Documents" / "Bakery"
+        self.cakes = self.home / "Documents" / "Kigali Cakes"  # a new Workspace: nobody was added to it
+        self.notes = self.bakery / "brain"
+        self.skills = self.bakery / ".agents" / "skills"
+        self.out = tmp_path / "elsewhere"
+        for folder in (self.notes, self.bakery / "site", self.skills, self.cakes, self.out):
+            folder.mkdir(parents=True)
+        (self.notes / ".joyfillia-notes").write_bytes(b"notes\n")
+        (self.notes / "Prices.md").write_bytes(b"- A cake is 5000.\n")
+        (self.bakery / "site" / "index.html").write_bytes(b"<p>cakes</p>\n")
+        (self.bakery / "site" / "menu.pdf").write_bytes(b"pdf\n")
+        (self.skills / "bake.md").write_bytes(b"# Bake\n")
+        (self.cakes / "index.html").write_bytes(b"<p>Kigali</p>\n")
+        for agent in ("frank", "gina"):
+            (root / "profiles" / agent).mkdir(parents=True)
+        with self.books() as books:
+            store = books.store
+            self.workspace = store.create_workspace("Bakery", folder=str(self.bakery))
+            store.set_members(self.workspace.id, ["frank"])
+            self.new_workspace = store.create_workspace("Kigali Cakes", folder=str(self.cakes))
+        self.stand(self.home)
+        self.home_is(self.home)
+        self.chief()
+        for name in ("HERMES_KANBAN_TASK", "HERMES_CRON_SESSION"):
+            monkeypatch.delenv(name, raising=False)
+
+    # the environment, as the engine sets it
+
+    def chief(self) -> None:
+        """The Chief of Staff: the engine's first profile, whose folder is the data folder itself."""
+        self.monkeypatch.setenv("HERMES_HOME", str(self.root))
+
+    def agent(self, name: str) -> None:
+        self.monkeypatch.setenv("HERMES_HOME", str(self.root / "profiles" / name))
+
+    def stand(self, folder) -> None:
+        self.monkeypatch.setenv("TERMINAL_CWD", str(folder))
+
+    def home_is(self, home) -> None:
+        self.monkeypatch.setenv("HOME", str(home))
+        self.monkeypatch.delenv("USERPROFILE", raising=False)
+        if os.path.expanduser("~") != str(home):
+            self.monkeypatch.setenv("USERPROFILE", str(home))
+
+    def in_task(self, task: str) -> None:
+        self.monkeypatch.setenv("HERMES_KANBAN_TASK", task)
+
+    def in_loop_run(self) -> None:
+        self.monkeypatch.setenv("HERMES_CRON_SESSION", "1")
+
+    def chiefs_approvals_off(self) -> None:
+        (self.root / "config.yaml").write_bytes(b'approvals:\n  mode: "off"\n')
+
+    @contextmanager
+    def books(self):
+        store = BrainStore(self.store_folder)
+        try:
+            yield Books(store)
+        finally:
+            store.close()
+
+
+@pytest.fixture
+def world(root, tmp_path, monkeypatch) -> World:
+    return World(root, tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def engine(world) -> Engine:
+    collector = Engine()
+    load_addon().register(collector)
+    return collector
+
+
+def started_in(world: World, engine: Engine, folder) -> str:
+    """A new Session whose first turn stands in `folder`; its id. It goes on standing there."""
+    session = f"s_251_{next(_ids)}"
+    world.stand(folder)
+    assert all(not (isinstance(said, dict) and said.get("action") == "block") for said in engine.first_turn(session))
+    return session
+
+
+def write(path, text: str = "pies") -> tuple[str, dict]:
+    return "write_file", {"path": str(path), "content": text}
+
+
+def not_a_member(workspace: str) -> str:
+    return f'is in the folder of the Workspace "{workspace}", or holds it, and this Agent is not a Member of it'
+
+
+NOTES_WORDS = "Joyfillia writes those notes from the Brain, so an Agent does not change them"
+SKILLS_WORDS = "An Agent wants to change the skills of this folder"
+
+
+# ── in a Session started in the Workspace: as a Member ───────────────────────────────────────────────────────────
+
+
+def test_in_a_new_workspace_the_chief_of_staff_writes_a_file_with_no_card(world, engine):
+    session = started_in(world, engine, world.cakes)
+    assert engine.tool(*write(world.cakes / "about.html"), session=session).kind == "go"
+    assert engine.tool(*write(world.cakes / "index.html"), session=session).kind == "go"
+
+
+def test_in_a_new_workspace_the_chief_of_staff_patches_a_file_with_no_card(world, engine):
+    session = started_in(world, engine, world.cakes)
+    patch = {"mode": "replace", "path": str(world.cakes / "index.html"), "old_string": "Kigali", "new_string": "Cakes"}
+    assert engine.tool("patch", patch, session=session).kind == "go"
+
+
+def test_in_a_new_workspace_the_chief_of_staff_runs_a_command_that_writes_there_with_no_card(world, engine):
+    session = started_in(world, engine, world.cakes)
+    assert engine.tool("terminal", {"command": "echo hello > page.html"}, session=session).kind == "go"
+
+
+def test_outside_the_folder_the_chief_of_staff_gets_the_card_a_member_gets(world, engine):
+    session = started_in(world, engine, world.bakery)
+    chiefs = engine.tool(*write(world.out / "x.txt"), session=session)
+    world.agent("frank")
+    members = engine.tool(*write(world.out / "x.txt"), session=f"s_251_{next(_ids)}")
+    assert chiefs.kind == "ask" and chiefs.same_as(members)
+
+
+def test_a_workspaces_notes_are_refused_to_the_chief_of_staff_as_to_a_member(world, engine):
+    session = started_in(world, engine, world.bakery)
+    chiefs = engine.tool(*write(world.notes / "Prices.md"), session=session)
+    world.agent("frank")
+    members = engine.tool(*write(world.notes / "Prices.md"), session=f"s_251_{next(_ids)}")
+    assert chiefs.kind == "refuse" and NOTES_WORDS in chiefs.message and chiefs.same_as(members)
+
+
+def test_a_workspaces_skills_are_asked_about_for_the_chief_of_staff_as_for_a_member(world, engine):
+    session = started_in(world, engine, world.bakery)
+    chiefs = engine.tool(*write(world.skills / "bake.md", "# Bake fast"), session=session)
+    world.agent("frank")
+    members = engine.tool(*write(world.skills / "bake.md", "# Bake fast"), session=f"s_251_{next(_ids)}")
+    assert chiefs.kind == "ask" and SKILLS_WORDS in chiefs.message and chiefs.same_as(members)
+
+
+def test_a_helper_of_a_session_started_in_the_workspace_works_there_as_its_parent(world, engine):
+    parent = started_in(world, engine, world.bakery)
+    helper = f"s_251_{next(_ids)}"
+    engine.first_turn(helper, parent=parent)
+    assert engine.tool(*write(world.bakery / "site" / "index.html"), session=helper).kind == "go"
+
+
+def test_a_compressed_session_goes_on_where_it_started(world, engine):
+    session = started_in(world, engine, world.cakes)
+    memory = load_addon().BrainProvider()
+    memory.initialize(session, hermes_home=str(world.root), agent_context="primary", platform="desktop")
+    try:
+        memory.on_session_switch(f"{session}-after", parent_session_id=session, reset=False, reason="compression")
+    finally:
+        memory.shutdown()
+    assert engine.tool(*write(world.cakes / "about.html"), session=f"{session}-after").kind == "go"
+
+
+# ── everywhere else: as today ────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_from_a_conversation_not_started_in_the_workspace_the_chief_of_staff_is_refused(world, engine):
+    session = started_in(world, engine, world.home)
+    world.stand(world.cakes)  # a `cd` into the Workspace's folder
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=session)
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
+
+def test_a_conversation_whose_start_was_never_seen_is_refused(world, engine):
+    world.stand(world.cakes)  # a Session that began before this rule, or whose first turn was not seen
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=f"s_251_{next(_ids)}")
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
+
+def test_a_session_switched_to_for_another_reason_than_compression_does_not_carry_where_it_started(world, engine):
+    session = started_in(world, engine, world.cakes)
+    memory = load_addon().BrainProvider()
+    memory.initialize(session, hermes_home=str(world.root), agent_context="primary", platform="desktop")
+    try:
+        memory.on_session_switch(f"{session}-branch", parent_session_id=session, reset=False, reason="branch")
+    finally:
+        memory.shutdown()
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=f"{session}-branch")
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
+
+def test_a_helper_whose_own_first_turn_stands_in_another_workspace_is_held_as_its_parent(world, engine):
+    parent = started_in(world, engine, world.bakery)
+    helper = f"s_251_{next(_ids)}"
+    world.stand(world.cakes)
+    engine.first_turn(helper, parent=parent)
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=helper)
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
+
+def test_a_session_started_in_one_workspace_is_refused_a_file_of_another(world, engine):
+    session = started_in(world, engine, world.bakery)
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=session)
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
+
+def test_in_a_task_the_chief_of_staff_is_refused_as_today(world, engine):
+    session = started_in(world, engine, world.cakes)
+    world.in_task(f"t_251_{next(_ids)}")
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=session)
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
+
+def test_in_a_loops_run_the_chief_of_staff_is_refused_as_today(world, engine):
+    session = started_in(world, engine, world.cakes)
+    world.in_loop_run()
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=session)
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
+
+def test_with_approvals_off_the_chief_of_staff_is_refused_as_today(world, engine):
+    session = started_in(world, engine, world.cakes)
+    world.chiefs_approvals_off()
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=session)
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes") in verdict.message
+
+
+@pytest.mark.parametrize("where", ["new", "bakery"])
+def test_another_agent_that_is_no_member_is_refused_as_today(world, engine, where):
+    world.agent("gina")
+    folder = world.cakes if where == "new" else world.bakery
+    session = started_in(world, engine, folder)
+    path = folder / "index.html" if where == "new" else folder / "site" / "index.html"
+    verdict = engine.tool(*write(path), session=session)
+    assert verdict.kind == "refuse" and not_a_member("Kigali Cakes" if where == "new" else "Bakery") in verdict.message
+
+
+def test_a_file_of_the_workspace_sent_to_a_chat_is_still_refused(world, engine):
+    session = started_in(world, engine, world.bakery)
+    message = f"MEDIA:{world.bakery / 'site' / 'menu.pdf'}"
+    verdict = engine.tool("send_message", {"target": "telegram", "message": message}, session=session)
+    assert verdict.kind == "refuse"
+    assert "the file menu.pdf is a file of a Workspace this Agent is not part of" in verdict.message
+
+
+def test_the_vault_is_refused_as_today(world, engine):
+    session = started_in(world, engine, world.bakery)
+    verdict = engine.tool("read_file", {"path": str(vault.folder_of(world.root) / "entries.json")}, session=session)
+    assert verdict.kind == "refuse" and "The Vault's files are Joyfillia's own" in verdict.message
+
+
+@pytest.mark.parametrize("where", ["the store", "another Agent's keys"])
+def test_joyfillias_own_places_are_refused_as_today(world, engine, where):
+    session = started_in(world, engine, world.bakery)
+    path = world.store_folder / "brain.db" if where == "the store" else world.root / "profiles" / "frank" / ".env"
+    verdict = engine.tool(*write(path), session=session)
+    assert verdict.kind == "refuse" and "that is Joyfillia's own records, keys or switches" in verdict.message
+
+
+def test_with_the_store_not_the_one_kept_the_call_is_refused(world, engine):
+    session = started_in(world, engine, world.cakes)
+    for kept in world.store_folder.glob("brain.db*"):
+        kept.unlink()
+    verdict = engine.tool(*write(world.cakes / "index.html"), session=session)
+    assert verdict.kind == "refuse"
