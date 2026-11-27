@@ -27,6 +27,7 @@ store_part = api._part("store")
 from agent.secret_sources import registry  # the engine's own; after the add-on is loaded
 
 WINDOWS = os.name == "nt"
+vault_windows_only = pytest.mark.skipif(not WINDOWS, reason="the Vault keeps values with Windows' own data protection: off Windows it refuses every value")
 MARK = ".jf-vault-source-test"
 KEY = "sk-or-v1-" + "5d1c" * 16
 OTHER = "sk-or-v1-" + "e94a" * 16
@@ -87,6 +88,7 @@ ON = {vault_keys.SOURCE_NAME: {"enabled": True}}
 # ── the source gives each Agent its own keys, and nothing else ──────────────────────────
 
 
+@vault_windows_only
 def test_the_source_gives_the_company_its_keys_and_another_agent_its_own(data, second):
     keep(data, "OpenRouter key", KEY)
     keep(data, "AgentMail key", MAIL)
@@ -98,11 +100,13 @@ def test_the_source_gives_the_company_its_keys_and_another_agent_its_own(data, s
     assert other.ok and other.secrets == {"OPENROUTER_API_KEY": OTHER}
 
 
+@vault_windows_only
 def test_a_key_missing_from_the_vault_is_left_unset_with_no_fallback(data, second):
     keep(data, "OpenRouter key", KEY)
     assert vault_keys.VaultSource().fetch({}, second).secrets == {}  # not the Company's key
 
 
+@vault_windows_only
 def test_a_folder_that_is_no_agent_gets_nothing(data):
     keep(data, "OpenRouter key", KEY)
     stray = data / "profiles" / "not-made"
@@ -110,6 +114,7 @@ def test_a_folder_that_is_no_agent_gets_nothing(data):
     assert vault_keys.VaultSource().fetch({}, stray).secrets == {}
 
 
+@vault_windows_only
 def test_a_folder_that_is_no_agent_never_opens_the_vault(data, monkeypatch):
     keep(data, "OpenRouter key", KEY)
     stray = data / "profiles" / "not-made"
@@ -123,6 +128,7 @@ def test_a_folder_that_is_no_agent_never_opens_the_vault(data, monkeypatch):
     assert result.ok and result.secrets == {}
 
 
+@vault_windows_only
 def test_entries_the_owner_kept_under_other_names_are_not_handed_to_the_engine(data):
     keep(data, "Delivery service key", KEY)
     assert vault_keys.VaultSource().fetch({}, data).secrets == {}
@@ -137,6 +143,7 @@ def test_a_data_folder_with_no_vault_gives_nothing_and_makes_nothing(data):
 # ── it wins over a line left in the old file ─────────────────────────────────────────────
 
 
+@vault_windows_only
 def test_the_vaults_key_beats_a_leftover_line_in_the_old_file(data, registered):
     keep(data, "OpenRouter key", KEY)
     environ = {"OPENROUTER_API_KEY": "sk-or-v1-made-up-leftover"}
@@ -145,6 +152,7 @@ def test_the_vaults_key_beats_a_leftover_line_in_the_old_file(data, registered):
     assert report.provenance["OPENROUTER_API_KEY"].source == vault_keys.SOURCE_NAME
 
 
+@vault_windows_only
 def test_switched_off_in_an_agents_settings_it_gives_nothing(data, registered):
     keep(data, "OpenRouter key", KEY)
     environ: dict = {}
@@ -179,6 +187,7 @@ def test_the_addons_own_register_puts_the_source_in_place(registered, monkeypatc
 # ── it never raises, and says what is wrong in Joyfillia's words ─────────────────────────
 
 
+@vault_windows_only
 def test_an_unreadable_entry_is_a_warning_and_the_other_keys_still_come(data):
     keep(data, "OpenRouter key", KEY)
     keep(data, "AgentMail key", MAIL)
@@ -194,6 +203,7 @@ def test_an_unreadable_entry_is_a_warning_and_the_other_keys_still_come(data):
     assert all(MAIL not in line and KEY not in line for line in result.warnings)
 
 
+@vault_windows_only
 def test_a_store_that_will_not_open_is_an_error_in_words_not_an_exception(data, monkeypatch):
     keep(data, "OpenRouter key", KEY)
 
@@ -206,6 +216,7 @@ def test_a_store_that_will_not_open_is_an_error_in_words_not_an_exception(data, 
     assert KEY not in result.error and "Vault" in result.error
 
 
+@vault_windows_only
 def test_a_vault_folder_no_longer_shut_to_agents_programs_hands_no_key_and_says_the_vaults_sentence(data, monkeypatch):
     keep(data, "OpenRouter key", KEY)
     keep(data, "AgentMail key", MAIL)
@@ -265,6 +276,7 @@ def test_the_engine_finds_the_placed_piece_as_a_plugin_it_loads_at_start_when_sw
     assert plugins_discovery.gate_manifest(piece, set(), {"joybot"}).action == "placeholder"  # off: not loaded
 
 
+@vault_windows_only
 def test_the_placed_piece_puts_the_source_in_place_without_running_the_addons_own_start(data, registered,
                                                                                        piece_modules, monkeypatch):
     registry.restore_registration(vault_keys.SOURCE_NAME, registered, None)
@@ -280,6 +292,7 @@ def test_the_placed_piece_puts_the_source_in_place_without_running_the_addons_ow
     registry.restore_registration(vault_keys.SOURCE_NAME, source, None)
 
 
+@vault_windows_only
 def test_a_piece_that_cannot_put_the_source_in_place_says_so_and_hands_nothing(data, registered, piece_modules,
                                                                               caplog):
     registry.restore_registration(vault_keys.SOURCE_NAME, registered, None)
@@ -348,6 +361,7 @@ def test_an_agent_reading_the_vaults_files_is_refused_by_the_vaults_own_rule(at_
     assert answer["action"] == "block"
 
 
+@vault_windows_only
 def test_the_guard_holds_a_turn_whose_agents_old_file_got_a_line_beside_the_vaults_key(at_work, data, monkeypatch):
     monkeypatch.setattr(vault_keys, "engine_refresh", lambda homes: True)
     (at_work / ".env").write_text(f"OPENROUTER_API_KEY={KEY}\n", encoding="utf-8")
@@ -381,6 +395,7 @@ def test_what_it_tells_to_do_names_no_file_and_no_command():
 
 @pytest.mark.parametrize("section", [{"enabled": True, "timeout_seconds": 5}, {"enabled": 1}, {"enabled": "yes"},
                                      {"enabled": True}, {"enabled": False}, {"enabled": 0}, {}, "enabled", None])
+@vault_windows_only
 def test_joyfillia_says_moved_exactly_when_the_engine_reads_the_vaults_source(data, registered, section):
     keep(data, "OpenRouter key", KEY)
     environ: dict = {}
@@ -389,6 +404,7 @@ def test_joyfillia_says_moved_exactly_when_the_engine_reads_the_vaults_source(da
     assert api._part("attach").vault_source_enabled({"secrets": {vault_keys.SOURCE_NAME: section}}) is engine_reads_it
 
 
+@vault_windows_only
 def test_the_guard_holds_a_turn_whose_agents_settings_cannot_be_read(at_work, data, monkeypatch):
     monkeypatch.setattr(vault_keys, "engine_refresh", lambda homes: True)
     (at_work / ".env").write_text(f"OPENROUTER_API_KEY={KEY}\n", encoding="utf-8")

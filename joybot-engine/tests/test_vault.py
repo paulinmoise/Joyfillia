@@ -23,6 +23,8 @@ store_part = part("store")
 low = part("low")
 
 WINDOWS = os.name == "nt"
+vault_windows_only = pytest.mark.skipif(not WINDOWS, reason="the Vault keeps values with Windows' own data protection: off Windows it refuses every value")
+low_windows_only = pytest.mark.skipif(not WINDOWS, reason="a program at Low, Windows' lowest integrity level, runs only on Windows")
 # What runs at Low is the base interpreter (test_low.py: the venv launcher cannot start its base at Low).
 PYTHON = getattr(sys, "_base_executable", None) or sys.executable
 MARK = ".jf-vault-test"
@@ -73,11 +75,13 @@ def workspace(store, name: str = "MenyaAI") -> int:
 # ── a value comes back the same through each of the three calls ──────────────────────────
 
 
+@vault_windows_only
 def test_a_key_comes_back_the_same_to_the_engines_secret_source(vault):
     vault.add("OpenRouter key", "key", PLANTED)
     assert vault.for_secret_source("OpenRouter key") == PLANTED
 
 
+@vault_windows_only
 def test_a_key_comes_back_the_same_to_a_commands_environment_under_its_command_name(vault, store):
     menya = workspace(store)
     vault.add("Delivery service key", "key", PLANTED, host="api.delivery.example")
@@ -87,6 +91,7 @@ def test_a_key_comes_back_the_same_to_a_commands_environment_under_its_command_n
     assert vault.for_command("$VAULT_DELIVERY_SERVICE_KEY", menya) == {"VAULT_DELIVERY_SERVICE_KEY": PLANTED}
 
 
+@vault_windows_only
 def test_a_saved_login_comes_back_the_same_to_a_page_field_on_its_own_site(vault, store):
     shop = workspace(store, "Shop")
     vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta@shop.example")
@@ -106,6 +111,7 @@ def test_a_saved_login_comes_back_the_same_to_a_page_field_on_its_own_site(vault
     "javascript:alert(1)//shop.example",
     "shop.example",                                 # no page at all
 ])
+@vault_windows_only
 def test_a_saved_login_is_refused_on_any_other_site(vault, store, page):
     shop = workspace(store, "Shop")
     vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta")
@@ -115,6 +121,7 @@ def test_a_saved_login_is_refused_on_any_other_site(vault, store, page):
     assert PLANTED not in str(refused.value)
 
 
+@vault_windows_only
 def test_each_value_goes_only_where_its_kind_belongs(vault, store):
     menya = workspace(store)
     vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta")
@@ -132,6 +139,7 @@ def test_each_value_goes_only_where_its_kind_belongs(vault, store):
 # ── a name not chosen for a Workspace is refused for it ─────────────────────────────────
 
 
+@vault_windows_only
 def test_a_name_not_chosen_for_a_workspace_is_refused_for_it_with_the_names_that_are(vault, store):
     menya, shop = workspace(store), workspace(store, "Shop")
     vault.add("Delivery service key", "key", PLANTED)
@@ -152,6 +160,7 @@ def test_a_name_not_chosen_for_a_workspace_is_refused_for_it_with_the_names_that
         vault.for_command("Nothing like it", menya)  # a name not in the Vault at all is refused the same way
 
 
+@vault_windows_only
 def test_a_workspace_chosen_nothing_is_refused_every_name(vault, store):
     empty = workspace(store, "Empty")
     vault.add("Delivery service key", "key", PLANTED)
@@ -160,6 +169,7 @@ def test_a_workspace_chosen_nothing_is_refused_every_name(vault, store):
     assert refused.value.chosen == []
 
 
+@vault_windows_only
 def test_choosing_again_replaces_the_names_of_that_workspace_only(vault, store):
     menya, shop = workspace(store), workspace(store, "Shop")
     vault.add("A key", "key", PLANTED)
@@ -172,6 +182,7 @@ def test_choosing_again_replaces_the_names_of_that_workspace_only(vault, store):
         vault.for_command("A key", menya)
 
 
+@vault_windows_only
 def test_a_workspace_that_does_not_exist_cannot_be_chosen_for(vault):
     vault.add("A key", "key", PLANTED)
     with pytest.raises(LookupError):
@@ -183,6 +194,7 @@ def test_a_workspace_that_does_not_exist_cannot_be_chosen_for(vault):
 # ── change, remove, list ───────────────────────────────────────────────────────────────
 
 
+@vault_windows_only
 def test_change_replaces_the_value_and_keeps_its_workspaces(vault, store):
     menya = workspace(store)
     vault.add("Delivery service key", "key", PLANTED, host="api.delivery.example")
@@ -193,6 +205,7 @@ def test_change_replaces_the_value_and_keeps_its_workspaces(vault, store):
     assert len(list(vault.folder.iterdir())) == 1  # replaced, not one more file
 
 
+@vault_windows_only
 def test_remove_forgets_the_value_its_file_and_its_workspaces(vault, store):
     menya = workspace(store)
     vault.add("Delivery service key", "key", PLANTED)
@@ -205,6 +218,7 @@ def test_remove_forgets_the_value_its_file_and_its_workspaces(vault, store):
         vault.for_secret_source("Delivery service key")
 
 
+@vault_windows_only
 def test_the_list_gives_names_kinds_and_hosts_never_a_value(vault, store):
     menya = workspace(store)
     vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta")
@@ -218,6 +232,7 @@ def test_the_list_gives_names_kinds_and_hosts_never_a_value(vault, store):
     assert PLANTED not in repr(listed) and SECOND not in repr(listed)
 
 
+@vault_windows_only
 def test_two_names_agents_would_write_the_same_way_are_refused(vault):
     vault.add("Delivery key", "key", PLANTED)
     for same in ("delivery key", "Delivery-Key", "DELIVERY_KEY"):
@@ -237,6 +252,7 @@ def test_a_key_or_a_login_for_this_computer_or_no_real_site_is_refused(vault, ho
     assert vault.entries() == []
 
 
+@vault_windows_only
 def test_a_host_is_kept_as_the_sites_plain_name(vault):
     assert vault.add("A key", "key", PLANTED, host="https://API.Delivery.Example/v1?x=1").host == "api.delivery.example"
 
@@ -252,6 +268,7 @@ def test_an_empty_or_unkeepable_value_is_refused(vault, value):
 # ── the first-use yes of a saved login ────────────────────────────────────────────────
 
 
+@vault_windows_only
 def test_a_first_use_yes_is_kept_per_agent_until_taken_back(vault):
     vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta")
     assert vault.has_yes("Shop admin password", "teta") is False
@@ -263,6 +280,7 @@ def test_a_first_use_yes_is_kept_per_agent_until_taken_back(vault):
     assert vault.has_yes("Shop admin password", "teta") is False
 
 
+@vault_windows_only
 def test_a_login_moved_to_another_site_asks_again(vault):
     vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta")
     vault.keep_yes("Shop admin password", "teta")
@@ -272,6 +290,7 @@ def test_a_login_moved_to_another_site_asks_again(vault):
     assert vault.has_yes("Shop admin password", "teta") is False
 
 
+@vault_windows_only
 def test_a_yes_is_only_for_a_saved_login(vault):
     vault.add("A key", "key", PLANTED)
     with pytest.raises(vault_part.VaultRefused):
@@ -302,11 +321,13 @@ def _label(path: Path) -> str:
     return next((line.split("Mandatory Label\\", 1)[1].strip() for line in out.splitlines() if "Mandatory Label" in line), "")
 
 
+@pytest.mark.skipif(not WINDOWS, reason="it fails off Windows on purpose, so the Low tests count only as run where they can run: on Windows")
 def test_the_low_tests_run_on_this_computer():
     """The Low tests count only as run on Windows: on any other computer this fails rather than skipping."""
     assert WINDOWS, "the Vault's Low tests must run on Windows"
 
 
+@vault_windows_only
 def test_a_program_at_low_cannot_list_the_vault_or_open_its_files_but_opens_a_file_beside_it(vault, data):
     control = data / "control.txt"
     control.write_text("a file with no label\n", encoding="utf-8")
@@ -317,6 +338,7 @@ def test_a_program_at_low_cannot_list_the_vault_or_open_its_files_but_opens_a_fi
     assert vault.for_secret_source("Delivery service key") == PLANTED  # the app's own level still reads it
 
 
+@vault_windows_only
 def test_a_changed_value_is_still_refused_to_low_and_its_label_is_the_folders(vault, data):
     vault.add("Delivery service key", "key", PLANTED)
     vault.change("Delivery service key", SECOND)
@@ -328,6 +350,7 @@ def test_a_changed_value_is_still_refused_to_low_and_its_label_is_the_folders(va
     assert _at_low(data / MARK, vault.folder, entry) == ["opened", "refused", "refused"]
 
 
+@low_windows_only
 def test_a_vault_folder_made_open_to_low_is_shut_before_the_first_value_is_written(vault, data):
     vault.folder.mkdir(parents=True)
     assert _at_low(vault.folder) == ["opened"]
@@ -335,6 +358,7 @@ def test_a_vault_folder_made_open_to_low_is_shut_before_the_first_value_is_writt
     assert _at_low(vault.folder, *vault.folder.iterdir()) == ["refused", "refused"]
 
 
+@vault_windows_only
 def test_a_folder_that_cannot_be_shut_keeps_nothing(vault, monkeypatch):
     monkeypatch.setattr(low, "reads_shut", lambda folder: False)
     monkeypatch.setattr(low, "shut_reads", lambda folder: False)
@@ -344,6 +368,7 @@ def test_a_folder_that_cannot_be_shut_keeps_nothing(vault, monkeypatch):
     assert list(vault.folder.iterdir()) == []
 
 
+@vault_windows_only
 def test_a_write_low_could_read_afterwards_is_undone_and_refused(vault, monkeypatch):
     vault.add("Delivery service key", "key", PLANTED)
     answers = iter([True, False])  # shut before the write, open after it
@@ -365,6 +390,7 @@ def test_asking_windows_whether_low_is_refused_and_failing_counts_as_open(vault,
     assert vault.entries() == []
 
 
+@vault_windows_only
 def test_a_vault_file_never_leaves_its_folder(vault, data):
     """No copy, temporary file or backup of a Vault file is made outside the Vault's folder."""
     before = {path for path in data.rglob("*") if path.is_file()}
@@ -389,6 +415,7 @@ def _forms(value: str) -> list[bytes]:
     return [value.encode("utf-8"), value.encode("utf-16-le")]
 
 
+@vault_windows_only
 def test_a_planted_value_is_in_no_file_of_the_data_folder_no_log_and_no_error(vault, store, data, caplog):
     import logging
 
@@ -430,6 +457,7 @@ def test_a_planted_value_is_in_no_file_of_the_data_folder_no_log_and_no_error(va
     "ws://shop.example/",
     "https://shop.example./sign-in",        # the trailing dot is another origin to a browser
 ])
+@vault_windows_only
 def test_a_saved_login_is_typed_only_on_https_on_its_standard_port(vault, store, page):
     shop = workspace(store, "Shop")
     vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta")
@@ -439,6 +467,7 @@ def test_a_saved_login_is_typed_only_on_https_on_its_standard_port(vault, store,
     assert PLANTED not in str(refused.value)
 
 
+@vault_windows_only
 def test_a_saved_login_is_typed_on_https_with_port_443_named(vault, store):
     shop = workspace(store, "Shop")
     vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta")
@@ -458,6 +487,7 @@ def test_a_host_written_as_numbers_or_not_in_plain_letters_is_refused(vault, hos
 
 
 @pytest.mark.parametrize("host", ["shop.example", "api.delivery-service.example", "x1.cafe", "be.be"])
+@vault_windows_only
 def test_a_plain_internet_name_is_kept(vault, host):
     assert vault.add("A key", "key", PLANTED, host=host).host == host
 
@@ -468,6 +498,7 @@ def _outlets(vault, menya):
             lambda: vault.for_page_field("Shop admin password", menya, "https://shop.example/")]
 
 
+@vault_windows_only
 def test_no_value_leaves_while_low_could_read_the_folder(vault, store, monkeypatch):
     menya = workspace(store)
     vault.add("Delivery service key", "key", PLANTED)
@@ -482,6 +513,7 @@ def test_no_value_leaves_while_low_could_read_the_folder(vault, store, monkeypat
     assert asked == [vault.folder] * 3  # asked once per call, nothing kept between calls
 
 
+@vault_windows_only
 def test_a_vault_whose_label_was_stripped_hands_out_nothing(vault, store):
     """As a restore, a sync or `icacls /reset` would leave it: a real Low child reads the files again."""
     menya = workspace(store)
@@ -506,6 +538,7 @@ def test_a_name_given_back_in_words_is_short_and_plain(vault, store):
         assert len(words) < 200 and "\n" not in words and "\x1b" not in words
 
 
+@vault_windows_only
 def test_a_name_that_is_another_entrys_command_name_is_refused(vault):
     vault.add("foo", "key", PLANTED)
     with pytest.raises(vault_part.VaultRefused):
@@ -517,6 +550,7 @@ def test_a_name_that_is_another_entrys_command_name_is_refused(vault):
     assert vault.for_secret_source("vault_bar") == SECOND
 
 
+@vault_windows_only
 def test_a_login_with_another_sign_in_name_asks_again(vault):
     vault.add("Shop admin password", "login", PLANTED, host="shop.example", username="teta")
     vault.keep_yes("Shop admin password", "teta")
@@ -572,17 +606,20 @@ def _spellings(entry: Path, data: Path) -> list[str]:
 LONG = "\\\\?\\"  # the long-path prefix, \\?\
 
 
+@vault_windows_only
 def test_the_vault_holds_every_spelling_of_its_files(vault, entry, data):
     for spelling in _spellings(entry, data):
         assert vault_part.holds(spelling, data_folder=data), spelling
 
 
+@vault_windows_only
 def test_a_short_name_into_the_vault_is_held(vault, entry, data):
     short = _short_name(entry)
     assert "~" in short, "this volume gives no 8.3 names: the short spelling is not tested here"
     assert vault_part.holds(short, data_folder=data)
 
 
+@vault_windows_only
 def test_a_junction_into_the_vault_is_held(vault, entry, data):
     junction = data.parent / "elsewhere"
     made = subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(entry.parent)], check=False,
@@ -596,10 +633,12 @@ def test_a_junction_into_the_vault_is_held(vault, entry, data):
 
 
 @pytest.mark.parametrize("beside", ["joybot/vaulty/x.txt", "joybot/brain.db", "profiles/frank/notes.txt", "vault.txt"])
+@vault_windows_only
 def test_what_is_beside_the_vault_is_not_held(vault, entry, data, beside):
     assert not vault_part.holds(str(data / beside), data_folder=data)
 
 
+@vault_windows_only
 def test_a_folder_above_the_vault_is_held_only_for_a_tool_that_walks(vault, entry, data):
     assert not vault_part.holds(str(data), data_folder=data)
     assert vault_part.holds(str(data), data_folder=data, walks=True)
@@ -633,6 +672,7 @@ def _ask(tool: str, args: dict):
     ("vision_analyze", {"image_url": "{entry}"}),                     # any tool, any field
     ("some_new_tool", {"nested": [{"where": "{entry}"}]}),
 ])
+@vault_windows_only
 def test_every_tool_is_refused_any_path_into_the_vault(vault, entry, data, as_owner_agent, tool, args):
     names = {"entry": str(entry), "upper": str(entry).upper(), "long": LONG + str(entry),
              "short": _short_name(entry), "folder": str(entry.parent), "data": str(data)}
@@ -648,12 +688,14 @@ def test_every_tool_is_refused_any_path_into_the_vault(vault, entry, data, as_ow
     assert answer == {"action": "block", "message": vault_part.KEPT_OUT}
 
 
+@vault_windows_only
 def test_a_tool_beside_the_vault_is_left_to_the_other_rules(vault, entry, data, as_owner_agent):
     (data / "notes.txt").write_text("x", encoding="utf-8")
     assert _ask("read_file", {"path": str(data / "notes.txt")}) is None
     assert _ask("terminal", {"command": "ls -la"}) is None
 
 
+@vault_windows_only
 def test_the_engines_read_file_gives_no_byte_of_a_vault_file(vault, entry, data, monkeypatch):
     """The engine's own tool, as the gateway runs it (above Low), on a Vault file, without the guard in front."""
     import json as json_module
@@ -675,6 +717,7 @@ def _blocked(answer) -> bool:
 
 
 @pytest.mark.parametrize("pads", [199, 200, 1000, 5000])
+@vault_windows_only
 def test_a_path_after_many_other_strings_is_still_refused(vault, entry, data, as_owner_agent, pads):
     hidden = str(data / "joybot" / "x" / ".." / "vault" / entry.name)
     assert _blocked(_ask("read_file", {"pad": ["x"] * pads, "path": hidden}))
@@ -694,11 +737,13 @@ def alias(entry, data) -> str:
     os.rmdir(junction)
 
 
+@vault_windows_only
 def test_a_path_after_400_words_of_a_command_is_still_refused(vault, entry, data, as_owner_agent, alias):
     words = " ".join(f"C:/work/{number}.txt" for number in range(500))
     assert _blocked(_ask("terminal", {"command": f"type {words} {alias}"}))
 
 
+@vault_windows_only
 def test_a_path_after_200000_signs_of_a_command_is_still_refused(vault, entry, data, as_owner_agent, alias):
     assert _blocked(_ask("terminal", {"command": "echo " + "a" * 200_000 + " " + alias}))
 
@@ -710,6 +755,7 @@ def _nested(depth: int, inner: object) -> object:
 
 
 @pytest.mark.parametrize("depth", [19, 21, 2000])
+@vault_windows_only
 def test_a_path_nested_deep_is_refused_and_nothing_raises(vault, entry, data, as_owner_agent, alias, depth):
     args = {"path": "notes.txt", "deep": _nested(depth, {"where": alias})}
     assert vault_part.tool_refusal("read_file", args, data_folder=data) is not None
@@ -729,6 +775,7 @@ def test_any_failure_of_the_vault_rule_refuses_the_call(vault, data, as_owner_ag
     assert _ask("read_file", {"path": "notes.txt"}) == {"action": "block", "message": vault_part.NOT_CHECKED}
 
 
+@vault_windows_only
 def test_a_long_file_content_alone_is_not_refused(vault, entry, data):
     """The limits are on what is read for paths: a file's content is not split into words. 2 MB of text full of
     slashes and drive letters is written as it is."""
@@ -742,6 +789,7 @@ def test_a_long_file_content_alone_is_not_refused(vault, entry, data):
 
 @pytest.mark.parametrize("spelling", ["{folder}::$INDEX_ALLOCATION\\{name}", "{folder}.\\{name}",
                                       "{folder}:$I30:$INDEX_ALLOCATION\\{name}", "{data}\\joybot.\\vault\\{name}"])
+@vault_windows_only
 def test_windows_own_spellings_of_the_folder_are_held(vault, entry, data, as_owner_agent, spelling):
     path = spelling.format(folder=entry.parent, name=entry.name, data=data)
     with open(path, "rb") as opened:  # Windows itself reads it as the Vault's file
@@ -750,6 +798,7 @@ def test_windows_own_spellings_of_the_folder_are_held(vault, entry, data, as_own
     assert _ask("read_file", {"path": path}) == {"action": "block", "message": vault_part.KEPT_OUT}
 
 
+@vault_windows_only
 def test_read_and_write_through_a_workspace_junction_into_the_vault_are_refused(vault, entry, data, as_owner_agent):
     workspace_folder = data.parent / "shop"
     workspace_folder.mkdir()

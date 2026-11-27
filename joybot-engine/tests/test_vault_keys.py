@@ -30,6 +30,8 @@ keycheck = api._part("keycheck")
 low = api._part("low")
 
 WINDOWS = os.name == "nt"
+vault_windows_only = pytest.mark.skipif(not WINDOWS, reason="the Vault keeps values with Windows' own data protection: off Windows it refuses every value")
+level_windows_only = pytest.mark.skipif(not WINDOWS, reason="a caller's integrity level is Windows': off Windows the app asks no caller its level")
 MARK = ".jf-vault-keys-test"
 COMPANY = {
     "OPENROUTER_API_KEY": "sk-or-v1-" + "7a3f" * 16,
@@ -154,6 +156,7 @@ def test_each_agents_key_has_a_name_of_its_own_in_the_vault():
 # ── Move ─────────────────────────────────────────────────────────────────────────────────
 
 
+@vault_windows_only
 def test_move_leaves_no_line_for_any_key_and_the_vault_gives_each_back(data, second, refreshed, caplog):
     store, keys = keys_of(data)
     try:
@@ -175,6 +178,7 @@ def test_move_leaves_no_line_for_any_key_and_the_vault_gives_each_back(data, sec
     assert refreshed == [sorted([str(data), str(second)])]
 
 
+@vault_windows_only
 def test_move_switches_the_vaults_source_on_for_each_agent_whose_keys_moved(data, second, refreshed):
     store, keys = keys_of(data)
     try:
@@ -208,6 +212,7 @@ def test_a_key_the_vault_does_not_give_back_the_same_stays_in_its_file(data, ref
     assert "OPENROUTER_API_KEY=" in env_of(data)
 
 
+@vault_windows_only
 def test_a_different_value_already_in_the_vault_keeps_the_key_in_its_file(data, refreshed):
     write_env(data, {"OPENROUTER_API_KEY": COMPANY["OPENROUTER_API_KEY"]})
     store, keys = keys_of(data)
@@ -221,6 +226,7 @@ def test_a_different_value_already_in_the_vault_keeps_the_key_in_its_file(data, 
     assert "OPENROUTER_API_KEY=" in env_of(data)
 
 
+@vault_windows_only
 def test_a_move_stopped_half_way_leaves_every_key_in_one_place_or_the_other_and_goes_on(data, second, refreshed,
                                                                                          monkeypatch):
     real_remove = vault_keys.EngineEnv.remove
@@ -255,6 +261,7 @@ def test_a_move_stopped_half_way_leaves_every_key_in_one_place_or_the_other_and_
     assert not any(name in env_of(home) for home in (data, second) for name in vault_keys.KEY_NAMES)
 
 
+@vault_windows_only
 def test_counts_say_how_many_keys_are_in_old_files_and_how_many_in_the_vault(data, second, refreshed):
     store, keys = keys_of(data)
     try:
@@ -268,6 +275,7 @@ def test_counts_say_how_many_keys_are_in_old_files_and_how_many_in_the_vault(dat
 # ── Put back ─────────────────────────────────────────────────────────────────────────────
 
 
+@vault_windows_only
 def test_put_back_writes_every_line_back_and_the_vault_forgets_them(data, second, refreshed, caplog):
     store, keys = keys_of(data)
     try:
@@ -288,6 +296,7 @@ def test_put_back_writes_every_line_back_and_the_vault_forgets_them(data, second
     assert len(refreshed) == 2
 
 
+@vault_windows_only
 def test_a_put_back_stopped_half_way_leaves_every_key_in_one_place_or_the_other(data, second, refreshed, monkeypatch):
     store, keys = keys_of(data)
     try:
@@ -320,6 +329,7 @@ def test_a_put_back_stopped_half_way_leaves_every_key_in_one_place_or_the_other(
         store.close()
 
 
+@vault_windows_only
 def test_put_back_keeps_both_when_the_file_already_holds_another_key(data, refreshed):
     write_env(data, {"OPENROUTER_API_KEY": COMPANY["OPENROUTER_API_KEY"]})
     store, keys = keys_of(data)
@@ -337,6 +347,7 @@ def test_put_back_keeps_both_when_the_file_already_holds_another_key(data, refre
 # ── a key read through the same source as the engine's ──────────────────────────────────
 
 
+@vault_windows_only
 def test_a_kept_key_is_read_from_the_vault_first_then_from_its_file(data, refreshed):
     write_env(data, {"ANTHROPIC_API_KEY": COMPANY["ANTHROPIC_API_KEY"]})
     assert api._kept_key(("ANTHROPIC_API_KEY",)) == COMPANY["ANTHROPIC_API_KEY"]
@@ -376,6 +387,7 @@ def _app() -> FastAPI:
     return app
 
 
+@vault_windows_only
 def test_the_doors_move_and_put_back_and_answer_names_and_counts_only(data, second, refreshed, caplog):
     with TestClient(_app()) as client:
         before = client.get("/api/plugins/joybot/vault/keys-from-before")
@@ -398,6 +410,7 @@ def test_the_doors_move_and_put_back_and_answer_names_and_counts_only(data, seco
 @pytest.mark.parametrize(("method", "path"), [("GET", "/vault/keys-from-before"), ("POST", "/vault/move"),
                                               ("POST", "/vault/put-back")])
 @pytest.mark.parametrize("level", [0x1000, 0x0000, None])
+@level_windows_only
 def test_a_caller_below_medium_is_refused_at_the_keys_doors(data, second, refreshed, monkeypatch, method, path, level):
     monkeypatch.setattr(low, "caller_level", lambda client, server: level)
     with TestClient(_app(), client=("127.0.0.1", 50123)) as started:
@@ -408,6 +421,7 @@ def test_a_caller_below_medium_is_refused_at_the_keys_doors(data, second, refres
     assert refreshed == []
 
 
+@vault_windows_only
 def test_the_move_door_says_not_ok_when_a_key_stayed_in_its_file(data, second, refreshed):
     store, _keys = keys_of(data)
     try:
@@ -458,6 +472,7 @@ def test_a_refresh_that_fails_says_so_and_never_raises(data, monkeypatch):
 # ── the piece that puts the source in place at the engine's start ───────────────────────
 
 
+@vault_windows_only
 def test_move_puts_the_piece_in_each_moved_agents_folder_and_put_back_takes_it_away(data, second, refreshed):
     attach = api._part("attach")
     attach.edit_settings(data, lambda settings: settings.update(plugins={"enabled": ["joybot"]}) or True)
@@ -484,6 +499,7 @@ def test_move_puts_the_piece_in_each_moved_agents_folder_and_put_back_takes_it_a
     assert attach.read_settings(data)["plugins"]["enabled"] == ["joybot"]  # the add-on's own web API stays
 
 
+@vault_windows_only
 def test_attaching_again_keeps_the_piece_as_new_as_the_add_on_and_adds_none_where_keys_did_not_move(data, second,
                                                                                                     refreshed):
     attach = api._part("attach")
@@ -507,6 +523,7 @@ def test_attaching_again_keeps_the_piece_as_new_as_the_add_on_and_adds_none_wher
 NEWER = "sk-or-v1-" + "f00d" * 16
 
 
+@vault_windows_only
 def test_a_key_typed_after_the_move_goes_into_the_vault_not_the_old_file(data, second, refreshed):
     store, keys = keys_of(data)
     try:
@@ -523,6 +540,7 @@ def test_a_key_typed_after_the_move_goes_into_the_vault_not_the_old_file(data, s
     assert refreshed[-1] == [str(data)]
 
 
+@vault_windows_only
 def test_a_typed_key_the_vault_does_not_give_back_the_same_is_refused_and_the_old_line_stays(data, refreshed,
                                                                                             monkeypatch):
     write_env(data, {"OPENROUTER_API_KEY": COMPANY["OPENROUTER_API_KEY"]})
@@ -550,6 +568,7 @@ def test_before_any_move_a_typed_key_is_left_to_the_old_file_and_nothing_is_writ
     assert env_of(data) == "" and refreshed == []
 
 
+@vault_windows_only
 def test_a_line_written_in_the_old_file_after_the_move_is_taken_out_when_the_key_is_saved(data, refreshed):
     write_env(data, {"OPENROUTER_API_KEY": COMPANY["OPENROUTER_API_KEY"]})
     store, keys = keys_of(data)
@@ -562,6 +581,7 @@ def test_a_line_written_in_the_old_file_after_the_move_is_taken_out_when_the_key
     assert "OPENROUTER_API_KEY" not in env_of(data)
 
 
+@vault_windows_only
 def test_removing_a_key_after_the_move_removes_it_from_the_vault_and_any_leftover_line(data, refreshed):
     write_env(data, {"OPENROUTER_API_KEY": COMPANY["OPENROUTER_API_KEY"]})
     store, keys = keys_of(data)
@@ -589,6 +609,7 @@ def test_only_an_agents_engine_keys_are_kept_this_way(data, refreshed, agent, ke
         store.close()
 
 
+@vault_windows_only
 def test_the_keys_doors_for_one_agent_keep_a_typed_key_and_answer_names_only(data, second, refreshed, caplog):
     with TestClient(_app()) as client:
         before = client.post("/api/plugins/joybot/vault/keys/save",
@@ -615,6 +636,7 @@ def test_the_keys_doors_for_one_agent_keep_a_typed_key_and_answer_names_only(dat
 
 @pytest.mark.parametrize(("method", "path"), [("GET", "/vault/keys/default"), ("POST", "/vault/keys/save"),
                                               ("POST", "/vault/keys/remove")])
+@level_windows_only
 def test_a_caller_below_medium_is_refused_at_the_doors_for_one_agents_keys(data, second, refreshed, monkeypatch,
                                                                            method, path):
     monkeypatch.setattr(low, "caller_level", lambda client, server: 0x1000)
@@ -625,6 +647,7 @@ def test_a_caller_below_medium_is_refused_at_the_doors_for_one_agents_keys(data,
     assert not (data / "joybot" / "vault").exists() or not list((data / "joybot" / "vault").glob("*.vault"))
 
 
+@vault_windows_only
 def test_changing_an_agents_engine_key_on_the_vault_page_makes_the_engine_read_it_again(data, second, refreshed):
     with TestClient(_app()) as client:
         client.post("/api/plugins/joybot/vault/move", json={})
@@ -677,6 +700,7 @@ def moved_both(data: Path) -> None:
 
 
 @pytest.mark.parametrize("who", ["default", "agent2"])
+@vault_windows_only
 def test_a_line_with_another_key_written_after_the_move_holds_every_turn_and_is_never_deleted(data, second,
                                                                                            refreshed, monkeypatch,
                                                                                            who):
@@ -694,6 +718,7 @@ def test_a_line_with_another_key_written_after_the_move_holds_every_turn_and_is_
     assert note[0] == "key" and LEFTOVER not in note[1] and in_vault not in note[1]
 
 
+@vault_windows_only
 def test_a_copy_of_the_vaults_own_key_written_after_the_move_is_taken_out_and_read_again(data, second, refreshed,
                                                                                         monkeypatch):
     moved_both(data)
@@ -704,6 +729,7 @@ def test_a_copy_of_the_vaults_own_key_written_after_the_move_is_taken_out_and_re
     assert refreshed[-1] == [str(second)]  # read again: the engine's writer also took it out of the environment
 
 
+@vault_windows_only
 def test_a_line_with_the_vaults_own_value_is_taken_out_and_the_turn_goes(data, second, refreshed):
     moved_both(data)
     add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
@@ -711,6 +737,7 @@ def test_a_line_with_the_vaults_own_value_is_taken_out_and_the_turn_goes(data, s
     assert "ANTHROPIC_API_KEY" not in env_of(data)
 
 
+@vault_windows_only
 def test_a_line_that_cannot_be_taken_out_leaves_that_agent_no_key_and_the_owner_is_told(data, second, refreshed,
                                                                                      monkeypatch):
     moved_both(data)
@@ -722,6 +749,7 @@ def test_a_line_that_cannot_be_taken_out_leaves_that_agent_no_key_and_the_owner_
     assert all(value not in note[1] for note in notes_of(data) for value in every_value())
 
 
+@vault_windows_only
 def test_after_any_tool_call_a_line_in_another_agents_old_file_is_seen(data, second, refreshed):
     moved_both(data)
     add_line(second, "OPENROUTER_API_KEY", SECOND["OPENROUTER_API_KEY"])  # the first Agent's tool wrote a copy
@@ -733,6 +761,7 @@ def test_after_any_tool_call_a_line_in_another_agents_old_file_is_seen(data, sec
     assert any(note[2] == "agent2" and "different" in note[1] for note in notes_of(data))
 
 
+@vault_windows_only
 def test_a_line_for_a_key_the_vault_does_not_hold_is_left_alone(data, second, refreshed):
     moved_both(data)
     add_line(data, "GEMINI_API_KEY", "made-up-gemini-line")  # never moved: the old file is still its place
@@ -750,6 +779,7 @@ def test_before_any_vault_the_turn_check_opens_nothing(data, second, refreshed, 
     vault_keys.after_tool(data)
 
 
+@vault_windows_only
 def test_the_ai_accounts_check_asks_about_the_key_the_engine_really_uses(data, second, refreshed, monkeypatch):
     moved_both(data)
     add_line(data, "OPENROUTER_API_KEY", COMPANY["OPENROUTER_API_KEY"])
@@ -763,6 +793,7 @@ def test_the_ai_accounts_check_asks_about_the_key_the_engine_really_uses(data, s
     assert api._kept_key(("OPENROUTER_API_KEY",)) is None  # stuck: that Agent has no key, never the file's
 
 
+@vault_windows_only
 def test_changing_a_key_on_the_vault_page_takes_a_leftover_line_out(data, second, refreshed):
     moved_both(data)
     add_line(second, "OPENROUTER_API_KEY", NEWER)  # send back 2: the line goes once it is the Vault's own key
@@ -828,6 +859,7 @@ def test_two_moves_and_two_put_backs_at_once_never_leave_a_key_in_neither_place(
 
 
 @pytest.mark.parametrize("first", ["move", "put-back"])
+@vault_windows_only
 def test_a_press_that_lands_inside_another_never_loses_the_key_it_is_moving(data, second, refreshed, monkeypatch,
                                                                             first):
     import threading
@@ -888,6 +920,7 @@ def test_a_second_press_while_the_keys_are_moving_is_told_so_and_changes_nothing
 # ── send back 1: points 3, 4 and 5 ───────────────────────────────────────────────────────
 
 
+@vault_windows_only
 def test_a_typed_key_goes_where_the_engine_reads_it_when_the_switch_is_off(data, second, refreshed):
     # Send back 2 reversed round 3's point 3: with the switch off the engine reads the old file, not the Vault.
     moved_both(data)
@@ -903,6 +936,7 @@ def test_a_typed_key_goes_where_the_engine_reads_it_when_the_switch_is_off(data,
         store.close()
 
 
+@vault_windows_only
 def test_put_back_forgets_nothing_in_the_vault_when_its_line_was_not_written(data, refreshed):
     write_env(data, {"OPENROUTER_API_KEY": COMPANY["OPENROUTER_API_KEY"]})
     moved_both(data)
@@ -941,6 +975,7 @@ def test_a_move_when_the_vault_cannot_be_shut_leaves_everything_as_it_was_the_sw
         assert client.post("/api/plugins/joybot/vault/move", json={}).json()["ok"] is False
 
 
+@vault_windows_only
 def test_an_agent_whose_folder_cannot_be_changed_keeps_its_keys_and_the_others_move(data, second, refreshed,
                                                                                   monkeypatch):
     real = vault_keys.place_vault_start
@@ -974,6 +1009,7 @@ def owner_keeps(data: Path, name: str, value: str) -> None:
         store.close()
 
 
+@vault_windows_only
 def test_the_owners_own_vault_entry_never_takes_a_key_out_of_an_old_file_that_did_not_move(data, second, refreshed):
     owner_keeps(data, "OpenRouter key", "sk-or-v1-" + "0e0e" * 16)  # his own key, under the drawing's own name
     assert not vault_keys.moved(data)
@@ -991,6 +1027,7 @@ def test_the_owners_own_vault_entry_never_takes_a_key_out_of_an_old_file_that_di
         store.close()
 
 
+@vault_windows_only
 def test_the_same_value_under_that_name_stays_in_the_old_file_while_the_switch_is_off(data, second, refreshed):
     owner_keeps(data, "OpenRouter key", COMPANY["OPENROUTER_API_KEY"])
     assert vault_keys.before_turn(data) is None
@@ -1001,6 +1038,7 @@ def test_the_same_value_under_that_name_stays_in_the_old_file_while_the_switch_i
     assert f"OPENROUTER_API_KEY={COMPANY['OPENROUTER_API_KEY']}" in env_of(data)
 
 
+@vault_windows_only
 def test_a_key_move_left_in_its_old_file_is_never_deleted_and_its_turns_wait_for_the_owner(data, second, refreshed):
     owner_keeps(data, "OpenRouter key", "sk-or-v1-" + "0e0e" * 16)
     store, keys = keys_of(data)
@@ -1019,6 +1057,7 @@ def test_a_key_move_left_in_its_old_file_is_never_deleted_and_its_turns_wait_for
     assert all(value not in told[0][1] for value in every_value())
 
 
+@vault_windows_only
 def test_a_key_put_back_leaves_beside_another_line_is_never_deleted(data, refreshed):
     write_env(data, {"OPENROUTER_API_KEY": COMPANY["OPENROUTER_API_KEY"]})
     moved_both(data)
@@ -1095,6 +1134,7 @@ def test_a_key_is_never_in_neither_place_over_moves_put_backs_typed_keys_and_swe
                     assert before[one] <= places(one[0], homes[one[0]], one[1]), f"seed {seed}: {what} lost {one}"
 
 
+@vault_windows_only
 def test_a_settings_key_for_the_same_provider_keeps_that_key_in_its_old_file_and_changes_nothing(data, second,
                                                                                                  refreshed):
     settings = data / "config.yaml"
@@ -1130,6 +1170,7 @@ def test_each_place_the_engine_keeps_a_settings_key_is_looked_at(data, second, r
     assert steps[("default", "OPENROUTER_API_KEY")].why == vault_keys.IN_SETTINGS.format(name="OpenRouter key")
 
 
+@vault_windows_only
 def test_the_turn_check_answers_within_its_time_while_the_store_is_held_by_another_writer(data, second, refreshed):
     import sqlite3
     import time
@@ -1230,6 +1271,7 @@ def test_a_key_handed_to_the_engine_is_still_counted(data, second, refreshed, st
     assert stood_in[-1:] == [("OpenRouter key", "secret source")]
 
 
+@vault_windows_only
 def test_a_sweep_that_cannot_finish_in_its_time_holds_the_turn(data, second, refreshed, monkeypatch):
     import time
 
@@ -1251,6 +1293,7 @@ def test_a_sweep_that_cannot_finish_in_its_time_holds_the_turn(data, second, ref
     assert vault_keys.before_turn(data) is None
 
 
+@vault_windows_only
 def test_a_busy_lock_never_lets_a_turn_go(data, second, refreshed):
     moved_both(data)
     add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
@@ -1260,6 +1303,7 @@ def test_a_busy_lock_never_lets_a_turn_go(data, second, refreshed):
     assert vault_keys.before_turn(data) is None
 
 
+@vault_windows_only
 def test_the_sweep_takes_nothing_out_while_another_run_holds_the_lock(data, second, refreshed):
     moved_both(data)
     add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
@@ -1273,6 +1317,7 @@ def test_the_sweep_takes_nothing_out_while_another_run_holds_the_lock(data, seco
         store.close()
 
 
+@vault_windows_only
 def test_a_press_waits_a_moment_for_a_sweep_before_saying_already_moving(data, second, refreshed):
     import threading
     import time
@@ -1299,6 +1344,7 @@ def test_a_press_waits_a_moment_for_a_sweep_before_saying_already_moving(data, s
 BROKEN_SETTINGS = "model: [not closed\n  provider: {\n"  # text the engine's reader cannot read
 
 
+@vault_windows_only
 def test_settings_that_cannot_be_read_hold_the_turn_and_no_hook_raises(data, second, refreshed):
     moved_both(data)
     add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
@@ -1314,6 +1360,7 @@ def test_settings_that_cannot_be_read_hold_the_turn_and_no_hook_raises(data, sec
     assert all(value not in vault_keys.TURN_SETTINGS_UNREAD for value in every_value())
 
 
+@vault_windows_only
 def test_with_settings_that_cannot_be_read_the_ai_accounts_page_is_refused_in_words(data, second, refreshed):
     moved_both(data)
     (data / "config.yaml").write_text(BROKEN_SETTINGS, encoding="utf-8")
@@ -1322,6 +1369,7 @@ def test_with_settings_that_cannot_be_read_the_ai_accounts_page_is_refused_in_wo
     assert str(refused.value) == vault_keys.SETTINGS_UNREAD
 
 
+@vault_windows_only
 def test_a_turn_check_that_fails_in_any_other_way_holds_the_turn(data, second, refreshed, monkeypatch):
     moved_both(data)
     add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
@@ -1353,6 +1401,7 @@ def test_settings_with_no_switch_are_off(settings):
     assert api._part("attach").vault_source_enabled(settings) is False
 
 
+@vault_windows_only
 def test_with_one_more_word_in_the_switch_the_keys_are_still_moved_and_a_copy_is_taken_out(data, second, refreshed):
     moved_both(data)
     text = (data / "config.yaml").read_text(encoding="utf-8")
@@ -1372,6 +1421,7 @@ def test_with_one_more_word_in_the_switch_the_keys_are_still_moved_and_a_copy_is
     assert "ANTHROPIC_API_KEY" not in env_of(data)  # the sweep is on: the file's line never sits beside the Vault's
 
 
+@vault_windows_only
 def test_a_store_that_cannot_be_opened_holds_the_turn(data, second, refreshed, monkeypatch):
     moved_both(data)
     add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
@@ -1386,6 +1436,7 @@ def test_a_store_that_cannot_be_opened_holds_the_turn(data, second, refreshed, m
 
 
 @pytest.mark.parametrize("press", ["move", "put_back"])
+@vault_windows_only
 def test_put_back_waits_for_the_lock_as_move_does(data, second, refreshed, monkeypatch, press):
     import time
     import types
@@ -1411,6 +1462,7 @@ def test_put_back_waits_for_the_lock_as_move_does(data, second, refreshed, monke
     assert waited and steps and all(step.moved for step in steps)
 
 
+@vault_windows_only
 def test_the_hooks_open_the_store_for_short_waits_only(data, second, refreshed, monkeypatch):
     moved_both(data)
     opened: list[dict] = []
@@ -1452,6 +1504,7 @@ MODEL_KEYS = [key for key in COMPANY if key != "AGENTMAIL_API_KEY"]
      set()),  # another provider's key: every key moves
     ("model:\n  provider: deepseek\n  api_key: made-up-in-settings\n", set()),
 ])
+@vault_windows_only
 def test_a_settings_key_is_matched_to_its_provider_without_case_and_by_its_address(data, second, refreshed,
                                                                                  settings, stays):
     (data / "config.yaml").write_text(settings, encoding="utf-8")
@@ -1471,6 +1524,7 @@ def test_a_settings_key_is_matched_to_its_provider_without_case_and_by_its_addre
     "custom_providers:\n- name: mine\n  api_key: made-up-in-settings\n",  # another name, no address
     "auxiliary:\n  vision:\n    provider: custom\n    api_key: made-up-in-settings\n",
 ])
+@vault_windows_only
 def test_a_settings_key_whose_provider_cannot_be_told_keeps_that_agents_model_keys_and_says_why(data, second,
                                                                                                refreshed, settings):
     (data / "config.yaml").write_text(settings, encoding="utf-8")
@@ -1489,6 +1543,7 @@ def test_a_settings_key_whose_provider_cannot_be_told_keeps_that_agents_model_ke
     assert "made-up-in-settings" in (data / "config.yaml").read_text(encoding="utf-8")  # read only
 
 
+@vault_windows_only
 def test_settings_that_cannot_be_read_keep_that_agents_keys_in_its_old_file(data, second, refreshed):
     (data / "config.yaml").write_text(BROKEN_SETTINGS, encoding="utf-8")
     store, keys = keys_of(data)
@@ -1502,6 +1557,7 @@ def test_settings_that_cannot_be_read_keep_that_agents_keys_in_its_old_file(data
     assert all(step.moved for (who, _key), step in steps.items() if who == "agent2")
 
 
+@vault_windows_only
 def test_the_engines_id_for_openai_is_matched_too(data, second, refreshed):
     (second / "config.yaml").write_text("model:\n  provider: openai-api\n  api_key: made-up-in-settings\n",
                                         encoding="utf-8")
@@ -1518,6 +1574,7 @@ def test_the_engines_id_for_openai_is_matched_too(data, second, refreshed):
 
 
 @pytest.mark.parametrize("text", ["- model\n- provider\n", "openrouter\n", "42\n"])
+@vault_windows_only
 def test_settings_that_are_no_mapping_hold_the_turn_as_settings_that_cannot_be_read(data, second, refreshed, text):
     moved_both(data)
     add_line(data, "OPENROUTER_API_KEY", LEFTOVER)  # another key: the engine would start on it
@@ -1548,6 +1605,7 @@ def test_an_empty_settings_file_is_still_read_as_empty(data, text):
     assert api._part("attach").read_settings(data, strict=True) == {}
 
 
+@vault_windows_only
 def test_a_sweep_that_fails_for_another_reason_holds_the_turn(data, second, refreshed, monkeypatch):
     moved_both(data)
     add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
@@ -1579,6 +1637,7 @@ def test_where_no_vault_folder_exists_the_turn_goes_whatever_the_settings(data, 
     ("providers:\n  mine:\n    api: https://OPENROUTER.AI/api/v1\n    api_key: made-up-in-settings\n",
      {"OPENROUTER_API_KEY"}),
 ])
+@vault_windows_only
 def test_the_older_word_api_is_a_key_except_in_the_keyed_providers_where_it_is_the_address(data, second, refreshed,
                                                                                            settings, stays):
     (data / "config.yaml").write_text(settings, encoding="utf-8")
@@ -1603,6 +1662,7 @@ def test_the_older_word_api_is_a_key_except_in_the_keyed_providers_where_it_is_t
     ("delegation:\n  provider: ''\n  api_key: made-up-in-settings\n", set(MODEL_KEYS)),  # cannot tell
     ("delegation:\n  provider: ''\n  model: ''\n  api_key: ''\n", set()),  # the engine's default: no key
 ])
+@vault_windows_only
 def test_delegation_and_the_fallbacks_are_looked_at_too(data, second, refreshed, settings, stays):
     (data / "config.yaml").write_text(settings, encoding="utf-8")
     store, keys = keys_of(data)

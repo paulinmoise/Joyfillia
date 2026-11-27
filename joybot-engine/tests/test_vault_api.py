@@ -31,6 +31,9 @@ vault_part = api._part("vault")
 store_part = api._part("store")
 
 WINDOWS = os.name == "nt"
+vault_windows_only = pytest.mark.skipif(not WINDOWS, reason="the Vault keeps values with Windows' own data protection: off Windows it refuses every value")
+level_windows_only = pytest.mark.skipif(not WINDOWS, reason="a caller's integrity level is Windows': off Windows the app asks no caller its level")
+low_windows_only = pytest.mark.skipif(not WINDOWS, reason="a program at Low, Windows' lowest integrity level, runs only on Windows")
 PYTHON = getattr(sys, "_base_executable", None) or sys.executable
 MARK = ".jf-vault-test"
 PLANTED = "made-up-vault-value-Dk4Wq8Zr2Np6"
@@ -94,6 +97,7 @@ ADD = {"name": "Delivery service key", "kind": "key", "value": PLANTED, "host": 
 # ── the doors do what they say ──────────────────────────────────────────────────────────
 
 
+@vault_windows_only
 def test_add_then_list_shows_the_name_and_never_the_value(client, data, vault):
     added = client.post("/vault/add", json=ADD)
     assert added.status_code == 200, added.text
@@ -105,6 +109,7 @@ def test_add_then_list_shows_the_name_and_never_the_value(client, data, vault):
     assert vault.for_secret_source("Delivery service key") == PLANTED
 
 
+@vault_windows_only
 def test_change_replaces_the_value_and_remove_forgets_it(client, data, vault):
     client.post("/vault/add", json=ADD)
     changed = client.post("/vault/change", json={"name": "Delivery service key", "value": SECOND,
@@ -115,6 +120,7 @@ def test_change_replaces_the_value_and_remove_forgets_it(client, data, vault):
     assert client.get("/vault").json()["entries"] == []
 
 
+@vault_windows_only
 def test_choose_sets_the_names_of_a_workspace(client, data, vault):
     menya = _workspace(data)
     client.post("/vault/add", json=ADD)
@@ -124,6 +130,7 @@ def test_choose_sets_the_names_of_a_workspace(client, data, vault):
     assert vault.for_command("Delivery service key", menya) == {"VAULT_DELIVERY_SERVICE_KEY": PLANTED}
 
 
+@vault_windows_only
 def test_a_first_use_yes_is_taken_back(client, data, vault):
     client.post("/vault/add", json={"name": "Shop admin password", "kind": "login", "value": PLANTED,
                                     "host": "shop.example", "username": "teta"})
@@ -147,6 +154,7 @@ def _every_byte_under(folder: Path) -> bytes:
     return b"".join(path.read_bytes() for path in folder.rglob("*") if path.is_file())
 
 
+@vault_windows_only
 def test_no_door_answers_with_a_value_and_a_planted_value_is_nowhere_in_the_data_folder(client, data, caplog):
     import logging
 
@@ -212,6 +220,7 @@ def test_every_vault_door_is_there_and_asks_who_is_calling_by_itself():
 
 @pytest.mark.parametrize(("method", "path"), VAULT_DOORS)
 @pytest.mark.parametrize("level", [0x1000, 0x0000, None])
+@level_windows_only
 def test_a_caller_below_medium_is_refused_at_every_vault_door(data, monkeypatch, method, path, level):
     monkeypatch.setattr(low, "caller_level", lambda client, server: level)
     with TestClient(_app(), client=("127.0.0.1", 50123)) as started:
@@ -221,6 +230,7 @@ def test_a_caller_below_medium_is_refused_at_every_vault_door(data, monkeypatch,
     assert not (data / "joybot" / "vault").exists() or list((data / "joybot" / "vault").iterdir()) == []
 
 
+@low_windows_only
 def test_a_real_program_at_low_is_refused_the_vaults_doors_and_the_app_is_not(data):
     """A real server on 127.0.0.1, called from this process (Medium) and from a program the launcher started at Low."""
     import uvicorn

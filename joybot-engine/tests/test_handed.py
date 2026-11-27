@@ -314,7 +314,9 @@ def test_184_a_script_after_a_cd_in_the_same_line_asks(at_work):
 
 @pytest.mark.parametrize(("name", "how"), [("clean.sh", "bash clean.sh"), ("clean.sh", "sh ./clean.sh"),
                                             ("clean.sh", "./clean.sh"), ("clean.bat", "cmd //c clean.bat"),
-                                            ("clean.bat", "clean.bat"), ("clean.cmd", ".\\clean.cmd"),
+                                            ("clean.bat", "clean.bat"),
+                                            pytest.param("clean.cmd", ".\\clean.cmd", marks=pytest.mark.skipif(
+                                                os.name != "nt", reason="a .cmd run as .\\clean.cmd is cmd's: Windows")),
                                             ("clean.ps1", "powershell -File clean.ps1"), ("clean.ps1", "pwsh clean.ps1"),
                                             ("clean.ps1", "& ./clean.ps1"), ("clean.sh", "source clean.sh")])
 def test_184_a_shell_script_is_read_as_its_lines_and_judged(at_work, owner, name, how):

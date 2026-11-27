@@ -94,3 +94,56 @@ Joyfillia uses a few parts of the engine that it does not publish for add-ons. E
 3. Run the engine check: the diff of the engine's folders against the new release must be empty.
 4. Check every row of "Engine functions that are not promised to stay".
 5. Run Joyfillia's tests, then start the app and walk one Mission.
+
+## Checks on every branch: a proposal, not yet approved (brief 245, 27 November 2026)
+
+Nothing here is built. No CI file exists for it. It waits for the Owner's yes.
+
+### What a Linux run gives today
+
+Measured on a Linux cloud computer (4 processors, 8 GB) at `d353d07e2b` plus brief 245's skip marks.
+
+| Check | Result on Linux | Time |
+|---|---|---|
+| Types | Pass. Node's default memory ran out; it passed with `NODE_OPTIONS=--max-old-space-size=6144` | 58 s |
+| Lint | No errors, 431 warnings | 57 s |
+| Our own screens' tests | 2,269 pass in 181 files | 103 s |
+| The add-on's tests, before the marks | 205 failed, 39 errors, 11,950 passed, 244 skipped | 22 min |
+
+What the 244 add-on failures were:
+
+| Class | Tests | What |
+|---|---|---|
+| Needs Windows, now skipped off Windows with a reason | 234 | The Vault's protection of a value (197), a caller's integrity level (24), a program at Low (3), junctions made with `mklink` (3), Windows path forms and `cmd`'s `del %VAR%` (3), backslashes of a Windows path in a setting, `low.is_on`, a store that calls `ctypes.WinDLL`, a `.cmd` |
+| A real fault on Linux, not skipped | 6 | The merge's check for a file in use moves each file aside and back (`history_copies._in_use`); on Linux that changes the file's ctime and git then refuses the merge ("not uptodate"): `test_team_api` clash tests (3 in the whole run, up to 7 run alone). A swapped file is told by device and inode only (`plugin_shelf._same`); Linux gives the new file the old inode at once. A hook written without the run bit runs on Windows, not on Linux (`test_history_online`, finding 6). `source ~/.bashrc` finds a real `~/.bashrc` on this computer (`test_handed_ordinary_review199` case 9) |
+| Flaky | 4 | `test_history_copies` and `test_session_copies`: pass alone, and 4 or 5 others in those files fail in each run of the two files: most likely the same ctime fault |
+
+So a Linux run is not green yet: about 10 failures stay, all from the merge's ctime fault and three test assumptions. A job that gates branches needs those fixed first, in the add-on (`history_copies.py`, `plugin_shelf.py`) and in two tests.
+
+### The two jobs
+
+| Job | Runs | On | Minutes a run |
+|---|---|---|---|
+| Linux, every push to any branch | Install from the lock files and the tools; types; lint; our screens' tests; the add-on's tests | `ubuntu-latest`, 2 processors, 8 GB | About 30 measured here on 4 processors (25 of checks, about 4 of install). On 2 processors, guessed 35 to 45 |
+| Windows, every push to any branch | The add-on's tests of the guard, Low and the Vault: every file with a Windows-only skip, and `test_guard*`, `test_low*`, `test_vault*` | `windows-latest`, 2 processors, 8 GB | Not measured: no Windows here. Guessed 15, install included |
+
+Runs a day, from the last week's history (20 to 27 November): branches with commits of their own, per day, 1 to 82 (mean 27); commits on `main`, 11 to 86 a day (mean 49, pushed in fewer pushes). Guess: 50 runs a day, between 27 and 80.
+
+### What it costs
+
+Prices: GitHub's own pages, read on 27 November 2026: [runner prices](https://docs.github.com/en/billing/reference/actions-runner-pricing) give Linux 2-core $0.006 a minute and Windows 2-core $0.010 a minute; [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) gives $12 a month included on GitHub Free and $18 on Pro and Team, and free standard runners only for public repositories. This repository is private. Neither page has a date of its own.
+
+| Runs a day | Linux (40 min × $0.006) | Windows (15 min × $0.010) | A month of 30 days, before the $12 to $18 included |
+|---|---|---|---|
+| 27 | $6.48 | $4.05 | $316 |
+| 50 | $12.00 | $7.50 | $585 |
+| 80 | $19.20 | $12.00 | $936 |
+
+Cheaper ways, each a choice for the Owner: cancel a branch's older run when a new push comes (most of a day's pushes are minutes apart); run Windows only on a pull request to `main`, about one a merge (the board's waves, a few a day: under $30 a month); skip the add-on's suite when only documents changed.
+
+### What a Windows runner cannot do that the Owner's computer can
+
+- It runs as an administrator with User Account Control off (GitHub's [runner page](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)). The tests that take "this process" as Medium may see High there; Low itself can still be started.
+- No real app: no screen anyone looks at, no real-app round, no Approval a person answers.
+- No real data folder, keys, Agents on the plan, or Company, and no engine running beside it for days. The Vault there protects values for a user who is gone after the run.
+- A new computer every run: what a long-lived folder, an update of the engine or a full disk do is not seen.
