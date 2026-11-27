@@ -780,3 +780,11 @@ Read from the code by the reviewer, not run: `plugin_install` in a Task, a Loop'
 ## On Linux the add-on suite has 13 failures that are not "needs Windows" (brief 245, 27 November 2026)
 
 The worker's run, not the orchestrator's. Real faults on Linux: `history_copies._in_use` moves each file aside and back, which changes its change-time there, and git then refuses the merge; `plugin_shelf._same` tells a file by a number Linux gives straight to its replacement; one test writes a git hook without the run bit; one assumes there is no `~/.bashrc`. The rest are merge tests that fail in a different mix each run, most likely from the first fault. The beta is for Windows, so none is a fault a person meets; they matter only for a Linux CI job, which must list them and not fail on them, or wait until they are mended. Also clock-bound on Windows under load: `test_vault_keys.py` `test_a_sweep_that_cannot_finish_in_its_time_holds_the_turn` (passes alone).
+
+## Test runs write into the Owner's real folder of store witnesses (found by brief 249, 27 November 2026)
+
+Suites that load the add-on fresh (the owner API, the live and publish doors) write the store's witness files into the real `LOCALAPPDATA` folder of this computer, past the tests' own redirect. Counted here on 27 November, not read: 7,875 files, 3,685 of them written that day by the verification runs. What it can do: the real app's own witness lies among them; no harm is known, none is ruled out, and a run can differ from the one before it (it made the first pair of trace runs differ). Nothing there is deleted by the orchestrator: the Owner's own witness is in that folder. Owner: the orchestrator; a brief for the tests' set-up to redirect every suite, then the Owner decides about the files already there. Tier 3 (it touches where a real store's record lives).
+
+## Inside a second profile's plugin host the door refuses every Joyfillia route on Windows (found by brief 250, 27 November 2026)
+
+The worker ran the door's own check on that host's requests in a scratch folder: refused with or without a key. Not seen on the real app. What a person would meet, if it is so: a second profile whose Joyfillia pages do not load. Owner: the orchestrator; review 253 is asked whether it is a fault met today.
