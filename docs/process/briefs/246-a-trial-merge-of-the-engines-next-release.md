@@ -64,7 +64,7 @@ None.
 
 ## Report
 
-**Built:** `docs/engineering/engine-release-trial.md` holds the tables. Branch `room/246-a-trial-merge-of-the-engine-s-next-r-9dbi`, commit 3df31c2f0d. Nothing else changed.
+**Built:** `docs/engineering/engine-release-trial.md` holds the tables. Branch `room/246-a-trial-merge-of-the-engine-s-next-r-9dbi`, commit 0808636d22. Nothing else changed.
 **Release:** `v0.23.4`, 23 November 2026. It has 10,972 commits after `v0.23.1` (339 of them in `apps/desktop`) and changes 9,203 files (655 in `apps/desktop`).
 **Conflicts:** 11 files with 21 hunks, all in `apps/desktop`: 3 in `electron`, 7 in `src`, 1 in `scripts`. Joyfillia's side of all 11 has a `JOYBOT:` edit. By kind: 7 hunks are imports, 4 are the product name in a string, 1 is strings moved to a new file, 2 are both sides adding at the same place, 3 are an engine signature change around a Joyfillia edit, and 4 are real logic. Another 55 files were changed by both sides and merged without a conflict. They are unread.
 **Trial:** 9 of the 11 resolved mechanically in about 45 minutes. Not resolved: `electron/hardening.ts` (the door-key security rule inside the engine's rebuilt check) and `maintenance.test.tsx` (the engine's new tests press the Debug share button that Joyfillia hides). Two breaks the type check found outside the conflicts: `electron/main.ts:5079` calls `bundledPayload`, which the release removed, and `src/api/system.test.ts:24` is missing the new `owner` argument.
