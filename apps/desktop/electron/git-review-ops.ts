@@ -11,7 +11,7 @@ import path from 'node:path'
 import { isGitEnvKey } from '@simple-git/argv-parser'
 import { simpleGit } from 'simple-git'
 
-import { carefulGitArgsIn, carefulGitEnv, carefulGitEnvFor } from './git-careful'
+import { carefulGitArgsIn, carefulGitEnv, carefulGitEnvFor, refFromWindow, remoteGitSettingsIn } from './git-careful'
 import { type GitGuard, pinned, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit, noConsoleGitEnv, simpleGitBinary, windowsGitHost } from './no-console-git'
@@ -332,7 +332,9 @@ async function reviewList(repoPath, scope, baseRef, gitBin) {
 
   try {
     if (scope === 'branch' || scope === 'lastTurn') {
-      const base = scope === 'branch' ? await branchBase(git) : baseRef
+      // JOYBOT: the window's base is a ref, never one of git's options: `--output=<path>` wrote any file
+      // (git-careful.ts, refFromWindow; send-back 1 of brief 268, review 270 finding 2).
+      const base = scope === 'branch' ? await branchBase(git) : await refFromWindow(gitBin || 'git', baseRef)
 
       if (!base) {
         return { files: [], base: null }
@@ -432,7 +434,10 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
   }
 
   if (scope === 'lastTurn') {
-    return baseRef ? safe([baseRef, '--', filePath]) : ''
+    // JOYBOT: a ref, never an option (refFromWindow; send-back 1 of brief 268).
+    const base = await refFromWindow(gitBin || 'git', baseRef)
+
+    return base ? safe([base, '--', filePath]) : ''
   }
 
   if (staged) {
@@ -566,6 +571,23 @@ async function reviewRevert(repoPath, filePath, gitBin, guard: GitGuard) {
   return { ok: true }
 }
 
+// JOYBOT: a push talks to the remote with the remote settings, on every platform (git-careful.ts,
+// remoteGitSettingsIn; send-back 1 of brief 268, review 270 finding 3): a folder whose own settings name a credential
+// helper or a transport setting is refused, and only the Owner's own helpers run. It went through simple-git, which
+// runs plain git off Windows and reset no helper on it.
+async function pushCarefully(gitBin, cwd, args: string[]) {
+  const settings = await remoteGitSettingsIn(gitBin || 'git', cwd)
+
+  const pushed = await execGit(gitBin || 'git', [...settings.flatMap(setting => ['-c', setting]), ...args], {
+    cwd,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: process.env.GIT_TERMINAL_PROMPT || '0' }
+  })
+
+  if (pushed.code !== 0) {
+    throw new Error(pushed.stderr || `git exited ${pushed.code}`)
+  }
+}
+
 // Resolve a ref to a commit sha (captures the turn baseline for "Last turn").
 async function reviewRevParse(repoPath, ref, gitBin) {
   let cwd
@@ -576,8 +598,15 @@ async function reviewRevParse(repoPath, ref, gitBin) {
     return null
   }
 
+  // JOYBOT: a ref, never one of git's options (refFromWindow; send-back 1 of brief 268).
+  const asked = await refFromWindow(gitBin || 'git', ref || 'HEAD')
+
+  if (!asked) {
+    return null
+  }
+
   try {
-    return (await gitFor(cwd, gitBin).revparse([ref || 'HEAD'])).trim() || null
+    return (await gitFor(cwd, gitBin).revparse([asked])).trim() || null
   } catch {
     return null
   }
@@ -601,9 +630,9 @@ async function reviewCommit(repoPath, message, push, gitBin) {
     const fresh = await git.status()
 
     if (fresh.tracking) {
-      await git.push()
+      await pushCarefully(gitBin, cwd, ['push'])
     } else if (fresh.current) {
-      await git.raw(['push', '-u', 'origin', fresh.current])
+      await pushCarefully(gitBin, cwd, ['push', '-u', 'origin', fresh.current])
     }
   }
 
@@ -668,9 +697,9 @@ async function reviewPush(repoPath, gitBin) {
   const status = await git.status()
 
   if (status.tracking) {
-    await git.push()
+    await pushCarefully(gitBin, cwd, ['push'])
   } else if (status.current) {
-    await git.raw(['push', '-u', 'origin', status.current])
+    await pushCarefully(gitBin, cwd, ['push', '-u', 'origin', status.current])
   }
 
   return { ok: true }

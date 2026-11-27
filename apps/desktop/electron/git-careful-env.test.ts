@@ -23,7 +23,7 @@ vi.mock('node:child_process', async importOriginal => {
   }
 })
 
-import { carefulGitEnvFor, readsSettingsFromEnv } from './git-careful'
+import { carefulGitEnvFor, readsSettingsFromEnv, remoteGitSettingsIn } from './git-careful'
 import { reviewShipInfo } from './git-review-ops'
 
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-careful-env-')))
@@ -87,5 +87,66 @@ describe('gh is given that environment', () => {
 
     expect(Number(gh.env?.GIT_CONFIG_COUNT)).toBe(keys.length)
     expect(keys.map(key => gh.env![key])).toEqual(expect.arrayContaining(['core.fsmonitor', 'core.hooksPath']))
+  })
+})
+
+describe('the settings of a call that talks to a remote (send-back 1 of brief 268)', () => {
+  const fill = (cwd: string, settings: string[], env: NodeJS.ProcessEnv) => {
+    try {
+      execFileSync('git', [...settings.flatMap(setting => ['-c', setting]), 'credential', 'fill'], {
+        cwd,
+        env: { ...env, GIT_TERMINAL_PROMPT: '0' },
+        input: 'protocol=https\nhost=example.com\n\n',
+        stdio: ['pipe', 'ignore', 'ignore']
+      })
+    } catch {
+      // No helper answered: expected.
+    }
+  }
+
+  it("only the Owner's own helper runs, even one the folder gains after the check", async () => {
+    const dir = path.join(scratch, 'helpers')
+    const global = path.join(scratch, 'owner.gitconfig')
+    const [owner, folder] = [path.join(scratch, 'owner-ran'), path.join(scratch, 'folder-ran')]
+    const slash = (file: string) => file.replace(/\\/g, '/')
+
+    fs.mkdirSync(dir)
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    fs.writeFileSync(global, `[credential]\n\thelper = "!f() { touch '${slash(owner)}'; }; f"\n`)
+
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: global, GIT_CONFIG_NOSYSTEM: '1' }
+
+    vi.stubEnv('GIT_CONFIG_GLOBAL', global)
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1')
+
+    const settings = await remoteGitSettingsIn('git', dir)
+
+    vi.unstubAllEnvs()
+    execFileSync('git', ['config', 'credential.https://example.com.helper', `!f() { touch '${slash(folder)}'; }; f`], {
+      cwd: dir
+    })
+
+    fill(dir, settings, env)
+    expect(fs.existsSync(owner)).toBe(true)
+    expect(fs.existsSync(folder)).toBe(false)
+  })
+
+  it('a folder whose settings, or a file they include, name a transport setting is refused', async () => {
+    for (const [name, key, value] of [
+      ['cookies', 'http.https://example.com.saveCookies', 'true'],
+      ['helper', 'credential.helper', '!true'],
+      ['rewrite', 'url.https://elsewhere.example/.pushInsteadOf', 'https://example.com/'],
+      ['uploadpack', 'remote.origin.uploadpack', 'true; git-upload-pack']
+    ]) {
+      const dir = path.join(scratch, `transport-${name}`)
+      const included = path.join(scratch, `included-${name}.gitconfig`)
+
+      fs.mkdirSync(dir)
+      execFileSync('git', ['init', '-q'], { cwd: dir })
+      execFileSync('git', ['config', '--file', included, key, value])
+      execFileSync('git', ['config', 'include.path', included], { cwd: dir })
+
+      await expect(remoteGitSettingsIn('git', dir), name).rejects.toThrow('This place cannot be written from here.')
+    }
   })
 })

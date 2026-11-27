@@ -1,8 +1,9 @@
 // JOYBOT: the git doors of the bridge ask the one refusal of Joyfillia's own and the Owner's places, and fix the work
 // tree they change on git's command line (brief 268, from review 267). Real git, only in scratch folders this file
 // makes; every protected place is a stand-in under them. Never a person's folder.
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -380,5 +381,131 @@ describe("the Owner's ssh folder is one of the Owner's places (review 267, findi
       PLACE_BLOCKED
     )
     expect(fs.existsSync(config)).toBe(false)
+  })
+})
+
+// Send-back 1 of brief 268 (review 270): three ways that still wrote or ran outside the Workspace.
+describe('F1: a new worktree never lands through a link', () => {
+  it('a .worktrees junction to the Start-up folder: worktreeAdd is refused and writes nothing there', async () => {
+    const w = workspace()
+
+    fs.symlinkSync(startup, path.join(w, '.worktrees'), 'junction')
+
+    await expect(call('worktreeAdd', w, { name: 'p', base: 'evil' })).rejects.toThrow(PLACE_BLOCKED)
+    await expect(call('worktreeAdd', w, { existingBranch: 'evil' })).rejects.toThrow(PLACE_BLOCKED)
+    expect(fs.readdirSync(startup)).toEqual([])
+  })
+
+  it('a .worktrees junction to the data folder: nothing of the branch is written there', async () => {
+    const w = workspace()
+
+    fs.symlinkSync(data, path.join(w, '.worktrees'), 'junction')
+
+    await expect(call('worktreeAdd', w, { existingBranch: 'evil' })).rejects.toThrow()
+    expect(fs.readdirSync(data).sort()).toEqual(['config.yaml', 'vault.json'])
+  })
+
+  it("a .worktrees junction to any other folder of the Owner's is refused too", async () => {
+    const w = workspace()
+    const other = ownersFolder()
+
+    fs.symlinkSync(other, path.join(w, '.worktrees'), 'junction')
+
+    await expect(call('worktreeAdd', w, { name: 'p', base: 'evil' })).rejects.toThrow(PLACE_BLOCKED)
+    expect(fs.readdirSync(other)).toEqual(['letter.txt'])
+  })
+
+  it('a worktree to remove that lies through a link out of the repository is refused', async () => {
+    const w = workspace()
+    const other = ownersFolder()
+
+    fs.symlinkSync(other, path.join(w, 'away'), 'junction')
+
+    await expect(call('worktreeRemove', w, path.join(w, 'away'), { force: true })).rejects.toThrow(PLACE_BLOCKED)
+    expect(fs.existsSync(path.join(other, 'letter.txt'))).toBe(true)
+  })
+
+  it('a base the window gives is a ref, never an option', async () => {
+    const w = workspace()
+
+    await expect(call('worktreeAdd', w, { name: 'q', base: '--no-checkout' })).rejects.toThrow()
+    expect(fs.existsSync(path.join(w, '.worktrees', 'q'))).toBe(false)
+  })
+})
+
+describe('F2: a value from the window never becomes one of git\'s options', () => {
+  it("review:list and review:diff with a baseRef of --output write nothing anywhere", async () => {
+    const w = workspace()
+
+    await expect(call('review:list', w, 'lastTurn', `--output=${path.join(data, 'vault.json')}`)).resolves.toEqual({
+      files: [],
+      base: null
+    })
+    await expect(
+      call('review:diff', w, 'work.txt', 'lastTurn', `--output=${path.join(startup, 'a.bat')}`, false)
+    ).resolves.toBe('')
+    expect(fs.readFileSync(path.join(data, 'vault.json'), 'utf8')).toBe('{}\n')
+    expect(fs.readdirSync(startup)).toEqual([])
+  })
+
+  it('a real base still lists and diffs', async () => {
+    const w = workspace()
+    const base = git(w, 'rev-parse', 'HEAD~0')
+
+    fs.writeFileSync(path.join(w, 'work.txt'), 'changed\n')
+
+    const listed = (await call('review:list', w, 'lastTurn', base)) as { files: { path: string }[] }
+
+    expect(listed.files.map(file => file.path)).toEqual(['work.txt'])
+    expect(await call('review:diff', w, 'work.txt', 'lastTurn', base, false)).toContain('+changed')
+  })
+
+  it('the read doors answer nothing in the data folder', async () => {
+    git(data, 'init', '-q')
+    git(data, 'commit', '-q', '--allow-empty', '-m', 'Initial commit')
+
+    await expect(call('repoStatus', data)).resolves.toBeNull()
+    await expect(call('review:list', data, 'uncommitted', null)).resolves.toEqual({ files: [], base: null })
+    await expect(call('review:diff', data, 'vault.json', 'uncommitted', null, false)).resolves.toBe('')
+    await expect(call('fileDiff', data, 'vault.json')).resolves.toBe('')
+    fs.rmSync(path.join(data, '.git'), { recursive: true, force: true })
+  })
+})
+
+describe("F3: the folder's own credential helper never runs", () => {
+  // A remote that asks for a sign-in, so git asks its credential helpers.
+  const server = http.createServer((_request, response) => {
+    response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="x"' })
+    response.end()
+  })
+
+  let url = ''
+
+  afterAll(() => {
+    server.close()
+  })
+
+  it('push and commit-and-push are refused, and the planted helper did not run', async () => {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    url = `http://127.0.0.1:${(server.address() as { port: number }).port}/x.git`
+
+    const w = workspace()
+    const marker = path.join(scratch, 'helper-ran')
+
+    git(w, 'remote', 'add', 'origin', url)
+    git(w, 'config', 'credential.helper', `!f() { touch '${marker.replace(/\\/g, '/')}'; }; f`)
+
+    // The plant works: plain git runs it.
+    await new Promise(resolve =>
+      execFile('git', ['push', '-q', 'origin', 'main'], { cwd: w, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, resolve)
+    )
+
+    expect(fs.existsSync(marker)).toBe(true)
+    fs.rmSync(marker)
+
+    await expect(call('review:push', w)).rejects.toThrow(PLACE_BLOCKED)
+    fs.writeFileSync(path.join(w, 'more.txt'), 'x\n')
+    await expect(call('review:commit', w, 'more', true)).rejects.toThrow(PLACE_BLOCKED)
+    expect(fs.existsSync(marker)).toBe(false)
   })
 })

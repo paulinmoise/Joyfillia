@@ -5,11 +5,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { carefulGitArgsIn } from './git-careful'
+import { carefulGitArgsIn, refFromWindow, remoteGitSettingsIn } from './git-careful'
 import { type GitGuard, pinned, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
+import { pathTools } from './plugin-files-guards'
+import { lstatOrNull, realpathOrNull } from './plugin-files-ops'
 
 async function runGit(gitBin, args, cwd): Promise<string> {
   // JOYBOT: git starts no program the folder's history names, its filters included (git-careful.ts).
@@ -30,8 +32,23 @@ async function runGit(gitBin, args, cwd): Promise<string> {
 // so a by-name fetch writes FETCH_HEAD without creating the tracking ref
 // (#125686). Same refspec as `hermes update`: the `+` matters on a depth-1
 // clone, where the new tip need not descend from the old one.
+// JOYBOT: a fetch talks to a remote: the remote settings, so no credential helper or transport setting of the
+// folder's own runs (git-careful.ts, remoteGitSettingsIn; send-back 1 of brief 268). A folder that names one gets no
+// fetch, as an offline one does.
 async function fetchTrackingRef(gitBin, root, remote, branch): Promise<boolean> {
-  return gitOk(gitBin, ['fetch', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`], root)
+  try {
+    const settings = await remoteGitSettingsIn(gitBin, root)
+    const args = ['fetch', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]
+
+    const result = await execGit(gitBin, [...settings.flatMap(setting => ['-c', setting]), ...args], {
+      cwd: root,
+      timeoutMs: 30_000
+    })
+
+    return result.code === 0
+  } catch {
+    return false
+  }
 }
 
 // Parse `git worktree list --porcelain`. The first record is the main worktree.
@@ -115,7 +132,9 @@ function slugify(name) {
     .slice(0, 40)
     .replace(/-+$/g, '')
 
-  return slug || 'work'
+  // JOYBOT: never a name Windows reads as a device (`con`, `nul`, `com1`…): the worktree's folder is named after it
+  // (send-back 1 of brief 268).
+  return /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(slug) ? `${slug}-work` : slug || 'work'
 }
 
 const TRUNK_BRANCHES = ['main', 'master']
@@ -251,6 +270,37 @@ async function mainRoot(gitBin, cwd) {
   return main ? main.path : cwd
 }
 
+// JOYBOT: the folder a new worktree is made in, under the repository's own checked folder (send-back 1 of brief 268,
+// review 270 finding 1). A `.worktrees` that is a link or a junction sent the checkout of the branch's files into the
+// Start-up folder or the data folder. From the bridge (`guard`): `.worktrees` is a real folder whose real path is the
+// one inside the repository (or not there yet), the worktree's own folder does not exist at all (not even as a link
+// that leads nowhere), and it is asked of the one refusal, by its real path, as every other place is.
+async function worktreeDir(root, slug, guard?: GitGuard) {
+  const dir = uniqueDir(path.join(root, '.worktrees', slug))
+
+  if (!guard) {
+    return dir
+  }
+
+  const parent = path.dirname(dir)
+  const held = await lstatOrNull(parent)
+  const real = held ? await realpathOrNull(parent) : parent
+
+  if (
+    (held && (held.isSymbolicLink() || !held.isDirectory())) ||
+    !real ||
+    path.resolve(real) !== path.resolve(parent) ||
+    !pathTools(process.platform).inside(real, root) ||
+    (await lstatOrNull(dir))
+  ) {
+    throw new Error(PLACE_BLOCKED)
+  }
+
+  await guard.refuse(dir, 'make')
+
+  return dir
+}
+
 function uniqueDir(base) {
   let dir = base
   let n = 1
@@ -306,7 +356,7 @@ async function addExistingBranchWorktree(gitBin, root, name, guard?: GitGuard) {
     return { path: root, branch, repoRoot: root }
   }
 
-  const dir = uniqueDir(path.join(root, '.worktrees', slugify(branch)))
+  const dir = await worktreeDir(root, slugify(branch), guard)
 
   if (remote) {
     // Best effort freshness: after a failure (offline, branch gone from the
@@ -362,7 +412,7 @@ async function addWorktree(repoPath, options, gitBin, guard?: GitGuard) {
 
   const slug = slugify(opts.name || `work-${Date.now().toString(36)}`)
   const branch = sanitizeBranch(opts.branch) || `hermes/${slug}`
-  const dir = uniqueDir(path.join(root, '.worktrees', slug))
+  const dir = await worktreeDir(root, slug, guard)
 
   const args = ['worktree', 'add', '-b', branch, dir]
 
@@ -371,7 +421,12 @@ async function addWorktree(repoPath, options, gitBin, guard?: GitGuard) {
     // fetched recently. When the base is an `origin/…` ref, fetch just that
     // branch so `git worktree add -b new origin/main` works against the
     // latest remote commit. Local branches are used as-is.
-    const base = String(opts.base)
+    // JOYBOT: the window's base is a ref, never one of git's options (git-careful.ts, refFromWindow; send-back 1).
+    const base = await refFromWindow(gitBin, opts.base)
+
+    if (!base) {
+      throw new Error('fatal: invalid reference')
+    }
 
     if (base.startsWith('origin/')) {
       const remoteBranch = base.slice('origin/'.length)
@@ -420,6 +475,18 @@ async function removeWorktree(repoPath, worktreePath, options, gitBin, guard?: G
   }
 
   const place = guard ? await pinRepo(gitBin, resolvedRepo, guard) : null
+
+  // JOYBOT: the worktree removed lies inside the repository's own folder by its real path, and is not a link (git
+  // would remove what it leads to; send-back 1 of brief 268).
+  if (guard) {
+    const held = await lstatOrNull(resolvedTree)
+    const real = await realpathOrNull(resolvedTree)
+
+    if (!place || !held || held.isSymbolicLink() || !real || !pathTools(process.platform).inside(real, place.root)) {
+      throw new Error(PLACE_BLOCKED)
+    }
+  }
+
   const root = place ? place.root : await mainRoot(gitBin, resolvedRepo)
   const args = ['worktree', 'remove']
 

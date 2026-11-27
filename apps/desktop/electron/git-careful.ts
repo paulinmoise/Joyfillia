@@ -14,6 +14,9 @@
 // back 3 of brief 031). carefulGitArgsIn does it for the app's own git calls, the no-console host for
 // simple-git's. Merge drivers are not covered here.
 //
+// JOYBOT: a call that talks to a remote (push, fetch, gh) leaves the credential helper alone no longer (send-back 1
+// of brief 268): it takes remoteGitSettingsIn below, where only the Owner's own helpers, from outside the folder, run.
+//
 // simple-git refuses these settings on its command line unless its own guards are switched off, so for
 // simple-git they travel in CAREFUL_GIT_ENV to the app's no-console git host (no-console-git.ts), which
 // puts them in front of git's arguments; simple-git never sees them and its guards stay on.
@@ -23,6 +26,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { execGit } from './no-console-git'
+import { PLACE_BLOCKED } from './place-words'
 
 export const CAREFUL_GIT_ENV = 'HERMES_GIT_CAREFUL'
 
@@ -118,6 +122,68 @@ export async function carefulGitArgsIn(gitBin: string, cwd: string, args: string
   return [...(await carefulGitSettingsIn(gitBin, cwd)).flatMap(setting => ['-c', setting]), ...args]
 }
 
+// JOYBOT: what a folder's own settings may not name when the app's git talks to a remote (send-back 1 of brief 268,
+// review 270 finding 3). Each changes where the transport goes or what it runs, writes or sends: a credential helper
+// (a command, run at the Owner's level on a sign-in), `http.*` (a proxy, a certificate check switched off, extra
+// headers, a cookie file git writes anywhere), `url.*` (a rewrite of the remote), `protocol.*`, a remote's
+// `uploadpack`/`receivepack` (a command run here for a local remote), `proxy` and `vcs`. A folder that names one
+// is refused: no remote call runs there. `-c` cannot always beat them (`http.<url>.*` is chosen by the URL, not by
+// order), so they are refused, not overridden.
+export const TRANSPORT_KEYS = /^(credential|http|url|protocol)\.|^remote\..+\.(receivepack|uploadpack|proxy|proxyauthmethod|vcs)$/
+
+// JOYBOT: the careful settings for a call that talks to a remote (send-back 1 of brief 268). The folder's own settings
+// (`.git/config`, a worktree's, and the files they include) are read first, which runs nothing; one of TRANSPORT_KEYS
+// refuses the folder. Then the credential helpers are reset (`credential.helper=` empties the list git built from
+// every file) and only the Owner's own come back, read from the system and global settings, outside the folder. So
+// a helper the folder gains after the read never runs either.
+export async function remoteGitSettingsIn(gitBin: string, cwd: string): Promise<string[]> {
+  for (const scope of ['--local', '--worktree']) {
+    const own = await execGit(gitBin, carefulGitArgs(['config', scope, '--includes', '-z', '--name-only', '--list']), {
+      cwd,
+      timeoutMs: 30_000
+    })
+
+    if (own.code !== 0 || own.stdout.split('\0').some(name => TRANSPORT_KEYS.test(name.toLowerCase()))) {
+      throw new Error(PLACE_BLOCKED)
+    }
+  }
+
+  const owners: string[] = []
+
+  for (const scope of ['--system', '--global']) {
+    const found = await execGit(
+      gitBin,
+      carefulGitArgs(['config', scope, '--includes', '-z', '--get-regexp', '^credential\\..*helper$']),
+      { cwd, timeoutMs: 30_000 }
+    )
+
+    for (const entry of found.code === 0 ? found.stdout.split('\0').filter(Boolean) : []) {
+      const at = entry.indexOf('\n')
+      const [name, value] = at < 0 ? [entry, ''] : [entry.slice(0, at), entry.slice(at + 1)]
+
+      // `-c` splits at the first `=`: a name holding one cannot be given back, so that helper is left out.
+      if (!/[=\r\n]/.test(name)) {
+        owners.push(`${name}=${value}`)
+      }
+    }
+  }
+
+  return [...(await carefulGitSettingsIn(gitBin, cwd)), 'credential.helper=', ...owners]
+}
+
+// JOYBOT: a value from the window that git reads as a ref (a base, a commit), or null (send-back 1 of brief 268,
+// review 270 finding 2). It may not start with `-`, so it is never one of git's options (`--output=<path>` wrote any
+// file), and git's own check of a ref name must accept it.
+export async function refFromWindow(gitBin: string, value: unknown): Promise<null | string> {
+  if (typeof value !== 'string' || !value || value.startsWith('-') || /[\0\r\n]/.test(value)) {
+    return null
+  }
+
+  const checked = await execGit(gitBin, ['check-ref-format', '--allow-onelevel', value], { timeoutMs: 30_000 })
+
+  return checked.code === 0 ? value : null
+}
+
 // JOYBOT: the careful settings for a program that runs git itself (`gh`), in git's own environment variables, which
 // beat the folder's files (brief 268, review 267 finding 2). Git reads them from 2.31 on; an older git would ignore
 // them, so for it there is no environment and the caller does not run the program.
@@ -132,7 +198,8 @@ export async function carefulGitEnvFor(
     return null
   }
 
-  const settings = await carefulGitSettingsIn(gitBin, cwd)
+  // JOYBOT: gh's git talks to the remote: the remote settings, its credential helpers reset (send-back 1, brief 268).
+  const settings = await remoteGitSettingsIn(gitBin, cwd)
   const env: NodeJS.ProcessEnv = { ...base, GIT_CONFIG_COUNT: String(settings.length) }
 
   settings.forEach((setting, index) => {
