@@ -260,7 +260,12 @@ import { preReadyDockLaunchSteps } from './dock-launch-order'
 import { embedHostOrigin } from './embed-host'
 import { installEmbedReferer } from './embed-referer'
 import { createAmbientClaimArbiter } from './event-dedupe'
-import { openExternalUrl as externalOpen, type ExternalOpenDeps, reportPreOpenStatFailure } from './external-open'
+import {
+  openExternalUrl as externalOpen,
+  type ExternalOpenDeps,
+  openOrShow,
+  reportPreOpenStatFailure
+} from './external-open'
 import {
   buildTerminalScript,
   resolveTerminalLaunch,
@@ -277,7 +282,7 @@ import {
   stopFind
 } from './find-in-page'
 import { createFirstRunSetupGate } from './first-run-setup-gate'
-import { registerFsIpc } from './fs-ipc'
+import { ownerPlaces, registerFsIpc } from './fs-ipc'
 import { directoryExists, fileExists, isGitCheckout } from './fs-probes'
 import { createDesktopGatewayConnectionsStore } from './gateway-connections-store'
 import { downloadViaTokenToFile as downloadViaNativeGatewayToFile } from './gateway-download-transport'
@@ -2325,7 +2330,12 @@ async function openLocalFilesystemPath(rawPath: string): Promise<boolean> {
   }
 
   try {
-    const errorMessage = await shell.openPath(localPath)
+    // JOYBOT: through the one answer to "would opening this run something" (openOrShow, brief 262): a file on a share
+    // and a folder named like a program are shown in their folder, never opened.
+    const errorMessage = await openOrShow(localPath, {
+      openPath: target => shell.openPath(target),
+      showItemInFolder: target => shell.showItemInFolder(target)
+    })
 
     if (!errorMessage) {
       return true
@@ -16833,6 +16843,10 @@ ipcMain.handle('hermes:setting:defaultProjectDir:set', async (_event, dir) => {
   const next = typeof dir === 'string' && dir.trim() ? dir.trim() : null
 
   if (next) {
+    // JOYBOT: never a folder made inside the data folder, as `openDir` (fs-ipc.ts, refusePlace, brief 262): any path
+    // reaches this `mkdir -p`, and a folder named `joybot-low-off` there once switched Low off.
+    await fsIpc.refusePlace(next, 'make')
+
     try {
       fs.mkdirSync(next, { recursive: true })
     } catch (error) {
@@ -16935,13 +16949,25 @@ ipcMain.on('hermes:logs:renderer-line', (_event, line) => {
 })
 
 // Local filesystem + plugin-root IPC (readDir/reveal/rename/trash/…) — see fs-ipc.ts.
-registerFsIpc({
+// JOYBOT: it hands back the one refusal of Joyfillia's own places, for the default project folder below (brief 262).
+const fsIpc = registerFsIpc({
   hermesHome: HERMES_HOME,
   readActiveDesktopProfile,
   expandUserPath,
   resolveRequestedPathForIpc,
   directoryExists,
-  resolveGitBinary
+  resolveGitBinary,
+  // JOYBOT: the places beside the data folder the doors refuse, each from the system (ownerPlaces, brief 262).
+  ownerPlaces: () =>
+    ownerPlaces({
+      platform: process.platform,
+      home: app.getPath('home'),
+      appData: app.getPath('appData'),
+      documents: app.getPath('documents'),
+      userData: app.getPath('userData'),
+      exe: app.getPath('exe'),
+      programData: process.env.ProgramData
+    })
 })
 
 // Git-driven features (worktrees, review pane, repo scan) — see git-ipc.ts.

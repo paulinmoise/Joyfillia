@@ -24,7 +24,16 @@ import { DESKTOP_PROFILE_NAME_RE } from './desktop-profile'
 import { readDirForIpc } from './fs-read-dir'
 import { gitRootForIpc } from './git-root'
 import { DOOR_KEY_BLOCKED, isDoorKeyName } from './hardening'
+import {
+  loopbackShare,
+  overlapsByIdentity,
+  pathTools,
+  protectedIdentityWithin,
+  realRoots,
+  wslProtectedPath
+} from './plugin-files-guards'
 import { registerPluginFilesIpc } from './plugin-files-ipc'
+import { lstatOrNull, realpathOrNull } from './plugin-files-ops'
 
 export interface FsIpcDeps {
   hermesHome: string
@@ -33,6 +42,54 @@ export interface FsIpcDeps {
   resolveRequestedPathForIpc: (value: string, options: { purpose: string }) => string
   directoryExists: (value: string) => boolean
   resolveGitBinary: () => string
+  /** JOYBOT: the places outside the data folder that the doors refuse (ownerPlaces, brief 262). main.ts passes them;
+   *  without them only the data folder is refused. */
+  ownerPlaces?: () => OwnerPlaces
+}
+
+export interface OwnerPlaces {
+  /** Joyfillia's own, beside the data folder: refused in Joyfillia's words. */
+  own: string[]
+  /** Not Joyfillia's, where a written text file runs at the Owner's level: refused in neutral words. */
+  others: string[]
+}
+
+export interface OwnerPlacesFrom {
+  platform: NodeJS.Platform
+  /** Each from the system, never written in code: `app.getPath('home' | 'appData' | 'documents' | 'userData' | 'exe')`
+   *  and the `ProgramData` variable. */
+  home: string
+  appData: string
+  documents: string
+  userData: string
+  exe: string
+  programData?: string
+}
+
+// JOYBOT: where a written text file runs at the Owner's level, outside the data folder (brief 262, from review 264).
+// A Start-up folder runs what is in it at sign-in (Windows' default places; one moved by policy is missed).
+// PowerShell's folders hold the profiles and the modules it loads by itself; the app's own terminal on Windows is
+// PowerShell. Git's shell reads its profiles at start; Git reads its settings (pager, aliases, hooks) at every command.
+// The app's state folder holds `connection.json`, `active-profile.json` and the script `openInTerminal` runs; the
+// install folder holds the files main runs at its next start. `cmd`'s AutoRun is in the registry: no door writes it.
+export function ownerPlaces({ platform, home, appData, documents, userData, exe, programData }: OwnerPlacesFrom): OwnerPlaces {
+  const startMenu = ['Microsoft', 'Windows', 'Start Menu', 'Programs']
+
+  const others = [
+    ...['.bashrc', '.bash_profile', '.bash_login', '.profile', '.bash_logout', '.gitconfig'].map(name => path.join(home, name)),
+    path.join(home, '.config', 'git')
+  ]
+
+  if (platform === 'win32') {
+    others.push(
+      path.join(appData, ...startMenu, 'Startup'),
+      ...(programData ? [path.join(programData, ...startMenu, 'StartUp')] : []),
+      path.join(documents, 'PowerShell'),
+      path.join(documents, 'WindowsPowerShell')
+    )
+  }
+
+  return { own: [userData, path.dirname(exe)], others }
 }
 
 // JOYBOT: the doors that change a file refuse Joyfillia's plugin door key by its name, as the read doors do
@@ -52,14 +109,153 @@ function refuseDoorKey(target: string): void {
   }
 }
 
+// JOYBOT: the renderer's text write never lands in the data folder (brief 261, from brief 259 part 5). Joyfillia's
+// settings, the file that switches Low off and the Vault are there, so a driven window that wrote one would undo Low at
+// the next command. No screen of the beta writes there through this door. "Inside" is asked the way the plugin file
+// door asks it (plugin-files-guards.ts): every spelling the system opens as the same place counts, and a place that
+// cannot be resolved is refused.
+export const JOYFILLIA_DATA_BLOCKED = "Joyfillia's own folder cannot be written from here."
+// JOYBOT: a file with a second name (a hard link) is refused wherever it is: its other names cannot be asked cheaply,
+// and one may be in the data folder. It gets words of its own (review 264, finding 6).
+export const HARD_LINK_BLOCKED = 'A file that has a second name elsewhere cannot be written from here.'
+
+// JOYBOT: places outside the data folder where a written text file runs at the Owner's level (brief 262): a Start-up
+// folder, a shell profile, Git's own settings. They are not Joyfillia's, so their refusal has words of its own.
+export const PLACE_BLOCKED = 'This place cannot be written from here.'
+
+/** JOYBOT: what a door does with the path (brief 262). `write` puts text in a file; `make` makes the folders that are
+ *  not there yet (`mkdir -p`); `move` renames or bins what is there, so a folder that holds a protected place counts
+ *  too: moved away, a copy built elsewhere could be renamed into its place. */
+export type PlaceHow = 'make' | 'move' | 'write'
+
+interface RefuseOptions {
+  how?: PlaceHow
+  /** The places that are not Joyfillia's (PLACE_BLOCKED). `dataFolders` are Joyfillia's own. */
+  others?: string[]
+}
+
+// JOYBOT: the one answer to "is this Joyfillia's own, or a place where a written file runs?" for every door of the
+// bridge that makes, moves, removes or writes a path (briefs 261 and 262). Throws the refusal; resolves otherwise.
+export async function refuseDataFolder(
+  target: string,
+  dataFolders: string[],
+  platform: NodeJS.Platform = process.platform,
+  { how = 'write', others = [] }: RefuseOptions = {}
+): Promise<void> {
+  const blocked = (words = JOYFILLIA_DATA_BLOCKED) => {
+    throw new Error(words)
+  }
+
+  // A long-path or device prefix, a share of this computer or a WSL home: a second name no comparison can match.
+  if (loopbackShare(target) || (platform === 'win32' && wslProtectedPath(target))) {
+    blocked()
+  }
+
+  // JOYBOT: `make` is asked of the first folder that would be made: everything below it is made inside it. A path
+  // that is all there already makes nothing (brief 262).
+  let asked = target
+
+  if (how === 'make') {
+    const first = await firstMissing(target)
+
+    if (!first) {
+      // All there: nothing to make. A link that leads nowhere is not "there": it is refused below.
+      return (await realpathOrNull(target)) ? undefined : blocked()
+    }
+
+    asked = first
+  }
+
+  const parent = await realpathOrNull(path.dirname(asked))
+  const here = await lstatOrNull(asked)
+
+  // The folder must resolve, and an existing name must lead to a real file: a link that leads nowhere is followed
+  // by the write to make its target.
+  const real = parent && (here ? await realpathOrNull(asked) : path.join(parent, path.basename(asked)))
+
+  if (!parent || !real) {
+    return blocked()
+  }
+
+  const { insideLoose } = pathTools(platform)
+
+  for (const [places, words] of [
+    [dataFolders, JOYFILLIA_DATA_BLOCKED],
+    [others, PLACE_BLOCKED]
+  ] as const) {
+    const roots = [...new Set([...(await realRoots(places)), ...places.filter(Boolean).map(f => path.resolve(f))])]
+    const spellings = [asked, real].map(spelling => path.resolve(spelling))
+
+    if (spellings.some(spelling => roots.some(root => insideLoose(spelling, root)))) {
+      blocked(words)
+    }
+
+    // By the folder's identity too: a bind mount or another spelling of the data folder above the file.
+    if (await protectedIdentityWithin(path.dirname(real), path.parse(real).root, roots)) {
+      blocked(words)
+    }
+
+    // JOYBOT: a move may not take a folder that holds a protected place, by name or by identity (brief 262).
+    if (
+      how === 'move' &&
+      (spellings.some(spelling => roots.some(root => insideLoose(root, spelling))) ||
+        (here && (await overlapsByIdentity(real, roots))))
+    ) {
+      blocked(words)
+    }
+  }
+
+  if (how !== 'write') {
+    return
+  }
+
+  // A hard link is the same file under a second name. Asked of the real file, so a link to one is caught too.
+  const file = here ? await fs.promises.stat(real) : null
+
+  if (file?.isFile() && file.nlink > 1) {
+    throw new Error(HARD_LINK_BLOCKED)
+  }
+}
+
+// The topmost part of `target` that is not there yet, or null when all of it is.
+async function firstMissing(target: string): Promise<null | string> {
+  let missing: null | string = null
+
+  for (let current = path.resolve(target); !(await lstatOrNull(current)); current = path.dirname(current)) {
+    missing = current
+
+    if (path.dirname(current) === current) {
+      break
+    }
+  }
+
+  return missing
+}
+
 export function registerFsIpc({
   hermesHome,
   readActiveDesktopProfile,
   expandUserPath,
   resolveRequestedPathForIpc,
   directoryExists,
-  resolveGitBinary
+  resolveGitBinary,
+  ownerPlaces: placesBeside = () => ({ own: [], others: [] })
 }: FsIpcDeps) {
+  // JOYBOT: one list of the data folder's places, for the plugin file door and the text write (brief 261).
+  const dataFolders = () => [
+    hermesHome,
+    platformDefaultHermesHome(app.getPath('home')),
+    path.join(app.getPath('home'), '.hermes')
+  ]
+
+  // JOYBOT: the one refusal every door that makes, moves, removes or writes a path calls (brief 262). `trash` asks only
+  // Joyfillia's own places: binning a file runs nothing.
+  const refusePlace = (target: string, how: PlaceHow, { onlyOwn = false } = {}) => {
+    const { own, others } = placesBeside()
+
+    return refuseDataFolder(target, [...dataFolders(), ...own], process.platform, { how, others: onlyOwn ? [] : others })
+  }
+
   ipcMain.handle('hermes:fs:readDir', async (_event, dirPath) => readDirForIpc(dirPath))
 
   // `ctx.files`: a plugin's own data folder plus folders the user grants it.
@@ -75,11 +271,7 @@ export function registerFsIpc({
       }
     },
     userDataDir: () => app.getPath('userData'),
-    hermesHomes: () => [
-      hermesHome,
-      platformDefaultHermesHome(app.getPath('home')),
-      path.join(app.getPath('home'), '.hermes')
-    ],
+    hermesHomes: dataFolders,
     trashItem: target => shell.trashItem(target)
   })
 
@@ -116,8 +308,8 @@ export function registerFsIpc({
   // Open a DIRECTORY in the OS file manager, creating it first if needed. Unlike
   // `reveal` (which selects an existing item and silently no-ops on a missing
   // path — the "Open plugins folder" Windows bug), this is for the plugins door,
-  // which often doesn't exist on first use. `shell.openPath` returns '' on
-  // success or an error string; both mkdir + openPath failures are surfaced.
+  // which often doesn't exist on first use. A mkdir failure is surfaced.
+  // JOYBOT: the folder is shown, not opened (brief 262, below).
   ipcMain.handle('hermes:fs:openDir', async (_event, dirPath) => {
     const dir = String(dirPath || '').trim()
 
@@ -126,10 +318,16 @@ export function registerFsIpc({
     }
 
     try {
+      // JOYBOT: never a folder made inside the data folder (refusePlace, brief 262): a folder named `joybot-low-off`
+      // there once switched Low off.
+      await refusePlace(dir, 'make')
       await fs.promises.mkdir(dir, { recursive: true })
-      const error = await shell.openPath(path.normalize(dir))
+      // JOYBOT: shown in the file manager, never opened by its name (brief 262): between the making and an open, the
+      // folder could be swapped for a script of the same name (`x.bat`), and the open would run it. Showing starts
+      // nothing. The cost: the file manager opens on the folder that holds it, with it selected.
+      shell.showItemInFolder(path.normalize(dir))
 
-      return error ? { ok: false, error } : { ok: true }
+      return { ok: true }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
@@ -241,6 +439,9 @@ export function registerFsIpc({
     // JOYBOT: neither the door key nor its name (refuseDoorKey).
     refuseDoorKey(src)
     refuseDoorKey(dst)
+    // JOYBOT: neither end in the data folder, nor a folder that holds it (refusePlace, brief 262).
+    await refusePlace(src, 'move')
+    await refusePlace(dst, 'move')
 
     if (dst === src) {
       return { path: dst }
@@ -281,6 +482,9 @@ export function registerFsIpc({
       throw new Error('Parent directory does not exist')
     }
 
+    // JOYBOT: never inside the data folder (refuseDataFolder, brief 261), through the one refusal (brief 262).
+    await refusePlace(resolved, 'write')
+
     await fs.promises.writeFile(resolved, text, 'utf8')
 
     return { path: resolved }
@@ -297,9 +501,13 @@ export function registerFsIpc({
 
     // JOYBOT: never the door key (refuseDoorKey).
     refuseDoorKey(target)
+    // JOYBOT: nothing of the data folder, nor a folder that holds it (refusePlace, brief 262).
+    await refusePlace(target, 'move', { onlyOwn: true })
 
     await shell.trashItem(target)
 
     return true
   })
+
+  return { refusePlace }
 }

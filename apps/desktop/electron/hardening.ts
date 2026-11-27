@@ -297,6 +297,126 @@ function isDoorKeyName(name) {
   return /^\.door-key(?:\.[0-9a-f]{32})?$/.test(basename.replace(/:.*$/, '').replace(/[. ]+$/, ''))
 }
 
+// JOYBOT: the kinds of file that start a program when the system opens them (brief 261, from brief 259 part 5). A
+// local path handed to `hermes:openExternal` is opened at the app's own level, so a script a command at Low wrote in
+// a Workspace, opened at a driven window's request, would run above Low. The list: Windows' default PATHEXT; the
+// attachment types Windows' own mail client blocks outright as programs, scripts, installers, shortcuts and control
+// panel items; the scripts a shell installed beside Git runs on a double click (`.sh`); and the files that start a
+// program on a Mac or a Linux desktop. A shortcut (`.lnk`, `.url`, `.desktop`…) is refused by its own kind, since what
+// it starts is decided when it is opened. Added after review 264 (finding 2): the kinds below, each with where it comes
+// from. A disk image (`.iso`, `.img`) only mounts a disk and stays off the list.
+const PROGRAM_OR_SCRIPT_EXTENSIONS = new Set(
+  (
+    // Windows: PATHEXT, and the blocked attachment types
+    'ade adp app appcontent-ms application appref-ms appx appxbundle asp aspx asx bas bat bgi cab cer chm cmd cnt com ' +
+    'cpl crt csh der diagcab exe fxp gadget grp hlp hpj hta htc inf ins isp its jar jnlp js jse ksh library-ms lnk ' +
+    'mad maf mag mam maq mar mas mat mau mav maw mcf mda mdb mde mdt mdw mdz msc msh msh1 msh1xml msh2 msh2xml ' +
+    'mshxml msi msix msixbundle msp mst msu ops osd pcd pif pl plg prf prg printerexport ps1 ps1xml ps2 ps2xml psc1 ' +
+    'psc2 psd1 psdm1 psm1 pst py pyc pyo pyw pyz pyzw reg scf scr sct searchconnector-ms search-ms ' +
+    'settingcontent-ms shb shs theme tmp url vb vbe vbp vbs vhd vhdx vsmacros vsw webpnp website ws wsb wsc wsf wsh ' +
+    'xbap xll xnk ' +
+    // Windows' own programs that act on open: App Installer installs a package, Remote Desktop connects, a theme pack is applied
+    'appinstaller rdp themepack deskthemepack ' +
+    // Office files that carry code (macros, add-ins, databases)
+    'docm dotm xlsm xlam xltm pptm potm ppam ppsm sldm wll accdb accde accda ' +
+    // scripts their language runs on open, where it is installed
+    'ahk au3 rb rbw tcl lua php ' +
+    // shells, and Mac and Linux programs, installers and launchers
+    'sh bash zsh fish command tool workflow scpt applescript terminal pkg mpkg dmg desktop appimage run deb rpm'
+  ).split(' ')
+)
+
+/** Whether a path names a program or a script by its extension, read the way Windows reads a name: in any case,
+ *  without trailing dots and spaces, before a `:stream`. Both the whole name and the name before a colon count. */
+function isProgramOrScriptName(name) {
+  const basename = path.basename(String(name || '').replace(/\\/g, '/')).toLowerCase()
+
+  return [basename, basename.replace(/:.*$/, '')].some(spelling => {
+    const bare = spelling.replace(/[. ]+$/, '')
+    const dot = bare.lastIndexOf('.')
+
+    // JOYBOT: `>= 0`, so a file named only by its kind (`.bat`) is judged too: Windows runs it (review 264, finding 1).
+    return dot >= 0 && PROGRAM_OR_SCRIPT_EXTENSIONS.has(bare.slice(dot + 1))
+  })
+}
+
+// JOYBOT: a path on a Windows share (`\\server\share\…`, or `//server/…`); the check never follows one (brief 261).
+const WINDOWS_SHARE_RE = /^[\\/]{2}[^\\/]/
+interface RefusesToOpenOptions {
+  platform?: NodeJS.Platform
+  fs?: {
+    lstatSync: (p: string) => { isSymbolicLink: () => boolean }
+    realpathSync: { native: (p: string) => string }
+    /** Asked only when a followed path names a listed kind: is it a folder? Left out, it is taken as a file. */
+    statSync?: (p: string) => { isDirectory: () => boolean }
+  }
+}
+
+/** JOYBOT: what the opener may do with a path (brief 262): `open` it with its program, `show` it in the file manager
+ *  (the folder that holds it opens, with it selected; nothing is started), or `refuse`. */
+type OpenVerdict = 'open' | 'refuse' | 'show'
+
+/** JOYBOT: the one answer to "would opening this run something" (briefs 261 and 262), for `raw`, a local path or a
+ *  `file:` address handed to the opener.
+ *  - A path the rules cannot read is refused (review 265, finding 2), a device or long-path prefix among them.
+ *  - A name that names a program or a script, as written or as resolved by the path rules alone, is refused.
+ *  - Any other path on a Windows share is shown, never opened and never followed: following it waits on the network,
+ *    and its long name, which picks the program, cannot be asked without it (review 265, finding 1).
+ *  - A local path is followed to its real file (through a link or a junction, and from a short name to the long
+ *    one). A real program or script is refused; a real folder named like one (`node.js`) is shown: opened by its
+ *    name, it could be swapped for a script of that name between this check and the open.
+ *  - When it cannot be followed, a link at its end is refused (it leads nowhere, or loops). Any other failure (not
+ *    there, no access, an error of the disk) goes on to the opener, judged by its name, as before. */
+function openVerdict(raw: string, options: RefusesToOpenOptions = {}): OpenVerdict {
+  const platform = options.platform ?? process.platform
+  const fsImpl = options.fs ?? fs
+  let resolved: string
+
+  try {
+    resolved = resolveRequestedPathForIpc(raw, { purpose: 'Open external file' })
+  } catch {
+    return 'refuse'
+  }
+
+  const named = isProgramOrScriptName(raw) || isProgramOrScriptName(resolved)
+
+  if (platform === 'win32' && (WINDOWS_SHARE_RE.test(raw) || WINDOWS_SHARE_RE.test(resolved))) {
+    return named ? 'refuse' : 'show'
+  }
+
+  let real: string
+
+  try {
+    real = fsImpl.realpathSync.native(resolved)
+  } catch {
+    try {
+      if (fsImpl.lstatSync(resolved).isSymbolicLink()) {
+        return 'refuse'
+      }
+    } catch {
+      // Not there, or not readable: judged by its name below.
+    }
+
+    return named ? 'refuse' : 'open'
+  }
+
+  if (!named && !isProgramOrScriptName(real)) {
+    return 'open'
+  }
+
+  try {
+    return fsImpl.statSync?.(real).isDirectory() ? 'show' : 'refuse'
+  } catch {
+    return 'refuse'
+  }
+}
+
+/** Whether `raw` must be refused outright by the opener (brief 261): `openVerdict` says refuse. A path to show in
+ *  its folder is not refused here; the opener shows it (`openOrShow`, external-open.ts). */
+function refusesToOpen(raw: string, options: RefusesToOpenOptions = {}): boolean {
+  return openVerdict(raw, options) === 'refuse'
+}
+
 function sensitiveFileBlockReason(filePath) {
   const normalized = String(filePath || '')
     .replace(/\\/g, '/')
@@ -662,8 +782,12 @@ export {
   homeRelativeAttachmentCandidates,
   isDoorKeyName,
   isMissingFileError,
+  isProgramOrScriptName,
   missingFileResult,
+  openVerdict,
+  type OpenVerdict,
   readFileDataUrlForIpc,
+  refusesToOpen,
   rejectUnsafePathSyntax,
   resolveDirectoryForIpc,
   resolvePersistedRemoteToken,

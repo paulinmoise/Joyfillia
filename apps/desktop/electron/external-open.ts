@@ -17,6 +17,7 @@ import type { ChildProcess, SpawnOptions } from 'node:child_process'
 
 import { externalUrlTarget } from '../../shared/src/external-url'
 
+import { openVerdict, refusesToOpen } from './hardening'
 import { absolutizeProtocolRelativeUrl, looksLikeLocalFilesystemPath } from './local-filesystem-path'
 
 export type ExternalOpenResult =
@@ -93,6 +94,11 @@ export async function openExternalUrl(rawUrl: string, deps: ExternalOpenDeps): P
   // reject as "Invalid external URL". Route them through the audited file
   // resolver instead (hermes-agent 80946, 84361).
   if (looksLikeLocalFilesystemPath(raw)) {
+    // JOYBOT: never a program or a script (refusesToOpen, brief 261): opened here it would run at the app's level.
+    if (refusesToOpen(raw)) {
+      return refusedProgram(deps, raw)
+    }
+
     let opened: boolean
 
     try {
@@ -117,6 +123,11 @@ export async function openExternalUrl(rawUrl: string, deps: ExternalOpenDeps): P
   }
 
   if (target.kind === 'file') {
+    // JOYBOT: a `file:` address is judged as the path it names (refusesToOpen, brief 261).
+    if (refusesToOpen(target.url)) {
+      return refusedProgram(deps, target.url)
+    }
+
     try {
       await deps.openFile(target.url)
     } catch {
@@ -168,6 +179,40 @@ async function openViaWsl(url: string, deps: ExternalOpenDeps): Promise<External
   }
 
   return { ok: true }
+}
+
+// JOYBOT: the opener's last step for a local path main has resolved (brief 262): it asks openVerdict again, as close to
+// the open as it can, and shows in its folder what is to be shown (a file on a share, a folder named like a program).
+// Answers as `shell.openPath` does: '' when done, or an error. A refusal opens nothing here (main's fallback for an
+// error then shows it in its folder, which starts nothing).
+export async function openOrShow(
+  localPath: string,
+  deps: {
+    openPath: (p: string) => Promise<string>
+    showItemInFolder: (p: string) => void
+    platform?: NodeJS.Platform
+  }
+): Promise<string> {
+  const verdict = openVerdict(localPath, { platform: deps.platform })
+
+  if (verdict === 'refuse') {
+    return 'Refused to open a program or a script'
+  }
+
+  if (verdict === 'show') {
+    deps.showItemInFolder(localPath)
+
+    return ''
+  }
+
+  return deps.openPath(localPath)
+}
+
+// JOYBOT: answered as an address the route does not open, which every caller already handles (brief 261).
+function refusedProgram(deps: ExternalOpenDeps, raw: string): ExternalOpenResult {
+  deps.log(`[file] refused to open a program or a script: path=${raw}`)
+
+  return { ok: false, reason: 'invalid' }
 }
 
 function failOpen(deps: ExternalOpenDeps, url: string, error: unknown): ExternalOpenResult {
