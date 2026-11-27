@@ -1,7 +1,7 @@
 """Where a path leads, and whether that is inside a folder: the one answer every wall and net of Joyfillia will ask
 for (the Owner's direction of 27 November 2026, item 4; the plan: brief 237, part 3).
 
-    where(path, folder, *, base=None) -> Where
+    where(path, folder, *, base=None, address="never") -> Where
     Where.verdict                       INSIDE, OUTSIDE or UNKNOWN
     Where.allows()                      True only for INSIDE: "may this go here?" (a hold, the Owner's doors)
     Where.reaches()                     True unless OUTSIDE: "could this touch that?" (own places, the Vault)
@@ -16,8 +16,15 @@ against a frozen copy of today's helpers, so that each later slice shows its ans
 A path is read several ways, and each way is judged: as written (`..` taken as text, nothing dropped); as Windows reads
 the letters (trailing dots and spaces dropped, a stream taken off, short names written long); and with every link and
 junction followed, part by part, a `..` taken from where the part before really leads. Each is read from the text as
-given, from the text with a long-path prefix taken off, and, for a `file:` address, from the path it names and from what
-follows `file:`; elsewhere than Windows, a backslash also as a separator, as today's helpers split it. INSIDE when every reading is inside the same reading of the folder; OUTSIDE when no reading is inside
+given and from the text with a long-path prefix taken off; elsewhere than Windows, a backslash also as a separator,
+as today's helpers split it.
+
+A text that starts with `file:` is read as the caller says, for only the caller knows what its tool does with it (the
+ruling of 27 November 2026): `address="never"`, the default, for a tool that takes plain names: it is no name of a file
+in the folder, and UNKNOWN; `"always"`, for a tool that decodes every address: only the path it names is read;
+`"either"`, when the caller cannot tell: read as a name, as the path it names and as what follows `file:`.
+
+INSIDE when every reading is inside the same reading of the folder; OUTSIDE when no reading is inside
 any reading of the folder; else UNKNOWN. So no spelling is ever let in that one of the readings keeps out, and none
 is let out that one of them takes in. On Windows letters are compared case-folded twice (`lower` and `casefold`); a
 letter they fold differently cannot be told. When the folder is there, the deepest part of the followed reading that is
@@ -109,12 +116,17 @@ class _Untold(Exception):
         self.why = why
 
 
-def where(path: Any, folder: Any, *, base: Any = None) -> Where:
+NEVER, ALWAYS, EITHER = "never", "always", "either"
+"""How a text that starts with `file:` is read (`where`'s `address`): never decoded, always decoded, or both."""
+
+
+def where(path: Any, folder: Any, *, base: Any = None, address: str = NEVER) -> Where:
     """Whether `path` is `folder` or anything in it, read every way it may be reached. `base`: the folder a relative
-    path is read from (the folder the work runs in). Never raises."""
+    path is read from (the folder the work runs in). `address`: whether the tool the path goes to decodes a `file:`
+    address (`NEVER`, `ALWAYS` or `EITHER`); the caller must know. Never raises."""
     try:
         with one_call():
-            return _where(path, folder, base)
+            return _where(path, folder, base, address)
     except _Untold as untold:
         return Where(Verdict.UNKNOWN, (), untold.why)
     except Exception:
@@ -208,16 +220,20 @@ def _unfiled(path: str) -> str:
     return local[1:] if drive and local.startswith("/") else local
 
 
-def _texts(path: str, windows: bool) -> list[tuple[str, str, bool]]:
+def _texts(path: str, windows: bool, address: str = NEVER) -> list[tuple[str, str, bool]]:
     """Each text a path is read from, before any disk: (how, text, whether Windows rewrites its letters). As given; a
-    `file:` address as the path it names and as what follows `file:`; each with a long-path prefix taken off (then as
+    `file:` address as `address` says (never: it cannot be told; always: only the path it names; either: as given,
+    as the path it names and as what follows `file:`); each with a long-path prefix taken off (then as
     given it is written exactly, Windows leaves a prefixed path's letters as they are); on Windows the shell's `/c/x`
     as `C:\\x` too, and elsewhere each backslash also as a separator. On Windows a prefix before anything but a drive
     or a share is another namespace: a device."""
     found = [("as given", path)]
     if path[:5].casefold() == "file:":
-        found.append(("as the path its file: address names", _unfiled(path)))
-        found.append(("as what follows file:", path[7:] if path[:7].casefold() == "file://" else path[5:]))
+        if address == NEVER:
+            raise _Untold(CANNOT_READ)  # a tool of plain names is handed an address: no name of a file in the folder
+        named = ("as the path its file: address names", _unfiled(path))
+        found = [named] if address == ALWAYS else [
+            *found, named, ("as what follows file:", path[7:] if path[:7].casefold() == "file://" else path[5:])]
     if windows and path[:8].casefold() == "\\device\\":
         raise _Untold(DEVICE)
     texts: list[tuple[str, str, bool]] = []
@@ -505,20 +521,17 @@ class _Form:
     there: str | None = None  # the followed form's deepest part that is there
 
 
-def _forms(given: str, base: str | None, windows: bool) -> tuple[list[_Form], tuple | None]:
+def _forms(given: str, base: str | None, windows: bool, address: str = NEVER) -> tuple[list[_Form], tuple | None]:
     """Every reading of one path, and the share it is on (None: this computer's own disk)."""
     forms: list[_Form] = []
     shares: set[tuple | None] = set()
-    for how, text, letters in _texts(given, windows):
+    for how, text, letters in _texts(given, windows, address):
         whole = _whole(text, base, windows)
         if windows:
             _devices(whole if letters else whole[4:])
         forms.append(_Form("written", how + ", as written", _as_written(whole, windows, letters)))
         if not letters:
             continue  # a prefixed path, exactly as given: its other readings come from it with the prefix off
-        if windows and how == "as given" and given[:5].casefold() == "file:":
-            continue  # a `file:` address as a name from the base (`W\\file:\\C:\\…`) is judged as written: its letters
-            # meet the stream rule at `file:`; the path the address names gives the other readings
         share = _share(whole, windows)
         shares.add(share)
         read = _letters(whole) if windows else posixpath.normpath(whole)
@@ -563,7 +576,9 @@ def _contains(outer: str, inner: str, windows: bool) -> tuple[str, ...] | None |
     return tuple(inner_parts[len(outer_parts):]) if answers.pop() else None
 
 
-def _where(path: Any, folder: Any, base: Any) -> Where:
+def _where(path: Any, folder: Any, base: Any, address: Any) -> Where:
+    if not isinstance(address, str) or address not in (NEVER, ALWAYS, EITHER):
+        raise _Untold(CANNOT_READ)
     path, folder = _shape(path), _shape(folder)
     if base is not None:
         base = _shape(base)
@@ -574,7 +589,7 @@ def _where(path: Any, folder: Any, base: Any) -> Where:
         except _Untold:
             base = None  # a base that is not whole reads nothing
     places, place_share = _forms(folder, None, windows)
-    forms, share = _forms(path, base, windows)
+    forms, share = _forms(path, base, windows, address)
     if share != place_share:
         raise _Untold(ANOTHER_COMPUTER)
     # The folder's identity, when the folder is there: every followed reading of it the same folder.

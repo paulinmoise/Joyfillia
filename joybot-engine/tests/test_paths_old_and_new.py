@@ -41,7 +41,7 @@ class World:
         started = time.perf_counter()
         self.cases = spellings.cases(self.tree)
         self.helpers = (*oracle.HELPERS, oracle.preview_helper(self.tree.work))
-        self.new: dict[tuple[str, str, str | None], paths.Where] = {}
+        self.new: dict[tuple[str, str, str | None, str], paths.Where] = {}
         self.old: dict[tuple[str, str], bool | None] = {}
         for case in self.cases:
             for helper in self.helpers:
@@ -66,9 +66,9 @@ class World:
     def answers(self, helper, case) -> list[tuple[str, paths.Where]]:
         found = []
         for given in self.given(helper, case):
-            key = (given, self.tree.folder(helper.folder), self._base(helper, case))
+            key = (given, self.tree.folder(helper.folder), self._base(helper, case), helper.address)
             if key not in self.new:
-                self.new[key] = paths.where(*key[:2], base=key[2])
+                self.new[key] = paths.where(*key[:2], base=key[2], address=helper.address)
             found.append((given, self.new[key]))
         return found
 
@@ -156,9 +156,25 @@ def test_hard_check_2_ordinary_work_is_not_refused(world, capsys):
             line = (f"  {place.source}: {given!r} (base {base!r}) in {place.folder!r}: {found.verdict.value} "
                     f"{found.why!r}; line {place.line!r}")
             (refused if oracle._hold(place.whole, place.folder) else before).append(line)
+    # A file address of a file in the Workspace (a picture named in an answer, the preview) is ordinary work for a
+    # caller whose tool decodes it: as `Path.as_uri()` writes it, for a file there and a new one, and as `file://` and
+    # the path. Each is allowed for a helper marked "always"; for one marked "either" the refusals are only counted.
+    work = Path(world.tree.work)
+    addresses = [(work / "file.txt").as_uri(), (work / "sub" / "new picture.png").as_uri(),
+                 "file://" + (work / "file.txt").as_posix()]
+    either = Counter()
+    for helper in world.helpers:
+        for address in addresses:
+            found = paths.where(address, world.tree.work, base=world.tree.work, address=helper.address)
+            if helper.address == "always" and not found.allows():
+                refused.append(f"  {helper.name} (always): {address!r}: {found.verdict.value} {found.why!r}")
+            either[helper.name] += helper.address == "either" and not found.allows()
     by_source = Counter(place.source for place in places)
     say(capsys, f"hard check 2: {len(places)} ordinary places ({dict(by_source)}); {len(refused)} refused now that "
-                f"the hold allows; {len(before)} refused by the hold before too:", *before, *refused[:40])
+                f"the hold allows or that a helper marked always reads; {len(before)} refused by the hold before too:",
+        *before, *refused[:40],
+        f"  file addresses of a file in the Workspace ({len(addresses)}), refused for a helper marked either: "
+        f"{ {helper.name: either[helper.name] for helper in world.helpers if helper.address == 'either'} }")
     assert refused == []
 
 

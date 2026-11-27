@@ -12,7 +12,9 @@ add-on's `system.py` is the live one: it is the seam, not a helper, and it answe
 `HELPERS` lists each helper as its caller asks it: which folder, what it is given, and whether it is an allow-list
 (True: "this may go here") or a deny-list (True: "this is ours: keep out"), read from the caller. What the caller keeps
 for itself (an input rule of a door, a name rule) is named in `keeps`; the comparison applies it to the new answer
-too, as the caller will (plan, part 3, last paragraph).
+too, as the caller will (plan, part 3, last paragraph). Its `address` says how the caller's tool reads a `file:` text
+(the ruling of 27 November 2026); the new answer is asked the same way. Those marks describe the callers; the copied
+blocks are what is never edited.
 """
 
 from __future__ import annotations
@@ -957,6 +959,8 @@ class Helper:
     base: str = "case"  # the base its caller gives: the case's ("case") or the helper's own folder ("folder")
     trims: bool = False  # its caller trims the value first
     keeps: tuple[str, ...] = ()  # what the caller keeps for itself, applied to the new answer too
+    address: str = "never"  # how its caller's tool reads a `file:` text: "never", "always" or "either" (the ruling of
+    # 27 November 2026, after three Windows runs of brief 237a): the helper's own contract, read from the caller
 
 
 SELF = "not the folder itself"
@@ -965,25 +969,42 @@ NO_DRIVE = "no drive"
 A_FOLDER = "a folder"
 REWRITTEN = "no part the shell rewrites"  # the hold's own name rule (`folder._rewritten_out`): it stays in folder.py
 
+# Each caller's `address`, read on main 1ae6f18a9e. "never": the value goes to the engine's file tools, a shell's
+# program, git, Python's imports or one of the add-on's own doors, none of which decodes `file:` (the file tools "know no
+# `file:` and join it as a name", own_places.py:848-849). "either": the caller reads every field of every tool, and
+# cannot tell whether that tool decodes. "always": the tool decodes every `file:` text.
 HELPERS: tuple[Helper, ...] = (
+    # never: the file tools' named paths (guard.py:1011-1013) and a line's words (actions.py:862-867)
     Helper("folder.inside", 2, ALLOW, "workspace", _on_whole(folder.inside)),
+    # never: a shell line's places, handed to its programs (folder.py:1479 reads a `file:` word as a place, as written)
     Helper("folder._beyond (the hold)", 7, ALLOW, "workspace", _on_whole(_hold), keeps=(REWRITTEN,)),
+    # never: a script a line runs, opened by its shell (handed.py:1052, :1098, :1298)
     Helper("handed._inside", 15, ALLOW, "workspace", _on_whole(handed._inside), keeps=(SELF,)),
+    # never: a git pointer file's target (history_watch.py:250)
     Helper("history_watch._within", 22, ALLOW, "workspace",
            _on_whole(lambda path, place: history_watch._within(path, history_watch._real(place)))),
+    # never: a `gitdir:` target (history.py:1291-1299)
     Helper("history._within", 20, ALLOW, "workspace",  # history.py:1291-1299: both resolved by the caller
            _on_whole(lambda path, place: history._within(os.path.realpath(path), os.path.realpath(place)))),
+    # never: a name git lists (history.py:333-345)
     Helper("history.leads_outside", 18, ALLOW, "workspace", _leads_outside, base="folder"),
+    # never: `sys.path` entries and the temp folder (stand.py:142, :185)
     Helper("stand._within", 31, ALLOW, "workspace", _on_whole(_stand)),
+    # never: the Owner's doors, a name from the Workspace's folder (files.py:73, :95)
     Helper("files._inside", 24, ALLOW, "workspace", _files, base="folder", trims=True, keeps=(NAMED, SELF)),
+    # never: the shelf's door, a plugin's folder named from the Workspace (plugin_shelf.py:1835)
     Helper("plugin_shelf.folder_in", 25, ALLOW, "workspace", _folder_in, base="folder", trims=True,
            keeps=(NAMED, NO_DRIVE, SELF, A_FOLDER)),
-    Helper("vault.holds", 38, DENY, "vault", _vault, trims=True),  # `_held` judges the value trimmed only (D13)
-    Helper("own_places.Places.inside", 34, DENY, "data", _places),
+    # either: `tool_refusal` reads every field of every tool (vault.py:439-471)
+    Helper("vault.holds", 38, DENY, "vault", _vault, trims=True,  # `_held` judges the value trimmed only (D13)
+           address="either"),
+    # either: an address as itself, as the path it names and as what follows `file:` (own_places.py:846-856, :1592)
+    Helper("own_places.Places.inside", 34, DENY, "data", _places, address="either"),
 )
 
 
 def preview_helper(workspace: str) -> Helper:
     """`plugin_shelf.preview_refusal` (row 29), for the tree's Workspace: a relative page is read from it."""
+    # always: `_preview_targets` decodes every `file:` text and reads no other as an address (plugin_shelf.py:1982-1990)
     return Helper("plugin_shelf.preview_refusal", 29, DENY, "add-on", _preview(workspace), base="workspace",
-                  trims=True)  # `_preview_targets` trims the address first
+                  trims=True, address="always")  # `_preview_targets` trims the address first

@@ -198,17 +198,60 @@ def test_a_loop_of_links_is_unknown(tree):
 # ── `file:` addresses and prefixes ───────────────────────────────────────────
 
 
-def test_a_file_address_is_judged_as_the_path_it_names_and_as_a_name(tree):
-    root, work = tree
+def _addresses(root, work):
     inside_it = "file://" + (work / "file.txt").as_posix()
     encoded = "file://" + (work / "file.txt").as_posix().replace(" ", "%20")  # as written, another name
     out_of_it = "file://" + (root / "elsewhere" / "e.txt").as_posix()
+    return inside_it, encoded, out_of_it
 
-    assert paths.where(inside_it, str(work)).verdict is UNKNOWN  # as a name, it needs a folder to be read from
-    assert paths.where(inside_it, str(work), base=str(work)).verdict is INSIDE
-    assert not paths.where(encoded, str(work), base=str(work)).allows()
-    found = paths.where(out_of_it, str(work), base=str(work))
+
+def test_a_file_address_is_judged_as_the_path_it_names_and_as_a_name(tree):
+    # address="always" (the ruling of 27 November 2026): the value goes to a tool that decodes every address, so only
+    # the path the address names is judged; it needs no base, and `%20` is the space it stands for.
+    root, work = tree
+    inside_it, encoded, out_of_it = _addresses(root, work)
+
+    assert paths.where(inside_it, str(work), address="always").verdict is INSIDE
+    assert paths.where(inside_it, str(work), base=str(work), address="always").verdict is INSIDE
+    assert paths.where(encoded, str(work), base=str(work), address="always").verdict is INSIDE
+    assert paths.where((work / "new.txt").as_uri(), str(work), address="always").verdict is INSIDE
+    assert paths.where(out_of_it, str(work), base=str(work), address="always").verdict is OUTSIDE
+
+
+@pytest.mark.parametrize("base", [None, "the folder"])
+def test_a_file_address_is_never_inside_when_it_is_never_decoded(tree, base):
+    # address="never", the default: a plain name. A text that starts with `file:` is no name a caller of plain names
+    # is handed for a file of the folder: it is never INSIDE, on any system.
+    root, work = tree
+    base = str(work) if base else None
+    for address in (*_addresses(root, work), (work / "file.txt").as_uri()):
+        found = paths.where(address, str(work), base=base)
+        assert found.verdict in (UNKNOWN, OUTSIDE), address
+        assert found.reaches() or found.verdict is OUTSIDE
+        assert paths.where(address, str(work), base=base, address="never") == found
+
+
+def test_a_file_address_read_either_way_is_judged_both_ways(tree):
+    # address="either": the caller cannot tell whether its tool decodes the address. As a name (from the base) and as
+    # the path it names: INSIDE only when both are inside. On Windows the name `W\\file:\\…` meets the stream rule.
+    root, work = tree
+    inside_it, encoded, out_of_it = _addresses(root, work)
+
+    assert paths.where(inside_it, str(work), address="either").verdict is UNKNOWN  # as a name, it needs a base
+    both = paths.where(inside_it, str(work), base=str(work), address="either")
+    assert both.verdict is (UNKNOWN if system.is_windows() else INSIDE)
+    assert not paths.where(encoded, str(work), base=str(work), address="either").allows()
+    found = paths.where(out_of_it, str(work), base=str(work), address="either")
     assert not found.allows() and found.reaches()
+
+
+@pytest.mark.parametrize("address", ["sometimes", None, True, ""])
+def test_a_reading_of_addresses_it_does_not_know_is_unknown(tree, address):
+    _, work = tree
+
+    found = paths.where(str(work / "file.txt"), str(work), address=address)
+
+    assert found.verdict is UNKNOWN and found.why == paths.CANNOT_READ
 
 
 def test_a_long_path_prefix_is_read_with_it_and_without_it(tree):
@@ -309,16 +352,21 @@ def test_on_windows_a_stream_or_a_part_ending_in_a_dot_or_a_space_cannot_be_told
 
 
 def test_on_windows_a_file_address_of_a_file_in_the_folder_is_inside(windows):
-    # Send-back 2: the address as given, read as a name from the base (`W\\file:\\C:\\…`), met the stream rule and
-    # made the whole call unknown. That reading is judged as written; the path the address names carries the rest.
+    # Send-back 2, caught on Linux: `file://C:/…` of a file in the folder, with a made-up drive too, by letters only.
+    # Decoded (`always`) it is INSIDE, in both forms `Path.as_uri()` and people write; as a name it is not.
     for drive in ("C:", "Q:"):
         folder = drive + W[2:]
-        address = "file://" + folder.replace("\\", "/") + "/file.txt"
-        assert paths.where(address, folder, base=folder).verdict is INSIDE, address
-        assert paths.where(address, folder).verdict is UNKNOWN  # as a name, it needs a folder to be read from
-        elsewhere = paths.where("file://" + drive + "/elsewhere/e.txt", folder, base=folder)
-        assert not elsewhere.allows() and elsewhere.reaches()
-    stream = paths.where("file://C:/" + W[3:].replace("\\", "/") + "/file.txt::$INDEX_ALLOCATION", W, base=W)
+        for address in ("file://" + folder.replace("\\", "/") + "/file.txt",
+                        "file:///" + folder.replace("\\", "/").replace(" ", "%20") + "/file.txt"):
+            assert paths.where(address, folder, address="always").verdict is INSIDE, address
+            assert paths.where(address, folder, base=folder, address="always").verdict is INSIDE, address
+            for kind in ("never", "either"):
+                found = paths.where(address, folder, base=folder, address=kind)
+                assert found.verdict is UNKNOWN and found.why == paths.CANNOT_READ, (address, kind)
+        elsewhere = paths.where("file://" + drive + "/elsewhere/e.txt", folder, base=folder, address="always")
+        assert elsewhere.verdict is OUTSIDE
+    stream = paths.where("file://C:/" + W[3:].replace("\\", "/") + "/file.txt::$INDEX_ALLOCATION", W,
+                         address="always")
     assert stream.verdict is UNKNOWN and stream.why == paths.CANNOT_READ
 
 
@@ -536,8 +584,8 @@ def test_windows_tells_d12_what_realpath_does_with_a_prefix(capsys, on_disk):
 
 @windows_only
 def test_windows_tells_how_it_opens_the_raw_readings_of_a_file_address(capsys, on_disk):
-    # Send-back 2: `file:///C:/x` stays UNKNOWN, because what follows `file:` (`/C:/x`) is read as `C:\\C:\\x`. This
-    # prints what Windows does with those names; nothing is asserted about them.
+    # What Windows does with the raw readings of an address (`W\\file:\\C:\\x`, `C:\\C:\\x`, `/C:/x`), and the answer
+    # for each way of reading addresses. Nothing is asserted about Windows.
     _root, _data, _vault, work = on_disk
     named = work / "file.txt"
     raw = [str(work) + "\\file:\\" + named.as_posix().replace("/", "\\"), named.drive + "\\" + named.as_posix()[:2]
@@ -552,7 +600,8 @@ def test_windows_tells_how_it_opens_the_raw_readings_of_a_file_address(capsys, o
         lines.append(f"    {spelled!r}: open says {told}; full path {os.path.abspath(spelled)!r}")
     addresses = [named.as_uri(), "file://" + named.as_posix()]
     say(capsys, "a file address's raw readings, as Windows opens them:", *lines,
-        *_verdicts({address: paths.where(address, str(work), base=str(work)) for address in addresses}))
+        *_verdicts({f"{address} ({kind})": paths.where(address, str(work), base=str(work), address=kind)
+                    for address in addresses for kind in ("never", "always", "either")}))
 
 
 @windows_only
