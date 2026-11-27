@@ -101,3 +101,15 @@ From the root, with the tools active:
 ## Verification
 
 (The orchestrator writes this.)
+
+27 November 2026, by the orchestrator, on Windows, the branch joined on `main` in the verification checkout. Six Windows runs in all; two send-backs, one stepping-in (the ruling on `file:` addresses, the ledger), two review rounds (briefs 242 and 243).
+
+- **The Done-when files on the final join** (`087ff82b84`): `test_paths.py`, `test_paths_old_and_new.py`, `test_system.py`: 179 passed, 16 skipped. Both hard checks hold: nothing an old helper refused is allowed, and of 925 ordinary places and 3 file addresses none is newly refused.
+- **The whole add-on suite on the join:** 12,344 passed, 92 skipped, 2 failed in 2 h 10 min. Both failures pass alone and neither touches the module, which nothing calls yet: `test_plan_board_task` (the small server, the known clock-bound one) and `test_health` `test_the_key_check_holds_when_the_engine_removal_lets_a_key_through` (`assert 4 == 2` inside the whole run only; now in known issues).
+- **Ruff:** all checks passed. **The engine check:** prints nothing.
+- **The diff read:** the add-on changes `VERSION` (151), `paths.py` (new) and `system.py` (69 lines added) only. No test line that was on `main` is removed, but for the `VERSION` pin in `test_tool_lines.py:1097`, which I changed from 150 to 151 at the merge. No dependency, no key, no debug code.
+- **Review 242** blocked on two findings; I reproduced both on Windows (a drive written `C|`; links inside links: 1.77 s at 16 levels). The builder fixed them; on Windows the `C|` address is INSIDE and 16, 20 and 24 levels answer UNKNOWN at once. **Review 243:** pass with should-fix; its two deciding cases, run on Windows, do not block.
+- **Times on Windows:** about 1 ms for one question, 10 ms for the busiest ordinary line.
+- **Not done:** nothing asks the module yet, so nothing is seen on the real app. Open for the next slices: known issues, "The path module before its callers move" and the three spellings found by review 243.
+
+Merged to `main`.
