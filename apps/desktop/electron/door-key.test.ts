@@ -146,7 +146,8 @@ test('the request hook, run as main.ts runs it, hands the key on: calls and sock
   const plugin = dials.preparePlugin(ENGINE, '/api/plugins/kanban/events?board=b', 'grant-1', 7)
   assert.deepEqual(send(plugin, { Origin: 'file://' }, 'webSocket'), { requestHeaders: { [DOOR_HEADER]: KEY, 'X-Hermes-Gateway-Ticket': 'grant-1' } })
   // A remote engine's own headers still win where they apply.
-  assert.deepEqual(send('https://remote.example.com/api/status', { Accept: 'a' }, 'xhr', { Authorization: 'r' }), { requestHeaders: { Accept: 'a', Authorization: 'r' } })
+  // JOYBOT: a key still on the request (a redirect hop from the held engine) is taken off before a remote engine's headers go on (review 273).
+  assert.deepEqual(send('https://remote.example.com/api/status', { Accept: 'a', 'x-joyfillia-door': KEY }, 'xhr', { Authorization: 'r' }), { requestHeaders: { Accept: 'a', Authorization: 'r' } })
 })
 
 test('the request hook puts the key on a voice or plugin socket to the engine whose key is held', async () => {
