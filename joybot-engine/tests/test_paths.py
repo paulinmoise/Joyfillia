@@ -301,7 +301,7 @@ def test_a_file_address_read_either_way_is_judged_both_ways(tree):
     assert paths.where(inside_it, str(work), address="either").verdict is INSIDE
     assert paths.where(inside_it, str(work), base=str(work), address="either").verdict is INSIDE
     assert paths.where((work / "file.txt").as_uri(), str(work), base=str(work), address="either").verdict is (
-        UNKNOWN if not system.is_windows() else INSIDE)  # elsewhere what follows `file:` keeps `%20`: another name
+        UNKNOWN)  # what follows `file:` keeps `%20` on every system: another name (run on Windows, fifth run)
     assert not paths.where(encoded, str(work), base=str(work), address="either").allows()
     assert paths.where(out_of_it, str(work), base=str(work), address="either").verdict is OUTSIDE
     as_a_name = paths.where(climbing, str(work), base=str(work), address="either")

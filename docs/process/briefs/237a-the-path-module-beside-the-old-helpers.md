@@ -96,6 +96,7 @@ From the root, with the tools active:
 - **Finding 5 (separator):** `_final` joins the tail with one separator, also below a drive's root. Failed first: `test_on_windows_a_part_below_a_drives_root_is_joined_with_one_separator`. On Windows: `test_on_windows_a_new_file_on_a_drive_laid_on_the_vault_reaches_it` (W3, `subst`).
 - **Note (`bool`):** `bool(Where)` raises `TypeError`. Failed first: `test_a_where_cannot_be_asked_as_true_or_false`.
 - **Run on Linux, review round:** Done-when `174 passed, 21 skipped in 28.49s` (Python 3.14.7); both hard checks pass; newly refused 4954 of 19989. Python 3.11: `86 passed, 14 skipped`. ruff passes; the engine check prints nothing; the add-on diff is still `VERSION`, `paths.py`, `system.py`; no copied block of the oracle changed. Not run on Windows.
+- **Fifth Windows run (1 failed, my own expectation):** `test_a_file_address_read_either_way_is_judged_both_ways` now expects UNKNOWN for `Path.as_uri()` with `"either"` on every system (what follows `file:` keeps `%20` on Windows too); nothing else changed.
 
 ## Verification
 
