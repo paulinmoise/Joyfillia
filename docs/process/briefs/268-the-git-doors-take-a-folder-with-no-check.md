@@ -65,7 +65,7 @@ The attacker is code in the window process, put there by an Agent's command at L
 - an existing test must change
 - something outside the scope must be touched
 
-## Report
+## Approach (part A, approved by the orchestrator on 27 November 2026, Q1 to Q6 answered)
 
 **Part A: the approach.** 27 November 2026, worker (Opus 5.5, high). No code yet. Lines at `a4e9dee978`. Every git claim below was run on real git 2.56 in a scratch folder in `/tmp`, removed after. **Six answers are needed (Q1 to Q6, at the end); Q1 decides whether the goal can be met at all.**
 
@@ -105,5 +105,49 @@ The attacker is code in the window process, put there by an Agent's command at L
 - **Q4.** `gh` with git older than 2.31: refuse `gh` (one `git version` read), or accept that it runs without the careful settings? I propose: refuse.
 - **Q5.** Add `home\.ssh`, but not `tasks.json`?
 - **Q6.** No check of who asks, for the reason in R4?
+
+## Report
+
+27 November 2026, worker (Opus 5.5, high). Code `9fa0d7bb44`, `96b797d38f`; lines are at `96b797d38f`. Each new test was seen failing. For each of nine fixing lines, I took that one line out and at least one test turned red: the empty folder; git agreeing on the work tree; the repository holding the work tree; the folder's own refusal; a link leading out; a nested repository; the bin; the switch's pin; `pinned`. No existing test changed. `PLACE_BLOCKED` moved to `place-words.ts`, and `fs-ipc.ts` re-exports it, so the git operations can use it without loading the file doors.
+
+1. **One question, asked in one place.** `git-ipc.ts:49` hands the file doors' `refusePlace` and the bin (`main.ts:16975`) to every door that changes something: worktreeAdd, worktreeRemove (and its `worktreePath`), branchSwitch, stage, unstage, revert, commit, push, createPr. `pinRepo` (`git-place.ts:59`) asks the one refusal (`move`) about three places: the folder; the work tree, which is the folder that holds `.git`, and git must agree on it; and the repository's own folder, which must hold the work tree. `pinned` (`:113`) then puts `--git-dir`, `--work-tree`, `core.protectNTFS=true` and `submodule.recurse=false` in front of every git call that writes files: the switch (`git-worktree-ops.ts:536,551`), the trunk switch (`:304`) and the revert. Reads are not refused. Test: `git-ipc-places.test.ts` (17).
+2. **Empty** (`initEmpty`, `git-worktree-ops.ts:192`) means that `readdir` lists no entry at all. It is read in the same call, immediately before `git init`, not earlier. A hidden file, a lone `desktop.ini` or an empty subfolder counts as something, and the refusal reads "This place cannot be written from here."
+3. **Revert bins** (`git-review-ops.ts:522`) and never runs `git clean`. It lists what `clean -fd` would take (`ls-files --others --exclude-standard --directory`); a folder with its own `.git` and the ignored files stay. Each path must really lie in the checked work tree (a link that leads out refuses the whole revert) and passes `refusePlace(…, 'move', onlyOwn)`. Every path is checked before anything moves, then each goes to the bin. If the bin refuses one, the revert stops there with the bin's error: nothing is deleted and no tracked file is restored. Files binned before that one stay in the bin (with a share or a full disk, that is normally the first one).
+4. **`gh`** (`runGh`, `:98`) gets the careful settings and the filter pins through `GIT_CONFIG_COUNT/KEY/VALUE` (`carefulGitEnvFor`, `git-careful.ts:124`). Its PATH starts with the app's own git (`:80`), so the version checked is the version `gh` runs. With git older than 2.31, or filters that cannot be read, `gh` is not run, and the callers get their existing "gh missing" answer: `ghReady: false`, or "gh pr create failed: is gh installed and authenticated?". Test: `git-careful-env.test.ts` (4).
+5. **`home\.ssh`** is now one of the Owner's places (`fs-ipc.ts:84`).
+
+**What a folder's own files could do to the app's git** (`gc` = `git-careful.ts`, `gp` = `git-place.ts`; tests in `git-ipc-places.test.ts` unless named):
+| Way | Status, by what | Test |
+|---|---|---|
+| `.git` is a file (`gitdir:`) pointing elsewhere | closed: the repository must hold the work tree (`gp:99`) | "a .git file pointing at another repository" |
+| `.git` is a link or junction | closed: same, on real paths | "a .git that is a link" (junction on Windows) |
+| `core.worktree`, also from an include | closed: git must agree (`gp:92`), then `--work-tree` is pinned | "core.worktree" (2), "a change … after the check" (2) |
+| `GIT_*` in the environment | out of reach: it comes from main's environment, never from the folder; simple-git drops all but five (`rv:41`) | none |
+| `include.path`, `includeIf` | closed for every pinned key (the command line wins); the filter read uses `--includes` (`gc:104`); other keys still read | the pins' tests |
+| `core.hooksPath`, `core.fsmonitor`, `core.sshCommand`, editor, pager, gpg, `ext::` | closed: `gc:47-62`; for `gh` through the environment | `git-careful.test.ts`, `git-careful-env.test.ts` |
+| filters and `.gitattributes` | filters emptied (`gc:82,101`); the diffs pass `--no-textconv --no-ext-diff`; numstat runs no textconv (checked on git); merge drivers are not covered, and no door merges | `git-careful.test.ts` |
+| alternates | open, read only: objects are read from elsewhere; nothing is written there | none |
+| submodules and their paths | closed for the calls that write: `submodule.recurse=false`; git clears `--git-dir`/`--work-tree` for a submodule's own git and checks submodule paths itself | none of ours |
+| a worktree's `gitdir` file | closed: `worktreeRemove` asks `refusePlace` of its path, and git checks the worktree points back; the root comes from `pinRepo`, not from the list | the data folder's tests |
+| sparse checkout | contained: it only leaves out or removes tracked files, inside the pinned work tree | none |
+| a link in the work tree that a checkout follows | git refuses to write through it ("move or remove them"; checked on git); the bin refuses a link that leads out | "an untracked link that leads out" |
+| `.git` short name, trailing dots, device names | `core.protectNTFS=true` pinned (`gp:117`); Git for Windows refuses reserved names. **Windows only** | none here |
+| the read doors (diff, status, list) with a planted `core.worktree` | **open**: they read another folder. Nothing is written or run | none |
+
+**Commands** (from `apps/desktop`, umask 022). Typecheck `EXIT 0`. Lint `✖ 431 problems (0 errors, 431 warnings)`. Electron git, fs-ipc, external-open, terminal, hardening: `Test Files 23 passed (23)`, `Tests 235 passed | 11 skipped (246)`. Joybot: `Test Files 181 passed (181)`, `Tests 2269 passed (2269)`. `test:desktop:platforms`: `Tests 6 failed | 4523 passed | 49 skipped (4578)`. I ran the same 6 on the base `a4e9dee978` (backend-probes-runtime, channel-build-version, managed-ssh-update, mac-sign, portal-session-live, source-backend) and they fail there too. Engine check: prints nothing.
+
+**The two questions.** (1) Today's problem: yes, for the git bridge doors. Two calls no longer destroy a folder; a Workspace's `.git` no longer sends the app's git elsewhere. Hole B (the `api` door) is still open, and one call there still deletes a folder (brief 269). (2) The next change is easier: a git door that changes something is one `checked(…)` line or one `guard` argument, and a call that writes files is wrapped in `pinned(…)`.
+
+**Not done; debt.** The read doors follow a planted `core.worktree` (orchestrator: decide whether a brief should pin them). simple-git runs with the careful settings only on Windows (`rv:147`). Filters are read, then git runs: a filter added in between is not emptied (older than this brief). The add-on's careful list (`history.py`) does not have the two new pins. Owner of all of these: the orchestrator.
+
+**For brief 269 (read, not run).** `hermes:api` (`main.ts:16004`, `handleHermesApiRequest` `:15881`) forwards any path to the engine's local server. Doors found: `DELETE /api/files` with `recursive` (`hermes_cli/web_routers/files.py:966`, `shutil.rmtree`); locally there is no locked root (`web_server_files.py:428`, `_resolve_managed_path :431`). `POST /api/files/mkdir` (`:956`). `/api/files/upload`, `upload-stream` (`:880,935`). `POST /api/fs/write-text` (`:1082`). `/api/git/*` POSTs: stage, unstage, revert (`clean -fd`, `web_git.py:345`), commit, push, create-pr, worktree add (init, `_ensure_repo :639`), worktree remove, branch switch (`web_routers/git.py:167-219`). The engine's own git also follows `core.worktree`. The beta calls these only in remote mode (`lib/desktop-fs.ts:178,189`, `lib/desktop-git.ts:61`). The server has more routes than these: inventory them all.
+
+**Only Windows or the real app can show** (developer tools; `W` is a Workspace):
+1. `git -C W config core.worktree <Start-up folder>`, then `hermesDesktop.git.branchSwitch('W','<a branch with x.bat>')` and `hermesDesktop.git.review.revert('W', null)`: both refused, and Start-up stays empty.
+2. `hermesDesktop.git.worktreeAdd('<data folder>', {})` and `worktreeAdd('<Documents>', {})`: refused, and no `.git` appears.
+3. In a scratch repository, add a new file, then `review.revert(repo, null)`: the file is in the Recycle Bin. On a share or a USB stick with no bin, the revert fails and the file is still there (not deleted for good).
+4. `W\.git` as a junction to another repository's `.git`, then `review.stage('W', null)`: refused.
+5. With `gh` signed in, a Workspace with a planted `core.fsmonitor`: `review.shipInfo('W')` runs nothing. With a git older than 2.31 on PATH first: `ghReady` is false.
+6. A tracked `GIT~1\x` or `x.bat.` on a branch: the switch refuses or writes it inside `W` only.
 
 ## Verification
