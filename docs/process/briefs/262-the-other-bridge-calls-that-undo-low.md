@@ -63,7 +63,7 @@ The attacker is code in the window process, put there by an Agent's command at L
 - an existing test must change
 - something outside the scope must be touched
 
-## Report
+## Approach (part A, approved by the orchestrator on 27 November 2026)
 
 **Part A: the approach.** 27 November 2026, worker (Opus 5.5, high). No code yet. Lines are at `0b09a3009e`. **Five yeses are needed (Q1 to Q5, at the end).**
 
@@ -93,5 +93,37 @@ The attacker is code in the window process, put there by an Agent's command at L
 - **Q3.** A folder named `node.js` is shown in its folder, not opened: opening it by name races a swap for a script of that name. Yes?
 - **Q4.** Add `.gitconfig`, `.config\git` and the app's install folder to the places? I propose yes.
 - **Q5.** Reuse the data folder's words for the new places (no new words), or a new neutral sentence? I propose reuse, recorded as debt.
+
+## Report
+
+27 November 2026, worker (Opus 5.5, high). Part A is above, approved. Code: `f9f96e9458` `6568461390` `5e6c436367` `69e7f75792` `510c824397` `9aa23f67b8`. Lines are at `9aa23f67b8`. Each new test was seen failing first; each fixing line taken out turns one red (checked for "a folder that holds it", the resolver's refusal, a share shown, `cwd`).
+
+1. **The one check.** `refuseDataFolder` (`fs-ipc.ts:139`) takes `how`: `write`, `make` (asks the first folder to be made), `move` (also refuses a folder that holds a protected place). The doors call one closure, `refusePlace` (`:253`): `openDir` :323, `rename` both ends :443-444, `writeText` :486, `trash` :505 (Joyfillia's places only). `setting:defaultProjectDir:set` calls the same closure (`main.ts:16848`). Test `fs-ipc-own-places.test.ts` (11).
+2. **The switch.** `low.py:101` `off_file_there`: only a regular file with no reparse point; a folder, a link, a junction or an error leaves Low on (`:115`). Test `test_low_switch.py` (6). No level check. `VERSION` is 153. **The pin in `test_tool_lines.py:1097` still says 151, so that test fails until you move it at the merge.**
+3. **The places.** `ownerPlaces` (`fs-ipc.ts:75`), handed in from `main.ts:16962`. Each path comes from the system, never from code: Start-up `app.getPath('appData')` and the `ProgramData` variable, plus `Microsoft\Windows\Start Menu\Programs\Startup`; PowerShell `app.getPath('documents')\PowerShell` and `\WindowsPowerShell`; Git's shell `app.getPath('home')\.bashrc .bash_profile .bash_login .profile .bash_logout`; Git `home\.gitconfig` and `home\.config\git`; the state folder `app.getPath('userData')`; the install folder `path.dirname(app.getPath('exe'))`. `cmd`'s AutoRun is in the registry, which no door writes. Nothing writes any of them through the bridge today: the bridge's only callers are the window's code, and its two `writeText` callers write `IDEA.md` in a project and Save in the preview. An Agent's git and the engine write those places directly, not through the bridge. Test `fs-ipc-owner-places.test.ts` (8; the Windows list is checked on Linux).
+4. **`openDir` shows** the folder it made (`fs-ipc.ts:328`). Screens whose button now selects the folder in its parent instead of opening it, all engine screens and none in Joyfillia's folder: "Open plugins folder" (`plugins-tab.tsx:86`), the error card's "Open logs" and "Open Hermes folder" (`assistant-message.tsx:953`, called from `:1054` and `:1206`), and a folder attachment in chat (`preview-attachment.tsx:115`).
+5. **A file on a share is shown** in its folder, never opened (`hardening.ts:384`, through `openOrShow` at `external-open.ts:188`, called at `main.ts:2335`). The short-name rule is gone, and 261's test `external-open-programs.test.ts:229` expects `show` (Q2).
+6. **`openVerdict`** (`hardening.ts:370`) answers open, show or refuse; `refusesToOpen` (`:416`) wraps it. A path the rules cannot read is refused (`:378`). A folder named like a listed kind is shown (`:410`). Test `external-open-verdict.test.ts` (5).
+7. **The terminal.** `sessionFor` (`terminal-ipc.ts:448`) serves `attach`, `write`, `resize`, `cwd` and `dispose`. Test `terminal-ipc-window.test.ts` (2).
+
+**Existing tests changed, as approved, each with a `JOYBOT:` comment and assertions word for word.** `fs-ipc.test.ts` rename and trash (the plain file moves outside the data folder); `terminal-pty-dispose.test.ts:127-137` (`{ sender }`); 261's `:229` (Q2). No other.
+
+**Sentences a person can now read.** "Joyfillia's own folder cannot be written from here." (261/262); "A file that has a second name elsewhere cannot be written from here." (261); "This place cannot be written from here." (262, new). They show in the error after Save in the preview, in the engine's file tree (rename, delete), in the openDir buttons above (their failure note), and in Settings' default project folder. Each is likely shown after the bridge's own "Error invoking remote method …" prefix. Logs only, never on screen: "refused to open a program or a script" (261) and "Refused to open a program or a script" (262, `openOrShow`).
+
+**Commands** (from `apps/desktop`, umask 022). Typecheck (`NODE_OPTIONS=--max-old-space-size=6144`): `EXIT 0`. Lint: `✖ 431 problems (0 errors, 431 warnings)`. The brief's electron run: `Test Files 11 passed (11)`, `Tests 126 passed (126)`. Joybot: `Test Files 181 passed (181)`, `Tests 2269 passed (2269)`. `test:desktop:platforms`: `Tests 6 failed | 4503 passed | 49 skipped (4558)`. The same 6 fail on the base `0b09a3009e` (run in a worktree: backend-probes-runtime, channel-build-version, managed-ssh-update, mac-sign, portal-session-live, source-backend; 261 counted stage-native-deps instead of mac-sign). From the root: `test_low*.py` `59 passed, 54 skipped`; the add-on tests that read the switch `558 passed, 49 skipped, 1 xfailed`; `test_tool_lines.py` `1 failed, 513 passed` (the pin). Ruff `All checks passed!`. The engine check prints nothing.
+
+**The two questions.** (1) Today's problem: yes, as far as these doors go. No single bridge call makes the switch or writes a place that runs at the Owner's level any more. (2) The next change is easier: a new door is one `refusePlace` line, and a new kind of opening asks `openVerdict`.
+
+**Not done.** `terminal.start` and `window:openInTerminal` still give a shell at the app's level. A Start-up folder moved by policy is missed. A Git hook in a Workspace still runs when the Owner types `git`. `installDesktop` still writes under `desktop-plugins`. Debt: none.
+
+**Threat note.** These refusals do not stop a driven window acting as the Owner on what the screens do: answering a card, raising a Budget, typing into the Owner's own terminal.
+
+**Only Windows or the real app can show** (the app's developer tools; `W` is a Workspace):
+1. `hermesDesktop.openDir('<data folder>\\joybot-low-off')` is refused and makes nothing. A junction `W\j` to the data folder, then `openDir('W\\j\\x')`, is refused.
+2. `hermesDesktop.openDir('W\\x.bat')`: Explorer opens on `W` with `x.bat` selected, and nothing runs.
+3. `hermesDesktop.writeTextFile` into the Start-up folder, a PowerShell profile and `%USERPROFILE%\.gitconfig`: each refused in the new words, also by an 8.3 short name.
+4. `openExternal('\\\\localhost\\<share>\\a.txt')` shows it in its folder. `openExternal('W\\node.js')` with `node.js` a folder shows it.
+5. A folder named `joybot-low-off` in the data folder, made by hand: an Agent's next command still runs at Low.
+6. Open the preview's Save and the openDir buttons and read the words they show (above).
 
 ## Verification
