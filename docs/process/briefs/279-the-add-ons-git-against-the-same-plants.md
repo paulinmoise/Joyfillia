@@ -241,4 +241,17 @@ Your report names it: `worker_wall.state` runs a status through `history._run` a
 - **Windows:** `& $env:__HERMES_TEST_PYTHON -m pytest joybot-engine/tests/test_history_plants.py joybot-engine/tests/test_worker_wall.py -q -p no:cacheprovider`. Expected: `1220 passed, 1 skipped, 17 xfailed`.
 - **Today's problem:** solved: every git the add-on starts on a folder is judged, in `_run`. **The next change:** easier: a new caller that forgets fails closed, and the walk test names it.
 
+**After the Windows run** (29 November 2026, worker, Opus 5.5). Hosted run **46309385613**, head `5a1cd035d7`.
+- **Plants file there, run:** no failure, no unexpected pass: 1,092 passed, 104 skipped, 17 xfailed (the 17 of the Owner's environment). Time 10 min 52 s, read from the log's timestamps. Every failing name of the run (add-on 17, app 4) is on `main`'s list.
+- **Where the time went (run, counted on Linux):** 32,000 git starts for the file, 30,600 of them in `test_held`, about 25 a cell, mostly rebuilding the call's folder, saves and copy. Each call's state is now made once and copied into each cell, and settings are written as text instead of one git start per key: 12,000 starts. No plant or call was dropped.
+- **The 16 controls (item 2):** 13 wrote a mark command into a settings file without quotes, so git took the quotes as its own. With a space in the path of Python or the temp folder, the command broke. Reproduced on Linux with a space in every path: the same 13 failed, and all pass with `_quoted`. `ext::` addresses now escape spaces.
+- **Skipped on Windows, with their cells marked "not shown on Windows":** `sign_ssh_format` and `sign_openpgp` (Git for Windows starts its own `gpg` and `ssh-keygen`, not a stand-in on PATH: read, not proven), `man_path` (no man viewer: help is a web page), `pager_cmd` (no terminal).
+- **Item 3:** confirmed. The 14 `env_config_global` cells were strict expected failures that passed, because their hook command had lost its quotes. They fail as expected now.
+- **Item 4:** the name is `[x].txt` on Windows and `*[x].txt` elsewhere.
+- **Item 5, `folder_remote-throw_away`:** not reproduced in 40 runs on Linux, and it passed on both hosted runs. Its failing text was not kept, so the cause is not known. A refusal by `throw_away` would still pass the cell, so the likeliest cause is the plant's own `git push` failing under load (read). The cell no longer builds a copy each time.
+- **Item 6: yes, S5's,** but not the extra git call. The check's read inside `_run` did not pass on the caller's `ending` (the wall: 1 second; default: 10), so a stuck read was ended with 10-second steps. The look took 15.0 s on the hosted machine, against its limit of 6. Now the read gets the caller's `ending`, and its time comes out of the caller's `timeout` (2 tests). Simulated on Linux: 15.0 s before, 3.0 s after. It passes on the hosted run. No limit was raised.
+- **Also fixed:** the copied copy's `.git` pointer is rewritten in place. Git for Windows hides `.git`, and Windows refuses to make a hidden file anew.
+- **Linux, run:** plants `1196 passed, 17 xfailed`; `test_worker_wall.py` 27 passed; the five history files: no failure outside the baseline; `ruff` clean; engine check prints nothing.
+- **For the Owner's run:** `& $env:__HERMES_TEST_PYTHON -m pytest joybot-engine/tests/test_history_plants.py -q -p no:cacheprovider`. Expected: `1092 passed, 104 skipped, 17 xfailed`.
+
 ## Verification
