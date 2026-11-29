@@ -72,19 +72,29 @@ class _Failed(ValueError):
 
 
 def _git(where: str, deadline: float, *args: str) -> str:
+    """git on one place of a look. Its settings are judged once a look, by the hidden save's rule (`hidden`): hooks,
+    which its git switches off, refuse nothing, so a folder with Husky's keeps the wall. A place they refuse is one
+    the wall cannot read (brief 279, S5)."""
     left = deadline - time.monotonic()
     if left <= 0:
         raise _TooSlow
-    done = _history._run(where, *args, check=False, timeout=left, ending=ENDING)
+    try:
+        done = _history._run(where, *args, check=False, timeout=left, ending=ENDING, hidden=True)
+    except ValueError as refused:
+        if str(refused) != _history._UNSAFE:
+            raise
+        raise _Failed(f"the settings of {where} could start a program") from None
     if done.returncode != 0:
-        raise _Failed(f"git {args[0]} failed in {where}")
+        raise _Failed(f"git {args[_history._command(args)]} failed in {where}")
     return done.stdout.decode("utf-8", errors="replace")
 
 
 def _files(where: str, deadline: float, *, leave_out: str = "") -> dict[str, list]:
     """Each file `git status` names, with its size and time, so a change to a changed file shows."""
     found: dict[str, list] = {}
-    for entry in _git(where, deadline, "status", "--porcelain=v1", "-z", "--untracked-files=all").split("\0"):
+    # `--no-optional-locks`: a look only reads, and never writes the index back while others work (brief 279, S5).
+    for entry in _git(where, deadline, "--no-optional-locks", "status", "--porcelain=v1", "-z",
+                      "--untracked-files=all").split("\0"):
         if len(entry) < 4:
             continue
         path = entry[3:]
@@ -104,6 +114,7 @@ def _place(where: str, deadline: float, *, leave_out: str = "") -> dict:
     return {"files": _files(where, deadline, leave_out=leave_out), "head": _git(where, deadline, "rev-parse", "HEAD").strip()}
 
 
+@_history.one_call()
 def state(folder: str, own: str, *, most: float | None = None) -> dict:
     """The folder's own state and each other copy's, leaving out the worker's own copy `own`. Raises
     when it takes longer than `most` seconds (`LOOK_MOST`)."""

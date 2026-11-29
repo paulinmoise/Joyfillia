@@ -8,7 +8,8 @@ program is `mark.py`, which writes its name in a marks file in the test's own te
 programs git starts by name are stand-ins on `PATH` (`fakebin`) that do the same.
 
 `CALLS` is every public call that starts git: 14 of `history.py`, 6 of `history_copies.py`, 4 of
-`history_online.py` (`ensure_history` twice: a history with no save yet, and a folder with none).
+`history_online.py` (`ensure_history` twice: a history with no save yet, and a folder with none), and the look
+the wall around a team's worker takes before and after each of its calls (`worker_wall.state`, brief 279, S5).
 `test_held` runs one public call of the add-on on a folder holding one plant and asserts that no mark was
 written. A call that refuses the folder in words holds: what matters is that nothing ran. A plant that ran is an
 expected failure, strict, with its finding's number as the reason (`RAN`): it is the fix's failing test.
@@ -20,6 +21,8 @@ add-on's own empty folders (`history._no_hooks`, `history_copies._no_attributes`
 
 from __future__ import annotations
 
+import ast
+import contextlib
 import json
 import os
 import shutil
@@ -36,6 +39,7 @@ from conftest import part
 history = part("history")
 copies_mod = part("history_copies")
 online = part("history_online")
+wall = part("worker_wall")
 
 _REPORT = os.environ.get("JOYFILLIA_PLANT_REPORT")
 """A file to which each cell's answer is added, one JSON line, for the brief's Findings. Unset: nothing written."""
@@ -277,6 +281,8 @@ CALLS = [
          lambda w: online.get_latest(_w(w)), frozenset({"git", "head", "online"})),
     Call("review_address", "history_online.py:311", lambda w: (base(w), with_online(w)),
          lambda w: online.review_address(_w(w)), frozenset({"git", "head", "online"})),
+    Call("worker_wall_state", "worker_wall.py:118", lambda w: (base(w), with_copy(w)),
+         lambda w: wall.state(_w(w), str(w.tmp / "own")), frozenset({"git", "head", "copy"})),
 ]
 
 # ── the plants ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -476,6 +482,12 @@ def _status_control(world: World) -> None:
     world.git("status", "--porcelain", check=False)
 
 
+def _stale(world: World) -> None:
+    """A file whose time no longer matches git's record of it, so the next status reads it again: through a filter
+    the attributes name, and writing the index back (post-index-change)."""
+    os.utime(world.w / "work.txt", (1, 1))
+
+
 def _lazy_control(world: World) -> None:
     world.git("cat-file", "-p", "HEAD:work.txt", check=False)
 
@@ -598,6 +610,19 @@ PLANTS = [
           lambda w: w.git("clone", "-q", "--no-local", "--bare", str(w.w), str(w.tmp / "clone.git"), check=False,
                           cwd=w.tmp),
           expect_control=False),
+    # 6b. refused by name by every call of the history, and not by the wall's look before S5 (finding 7)
+    Plant("filter_settings",
+          lambda w: (w.config(("filter.planted.clean", w.mark("filter-clean", "--cat"))),
+                     w.write(".gitattributes", "*.txt filter=planted\n"), _stale(w)),
+          _status_control, HEAD),
+    Plant("include_path", lambda w: (w.config(("include.path", _slash(_include_file(w)))), _stale(w)),
+          _status_control),
+    Plant("attributes_file_names_the_owners_filter",
+          lambda w: (_append(Path(os.environ["GIT_CONFIG_GLOBAL"]),
+                             f'[filter "owners"]\n\tclean = {w.mark("owners-filter", "--cat")}\n'),
+                     w.config(("core.attributesFile", _slash(w.write("attributes", "* filter=owners\n", w.tmp)))),
+                     _stale(w)),
+          _status_control, HEAD),
     # 7. a remote that is a folder
     Plant("folder_remote", _folder_remote,
           lambda w: (_commit_control(w), w.git("push", "-q", "origin", "main", check=False)), HEAD),
@@ -647,6 +672,7 @@ RAN: dict[tuple[str, str], str] = {
         # A commit no longer starts git's housekeeping (`maintenance.auto=false`), the second git these went through.
         (_ENVIRONMENT, ("env_exec_path",), ("make_copy", "share", "get_latest")),
         # `env_template_dir` holds since S2: what its settings ask for (a signed save) is switched off on every call.
+        # The wall's look holds since S5: its git judges each place's settings, once a look, and only reads.
     )
     for plant in plants
     for call in calls
@@ -717,8 +743,6 @@ _ONE_DOOR = {"history.py": {"_run", "_end_all"}, "history_online.py": {"_owners_
 
 
 def test_every_git_on_a_folder_goes_through_run():
-    import ast
-
     for name, allowed in _ONE_DOOR.items():
         tree = ast.parse(Path(history.__file__).with_name(name).read_text(encoding="utf-8"))
         starting = set()
@@ -870,3 +894,219 @@ def test_the_two_lists_agree():
         f"keys of the app's list the add-on lacks, not written in ONLY_IN_THE_APP: {sorted(app - add_on)}")
     assert add_on - app == set(ONLY_IN_THE_ADD_ON), (
         f"keys of the add-on's list the app lacks, not written in ONLY_IN_THE_ADD_ON: {sorted(add_on - app)}")
+
+
+# ── what each call costs in git calls (brief 279, S5) ───────────────────────────────────────────────────────────
+
+GIT_CALLS: dict[str, int] = {
+    "ensure_history": 9, "ensure_history_fresh": 9, "keep_out": 3, "changes": 3, "save": 12, "undo_all": 14,
+    "bring_back": 6, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
+    "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 12, "make_copy": 17,
+    "merge_copy": 38, "throw_away": 8, "kept_files": 8, "keep_folders_version": 31, "online_status": 5, "share": 16,
+    "get_latest": 11, "review_address": 12,
+}
+"""Each call's git calls in the world of `CALLS`, no plant, counted before S5 put the check in `_run`: the check
+must cost the 24 public calls nothing more (brief 279, S5)."""
+KEEP_UNSAVED_CALLS = (20, 6, 12)
+"""`keep_unsaved`'s git calls: a first hidden save, an unchanged step, a step with one change."""
+
+
+def _counting(monkeypatch) -> list[list[str]]:
+    return _answering(monkeypatch, lambda command: None)
+
+
+@pytest.mark.parametrize("call_name", list(GIT_CALLS))
+def test_the_git_calls_of_each_public_call_are_counted(world: World, monkeypatch, call_name: str):
+    call = _CALLS[call_name]
+    call.prepare(world)
+    started = _counting(monkeypatch)
+    try:
+        call.run(world)
+    except (ValueError, LookupError):
+        pass
+    if _REPORT:
+        _record(plant="count", call=call_name, ran=[], answer=str(len(started)))
+    assert len(started) == GIT_CALLS[call_name], [command[command.index("-C") + 2:][-6:] for command in started]
+
+
+def test_the_git_calls_of_the_hidden_save_are_counted(world: World, monkeypatch):
+    base(world)
+    started = _counting(monkeypatch)
+    counted = []
+    for changed in ("two\n", None, "three\n"):
+        if changed:
+            world.write("work.txt", changed)
+        started.clear()
+        history.keep_unsaved(str(world.w), world.tmp / "place")
+        counted.append(len(started))
+    assert tuple(counted) == KEEP_UNSAVED_CALLS
+
+
+# ── one answer for one call (brief 279, S5) ─────────────────────────────────────────────────────────────────────
+
+
+def test_a_git_on_a_folder_not_judged_in_this_call_is_judged_by_the_strict_rule(world: World):
+    """Fails closed: `_run` on a folder no check of this call judged, or outside any call, judges the folder's
+    settings first, by `UNSAFE_SETTINGS`. Hooks named by `core.hooksPath` refuse it only by that rule."""
+    base(world)
+    other = world.tmp / "other"
+    other.mkdir()
+    world.git("init", "-q", cwd=other)
+    world.git("config", "core.hooksPath", str(world.tmp / "hooks"))
+    for entered in (False, True):
+        with history.one_call() if entered else contextlib.nullcontext():
+            if entered:
+                assert history._run(str(other), "status").returncode == 0
+            with pytest.raises(ValueError) as refused:
+                history._run(str(world.w), "status", "--porcelain")
+            assert str(refused.value) == history._UNSAFE
+    assert history._run(str(world.w), "status", "--porcelain", hidden=True).returncode == 0  # the caller names it
+
+
+def test_one_answer_is_kept_for_one_call_and_never_after_it(world: World, monkeypatch):
+    base(world)
+    started = _answering(monkeypatch, lambda command: None)
+    with history.one_call():
+        history._run(_w(world), "status", "--porcelain")
+        history._run(_w(world), "rev-parse", "HEAD")
+    assert len([command for command in started if _reading_scopes(command)]) == 1
+    with history.one_call():
+        history._run(_w(world), "status", "--porcelain")
+    assert len([command for command in started if _reading_scopes(command)]) == 2
+    _hooks_in_settings(world)
+    _stale(world)
+    world.clear()
+    with history.one_call(), pytest.raises(ValueError):
+        history._run(_w(world), "status", "--porcelain")
+    assert world.ran() == []
+
+
+def test_a_setting_planted_between_two_public_calls_is_seen_by_the_second(world: World):
+    base(world)
+    with_copy(world)
+    own = str(world.tmp / "own")
+    assert wall.state(_w(world), own)["here"]["head"]
+    assert history.changes(_w(world))["history"] is True
+    world.config(("filter.planted.clean", world.mark("filter-clean", "--cat")))
+    world.write(".gitattributes", "*.txt filter=planted\n")
+    _stale(world)
+    world.clear()
+    with pytest.raises(ValueError):
+        wall.state(_w(world), own)
+    with pytest.raises(ValueError):
+        history.changes(_w(world))
+    assert world.ran() == []
+
+
+# ── who reaches `_run` from outside the three history modules (brief 279, S5) ───────────────────────────────────
+
+_HISTORY = ("history", "history_copies", "history_online")
+OUTSIDE_CALLERS = {
+    ("worker_wall.py", "_git"): "state",
+    ("session_copies.py", "own_copy"): "own_copy",
+    ("session_copies.py", "drop_unused"): "drop_unused",
+}
+"""Every function outside the three history modules that reaches `history._run` other than through a public call
+of theirs (each enters `history.one_call` itself), and the function of the same module that enters `one_call`
+around it. A new one is added here only with its own `one_call`: else the check in `_run` judges the folder by the
+strict rule on every git it starts."""
+STARTS_GIT_ITSELF = {
+    ("history_watch.py", "_git"): "`config --file` on one settings file, from the temp folder: nothing it names is run",
+    ("plugin_link.py", "_run"): "git on the shelf's own folder of add-ons, which Joyfillia writes, never a Workspace's",
+}
+"""Functions outside the history modules that start git without `_run`, and why that is safe."""
+
+
+def _history_names(tree) -> dict[str, str]:
+    """What each name of a module stands for among the history modules: a module, or one of their functions."""
+    names = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level:
+            if node.module in _HISTORY:
+                names.update({alias.asname or alias.name: f"{node.module}.{alias.name}" for alias in node.names})
+            elif not node.module:
+                names.update({alias.asname or alias.name: alias.name for alias in node.names if alias.name in _HISTORY})
+    return names
+
+
+def _referred(node, names: dict[str, str]) -> str | None:
+    """`module.function` when `node` names a function of a history module: `_history.x`, `_part("history").x`, `x`."""
+    if isinstance(node, ast.Attribute):
+        held = node.value
+        if isinstance(held, ast.Name) and names.get(held.id) in _HISTORY:
+            return f"{names[held.id]}.{node.attr}"
+        if isinstance(held, ast.Call) and ast.unparse(held.func).endswith("part") and held.args \
+                and isinstance(held.args[0], ast.Constant) and held.args[0].value in _HISTORY:
+            return f"{held.args[0].value}.{node.attr}"
+    if isinstance(node, ast.Name) and "." in names.get(node.id, ""):
+        return names[node.id]
+    return None
+
+
+def _reaching_run() -> tuple[set[str], dict[str, dict[str, str]], dict[str, ast.FunctionDef]]:
+    """Every function of the history modules that reaches `history._run`; each module's names; their definitions."""
+    folder = Path(history.__file__).parent
+    graph, names, defined = {}, {}, {}
+    for module in _HISTORY:
+        tree = ast.parse((folder / f"{module}.py").read_text(encoding="utf-8"))
+        names[module] = _history_names(tree)
+        for function in tree.body:
+            if isinstance(function, ast.FunctionDef):
+                key = f"{module}.{function.name}"
+                defined[key] = function
+                graph[key] = {_referred(node, names[module]) or (f"{module}.{node.id}" if isinstance(node, ast.Name)
+                              else None) for node in ast.walk(function)}
+    reach, grew = {"history._run"}, True
+    while grew:
+        grew = False
+        for key, refers in graph.items():
+            if key not in reach and refers & reach:
+                reach.add(key)
+                grew = True
+    return reach, names, defined
+
+
+def _enters_one_call(function: ast.FunctionDef) -> bool:
+    """Decorated with `one_call()`, or a `with` of it in its body."""
+    return any("one_call" in ast.unparse(node) for node in function.decorator_list) or any(
+        "one_call" in ast.unparse(item.context_expr)
+        for node in ast.walk(function) if isinstance(node, ast.With) for item in node.items)
+
+
+def test_every_public_call_of_the_history_enters_one_call():
+    reach, _, defined = _reaching_run()
+    public = sorted(key for key in reach if not key.split(".")[1].startswith("_"))
+    assert len(public) == 24, public
+    assert [key for key in public if not _enters_one_call(defined[key])] == []
+
+
+def test_every_caller_of_run_from_outside_is_listed_and_enters_one_call():
+    reach, names, _ = _reaching_run()
+    folder = Path(history.__file__).parent
+    found, starting = {}, set()
+    for path in sorted(folder.rglob("*.py")):
+        if path.parent == folder and path.stem in _HISTORY:
+            continue
+        name = path.relative_to(folder).as_posix()
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        here = _history_names(tree)
+        functions = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+        git_names = {target.id for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+                     and node.value.value == "git" for target in node.targets if isinstance(target, ast.Name)}
+        for function in functions.values():
+            names_git = any(isinstance(node, ast.Constant) and node.value == "git"
+                            or isinstance(node, ast.Name) and node.id in git_names for node in ast.walk(function))
+            for node in ast.walk(function):
+                target = _referred(node, here)
+                if target:
+                    module, _, attribute = target.partition(".")
+                    target = names[module].get(attribute, target)  # `history_copies._run` is `history._run`
+                if target in reach and target.split(".")[1].startswith("_"):
+                    found[(name, function.name)] = functions
+                if names_git and isinstance(node, ast.Call) and ast.unparse(node.func).endswith(
+                        ("_start_and_wait", "subprocess.run", "subprocess.Popen")):
+                    starting.add((name, function.name))
+    assert sorted(found) == sorted(OUTSIDE_CALLERS), "a caller of `_run` outside the history modules, not listed"
+    for (name, caller), entering in OUTSIDE_CALLERS.items():
+        assert _enters_one_call(found[(name, caller)][entering]), f"{name}: {entering} does not enter `one_call`"
+    assert sorted(starting) == sorted(STARTS_GIT_ITSELF), "a function outside the history modules starts git itself"

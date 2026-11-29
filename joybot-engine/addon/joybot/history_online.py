@@ -192,6 +192,7 @@ def _within(folder: str, older: str, newer: str) -> bool:
     return _run(folder, "merge-base", "--is-ancestor", older, newer, check=False).returncode == 0
 
 
+@_history.one_call()
 def status(folder: object) -> dict:
     """Whether the folder has an online copy: a remote that its current branch follows. Nothing is
     reached over the network."""
@@ -211,6 +212,7 @@ def _pushed_to(folder: str, name: str, remote: str) -> str:
     return remote
 
 
+@_history.one_call()
 def share(folder: object) -> dict:
     """Send the saves that are only on this computer to the online copy: the current branch to the
     branch of the same name, on the remote git itself pushes it to, and nothing else. No force, no
@@ -280,6 +282,7 @@ def _review_page(host: str, path: str, branch: str) -> str:
     return f"https://gitlab.com/{path}/-/merge_requests/new?merge_request%5Bsource_branch%5D={quote(branch, safe='')}"
 
 
+@_history.one_call()
 def review_address(folder: object) -> dict:
     """The address of the code-hosting site's page for a new review request, for the branch just
     shared: from the folder's online copy (the remote git itself pushes this branch to), https or ssh
@@ -322,6 +325,7 @@ def _joined(folder: str, old: str, theirs: str) -> tuple[str | None, list[dict]]
     return joined.strip(), []
 
 
+@_history.one_call()
 def get_latest(folder: object) -> dict:
     """Bring in what others shared to the online copy. Worked out first without writing. Refused
     while anything is unsaved; on a clash nothing is written and both versions of each clashing file

@@ -229,7 +229,8 @@ def own_copy(base: str, workspaces: list[tuple[str, str]]) -> str | None:
     name = os.path.basename(copy)
     main = os.path.dirname(os.path.dirname(copy))
     try:
-        listed = _copies._copy(_copies._main_folder(main), name)
+        with _history.one_call():
+            listed = _copies._copy(_copies._main_folder(main), name)
     except (LookupError, ValueError, OSError):
         return None
     return copy if _copies._same(listed["path"], copy) else None
@@ -327,12 +328,13 @@ def drop_unused(folder: str, name: object, *, books: Any) -> dict:
     name = _session_name(name)
     if books.setting(f"{_OWNER}{_key(_path(folder, name))}") or worker_wall.running(books, _path(folder, name)):
         return {"dropped": False}
-    whole = _copies._main_folder(folder)
-    with _copies.one_at_a_time(whole):
-        one = _copies._copy(whole, name)
-        if _copies._text(_copies._run(whole, "rev-list", "--count", f"HEAD..{one['branch']}")).strip() != "0":
-            return {"dropped": False}
-        return {"dropped": _copies._remove(whole, one)}
+    with _history.one_call():
+        whole = _copies._main_folder(folder)
+        with _copies.one_at_a_time(whole):
+            one = _copies._copy(whole, name)
+            if _copies._text(_copies._run(whole, "rev-list", "--count", f"HEAD..{one['branch']}")).strip() != "0":
+                return {"dropped": False}
+            return {"dropped": _copies._remove(whole, one)}
 
 
 def throw_away(folder: str, name: object, yes: object, *, books: Any) -> dict:

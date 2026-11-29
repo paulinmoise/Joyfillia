@@ -27,6 +27,8 @@ when it has none is that one call given Joyfillia's.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import fnmatch
 import hashlib
 import json
@@ -38,7 +40,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -247,7 +249,8 @@ def _environment() -> dict[str, str]:
 def _run(
     folder: str, *args: str, slow: bool = False, index: str | None = None, check: bool = True,
     timeout: float | None = None, ending: float | None = None, feed: bytes | None = None,
-    patterns: bool = False, dated: str | None = None, reaching: str | None = None,
+    patterns: bool = False, dated: str | None = None, reaching: str | None = None, hidden: bool = False,
+    checking: bool = False,
 ):
     """git on `folder`: the one door of every git the history modules start on a folder (brief 279). Refused in
     words when the program is missing, too slow, or fails. `timeout`, in seconds, when it must answer sooner than
@@ -255,7 +258,14 @@ def _run(
     (`--pathspec-from-file=-`). `patterns`: the names given are Joyfillia's own patterns (`SECRETS`), never a
     file's name. `dated`: the time a commit is given (`@seconds +0000`). `reaching`: the call reaches the online
     copy, with this way of starting ssh (`history_online`): `_NO_WINDOW` is added, and it may take `_SLOW`
-    seconds. Every call has the settings of `_careful` and the options of `_OPTIONS`."""
+    seconds. Every call has the settings of `_careful` and the options of `_OPTIONS`.
+
+    A folder no check of this call judged (`one_call`) is judged first, by `UNSAFE_SETTINGS`, or by the hidden
+    save's rule when the caller says so (`hidden`): a caller that forgets fails closed. `checking`: not judged first,
+    for the check's own reads (`rev-parse` in `_kept` and `history_copies._admin`, `_own_settings`) and the `init`
+    of a folder with no history (`ensure_history`) (brief 279, S5)."""
+    if not checking:
+        _judge(folder, timeout, hidden=hidden)
     if feed is None:
         given = args
         args, feed = _submodules_left_out(folder, args, index, timeout)
@@ -303,7 +313,8 @@ def _folder(folder: object) -> str:
 
 def _kept(folder: str, timeout: float | None = None, *, hidden: bool = False) -> bool:
     """Whether the folder's history is kept, by the folder itself. Refused when it is part of a larger one."""
-    done = _run(folder, "rev-parse", "--show-toplevel", "--git-path", "info/attributes", check=False, timeout=timeout)
+    done = _run(folder, "rev-parse", "--show-toplevel", "--git-path", "info/attributes", check=False, timeout=timeout,
+                checking=True)
     if done.returncode != 0:
         if b"safe.directory" in done.stderr:
             raise ValueError("This folder belongs to another person on this computer, so its history cannot be kept from here.")
@@ -348,7 +359,8 @@ def _own_settings(folder: str, timeout: float | None = None) -> list[tuple[str, 
 
     Fails closed: when git cannot give every entry its place (a git older than 2.26, an error, an answer that does
     not come out even, a place it does not name), the folder is refused (`_UNSAFE`) and no other git runs."""
-    done = _run(folder, "config", "--list", "--show-scope", "--includes", "--null", check=False, timeout=timeout)
+    done = _run(folder, "config", "--list", "--show-scope", "--includes", "--null", check=False, timeout=timeout,
+                checking=True)
     parts = _text(done).split("\0")
     if done.returncode != 0 or parts[-1] != "" or len(parts) % 2 != 1:
         raise ValueError(_UNSAFE)
@@ -387,6 +399,44 @@ def _refuse_unsafe_settings(folder: str, timeout: float | None = None, *, hidden
     for key, _ in _own_settings(folder, timeout):
         if any(fnmatch.fnmatchcase(key, unsafe) for unsafe in (HIDDEN_SAVE_UNSAFE if hidden else UNSAFE_SETTINGS)):
             raise ValueError(_UNSAFE)
+    _as_judged(folder)
+
+
+_JUDGED: contextvars.ContextVar[set[str] | None] = contextvars.ContextVar("joyfillia_history_judged", default=None)
+"""The folders whose settings a check of the call now running judged (`one_call`); None outside any call."""
+
+
+@contextlib.contextmanager
+def one_call() -> Iterator[None]:
+    """One public call of the history, or one look of the wall: a folder's settings judged once in it are not read
+    again by `_run` before each git of the same call. The answer goes when the outermost call ends, so a setting an
+    Agent writes after it is judged by the next call (brief 279, S5). A thread the call starts runs in its context
+    (`contextvars.copy_context`): the hidden save that goes on in the background keeps its own call's answer."""
+    if _JUDGED.get() is not None:
+        yield
+        return
+    entered = _JUDGED.set(set())
+    try:
+        yield
+    finally:
+        _JUDGED.reset(entered)
+
+
+def _judged_as(folder: str) -> str:
+    return os.path.normcase(os.path.abspath(folder))
+
+
+def _as_judged(folder: str) -> None:
+    judged = _JUDGED.get()
+    if judged is not None:
+        judged.add(_judged_as(folder))
+
+
+def _judge(folder: str, timeout: float | None, *, hidden: bool) -> None:
+    """Judge the folder's settings, unless a check of this call already did (`one_call`)."""
+    judged = _JUDGED.get()
+    if judged is None or _judged_as(folder) not in judged:
+        _refuse_unsafe_settings(folder, timeout, hidden=hidden)
 
 
 def _with_history(folder: object) -> str:
@@ -487,6 +537,7 @@ def _refuse_links_outside(folder: str) -> None:
 _PLAIN_NAME = re.compile(r"[^\\/:*?\"<>|\[\]!#\x00-\x1f]+")
 
 
+@one_call()
 def keep_out(folder: object, name: object) -> bool:
     """Keep the folder `name`, at the top of `folder`, out of the folder's history: one line in the
     history's local list of ignored files (`info/exclude`), which is never shared. So Save, Undo all,
@@ -523,13 +574,17 @@ def keep_out(folder: object, name: object) -> bool:
     return True
 
 
+@one_call()
 def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -> bool:
     """Give the folder a history if it has none: start one, then a first save of what is there.
     Returns whether the first save was made now. A folder whose history is already kept is left alone.
     The folders named in `kept_out` are kept out of the history before anything is saved."""
     whole = _folder(folder)
     if not _kept(whole):
-        _run(whole, "init", "-q")
+        # No history, so none of its own settings to judge; the history `init` starts has only git's. Open: a `.git`
+        # holding only settings is no history, and `init` keeps them and runs their hooks (brief 279, finding 8).
+        _run(whole, "init", "-q", checking=True)
+        _as_judged(whole)
     for name in kept_out:
         keep_out(whole, name)
     if _has_a_save(whole):
@@ -540,6 +595,7 @@ def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -
     return True
 
 
+@one_call()
 def changes(folder: object) -> dict:
     """Each file changed, new or removed since the last save. A folder with no history has none,
     and is not given one."""
@@ -549,6 +605,7 @@ def changes(folder: object) -> dict:
     return {"history": True, "changes": _changes(whole)}
 
 
+@one_call()
 def save(folder: object, line: object) -> dict:
     """Keep every change in the folder as one save, with the line that says what it is about."""
     if not isinstance(line, str) or not " ".join(line.split()):
@@ -565,6 +622,7 @@ def save(folder: object, line: object) -> dict:
     return _saves(whole, 1)["saves"][0]
 
 
+@one_call()
 def undo_all(folder: object) -> dict:
     """Bring the folder back to the last save, new files included. What is taken away is first kept as
     a hidden save, not in the list of saves, which `bring_back` brings back. Files git is told to
@@ -586,6 +644,7 @@ def undo_all(folder: object) -> dict:
     return {"kept": kept}
 
 
+@one_call()
 def bring_back(folder: object, kept: object) -> dict:
     """Bring back what one Undo all took away. Refused while the folder has changes, so nothing is mixed."""
     whole = _with_history(folder)
@@ -623,6 +682,7 @@ def _saves(folder: str, most: int) -> dict:
     return {"history": True, "online": online, "saves": found}
 
 
+@one_call()
 def saves(folder: object, most: object = 50) -> dict:
     """The saves, newest first: each with its line, who made it, when, and whether it is only on this
     computer or also on the folder's online copy. `online` says whether there is an online copy."""
@@ -865,6 +925,7 @@ def _write(place: str, name: str, text: str) -> None:
     os.replace(passing, os.path.join(place, name))
 
 
+@one_call()
 def keep_unsaved(folder: object, place: str | os.PathLike, *, now: datetime | None = None) -> Unsaved | None:
     """Keep the folder as it is, unsaved work included, in a hidden save (`UNSAVED`), before an Agent's
     terminal step: git's own `add -A` into an index of Joyfillia's own in `place` (the data folder, never
@@ -890,8 +951,8 @@ def keep_unsaved(folder: object, place: str | os.PathLike, *, now: datetime | No
             return Unsaved(_tip(whole), False, going_on=True)  # another step's save goes on
         time.sleep(0.05)
     box: dict = {}
-    going = threading.Thread(target=_in_background, args=(whole, place, now, box), daemon=True,
-                             name="joyfillia-hidden-save")
+    going = threading.Thread(target=contextvars.copy_context().run, args=(_in_background, whole, place, now, box),
+                             daemon=True, name="joyfillia-hidden-save")
     going.start()
     going.join(max(deadline - time.monotonic(), 0))
     if going.is_alive():
@@ -933,7 +994,7 @@ def _tip(whole: str) -> str | None:
     """The last hidden save, or None when it cannot be read at once."""
     try:
         return _text(_run(whole, "rev-parse", "--verify", "-q", f"{UNSAVED}^{{commit}}", check=False, timeout=2,
-                          ending=1)).strip() or None
+                          ending=1, hidden=True)).strip() or None
     except ValueError:
         return None
 
@@ -1026,7 +1087,8 @@ def _together(work: Callable[[Any], Any], items: list) -> list:
     started = []
     for number, item in enumerate(items):
         gate.acquire()
-        going = threading.Thread(target=one, args=(number, item), daemon=True, name="joyfillia-nested-save")
+        going = threading.Thread(target=contextvars.copy_context().run, args=(one, number, item), daemon=True,
+                                 name="joyfillia-nested-save")
         going.start()
         started.append(going)
     for going in started:
@@ -1511,6 +1573,7 @@ def _glob_escaped(name: str) -> str:
     return re.sub(r"([\\*?\[\]])", r"\\\1", name)
 
 
+@one_call()
 def regenerable(folder: object, names: Iterable[str]) -> set[str] | None:
     """Of names from the folder (with /; files or folders), those a delete loses nothing of that a program
     cannot make again (review 114): the rules of the folder's last save ignore each whole (the Owner's own
@@ -1639,12 +1702,14 @@ def _held_earlier(folder: str, files: list[tuple[str, str]]) -> set[str]:
     return found
 
 
+@one_call()
 def saved_holds(folder: str, files: list[tuple[str, str]]) -> set[str]:
     """Of (name from the folder with /, whole path), those whose file is in the last save, unchanged; a file
     in a nested history, in that one's last save."""
     return _by_history(folder, files, "HEAD")
 
 
+@one_call()
 def unsaved_holds(folder: str, files: list[tuple[str, str]]) -> set[str]:
     """Of (name from the folder with /, whole path), those whose file is in the last hidden save
     (`keep_unsaved`) with exactly the bytes it has now; a file in a nested history, in that one's own."""
@@ -1691,6 +1756,7 @@ def _chain_versions(whole: str, names: list[str]) -> dict[str, list[tuple[str, i
     return found
 
 
+@one_call()
 def unsaved_versions(folder: object, path: object) -> list[dict]:
     """The versions of one file the hidden saves hold, newest first: the save that holds it (`save`, for
     `bring_back_unsaved` and `read_unsaved`), when (`at`, UTC, ISO 8601) and its size in bytes. A file of a nested history, from
@@ -1726,6 +1792,7 @@ def _chosen(whole: str, name: str, version: object) -> tuple[str, str, str]:
     return chosen[0][0], chosen[0][2], chosen[0][3]
 
 
+@one_call()
 def read_unsaved(folder: object, path: object, version: object = None) -> bytes:
     """What one file held in the hidden saves, as bringing it back would write it, without writing anything:
     the newest version, or the one of the save `version` (`unsaved_versions`). LookupError when none holds it."""
@@ -1777,6 +1844,7 @@ def _keep_present(whole: str, name: str) -> None:
                 os.remove(leftover)
 
 
+@one_call()
 def bring_back_unsaved(folder: object, path: object, version: object = None) -> dict:
     """Bring one file back from the hidden saves into the folder, where it was: the newest version they hold,
     or the one of the save `version` (from `unsaved_versions`). When a file of that name is there with other

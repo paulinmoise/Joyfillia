@@ -181,8 +181,9 @@ def _admin(folder: str, where: str) -> Path | None:
         return None
     if not _same(back, pointer):
         return None
-    top = _text(_run(where, "rev-parse", "--show-toplevel", check=False)).strip()
-    common = _text(_run(where, "rev-parse", "--path-format=absolute", "--git-common-dir", check=False)).strip()
+    top = _text(_run(where, "rev-parse", "--show-toplevel", check=False, checking=True)).strip()
+    common = _text(_run(where, "rev-parse", "--path-format=absolute", "--git-common-dir", check=False,
+                        checking=True)).strip()
     if not _same(top, where) or not _same(common, Path(folder) / ".git"):
         return None
     return admin
@@ -214,6 +215,7 @@ def _described(folder: str, one: dict) -> dict:
     }
 
 
+@_history.one_call()
 def copies(folder: object) -> dict:
     """Joyfillia's copies of the folder: each with its name, where it is, how many of its saves are not
     yet merged, and whether it has unsaved changes."""
@@ -224,6 +226,7 @@ def copies(folder: object) -> dict:
     return {"copies": [_described(whole, one) for one in _listed(whole)]}
 
 
+@_history.one_call()
 def make_copy(folder: object, name: object, line: object = None) -> dict:
     """A copy of the folder for one worker, at its last save. Refused while the folder has unsaved
     changes, unless `line` is given: then they are saved first, with that line."""
@@ -473,6 +476,7 @@ def _kept_out(where: str) -> list[str]:
     return sorted(entry[3:] for entry in listed.split("\0") if entry.startswith("!! "))
 
 
+@_history.one_call()
 def kept_files(folder: object, name: object) -> list[str] | None:
     """The files a copy still holds that its history leaves out, when the copy is still there: why a
     merged copy was kept (review 018). None when there is no such copy. Nothing is changed."""
@@ -522,6 +526,7 @@ def _merge_tree(whole: str, old: str, tip: str):
     )
 
 
+@_history.one_call()
 def merge_copy(folder: object, name: object, line: object = None) -> dict:
     """Merge one copy into the folder's current branch, then remove it. On a clash nothing in the
     folder is changed, the copy is kept, and the clashing files come back with both versions.
@@ -578,6 +583,7 @@ def merge_copy(folder: object, name: object, line: object = None) -> dict:
         }
 
 
+@_history.one_call()
 def throw_away(folder: object, name: object, yes: object) -> dict:
     """Remove a copy and its branch, with its work, saved or not. Only with the Owner's explicit yes:
     `yes` must be True itself, not a word or a number."""
@@ -609,6 +615,7 @@ def _clash_paths(paths: object) -> list[str]:
     return list(dict.fromkeys(paths))
 
 
+@_history.one_call()
 def keep_folders_version(folder: object, name: object, paths: object) -> dict:
     """After a clash, the folder's last-saved version of each clashing file is written into the copy,
     or removed there where the folder removed it, and the copy is saved: the next merge of that copy
