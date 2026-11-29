@@ -7,7 +7,7 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; [the day's page](daily/2026-11-27.md) is the short form for the Owner, with decisions 1 to 19. As of 02:40 on 28 November.
 
 - **On `main` (`VERSION` 154):** the Chief of Staff in every Workspace (251), the net under the window hole (261, 262), the door key (254), the path module's first slice (237a, nothing asks it yet), the guard's hook tests and slice 0 (244, 249).
-- **268 (the app's git doors) is NOT on `main`.** Its last code is on `fix/268-review-274` (head `522b32c6d22`): 268 as built, plus the orchestrator's two fixes after reviews 274 and 276. Windows, 28 November, quiet computer: touched tests 354 passed, types pass, lint 0 errors, platform suite 41 failing = `main`'s 41, screens 2,269; real app, 28 calls from the window, no planted program ran. **Review 278 (thr_x4t8sb4der) is reading the second fix.** On a pass: merge the branch to `main` in `jf-verify` (no `VERSION` change: the add-on is untouched), write Verification in brief 268, board, archive thr_6j7f9f264f. One finding stays open on purpose (a push to a folder remote; ledger, 28 November).
+- **268 (the app's git doors) is on `main` since 29 November** (`c8a5686ee9e`), with the orchestrator's four fixes. Owed: a review of its last two lines (the quiet switch; asked of thr_x4t8sb4der), the platform suite once at this head, and the real-app steps for the last two fixes.
 - **269 (the window's `api` door), thr_qxpfr23u92:** approach approved (allow by name). Slice 0 (records, refuses nothing) is reported on `origin/room/269-the-api-door-approach-opus-high-3u92`, not verified. To verify: merge `main` into it in `jf-verify`, run `electron/api-door`, types, lint; build; start the second app, walk the screens, read `desktop.log` for `[api-door]`. Then slice 1 (refuse).
 - **275 (the window's main socket), thr_rdttxmkfw2:** the hole is confirmed by a run. It waits for the Owner (decision 16). No code.
 - **The Owner's open app (electron 10452, engine 3616) is never stopped.** The second app for real-app checks: brief 236, and `D:\jf-r5\start.ps1`; at Medium it is started through the engine's own Python and `%TEMP%\jf-msgs\start-medium.py`.
@@ -17,7 +17,7 @@ The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026.
 
 **The Owner's direction of 27 November 2026 governs (ledger, that day).** No new feature briefs; ask before more than 4 workers.
 
-1. 268: review 278, merge, Verification.
+1. 268: the three things owed above.
 2. 269: slice 0 verified on Windows and the real app, then slice 1.
 3. Brief 277: measure the app's git on a Workspace's folder at Low (decision 17). The add-on's own careful list gets the same five plants (known issues).
 4. On the Owner's answers: the main socket (16), folder remotes (18), the four calls of the app's frame (19), and decisions 7 to 15 of the day's page.
@@ -66,3 +66,4 @@ One dated line per session, newest last.
 - 27 November 2026, morning: real-app round 5 (brief 236) part done on a new data folder: an app started at High cannot talk to its engine (the Owner's computer has account control off); the failure screen shows the engine's words and a command; 15 lines in Settings name the engine's maker; the first run stops at the key. A working session waits for a model key.
 - 27 November 2026, 08:00: round 5 done with a model key (brief 236): the Chief of Staff cannot work in a new Workspace; 0 to 3 cards a job; target proposed: 0 cards inside the Workspace's folder. Brief 238's approach merged (a key between the app and its engine); brief 239 builds it; 237a (path module, slice one) still running.
 - 27 to 28 November 2026: 251, 254, 261, 262 merged (VERSION 154). 268 through three reviews, fixed twice by the orchestrator, waits for review 278. 269 approach and slice 0; 275 confirms the window's socket runs commands and answers cards. Decisions 16 to 19 on the day's page.
+- 29 November 2026: 268 merged with four fixes by the orchestrator after reviews 274, 276 and 278.
