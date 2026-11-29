@@ -1,0 +1,86 @@
+name: Joyfillia on Windows
+
+# JOYBOT: Joyfillia's own checks on a hosted Windows machine (the Owner's yes, 30 November 2026; ledger).
+# The builders work on Linux, and the Owner's computer runs one test run at a time: this runs the app's
+# main-process tests named below and the add-on's whole suite, cut in parts that run side by side, on
+# every push to a worker's branch. It reads the repository and nothing else: no secret, no write, no
+# release. The set-up is the repository's own (`activate.ps1`), the same as on the Owner's computer.
+# A hosted machine is not the Owner's computer: some tests of Windows' Low level fail there on `main` too.
+# Compare a branch's failing names with the last run on `main` (docs/engineering/what-is-built.md).
+
+on:
+  push:
+    branches: [main, 'room/**', 'fix/**', 'ci/**', 'verify/**']
+    paths:
+      - 'apps/desktop/**'
+      - 'joybot-engine/**'
+      - '.github/workflows/joyfillia-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: joyfillia-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: The app's main-process tests
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the tools
+        shell: pwsh
+        run: |
+          . .\activate.ps1
+          "python: $($env:__HERMES_TEST_PYTHON -ne $null)"; node --version; pnpm --version; git --version
+          Set-Location apps\desktop
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: The level of this machine
+        shell: pwsh
+        run: whoami /groups | Select-String 'Mandatory'
+      - name: The git doors, the api door, the door key, the places
+        shell: pwsh
+        run: |
+          . .\activate.ps1 *> $null
+          Set-Location apps\desktop
+          pnpm exec vitest run --project electron electron/git electron/no-console-git electron/api-door electron/door-key electron/fs-ipc
+      - name: Types
+        if: always()
+        shell: pwsh
+        run: |
+          . .\activate.ps1 *> $null
+          Set-Location apps\desktop
+          $env:NODE_OPTIONS = '--max-old-space-size=6144'
+          pnpm run typecheck
+
+  addon:
+    name: The add-on's tests (${{ matrix.part }} of 8)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the tools
+        shell: pwsh
+        run: |
+          . .\activate.ps1
+          "python: $($env:__HERMES_TEST_PYTHON -ne $null)"; git --version
+      - name: This part of the add-on's tests
+        shell: pwsh
+        run: |
+          . .\activate.ps1 *> $null
+          $all = Get-ChildItem joybot-engine\tests -Filter 'test_*.py' | Sort-Object Name
+          $mine = @(); for ($i = 0; $i -lt $all.Count; $i++) { if (($i % 8) -eq (${{ matrix.part }} - 1)) { $mine += "joybot-engine/tests/$($all[$i].Name)" } }
+          "files in this part: $($mine.Count) of $($all.Count)"
+          & $env:__HERMES_TEST_PYTHON -m pytest @mine -q -p no:cacheprovider
+          exit $LASTEXITCODE

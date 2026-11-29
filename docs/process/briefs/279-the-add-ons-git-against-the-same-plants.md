@@ -56,6 +56,20 @@ The caller is an Agent's command at Low. It writes anything inside its Workspace
 
 `& python -m pytest joybot-engine/tests/test_history_plants.py -q -p no:cacheprovider` runs with no error and no unexpected pass or failure; every plant of "Do" 1 is in it with its control; "Findings" names each as ran or held; "Approach" answers each point of "Do" 3; "Report" (20 lines at most) gives the command's last lines and the count of calls covered. The add-on's other tests are untouched (`git diff --stat main -- joybot-engine` shows the one new file). Pushed on your own branch; nothing to `main`.
 
+## The fix (added by the orchestrator, 29 November 2026: the Approach is approved)
+
+Build the four slices of the Approach on the same branch, tests first, one commit each, in this order: S1 (`_run`'s environment, `_run_reaching` folded in), S3 (the settings read by scope), S2 (the pins and no status inside a submodule), S4 (the drift test). S1 and S3 close the two findings that need no press; report after S3 is pushed, then go on.
+
+- **In scope:** `joybot-engine/addon/joybot/history.py`, `history_online.py`, `history_copies.py` only where a call must pass through `_run`; `test_history_plants.py`; the existing history tests only where a test asserted the old command line (say each one changed and why; none deleted or skipped); `addon/joybot/VERSION` and its pin (take 155; brief 277 also wants it: the orchestrator settles the number at the merge).
+- **Rules.** The read by scope fails closed: if git cannot give scopes (an old git, an error, a parse that does not come out even), the folder is refused with `_UNSAFE` and no other git runs. Only `local` and `worktree` entries are judged. No new words on screen. Every status the add-on starts gets `--ignore-submodules=all` in `_run`, not at a call site. The hidden save must not get slower by more than one git call a command: say how many git calls `keep_unsaved` makes before and after.
+- **Not in scope:** the app's git; `guard.py`; Low (277); the engine's folders.
+- **Two questions:** today: the 114 cells of findings 1 to 5 and the 14 `GIT_CONFIG_COUNT` cells run nothing. The next change: one door for every git the add-on starts.
+- **Done when:** `python -m pytest joybot-engine/tests/test_history_plants.py -q -p no:cacheprovider` shows no failure and no unexpected pass, with exactly the 23 cells of the Owner's environment (`GIT_CONFIG_GLOBAL`, `GIT_EXEC_PATH`, `GIT_TEMPLATE_DIR`) still expected failures; the five history test files give, in the same sandbox, no failure they did not give before; `test_the_two_lists_agree` fails when a key is taken out of either list (shown once, in the Report); `ruff` clean on the touched files; the engine check prints nothing. "Report" for the fix (25 lines at most) under the first, with the Windows commands for the orchestrator. Pushed on your branch; nothing to `main`.
+## S5: the call that never checks the folder's settings (added by the orchestrator, 30 November 2026)
+
+Your report names it: `worker_wall.state` runs a status through `history._run` and never asks `_refuse_unsafe_settings`, so a filter named in the Workspace's own settings runs at the engine's level before and after each tool call of a team worker, with no press. The 17 cells left as expected failures instead of 23 are accepted: the pins closed six more, and the plants stay as they are.
+
+**Approach first, 15 lines at most, under "Approach" as "S5", pushed, then stop.** Answer: (1) every caller of `_run` outside the three history modules, and every public call inside them, that reaches git without the settings check: a list with file and line, found by a test that walks them, not by reading alone; (2) where the check belongs so no caller can forget it: in `_run` (what it costs in git calls a command, and how one answer is kept for the length of one public call without being kept across an Agent's next write), or a wrapper every outside caller must use; (3) the plants as tests for each call found; (4) what a team worker sees when its Workspace is refused (existing words only).
 ## Stop and report if
 
 - the same error comes a second time
