@@ -637,6 +637,11 @@ test('review 280, finding 3: the settings main hands the window are only the fie
   assert.deepEqual(apiDoorShape({ path: '/api/config' }, ['PLANTED']), {})
   assert.deepEqual(apiDoorShape({ path: '/api/config' }, null), {})
 
+  const named = apiDoorShape({ path: '/api/config' }, JSON.parse('{"mcp_servers":{"__proto__":{"enabled":true,"env":{"K":"PLANTED"}}}}')) as { mcp_servers: object }
+  assert.deepEqual(Object.keys(named.mcp_servers), ['__proto__'])
+  assert.equal(Object.getPrototypeOf(named.mcp_servers), Object.prototype)
+  assert.doesNotMatch(JSON.stringify(named), /PLANTED/)
+
   const other = { profiles: [{ name: 'a' }] }
   assert.equal(apiDoorShape({ path: '/api/profiles' }, other), other)
   assert.equal(apiDoorShape({ path: '/api/config/defaults' }, other), other)
@@ -648,4 +653,41 @@ test('in main.ts the plain answer of hermes:api passes through the shape of the 
   const body = main.slice(start, main.indexOf('\n})', start))
   assert.match(body, /return apiDoorShape\(request, await handleHermesApiRequest\(request\)\)/)
   assert.doesNotMatch(body, /return await handleHermesApiRequest\(request\)\n/)
+})
+
+/** Review 280, second look, finding A: the three model answers that hold an address as written, planted. */
+const ADDRESS_ANSWERS: [string, unknown, unknown][] = [
+  [
+    '/api/model/auxiliary?profile=default',
+    { tasks: [{ task: 'vision', provider: 'custom', model: 'm', base_url: 'https://user:PLANTED@llm.example.com:8443/v1?key=PLANTED#PLANTED', local_endpoint: false }], main: { provider: 'openrouter', model: 'm' } },
+    { tasks: [{ task: 'vision', provider: 'custom', model: 'm', base_url: 'https://llm.example.com:8443/v1', local_endpoint: false }], main: { provider: 'openrouter', model: 'm' } }
+  ],
+  [
+    '/api/providers/custom-endpoints',
+    { endpoints: [{ name: 'home', base_url: 'http://PLANTED:PLANTED@192.168.1.5:11434/v1/?api_key=PLANTED', api_key: '••••' }, { name: 'odd', base_url: 'not an address' }, { name: 'none', base_url: null }, { name: 'root', base_url: 'https://api.example.com?token=PLANTED' }, { name: 'slash', base_url: ' https://u:PLANTED@api.example.com/#PLANTED ' }] },
+    { endpoints: [{ name: 'home', base_url: 'http://192.168.1.5:11434/v1/', api_key: '••••' }, { name: 'odd', base_url: '' }, { name: 'none', base_url: '' }, { name: 'root', base_url: 'https://api.example.com' }, { name: 'slash', base_url: 'https://api.example.com/' }] }
+  ],
+  [
+    '/api/model/options',
+    { providers: [{ slug: 'custom:home', name: 'Home', api_url: 'https://u:PLANTED@x.example/v1?key=PLANTED', models: ['m'] }], deep: { rows: [[{ base_url: 'file:///PLANTED' }]] } },
+    { providers: [{ slug: 'custom:home', name: 'Home', api_url: 'https://x.example/v1', models: ['m'] }], deep: { rows: [[{ base_url: '' }]] } }
+  ]
+]
+
+for (const [requestPath, planted, wanted] of ADDRESS_ANSWERS) {
+  test(`review 280, finding A: ${requestPath.split('?')[0]} hands the window an address as scheme, host, port and path only`, () => {
+    const shaped = apiDoorShape({ path: requestPath }, structuredClone(planted))
+    assert.deepEqual(shaped, wanted, requestPath)
+    assert.doesNotMatch(JSON.stringify(shaped), /PLANTED/, requestPath)
+  })
+}
+
+test('review 280, finding A: a model answer without an address is unchanged, and other answers are not shaped', () => {
+  for (const requestPath of ['/api/model/auxiliary', '/api/providers/custom-endpoints', '/api/model/options']) {
+    const plain = { providers: [{ slug: 'openrouter', models: ['m'], url: 'https://u:p@x.example/?q=1' }], main: { provider: 'openrouter' } }
+    assert.deepEqual(apiDoorShape({ path: requestPath }, structuredClone(plain)), plain, requestPath)
+  }
+
+  const elsewhere = { base_url: 'https://u:p@x.example/?q=1' }
+  assert.equal(apiDoorShape({ path: '/api/profiles' }, elsewhere), elsewhere)
 })

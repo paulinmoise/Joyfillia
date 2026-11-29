@@ -9,7 +9,8 @@ import { PLACE_BLOCKED } from './fs-ipc'
 // written down once per method and route (`askApiDoor`). Not every line is a read: each line that is not a GET names the
 // body its caller sends (`API_DOOR_BODIES`), and anything else in the body refuses the call; a GET that starts a program
 // or calls a host on the internet says so in its note. `GET /api/config` reaches the window only as the fields its
-// callers read (`apiDoorShape`), because the engine answers it with the settings' keys in clear (review 280).
+// callers read (`apiDoorShape`), because the engine answers it with the settings' keys in clear (review 280), and the
+// three model answers that hold an endpoint's address pass it without user, password or query.
 
 /** Method, route as the engine declares it, and the beta's caller (a file under `src/`, its line, what it is). */
 export type ApiDoorLine = readonly [method: string, route: string, caller: string]
@@ -26,7 +27,7 @@ export const API_DOOR: readonly ApiDoorLine[] = [
   ['PUT', '/api/env', 'plugins/joybot/settings/keys.ts:83 a key saved: only ENV_KEY_NAMES'],
   ['DELETE', '/api/env', 'plugins/joybot/settings/keys.ts:91 a key removed: only ENV_KEY_NAMES'],
   ['POST', '/api/model/set', 'plugins/joybot/settings/keys.ts:158 an Agent\'s model: the main slot by name, no address'],
-  ['GET', '/api/model/options', 'plugins/joybot/settings/keys.ts:181 the models to choose from (calls the providers\' hosts)'],
+  ['GET', '/api/model/options', 'plugins/joybot/settings/keys.ts:181 the models to choose from (calls the providers\' hosts; addresses shaped)'],
   ['POST', '/api/mcp/servers/{name}/auth', 'plugins/joybot/apps/client.ts:420 a connected app\'s sign-in'],
   ['GET', '/api/mcp/oauth/flows/{flow_id}', 'plugins/joybot/apps/client.ts:435 that sign-in, asked again'],
   ['DELETE', '/api/mcp/oauth/flows/{flow_id}', 'plugins/joybot/apps/client.ts:441 that sign-in, given up'],
@@ -52,7 +53,7 @@ export const API_DOOR: readonly ApiDoorLine[] = [
   ['GET', '/api/sessions/{session_id}/timeline', 'components/assistant-ui/thread/timeline-index.ts:74 a conversation\'s timeline'],
   ['GET', '/api/config/schema', 'app/settings/config-settings.tsx:150 the engine\'s Settings: its fields\' definitions, no value'],
   ['GET', '/api/audio/elevenlabs/voices', 'app/settings/config-settings.tsx:201 the engine\'s Settings: voices (sends the saved key to ElevenLabs)'],
-  ['GET', '/api/model/auxiliary', 'app/settings/model-settings.tsx:453 the engine\'s Settings: helper models'],
+  ['GET', '/api/model/auxiliary', 'app/settings/model-settings.tsx:453 the engine\'s Settings: helper models (addresses shaped, ADDRESS_ROUTES)'],
   ['GET', '/api/model/moa', 'app/settings/model-settings.tsx:454 the engine\'s Settings: model mix'],
   ['GET', '/api/delegation/routing', 'app/settings/delegation/routing-data.ts:46 the engine\'s Settings: delegation'],
   // Found by tracing every path the renderer builds to its callers (brief 269, slice 1): GETs from the session, the
@@ -65,7 +66,7 @@ export const API_DOOR: readonly ApiDoorLine[] = [
   ['GET', '/api/providers/oauth', 'store/onboarding.ts:642 the sign-in providers'],
   ['GET', '/api/providers/oauth/{provider_id}/poll/{session_id}', 'store/onboarding.ts:1065 a provider sign-in, asked again'],
   ['GET', '/api/providers/oauth/nous/handoff', 'store/free-tier-sign-in.ts:490 the free plan\'s sign-in'],
-  ['GET', '/api/providers/custom-endpoints', 'app/settings/custom-endpoints-settings.tsx:134 the engine\'s Settings: own endpoints (key shown masked)'],
+  ['GET', '/api/providers/custom-endpoints', 'app/settings/custom-endpoints-settings.tsx:134 the engine\'s Settings: own endpoints (key shown masked; addresses shaped, ADDRESS_ROUTES)'],
   ['GET', '/api/local-models/status', 'components/assistant-ui/thread/status.tsx:93 the local model\'s state'],
   ['GET', '/api/local-models/catalog', 'store/local-setup-offer.ts:111 the local models offered (calls Hugging Face)'],
   ['GET', '/api/local-models/jobs', 'store/local-runtime-jobs.ts:223 local model downloads'],
@@ -441,29 +442,86 @@ function mcpServerOf(entry: unknown): Record<string, unknown> | undefined {
   return kept
 }
 
+/** The GETs that answer with a model endpoint's address as written, which may hold `user:password@` or `?key=`
+ *  (review 280, second look, finding A): the helper models (`models.py:219`, app/settings/aux-task-rows.tsx:110), the
+ *  own endpoints (`config_env.py:737`, app/settings/custom-endpoints-settings.tsx:374) and the model options, whose
+ *  own endpoints carry it as `api_url` (`model_switch_providers.py:1013`, app/settings/model-settings.tsx:896). */
+const ADDRESS_ROUTES = new Set(['/api/model/auxiliary', '/api/providers/custom-endpoints', '/api/model/options'])
+const ADDRESS_FIELDS = new Set(['base_url', 'api_url'])
+const DEEPEST = 64
+
+/** An address as scheme, host, port and path: no user, password, query or fragment. Anything that is not an http or
+ *  https address becomes empty text. A root written without its `/` stays without it. */
+function plainAddress(value: unknown): string {
+  if (typeof value !== 'string') {
+    return ''
+  }
+
+  let url: URL
+
+  try {
+    url = new URL(value.trim())
+  } catch {
+    return ''
+  }
+
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.host) {
+    return ''
+  }
+
+  const path = url.pathname === '/' && !value.trim().split(/[?#]/)[0].endsWith('/') ? '' : url.pathname
+
+  return `${url.protocol}//${url.host}${path}`
+}
+
+/** The answer with every `ADDRESS_FIELDS` value, at any depth, as its `plainAddress`; everything else as it is. */
+function addressesShaped(value: unknown, depth = 0): unknown {
+  if (depth > DEEPEST) {
+    return null
+  }
+
+  if (Array.isArray(value)) {
+    return value.map(each => addressesShaped(each, depth + 1))
+  }
+
+  if (!isRecord(value)) {
+    return value
+  }
+
+  return Object.fromEntries(
+    Object.entries(value).map(([field, inner]) => [field, ADDRESS_FIELDS.has(field) ? plainAddress(inner) : addressesShaped(inner, depth + 1)])
+  )
+}
+
 /** What main hands the window for a call on the list: the engine's answer as it is, except `GET /api/config`, which
- *  passes only `CONFIG_FIELDS` and each app server's `mcpServerOf`. Anything but an object there becomes `{}`. */
+ *  passes only `CONFIG_FIELDS` and each app server's `mcpServerOf` (anything but an object there becomes `{}`), and
+ *  the `ADDRESS_ROUTES`, whose addresses pass as `plainAddress`. */
 export function apiDoorShape(request: unknown, answer: unknown): unknown {
   const asked = apiDoorAnswer(request)
 
-  if (!asked.listed || asked.method !== 'GET' || asked.route !== '/api/config') {
+  if (!asked.listed || asked.method !== 'GET' || asked.route === null) {
+    return answer
+  }
+
+  if (ADDRESS_ROUTES.has(asked.route)) {
+    return addressesShaped(answer)
+  }
+
+  if (asked.route !== '/api/config') {
     return answer
   }
 
   const kept = (shapeOf(answer, CONFIG_FIELDS) ?? {}) as Record<string, unknown>
 
   if (isRecord(answer) && isRecord(answer.mcp_servers)) {
-    const servers: Record<string, unknown> = {}
+    // Built with fromEntries, so a server named `__proto__` stays an entry and does not become the map's prototype.
+    kept.mcp_servers = Object.fromEntries(
+      Object.entries(answer.mcp_servers).flatMap(([name, entry]) => {
+        const shaped = mcpServerOf(entry)
 
-    for (const [name, entry] of Object.entries(answer.mcp_servers)) {
-      const shaped = mcpServerOf(entry)
-
-      if (shaped) {
-        servers[name] = shaped
-      }
-    }
-
-    kept.mcp_servers = servers
+        return shaped ? [[name, shaped]] : []
+      })
+    )
   }
 
   return kept
