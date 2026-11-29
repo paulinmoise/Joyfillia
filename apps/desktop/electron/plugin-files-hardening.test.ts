@@ -393,7 +393,8 @@ describe('Hermes data mounted inside a granted folder', () => {
     fs.mkdirSync(mounted)
     fs.writeFileSync(path.join(mounted, 'config.yaml'), 'mirror\n')
     const id = await grantVault()
-    const home = fs.statSync(hermesHome)
+    // JOYBOT: whole, as the guard now reads an identity (brief 281); a rounded one would not be the home on Windows.
+    const home = fs.statSync(hermesHome, { bigint: true })
     const original = fs.promises.stat.bind(fs.promises) as (target: fs.PathLike, options?: never) => Promise<fs.Stats>
 
     vi.spyOn(fs.promises, 'stat').mockImplementation((async (target: fs.PathLike, options?: never) => {

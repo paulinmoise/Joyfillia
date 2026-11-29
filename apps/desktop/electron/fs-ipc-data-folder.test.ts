@@ -146,6 +146,62 @@ describe('hermes:fs:writeText and the data folder', () => {
     )
   })
 
+  // Brief 281: on Windows a folder's `ino` is often above 2^53, where an ordinary number rounds, so two folders side
+  // by side could read as one and a Workspace beside the data folder was refused. Read whole, they differ; a folder
+  // with the data folder's own identity (a mount, a junction, another spelling) is still the data folder.
+  it('tells folders apart by their whole identity, and still knows the data folder under another name', async () => {
+    const mirror = path.join(scratch, 'mirror')
+    fs.mkdirSync(mirror)
+    const { dev } = fs.statSync(data, { bigint: true })
+    // The whole `ino` beside what an ordinary number reads of it: 2^60 and 2^60 + 1 are one number, 2^60.
+    const near = { big: 2n ** 60n, num: 2 ** 60 }
+    const beside = { big: 2n ** 60n + 1n, num: 2 ** 60 }
+    const ids = new Map<string, typeof near>()
+
+    for (const [folder, ino] of [
+      [data, near],
+      [mirror, near],
+      [work, beside]
+    ] as const) {
+      ids.set(path.resolve(folder), ino).set(fs.realpathSync(folder), ino)
+    }
+
+    const original = fs.promises.stat.bind(fs.promises) as (
+      target: fs.PathLike,
+      options?: fs.StatOptions
+    ) => Promise<fs.BigIntStats | fs.Stats>
+
+    const spy = vi.spyOn(fs.promises, 'stat').mockImplementation((async (
+      target: fs.PathLike,
+      options?: fs.StatOptions
+    ) => {
+      const real = await original(target, options)
+      const ino = ids.get(path.resolve(String(target)))
+
+      if (!ino) {
+        return real
+      }
+
+      // What the disk answers: whole when asked for whole, rounded as an ordinary number otherwise.
+      const answer = options?.bigint ? { dev, ino: ino.big } : { dev: Number(dev), ino: ino.num }
+
+      return Object.assign(Object.create(Object.getPrototypeOf(real)), real, answer)
+    }) as never)
+
+    try {
+      const target = path.join(work, 'BESIDE.md')
+
+      await expect(writeText(target, 'beside')).resolves.toEqual({ path: target })
+      expect(fs.readFileSync(target, 'utf8')).toBe('beside')
+      await expect(writeText(path.join(mirror, 'joybot-low-off'))).rejects.toThrow(JOYFILLIA_DATA_BLOCKED)
+      await expect(writeText(path.join(data, 'joybot-low-off'))).rejects.toThrow(JOYFILLIA_DATA_BLOCKED)
+      expect(fs.existsSync(path.join(mirror, 'joybot-low-off'))).toBe(false)
+      expect(fs.existsSync(path.join(data, 'joybot-low-off'))).toBe(false)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('still writes a file in a Workspace, as the file preview saves one', async () => {
     const target = path.join(work, 'IDEA.md')
 

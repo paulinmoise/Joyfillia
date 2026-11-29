@@ -10,6 +10,7 @@ import path from 'node:path'
 
 import { sensitiveFileBlockReason } from './hardening'
 import type { PluginFilesErrorCode, PluginFilesFailure, PluginFilesRequest, PluginFilesResult } from './plugin-files'
+import { wholeIdentity } from './plugin-files-guards'
 
 const TEXT_MAX_BYTES = 4 * 1024 * 1024
 const DATA_URL_MAX_BYTES = 16 * 1024 * 1024
@@ -127,7 +128,23 @@ export const refuseSensitive = (...targets: string[]) => {
   }
 }
 
-const sameFile = (a: fs.Stats, b: fs.Stats) => a.dev === b.dev && a.ino === b.ino
+// JOYBOT: identities read whole through `wholeIdentity` (brief 281): a rounded `ino` let a swapped file with a near
+// identity pass as the checked one. No identity is never the same file.
+const sameFile = (a: null | string, b: null | string) => a !== null && a === b
+
+// JOYBOT: the whole identity of the entry at `target`, not followed; null when nothing is there, as `lstatOrNull`
+// (brief 281).
+async function identityOrNull(target: string): Promise<null | string> {
+  try {
+    return await wholeIdentity(target, false)
+  } catch (error) {
+    if (errnoCode(error) === 'ENOENT') {
+      return null
+    }
+
+    throw error
+  }
+}
 
 // Only a plain, singly-linked file: a FIFO or device has no size to cap, and a
 // hard link may be a second name for a file anywhere on the volume.
@@ -144,11 +161,12 @@ function refuseNonPlain(stat: fs.Stats) {
 // The opened file must be the one that was checked AND still sit at the
 // checked path inside the folder: a parent folder swapped for a link after
 // `resolve` makes the same path open a file elsewhere.
-async function refuseMoved(resolved: Resolved, opened: fs.Stats) {
+async function refuseMoved(resolved: Resolved, handle: fs.promises.FileHandle) {
+  const opened = await wholeIdentity(handle)
   const real = await realpathOrNull(resolved.target)
-  const now = real === resolved.target ? await lstatOrNull(real) : null
+  const now = real === resolved.target ? await identityOrNull(real) : null
 
-  if (!sameFile(opened, resolved.stat!) || !now || !sameFile(now, opened)) {
+  if (!sameFile(opened, resolved.id) || !sameFile(now, opened)) {
     refuse('outside-folder', 'The file changed while it was being opened.')
   }
 }
@@ -159,9 +177,9 @@ async function refuseMoved(resolved: Resolved, opened: fs.Stats) {
 async function refuseChanged(resolved: Resolved) {
   const parent = resolved.parent === null ? null : await realpathOrNull(resolved.parent)
   const real = await realpathOrNull(resolved.entry)
-  const now = real ? await lstatOrNull(real) : null
+  const now = real ? await identityOrNull(real) : null
 
-  if (parent !== resolved.parent || real !== resolved.target || !now || !sameFile(now, resolved.stat!)) {
+  if (parent !== resolved.parent || real !== resolved.target || !sameFile(now, resolved.id)) {
     refuse('outside-folder', 'The folder changed while it was being used.')
   }
 }
@@ -198,7 +216,7 @@ async function readChecked(resolved: Resolved, maxBytes: number): Promise<Buffer
 
   try {
     const opened = await handle.stat()
-    await refuseMoved(resolved, opened)
+    await refuseMoved(resolved, handle)
     refuseNonPlain(opened)
     const chunks: Buffer[] = []
     let total = 0
@@ -233,7 +251,7 @@ async function writeChecked(resolved: Resolved, text: string) {
 
     try {
       const opened = await handle.stat()
-      await refuseMoved(resolved, opened)
+      await refuseMoved(resolved, handle)
       refuseNonPlain(opened)
       await handle.truncate(0)
       await handle.writeFile(text, 'utf8')
@@ -247,12 +265,12 @@ async function writeChecked(resolved: Resolved, text: string) {
   const handle = await fs.promises.open(resolved.entry, 'wx')
 
   try {
-    const created = await handle.stat()
+    const created = await wholeIdentity(handle)
     const real = await realpathOrNull(resolved.entry)
-    const landed = real ? await lstatOrNull(real) : null
+    const landed = real ? await identityOrNull(real) : null
 
-    if (real !== resolved.entry || !landed || !sameFile(landed, created)) {
-      if (landed && sameFile(landed, created)) {
+    if (real !== resolved.entry || !sameFile(landed, created)) {
+      if (sameFile(landed, created)) {
         await fs.promises.unlink(real!)
       }
 
@@ -283,6 +301,8 @@ export interface Resolved {
   target: string
   /** `lstat` of `target` (null when the entry does not exist yet). */
   stat: fs.Stats | null
+  /** JOYBOT: `target`'s whole identity, read with `stat` (null with it): what a later look must find (brief 281). */
+  id: null | string
 }
 
 export interface PluginFileOpsDeps {
@@ -437,9 +457,9 @@ export function createPluginFileOps({
       // If the folder was swapped in the last instant, put the moved entry
       // back, never over a file that has taken its old name meanwhile.
       const landedIn = await realpathOrNull(path.dirname(destination))
-      const landed = await fs.promises.stat(destination).catch(() => null)
+      const landed = await wholeIdentity(destination).catch(() => null)
 
-      if (landedIn !== resolved.parent || !landed || !sameFile(landed, resolved.stat!)) {
+      if (landedIn !== resolved.parent || !sameFile(landed, resolved.id)) {
         const undone = await restoreWithoutOverwrite(destination, resolved.entry)
         refuse(
           'outside-folder',
