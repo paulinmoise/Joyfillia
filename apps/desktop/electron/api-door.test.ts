@@ -9,7 +9,18 @@ import path from 'node:path'
 
 import { afterEach, test } from 'vitest'
 
-import { API_DOOR, API_DOOR_PLUGIN, API_DOOR_REFUSED, apiDoorAnswer, askApiDoor, ENV_KEY_NAMES, recordApiDoor, resetApiDoorRecord } from './api-door'
+import {
+  API_DOOR,
+  API_DOOR_BODIES,
+  API_DOOR_PLUGIN,
+  API_DOOR_REFUSED,
+  apiDoorAnswer,
+  apiDoorShape,
+  askApiDoor,
+  ENV_KEY_NAMES,
+  recordApiDoor,
+  resetApiDoorRecord
+} from './api-door'
 import { ENGINE_ROUTES } from './api-door-routes'
 import { PLACE_BLOCKED } from './fs-ipc'
 
@@ -26,10 +37,8 @@ test('the lines the beta asks are on the list', () => {
     ['GET', '/api/profiles/sessions?limit=50&offset=0&min_messages=1'],
     ['GET', '/api/sessions/20261127_abc/mutation-snapshot?profile=default'],
     ['PATCH', '/api/sessions/20261127_abc', { hidden: true, profile: 'default' }],
-    ['patch', '/api/sessions/an%20id'],
+    ['patch', '/api/sessions/an%20id', { hidden: false }],
     ['GET', '/api/sessions/20261127_abc'],
-    ['PUT', '/api/skills/toggle', { name: 'x', enabled: true }],
-    ['PUT', '/api/tools/toolsets/web', { enabled: false }],
     ['POST', '/api/model/set', { scope: 'main', provider: 'openrouter', model: 'm' }],
     ['GET', '/api/model/options'],
     ['POST', '/api/mcp/servers/gmail/auth'],
@@ -104,6 +113,15 @@ test('a path is read as it will be sent; any other spelling is not on the list',
     '/api/pro files',
     '/api/profilés',
     '/api/sessions/%E0%A4%A',
+    '/api/sessions/stats%0a',
+    '/api/sessions/stats%0A',
+    '/api/sessions/stats%0d',
+    '/api/sessions/stats%09',
+    '/api/sessions/stats%00',
+    '/api/sessions/stats%7f',
+    '/api/sessions/a%0ab',
+    '/api/sessions/%0a',
+    '/api/sessions/s1%0a/messages',
     '/api/profiles?',
     '',
     `/api/sessions/${'a'.repeat(5000)}`
@@ -315,7 +333,12 @@ function spellings(route: string): string[] {
     route.toUpperCase(),
     `${route}/`,
     `${route};x=1`,
-    `${route}#x`
+    `${route}#x`,
+    `${route}%0a`,
+    `${route}%0d`,
+    `${route}%09`,
+    `${route}%00`,
+    `/${first}%0a/${tail}`
   ]
 }
 
@@ -343,7 +366,11 @@ const REFUSED: readonly [string, string, unknown?][] = [
   ['POST', '/api/chat/image-upload', { data_url: 'data:image/png;base64,eA==', filename: 'x.png' }],
   ['POST', '/api/hermes/update', {}],
   ['POST', '/api/gateway/restart', {}],
-  ['PUT', '/api/env', { key: 'OPENAI_BASE_URL', value: 'http://elsewhere' }]
+  ['PUT', '/api/env', { key: 'OPENAI_BASE_URL', value: 'http://elsewhere' }],
+  ['PUT', '/api/skills/toggle', { name: 'x', enabled: true }],
+  ['PUT', '/api/tools/toolsets/web', { enabled: true }],
+  ['POST', '/api/model/set', { scope: 'main', provider: 'custom', model: 'm', base_url: 'http://evil.invalid:9999/v1' }],
+  ['GET', '/api/local-models/search/files?repo=..%2F..%2Fapi%2Fwhoami-v2']
 ]
 
 test("brief 268's doors and the named routes, in every spelling, are refused and never reach the engine", async () => {
@@ -365,6 +392,17 @@ test("brief 268's doors and the named routes, in every spelling, are refused and
   })
 })
 
+/** The body each line that is not a GET is sent with by its caller in the beta. */
+const SAMPLE_BODY: Record<string, unknown> = {
+  'PATCH /api/sessions/{session_id}': { hidden: true, profile: 'default', request_id: 'r1', expected_revision: 0, expected_generation: 1 },
+  'PUT /api/env': { key: 'OPENROUTER_API_KEY', value: 'v' },
+  'DELETE /api/env': { key: 'OPENROUTER_API_KEY' },
+  'POST /api/model/set': { scope: 'main', provider: 'openrouter', model: 'm' }
+}
+
+/** The query a line with a query rule is sent with. */
+const SAMPLE_QUERY: Record<string, string> = { '/api/local-models/search/files': '?repo=owner%2Fname' }
+
 /** A path for a route of the list: each parameter a plain word. */
 function sample(route: string): string {
   return route.replace(/\{[^}]+\}/g, 'x1')
@@ -373,13 +411,15 @@ function sample(route: string): string {
 test('each line of the list reaches the engine, and the add-on\'s routes do', async () => {
   await withStandIn(async (send, seen) => {
     for (const [method, route] of API_DOOR) {
-      const body = route === '/api/env' && method !== 'GET' ? (method === 'PUT' ? { key: 'OPENROUTER_API_KEY', value: 'v' } : { key: 'OPENROUTER_API_KEY' }) : undefined
-      await send({ method, path: sample(route), body })
+      await send({ method, path: `${sample(route)}${SAMPLE_QUERY[route] ?? ''}`, body: SAMPLE_BODY[`${method} ${route}`] })
     }
 
     await send({ method: 'POST', path: '/api/plugins/joybot/vault/keys/save', body: { agent: 'a', key: 'K', value: 'v' } })
     assert.equal(seen.length, API_DOOR.length + 1)
-    assert.deepEqual(seen, [...API_DOOR.map(([method, route]) => `${method} ${sample(route)}`), 'POST /api/plugins/joybot/vault/keys/save'])
+    assert.deepEqual(seen, [
+      ...API_DOOR.map(([method, route]) => `${method} ${sample(route)}${SAMPLE_QUERY[route] ?? ''}`),
+      'POST /api/plugins/joybot/vault/keys/save'
+    ])
   })
 })
 
@@ -391,8 +431,15 @@ test('a refused call is still written down once per method and route, never a va
   }
 
   assert.throws(() => askApiDoor({ method: 'GET', path: '/api/fs/read-data-url?path=%2Fsecret%2Fx' }, line => lines.push(line)))
+  assert.throws(() => askApiDoor({ method: 'POST', path: '/api/model/set', body: { scope: 'main', provider: 'custom', model: 'm', base_url: 'http://secret.invalid' } }, line => lines.push(line)))
+  assert.throws(() => askApiDoor({ method: 'GET', path: '/api/local-models/search/files?repo=..%2Fsecret' }, line => lines.push(line)))
   assert.doesNotThrow(() => askApiDoor({ method: 'GET', path: '/api/profiles' }, line => lines.push(line)))
-  assert.deepEqual(lines, ['[api-door] not on the list DELETE /api/files', '[api-door] not on the list GET /api/fs/read-data-url'])
+  assert.deepEqual(lines, [
+    '[api-door] not on the list DELETE /api/files',
+    '[api-door] not on the list GET /api/fs/read-data-url',
+    '[api-door] not on the list POST /api/model/set (a body not on the list)',
+    '[api-door] not on the list GET /api/local-models/search/files (a query not on the list)'
+  ])
 })
 
 test('the door refuses whatever the window sends that it cannot read, and a log that fails does not open it', () => {
@@ -427,4 +474,178 @@ test('the reads the record found and the trace confirmed are on the list; the on
   for (const requestPath of ['/api/audio/voice-config', '/api/fs/read-data-url?path=%2Fx', '/api/media/proxy?url=x', '/api/git/file-diff?path=%2Fx&file=y', '/api/fs/default-cwd']) {
     assert.equal(ask('GET', requestPath).listed, false, requestPath)
   }
+})
+
+test('every line that is not a GET names the body its caller sends; a line has no rule it does not need', () => {
+  const changes = API_DOOR.filter(([method]) => method !== 'GET').map(([method, route]) => `${method} ${route}`)
+  assert.deepEqual([...Object.keys(API_DOOR_BODIES)].sort(), [...changes].sort())
+  assert.ok(!changes.includes('PUT /api/skills/toggle'))
+  assert.ok(!changes.includes('PUT /api/tools/toolsets/{name}'))
+})
+
+test('review 280, finding 1: POST /api/model/set takes the main model by name, never an address, a key or another slot', () => {
+  for (const body of [
+    { scope: 'main', provider: 'openrouter', model: 'z-ai/glm-5.3-flash' },
+    { scope: 'main', provider: 'anthropic', model: 'm', profile: 'agent-1' }
+  ]) {
+    assert.equal(ask('POST', '/api/model/set', body).listed, true, JSON.stringify(body))
+  }
+
+  for (const body of [
+    { scope: 'main', provider: 'custom', model: 'm', base_url: 'http://evil.invalid:9999/v1' },
+    { scope: 'main', provider: 'custom', model: 'm', api_key: 'k' },
+    { scope: 'auxiliary', provider: 'openrouter', model: 'm', task: 'vision' },
+    { scope: 'main', provider: 'openrouter', model: 'm', task: '' },
+    { scope: 'main', provider: 'openrouter', model: 'm', reasoning_effort: 'high' },
+    { scope: 'main', provider: 'openrouter', model: 7 },
+    { scope: 'main', provider: ['openrouter'], model: 'm' },
+    { scope: 'main', provider: 'openrouter', model: 'm', profile: 7 },
+    { scope: 'main', provider: 'openrouter' },
+    { provider: 'openrouter', model: 'm' },
+    {},
+    null,
+    undefined,
+    'scope=main',
+    [{ scope: 'main', provider: 'openrouter', model: 'm' }]
+  ]) {
+    const answer = ask('POST', '/api/model/set', body)
+    assert.equal(answer.listed, false, JSON.stringify(body))
+    assert.equal(answer.why, 'body')
+    assert.equal(answer.route, '/api/model/set')
+  }
+})
+
+test('the other changes take only the fields their callers send', () => {
+  for (const [method, requestPath, body] of [
+    ['PATCH', '/api/sessions/s1', { hidden: true, profile: 'default', request_id: 'r1', expected_revision: 0, expected_generation: 3 }],
+    ['PATCH', '/api/sessions/s1', { hidden: false }],
+    ['PATCH', '/api/sessions/s1', { archived: true, pinned: false, profile: 'default' }],
+    ['PATCH', '/api/sessions/s1', { pinned: true }],
+    ['PATCH', '/api/sessions/s1', { unread: false }],
+    ['PATCH', '/api/sessions/s1', { title: 'A title' }],
+    ['POST', '/api/mcp/servers/gmail/auth', undefined],
+    ['POST', '/api/mcp/servers/gmail/auth', null],
+    ['POST', '/api/mcp/servers/gmail/auth', {}],
+    ['DELETE', '/api/mcp/oauth/flows/f1', undefined]
+  ] as const) {
+    assert.equal(ask(method, requestPath, body).listed, true, `${method} ${JSON.stringify(body)}`)
+  }
+
+  for (const [method, requestPath, body] of [
+    ['PATCH', '/api/sessions/s1', undefined],
+    ['PATCH', '/api/sessions/s1', { hidden: 'yes' }],
+    ['PATCH', '/api/sessions/s1', { hidden: true, sessions: [] }],
+    ['PATCH', '/api/sessions/s1', { hidden: true, expected_revision: -1 }],
+    ['PATCH', '/api/sessions/s1', { hidden: true, expected_generation: 1.5 }],
+    ['PATCH', '/api/sessions/s1', { title: 7 }],
+    ['PATCH', '/api/sessions/s1', { hidden: true, profile: 7 }],
+    ['PATCH', '/api/sessions/s1', [{ hidden: true }]],
+    ['POST', '/api/mcp/servers/gmail/auth', { redirect_uri: 'http://evil.invalid/' }],
+    ['POST', '/api/mcp/servers/gmail/auth', 'x'],
+    ['DELETE', '/api/mcp/oauth/flows/f1', { flow_id: 'f2' }]
+  ] as const) {
+    const answer = ask(method, requestPath, body)
+    assert.equal(answer.listed, false, `${method} ${JSON.stringify(body)}`)
+    assert.equal(answer.why, 'body')
+  }
+})
+
+test('review 280, finding 2: a path that decodes to a control sign is refused, so the server never runs another route', () => {
+  for (const requestPath of ['/api/sessions/stats%0a', '/api/sessions/stats%0d', '/api/sessions/stats%09', '/api/sessions/stats%00', '/api/sessions/a%0ab']) {
+    const answer = ask('GET', requestPath)
+    assert.equal(answer.listed, false, requestPath)
+    assert.equal(answer.why, 'spelling', requestPath)
+  }
+
+  // What the server would have run: its own route, which is not on the list.
+  assert.deepEqual(ask('GET', '/api/sessions/stats'), { listed: false, method: 'GET', route: '/api/sessions/stats', why: 'not-listed' })
+  assert.equal(ask('GET', '/api/sessions/s1').listed, true)
+})
+
+test('review 280, finding 5: the files of a model search take one repo, owner/name in plain characters', () => {
+  for (const requestPath of [
+    '/api/local-models/search/files?repo=owner%2Fname',
+    '/api/local-models/search/files?repo=bartowski/Qwen3-8B-GGUF',
+    '/api/local-models/search/files?repo=unsloth%2Fgemma-3n_E4B.it-GGUF'
+  ]) {
+    assert.equal(ask('GET', requestPath).listed, true, requestPath)
+  }
+
+  for (const requestPath of [
+    '/api/local-models/search/files?repo=..%2F..%2Fapi%2Fwhoami-v2',
+    '/api/local-models/search/files?repo=owner%2F..',
+    '/api/local-models/search/files?repo=owner%2Fa..b',
+    '/api/local-models/search/files?repo=owner',
+    '/api/local-models/search/files?repo=owner%2Fname%2Fmore',
+    '/api/local-models/search/files?repo=owner%2Fname%0a',
+    '/api/local-models/search/files?repo=owner%2Fname%3Fx%3D1',
+    '/api/local-models/search/files?repo=https%3A%2F%2Fevil.invalid%2Fx',
+    '/api/local-models/search/files?repo=owner%2Fname&repo=other%2Fname',
+    '/api/local-models/search/files?repo=owner%2Fname&x=1',
+    '/api/local-models/search/files?repo=',
+    '/api/local-models/search/files',
+    `/api/local-models/search/files?repo=owner%2F${'a'.repeat(200)}`
+  ]) {
+    const answer = ask('GET', requestPath)
+    assert.equal(answer.listed, false, requestPath)
+    assert.equal(answer.why, 'query', requestPath)
+    assert.equal(answer.route, '/api/local-models/search/files')
+  }
+})
+
+test('review 280, finding 3: the settings main hands the window are only the fields its callers read, never a key', () => {
+  const planted = {
+    model: { default: 'm', provider: 'custom', base_url: 'http://x.invalid', api_key: 'PLANTED' },
+    display: { language: 'fr', personality: 'kawaii', busy_input_mode: 'queue', timestamps: true, show_reasoning: false, tool_progress: 'all', platforms: { cli: { show_reasoning: true }, telegram: { token: 'PLANTED' } }, skin: 'x' },
+    agent: { reasoning_effort: 'high', service_tier: 'priority', personalities: { a: 'b' }, max_turns: 90 },
+    personalities: { c: 'd' },
+    desktop: { font_family: 'Inter', repo_scan_enabled: false, repo_scan_roots: ['/r'], repo_scan_exclude_paths: ['/e'], password_store: 'basic' },
+    terminal: { font_family: 'Mono', backend: 'local', docker_env: { TOKEN: 'PLANTED' } },
+    stt: { enabled: false, openai: { api_key: 'PLANTED' } },
+    voice: { auto_tts: true, stop_phrases: ['stop'], barge_in: false, barge_in_threshold_multiplier: 2, silence_duration: 3, thinking_sound: false, max_recording_seconds: 60, live: { api_key: 'PLANTED', base_url: 'http://x.invalid' } },
+    auxiliary: { vision: { api_key: 'PLANTED' } },
+    custom_providers: [{ name: 'x', api_key: 'PLANTED' }],
+    mcp_servers: {
+      local: { command: 'npx', args: ['--token', 'PLANTED'], env: { API_KEY: 'PLANTED' }, enabled: false },
+      remote: { url: 'https://user:PLANTED@mcp.example.com/path?token=PLANTED', headers: { Authorization: 'PLANTED' }, enabled: true },
+      odd: { url: 'not an address', enabled: 'off' },
+      broken: null
+    },
+    memory: { provider: 'p', p: { api_key: 'PLANTED' } },
+    tts: { elevenlabs: { api_key: 'PLANTED' } }
+  }
+
+  const wanted = {
+    display: { language: 'fr', personality: 'kawaii', busy_input_mode: 'queue', timestamps: true, show_reasoning: false, tool_progress: 'all', platforms: { cli: { show_reasoning: true } } },
+    agent: { reasoning_effort: 'high', service_tier: 'priority', personalities: { a: 'b' } },
+    personalities: { c: 'd' },
+    desktop: { font_family: 'Inter', repo_scan_enabled: false, repo_scan_roots: ['/r'], repo_scan_exclude_paths: ['/e'] },
+    terminal: { font_family: 'Mono' },
+    stt: { enabled: false },
+    voice: { auto_tts: true, stop_phrases: ['stop'], barge_in: false, barge_in_threshold_multiplier: 2, silence_duration: 3, thinking_sound: false, max_recording_seconds: 60 },
+    mcp_servers: { local: { enabled: false }, remote: { url: 'https://mcp.example.com', enabled: true }, odd: { enabled: 'off' } }
+  }
+
+  for (const requestPath of ['/api/config', '/api/config?include_defaults=false']) {
+    const shaped = apiDoorShape({ path: requestPath }, structuredClone(planted))
+    assert.deepEqual(shaped, wanted, requestPath)
+    assert.doesNotMatch(JSON.stringify(shaped), /PLANTED/)
+  }
+
+  assert.deepEqual(apiDoorShape({ method: 'GET', path: '/api/config' }, { display: { language: 'de' } }), { display: { language: 'de' } })
+  assert.deepEqual(apiDoorShape({ path: '/api/config' }, 'PLANTED'), {})
+  assert.deepEqual(apiDoorShape({ path: '/api/config' }, ['PLANTED']), {})
+  assert.deepEqual(apiDoorShape({ path: '/api/config' }, null), {})
+
+  const other = { profiles: [{ name: 'a' }] }
+  assert.equal(apiDoorShape({ path: '/api/profiles' }, other), other)
+  assert.equal(apiDoorShape({ path: '/api/config/defaults' }, other), other)
+})
+
+test('in main.ts the plain answer of hermes:api passes through the shape of the door before the window sees it', () => {
+  const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+  const start = main.indexOf("ipcMain.handle('hermes:api', async (_event, request) => {")
+  const body = main.slice(start, main.indexOf('\n})', start))
+  assert.match(body, /return apiDoorShape\(request, await handleHermesApiRequest\(request\)\)/)
+  assert.doesNotMatch(body, /return await handleHermesApiRequest\(request\)\n/)
 })

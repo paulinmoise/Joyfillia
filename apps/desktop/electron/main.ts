@@ -51,7 +51,7 @@ import type { Session } from 'electron'
 
 import { type ActiveRuntimeState, classifyActiveRuntime } from './active-runtime-state'
 // JOYBOT: brief 269. What the window may ask the engine's server through `hermes:api`: one list, in one module.
-import { askApiDoor } from './api-door'
+import { apiDoorShape, askApiDoor } from './api-door'
 import { HERMES_API_EXPECTED_404 } from './api-expected-404'
 import {
   destroyKeepaliveAgents,
@@ -16051,7 +16051,9 @@ ipcMain.handle('hermes:api', async (_event, request) => {
     }
 
     if (!mutatingProfile) {
-      return await handleHermesApiRequest(request)
+      // JOYBOT: brief 269, review 280. The engine answers GET /api/config with the settings' keys in clear; the window
+      // gets only the fields its callers read (api-door.ts, apiDoorShape). Every other answer passes as it is.
+      return apiDoorShape(request, await handleHermesApiRequest(request))
     }
 
     const releaseProfileDeletion = profileDeletionGate.acquire(mutatingProfile)
