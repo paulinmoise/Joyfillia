@@ -69,8 +69,43 @@ Given by the orchestrator: one function in `plugin-files-guards.ts` reads `dev` 
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** `wholeIdentity` (`plugin-files-guards.ts`) reads `dev` and `ino` with `{ bigint: true }` from a path (followed or not) or an open handle, and returns `dev:ino` as text. The guard's `identity` and the ops' `sameFile` both use it. `Resolved` now carries `id`, the checked file's whole identity. Errors are handled as before (fail closed).
+- **Today:** a Workspace beside the data folder is written. The data folder, and a folder with its whole identity, are still refused. A file swapped at the open for one whose `ino` differs only below 2^53 is refused (`outside-folder`), where `main` writes it and reads it.
+- **Tests (written first, seen red):** `fs-ipc-data-folder.test.ts` > "tells folders apart by their whole identity…". New `plugin-files-identity.test.ts`: a near-identity swap is not written and not read; the same identity still is. Mount test: `home` read with `{ bigint: true }` only; what it asserts is unchanged.
+  - On `main`'s code: `Caused by: Error: Joyfillia's own folder cannot be written from here.` / `Tests 1 failed | 8 passed (9)`. Identity file: `expected { ok: true, path: 'notes/a.md', …}` / `Tests 2 failed | 1 passed (3)` (the control passes).
+  - On the branch: `Tests 9 passed (9)` and `Tests 3 passed (3)`.
+- **Commands run (Linux, Node 26.13.1, pnpm 12.15.0):**
+  - Done when 1: `Test Files 10 passed (10)`, `Tests 173 passed (173)`.
+  - `pnpm run typecheck`: exit 0. It needs a larger heap here (`NODE_OPTIONS=--max-old-space-size=5500`): the 2 GB default runs out of memory.
+  - `pnpm run lint`: `0 errors, 431 warnings`, the same count as before. My files: 0 warnings.
+  - Engine check: prints nothing.
+  - Mutation (identity made random): 4 tests fail, including the new one and the mount test.
+- **Hosted run 46309883372 at `669d2fa012`:**
+  - The app: `Tests 4 failed | 292 passed | 8 skipped (304)`. All 4 names are on the list (`git-ipc-places` ×2, `git-worktree-ops` ×2). `fs-ipc-data-folder.test.ts (9 tests)` passes, including the two names run 46304579247 lost.
+  - The add-on: 15 failing names, all on the list's 17.
+  - Not run there: `electron/plugin-files` and `electron/local-gateway-ticket-identity`. The workflow (out of scope) runs only `electron/fs-ipc` of the three paths.
+  - The first hosted run, 46307894752 at `edcf05cbaf`, failed the new test: the guard asked under the long name `runneradmin`, while the stand-in knew only `RUNNER~1`. The stand-in now knows each folder by its real whole identity. The assertions are unchanged.
+- **Change only noticed:** `gateway-connections-store.ts:662` (`mtimeMs:size:ino`) and `update-marker-gate.ts:153` (`hash(body, ino, mtimeMs)`): a rounded `ino` can't hide a change by itself. A replacement would also need the same `mtimeMs`, to about a microsecond, and the same size or body. An in-place rewrite with those already goes unseen today, rounding or not. Not changed.
+- **Files changed:** `plugin-files-guards.ts`, `plugin-files-ops.ts`, `plugin-files.ts`, `plugin-files-hardening.test.ts` (one line), `fs-ipc-data-folder.test.ts`, new `plugin-files-identity.test.ts`.
+- **Branch and commit:** `room/281-a-folder-s-identity-read-whole-opus-ccu8`, at `edcf05cbaf` and `669d2fa012`.
+- **Not done:** none of the Done-when list was skipped. Two of its paths were not run on Windows (above).
+- **Surprising:**
+  - `plugin-files.ts` is not named in the brief, but the checked identity is read there (`resolve`): 3 small `JOYBOT:` edits.
+  - `plugin-files-ops.ts` now imports from `plugin-files-guards.ts`, which already imports from it. The cycle is safe: both use each other only inside functions.
+  - The commit hook needs `just`. I installed the version pinned in `pm/lock.json` and checked its hash. The hook was not skipped.
+  - `git-ipc-places` > "an empty folder is made a repository…": agreed, the same short-name versus long-name difference (`runneradmin` against `RUNNER~1`). Not mine.
+- **Next change:** easier. Identity is read in one function, and its type takes only whole stats. Any new comparison calls `wholeIdentity`. No debt left.
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+**30 November 2026, the orchestrator, on the Owner's computer and on the hosted Windows run.**
+
+- **The measure that started it** (this computer): 400 folders made side by side, 369 with an `ino` above 2^53, 2 pairs with the same rounded number.
+- **Done when 1:** `pnpm exec vitest run --project electron electron/fs-ipc electron/plugin-files electron/local-gateway-ticket-identity` at `669d2fa012`: 10 files, 150 passed, 23 skipped. Hosted run 46309883372 at the same head, read by me: the add-on's failing names are all on `main`'s list (17 there), the app's job fails only `git-ipc-places` and `git-worktree-ops` (on the list), `fs-ipc-data-folder.test.ts` passes with the new test and the two that failed on `main`. The branch's copy of the workflow did not run `electron/plugin-files` there, so `plugin-files-identity.test.ts` is proven on this computer and on Linux, not on the hosted machine.
+- **Done when 2:** with `main`'s three source files put back, the new data-folder test fails with "Joyfillia's own folder cannot be written from here" (run here at `edcf05cbaf`); the two swap tests fail on `main`'s code by the reviewer's run (284), not rerun by me.
+- **Done when 3:** the types pass in the hosted run's "Types" step. `eslint` on the six changed files, here, in the merged checkout: exit 0. The whole `pnpm run lint`: not run by me (the worker's report: 0 errors).
+- **Done when 4:** the engine check prints nothing, run on the merged checkout.
+- **The diff read:** in scope but for `plugin-files.ts` (three small edits, needed to carry the identity, each with a `JOYBOT:` comment); no test weakened, no dependency, no secret.
+- **Review 284** (Sonnet 5.5, another thread): pass with one should-fix, tests only: no near-identity test for rename, trash and the create-new write. Sent to the builder as a follow-up on the same branch; recorded on the board.
+- **Not seen on the real app:** the refusal came and went with which folders were made when, so there is no step that shows it on demand; the proof is the measure, the tests and the hosted run.
+- Merged to `main` on 30 November 2026.
