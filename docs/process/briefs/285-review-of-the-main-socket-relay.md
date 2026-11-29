@@ -82,3 +82,11 @@ Wrong one way, the app does not connect and nothing works. Wrong the other way, 
 **Could not check:** Windows and the real app (a reload, a crash and a navigation closing the relay; streaming speed with the extra hop); the engine's real answer to a ticket dialled from outside (the engine's Python packages are not installed here); `pnpm typecheck` and lint (not run).
 
 ## Verification
+
+30 November 2026, the orchestrator: the Report read whole. (Its first line says 29 November; it was written on the 30th.)
+
+- **Agrees with what I ran on the second app:** no ticket in the main address, a made-up id gets no port, a voice address for `/api/ws` is refused, the voice ticket dialled on `/api/ws` from the window is closed (1006). The reviewer's finding 1 is the other case, a dial from outside the window with no Origin header: read from the engine's code, not run by them or by me. It goes to the builder as the first thing of the next slice, with a run.
+- **Findings 2 and 3** (main's memory without a bound; a close with a long reason leaves the engine's socket open) and the missing tests of the glue in `main.ts` go to the builder with slice 2, as does the whole "slice 2 must" list.
+- **Notes 4 and 5:** a reload closing the relay was walked by me on the second app (the window came back and worked); a crash and a navigation were not. The door's callers named by line drift: known issues.
+- Nothing blocks. Slices 0 and 1 merged to `main` on 30 November 2026: the window can do what it could before, no more.
+

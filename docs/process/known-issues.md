@@ -880,3 +880,11 @@ Also from that job: its probe once opened and closed a connection to the open ap
 - **Who owns it:** the orchestrator, with the Owner for the words.
 - **When:** before the beta's notes are written: either the words say what happens, or a later brief makes the guard ask for every command that is not known to read. The second is tier 3 and after the beta list.
 
+## On `main`: the main socket's relay, what review 285 left open (30 November 2026)
+
+- **The voice ticket opens the main socket from outside the window.** The window still gets a ticket for voice; by the engine's code it is the main socket's own kind, and a program on the computer that reads it out of the window can dial `/api/ws` with it, past main and past the list. Read, not run. Until it is closed, refusing by the list stops only a script that stays in the window. Owner: brief 275's builder, first in the next slice (voice through the relay).
+- **Main's memory has no bound** once the engine has answered (400 MiB of frames raised it by 400 MiB, the reviewer's run), and relays per window are not counted. Owner: 275 slice 2.
+- **A close with a long reason leaves the engine's socket open.** Owner: 275 slice 2.
+- **The glue in `main.ts` and the preload's port forwarding have no test** (three hand-made breaks passed). Owner: 275 slice 2.
+- **Debt:** the door's list names its callers by line, and the lines drift (4 of 10 picked were not the sender); the screen pane reserves a relay it does not use. Owner: the orchestrator; revisit when slice 2 is merged: name callers by function, or drop the column.
+
