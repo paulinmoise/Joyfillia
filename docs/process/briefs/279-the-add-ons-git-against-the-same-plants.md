@@ -183,6 +183,20 @@ Your report names it: `worker_wall.state` runs a status through `history._run` a
 
 **The next change** is easier: one door (`_run`) for every call, the network ones included, and a file of plants that turns green as the fix lands.
 
+**S5** (30 November 2026, worker, Opus 5.5). "run": git 2.56.1, Linux, scratch walkers and tests under `/tmp/s5`, not committed.
+1. **The calls found (run: an AST walk of every module of the add-on, transitive through the three history modules).**
+   - Outside callers that reach `history._run`: `worker_wall._git` (`worker_wall.py:74`, used by `state`, `:107`); `session_copies.own_copy`, `drop_unused` (`:232`, `:330`); `actions._made_again`, `lost` (`:1725`, `:1795`); `guard._keep_unsaved` (`:1081`); `notes.refresh` (`:314`); and the dashboard doors (`plugin_api.py:729-826`, all public calls).
+   - Only `worker_wall` reaches git with no settings check. Every other caller, and all 24 public calls, pass `_kept` or `_copy` first (walk plus `test_held`).
+   - `history_watch._git` (`:135`) calls `_start_and_wait` itself, but only for `config --file` on a settings file, which runs nothing. `plugin_link._run` is its own, for the shelf's folder, not a Workspace's.
+   - Run through `worker_wall.state`: a folder's `filter.x.clean`, and hooks in `.git/config`, in `config.worktree` (any spelling) and through `includeIf`, started programs (7 plants plus the filter). The guard's before and after of each team worker's tool call; no press.
+2. **The check goes in `_run`, so no caller can forget it.**
+   - A git on a folder whose settings were not judged in this call is judged first, under `UNSAFE_SETTINGS`, or `HIDDEN_SAVE_UNSAFE` when the caller says `hidden=True` (`worker_wall`: Husky's hooks must keep the wall). A caller that forgets gets the strict rule and fails closed.
+   - The one answer is kept in a `contextvars.ContextVar`, set by `with history.one_call():` around each public call and around the wall's look, and reset when it ends. It is never kept across calls, so never across an Agent's next write. `_kept`, `_copy` and `_refuse_unsafe_settings` add their folder to it. A strict pass also counts for the hidden rule.
+   - The reads the check itself needs (`rev-parse --show-toplevel`, the `config --show-scope` read) are marked `checking=True` and exempt.
+   - Cost: zero more git calls for the 24 public calls and the hidden save, because they already check. `worker_wall.state`: one `config` call per place per look (the folder and each copy, before and after each tool call). Outside a `one_call` the check runs on every git: correct, only slower.
+3. **The plants as tests:** a `worker_wall_state` driver in `CALLS`, and three new plants every history call refuses by name but the wall did not: the folder's own `filter.*` with `.gitattributes`, `include.path`, `core.attributesFile`. The cells that run today stay strict expected failures, finding 7, until the slice. A walk test fixes the list of outside callers and the one `_start_and_wait` exception, so a new caller is noticed.
+4. **What a team worker sees, existing words only:** the look before its call fails, so the call is held and does not run. The team's card says "The wall could not look before one of {worker}'s calls, so that call was held and did not run.", and every call is held until the setting is removed. Today a refusal after a call reads "looking took longer than … seconds", which is wrong. `worker_wall._git` turns the refusal into `_Failed`, whose card already reads "git could not read the folder or a copy". Making the worker's copy gets `_UNSAFE`, as today.
+
 ## Report
 
 29 November 2026, worker (Opus 5.5, high). Branch `room/279-the-add-on-s-git-against-the-same-pl-3erf`. Commit `2ffa19df58`: the test file, plus this brief's Findings and Approach. No change to the add-on.
