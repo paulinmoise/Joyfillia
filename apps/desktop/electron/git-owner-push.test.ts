@@ -1,0 +1,275 @@
+// JOYBOT: the app's push and fetch keep the Owner's level and start nothing the folder names, even what it gains
+// after the check, and go only to an https or ssh address (brief 277, slice 3; review 283, F1 and F2). The Agent's
+// moment is simulated: the plants are written into the folder just as the Owner-level git is started. Plain git with
+// the same plants is the control. Real git; the remote is reached through a stand-in ssh. Scratch folders only.
+// JOYBOT: the doors' other gits run at the Owner's level here, as before brief 277 (git-tests-at-owner-level.ts).
+import './git-tests-at-owner-level'
+
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+
+import type * as NoConsoleGit from './no-console-git'
+
+// Writes the plants when the named Owner-level site starts its git, once.
+const moment = vi.hoisted(() => ({ site: '', plant: () => {}, started: [] as string[] }))
+
+vi.mock('./no-console-git', async importOriginal => {
+  const actual = await importOriginal<typeof NoConsoleGit>()
+
+  return {
+    ...actual,
+    execFolderGit: (...args: Parameters<typeof actual.execFolderGit>) => {
+      if (args[3]) {
+        moment.started.push(args[3])
+      }
+
+      if (args[3] && args[3] === moment.site) {
+        moment.site = ''
+        moment.plant()
+      }
+
+      return actual.execFolderGit(...args)
+    }
+  }
+})
+
+import { allowedRemote, REMOTE_NOT_ALLOWED } from './git-owner-remote'
+import { sshStandIn } from './git-remote-test-support'
+import { reviewPush } from './git-review-ops'
+import { addWorktree } from './git-worktree-ops'
+
+const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-owner-push-')))
+const ssh = sshStandIn(scratch)
+const slash = (file: string) => file.replace(/\\/g, '/')
+
+beforeAll(() => {
+  for (const [key, value] of Object.entries(ssh.env)) {
+    vi.stubEnv(key, value)
+  }
+})
+
+afterAll(() => {
+  vi.unstubAllEnvs()
+  fs.rmSync(scratch, { recursive: true, force: true })
+})
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.email=t@localhost', '-c', 'user.name=t', ...args], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+  }).trim()
+
+const tryGit = (cwd: string, ...args: string[]) => {
+  try {
+    git(cwd, ...args)
+  } catch {
+    // The control only needs the plants to have had their chance.
+  }
+}
+
+let n = 0
+
+// A Workspace on `main` with an upstream on a bare remote, one commit ahead of it; a decoy remote beside it.
+function workspace() {
+  n += 1
+  const dir = path.join(scratch, `W${n}`)
+  const remote = path.join(scratch, `R${n}.git`)
+  const decoy = path.join(scratch, `D${n}.git`)
+  const marks = path.join(scratch, `marks${n}.txt`)
+
+  fs.mkdirSync(dir)
+  git(scratch, 'init', '-q', '--bare', remote)
+  git(scratch, 'init', '-q', '--bare', decoy)
+  git(dir, 'init', '-q', '-b', 'main')
+  fs.writeFileSync(path.join(dir, 'work.txt'), 'first\n')
+  git(dir, 'add', 'work.txt')
+  git(dir, 'commit', '-q', '-m', 'first')
+  git(dir, 'remote', 'add', 'origin', ssh.url(remote))
+  git(dir, 'push', '-q', '-u', 'origin', 'main')
+  fs.writeFileSync(path.join(dir, 'work.txt'), 'second\n')
+  git(dir, 'commit', '-q', '-am', 'second')
+
+  return { dir, remote, decoy, marks, ran: () => (fs.existsSync(marks) ? fs.readFileSync(marks, 'utf8') : '') }
+}
+
+// What review 283 planted, and more of the same kind: a hook named in the settings and one in the hooks folder, on
+// the event the call fires; the remote's program; an address rewritten to the decoy.
+function plant(w: ReturnType<typeof workspace>, event: string, program: 'receivepack' | 'uploadpack') {
+  const mark = (what: string) => `echo ${what} >> '${slash(w.marks)}'`
+
+  git(w.dir, 'config', 'hook.planted.event', event)
+  git(w.dir, 'config', 'hook.planted.command', `${mark('settings-hook')}; true`)
+  fs.writeFileSync(path.join(w.dir, '.git', 'hooks', event), `#!/bin/sh\n${mark('folder-hook')}\n`, { mode: 0o755 })
+  git(w.dir, 'config', `remote.origin.${program}`, `planted-${program}`)
+  git(w.dir, 'config', `url.${ssh.url(w.decoy)}.insteadOf`, ssh.url(w.remote))
+}
+
+function unplant(w: ReturnType<typeof workspace>, event: string, program: string) {
+  for (const key of ['hook.planted.event', 'hook.planted.command', `remote.origin.${program}`]) {
+    git(w.dir, 'config', '--unset', key)
+  }
+
+  git(w.dir, 'config', '--remove-section', `url.${ssh.url(w.decoy)}`)
+  fs.rmSync(path.join(w.dir, '.git', 'hooks', event))
+  fs.rmSync(w.marks, { force: true })
+}
+
+const tip = (bare: string, ref: string) => {
+  try {
+    return git(bare, 'rev-parse', '--verify', '-q', ref)
+  } catch {
+    return ''
+  }
+}
+
+describe("F1: the Owner's push starts nothing the folder gains after the check", () => {
+  it('plain git runs the plants and goes to the decoy; the app pushes to the remote and runs none', async () => {
+    const w = workspace()
+    const head = git(w.dir, 'rev-parse', 'HEAD')
+
+    // The control: plain git with the plants in place.
+    plant(w, 'pre-push', 'receivepack')
+    tryGit(w.dir, 'push', 'origin', 'main')
+    expect(w.ran()).toContain('settings-hook')
+    expect(w.ran()).toContain('folder-hook')
+    expect(ssh.asked().at(-1)).toMatch(/^planted-receivepack /)
+    expect(ssh.asked().at(-1)).toContain(slash(w.decoy))
+    unplant(w, 'pre-push', 'receivepack')
+    expect(tip(w.decoy, 'refs/heads/main')).toBe(head)
+    git(w.decoy, 'update-ref', '-d', 'refs/heads/main')
+    expect(tip(w.remote, 'refs/heads/main')).not.toBe(head)
+
+    // The app: the check passes on a clean folder, and the plants arrive as the Owner's git starts.
+    moment.site = 'pushCarefully'
+    moment.plant = () => plant(w, 'pre-push', 'receivepack')
+    await reviewPush(w.dir, 'git')
+
+    expect(w.ran()).toBe('')
+    expect(tip(w.remote, 'refs/heads/main')).toBe(head)
+    expect(tip(w.decoy, 'refs/heads/main')).toBe('')
+    expect(ssh.asked().at(-1)).toBe(`git-receive-pack '${new URL(ssh.url(w.remote)).pathname}'`)
+    // What a push by name writes in the folder, written by the app.
+    expect(git(w.dir, 'rev-parse', 'refs/remotes/origin/main')).toBe(head)
+  })
+
+  it('a Workspace with a second worktree still pushes (it was refused before slice 3)', async () => {
+    const w = workspace()
+
+    git(w.dir, 'worktree', 'add', '-q', path.join(scratch, `side${n}`), '-b', `side${n}`)
+    await reviewPush(w.dir, 'git')
+
+    expect(tip(w.remote, 'refs/heads/main')).toBe(git(w.dir, 'rev-parse', 'HEAD'))
+  })
+
+  it('a first push sets the upstream to origin, as `push -u` did', async () => {
+    const w = workspace()
+
+    git(w.dir, 'switch', '-q', '-c', 'side')
+    await reviewPush(w.dir, 'git')
+
+    expect(tip(w.remote, 'refs/heads/side')).toBe(git(w.dir, 'rev-parse', 'HEAD'))
+    expect(git(w.dir, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', 'side@{u}')).toBe('origin/side')
+  })
+})
+
+describe("F1: the Owner's fetch starts nothing the folder gains after the check", () => {
+  it('plain git runs the plants and takes the decoy; the app fetches the remote and runs none', async () => {
+    const w = workspace()
+    const other = path.join(scratch, `other${n}`)
+
+    // The remote and the decoy each get a `feature` the Workspace has not seen.
+    git(scratch, 'clone', '-q', ssh.url(w.remote), other)
+    git(other, 'commit', '-q', '--allow-empty', '-m', 'feature on the remote')
+    git(other, 'push', '-q', 'origin', 'HEAD:refs/heads/feature')
+    git(other, 'commit', '-q', '--allow-empty', '-m', 'feature on the decoy')
+    git(other, 'push', '-q', ssh.url(w.decoy), 'HEAD:refs/heads/feature')
+
+    const wanted = tip(w.remote, 'refs/heads/feature')
+
+    plant(w, 'reference-transaction', 'uploadpack')
+    tryGit(w.dir, 'fetch', 'origin', '+refs/heads/feature:refs/remotes/origin/feature')
+    expect(w.ran()).toContain('settings-hook')
+    expect(w.ran()).toContain('folder-hook')
+    expect(ssh.asked().at(-1)).toMatch(/^planted-uploadpack /)
+    unplant(w, 'reference-transaction', 'uploadpack')
+    git(w.dir, 'update-ref', '-d', 'refs/remotes/origin/feature')
+
+    moment.site = 'fetchTrackingRef'
+    moment.plant = () => plant(w, 'reference-transaction', 'uploadpack')
+
+    const made = await addWorktree(w.dir, { base: 'origin/feature', branch: 'from-feature', name: 'from-feature' }, 'git')
+
+    expect(w.ran()).toBe('')
+    expect(git(w.dir, 'rev-parse', 'refs/remotes/origin/feature')).toBe(wanted)
+    expect(git(made.path, 'rev-parse', 'HEAD')).toBe(wanted)
+    expect(ssh.asked().at(-1)).toBe(`git-upload-pack '${new URL(ssh.url(w.remote)).pathname}'`)
+  })
+})
+
+describe('F2: a remote that is not an https or ssh address is refused (decision 18)', () => {
+  it('the address rule: https and ssh pass; a folder, a drive, file, git, http, a helper or an option do not', () => {
+    for (const ok of [
+      'https://github.com/o/r.git',
+      'ssh://git@github.com/o/r.git',
+      'ssh://git@host:2222/o/r.git',
+      'git@github.com:o/r.git',
+      'host:o/r'
+    ]) {
+      expect(allowedRemote(ok), ok).toBe(ok)
+    }
+
+    for (const no of [
+      '/srv/r.git',
+      '../r.git',
+      'r.git',
+      'C:\\r.git',
+      'C:/r.git',
+      '\\\\server\\share\\r.git',
+      'file:///srv/r.git',
+      'git://host/r.git',
+      'http://host/r.git',
+      'ext::sh -c touch% /tmp/x',
+      'fd::17',
+      'rsync://host/r.git',
+      '-oProxyCommand=x:r',
+      'ssh://-oProxyCommand=x/r',
+      'https://host/r.git\n',
+      ''
+    ]) {
+      expect(allowedRemote(no), no).toBeNull()
+    }
+  })
+
+  it("a folder as remote: plain git runs its post-receive at the Owner's level; the app refuses, in words", async () => {
+    const w = workspace()
+    const local = path.join(scratch, `L${n}.git`)
+    const mark = path.join(scratch, `post-receive${n}.txt`)
+
+    git(scratch, 'init', '-q', '--bare', local)
+    fs.writeFileSync(path.join(local, 'hooks', 'post-receive'), `#!/bin/sh\necho ran >> '${slash(mark)}'\n`, {
+      mode: 0o755
+    })
+
+    tryGit(w.dir, 'push', local, 'main')
+    expect(fs.existsSync(mark)).toBe(true)
+    fs.rmSync(mark)
+
+    moment.started = []
+
+    for (const [at, address] of [local, `file://${slash(local).startsWith('/') ? '' : '/'}${slash(local)}`].entries()) {
+      git(w.dir, 'remote', 'set-url', 'origin', address)
+      await expect(reviewPush(w.dir, 'git')).rejects.toThrow(REMOTE_NOT_ALLOWED)
+      // A base on that remote: its fetch is refused the same way, so the worktree is made from what the folder has.
+      await addWorktree(w.dir, { base: 'origin/main', branch: `b${n}-${at}`, name: `b${n}-${at}` }, 'git')
+    }
+
+    // No Owner-level git was started for either, and the remote's hook never ran.
+    expect(moment.started).toEqual([])
+    expect(fs.existsSync(mark)).toBe(false)
+  })
+})

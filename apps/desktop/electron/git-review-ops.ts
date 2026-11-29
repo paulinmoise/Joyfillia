@@ -17,9 +17,9 @@ import {
   carefulGitEnvFor,
   carefulGitSettingsIn,
   NO_SUBMODULES,
-  refFromWindow,
-  remoteGitSettingsIn
+  refFromWindow
 } from './git-careful'
+import { ownerPush } from './git-owner-remote'
 import { type GitGuard, type GitPlace, NO_WINDOW, PIN_SETTINGS, pinned, pinnedEnv, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
 import {
@@ -274,13 +274,6 @@ function keptOutOfSubmodules(git) {
     )
 
   return git
-}
-
-// JOYBOT: the branch a first push sends, as a full refspec (review 274 of brief 268, finding 4). The name comes from
-// the folder's `.git/HEAD`, and git accepts a branch named `--receive-pack=<a shell line>`: handed to `git push -u
-// origin` bare, it was read as that option and the line ran. A refspec starts with `refs/`, so it is never an option.
-function firstPush(branch: string): string[] {
-  return ['push', '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]
 }
 
 // simple-git reports renames as `old => new` (and `dir/{old => new}/f`); resolve
@@ -735,20 +728,11 @@ async function reviewRevert(repoPath, filePath, gitBin, guard: GitGuard) {
 // remoteGitSettingsIn; send-back 1 of brief 268, review 270 finding 3): a folder whose own settings name a credential
 // helper or a transport setting is refused, and only the Owner's own helpers run. It went through simple-git, which
 // runs plain git off Windows and reset no helper on it.
-async function pushCarefully(gitBin, cwd, args: string[], place: GitPlace) {
-  const settings = await remoteGitSettingsIn(gitBin || 'git', cwd, pinned(place, []))
-
-  // JOYBOT: one of the three call sites that keep the Owner's level: a push needs the Owner's sign-in (brief 277).
-  const pushed = await execFolderGit(
-    gitBin || 'git',
-    [...settings.flatMap(setting => ['-c', setting]), ...pinned(place, args)],
-    { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: process.env.GIT_TERMINAL_PROMPT || '0' } },
-    'pushCarefully'
-  )
-
-  if (pushed.code !== 0) {
-    throw new Error(pushed.stderr || `git exited ${pushed.code}`)
-  }
+// JOYBOT: one of the three call sites that keep the Owner's level: a push needs the Owner's sign-in (brief 277). It
+// reads the folder at Low and pushes from a repository of the app's own, to an https or ssh address only, so nothing
+// the folder has or gains after the check runs or picks the place (git-owner-remote.ts; slice 3, review 283 F1, F2).
+async function pushCarefully(gitBin, cwd, place: GitPlace, setUpstream: boolean) {
+  await ownerPush(gitBin || 'git', cwd, place, setUpstream)
 }
 
 // Resolve a ref to a commit sha (captures the turn baseline for "Last turn").
@@ -794,9 +778,9 @@ async function reviewCommit(repoPath, message, push, gitBin, place?: GitPlace | 
     const fresh = await git.status()
 
     if (fresh.tracking) {
-      await pushCarefully(gitBin, cwd, ['push'], at)
+      await pushCarefully(gitBin, cwd, at, false)
     } else if (fresh.current) {
-      await pushCarefully(gitBin, cwd, firstPush(fresh.current), at)
+      await pushCarefully(gitBin, cwd, at, true)
     }
   }
 
@@ -867,9 +851,9 @@ async function reviewPush(repoPath, gitBin, place?: GitPlace | null) {
   const status = await git.status()
 
   if (status.tracking) {
-    await pushCarefully(gitBin, cwd, ['push'], at)
+    await pushCarefully(gitBin, cwd, at, false)
   } else if (status.current) {
-    await pushCarefully(gitBin, cwd, firstPush(status.current), at)
+    await pushCarefully(gitBin, cwd, at, true)
   }
 
   return { ok: true }

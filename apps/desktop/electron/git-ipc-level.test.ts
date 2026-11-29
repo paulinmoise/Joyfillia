@@ -11,6 +11,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 
 import { startEnv, TEST_PYTHON, WINDOWS } from './git-level-test-support'
+import { sshStandIn } from './git-remote-test-support'
 import { configureGitLevel } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 
@@ -85,6 +86,10 @@ if (WINDOWS) {
   )
 }
 
+// The remotes are reached over ssh, the only kind besides https the app pushes to and fetches from (brief 277, slice 3,
+// decision 18; git-remote-test-support.ts).
+const ssh = sshStandIn(scratch)
+
 // A gh that is there and signed in to nothing, so the gh doors reach it.
 const fakeGh = path.join(scratch, 'gh')
 
@@ -129,6 +134,10 @@ beforeAll(async () => {
     vi.stubEnv(key, value)
   }
 
+  for (const [key, value] of Object.entries(ssh.env)) {
+    vi.stubEnv(key, value)
+  }
+
   vi.stubEnv('HERMES_DESKTOP_PYTHON', recorder)
   configureGitLevel({ isWindows: true, lowOn: () => true, lowPy: LOW_PY })
 
@@ -170,7 +179,7 @@ function workspace(): string {
   git(dir, 'add', 'work.txt')
   git(dir, 'commit', '-q', '-m', 'work')
   git(dir, 'branch', 'other')
-  git(dir, 'remote', 'add', 'origin', remote)
+  git(dir, 'remote', 'add', 'origin', ssh.url(remote))
   git(dir, 'push', '-q', '-u', 'origin', 'main', 'other')
   fs.writeFileSync(path.join(dir, 'work.txt'), 'changed\n')
   fs.writeFileSync(path.join(dir, 'new.txt'), 'fresh\n')

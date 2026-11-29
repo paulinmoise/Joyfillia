@@ -285,14 +285,23 @@ export async function carefulGitArgsIn(
 export const TRANSPORT_KEYS =
   /^(credential|http|url|protocol)\.|^remote\..+\.(receivepack|uploadpack|proxy|proxyauthmethod|vcs)$/
 
-// JOYBOT: the careful settings for a call that talks to a remote (send-back 1 of brief 268). The folder's own settings
-// (`.git/config`, a worktree's, and the files they include) are read first, which runs nothing; one of TRANSPORT_KEYS
-// refuses the folder. Then the credential helpers are reset (`credential.helper=` empties the list git built from
-// every file) and only the Owner's own come back, read from the system and global settings, outside the folder. So
-// a helper the folder gains after the read never runs either. `pin`: the settings read are those of the repository the
-// call is fixed to (git-place.ts, pinned; send-back 2 of brief 268).
-export async function remoteGitSettingsIn(gitBin: string, cwd: string, pin: string[] = []): Promise<string[]> {
-  for (const scope of ['--local', '--worktree']) {
+// JOYBOT: the refusal of a folder whose own settings name one of TRANSPORT_KEYS (send-back 1 of brief 268). Reading
+// runs nothing. The app's push and fetch ask it first too (git-owner-remote.ts; brief 277, slice 3).
+export async function refuseTransportSettings(gitBin: string, cwd: string, pin: string[] = []): Promise<void> {
+  // JOYBOT: a worktree's own settings exist only with `extensions.worktreeConfig`; without it git refuses `--worktree`
+  // as soon as a second worktree exists, which refused every push of a Workspace the app had made a worktree in
+  // (found in brief 277, slice 3). Without the extension, `--local` is the whole of the folder's settings.
+  const extension = await execFolderGit(
+    gitBin,
+    carefulGitArgs([...pin, 'config', '--local', '--type=bool', '--get', 'extensions.worktreeConfig']),
+    { cwd, env: envWithoutRepo(), timeoutMs: 30_000 }
+  )
+
+  if (extension.code !== 0 && extension.code !== 1) {
+    throw new Error(PLACE_BLOCKED)
+  }
+
+  for (const scope of ['--local', ...(extension.stdout.trim() === 'true' ? ['--worktree'] : [])]) {
     const own = await execFolderGit(
       gitBin,
       carefulGitArgs([...pin, 'config', scope, '--includes', '-z', '--name-only', '--list']),
@@ -303,6 +312,16 @@ export async function remoteGitSettingsIn(gitBin: string, cwd: string, pin: stri
       throw new Error(PLACE_BLOCKED)
     }
   }
+}
+
+// JOYBOT: the careful settings for a call that talks to a remote (send-back 1 of brief 268). The folder's own settings
+// (`.git/config`, a worktree's, and the files they include) are read first, which runs nothing; one of TRANSPORT_KEYS
+// refuses the folder. Then the credential helpers are reset (`credential.helper=` empties the list git built from
+// every file) and only the Owner's own come back, read from the system and global settings, outside the folder. So
+// a helper the folder gains after the read never runs either. `pin`: the settings read are those of the repository the
+// call is fixed to (git-place.ts, pinned; send-back 2 of brief 268).
+export async function remoteGitSettingsIn(gitBin: string, cwd: string, pin: string[] = []): Promise<string[]> {
+  await refuseTransportSettings(gitBin, cwd, pin)
 
   const owners: string[] = []
 

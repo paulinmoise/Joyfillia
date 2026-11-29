@@ -7,8 +7,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { test } from 'vitest'
+import { afterAll, test, vi } from 'vitest'
 
+import { sshStandIn } from './git-remote-test-support'
 import {
   addWorktree,
   ensureGitRepo,
@@ -18,6 +19,17 @@ import {
   sanitizeBranch,
   switchBranch
 } from './git-worktree-ops'
+
+// JOYBOT: a clone's origin is reached over ssh, the only kind besides https the app fetches from (brief 277, slice 3,
+// decision 18; git-remote-test-support.ts): a folder as remote is refused before any fetch.
+const sshScratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-worktree-ssh-')))
+const ssh = sshStandIn(sshScratch)
+
+for (const [key, value] of Object.entries(ssh.env)) {
+  vi.stubEnv(key, value)
+}
+
+afterAll(() => fs.rmSync(sshScratch, { recursive: true, force: true }))
 
 test('sanitizeBranch: spaces → hyphens, forbidden chars dropped, edges trimmed', () => {
   assert.equal(sanitizeBranch('beach vibes'), 'beach-vibes')
@@ -342,6 +354,7 @@ function seedNarrowClone(label) {
   const tip = execFileSync('git', ['-C', remoteDir, 'rev-parse', 'HEAD']).toString().trim()
 
   execFileSync('git', ['clone', '-q', '--single-branch', '--branch', 'v0', remoteDir, cloneDir])
+  execFileSync('git', ['-C', cloneDir, 'remote', 'set-url', 'origin', ssh.url(remoteDir)])
 
   return { cloneDir, remoteDir, tip }
 }
@@ -504,6 +517,7 @@ function seedRemoteAndClone(label, branches) {
   }
 
   execFileSync('git', ['clone', remoteDir, cloneDir])
+  execFileSync('git', ['-C', cloneDir, 'remote', 'set-url', 'origin', ssh.url(remoteDir)])
 
   return { cloneDir, remoteDir }
 }

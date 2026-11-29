@@ -5,7 +5,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { carefulGitArgsIn, refFromWindow, remoteGitSettingsIn } from './git-careful'
+import { carefulGitArgsIn, refFromWindow } from './git-careful'
+import { ownerFetch } from './git-owner-remote'
 import { type GitGuard, type GitPlace, pinned, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execFolderGit } from './no-console-git'
@@ -38,23 +39,11 @@ async function runGit(gitBin, args, cwd, place?: GitPlace | null): Promise<strin
 // JOYBOT: a fetch talks to a remote: the remote settings, so no credential helper or transport setting of the
 // folder's own runs (git-careful.ts, remoteGitSettingsIn; send-back 1 of brief 268). A folder that names one gets no
 // fetch, as an offline one does.
+// JOYBOT: one of the three call sites that keep the Owner's level: a fetch needs the Owner's sign-in (brief 277). It
+// reads the folder at Low and fetches into a repository of the app's own, from an https or ssh address only, so nothing
+// the folder has or gains after the check runs or picks the place (git-owner-remote.ts; slice 3, review 283 F1, F2).
 async function fetchTrackingRef(gitBin, root, remote, branch, place?: GitPlace | null): Promise<boolean> {
-  try {
-    const settings = await remoteGitSettingsIn(gitBin, root, pinned(place, []))
-    const args = ['fetch', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]
-
-    // JOYBOT: one of the three call sites that keep the Owner's level: a fetch needs the Owner's sign-in (brief 277).
-    const result = await execFolderGit(
-      gitBin,
-      [...settings.flatMap(setting => ['-c', setting]), ...pinned(place, args)],
-      { cwd: root, timeoutMs: 30_000 },
-      'fetchTrackingRef'
-    )
-
-    return result.code === 0
-  } catch {
-    return false
-  }
+  return ownerFetch(gitBin, root, remote, branch, place).catch(() => false)
 }
 
 // Parse `git worktree list --porcelain`. The first record is the main worktree.
