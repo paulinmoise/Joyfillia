@@ -65,6 +65,11 @@ Build the four slices of the Approach on the same branch, tests first, one commi
 - **Not in scope:** the app's git; `guard.py`; Low (277); the engine's folders.
 - **Two questions:** today: the 114 cells of findings 1 to 5 and the 14 `GIT_CONFIG_COUNT` cells run nothing. The next change: one door for every git the add-on starts.
 - **Done when:** `python -m pytest joybot-engine/tests/test_history_plants.py -q -p no:cacheprovider` shows no failure and no unexpected pass, with exactly the 23 cells of the Owner's environment (`GIT_CONFIG_GLOBAL`, `GIT_EXEC_PATH`, `GIT_TEMPLATE_DIR`) still expected failures; the five history test files give, in the same sandbox, no failure they did not give before; `test_the_two_lists_agree` fails when a key is taken out of either list (shown once, in the Report); `ruff` clean on the touched files; the engine check prints nothing. "Report" for the fix (25 lines at most) under the first, with the Windows commands for the orchestrator. Pushed on your branch; nothing to `main`.
+## S5: the call that never checks the folder's settings (added by the orchestrator, 30 November 2026)
+
+Your report names it: `worker_wall.state` runs a status through `history._run` and never asks `_refuse_unsafe_settings`, so a filter named in the Workspace's own settings runs at the engine's level before and after each tool call of a team worker, with no press. The 17 cells left as expected failures instead of 23 are accepted: the pins closed six more, and the plants stay as they are.
+
+**Approach first, 15 lines at most, under "Approach" as "S5", pushed, then stop.** Answer: (1) every caller of `_run` outside the three history modules, and every public call inside them, that reaches git without the settings check: a list with file and line, found by a test that walks them, not by reading alone; (2) where the check belongs so no caller can forget it: in `_run` (what it costs in git calls a command, and how one answer is kept for the length of one public call without being kept across an Agent's next write), or a wrapper every outside caller must use; (3) the plants as tests for each call found; (4) what a team worker sees when its Workspace is refused (existing words only).
 ## Stop and report if
 
 - the same error comes a second time
