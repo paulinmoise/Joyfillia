@@ -24,7 +24,7 @@ The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026.
 2. The brief that hides the engine's own Settings screen for the beta (decision 22, the Owner's yes).
 3. 277 slice 3 (`safe.directory`, TEMP, the retry on "already exists", the careful lines the app's list lacks).
 4. 269 slice 2 (the list tested against the engine's sources at each release): after the beta's list.
-5. Answered on 30 November as recommended (ledger): 7, 15, 16, 19, 20, 23, 24. Owed from them: the beta's notes (the sentence about what Low does not stop; `gh` at Low), a proposal of the dialog for a card's answer for his drawing. Still his: the engine's workflow files, decisions 8 to 14.
+5. Answered on 30 November as recommended (ledger): 7, 15, 16, 19, 20, 23, 24. Owed from them: the beta's notes (the sentence about what Low does not stop; `gh` at Low), a proposal of the dialog for a card's answer for his drawing. Decisions 8 to 14 answered too, and the engine's workflow files removed (ledger). The dialog is drawn as "JF-31 Answer an Approval · draft" in the design file and waits for his yes; its picture is committed only then. Owed from 9: a tier 3 brief for a card on a message to a connected chat, after the beta's list.
 6. Every day: the page in `daily/`. Cloud spend cannot be read from the tools.
 7. Owed: "what is built" for waves 22 to 24; 251's seven unrun real-app roads; 254's W1, W2, W5, W7 to W10; known issues for review 280's open notes; leftovers to delete with the Owner's yes (`C:\w253`, the test Workspace "Evening cakes", the scratch folders under `D:\jf-r5`: `s268*`, `s278`, `x27*`, `m277`, `scratch269`); the orchestrator's own worktrees `jf-251fix`, `jf-app`, `jf-ci` and the branches `verify/269`, `ci/joyfillia-windows`.
 
