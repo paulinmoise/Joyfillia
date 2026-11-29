@@ -856,6 +856,7 @@ Also from that job: its probe once opened and closed a connection to the open ap
 - **Cause:** the guard tells folders apart by their identity on the disk and reads it as an ordinary number. On Windows the identity is often too large for that, so two folders can round to one. Measured on the Owner's computer: 2 pairs in 400 folders made side by side. It fails closed: a write is refused, nothing is opened.
 - **Fix:** brief 281 reads the identity whole in one place. Owner: the orchestrator. Revisit: when 281 is merged, take this entry's two test names off the hosted list in "what is built".
 - **Spot it early:** a hosted run whose only new names are those two tests is this, not the branch.
+- **Closed, 30 November 2026:** brief 281 is on `main`. A branch that has not merged `main` since can still show it, in any `fs-ipc` test.
 
 ## Where a folder is spelled with a Windows short name, the folder guard's tests fail (30 November 2026, hosted run on `main`)
 

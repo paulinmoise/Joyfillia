@@ -98,4 +98,14 @@ Given by the orchestrator: one function in `plugin-files-guards.ts` reads `dev` 
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+**30 November 2026, the orchestrator, on the Owner's computer and on the hosted Windows run.**
+
+- **The measure that started it** (this computer): 400 folders made side by side, 369 with an `ino` above 2^53, 2 pairs with the same rounded number.
+- **Done when 1:** `pnpm exec vitest run --project electron electron/fs-ipc electron/plugin-files electron/local-gateway-ticket-identity` at `669d2fa012`: 10 files, 150 passed, 23 skipped. Hosted run 46309883372 at the same head, read by me: the add-on's failing names are all on `main`'s list (17 there), the app's job fails only `git-ipc-places` and `git-worktree-ops` (on the list), `fs-ipc-data-folder.test.ts` passes with the new test and the two that failed on `main`. The branch's copy of the workflow did not run `electron/plugin-files` there, so `plugin-files-identity.test.ts` is proven on this computer and on Linux, not on the hosted machine.
+- **Done when 2:** with `main`'s three source files put back, the new data-folder test fails with "Joyfillia's own folder cannot be written from here" (run here at `edcf05cbaf`); the two swap tests fail on `main`'s code by the reviewer's run (284), not rerun by me.
+- **Done when 3:** the types pass in the hosted run's "Types" step. `eslint` on the six changed files, here, in the merged checkout: exit 0. The whole `pnpm run lint`: not run by me (the worker's report: 0 errors).
+- **Done when 4:** the engine check prints nothing, run on the merged checkout.
+- **The diff read:** in scope but for `plugin-files.ts` (three small edits, needed to carry the identity, each with a `JOYBOT:` comment); no test weakened, no dependency, no secret.
+- **Review 284** (Sonnet 5.5, another thread): pass with one should-fix, tests only: no near-identity test for rename, trash and the create-new write. Sent to the builder as a follow-up on the same branch; recorded on the board.
+- **Not seen on the real app:** the refusal came and went with which folders were made when, so there is no step that shows it on demand; the proof is the measure, the tests and the hosted run.
+- Merged to `main` on 30 November 2026.
