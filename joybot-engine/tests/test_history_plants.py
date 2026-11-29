@@ -815,3 +815,58 @@ def test_a_save_beside_a_submodule_takes_every_other_change_and_starts_nothing_i
     saved = world.git("show", "--name-only", "--format=", "HEAD").stdout.decode().split("\n")
     assert "work.txt" in saved and "*[x].txt" in saved and "sub" not in saved
     assert history.changes(str(world.w))["changes"] == []
+
+
+# ── the app's list and the add-on's (brief 279, S4) ─────────────────────────────────────────────────────────────
+
+_APP_LIST = Path(__file__).resolve().parents[2] / "apps" / "desktop" / "electron" / "git-careful.ts"
+"""The app's careful settings (`carefulGitConfig`). Two lists in two languages, shipped apart: this test is what
+keeps them the same, key by key, but for the differences written below."""
+
+ONLY_IN_THE_APP = {
+    "sequence.editor": "the add-on refuses it by name (`UNSAFE_SETTINGS`) and empties it for the hidden save",
+    "core.askpass": "the add-on refuses it by name, and empties it for the hidden save and the network calls",
+    "core.gitproxy": "the add-on refuses it by name",
+    "core.alternaterefscommand": "the add-on refuses it by name",
+    "gpg.program": "the add-on refuses it by name, and no save of the add-on is signed (`commit.gpgSign=false`)",
+    "gpg.openpgp.program": "the add-on refuses `gpg.*.program` by name, and signs nothing",
+    "gpg.ssh.program": "the add-on refuses `gpg.*.program` by name, and signs nothing",
+    "gpg.x509.program": "the add-on refuses `gpg.*.program` by name, and signs nothing",
+    "diff.ignoresubmodules": "the add-on gives every status `--ignore-submodules=all` and leaves submodules out of add",
+    "status.submodulesummary": "the add-on gives every status `--ignore-submodules=all`",
+}
+ONLY_IN_THE_ADD_ON = {
+    "core.quotepath": "names come back as written, for the add-on's own reading of git's answers",
+    "diff.external": "the app gives its diff commands `--no-ext-diff` instead (git 2.54 refuses an empty one there)",
+    "commit.gpgsign": "not yet in the app, whose commits sign when the Owner asks; its git moves to Low (brief 277)",
+    "tag.gpgsign": "not yet in the app; its git moves to Low (brief 277)",
+    "maintenance.auto": "not yet in the app; its git moves to Low (brief 277)",
+    "gc.auto": "not yet in the app; its git moves to Low (brief 277)",
+    "protocol.fd.allow": "not yet in the app; its git moves to Low (brief 277)",
+    "submodule.recurse": "not yet in the app, which keeps git out of submodules by name; its git moves to Low (277)",
+}
+"""Every key on one side only, and why. Values may differ on a shared key (`core.sshCommand` is `ssh` in the app,
+`false` in the add-on): the keys are what must agree."""
+
+
+def _app_keys(text: str) -> set[str]:
+    import re
+
+    body = text.split("export function carefulGitConfig(): string[] {", 1)[1].split("\n}", 1)[0]
+    lines = [line for line in body.splitlines() if not line.strip().startswith("//")]
+    items = re.findall(r"'([^']*)'|`([^`]*)`", "\n".join(lines))
+    return {(single or template).split("=", 1)[0].lower() for single, template in items}
+
+
+def _add_on_keys() -> set[str]:
+    careful = history._careful()
+    return {careful[at + 1].split("=", 1)[0].lower() for at in range(0, len(careful), 2) if careful[at] == "-c"}
+
+
+def test_the_two_lists_agree():
+    app, add_on = _app_keys(_APP_LIST.read_text(encoding="utf-8")), _add_on_keys()
+    assert len(app) >= 10 and len(add_on) >= 10, "a list could not be read"
+    assert app - add_on == set(ONLY_IN_THE_APP), (
+        f"keys of the app's list the add-on lacks, not written in ONLY_IN_THE_APP: {sorted(app - add_on)}")
+    assert add_on - app == set(ONLY_IN_THE_ADD_ON), (
+        f"keys of the add-on's list the app lacks, not written in ONLY_IN_THE_ADD_ON: {sorted(add_on - app)}")
