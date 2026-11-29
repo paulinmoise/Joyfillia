@@ -217,6 +217,49 @@ test('frames pass both ways in order, text and binary, as they were sent', async
   assert.equal(messages[2], 'last')
 })
 
+// Brief 275, slice 2, point 1 (review 285, finding 1): a voice stream is relayed by main too. The ticket the window used
+// to get for voice was the main socket's own kind, and a dial of `/api/ws` from outside the window redeemed it (run on
+// a scratch engine). Now no ticket of any kind reaches the window.
+test('a voice stream is a relay too: its address holds no ticket, and main dials that stream\'s own path', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+
+  for (const stream of ['/api/audio/speak-stream', '/api/audio/transcribe-stream']) {
+    const win = windowPort()
+    const address = relay.reserve(stand.base, TICKET, 7, stream)
+    const url = new URL(address)
+
+    assert.equal(url.pathname, stream)
+    assert.deepEqual([...url.searchParams.keys()].sort(), ['native_dial', 'relay'])
+    assert.ok(!address.includes(TICKET) && !address.includes('ticket'))
+
+    assert.equal(relay.open(nonceOf(address), 7, win.port), true)
+    const engineSide = await stand.next()
+    await win.until(() => win.posted.some(m => m.t === 'open'))
+
+    win.send(new Uint8Array([1, 2, 3]).buffer)
+    engineSide.send(Buffer.from([4, 5]))
+    await until(() => stand.received.length > 0)
+    await win.until(() => win.posted.some(m => m.t === 'message'))
+    assert.deepEqual(stand.received.splice(0), [Buffer.from([1, 2, 3])])
+    assert.deepEqual([...new Uint8Array((win.posted.find(m => m.t === 'message') as { data: ArrayBuffer }).data)], [4, 5])
+    win.close()
+  }
+
+  assert.deepEqual(stand.dials.map(d => [d.url, d.protocols, d.origin]), [
+    ['/api/audio/speak-stream', `${RELAY_PROTOCOL}, hermes-gateway-ticket.${TICKET}`, undefined],
+    ['/api/audio/transcribe-stream', `${RELAY_PROTOCOL}, hermes-gateway-ticket.${TICKET}`, undefined]
+  ])
+})
+
+test('a relay opens the main socket or a voice stream, nothing else', () => {
+  const relay = relayWith()
+
+  for (const other of ['/api/display/ws', '/api/pty', '/api/audio/speak-stream/', '/API/WS', '/api/ws/', '/api/audio/../ws', '/api/audio/%73peak-stream', 'api/ws']) {
+    assert.throws(() => relay.reserve('http://127.0.0.1:5151', TICKET, 7, other), /Not a relayed socket/, other)
+  }
+})
+
 test('a long streamed answer arrives whole and in order, and a burst from the window reaches the engine whole', async () => {
   const stand = await engine()
   const relay = relayWith()
@@ -399,7 +442,7 @@ const BRIDGE_CALLS: Record<string, string> = {
   getGatewayWsUrl: 'the local engine: a relay address, no ticket (socket-relay.ts); a remote engine: its own credential, as before',
   getGatewayWsUrlFor: 'the same, for a registry route',
   openGatewayRelay: 'asks main to open a relay; main answers with a port, never an address or a ticket',
-  getAudioWsUrl: 'a voice stream\'s address WITH a one-use ticket, until slice 3',
+  getAudioWsUrl: 'the local engine: a voice stream\'s relay address, no ticket (socket-relay.ts); a remote engine: its own credential, as before',
   getPluginWsUrl: 'a one-use plugin socket address; its grant rides in a header main adds to that one dial (local-gateway.ts)',
   getConnection: 'the local descriptor: `native_dial=unminted`, token empty (local-gateway.ts:258); a remote one its own',
   getConnectionFor: 'the same, for a registry route',
@@ -426,5 +469,7 @@ test('no call of the bridge hands the window the main socket\'s ticket: every su
   const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
   // The main socket's ticket is minted only into the relay: no dial of `/api/ws` is reserved for the window any more.
   assert.doesNotMatch(main, /localGatewayDials\.prepare\(/)
-  assert.equal(main.match(/prepare: \(baseUrl, ticket\) => socketRelay\.reserve\(baseUrl, ticket, /g)?.length, 2)
+  assert.equal(main.match(/prepare: \(baseUrl, ticket\) => socketRelay\.reserve\(baseUrl, ticket, /g)?.length, 3)
+  // No ticket of any kind reaches the window: voice is relayed too (no `prepareVoice`).
+  assert.doesNotMatch(main, /prepareVoice/)
 })

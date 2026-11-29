@@ -14968,10 +14968,11 @@ ipcMain.on('hermes:gateway:relay-open', (event, nonce) => {
   sender.postMessage('hermes:gateway:relay-port', { nonce }, [port2])
 })
 
-// JOYBOT: brief 275, slice 1. A voice stream's own address (the window's `getAudioWsUrl`, sibling-ws-url.ts and
-// voice-playback.ts ask it when the bridge has it): the main socket's address no longer carries a ticket. For a local
-// engine it still carries a one-use ticket of its own, for that stream's path: that stays open until slice 3, which
-// relays voice too. A remote engine's is its own address and credential, as the window built it before.
+// JOYBOT: brief 275, slices 1 and 2. A voice stream's own address (the window's `getAudioWsUrl`, sibling-ws-url.ts and
+// voice-playback.ts ask it when the bridge has it). For a local engine it is a relay address, as the main socket's is
+// (socket-relay.ts): the ticket stays here. Before, the window was handed a voice ticket, which is the main socket's own
+// kind and opened `/api/ws` from outside the window (review 285, finding 1). A remote engine's is its own address and
+// credential, as the window built it before.
 const VOICE_STREAM_PATHS = new Set(['/api/audio/speak-stream', '/api/audio/transcribe-stream'])
 
 ipcMain.handle('hermes:gateway:audio-ws-url', async (event, payload) => {
@@ -14991,7 +14992,7 @@ ipcMain.handle('hermes:gateway:audio-ws-url', async (event, payload) => {
       ensure,
       forget: () => (connectionId ? forgetRegistryLocalGatewayDescriptor(connectionId, profile) : forgetLocalGatewayDescriptor(profile)),
       launchHome: HERMES_HOME,
-      prepare: (baseUrl, ticket) => localGatewayDials.prepareVoice(baseUrl, streamPath, ticket, event.sender.id),
+      prepare: (baseUrl, ticket) => socketRelay.reserve(baseUrl, ticket, event.sender.id, streamPath),
       profile: String(profile ?? '')
     })
   }

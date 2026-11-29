@@ -13,6 +13,10 @@ import crypto from 'node:crypto'
 export const RELAY_PROTOCOL = 'hermes-gateway-v1'
 const TICKET_PROTOCOL = 'hermes-gateway-ticket.'
 
+/** The sockets main relays: the main socket and the two voice streams (brief 275, slice 2, point 1: no ticket of any kind
+ *  reaches the window). Compared whole: no other path, spelling or encoding. */
+export const RELAYED_PATHS: ReadonlySet<string> = new Set(['/api/ws', '/api/audio/speak-stream', '/api/audio/transcribe-stream'])
+
 /** A frame: text, bytes, or a view of bytes. */
 type Frame = string | ArrayBuffer | ArrayBufferView<ArrayBuffer>
 
@@ -44,7 +48,7 @@ export interface EngineSocket {
   addEventListener(type: string, listener: (event: any) => void): void
 }
 
-interface Pending { baseUrl: string; ticket: string; webContentsId: number; expires: number }
+interface Pending { baseUrl: string; path: string; ticket: string; webContentsId: number; expires: number }
 
 const LIFETIME_MS = 25_000
 const MOST_PENDING = 100
@@ -104,14 +108,16 @@ export function createSocketRelay(deps: {
   }
 
   return {
-    /** A relay for this window to the engine at `baseUrl`, with `ticket` kept here: the address the window is handed. */
-    reserve(baseUrl: string, ticket: string, webContentsId: number): string {
+    /** A relay for this window to the engine's socket at `path` (the main socket unless a voice stream is named), with
+     *  `ticket` kept here: the address the window is handed. */
+    reserve(baseUrl: string, ticket: string, webContentsId: number, path = '/api/ws'): string {
+      if (!RELAYED_PATHS.has(path)) {throw new Error('Not a relayed socket')}
       sweep()
 
       if (pending.size >= MOST_PENDING) {throw new Error('Too many pending gateway relays')}
       const nonce = crypto.randomUUID()
-      pending.set(nonce, { baseUrl, ticket, webContentsId, expires: now() + LIFETIME_MS })
-      const url = new URL('/api/ws', baseUrl.replace(/^http/, 'ws'))
+      pending.set(nonce, { baseUrl, path, ticket, webContentsId, expires: now() + LIFETIME_MS })
+      const url = new URL(path, baseUrl.replace(/^http/, 'ws'))
       url.searchParams.set('native_dial', nonce)
       url.searchParams.set('relay', '1')
 
@@ -231,7 +237,7 @@ export function createSocketRelay(deps: {
       queued.push(frame)
     }
 
-    const target = new URL('/api/ws', entry.baseUrl.replace(/^http/, 'ws')).toString()
+    const target = new URL(entry.path, entry.baseUrl.replace(/^http/, 'ws')).toString()
 
     try {
       socket = deps.dial(target, [RELAY_PROTOCOL, `${TICKET_PROTOCOL}${entry.ticket}`])

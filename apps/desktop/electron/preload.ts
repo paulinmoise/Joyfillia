@@ -86,8 +86,8 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
   // JOYBOT: brief 275, slice 1. Opens the relay address getGatewayWsUrl handed out; main answers with a port, posted to
   // the page ('joyfillia:gateway-relay'). The main socket's ticket never reaches the window.
   openGatewayRelay: (nonce: string): void => ipcRenderer.send('hermes:gateway:relay-open', nonce),
-  // JOYBOT: brief 275, slice 1. A voice stream's own address (sibling-ws-url.ts): with a one-use ticket of its own for a
-  // local engine, until slice 3.
+  // JOYBOT: brief 275, slices 1 and 2. A voice stream's own address (sibling-ws-url.ts): for a local engine a relay address
+  // with no ticket, opened through `openGatewayRelay` as the main socket's is.
   getAudioWsUrl: payload => ipcRenderer.invoke('hermes:gateway:audio-ws-url', payload),
   // { connectionId, profile, pluginId, path } → one-use local plugin socket URL, null, or { refused: 'permission' }.
   getPluginWsUrl: payload => ipcRenderer.invoke('hermes:plugin:ws-url', payload),

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resetSocketDoorRecord } from '../../electron/socket-door'
 
 import { openGatewaySocket } from './canonical-protocol'
+import { GatewayRelaySocket, relayNonceOf } from './gateway-relay-socket'
 
 class FakePort {
   posted: unknown[] = []
@@ -252,13 +253,25 @@ describe('the window\'s end of the main socket\'s relay', () => {
     expect(port.posted).toHaveLength(1)
   })
 
-  it('a voice stream\'s address is not a relay: its ticket still rides the subprotocol, until slice 3', () => {
-    const dials: unknown[][] = []
+  it('a voice stream\'s relay address opens a relay through main, as the main socket\'s does', () => {
+    start()
 
-    vi.stubGlobal('WebSocket', function (...args: unknown[]) {
-      dials.push(args)
-    })
-    openGatewaySocket('ws://127.0.0.1:5151/api/audio/speak-stream?native_dial=n1&ticket=t1')
-    expect(dials[0]).toEqual(['ws://127.0.0.1:5151/api/audio/speak-stream?native_dial=n1', ['hermes-gateway-v1', 'hermes-gateway-ticket.t1']])
+    for (const stream of ['speak-stream', 'transcribe-stream']) {
+      // The stand-in WebSocket throws if the window dials anything itself.
+      expect(openGatewaySocket(`ws://127.0.0.1:5151/api/audio/${stream}?native_dial=v-${stream}&relay=1`)).toBeInstanceOf(GatewayRelaySocket)
+    }
+
+    expect(opened).toEqual([NONCE, 'v-speak-stream', 'v-transcribe-stream'])
+  })
+
+  it('only the main socket and the voice streams are relays', () => {
+    const at = (address: string) => relayNonceOf(new URL(address))
+
+    expect(at('ws://h/api/ws?native_dial=a&relay=1')).toBe('a')
+    expect(at('ws://h/api/audio/speak-stream?native_dial=b&relay=1')).toBe('b')
+    expect(at('ws://h/api/audio/transcribe-stream?native_dial=c&relay=1')).toBe('c')
+    expect(at('ws://h/api/display/ws?native_dial=d&relay=1')).toBeNull()
+    expect(at('ws://h/api/audio/speak-stream?native_dial=e')).toBeNull()
+    expect(at('ws://h/x/api/ws?native_dial=f&relay=1')).toBeNull()
   })
 })

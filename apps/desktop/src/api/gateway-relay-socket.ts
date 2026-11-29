@@ -1,5 +1,5 @@
-// JOYBOT: brief 275, slice 1. The window's end of the relay main owns for the engine's main socket
-// (electron/socket-relay.ts). Main hands the window a relay address with no ticket; this asks main to open it
+// JOYBOT: brief 275, slices 1 and 2. The window's end of the relay main owns for the engine's main socket and its voice
+// streams (electron/socket-relay.ts). Main hands the window a relay address with no ticket; this asks main to open it
 // (`openGatewayRelay`), takes the port main posts to the page (electron/preload.ts), and behaves as the WebSocket the
 // window used to dial: it opens, carries frames both ways, and closes with the engine's code. It never sees a ticket.
 
@@ -166,7 +166,10 @@ export class GatewayRelaySocket extends EventTarget {
   }
 }
 
-/** The relay address main hands out for the main socket: `…/api/ws?native_dial=<id>&relay=1`. Its id, or null. */
+/** The sockets main relays (electron/socket-relay.ts `RELAYED_PATHS`): the main socket and the two voice streams. */
+const RELAYED_PATHS = new Set(['/api/ws', '/api/audio/speak-stream', '/api/audio/transcribe-stream'])
+
+/** A relay address main hands out: `…/api/ws?native_dial=<id>&relay=1`, or a voice stream's. Its id, or null. */
 export function relayNonceOf(url: URL): string | null {
-  return url.pathname.endsWith('/api/ws') && url.searchParams.get('relay') === '1' ? url.searchParams.get('native_dial') : null
+  return RELAYED_PATHS.has(url.pathname) && url.searchParams.get('relay') === '1' ? url.searchParams.get('native_dial') : null
 }
