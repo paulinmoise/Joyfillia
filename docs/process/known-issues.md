@@ -865,3 +865,10 @@ Also from that job: its probe once opened and closed a connection to the open ap
 - **What is not known:** whether the app itself misbehaves for a person whose own temp folder or Workspace is reached under a short name (a plugin's granted folder refused, a worktree not found). Nobody has tried it on the real app.
 - **Fix:** none yet. Owner: the orchestrator. Revisit: after the beta's list; first try it on the real app with a folder opened under its short name, then decide between fixing the guard's comparison and fixing the tests' folders.
 - **Spot it early:** a hosted failure whose two paths differ only in `RUNNER~1` and `runneradmin`.
+
+## On `main`: three ways a folder still starts a program at the Owner's level through the app's git (review 283, 30 November 2026)
+
+- **A planted `gh`:** when `gh` is not installed, Review starts `gh` by its bare name with the Workspace as working folder, and Windows looks there first. A `gh.exe` an Agent left in the folder would run at the Owner's level when Review opens. Read by the reviewer, not yet run on Windows.
+- **Settings added after the check:** the push re-reads the folder's own settings at the Owner's level; a `receivepack` or a `hook.*` line added after the app's check runs. Run by the reviewer on Linux.
+- **A remote that is a folder:** its `post-receive` runs at the Owner's level on push. Known since review 276; the Owner ruled https and ssh only (29 November).
+- **Fix:** brief 277, slice 3, in that order. Owner: the orchestrator. Revisit: when slice 3 reports; the first is then tried on the Owner's computer with a stand-in `gh.exe`.
