@@ -129,10 +129,13 @@ describe('F3: gh is never started by its bare name, nor from the Workspace', () 
     const [started] = starts()
 
     expect(started, 'the stand-in gh must have started').toBeTruthy()
-    expect(fs.realpathSync(started.cwd)).toBe(fs.realpathSync(gitHostFolder()))
+    // The native real path on both sides: Windows' temp folder can come with a short name (RUNNER~1) one way only.
+    const real = (file: string) => fs.realpathSync.native(file)
+
+    expect(real(started.cwd)).toBe(real(gitHostFolder()))
     expect(fs.readdirSync(started.cwd)).toEqual([])
-    expect(fs.realpathSync(started.gitDir!)).toBe(fs.realpathSync(path.join(dir, '.git')))
-    expect(fs.realpathSync(started.tree!)).toBe(dir)
+    expect(real(started.gitDir!)).toBe(real(path.join(dir, '.git')))
+    expect(real(started.tree!)).toBe(real(dir))
   })
 
   it('on Windows with no host, git in a folder starts only by a full path found outside it, at the Owner level too', () => {
