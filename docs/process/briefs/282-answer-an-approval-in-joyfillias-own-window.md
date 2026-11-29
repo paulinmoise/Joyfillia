@@ -72,7 +72,56 @@ Who abuses it: an Agent that read an instruction in a page or a file, running a 
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+Tier 3, turn-based. Read on 30 November 2026 on `main` (`7486e261b0`) and 275's branch (`616691a0ae`). Every claim is "read"; nothing was run (no engine started, to spare the Cloud Credits); slice 0 runs what needs running.
+
+**Where the rule lives.** One module in main, `electron/approval-door.ts`: it knows which cards wait, keeps them in order, shows one, and is the only sender of `approval.respond`. Its window is `electron/approval-window.ts`. The dialog's page is `electron/approval-dialog/` (`index.html`, `dialog.ts`, `dialog.css` with `tokens.css` imported) with its own preload `electron/approval-preload.ts`. `visible-text.ts` is a pure module that both sides use. The app's window keeps only the state. Today: yes, the window can no longer send a "yes". Next change: easier. A new card kind (groups, history holds) is one more source for the same door.
+
+**Slices,** each test first, then the check on the second app (its own data folder).
+- **0. Measure, no product code.** On the engine's server with scratch folders, as 275 did. Find the frames of one card: `approval.request` (event), the `approval` server request (`tui_gateway/server.py:704`), `approval.cancelled`, `approval.responded`, `request.cancel` (`server_requests.py:177`). Find whether `approval.respond` sent on a second connection, made by main, settles a card of the window's session (owner road `gateway/session_controls.py:968` with `prompt_id` and `execution_generation`; legacy `methods_prompt.py:1332` with `request_id`). Find whether `slash.exec` or `command.dispatch` with `/approve`, `/yolo` or `/deny` answers a card or switches cards off. The results go in the Report. If a second connection cannot answer, main answers on the relay with its own frame ids and keeps those replies from the window (the approach changes: I stop and report).
+- **1. The door, no window.** `approval-door.ts` reads the engine's frames only (a read-only tap on `socket-relay.ts`'s engine-to-window `message`). It confirms each card with its own `approval.pending` and answers on its own connection. Tests (stand-in engine): a card from the engine is queued; the same card sent by the window is ignored; cards stay in order; an end or a change drops the card; the answer carries main's id for the card, never one from a page. Needs 275 slice 1. Second app: start it, raise a card, and read `[approval-door]` in the log (by kind and count, never the command).
+- **2. The window of JF-31.** Tests: the window's options (below); the page fills with `textContent` only (a card whose text is markup shows as text); the visible signs; the length limit. Second app: a card shows the dialog as drawn; "Don't allow" denies; Escape and closing deny.
+- **3. The press rule.** Tests with fake input events: an allow before 1 s; a press with no input main saw; a press outside Allow's place; a press for a card that changed; a press from another sender. Each sends nothing. Second app: (1) raise a card; (2) click Allow at once (nothing happens), then after a second (it allows); (3) raise two cards (one shows, the count says one more).
+- **4. The window refused.** `socket-door.ts` drops its `approval.respond` line and its `SOCKET_DOOR_PARAMS` rule. Tests: from the window, `approval.respond` and an answer frame to an `approval` server request never reach the stand-in engine; main's own answer does. Needs 275 slice 2 (refusal in `fromWindow`); without it this slice waits. Second app: from the window's console, `approval.respond` `once` is refused and the card still waits.
+- **5. The window's cards show the state.** The buttons go from the conversation's card (`components/assistant-ui/tool/approval.tsx`, with a `JOYBOT:` comment), the Approvals rows (`books/useAnswers.ts`, for engine cards) and a notification's actions (`store/native-notifications.ts:414`). `answerApproval` in `hermes.tsx:380` becomes "show". Its only bridge call, `showApproval(cardKey)`, makes main bring the dialog forward, and only for a card the engine lists as waiting. Tests: no window code sends `approval.respond`. Second app: each place shows the state and "Show the question".
+
+**The constraints.**
+- No new dependency: Electron's own `BrowserWindow`, `ipcMain`, `session`.
+- The dialog: `sandbox`, `contextIsolation`, no `nodeIntegration`, no `webviewTag`. Its own in-memory partition `approval-dialog`, with every permission refused. `will-navigate` and `will-redirect` are stopped and `setWindowOpenHandler` denies all. A content policy of `default-src 'none'` with its own script and style only. No ticket and no address reach the page. No devtools in a packaged app. A fixed size, not resizable, with the app's window as parent and not modal (the Owner can still look at the Session).
+- The preload exposes exactly two calls, `shown()` and `answer(choice)`. `choice` is `'once'` or `'deny'`; anything else is dropped. Main takes them only when the sender is this dialog's `webContents`, from its main frame, at its own `file:` address.
+- Shown text (the Agent's name, the plain words, the command) is data, built by main from the engine's card and `profiles.list`. It is shown with `textContent` only. Control signs (C0, C1), direction signs (U+200E/F, U+061C, U+202A-202E, U+2066-2069), zero-width signs (U+200B-200D, U+2060, U+FEFF) and look-alike spaces (U+00A0, U+2000-200A, U+202F, U+205F, U+3000) are each shown as a boxed `U+XXXX`. A tab shows as `⇥` and a new line as `↵`. The text is set left to right and in monospace. After 2,000 signs it is cut, with "Show the whole command" (inside the dialog, scrolled). Its end is the box's edge, so nothing hides past it.
+- What is shown is what is answered. Each showing gets a token from main. Before it sends, main reads `approval.pending` again: the card must still wait with the same text (a hash). If it changed or ended, the window closes and no answer is sent.
+- The safe way is the default. Focus starts on the text, not on a button. Enter does nothing. Escape, the close box and "Don't allow" send `deny`. Allow takes a press only 1 s after the window is shown and focused. The 1 s starts again on every focus, every card and every change of text. Why 1 s: a click or a key aimed at the composer as the window appears lands inside that second. It is long enough for a double click, and short enough not to slow a person who reads first.
+- Several cards: one window. The rest wait in the order they came. Below the badge: "2 more are waiting". When one is answered, the next shows, with its own 1 s.
+- A press from a person: main accepts `once` only if it saw, through `webContents` `input-event` (the browser side, fed by the computer's own input), a left mouse down and up inside Allow's place, both after the 1 s. Allow's place comes from main's fixed layout constants, never from the page. Without that, "once" from the page is dropped and logged.
+
+**Windows and who can press** (read; not run here). A program at Low cannot send input to a window of a higher level: no `SendInput` into it, no posted mouse messages, no hooks, and no UI Automation to it without `uiAccess`. So it cannot press the dialog of an app at Medium. With the app elevated (High), programs at Medium cannot press it either. A program at Medium (any ordinary program of the Owner's, and an Agent's command when Low is off) can press a Medium app's dialog. The press rule does not stop it. A screen reader's "activate" may come as an accessibility action rather than input, and then it is not taken.
+
+**The threat note, line by line.**
+- *The dialog's page reached by the app's window:* not a shared session (its own partition), not a handle (main makes the window; both windows deny `window.open`), not a message (the preload listens to no `postMessage`; IPC goes only to main).
+- *The answer channel called by another page:* the sender is checked. A false call still needs a press main saw.
+- *Text shaped to hide its end or look like another command:* the visible signs, left to right, the length limit, one box.
+- *A press by timing:* the 1 s rule, started again on focus.
+- *A second card under the cursor:* one card per showing, the 1 s again, and the answer bound by main's token.
+- *A forged frame:* main learns only from the engine's direction and checks with its own `approval.pending`. The window has no call that opens a card that is not waiting, and none that closes one.
+- *Other roads.* `approval.respond` and server-request answers from the window: closed by slice 4. `config.set` `yolo` and `approvals.mode off`: refused by 275's list. `session.interrupt`: denies all, which is safe. The engine's command line: `cli.exec` is held to one command by 275. The engine settles a card only inside its own process (`tools/approval.py:144`, read). Messaging channels' `/approve` (`gateway/slash_commands.py:1210`) and the API server's run route (`api_server_runs.py:1400`) answer their own sessions for their own allowed senders: not closed here. `slash.exec` `/approve`: run in slice 0.
+
+**Proposed words for the Owner** (none chosen): on the Session's card, "Joyfillia asks you in its own window." and a button "Show the question". In the dialog: "2 more are waiting", "Show the whole command", and, for the engine's own command cards, "{Agent} asks to run a command".
+
+**What stays open after slice 5.**
+- The dialog's own page process is reachable from Low, like every page process (brief 252). Code put there can show other text or swap the labels of the two buttons. It cannot send "once" without a person's real press in Allow's place. The wall is 252's.
+- A program at Low may draw a click-through window over the dialog. To measure.
+- With Low off, or from any program at Medium, the dialog can be pressed.
+- "Asks smartly" lets a model approve the engine's own command cards, never the guard's (`tools/approval.py:1154`, no `smart` there, read). The window may still set it.
+- The window still answers a history hold (`booksApi.answerHold`, a route through `api-door.ts`), `groups.approve`, `clarify.respond`, `connection.respond` and `prompt.resolve_unknown`.
+- The development run's open debugging port.
+
+**The orchestrator measures on the Owner's computer** (not run by me):
+1. From the add-on's Low launcher: open the dialog's page process (expected: yes) and main (expected: no).
+2. From Low, while a card waits: `SendInput` clicks, posted mouse messages to the dialog, UI Automation Invoke on Allow, and bringing the dialog to the front. Expected for each: the card still waits.
+3. The same from a Medium program, with the app at Medium (expected: it presses), then elevated (expected: it does not).
+4. A click-through topmost window from Low over the dialog: does it draw above, and does the click pass through?
+5. Allow pressed within 1 s does nothing. Enter or Space typed in the composer as a card appears answers nothing.
+6. The screen reader of the computer: can it press Allow?
 
 ## Report
 
