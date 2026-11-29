@@ -4,27 +4,29 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; [the day's page](daily/2026-11-27.md) is the short form for the Owner, with decisions 1 to 19. As of 02:40 on 28 November.
+The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; [the day's page](daily/2026-11-29.md) is the short form for the Owner (decisions 1 to 19 are written out on [27 November's](daily/2026-11-27.md), 20 and 21 on today's). As of 23:40 on 29 November.
 
-- **On `main` (`VERSION` 154):** the Chief of Staff in every Workspace (251), the net under the window hole (261, 262), the door key (254), the path module's first slice (237a, nothing asks it yet), the guard's hook tests and slice 0 (244, 249).
-- **268 (the app's git doors) is on `main` since 29 November** (`c8a5686ee9e`), with the orchestrator's four fixes. Owed: a review of its last two lines (the quiet switch; asked of thr_x4t8sb4der), the platform suite once at this head, and the real-app steps for the last two fixes.
-- **269 (the window's `api` door), thr_qxpfr23u92:** approach approved (allow by name). Slice 0 (records, refuses nothing) is reported on `origin/room/269-the-api-door-approach-opus-high-3u92`, not verified. To verify: merge `main` into it in `jf-verify`, run `electron/api-door`, types, lint; build; start the second app, walk the screens, read `desktop.log` for `[api-door]`. Then slice 1 (refuse).
-- **275 (the window's main socket), thr_rdttxmkfw2:** the hole is confirmed by a run. It waits for the Owner (decision 16). No code.
-- **The Owner's open app (electron 10452, engine 3616) is never stopped.** The second app for real-app checks: brief 236, and `D:\jf-r5\start.ps1`; at Medium it is started through the engine's own Python and `%TEMP%\jf-msgs\start-medium.py`.
-- **A trap of this night:** a platform-suite run beside any other heavy job (a commit hook, leftover processes) times out at 30 s in tests that differ each run. Run it alone; check for leftover `bash` processes first.
+- **On `main` (`VERSION` 154):** all of 28 November's list, plus 268 (the app's git doors, `c8a5686ee9e`, closed: Verification holds the four looks, the platform result and the real-app steps) and 269's slice 0 (the `api` door's list and a record; nothing refused).
+- **277 (the app's git at Low), thr_6yvj7j64hf:** the Owner chose it (ledger, 29 November). The ten Windows measures are run and in the brief; the plan holds. Slice 1 (one place decides the level; Linux tests with a dry-run host) is building. Slices 2 to 4 each need their own go, and slice 2 changes `low.py` (`VERSION` 155).
+- **269 (the window's `api` door), thr_qxpfr23u92:** slice 1 (refuse) is building. The record found 13 calls off the list; the worker says for each: add or refuse. Mine after its report: the second app again, with the fuller walk the Approach lists (Settings' tabs, a message sent, a key saved and removed, the Tool panel, Connected apps, hiring), no `[api-door]` line, every screen working, then the three refused calls from the window's console.
+- **275 (the window's main socket), thr_rdttxmkfw2:** confirmed by a run. Waits for the Owner (decision 16). No code.
+- **The add-on's whole suite on `main`** was started detached at 23:25 on 29 November: `%TEMP%\jf-msgs\addon-main.txt` ends with `END`. Baseline 12,344 passed, 92 skipped, 2 flaky. No other test run beside it.
+- **The Owner's engine (3616) is never stopped;** his app's window (10452) was found gone at 22:06 on 29 November, not by this work. The second app for real-app checks: `D:\jf-r5\start.ps1`, started at Medium through the engine's own Python and `%TEMP%\jf-msgs\start-medium.py`; after start the window may be blank until reloaded once. Helpers in `%TEMP%\jf-msgs` (`evalfile.mjs <js>` runs a script in its window).
+- **Traps:** a foreground command over about 90 seconds ends the session: run long jobs detached and poll. The platform suite runs alone. The orchestrator's own session sets a commit hook through `GIT_CONFIG_*` and `GIT_EDITOR`: remove them before measuring git by hand. A script that clicks everything in the window can hang: walk by route (`location.hash`) instead.
 
 ## Next
 
 **The Owner's direction of 27 November 2026 governs (ledger, that day).** No new feature briefs; ask before more than 4 workers.
 
-1. 268: the three things owed above.
-2. 269: slice 0 verified on Windows and the real app, then slice 1.
-3. Brief 277: measure the app's git on a Workspace's folder at Low (decision 17). The add-on's own careful list gets the same five plants (known issues).
-4. On the Owner's answers: the main socket (16), folder remotes (18), the four calls of the app's frame (19), and decisions 7 to 15 of the day's page.
-5. The whole add-on suite on `main` (about 2 h 10; baseline 12,344 passed, 92 skipped, 2 flaky): not run since 251, 254 and 262 merged.
+1. 277 slice 1: verify per rule 4 (diff, the Linux tests run on Windows where they can, the fast loop), a review by another model, then slice 2's go.
+2. 269 slice 1: verify, the second app, a security review by another model, merge.
+3. A brief for the add-on's own git (`history.py`): the same plants as 268, then 277's slice 5.
+4. Check on the real app whether an Agent's shell command at Low fails while a Git shell runs above it (known issues, 29 November).
+5. On the Owner's answers: the main socket (16), the four calls of the app's frame (19), `gh` at Low (20), and decisions 7 to 15.
 6. Then, in his order: 237b (the path module, the Vault first); the guard's restructure slice 1; file and connector tools at Low, then the one reader; the fuzz test; the designs; the lint gate.
 7. Every day: the page in `daily/`. Cloud spend cannot be read from the tools.
-8. Owed: "what is built" for waves 22 to 24 and for 251, 254, 261, 262; 251's seven unrun real-app roads; 254's W1, W2, W5, W7 to W10; leftovers to delete with the Owner's yes (`C:\w253`, the test Workspace "Evening cakes", `D:\jf-r5\s268*` and `x27*` scratch folders are mine and may go).
+8. Owed: "what is built" for waves 22 to 24 and for 251, 254, 261, 262, 268; 251's seven unrun real-app roads; 254's W1, W2, W5, W7 to W10; leftovers to delete with the Owner's yes (`C:\w253`, the test Workspace "Evening cakes", the scratch folders under `D:\jf-r5`: `s268*`, `s278`, `x27*`, `m277`); the orchestrator's own worktrees `jf-251fix`, `jf-app` and the branch `verify/269`.
+
 ## Done
 
 - 023 and 025 (board Tasks on the plan), 026 (a Boss on the plan makes a Plan), 027 (a Budget for one Mission), with reviews 024, 028 and 029. Verified and merged on 22 November 2026.
@@ -67,3 +69,4 @@ One dated line per session, newest last.
 - 27 November 2026, 08:00: round 5 done with a model key (brief 236): the Chief of Staff cannot work in a new Workspace; 0 to 3 cards a job; target proposed: 0 cards inside the Workspace's folder. Brief 238's approach merged (a key between the app and its engine); brief 239 builds it; 237a (path module, slice one) still running.
 - 27 to 28 November 2026: 251, 254, 261, 262 merged (VERSION 154). 268 through three reviews, fixed twice by the orchestrator, waits for review 278. 269 approach and slice 0; 275 confirms the window's socket runs commands and answers cards. Decisions 16 to 19 on the day's page.
 - 29 November 2026: 268 merged with four fixes by the orchestrator after reviews 274, 276 and 278.
+- 29 November 2026, night: 269 slice 0 verified and merged (13 calls off the list on the real app); 277's Windows measures run, the plan holds, `gh`'s sign-in works at Low; slices 1 of 277 and 269 building; the add-on suite started on `main`.
