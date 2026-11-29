@@ -256,6 +256,10 @@ const python = (() => {
 // for each form of each git command a door runs (git-ipc-careful.test.ts asks every door in every form; this file is
 // kept lighter, since each call starts several gits and the platform suite times out when the computer is busy).
 const DOORS: [string, (w: string) => unknown[]][] = [
+  // First, before a later door commits and so changes what the folder says: a switch to the branch already out.
+  // After a switch git prints the local changes with a diff of its own, which went into a submodule (review 278,
+  // third look).
+  ['branchSwitch', w => [w, 'main']],
   ['repoStatus', w => [w]],
   ['review:list', w => [w, 'uncommitted', null]],
   ['review:list', w => [w, 'branch', null]],

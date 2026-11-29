@@ -325,6 +325,12 @@ function uniqueDir(base) {
   return dir
 }
 
+// JOYBOT: the app's switch is quiet (review 278 of brief 268, third look). After a switch git prints the local changes
+// with a diff of its own; `switch` takes no option that keeps that diff out of submodules, and with a submodule's own
+// `ignore = none` read from the index or the last commit it went into the submodule and ran its hooks and filters.
+// With `-q` git prints nothing and makes no such diff. Nobody reads what the switch printed.
+const QUIET_SWITCH = ['switch', '-q']
+
 // JOYBOT: `at` is the repository's own folder as checked (git-place.ts), fixed on every git call here (brief 268).
 async function addExistingBranchWorktree(gitBin, root, name, guard?: GitGuard, at?: GitPlace | null) {
   const requested = sanitizeBranch(name)
@@ -364,7 +370,7 @@ async function addExistingBranchWorktree(gitBin, root, name, guard?: GitGuard, a
 
   if (!remote && branch === (await defaultBranch(gitBin, root, at))) {
     // JOYBOT: the switch rewrites the main checkout's files: there, as checked (git-place.ts, brief 268).
-    await runGit(gitBin, ['switch', branch], root, at)
+    await runGit(gitBin, QUIET_SWITCH.concat(branch), root, at)
 
     return { path: root, branch, repoRoot: root }
   }
@@ -655,7 +661,7 @@ async function switchBranch(repoPath, branch, gitBin, guard?: GitGuard) {
     throw new Error('Branch name is required.')
   }
 
-  await runGit(gitBin, ['switch', target], resolved, place)
+  await runGit(gitBin, QUIET_SWITCH.concat(target), resolved, place)
 
   return { branch: target }
 }
