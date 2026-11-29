@@ -357,6 +357,14 @@ export function createLocalGatewayDials() {
     prepare(origin: string, ticket: string, webContentsId: number) {
       return `${reserve(new URL(`${origin.replace(/^http/, 'ws')}/api/ws`), ticket, webContentsId, false)}&ticket=${encodeURIComponent(ticket)}`
     },
+    // JOYBOT: brief 275, slice 1. A voice stream's own one-use dial (the window's `getAudioWsUrl`): the main socket's ticket
+    // stays in main (socket-relay.ts), so voice no longer rides an `/api/ws` reservation. Its ticket still reaches the
+    // window until slice 3.
+    prepareVoice(origin: string, path: string, ticket: string, webContentsId: number) {
+      if (!VOICE_DIAL_PATHS.has(path)) {throw new Error('Not a voice stream path')}
+
+      return `${reserve(new URL(path, origin.replace(/^http/, 'ws')), ticket, webContentsId, false)}&ticket=${encodeURIComponent(ticket)}`
+    },
     /** `path`: an `/api/plugins/<id>/...` path (query allowed) the caller already validated. */
     preparePlugin(origin: string, path: string, ticket: string, webContentsId: number) {
       return reserve(new URL(path, origin.replace(/^http/, 'ws')), ticket, webContentsId, true)

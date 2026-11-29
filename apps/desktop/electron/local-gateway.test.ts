@@ -198,15 +198,19 @@ test('a stale owner this window restarts is attached in its restart wait before 
   // there waits for an answer only this window can give. Awaiting the restart first deadlocked both.
   const { createStaleGatewayRestarter } = await import('./local-gateway')
   const endpoint = { profile_id: '/h', instance_id: 'old', authority_epoch: 1, runtime_protocol: 1, api_origin: 'http://127.0.0.1:1234', capabilities: ['session-authority-v1'], supervisor: 'none', code_sha: 'old' }
+
   let finishRestart = () => {}
   const restarted: string[] = []
+
   const restartStale = createStaleGatewayRestarter(owner => { restarted.push(owner)
 
  return new Promise<void>(resolve => { finishRestart = resolve }) }, () => undefined)
+
   const answers = [
     { code: 0, stdout: JSON.stringify({ state: 'ready', endpoint, client_code_sha: 'new' }) },
     { code: 6, stdout: JSON.stringify({ state: 'draining', reason_code: 'restart_wait', endpoint, client_code_sha: 'new' }) }
   ]
+
   const attached = ensureLocalGateway(async () => answers.shift()!, undefined, restartStale)
   const outcome = await Promise.race([attached, new Promise(resolve => setTimeout(() => resolve('blocked on the restart'), 500))])
   finishRestart()
@@ -256,6 +260,28 @@ test('a voice socket dialed on its own /api/ws reservation drops Origin; other p
   expect(dial('/api/pty')).toBeNull()
 })
 
+// JOYBOT: brief 275, slice 1. The main socket's ticket no longer reaches the window (socket-relay.ts); a voice stream
+// gets a reservation of its own path, until slice 3 relays voice too. Dialled at `/api/ws` or anywhere else it is no
+// native dial: Origin stays and the engine refuses a native ticket that comes with one.
+test('a voice reservation opens its own stream only, not the main socket', () => {
+  const dial = (path: string, at: string, dials = createLocalGatewayDials()) => {
+    const url = new URL(dials.prepareVoice('http://127.0.0.1:1234', path, 'voice-ticket', 7))
+    expect(url.searchParams.get('ticket')).toBe('voice-ticket')
+    expect(url.pathname).toBe(path)
+    url.searchParams.delete('ticket')
+    url.pathname = at
+
+    return dials.headers({ url: url.toString(), webContentsId: 7, resourceType: 'webSocket', requestHeaders: { Origin: 'http://renderer' } })
+  }
+
+  expect(dial('/api/audio/speak-stream', '/api/audio/speak-stream')).toEqual({})
+  expect(dial('/api/audio/transcribe-stream', '/api/audio/transcribe-stream')).toEqual({})
+  expect(dial('/api/audio/speak-stream', '/api/ws')).toBeNull()
+  expect(dial('/api/audio/speak-stream', '/api/audio/transcribe-stream')).toBeNull()
+  expect(() => createLocalGatewayDials().prepareVoice('http://127.0.0.1:1234', '/api/ws', 't', 7)).toThrow(/voice stream/)
+  expect(() => createLocalGatewayDials().prepareVoice('http://127.0.0.1:1234', '/api/pty', 't', 7)).toThrow(/voice stream/)
+})
+
 test('a dial against a replaced local gateway forgets the cached endpoint once and re-ensures', async () => {
   const { redialLocalGateway } = await import('./local-gateway')
   const endpoints = [{ instance_id: 'dead' }, { instance_id: 'alive' }]
@@ -281,6 +307,7 @@ test('a redial whose re-ensure comes back without a gateway endpoint names that,
   const { localGatewayDial } = await import('./local-gateway')
   const endpoint = { profile_id: '/h', control_home: null, instance_id: 'dead', authority_epoch: 1, runtime_protocol: 1, api_origin: 'http://127.0.0.1:1234', capabilities: ['session-authority-v1'], supervisor: 'none' }
   const mint = vi.fn(async () => { throw new Error('Gateway ticket control socket missing') })
+
   const ensure = vi.fn()
     .mockResolvedValueOnce({ baseUrl: 'http://127.0.0.1:1234', gatewayEndpoint: endpoint })
     .mockResolvedValueOnce({ baseUrl: 'http://127.0.0.1:1234' })
