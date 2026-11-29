@@ -152,10 +152,14 @@ describe('hermes:fs:writeText and the data folder', () => {
   it('tells folders apart by their whole identity, and still knows the data folder under another name', async () => {
     const mirror = path.join(scratch, 'mirror')
     fs.mkdirSync(mirror)
-    const { dev } = fs.statSync(data, { bigint: true })
-    // The whole `ino` beside what an ordinary number reads of it: 2^60 and 2^60 + 1 are one number, 2^60.
+    // The data folder's `dev` as each reading gives it, and the whole `ino` beside what an ordinary number reads of
+    // it: 2^60 and 2^60 + 1 are one number, 2^60.
+    const dev = { big: fs.statSync(data, { bigint: true }).dev, num: fs.statSync(data).dev }
     const near = { big: 2n ** 60n, num: 2 ** 60 }
     const beside = { big: 2n ** 60n + 1n, num: 2 ** 60 }
+    // Each folder is known by its real whole identity, not by a spelling: the guard asks under whichever spelling it
+    // resolved (on Windows a short name such as RUNNER~1 and its long name are one folder).
+    const real = (stat: fs.BigIntStats) => `${stat.dev}:${stat.ino}`
     const ids = new Map<string, typeof near>()
 
     for (const [folder, ino] of [
@@ -163,7 +167,7 @@ describe('hermes:fs:writeText and the data folder', () => {
       [mirror, near],
       [work, beside]
     ] as const) {
-      ids.set(path.resolve(folder), ino).set(fs.realpathSync(folder), ino)
+      ids.set(real(fs.statSync(folder, { bigint: true })), ino)
     }
 
     const original = fs.promises.stat.bind(fs.promises) as (
@@ -175,17 +179,17 @@ describe('hermes:fs:writeText and the data folder', () => {
       target: fs.PathLike,
       options?: fs.StatOptions
     ) => {
-      const real = await original(target, options)
-      const ino = ids.get(path.resolve(String(target)))
+      const asked = await original(target, options)
+      const ino = ids.get(real((await original(target, { bigint: true })) as fs.BigIntStats))
 
       if (!ino) {
-        return real
+        return asked
       }
 
       // What the disk answers: whole when asked for whole, rounded as an ordinary number otherwise.
-      const answer = options?.bigint ? { dev, ino: ino.big } : { dev: Number(dev), ino: ino.num }
+      const answer = options?.bigint ? { dev: dev.big, ino: ino.big } : { dev: dev.num, ino: ino.num }
 
-      return Object.assign(Object.create(Object.getPrototypeOf(real)), real, answer)
+      return Object.assign(Object.create(Object.getPrototypeOf(asked)), asked, answer)
     }) as never)
 
     try {
