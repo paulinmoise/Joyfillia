@@ -51,7 +51,7 @@ import type { Session } from 'electron'
 
 import { type ActiveRuntimeState, classifyActiveRuntime } from './active-runtime-state'
 // JOYBOT: brief 269. What the window may ask the engine's server through `hermes:api`: one list, in one module.
-import { recordApiDoor } from './api-door'
+import { askApiDoor } from './api-door'
 import { HERMES_API_EXPECTED_404 } from './api-expected-404'
 import {
   destroyKeepaliveAgents,
@@ -16023,11 +16023,11 @@ function formatApiRequestFailure(
 }
 
 ipcMain.handle('hermes:api', async (_event, request) => {
-  // JOYBOT: brief 269, slice 0. A call the api door's list does not name is written to the log once per method and
-  // route (`[api-door] not on the list`), never a value of its path, query or body. Nothing is refused yet: slice 1
-  // refuses, once the record on the real app has confirmed the list. Main's own callers of handleHermesApiRequest do
-  // not pass here.
-  recordApiDoor(request, rememberLog)
+  // JOYBOT: brief 269, slice 1. The window may ask the engine's server only what the api door's list names
+  // (api-door.ts). Anything else is refused here, first, before the try below, whose catch would write the path to the
+  // log: the refusal is written once per method and route (`[api-door] not on the list`), never a value of its path,
+  // query or body. Main's own callers of handleHermesApiRequest do not pass here.
+  askApiDoor(request, rememberLog)
 
   // Hold the deletion gate for BOTH profile deletes and renames: a concurrent
   // renderer reconnect entering ensureBackend() mid-mutation would otherwise

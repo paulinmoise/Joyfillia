@@ -3,12 +3,15 @@
 // the list, which names its method and route and never a value.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 
 import { afterEach, test } from 'vitest'
 
-import { API_DOOR, API_DOOR_PLUGIN, apiDoorAnswer, ENV_KEY_NAMES, recordApiDoor, resetApiDoorRecord } from './api-door'
+import { API_DOOR, API_DOOR_PLUGIN, API_DOOR_REFUSED, apiDoorAnswer, askApiDoor, ENV_KEY_NAMES, recordApiDoor, resetApiDoorRecord } from './api-door'
 import { ENGINE_ROUTES } from './api-door-routes'
+import { PLACE_BLOCKED } from './fs-ipc'
 
 const REPO = path.resolve(__dirname, '../../..')
 const SRC = path.join(REPO, 'apps/desktop/src')
@@ -63,7 +66,7 @@ test("brief 268's doors and the others that undo Low are not on the list, named 
     ['POST', '/api/plugins/kanban/dispatch', '/api/plugins/kanban/dispatch'],
     ['POST', '/api/plugins/other/run', '/api/plugins/{name}/{path:path}'],
     ['DELETE', '/api/sessions/20261127_abc', '/api/sessions/{session_id}'],
-    ['GET', '/api/sessions/search?q=x', '/api/sessions/search']
+    ['GET', '/api/sessions/stats?q=x', '/api/sessions/stats']
   ] as const) {
     const answer = ask(method, requestPath)
     assert.equal(answer.listed, false, `${method} ${requestPath}`)
@@ -217,8 +220,8 @@ test('the record names a call not on the list once, by its method and route, nev
 
   recordApiDoor({ method: 'DELETE', path: '/api/files', body: { path: '/secret/place', recursive: true } }, log)
   recordApiDoor({ method: 'DELETE', path: '/api/files', body: { path: '/other/place' } }, log)
-  recordApiDoor({ method: 'GET', path: '/api/sessions/search?q=private+words' }, log)
-  recordApiDoor({ method: 'GET', path: '/api/profiles/my-private-agent/soul' }, log)
+  recordApiDoor({ method: 'GET', path: '/api/sessions/stats?q=private+words' }, log)
+  recordApiDoor({ method: 'PUT', path: '/api/profiles/my-private-agent/soul', body: { soul: 'private words' } }, log)
   recordApiDoor({ method: 'PUT', path: '/api/env', body: { key: 'OPENAI_BASE_URL', value: 'sk-or-not-a-key' } }, log)
   recordApiDoor({ method: 'GET', path: '/api/files/../../private-name' }, log)
   recordApiDoor({ method: 'POST', path: '/api/not-a-route-private' }, log)
@@ -228,8 +231,8 @@ test('the record names a call not on the list once, by its method and route, nev
 
   assert.deepEqual(lines, [
     '[api-door] not on the list DELETE /api/files',
-    '[api-door] not on the list GET /api/sessions/search',
-    '[api-door] not on the list GET /api/profiles/{name}/soul',
+    '[api-door] not on the list GET /api/sessions/stats',
+    '[api-door] not on the list PUT /api/profiles/{name}/soul',
     '[api-door] not on the list PUT /api/env (a key name not on the list)',
     '[api-door] not on the list GET (a path written another way)',
     '[api-door] not on the list POST (no route of the engine)',
@@ -249,4 +252,179 @@ test('the record never throws, whatever the window sends', () => {
   }
 
   assert.doesNotThrow(() => recordApiDoor({ method: 'DELETE', path: '/api/files' }, () => { throw new Error('log failed') }))
+})
+
+// Slice 1: the door refuses. A stand-in engine records every request that reaches it; the handler's order is main's:
+// the door first (`askApiDoor`), then the call.
+async function withStandIn(run: (send: (request: { method?: string; path: string; body?: unknown }) => Promise<unknown>, seen: string[]) => Promise<void>) {
+  const seen: string[] = []
+
+  const server = http.createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`)
+    res.setHeader('content-type', 'application/json')
+    res.end('{}')
+  })
+
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as AddressInfo).port
+  const log: string[] = []
+
+  const send = async (request: { method?: string; path: string; body?: unknown }) => {
+    askApiDoor(request, line => log.push(line))
+
+    const res = await fetch(`http://127.0.0.1:${port}${request.path}`, {
+      method: request.method ?? 'GET',
+      ...(request.body === undefined ? {} : { body: JSON.stringify(request.body), headers: { 'content-type': 'application/json' } })
+    })
+
+    return res.json()
+  }
+
+  try {
+    await run(send, seen)
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+}
+
+test('the refusal is the one sentence the other doors give for a refused place', () => {
+  assert.equal(API_DOOR_REFUSED, PLACE_BLOCKED)
+})
+
+/** Every spelling of a refused route a driven window might try: as written, letters encoded, through the add-on's
+ *  prefix with dots plain or encoded, slashes doubled or encoded or backwards, a dot segment, case, a trailing slash,
+ *  a parameter, a fragment, a query that looks like a path. */
+function spellings(route: string): string[] {
+  const [, first, ...rest] = route.split('/')
+  const tail = rest.join('/')
+  const encoded = route.replace(/[a-z]/, letter => `%${letter.charCodeAt(0).toString(16)}`)
+
+  return [
+    route,
+    encoded,
+    `${route}?path=..%2F..%2Fx`,
+    `/api/plugins/joybot/../..${route}`,
+    `/api/plugins/joybot/%2e%2e/%2e%2e${route}`,
+    `/api/plugins/joybot/%2E%2E/%2E%2E${route}`,
+    `/${first}%2F${tail}`,
+    `/${first}%2f${tail}`,
+    `/${first}\\${tail}`,
+    `/${first}//${tail}`,
+    `//${first}/${tail}`,
+    `/${first}/./${tail}`,
+    route.toUpperCase(),
+    `${route}/`,
+    `${route};x=1`,
+    `${route}#x`
+  ]
+}
+
+const REFUSED: readonly [string, string, unknown?][] = [
+  ['DELETE', '/api/files', { path: '/scratch/folder', recursive: true }],
+  ['POST', '/api/files/mkdir', { path: '/scratch/plugins/joybot-low-off' }],
+  ['POST', '/api/files/upload', { path: '/scratch/x', data_url: 'data:text/plain;base64,eA==' }],
+  ['POST', '/api/files/upload-stream'],
+  ['POST', '/api/fs/write-text', { path: '/scratch/settings.json', content: 'x' }],
+  ['POST', '/api/git/worktree/add', { path: '/scratch/plain' }],
+  ['POST', '/api/git/review/revert', { path: '/scratch/plain', file: '.' }],
+  ['POST', '/api/git/worktree/remove', { path: '/scratch/plain', worktreePath: '/scratch/w' }],
+  ['POST', '/api/env/reveal', { key: 'OPENROUTER_API_KEY' }],
+  ['PUT', '/api/config/raw', { yaml_text: 'x: 1' }],
+  ['PUT', '/api/config', { config: {} }],
+  ['POST', '/api/ops/hooks', {}],
+  ['POST', '/api/mcp/servers', {}],
+  ['PUT', '/api/mcp/servers', {}],
+  ['POST', '/api/cron/jobs', {}],
+  ['POST', '/api/plugins/kanban/dispatch', {}],
+  ['POST', '/api/sessions/owner-backfill', {}],
+  ['GET', '/api/audio/voice-config'],
+  ['GET', '/api/fs/read-data-url?path=%2Fscratch%2Fx.png'],
+  ['GET', '/api/media/proxy?url=http%3A%2F%2F169.254.169.254%2F'],
+  ['POST', '/api/chat/image-upload', { data_url: 'data:image/png;base64,eA==', filename: 'x.png' }],
+  ['POST', '/api/hermes/update', {}],
+  ['POST', '/api/gateway/restart', {}],
+  ['PUT', '/api/env', { key: 'OPENAI_BASE_URL', value: 'http://elsewhere' }]
+]
+
+test("brief 268's doors and the named routes, in every spelling, are refused and never reach the engine", async () => {
+  await withStandIn(async (send, seen) => {
+    let tried = 0
+
+    for (const [method, requestPath, body] of REFUSED) {
+      const plain = requestPath.split('?')[0]
+      const query = requestPath.includes('?') ? `?${requestPath.split('?')[1]}` : ''
+
+      for (const spelled of spellings(plain).map(each => (each.includes('?') ? each : `${each}${query}`))) {
+        tried++
+        await assert.rejects(send({ method, path: spelled, body }), { message: PLACE_BLOCKED }, `${method} ${spelled}`)
+      }
+    }
+
+    assert.ok(tried > 350)
+    assert.deepEqual(seen, [])
+  })
+})
+
+/** A path for a route of the list: each parameter a plain word. */
+function sample(route: string): string {
+  return route.replace(/\{[^}]+\}/g, 'x1')
+}
+
+test('each line of the list reaches the engine, and the add-on\'s routes do', async () => {
+  await withStandIn(async (send, seen) => {
+    for (const [method, route] of API_DOOR) {
+      const body = route === '/api/env' && method !== 'GET' ? (method === 'PUT' ? { key: 'OPENROUTER_API_KEY', value: 'v' } : { key: 'OPENROUTER_API_KEY' }) : undefined
+      await send({ method, path: sample(route), body })
+    }
+
+    await send({ method: 'POST', path: '/api/plugins/joybot/vault/keys/save', body: { agent: 'a', key: 'K', value: 'v' } })
+    assert.equal(seen.length, API_DOOR.length + 1)
+    assert.deepEqual(seen, [...API_DOOR.map(([method, route]) => `${method} ${sample(route)}`), 'POST /api/plugins/joybot/vault/keys/save'])
+  })
+})
+
+test('a refused call is still written down once per method and route, never a value', () => {
+  const lines: string[] = []
+
+  for (const body of [{ path: '/secret/one', recursive: true }, { path: '/secret/two' }]) {
+    assert.throws(() => askApiDoor({ method: 'DELETE', path: '/api/files', body }, line => lines.push(line)), { message: PLACE_BLOCKED })
+  }
+
+  assert.throws(() => askApiDoor({ method: 'GET', path: '/api/fs/read-data-url?path=%2Fsecret%2Fx' }, line => lines.push(line)))
+  assert.doesNotThrow(() => askApiDoor({ method: 'GET', path: '/api/profiles' }, line => lines.push(line)))
+  assert.deepEqual(lines, ['[api-door] not on the list DELETE /api/files', '[api-door] not on the list GET /api/fs/read-data-url'])
+})
+
+test('the door refuses whatever the window sends that it cannot read, and a log that fails does not open it', () => {
+  for (const request of [undefined, null, 'x', 7, { method: 7, path: 7 }, { get path() { throw new Error('boom') } }]) {
+    assert.throws(() => askApiDoor(request, () => undefined), { message: PLACE_BLOCKED })
+  }
+
+  assert.throws(() => askApiDoor({ method: 'DELETE', path: '/api/files' }, () => { throw new Error('log failed') }), { message: PLACE_BLOCKED })
+})
+
+test("in main.ts the door is asked first in the hermes:api handler, before its try, whose catch would log the path", () => {
+  const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+  const start = main.indexOf("ipcMain.handle('hermes:api', async (_event, request) => {")
+  assert.ok(start > 0)
+  const body = main.slice(start, main.indexOf('\n})', start))
+  const code = body.split('\n').slice(1).filter(line => line.trim() && !line.trim().startsWith('//'))
+  assert.equal(code[0].trim(), 'askApiDoor(request, rememberLog)')
+  assert.ok(body.indexOf('askApiDoor(') < body.indexOf('try {'))
+  assert.doesNotMatch(main, /recordApiDoor\(/)
+})
+
+test('the reads the record found and the trace confirmed are on the list; the ones that hand over a key or take a path are not', () => {
+  for (const requestPath of [
+    '/api/model/info', '/api/config/defaults', '/api/audio/voice-live/status', '/api/profiles/sessions/sidebar?limit=5',
+    '/api/cron/jobs?profile=default', '/api/tools/terminal/backends', '/api/sessions/s1/timeline', '/api/config/schema',
+    '/api/audio/elevenlabs/voices', '/api/model/auxiliary', '/api/model/moa', '/api/delegation/routing',
+    '/api/memory/providers/mem0/config?surface=declared', '/api/sessions/search?q=x', '/api/sessions/s1/messages/around'
+  ]) {
+    assert.equal(ask('GET', requestPath).listed, true, requestPath)
+  }
+
+  for (const requestPath of ['/api/audio/voice-config', '/api/fs/read-data-url?path=%2Fx', '/api/media/proxy?url=x', '/api/git/file-diff?path=%2Fx&file=y', '/api/fs/default-cwd']) {
+    assert.equal(ask('GET', requestPath).listed, false, requestPath)
+  }
 })
