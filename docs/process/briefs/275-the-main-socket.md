@@ -104,3 +104,13 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 (The worker writes this after the build. 30 lines at most.)
 
 ## Verification
+## Verification
+
+**Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
+
+- `pnpm exec vitest run --project electron electron/socket-door electron/api-door`: 2 files, 51 passed.
+- `pnpm exec vitest run --project ui src/api`: 38 files, 210 passed.
+- The diff read: 4 files (`socket-door.ts`, its test, `canonical-protocol.ts`, its test), each changed place of the engine's app with a `JOYBOT:` comment; no dependency, no engine folder.
+- The second app (its own data folder), started on the branch: start-up and 13 screens walked by route, no alert. The log holds 12 `[socket-door] not on the list` lines, by name only: `client.capabilities`, `pet.info`, `onboarding.state`, `wake.status`, `mcp.servers.status`, `shared_metrics.status`, `shared_metrics.startup_latency`, `setup.status`, `free_tier.status`, `billing.state`, `subscription.state`, `plugins.manage`.
+- **Not run by me:** typecheck and lint (the worker's report says clean; the hosted run 46308550661 was still going), the engine check. **Not walked:** a chat with a card answered, Asks first in each mode, hiring an Agent, the bots pane, the screen pane, voice. They are walked on slice 1, before slice 2 refuses anything.
+- Slice 0 is not merged alone: slice 1 is built on top of it on the same branch (go given 30 November), and both are verified together.

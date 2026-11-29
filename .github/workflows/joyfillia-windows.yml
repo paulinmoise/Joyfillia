@@ -25,8 +25,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  what:
+    # JOYBOT: which of the two jobs a push needs. On `main`, by hand, or when it cannot tell: both. On a branch:
+    # the add-on's suite only when the branch differs from `main` in the add-on, the app's tests only when it
+    # differs in the app. It reads the list of changed files through the API with this run's own read-only token.
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.files.outputs.app }}
+      addon: ${{ steps.files.outputs.addon }}
+    steps:
+      - id: files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          app=true; addon=true
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref_name }}" != "main" ]; then
+            if files=$(gh api "repos/${{ github.repository }}/compare/main...${{ github.sha }}" --jq '.files[].filename') \
+               && [ -n "$files" ] && [ "$(printf '%s\n' "$files" | wc -l)" -lt 300 ]; then
+              if ! printf '%s\n' "$files" | grep -q '^\.github/workflows/joyfillia-windows\.yml$'; then
+                printf '%s\n' "$files" | grep -q '^apps/desktop/' || app=false
+                printf '%s\n' "$files" | grep -q '^joybot-engine/' || addon=false
+              fi
+            fi
+          fi
+          echo "app=$app addon=$addon"
+          echo "app=$app" >> "$GITHUB_OUTPUT"; echo "addon=$addon" >> "$GITHUB_OUTPUT"
+
   app:
     name: The app's main-process tests
+    needs: what
+    if: needs.what.outputs.app == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -43,12 +74,12 @@ jobs:
       - name: The level of this machine
         shell: pwsh
         run: whoami /groups | Select-String 'Mandatory'
-      - name: The git doors, the api door, the door key, the places
+      - name: The git doors, the api door, the socket door, the door key, the places, the folder guard
         shell: pwsh
         run: |
           . .\activate.ps1 *> $null
           Set-Location apps\desktop
-          pnpm exec vitest run --project electron electron/git electron/no-console-git electron/api-door electron/door-key electron/fs-ipc
+          pnpm exec vitest run --project electron electron/git electron/no-console-git electron/api-door electron/socket-door electron/socket-relay electron/local-gateway.test electron/door-key electron/fs-ipc electron/plugin-files electron/local-gateway-ticket-identity
       - name: Types
         if: always()
         shell: pwsh
@@ -60,6 +91,8 @@ jobs:
 
   addon:
     name: The add-on's tests (${{ matrix.part }} of 8)
+    needs: what
+    if: needs.what.outputs.addon == 'true'
     runs-on: windows-latest
     timeout-minutes: 90
     strategy:
