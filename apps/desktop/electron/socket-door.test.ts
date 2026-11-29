@@ -49,7 +49,7 @@ test('the frames the beta sends are on the list', () => {
 })
 
 test('the roads the run found are not on the list', () => {
-  for (const method of ['shell.exec', 'plugins.manage', 'tools.configure', 'model.save_key', 'vault.preview.fill', 'vault.unlock',
+  for (const method of ['shell.exec', 'tools.configure', 'model.save_key', 'vault.preview.fill', 'vault.unlock',
     'diagnostics.share_nous', 'billing.charge', 'browser.manage', 'rollback.restore', 'session.foreign.import', 'request.answer']) {
     assert.deepEqual(ask(method, {}), { listed: false, method, why: 'not-listed' }, method)
   }
@@ -109,6 +109,56 @@ test('approval.respond answers once or deny, one card, never every card or for g
     { session_id: 's', prompt_id: 'p', execution_generation: 1.5, choice: 'once' }
   ]) {
     assert.equal(ask('approval.respond', params).why, 'params', JSON.stringify(params))
+  }
+})
+
+test('the twelve names the record found on the second app are on the list (brief 275, slice 1)', () => {
+  for (const [method, params] of [
+    ['client.capabilities', { desktop_local: true }],
+    ['client.capabilities', { server_requests: true }],
+    ['pet.info', { profile: 'default' }],
+    ['onboarding.state', {}],
+    ['wake.status', {}],
+    ['mcp.servers.status', {}],
+    ['shared_metrics.status', undefined],
+    ['shared_metrics.startup_latency', { ms: 1200 }],
+    ['setup.status', {}],
+    ['free_tier.status', undefined],
+    ['billing.state', {}],
+    ['subscription.state', {}],
+    ['plugins.manage', { action: 'list' }],
+    ['plugins.manage', { action: 'list', profile: 'writer' }]
+  ] as const) {
+    assert.deepEqual(ask(method, params), { listed: true, method }, `${method} ${JSON.stringify(params)}`)
+  }
+})
+
+test('plugins.manage lists and does nothing else: no install, toggle, update, inspect or setting', () => {
+  for (const params of [
+    { action: 'install', identifier: 'https://example.com/x.git' },
+    { action: 'install', catalog_name: 'x' },
+    { action: 'toggle', name: 'joybot', enable: false },
+    { action: 'update', name: 'x' },
+    { action: 'update_all' },
+    { action: 'inspect', identifier: 'x' },
+    { action: 'install_desktop', identifier: 'x' },
+    { action: 'remove_desktop', name: 'x' },
+    { action: 'settings', key: 'x', values: {} },
+    { action: 'presence', names: ['x'] },
+    { action: 'list', name: 'x' },
+    { action: 'list', profile: 3 },
+    { action: 'LIST' },
+    {}
+  ]) {
+    assert.equal(ask('plugins.manage', params).why, 'params', JSON.stringify(params))
+  }
+
+  assert.equal(ask('plugins.manage').why, 'params')
+})
+
+test('client.capabilities says only what the window\'s client says of itself', () => {
+  for (const params of [{}, { desktop_local: false }, { desktop_local: 'yes' }, { desktop_local: true, server_requests: true }, { other: true }]) {
+    assert.equal(ask('client.capabilities', params).why, 'params', JSON.stringify(params))
   }
 })
 

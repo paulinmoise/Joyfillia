@@ -7,12 +7,19 @@ import { randomUuid } from '@hermes/shared'
 
 import { recordSocketDoor } from '../../electron/socket-door'
 
+import { GatewayRelaySocket, relayNonceOf } from './gateway-relay-socket'
+
 export const CANONICAL_GATEWAY_PROTOCOL = 'hermes-gateway-v1'
 
 /** Dial `/api/ws` or a sibling stream beside it. A local gateway's one-use ticket leaves the URL
  *  for the gateway subprotocol; a remote route keeps its own query credential. */
 export function openGatewaySocket(url: string): WebSocket {
   const parsed = new URL(url)
+  // JOYBOT: brief 275, slice 1. The local engine's main socket is a relay main owns: the address holds no ticket, and
+  // the window talks to the engine through main (gateway-relay-socket.ts, electron/socket-relay.ts).
+  const relay = relayNonceOf(parsed)
+
+  if (relay) {return recordingSends(new GatewayRelaySocket(url, relay) as unknown as WebSocket, parsed)}
 
   if (!parsed.searchParams.has('native_dial')) {return recordingSends(new WebSocket(url), parsed)}
   const ticket = parsed.searchParams.get('ticket')

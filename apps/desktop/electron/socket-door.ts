@@ -32,24 +32,24 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['ping', 'components/ui/status-pulse.tsx:83 the connection is alive', ''],
   ['gateway.ping', 'lib/gateway-liveness-policy.ts:46 the socket is alive (answered by the engine\'s reader itself)', ''],
   ['session.create', 'api/client.ts:74 a new conversation (its folder is judged by main in slice 2)', 'P'],
-  ['session.resume', 'api/canonical-protocol.ts:346 a conversation opened again', ''],
-  ['session.info', 'api/canonical-protocol.ts:621 a conversation\'s state', ''],
-  ['session.events.since', 'api/canonical-protocol.ts:688 what happened while away', ''],
+  ['session.resume', 'api/canonical-protocol.ts:353 a conversation opened again', ''],
+  ['session.info', 'api/canonical-protocol.ts:628 a conversation\'s state', ''],
+  ['session.events.since', 'api/canonical-protocol.ts:695 what happened while away', ''],
   ['session.interrupt', 'api/client.ts:54 a turn stopped', ''],
   ['session.list', 'sdk/index.ts:2151 the conversations', ''],
   ['session.history', 'app/session/hooks/use-prompt-actions/rewind.ts:209 a conversation\'s messages', ''],
-  ['session.mutate', 'api/canonical-protocol.ts:137 a conversation renamed, archived, branched or moved', 'W'],
-  ['session.steer', 'api/canonical-protocol.ts:445 a correction to a running turn', 'P'],
-  ['session.redirect', 'api/canonical-protocol.ts:445 a running turn redirected', 'P'],
+  ['session.mutate', 'api/canonical-protocol.ts:144 a conversation renamed, archived, branched or moved', 'W'],
+  ['session.steer', 'api/canonical-protocol.ts:452 a correction to a running turn', 'P'],
+  ['session.redirect', 'api/canonical-protocol.ts:452 a running turn redirected', 'P'],
   ['prompt.submit', 'api/client.ts:51 a message to an Agent', 'P'],
   ['prompt.cancel', 'api/client.ts:57 a queued message taken back', ''],
   ['prompt.replace_queued', 'api/client.ts:60 a queued message changed', 'P'],
   ['prompt.steer_queued', 'api/client.ts:59 a queued message sent as a correction', 'P'],
-  ['prompt.resolve_unknown', 'api/canonical-protocol.ts:453 a message whose fate was unknown', 'A'],
-  ['clarify.respond', 'api/canonical-protocol.ts:461 the Owner\'s answer to an Agent\'s question', 'A'],
+  ['prompt.resolve_unknown', 'api/canonical-protocol.ts:460 a message whose fate was unknown', 'A'],
+  ['clarify.respond', 'api/canonical-protocol.ts:468 the Owner\'s answer to an Agent\'s question', 'A'],
   ['clarify.lock', 'api/client.ts:520 a question taken by this window', 'A'],
-  ['connection.respond', 'api/canonical-protocol.ts:209 the Owner\'s answer to a connection request', 'A'],
-  ['slash.exec', 'api/canonical-protocol.ts:271 a slash command typed in the composer', 'P'],
+  ['connection.respond', 'api/canonical-protocol.ts:216 the Owner\'s answer to a connection request', 'A'],
+  ['slash.exec', 'api/canonical-protocol.ts:278 a slash command typed in the composer', 'P'],
   ['command.dispatch', 'app/session/hooks/use-prompt-actions/slash.ts:561 a slash command typed in the composer', 'P'],
   ['commands.catalog', 'app/chat/composer/hooks/completion-route.ts:8 the slash commands offered', ''],
   ['complete.slash', 'app/chat/composer/hooks/completion-route.ts:8 a slash command completed', ''],
@@ -58,6 +58,20 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['i18n.languages', 'sdk/i18n.ts:20 the languages', ''],
   ['file.attach', 'plugins/hermes-bots/group-turns.ts:946 a file put in a message', ''],
   ['image.attach_bytes', 'plugins/hermes-bots/group-turns.ts:958 a picture put in a message', ''],
+  // Found by the record on the second app (brief 275, slice 1; the orchestrator's walk, 30 November 2026): start-up and
+  // the screens, sent by the app by itself.
+  ['client.capabilities', '../../shared/src/json-rpc-channel.ts:276 the client says what it is: only those two shapes (SOCKET_DOOR_PARAMS)', ''],
+  ['pet.info', 'components/pet/floating-pet.tsx:196 the floating pet', ''],
+  ['onboarding.state', 'store/onboarding-run.ts:257 whether the first-run chat ran', ''],
+  ['wake.status', 'store/wake-word.ts:272 whether the wake word is on', ''],
+  ['mcp.servers.status', 'store/mcp-health.ts:200 the app servers\' health, read without connecting', ''],
+  ['shared_metrics.status', 'store/shared-metrics.ts:48 whether the Owner shares usage numbers', ''],
+  ['shared_metrics.startup_latency', 'app/gateway/report-startup-latency.ts:24 how long start-up took, shared if the Owner agreed', 'O'],
+  ['setup.status', 'lib/runtime-readiness.ts:109 whether the engine is set up', ''],
+  ['free_tier.status', 'store/free-tier.ts:65 the free plan\'s state', ''],
+  ['billing.state', 'app/settings/billing/api.ts:160 the account\'s credits', ''],
+  ['subscription.state', 'app/settings/billing/api.ts:161 the account\'s plan', ''],
+  ['plugins.manage', 'store/agent-plugins.ts:167 the engine\'s plugins listed by Settings (app/settings/plugin-settings.tsx:179): the list only (SOCKET_DOOR_PARAMS)', 'P'],
   // The bots pane the beta draws (plugins/hermes-bots) and the SDK: each P, W, A, K or O line is the Owner's call.
   ['bot_relay.deliver', 'sdk/index.ts:1571 a message handed to a bot', 'O'],
   ['bot_relay.outbox.drain', 'plugins/hermes-bots/relay.ts:585 a bot\'s messages sent on', 'O'],
@@ -145,6 +159,14 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   'config.set': params =>
     fields({ key: oneOf('approvals.mode'), value: oneOf('manual', 'smart'), profile: isText }, ['key', 'value'])(params) ||
     fields({ key: oneOf('busy'), value: oneOf('queue'), session_id: isText }, ['key', 'value', 'session_id'])(params),
+  // store/agent-plugins.ts:167 lists the engine's plugins, for one Agent or the first; Settings sends it by itself. Never
+  // install, toggle, update, inspect, a setting or anything else this method does (it git-clones and starts code).
+  'plugins.manage': fields({ action: oneOf('list'), profile: isText }, ['action']),
+  // apps/shared/src/json-rpc-channel.ts:276 and 568: the window's client says it is the local app, or that it answers
+  // the engine's requests. One at a time, true only.
+  'client.capabilities': params =>
+    fields({ desktop_local: value => value === true }, ['desktop_local'])(params) ||
+    fields({ server_requests: value => value === true }, ['server_requests'])(params),
   // plugins/joybot/hermes.tsx:382 and 397 answer once or deny, one card by its id; api/canonical-protocol.ts sends the
   // engine's own shape (`prompt_id`, `execution_generation`). Never `always` or `session`, which keep a kind of command
   // allowed from then on, and never `all`, which answers every card at once.
