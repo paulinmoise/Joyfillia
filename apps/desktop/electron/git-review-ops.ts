@@ -13,7 +13,6 @@ import { simpleGit } from 'simple-git'
 
 import {
   carefulGitArgsIn,
-  carefulGitEnv,
   carefulGitEnvFor,
   carefulGitSettingsIn,
   NO_SUBMODULES,
@@ -27,9 +26,9 @@ import {
   fullPathOutside,
   gitHostFolder,
   gitLevel,
+  type GitLevel,
   NO_LAZY_FETCH_ENV,
   noConsoleGitEnv,
-  simpleGitBinary,
   simpleGitPlacement,
   windowsGitHost
 } from './no-console-git'
@@ -122,9 +121,10 @@ async function runGh(
   gitBin = 'git',
   place: GitPlace | null = null
 ): Promise<{ ok: boolean; stdout: string; stderr: string }> {
-  // JOYBOT: gh holds the Owner's sign-in, which works at Low too (brief 277, measure 7). It is one of the three call
-  // sites that keep the Owner's level (OWNER_LEVEL_SITES): it is started here, by execFile, never through the git
-  // host, so nothing starts it at Low. The git calls that read the folder first go through the host, at Low.
+  // JOYBOT: gh holds the Owner's sign-in, which works at Low too (brief 277, measure 7). It is the third named exception
+  // that keeps the Owner's level, beside push and fetch (OWNER_LEVEL_SITES, which lists git's own): it is started here,
+  // by execFile, the one place in main that starts gh (git-start-sites.test.ts), never through the git host. The git
+  // calls that read the folder first go through the host, at Low.
   // JOYBOT: gh starts only by its full path, never from inside the repository, and stands in the app's own empty folder
   // (no-console-git.ts, fullPathOutside; brief 277, slice 3, review 283 F3): a `gh.exe` left in the Workspace would
   // otherwise be found first. The repository is given by git's own variables, which gh's git inherits; without one,
@@ -155,45 +155,9 @@ async function runGh(
   })
 }
 
-// JOYBOT: no door uses gitFor any more: carefulGit below runs the careful settings on every platform (send-back 2 of
-// brief 268). It stays as it was for the tests of the host's own behaviour.
-function gitFor(cwd, gitBin) {
-  // `gitBin` is resolved inside the Electron main process from known install
-  // locations or PATH — never renderer/user input, and the Windows tuple below is
-  // built there too: `gitBin` is the resolved install/path and the python host is
-  // this process's own interpreter. simple-git's ASCII whitelist accepts
-  // backslashes but rejects every character outside it — the space in the default
-  // `C:\Program Files\Git\cmd\git.exe`, the parentheses in `Program Files (x86)`,
-  // the accent in `C:\Users\João\...` — and without the escape hatch it THROWS
-  // inside the factory, silently breaking the Review pane. Key the hatch on "we
-  // resolved this binary ourselves", not on a `/\s/` guess, which still throws for
-  // every other restricted character. Falling back to PATH instead is not an
-  // option (often absent in GUI-launched apps, and a PATH lookup could resolve a
-  // repo-local git.exe).
-  // On Windows the binary tuple is [python.exe, host script]. simple-git has no
-  // creationFlags slot; the script spawns the real git with CREATE_NO_WINDOW and
-  // forwards argv unchanged.
-  const host = windowsGitHost()
-  const binary = simpleGitBinary(gitBin, host)
-  const unsafeBinary = Boolean(gitBin) || Array.isArray(binary)
-
-  const git = simpleGit({
-    allowEnvironment: SIMPLE_GIT_ALLOWED_ENV,
-    baseDir: cwd,
-    binary,
-    maxConcurrentProcesses: 4,
-    trimmed: false,
-    unsafe: { ...SIMPLE_GIT_ALLOWED_ENV_UNSAFE, ...(unsafeBinary ? { allowUnsafeCustomBinary: true } : {}) }
-  })
-
-  // JOYBOT: through the host, git starts no program the folder's history names
-  // (git-careful.ts). simple-git would refuse these settings on its own command line.
-  return Array.isArray(binary) ? git.env(carefulGitEnv(simpleGitHostEnv(process.env, gitBin || 'git'))) : git
-}
-
 // JOYBOT: what simple-git's own guards must let through for the careful settings (send-back 2 of brief 268, review 272
-// finding 4). gitFor above gave them to git only through the Windows host: off Windows, or with no bundled Python, the
-// doors below ran plain git, and a commit ran the folder's pre-commit hook, a status its fsmonitor. Each switch lets
+// finding 4). A former `gitFor` gave them to git only through the Windows host: off Windows, or with no bundled Python,
+// the doors below ran plain git, and a commit ran the folder's pre-commit hook, a status its fsmonitor. Each switch lets
 // one kind of setting reach git's command line; the only settings there are the app's own (carefulGit's `config`):
 // the window gives no option to these calls (its paths go after `--`, its refs through refFromWindow).
 const CAREFUL_UNSAFE = {
@@ -226,32 +190,42 @@ async function carefulGit(cwd: string, gitBin: string, given?: GitPlace | null) 
   }
 
   const config = [...PIN_SETTINGS, ...(await carefulGitSettingsIn(gitBin || 'git', place.tree, pinned(place, [])))]
+  const env = { ...simpleGitHostEnv(process.env, gitBin || 'git'), ...pinnedEnv(place), ...NO_LAZY_FETCH_ENV }
 
-  // JOYBOT: at the level gitLevel decides, the host in its own folder (no-console-git.ts, simpleGitPlacement; brief
-  // 277). At Low with no host this throws the refusal, and git is not run.
-  const { binary, baseDir, env, errors } = simpleGitPlacement(
-    gitBin || 'git',
-    cwd,
-    { ...simpleGitHostEnv(process.env, gitBin || 'git'), ...pinnedEnv(place), ...NO_LAZY_FETCH_ENV },
-    gitLevel(),
-    windowsGitHost()
-  )
+  return keptOutOfSubmodules(doorSimpleGit(gitBin, cwd, env, config, gitLevel(), windowsGitHost()))
+}
 
-  const unsafeBinary = Boolean(gitBin) || Array.isArray(binary)
+// JOYBOT: the one simple-git of the app (git-start-sites.test.ts), at the level the caller names: carefulGit gives
+// gitLevel's (brief 277). It is placed by simpleGitPlacement: the host in its own folder, or with no host on Windows a
+// full path found outside the folder; at Low with no host it throws the refusal, and git is not run.
+// `gitBin` is resolved inside the Electron main process from known install locations or PATH, never renderer or user
+// input; simple-git's ASCII whitelist rejects a space, parentheses or an accent in it (`C:\Program Files\Git`,
+// `Program Files (x86)`, `C:\Users\João`) and would throw inside the factory, so the escape hatch is keyed on "we
+// resolved this binary ourselves" (gitBin given, or the host's tuple). On Windows the binary may be the tuple
+// [python.exe, host script]: simple-git has no creationFlags slot; the host starts git with CREATE_NO_WINDOW and
+// forwards argv unchanged.
+function doorSimpleGit(
+  gitBin: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  config: string[],
+  level: GitLevel,
+  host: ReturnType<typeof windowsGitHost> | { isWindows: boolean; pythonBin: string; scriptPath: string }
+) {
+  const placed = simpleGitPlacement(gitBin || 'git', cwd, env, level, host)
+  const unsafeBinary = Boolean(gitBin) || Array.isArray(placed.binary)
 
-  const git = simpleGit({
+  return simpleGit({
     allowEnvironment: [...SIMPLE_GIT_ALLOWED_ENV, 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_NO_LAZY_FETCH'],
-    baseDir,
-    binary,
+    baseDir: placed.baseDir,
+    binary: placed.binary,
     config,
     // JOYBOT: the host's refusal of a git at Low becomes PLACE_BLOCKED (brief 277, slice 2).
-    errors,
+    errors: placed.errors,
     maxConcurrentProcesses: 4,
     trimmed: false,
     unsafe: { ...CAREFUL_UNSAFE, ...(unsafeBinary ? { allowUnsafeCustomBinary: true } : {}) }
-  }).env(env)
-
-  return keptOutOfSubmodules(git)
+  }).env(placed.env)
 }
 
 // JOYBOT: every status and diff this git runs carries NO_SUBMODULES on its own command line (review 278 of brief
@@ -1125,8 +1099,8 @@ async function repoStatus(repoPath, gitBin, place?: GitPlace | null) {
 
 export {
   branchBase,
+  doorSimpleGit,
   fileDiffVsHead,
-  gitFor,
   repoStatus,
   resolveRenamePath,
   REVIEW_FILE_CAP,

@@ -318,7 +318,7 @@ test.runIf(process.platform === 'win32')('a planted ext:: remote does not run un
   assert.ok(fs.existsSync(marker), 'the planted ext:: remote should run under plain git')
   fs.rmSync(marker)
 
-  await execGit('git', carefulGitArgs(['fetch', '-q', 'planted']), { cwd: dir, timeoutMs: 30_000 })
+  await execGit('git', carefulGitArgs(['fetch', '-q', 'planted']), { cwd: dir, timeoutMs: 30_000, level: 'owner' })
 
   assert.equal(fs.existsSync(marker), false)
 })

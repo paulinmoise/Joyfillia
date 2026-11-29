@@ -13,7 +13,14 @@ import path from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 
 import { reviewPrList, reviewShipInfo } from './git-review-ops'
-import { configureGitLevel, gitHostFolder, planNoConsoleGitSpawn, simpleGitPlacement } from './no-console-git'
+import {
+  configureGitLevel,
+  execFolderGit,
+  gitHostFolder,
+  gitSubcommand,
+  planNoConsoleGitSpawn,
+  simpleGitPlacement
+} from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 
 const WINDOWS = process.platform === 'win32'
@@ -157,5 +164,33 @@ describe('F3: gh is never started by its bare name, nor from the Workspace', () 
     } finally {
       configureGitLevel({ isWindows: WINDOWS })
     }
+  })
+})
+
+describe('F5: a site that keeps the Owner level runs its one git command and no other', () => {
+  it('git is told what each site may run; another command is refused before anything starts', async () => {
+    const dir = repository()
+    // Node stands in for git: refused, it never starts, so the NODE_OPTIONS recorder below never marks.
+    vi.stubEnv('NODE_OPTIONS', `--require "${recorder.replace(/\\/g, '/')}"`)
+    fs.rmSync(record, { force: true })
+
+    expect(gitSubcommand(['-c', 'a=b', '--git-dir=/x', 'push', '--no-verify'])).toBe('push')
+    expect(gitSubcommand(['-C', '/x', '-c', 'fetch=1', 'status'])).toBe('status')
+
+    for (const [site, args] of [
+      ['pushCarefully', ['status']],
+      ['pushCarefully', ['-c', 'x=push', 'config', 'core.hooksPath', '/x']],
+      ['fetchTrackingRef', ['push', 'origin']],
+      ['fetchTrackingRef', []]
+    ] as const) {
+      await expect(execFolderGit(process.execPath, [...args], { cwd: dir }, site)).rejects.toThrow(/may run git/)
+    }
+
+    expect(starts()).toEqual([])
+
+    // The site's own command is let through: Node stands in for git and is asked to run a script named `push`.
+    const passed = await execFolderGit(process.execPath, ['-c', 'a=b', 'push'], { cwd: dir }, 'pushCarefully')
+
+    expect(passed.stderr).not.toMatch(/may run git/)
   })
 })

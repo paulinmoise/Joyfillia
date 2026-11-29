@@ -128,10 +128,12 @@ const PIPED_STDIO = ['ignore', 'pipe', 'pipe'] as const
 // Agent did not already have. The careful settings (git-careful.ts) stay as a second wall.
 export type GitLevel = 'low' | 'owner'
 
-// The only git calls that keep the Owner's level: they need the Owner's sign-in (push, fetch, gh), which must never be
-// handed to a program at Low (brief 277, answer 2; measure 7: gh's sign-in works at Low).
-export const OWNER_LEVEL_SITES = ['pushCarefully', 'fetchTrackingRef', 'runGh'] as const
-export type OwnerLevelSite = (typeof OWNER_LEVEL_SITES)[number]
+// The only git calls that keep the Owner's level: they need the Owner's sign-in (push, fetch), which must never be
+// handed to a program at Low (brief 277, answer 2). JOYBOT: each site may run its one git command and no other,
+// checked in execFolderGit (slice 3, review 283 F5). `gh` is not a git call of the app's: it is started by runGh
+// (git-review-ops.ts) on its own, by its full path, and is the third named exception (review 283 F4).
+export const OWNER_LEVEL_SITES = { pushCarefully: 'push', fetchTrackingRef: 'fetch' } as const
+export type OwnerLevelSite = keyof typeof OWNER_LEVEL_SITES
 
 interface GitLevelContext {
   isWindows: boolean
@@ -168,7 +170,7 @@ export function configureGitLevel(next: Partial<GitLevelContext>) {
  *  the Owner's level, so the app's git there gains nothing over it: the Owner's level. */
 export function gitLevel(site?: OwnerLevelSite): GitLevel {
   if (site !== undefined) {
-    if (!(OWNER_LEVEL_SITES as readonly string[]).includes(site)) {
+    if (!Object.hasOwn(OWNER_LEVEL_SITES, site)) {
       throw new Error(`Not a call site that may keep the Owner's level: ${String(site)}`)
     }
 
@@ -470,7 +472,7 @@ export function planNoConsoleGitSpawn({
   pythonBin = null,
   scriptPath = null,
   env,
-  level = 'owner',
+  level,
   cwd,
   hostCwd,
   lowPy = null
@@ -481,8 +483,9 @@ export function planNoConsoleGitSpawn({
   pythonBin?: string | null
   scriptPath?: string | null
   env?: NodeJS.ProcessEnv
-  /** JOYBOT: a caller that names none is one of the app's own (self-update, plugin installs): the Owner's level. */
-  level?: GitLevel
+  /** JOYBOT: required, no default (brief 277, slice 3, review 283 F4): the app's own callers (self-update, plugin
+   *  installs) say 'owner'; a door's git takes gitLevel's answer through execFolderGit or simpleGitPlacement. */
+  level: GitLevel
   /** git's folder. */
   cwd?: string
   /** The host's own folder (gitHostFolder). */
@@ -555,11 +558,11 @@ export function simpleGitBinary(
 }
 
 // JOYBOT: `level` (brief 277): Low only through the host, which then stands in its own folder and is told git's; with
-// no host a git at Low is not planned (planNoConsoleGitSpawn throws the refusal). Without a level: the Owner's.
+// no host a git at Low is not planned (planNoConsoleGitSpawn throws the refusal). The level is required (slice 3, F4).
 export function hiddenGitSpawnSpec(
   gitBin: string,
   args: string[],
-  options: SpawnOptions & { isWindows?: boolean; level?: GitLevel } = {}
+  options: SpawnOptions & { isWindows?: boolean; level: GitLevel }
 ) {
   const isWindows = options.isWindows ?? levelContext().isWindows
   const host = isWindows ? windowsGitHost(true) : null
@@ -650,7 +653,7 @@ export function killTimedGitChildren(): void {
 export function execGit(
   gitBin: string,
   args: string[],
-  options: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; level?: GitLevel } = {}
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; level: GitLevel }
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   let spec: ReturnType<typeof hiddenGitSpawnSpec>
 
@@ -761,7 +764,26 @@ export function execFolderGit(
   options: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
   site?: OwnerLevelSite
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  // JOYBOT: a site that keeps the Owner's level runs its one git command and no other (slice 3, review 283 F5).
+  if (site !== undefined && gitSubcommand(args) !== OWNER_LEVEL_SITES[site]) {
+    return Promise.reject(new Error(`${String(site)} may run git ${OWNER_LEVEL_SITES[site]} only.`))
+  }
+
   return execGit(gitBin, args, { ...options, level: gitLevel(site) })
+}
+
+/** The git command in `args`: the first argument that is not one of git's own options (`-c x`, `-C x`, `--git-dir=…`).
+ *  An option of git's own with its value in a separate argument other than -c and -C is not used by the app. */
+export function gitSubcommand(args: string[]): string {
+  for (let at = 0; at < args.length; at += 1) {
+    if (args[at] === '-c' || args[at] === '-C') {
+      at += 1
+    } else if (!args[at].startsWith('-')) {
+      return args[at]
+    }
+  }
+
+  return ''
 }
 
 /** JOYBOT: what simple-git is given for a door's git (brief 277): the binary, the folder it stands in and the

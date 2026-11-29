@@ -10,7 +10,7 @@ import path from 'node:path'
 import { afterEach, test, vi } from 'vitest'
 
 import {
-  gitFor,
+  doorSimpleGit,
   repoStatus,
   resolveRenamePath,
   REVIEW_FILE_CAP,
@@ -55,11 +55,16 @@ test('resolveRenamePath: plain path is unchanged', () => {
   assert.equal(resolveRenamePath('src/a.ts'), 'src/a.ts')
 })
 
-test('gitFor accepts an internally resolved git binary path containing spaces', () => {
-  assert.doesNotThrow(() => gitFor(process.cwd(), 'C:\\Program Files\\Git\\cmd\\git.exe'))
+// JOYBOT: these were the tests of `gitFor`, which no door used; they now test doorSimpleGit, the one simple-git the
+// doors use, with the same claims (brief 277, slice 3, review 283 F4).
+const door = (gitBin: string, host: Parameters<typeof doorSimpleGit>[5] = null, cwd = process.cwd()) =>
+  doorSimpleGit(gitBin, cwd, simpleGitHostEnv(process.env, gitBin || 'git'), [], 'owner', host)
+
+test('the doors simple-git accepts an internally resolved git binary path containing spaces', () => {
+  assert.doesNotThrow(() => door('C:\\Program Files\\Git\\cmd\\git.exe'))
 })
 
-test('gitFor accepts internally resolved git paths with restricted non-space characters', () => {
+test('the doors simple-git accepts internally resolved git paths with restricted non-space characters', () => {
   // simple-git's whitelist is `/^([a-z]:)?([a-z0-9/.\_~-]+)$/i`, so parentheses
   // (`Program Files (x86)`), `+`, and accented profile dirs (`C:\Users\João\...`)
   // are rejected exactly like a space — a `/\s/` guess still throws on them.
@@ -70,33 +75,18 @@ test('gitFor accepts internally resolved git paths with restricted non-space cha
   ]
 
   for (const binary of restrictedBinaries) {
-    assert.doesNotThrow(() => gitFor(process.cwd(), binary), `should accept ${binary}`)
+    assert.doesNotThrow(() => door(binary), `should accept ${binary}`)
   }
 })
 
-test('gitFor accepts a Windows no-console host tuple with restricted characters', async () => {
-  vi.resetModules()
-  vi.doMock('./no-console-git', async importOriginal => {
-    const actual = await importOriginal<typeof NoConsoleGit>()
-
-    return {
-      ...actual,
-      windowsGitHost: () => ({
-        isWindows: true,
-        pythonBin: String.raw`C:\Tools\python-3.14+build\python.exe`,
-        scriptPath: String.raw`C:\Hermes\hermes-no-console-git.py`
-      })
-    }
-  })
-
-  try {
-    const { gitFor: gitForWithHostTuple } = await import('./git-review-ops')
-
-    assert.doesNotThrow(() => gitForWithHostTuple(process.cwd(), 'git'))
-  } finally {
-    vi.doUnmock('./no-console-git')
-    vi.resetModules()
+test('the doors simple-git accepts a Windows no-console host tuple with restricted characters', () => {
+  const host = {
+    isWindows: true,
+    pythonBin: String.raw`C:\Tools\python-3.14+build\python.exe`,
+    scriptPath: String.raw`C:\Hermes\hermes-no-console-git.py`
   }
+
+  assert.doesNotThrow(() => door('git', host))
 })
 
 test('simpleGitHostEnv forwards the allow-listed git variables and drops the other guarded ones', () => {
@@ -163,7 +153,7 @@ function stubUserGitEnv(sshScript: string) {
 }
 
 test.skipIf(process.platform === 'win32')(
-  "gitFor runs git with the user's GIT_SSH_COMMAND while other inherited git variables are dropped",
+  "the doors simple-git runs git with the user's GIT_SSH_COMMAND while other inherited git variables are dropped",
   async () => {
     const { dir, marker, sshScript } = makeRepoWithSshRemote()
 
@@ -173,7 +163,7 @@ test.skipIf(process.platform === 'win32')(
       // ls-remote fails (the fake transport exits 1); what matters is that git
       // ran the configured ssh command, and that the inherited GIT_DIR did not
       // point it away from the repository.
-      await assert.rejects(gitFor(dir, 'git').raw(['ls-remote', 'origin']), /Could not read from remote repository/)
+      await assert.rejects(door('git', null, dir).raw(['ls-remote', 'origin']), /Could not read from remote repository/)
       assert.ok(fs.existsSync(marker), 'GIT_SSH_COMMAND did not reach git')
     } finally {
       vi.unstubAllEnvs()
@@ -185,7 +175,7 @@ const HOST_PYTHON =
   process.env.HERMES_PYTHON || process.env.UV_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
 
 test.skipIf(process.platform === 'win32')(
-  "gitFor's Windows host-tuple path forwards GIT_SSH_COMMAND and does not throw on inherited guarded variables",
+  "the doors simple-git's Windows host-tuple path forwards GIT_SSH_COMMAND and does not throw on inherited guarded variables",
   async () => {
     // The host tuple is the only path that hands simple-git an explicit env,
     // which simple-git 4 rejects when it carries a guarded key. Drive it for real
@@ -208,7 +198,7 @@ test.skipIf(process.platform === 'win32')(
     stubUserGitEnv(sshScript)
 
     try {
-      const { gitFor: gitForWithHostTuple, repoStatus: repoStatusWithHostTuple } = await import('./git-review-ops')
+      const { repoStatus: repoStatusWithHostTuple } = await import('./git-review-ops')
 
       fs.writeFileSync(path.join(dir, 'tracked.txt'), 'changed\n')
 
@@ -221,7 +211,7 @@ test.skipIf(process.platform === 'win32')(
       )
 
       await assert.rejects(
-        gitForWithHostTuple(dir, 'git').raw(['ls-remote', 'origin']),
+        door('git', { isWindows: true, pythonBin: HOST_PYTHON, scriptPath }, dir).raw(['ls-remote', 'origin']),
         /Could not read from remote repository/
       )
       assert.ok(fs.existsSync(marker), 'GIT_SSH_COMMAND did not reach git through the host tuple')
