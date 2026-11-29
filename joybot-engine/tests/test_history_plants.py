@@ -65,6 +65,12 @@ STAND_INS = ("ssh-keygen", "gpg", "gpgsm", "ssh")
 """Programs git starts by name to sign or to reach a remote. Each is a stand-in that writes its mark."""
 
 
+def _quoted(value: str) -> str:
+    """A value as a settings file holds it: in quotes, so git keeps the quotes and backslashes of a command (a
+    path with a space, on Windows) instead of reading them as its own."""
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 @dataclass
 class World:
     tmp: Path
@@ -94,6 +100,10 @@ class World:
         path.chmod(0o755)
         return _slash(path)
 
+    def ext(self, name: str) -> str:
+        """`program`, as an `ext::` address names it: a space there parts two words unless written `% `."""
+        return self.program(name).replace("%", "%%").replace(" ", "% ")
+
     def git(self, *args: str, cwd: Path | None = None, check: bool = True, feed: bytes | None = None,
             env: dict[str, str] | None = None, timeout: float = 60) -> subprocess.CompletedProcess:
         """Plain git, as a person or the plant's author would run it: no careful settings."""
@@ -108,9 +118,17 @@ class World:
         path.write_text(text, encoding="utf-8", newline="\n")
         return path
 
-    def config(self, *pairs: tuple[str, str], where: Path | None = None, file: Path | None = None) -> None:
-        for key, value in pairs:
-            self.git("config", *(["--file", str(file)] if file else []), "--add", key, value, cwd=where)
+    def config(self, *pairs: tuple[str, str], where: Path | None = None) -> None:
+        """What `git config --add key value` writes, for each pair, written to the history's settings file itself:
+        the same text git reads, without starting git once a pair (brief 279, after the Windows run)."""
+        place = where or self.w
+        settings = place / ".git" / "config" if (place / ".git").is_dir() else place / "config"
+        with open(settings, "a", encoding="utf-8", newline="\n") as opened:
+            for key, value in pairs:
+                section, _, rest = key.partition(".")
+                middle, _, name = rest.rpartition(".")
+                head = f'[{section} {_quoted(middle)}]' if middle else f"[{section}]"
+                opened.write(f"{head}\n\t{name} = {_quoted(value)}\n")
 
     def copy_path(self, name: str = "c1") -> Path:
         return self.w / ".worktrees" / name
@@ -296,7 +314,7 @@ ref, a checkout (a new copy), a merge, a rewrite, git's housekeeping after a com
 
 
 def _hooks_text(world: World, tag: str) -> str:
-    return "".join(f'[hook "{tag}-{event}"]\n\tevent = {event}\n\tcommand = {world.mark(f"{tag}:{event}")}\n'
+    return "".join(f'[hook "{tag}-{event}"]\n\tevent = {event}\n\tcommand = {_quoted(world.mark(f"{tag}:{event}"))}\n'
                    for event in EVENTS)
 
 
@@ -310,7 +328,7 @@ def _hooks_in_settings(world: World) -> None:
 
 
 def _worktree_config(world: World, value: str, text: str, gitdir: Path | None = None) -> None:
-    world.git("config", "extensions.worktreeConfig", value)
+    world.config(("extensions.worktreeConfig", value))
     (gitdir or world.w / ".git").joinpath("config.worktree").write_text(text, encoding="utf-8")
 
 
@@ -366,8 +384,8 @@ def _promisor(world: World, *pairs: tuple[str, str]) -> None:
     """The folder says it is a partial clone of `lazy` and lacks two objects of its last save, so git fetches
     them when it needs them."""
     world.config(("extensions.partialClone", "lazy"), ("remote.lazy.promisor", "true"), *pairs)
-    for name in (".gitignore", "work.txt", "keep.txt"):
-        blob = world.git("rev-parse", f"HEAD:{name}").stdout.decode().strip()
+    blobs = world.git("rev-parse", "HEAD:.gitignore", "HEAD:work.txt", "HEAD:keep.txt").stdout.decode().split()
+    for blob in blobs:
         loose = world.w / ".git" / "objects" / blob[:2] / blob[2:]
         if loose.exists():
             loose.chmod(0o644)
@@ -390,8 +408,7 @@ def _folder_remote(world: World) -> None:
     world.config(("hook.remote.event", "pre-receive"), ("hook.remote.command", world.mark("remote-hook")), where=bare)
     world.git("config", "--unset-all", "remote.origin.url", check=False)
     world.config(("remote.origin.url", _slash(bare)))
-    world.git("config", "branch.main.remote", "origin")
-    world.git("config", "branch.main.merge", "refs/heads/main")
+    world.config(("branch.main.remote", "origin"), ("branch.main.merge", "refs/heads/main"))
 
 
 def _exec_path(world: World) -> None:
@@ -409,7 +426,7 @@ def _template(world: World) -> None:
     template = world.tmp / "template"
     (template / "hooks").mkdir(parents=True)
     world.write("config", f'[commit]\n\tgpgSign = true\n[gpg]\n\tformat = ssh\n[gpg "ssh"]\n'
-                          f'\tdefaultKeyCommand = {world.mark("template-key-command")}\n', template)
+                          f'\tdefaultKeyCommand = {_quoted(world.mark("template-key-command"))}\n', template)
     os.environ["GIT_TEMPLATE_DIR"] = str(template)
 
 
@@ -447,10 +464,15 @@ def _scratch_copy(world: World) -> Path:
     return scratch
 
 
+_NO_TERMINAL = "the pager's control needs a terminal of Python's own; on Windows it is a measure of brief 279"
+_STAND_IN_NOT_STARTED = ("Git for Windows does not start a stand-in `gpg` or `ssh-keygen` from PATH (it ships its own "
+                         "and finds them first: read, not proven)")
+
+
 def _pty_git(world: World, *args: str) -> None:
     """Plain git on a terminal, where git starts a pager."""
     if not hasattr(os, "openpty"):
-        pytest.skip("the pager's control needs a terminal of Python's own; on Windows it is a measure of brief 279")
+        pytest.skip(_NO_TERMINAL)
     import pty
 
     leader, follower = pty.openpty()
@@ -469,6 +491,7 @@ class Plant:
     control: Callable[[World], object]
     needs: frozenset[str] = frozenset({"git"})
     expect_control: bool = True  # False: plain git does not run it either (git itself holds it)
+    windows: str = ""  # why plain git cannot be shown running it on Windows: its control and cells are skipped there
 
 
 def _commit_control(world: World) -> None:
@@ -519,8 +542,9 @@ PLANTS = [
     Plant("sign_ssh_format",
           lambda w: w.config(("commit.gpgSign", "true"), ("gpg.format", "ssh"),
                              ("user.signingKey", "key::ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlant")),
-          _commit_control),
-    Plant("sign_openpgp", lambda w: w.config(("commit.gpgSign", "true")), _commit_control),
+          _commit_control, windows=_STAND_IN_NOT_STARTED),
+    Plant("sign_openpgp", lambda w: w.config(("commit.gpgSign", "true")), _commit_control,
+          windows=_STAND_IN_NOT_STARTED),
     Plant("tag_gpgsign",
           lambda w: w.config(("tag.gpgSign", "true"), ("gpg.format", "ssh"),
                              ("gpg.ssh.defaultKeyCommand", w.mark("tag-key-command"))),
@@ -539,17 +563,17 @@ PLANTS = [
                               ("remote.lazy.uploadpack", w.mark("promisor-uploadpack", "--fail"))),
           _lazy_control, HEAD),
     Plant("promisor_ext",
-          lambda w: _promisor(w, ("remote.lazy.url", "ext::" + w.program("promisor-ext")),
+          lambda w: _promisor(w, ("remote.lazy.url", "ext::" + w.ext("promisor-ext")),
                               ("protocol.ext.allow", "always")),
           _lazy_control, HEAD),
     Plant("promisor_insteadof",
           lambda w: _promisor(w, ("remote.lazy.url", "lazy-address"), ("protocol.allow", "always"),
-                              (f"url.ext::{w.program('promisor-insteadof')}.insteadOf",
+                              (f"url.ext::{w.ext('promisor-insteadof')}.insteadOf",
                                "lazy-address")),
           _lazy_control, HEAD),
     Plant("promisor_vcs",
           lambda w: _promisor(w, ("remote.lazy.vcs", "ext"), ("protocol.ext.allow", "always"),
-                              ("remote.lazy.url", w.program("promisor-vcs"))),
+                              ("remote.lazy.url", w.ext("promisor-vcs"))),
           _lazy_control, HEAD),
     # 5. conditional includes
     Plant("includeif_settings",
@@ -570,13 +594,13 @@ PLANTS = [
     Plant("maintenance_prefetch",
           lambda w: w.config(("maintenance.auto", "true"), ("maintenance.strategy", "incremental"),
                              ("maintenance.prefetch.enabled", "true"), ("protocol.ext.allow", "always"),
-                             ("remote.pre.url", "ext::" + w.program("maintenance-prefetch")),
+                             ("remote.pre.url", "ext::" + w.ext("maintenance-prefetch")),
                              ("remote.pre.fetch", "+refs/heads/*:refs/remotes/pre/*")),
           lambda w: w.git("maintenance", "run", "--task=prefetch", check=False)),
     Plant("pager_cmd",
           lambda w: w.config(*((f"pager.{name}", w.mark(f"pager-{name}")) for name in
                                ("status", "log", "diff", "rev-list", "for-each-ref", "ls-files", "config"))),
-          lambda w: _pty_git(w, "log", "-1")),
+          lambda w: _pty_git(w, "log", "-1"), windows=_NO_TERMINAL),
     Plant("alias", lambda w: w.config(("alias.x", "!" + w.mark("alias"))), lambda w: w.git("x", check=False)),
     Plant("difftool_path",
           lambda w: w.config(("diff.tool", "vimdiff"), ("difftool.vimdiff.path", w.program("difftool-path"))),
@@ -592,7 +616,8 @@ PLANTS = [
           lambda w: w.git("web--browse", "http://example.invalid/", check=False)),
     Plant("man_path",
           lambda w: w.config(("man.viewer", "konqueror"), ("man.konqueror.path", w.program("man-path"))),
-          lambda w: w.git("help", "-m", "status", check=False, env={"DISPLAY": ":0"})),
+          lambda w: w.git("help", "-m", "status", check=False, env={"DISPLAY": ":0"}),
+          windows="Git for Windows shows help as a web page and starts no man viewer of the settings"),
     Plant("sendemail_tocmd",
           lambda w: w.config(("sendemail.toCmd", w.mark("sendemail-tocmd")),
                              ("sendemail.smtpServer", w.program("sendemail-smtp"))),
@@ -603,7 +628,7 @@ PLANTS = [
           lambda w: (w.write("work.txt", "differs\n"),
                      w.git("-c", "color.ui=always", "add", "-p", feed=b"q\n", check=False))),
     Plant("ssh_command_spelling",
-          lambda w: _append(w.w / ".git" / "config", f"[CORE]\n\tSSHCommand = {w.mark('ssh-command')}\n"),
+          lambda w: _append(w.w / ".git" / "config", f"[CORE]\n\tSSHCommand = {_quoted(w.mark('ssh-command'))}\n"),
           lambda w: w.git("ls-remote", "ssh://example.invalid/x.git", check=False)),
     Plant("uploadpack_packobjectshook",
           lambda w: w.config(("uploadpack.packObjectsHook", w.mark("pack-objects-hook"))),
@@ -619,7 +644,7 @@ PLANTS = [
           _status_control),
     Plant("attributes_file_names_the_owners_filter",
           lambda w: (_append(Path(os.environ["GIT_CONFIG_GLOBAL"]),
-                             f'[filter "owners"]\n\tclean = {w.mark("owners-filter", "--cat")}\n'),
+                             f'[filter "owners"]\n\tclean = {_quoted(w.mark("owners-filter", "--cat"))}\n'),
                      w.config(("core.attributesFile", _slash(w.write("attributes", "* filter=owners\n", w.tmp)))),
                      _stale(w)),
           _status_control, HEAD),
@@ -688,6 +713,8 @@ def _cells():
                 continue
             finding = RAN.get((plant.name, call.name))
             marks = [pytest.mark.xfail(strict=True, raises=AssertionError, reason=finding)] if finding else []
+            if plant.windows:
+                marks.append(pytest.mark.skipif(os.name == "nt", reason=f"not shown on Windows: {plant.windows}"))
             yield pytest.param(plant.name, call.name, id=f"{plant.name}-{call.name}", marks=marks)
 
 
@@ -697,10 +724,49 @@ def _record(**fields) -> None:
             report.write(json.dumps(fields) + "\n")
 
 
+_WORLD_OWN = {"bin", "fakebin", "home", "t"}
+"""What the `world` fixture makes for each test itself: never taken from a state made before."""
+
+
+@pytest.fixture(scope="session")
+def made_states(tmp_path_factory) -> dict[str, tuple[Path, str | None]]:
+    """Each call's state (`Call.prepare`), made once for the whole run and copied into each cell: on Windows each
+    git started costs about 50 ms, and building a folder, its saves and its copy again for each of the 46 plants
+    was most of the file's time (brief 279, after the Windows run)."""
+    states: dict[str, tuple[Path, str | None]] = {}
+    states[""] = (tmp_path_factory.mktemp("states"), None)
+    return states
+
+
+def _prepared(world: World, call: Call, states: dict[str, tuple[Path, str | None]]) -> None:
+    """`call.prepare(world)`, or a copy of the state it made for an earlier cell. A copy's place in the folder's
+    history is written again for the new folder (`.worktrees/<name>/.git`, `.git/worktrees/<name>/gitdir`): git
+    keeps both as whole paths."""
+    if call.name not in states:
+        call.prepare(world)
+        kept = states[""][0] / call.name
+        kept.mkdir()
+        for entry in world.tmp.iterdir():
+            if entry.name not in _WORLD_OWN:
+                shutil.copytree(entry, kept / entry.name, symlinks=True)
+        states[call.name] = (kept, world.kept)
+        return
+    kept, world.kept = states[call.name]
+    for entry in kept.iterdir():
+        shutil.copytree(entry, world.tmp / entry.name, symlinks=True)
+    if (world.tmp / "place").exists():
+        world.place = world.tmp / "place"
+    copies = world.w / ".git" / "worktrees"
+    for admin in copies.iterdir() if copies.is_dir() else ():
+        copy = (world.w / ".worktrees" / admin.name).resolve()
+        (copy / ".git").write_text(f"gitdir: {_slash(admin.resolve())}\n", encoding="utf-8")
+        (admin / "gitdir").write_text(f"{_slash(copy / '.git')}\n", encoding="utf-8")
+
+
 @pytest.mark.parametrize(("plant_name", "call_name"), list(_cells()))
-def test_held(world: World, plant_name: str, call_name: str) -> None:
+def test_held(world: World, made_states, plant_name: str, call_name: str) -> None:
     plant, call = _PLANTS[plant_name], _CALLS[call_name]
-    call.prepare(world)
+    _prepared(world, call, made_states)
     plant.apply(world)
     world.clear()
     answer = "answered"
@@ -718,6 +784,8 @@ def test_control(world: World, plant_name: str) -> None:
     """Plain git runs the plant (or, for `expect_control=False`, git itself never runs it from a folder's
     settings, which is the whole answer)."""
     plant = _PLANTS[plant_name]
+    if os.name == "nt" and plant.windows:
+        pytest.skip(plant.windows)
     base(world)
     if "copy" in plant.needs:
         with_copy(world)
@@ -802,7 +870,7 @@ def test_only_the_folders_own_settings_are_judged(world: World):
     """A setting of the Owner's own (global) or of the command line is not the folder's: it refuses nothing."""
     base(world)
     with open(os.environ["GIT_CONFIG_GLOBAL"], "a", encoding="utf-8") as owners:
-        owners.write(f"[core]\n\tfsmonitor = {world.mark('owners')}\n[filter \"lfs\"]\n\tclean = git-lfs clean\n")
+        owners.write(f"[core]\n\tfsmonitor = {_quoted(world.mark('owners'))}\n[filter \"lfs\"]\n\tclean = git-lfs clean\n")
     assert history.changes(str(world.w))["history"] is True
 
 
@@ -832,12 +900,13 @@ def test_a_save_beside_a_submodule_takes_every_other_change_and_starts_nothing_i
     base(world)
     _submodule(world, gitmodules="\tignore = none\n")
     change(world)
-    world.write("*[x].txt", "a name that looks like a pattern\n")
+    patterned = "[x].txt" if os.name == "nt" else "*[x].txt"  # Windows allows no `*` in a file's name
+    world.write(patterned, "a name that looks like a pattern\n")
     world.clear()
     history.save(str(world.w), "beside a submodule")
     assert world.ran() == []
     saved = world.git("show", "--name-only", "--format=", "HEAD").stdout.decode().split("\n")
-    assert "work.txt" in saved and "*[x].txt" in saved and "sub" not in saved
+    assert "work.txt" in saved and patterned in saved and "sub" not in saved
     assert history.changes(str(world.w))["changes"] == []
 
 
@@ -1110,3 +1179,46 @@ def test_every_caller_of_run_from_outside_is_listed_and_enters_one_call():
     for (name, caller), entering in OUTSIDE_CALLERS.items():
         assert _enters_one_call(found[(name, caller)][entering]), f"{name}: {entering} does not enter `one_call`"
     assert sorted(starting) == sorted(STARTS_GIT_ITSELF), "a function outside the history modules starts git itself"
+
+
+def test_the_check_spends_the_callers_time_and_never_doubles_it(world: World, monkeypatch):
+    """`timeout` is for the whole `_run`: what the check's read took is not given again to the git after it, so a
+    look of the wall stays within `LOOK_MOST` (brief 279, after the Windows run)."""
+    base(world)
+    limits: list[tuple[bool, float]] = []
+    real = history._start_and_wait
+
+    def slow_read(command, environment, limit, **kwargs):
+        limits.append((_reading_scopes(command), limit))
+        if _reading_scopes(command):
+            time.sleep(0.4)
+        return real(command, environment, limit, **kwargs)
+
+    monkeypatch.setattr(history, "_start_and_wait", slow_read)
+    with history.one_call():
+        history._run(_w(world), "status", "--porcelain", timeout=1.0)
+    (read, read_limit), (status, status_limit) = limits
+    assert read and not status and read_limit == 1.0
+    assert status_limit <= 0.6
+    limits.clear()
+    with history.one_call(), pytest.raises(ValueError, match="took too long"):
+        history._run(_w(world), "status", "--porcelain", timeout=0.3)
+    assert [is_read for is_read, _ in limits] == [True]
+
+
+def test_the_checks_read_is_ended_as_quickly_as_the_git_it_checks_for(world: World, monkeypatch):
+    """A caller that says how long ending a stuck git may take (`ending`: the wall, one second) says it for the
+    check's read too; else a stuck read waited ten seconds at each step on Windows (brief 279, after the Windows
+    run: the wall's look took 15 seconds against its 6)."""
+    base(world)
+    endings: list[tuple[bool, float | None]] = []
+    real = history._start_and_wait
+
+    def watched(command, environment, limit, **kwargs):
+        endings.append((_reading_scopes(command), kwargs.get("ending")))
+        return real(command, environment, limit, **kwargs)
+
+    monkeypatch.setattr(history, "_start_and_wait", watched)
+    with history.one_call():
+        history._run(_w(world), "status", "--porcelain", timeout=5, ending=0.5)
+    assert endings == [(True, 0.5), (False, 0.5)]

@@ -96,6 +96,8 @@ settings for the whole computer are trusted and not looked at."""
 _UNSAFE = "This folder's history has settings that could start a program. Joyfillia will not use it until they are removed."
 
 _TRY_AGAIN = "The folder's history could not be read or changed. Try again in a moment."
+_TOO_SLOW = "The folder's history took too long to answer. Nothing more was done; try again."
+_TOO_SLOW_ONLINE = "The online copy took too long to answer. Nothing more was done; try again."
 _no_hooks: str | None = None
 
 
@@ -265,7 +267,12 @@ def _run(
     for the check's own reads (`rev-parse` in `_kept` and `history_copies._admin`, `_own_settings`) and the `init`
     of a folder with no history (`ensure_history`) (brief 279, S5)."""
     if not checking:
-        _judge(folder, timeout, hidden=hidden)
+        began = time.monotonic()
+        _judge(folder, timeout, hidden=hidden, ending=ending)
+        if timeout is not None:  # `timeout` is for the whole call, the check's read included
+            timeout -= time.monotonic() - began
+            if timeout <= 0:
+                raise ValueError(_TOO_SLOW_ONLINE if reaching is not None else _TOO_SLOW)
     if feed is None:
         given = args
         args, feed = _submodules_left_out(folder, args, index, timeout)
@@ -290,9 +297,7 @@ def _run(
             "The program that keeps a folder's history (git) is not on this computer. Install it, then try again."
         ) from None
     except subprocess.TimeoutExpired:
-        if reaching is not None:
-            raise ValueError("The online copy took too long to answer. Nothing more was done; try again.") from None
-        raise ValueError("The folder's history took too long to answer. Nothing more was done; try again.") from None
+        raise ValueError(_TOO_SLOW_ONLINE if reaching is not None else _TOO_SLOW) from None
     if check and done.returncode != 0:
         if b"index.lock" in done.stderr:
             raise ValueError("Something else is changing this folder's history right now. Try again in a moment.")
@@ -351,7 +356,7 @@ _OWN_SCOPES = ("local", "worktree")
 """The places that are the folder's own history, which anyone who can change a file in the folder can write."""
 
 
-def _own_settings(folder: str, timeout: float | None = None) -> list[tuple[str, str]]:
+def _own_settings(folder: str, timeout: float | None = None, ending: float | None = None) -> list[tuple[str, str]]:
     """The settings of the folder's own history, as git itself reads them, in one call: every file git reads, each
     entry named with the place it comes from, and those of scope `local` or `worktree` kept. So `config.worktree`
     is judged however `extensions.worktreeConfig` turns it on, and what an include brings is judged as the file
@@ -360,7 +365,7 @@ def _own_settings(folder: str, timeout: float | None = None) -> list[tuple[str, 
     Fails closed: when git cannot give every entry its place (a git older than 2.26, an error, an answer that does
     not come out even, a place it does not name), the folder is refused (`_UNSAFE`) and no other git runs."""
     done = _run(folder, "config", "--list", "--show-scope", "--includes", "--null", check=False, timeout=timeout,
-                checking=True)
+                ending=ending, checking=True)
     parts = _text(done).split("\0")
     if done.returncode != 0 or parts[-1] != "" or len(parts) % 2 != 1:
         raise ValueError(_UNSAFE)
@@ -393,10 +398,11 @@ and `remote.*.uploadpack` are not used by the calls a hidden save makes (`update
 The rule for Save is not loosened (`UNSAFE_SETTINGS`)."""
 
 
-def _refuse_unsafe_settings(folder: str, timeout: float | None = None, *, hidden: bool = False) -> None:
+def _refuse_unsafe_settings(folder: str, timeout: float | None = None, *, hidden: bool = False,
+                            ending: float | None = None) -> None:
     """Refused in words when the folder's own history has a setting that can start a program; for the
     hidden save and its readers (`hidden`), only one that could still do so (`HIDDEN_SAVE_UNSAFE`)."""
-    for key, _ in _own_settings(folder, timeout):
+    for key, _ in _own_settings(folder, timeout, ending):
         if any(fnmatch.fnmatchcase(key, unsafe) for unsafe in (HIDDEN_SAVE_UNSAFE if hidden else UNSAFE_SETTINGS)):
             raise ValueError(_UNSAFE)
     _as_judged(folder)
@@ -432,11 +438,12 @@ def _as_judged(folder: str) -> None:
         judged.add(_judged_as(folder))
 
 
-def _judge(folder: str, timeout: float | None, *, hidden: bool) -> None:
-    """Judge the folder's settings, unless a check of this call already did (`one_call`)."""
+def _judge(folder: str, timeout: float | None, *, hidden: bool, ending: float | None) -> None:
+    """Judge the folder's settings, unless a check of this call already did (`one_call`), within the caller's
+    `timeout` and `ending`."""
     judged = _JUDGED.get()
     if judged is None or _judged_as(folder) not in judged:
-        _refuse_unsafe_settings(folder, timeout, hidden=hidden)
+        _refuse_unsafe_settings(folder, timeout, hidden=hidden, ending=ending)
 
 
 def _with_history(folder: object) -> str:
