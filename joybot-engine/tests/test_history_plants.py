@@ -759,8 +759,15 @@ def _prepared(world: World, call: Call, states: dict[str, tuple[Path, str | None
     copies = world.w / ".git" / "worktrees"
     for admin in copies.iterdir() if copies.is_dir() else ():
         copy = (world.w / ".worktrees" / admin.name).resolve()
-        (copy / ".git").write_text(f"gitdir: {_slash(admin.resolve())}\n", encoding="utf-8")
-        (admin / "gitdir").write_text(f"{_slash(copy / '.git')}\n", encoding="utf-8")
+        _rewrite(copy / ".git", f"gitdir: {_slash(admin.resolve())}\n")
+        _rewrite(admin / "gitdir", f"{_slash(copy / '.git')}\n")
+
+
+def _rewrite(path: Path, text: str) -> None:
+    """The file's text replaced in place: Windows refuses to make anew a file git for Windows hid (`.git`)."""
+    with open(path, "r+", encoding="utf-8", newline="\n") as opened:
+        opened.write(text)
+        opened.truncate()
 
 
 @pytest.mark.parametrize(("plant_name", "call_name"), list(_cells()))
