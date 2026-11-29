@@ -69,9 +69,12 @@ def test_start_low_runs_at_low_in_the_given_folder_with_the_given_pipes(tmp_path
     code, text = _captured(["whoami", "/groups"], str(tmp_path))
     assert code == 0
     assert LOW_SID in text
-    code, text = _captured([PYTHON, "-c", "import os; print(os.getcwd())"], str(tmp_path))
+    # The folder on a line of its own: a Python at Low may first warn on the same pipe (its own libraries unread).
+    code, text = _captured([PYTHON, "-c", "import os; print('cwd=' + os.getcwd())"], str(tmp_path))
     assert code == 0
-    assert Path(text.strip()).resolve() == tmp_path.resolve()
+    folders = [line[len("cwd="):] for line in text.splitlines() if line.startswith("cwd=")]
+    assert len(folders) == 1, text
+    assert Path(folders[0]).resolve() == tmp_path.resolve()
 
 
 @windows_only

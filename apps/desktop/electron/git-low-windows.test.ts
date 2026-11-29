@@ -3,8 +3,9 @@
 // `low.py` from this repository, the git doors the registered handlers. Scratch folders only.
 //
 // W1: a git the doors start is at Low (Windows' `whoami` stands in for git: no alias may be used).
-// W2: a program the doors start cannot write into the Owner's home (a Python stands in for git, as in W1); and review
-//     274's hook plant, with no careful list, writes nothing there either.
+// W2: a program the doors start cannot write into the Owner's home (Windows' `cmd` stands in for git, as `whoami` in
+//     W1); and review 274's hook plant, with no careful list, writes nothing there either. Neither needs a Python at
+//     Low: on a hosted machine the test Python sits where a program at Low cannot start it.
 // W3: stage and commit work through the handlers in a folder labelled Low, as a Workspace's is.
 // W4: with the launcher renamed away, no git starts.
 import { execFileSync } from 'node:child_process'
@@ -118,52 +119,44 @@ describe.skipIf(!WINDOWS)('on Windows, the doors git runs at Low (skipped elsewh
   it('W2: a program the doors start cannot write into the Owner home', async () => {
     const dir = workspace()
     const target = path.join(process.env.USERPROFILE || os.homedir(), `joyfillia-w2-277-${process.pid}.txt`)
+    const cmd = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe')
 
-    const tries = [
-      'try:',
-      `    open(${JSON.stringify(target)}, "w").write("x")`,
-      '    print("wrote the home")',
-      'except OSError as error:',
-      '    print("refused", error.winerror)',
-      ''
-    ].join('\n')
+    // Makes an empty file and says what happened: `copy` its own words, then WROTE or REFUSED.
+    const tries = (file: string) =>
+      execFolderGit(cmd, ['/d', '/c', 'copy', '/y', 'nul', file, '&&', 'echo', 'WROTE', '||', 'echo', 'REFUSED'], {
+        cwd: dir,
+        timeoutMs: 30_000
+      })
 
-    let found: { code: number | null; stdout: string }
+    // The same program writes where Low may write: what stops it below is its level, nothing else.
+    const control = await tries(path.join(dir, 'beside.txt'))
+
+    expect(control.stdout, control.stdout + control.stderr).toContain('WROTE')
+    expect(fs.existsSync(path.join(dir, 'beside.txt'))).toBe(true)
+
+    let found = { stdout: '', stderr: '' }
 
     try {
-      found = await execFolderGit(python, ['-c', tries], { cwd: dir, timeoutMs: 30_000 })
+      found = await tries(target)
     } finally {
       expect(fs.existsSync(target), 'a file was written into the Owner home').toBe(false)
       fs.rmSync(target, { force: true })
     }
 
-    expect(found.code).toBe(0)
-    // Windows answers a write up the integrity levels with "Access is denied" (5).
-    expect(found.stdout).toContain('refused 5')
-    expect(found.stdout).not.toContain('wrote the home')
+    expect(found.stdout, found.stdout + found.stderr).toContain('REFUSED')
+    expect(found.stdout).not.toContain('WROTE')
   })
 
   it('W2: the hook plant of review 274, with no careful list, writes nothing into the Owner home', async () => {
     const dir = workspace()
     const target = path.join(process.env.USERPROFILE || os.homedir(), `joyfillia-plant-277-${process.pid}.txt`)
     const ran = path.join(dir, 'plant-ran.txt')
-    const plant = path.join(scratch, `plant-${n}.py`)
+    const posix = (file: string) => `'${file.replace(/\\/g, '/')}'`
 
-    fs.writeFileSync(
-      plant,
-      [
-        `out = open(${JSON.stringify(ran)}, "a")`,
-        'out.write("ran\\n")',
-        'try:',
-        `    open(${JSON.stringify(target)}, "w").write("x")`,
-        '    out.write("wrote the home\\n")',
-        'except OSError as error:',
-        '    out.write(f"refused {error.winerror}\\n")',
-        ''
-      ].join('\n')
-    )
-
-    const command = `"${python.replace(/\\/g, '/')}" "${plant.replace(/\\/g, '/')}"`
+    // The plant: shell lines git's own `sh` runs, which mark that they ran and try to write into the Owner's home.
+    const command =
+      `echo ran >> ${posix(ran)}; ` +
+      `if echo x > ${posix(target)}; then echo 'wrote the home' >> ${posix(ran)}; else echo refused >> ${posix(ran)}; fi`
 
     // Review 274, finding 1: a hook named in the settings, on the event a status fires (git 2.54 on), and the same
     // program as the hooks folder's own `post-index-change` for an older git.

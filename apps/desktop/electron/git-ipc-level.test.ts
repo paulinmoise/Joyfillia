@@ -97,10 +97,13 @@ const TOKENS = {
 }
 
 // The short environment of a child at Low (brief 277, answer 5 (iii)), the app's own git variables and the host's.
-// Two are added after the app's list, by the programs themselves: LC_CTYPE by Python at its start when the locale is C
-// (PEP 538), and GIT_TEST_DISALLOW_ABBREVIATED_OPTIONS by simple-git, its own guard against shortened options.
+// Some are added after the app's list, by the programs themselves: LC_CTYPE by Python at its start when the locale is
+// C (PEP 538); GIT_TEST_DISALLOW_ABBREVIATED_OPTIONS by simple-git, its own guard against shortened options; and on
+// Windows Node's process library (libuv) copies the variables Windows programs need into every child's environment
+// when they are missing: LOGONSERVER, TEMP, USERDOMAIN and USERNAME are those of its list the app's does not keep.
 const SHORT = new Set(
   [
+    ...(WINDOWS ? ['LOGONSERVER', 'TEMP', 'USERDOMAIN', 'USERNAME'] : []),
     'PATH',
     'PATHEXT',
     'SYSTEMROOT',
