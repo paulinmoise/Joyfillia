@@ -134,8 +134,34 @@ Those calls need a place at Low for their index, or stay at the engine's level. 
 9. `Measure-Command { 1..20 | % { git -C W status --porcelain > $null } }`; the same with `L git` in front; the same through today's host (`python $env:TEMP\hermes-no-console-git.py -C W status --porcelain` with `HERMES_GIT_ARGV0` set). Gives milliseconds per call.
 10. `mkdir C:\t\medium; cmd /c mklink /J W\.worktrees C:\t\medium; cd W; L git worktree add .worktrees\y -b y` fails with `Permission denied`, and `C:\t\medium` stays empty. Plain `git worktree add` writes there.
 
+## Slice 1: the one place (added by the orchestrator, 29 November 2026, after the Owner's yes)
+
+The Owner chose the app's git at Low, the Low code shared through the add-on (way (c) of answer 3), and only https and ssh for push and fetch (ledger, 29 November 2026). The measures are under "Verification". Build S1 of answer 7, tests first, on your own branch from `main`. Nothing else: S2 to S4 each get their own go.
+
+- **In scope:** `apps/desktop/electron/no-console-git.ts` and the `git-*.ts` files that build a spawn plan, with their tests. Every spawn plan carries a level, decided in one function in `no-console-git.ts`: Windows with Low on means Low; the Owner's level comes only from the three named call sites (`pushCarefully`, `fetchTrackingRef`, `runGh`); no host means the git is not run. The host stands in an empty folder of the app's, never the Workspace. A child at Low gets the short environment of answer 5 (iii). The host itself does not yet drop to Low (that is S2): in S1 the level travels to the host and the dry run prints it.
+- **Not in scope:** `low.py`, `VERSION`, the remote step's three closes, words a person reads (use `PLACE_BLOCKED` where a refusal is needed), the engine's folders, existing tests weakened.
+- **Two questions:** today's problem: one place knows the level of every git the app starts. The next change: S2 changes the host only, and no call site.
+- **Take from the measures:** M2b (the pinned tree must be passed as `safe.directory`, S3), M7 (`gh`'s sign-in works at Low: `gh` must never be started at Low by any path, and the short environment must not carry `GH_TOKEN`, `GITHUB_TOKEN` or the app's own tokens), M9 (the second Python start costs about 170 ms a call: way (c), no launcher in between), and the note on shells (a git at Low cannot start `sh` while another runs above it: nothing in the Low path may need a shell).
+- **Done when:** on Linux, with the host in dry-run mode, a test walks every git call of the 21 channels and shows `low` for each except the three named call sites; a test shows the host's folder is not the Workspace; a test shows the environment of a Low child is the short list and holds none of `GH_TOKEN`, `GITHUB_TOKEN`, `HERMES_DESKTOP_REMOTE_TOKEN`; a test shows no host means no git is started. `pnpm exec vitest run --project electron electron/git` (or the project's name for those tests), typecheck and lint pass; the engine check prints nothing. "Report" filled in, 30 lines at most. Pushed on your branch; nothing to `main`.
 ## Report
 
 (The worker writes this after a build. 30 lines at most.)
 
 ## Verification
+
+**S0, the Windows measures. The orchestrator ran them on 29 November 2026, in a session above Medium (member of Administrators: yes), with the launcher `python -I joybot-engine\addon\joybot\low.py`, in scratch repositories under the second app's data. `W` labelled Low, `R` not.**
+
+| # | Result |
+|---|---|
+| 1 | The launcher's child shows `Mandatory Label\Low Mandatory Level`. `git status` in `W` prints the change |
+| 2 | From another folder, `git -C W status` at Low: `fatal: detected dubious ownership` (`W` is owned by Administrators, the user at Low is not). The pinned tree must be given as `safe.directory` |
+| 3 | `add` works. The commit first failed, and the cause was my session, not git at Low: the session sets a commit hook through `GIT_CONFIG_*`, the hook starts `sh`, and `sh` at Low stops with `NtCreateDirectoryObject(\BaseNamedObjects\msys-…): 0xC0000022`. With those variables removed the commit works at Low (log went from 1 to 2). `.git\index` and the branch file carry the Low label |
+| 4 | In `R`, `status` works; `add` gives `Unable to create '…/.git/index.lock': Permission denied` |
+| 5 | The Owner's global git name is readable at Low |
+| 6 | No saved sign-in for github.com in git's credential store, at either level (False, False): nothing learnt about whether Low reaches the credential manager |
+| 7 | `gh auth status` succeeds at the Owner's level and **at Low**: a program at Low can use `gh`'s sign-in today |
+| 8 | No ssh private key on this computer: not measured |
+| 9 | One `status`: 51 ms plain, 222 ms through the launcher (20 runs each). Through today's host: not measured |
+| 10 | `git worktree add` at Low through a junction to a folder at Medium: `could not create leading directories … Permission denied`; the Medium folder stayed empty |
+
+What follows from them: the plan holds. Two things are new. (a) Any program of Git's shell family (`sh`, `bash`) fails at Low while another one runs above Low on the same computer (measured: `sh -c "echo hi"` at Low gave the same error while my session's shells ran). The app's careful list already starts no shell; an Agent's own shell command at Low is a separate question, written in known issues to be checked on the real app. (b) Measure 7: `gh`'s sign-in is not kept from Low. Low does not make this worse, but "push stays at the Owner's level" does not keep that sign-in from a planted program; it is in known issues for the Owner.
