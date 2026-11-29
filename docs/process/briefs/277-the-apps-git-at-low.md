@@ -145,7 +145,26 @@ The Owner chose the app's git at Low, the Low code shared through the add-on (wa
 - **Done when:** on Linux, with the host in dry-run mode, a test walks every git call of the 21 channels and shows `low` for each except the three named call sites; a test shows the host's folder is not the Workspace; a test shows the environment of a Low child is the short list and holds none of `GH_TOKEN`, `GITHUB_TOKEN`, `HERMES_DESKTOP_REMOTE_TOKEN`; a test shows no host means no git is started. `pnpm exec vitest run --project electron electron/git` (or the project's name for those tests), typecheck and lint pass; the engine check prints nothing. "Report" filled in, 30 lines at most. Pushed on your branch; nothing to `main`.
 ## Report
 
-(The worker writes this after a build. 30 lines at most.)
+**Slice 1, 29 November 2026, worker (Opus 5.5). Code commit `adbecf3429`, on `room/277-the-app-s-git-at-low-approach-opus-h-64hf` with `main` merged in. Run on Linux, git 2.56.1, Node 26.13.1. Not run on Windows.**
+
+- **What is built.** `no-console-git.ts` owns the level. `gitLevel(site?)` gives `low` on Windows with Low on, and `owner` for the three named call sites (`pushCarefully`, `fetchTrackingRef`, `runGh`) or when Low is off; any other site name throws. Every door git goes through `execFolderGit` (`git-place`, `git-careful`, `git-worktree-ops`, `git-review-ops`) or, for simple-git, `simpleGitPlacement`. Plans carry `level` and `cwd`. The host stands in an empty folder of the app's (`gitHostFolder`) and is told git's folder (`HERMES_GIT_CWD`) and the level (`HERMES_GIT_LEVEL`; none means Low). A child at Low gets `lowGitEnv`. A git at Low with no host is refused with `PLACE_BLOCKED` and nothing starts. The host's dry run prints `level`, `cwd` and `host_cwd`. `gh` is started only when `gitLevel('runGh')` says `owner`.
+- **Tests first.** `git-level.test.ts` (7) and `git-ipc-level.test.ts` (5) failed before the code (`configureGitLevel is not a function`). The walk goes through the real host behind a recording Python, on all 21 channels (34 calls, `worktreeAdd` from `origin/other` included). Every git is `low` except `push` (commit with push, push, create PR) and `fetch` (worktree from origin). `scanRepos` starts none. The host never stands in the Workspace. A Low child's environment is the short list, with no `GH_TOKEN`, `GITHUB_TOKEN` or `HERMES_DESKTOP_REMOTE_TOKEN`.
+- **Each fix taken out fails its test:** push without its site gives `1 failed | 11 passed`; no short environment gives `2 failed`; the host in the Workspace gives `3 failed`.
+- **Commands' last lines** (from `apps/desktop`):
+  - `pnpm exec vitest run --project electron electron/git`: `Test Files 12 passed (12)`, `Tests 208 passed | 11 skipped (219)`.
+  - `electron/no-console-git`: `Tests 8 passed (8)`. Before the change, the same two filters gave 204 passed | 11 skipped over 11 files.
+  - `pnpm run typecheck`: `EXIT 0`. It needed `NODE_OPTIONS=--max-old-space-size=6144`: the default heap ran out.
+  - `pnpm run lint`: `0 errors, 431 warnings`, the same count as on `main`; none in the touched files (eslint on them prints nothing).
+  - The engine check prints nothing.
+- **Two questions.** Today: one function knows the level of every git a door starts, and a forgotten level shows in the walk. Next change: S2 changes the host only, dropping to Low when `HERMES_GIT_LEVEL` is not `owner`, plus the `safe.directory` and TEMP of S3. No call site changes.
+- **Decisions to check:**
+  - (1) A caller that names no level keeps the Owner's level. These are the app's own folders: the self-update skew check (`main.ts:17065`) and plugin installs (`desktop-plugin-install.ts:342,415,676`), which Low cannot read. Only the door files use `execFolderGit`.
+  - (2) main does not tell the switch yet. `main.ts` is outside this slice, so on Windows Low counts as on until main calls `configureGitLevel({ lowOn })` (S2; the default follows `low.off_file_there`).
+  - (3) The short list adds PATHEXT, WINDIR, SYSTEMDRIVE, HOMEDRIVE and HOMEPATH to answer 5 (iii): Windows needs them to run git, and Git for Windows uses the last two to find the home folder. It keeps the app's `GIT_TERMINAL_PROMPT`, `GIT_NO_LAZY_FETCH`, `GIT_DIR`, `GIT_WORK_TREE` and the host's `HERMES_GIT_*`. The walk test also lets through two variables the programs add themselves: `LC_CTYPE` (Python) and `GIT_TEST_DISALLOW_ABBREVIATED_OPTIONS` (simple-git's guard).
+  - (4) "Dry-run mode": a pure dry run stops each door at its first git, so the walk records through the real host instead, and a separate test runs the host's own dry run.
+- **What changes on Windows now, before S2:** the doors' git gets the short environment, the host stands in its own folder, and with no Python host found the doors' git is refused (until now it ran plain git).
+- **Debt / for S3:** the Low read of the Owner's credential helpers (`remoteGitSettingsIn`, `--global`) no longer sees `GIT_CONFIG_GLOBAL` if the Owner sets it. Push itself still does.
+- **Set up here, not in the repository:** Node 26 in `/tmp`; `pnpm install --frozen-lockfile --ignore-scripts` from the lock (nothing added).
 
 ## Verification
 
