@@ -115,7 +115,6 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 - Today's problem: yes, main now holds the ticket and sees every frame. Next change: easier, since slice 2 adds one call in `fromWindow`, with the list and its tests already there. Voice in slice 3 can reuse the same relay.
 
 ## Verification
-## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
 
@@ -125,3 +124,18 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 - The second app (its own data folder), started on the branch: start-up and 13 screens walked by route, no alert. The log holds 12 `[socket-door] not on the list` lines, by name only: `client.capabilities`, `pet.info`, `onboarding.state`, `wake.status`, `mcp.servers.status`, `shared_metrics.status`, `shared_metrics.startup_latency`, `setup.status`, `free_tier.status`, `billing.state`, `subscription.state`, `plugins.manage`.
 - **Not run by me:** typecheck and lint (the worker's report says clean; the hosted run 46308550661 was still going), the engine check. **Not walked:** a chat with a card answered, Asks first in each mode, hiring an Agent, the bots pane, the screen pane, voice. They are walked on slice 1, before slice 2 refuses anything.
 - Slice 0 is not merged alone: slice 1 is built on top of it on the same branch (go given 30 November), and both are verified together.
+
+**Slice 1, 30 November 2026, the orchestrator, on the Owner's computer, head `616691a0ae9` (code `9a14e9bc5b`).**
+
+- `pnpm exec vitest run --project electron` on the socket door, the socket relay, the local gateway and the api door: 4 files, 95 passed, 9 skipped. `--project ui src/api`: 39 files, 223 passed.
+- Hosted Windows run 46311664642 (at `0215010791d`, the same code), read by me: the "Types" step passes; the tests fail only in files on `main`'s list (`git-ipc-places` 2, `git-worktree-ops` 2, `plugin-files*` 30, the short-name spelling); nothing fails in `socket-relay`, `socket-door` or `local-gateway`.
+- `eslint` on the seven changed source files: exit 0. The engine check prints nothing. The diff read: 14 files, all in `apps/desktop/electron` and `apps/desktop/src/api` plus this brief; no dependency, no workflow file, no secret.
+- **The second app** (its own data folder), main-process bundle rebuilt from this head, before and after a reload of the window:
+  - the main address the window gets holds `relay=1` and no ticket; no bridge getter answers with a ticket;
+  - the voice address still holds a ticket (slice 3); tried on `/api/ws` as a subprotocol it is closed (1006); a voice address for `/api/ws` is refused ("Not a voice stream");
+  - a relay asked for with a made-up id gets no port;
+  - 13 screens by route, no alert;
+  - a chat answered; "Asks first" chosen and read back in a new Session; a recursive delete at "Asks first" brought the card, "Run" was pressed, the frames seen in the window were `approval.respond` answered `resolved`, then `approval.settled`, and the folder was gone from the disk.
+- **Not walked:** hiring an Agent, the bots pane with a group, the screen pane, voice, "Reads only". They carry no refusal yet; they are walked on slice 2, where a missing name would show.
+- **Seen on the way, not slice 1's:** at "Asks first" a `mkdir` and an `rmdir` ran with no card; the engine asks only for commands it flags. The chip's words say "every command that could change or remove something". To known issues.
+- **Next:** a security review by another model (brief 285) before slice 2 refuses anything. Not merged until it is read.
