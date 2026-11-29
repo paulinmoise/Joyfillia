@@ -127,3 +127,14 @@ Slice 0 only, 27 November 2026. `git merge origin/main`: already up to date (268
 **For the record on the second app:** look in `desktop.log` for `[api-door]`. Every line found is either a screen's call to add (give the file of its caller), or one of the four left off on purpose above, which is a decision for slice 1.
 
 ## Verification
+
+**Slice 0, checked by the orchestrator on Windows, 29 November 2026** (the worker's branch with `main` merged, in the verification checkout; the same `apps/desktop/electron` tree as the merge, compared by hash).
+
+- `pnpm exec vitest run --project electron electron/api-door electron/fs-ipc`: 51 passed. `pnpm run typecheck`: exit 0. `pnpm run lint`: 431 problems, 0 errors (the baseline's warnings). Bundle built. The engine check prints nothing. Not run again: our own screens' tests and the add-on's tests (slice 0 touches neither).
+- The diff, read: three new files under `apps/desktop/electron/`, 8 lines in `main.ts` with two `JOYBOT:` comments, the routes document and this brief. No dependency, no test weakened, no secret, nothing refused yet.
+- **The record on the real app** (the second app, its own data, started from that tree). Start-up, Home, Loops, Brain, Roadmap, Inbox, Library, Your account, AI accounts, The Vault, Connected apps, Plugins, both Settings screens and an open session. `desktop.log` holds 13 `[api-door] not on the list` lines, none with a value:
+  - at start-up: `GET /api/model/info`, `GET /api/config/defaults`, `GET /api/audio/voice-live/status`, `GET /api/profiles/sessions/sidebar`, `POST /api/sessions/owner-backfill`, `GET /api/cron/jobs`, `GET /api/tools/terminal/backends`
+  - opening a session: `GET /api/sessions/{session_id}/timeline`
+  - the engine's Settings screen: `GET /api/config/schema`, `GET /api/audio/elevenlabs/voices`, `GET /api/model/auxiliary`, `GET /api/model/moa`, `GET /api/delegation/routing`
+  - None of the four left off on purpose appeared. Not walked: every tab inside the engine's Settings (a second walk hung and was stopped), sending a message, saving a setting. Slice 1 must expect more lines there; the guess of 10 to 25 holds so far.
+- Merged to `main` on 29 November 2026. Slice 1 (refusing) is next: each of the 13 gets its caller's file and line and the answer "what does a driven window gain", then is added or left refused.
