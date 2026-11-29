@@ -269,7 +269,7 @@ def _run(
     A folder no check of this call judged (`one_call`) is judged first, by `UNSAFE_SETTINGS`, or by the hidden
     save's rule when the caller says so (`hidden`): a caller that forgets fails closed. `checking`: not judged first,
     for the check's own reads (`rev-parse` in `_kept` and `history_copies._admin`, `_own_settings`) and the `init`
-    of a folder with no history (`ensure_history`) (brief 279, S5)."""
+    of a folder holding no `.git` at all (`ensure_history`) (brief 279, S5 and decision 24)."""
     if not checking:
         began = time.monotonic()
         _judge(folder, timeout, hidden=hidden, ending=ending)
