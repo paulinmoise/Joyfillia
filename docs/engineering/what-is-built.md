@@ -796,7 +796,8 @@ A hosted machine is not the Owner's computer, and some tests fail there on `main
 - The app, 4 names in 2 of 17 files: `git-ipc-places.test.ts` > "an empty folder is made a repository and gets its worktree" and "push and commit-and-push are refused, and the planted helper did not run"; `git-worktree-ops.test.ts` > "listBranches: lists locals and flags the checked-out branch" and "addWorktree: existing default branch switches the main checkout, not .worktrees/main".
 
 .
-- The types ran out of memory on that run; the workflow now gives them more. Not yet seen passing there.
+- The types ran out of memory on that run; the workflow now gives them more. They pass on the second run (46304579247, `main` at `701711ac234`).
+- The second run gave the same 17 add-on names and the same 4 app names, and two more in `fs-ipc-data-folder.test.ts` ("refuses a file with a second hard link…" and "still writes a file in a Workspace…"), which had passed on the first run. They are not the machine's: the guard reads a folder's identity as a rounded number and can take two folders for one (brief 281; measured on the Owner's computer too). Until 281 is merged these two names can come and go on any branch.
 
 Why the Low tests fail there is not yet known (read: a program at Low cannot start the hosted machine's Python). Until it is, **the Owner's computer stays the place where Low is proven**: a slice that touches Low still gets its Low tests run there by the orchestrator.
 
