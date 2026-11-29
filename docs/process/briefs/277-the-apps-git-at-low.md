@@ -176,6 +176,31 @@ Slice 1's diff is read by the orchestrator and accepted to build on; its Windows
 - **Debt / for S3:** the Low read of the Owner's credential helpers (`remoteGitSettingsIn`, `--global`) no longer sees `GIT_CONFIG_GLOBAL` if the Owner sets it. Push itself still does.
 - **Set up here, not in the repository:** Node 26 in `/tmp`; `pnpm install --frozen-lockfile --ignore-scripts` from the lock (nothing added).
 
+**Slice 2, 29 November 2026, worker (Opus 5.5). Code commit `44d6ce2cd8`, `main` merged in. Run on Linux only. Windows not run.**
+
+- **What is built.**
+  - **The add-on:** `low.start_low(argv, cwd, handles, no_window)` (`low.py`) uses the same `_low_token`. A handle that is given is made inheritable; it raises `OSError` off Windows and on any failed start. `_start_low`, which the launcher's `main` uses, calls it with the defaults, so `main` is unchanged. `VERSION` 155, and its pin.
+  - **The host:** told any level but `owner` on Windows, it loads the launcher from `HERMES_GIT_LOW_PY` and starts git with `start_low`. Git's folder is the current folder; the host's own pipes are passed on, and the read of the filters uses pipes of its own. If the launcher cannot be loaded or the start fails, the host writes `LOW_NOT_RUN` on stderr, exits 126, and no git runs. `execGit` and simple-git (through its `errors` rule) turn that into `PLACE_BLOCKED`.
+  - **Elsewhere:** a host told `low` still requires the launcher, then runs git as before. A host told no level counts as Low on Windows only.
+  - **main:** one statement, `configureGitLevel(gitLevelFromDataFolder(HERMES_HOME))`, plus the import (`main.ts`, `JOYBOT:`). The switch is the add-on's rule: Low is off only while a regular file `joybot-low-off` is there; a folder or a link of that name does not count.
+- **Which launcher, and why Low cannot change it:** the installed copy, `<data folder>/plugins/joybot/low.py` (`install.py:7`). It is the copy the engine's guard launches every Agent's command with. The add-on shuts the data folder to Low, for reading and writing, before an Agent's first command and checks it before each one. Main builds the path itself, and the plan never takes it from the environment it is given. In a development run without the add-on installed, the doors' git is refused on Windows.
+- **From the read of slice 1:**
+  - The `runGh` check is removed; a comment says `gh` is started by `execFile`, never through the host.
+  - **Locale:** one door reads git's words, `worktreeAdd` retrying on `/already exists/` (`git-worktree-ops.ts:497`); everything else reads exit codes and `-z`/porcelain output. Off Windows, git without a locale speaks English. On Windows, a git that answers in the Owner's language would miss that retry, and a new worktree with a name already taken would fail. Not measured; for S3, either `LC_ALL=C` in the Low environment, or the retry asks git whether the branch exists instead of reading its words.
+  - `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM`: matter only if the Owner sets them.
+- **Tests first; every new test failed before its code (10 app-side and 3 add-on).** Taking each fix out fails its tests: the launcher check 7, `execGit`'s refusal 2, simple-git's 1, a launcher path taken from the environment 2.
+- **Last lines** (Linux):
+  - `pnpm exec vitest run --project electron electron/git electron/no-console-git`: `Test Files 13 passed | 1 skipped (14)`, `Tests 228 passed | 15 skipped (243)`.
+  - Screens: `2269 passed`. Typecheck `EXIT 0` (heap 6 GB). Lint `0 errors, 431 warnings`, as on `main`. The engine check prints nothing.
+  - Add-on Low tests with the new file, the pin and install: `112 passed, 57 skipped`.
+  - The whole add-on suite: `14 failed, 12138 passed, 504 skipped` (an earlier run: 11 failed). The same five files fail on a clean worktree of `12034c6b1b` without this slice: `7 failed`, then `7 failed` of 106 in two of them, against mine `10` then `8`. Three fail every time on both. In `test_team_api` and `test_history_copies` the failing cases change from run to run on both trees. None of them uses `low.py` or `VERSION`.
+- **For the orchestrator on Windows**, from `apps/desktop` with the tools active:
+  - `pnpm exec vitest run --project electron electron/git-low-windows electron/git-level electron/git-ipc-level`: `git-low-windows` must show 4 passed (W1 to W4).
+  - From the root: `& $env:__HERMES_TEST_PYTHON -m pytest joybot-engine/tests/test_low_start.py joybot-engine/tests/test_low.py -q -p no:cacheprovider`: the 3 Windows tests of `start_low` must pass.
+  - **Risks:** W2's plant (both the settings hook and the hooks folder's) runs through Git's `sh`, which S0 saw fail at Low while another `sh` runs above it: the test then fails with "the plant must have run", which proves nothing either way. W3 uses `takeown` on the folder and its `.git` in place of S3's `safe.directory`.
+  - Then on the real app: Review stage and commit in a Workspace, and `icacls <W>\.git\index` shows `Low Mandatory Level`.
+- **Two questions.** Today: a git a door starts on a Workspace's folder, and whatever it starts, runs at Low on Windows; no launcher means no git. Next: S3 (`safe.directory`, TEMP, words) changes the host's environment in `planNoConsoleGitSpawn`; S4 touches the three named sites.
+
 ## Verification
 
 **S0, the Windows measures. The orchestrator ran them on 29 November 2026, in a session above Medium (member of Administrators: yes), with the launcher `python -I joybot-engine\addon\joybot\low.py`, in scratch repositories under the second app's data. `W` labelled Low, `R` not.**
