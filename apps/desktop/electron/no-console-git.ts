@@ -19,8 +19,15 @@
 //
 // JOYBOT: the host stands in an empty folder of the app's, never the Workspace: it starts at the Owner's level, and a
 // program loads files from the folder it stands in. git's own folder comes in HERMES_GIT_CWD, and the level the app
-// decided in HERMES_GIT_LEVEL (gitLevel below; brief 277). No level means Low. The host does not drop to Low yet: that
-// is slice 2 of brief 277, which changes the host only.
+// decided in HERMES_GIT_LEVEL (gitLevel below; brief 277).
+//
+// JOYBOT: on Windows a git at any level but `owner` is started at Low (brief 277, slice 2). The host loads the add-on's
+// launcher from the path main gives in HERMES_GIT_LOW_PY (the installed copy in the data folder, which Low can neither
+// write nor read: gitLevelFromDataFolder) and starts git with its `start_low`: the token an Agent's command gets, git's
+// folder as its current folder, git's pipes the host's own (for its read of the filters, pipes of its own). If the
+// launcher cannot be loaded or git cannot be started so, git is not run: LOW_NOT_RUN on stderr, exit 126. A host told
+// `low` elsewhere loads the launcher too, then runs git as before: there is no Low to drop to. A host told no level is
+// treated as Low on Windows and as before elsewhere. Nothing at Low may need a shell, and the host starts none.
 
 import { type ChildProcess, execFile, execFileSync, spawn, type SpawnOptions } from 'node:child_process'
 import fs from 'node:fs'
@@ -31,21 +38,69 @@ import { PLACE_BLOCKED } from './place-words'
 
 export const CREATE_NO_WINDOW = 0x08000000
 
+// JOYBOT: what the host writes on stderr when it does not run git at Low (brief 277, slice 2); execGit and simple-git
+// turn it into the refusal (PLACE_BLOCKED). Never shown as it is.
+export const LOW_NOT_RUN = 'joyfillia: git could not be started at the safe level, so it was not run'
+
 export const NO_CONSOLE_GIT_SCRIPT = `import json, os, subprocess, sys
 git = json.loads(os.environ["HERMES_GIT_ARGV0"])
 careful = json.loads(os.environ.get("HERMES_GIT_CAREFUL") or "[]")
-level = os.environ.get("HERMES_GIT_LEVEL") or "low"
+given = os.environ.get("HERMES_GIT_LEVEL")
+level = given or "low"
 kwargs = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "cwd": os.environ.get("HERMES_GIT_CWD") or None}
 if sys.platform == "win32" or os.environ.get("HERMES_GIT_NO_CONSOLE") == "1":
     kwargs["creationflags"] = 0x08000000
+low = None
+if level != "owner" and (given is not None or sys.platform == "win32"):
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("joyfillia_low", os.environ["HERMES_GIT_LOW_PY"])
+        low = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(low)
+        if not callable(getattr(low, "start_low", None)):
+            raise TypeError("start_low")
+    except BaseException:
+        sys.stderr.write("${LOW_NOT_RUN}\\n")
+        raise SystemExit(126)
+dropping = low is not None and sys.platform == "win32"
+def low_run(argv, capture):
+    if not capture:
+        return low.start_low(argv, kwargs["cwd"], None, True), None, None
+    import msvcrt, threading
+    pipes = [os.pipe(), os.pipe()]
+    got = [[], []]
+    def drain(at):
+        with os.fdopen(pipes[at][0], "rb") as out:
+            got[at].append(out.read())
+    readers = [threading.Thread(target=drain, args=(at,), daemon=True) for at in (0, 1)]
+    for reader in readers:
+        reader.start()
+    try:
+        code = low.start_low(argv, kwargs["cwd"], (None, msvcrt.get_osfhandle(pipes[0][1]),
+                                                   msvcrt.get_osfhandle(pipes[1][1])), True)
+    finally:
+        for _, end in pipes:
+            os.close(end)
+    for reader in readers:
+        reader.join()
+    return code, b"".join(got[0]), b"".join(got[1])
+def run(argv, capture):
+    if dropping:
+        try:
+            return low_run(argv, capture)
+        except Exception:
+            sys.stderr.write("${LOW_NOT_RUN}\\n")
+            raise SystemExit(126)
+    proc = subprocess.run(argv, **kwargs)
+    return proc.returncode, proc.stdout, proc.stderr
 if "HERMES_GIT_CAREFUL" in os.environ:
     pins = [part for setting in careful for part in ("-c", setting)]
-    found = subprocess.run([git, *pins, "config", "--includes", "-z", "--name-only", "--get-regexp",
-                            r"^filter\\..*\\.(clean|smudge|process)$"], **kwargs)
+    code, out, _ = run([git, *pins, "config", "--includes", "-z", "--name-only", "--get-regexp",
+                        r"^filter\\..*\\.(clean|smudge|process)$"], True)
     try:
-        if found.returncode not in (0, 1):
-            raise ValueError(found.returncode)
-        keys = [key for key in found.stdout.decode("utf-8").split("\\0") if key]
+        if code not in (0, 1):
+            raise ValueError(code)
+        keys = [key for key in out.decode("utf-8").split("\\0") if key]
     except ValueError:
         sys.stderr.write("joyfillia: the folder's git filters could not be read; git was not run\\n")
         raise SystemExit(128)
@@ -58,12 +113,11 @@ if "HERMES_GIT_CAREFUL" in os.environ:
 argv = [git, *[part for setting in careful for part in ("-c", setting)], *sys.argv[1:]]
 if os.environ.get("HERMES_GIT_DRY_RUN") == "1":
     sys.stdout.write(json.dumps({"argv": argv, "creationflags": kwargs.get("creationflags", 0), "level": level,
-                                 "cwd": kwargs["cwd"], "host_cwd": os.getcwd()}))
+                                 "cwd": kwargs["cwd"], "host_cwd": os.getcwd(), "drops": dropping}))
     raise SystemExit(0)
-proc = subprocess.run(argv, **kwargs)
-sys.stdout.buffer.write(proc.stdout or b"")
-sys.stderr.buffer.write(proc.stderr or b"")
-code = proc.returncode
+code, out, err = run(argv, not dropping)
+sys.stdout.buffer.write(out or b"")
+sys.stderr.buffer.write(err or b"")
 raise SystemExit(code if isinstance(code, int) and code >= 0 else 1)
 `
 
@@ -79,13 +133,16 @@ export type GitLevel = 'low' | 'owner'
 export const OWNER_LEVEL_SITES = ['pushCarefully', 'fetchTrackingRef', 'runGh'] as const
 export type OwnerLevelSite = (typeof OWNER_LEVEL_SITES)[number]
 
-let levelContext: { isWindows: boolean; lowOn: () => boolean } = {
+let levelContext: { isWindows: boolean; lowOn: () => boolean; lowPy: string | null } = {
   isWindows: process.platform === 'win32',
   // Until main says otherwise Low counts as on, as the add-on counts it when asking fails (low.py, off_file_there).
-  lowOn: () => true
+  lowOn: () => true,
+  // The add-on's launcher (brief 277, slice 2). None known: a git at Low is not run.
+  lowPy: null
 }
 
-/** Where git runs and whether Low is on (the switch in the data folder). For main, and for the tests. */
+/** Where git runs, whether Low is on (the switch in the data folder) and where the launcher is. For main
+ *  (gitLevelFromDataFolder), and for the tests. */
 export function configureGitLevel(next: Partial<typeof levelContext>) {
   levelContext = { ...levelContext, ...next }
 }
@@ -103,6 +160,27 @@ export function gitLevel(site?: OwnerLevelSite): GitLevel {
   }
 
   return levelContext.isWindows && levelContext.lowOn() ? 'low' : 'owner'
+}
+
+// JOYBOT: what main gives configureGitLevel from the data folder it already knows (brief 277, slice 2). The switch is
+// the add-on's own: Low is off only while `joybot-low-off` is a regular file there, not a folder or a link (low.py,
+// off_file_there; brief 262). The launcher is the add-on as installed there (`<data folder>/plugins/joybot/low.py`,
+// install.py), the copy the engine's own guard starts every Agent's command with. A program at Low can neither write
+// nor read the data folder: the add-on shuts it to Low before an Agent's first command and checks it before each one.
+// The path is main's own, never the window's or a folder's.
+export function gitLevelFromDataFolder(dataFolder: string): { lowOn: () => boolean; lowPy: string } {
+  return {
+    lowOn: () => {
+      try {
+        const found = fs.lstatSync(path.join(dataFolder, 'joybot-low-off'))
+
+        return !(found.isFile() && !found.isSymbolicLink())
+      } catch {
+        return true
+      }
+    },
+    lowPy: path.join(dataFolder, 'plugins', 'joybot', 'low.py')
+  }
 }
 
 // JOYBOT: the environment of a git at Low (brief 277, answer 5 (iii)). A program at Low can read the environment of
@@ -303,7 +381,8 @@ export function planNoConsoleGitSpawn({
   env,
   level = 'owner',
   cwd,
-  hostCwd
+  hostCwd,
+  lowPy = null
 }: {
   gitBin: string
   args: string[]
@@ -317,11 +396,18 @@ export function planNoConsoleGitSpawn({
   cwd?: string
   /** The host's own folder (gitHostFolder). */
   hostCwd?: string
+  /** JOYBOT: the add-on's launcher, for a git at Low (brief 277, slice 2); never taken from `env`. */
+  lowPy?: string | null
 }): NoConsoleGitPlan {
   if (isWindows && pythonBin && scriptPath) {
     const hosted = noConsoleGitEnv(level === 'low' ? lowGitEnv(env || {}) : env, gitBin)
 
     hosted.HERMES_GIT_LEVEL = level
+    delete hosted.HERMES_GIT_LOW_PY
+
+    if (level === 'low' && lowPy) {
+      hosted.HERMES_GIT_LOW_PY = lowPy
+    }
 
     if (cwd) {
       hosted.HERMES_GIT_CWD = cwd
@@ -391,7 +477,8 @@ export function hiddenGitSpawnSpec(
     env: (options.env as NodeJS.ProcessEnv | undefined) || process.env,
     level,
     cwd,
-    hostCwd: host ? gitHostFolder() : undefined
+    hostCwd: host ? gitHostFolder() : undefined,
+    lowPy: levelContext.lowPy
   })
 
   return {
@@ -560,7 +647,8 @@ export function execGit(
     child.once('close', code => {
       // On Windows wait for taskkill's completion, not just the root's exit.
       if (!timeoutError) {
-        finish(undefined, code)
+        // JOYBOT: the host did not run a git at Low (brief 277, slice 2): the refusal, as for a git with no host.
+        finish(spec.level === 'low' && lowRefused(stderr) ? new Error(PLACE_BLOCKED) : undefined, code)
       }
     })
   })
@@ -586,7 +674,12 @@ export function simpleGitPlacement(
   env: NodeJS.ProcessEnv,
   level: GitLevel,
   host: NoConsoleGitHost | { isWindows: boolean; pythonBin?: string | null; scriptPath?: string | null } | null
-): { binary: string | [string, string]; baseDir: string; env: NodeJS.ProcessEnv } {
+): {
+  binary: string | [string, string]
+  baseDir: string
+  env: NodeJS.ProcessEnv
+  errors: (error: Buffer | Error | undefined, result: SimpleGitTaskResult) => Buffer | Error | undefined
+} {
   const binary = simpleGitBinary(gitBin, host)
 
   if (!Array.isArray(binary)) {
@@ -594,12 +687,45 @@ export function simpleGitPlacement(
       throw new Error(PLACE_BLOCKED)
     }
 
-    return { binary, baseDir: cwd, env }
+    return { binary, baseDir: cwd, env, errors: simpleGitErrors }
   }
+
+  const { HERMES_GIT_LOW_PY: _given, ...rest } = level === 'low' ? lowGitEnv(env) : env
 
   return {
     binary,
     baseDir: gitHostFolder(),
-    env: { ...(level === 'low' ? lowGitEnv(env) : env), HERMES_GIT_LEVEL: level, HERMES_GIT_CWD: cwd }
+    env: {
+      ...rest,
+      HERMES_GIT_LEVEL: level,
+      HERMES_GIT_CWD: cwd,
+      ...(level === 'low' && levelContext.lowPy ? { HERMES_GIT_LOW_PY: levelContext.lowPy } : {})
+    },
+    errors: simpleGitErrors
   }
+}
+
+/** Whether the host's stderr says it did not run a git at Low (LOW_NOT_RUN). */
+export function lowRefused(stderr: string): boolean {
+  return stderr.includes(LOW_NOT_RUN)
+}
+
+interface SimpleGitTaskResult {
+  stdOut: Buffer[]
+  stdErr: Buffer[]
+  exitCode: number
+}
+
+// simple-git's own rule for an error (a failed exit with something on stderr: its output), plus the host's refusal
+// of a git at Low, which becomes PLACE_BLOCKED (brief 277, slice 2).
+function simpleGitErrors(error: Buffer | Error | undefined, result: SimpleGitTaskResult): Buffer | Error | undefined {
+  if (lowRefused(Buffer.concat(result.stdErr).toString('utf8'))) {
+    return new Error(PLACE_BLOCKED)
+  }
+
+  if (error || !(result.exitCode && result.stdErr.length)) {
+    return error
+  }
+
+  return Buffer.concat([...result.stdOut, ...result.stdErr])
 }

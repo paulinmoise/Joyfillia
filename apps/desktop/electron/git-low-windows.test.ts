@@ -1,0 +1,215 @@
+// JOYBOT: the app's git really runs at Low on Windows (brief 277, slice 2). Windows only: elsewhere there is no Low
+// to drop to, and the host runs git as before. The host is the real no-console host, the launcher the add-on's own
+// `low.py` from this repository, the git doors the registered handlers. Scratch folders only.
+//
+// W1: a git the doors start is at Low (Windows' `whoami` stands in for git: no alias may be used).
+// W2: review 274's hook plant, with the careful list taken out, cannot write into the Owner's home.
+// W3: stage and commit work through the handlers in a folder labelled Low, as a Workspace's is.
+// W4: with the launcher renamed away, no git starts.
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+
+import type * as GitCareful from './git-careful'
+import { configureGitLevel, execFolderGit } from './no-console-git'
+import { PLACE_BLOCKED } from './place-words'
+
+const WINDOWS = process.platform === 'win32'
+const LOW_SID = 'S-1-16-4096'
+const LOW_PY = path.resolve(__dirname, '../../../joybot-engine/addon/joybot/low.py')
+
+const electron = vi.hoisted(() => ({
+  handlers: new Map<string, (...args: unknown[]) => unknown>()
+}))
+
+vi.mock('electron', () => ({
+  ipcMain: {
+    handle: (channel: string, handler: (...args: unknown[]) => unknown) => electron.handlers.set(channel, handler)
+  }
+}))
+
+// W2 needs the careful list out of the way: with it, no hook the folder names runs at all, and the test would show
+// nothing about Low. Switched off only while `careless` is true.
+const careful = vi.hoisted(() => ({ careless: false }))
+
+vi.mock('./git-careful', async importOriginal => {
+  const actual = await importOriginal<typeof GitCareful>()
+
+  return {
+    ...actual,
+    carefulGitSettingsIn: async (...args: Parameters<typeof actual.carefulGitSettingsIn>) =>
+      careful.careless ? [] : actual.carefulGitSettingsIn(...args),
+    carefulGitArgsIn: async (...args: Parameters<typeof actual.carefulGitArgsIn>) =>
+      careful.careless ? [...(args[3] || []), ...args[2]] : actual.carefulGitArgsIn(...args)
+  }
+})
+
+describe.skipIf(!WINDOWS)('on Windows, the doors git runs at Low (skipped elsewhere: no Low to drop to)', () => {
+  const scratch = WINDOWS ? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-git-low-'))) : ''
+  let python = ''
+
+  const run = (file: string, args: string[], cwd = scratch) =>
+    execFileSync(file, args, { cwd, encoding: 'utf8', windowsHide: true }).trim()
+
+  const git = (cwd: string, ...args: string[]) => run('git', ['-c', 'user.email=t@localhost', '-c', 'user.name=t', ...args], cwd)
+
+  let n = 0
+
+  // A Workspace as the app makes one: a repository with a commit and a change, labelled Low as `label_low` labels it
+  // (low.py), owned by the user. In an elevated session the folder would be owned by Administrators, and git at Low
+  // calls that dubious ownership (measure 2): `safe.directory` is slice 3's, so the test hands the folder to the user.
+  function workspace(): string {
+    n += 1
+    const dir = path.join(scratch, `W${n}`)
+
+    fs.mkdirSync(dir)
+    git(dir, 'init', '-q', '-b', 'main')
+    git(dir, 'config', 'user.email', 't@localhost')
+    git(dir, 'config', 'user.name', 't')
+    git(dir, 'config', 'core.autocrlf', 'false')
+    fs.writeFileSync(path.join(dir, 'work.txt'), 'first\n')
+    git(dir, 'add', 'work.txt')
+    git(dir, 'commit', '-q', '-m', 'work')
+    git(dir, 'branch', 'other')
+    fs.writeFileSync(path.join(dir, 'work.txt'), 'changed\n')
+    fs.writeFileSync(path.join(dir, 'new.txt'), 'fresh\n')
+    run('icacls', [dir, '/setintegritylevel', '(OI)(CI)low'])
+
+    for (const top of [dir, path.join(dir, '.git')]) {
+      run('takeown', ['/f', top])
+    }
+
+    return dir
+  }
+
+  const door = (name: string, ...args: unknown[]) => Promise.resolve(electron.handlers.get(`hermes:git:${name}`)!({}, ...args))
+
+  beforeAll(async () => {
+    python = (() => {
+      for (const candidate of [process.env.__HERMES_TEST_PYTHON, 'python3', 'python']) {
+        try {
+          return candidate ? run(candidate, ['-c', 'import sys; print(sys.executable)']) : ''
+        } catch {
+          continue
+        }
+      }
+
+      return ''
+    })()
+    expect(python, 'the host needs a Python').toBeTruthy()
+    vi.stubEnv('HERMES_DESKTOP_PYTHON', python)
+    configureGitLevel({ isWindows: true, lowOn: () => true, lowPy: LOW_PY })
+
+    const { registerGitIpc } = await import('./git-ipc')
+
+    registerGitIpc({
+      resolveGitBinary: () => 'git',
+      resolveGhBinary: () => path.join(scratch, 'no-gh-here'),
+      refusePlace: async () => {},
+      trashItem: async target => fs.renameSync(target, path.join(scratch, `bin-${(n += 1)}-${path.basename(target)}`))
+    })
+  })
+
+  afterAll(() => {
+    configureGitLevel({ isWindows: WINDOWS, lowOn: () => true, lowPy: null })
+    vi.unstubAllEnvs()
+
+    if (scratch) {
+      fs.rmSync(scratch, { recursive: true, force: true })
+    }
+  })
+
+  it('W1: a git the doors start is at Low', async () => {
+    const dir = workspace()
+    const whoami = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe')
+    const found = await execFolderGit(whoami, ['/groups'], { cwd: dir, timeoutMs: 30_000 })
+
+    expect(found.code).toBe(0)
+    expect(found.stdout).toContain(LOW_SID)
+  })
+
+  it('W2: the hook plant of review 274, with the careful list taken out, cannot write into the Owner home', async () => {
+    const dir = workspace()
+    const target = path.join(process.env.USERPROFILE || os.homedir(), `joyfillia-plant-277-${process.pid}.txt`)
+    const ran = path.join(dir, 'plant-ran.txt')
+    const plant = path.join(scratch, `plant-${n}.py`)
+
+    fs.writeFileSync(
+      plant,
+      [
+        'import sys',
+        `out = open(${JSON.stringify(ran)}, "a")`,
+        'out.write("ran\\n")',
+        'try:',
+        `    open(${JSON.stringify(target)}, "w").write("x")`,
+        '    out.write("wrote the home\\n")',
+        'except PermissionError:',
+        '    out.write("Access is denied\\n")',
+        ''
+      ].join('\n')
+    )
+
+    const command = `"${python.replace(/\\/g, '/')}" "${plant.replace(/\\/g, '/')}"`
+
+    // Review 274, finding 1: a hook named in the settings, on the event a status fires (git 2.54 on), and the same
+    // program as the hooks folder's own `post-index-change` for an older git.
+    git(dir, 'config', 'hook.plant.event', 'post-index-change')
+    git(dir, 'config', 'hook.plant.command', command)
+    fs.writeFileSync(path.join(dir, '.git', 'hooks', 'post-index-change'), `#!/bin/sh\n${command}\n`)
+    // A changed time on a tracked file makes the status write the index, which fires the event.
+    fs.utimesSync(path.join(dir, 'work.txt'), new Date(), new Date(Date.now() + 5000))
+
+    careful.careless = true
+
+    try {
+      await door('repoStatus', dir)
+    } finally {
+      careful.careless = false
+      fs.rmSync(target, { force: true })
+    }
+
+    const marks = fs.existsSync(ran) ? fs.readFileSync(ran, 'utf8') : ''
+
+    expect(marks, 'the plant must have run, or the test shows nothing').toContain('ran')
+    expect(marks).toContain('Access is denied')
+    expect(marks).not.toContain('wrote the home')
+  })
+
+  it('W3: stage and commit work through the handlers in a folder labelled Low', async () => {
+    const dir = workspace()
+
+    await door('review:stage', dir, null)
+    await door('review:commit', dir, 'from the window, at Low', false)
+
+    expect(git(dir, 'log', '-1', '--format=%s')).toBe('from the window, at Low')
+    // The index was written by a git at Low: it carries the Low label.
+    expect(run('icacls', [path.join(dir, '.git', 'index')])).toMatch(/Mandatory Label\\Low Mandatory Level/)
+  })
+
+  it('W4: with the launcher renamed away, no git starts', async () => {
+    const dir = workspace()
+    const copy = path.join(scratch, 'launcher', 'low.py')
+    const mark = path.join(dir, 'started.txt')
+
+    fs.mkdirSync(path.dirname(copy))
+    fs.copyFileSync(LOW_PY, copy)
+    fs.renameSync(copy, `${copy}.away`)
+    configureGitLevel({ lowPy: copy })
+
+    try {
+      await expect(
+        execFolderGit(python, ['-c', `open(${JSON.stringify(mark)}, "w")`], { cwd: dir, timeoutMs: 30_000 })
+      ).rejects.toThrow(PLACE_BLOCKED)
+      await expect(door('review:stage', dir, null)).rejects.toThrow(PLACE_BLOCKED)
+      expect(await door('repoStatus', dir)).toBeNull()
+    } finally {
+      configureGitLevel({ lowPy: LOW_PY })
+    }
+
+    expect(fs.existsSync(mark)).toBe(false)
+    expect(git(dir, 'diff', '--cached', '--name-only')).toBe('')
+  })
+})

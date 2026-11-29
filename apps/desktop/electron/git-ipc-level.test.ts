@@ -10,6 +10,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 
 import { configureGitLevel } from './no-console-git'
+import { PLACE_BLOCKED } from './place-words'
 
 const electron = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>()
@@ -20,6 +21,10 @@ vi.mock('electron', () => ({
     handle: (channel: string, handler: (...args: unknown[]) => unknown) => electron.handlers.set(channel, handler)
   }
 }))
+
+// The add-on's launcher, as the repository holds it (main gives the installed copy in the data folder). Off Windows
+// the host loads it and then runs git as before: there is no Low to drop to.
+const LOW_PY = path.resolve(__dirname, '../../../joybot-engine/addon/joybot/low.py')
 
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-git-level-doors-')))
 const log = path.join(scratch, 'calls.jsonl')
@@ -85,7 +90,7 @@ beforeAll(async () => {
   }
 
   vi.stubEnv('HERMES_DESKTOP_PYTHON', recorder)
-  configureGitLevel({ isWindows: true, lowOn: () => true })
+  configureGitLevel({ isWindows: true, lowOn: () => true, lowPy: LOW_PY })
 
   const { registerGitIpc } = await import('./git-ipc')
 
@@ -98,7 +103,7 @@ beforeAll(async () => {
 })
 
 afterAll(() => {
-  configureGitLevel({ isWindows: process.platform === 'win32', lowOn: () => true })
+  configureGitLevel({ isWindows: process.platform === 'win32', lowOn: () => true, lowPy: null })
   vi.unstubAllEnvs()
   fs.rmSync(scratch, { recursive: true, force: true })
 })
@@ -280,4 +285,31 @@ it('a git at Low gets the short environment: no token, no setting of the Owner s
       expect(call.env[token], `${call.door}: ${token}`).toBeUndefined()
     }
   }
+})
+
+it('with the launcher gone, the doors run no git: the writes give the refusal, the reads their empty answer', async () => {
+  const dir = workspace()
+
+  const door = (name: string, ...args: unknown[]) =>
+    Promise.resolve(electron.handlers.get(`hermes:git:${name}`)!({}, ...args))
+
+  const before = { log: git(dir, 'log', '--format=%H'), staged: git(dir, 'diff', '--cached', '--name-only') }
+
+  configureGitLevel({ lowPy: path.join(scratch, 'renamed-away', 'low.py') })
+
+  try {
+    fs.rmSync(log, { force: true })
+    await expect(door('review:stage', dir, null)).rejects.toThrow(PLACE_BLOCKED)
+    await expect(door('review:commit', dir, 'from the window', false)).rejects.toThrow(PLACE_BLOCKED)
+    await expect(door('branchSwitch', dir, 'other')).rejects.toThrow(PLACE_BLOCKED)
+    expect(await door('repoStatus', dir)).toBeNull()
+    expect(await door('review:diff', dir, 'work.txt', 'worktree', null, false)).toBe('')
+  } finally {
+    configureGitLevel({ lowPy: LOW_PY })
+  }
+
+  // The host was asked (the recording Python ran) and git itself never ran: nothing changed.
+  expect(fs.existsSync(log)).toBe(true)
+  expect({ log: git(dir, 'log', '--format=%H'), staged: git(dir, 'diff', '--cached', '--name-only') }).toEqual(before)
+  expect(git(dir, 'branch', '--show-current')).toBe('main')
 })

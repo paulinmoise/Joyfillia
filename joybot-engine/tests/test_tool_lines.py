@@ -1094,7 +1094,7 @@ def test_under_clause_2_every_call_with_an_argument_is_held_and_only_an_empty_on
 
 
 def test_the_add_ons_version_is_raised_for_brief_232():
-    assert (Path(own.__file__).parent / "VERSION").read_text().strip() == "154"
+    assert (Path(own.__file__).parent / "VERSION").read_text().strip() == "155"
 
 
 def test_a_home_the_engines_own_code_fills_is_a_third_reading(world, monkeypatch, tmp_path):

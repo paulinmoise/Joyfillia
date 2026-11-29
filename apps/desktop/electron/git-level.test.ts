@@ -11,18 +11,25 @@ import { afterAll, afterEach, expect, test, vi } from 'vitest'
 
 import {
   configureGitLevel,
+  execFolderGit,
   execGit,
   gitLevel,
+  gitLevelFromDataFolder,
+  LOW_NOT_RUN,
   NO_CONSOLE_GIT_SCRIPT,
   OWNER_LEVEL_SITES,
-  planNoConsoleGitSpawn
+  planNoConsoleGitSpawn,
+  simpleGitPlacement
 } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-git-level-')))
 
+// The add-on's launcher, as the repository holds it (main gives the installed copy in the data folder).
+const LOW_PY = path.resolve(__dirname, '../../../joybot-engine/addon/joybot/low.py')
+
 afterEach(() => {
-  configureGitLevel({ isWindows: process.platform === 'win32', lowOn: () => true })
+  configureGitLevel({ isWindows: process.platform === 'win32', lowOn: () => true, lowPy: null })
   vi.unstubAllEnvs()
 })
 
@@ -154,4 +161,159 @@ test('the host prints the level and the folder git runs in, from a folder of its
     host_cwd: standsIn
   })
   expect(dry({ HERMES_GIT_CWD: '/w' })).toMatchObject({ level: 'low', cwd: '/w' })
+})
+
+// ── slice 2: the host drops to Low ────────────────────────────────────────────
+
+test('a plan at Low tells the host where low.py is; a plan at the Owner level does not', () => {
+  const plan = (level: 'low' | 'owner') =>
+    planNoConsoleGitSpawn({
+      gitBin: 'git.exe',
+      args: ['status'],
+      isWindows: true,
+      pythonBin: 'C:\\app\\python.exe',
+      scriptPath: 'C:\\t\\host.py',
+      env: { PATH: 'C:\\Windows', HERMES_GIT_LOW_PY: 'C:\\W\\evil.py' },
+      level,
+      cwd: 'C:\\W',
+      hostCwd: 'C:\\t\\h',
+      lowPy: 'C:\\data\\plugins\\joybot\\low.py'
+    })
+
+  expect(plan('low').env.HERMES_GIT_LOW_PY).toBe('C:\\data\\plugins\\joybot\\low.py')
+  expect(plan('owner').env.HERMES_GIT_LOW_PY).toBeUndefined()
+})
+
+test('with no low.py known, a plan at Low names none: the host then refuses', () => {
+  const plan = planNoConsoleGitSpawn({
+    gitBin: 'git.exe',
+    args: ['status'],
+    isWindows: true,
+    pythonBin: 'C:\\app\\python.exe',
+    scriptPath: 'C:\\t\\host.py',
+    env: { HERMES_GIT_LOW_PY: 'C:\\W\\evil.py' },
+    level: 'low',
+    lowPy: null
+  })
+
+  expect(plan.env.HERMES_GIT_LOW_PY).toBeUndefined()
+})
+
+test('main reads the Low switch and the launcher from the data folder', () => {
+  const data = fs.mkdtempSync(path.join(scratch, 'data-'))
+  const seen = gitLevelFromDataFolder(data)
+
+  expect(seen.lowPy).toBe(path.join(data, 'plugins', 'joybot', 'low.py'))
+  expect(seen.lowOn()).toBe(true)
+
+  // A folder or a link of that name does not switch Low off (the add-on's rule, low.py off_file_there).
+  fs.mkdirSync(path.join(data, 'joybot-low-off'))
+  expect(seen.lowOn()).toBe(true)
+  fs.rmdirSync(path.join(data, 'joybot-low-off'))
+  fs.writeFileSync(path.join(scratch, 'elsewhere'), '')
+  fs.symlinkSync(path.join(scratch, 'elsewhere'), path.join(data, 'joybot-low-off'))
+  expect(seen.lowOn()).toBe(true)
+  fs.unlinkSync(path.join(data, 'joybot-low-off'))
+
+  fs.writeFileSync(path.join(data, 'joybot-low-off'), '')
+  expect(seen.lowOn()).toBe(false)
+})
+
+// The real host script, told `low`, with a git that marks when it starts.
+function runHost(extra: NodeJS.ProcessEnv) {
+  const script = path.join(scratch, 'host2.py')
+  const mark = path.join(scratch, `git-started-${Math.random().toString(36).slice(2)}`)
+  const fakeGit = path.join(scratch, `fake-git-${Math.random().toString(36).slice(2)}`)
+
+  fs.writeFileSync(script, NO_CONSOLE_GIT_SCRIPT)
+  fs.writeFileSync(fakeGit, `#!/bin/sh\necho ran >> '${mark}'\n`, { mode: 0o755 })
+
+  let code = 0
+  let stderr = ''
+
+  try {
+    execFileSync('python3', [script, 'status'], {
+      cwd: scratch,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { PATH: process.env.PATH, HERMES_GIT_ARGV0: JSON.stringify(fakeGit), HERMES_GIT_CWD: scratch, ...extra }
+    })
+  } catch (error) {
+    code = (error as { status: number }).status
+    stderr = String((error as { stderr: string }).stderr)
+  }
+
+  return { code, stderr, started: fs.existsSync(mark) }
+}
+
+test.each<[string, { HERMES_GIT_LOW_PY?: string }]>([
+  ['no path', {}],
+  ['a path where nothing is', { HERMES_GIT_LOW_PY: '/nowhere/low.py' }],
+  ['a file that is not the launcher', { HERMES_GIT_LOW_PY: __filename }],
+  ['a launcher with no start_low', { HERMES_GIT_LOW_PY: 'NO_START_LOW' }],
+  ['a launcher that fails to load', { HERMES_GIT_LOW_PY: 'RAISES' }]
+])('the host told low, with %s, runs no git and exits non-zero', (_label, given) => {
+  const stand = (name: string, body: string) => {
+    const file = path.join(scratch, `${name}.py`)
+
+    fs.writeFileSync(file, body)
+
+    return file
+  }
+
+  const where =
+    given.HERMES_GIT_LOW_PY === 'NO_START_LOW'
+      ? { HERMES_GIT_LOW_PY: stand('no-start-low', 'def main(argv):\n    return 0\n') }
+      : given.HERMES_GIT_LOW_PY === 'RAISES'
+        ? { HERMES_GIT_LOW_PY: stand('raises', 'raise RuntimeError("no")\n') }
+        : given
+
+  for (const careful of [{}, { HERMES_GIT_CAREFUL: '[]' }]) {
+    const ran = runHost({ HERMES_GIT_LEVEL: 'low', ...where, ...careful })
+
+    expect(ran.started).toBe(false)
+    expect(ran.code).not.toBe(0)
+    expect(ran.stderr).toContain(LOW_NOT_RUN)
+  }
+})
+
+test('the host told low with the launcher, off Windows, runs git as before; told owner it needs no launcher', () => {
+  expect(runHost({ HERMES_GIT_LEVEL: 'low', HERMES_GIT_LOW_PY: LOW_PY })).toMatchObject({ code: 0, started: true })
+  expect(runHost({ HERMES_GIT_LEVEL: 'owner' })).toMatchObject({ code: 0, started: true })
+})
+
+test('a git at Low the host refuses gives the refusal, and starts nothing', async () => {
+  const mark = path.join(scratch, 'refused-started.txt')
+  const fakeGit = path.join(scratch, 'refused-git')
+
+  fs.writeFileSync(fakeGit, `#!/bin/sh\necho ran >> '${mark}'\n`, { mode: 0o755 })
+  vi.stubEnv('HERMES_DESKTOP_PYTHON', execFileSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim())
+  configureGitLevel({ isWindows: true, lowOn: () => true, lowPy: path.join(scratch, 'renamed-away', 'low.py') })
+
+  await expect(execFolderGit(fakeGit, ['status'], { cwd: scratch })).rejects.toThrow(PLACE_BLOCKED)
+  expect(fs.existsSync(mark)).toBe(false)
+})
+
+test('simple-git turns the host refusal into PLACE_BLOCKED, and keeps its own rule for every other error', () => {
+  const { errors, env } = simpleGitPlacement(
+    'git',
+    '/w',
+    { PATH: '/bin', HERMES_GIT_LOW_PY: '/w/evil.py' },
+    'low',
+    { isWindows: true, pythonBin: '/py', scriptPath: '/host.py' }
+  )
+
+  const result = (stdErr: string, exitCode: number, stdOut = '') => ({
+    stdOut: [Buffer.from(stdOut)],
+    stdErr: stdErr ? [Buffer.from(stdErr)] : [],
+    exitCode
+  })
+
+  expect(env.HERMES_GIT_LOW_PY).toBeUndefined()
+  expect(errors(undefined, result(`${LOW_NOT_RUN}\n`, 126))).toEqual(new Error(PLACE_BLOCKED))
+  expect(errors(undefined, result('', 0, 'ok'))).toBeUndefined()
+  expect(String(errors(undefined, result('fatal: no', 128, 'out')))).toBe('outfatal: no')
+  const given = new Error('spawn failed')
+
+  expect(errors(given, result('', 1))).toBe(given)
 })

@@ -120,12 +120,9 @@ async function runGh(
   gitBin = 'git',
   place: GitPlace | null = null
 ): Promise<{ ok: boolean; stdout: string; stderr: string }> {
-  // JOYBOT: gh holds the Owner's sign-in, which works at Low too (brief 277, measure 7): it is one of the three call
-  // sites that keep the Owner's level, and is never started at Low. The git calls that read the folder first are Low.
-  if (gitLevel('runGh') !== 'owner') {
-    return { ok: false, stdout: '', stderr: '' }
-  }
-
+  // JOYBOT: gh holds the Owner's sign-in, which works at Low too (brief 277, measure 7). It is one of the three call
+  // sites that keep the Owner's level (OWNER_LEVEL_SITES): it is started here, by execFile, never through the git
+  // host, so nothing starts it at Low. The git calls that read the folder first go through the host, at Low.
   const careful = await carefulGitEnvFor(gitBin, cwd, ghEnv(ghBin, gitBin), pinned(place, [])).catch(() => null)
   const env = careful && place ? { ...careful, ...pinnedEnv(place) } : careful
 
@@ -218,7 +215,7 @@ async function carefulGit(cwd: string, gitBin: string, given?: GitPlace | null) 
 
   // JOYBOT: at the level gitLevel decides, the host in its own folder (no-console-git.ts, simpleGitPlacement; brief
   // 277). At Low with no host this throws the refusal, and git is not run.
-  const { binary, baseDir, env } = simpleGitPlacement(
+  const { binary, baseDir, env, errors } = simpleGitPlacement(
     gitBin || 'git',
     cwd,
     { ...simpleGitHostEnv(process.env, gitBin || 'git'), ...pinnedEnv(place), ...NO_LAZY_FETCH_ENV },
@@ -233,6 +230,8 @@ async function carefulGit(cwd: string, gitBin: string, given?: GitPlace | null) 
     baseDir,
     binary,
     config,
+    // JOYBOT: the host's refusal of a git at Low becomes PLACE_BLOCKED (brief 277, slice 2).
+    errors,
     maxConcurrentProcesses: 4,
     trimmed: false,
     unsafe: { ...CAREFUL_UNSAFE, ...(unsafeBinary ? { allowUnsafeCustomBinary: true } : {}) }
