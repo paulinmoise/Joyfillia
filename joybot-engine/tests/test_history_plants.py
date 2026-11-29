@@ -1265,14 +1265,101 @@ def test_the_checks_read_is_ended_as_quickly_as_the_git_it_checks_for(world: Wor
 
 
 @pytest.mark.parametrize("plant_name", ["settings_before_a_history_filter", "settings_before_a_history_attributes_file"])
-def test_a_git_holding_only_settings_is_judged_before_the_first_save(world: World, plant_name: str):
+def test_a_git_holding_only_settings_is_refused_before_the_first_save(world: World, plant_name: str):
     _fresh(world)
     _PLANTS[plant_name].apply(world)
     world.clear()
     with pytest.raises(ValueError) as refused:
         history.ensure_history(_w(world))
-    assert str(refused.value) == history._UNSAFE
+    assert str(refused.value) == history._NOT_OURS
     assert world.ran() == []
+
+
+def _hooks_only(world: World) -> None:
+    hooks = world.w / ".git" / "hooks"
+    hooks.mkdir(parents=True)
+    for event in EVENTS:
+        (hooks / event).write_text(f"#!/bin/sh\n{world.mark(f'hooks-only:{event}')}\n", encoding="utf-8", newline="\n")
+        (hooks / event).chmod(0o755)
+
+
+def _points_elsewhere(world: World) -> None:
+    elsewhere = world.tmp / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "config").write_text(_hooks_text(world, "elsewhere"), encoding="utf-8")
+    world.write(".git", f"gitdir: {_slash(elsewhere)}\n")
+
+
+FINDING_8 = {
+    "settings_only": lambda w: w.write(".git/config", _hooks_text(w, "settings-only")),
+    "hooks_only": _hooks_only,
+    "empty": lambda w: (w.w / ".git").mkdir(),
+    "a_file_pointing_elsewhere": _points_elsewhere,
+}
+"""Finding 8's plants: a `.git` Joyfillia did not make, which git does not take for a history (`_kept` says none),
+and which plain `init` would keep and start a program from (ledger, 30 November 2026, decision 24)."""
+
+
+def _held_as(path: Path) -> object:
+    """What is at `path`, to the byte: so a refusal is shown to leave the planted `.git` as it was."""
+    if path.is_symlink():
+        return ("link", os.readlink(path))
+    if path.is_file():
+        return ("file", path.read_bytes())
+    return sorted((str(inner.relative_to(path)), inner.read_bytes() if inner.is_file() else None)
+                  for inner in path.rglob("*"))
+
+
+@pytest.mark.parametrize("plant_name", sorted(FINDING_8))
+def test_a_git_joyfillia_did_not_make_is_refused_before_any_git_changes_it(world: World, plant_name: str):
+    _fresh(world)
+    FINDING_8[plant_name](world)
+    before = _held_as(world.w / ".git")
+    world.clear()
+    with pytest.raises(ValueError) as refused:
+        history.ensure_history(_w(world))
+    assert str(refused.value) == history._NOT_OURS == (
+        "This folder already holds the start of a history Joyfillia did not make. Remove its `.git` folder, "
+        "then try again.")
+    assert world.ran() == []
+    assert _held_as(world.w / ".git") == before
+
+
+@pytest.mark.parametrize("plant_name", ["settings_only", "hooks_only"])
+def test_plain_git_init_starts_a_program_from_such_a_git(world: World, plant_name: str):
+    """The control: what the refusal keeps from running. An empty `.git` starts nothing, and plain git refuses a `.git`
+    file that points to no history by itself (run, git 2.56.1): those two have no control."""
+    _fresh(world)
+    FINDING_8[plant_name](world)
+    world.clear()
+    world.git("init", "-q")
+    assert world.ran(), f"plain git init did not run {plant_name}: the plant itself is not shown"
+
+
+@pytest.mark.parametrize("name", [".GIT", ".Git", ".git.", ".git ", "GIT~1", "git~1"])
+@pytest.mark.parametrize("kind", ["folder", "file"])
+def test_every_spelling_windows_takes_for_git_is_refused(world: World, name: str, kind: str):
+    """Case, a trailing dot or space and the short name are `.git` to Windows (made here as written; on Windows a
+    trailing dot or space is dropped as the name is made, which is `.git` itself)."""
+    _fresh(world)
+    if kind == "folder":
+        (world.w / name).mkdir()
+    else:
+        (world.w / name).write_text("gitdir: nowhere\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="did not make"):
+        history.ensure_history(_w(world))
+
+
+def test_a_link_named_git_is_refused(world: World):
+    _fresh(world)
+    (world.tmp / "target").mkdir()
+    try:
+        (world.w / ".git").symlink_to(world.tmp / "target", target_is_directory=True)
+    except OSError:
+        pytest.skip("this computer lets no program make a link (Windows without the right to)")
+    with pytest.raises(ValueError, match="did not make"):
+        history.ensure_history(_w(world))
+    assert (world.w / ".git").is_symlink()
 
 
 def test_a_folder_with_no_history_gets_one_and_is_judged_once(world: World, monkeypatch):

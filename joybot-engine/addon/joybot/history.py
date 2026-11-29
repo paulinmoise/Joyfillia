@@ -95,6 +95,10 @@ refused. Matched without regard to capitals; `*` stands for any part of a name. 
 settings for the whole computer are trusted and not looked at."""
 _UNSAFE = "This folder's history has settings that could start a program. Joyfillia will not use it until they are removed."
 
+_NOT_OURS = "This folder already holds the start of a history Joyfillia did not make. Remove its `.git` folder, then try again."
+"""For a folder with no history that holds a `.git` anyway: `init` would keep what is in it and could start a program
+from it, before any check (ledger, 30 November 2026, decision 24)."""
+
 _TRY_AGAIN = "The folder's history could not be read or changed. Try again in a moment."
 _TOO_SLOW = "The folder's history took too long to answer. Nothing more was done; try again."
 _TOO_SLOW_ONLINE = "The online copy took too long to answer. Nothing more was done; try again."
@@ -581,6 +585,18 @@ def keep_out(folder: object, name: object) -> bool:
     return True
 
 
+def _holds_a_git(folder: str) -> bool:
+    """Whether the folder holds anything Windows or git could take for `.git`: a folder, a file, a link or a junction,
+    in any capitals, with a trailing dot or space, or by the short name Windows gives it (`GIT~1`)."""
+    try:
+        if any(os.path.lexists(os.path.join(folder, name)) for name in (".git", "GIT~1")):  # the disk's own rule
+            return True
+        with os.scandir(folder) as entries:  # a name the disk keeps as written, which it would not match above
+            return any(entry.name.rstrip(" .").casefold() in (".git", "git~1") for entry in entries)
+    except OSError as error:
+        raise ValueError(_TRY_AGAIN) from error
+
+
 @one_call()
 def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -> bool:
     """Give the folder a history if it has none: start one, then a first save of what is there.
@@ -588,9 +604,9 @@ def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -
     The folders named in `kept_out` are kept out of the history before anything is saved."""
     whole = _folder(folder)
     if not _kept(whole):
-        # Judged by the next git, not before: a `.git` holding only settings is no history until `init` keeps them,
-        # and a history `init` made holds only git's own, which pass. Open: what `init` itself runs of a planted
-        # `.git` (brief 279, finding 8).
+        if _holds_a_git(whole):
+            raise ValueError(_NOT_OURS)
+        # Unchecked, and judged by the next git: a history `init` made in a folder with no `.git` holds only git's own.
         _run(whole, "init", "-q", checking=True)
     for name in kept_out:
         keep_out(whole, name)
