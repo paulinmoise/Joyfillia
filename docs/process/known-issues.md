@@ -856,3 +856,11 @@ Also from that job: its probe once opened and closed a connection to the open ap
 - **Cause:** the guard tells folders apart by their identity on the disk and reads it as an ordinary number. On Windows the identity is often too large for that, so two folders can round to one. Measured on the Owner's computer: 2 pairs in 400 folders made side by side. It fails closed: a write is refused, nothing is opened.
 - **Fix:** brief 281 reads the identity whole in one place. Owner: the orchestrator. Revisit: when 281 is merged, take this entry's two test names off the hosted list in "what is built".
 - **Spot it early:** a hosted run whose only new names are those two tests is this, not the branch.
+
+## Where a folder is spelled with a Windows short name, the folder guard's tests fail (30 November 2026, hosted run on `main`)
+
+- **Symptom:** on GitHub's Windows machines 52 of the engine's tests of the folder guard (`electron/plugin-files*.test.ts`) and 4 git tests fail on `main`: a folder is granted under `C:\Users\RUNNER~1\…` and the guard answers with `C:\Users\runneradmin\…`. On the Owner's computer all of them pass.
+- **Cause:** read from the failures, not proved: the tests make their folders under the temp folder, which Windows spells with a short name when the account's name is longer than eight letters; the guard resolves to the long name and then compares text.
+- **What is not known:** whether the app itself misbehaves for a person whose own temp folder or Workspace is reached under a short name (a plugin's granted folder refused, a worktree not found). Nobody has tried it on the real app.
+- **Fix:** none yet. Owner: the orchestrator. Revisit: after the beta's list; first try it on the real app with a folder opened under its short name, then decide between fixing the guard's comparison and fixing the tests' folders.
+- **Spot it early:** a hosted failure whose two paths differ only in `RUNNER~1` and `runneradmin`.
