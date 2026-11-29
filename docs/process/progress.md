@@ -20,12 +20,12 @@ The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026.
 
 1. 277 slice 1: verify per rule 4 (diff, the Linux tests run on Windows where they can, the fast loop), a review by another model, then slice 2's go.
 2. 269 slice 1: verify, the second app, a security review by another model, merge.
-3. A brief for the add-on's own git (`history.py`): the same plants as 268, then 277's slice 5.
+3. 279 (the add-on's own git against the same plants), thr_a3k9453erf: findings and an approach come first; verify its plants by running its test file, then the fix's go.
 4. Check on the real app whether an Agent's shell command at Low fails while a Git shell runs above it (known issues, 29 November).
 5. On the Owner's answers: the main socket (16), the four calls of the app's frame (19), `gh` at Low (20), and decisions 7 to 15.
 6. Then, in his order: 237b (the path module, the Vault first); the guard's restructure slice 1; file and connector tools at Low, then the one reader; the fuzz test; the designs; the lint gate.
 7. Every day: the page in `daily/`. Cloud spend cannot be read from the tools.
-8. Owed: "what is built" for waves 22 to 24 and for 251, 254, 261, 262, 268; 251's seven unrun real-app roads; 254's W1, W2, W5, W7 to W10; leftovers to delete with the Owner's yes (`C:\w253`, the test Workspace "Evening cakes", the scratch folders under `D:\jf-r5`: `s268*`, `s278`, `x27*`, `m277`); the orchestrator's own worktrees `jf-251fix`, `jf-app` and the branch `verify/269`.
+8. Owed: "what is built" for waves 22 to 24; 251's seven unrun real-app roads; 254's W1, W2, W5, W7 to W10; leftovers to delete with the Owner's yes (`C:\w253`, the test Workspace "Evening cakes", the scratch folders under `D:\jf-r5`: `s268*`, `s278`, `x27*`, `m277`); the orchestrator's own worktrees `jf-251fix`, `jf-app` and the branch `verify/269`.
 
 ## Done
 
