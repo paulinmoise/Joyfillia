@@ -297,6 +297,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 281 | [A folder's identity, read whole](briefs/281-a-folders-identity-read-whole.md) | Opus 5.5, high | cloud | thr_rkbdxkccu8 | in progress, 30 November: found by the hosted Windows run on `main`; cause measured on the Owner's computer (2 of 400 folders made side by side round to one identity). Tier 3, approach given in the brief | the brief's four checks | not yet | |
 | 282 | [An Approval is answered in Joyfillia's own window](briefs/282-answer-an-approval-in-joyfillias-own-window.md) | Opus 5.5, high | cloud | (not started) | written, 30 November: the Owner approved the drawing JF-31 and the build. Tier 3, approach first. Starts when one of the four workers is free; builds on 275's slices | the approach, then the build's checks | not yet | |
 | 283 | [Security review of the app's git at Low (277, slices 1 and 2)](briefs/283-review-of-the-apps-git-at-low.md) | Sonnet 5.5, high | cloud | thr_f32i4zvxw8 | in progress, 30 November | the Report: verdict and findings | not yet | |
+| 284 | [Review of "a folder's identity, read whole" (281)](briefs/284-review-of-a-folders-identity.md) | Sonnet 5.5, high | cloud | (not started) | written, 30 November; starts when 281's builder has reported and a slot is free | the Report: verdict and findings | not yet | |
 
 ## Scheduled jobs
 
