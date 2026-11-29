@@ -25,7 +25,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { execFolderGit, NO_LAZY_FETCH_ENV } from './no-console-git'
+import { execFolderGit, execGit, gitHostFolder, NO_LAZY_FETCH_ENV } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 
 export const CAREFUL_GIT_ENV = 'HERMES_GIT_CAREFUL'
@@ -337,10 +337,13 @@ export async function remoteGitSettingsIn(gitBin: string, cwd: string, pin: stri
   const owners: string[] = []
 
   for (const scope of ['--system', '--global']) {
-    const found = await execFolderGit(
+    // JOYBOT: the Owner's own settings, read at his level from the app's empty folder, with no repository named: they
+    // read no folder, and a git at Low (whose output a program the folder starts could forge) does not hand the
+    // Owner's helpers to gh's git (brief 277, slice 3, review 283 F6).
+    const found = await execGit(
       gitBin,
       carefulGitArgs(['config', scope, '--includes', '-z', '--get-regexp', '^credential\\..*helper$']),
-      { cwd, timeoutMs: 30_000 }
+      { cwd: gitHostFolder(), env: envWithoutRepo(), timeoutMs: 30_000, level: 'owner' }
     )
 
     for (const entry of found.code === 0 ? found.stdout.split('\0').filter(Boolean) : []) {

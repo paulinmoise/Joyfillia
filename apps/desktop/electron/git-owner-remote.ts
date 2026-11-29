@@ -25,6 +25,7 @@ import path from 'node:path'
 import { carefulGitConfig, carefulGitSettingsIn, envWithoutRepo, refuseTransportSettings } from './git-careful'
 import { type GitPlace, pinned } from './git-place'
 import { execFolderGit, gitHostFolder, NO_LAZY_FETCH_ENV, type OwnerLevelSite } from './no-console-git'
+import { pathTools } from './plugin-files-guards'
 
 /** What the Owner reads when a remote is not an https or ssh address. */
 export const REMOTE_NOT_ALLOWED =
@@ -74,6 +75,16 @@ interface Read {
 const HEX = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
 
 // The folder's facts, read at Low with the careful settings, on the repository the call is fixed to.
+const { inside } = pathTools(process.platform)
+
+const realOrNull = (file: string): null | string => {
+  try {
+    return fs.realpathSync.native(file)
+  } catch {
+    return null
+  }
+}
+
 async function folderReader(gitBin: string, cwd: string, place: GitPlace | null | undefined) {
   const pin = pinned(place, [])
 
@@ -117,7 +128,13 @@ async function folderReader(gitBin: string, cwd: string, place: GitPlace | null 
     const shallow = (await value(['rev-parse', '--is-shallow-repository'])) === 'true'
     const shallowFile = shallow ? await value(['rev-parse', '--path-format=absolute', '--git-path', 'shallow']) : null
 
-    if (!objects || !path.isAbsolute(objects) || !/^(sha1|sha256)$/.test(format) || (shallow && !shallowFile)) {
+    // The store must really lie in the repository: a `commondir` file or a junction Low wrote cannot send the Owner's
+    // fetch to write somewhere else (review 283, F6). It is checked here, before the transfer; Low could still swap a
+    // folder in between (open, the brief's Report).
+    const real = objects && path.isAbsolute(objects) ? realOrNull(objects) : null
+    const home = realOrNull(place?.root ?? cwd)
+
+    if (!real || !home || !inside(real, home) || !/^(sha1|sha256)$/.test(format) || (shallow && !shallowFile)) {
       throw new Error("The folder's git could not be read; git was not run.")
     }
 
@@ -127,7 +144,7 @@ async function folderReader(gitBin: string, cwd: string, place: GitPlace | null 
       throw new Error("The folder's git could not be read; git was not run.")
     }
 
-    return { objects, format, shallow: lines }
+    return { objects: real, format, shallow: lines }
   }
 
   return { low, value, address, store, reread }

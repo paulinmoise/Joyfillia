@@ -273,3 +273,27 @@ describe('F2: a remote that is not an https or ssh address is refused (decision 
     expect(fs.existsSync(mark)).toBe(false)
   })
 })
+
+describe("F6: the Owner's push and fetch use the folder's object store only where it really lies", () => {
+  it('an object store linked out of the repository: plain git follows it; the app starts no Owner-level git', async () => {
+    const w = workspace()
+    const objects = path.join(w.dir, '.git', 'objects')
+    const elsewhere = path.join(scratch, `elsewhere${n}`)
+    const packs = () => fs.readdirSync(path.join(elsewhere, 'pack')).sort()
+
+    // What Low can do to its own `.git`: move the store out and leave a link (a junction on Windows) in its place.
+    fs.renameSync(objects, elsewhere)
+    fs.symlinkSync(elsewhere, objects, 'junction')
+    git(w.dir, 'rev-parse', 'HEAD^{commit}')
+
+    const before = packs()
+
+    moment.started = []
+    await expect(reviewPush(w.dir, 'git')).rejects.toThrow("The folder's git could not be read; git was not run.")
+    await addWorktree(w.dir, { base: 'origin/main', branch: `e${n}`, name: `e${n}` }, 'git').catch(() => null)
+
+    expect(moment.started).toEqual([])
+    expect(packs()).toEqual(before)
+    expect(tip(w.remote, 'refs/heads/main')).not.toBe(git(w.dir, 'rev-parse', 'HEAD'))
+  })
+})

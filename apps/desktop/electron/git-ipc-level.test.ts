@@ -298,12 +298,24 @@ it('every door starts git, except scanRepos, which starts none', () => {
   }
 })
 
-it('every git is at Low, except the push and the fetch of the named call sites', () => {
-  const owner = calls.filter(call => call.level === 'owner')
+// The Owner's own credential helpers, read from his system and global settings only, standing in the app's empty
+// folder with no repository named (review 283 F6): never a read of the folder at the Owner's level.
+const ownersSettings = (call: Call) =>
+  call.sub === 'config' &&
+  !call.gitCwd?.startsWith(call.workspace) &&
+  !Object.keys(call.env).some(key => key === 'GIT_DIR' || key === 'GIT_WORK_TREE')
+
+it('every git is at Low, except the push and the fetch of the named call sites and the Owner\'s own helpers', () => {
+  const owner = calls.filter(call => call.level === 'owner' && !ownersSettings(call))
 
   for (const call of calls) {
-    expect(call.level, `${call.door}: git ${call.sub}`).toBe(call.sub === 'push' || call.sub === 'fetch' ? 'owner' : 'low')
+    const ownerLevel = call.sub === 'push' || call.sub === 'fetch' || ownersSettings(call)
+
+    expect(call.level, `${call.door}: git ${call.sub} in ${call.gitCwd}`).toBe(ownerLevel ? 'owner' : 'low')
   }
+
+  // The Owner's helpers were read where a push or a fetch was asked for.
+  expect(calls.some(call => ownersSettings(call) && call.level === 'owner')).toBe(true)
 
   // Both named git call sites were reached: commit with push, push, create PR; and a worktree from origin.
   expect(new Set(owner.map(call => call.sub))).toEqual(new Set(['push', 'fetch']))
