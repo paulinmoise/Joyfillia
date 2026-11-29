@@ -121,8 +121,8 @@ test('with no host a git at Low is not planned; at the Owner level it is plain g
 
   expect(() => plan('low')).toThrow(PLACE_BLOCKED)
   expect(plan('owner')).toMatchObject({ command: process.execPath, args: ['status'], cwd: scratch, level: 'owner' })
-  // Slice 3, F3: a bare name would be looked for in git's folder first on Windows; one inside that folder, too.
-  expect(() => plan('owner', 'git.exe')).toThrow(PLACE_BLOCKED)
+  // Slice 3, F3: a bare name is looked for on PATH's full folders only (none here); a path inside git's folder is refused.
+  expect(() => plan('owner', 'joyfillia-no-such-git-277')).toThrow(PLACE_BLOCKED)
   expect(() => plan('owner', path.join(scratch, 'git.exe'))).toThrow(PLACE_BLOCKED)
 })
 

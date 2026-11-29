@@ -86,7 +86,7 @@ describe('F3: gh is never started by its bare name, nor from the Workspace', () 
     fs.rmSync(record, { force: true })
     // The search for a bare name: the folder it starts in first on Windows; here, a PATH that names that folder.
     vi.stubEnv('PATH', `.${path.delimiter}${process.env.PATH}`)
-    vi.stubEnv('NODE_OPTIONS', `--require "${recorder}"`)
+    vi.stubEnv('NODE_OPTIONS', `--require "${recorder.replace(/\\/g, '/')}"`)
 
     // What main hands the doors when it finds no gh (main.ts, resolveGhBinary): the bare name.
     await expect(reviewShipInfo(dir, 'gh', 'git')).resolves.toEqual({ ghReady: false, pr: null })
@@ -100,7 +100,7 @@ describe('F3: gh is never started by its bare name, nor from the Workspace', () 
     const inside = standInGh(dir)
 
     fs.rmSync(record, { force: true })
-    vi.stubEnv('NODE_OPTIONS', `--require "${recorder}"`)
+    vi.stubEnv('NODE_OPTIONS', `--require "${recorder.replace(/\\/g, '/')}"`)
 
     await expect(reviewShipInfo(dir, inside, 'git')).resolves.toEqual({ ghReady: false, pr: null })
     expect(starts()).toEqual([])
@@ -115,7 +115,7 @@ describe('F3: gh is never started by its bare name, nor from the Workspace', () 
     const gh = standInGh(outside)
 
     fs.rmSync(record, { force: true })
-    vi.stubEnv('NODE_OPTIONS', `--require "${recorder}"`)
+    vi.stubEnv('NODE_OPTIONS', `--require "${recorder.replace(/\\/g, '/')}"`)
 
     await expect(reviewShipInfo(dir, gh, 'git')).resolves.toEqual({ ghReady: false, pr: null })
 
@@ -128,21 +128,32 @@ describe('F3: gh is never started by its bare name, nor from the Workspace', () 
     expect(fs.realpathSync(started.tree!)).toBe(dir)
   })
 
-  it('on Windows with no host, git in a folder starts only by its full path from outside it, at the Owner level too', () => {
+  it('on Windows with no host, git in a folder starts only by a full path found outside it, at the Owner level too', () => {
     const dir = repository()
 
     const plan = (gitBin: string) =>
       planNoConsoleGitSpawn({ gitBin, args: ['push'], isWindows: true, pythonBin: null, level: 'owner', cwd: dir })
 
-    expect(() => plan('git')).toThrow(PLACE_BLOCKED)
-    expect(() => plan(path.join(dir, 'git.exe'))).toThrow(PLACE_BLOCKED)
+    const planted = path.join(dir, WINDOWS ? 'git.exe' : 'git')
+
+    fs.writeFileSync(planted, '')
+    // A PATH that names the folder, relatively and in full, before the real git.
+    vi.stubEnv('PATH', ['.', dir, process.env.PATH].join(path.delimiter))
+
+    const found = plan('git').command
+
+    expect(path.isAbsolute(found), found).toBe(true)
+    expect(path.relative(dir, found).startsWith('..'), found).toBe(true)
+    expect(() => plan('joyfillia-no-such-git-277')).toThrow(PLACE_BLOCKED)
+    expect(() => plan(planted)).toThrow(PLACE_BLOCKED)
     expect(plan(process.execPath).command).toBe(process.execPath)
 
     configureGitLevel({ isWindows: true })
 
     try {
-      expect(() => simpleGitPlacement('git', dir, {}, 'owner', null)).toThrow(PLACE_BLOCKED)
-      expect(simpleGitPlacement(process.execPath, dir, {}, 'owner', null).binary).toBe(process.execPath)
+      expect(simpleGitPlacement('git', dir, {}, 'owner', null).binary).toBe(found)
+      expect(() => simpleGitPlacement(planted, dir, {}, 'owner', null)).toThrow(PLACE_BLOCKED)
+      expect(() => simpleGitPlacement('joyfillia-no-such-git-277', dir, {}, 'owner', null)).toThrow(PLACE_BLOCKED)
     } finally {
       configureGitLevel({ isWindows: WINDOWS })
     }

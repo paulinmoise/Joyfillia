@@ -263,6 +263,39 @@ export function fullPathOutside(bin: string | null | undefined, folders: Array<s
   return bin
 }
 
+/** JOYBOT: the program git's name stands for when the app starts it in a folder itself (no host): a bare name is
+ *  looked for in PATH's full folders only, never in the folder it starts in nor in a relative entry, and then must be
+ *  outside that folder (fullPathOutside). Null: not found there, so not run (brief 277, slice 3, F3). */
+export function programInFolder(bin: string | null | undefined, folder: string): string | null {
+  return bin && !/[\\/]/.test(bin) ? onFullPath(bin, folder) : fullPathOutside(bin, [folder])
+}
+
+function onFullPath(name: string, folder: string): string | null {
+  const isWindows = process.platform === 'win32'
+  const names = isWindows && !/\.(exe|com)$/i.test(name) ? [`${name}.exe`, `${name}.com`] : [name]
+  const entries = String(process.env.PATH ?? process.env.Path ?? '').split(path.delimiter)
+
+  for (const entry of entries) {
+    if (!entry || !fullPathOutside(entry, [])) {
+      continue
+    }
+
+    for (const candidate of names) {
+      const file = path.join(entry, candidate)
+
+      try {
+        if (fs.statSync(file).isFile() && fullPathOutside(file, [folder])) {
+          return file
+        }
+      } catch {
+        // Not here.
+      }
+    }
+  }
+
+  return null
+}
+
 function realOrResolved(value: string): string {
   try {
     return fs.realpathSync.native(value)
@@ -490,14 +523,16 @@ export function planNoConsoleGitSpawn({
     throw new Error(PLACE_BLOCKED)
   }
 
-  // JOYBOT: on Windows, with no host, git stands in its folder itself: only by its full path, from outside that folder
-  // (fullPathOutside; brief 277, slice 3, F3). The host finds a bare `git` from its own empty folder instead.
-  if (isWindows && cwd && !fullPathOutside(gitBin, [cwd])) {
+  // JOYBOT: on Windows, with no host, git stands in its folder itself: only by a full path found outside that folder
+  // (programInFolder; brief 277, slice 3, F3). The host finds a bare `git` from its own empty folder instead.
+  const program = isWindows && cwd ? programInFolder(gitBin || 'git', cwd) : gitBin || 'git'
+
+  if (!program) {
     throw new Error(PLACE_BLOCKED)
   }
 
   return {
-    command: gitBin || 'git',
+    command: program,
     args,
     env: { ...(env || {}) },
     windowsHide: Boolean(isWindows),
@@ -747,12 +782,15 @@ export function simpleGitPlacement(
   const binary = simpleGitBinary(gitBin, host)
 
   if (!Array.isArray(binary)) {
-    // JOYBOT: with no host, as planNoConsoleGitSpawn: no git at Low, and on Windows none by a bare name in its folder.
-    if (level === 'low' || (levelContext().isWindows && !fullPathOutside(gitBin, [cwd]))) {
+    // JOYBOT: with no host, as planNoConsoleGitSpawn: no git at Low, and on Windows only a full path found outside its
+    // folder.
+    const program = levelContext().isWindows ? programInFolder(binary, cwd) : binary
+
+    if (level === 'low' || !program) {
       throw new Error(PLACE_BLOCKED)
     }
 
-    return { binary, baseDir: cwd, env, errors: simpleGitErrors }
+    return { binary: program, baseDir: cwd, env, errors: simpleGitErrors }
   }
 
   const { HERMES_GIT_LOW_PY: _given, ...rest } = level === 'low' ? lowGitEnv(env) : env
