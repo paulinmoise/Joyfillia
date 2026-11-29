@@ -5,10 +5,16 @@ name: Joyfillia on Windows
 # main-process tests named below and the add-on's whole suite, cut in parts that run side by side, on
 # every push to a worker's branch. It reads the repository and nothing else: no secret, no write, no
 # release. The set-up is the repository's own (`activate.ps1`), the same as on the Owner's computer.
+# A hosted machine is not the Owner's computer: some tests of Windows' Low level fail there on `main` too.
+# Compare a branch's failing names with the last run on `main` (docs/engineering/what-is-built.md).
 
 on:
   push:
-    branches: ['room/**', 'fix/**', 'ci/**', 'verify/**']
+    branches: [main, 'room/**', 'fix/**', 'ci/**', 'verify/**']
+    paths:
+      - 'apps/desktop/**'
+      - 'joybot-engine/**'
+      - '.github/workflows/joyfillia-windows.yml'
   workflow_dispatch:
 
 permissions:
@@ -49,6 +55,7 @@ jobs:
         run: |
           . .\activate.ps1 *> $null
           Set-Location apps\desktop
+          $env:NODE_OPTIONS = '--max-old-space-size=6144'
           pnpm run typecheck
 
   addon:
