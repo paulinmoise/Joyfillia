@@ -634,16 +634,8 @@ def _applies(plant: Plant, call: Call) -> bool:
 
 # ── what ran: each is a finding of the brief, and the fix's failing test ────────────────────────────────────────
 
-_SIGNING = ("Finding 2 (brief 279): the folder's `commit.gpgSign` makes a save sign: git starts gpg, ssh-keygen or the "
-            "folder's own `gpg.ssh.defaultKeyCommand`")
-_SUBMODULE = ("Finding 3 (brief 279): a status looks inside a submodule, where git reads the submodule's own settings: "
-              "its filter and its hooks run")
-_HOUSEKEEPING = ("Finding 5 (brief 279): a commit starts git's housekeeping, which runs the folder's "
-                 "`gc.recentObjectsHook` when its `maintenance.*` and `gc.*` settings ask for it")
 _ENVIRONMENT = ("Finding 6 (brief 279), kept on purpose: the Owner's own environment reaches every call: "
                 "GIT_CONFIG_GLOBAL, GIT_EXEC_PATH, GIT_TEMPLATE_DIR")
-_STATUS = ("changes", "save", "undo_all", "bring_back", "make_copy", "merge_copy")
-_COMMITS = ("ensure_history", "save", "merge_copy", "keep_folders_version")
 _EVERY_WRITE = ("ensure_history", "ensure_history_fresh", "changes", "save", "undo_all", "bring_back", "keep_unsaved",
                 "bring_back_unsaved", "copies", "make_copy", "merge_copy", "throw_away", "kept_files",
                 "keep_folders_version")
@@ -651,14 +643,10 @@ _EVERY_WRITE = ("ensure_history", "ensure_history_fresh", "changes", "save", "un
 RAN: dict[tuple[str, str], str] = {
     (plant, call): finding
     for finding, plants, calls in (
-        (_SIGNING, ("ssh_default_key_command", "sign_ssh_format", "sign_openpgp"), _COMMITS),
-        (_SUBMODULE, ("sub_plain", "sub_ignore_none_gitmodules", "sub_ignore_none_settings", "sub_gitmodules_deleted",
-                      "sub_gitmodules_index_only"), _STATUS),
-        (_HOUSEKEEPING, ("gc_recent_objects_hook",), ("save", "merge_copy", "keep_folders_version")),
         (_ENVIRONMENT, ("env_config_global",), _EVERY_WRITE),
-        (_ENVIRONMENT, ("env_exec_path",), ("ensure_history", "ensure_history_fresh", "save", "make_copy",
-                                            "merge_copy", "keep_folders_version", "share", "get_latest")),
-        (_ENVIRONMENT, ("env_template_dir",), ("ensure_history_fresh",)),
+        # A commit no longer starts git's housekeeping (`maintenance.auto=false`), the second git these went through.
+        (_ENVIRONMENT, ("env_exec_path",), ("make_copy", "share", "get_latest")),
+        # `env_template_dir` holds since S2: what its settings ask for (a signed save) is switched off on every call.
     )
     for plant in plants
     for call in calls
@@ -792,3 +780,38 @@ def test_only_the_folders_own_settings_are_judged(world: World):
     with open(os.environ["GIT_CONFIG_GLOBAL"], "a", encoding="utf-8") as owners:
         owners.write(f"[core]\n\tfsmonitor = {world.mark('owners')}\n[filter \"lfs\"]\n\tclean = git-lfs clean\n")
     assert history.changes(str(world.w))["history"] is True
+
+
+# ── no status inside a submodule (brief 279, S2) ────────────────────────────────────────────────────────────────
+
+
+def test_every_status_the_add_on_starts_stays_out_of_submodules(world: World, monkeypatch):
+    """`_run` gives every status `--ignore-submodules=all`, which beats `.gitmodules` and the settings: the calls
+    that run one here (changes, save, undo, a copy's listing and its files left out) and any added later."""
+    base(world)
+    with_copy(world)
+    change(world)
+    started = _answering(monkeypatch, lambda command: None)
+    history.changes(str(world.w))
+    copies_mod.copies(str(world.w))
+    copies_mod.kept_files(str(world.w), "c1")
+    history.save(str(world.w), "a line")
+    change(world)
+    history.undo_all(str(world.w))
+    statuses = [command for command in started if "status" in command]
+    assert len(statuses) >= 5
+    for command in statuses:
+        assert command[command.index("status") + 1] == "--ignore-submodules=all", command
+
+
+def test_a_save_beside_a_submodule_takes_every_other_change_and_starts_nothing_in_it(world: World):
+    base(world)
+    _submodule(world, gitmodules="\tignore = none\n")
+    change(world)
+    world.write("*[x].txt", "a name that looks like a pattern\n")
+    world.clear()
+    history.save(str(world.w), "beside a submodule")
+    assert world.ran() == []
+    saved = world.git("show", "--name-only", "--format=", "HEAD").stdout.decode().split("\n")
+    assert "work.txt" in saved and "*[x].txt" in saved and "sub" not in saved
+    assert history.changes(str(world.w))["changes"] == []

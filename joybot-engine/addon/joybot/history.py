@@ -76,10 +76,6 @@ _PATTERNS = ("GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPEC
 # The app drops the same ones (`REPO_ENV_KEYS`, git-careful.ts).
 _SETTINGS_HANDED = ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG")
 _SETTINGS_NUMBERED = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
-_NETWORK = (
-    "-c", "protocol.ext.allow=never", "-c", "protocol.fd.allow=never", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
-)
-"""Added to the careful settings for a call that reaches the online copy (`reaching`), and no more."""
 _NO_WINDOW = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
 """For a call that reaches the online copy, nothing asks for a sign-in: not git in a terminal, not a program that
 asks for a password, not the Owner's credential manager in a window. A sign-in he already gave is used as it is."""
@@ -110,7 +106,8 @@ def _empty_hooks_folder() -> str:
 
 
 def _careful() -> list[str]:
-    """Settings for every call that keep git from starting any program the folder's history names."""
+    """Settings for every call that keep git from starting any program the folder's history names. A setting on
+    the command line beats the folder's own files."""
     return [
         "-c", "core.quotepath=off",
         "-c", "core.fsmonitor=false",
@@ -119,7 +116,64 @@ def _careful() -> list[str]:
         "-c", "core.editor=true",
         "-c", "core.pager=cat",
         "-c", "diff.external=",
+        # No save is signed, so no signing program starts, nor the folder's own way of finding a key (brief 279,
+        # finding 2). The cost: a folder that asks for signed saves gets unsigned ones.
+        "-c", "commit.gpgSign=false",
+        "-c", "tag.gpgSign=false",
+        "-c", "gpg.ssh.defaultKeyCommand=",
+        # No housekeeping after a commit: it runs what the folder's `gc.*` and `maintenance.*` name (finding 5).
+        "-c", "maintenance.auto=false",
+        "-c", "gc.auto=0",
+        # No transport that runs a command, whatever the folder's `protocol.*` allows (finding 4), and no command
+        # that goes on into a submodule (finding 3; a status is kept out by `_run`, `_OPTIONS`).
+        "-c", "protocol.ext.allow=never",
+        "-c", "protocol.fd.allow=never",
+        "-c", "submodule.recurse=false",
     ]
+
+
+_OPTIONS = {"status": ("--ignore-submodules=all",)}
+"""Options `_run` gives every call of these git commands, right after the command's name. A status otherwise starts
+a second git inside each submodule, which reads the submodule's own settings: its filters and hooks ran (brief
+279, finding 3). An option on the command line beats `submodule.<name>.ignore` in `.gitmodules` and in the
+settings (review 276 of brief 268)."""
+
+
+def _command(args: tuple[str, ...]) -> int:
+    """Where the name of the git command is in `args`: the first word that is neither an option nor the value of a
+    `-c` before it; `len(args)` when there is none."""
+    at = 0
+    while at < len(args) and args[at].startswith("-"):
+        at += 2 if args[at] == "-c" else 1
+    return at
+
+
+def _with_options(args: tuple[str, ...]) -> list[str]:
+    """`args` with `_OPTIONS` given to its git command."""
+    at = _command(args)
+    if at < len(args) and args[at] in _OPTIONS:
+        return [*args[:at + 1], *_OPTIONS[args[at]], *args[at + 1:]]
+    return list(args)
+
+
+def _submodules_left_out(folder: str, args: tuple[str, ...], index: str | None, timeout: float | None,
+                         ) -> tuple[tuple[str, ...], bytes | None]:
+    """For an `add` of names (`-- <name>...`, no input of its own): the same names, each a name whatever it holds,
+    and every submodule the index holds left out, given on git's input; else `args` as they are, and no input.
+    `add` starts a status inside each submodule the index holds, whatever any setting or option says, and the
+    submodule's own filters and hooks ran (brief 279, finding 3); only leaving it out by name keeps git out (review
+    276 of brief 268, finding E). The cost: one more git call for each add, and an add takes in no new commit of a
+    submodule."""
+    at = _command(args)
+    if at >= len(args) or args[at] != "add" or "--" not in args:
+        return args, None
+    held = _text(_run(folder, "ls-files", "--stage", "-z", index=index, timeout=timeout))
+    submodules = [entry.partition("\t")[2] for entry in held.split("\0") if entry.startswith("160000 ")]
+    if not submodules:
+        return args, None
+    end = args.index("--")
+    names = [f":(literal){name}" for name in args[end + 1:]] + [f":(exclude,literal){name}" for name in submodules]
+    return (*args[:end], "--pathspec-from-file=-", "--pathspec-file-nul"), _nul(names)
 
 
 _ENDING = 10
@@ -200,8 +254,12 @@ def _run(
     usual; `ending`, when ending it may take less time than usual (`_start_and_wait`); `feed`, what it reads
     (`--pathspec-from-file=-`). `patterns`: the names given are Joyfillia's own patterns (`SECRETS`), never a
     file's name. `dated`: the time a commit is given (`@seconds +0000`). `reaching`: the call reaches the online
-    copy, with this way of starting ssh (`history_online`): `_NETWORK` and `_NO_WINDOW` are added, and it may
-    take `_SLOW` seconds."""
+    copy, with this way of starting ssh (`history_online`): `_NO_WINDOW` is added, and it may take `_SLOW`
+    seconds. Every call has the settings of `_careful` and the options of `_OPTIONS`."""
+    if feed is None:
+        given = args
+        args, feed = _submodules_left_out(folder, args, index, timeout)
+        patterns = patterns or args is not given  # the names given carry their own `literal`
     environment = _environment()
     if reaching is not None:
         environment.update(_NO_WINDOW)
@@ -213,7 +271,7 @@ def _run(
     try:
         done = _start_and_wait(
             [_PROGRAM, *([] if patterns else ["--literal-pathspecs"]), "-C", folder, *_careful(),
-             *(_NETWORK if reaching is not None else ()), *args], environment,
+             *_with_options(args)], environment,
             timeout or (_SLOW if slow or reaching is not None else _QUICK), **({} if ending is None else {"ending": ending}),
             **({} if feed is None else {"feed": feed}),
         )
