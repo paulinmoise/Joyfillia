@@ -634,8 +634,6 @@ def _applies(plant: Plant, call: Call) -> bool:
 
 # ── what ran: each is a finding of the brief, and the fix's failing test ────────────────────────────────────────
 
-_WORKTREE_SETTINGS = ("Finding 1 (brief 279): `extensions.worktreeConfig` set to yes, on, 1 or no value at all makes "
-                      "git read `config.worktree`; the add-on reads it only for the word true")
 _SIGNING = ("Finding 2 (brief 279): the folder's `commit.gpgSign` makes a save sign: git starts gpg, ssh-keygen or the "
             "folder's own `gpg.ssh.defaultKeyCommand`")
 _SUBMODULE = ("Finding 3 (brief 279): a status looks inside a submodule, where git reads the submodule's own settings: "
@@ -644,8 +642,6 @@ _HOUSEKEEPING = ("Finding 5 (brief 279): a commit starts git's housekeeping, whi
                  "`gc.recentObjectsHook` when its `maintenance.*` and `gc.*` settings ask for it")
 _ENVIRONMENT = ("Finding 6 (brief 279), kept on purpose: the Owner's own environment reaches every call: "
                 "GIT_CONFIG_GLOBAL, GIT_EXEC_PATH, GIT_TEMPLATE_DIR")
-_FROM_THE_WALL = ("ensure_history", "changes", "save", "undo_all", "bring_back", "keep_unsaved", "bring_back_unsaved",
-                  "make_copy", "merge_copy", "throw_away")
 _STATUS = ("changes", "save", "undo_all", "bring_back", "make_copy", "merge_copy")
 _COMMITS = ("ensure_history", "save", "merge_copy", "keep_folders_version")
 _EVERY_WRITE = ("ensure_history", "ensure_history_fresh", "changes", "save", "undo_all", "bring_back", "keep_unsaved",
@@ -655,10 +651,6 @@ _EVERY_WRITE = ("ensure_history", "ensure_history_fresh", "changes", "save", "un
 RAN: dict[tuple[str, str], str] = {
     (plant, call): finding
     for finding, plants, calls in (
-        (_WORKTREE_SETTINGS, ("hook_worktree_config_yes", "hook_worktree_config_bare_key",
-                              "includeif_worktree_config_yes"), _FROM_THE_WALL),
-        (_WORKTREE_SETTINGS, ("hook_copy_worktree_config_yes",),
-         ("copies", "merge_copy", "kept_files", "keep_folders_version")),
         (_SIGNING, ("ssh_default_key_command", "sign_ssh_format", "sign_openpgp"), _COMMITS),
         (_SUBMODULE, ("sub_plain", "sub_ignore_none_gitmodules", "sub_ignore_none_settings", "sub_gitmodules_deleted",
                       "sub_gitmodules_index_only"), _STATUS),
@@ -752,3 +744,51 @@ def test_every_git_on_a_folder_goes_through_run():
                             and function.name != "_start_and_wait":
                         starting.add(function.name)
         assert starting <= allowed, f"{name}: {sorted(starting - allowed)} start a program outside `_run`"
+
+
+# ── the read by scope fails closed (brief 279, S3) ──────────────────────────────────────────────────────────────
+
+
+def _answering(monkeypatch, answer: Callable[[list[str]], subprocess.CompletedProcess | None]) -> list[list[str]]:
+    """Every git the add-on starts is recorded; `answer` may stand in for git's answer to one of them."""
+    started: list[list[str]] = []
+    real = history._start_and_wait
+
+    def watched(command, *args, **kwargs):
+        started.append(command)
+        return answer(command) or real(command, *args, **kwargs)
+
+    monkeypatch.setattr(history, "_start_and_wait", watched)
+    return started
+
+
+def _reading_scopes(command: list[str]) -> bool:
+    return "config" in command and "--show-scope" in command
+
+
+@pytest.mark.parametrize(("why", "code", "printed"), [
+    ("a git too old to name scopes", 129, b"error: unknown option `show-scope'\n"),
+    ("an error", 128, b""),
+    ("a parse that does not come out even", 0, b"local\0core.bare\nfalse\0local\0"),
+    ("a scope git does not have", 0, b"elsewhere\0core.bare\nfalse\0"),
+])
+def test_a_folder_whose_settings_cannot_be_read_by_scope_is_refused_and_no_other_git_runs(
+        world: World, monkeypatch, why: str, code: int, printed: bytes):
+    base(world)
+    change(world)
+    started = _answering(monkeypatch, lambda command: subprocess.CompletedProcess(command, code, printed, b"")
+                         if _reading_scopes(command) else None)
+    with pytest.raises(ValueError) as refused:
+        history.save(str(world.w), "a line")
+    assert str(refused.value) == history._UNSAFE, why
+    read = next(number for number, command in enumerate(started) if _reading_scopes(command))
+    assert started[read + 1:] == [], f"{why}: git ran after the read failed: {started[read + 1:]}"
+    assert history.keep_unsaved(str(world.w), world.tmp / "place") is None  # the hidden save sets it aside
+
+
+def test_only_the_folders_own_settings_are_judged(world: World):
+    """A setting of the Owner's own (global) or of the command line is not the folder's: it refuses nothing."""
+    base(world)
+    with open(os.environ["GIT_CONFIG_GLOBAL"], "a", encoding="utf-8") as owners:
+        owners.write(f"[core]\n\tfsmonitor = {world.mark('owners')}\n[filter \"lfs\"]\n\tclean = git-lfs clean\n")
+    assert history.changes(str(world.w))["history"] is True

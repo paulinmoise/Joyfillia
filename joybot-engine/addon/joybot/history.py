@@ -276,15 +276,29 @@ def _sets_attributes(path: str) -> bool:
     return any(line.strip() and not line.strip().startswith(b"#") for line in text.splitlines())
 
 
-def _own_settings(folder: str, scope: str, timeout: float | None = None) -> list[tuple[str, str]]:
-    """The settings written in the folder's own history, read as text: nothing they name is run, and a
-    file they include is not read."""
-    done = _run(folder, "config", scope, "--list", "--null", check=False, timeout=timeout)
-    if done.returncode != 0:
-        raise ValueError(_TRY_AGAIN)
+_SCOPES = ("system", "global", "local", "worktree", "command")
+"""Every place git says a setting comes from (`config --show-scope`)."""
+_OWN_SCOPES = ("local", "worktree")
+"""The places that are the folder's own history, which anyone who can change a file in the folder can write."""
+
+
+def _own_settings(folder: str, timeout: float | None = None) -> list[tuple[str, str]]:
+    """The settings of the folder's own history, as git itself reads them, in one call: every file git reads, each
+    entry named with the place it comes from, and those of scope `local` or `worktree` kept. So `config.worktree`
+    is judged however `extensions.worktreeConfig` turns it on, and what an include brings is judged as the file
+    that includes it (brief 279, finding 1). Read as text: nothing they name is run.
+
+    Fails closed: when git cannot give every entry its place (a git older than 2.26, an error, an answer that does
+    not come out even, a place it does not name), the folder is refused (`_UNSAFE`) and no other git runs."""
+    done = _run(folder, "config", "--list", "--show-scope", "--includes", "--null", check=False, timeout=timeout)
+    parts = _text(done).split("\0")
+    if done.returncode != 0 or parts[-1] != "" or len(parts) % 2 != 1:
+        raise ValueError(_UNSAFE)
     found = []
-    for entry in _text(done).split("\0"):
-        if entry:
+    for scope, entry in zip(parts[0:-1:2], parts[1:-1:2], strict=True):
+        if scope not in _SCOPES:
+            raise ValueError(_UNSAFE)
+        if scope in _OWN_SCOPES:
             key, _, value = entry.partition("\n")
             found.append((key.lower(), value))
     return found
@@ -305,16 +319,14 @@ hooks (`core.hooksPath`), `core.fsmonitor`, `core.sshCommand`, `core.askpass`, `
 editors, `diff.external`, and signing (`gpg.*`: no hidden save is signed). A text converter, a merge driver
 and `remote.*.uploadpack` are not used by the calls a hidden save makes (`update-index`, `ls-files`,
 `write-tree`, `commit-tree`, `update-ref`, `read-tree`, `log --no-textconv --no-ext-diff`, `cat-file`,
-`restore`). The rule for Save is not loosened (`UNSAFE_SETTINGS`)."""
+`restore`), and no call fetches a missing object (`GIT_NO_LAZY_FETCH`, `_environment`; it did before brief 279).
+The rule for Save is not loosened (`UNSAFE_SETTINGS`)."""
 
 
 def _refuse_unsafe_settings(folder: str, timeout: float | None = None, *, hidden: bool = False) -> None:
     """Refused in words when the folder's own history has a setting that can start a program; for the
     hidden save and its readers (`hidden`), only one that could still do so (`HIDDEN_SAVE_UNSAFE`)."""
-    settings = _own_settings(folder, "--local", timeout)
-    if ("extensions.worktreeconfig", "true") in settings:
-        settings += _own_settings(folder, "--worktree", timeout)
-    for key, _ in settings:
+    for key, _ in _own_settings(folder, timeout):
         if any(fnmatch.fnmatchcase(key, unsafe) for unsafe in (HIDDEN_SAVE_UNSAFE if hidden else UNSAFE_SETTINGS)):
             raise ValueError(_UNSAFE)
 

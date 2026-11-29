@@ -107,10 +107,7 @@ def _addresses(folder: str, remote: str, key: str) -> list[str]:
 
 def _refuse_elsewhere(folder: str, remote: str) -> None:
     """Refused in words when the folder's own settings could send it elsewhere (see the top)."""
-    settings = _own_settings(folder, "--local")
-    if ("extensions.worktreeconfig", "true") in settings:
-        settings += _own_settings(folder, "--worktree")
-    for key, _ in settings:
+    for key, _ in _own_settings(folder):  # the folder's own, `config.worktree` and includes among them
         if any(fnmatch.fnmatchcase(key, refused) for refused in _REFUSED):
             raise ValueError(_elsewhere(key))
     urls, pushurls = _addresses(folder, remote, "url"), _addresses(folder, remote, "pushurl")
