@@ -4,6 +4,9 @@
  * Run with: pnpm exec vitest run --project electron electron/git-careful.test.ts
  */
 
+// JOYBOT: these tests run the app's git at the Owner's level, as before brief 277 (git-tests-at-owner-level.ts).
+import './git-tests-at-owner-level'
+
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'

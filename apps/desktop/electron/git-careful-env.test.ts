@@ -1,5 +1,8 @@
 // JOYBOT: `gh` runs git itself in the window's folder; it gets the app's careful settings through git's environment,
 // and is not run with a git too old to read them (brief 268, review 267 finding 2). Real git, in scratch folders only.
+// JOYBOT: these tests run the app's git at the Owner's level, as before brief 277 (git-tests-at-owner-level.ts).
+import './git-tests-at-owner-level'
+
 import type * as ChildProcess from 'node:child_process'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'

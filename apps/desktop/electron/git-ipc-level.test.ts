@@ -1,7 +1,8 @@
 // JOYBOT: every git call of the 21 git doors, as main starts it on Windows with Low on (brief 277, slice 1). The host
-// is the real no-console host, behind a recording Python that writes down, for each git, the level it was given, the
-// folder git runs in, the folder the host itself stands in, and the environment. The host does not drop to Low yet
-// (slice 2), so git really runs and each door goes on to its next call. Real git, only in scratch folders.
+// is the real no-console host, run by a recording Python that writes down, for each git, the level it was given, the
+// folder git runs in, the folder the host itself stands in, and the environment. What is checked is what the app
+// hands the host; git really runs, so each door goes on to its next call. That Low itself holds is W1 to W4
+// (git-low-windows.test.ts). Real git, only in scratch folders.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -9,6 +10,7 @@ import path from 'node:path'
 
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 
+import { startEnv, TEST_PYTHON, WINDOWS } from './git-level-test-support'
 import { configureGitLevel } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 
@@ -22,31 +24,66 @@ vi.mock('electron', () => ({
   }
 }))
 
-// The add-on's launcher, as the repository holds it (main gives the installed copy in the data folder). Off Windows
-// the host loads it and then runs git as before: there is no Low to drop to.
-const LOW_PY = path.resolve(__dirname, '../../../joybot-engine/addon/joybot/low.py')
-
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-git-level-doors-')))
 const log = path.join(scratch, 'calls.jsonl')
 const binFolder = path.join(scratch, 'bin')
 
 fs.mkdirSync(binFolder)
 
-const python = execFileSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim()
-const recorder = path.join(scratch, 'python')
+// The recording Python: a Python of its own (a venv of the test Python) whose site folder runs a recorder before any
+// script, so it starts on Windows as it does on Linux and the host's environment stays as the app made it. Python's
+// venv starter on Windows adds __PYVENV_LAUNCHER__ for itself; that one is the recorder's, not the app's.
+const venv = path.join(scratch, 'recording-python')
+
+execFileSync(TEST_PYTHON, ['-m', 'venv', '--without-pip', venv], { env: startEnv(), windowsHide: true })
+
+const recorder = WINDOWS ? path.join(venv, 'Scripts', 'python.exe') : path.join(venv, 'bin', 'python')
+
+const sitePackages = execFileSync(recorder, ['-c', 'import sysconfig; print(sysconfig.get_paths()["purelib"])'], {
+  encoding: 'utf8',
+  env: startEnv(),
+  windowsHide: true
+}).trim()
 
 fs.writeFileSync(
-  recorder,
+  path.join(sitePackages, '_joyfillia_recorder.py'),
   [
-    `#!${python}`,
     'import json, os, sys',
+    'env = {key: value for key, value in os.environ.items() if key != "__PYVENV_LAUNCHER__"}',
     `with open(${JSON.stringify(log)}, "a") as out:`,
-    '    out.write(json.dumps({"argv": sys.argv[1:], "host_cwd": os.getcwd(), "env": dict(os.environ)}) + "\\n")',
-    `os.execv(${JSON.stringify(python)}, [${JSON.stringify(python)}, *sys.argv[1:]])`,
+    '    out.write(json.dumps({"argv": sys.orig_argv[1:], "host_cwd": os.getcwd(), "env": env}) + "\\n")',
     ''
-  ].join('\n'),
-  { mode: 0o755 }
+  ].join('\n')
 )
+fs.writeFileSync(path.join(sitePackages, '_joyfillia_recorder.pth'), 'import _joyfillia_recorder\n')
+
+// The launcher the host is told. Off Windows the add-on's own, as the repository holds it: the host loads it and runs
+// git as before, there is no Low to drop to. On Windows a stand-in with the same start_low that runs git at the
+// Owner's level, so the doors go on whether or not this machine can start a program at Low.
+const LOW_PY = WINDOWS
+  ? path.join(scratch, 'stand-in-low.py')
+  : path.resolve(__dirname, '../../../joybot-engine/addon/joybot/low.py')
+
+if (WINDOWS) {
+  fs.writeFileSync(
+    LOW_PY,
+    [
+      'import msvcrt, os, subprocess, _winapi',
+      'def start_low(argv, cwd=None, handles=None, no_window=False):',
+      '    if handles is None:',
+      '        return subprocess.call(argv, cwd=cwd)',
+      '    me = _winapi.GetCurrentProcess()',
+      '    ends = [msvcrt.open_osfhandle(_winapi.DuplicateHandle(me, h, me, 0, False, _winapi.DUPLICATE_SAME_ACCESS), 0)',
+      '            for h in handles[1:]]',
+      '    try:',
+      '        return subprocess.call(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=ends[0], stderr=ends[1])',
+      '    finally:',
+      '        for end in ends:',
+      '            os.close(end)',
+      ''
+    ].join('\n')
+  )
+}
 
 // A gh that is there and signed in to nothing, so the gh doors reach it.
 const fakeGh = path.join(scratch, 'gh')

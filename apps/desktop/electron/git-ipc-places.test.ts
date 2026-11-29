@@ -1,6 +1,9 @@
 // JOYBOT: the git doors of the bridge ask the one refusal of Joyfillia's own and the Owner's places, and fix the work
 // tree they change on git's command line (brief 268, from review 267). Real git, only in scratch folders this file
 // makes; every protected place is a stand-in under them. Never a person's folder.
+// JOYBOT: these tests run the app's git at the Owner's level, as before brief 277 (git-tests-at-owner-level.ts).
+import './git-tests-at-owner-level'
+
 import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'

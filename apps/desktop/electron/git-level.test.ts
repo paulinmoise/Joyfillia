@@ -9,6 +9,7 @@ import path from 'node:path'
 
 import { afterAll, afterEach, expect, test, vi } from 'vitest'
 
+import { startEnv, TEST_PYTHON, WINDOWS } from './git-level-test-support'
 import {
   configureGitLevel,
   execFolderGit,
@@ -139,7 +140,7 @@ test('with no host, no git is started at Low', async () => {
   expect(fs.existsSync(mark)).toBe(true)
 })
 
-test('the host prints the level and the folder git runs in, from a folder of its own; no level means Low', () => {
+test('the host prints the level and the folder git runs in, from a folder of its own; no level means Low on Windows', () => {
   const script = path.join(scratch, 'host.py')
   const standsIn = fs.mkdtempSync(path.join(scratch, 'host-folder-'))
 
@@ -147,10 +148,11 @@ test('the host prints the level and the folder git runs in, from a folder of its
 
   const dry = (extra: NodeJS.ProcessEnv) =>
     JSON.parse(
-      execFileSync('python3', [script, 'status'], {
+      execFileSync(TEST_PYTHON, [script, 'status'], {
         cwd: standsIn,
         encoding: 'utf8',
-        env: { PATH: process.env.PATH, HERMES_GIT_ARGV0: JSON.stringify('git'), HERMES_GIT_DRY_RUN: '1', ...extra }
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...startEnv(), HERMES_GIT_ARGV0: JSON.stringify('git'), HERMES_GIT_DRY_RUN: '1', ...extra }
       })
     )
 
@@ -160,7 +162,21 @@ test('the host prints the level and the folder git runs in, from a folder of its
     cwd: '/w',
     host_cwd: standsIn
   })
-  expect(dry({ HERMES_GIT_CWD: '/w' })).toMatchObject({ level: 'low', cwd: '/w' })
+
+  if (WINDOWS) {
+    // On Windows a host told no level counts as Low: with no launcher it runs nothing, not even a dry run.
+    let refused = ''
+
+    try {
+      dry({ HERMES_GIT_CWD: '/w' })
+    } catch (error) {
+      refused = String((error as { stderr?: string }).stderr)
+    }
+
+    expect(refused).toContain(LOW_NOT_RUN)
+  } else {
+    expect(dry({ HERMES_GIT_CWD: '/w' })).toMatchObject({ level: 'low', cwd: '/w' })
+  }
 })
 
 // ── slice 2: the host drops to Low ────────────────────────────────────────────
@@ -219,24 +235,22 @@ test('main reads the Low switch and the launcher from the data folder', () => {
   expect(seen.lowOn()).toBe(false)
 })
 
-// The real host script, told `low`, with a git that marks when it starts.
+// The real host script with a stand-in git that marks when it starts: the Python itself, on either system.
 function runHost(extra: NodeJS.ProcessEnv) {
   const script = path.join(scratch, 'host2.py')
   const mark = path.join(scratch, `git-started-${Math.random().toString(36).slice(2)}`)
-  const fakeGit = path.join(scratch, `fake-git-${Math.random().toString(36).slice(2)}`)
 
   fs.writeFileSync(script, NO_CONSOLE_GIT_SCRIPT)
-  fs.writeFileSync(fakeGit, `#!/bin/sh\necho ran >> '${mark}'\n`, { mode: 0o755 })
 
   let code = 0
   let stderr = ''
 
   try {
-    execFileSync('python3', [script, 'status'], {
+    execFileSync(TEST_PYTHON, [script, '-c', `open(${JSON.stringify(mark)}, "a").write("ran")`], {
       cwd: scratch,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { PATH: process.env.PATH, HERMES_GIT_ARGV0: JSON.stringify(fakeGit), HERMES_GIT_CWD: scratch, ...extra }
+      env: { ...startEnv(), HERMES_GIT_ARGV0: JSON.stringify(TEST_PYTHON), HERMES_GIT_CWD: scratch, ...extra }
     })
   } catch (error) {
     code = (error as { status: number }).status
@@ -277,20 +291,24 @@ test.each<[string, { HERMES_GIT_LOW_PY?: string }]>([
   }
 })
 
-test('the host told low with the launcher, off Windows, runs git as before; told owner it needs no launcher', () => {
+// On Windows the host told low drops to Low with the launcher: W1 to W4 (git-low-windows.test.ts) are that case.
+test.skipIf(WINDOWS)('the host told low with the launcher, off Windows, runs git as before (on Windows it drops: W1 to W4)', () => {
   expect(runHost({ HERMES_GIT_LEVEL: 'low', HERMES_GIT_LOW_PY: LOW_PY })).toMatchObject({ code: 0, started: true })
+})
+
+test('the host told owner needs no launcher and runs git as before', () => {
   expect(runHost({ HERMES_GIT_LEVEL: 'owner' })).toMatchObject({ code: 0, started: true })
 })
 
 test('a git at Low the host refuses gives the refusal, and starts nothing', async () => {
   const mark = path.join(scratch, 'refused-started.txt')
-  const fakeGit = path.join(scratch, 'refused-git')
 
-  fs.writeFileSync(fakeGit, `#!/bin/sh\necho ran >> '${mark}'\n`, { mode: 0o755 })
-  vi.stubEnv('HERMES_DESKTOP_PYTHON', execFileSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim())
+  vi.stubEnv('HERMES_DESKTOP_PYTHON', TEST_PYTHON)
   configureGitLevel({ isWindows: true, lowOn: () => true, lowPy: path.join(scratch, 'renamed-away', 'low.py') })
 
-  await expect(execFolderGit(fakeGit, ['status'], { cwd: scratch })).rejects.toThrow(PLACE_BLOCKED)
+  await expect(
+    execFolderGit(TEST_PYTHON, ['-c', `open(${JSON.stringify(mark)}, "a").write("ran")`], { cwd: scratch })
+  ).rejects.toThrow(PLACE_BLOCKED)
   expect(fs.existsSync(mark)).toBe(false)
 })
 

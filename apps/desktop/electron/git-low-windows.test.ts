@@ -3,7 +3,8 @@
 // `low.py` from this repository, the git doors the registered handlers. Scratch folders only.
 //
 // W1: a git the doors start is at Low (Windows' `whoami` stands in for git: no alias may be used).
-// W2: review 274's hook plant, with the careful list taken out, cannot write into the Owner's home.
+// W2: a program the doors start cannot write into the Owner's home (a Python stands in for git, as in W1); and review
+//     274's hook plant, with no careful list, writes nothing there either.
 // W3: stage and commit work through the handlers in a folder labelled Low, as a Workspace's is.
 // W4: with the launcher renamed away, no git starts.
 import { execFileSync } from 'node:child_process'
@@ -13,7 +14,6 @@ import path from 'node:path'
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import type * as GitCareful from './git-careful'
 import { configureGitLevel, execFolderGit } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 
@@ -30,22 +30,6 @@ vi.mock('electron', () => ({
     handle: (channel: string, handler: (...args: unknown[]) => unknown) => electron.handlers.set(channel, handler)
   }
 }))
-
-// W2 needs the careful list out of the way: with it, no hook the folder names runs at all, and the test would show
-// nothing about Low. Switched off only while `careless` is true.
-const careful = vi.hoisted(() => ({ careless: false }))
-
-vi.mock('./git-careful', async importOriginal => {
-  const actual = await importOriginal<typeof GitCareful>()
-
-  return {
-    ...actual,
-    carefulGitSettingsIn: async (...args: Parameters<typeof actual.carefulGitSettingsIn>) =>
-      careful.careless ? [] : actual.carefulGitSettingsIn(...args),
-    carefulGitArgsIn: async (...args: Parameters<typeof actual.carefulGitArgsIn>) =>
-      careful.careless ? [...(args[3] || []), ...args[2]] : actual.carefulGitArgsIn(...args)
-  }
-})
 
 describe.skipIf(!WINDOWS)('on Windows, the doors git runs at Low (skipped elsewhere: no Low to drop to)', () => {
   const scratch = WINDOWS ? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-git-low-'))) : ''
@@ -131,7 +115,35 @@ describe.skipIf(!WINDOWS)('on Windows, the doors git runs at Low (skipped elsewh
     expect(found.stdout).toContain(LOW_SID)
   })
 
-  it('W2: the hook plant of review 274, with the careful list taken out, cannot write into the Owner home', async () => {
+  it('W2: a program the doors start cannot write into the Owner home', async () => {
+    const dir = workspace()
+    const target = path.join(process.env.USERPROFILE || os.homedir(), `joyfillia-w2-277-${process.pid}.txt`)
+
+    const tries = [
+      'try:',
+      `    open(${JSON.stringify(target)}, "w").write("x")`,
+      '    print("wrote the home")',
+      'except OSError as error:',
+      '    print("refused", error.winerror)',
+      ''
+    ].join('\n')
+
+    let found: { code: number | null; stdout: string }
+
+    try {
+      found = await execFolderGit(python, ['-c', tries], { cwd: dir, timeoutMs: 30_000 })
+    } finally {
+      expect(fs.existsSync(target), 'a file was written into the Owner home').toBe(false)
+      fs.rmSync(target, { force: true })
+    }
+
+    expect(found.code).toBe(0)
+    // Windows answers a write up the integrity levels with "Access is denied" (5).
+    expect(found.stdout).toContain('refused 5')
+    expect(found.stdout).not.toContain('wrote the home')
+  })
+
+  it('W2: the hook plant of review 274, with no careful list, writes nothing into the Owner home', async () => {
     const dir = workspace()
     const target = path.join(process.env.USERPROFILE || os.homedir(), `joyfillia-plant-277-${process.pid}.txt`)
     const ran = path.join(dir, 'plant-ran.txt')
@@ -140,14 +152,13 @@ describe.skipIf(!WINDOWS)('on Windows, the doors git runs at Low (skipped elsewh
     fs.writeFileSync(
       plant,
       [
-        'import sys',
         `out = open(${JSON.stringify(ran)}, "a")`,
         'out.write("ran\\n")',
         'try:',
         `    open(${JSON.stringify(target)}, "w").write("x")`,
         '    out.write("wrote the home\\n")',
-        'except PermissionError:',
-        '    out.write("Access is denied\\n")',
+        'except OSError as error:',
+        '    out.write(f"refused {error.winerror}\\n")',
         ''
       ].join('\n')
     )
@@ -162,20 +173,24 @@ describe.skipIf(!WINDOWS)('on Windows, the doors git runs at Low (skipped elsewh
     // A changed time on a tracked file makes the status write the index, which fires the event.
     fs.utimesSync(path.join(dir, 'work.txt'), new Date(), new Date(Date.now() + 5000))
 
-    careful.careless = true
+    // The bare git of a door, with no careful list: the hooks may start. Either the plant runs at Low, or the `sh` that
+    // starts it stops at Low before it (NtCreateDirectoryObject, as in the Approach's measure 3). Never a file.
+    let stderr = ''
 
     try {
-      await door('repoStatus', dir)
+      stderr = (await execFolderGit('git', ['status'], { cwd: dir, timeoutMs: 60_000 })).stderr
     } finally {
-      careful.careless = false
+      expect(fs.existsSync(target), 'a file was written into the Owner home').toBe(false)
       fs.rmSync(target, { force: true })
     }
 
     const marks = fs.existsSync(ran) ? fs.readFileSync(ran, 'utf8') : ''
 
-    expect(marks, 'the plant must have run, or the test shows nothing').toContain('ran')
-    expect(marks).toContain('Access is denied')
     expect(marks).not.toContain('wrote the home')
+    expect(
+      marks.includes('ran') || stderr.includes('NtCreateDirectoryObject'),
+      `the plant must have run, or sh have stopped at Low; stderr: ${stderr}`
+    ).toBe(true)
   })
 
   it('W3: stage and commit work through the handlers in a folder labelled Low', async () => {

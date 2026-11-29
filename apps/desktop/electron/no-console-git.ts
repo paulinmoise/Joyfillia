@@ -133,18 +133,34 @@ export type GitLevel = 'low' | 'owner'
 export const OWNER_LEVEL_SITES = ['pushCarefully', 'fetchTrackingRef', 'runGh'] as const
 export type OwnerLevelSite = (typeof OWNER_LEVEL_SITES)[number]
 
-let levelContext: { isWindows: boolean; lowOn: () => boolean; lowPy: string | null } = {
-  isWindows: process.platform === 'win32',
-  // Until main says otherwise Low counts as on, as the add-on counts it when asking fails (low.py, off_file_there).
-  lowOn: () => true,
-  // The add-on's launcher (brief 277, slice 2). None known: a git at Low is not run.
-  lowPy: null
+interface GitLevelContext {
+  isWindows: boolean
+  lowOn: () => boolean
+  lowPy: string | null
+}
+
+// JOYBOT: one context for the whole program, kept on the global object, so a second copy of this module (a test that
+// resets its modules) reads the same one: as the add-on keeps its note of rewrites (low.py, `_NOTE`).
+const LEVEL_KEY = Symbol.for('joyfillia.gitLevelContext')
+
+function levelContext(): GitLevelContext {
+  const holder = globalThis as typeof globalThis & { [LEVEL_KEY]?: GitLevelContext }
+
+  holder[LEVEL_KEY] ??= {
+    isWindows: process.platform === 'win32',
+    // Until main says otherwise Low counts as on, as the add-on counts it when asking fails (low.py, off_file_there).
+    lowOn: () => true,
+    // The add-on's launcher (brief 277, slice 2). None known: a git at Low is not run.
+    lowPy: null
+  }
+
+  return holder[LEVEL_KEY]
 }
 
 /** Where git runs, whether Low is on (the switch in the data folder) and where the launcher is. For main
  *  (gitLevelFromDataFolder), and for the tests. */
-export function configureGitLevel(next: Partial<typeof levelContext>) {
-  levelContext = { ...levelContext, ...next }
+export function configureGitLevel(next: Partial<GitLevelContext>) {
+  Object.assign(levelContext(), next)
 }
 
 /** JOYBOT: the one place that decides the level of a git the app starts from a door (brief 277). On Windows with Low
@@ -159,7 +175,7 @@ export function gitLevel(site?: OwnerLevelSite): GitLevel {
     return 'owner'
   }
 
-  return levelContext.isWindows && levelContext.lowOn() ? 'low' : 'owner'
+  return levelContext().isWindows && levelContext().lowOn() ? 'low' : 'owner'
 }
 
 // JOYBOT: what main gives configureGitLevel from the data folder it already knows (brief 277, slice 2). The switch is
@@ -330,7 +346,7 @@ export function ensureNoConsoleGitScript(dir = os.tmpdir()) {
   return scriptPath
 }
 
-export function windowsGitHost(isWindows = levelContext.isWindows): NoConsoleGitHost | null {
+export function windowsGitHost(isWindows = levelContext().isWindows): NoConsoleGitHost | null {
   if (!isWindows) {
     return null
   }
@@ -462,7 +478,7 @@ export function hiddenGitSpawnSpec(
   args: string[],
   options: SpawnOptions & { isWindows?: boolean; level?: GitLevel } = {}
 ) {
-  const isWindows = options.isWindows ?? levelContext.isWindows
+  const isWindows = options.isWindows ?? levelContext().isWindows
   const host = isWindows ? windowsGitHost(true) : null
   const { isWindows: _ignored, level, ...rest } = options
   // With a host, git is told its folder; a caller that names none ran git where main stands, and still does.
@@ -478,7 +494,7 @@ export function hiddenGitSpawnSpec(
     level,
     cwd,
     hostCwd: host ? gitHostFolder() : undefined,
-    lowPy: levelContext.lowPy
+    lowPy: levelContext().lowPy
   })
 
   return {
@@ -699,7 +715,7 @@ export function simpleGitPlacement(
       ...rest,
       HERMES_GIT_LEVEL: level,
       HERMES_GIT_CWD: cwd,
-      ...(level === 'low' && levelContext.lowPy ? { HERMES_GIT_LOW_PY: levelContext.lowPy } : {})
+      ...(level === 'low' && levelContext().lowPy ? { HERMES_GIT_LOW_PY: levelContext().lowPy } : {})
     },
     errors: simpleGitErrors
   }
