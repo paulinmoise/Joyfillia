@@ -67,4 +67,9 @@ Review 276 (`docs/process/briefs/276-review-of-the-fix-for-274.md` on `main`, Re
 - **Plain git, with the app's settings:** `commit -m`, `commit -am`, `checkout HEAD -- .`, `reset -q HEAD` and `worktree add` start no git in the submodule.
 - **Last lines:** `Test Files  2 passed (2)`, `Tests  30 passed | 11 skipped (41)`.
 
+**Fourth look** (29 November 2026, Opus 5.5, head `bb9ca05d807`, read-only). **Pass: the third-look finding is closed.** Checked through the handlers, host present and absent, on the four plants: deleted (S1), with `git rm --cached` (S2), unborn `HEAD` (S4), and a second branch at the same commit (S7).
+- **Doors, in order:** `branchSwitch` to `main` (the branch already out; in S4 the switch from the unborn branch), to `twin`, `worktreeAdd {existingBranch: 'main'}` from `twin` (the second site: it switched the main checkout and returned the root), `twin` again, then `other`. All 5 succeeded and started nothing, in 8 of 8 runs. Plain `git switch twin` ran the plant in all four.
+- **Other switch or checkout sites:** in the git doors only `checkout HEAD -- <path|.>` (revert), which the third look found starts nothing. The rest are in `desktop-plugin-install.ts`, not the git doors.
+- **Last lines:** `Test Files  2 passed (2)`, `Tests  30 passed | 11 skipped (41)`.
+
 ## Verification
