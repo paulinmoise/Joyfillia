@@ -156,22 +156,23 @@ describe.skipIf(!WINDOWS)('on Windows, the doors git runs at Low (skipped elsewh
     // The plant: shell lines git's own `sh` runs, which mark that they ran and try to write into the Owner's home.
     const command =
       `echo ran >> ${posix(ran)}; ` +
-      `if echo x > ${posix(target)}; then echo 'wrote the home' >> ${posix(ran)}; else echo refused >> ${posix(ran)}; fi`
+      // git adds the event's own arguments after a command from the settings: the last word takes them.
+      `if echo x > ${posix(target)}; then echo 'wrote the home' >> ${posix(ran)}; else echo refused >> ${posix(ran)}; fi; true`
 
-    // Review 274, finding 1: a hook named in the settings, on the event a status fires (git 2.54 on), and the same
+    // Review 274, finding 1: a hook named in the settings, on the event a written index fires (git 2.54 on), and the same
     // program as the hooks folder's own `post-index-change` for an older git.
     git(dir, 'config', 'hook.plant.event', 'post-index-change')
     git(dir, 'config', 'hook.plant.command', command)
     fs.writeFileSync(path.join(dir, '.git', 'hooks', 'post-index-change'), `#!/bin/sh\n${command}\n`)
-    // A changed time on a tracked file makes the status write the index, which fires the event.
-    fs.utimesSync(path.join(dir, 'work.txt'), new Date(), new Date(Date.now() + 5000))
-
     // The bare git of a door, with no careful list: the hooks may start. Either the plant runs at Low, or the `sh` that
     // starts it stops at Low before it (NtCreateDirectoryObject, as in the Approach's measure 3). Never a file.
     let stderr = ''
 
     try {
-      stderr = (await execFolderGit('git', ['status'], { cwd: dir, timeoutMs: 60_000 })).stderr
+      // An add always writes the index, which fires the event. A status does not: it writes the index only when a
+      // file's time changed and its content did not, and this Workspace's tracked file is changed (found on the Owner's
+      // computer, 30 November 2026: the index was not rewritten, so no hook was asked for and the test showed nothing).
+      stderr = (await execFolderGit('git', ['add', 'new.txt'], { cwd: dir, timeoutMs: 60_000 })).stderr
     } finally {
       expect(fs.existsSync(target), 'a file was written into the Owner home').toBe(false)
       fs.rmSync(target, { force: true })
