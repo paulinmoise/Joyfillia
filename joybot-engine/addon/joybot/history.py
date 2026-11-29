@@ -71,6 +71,18 @@ _ELSEWHERE = (
 )
 # Settings in the computer's environment that change how git reads the names it is given.
 _PATTERNS = ("GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
+# Settings in the computer's environment that hand git settings of their own (`GIT_CONFIG_KEY_<n>` and
+# `GIT_CONFIG_VALUE_<n>` with them): a hook or a filter named there would run on every call (brief 279, finding 6).
+# The app drops the same ones (`REPO_ENV_KEYS`, git-careful.ts).
+_SETTINGS_HANDED = ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG")
+_SETTINGS_NUMBERED = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
+_NETWORK = (
+    "-c", "protocol.ext.allow=never", "-c", "protocol.fd.allow=never", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+)
+"""Added to the careful settings for a call that reaches the online copy (`reaching`), and no more."""
+_NO_WINDOW = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
+"""For a call that reaches the online copy, nothing asks for a sign-in: not git in a terminal, not a program that
+asks for a password, not the Owner's credential manager in a window. A sign-in he already gave is used as it is."""
 
 UNSAFE_SETTINGS = (
     "filter.*", "*.textconv", "*.command", "*.cmd", "include.path", "includeif.*", "core.fsmonitor",
@@ -164,26 +176,45 @@ def _start_and_wait(
     return subprocess.CompletedProcess(command, started.returncode, stdout, stderr)
 
 
+def _environment() -> dict[str, str]:
+    """The computer's environment for one call, without what would point git at another history, change how it
+    reads names, or hand it settings; and no object a call needs is fetched from a remote the folder names (a
+    partial clone's `uploadpack`, or an `ext::` command its `protocol.*` allows, brief 279, finding 4)."""
+    environment = {
+        key: value for key, value in os.environ.items()
+        if key not in _ELSEWHERE and key not in _PATTERNS and key not in _SETTINGS_HANDED
+        and not key.startswith(_SETTINGS_NUMBERED)
+    }
+    environment["GIT_TERMINAL_PROMPT"] = "0"  # nothing waits for a password nobody can type
+    environment["GIT_NO_LAZY_FETCH"] = "1"
+    return environment
+
+
 def _run(
     folder: str, *args: str, slow: bool = False, index: str | None = None, check: bool = True,
     timeout: float | None = None, ending: float | None = None, feed: bytes | None = None,
-    patterns: bool = False, dated: str | None = None,
+    patterns: bool = False, dated: str | None = None, reaching: str | None = None,
 ):
-    """git on `folder`. Refused in words when the program is missing, too slow, or fails. `timeout`, in
-    seconds, when it must answer sooner than usual; `ending`, when ending it may take less time than
-    usual (`_start_and_wait`); `feed`, what it reads (`--pathspec-from-file=-`). `patterns`: the names
-    given are Joyfillia's own patterns (`SECRETS`), never a file's name. `dated`: the time a commit is
-    given (`@seconds +0000`)."""
-    environment = {key: value for key, value in os.environ.items() if key not in _ELSEWHERE and key not in _PATTERNS}
-    environment["GIT_TERMINAL_PROMPT"] = "0"  # nothing waits for a password nobody can type
+    """git on `folder`: the one door of every git the history modules start on a folder (brief 279). Refused in
+    words when the program is missing, too slow, or fails. `timeout`, in seconds, when it must answer sooner than
+    usual; `ending`, when ending it may take less time than usual (`_start_and_wait`); `feed`, what it reads
+    (`--pathspec-from-file=-`). `patterns`: the names given are Joyfillia's own patterns (`SECRETS`), never a
+    file's name. `dated`: the time a commit is given (`@seconds +0000`). `reaching`: the call reaches the online
+    copy, with this way of starting ssh (`history_online`): `_NETWORK` and `_NO_WINDOW` are added, and it may
+    take `_SLOW` seconds."""
+    environment = _environment()
+    if reaching is not None:
+        environment.update(_NO_WINDOW)
+        environment["GIT_SSH_COMMAND"] = reaching
     if index is not None:
         environment["GIT_INDEX_FILE"] = index
     if dated is not None:
         environment["GIT_AUTHOR_DATE"] = environment["GIT_COMMITTER_DATE"] = dated
     try:
         done = _start_and_wait(
-            [_PROGRAM, *([] if patterns else ["--literal-pathspecs"]), "-C", folder, *_careful(), *args], environment,
-            timeout or (_SLOW if slow else _QUICK), **({} if ending is None else {"ending": ending}),
+            [_PROGRAM, *([] if patterns else ["--literal-pathspecs"]), "-C", folder, *_careful(),
+             *(_NETWORK if reaching is not None else ()), *args], environment,
+            timeout or (_SLOW if slow or reaching is not None else _QUICK), **({} if ending is None else {"ending": ending}),
             **({} if feed is None else {"feed": feed}),
         )
     except FileNotFoundError:
@@ -191,6 +222,8 @@ def _run(
             "The program that keeps a folder's history (git) is not on this computer. Install it, then try again."
         ) from None
     except subprocess.TimeoutExpired:
+        if reaching is not None:
+            raise ValueError("The online copy took too long to answer. Nothing more was done; try again.") from None
         raise ValueError("The folder's history took too long to answer. Nothing more was done; try again.") from None
     if check and done.returncode != 0:
         if b"index.lock" in done.stderr:

@@ -640,17 +640,14 @@ _SIGNING = ("Finding 2 (brief 279): the folder's `commit.gpgSign` makes a save s
             "folder's own `gpg.ssh.defaultKeyCommand`")
 _SUBMODULE = ("Finding 3 (brief 279): a status looks inside a submodule, where git reads the submodule's own settings: "
               "its filter and its hooks run")
-_LAZY_FETCH = ("Finding 4 (brief 279): a missing object is fetched from the folder's promisor remote: its `uploadpack` "
-               "(not refused for the hidden save), or an `ext::` command allowed by the folder's `protocol.*`")
 _HOUSEKEEPING = ("Finding 5 (brief 279): a commit starts git's housekeeping, which runs the folder's "
                  "`gc.recentObjectsHook` when its `maintenance.*` and `gc.*` settings ask for it")
-_ENVIRONMENT = ("Finding 6 (brief 279): the engine's own environment reaches every call: settings in GIT_CONFIG_COUNT "
-                "or GIT_CONFIG_GLOBAL, GIT_EXEC_PATH, GIT_TEMPLATE_DIR")
+_ENVIRONMENT = ("Finding 6 (brief 279), kept on purpose: the Owner's own environment reaches every call: "
+                "GIT_CONFIG_GLOBAL, GIT_EXEC_PATH, GIT_TEMPLATE_DIR")
 _FROM_THE_WALL = ("ensure_history", "changes", "save", "undo_all", "bring_back", "keep_unsaved", "bring_back_unsaved",
                   "make_copy", "merge_copy", "throw_away")
 _STATUS = ("changes", "save", "undo_all", "bring_back", "make_copy", "merge_copy")
 _COMMITS = ("ensure_history", "save", "merge_copy", "keep_folders_version")
-_FETCHES = ("undo_all", "keep_unsaved", "regenerable", "bring_back_unsaved", "make_copy", "keep_folders_version")
 _EVERY_WRITE = ("ensure_history", "ensure_history_fresh", "changes", "save", "undo_all", "bring_back", "keep_unsaved",
                 "bring_back_unsaved", "copies", "make_copy", "merge_copy", "throw_away", "kept_files",
                 "keep_folders_version")
@@ -665,10 +662,8 @@ RAN: dict[tuple[str, str], str] = {
         (_SIGNING, ("ssh_default_key_command", "sign_ssh_format", "sign_openpgp"), _COMMITS),
         (_SUBMODULE, ("sub_plain", "sub_ignore_none_gitmodules", "sub_ignore_none_settings", "sub_gitmodules_deleted",
                       "sub_gitmodules_index_only"), _STATUS),
-        (_LAZY_FETCH, ("promisor_uploadpack",), ("keep_unsaved", "regenerable", "bring_back_unsaved")),
-        (_LAZY_FETCH, ("promisor_ext", "promisor_insteadof", "promisor_vcs"), _FETCHES),
         (_HOUSEKEEPING, ("gc_recent_objects_hook",), ("save", "merge_copy", "keep_folders_version")),
-        (_ENVIRONMENT, ("env_config_count", "env_config_global"), _EVERY_WRITE),
+        (_ENVIRONMENT, ("env_config_global",), _EVERY_WRITE),
         (_ENVIRONMENT, ("env_exec_path",), ("ensure_history", "ensure_history_fresh", "save", "make_copy",
                                             "merge_copy", "keep_folders_version", "share", "get_latest")),
         (_ENVIRONMENT, ("env_template_dir",), ("ensure_history_fresh",)),
@@ -730,3 +725,30 @@ def test_control(world: World, plant_name: str) -> None:
         assert ran, f"plain git did not run {plant_name}: the plant itself is not shown"
     else:
         assert ran == [], f"plain git ran {plant_name} from the folder's settings: {ran}"
+
+
+# ── one door ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+_ONE_DOOR = {"history.py": {"_run", "_end_all"}, "history_online.py": {"_owners_setting"}, "history_copies.py": set()}
+"""Where each history module may start a program itself. `history._run` is the door every git on a folder passes
+(brief 279). `history._end_all` starts Windows' `taskkill` to end a call that took too long, never git.
+`history_online._owners_setting` reads only the Owner's own settings for the whole computer (`--global`,
+`--system`): no folder is named, so nothing an Agent wrote is read."""
+
+
+def test_every_git_on_a_folder_goes_through_run():
+    import ast
+
+    for name, allowed in _ONE_DOOR.items():
+        tree = ast.parse(Path(history.__file__).with_name(name).read_text(encoding="utf-8"))
+        starting = set()
+        for function in ast.walk(tree):
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            for node in ast.walk(function):
+                if isinstance(node, ast.Call):
+                    called = ast.unparse(node.func)
+                    if called.endswith(("_start_and_wait", "subprocess.run", "subprocess.Popen", "os.system")) \
+                            and function.name != "_start_and_wait":
+                        starting.add(function.name)
+        assert starting <= allowed, f"{name}: {sorted(starting - allowed)} start a program outside `_run`"
