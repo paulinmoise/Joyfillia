@@ -784,6 +784,22 @@ Known issues, 27 November 2026: an Agent's command at Low can drive the app's wi
 
 **Still open, by name:** the window's own connection to the engine runs commands and answers Approval cards (brief 275, waits for the Owner); the add-on's own git has a shorter list (brief 279); `gh`'s sign-in works at Low (known issues, 29 November 2026).
 
+## The checks on a hosted Windows machine (30 November 2026)
+
+Since 30 November 2026 every push that changes the app or the add-on, on `main` and on a worker's branch, runs **Joyfillia on Windows** on GitHub's own Windows machines (`.github/workflows/joyfillia-windows.yml`; the Owner's yes, ledger): the app's main-process tests for the git doors, the `api` door, the door key and the places, the types, and the add-on's whole suite cut in eight parts side by side. The whole run took 19 minutes; on the Owner's computer the add-on's suite alone takes two to three hours. It reads the repository and nothing else.
+
+A hosted machine is not the Owner's computer, and some tests fail there on `main` too, most of them tests of Windows' Low level. **A branch is compared by name with this list, not with zero.** The first run (run 46302249115, `main` as of 29 November):
+
+- The add-on, 17 names: 
+`test_door.py::test_a_program_at_low_cannot_list_the_doors_folder_nor_open_its_file`; `test_door.py::test_a_program_at_low_is_refused_with_no_key_a_wrong_key_and_the_right_key_and_learns_no_id`; `test_door.py::test_a_stand_in_on_a_dead_engines_port_is_not_handed_the_new_engines_key`; `test_history_unsaved.py::test_108c_a_setting_that_could_still_run_a_program_steps_the_hidden_save_aside[worktree]`; `test_low_wall.py::test_a_key_file_moved_in_with_its_own_label_is_found_and_shut`; `test_low.py::test_a_data_folder_open_to_low_reads_is_found_and_shut`; `test_low.py::test_a_file_or_folder_moved_into_the_data_folder_is_found_and_shut`; `test_low.py::test_a_junction_at_the_tools_path_opens_nothing`; `test_low.py::test_a_pip_or_npm_config_in_the_tools_store_is_shut`; `test_low.py::test_a_tools_store_shut_by_the_first_walk_is_opened_again`; `test_low.py::test_the_trust_is_for_that_one_repository_only`; `test_paths.py::test_windows_tells_d10_and_step_10_its_case_table`; `test_plan_board_task.py::test_a_board_task_of_an_agent_set_to_read_only_does_not_start`; `test_vault.py::test_a_changed_value_is_still_refused_to_low_and_its_label_is_the_folders`; `test_vault.py::test_a_program_at_low_cannot_list_the_vault_or_open_its_files_but_opens_a_file_beside_it`; `test_vault.py::test_a_vault_folder_made_open_to_low_is_shut_before_the_first_value_is_written`; `test_vault.py::test_a_vault_whose_label_was_stripped_hands_out_nothing`
+.
+- The app, 0 names: 
+
+.
+- The types ran out of memory on that run; the workflow now gives them more. Not yet seen passing there.
+
+Why the Low tests fail there is not yet known (read: a program at Low cannot start the hosted machine's Python). Until it is, **the Owner's computer stays the place where Low is proven**: a slice that touches Low still gets its Low tests run there by the orchestrator.
+
 ## Checks after each wave (23 to 26 November 2026)
 
 Each bullet is the board's cell or the Verification for that wave, as written. Where a number is not written, the bullet says "not written down". The engine's folders are "unchanged" only where the cell says the engine check was empty or the diff was read.
