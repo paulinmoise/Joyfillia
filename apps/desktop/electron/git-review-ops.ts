@@ -24,6 +24,8 @@ import { type GitGuard, type GitPlace, NO_WINDOW, PIN_SETTINGS, pinned, pinnedEn
 import { resolveRequestedPathForIpc } from './hardening'
 import {
   execFolderGit,
+  fullPathOutside,
+  gitHostFolder,
   gitLevel,
   NO_LAZY_FETCH_ENV,
   noConsoleGitEnv,
@@ -123,18 +125,30 @@ async function runGh(
   // JOYBOT: gh holds the Owner's sign-in, which works at Low too (brief 277, measure 7). It is one of the three call
   // sites that keep the Owner's level (OWNER_LEVEL_SITES): it is started here, by execFile, never through the git
   // host, so nothing starts it at Low. The git calls that read the folder first go through the host, at Low.
-  const careful = await carefulGitEnvFor(gitBin, cwd, ghEnv(ghBin, gitBin), pinned(place, [])).catch(() => null)
-  const env = careful && place ? { ...careful, ...pinnedEnv(place) } : careful
+  // JOYBOT: gh starts only by its full path, never from inside the repository, and stands in the app's own empty folder
+  // (no-console-git.ts, fullPathOutside; brief 277, slice 3, review 283 F3): a `gh.exe` left in the Workspace would
+  // otherwise be found first. The repository is given by git's own variables, which gh's git inherits; without one,
+  // gh is not run. Either way the answer is the one for gh missing.
+  const at = place ?? (await placeOf(cwd, gitBin || 'git').catch(() => null))
+  const gh = at && fullPathOutside(ghBin, [cwd, at.tree, at.gitDir])
 
-  if (!env) {
+  if (!at || !gh) {
     return { ok: false, stdout: '', stderr: '' }
   }
 
+  const careful = await carefulGitEnvFor(gitBin, cwd, ghEnv(gh, gitBin), pinned(at, [])).catch(() => null)
+
+  if (!careful) {
+    return { ok: false, stdout: '', stderr: '' }
+  }
+
+  const env = { ...careful, ...pinnedEnv(at) }
+
   return new Promise(resolve => {
     execFile(
-      ghBin || 'gh',
+      gh,
       args,
-      { cwd, env, windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 },
+      { cwd: gitHostFolder(), env, windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 },
       (err, stdout, stderr) =>
         resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(err?.stderr ?? stderr ?? '') })
     )

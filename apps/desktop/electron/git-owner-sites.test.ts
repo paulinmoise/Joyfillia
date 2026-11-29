@@ -1,0 +1,150 @@
+// JOYBOT: the three calls that keep the Owner's level (brief 277, slice 3, from review 283): push, fetch and gh start
+// nothing the folder names and go to no place the folder picks after the check. Real git and a stand-in gh, only in
+// scratch folders this file makes.
+// JOYBOT: the doors' other gits run at the Owner's level here, as before brief 277 (git-tests-at-owner-level.ts):
+// these tests are about the named sites, which keep that level whatever Low says.
+import './git-tests-at-owner-level'
+
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+
+import { reviewPrList, reviewShipInfo } from './git-review-ops'
+import { configureGitLevel, gitHostFolder, planNoConsoleGitSpawn, simpleGitPlacement } from './no-console-git'
+import { PLACE_BLOCKED } from './place-words'
+
+const WINDOWS = process.platform === 'win32'
+const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-owner-sites-')))
+
+afterEach(() => vi.unstubAllEnvs())
+afterAll(() => fs.rmSync(scratch, { recursive: true, force: true }))
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.email=t@localhost', '-c', 'user.name=t', ...args], { cwd, encoding: 'utf8' }).trim()
+
+let n = 0
+
+function repository(): string {
+  n += 1
+  const dir = path.join(scratch, `W${n}`)
+
+  fs.mkdirSync(dir)
+  git(dir, 'init', '-q', '-b', 'main')
+  fs.writeFileSync(path.join(dir, 'work.txt'), 'first\n')
+  git(dir, 'add', 'work.txt')
+  git(dir, 'commit', '-q', '-m', 'work')
+
+  return dir
+}
+
+// A stand-in gh: Node itself under the name gh, made to run a recorder first (NODE_OPTIONS), which writes where it
+// stands and which repository git's variables name, then fails as a gh signed in to nothing does. The same program on
+// every system, so the test needs no shell.
+const record = path.join(scratch, 'gh-started.jsonl')
+const recorder = path.join(scratch, 'gh-recorder.cjs')
+
+fs.writeFileSync(
+  recorder,
+  `require('fs').appendFileSync(${JSON.stringify(record)}, JSON.stringify({ cwd: process.cwd(), gitDir: process.env.GIT_DIR || null, tree: process.env.GIT_WORK_TREE || null }) + '\\n'); process.exit(1)\n`
+)
+
+function standInGh(folder: string, name = WINDOWS ? 'gh.exe' : 'gh'): string {
+  const file = path.join(folder, name)
+
+  if (WINDOWS) {
+    fs.copyFileSync(process.execPath, file)
+  } else {
+    fs.symlinkSync(process.execPath, file)
+  }
+
+  return file
+}
+
+const starts = () =>
+  fs.existsSync(record)
+    ? fs
+        .readFileSync(record, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map(line => JSON.parse(line) as { cwd: string; gitDir: string | null; tree: string | null })
+    : []
+
+describe('F3: gh is never started by its bare name, nor from the Workspace', () => {
+  it('a gh planted in the Workspace never starts, though the Owner has no gh and the search would find it', async () => {
+    const dir = repository()
+
+    standInGh(dir)
+
+    if (WINDOWS) {
+      // Node refuses a .cmd without a shell, and Windows looks for gh.exe first: both are planted all the same.
+      fs.writeFileSync(path.join(dir, 'gh.cmd'), `@echo off\r\necho cmd>> "${record}"\r\n`)
+    }
+
+    fs.rmSync(record, { force: true })
+    // The search for a bare name: the folder it starts in first on Windows; here, a PATH that names that folder.
+    vi.stubEnv('PATH', `.${path.delimiter}${process.env.PATH}`)
+    vi.stubEnv('NODE_OPTIONS', `--require "${recorder}"`)
+
+    // What main hands the doors when it finds no gh (main.ts, resolveGhBinary): the bare name.
+    await expect(reviewShipInfo(dir, 'gh', 'git')).resolves.toEqual({ ghReady: false, pr: null })
+    await expect(reviewPrList(dir, 'gh', ['main'], [], 'git')).resolves.toEqual({ ghReady: false, prs: [] })
+    await expect(reviewShipInfo(dir, '', 'git')).resolves.toEqual({ ghReady: false, pr: null })
+    expect(starts()).toEqual([])
+  })
+
+  it('a gh at a full path inside the Workspace is not started either', async () => {
+    const dir = repository()
+    const inside = standInGh(dir)
+
+    fs.rmSync(record, { force: true })
+    vi.stubEnv('NODE_OPTIONS', `--require "${recorder}"`)
+
+    await expect(reviewShipInfo(dir, inside, 'git')).resolves.toEqual({ ghReady: false, pr: null })
+    expect(starts()).toEqual([])
+  })
+
+  it("a gh found outside starts from the app's empty folder, the repository given by git's own variables", async () => {
+    const dir = repository()
+    const outside = path.join(scratch, `gh-home-${n}`)
+
+    fs.mkdirSync(outside)
+
+    const gh = standInGh(outside)
+
+    fs.rmSync(record, { force: true })
+    vi.stubEnv('NODE_OPTIONS', `--require "${recorder}"`)
+
+    await expect(reviewShipInfo(dir, gh, 'git')).resolves.toEqual({ ghReady: false, pr: null })
+
+    const [started] = starts()
+
+    expect(started, 'the stand-in gh must have started').toBeTruthy()
+    expect(fs.realpathSync(started.cwd)).toBe(fs.realpathSync(gitHostFolder()))
+    expect(fs.readdirSync(started.cwd)).toEqual([])
+    expect(fs.realpathSync(started.gitDir!)).toBe(fs.realpathSync(path.join(dir, '.git')))
+    expect(fs.realpathSync(started.tree!)).toBe(dir)
+  })
+
+  it('on Windows with no host, git in a folder starts only by its full path from outside it, at the Owner level too', () => {
+    const dir = repository()
+
+    const plan = (gitBin: string) =>
+      planNoConsoleGitSpawn({ gitBin, args: ['push'], isWindows: true, pythonBin: null, level: 'owner', cwd: dir })
+
+    expect(() => plan('git')).toThrow(PLACE_BLOCKED)
+    expect(() => plan(path.join(dir, 'git.exe'))).toThrow(PLACE_BLOCKED)
+    expect(plan(process.execPath).command).toBe(process.execPath)
+
+    configureGitLevel({ isWindows: true })
+
+    try {
+      expect(() => simpleGitPlacement('git', dir, {}, 'owner', null)).toThrow(PLACE_BLOCKED)
+      expect(simpleGitPlacement(process.execPath, dir, {}, 'owner', null).binary).toBe(process.execPath)
+    } finally {
+      configureGitLevel({ isWindows: WINDOWS })
+    }
+  })
+})

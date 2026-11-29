@@ -86,7 +86,8 @@ describe('gh is given that environment', () => {
     fs.mkdirSync(dir)
     execFileSync('git', ['init', '-q'], { cwd: dir })
 
-    await expect(reviewShipInfo(dir, 'gh', 'git')).resolves.toEqual({ ghReady: false, pr: null })
+    // JOYBOT: gh is started only by its full path, outside the repository (brief 277, slice 3, F3); it is not run here.
+    await expect(reviewShipInfo(dir, path.join(scratch, 'gh'), 'git')).resolves.toEqual({ ghReady: false, pr: null })
 
     const keys = Object.keys(gh.env ?? {}).filter(key => key.startsWith('GIT_CONFIG_KEY_'))
 

@@ -229,6 +229,48 @@ export function lowGitEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   )
 }
 
+// JOYBOT: a program the app starts by a bare name is looked for, on Windows, first in the folder it is started in
+// (Node's process library does so before PATH), so a `gh.exe` or `git.exe` an Agent leaves in a Workspace would run
+// at the Owner's level (brief 277, slice 3; review 283, F3). The app starts a program in a folder a person or an Agent
+// can write only by its full path, and never one that lies inside that folder. Null: do not start it.
+export function fullPathOutside(bin: string | null | undefined, folders: Array<string | null | undefined>): string | null {
+  const isWindows = process.platform === 'win32'
+  const full = bin && path.isAbsolute(bin) && (!isWindows || /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])/.test(bin))
+
+  if (!bin || !full) {
+    return null
+  }
+
+  const fold = (value: string) => (isWindows ? value.toLowerCase() : value)
+  const real = (value: string) => fold(realOrResolved(value))
+  // Where the name stands and where it leads: a link in the folder may be pointed elsewhere at any time.
+  const spellings = [fold(path.join(realOrResolved(path.dirname(bin)), path.basename(bin))), real(bin)]
+
+  for (const folder of folders) {
+    if (!folder) {
+      continue
+    }
+
+    for (const program of spellings) {
+      const relative = path.relative(real(folder), program)
+
+      if (relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))) {
+        return null
+      }
+    }
+  }
+
+  return bin
+}
+
+function realOrResolved(value: string): string {
+  try {
+    return fs.realpathSync.native(value)
+  } catch {
+    return path.resolve(value)
+  }
+}
+
 let hostFolder: string | null = null
 
 /** An empty folder of the app's own where the host stands, under the Owner's temporary folder (Low cannot write it). */
@@ -445,6 +487,12 @@ export function planNoConsoleGitSpawn({
 
   // JOYBOT: a git at Low is started only by the host; with none it is not run (brief 277).
   if (level === 'low') {
+    throw new Error(PLACE_BLOCKED)
+  }
+
+  // JOYBOT: on Windows, with no host, git stands in its folder itself: only by its full path, from outside that folder
+  // (fullPathOutside; brief 277, slice 3, F3). The host finds a bare `git` from its own empty folder instead.
+  if (isWindows && cwd && !fullPathOutside(gitBin, [cwd])) {
     throw new Error(PLACE_BLOCKED)
   }
 
@@ -699,7 +747,8 @@ export function simpleGitPlacement(
   const binary = simpleGitBinary(gitBin, host)
 
   if (!Array.isArray(binary)) {
-    if (level === 'low') {
+    // JOYBOT: with no host, as planNoConsoleGitSpawn: no git at Low, and on Windows none by a bare name in its folder.
+    if (level === 'low' || (levelContext().isWindows && !fullPathOutside(gitBin, [cwd]))) {
       throw new Error(PLACE_BLOCKED)
     }
 

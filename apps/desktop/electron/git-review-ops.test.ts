@@ -300,6 +300,9 @@ type ExecFileCallback = (error: Error | null, stdout?: string, stderr?: string) 
 // `execFile` has overloaded declarations returning ChildProcess; the mock
 // implementation only needs to drive its callback, so view it as a plain
 // callable and set the implementation through the Mock typing.
+// JOYBOT: gh is started only by its full path, outside the repository (brief 277, slice 3, F3); execFile is caught.
+const OUTSIDE_GH = path.join(os.tmpdir(), 'joyfillia-no-gh-here', process.platform === 'win32' ? 'gh.exe' : 'gh')
+
 function failGh(stderr: string): void {
   ;(
     mockExecFile as unknown as {
@@ -323,7 +326,7 @@ test('reviewCreatePr surfaces gh stderr when pr create fails', async () => {
 
   failGh('no commits between main and feature')
 
-  await assert.rejects(reviewCreatePr(dir, 'git', 'gh'), /no commits between main and feature/)
+  await assert.rejects(reviewCreatePr(dir, 'git', OUTSIDE_GH), /no commits between main and feature/)
 })
 
 test('reviewCreatePr falls back to the generic message when gh reports no stderr', async () => {
@@ -331,5 +334,5 @@ test('reviewCreatePr falls back to the generic message when gh reports no stderr
 
   failGh('')
 
-  await assert.rejects(reviewCreatePr(dir, 'git', 'gh'), /is gh installed and authenticated\?/)
+  await assert.rejects(reviewCreatePr(dir, 'git', OUTSIDE_GH), /is gh installed and authenticated\?/)
 })

@@ -115,12 +115,15 @@ test('a plan at the Owner level (push, fetch) keeps the environment it is given,
   expect(plan.env.GIT_SSH_COMMAND).toBe('ssh -i key')
 })
 
-test('with no host a git at Low is not planned; at the Owner level it is plain git, as before', () => {
-  const plan = (level: 'low' | 'owner') =>
-    planNoConsoleGitSpawn({ gitBin: 'git.exe', args: ['status'], isWindows: true, pythonBin: null, level, cwd: 'C:\\W' })
+test('with no host a git at Low is not planned; at the Owner level it is plain git, by its full path', () => {
+  const plan = (level: 'low' | 'owner', gitBin = process.execPath) =>
+    planNoConsoleGitSpawn({ gitBin, args: ['status'], isWindows: true, pythonBin: null, level, cwd: scratch })
 
   expect(() => plan('low')).toThrow(PLACE_BLOCKED)
-  expect(plan('owner')).toMatchObject({ command: 'git.exe', args: ['status'], cwd: 'C:\\W', level: 'owner' })
+  expect(plan('owner')).toMatchObject({ command: process.execPath, args: ['status'], cwd: scratch, level: 'owner' })
+  // Slice 3, F3: a bare name would be looked for in git's folder first on Windows; one inside that folder, too.
+  expect(() => plan('owner', 'git.exe')).toThrow(PLACE_BLOCKED)
+  expect(() => plan('owner', path.join(scratch, 'git.exe'))).toThrow(PLACE_BLOCKED)
 })
 
 test('with no host, no git is started at Low', async () => {
