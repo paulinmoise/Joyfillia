@@ -42,6 +42,7 @@ import {
   protectedIdentityWithin,
   realRoots,
   systemRoots,
+  wholeIdentity,
   wslProtectedPath
 } from './plugin-files-guards'
 import {
@@ -277,7 +278,10 @@ export function createPluginFiles(deps: PluginFilesDeps): PluginFiles {
     }
 
     if (parts.length === 0) {
-      return { root, parts, parent: null, entry: root, target: root, stat: await fs.promises.stat(root) }
+      // JOYBOT: the whole identity beside the stat, for the ops' later looks (brief 281).
+      const [stat, id] = [await fs.promises.stat(root), await wholeIdentity(root)]
+
+      return { root, parts, parent: null, entry: root, target: root, stat, id }
     }
 
     const parent = await realpathOrNull(path.join(root, ...parts.slice(0, -1)))
@@ -294,7 +298,7 @@ export function createPluginFiles(deps: PluginFilesDeps): PluginFiles {
     if (!lstat) {
       await refuseMounted(parent)
 
-      return { root, parts, parent, entry, target: entry, stat: null }
+      return { root, parts, parent, entry, target: entry, stat: null, id: null }
     }
 
     // Every existing entry is checked by its realpath: a symlink's target, and
@@ -311,13 +315,15 @@ export function createPluginFiles(deps: PluginFilesDeps): PluginFiles {
 
     // The realpath itself, not followed: a link here now means the path was
     // swapped after it was resolved. The ops re-check it after they open.
+    // JOYBOT: its whole identity is read first, so a link swapped in after it is still caught below (brief 281).
+    const id = await wholeIdentity(target, false)
     const stat = await fs.promises.lstat(target)
 
     if (stat.isSymbolicLink()) {
       return refuse('outside-folder', 'The file changed while it was being checked.')
     }
 
-    return { root, parts, parent, entry, target, stat }
+    return { root, parts, parent, entry, target, stat, id }
   }
 
   const OPS = createPluginFileOps({ resolve, inside, segments, trashItem: deps.trashItem })

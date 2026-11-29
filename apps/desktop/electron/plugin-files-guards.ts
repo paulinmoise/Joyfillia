@@ -188,11 +188,25 @@ export async function onPseudoFilesystem(target: string): Promise<boolean> {
   return stats !== null && PSEUDO_FS_TYPES.has(Number(stats.type))
 }
 
-const identity = async (target: string): Promise<null | string> => {
-  const stat = await fs.promises.stat(target).catch(() => null)
+/**
+ * JOYBOT: the one reading of a file's or folder's identity on the disk, `dev:ino` as text, for every comparison that
+ * tells two of them apart (brief 281). Read whole: on Windows `ino` is often above 2^53, where an ordinary number
+ * rounds, so two folders side by side could read as one (a Workspace refused as the data folder) and a swapped file
+ * with a near identity could pass as the checked one. A path is followed unless `follow` is false; a handle is the
+ * file it holds. Throws what the reading throws: each caller keeps its own rule for a path that cannot be read.
+ */
+export async function wholeIdentity(of: fs.promises.FileHandle | string, follow = true): Promise<string> {
+  const whole = { bigint: true } as const
 
-  return stat ? `${stat.dev}:${stat.ino}` : null
+  const stat = await (typeof of !== 'string'
+    ? of.stat(whole)
+    : (follow ? fs.promises.stat : fs.promises.lstat)(of, whole))
+
+  return `${stat.dev}:${stat.ino}`
 }
+
+// JOYBOT: whole, through `wholeIdentity` (brief 281). A path that cannot be read has no identity, as before.
+const identity = (target: string): Promise<null | string> => wholeIdentity(target).catch(() => null)
 
 // The identity of a path and of every folder above it.
 async function identityChain(target: string): Promise<string[]> {

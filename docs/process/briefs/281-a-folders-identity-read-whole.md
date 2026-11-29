@@ -69,7 +69,32 @@ Given by the orchestrator: one function in `plugin-files-guards.ts` reads `dev` 
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** `wholeIdentity` (`plugin-files-guards.ts`) reads `dev` and `ino` with `{ bigint: true }` from a path (followed or not) or an open handle, and returns `dev:ino` as text. The guard's `identity` and the ops' `sameFile` both use it. `Resolved` now carries `id`, the checked file's whole identity. Errors are handled as before (fail closed).
+- **Today:** a Workspace beside the data folder is written. The data folder, and a folder with its whole identity, are still refused. A file swapped at the open for one whose `ino` differs only below 2^53 is refused (`outside-folder`), where `main` writes it and reads it.
+- **Tests (written first, seen red):** `fs-ipc-data-folder.test.ts` > "tells folders apart by their whole identity…". New `plugin-files-identity.test.ts`: a near-identity swap is not written and not read; the same identity still is. Mount test: `home` read with `{ bigint: true }` only; what it asserts is unchanged.
+  - On `main`'s code: `Caused by: Error: Joyfillia's own folder cannot be written from here.` / `Tests 1 failed | 8 passed (9)`. Identity file: `expected { ok: true, path: 'notes/a.md', …}` / `Tests 2 failed | 1 passed (3)` (the control passes).
+  - On the branch: `Tests 9 passed (9)` and `Tests 3 passed (3)`.
+- **Commands run (Linux, Node 26.13.1, pnpm 12.15.0):**
+  - Done when 1: `Test Files 10 passed (10)`, `Tests 173 passed (173)`.
+  - `pnpm run typecheck`: exit 0. It needs a larger heap here (`NODE_OPTIONS=--max-old-space-size=5500`): the 2 GB default runs out of memory.
+  - `pnpm run lint`: `0 errors, 431 warnings`, the same count as before. My files: 0 warnings.
+  - Engine check: prints nothing.
+  - Mutation (identity made random): 4 tests fail, including the new one and the mount test.
+- **Hosted run 46309883372 at `669d2fa012`:**
+  - The app: `Tests 4 failed | 292 passed | 8 skipped (304)`. All 4 names are on the list (`git-ipc-places` ×2, `git-worktree-ops` ×2). `fs-ipc-data-folder.test.ts (9 tests)` passes, including the two names run 46304579247 lost.
+  - The add-on: 15 failing names, all on the list's 17.
+  - Not run there: `electron/plugin-files` and `electron/local-gateway-ticket-identity`. The workflow (out of scope) runs only `electron/fs-ipc` of the three paths.
+  - The first hosted run, 46307894752 at `edcf05cbaf`, failed the new test: the guard asked under the long name `runneradmin`, while the stand-in knew only `RUNNER~1`. The stand-in now knows each folder by its real whole identity. The assertions are unchanged.
+- **Change only noticed:** `gateway-connections-store.ts:662` (`mtimeMs:size:ino`) and `update-marker-gate.ts:153` (`hash(body, ino, mtimeMs)`): a rounded `ino` can't hide a change by itself. A replacement would also need the same `mtimeMs`, to about a microsecond, and the same size or body. An in-place rewrite with those already goes unseen today, rounding or not. Not changed.
+- **Files changed:** `plugin-files-guards.ts`, `plugin-files-ops.ts`, `plugin-files.ts`, `plugin-files-hardening.test.ts` (one line), `fs-ipc-data-folder.test.ts`, new `plugin-files-identity.test.ts`.
+- **Branch and commit:** `room/281-a-folder-s-identity-read-whole-opus-ccu8`, at `edcf05cbaf` and `669d2fa012`.
+- **Not done:** none of the Done-when list was skipped. Two of its paths were not run on Windows (above).
+- **Surprising:**
+  - `plugin-files.ts` is not named in the brief, but the checked identity is read there (`resolve`): 3 small `JOYBOT:` edits.
+  - `plugin-files-ops.ts` now imports from `plugin-files-guards.ts`, which already imports from it. The cycle is safe: both use each other only inside functions.
+  - The commit hook needs `just`. I installed the version pinned in `pm/lock.json` and checked its hash. The hook was not skipped.
+  - `git-ipc-places` > "an empty folder is made a repository…": agreed, the same short-name versus long-name difference (`runneradmin` against `RUNNER~1`). Not mine.
+- **Next change:** easier. Identity is read in one function, and its type takes only whole stats. Any new comparison calls `wholeIdentity`. No debt left.
 
 ## Verification
 
