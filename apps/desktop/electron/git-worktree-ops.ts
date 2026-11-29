@@ -8,7 +8,7 @@ import path from 'node:path'
 import { carefulGitArgsIn, refFromWindow, remoteGitSettingsIn } from './git-careful'
 import { type GitGuard, type GitPlace, pinned, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
-import { execGit } from './no-console-git'
+import { execFolderGit } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 import { pathTools } from './plugin-files-guards'
 import { lstatOrNull, realpathOrNull } from './plugin-files-ops'
@@ -16,7 +16,7 @@ import { lstatOrNull, realpathOrNull } from './plugin-files-ops'
 // JOYBOT: `place`, when the bridge checked one, is fixed on git's command line (git-place.ts; send-back 2 of brief 268).
 async function runGit(gitBin, args, cwd, place?: GitPlace | null): Promise<string> {
   // JOYBOT: git starts no program the folder's history names, its filters included (git-careful.ts).
-  return execGit(gitBin, await carefulGitArgsIn(gitBin, cwd, args, pinned(place, [])), { cwd, timeoutMs: 30_000 }).then(
+  return execFolderGit(gitBin, await carefulGitArgsIn(gitBin, cwd, args, pinned(place, [])), { cwd, timeoutMs: 30_000 }).then(
     result => {
       if (result.code !== 0) {
         const error = new Error(result.stderr || `git exited ${result.code}`) as Error & { stderr?: string }
@@ -43,10 +43,13 @@ async function fetchTrackingRef(gitBin, root, remote, branch, place?: GitPlace |
     const settings = await remoteGitSettingsIn(gitBin, root, pinned(place, []))
     const args = ['fetch', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]
 
-    const result = await execGit(gitBin, [...settings.flatMap(setting => ['-c', setting]), ...pinned(place, args)], {
-      cwd: root,
-      timeoutMs: 30_000
-    })
+    // JOYBOT: one of the three call sites that keep the Owner's level: a fetch needs the Owner's sign-in (brief 277).
+    const result = await execFolderGit(
+      gitBin,
+      [...settings.flatMap(setting => ['-c', setting]), ...pinned(place, args)],
+      { cwd: root, timeoutMs: 30_000 },
+      'fetchTrackingRef'
+    )
 
     return result.code === 0
   } catch {

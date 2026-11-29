@@ -22,7 +22,15 @@ import {
 } from './git-careful'
 import { type GitGuard, type GitPlace, NO_WINDOW, PIN_SETTINGS, pinned, pinnedEnv, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
-import { execGit, NO_LAZY_FETCH_ENV, noConsoleGitEnv, simpleGitBinary, windowsGitHost } from './no-console-git'
+import {
+  execFolderGit,
+  gitLevel,
+  NO_LAZY_FETCH_ENV,
+  noConsoleGitEnv,
+  simpleGitBinary,
+  simpleGitPlacement,
+  windowsGitHost
+} from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 import { pathTools } from './plugin-files-guards'
 import { lstatOrNull, realpathOrNull } from './plugin-files-ops'
@@ -112,6 +120,12 @@ async function runGh(
   gitBin = 'git',
   place: GitPlace | null = null
 ): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+  // JOYBOT: gh holds the Owner's sign-in, which works at Low too (brief 277, measure 7): it is one of the three call
+  // sites that keep the Owner's level, and is never started at Low. The git calls that read the folder first are Low.
+  if (gitLevel('runGh') !== 'owner') {
+    return { ok: false, stdout: '', stderr: '' }
+  }
+
   const careful = await carefulGitEnvFor(gitBin, cwd, ghEnv(ghBin, gitBin), pinned(place, [])).catch(() => null)
   const env = careful && place ? { ...careful, ...pinnedEnv(place) } : careful
 
@@ -201,18 +215,28 @@ async function carefulGit(cwd: string, gitBin: string, given?: GitPlace | null) 
   }
 
   const config = [...PIN_SETTINGS, ...(await carefulGitSettingsIn(gitBin || 'git', place.tree, pinned(place, [])))]
-  const binary = simpleGitBinary(gitBin, windowsGitHost())
+
+  // JOYBOT: at the level gitLevel decides, the host in its own folder (no-console-git.ts, simpleGitPlacement; brief
+  // 277). At Low with no host this throws the refusal, and git is not run.
+  const { binary, baseDir, env } = simpleGitPlacement(
+    gitBin || 'git',
+    cwd,
+    { ...simpleGitHostEnv(process.env, gitBin || 'git'), ...pinnedEnv(place), ...NO_LAZY_FETCH_ENV },
+    gitLevel(),
+    windowsGitHost()
+  )
+
   const unsafeBinary = Boolean(gitBin) || Array.isArray(binary)
 
   const git = simpleGit({
     allowEnvironment: [...SIMPLE_GIT_ALLOWED_ENV, 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_NO_LAZY_FETCH'],
-    baseDir: cwd,
+    baseDir,
     binary,
     config,
     maxConcurrentProcesses: 4,
     trimmed: false,
     unsafe: { ...CAREFUL_UNSAFE, ...(unsafeBinary ? { allowUnsafeCustomBinary: true } : {}) }
-  }).env({ ...simpleGitHostEnv(process.env, gitBin || 'git'), ...pinnedEnv(place), ...NO_LAZY_FETCH_ENV })
+  }).env(env)
 
   return keptOutOfSubmodules(git)
 }
@@ -559,7 +583,7 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin, pl
   // simple-git's reject-on-nonzero with a raw execFile).
   // JOYBOT: no external diff program, no textconv and no filter the folder names (git-careful.ts).
   return carefulGitArgsIn(gitBin || 'git', cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', filePath])
-    .then(args => execGit(gitBin || 'git', args, { cwd, timeoutMs: 30_000 }))
+    .then(args => execFolderGit(gitBin || 'git', args, { cwd, timeoutMs: 30_000 }))
     .then(
       result => result.stdout,
       () => ''
@@ -602,7 +626,7 @@ async function fileDiffVsHead(repoPath, filePath, gitBin, place?: GitPlace | nul
 
   // JOYBOT: no external diff program, no textconv and no filter the folder names (git-careful.ts).
   return carefulGitArgsIn(gitBin || 'git', cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', filePath])
-    .then(args => execGit(gitBin || 'git', args, { cwd, timeoutMs: 30_000 }))
+    .then(args => execFolderGit(gitBin || 'git', args, { cwd, timeoutMs: 30_000 }))
     .then(
       result => result.stdout,
       () => ''
@@ -656,7 +680,7 @@ async function reviewRevert(repoPath, filePath, gitBin, guard: GitGuard) {
   }
 
   const run = async (args: string[]) =>
-    execGit(gitBin, await carefulGitArgsIn(gitBin, cwd, args, pinned(place, [])), { cwd, timeoutMs: 30_000 })
+    execFolderGit(gitBin, await carefulGitArgsIn(gitBin, cwd, args, pinned(place, [])), { cwd, timeoutMs: 30_000 })
 
   const scope = filePath ? ['--', filePath] : []
   const listed = await run(['ls-files', '-z', '--others', '--exclude-standard', '--directory', ...scope])
@@ -701,10 +725,13 @@ async function reviewRevert(repoPath, filePath, gitBin, guard: GitGuard) {
 async function pushCarefully(gitBin, cwd, args: string[], place: GitPlace) {
   const settings = await remoteGitSettingsIn(gitBin || 'git', cwd, pinned(place, []))
 
-  const pushed = await execGit(gitBin || 'git', [...settings.flatMap(setting => ['-c', setting]), ...pinned(place, args)], {
-    cwd,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: process.env.GIT_TERMINAL_PROMPT || '0' }
-  })
+  // JOYBOT: one of the three call sites that keep the Owner's level: a push needs the Owner's sign-in (brief 277).
+  const pushed = await execFolderGit(
+    gitBin || 'git',
+    [...settings.flatMap(setting => ['-c', setting]), ...pinned(place, args)],
+    { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: process.env.GIT_TERMINAL_PROMPT || '0' } },
+    'pushCarefully'
+  )
 
   if (pushed.code !== 0) {
     throw new Error(pushed.stderr || `git exited ${pushed.code}`)

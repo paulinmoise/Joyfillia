@@ -25,7 +25,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { execGit, NO_LAZY_FETCH_ENV } from './no-console-git'
+import { execFolderGit, NO_LAZY_FETCH_ENV } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 
 export const CAREFUL_GIT_ENV = 'HERMES_GIT_CAREFUL'
@@ -195,7 +195,7 @@ export function envWithoutRepo(base: NodeJS.ProcessEnv = process.env): NodeJS.Pr
 // gets them through the environment). Rejects, so git is not run, when the names cannot be read. `pin` (git-place.ts,
 // pinned) reads the filters of the repository the call is fixed to (send-back 2 of brief 268).
 export async function carefulGitSettingsIn(gitBin: string, cwd: string, pin: string[] = []): Promise<string[]> {
-  const found = await execGit(
+  const found = await execFolderGit(
     gitBin,
     carefulGitArgs([...pin, 'config', '--show-scope', '--includes', '-z', '--name-only', '--get-regexp', NAMED_KEYS]),
     { cwd, env: envWithoutRepo(), timeoutMs: 30_000 }
@@ -247,7 +247,7 @@ async function gitmodulesKeys(gitBin: string, cwd: string, pin: string[]): Promi
     return ''
   }
 
-  const found = await execGit(gitBin, carefulGitArgs(['config', '--file', file, '-z', '--name-only', '--list']), {
+  const found = await execFolderGit(gitBin, carefulGitArgs(['config', '--file', file, '-z', '--name-only', '--list']), {
     cwd,
     env: envWithoutRepo(),
     timeoutMs: 30_000
@@ -293,7 +293,7 @@ export const TRANSPORT_KEYS =
 // call is fixed to (git-place.ts, pinned; send-back 2 of brief 268).
 export async function remoteGitSettingsIn(gitBin: string, cwd: string, pin: string[] = []): Promise<string[]> {
   for (const scope of ['--local', '--worktree']) {
-    const own = await execGit(
+    const own = await execFolderGit(
       gitBin,
       carefulGitArgs([...pin, 'config', scope, '--includes', '-z', '--name-only', '--list']),
       { cwd, env: envWithoutRepo(), timeoutMs: 30_000 }
@@ -307,7 +307,7 @@ export async function remoteGitSettingsIn(gitBin: string, cwd: string, pin: stri
   const owners: string[] = []
 
   for (const scope of ['--system', '--global']) {
-    const found = await execGit(
+    const found = await execFolderGit(
       gitBin,
       carefulGitArgs(['config', scope, '--includes', '-z', '--get-regexp', '^credential\\..*helper$']),
       { cwd, timeoutMs: 30_000 }
@@ -335,7 +335,7 @@ export async function refFromWindow(gitBin: string, value: unknown): Promise<nul
     return null
   }
 
-  const checked = await execGit(gitBin, ['check-ref-format', '--allow-onelevel', value], { timeoutMs: 30_000 })
+  const checked = await execFolderGit(gitBin, ['check-ref-format', '--allow-onelevel', value], { timeoutMs: 30_000 })
 
   return checked.code === 0 ? value : null
 }
@@ -349,7 +349,7 @@ export async function carefulGitEnvFor(
   base: NodeJS.ProcessEnv = process.env,
   pin: string[] = []
 ): Promise<NodeJS.ProcessEnv | null> {
-  const version = await execGit(gitBin, ['version'], { timeoutMs: 30_000 })
+  const version = await execFolderGit(gitBin, ['version'], { timeoutMs: 30_000 })
 
   if (version.code !== 0 || !readsSettingsFromEnv(version.stdout)) {
     return null

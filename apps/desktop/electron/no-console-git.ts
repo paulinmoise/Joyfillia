@@ -16,18 +16,26 @@
 // names cannot be read, git is not run (send back 2 of brief 031). A name
 // holding `=` or a line break cannot be emptied (git splits `-c` at the first
 // `=`): the folder is refused and git is not run (send back 3).
+//
+// JOYBOT: the host stands in an empty folder of the app's, never the Workspace: it starts at the Owner's level, and a
+// program loads files from the folder it stands in. git's own folder comes in HERMES_GIT_CWD, and the level the app
+// decided in HERMES_GIT_LEVEL (gitLevel below; brief 277). No level means Low. The host does not drop to Low yet: that
+// is slice 2 of brief 277, which changes the host only.
 
 import { type ChildProcess, execFile, execFileSync, spawn, type SpawnOptions } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { PLACE_BLOCKED } from './place-words'
+
 export const CREATE_NO_WINDOW = 0x08000000
 
 export const NO_CONSOLE_GIT_SCRIPT = `import json, os, subprocess, sys
 git = json.loads(os.environ["HERMES_GIT_ARGV0"])
 careful = json.loads(os.environ.get("HERMES_GIT_CAREFUL") or "[]")
-kwargs = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
+level = os.environ.get("HERMES_GIT_LEVEL") or "low"
+kwargs = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "cwd": os.environ.get("HERMES_GIT_CWD") or None}
 if sys.platform == "win32" or os.environ.get("HERMES_GIT_NO_CONSOLE") == "1":
     kwargs["creationflags"] = 0x08000000
 if "HERMES_GIT_CAREFUL" in os.environ:
@@ -49,7 +57,8 @@ if "HERMES_GIT_CAREFUL" in os.environ:
                            for part in ("clean=", "smudge=", "process=", "required=false")]]
 argv = [git, *[part for setting in careful for part in ("-c", setting)], *sys.argv[1:]]
 if os.environ.get("HERMES_GIT_DRY_RUN") == "1":
-    sys.stdout.write(json.dumps({"argv": argv, "creationflags": kwargs.get("creationflags", 0)}))
+    sys.stdout.write(json.dumps({"argv": argv, "creationflags": kwargs.get("creationflags", 0), "level": level,
+                                 "cwd": kwargs["cwd"], "host_cwd": os.getcwd()}))
     raise SystemExit(0)
 proc = subprocess.run(argv, **kwargs)
 sys.stdout.buffer.write(proc.stdout or b"")
@@ -60,6 +69,89 @@ raise SystemExit(code if isinstance(code, int) and code >= 0 else 1)
 
 const PIPED_STDIO = ['ignore', 'pipe', 'pipe'] as const
 
+// JOYBOT: the level of a git the app starts (brief 277). A Workspace's folder, `.git` included, is written by an Agent
+// at Windows' Low level; a git the app runs there at Low gains, from anything the folder makes it start, nothing the
+// Agent did not already have. The careful settings (git-careful.ts) stay as a second wall.
+export type GitLevel = 'low' | 'owner'
+
+// The only git calls that keep the Owner's level: they need the Owner's sign-in (push, fetch, gh), which must never be
+// handed to a program at Low (brief 277, answer 2; measure 7: gh's sign-in works at Low).
+export const OWNER_LEVEL_SITES = ['pushCarefully', 'fetchTrackingRef', 'runGh'] as const
+export type OwnerLevelSite = (typeof OWNER_LEVEL_SITES)[number]
+
+let levelContext: { isWindows: boolean; lowOn: () => boolean } = {
+  isWindows: process.platform === 'win32',
+  // Until main says otherwise Low counts as on, as the add-on counts it when asking fails (low.py, off_file_there).
+  lowOn: () => true
+}
+
+/** Where git runs and whether Low is on (the switch in the data folder). For main, and for the tests. */
+export function configureGitLevel(next: Partial<typeof levelContext>) {
+  levelContext = { ...levelContext, ...next }
+}
+
+/** JOYBOT: the one place that decides the level of a git the app starts from a door (brief 277). On Windows with Low
+ *  on: Low, except for the three named call sites. Elsewhere, or with Low off, an Agent's own command already runs at
+ *  the Owner's level, so the app's git there gains nothing over it: the Owner's level. */
+export function gitLevel(site?: OwnerLevelSite): GitLevel {
+  if (site !== undefined) {
+    if (!(OWNER_LEVEL_SITES as readonly string[]).includes(site)) {
+      throw new Error(`Not a call site that may keep the Owner's level: ${String(site)}`)
+    }
+
+    return 'owner'
+  }
+
+  return levelContext.isWindows && levelContext.lowOn() ? 'low' : 'owner'
+}
+
+// JOYBOT: the environment of a git at Low (brief 277, answer 5 (iii)). A program at Low can read the environment of
+// another program at Low, and main's may hold the app's own tokens and the Owner's session settings (`GIT_CONFIG_*`,
+// GH_TOKEN). So a child at Low gets what Windows, Python and git need to run, the app's own git variables, and the
+// host's; nothing else.
+const LOW_ENV_KEYS = new Set([
+  'PATH',
+  'PATHEXT',
+  'SYSTEMROOT',
+  'WINDIR',
+  'SYSTEMDRIVE',
+  'USERPROFILE',
+  'HOME',
+  'HOMEDRIVE',
+  'HOMEPATH',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'GIT_TERMINAL_PROMPT',
+  'GIT_NO_LAZY_FETCH',
+  'GIT_DIR',
+  'GIT_WORK_TREE'
+])
+
+export function lowGitEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(base).filter(
+      ([key, value]) => value !== undefined && (LOW_ENV_KEYS.has(key.toUpperCase()) || key.startsWith('HERMES_GIT_'))
+    )
+  )
+}
+
+let hostFolder: string | null = null
+
+/** An empty folder of the app's own where the host stands, under the Owner's temporary folder (Low cannot write it). */
+export function gitHostFolder(): string {
+  try {
+    if (hostFolder && fs.readdirSync(hostFolder).length === 0) {
+      return hostFolder
+    }
+  } catch {
+    // Gone: make another below.
+  }
+
+  hostFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-git-host-'))
+
+  return hostFolder
+}
+
 export interface NoConsoleGitPlan {
   command: string
   args: string[]
@@ -67,6 +159,10 @@ export interface NoConsoleGitPlan {
   windowsHide: boolean
   stdio: ['ignore', 'pipe', 'pipe']
   creationFlags: number
+  /** JOYBOT: the level the host is told (brief 277). */
+  level: GitLevel
+  /** JOYBOT: where the child stands: the host's own folder, or git's folder when there is no host. */
+  cwd: string | undefined
 }
 
 export interface NoConsoleGitHost {
@@ -156,7 +252,7 @@ export function ensureNoConsoleGitScript(dir = os.tmpdir()) {
   return scriptPath
 }
 
-export function windowsGitHost(isWindows = process.platform === 'win32'): NoConsoleGitHost | null {
+export function windowsGitHost(isWindows = levelContext.isWindows): NoConsoleGitHost | null {
   if (!isWindows) {
     return null
   }
@@ -204,7 +300,10 @@ export function planNoConsoleGitSpawn({
   isWindows = false,
   pythonBin = null,
   scriptPath = null,
-  env
+  env,
+  level = 'owner',
+  cwd,
+  hostCwd
 }: {
   gitBin: string
   args: string[]
@@ -212,16 +311,39 @@ export function planNoConsoleGitSpawn({
   pythonBin?: string | null
   scriptPath?: string | null
   env?: NodeJS.ProcessEnv
+  /** JOYBOT: a caller that names none is one of the app's own (self-update, plugin installs): the Owner's level. */
+  level?: GitLevel
+  /** git's folder. */
+  cwd?: string
+  /** The host's own folder (gitHostFolder). */
+  hostCwd?: string
 }): NoConsoleGitPlan {
   if (isWindows && pythonBin && scriptPath) {
+    const hosted = noConsoleGitEnv(level === 'low' ? lowGitEnv(env || {}) : env, gitBin)
+
+    hosted.HERMES_GIT_LEVEL = level
+
+    if (cwd) {
+      hosted.HERMES_GIT_CWD = cwd
+    } else {
+      delete hosted.HERMES_GIT_CWD
+    }
+
     return {
       command: pythonBin,
       args: [scriptPath, ...args],
-      env: noConsoleGitEnv(env, gitBin),
+      env: hosted,
       windowsHide: true,
       stdio: [...PIPED_STDIO],
-      creationFlags: CREATE_NO_WINDOW
+      creationFlags: CREATE_NO_WINDOW,
+      level,
+      cwd: hostCwd ?? cwd
     }
+  }
+
+  // JOYBOT: a git at Low is started only by the host; with none it is not run (brief 277).
+  if (level === 'low') {
+    throw new Error(PLACE_BLOCKED)
   }
 
   return {
@@ -230,7 +352,9 @@ export function planNoConsoleGitSpawn({
     env: { ...(env || {}) },
     windowsHide: Boolean(isWindows),
     stdio: [...PIPED_STDIO],
-    creationFlags: 0
+    creationFlags: 0,
+    level,
+    cwd
   }
 }
 
@@ -245,13 +369,18 @@ export function simpleGitBinary(
   return gitBin || 'git'
 }
 
+// JOYBOT: `level` (brief 277): Low only through the host, which then stands in its own folder and is told git's; with
+// no host a git at Low is not planned (planNoConsoleGitSpawn throws the refusal). Without a level: the Owner's.
 export function hiddenGitSpawnSpec(
   gitBin: string,
   args: string[],
-  options: SpawnOptions & { isWindows?: boolean } = {}
+  options: SpawnOptions & { isWindows?: boolean; level?: GitLevel } = {}
 ) {
-  const isWindows = options.isWindows ?? process.platform === 'win32'
+  const isWindows = options.isWindows ?? levelContext.isWindows
   const host = isWindows ? windowsGitHost(true) : null
+  const { isWindows: _ignored, level, ...rest } = options
+  // With a host, git is told its folder; a caller that names none ran git where main stands, and still does.
+  const cwd = (typeof rest.cwd === 'string' ? rest.cwd : rest.cwd?.toString()) ?? (host ? process.cwd() : undefined)
 
   const plan = planNoConsoleGitSpawn({
     gitBin,
@@ -259,17 +388,20 @@ export function hiddenGitSpawnSpec(
     isWindows,
     pythonBin: host?.pythonBin ?? null,
     scriptPath: host?.scriptPath ?? null,
-    env: (options.env as NodeJS.ProcessEnv | undefined) || process.env
+    env: (options.env as NodeJS.ProcessEnv | undefined) || process.env,
+    level,
+    cwd,
+    hostCwd: host ? gitHostFolder() : undefined
   })
-
-  const { isWindows: _ignored, ...rest } = options
 
   return {
     command: plan.command,
     args: plan.args,
     creationFlags: plan.creationFlags,
+    level: plan.level,
     options: {
       ...rest,
+      cwd: plan.cwd,
       env: plan.env,
       windowsHide: plan.windowsHide || rest.windowsHide,
       stdio: rest.stdio ?? plan.stdio
@@ -332,17 +464,25 @@ export function killTimedGitChildren(): void {
 export function execGit(
   gitBin: string,
   args: string[],
-  options: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; level?: GitLevel } = {}
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const spec = hiddenGitSpawnSpec(gitBin, args, {
-    cwd: options.cwd,
-    // JOYBOT: no git the app starts fetches an object a folder lacks (NO_LAZY_FETCH_ENV above; review 274 of brief 268).
-    env: { ...(options.env || process.env), ...NO_LAZY_FETCH_ENV },
-    // Timed commands own a POSIX group so a promisor fetch cannot outlive
-    // the git process. On Windows taskkill follows the Python host's tree.
-    detached: Boolean(options.timeoutMs) && process.platform !== 'win32',
-    stdio: ['ignore', 'pipe', 'pipe']
-  })
+  let spec: ReturnType<typeof hiddenGitSpawnSpec>
+
+  try {
+    spec = hiddenGitSpawnSpec(gitBin, args, {
+      cwd: options.cwd,
+      // JOYBOT: no git the app starts fetches an object a folder lacks (NO_LAZY_FETCH_ENV above; review 274 of brief 268).
+      env: { ...(options.env || process.env), ...NO_LAZY_FETCH_ENV },
+      // Timed commands own a POSIX group so a promisor fetch cannot outlive
+      // the git process. On Windows taskkill follows the Python host's tree.
+      detached: Boolean(options.timeoutMs) && process.platform !== 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      level: options.level
+    })
+  } catch (error) {
+    // JOYBOT: a git at Low with no host is not run (brief 277): the caller gets the refusal, as for a git that failed.
+    return Promise.reject(error)
+  }
 
   return new Promise((resolve, reject) => {
     const child = spawn(spec.command, spec.args, spec.options)
@@ -424,4 +564,42 @@ export function execGit(
       }
     })
   })
+}
+
+// JOYBOT: every git the git doors start in a folder goes through here (brief 277): at the level gitLevel decides, so no
+// door's call can forget it. `site` only for the three call sites that keep the Owner's level (OWNER_LEVEL_SITES).
+export function execFolderGit(
+  gitBin: string,
+  args: string[],
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
+  site?: OwnerLevelSite
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return execGit(gitBin, args, { ...options, level: gitLevel(site) })
+}
+
+/** JOYBOT: what simple-git is given for a door's git (brief 277): the binary, the folder it stands in and the
+ *  environment, at `level`. With a host, the host stands in its own folder and is told git's; at Low with no host the
+ *  git is not run. `host` is passed in: the caller asks windowsGitHost, as every simple-git of the doors does. */
+export function simpleGitPlacement(
+  gitBin: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  level: GitLevel,
+  host: NoConsoleGitHost | { isWindows: boolean; pythonBin?: string | null; scriptPath?: string | null } | null
+): { binary: string | [string, string]; baseDir: string; env: NodeJS.ProcessEnv } {
+  const binary = simpleGitBinary(gitBin, host)
+
+  if (!Array.isArray(binary)) {
+    if (level === 'low') {
+      throw new Error(PLACE_BLOCKED)
+    }
+
+    return { binary, baseDir: cwd, env }
+  }
+
+  return {
+    binary,
+    baseDir: gitHostFolder(),
+    env: { ...(level === 'low' ? lowGitEnv(env) : env), HERMES_GIT_LEVEL: level, HERMES_GIT_CWD: cwd }
+  }
 }
