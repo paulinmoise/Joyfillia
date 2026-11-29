@@ -292,6 +292,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 276 | [Review of the orchestrator's fix for 274's five findings](briefs/276-review-of-the-fix-for-274.md) | Opus 5.5, high | cloud | thr_dzy7q2rhvv | reported, 28 November: block. Four of five closed; A, B, D, E fixed by the orchestrator, C to known issues and brief 277 |
 | 277 | [The app's git on a Workspace's folder runs at Low](briefs/277-the-apps-git-at-low.md) | Opus 5.5, high | cloud | thr_6yvj7j64hf | approach reported, 29 November: it can be built for the beta with no new dependency. Ten Windows measures are the orchestrator's; the Owner chose git at Low, the shared Low code and https/ssh remotes only (29 November). Measures run by the orchestrator, 29 November: the plan holds (brief, Verification). Slice 1 (the one place) building since 29 November |
 | 278 | [A short review of the second fix on 268](briefs/278-review-of-the-second-fix-on-268.md) | Opus 5.5, high | cloud | thr_x4t8sb4der | reported, 28 November: block, then a pass on the second look, then one door on the third (fixed). Fourth look, 29 November: pass |
+| 279 | [The add-on's own git, against the plants that got through the app's](briefs/279-the-add-ons-git-against-the-same-plants.md) | Opus 5.5, high | cloud | THREAD | running since 29 November: the plants as tests, findings and an approach; no change to `history.py` yet | `pytest joybot-engine/tests/test_history_plants.py` | | |
 
 ## Scheduled jobs
 
