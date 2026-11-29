@@ -511,6 +511,24 @@ def _stale(world: World) -> None:
     os.utime(world.w / "work.txt", (1, 1))
 
 
+def _settings_only(world: World, *pairs: tuple[str, str]) -> None:
+    """Settings in the folder's `.git`, made when there is none: then it holds only a `config`, which git does not
+    take for a history (`rev-parse` fails) until `init` keeps it (brief 279, finding 8)."""
+    (world.w / ".git").mkdir(exist_ok=True)
+    world.config(*pairs)
+
+
+def _stale_if_saved(world: World) -> None:
+    if (world.w / ".git" / "index").exists():
+        _stale(world)
+
+
+def _first_add_control(world: World) -> None:
+    world.git("init", "-q")
+    _stale(world)
+    world.git("add", "-A")
+
+
 def _lazy_control(world: World) -> None:
     world.git("cat-file", "-p", "HEAD:work.txt", check=False)
 
@@ -648,6 +666,16 @@ PLANTS = [
                      w.config(("core.attributesFile", _slash(w.write("attributes", "* filter=owners\n", w.tmp)))),
                      _stale(w)),
           _status_control, HEAD),
+    # 6c. a `.git` holding only settings: no history to `_kept`, and `init` keeps them (finding 8)
+    Plant("settings_before_a_history_filter",
+          lambda w: (_settings_only(w, ("filter.planted.clean", w.mark("before-filter", "--cat"))),
+                     w.write(".gitattributes", "*.txt filter=planted\n"), _stale_if_saved(w)),
+          _first_add_control, frozenset()),
+    Plant("settings_before_a_history_attributes_file",
+          lambda w: (_settings_only(w, ("filter.planted.clean", w.mark("before-attributes", "--cat")),
+                                    ("core.attributesFile", _slash(w.write("before-attributes", "* filter=planted\n",
+                                                                           w.tmp)))), _stale_if_saved(w)),
+          _first_add_control, frozenset()),
     # 7. a remote that is a folder
     Plant("folder_remote", _folder_remote,
           lambda w: (_commit_control(w), w.git("push", "-q", "origin", "main", check=False)), HEAD),
@@ -975,14 +1003,15 @@ def test_the_two_lists_agree():
 # ── what each call costs in git calls (brief 279, S5) ───────────────────────────────────────────────────────────
 
 GIT_CALLS: dict[str, int] = {
-    "ensure_history": 9, "ensure_history_fresh": 9, "keep_out": 3, "changes": 3, "save": 12, "undo_all": 14,
+    "ensure_history": 9, "ensure_history_fresh": 10, "keep_out": 3, "changes": 3, "save": 12, "undo_all": 14,
     "bring_back": 6, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
     "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 12, "make_copy": 17,
     "merge_copy": 38, "throw_away": 8, "kept_files": 8, "keep_folders_version": 31, "online_status": 5, "share": 16,
     "get_latest": 11, "review_address": 12,
 }
 """Each call's git calls in the world of `CALLS`, no plant, counted before S5 put the check in `_run`: the check
-must cost the 24 public calls nothing more (brief 279, S5)."""
+must cost the 24 public calls nothing more (brief 279, S5). One more: the first save of a folder with no history
+reads the settings `init` left, once (finding 8, send-back 1)."""
 KEEP_UNSAVED_CALLS = (20, 6, 12)
 """`keep_unsaved`'s git calls: a first hidden save, an unchanged step, a step with one change."""
 
@@ -1229,3 +1258,27 @@ def test_the_checks_read_is_ended_as_quickly_as_the_git_it_checks_for(world: Wor
     with history.one_call():
         history._run(_w(world), "status", "--porcelain", timeout=5, ending=0.5)
     assert endings == [(True, 0.5), (False, 0.5)]
+
+
+
+# ── a `.git` holding only settings (brief 279, finding 8; send-back 1) ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize("plant_name", ["settings_before_a_history_filter", "settings_before_a_history_attributes_file"])
+def test_a_git_holding_only_settings_is_judged_before_the_first_save(world: World, plant_name: str):
+    _fresh(world)
+    _PLANTS[plant_name].apply(world)
+    world.clear()
+    with pytest.raises(ValueError) as refused:
+        history.ensure_history(_w(world))
+    assert str(refused.value) == history._UNSAFE
+    assert world.ran() == []
+
+
+def test_a_folder_with_no_history_gets_one_and_is_judged_once(world: World, monkeypatch):
+    """The history `init` starts holds only git's own settings, which pass: one read of them, not one a git."""
+    _fresh(world)
+    started = _answering(monkeypatch, lambda command: None)
+    assert history.ensure_history(_w(world)) is True
+    assert len([command for command in started if _reading_scopes(command)]) == 1
+    assert world.git("log", "--format=%s").stdout.decode().strip() == history.FIRST_LINE

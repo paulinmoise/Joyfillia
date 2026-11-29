@@ -588,10 +588,10 @@ def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -
     The folders named in `kept_out` are kept out of the history before anything is saved."""
     whole = _folder(folder)
     if not _kept(whole):
-        # No history, so none of its own settings to judge; the history `init` starts has only git's. Open: a `.git`
-        # holding only settings is no history, and `init` keeps them and runs their hooks (brief 279, finding 8).
+        # Judged by the next git, not before: a `.git` holding only settings is no history until `init` keeps them,
+        # and a history `init` made holds only git's own, which pass. Open: what `init` itself runs of a planted
+        # `.git` (brief 279, finding 8).
         _run(whole, "init", "-q", checking=True)
-        _as_judged(whole)
     for name in kept_out:
         keep_out(whole, name)
     if _has_a_save(whole):
