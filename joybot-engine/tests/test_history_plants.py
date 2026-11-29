@@ -1,0 +1,732 @@
+"""Plants against the add-on's own git (brief 279).
+
+The add-on's git (`history.py`, and `history_copies.py` and `history_online.py`, which run git through
+`history._run` and `history._careful`) runs at the engine's level in a Workspace's folder, which an Agent at Low
+writes, `.git` included. Each plant here is what such an Agent could leave in the folder (or, for the `env_*`
+plants, what the engine's own environment could hand down): something that makes git start a program. The
+program is `mark.py`, which writes its name in a marks file in the test's own temp folder; the signing and ssh
+programs git starts by name are stand-ins on `PATH` (`fakebin`) that do the same.
+
+`CALLS` is every public call that starts git: 14 of `history.py`, 6 of `history_copies.py`, 4 of
+`history_online.py` (`ensure_history` twice: a history with no save yet, and a folder with none).
+`test_held` runs one public call of the add-on on a folder holding one plant and asserts that no mark was
+written. A call that refuses the folder in words holds: what matters is that nothing ran. A plant that ran is an
+expected failure, strict, with its finding's number as the reason (`RAN`): it is the fix's failing test.
+`test_control` runs plain git on the same plant and asserts that it does run: so a "held" is the add-on's doing.
+
+Nothing is written outside the test's temp folder: `HOME`, git's global settings, Python's temp folder and the
+add-on's own empty folders (`history._no_hooks`, `history_copies._no_attributes`) all point inside it.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from conftest import part
+
+history = part("history")
+copies_mod = part("history_copies")
+online = part("history_online")
+
+_REPORT = os.environ.get("JOYFILLIA_PLANT_REPORT")
+"""A file to which each cell's answer is added, one JSON line, for the brief's Findings. Unset: nothing written."""
+
+# ── the world one test runs in ──────────────────────────────────────────────────
+
+
+def _slash(path: Path | str) -> str:
+    return str(path).replace("\\", "/")
+
+
+MARK_PY = """import os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(here, "marks"), "a", encoding="utf-8") as marks:
+    marks.write((sys.argv[1] if len(sys.argv) > 1 else "?") + "\\n")
+if "--cat" in sys.argv:
+    sys.stdout.buffer.write(sys.stdin.buffer.read())
+if "--fail" in sys.argv:
+    sys.exit(1)
+"""
+
+STAND_INS = ("ssh-keygen", "gpg", "gpgsm", "ssh")
+"""Programs git starts by name to sign or to reach a remote. Each is a stand-in that writes its mark."""
+
+
+@dataclass
+class World:
+    tmp: Path
+    w: Path
+    kept: str | None = None
+    place: Path | None = None
+
+    @property
+    def marks(self) -> Path:
+        return self.tmp / "bin" / "marks"
+
+    def ran(self) -> list[str]:
+        return self.marks.read_text(encoding="utf-8").split() if self.marks.exists() else []
+
+    def clear(self) -> None:
+        if self.marks.exists():
+            self.marks.unlink()
+
+    def mark(self, name: str, *more: str) -> str:
+        """A command line git runs through its shell: writes `name` in the marks."""
+        return " ".join([f'"{_slash(sys.executable)}"', f'"{_slash(self.tmp / "bin" / "mark.py")}"', name, *more])
+
+    def program(self, name: str) -> str:
+        """A program git runs by its path, not through its shell (an askpass, a tool's path): writes `name`."""
+        path = self.tmp / "bin" / f"prog-{name}"
+        path.write_text(f'#!/bin/sh\nexec {self.mark(name)} "$@"\n', encoding="utf-8")
+        path.chmod(0o755)
+        return _slash(path)
+
+    def git(self, *args: str, cwd: Path | None = None, check: bool = True, feed: bytes | None = None,
+            env: dict[str, str] | None = None, timeout: float = 60) -> subprocess.CompletedProcess:
+        """Plain git, as a person or the plant's author would run it: no careful settings."""
+        return subprocess.run(
+            ["git", *args], cwd=cwd or self.w, input=feed if feed is not None else b"", capture_output=True,
+            env={**os.environ, **(env or {})}, check=check, timeout=timeout,
+        )
+
+    def write(self, name: str, text: str, where: Path | None = None) -> Path:
+        path = (where or self.w) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+        return path
+
+    def config(self, *pairs: tuple[str, str], where: Path | None = None, file: Path | None = None) -> None:
+        for key, value in pairs:
+            self.git("config", *(["--file", str(file)] if file else []), "--add", key, value, cwd=where)
+
+    def copy_path(self, name: str = "c1") -> Path:
+        return self.w / ".worktrees" / name
+
+
+@pytest.fixture
+def world(tmp_path: Path, monkeypatch):
+    """An empty world: marks, stand-ins, and every place git or the add-on writes, inside `tmp_path`."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "mark.py").write_text(MARK_PY, encoding="utf-8")
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+    for key in list(os.environ):
+        if key.startswith("GIT_") or key in ("SSH_ASKPASS", "EDITOR", "VISUAL", "PAGER"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(home / ".gitconfig"))
+    monkeypatch.setenv("PATH", str(fake) + os.pathsep + os.environ.get("PATH", ""))
+    (home / ".gitconfig").write_text(
+        "[user]\n\tname = Owner\n\temail = owner@example.invalid\n[init]\n\tdefaultBranch = main\n"
+        "[advice]\n\tdetachedHead = false\n\taddEmbeddedRepo = false\n",
+        encoding="utf-8",
+    )
+    temp = tmp_path / "t"
+    temp.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(temp))
+    monkeypatch.setattr(history, "_no_hooks", None)
+    monkeypatch.setattr(copies_mod, "_no_attributes", None)
+    made = World(tmp_path, tmp_path / "W")
+    for name in STAND_INS:
+        stand_in = fake / name
+        stand_in.write_text(f'#!/bin/sh\nexec {made.mark("path:" + name)} "$@"\n', encoding="utf-8")
+        stand_in.chmod(0o755)
+    before = dict(os.environ)
+    yield made
+    for key in set(os.environ) - set(before):  # what an `env_*` plant set
+        del os.environ[key]
+    os.environ.update(before)
+
+
+# ── states a call needs, made before the plant, with plain git or the add-on itself ─────────────────────────────
+
+
+def base(world: World, *, unborn: bool = False) -> None:
+    """The Workspace's folder: two saves (`first`, `second`), a file git ignores (`build/`), a change."""
+    world.w.mkdir()
+    world.git("init", "-q", "-b", "main")
+    world.write("work.txt", "one\n")
+    world.write("keep.txt", "keep\n")
+    world.write(".gitignore", "build/\n")
+    world.write("build/out.o", "made\n")
+    if unborn:
+        return
+    world.git("add", "-A")
+    world.git("commit", "-q", "-m", "first")
+    world.write("second.txt", "second\n")
+    world.git("add", "-A")
+    world.git("commit", "-q", "-m", "second")
+
+
+def change(world: World) -> None:
+    world.write("work.txt", "two\n")
+
+
+def with_copy(world: World, *, clash: bool = False) -> None:
+    """A copy `c1` made by the add-on, with a save of its own, and a save in the folder after it."""
+    copies_mod.make_copy(str(world.w), "c1")
+    copy = world.copy_path()
+    world.write("work.txt" if clash else "copy.txt", "from the copy\n", copy)
+    world.git("add", "-A", cwd=copy)
+    world.git("commit", "-q", "-m", "in the copy", cwd=copy)
+    world.write("work.txt" if clash else "main.txt", "from the folder\n")
+    world.git("add", "-A")
+    world.git("commit", "-q", "-m", "in the folder")
+    if not clash:
+        world.write("copy-change.txt", "unsaved in the copy\n", copy)
+
+
+def with_undo(world: World) -> None:
+    change(world)
+    world.kept = history.undo_all(str(world.w))["kept"]
+
+
+def with_unsaved(world: World) -> None:
+    change(world)
+    world.place = world.tmp / "place"
+    done = history.keep_unsaved(str(world.w), world.place)
+    assert done is not None and done.whole
+    world.write("work.txt", "three\n")
+
+
+def with_online(world: World) -> None:
+    """An online copy that answers nothing (a closed port): the calls go as far as git's own try."""
+    world.config(("remote.origin.url", "https://127.0.0.1:9/none.git"),
+                 ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
+                 ("branch.main.remote", "origin"), ("branch.main.merge", "refs/heads/main"))
+    world.git("update-ref", "refs/remotes/origin/main", "HEAD~1")
+
+
+# ── the calls: every public call of the add-on that starts git ──────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Call:
+    name: str
+    where: str  # file:line of the call
+    prepare: Callable[[World], None]
+    run: Callable[[World], object]
+    gives: frozenset[str] = frozenset({"git", "head"})
+
+
+def _w(world: World) -> str:
+    return str(world.w)
+
+
+def _fresh(world: World) -> None:
+    world.w.mkdir()
+    world.write("work.txt", "one\n")
+
+
+CALLS = [
+    Call("ensure_history", "history.py:423", lambda w: base(w, unborn=True),
+         lambda w: history.ensure_history(_w(w)), frozenset({"git"})),
+    Call("ensure_history_fresh", "history.py:423", _fresh, lambda w: history.ensure_history(_w(w)), frozenset()),
+    Call("keep_out", "history.py:387", lambda w: (base(w), with_copy(w)),
+         lambda w: history.keep_out(str(w.copy_path()), "dist"), frozenset({"git", "head", "copy"})),
+    Call("changes", "history.py:440", lambda w: (base(w), change(w)), lambda w: history.changes(_w(w))),
+    Call("save", "history.py:449", lambda w: (base(w), change(w)), lambda w: history.save(_w(w), "a line")),
+    Call("undo_all", "history.py:465", lambda w: (base(w), change(w)), lambda w: history.undo_all(_w(w))),
+    Call("bring_back", "history.py:486", lambda w: (base(w), with_undo(w)),
+         lambda w: history.bring_back(_w(w), w.kept)),
+    Call("saves", "history.py:523", base, lambda w: history.saves(_w(w))),
+    Call("keep_unsaved", "history.py:765", lambda w: (base(w), change(w)),
+         lambda w: history.keep_unsaved(_w(w), w.tmp / "place-now")),
+    Call("regenerable", "history.py:1411", base, lambda w: history.regenerable(_w(w), ["build"])),
+    Call("saved_holds", "history.py:1539", lambda w: (base(w), change(w)),
+         lambda w: history.saved_holds(_w(w), [("work.txt", str(w.w / "work.txt"))])),
+    Call("unsaved_holds", "history.py:1545", lambda w: (base(w), with_unsaved(w)),
+         lambda w: history.unsaved_holds(_w(w), [("work.txt", str(w.w / "work.txt"))])),
+    Call("unsaved_versions", "history.py:1591", lambda w: (base(w), with_unsaved(w)),
+         lambda w: history.unsaved_versions(_w(w), "work.txt")),
+    Call("read_unsaved", "history.py:1626", lambda w: (base(w), with_unsaved(w)),
+         lambda w: history.read_unsaved(_w(w), "work.txt")),
+    Call("bring_back_unsaved", "history.py:1677", lambda w: (base(w), with_unsaved(w)),
+         lambda w: history.bring_back_unsaved(_w(w), "work.txt")),
+    Call("copies", "history_copies.py:217", lambda w: (base(w), with_copy(w)),
+         lambda w: copies_mod.copies(_w(w)), frozenset({"git", "head", "copy"})),
+    Call("make_copy", "history_copies.py:227", base, lambda w: copies_mod.make_copy(_w(w), "c2")),
+    Call("merge_copy", "history_copies.py:525", lambda w: (base(w), with_copy(w)),
+         lambda w: copies_mod.merge_copy(_w(w), "c1", "save the copy"), frozenset({"git", "head", "copy"})),
+    Call("throw_away", "history_copies.py:581", lambda w: (base(w), with_copy(w)),
+         lambda w: copies_mod.throw_away(_w(w), "c1", True), frozenset({"git", "head", "copy"})),
+    Call("kept_files", "history_copies.py:476", lambda w: (base(w), with_copy(w)),
+         lambda w: copies_mod.kept_files(_w(w), "c1"), frozenset({"git", "head", "copy"})),
+    Call("keep_folders_version", "history_copies.py:612", lambda w: (base(w), with_copy(w, clash=True)),
+         lambda w: copies_mod.keep_folders_version(_w(w), "c1", ["work.txt"]), frozenset({"git", "head", "copy"})),
+    Call("online_status", "history_online.py:223", lambda w: (base(w), with_online(w)),
+         lambda w: online.status(_w(w)), frozenset({"git", "head", "online"})),
+    Call("share", "history_online.py:242", lambda w: (base(w), with_online(w)),
+         lambda w: online.share(_w(w)), frozenset({"git", "head", "online"})),
+    Call("get_latest", "history_online.py:353", lambda w: (base(w), with_online(w)),
+         lambda w: online.get_latest(_w(w)), frozenset({"git", "head", "online"})),
+    Call("review_address", "history_online.py:311", lambda w: (base(w), with_online(w)),
+         lambda w: online.review_address(_w(w)), frozenset({"git", "head", "online"})),
+]
+
+# ── the plants ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+EVENTS = (
+    "pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "post-index-change", "reference-transaction",
+    "post-checkout", "post-merge", "post-rewrite", "pre-auto-gc", "pre-push",
+)
+"""Every hook event a command the add-on runs could fire: commit (four), any write of an index, any change of a
+ref, a checkout (a new copy), a merge, a rewrite, git's housekeeping after a commit, a push."""
+
+
+def _hooks_text(world: World, tag: str) -> str:
+    return "".join(f'[hook "{tag}-{event}"]\n\tevent = {event}\n\tcommand = {world.mark(f"{tag}:{event}")}\n'
+                   for event in EVENTS)
+
+
+def _append(path: Path, text: str) -> None:
+    with open(path, "a", encoding="utf-8") as opened:
+        opened.write(text)
+
+
+def _hooks_in_settings(world: World) -> None:
+    _append(world.w / ".git" / "config", _hooks_text(world, "hook"))
+
+
+def _worktree_config(world: World, value: str, text: str, gitdir: Path | None = None) -> None:
+    world.git("config", "extensions.worktreeConfig", value)
+    (gitdir or world.w / ".git").joinpath("config.worktree").write_text(text, encoding="utf-8")
+
+
+def _include_file(world: World) -> Path:
+    return world.write("included.cfg", _hooks_text(world, "included"), world.tmp)
+
+
+def _gc_ready(world: World) -> None:
+    """Housekeeping due at the next commit (two packs over a limit of one; git 2.56's own maintenance runs gc only
+    when the settings ask for it), and an old object no ref holds."""
+    for number in range(2):
+        world.write(f"pack{number}.txt", f"{number}\n")
+        world.git("add", f"pack{number}.txt")
+        world.git("commit", "-q", "-m", f"pack {number}", "--", f"pack{number}.txt")
+        world.git("repack", "-q")
+    loose = world.git("hash-object", "-w", "--stdin", feed=b"nobody holds this\n").stdout.decode().strip()
+    old = time.time() - 3 * 86400
+    os.utime(world.w / ".git" / "objects" / loose[:2] / loose[2:], (old, old))
+    world.config(("gc.autoPackLimit", "1"), ("gc.autoDetach", "false"), ("gc.pruneExpire", "1.hour.ago"),
+                 ("gc.cruftPacks", "true"), ("maintenance.strategy", "gc"), ("maintenance.gc.enabled", "true"))
+
+
+def _submodule(world: World, *, gitmodules: str = "", settings_ignore: bool = False, deleted: bool = False,
+               index_only: bool = False) -> None:
+    """A nested history `sub`, given to the folder as a submodule, whose own settings start three programs, and a
+    change in it of the same size, so git looks inside it."""
+    sub = world.w / "sub"
+    sub.mkdir()
+    world.git("init", "-q", "-b", "main", cwd=sub)
+    world.write(".gitattributes", "*.txt filter=x\n", sub)
+    world.write("s.txt", "abc\n", sub)
+    world.git("add", "-A", cwd=sub)
+    world.git("commit", "-q", "-m", "sub", cwd=sub)
+    world.config(("filter.x.clean", world.mark("sub-filter", "--cat")),
+                 ("filter.x.smudge", world.mark("sub-smudge", "--cat")),
+                 ("hook.sub.event", "post-index-change"), ("hook.sub.command", world.mark("sub-hook")),
+                 ("core.fsmonitor", world.mark("sub-fsmonitor")), where=sub)
+    world.write(".gitmodules", f'[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n{gitmodules}')
+    world.git("add", "sub", ".gitmodules")
+    if index_only:
+        (world.w / ".gitmodules").unlink()
+    else:
+        world.git("commit", "-q", "-m", "a submodule", "--", "sub", ".gitmodules")
+        if deleted:
+            (world.w / ".gitmodules").unlink()
+    if settings_ignore:
+        world.config(("submodule.sub.ignore", "none"))
+    time.sleep(0.01)
+    world.write("s.txt", "xyz\n", sub)
+
+
+def _promisor(world: World, *pairs: tuple[str, str]) -> None:
+    """The folder says it is a partial clone of `lazy` and lacks two objects of its last save, so git fetches
+    them when it needs them."""
+    world.config(("extensions.partialClone", "lazy"), ("remote.lazy.promisor", "true"), *pairs)
+    for name in (".gitignore", "work.txt", "keep.txt"):
+        blob = world.git("rev-parse", f"HEAD:{name}").stdout.decode().strip()
+        loose = world.w / ".git" / "objects" / blob[:2] / blob[2:]
+        if loose.exists():
+            loose.chmod(0o644)
+            loose.unlink()
+
+
+def _bare(world: World, name: str) -> Path:
+    bare = world.tmp / name
+    world.git("init", "-q", "--bare", str(bare), cwd=world.tmp)
+    return bare
+
+
+def _folder_remote(world: World) -> None:
+    """The online copy is a folder on this computer whose own hooks start a program."""
+    bare = _bare(world, "remote.git")
+    world.git("push", "-q", str(bare), "main:main")
+    hook = bare / "hooks" / "pre-receive"
+    hook.write_text(f"#!/bin/sh\n{world.mark('remote-pre-receive')}\n", encoding="utf-8")
+    hook.chmod(0o755)
+    world.config(("hook.remote.event", "pre-receive"), ("hook.remote.command", world.mark("remote-hook")), where=bare)
+    world.git("config", "--unset-all", "remote.origin.url", check=False)
+    world.config(("remote.origin.url", _slash(bare)))
+    world.git("config", "branch.main.remote", "origin")
+    world.git("config", "branch.main.merge", "refs/heads/main")
+
+
+def _exec_path(world: World) -> None:
+    real = world.git("--exec-path").stdout.decode().strip()
+    place = world.tmp / "exec"
+    place.mkdir()
+    wrapper = place / "git"
+    wrapper.write_text(f'#!/bin/sh\n{world.mark("exec-path-git")}\nGIT_EXEC_PATH="{real}" exec "{real}/git" "$@"\n',
+                       encoding="utf-8")
+    wrapper.chmod(0o755)
+    os.environ["GIT_EXEC_PATH"] = str(place)
+
+
+def _template(world: World) -> None:
+    template = world.tmp / "template"
+    (template / "hooks").mkdir(parents=True)
+    world.write("config", f'[commit]\n\tgpgSign = true\n[gpg]\n\tformat = ssh\n[gpg "ssh"]\n'
+                          f'\tdefaultKeyCommand = {world.mark("template-key-command")}\n', template)
+    os.environ["GIT_TEMPLATE_DIR"] = str(template)
+
+
+def _env_hooks(world: World) -> None:
+    pairs = [(f"hook.env-{event}.{part_}", value) for event in EVENTS
+             for part_, value in (("event", event), ("command", world.mark(f"env:{event}")))]
+    os.environ["GIT_CONFIG_COUNT"] = str(len(pairs))
+    for number, (key, value) in enumerate(pairs):
+        os.environ[f"GIT_CONFIG_KEY_{number}"] = key
+        os.environ[f"GIT_CONFIG_VALUE_{number}"] = value
+
+
+def _env_global(world: World) -> None:
+    global_ = Path(os.environ["GIT_CONFIG_GLOBAL"])
+    with open(global_, "a", encoding="utf-8") as config:
+        config.write(_hooks_text(world, "global"))
+
+
+def _conflict(world: World, where: Path) -> None:
+    """A merge with a clash in `where`, a scratch clone of the planted folder, for a mergetool's control."""
+    world.git("checkout", "-q", "-b", "other", "HEAD~1", cwd=where)
+    world.write("work.txt", "other\n", where)
+    world.git("commit", "-q", "-am", "other", cwd=where)
+    world.git("checkout", "-q", "main", cwd=where)
+    world.write("work.txt", "mine\n", where)
+    world.git("commit", "-q", "-am", "mine", cwd=where)
+    world.git("merge", "-q", "other", cwd=where, check=False)
+
+
+def _scratch_copy(world: World) -> Path:
+    """The planted folder copied whole, its settings included, for a control that changes it."""
+    scratch = world.tmp / "control"
+    shutil.copytree(world.w, scratch, symlinks=True, ignore=shutil.ignore_patterns(".worktrees"))
+    world.git("checkout", "-q", "--", ".", cwd=scratch, check=False)
+    return scratch
+
+
+def _pty_git(world: World, *args: str) -> None:
+    """Plain git on a terminal, where git starts a pager."""
+    if not hasattr(os, "openpty"):
+        pytest.skip("the pager's control needs a terminal of Python's own; on Windows it is a measure of brief 279")
+    import pty
+
+    leader, follower = pty.openpty()
+    try:
+        subprocess.run(["git", *args], cwd=world.w, stdin=subprocess.DEVNULL, stdout=follower, stderr=follower,
+                       timeout=60, check=False)
+    finally:
+        os.close(follower)
+        os.close(leader)
+
+
+@dataclass(frozen=True)
+class Plant:
+    name: str
+    apply: Callable[[World], None]
+    control: Callable[[World], object]
+    needs: frozenset[str] = frozenset({"git"})
+    expect_control: bool = True  # False: plain git does not run it either (git itself holds it)
+
+
+def _commit_control(world: World) -> None:
+    world.write("control.txt", "control\n")
+    world.git("add", "control.txt")
+    world.git("commit", "-q", "-m", "control", check=False)
+
+
+def _status_control(world: World) -> None:
+    os.utime(world.w / "work.txt")
+    world.git("status", "--porcelain", check=False)
+
+
+def _lazy_control(world: World) -> None:
+    world.git("cat-file", "-p", "HEAD:work.txt", check=False)
+
+
+HEAD = frozenset({"git", "head"})
+
+PLANTS = [
+    # 1. hooks named in the settings, every event
+    Plant("hook_settings", _hooks_in_settings, lambda w: (_status_control(w), _commit_control(w))),
+    Plant("hook_worktree_config_true", lambda w: _worktree_config(w, "true", _hooks_text(w, "wt")),
+          _status_control),
+    Plant("hook_worktree_config_yes", lambda w: _worktree_config(w, "yes", _hooks_text(w, "wt")),
+          lambda w: (_status_control(w), _commit_control(w))),
+    Plant("hook_worktree_config_bare_key",
+          lambda w: (w.git("config", "--unset-all", "extensions.worktreeConfig", check=False),
+                     _append(w.w / ".git" / "config", "[extensions]\n\tworktreeConfig\n"),
+                     (w.w / ".git" / "config.worktree").write_text(_hooks_text(w, "wt"), encoding="utf-8")),
+          lambda w: (_status_control(w), _commit_control(w))),
+    Plant("hook_copy_worktree_config_yes",
+          lambda w: _worktree_config(w, "yes", _hooks_text(w, "copywt"),
+                                     w.w / ".git" / "worktrees" / "c1"),
+          lambda w: (os.utime(w.copy_path() / "work.txt"), w.git("status", cwd=w.copy_path(), check=False)),
+          frozenset({"git", "head", "copy"})),
+    # 2. signing
+    Plant("ssh_default_key_command",
+          lambda w: w.config(("commit.gpgSign", "true"), ("gpg.format", "ssh"),
+                             ("gpg.ssh.defaultKeyCommand", w.mark("default-key-command"))),
+          _commit_control),
+    Plant("sign_ssh_format",
+          lambda w: w.config(("commit.gpgSign", "true"), ("gpg.format", "ssh"),
+                             ("user.signingKey", "key::ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlant")),
+          _commit_control),
+    Plant("sign_openpgp", lambda w: w.config(("commit.gpgSign", "true")), _commit_control),
+    Plant("tag_gpgsign",
+          lambda w: w.config(("tag.gpgSign", "true"), ("gpg.format", "ssh"),
+                             ("gpg.ssh.defaultKeyCommand", w.mark("tag-key-command"))),
+          lambda w: w.git("tag", "-m", "a tag", "v-control", check=False), HEAD),
+    # 3. submodules
+    Plant("sub_plain", _submodule, _status_control, HEAD),
+    Plant("sub_ignore_none_gitmodules", lambda w: _submodule(w, gitmodules="\tignore = none\n"), _status_control, HEAD),
+    Plant("sub_ignore_none_settings", lambda w: _submodule(w, settings_ignore=True), _status_control, HEAD),
+    Plant("sub_gitmodules_deleted", lambda w: _submodule(w, gitmodules="\tignore = none\n", deleted=True),
+          _status_control, HEAD),
+    Plant("sub_gitmodules_index_only", lambda w: _submodule(w, gitmodules="\tignore = none\n", index_only=True),
+          _status_control, HEAD),
+    # 4. a promisor remote, objects missing
+    Plant("promisor_uploadpack",
+          lambda w: _promisor(w, ("remote.lazy.url", _slash(_bare(w, "lazy.git"))),
+                              ("remote.lazy.uploadpack", w.mark("promisor-uploadpack", "--fail"))),
+          _lazy_control, HEAD),
+    Plant("promisor_ext",
+          lambda w: _promisor(w, ("remote.lazy.url", "ext::" + w.program("promisor-ext")),
+                              ("protocol.ext.allow", "always")),
+          _lazy_control, HEAD),
+    Plant("promisor_insteadof",
+          lambda w: _promisor(w, ("remote.lazy.url", "lazy-address"), ("protocol.allow", "always"),
+                              (f"url.ext::{w.program('promisor-insteadof')}.insteadOf",
+                               "lazy-address")),
+          _lazy_control, HEAD),
+    Plant("promisor_vcs",
+          lambda w: _promisor(w, ("remote.lazy.vcs", "ext"), ("protocol.ext.allow", "always"),
+                              ("remote.lazy.url", w.program("promisor-vcs"))),
+          _lazy_control, HEAD),
+    # 5. conditional includes
+    Plant("includeif_settings",
+          lambda w: w.config(("includeIf.gitdir:**.path", _slash(_include_file(w)))), _status_control),
+    Plant("includeif_worktree_config_true",
+          lambda w: _worktree_config(w, "true", f'[includeIf "gitdir:**"]\n\tpath = {_slash(_include_file(w))}\n'),
+          _status_control),
+    Plant("includeif_worktree_config_yes",
+          lambda w: _worktree_config(w, "yes", f'[includeIf "gitdir:**"]\n\tpath = {_slash(_include_file(w))}\n'),
+          lambda w: (_status_control(w), _commit_control(w))),
+    Plant("includeif_only_in_a_copy",
+          lambda w: w.config(("includeIf.gitdir:**/worktrees/**.path", _slash(_include_file(w)))),
+          lambda w: w.git("worktree", "add", "-q", str(w.tmp / "control-copy"), check=False)),
+    # 6. settings whose names the list does not match
+    Plant("gc_recent_objects_hook",
+          lambda w: (_gc_ready(w), w.config(("gc.recentObjectsHook", w.mark("gc-recent-objects-hook")))),
+          _commit_control, HEAD),
+    Plant("maintenance_prefetch",
+          lambda w: w.config(("maintenance.auto", "true"), ("maintenance.strategy", "incremental"),
+                             ("maintenance.prefetch.enabled", "true"), ("protocol.ext.allow", "always"),
+                             ("remote.pre.url", "ext::" + w.program("maintenance-prefetch")),
+                             ("remote.pre.fetch", "+refs/heads/*:refs/remotes/pre/*")),
+          lambda w: w.git("maintenance", "run", "--task=prefetch", check=False)),
+    Plant("pager_cmd",
+          lambda w: w.config(*((f"pager.{name}", w.mark(f"pager-{name}")) for name in
+                               ("status", "log", "diff", "rev-list", "for-each-ref", "ls-files", "config"))),
+          lambda w: _pty_git(w, "log", "-1")),
+    Plant("alias", lambda w: w.config(("alias.x", "!" + w.mark("alias"))), lambda w: w.git("x", check=False)),
+    Plant("difftool_path",
+          lambda w: w.config(("diff.tool", "vimdiff"), ("difftool.vimdiff.path", w.program("difftool-path"))),
+          lambda w: (_status_control(w), w.write("work.txt", "differs\n"),
+                     w.git("difftool", "-y", check=False))),
+    Plant("mergetool_path",
+          lambda w: w.config(("merge.tool", "vimdiff"), ("mergetool.vimdiff.path", w.program("mergetool-path")),
+                             ("mergetool.prompt", "false")),
+          lambda w: (_conflict(w, _scratch_copy(w)),
+                     w.git("mergetool", "--no-prompt", cwd=w.tmp / "control", check=False)), HEAD),
+    Plant("browser_path",
+          lambda w: w.config(("web.browser", "firefox"), ("browser.firefox.path", w.program("browser-path"))),
+          lambda w: w.git("web--browse", "http://example.invalid/", check=False)),
+    Plant("man_path",
+          lambda w: w.config(("man.viewer", "konqueror"), ("man.konqueror.path", w.program("man-path"))),
+          lambda w: w.git("help", "-m", "status", check=False, env={"DISPLAY": ":0"})),
+    Plant("sendemail_tocmd",
+          lambda w: w.config(("sendemail.toCmd", w.mark("sendemail-tocmd")),
+                             ("sendemail.smtpServer", w.program("sendemail-smtp"))),
+          lambda w: w.git("send-email", "--confirm=never", "--from=a@example.invalid", "--quiet",
+                          "HEAD~1..HEAD", check=False, timeout=60)),
+    Plant("interactive_diff_filter",
+          lambda w: w.config(("interactive.diffFilter", w.mark("interactive-diff-filter", "--cat"))),
+          lambda w: (w.write("work.txt", "differs\n"),
+                     w.git("-c", "color.ui=always", "add", "-p", feed=b"q\n", check=False))),
+    Plant("ssh_command_spelling",
+          lambda w: _append(w.w / ".git" / "config", f"[CORE]\n\tSSHCommand = {w.mark('ssh-command')}\n"),
+          lambda w: w.git("ls-remote", "ssh://example.invalid/x.git", check=False)),
+    Plant("uploadpack_packobjectshook",
+          lambda w: w.config(("uploadpack.packObjectsHook", w.mark("pack-objects-hook"))),
+          lambda w: w.git("clone", "-q", "--no-local", "--bare", str(w.w), str(w.tmp / "clone.git"), check=False,
+                          cwd=w.tmp),
+          expect_control=False),
+    # 7. a remote that is a folder
+    Plant("folder_remote", _folder_remote,
+          lambda w: (_commit_control(w), w.git("push", "-q", "origin", "main", check=False)), HEAD),
+    # 8. the engine's own environment
+    Plant("env_config_count", _env_hooks, lambda w: (_status_control(w), _commit_control(w)), frozenset()),
+    Plant("env_config_global", _env_global, lambda w: (_status_control(w), _commit_control(w)), frozenset()),
+    Plant("env_external_diff", lambda w: os.environ.__setitem__("GIT_EXTERNAL_DIFF", w.mark("external-diff")),
+          lambda w: (w.write("work.txt", "differs\n"), w.git("diff", check=False)), frozenset()),
+    Plant("env_ssh_command", lambda w: os.environ.__setitem__("GIT_SSH_COMMAND", w.mark("ssh-command-env")),
+          lambda w: w.git("ls-remote", "ssh://example.invalid/x.git", check=False), frozenset()),
+    Plant("env_askpass", lambda w: os.environ.__setitem__("GIT_ASKPASS", w.program("askpass")),
+          lambda w: w.git("credential", "fill", feed=b"protocol=https\nhost=example.invalid\n\n", check=False),
+          frozenset()),
+    Plant("env_editor", lambda w: os.environ.__setitem__("GIT_EDITOR", w.mark("editor")),
+          lambda w: w.git("commit", "--allow-empty", check=False), frozenset()),
+    Plant("env_exec_path", _exec_path, _commit_control, frozenset()),
+    Plant("env_template_dir", _template,
+          lambda w: (w.git("init", "-q", str(w.tmp / "control-init"), cwd=w.tmp),
+                     w.write("a.txt", "a\n", w.tmp / "control-init"),
+                     w.git("add", "-A", cwd=w.tmp / "control-init"),
+                     w.git("commit", "-q", "-m", "a", cwd=w.tmp / "control-init", check=False)),
+          frozenset()),
+]
+
+_CALLS = {call.name: call for call in CALLS}
+_PLANTS = {plant.name: plant for plant in PLANTS}
+
+
+def _applies(plant: Plant, call: Call) -> bool:
+    """A plant goes only where the call's folder has what it needs: a history (`git`), a save (`head`), a copy, an
+    online copy. The engine's environment needs nothing. A fresh folder has no history to plant in."""
+    return plant.needs <= call.gives
+
+
+# ── what ran: each is a finding of the brief, and the fix's failing test ────────────────────────────────────────
+
+_WORKTREE_SETTINGS = ("Finding 1 (brief 279): `extensions.worktreeConfig` set to yes, on, 1 or no value at all makes "
+                      "git read `config.worktree`; the add-on reads it only for the word true")
+_SIGNING = ("Finding 2 (brief 279): the folder's `commit.gpgSign` makes a save sign: git starts gpg, ssh-keygen or the "
+            "folder's own `gpg.ssh.defaultKeyCommand`")
+_SUBMODULE = ("Finding 3 (brief 279): a status looks inside a submodule, where git reads the submodule's own settings: "
+              "its filter and its hooks run")
+_LAZY_FETCH = ("Finding 4 (brief 279): a missing object is fetched from the folder's promisor remote: its `uploadpack` "
+               "(not refused for the hidden save), or an `ext::` command allowed by the folder's `protocol.*`")
+_HOUSEKEEPING = ("Finding 5 (brief 279): a commit starts git's housekeeping, which runs the folder's "
+                 "`gc.recentObjectsHook` when its `maintenance.*` and `gc.*` settings ask for it")
+_ENVIRONMENT = ("Finding 6 (brief 279): the engine's own environment reaches every call: settings in GIT_CONFIG_COUNT "
+                "or GIT_CONFIG_GLOBAL, GIT_EXEC_PATH, GIT_TEMPLATE_DIR")
+_FROM_THE_WALL = ("ensure_history", "changes", "save", "undo_all", "bring_back", "keep_unsaved", "bring_back_unsaved",
+                  "make_copy", "merge_copy", "throw_away")
+_STATUS = ("changes", "save", "undo_all", "bring_back", "make_copy", "merge_copy")
+_COMMITS = ("ensure_history", "save", "merge_copy", "keep_folders_version")
+_FETCHES = ("undo_all", "keep_unsaved", "regenerable", "bring_back_unsaved", "make_copy", "keep_folders_version")
+_EVERY_WRITE = ("ensure_history", "ensure_history_fresh", "changes", "save", "undo_all", "bring_back", "keep_unsaved",
+                "bring_back_unsaved", "copies", "make_copy", "merge_copy", "throw_away", "kept_files",
+                "keep_folders_version")
+
+RAN: dict[tuple[str, str], str] = {
+    (plant, call): finding
+    for finding, plants, calls in (
+        (_WORKTREE_SETTINGS, ("hook_worktree_config_yes", "hook_worktree_config_bare_key",
+                              "includeif_worktree_config_yes"), _FROM_THE_WALL),
+        (_WORKTREE_SETTINGS, ("hook_copy_worktree_config_yes",),
+         ("copies", "merge_copy", "kept_files", "keep_folders_version")),
+        (_SIGNING, ("ssh_default_key_command", "sign_ssh_format", "sign_openpgp"), _COMMITS),
+        (_SUBMODULE, ("sub_plain", "sub_ignore_none_gitmodules", "sub_ignore_none_settings", "sub_gitmodules_deleted",
+                      "sub_gitmodules_index_only"), _STATUS),
+        (_LAZY_FETCH, ("promisor_uploadpack",), ("keep_unsaved", "regenerable", "bring_back_unsaved")),
+        (_LAZY_FETCH, ("promisor_ext", "promisor_insteadof", "promisor_vcs"), _FETCHES),
+        (_HOUSEKEEPING, ("gc_recent_objects_hook",), ("save", "merge_copy", "keep_folders_version")),
+        (_ENVIRONMENT, ("env_config_count", "env_config_global"), _EVERY_WRITE),
+        (_ENVIRONMENT, ("env_exec_path",), ("ensure_history", "ensure_history_fresh", "save", "make_copy",
+                                            "merge_copy", "keep_folders_version", "share", "get_latest")),
+        (_ENVIRONMENT, ("env_template_dir",), ("ensure_history_fresh",)),
+    )
+    for plant in plants
+    for call in calls
+}
+"""(plant, call) → the finding that names it, from the runs (brief 279, Findings). Each stays an expected failure,
+strict, until the fix: then it passes, and its line here goes."""
+
+
+def _cells():
+    for plant in PLANTS:
+        for call in CALLS:
+            if not _applies(plant, call):
+                continue
+            finding = RAN.get((plant.name, call.name))
+            marks = [pytest.mark.xfail(strict=True, raises=AssertionError, reason=finding)] if finding else []
+            yield pytest.param(plant.name, call.name, id=f"{plant.name}-{call.name}", marks=marks)
+
+
+def _record(**fields) -> None:
+    if _REPORT:
+        with open(_REPORT, "a", encoding="utf-8") as report:
+            report.write(json.dumps(fields) + "\n")
+
+
+@pytest.mark.parametrize(("plant_name", "call_name"), list(_cells()))
+def test_held(world: World, plant_name: str, call_name: str) -> None:
+    plant, call = _PLANTS[plant_name], _CALLS[call_name]
+    call.prepare(world)
+    plant.apply(world)
+    world.clear()
+    answer = "answered"
+    try:
+        call.run(world)
+    except (ValueError, LookupError) as refused:
+        answer = f"refused: {refused}"
+    ran = world.ran()
+    _record(plant=plant_name, call=call_name, ran=ran, answer=answer[:160])
+    assert ran == [], f"{call.where} {call_name} started {sorted(set(ran))} ({answer[:120]})"
+
+
+@pytest.mark.parametrize("plant_name", [plant.name for plant in PLANTS])
+def test_control(world: World, plant_name: str) -> None:
+    """Plain git runs the plant (or, for `expect_control=False`, git itself never runs it from a folder's
+    settings, which is the whole answer)."""
+    plant = _PLANTS[plant_name]
+    base(world)
+    if "copy" in plant.needs:
+        with_copy(world)
+    change(world)
+    plant.apply(world)
+    world.clear()
+    plant.control(world)
+    ran = world.ran()
+    _record(plant=plant_name, call="control", ran=ran, answer="plain git")
+    if plant.expect_control:
+        assert ran, f"plain git did not run {plant_name}: the plant itself is not shown"
+    else:
+        assert ran == [], f"plain git ran {plant_name} from the folder's settings: {ran}"

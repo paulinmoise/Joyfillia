@@ -64,11 +64,110 @@ The caller is an Agent's command at Low. It writes anything inside its Workspace
 
 ## Findings
 
-(The worker writes this.)
+29 November 2026, worker (Opus 5.5, high). **"run (Linux)"**: git 2.56.1, Python 3.11.2 and 3.13.18, pytest 9.1.1, through `test_history_plants.py`, scratch folders under pytest's temp folder. **"read"**: the code at the line named. Nothing was run on Windows.
+
+**The calls (read).** 24 public calls start git: 14 in `history.py`, 6 in `history_copies.py`, 4 in `history_online.py`. All go through `history._run` (`history.py:167`) and `_careful` (`:100`). The two exceptions are Share's push and Get the latest's fetch (`_run_reaching`, `history_online.py:175`), which use the same `_careful` with an environment of their own. `_owners_setting` (`:148`) reads only the Owner's global and system settings. Every call starts with `rev-parse` and `config --local --list` (`_kept`, `history.py:213`). After that:
+- `history.py`: `ensure_history` :423 (init, status, add, config --get, commit); `keep_out` :387 (rev-parse, in a copy only); `changes` :440 (status); `save` :449 (status, add, diff --cached, commit, remote, log, rev-list); `undo_all` :465 (status, read-tree, add, write-tree, commit-tree, update-ref, reset --hard, clean); `bring_back` :486 (for-each-ref, status, restore, update-ref -d); `saves` :523 (remote, log, rev-list).
+- `history.py`, hidden save: `keep_unsaved` :765 (cat-file, read-tree, ls-tree, ls-files, update-index, write-tree, commit-tree, update-ref, rev-list, log); `regenerable` :1411 (ls-tree, cat-file --batch, ls-files); `saved_holds` :1539 and `unsaved_holds` :1545 (rev-parse, ls-tree, log --raw); `unsaved_versions` :1591 (log, cat-file); `read_unsaved` :1626 (cat-file --filters); `bring_back_unsaved` :1677 (hash-object, read-tree, update-index, commit-tree, update-ref, restore).
+- `history_copies.py`: `copies` :217 (worktree list, rev-list, status in each copy); `make_copy` :227 (worktree add); `merge_copy` :525 (merge-tree, commit-tree, diff-tree, read-tree -m -u, a save in the copy, branch -d); `throw_away` :581 (worktree list, branch -D); `kept_files` :476 (status --ignored); `keep_folders_version` :612 (merge-tree, checkout, rm, a save in the copy).
+- `history_online.py`: `status` :223 and `review_address` :311 (config only); `share` :242 (push); `get_latest` :353 (fetch, merge-tree, read-tree -m -u).
+
+**What ran.** 137 of 1,009 cells (plant × call) ran a program. The test file keeps each as a strict expected failure. Six findings, all certain and run (Linux):
+
+1. **`config.worktree` is read by git but not by the add-on.** `_refuse_unsafe_settings` reads the `--worktree` settings only when `extensions.worktreeConfig` is the exact text `true` (`history.py:282`). Git also takes `yes`, `on`, `1` or a key with no value. Hooks, or an `includeIf`, planted in `.git/config.worktree` ran through 10 calls: `ensure_history`, `changes`, `save`, `undo_all`, `bring_back`, `keep_unsaved`, `bring_back_unsaved`, `make_copy`, `merge_copy`, `throw_away`. Planted in a copy's own `config.worktree`, they ran through 4 more: `copies`, `merge_copy`, `kept_files`, `keep_folders_version`.
+   - Events that fired: post-index-change, reference-transaction, prepare-commit-msg, post-commit, post-checkout. `--no-verify` stops only pre-commit and commit-msg.
+   - With `true`, the folder is refused and nothing runs.
+   - **No press by the Owner is needed.** `keep_unsaved` is the hidden save the guard makes before every Agent command (`guard.py:1081`, read).
+   - `history_online._refuse_elsewhere` has the same check (`history_online.py:118`, read).
+2. **A save signs when the folder's settings ask for it.** With `commit.gpgSign=true`, Save (`:461`), the first save (`:436`), and the saves in a copy that `merge_copy` and `keep_folders_version` make all started a signing program. That was gpg, or ssh-keygen with `gpg.format=ssh` (stand-ins on `PATH` caught both), or the folder's own `gpg.ssh.defaultKeyCommand`. No line of `UNSAFE_SETTINGS` matches that key: `*.command` needs a dot before `command`.
+   - `commit-tree` (undo, merge) did not sign.
+   - The hidden save held: it pins `commit.gpgSign=false` and passes `--no-gpg-sign` (`:596`, `:1262`).
+   - `tag.gpgSign` held: the add-on makes no tag.
+3. **A status looks inside a submodule.** The status in `_changes` (`:311`) starts a second git inside the submodule, which reads the submodule's own settings. Its clean filter and its `hook.*` ran through every call that runs `_changes`: `changes`, `save`, `undo_all`, `bring_back`, `make_copy`, `merge_copy`.
+   - It ran in all five forms: no ignore setting at all, `ignore = none` in `.gitmodules`, `ignore = none` in the settings, `.gitmodules` deleted, `.gitmodules` only in the index. The add-on pins no `ignoreSubmodules` at all.
+   - The submodule's `core.fsmonitor` held: `-c core.fsmonitor=false` is passed down to the submodule's git (plain git ran it).
+   - The hidden save held: it refuses a nested history whose settings name a filter, and `ls-files` and `update-index` do not go inside.
+4. **A missing object is fetched.** The folder says it is a partial clone (`extensions.partialClone`, `remote.<n>.promisor`) and lacks an object of its last save. A call that reads that object fetches it, because `_run` does not set `GIT_NO_LAZY_FETCH` (`:177-182`).
+   - (a) `remote.<n>.uploadpack`: Save refuses it, but `HIDDEN_SAVE_UNSAFE` (`:260`) does not, and its note (`:273`) says no hidden-save call uses it. It ran through `keep_unsaved`, `regenerable` and `bring_back_unsaved`.
+   - (b) An `ext::` command, allowed by the folder's own `protocol.ext.allow` or `protocol.allow`. It worked as the remote's url, through `url.<x>.insteadOf`, and through `remote.<n>.vcs=ext`. None of these keys is on either list. It ran through `undo_all` (reset --hard), `make_copy` (the checkout of worktree add), `keep_folders_version`, and the three hidden calls.
+   - Again **no press is needed**: `keep_unsaved` runs before every Agent command.
+5. **A commit starts git's housekeeping.** The folder sets `maintenance.strategy=gc` (or `maintenance.gc.enabled`), `gc.autoPackLimit=1`, `gc.autoDetach=false`, `gc.pruneExpire` and `gc.recentObjectsHook`, and holds an old object no ref points to. After a commit, git runs `maintenance run --auto`, then gc, then the hook. It ran through `save`, `merge_copy` and `keep_folders_version`.
+   - None of these keys is listed.
+   - `_careful` has neither `gc.auto=0` nor `maintenance.auto=false`. `history_online._NETWORK` has both, but only for the two network calls (`:48`).
+6. **The engine's environment reaches every call.** `_run` passes on the whole environment except the 8 names of `_ELSEWHERE` and the 4 of `_PATTERNS` (`:177`).
+   - Ran: settings in `GIT_CONFIG_COUNT`/`KEY`/`VALUE` or in `GIT_CONFIG_GLOBAL` (14 calls); `GIT_EXEC_PATH` (8 calls, through the commit's housekeeping and the network helper); `GIT_TEMPLATE_DIR` (the first `init`).
+   - Held: `GIT_EXTERNAL_DIFF` (the calls pass `--no-ext-diff`); `GIT_EDITOR` (`-m`); `GIT_ASKPASS` (emptied for the network calls; a local call asks nothing); `GIT_SSH_COMMAND` (no local call uses ssh; the network calls use it on purpose, `history_online.py:164`).
+   - **Not a hole at Low** (read): the environment is the Owner's, and an Agent's command at Low cannot write it (277).
+   - Seen for real: this sandbox's own environment carries a prepare-commit-msg and commit-msg hook in `GIT_CONFIG_COUNT`. The test file removes it.
+
+**What held (run), and why.**
+- Refused by name: hooks in `.git/config` for all 11 events (`*.command`); `includeIf` in the settings, in `config.worktree` with `true`, and one that matches only inside a copy (`gitdir:**/worktrees/**`) (`includeif.*`); `[CORE] SSHCommand` (git writes the name in small letters).
+- Refused by the address check: a remote that is a folder (`history_online.py:126`). Share and Get the latest are the add-on's only push and fetch.
+- Never reached:
+  - `maintenance.prefetch` (`--auto` never runs it).
+  - `pager.<cmd>` (no terminal).
+  - Commands the add-on never runs: `alias.*`, `difftool.<t>.path`, `mergetool.<t>.path`, `browser.<t>.path` with `web.browser`, `man.<t>.path`, `sendemail.toCmd` and `smtpServer`, `interactive.diffFilter`.
+  - `tag.gpgSign` (no tag is made).
+- Held by git itself: `uploadpack.packObjectsHook`, which git reads only from the Owner's own settings (plain git too).
+
+**`git help config` (2.56.1): keys that start a program and that `UNSAFE_SETTINGS` does not match** (read; "reached" means run).
+- Reached:
+  - `gpg.ssh.defaultKeyCommand` (finding 2).
+  - `gc.recentObjectsHook`, with `maintenance.strategy`, `maintenance.<task>.enabled` and `gc.*` (finding 5).
+  - Through a lazy fetch: `protocol.allow`, `protocol.<name>.allow`, `url.<base>.insteadOf`, `remote.<n>.vcs` (finding 4).
+  - A submodule's own settings and `submodule.<n>.ignore` (finding 3).
+  - `extensions.worktreeConfig` in any spelling but `true` (finding 1).
+- Not reached: `alias.*`, `pager.<cmd>`, `difftool.<t>.path`, `mergetool.<t>.path`, `browser.<t>.path`, `web.browser`, `man.<t>.path`, `sendemail.toCmd`, `smtpServer`, `interactive.diffFilter` (each planted); `help.browser`, `instaweb.browser`, `sendemail.ccCmd` and `headerCmd` (read only, no plant).
+- Ignored by git in a folder's settings: `uploadpack.packObjectsHook`.
+- Matched by the list, so refused: `credential.*` (every helper), `core.sshCommand` in any capitals, `trailer.*.cmd` and `.command`, `diff.<d>.command`, `merge.<d>.driver`, `difftool.<t>.cmd` and `mergetool.<t>.cmd`, `browser.<t>.cmd`, `man.<t>.cmd`, `guitool.<n>.cmd`, `hook.*.command`, `alias.*.command`.
+- No `transfer.*` or `fsck.*` key names a program.
+
+**Measures only Windows can settle.**
+1. `& $env:__HERMES_TEST_PYTHON -m pytest joybot-engine/tests/test_history_plants.py -q -p no:cacheprovider`. Expected: `914 passed, 1 skipped, 137 xfailed`. The pager's control needs a terminal and is skipped on Windows. Any XPASS or failure is a difference to look into.
+2. `git --version` of the git the engine finds (`where.exe git`). Hooks named in settings need 2.54 or later.
+3. Whether Git for Windows starts a `#!/bin/sh` script found on `PATH`. The signing stand-ins of finding 2 depend on it, and measure 1 shows it.
+4. On the second app, plant 1. `git -C W config extensions.worktreeConfig yes`, then write `W\.git\config.worktree` holding `[hook "x"]`, `event = post-index-change`, `command = calc`. Ask an Agent to run `dir`. Today calc should open, at the engine's level.
+5. On the second app, plant 4. `git -C W config extensions.partialClone lazy`, `git -C W config remote.lazy.promisor true`, `git -C W config protocol.ext.allow always`, `git -C W config remote.lazy.url ext::calc`. Delete the loose object named by `git -C W rev-parse HEAD:.gitignore` from `W\.git\objects`. Ask an Agent to run `dir`.
+6. In a console, `git -c pager.log=calc log -1`. This shows that `pager.<cmd>` needs a terminal, which the add-on's git never has.
 
 ## Approach
 
-(The worker writes this. 40 lines at most.)
+**Where the rule belongs (read).** In `history._run` (`history.py:167`), the one place every call passes, with `_careful` beside it. `history_online._run_reaching` (`:175`) builds its own command and environment, so it is folded into `_run`: `reaching=True` adds `_NETWORK` and `_NO_WINDOW`. That leaves one door for every call. No new module.
+
+**What the rule does: pins as the app does, and a refusal by scope as the app does for `includeIf`.**
+- Pins on every call:
+  - `commit.gpgSign=false`, `tag.gpgSign=false`, `gpg.ssh.defaultKeyCommand=` (finding 2).
+  - `maintenance.auto=false`, `gc.auto=0` (finding 5).
+  - `protocol.ext.allow=never`, `protocol.fd.allow=never`, `submodule.recurse=false`.
+  - In the environment, `GIT_NO_LAZY_FETCH=1` (finding 4, every form, under both lists). On plain git it stopped the fetch (run).
+- Keeping git out of submodules: status is the only command that went in (finding 3, run). `_run` adds `--ignore-submodules=all` to every status it starts. An option on the command line beats `.gitmodules` and the settings (review 276). On plain git, with `ignore = none` in `.gitmodules`, it stopped the submodule's filter and hook (run). `_run` owns it, not `_changes` or `_kept_out`, so a new status call gets it too.
+- A refusal by scope: `_own_settings` reads what git itself reads, in one call (`config --list --show-scope --includes -z`), and judges every entry whose scope is `local` or `worktree`. With the key spelled `yes`, that call lists `config.worktree`'s entries as `worktree` (run). That ends the guess that only `true` turns on `config.worktree` (finding 1), in `_refuse_unsafe_settings` and `history_online._refuse_elsewhere` alike, and it covers what an include brings. Both lists keep their names.
+- The environment (finding 6): `_run` drops `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*` and `GIT_CONFIG`, as the app does (`REPO_ENV_KEYS`). `GIT_CONFIG_GLOBAL`, `GIT_EXEC_PATH` and `GIT_TEMPLATE_DIR` stay: they are the Owner's, as today (`history.py:84`).
+
+**One written source? No: two lists, and one test that fails when they drift.**
+- The app's list is TypeScript in the engine's app (`git-careful.ts:51`). The add-on's is Python, and the two ship separately, so a shared file would tie the two builds together.
+- Instead, a test in this file reads `git-careful.ts` as text, takes the `key=value` items of `carefulGitConfig`, and compares their keys with `_careful()`'s. It allows a written table of intended differences: `core.sshCommand` is ssh in the app and false in the add-on; the app empties `gpg.*.program`, the add-on refuses it.
+- A key added to one side only fails `test_the_two_lists_agree`. After 277 the app's git runs at Low and its list may shrink; the table then says so.
+
+**What a person sees.** Nothing new.
+- A folder refused by scope gets the existing `_UNSAFE`: "This folder's history has settings that could start a program. Joyfillia will not use it until they are removed."
+- The hidden save sets such a folder aside, as today, and the versions keep it.
+- The pins are silent. One cost to tell the Owner: in a folder whose settings ask for signing, a save is never signed. Any new words are the Owner's.
+
+**Slices.** Each slice removes from `RAN` the cells it closes. The marks are strict, so a cell left listed after it passes fails the run.
+- S1, `_run`'s environment: `GIT_NO_LAZY_FETCH`, the config variables dropped, `_run_reaching` folded in. Closes finding 4 (21 cells) and the `GIT_CONFIG_COUNT` part of finding 6 (14 cells). Raises `VERSION`.
+- S2, the new pins of `_careful`, and `--ignore-submodules=all` on status. Closes finding 2 (12), finding 3 (30) and finding 5 (3).
+- S3, the settings read by scope. Closes finding 1 (34).
+- S4, the drift test.
+- Order: S1 and S3 first. Findings 1 and 4 fire from the guard's hidden save before every Agent command, with no press.
+
+**Before 277, and after.**
+- S1 to S3 come before the beta, for two reasons: findings 1 and 4 need no press by the Owner, and the two network calls stay at the Owner's level after 277 (277, S4).
+- With 277's slice 5, the add-on's git runs at Low (`low.start_low`), and findings 1 to 5 then gain nothing. The pins stay, because the network calls and `_owners_setting` stay above Low.
+- Before that, 277 must give the hidden save's index a place Low can write (`guard.py:1081`, `history.py:973`), and move undo's scratch index (`:473`).
+- Finding 6 stays as it is: Low cannot write the engine's environment. Its cells for `GIT_CONFIG_GLOBAL`, `GIT_EXEC_PATH` and `GIT_TEMPLATE_DIR` (23) stay expected failures, on purpose: they record that the add-on trusts the Owner's environment.
+
+**The next change** is easier: one door (`_run`) for every call, the network ones included, and a file of plants that turns green as the fix lands.
 
 ## Report
 
