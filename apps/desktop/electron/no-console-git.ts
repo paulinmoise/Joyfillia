@@ -174,6 +174,12 @@ export function windowsGitHost(isWindows = process.platform === 'win32'): NoCons
   }
 }
 
+// JOYBOT: a folder that names a promisor remote and lacks one object makes git fetch it during a status or a diff, and
+// the fetch runs the remote's `uploadpack` line and the folder's credential helper at the Owner's level (review 274 of
+// brief 268, finding 2). With this in its environment git fetches no missing object: the call fails instead. The
+// cost: in a partial clone of the Owner's own, a diff that needs an object not yet fetched shows nothing here.
+export const NO_LAZY_FETCH_ENV = { GIT_NO_LAZY_FETCH: '1' }
+
 export function noConsoleGitEnv(base: NodeJS.ProcessEnv | undefined, gitBin: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
 
@@ -330,7 +336,8 @@ export function execGit(
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const spec = hiddenGitSpawnSpec(gitBin, args, {
     cwd: options.cwd,
-    env: options.env,
+    // JOYBOT: no git the app starts fetches an object a folder lacks (NO_LAZY_FETCH_ENV above; review 274 of brief 268).
+    env: { ...(options.env || process.env), ...NO_LAZY_FETCH_ENV },
     // Timed commands own a POSIX group so a promisor fetch cannot outlive
     // the git process. On Windows taskkill follows the Python host's tree.
     detached: Boolean(options.timeoutMs) && process.platform !== 'win32',

@@ -4,26 +4,30 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; [the day's page](daily/2026-11-27.md) is the short form for the Owner. As of 09:40 on 27 November.
+The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; [the day's page](daily/2026-11-30.md) is the short form for the Owner (decisions 1 to 19 are written out on [27 November's](daily/2026-11-27.md), 20 to 24 on [29 November's](daily/2026-11-29.md)). As of 30 November, after the second hosted run on `main`.
 
-- **On `main` (`VERSION` 150):** twenty-four waves; the guard's tool-call stack with one reading is in. Both uploads of diagnostics are off (240, 241). The threat model page (235), the path module's plan (237) and the approach for an app above Medium (238) are written.
-- **Real-app round 5 is done** (236): first run to a working session, 77 Settings screens. Its faults are in known issues.
-- **237a (the path module beside the old helpers), thr_rkp7b28abw, cloud:** two send-backs used, third Windows run failed for 3 answers of one kind. Ruled (ledger, 27 November: the caller says how a `file:` text is read) and given back as a corrected job. When it reports: join on `verify/237a` in `jf-verify`, run `test_paths.py`, `test_paths_old_and_new.py`, `test_system.py` on Windows, change the pin `"150"` to `"151"` in `tests/test_tool_lines.py`, then a review by another thread (brief 242) before the merge.
-- **239 (the door key) is stopped:** waits for the Owner's choice (the day's page, decision 1).
-- **How a second app is started beside the open one:** brief 236, "How a second app is started beside the first". The Owner's open app and its engine are never stopped.
+- **How building runs since 30 November (the Owner, ledger):** no whole-suite run stands in the way of a slice; Windows is seen on GitHub's hosted machines ("Joyfillia on Windows", about 20 minutes, read by the worker itself) and compared by name with the list in [what is built](../engineering/what-is-built.md#the-checks-on-a-hosted-windows-machine-30-november-2026); Low is still proven only on the Owner's computer. **The beta's list is fixed: 269 slice 1, 279, 277 slices 1 to 3.** A new finding goes to known issues unless it needs no press by the Owner.
+- **On `main` (`VERSION` 154):** 269 slice 1 (the `api` door refuses what its list does not name; `4eed2785f12`), the hosted workflow, and all before it.
+- **277 (the app's git at Low), thr_6yvj7j64hf:** slices 1 and 2 sent back (1) with the Windows results; it pushed `b8ca6cff1a`, hosted run 46306140442. Mine after its report: W1 to W4 and the git tests here, the real app (Review, stage and commit at Low; the label of `.git\index`), a review by another model, merge. Then slice 3.
+- **279 (the add-on's own git), thr_a3k9453erf:** sent back (1) with the Windows results and one point from S5's diff (`ensure_history` marks the folder judged without judging it). Mine after its report: the plants file once here, merge. `VERSION`: both branches say 155; the second to merge takes 156.
+- **281 (a folder's identity, read whole), thr_rkbdxkccu8:** found by the hosted run: a Workspace file refused now and then as "Joyfillia's own folder". Tier 3, small. Mine after its report: the four checks, `electron/plugin-files` and `electron/fs-ipc` on this computer, a review by another model.
+- **275 (the window's main socket), thr_rdttxmkfw2:** the Owner's yes to the shape (30 November). Slice 0 (the list and a record) is building; mine after its report: the checks, the second-app walk it lists, `electron/socket-door` added to the workflow. Slices 1 to 4 one at a time. The dialog for a card's answer waits for his drawing.
+- **The engine's own workflows:** four started on `main` once ours was there; switched off in GitHub's settings on 30 November (known issues). Whether the engine's workflow files leave `main` is the Owner's.
+- **The Owner's engine (3616) is never stopped.** The second app for real-app checks: data `D:\jf-r5`, started at Medium through the engine's own Python and `%TEMP%\jf-msgs\start-medium.py`; the window may be blank until it has rendered. Helpers in `%TEMP%\jf-msgs` (`evalfile.mjs <js>` runs a script in its window).
+- **Traps:** a foreground command over about 90 seconds ends the session: run long jobs detached and poll. `gh` here answers for the engine's repository unless `GH_REPO` is set to ours. The orchestrator's own session sets a commit hook through `GIT_CONFIG_*` and `GIT_EDITOR`: remove them before measuring git by hand. A script that clicks everything in the window can hang: walk by route (`location.hash`).
 
 ## Next
 
-**The Owner's direction of 27 November 2026 governs (ledger, that day).** No new feature briefs; stage 8 parked; ask before more than 4 workers.
+**The Owner's direction of 27 November 2026 governs, with his rulings of 30 November.** No new feature briefs; ask before more than 4 workers.
 
-1. 237a to a pass on Windows, review, merge. Then slices 237b to 237g, the Vault first.
-2. On the Owner's answer: the door key (a new brief in place of 239).
-3. Security core, in order: file tools and connector tools at Low, then the one reader; the fuzz test on Windows.
-4. Designs for the Owner's yes: the first run; failure screens, "Joyfillia couldn't start" first; the 15 Settings lines; the shelf with no "talks to".
-5. Code quality: tests through the guard's public hooks; then the hook as an ordered list of rules; the lint gate for the security path, counted daily.
-6. Speed and proof: Windows-only tests skip elsewhere with a reason; the two CI jobs with their cost (wait for his yes); the trial merge of the engine's next release; the package's own name, author and address.
-7. Every day: the page in `daily/`. Cloud spend cannot be read from the tools: ask the Owner for the figure or say "not measured".
-8. Owed: "what is built" for waves 22 to 24; the three wave-19 holes run on Windows; a rule or wall for the engine's own `debug share` command.
+1. 277, 279 and 281: verify each as its worker reports, as written above. One real-app user and one test run at a time here.
+2. The brief that hides the engine's own Settings screen for the beta (decision 22, the Owner's yes).
+3. 277 slice 3 (`safe.directory`, TEMP, the retry on "already exists", the careful lines the app's list lacks).
+4. 269 slice 2 (the list tested against the engine's sources at each release): after the beta's list.
+5. Answered on 30 November as recommended (ledger): 7, 15, 16, 19, 20, 23, 24. Owed from them: the beta's notes (the sentence about what Low does not stop; `gh` at Low), a proposal of the dialog for a card's answer for his drawing. Still his: the engine's workflow files, decisions 8 to 14.
+6. Every day: the page in `daily/`. Cloud spend cannot be read from the tools.
+7. Owed: "what is built" for waves 22 to 24; 251's seven unrun real-app roads; 254's W1, W2, W5, W7 to W10; known issues for review 280's open notes; leftovers to delete with the Owner's yes (`C:\w253`, the test Workspace "Evening cakes", the scratch folders under `D:\jf-r5`: `s268*`, `s278`, `x27*`, `m277`, `scratch269`); the orchestrator's own worktrees `jf-251fix`, `jf-app`, `jf-ci` and the branches `verify/269`, `ci/joyfillia-windows`.
+
 ## Done
 
 - 023 and 025 (board Tasks on the plan), 026 (a Boss on the plan makes a Plan), 027 (a Budget for one Mission), with reviews 024, 028 and 029. Verified and merged on 22 November 2026.
@@ -64,3 +68,7 @@ One dated line per session, newest last.
 - 27 November 2026: wave 24 merged (220, 228, 229, 232; `VERSION` 150) after the full check on Windows; one real failure found and fixed (arguments nested too deep raised out of the hook). Next: real-app round 5 on a new data folder.
 - 27 November 2026, morning: real-app round 5 (brief 236) part done on a new data folder: an app started at High cannot talk to its engine (the Owner's computer has account control off); the failure screen shows the engine's words and a command; 15 lines in Settings name the engine's maker; the first run stops at the key. A working session waits for a model key.
 - 27 November 2026, 08:00: round 5 done with a model key (brief 236): the Chief of Staff cannot work in a new Workspace; 0 to 3 cards a job; target proposed: 0 cards inside the Workspace's folder. Brief 238's approach merged (a key between the app and its engine); brief 239 builds it; 237a (path module, slice one) still running.
+- 27 to 28 November 2026: 251, 254, 261, 262 merged (VERSION 154). 268 through three reviews, fixed twice by the orchestrator, waits for review 278. 269 approach and slice 0; 275 confirms the window's socket runs commands and answers cards. Decisions 16 to 19 on the day's page.
+- 29 November 2026: 268 merged with four fixes by the orchestrator after reviews 274, 276 and 278.
+- 29 November 2026, night: 269 slice 0 verified and merged (13 calls off the list on the real app); 277's Windows measures run, the plan holds, `gh`'s sign-in works at Low; slices 1 of 277 and 269 building; the add-on suite started on `main`.
+- 30 November 2026: the Owner's three changes to how building runs and decision 22; 269 slice 1 merged; Joyfillia's checks on hosted Windows machines, with a list of what fails there on `main`; four of the engine's workflows switched off; 277 and 279 sent back with Windows results; 281 found by the hosted run and briefed.

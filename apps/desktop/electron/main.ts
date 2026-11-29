@@ -50,6 +50,8 @@ import {
 import type { Session } from 'electron'
 
 import { type ActiveRuntimeState, classifyActiveRuntime } from './active-runtime-state'
+// JOYBOT: brief 269. What the window may ask the engine's server through `hermes:api`: one list, in one module.
+import { apiDoorShape, askApiDoor } from './api-door'
 import { HERMES_API_EXPECTED_404 } from './api-expected-404'
 import {
   destroyKeepaliveAgents,
@@ -16021,6 +16023,12 @@ function formatApiRequestFailure(
 }
 
 ipcMain.handle('hermes:api', async (_event, request) => {
+  // JOYBOT: brief 269, slice 1. The window may ask the engine's server only what the api door's list names
+  // (api-door.ts). Anything else is refused here, first, before the try below, whose catch would write the path to the
+  // log: the refusal is written once per method and route (`[api-door] not on the list`), never a value of its path,
+  // query or body. Main's own callers of handleHermesApiRequest do not pass here.
+  askApiDoor(request, rememberLog)
+
   // Hold the deletion gate for BOTH profile deletes and renames: a concurrent
   // renderer reconnect entering ensureBackend() mid-mutation would otherwise
   // respawn the old-name backend and recreate its HERMES_HOME (#45474).
@@ -16043,7 +16051,9 @@ ipcMain.handle('hermes:api', async (_event, request) => {
     }
 
     if (!mutatingProfile) {
-      return await handleHermesApiRequest(request)
+      // JOYBOT: brief 269, review 280. The engine answers GET /api/config with the settings' keys in clear; the window
+      // gets only the fields its callers read (api-door.ts, apiDoorShape). Every other answer passes as it is.
+      return apiDoorShape(request, await handleHermesApiRequest(request))
     }
 
     const releaseProfileDeletion = profileDeletionGate.acquire(mutatingProfile)
@@ -16990,7 +17000,13 @@ const fsIpc = registerFsIpc({
 })
 
 // Git-driven features (worktrees, review pane, repo scan) — see git-ipc.ts.
-registerGitIpc({ resolveGitBinary, resolveGhBinary })
+// JOYBOT: the git doors ask the same refusal as the file doors, and a revert bins instead of deleting (brief 268).
+registerGitIpc({
+  resolveGitBinary,
+  resolveGhBinary,
+  refusePlace: fsIpc.refusePlace,
+  trashItem: target => shell.trashItem(target)
+})
 
 // Client-side loopback callback for MCP OAuth against remote backends — see
 // mcp-oauth-callback-ipc.ts.

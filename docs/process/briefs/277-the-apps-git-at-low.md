@@ -1,0 +1,177 @@
+# 277: the app's git on a Workspace's folder runs at Low
+
+You are a worker. Your rules are `.claude/agents/builder.md` and "Rules for every thread" in `CLAUDE.md`. This file is the whole job.
+
+- **Tier:** 3: running programs at the Owner's level
+- **Way of working:** turn-based
+- **Runs on:** Opus 5.5 (`claude-opus-5-5`), high effort, cloud
+- **Base:** `main`
+- **Approach first:** yes. Write "Approach" below, push this file on your own branch, and stop. No code
+
+## Goal
+
+The app's own git (Review, Save, worktrees: `apps/desktop/electron/git-*.ts`) runs at the Owner's level in a folder an Agent at Low can write. Brief 268 and three reviews after it (274, 276, 278) switched off, one by one, twelve ways a folder's own git settings start a program there; each review found more, and one is left open (a push to a remote that is a folder). A list of git's settings will not become complete (known issues, 28 and 29 November 2026). The design that ends the list: the app's git, on a Workspace's folder, runs at Windows' Low level as an Agent's own commands do, so whatever the folder makes it start gains nothing the Agent did not already have.
+
+Today's problem: say whether that can be built for the beta, what it costs, and what stays at the Owner's level. The next change: one place decides the level of every git the app starts, and the careful list becomes a second wall, not the only one.
+
+## Read first
+
+- `docs/process/briefs/268-the-git-doors-take-a-folder-with-no-check.md` (Verification) and the Reports of 274, 276, 278
+- `apps/desktop/electron/no-console-git.ts` (how every git child is started; the Windows host in Python), `git-careful.ts`, `git-place.ts`, `git-review-ops.ts`, `git-worktree-ops.ts`
+- `joybot-engine/addon/joybot/low.py` and `system.py`: how the add-on starts an Agent's command at Low today (the launcher, the labels on a Workspace's folder, the Low home). `joybot-engine/addon/joybot/history.py` (`_careful`): the add-on's own git and its level
+- `docs/engineering/threat-model.md`; `docs/engineering/foundations.md`; known issues: "dubious ownership", "a command at Low can drive the window", the worktree race (F1)
+
+## The approach must answer
+
+1. **Which git calls can run at Low, door by door** (the 21 channels of `git-ipc.ts`): what each reads and writes (the work tree, `.git`, `.worktrees`, a worktree outside), and whether a process at Low may (the folder's label; what `label_low` covers today; a repository outside any Workspace, which is not labelled Low: say what happens there and what the rule should be)
+2. **What cannot run at Low and why:** push, fetch, `gh` (the Owner's sign-in: the credential manager, ssh keys, `gh`'s token: can a process at Low read them? must it not?). For these, the design: stay at the Owner's level behind 268's list, or split (git at Low prepares, a small step at the Owner's level sends). Say what a hostile folder still gains at that step
+3. **How a child is started at Low from the main process.** The add-on has a launcher for the engine's side. For the app: reuse it (how does main reach it; the door key), a restricted token from Node (no native module exists in the app: a dependency needs the Owner's yes, so prefer none), or the Python host that already starts every git on Windows (`no-console-git.ts`) taught to drop to Low. Compare; recommend one. Other platforms: the beta is Windows; say what the others do meanwhile
+4. **What breaks at Low:** "dubious ownership" (a folder owned by Administrators when the app runs above Medium), the Owner's global git settings and identity (`~/.gitconfig` readable at Low? `safe.directory`), line-ending and LFS filters of the Owner's own, the index lock, the temp folder, hooks the Owner WANTS in a repository of their own, speed (each call through a launcher)
+5. **What Low does not close:** reading (a process at Low reads most of the Owner's files: what does a planted program learn and where can it send it; the network proxy for Low, if any), the window (a program at Low drives the window: brief 275), and the F1 race
+6. **The same question for the add-on's git** (`history.py`): its level today, and whether the same step serves it
+7. **Slices,** each working end to end, tests first, with what is measured on Windows for each (the orchestrator runs Windows: write the exact commands and what the output must show), and what on the real app shows it. Then, in plain words, what the Owner gives up if he chooses the other way: Review's git buttons out of the beta
+
+## In scope
+
+This file's "Approach" only. No code.
+
+## Not in scope
+
+The engine's folders. 269 and 275. Existing tests, CI config, "Done when".
+
+## Constraints
+
+No new dependency without the Owner's yes: if the recommended way needs one, say its name, licence, whether it runs install scripts, and give the way without it beside it. You cannot run Windows: mark every claim "read" or "run (Linux)", and list what only Windows can settle as numbered measures for the orchestrator. Words a person reads are the Owner's.
+
+## Threat note
+
+The caller is an Agent's command at Low that writes anything inside its Workspace, `.git` included, and waits for the app's git, at the Owner's level, to act on what it wrote. At Low the same plant runs at Low: it gains nothing it could not do itself. The approach must show where that sentence is false.
+
+## Done when
+
+"Approach" holds the seven answers in 80 lines at most, each claim with file and line and marked "read" or "run (Linux)", and the numbered Windows measures. Pushed on your own branch; nothing to `main`.
+
+## Stop and report if
+
+- the same error comes a second time
+- a secret or a permission is needed
+
+## Approach
+
+29 November 2026, worker (Opus 5.5). "read": I read it in the code or the file named. "run (Linux)": I ran it with git 2.56.1 in scratch folders. Nothing here has been run on Windows; the measures at the end settle it.
+
+**In one line: yes, for the beta.** On Windows, the git behind 18 of the 21 doors runs at Low. It goes through the Python host every git already passes through, which reuses `low.py`'s token code. Push, fetch and `gh` stay at the Owner's level behind 268's list, with three more closes. That is four slices plus a fifth for the add-on, and no new dependency.
+
+**1. Door by door** (`git-ipc.ts:74-192`, read)
+- **Read (9):** `worktreeList`, `branchList`, `baseBranchList`, `repoStatus`, `review:list`, `review:diff`, `fileDiff`, `review:revParse`, `review:commitContext`. They run `rev-parse`, config reads, `status`, `diff`, `log` and `ls-files`. They read the work tree and `.git`; a status may refresh `.git/index` if it can. **Low: yes.** In a repository nobody can write, `status` still exits 0 (run (Linux), a read-only copy).
+- **Write the index or the work tree (5):** `review:stage`, `review:unstage`, `review:revert`, the local part of `review:commit`, `branchSwitch`. They write `index.lock`, objects, refs and files. **Low: yes, in a Workspace:** `label_low` puts `(OI)(CI)low` on the folder, and `.git` inherits it (`low.py:322-327`, read).
+- **Worktrees (2):** `worktreeAdd` (also `init` and the seed commit, `git-worktree-ops.ts:214-276`) and `worktreeRemove`. They write `.git/worktrees/<n>` and `<root>/.worktrees/<slug>` (`:290-314`), both inside the Workspace. **Low: yes.** For a worktree outside the Workspace, Windows refuses the write (see 5, F1).
+- **Remote (4 doors + 1 call):** `review:push`, commit with push (`git-review-ops.ts:757-759,830-832`), `shipInfo`, `prList`, `createPr` (`gh`, `:108-133`), and the fetch inside `worktreeAdd` (`git-worktree-ops.ts:41-56`). **Owner's level** (answer 2). `scanRepos` starts no git (`git-ipc.ts:186-192`).
+- **The calls that run before any place is checked** read the window's folder first: `pinRepo`'s `rev-parse` (`git-place.ts:73-83`), the config reads (`git-careful.ts:197-261`), and `ensureGitRepo`'s probes (`git-worktree-ops.ts:224-238`). Review 274 found plants run through exactly these reads. So **the rule is: on Windows with Low on, every git the app starts in a folder runs at Low. The Owner's level is an exception, named at 3 call sites.** Calls with no folder stay as they are (`git version` and `check-ref-format`, `git-careful.ts:338,352`).
+- **A repository outside any Workspace: Low as well, by the same rule.** Reads work. Windows refuses writes: `Unable to create '.git/index.lock': Permission denied` (run (Linux), read-only copy; Windows: M4). The door says so in words, which are the Owner's to choose. **Rejected: running at the Owner's level when the top folders carry no Low label.** A file made at Low keeps its own Low label after `label_medium`, which relabels the folder only (`low.py:330-335`, read). So checking the top folders proves nothing, and walking `.git` on every call is too slow.
+
+**2. What stays at the Owner's level: push, fetch, gh.** They need the Owner's sign-in. Low can already read `~/.ssh` keys and a plain `~/.git-credentials`: nothing in the home folder is shut to reading (`threat-model.md:9,59`, read). Whether Low can read the credential manager or `gh`'s keyring is not known (M6, M7). A token must never be handed to a process at Low: a planted program would get it. **Beta: keep 268's list (`git-careful.ts:285-328`) and add three closes:**
+- **(a) Only https and ssh.** `protocol.allow=never` with `protocol.https.allow=always` and `protocol.ssh.allow=always`. A remote that is a folder then gives `transport 'file' not allowed` (run (Linux)). This closes the hole left open (`known-issues.md:836` (1)). It costs pushing to a remote kept on a disk.
+- **(b) Every push names its refspec,** the bare `['push']` at `:757,:830` included (the upstream's name is read by git at Low). With `remote.<n>.mirror=true`, git then stops with `--mirror can't be combined with refspecs` (run (Linux)): closes 836 (2). A forcing `remote.<n>.push` line no longer applies, because a refspec on the command line replaces those lines (read, git's manual).
+- **(c) `gh` never runs in the folder.** Its working folder becomes an empty folder of the app's. It gets `--repo <owner/name>`, `--head <branch>`, and a title and body that git at Low reads. Today `pr create --fill` (`:984`) makes `gh` run git, and push, in the Workspace (review 274, finding 4).
+- **What a hostile folder still gains at that step:** it chooses the remote URL and the branch, so the Owner's sign-in pushes those commits to any https or ssh host or repository the folder names, and `gh` acts on the repository that URL names. Also, git at the Owner's level parses objects the Agent wrote, so a git bug would run there. And whatever the list misses for push.
+- **After the beta (slice 6), the split that ends it:** git at Low writes a bundle. The Owner's git fetches it, with `transfer.fsckObjects`, into a bare copy that Low cannot write, and pushes from there with the Owner's settings only. No file of the Workspace is read at the Owner's level. The cost is one copy of the history on disk.
+
+**3. How main starts a child at Low.**
+- **(a) Use `low.py` as a launcher.** `python -I low.py PROGRAM ARGS` already exists (`low.py:5-9,847-859`, read). It is a script, not a service, so no door and no door key are involved. Main runs the staged copy `<repo folder>/joybot-engine/addon/joybot/low.py` (`bootstrap-runner.ts:1037-1038`) or `<data>/plugins/joybot/low.py` (`install.py:7`); Low can write neither. The cost: host → launcher → git is a second Python start on every call.
+- **(b) A restricted token from Node.** This needs a foreign-function library, for example `koffi`: MIT, ships prebuilt binaries. Whether it runs install scripts is not checked. It is a dependency, so it needs your yes. PowerShell's `Add-Type` compiles C# on every start: no.
+- **(c) The host drops to Low itself. Recommended.** The host script (`no-console-git.ts:27-59`) starts git with `CreateProcessAsUserW` and the Low token instead of `subprocess.run`. It hands git its own pipes, which are Node's, as `_start_low` does (`low.py:796-844`, read). The number of processes stays the same as today.
+- **What (c) needs:** the token code loaded from `low.py` by its path, so there is one reviewed copy. A public `start_low(argv, cwd, handles, no_window)` is added there, and `VERSION` goes from 154 to 155. If the add-on must not change: copy `_low_token` into the host string (about 50 lines, two copies to keep the same).
+- **The host's own folder:** the host starts in an empty folder of the app's, not in the Workspace (today it is the Workspace: `no-console-git.ts:337-348`). Python at the Owner's level loads files from the folder it stands in. Git's folder goes in `lpCurrentDirectory`.
+- **No host found:** today `windowsGitHost` returns null and plain git runs at the Owner's level (`:159-175,227-234`). Then git does not run at all.
+- **Other systems, and Low switched off** (`low.py:101-117`): an Agent's command already runs at the Owner's level (`threat-model.md:60`). The app's git at that level gains nothing over it. Nothing changes there; the list stays.
+
+**4. What breaks at Low, and the fix**
+- **Dubious ownership.** An app running above Medium makes folders owned by Administrators, and the Low token holds that group only as deny-only (`low.py:780-781`; `known-issues.md:238,738`). Fix, as `_trust_own_repository` does (`low.py:615-634`): `safe.directory=<the pinned tree>` through `GIT_CONFIG_COUNT`, only when the owner is the user or Administrators. Git honours it from the environment (run (Linux): a root-owned repository is refused, then trusted). It goes after the careful settings, since `envWithoutRepo` removes `GIT_CONFIG_COUNT` (`git-careful.ts:170-192`) and `gh`'s environment sets it (`:360`).
+- **The Owner's `~/.gitconfig` and name:** Low can read them (`threat-model.md:9`); M5. **The Owner's own filters (LFS):** the list already empties them, because it reads every scope (`git-careful.ts:200`). No change.
+- **The index lock:** it is in the Low-labelled `.git`, so it works there (M3). Outside a Workspace it is refused (answer 1).
+- **The temp folder:** git at Low cannot write the Owner's TEMP. TEMP and TMP point to `LocalLow\Joyfillia\app-git` (as `low.py:134-138,725-738`). The empty hooks folder stays in the Owner's temp; git only reads it (`git-careful.ts:37-49`).
+- **Hooks the Owner wants:** off today (`core.hooksPath`), and off in the beta. At Low they could be allowed later.
+- **Above Medium:** `_low_token` sets the owner and default access list, so the pipes still work (`low.py:776-786`).
+- **Speed:** one restricted token and one `CreateProcessAsUserW` per call, and no extra process. A door makes 3 to 6 git calls (M9).
+
+**5. What Low does not close.**
+- **Reading:** a process at Low reads most of the Owner's files and can use the network. There is no proxy for Low: the dead-end proxy is a Plugin's (`threat-model.md:11,59`). A planted program learns `~/.ssh`, `~/.gitconfig` and any token kept in a file, and can send them anywhere. An Agent's own command can already do this. It is equal, not closed.
+- **The window:** a program at Low drives the window and calls these doors itself, push included (`known-issues.md:798,832`; brief 275). Not closed.
+- **F1:** closed for every place Low cannot write. A junction in `.worktrees` that leads to Start-up makes git at Low fail (M10). Still open towards another Workspace, which has the same label: equal to what the Agent can do. Fix (b) proposed under 268 (main makes `.worktrees` at Medium) is dropped: git at Low could not write there.
+- **Where "it gains nothing" is false:**
+  - (i) the remote step (answer 2);
+  - (ii) the host, at the Owner's level, standing in the Workspace (fix: the host's own folder, answer 3);
+  - (iii) main's whole environment handed to a child at Low (`no-console-git.ts:262,340`). Another Low process can read it, and it may hold `HERMES_DESKTOP_REMOTE_TOKEN` (`main.ts:9330`, read). Fix: a short list (PATH, SystemRoot, USERPROFILE, HOME, APPDATA, LOCALAPPDATA, the git pins);
+  - (iv) what a git at Low prints comes from Low. A revert bins, and a worktree removal removes, paths read from it (`git-review-ops.ts:665-694`). The checks that stay: inside the tree, and the one refusal;
+  - (v) the add-on's git, until its slice.
+
+**6. The add-on's git** runs at the engine's level: Medium, or High on this computer (`known-issues.md:238`). Its list is shorter (`history.py:100-110`; `known-issues.md:830`). **The same step serves it,** inside the process: `low.start_low` with pipes, no host. Two things conflict:
+- the hidden save's private index lives in the data folder (`guard.py:1081`, `history.py:973`), which is shut to Low;
+- undo's scratch index is in the engine's temp folder (`history.py:473-474`).
+
+Those calls need a place at Low for their index, or stay at the engine's level. They get their own brief, after the app's slices.
+
+**7. Slices**, each tested first. Linux tests use a host in dry-run mode (`HERMES_GIT_DRY_RUN`) that prints the argument list, level, folder and environment.
+- **S0, measures only, no code:** M1 to M10 below. The plan holds or changes on their results.
+- **S1, the one place:** every spawn plan (`hiddenGitSpawnSpec`, simple-git's host pair) carries a level, decided in `no-console-git.ts`. Windows with Low on means Low. The Owner's level comes only from `pushCarefully`, `fetchTrackingRef` and `runGh`. No host means not run. Tests: every git call of the 21 channels shows `low`, except those three. The host's folder is never the Workspace, and the environment is the short list.
+- **S2, the host drops to Low** (`low.start_low`, `VERSION`). Windows-only tests, skipped elsewhere with a reason: a git child's `whoami /groups` shows `Low Mandatory Level`; review 274's hook plant writing to `%USERPROFILE%` gets "Access is denied" and makes no file. Real app: stage and commit in a Workspace through Review.
+- **S3, what breaks:** `safe.directory` when the app runs above Medium, TEMP, and words for a write outside a Workspace (the Owner's). Real app: the app elevated, a new Workspace, a commit from Review.
+- **S4, the remote step:** (a), (b) and (c) of answer 2. Tests on Linux with real git: 276's C plant is refused; the mirror plant stops; `gh`'s recorded folder and arguments. Windows: 276's step 3.
+- **S5:** the add-on (its own brief). **S6, after the beta:** the bundle split.
+
+**The other way:** Review's git buttons out of the beta. Every git door would go, the read doors too, because reviews 274 to 278 ran plants through them. You lose the Review pane, the change counts beside the message box, Start work in a new worktree, and branch switching. You keep the add-on's own Save and history. No list to maintain, and less for anyone who uses git.
+
+**Windows measures** (PowerShell from the repo root. `L` = `python -I joybot-engine\addon\joybot\low.py`. `W` = a scratch repository labelled with `icacls W /setintegritylevel "(OI)(CI)low"`. `R` = a scratch repository with no label. Nothing below prints a secret.)
+1. `L cmd /c whoami /groups | findstr Mandatory` shows `Low Mandatory Level`. `cd W; L git status` prints the status.
+2. Elevated PowerShell: `mkdir W2; cd W2; git init`, then `icacls`-label it as `W`. `cd W2; L git status` works (the launcher trusts the folder it stands in). `cd C:\; L git -C W2 status` shows `dubious ownership`, which proves the pinned tree is needed.
+3. `cd W; L git add -A; L git -c user.name=t -c user.email=t@t commit -m t` succeeds. `icacls W\.git\index` shows `Mandatory Label\Low`.
+4. `cd R; L git status` succeeds. `L git add -A` shows `index.lock` with `Permission denied`.
+5. `L git config --global user.name` prints the Owner's name.
+6. `"protocol=https`nhost=github.com`n" | L git credential fill | Select-String -Quiet password` gives True or False: whether Low reaches the credential manager.
+7. `L gh auth status` shows where the token is stored and whether Low can use it.
+8. `L cmd /c "if exist %USERPROFILE%\.ssh\id_ed25519 (type %USERPROFILE%\.ssh\id_ed25519 >nul && echo READABLE)"`.
+9. `Measure-Command { 1..20 | % { git -C W status --porcelain > $null } }`; the same with `L git` in front; the same through today's host (`python $env:TEMP\hermes-no-console-git.py -C W status --porcelain` with `HERMES_GIT_ARGV0` set). Gives milliseconds per call.
+10. `mkdir C:\t\medium; cmd /c mklink /J W\.worktrees C:\t\medium; cd W; L git worktree add .worktrees\y -b y` fails with `Permission denied`, and `C:\t\medium` stays empty. Plain `git worktree add` writes there.
+
+## Slice 1: the one place (added by the orchestrator, 29 November 2026, after the Owner's yes)
+
+The Owner chose the app's git at Low, the Low code shared through the add-on (way (c) of answer 3), and only https and ssh for push and fetch (ledger, 29 November 2026). The measures are under "Verification". Build S1 of answer 7, tests first, on your own branch from `main`. Nothing else: S2 to S4 each get their own go.
+
+- **In scope:** `apps/desktop/electron/no-console-git.ts` and the `git-*.ts` files that build a spawn plan, with their tests. Every spawn plan carries a level, decided in one function in `no-console-git.ts`: Windows with Low on means Low; the Owner's level comes only from the three named call sites (`pushCarefully`, `fetchTrackingRef`, `runGh`); no host means the git is not run. The host stands in an empty folder of the app's, never the Workspace. A child at Low gets the short environment of answer 5 (iii). The host itself does not yet drop to Low (that is S2): in S1 the level travels to the host and the dry run prints it.
+- **Not in scope:** `low.py`, `VERSION`, the remote step's three closes, words a person reads (use `PLACE_BLOCKED` where a refusal is needed), the engine's folders, existing tests weakened.
+- **Two questions:** today's problem: one place knows the level of every git the app starts. The next change: S2 changes the host only, and no call site.
+- **Take from the measures:** M2b (the pinned tree must be passed as `safe.directory`, S3), M7 (`gh`'s sign-in works at Low: `gh` must never be started at Low by any path, and the short environment must not carry `GH_TOKEN`, `GITHUB_TOKEN` or the app's own tokens), M9 (the second Python start costs about 170 ms a call: way (c), no launcher in between), and the note on shells (a git at Low cannot start `sh` while another runs above it: nothing in the Low path may need a shell).
+- **Done when:** on Linux, with the host in dry-run mode, a test walks every git call of the 21 channels and shows `low` for each except the three named call sites; a test shows the host's folder is not the Workspace; a test shows the environment of a Low child is the short list and holds none of `GH_TOKEN`, `GITHUB_TOKEN`, `HERMES_DESKTOP_REMOTE_TOKEN`; a test shows no host means no git is started. `pnpm exec vitest run --project electron electron/git` (or the project's name for those tests), typecheck and lint pass; the engine check prints nothing. "Report" filled in, 30 lines at most. Pushed on your branch; nothing to `main`.
+## Slice 2: the host drops to Low (added by the orchestrator, 29 November 2026)
+
+Slice 1's diff is read by the orchestrator and accepted to build on; its Windows run waits for the add-on suite to end (one test run at a time). Build S2 of answer 7 on the same branch, tests first. You cannot run Windows: write the Windows tests so they are skipped elsewhere with a reason, and write under "Report" the exact commands for the orchestrator.
+
+- **In scope:** `joybot-engine/addon/joybot/low.py` (a public `start_low(argv, cwd, handles, no_window)`, reusing `_low_token` and `_start_low`'s code; `main` keeps its behaviour), its tests in `joybot-engine/tests`, `addon/joybot/VERSION` 154 to 155 and its pin; the host script in `no-console-git.ts` and its tests; one line in `main.ts` (with a `JOYBOT:` comment) that gives `configureGitLevel` the Low switch, read where the app already knows its data folder.
+- **The rules of the drop.** The host is told where `low.py` is by main (a path main builds itself from the staged add-on, never from the folder or the window; say which of the two copies of answer 3 (a) and why Low cannot write it). The host loads it by that path and starts git with `start_low`, git's folder in `lpCurrentDirectory`, git's pipes its own. **If `low.py` cannot be loaded, the token cannot be made, or the start fails, git is not run:** the host exits non-zero with a fixed line on stderr and the door gives `PLACE_BLOCKED`. Level `owner` and other systems: as today. Nothing at Low may need a shell (S0's note).
+- **Not in scope:** `safe.directory`, TEMP and the words for a write outside a Workspace (S3); the remote closes (S4); the add-on's own git; the engine's folders.
+- **Also, from the read of slice 1:** the check `gitLevel('runGh') !== 'owner'` can never be true: remove it or make `runGh` take its level as the other two sites do. The short environment drops `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM` and the locale: say in the Report whether any door parses git's words (a translated message) and needs `LC_ALL`.
+- **Two questions:** today: a plant in a Workspace's folder, run by the app's git, runs at Low. The next change: S3 and S4 touch the host's environment and three call sites, nothing else.
+- **Done when:** on Linux the existing tests and slice 1's pass, plus: a test that the host, told `low` with no usable `low.py`, runs no git and exits non-zero (through the real host script); a test that `start_low` exists and that `main` still behaves as before (the add-on's Low tests pass); `VERSION` is 155 and its pin test passes. Windows tests written and skipped elsewhere with a reason: (W1) a door's git child shows `Low Mandatory Level` (through the host, `whoami /groups` as git's stand-in or `git -c alias` is not allowed: use a stand-in binary given as `gitBin`); (W2) review 274's hook plant, with the careful list taken out for the test, writing into `%USERPROFILE%` gets "Access is denied" and makes no file; (W3) stage and commit in a folder labelled Low work through the handlers; (W4) with `low.py` renamed away, no git starts. The fast loop passes; the engine check prints nothing. "Report" for slice 2 (20 lines at most) under slice 1's. Pushed on your branch; nothing to `main`.
+## Report
+
+(The worker writes this after a build. 30 lines at most.)
+
+## Verification
+
+**S0, the Windows measures. The orchestrator ran them on 29 November 2026, in a session above Medium (member of Administrators: yes), with the launcher `python -I joybot-engine\addon\joybot\low.py`, in scratch repositories under the second app's data. `W` labelled Low, `R` not.**
+
+| # | Result |
+|---|---|
+| 1 | The launcher's child shows `Mandatory Label\Low Mandatory Level`. `git status` in `W` prints the change |
+| 2 | From another folder, `git -C W status` at Low: `fatal: detected dubious ownership` (`W` is owned by Administrators, the user at Low is not). The pinned tree must be given as `safe.directory` |
+| 3 | `add` works. The commit first failed, and the cause was my session, not git at Low: the session sets a commit hook through `GIT_CONFIG_*`, the hook starts `sh`, and `sh` at Low stops with `NtCreateDirectoryObject(\BaseNamedObjects\msys-…): 0xC0000022`. With those variables removed the commit works at Low (log went from 1 to 2). `.git\index` and the branch file carry the Low label |
+| 4 | In `R`, `status` works; `add` gives `Unable to create '…/.git/index.lock': Permission denied` |
+| 5 | The Owner's global git name is readable at Low |
+| 6 | No saved sign-in for github.com in git's credential store, at either level (False, False): nothing learnt about whether Low reaches the credential manager |
+| 7 | `gh auth status` succeeds at the Owner's level and **at Low**: a program at Low can use `gh`'s sign-in today |
+| 8 | No ssh private key on this computer: not measured |
+| 9 | One `status`: 51 ms plain, 222 ms through the launcher (20 runs each). Through today's host: not measured |
+| 10 | `git worktree add` at Low through a junction to a folder at Medium: `could not create leading directories … Permission denied`; the Medium folder stayed empty |
+
+What follows from them: the plan holds. Two things are new. (a) Any program of Git's shell family (`sh`, `bash`) fails at Low while another one runs above Low on the same computer (measured: `sh -c "echo hi"` at Low gave the same error while my session's shells ran). The app's careful list already starts no shell; an Agent's own shell command at Low is a separate question, written in known issues to be checked on the real app. (b) Measure 7: `gh`'s sign-in is not kept from Low. Low does not make this worse, but "push stays at the Owner's level" does not keep that sign-in from a planted program; it is in known issues for the Owner.
