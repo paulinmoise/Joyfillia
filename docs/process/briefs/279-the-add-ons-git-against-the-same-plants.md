@@ -171,6 +171,15 @@ The caller is an Agent's command at Low. It writes anything inside its Workspace
 
 ## Report
 
-(The worker writes this. 20 lines at most.)
+29 November 2026, worker (Opus 5.5, high). Branch `room/279-the-add-on-s-git-against-the-same-pl-3erf`. Commit `2ffa19df58`: the test file, plus this brief's Findings and Approach. No change to the add-on.
+- **Done when, run (Linux):** `python -m pytest joybot-engine/tests/test_history_plants.py -q -p no:cacheprovider` printed `915 passed, 137 xfailed in 89.21s` on Python 3.11.2, and `915 passed, 137 xfailed in 91.62s` on 3.13.18. Five runs, the same count each time. No error, no XPASS. pytest 9.1.1 was installed in a scratch venv under `/tmp`; it is not a project dependency.
+- **Covered:** 24 public calls that start git (14 in `history.py`, 6 in `history_copies.py`, 4 in `history_online.py`), as 25 drivers. 43 plants, each with a plain-git control (43 passed), make 1,009 cells. Every plant of "Do" 1 is in the file.
+- **What ran:** 137 cells, in six findings. Findings 1 (`config.worktree`) and 4 (lazy fetch) fire from the guard's hidden save before every Agent command, with no press by the Owner. They are the most urgent, and S1 and S3 of the Approach close them.
+- **Untouched:** `git diff --stat main -- joybot-engine` shows only `test_history_plants.py`, 732 lines.
+- **The add-on's other tests:** the full suite was not run. It needs the engine's Python packages (`fastapi`), which this sandbox lacks. The five history files (`test_folder_history`, `test_history`, `test_history_copies`, `test_history_online`, `test_history_unsaved`) gave the same result with and without the new file in the same session: on 3.11, `5 failed, 726 passed, 19 skipped, 22 errors`. The failures come from the sandbox: `fastapi` is missing, and 3.11 has no `os.path.isjunction`. They are not a baseline.
+- **Not run:** anything on Windows. See the six measures under Findings. Expected there: `914 passed, 1 skipped, 137 xfailed`, because the pager's control needs a terminal.
+- **Nothing outside the temp folder:** `HOME`, git's global settings, Python's temp folder and the add-on's empty folders all point inside the test's temp folder. Checked after the runs: nothing under `/tmp/joyfillia-*`, and `~/.gitconfig` unchanged.
+- **Surprising:** this sandbox hands git a commit-msg hook through `GIT_CONFIG_COUNT`, a live case of finding 6. The test fixture removes every `GIT_*` variable.
+- **Today's problem:** solved. Every plant was run, and each one that ran is a failing test of the fix. **The next change:** easier. One door (`_run`, with `_run_reaching` folded in), and strict marks that fail any slice that claims a fix it did not make. No debt.
 
 ## Verification
