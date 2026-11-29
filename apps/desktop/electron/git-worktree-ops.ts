@@ -483,7 +483,14 @@ async function addWorktree(repoPath, options, gitBin, guard?: GitGuard) {
   } catch (err) {
     // Branch name may already exist — retry checking out the existing branch
     // into a fresh worktree dir instead of failing the whole flow.
-    if (/already exists/i.test(err.stderr || '')) {
+    // JOYBOT: asked of git, not read from its words (brief 277, slice 3): git at Low on Windows has no locale of the
+    // app's and may answer in the Owner's language.
+    const taken = await runGit(gitBin, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], root, at).then(
+      () => true,
+      () => false
+    )
+
+    if (taken) {
       await runGit(gitBin, ['worktree', 'add', dir, branch], root, at)
     } else {
       throw err

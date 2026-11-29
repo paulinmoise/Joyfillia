@@ -339,3 +339,84 @@ test('simple-git turns the host refusal into PLACE_BLOCKED, and keeps its own ru
 
   expect(errors(given, result('', 1))).toBe(given)
 })
+
+// ── slice 3: what git at Low needs before the host drops ─────────────────────────────────────────────────────────
+
+test('before it drops, the host gives git a temp folder at Low and trusts only a repository the user or Administrators own', () => {
+  const script = path.join(scratch, 'host-trust.py')
+  const repository = fs.mkdtempSync(path.join(scratch, 'trusted-'))
+  const below = path.join(repository, 'src')
+  const lowHome = path.join(scratch, 'low-home')
+
+  fs.writeFileSync(script, NO_CONSOLE_GIT_SCRIPT)
+  fs.mkdirSync(path.join(repository, '.git'))
+  fs.mkdirSync(below)
+
+  // A launcher with the add-on's helpers the host uses, as low.py has them, the owner given.
+  const launcher = (owner: string) => {
+    const file = path.join(scratch, `trust-launcher-${owner}.py`)
+
+    fs.writeFileSync(
+      file,
+      [
+        'from pathlib import Path',
+        'def start_low(argv, cwd=None, handles=None, no_window=False):',
+        '    return 0',
+        'def _repository_of(folder):',
+        '    for here in (folder, *folder.parents):',
+        '        if (here / ".git").exists():',
+        '            return here',
+        '    return None',
+        'def _user_sid():',
+        '    return "S-1-5-21-me"',
+        'def _owner_sid(path):',
+        `    return ${JSON.stringify(owner)}`,
+        'def posix(path):',
+        '    return str(path).replace(chr(92), "/")',
+        'def low_home(agent):',
+        `    return Path(${JSON.stringify(lowHome)}) / agent`,
+        ''
+      ].join('\n')
+    )
+
+    return file
+  }
+
+  // The host as on Windows: its dry run, with the platform said to be Windows, so it takes the path that drops.
+  const dry = (owner: string) =>
+    JSON.parse(
+      execFileSync(
+        TEST_PYTHON,
+        ['-c', 'import runpy, sys; sys.argv = sys.argv[1:]; sys.platform = "win32"; runpy.run_path(sys.argv[0], run_name="__main__")', script, 'status'],
+        {
+          cwd: scratch,
+          encoding: 'utf8',
+          env: {
+            ...startEnv(),
+            HERMES_GIT_ARGV0: JSON.stringify('git'),
+            HERMES_GIT_DRY_RUN: '1',
+            HERMES_GIT_LEVEL: 'low',
+            HERMES_GIT_LOW_PY: launcher(owner),
+            HERMES_GIT_CWD: below
+          }
+        }
+      )
+    ) as { drops: boolean; low_env: Record<string, string> }
+
+  const temp = path.join(lowHome, 'app-git', 'tmp')
+  const trusted = repository.replace(/\\/g, '/')
+
+  for (const owner of ['S-1-5-21-me', 'S-1-5-32-544']) {
+    expect(dry(owner)).toMatchObject({
+      drops: true,
+      low_env: { TEMP: temp, TMP: temp, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: trusted }
+    })
+  }
+
+  expect(fs.statSync(temp).isDirectory()).toBe(true)
+
+  // Another account's repository stays refused: no trust, the temp folder still given.
+  const other = dry('S-1-5-21-someone-else')
+
+  expect(other.low_env).toEqual({ TEMP: temp, TMP: temp })
+})

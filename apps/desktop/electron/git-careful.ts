@@ -72,7 +72,18 @@ export function carefulGitConfig(): string[] {
     // does not show in Review; a commit there is made from the submodule's own folder.
     'diff.ignoreSubmodules=all',
     'status.submoduleSummary=false',
-    'protocol.ext.allow=never'
+    'protocol.ext.allow=never',
+    // JOYBOT: what the add-on's own list has and this one lacked (history.py, `_careful`; brief 277, slice 3). No
+    // commit or tag is signed, so no signing program starts (the cost: a folder that asks for signed commits gets
+    // unsigned ones from Review); no housekeeping after a commit (`gc --auto`, `maintenance`), which runs on its own
+    // after the call; no transport by file descriptor; no command goes on into a submodule. Not `diff.external=`, which
+    // the add-on has: empty, it breaks `git diff` on git 2.54, so the doors' diffs say `--no-ext-diff` instead.
+    'commit.gpgSign=false',
+    'tag.gpgSign=false',
+    'maintenance.auto=false',
+    'gc.auto=0',
+    'protocol.fd.allow=never',
+    'submodule.recurse=false'
   ]
 }
 

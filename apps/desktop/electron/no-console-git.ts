@@ -28,6 +28,14 @@
 // launcher cannot be loaded or git cannot be started so, git is not run: LOW_NOT_RUN on stderr, exit 126. A host told
 // `low` elsewhere loads the launcher too, then runs git as before: there is no Low to drop to. A host told no level is
 // treated as Low on Windows and as before elsewhere. Nothing at Low may need a shell, and the host starts none.
+//
+// JOYBOT: before it drops (brief 277, slice 3), the host gives git at Low what it needs and has not: TEMP and TMP in
+// the add-on's Low folder for the app's git (`LocalLow\Joyfillia\app-git`, low.py `low_home`), as git at Low cannot
+// write the Owner's temp; and, when the repository of git's folder and its `.git` are owned by the user or by
+// Administrators (an app running above Medium makes them so), that one repository as `safe.directory`, its exact path,
+// through git's own variables, as the add-on trusts an Agent's own repository (low.py `_trust_own_repository`, whose
+// helpers it uses). A repository of any other account stays refused ("dubious ownership"). On any failure it adds
+// nothing, and git then refuses as before.
 
 import { type ChildProcess, execFile, execFileSync, spawn, type SpawnOptions } from 'node:child_process'
 import fs from 'node:fs'
@@ -63,6 +71,27 @@ if level != "owner" and (given is not None or sys.platform == "win32"):
         sys.stderr.write("${LOW_NOT_RUN}\\n")
         raise SystemExit(126)
 dropping = low is not None and sys.platform == "win32"
+def low_env():
+    add = {}
+    try:
+        from pathlib import Path
+        top = low._repository_of(Path(kwargs["cwd"])) if kwargs["cwd"] else None
+        mine = {low._user_sid(), "S-1-5-32-544"} - {None}
+        if top is not None and low._owner_sid(top) in mine and low._owner_sid(top / ".git") in mine:
+            at = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+            add.update({f"GIT_CONFIG_KEY_{at}": "safe.directory", f"GIT_CONFIG_VALUE_{at}": low.posix(top),
+                        "GIT_CONFIG_COUNT": str(at + 1)})
+    except Exception:
+        pass
+    try:
+        temp = low.low_home("app-git") / "tmp"
+        temp.mkdir(parents=True, exist_ok=True)
+        add.update({"TEMP": str(temp), "TMP": str(temp)})
+    except Exception:
+        pass
+    return add
+if dropping:
+    os.environ.update(low_env())
 def low_run(argv, capture):
     if not capture:
         return low.start_low(argv, kwargs["cwd"], None, True), None, None
@@ -113,7 +142,9 @@ if "HERMES_GIT_CAREFUL" in os.environ:
 argv = [git, *[part for setting in careful for part in ("-c", setting)], *sys.argv[1:]]
 if os.environ.get("HERMES_GIT_DRY_RUN") == "1":
     sys.stdout.write(json.dumps({"argv": argv, "creationflags": kwargs.get("creationflags", 0), "level": level,
-                                 "cwd": kwargs["cwd"], "host_cwd": os.getcwd(), "drops": dropping}))
+                                 "cwd": kwargs["cwd"], "host_cwd": os.getcwd(), "drops": dropping,
+                                 "low_env": {key: os.environ[key] for key in ("TEMP", "TMP", "GIT_CONFIG_COUNT",
+                                             "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0") if dropping and key in os.environ}}))
     raise SystemExit(0)
 code, out, err = run(argv, not dropping)
 sys.stdout.buffer.write(out or b"")

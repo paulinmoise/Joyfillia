@@ -70,7 +70,15 @@ test('every setting that can start a program is pinned', () => {
     'gpg.ssh.defaultKeyCommand',
     'diff.ignoreSubmodules',
     'status.submoduleSummary',
-    'protocol.ext.allow'
+    'protocol.ext.allow',
+    // JOYBOT: six added with brief 277, slice 3, from the add-on's list (no signing, no housekeeping, no fd transport,
+    // no command into a submodule).
+    'commit.gpgSign',
+    'tag.gpgSign',
+    'maintenance.auto',
+    'gc.auto',
+    'protocol.fd.allow',
+    'submodule.recurse'
   ])
 })
 

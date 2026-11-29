@@ -646,3 +646,30 @@ test('switchBranch: repo dir still validates the branch name and switches', asyn
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+// JOYBOT: the retry for a branch name already taken asks git, not its words (brief 277, slice 3): git at Low has no
+// locale of the app's. Git for Windows speaks the language LANG names; elsewhere it needs that locale installed.
+test('addWorktree: a branch name already taken gets its own worktree, in any language git answers in', async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-taken-')))
+
+  try {
+    execFileSync('git', ['init', '-q', '-b', 'main', dir])
+    execFileSync('git', ['-C', dir, ...IDENT, 'commit', '-q', '--allow-empty', '-m', 'root'])
+    execFileSync('git', ['-C', dir, 'branch', 'taken'])
+    vi.stubEnv('LANG', 'de_DE.UTF-8')
+    vi.stubEnv('LANGUAGE', 'de')
+
+    const result = await addWorktree(dir, { branch: 'taken', name: 'taken' }, 'git')
+
+    assert.equal(result.branch, 'taken')
+    assert.equal(execFileSync('git', ['-C', result.path, 'branch', '--show-current']).toString().trim(), 'taken')
+  } finally {
+    vi.unstubAllEnvs()
+
+    for (const [key, value] of Object.entries(ssh.env)) {
+      vi.stubEnv(key, value)
+    }
+
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
