@@ -5,20 +5,46 @@
 
 import { randomUuid } from '@hermes/shared'
 
+import { recordSocketDoor } from '../../electron/socket-door'
+
+import { GatewayRelaySocket, relayNonceOf } from './gateway-relay-socket'
+
 export const CANONICAL_GATEWAY_PROTOCOL = 'hermes-gateway-v1'
 
 /** Dial `/api/ws` or a sibling stream beside it. A local gateway's one-use ticket leaves the URL
  *  for the gateway subprotocol; a remote route keeps its own query credential. */
 export function openGatewaySocket(url: string): WebSocket {
   const parsed = new URL(url)
+  // JOYBOT: brief 275, slice 1. The local engine's main socket is a relay main owns: the address holds no ticket, and
+  // the window talks to the engine through main (gateway-relay-socket.ts, electron/socket-relay.ts).
+  const relay = relayNonceOf(parsed)
 
-  if (!parsed.searchParams.has('native_dial')) {return new WebSocket(url)}
+  if (relay) {return recordingSends(new GatewayRelaySocket(url, relay) as unknown as WebSocket, parsed)}
+
+  if (!parsed.searchParams.has('native_dial')) {return recordingSends(new WebSocket(url), parsed)}
   const ticket = parsed.searchParams.get('ticket')
 
   if (!ticket) {throw new Error('Native gateway requires a fresh private ticket')}
   parsed.searchParams.delete('ticket')
 
-  return new WebSocket(parsed.toString(), [CANONICAL_GATEWAY_PROTOCOL, `hermes-gateway-ticket.${ticket}`])
+  return recordingSends(new WebSocket(parsed.toString(), [CANONICAL_GATEWAY_PROTOCOL, `hermes-gateway-ticket.${ticket}`]), parsed)
+}
+
+// JOYBOT: brief 275, slice 0. Every frame the window sends on the main socket is asked of the socket door's list
+// (electron/socket-door.ts), and a method not on it is written once to the app's log (`[socket-door] not on the list`),
+// by its name only: never its params, the ticket or the address. A record, not a wall: the frame goes out first and
+// unchanged, whatever the answer. The voice sockets beside it carry sound and are left alone. In slice 1 main owns the socket and
+// asks the same list.
+function recordingSends(socket: WebSocket, url: URL): WebSocket {
+  if (!url.pathname.endsWith('/api/ws')) {return socket}
+  const send = socket.send.bind(socket)
+
+  socket.send = (data: Parameters<WebSocket['send']>[0]) => {
+    send(data)
+    recordSocketDoor(data, line => window.hermesDesktop?.logLine?.(line))
+  }
+
+  return socket
 }
 
 export const canonicalProfile = (profile: unknown): string =>
