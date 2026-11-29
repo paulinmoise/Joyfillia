@@ -69,6 +69,7 @@ The Owner sits at the bottom left, across the rail and the list.
 | Share to the web | [screens/JF-28-share-to-the-web.png](screens/JF-28-share-to-the-web.png); when the key check finds something: [screens/JF-28-share-to-the-web-b.png](screens/JF-28-share-to-the-web-b.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 | The store, in the Library | [screens/JF-29-store.png](screens/JF-29-store.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 | The website: home and prices | [screens/JF-30-website.png](screens/JF-30-website.png); prices: [screens/JF-30-website-b.png](screens/JF-30-website-b.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| Answer an Approval, a window of Joyfillia's own over any screen | [screens/JF-31-answer-an-approval.png](screens/JF-31-answer-an-approval.png) | Approved on 30 November 2026 |
 
 In a window too narrow for the full layout the list folds away and the rail stays; nothing is made smaller.
 
