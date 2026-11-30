@@ -116,7 +116,6 @@
     "prompt.background",
     "prompt.btw",
     "prompt.replace_queued",
-    "prompt.resolve_unknown",
     "prompt.steer_queued",
     "reload.env",
     "reload.mcp",

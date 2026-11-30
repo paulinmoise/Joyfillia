@@ -408,7 +408,7 @@ test('the hidden bots pane\'s and screen pane\'s names are off the list', () => 
 })
 
 // The Owner's ruling of 30 November 2026: the conversation's paths were driven on the real app with the record on, and
-// each name stays only if seen. These nine were never sent: the engine's queue rows offer only Delete, a lost turn showed
+// each name stays only if seen. These were never sent (a lost turn's Discard came back after re-review 291, below): the engine's queue rows offer only Delete, a lost turn showed
 // no Discard, Joyfillia makes a running conversation queue (never redirect), the question card answers by clarify.lock,
 // no connection request came, and slash.exec answered every command it was sent (command.dispatch is its fallback).
 test('the conversation paths never seen on the run are off the list', () => {
@@ -418,7 +418,6 @@ test('the conversation paths never seen on the run are off the list', () => {
     ['session.redirect', { session_id: 's', text: 'x' }],
     ['prompt.replace_queued', { session_id: 's', submission_id: 'q', text: 'x' }],
     ['prompt.steer_queued', { session_id: 's', submission_id: 'q' }],
-    ['prompt.resolve_unknown', { session_id: 's', submission_id: 'q', resolution: 'discard' }],
     ['clarify.respond', { session_id: 's', request_id: 'r', answer: 'blue' }],
     ['connection.respond', { request_id: 'r', approved: true }],
     ['command.dispatch', { session_id: 's', name: 'goal', arg: 'status' }],
@@ -619,6 +618,28 @@ test('each key the engine takes on a late rule and its callers never send is ref
   for (const [index, word] of [[0, '-P'], [1, '../x'], [2, 'config'], [3, 'delete'], [4, '--yes']] as const) {
     const changed = argv.map((value, at) => (at === index ? word : value))
     assert.equal(ask('cli.exec', { argv: changed }).why, 'params', JSON.stringify(changed))
+  }
+})
+
+// Re-review 291, point 8 (the orchestrator met "Turn lost during restart" on the real app, and Discard was the way out):
+// app/chat/composer/discard-lost-prompt.ts discardLostPrompt sends the lost admission's id; api/canonical-protocol.ts
+// adds its execution generation. The engine takes exactly those three (gateway/session_controls.py resolve_unknown).
+test("a lost turn's Discard passes in its exact shape, and nothing beside it", () => {
+  const sent = { session_id: 's', admission_id: 'a', execution_generation: 3 }
+  assert.deepEqual(ask('prompt.resolve_unknown', sent), { listed: true, method: 'prompt.resolve_unknown' })
+  assert.deepEqual(ask('prompt.resolve_unknown', { ...sent, profile: 'frank' }), { listed: true, method: 'prompt.resolve_unknown' })
+
+  for (const params of [
+    { admission_id: 'a', execution_generation: 3 },
+    { session_id: 's', execution_generation: 3 },
+    { session_id: 's', admission_id: 'a' },
+    { ...sent, execution_generation: '3' },
+    { ...sent, execution_generation: -1 },
+    { ...sent, resolution: 'resend' },
+    { ...sent, submission_id: 'q' },
+    { ...sent, text: 'run this instead' }
+  ]) {
+    assert.equal(ask('prompt.resolve_unknown', params).why, 'params', JSON.stringify(params))
   }
 })
 

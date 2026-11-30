@@ -43,14 +43,16 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['session.steer', 'app/chat/session-tile-actions.ts › useSessionTileActions a correction to a running turn', 'P'],
   ['prompt.submit', 'api/client.ts › canonicalRedirect a message to an Agent', 'P'],
   ['prompt.cancel', 'app/chat/composer/discard-lost-prompt.ts › cancelQueuedPrompt a queued message taken back', ''],
+  // Back after re-review 291 (the orchestrator met "Turn lost during restart" on the real app; Discard was the way out):
+  // the lost admission's id and its generation, nothing else (SOCKET_DOOR_PARAMS).
+  ['prompt.resolve_unknown', 'app/chat/composer/discard-lost-prompt.ts › discardLostPrompt a message whose fate was unknown, discarded', 'A'],
   // The run of 30 November 2026: the conversation's own question card answers by this (not the bots pane only, as the
   // cut first grouped it), one question at a time, for a question the engine asked on this relay (QUESTIONS_ANSWERED).
   ['clarify.lock', 'store/clarify.ts › lockTypedAnswer the Owner\'s answer to one of an Agent\'s questions', 'A'],
-  // Not the nine the run never saw (the Owner's ruling of 30 November 2026, "each stays only if seen"): a conversation's
+  // Not the eight the run never saw (the Owner's ruling of 30 November 2026, "each stays only if seen"): a conversation's
   // state and messages read by id (`session.info`, `session.history`), a running turn redirected (`session.redirect`;
   // Joyfillia makes it queue), a queued message changed or sent as a correction (`prompt.replace_queued`,
-  // `prompt.steer_queued`; the engine's queue rows offer only Delete), a lost message discarded
-  // (`prompt.resolve_unknown`), `clarify.respond` (the card answers by `clarify.lock`), a connection request answered
+  // `prompt.steer_queued`; the engine's queue rows offer only Delete), `clarify.respond` (the card answers by `clarify.lock`), a connection request answered
   // (`connection.respond`), and slash.exec's fallback (`command.dispatch`).
   ['slash.exec', 'app/session/hooks/use-prompt-actions/slash.ts › requestConfirmed a slash command typed in the composer', 'P'],
   ['commands.catalog', 'app/chat/composer/hooks/use-slash-completions.ts › useSlashCompletions the slash commands offered', ''],
@@ -294,6 +296,12 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   // store/clarify.ts lockTypedAnswer: one question's answer, by the request's and the question's ids. The request must
   // be one the engine opened on this relay and has not closed (QUESTIONS_ANSWERED, below).
   'clarify.lock': fields({ answer: isText, question_id: isText, request_id: isText, profile: isText }, ['question_id', 'request_id']),
+  // discard-lost-prompt.ts, with canonical-protocol.ts's generation: exactly what the engine takes
+  // (gateway/session_controls.py resolve_unknown), and the profile that routes it.
+  'prompt.resolve_unknown': fields(
+    { session_id: isText, admission_id: isText, execution_generation: isCount, profile: isText },
+    ['session_id', 'admission_id', 'execution_generation']
+  ),
   // A Session's own state, read by its id: the engine reads only these two fields (gateway/session_ancillary.py, read).
   'session.control.read': isSessionRead,
   'subagent.list': isSessionRead,
