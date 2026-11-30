@@ -956,3 +956,7 @@ Main judges the path of `file.attach`, then the engine reads it. A command at Lo
 
 Since the restart of 30 November, 2:36 PM, a program started through the session's Bash tool can make files in a folder closed with a deny rule; started from PowerShell it cannot. The second app started that way refuses to start its engine, as it should. Start the second app from PowerShell. The Owner's own app was closed by that restart; it is his to open.
 
+## A conversation keeps the text of every file a message pointed at (30 November 2026, brief 275's builder, run on a scratch home)
+
+The engine stores a message with its `@file:` and `@folder:` references already expanded, file contents included, as the person's own line of the conversation; a turn refused before the model still keeps it (`withheld_prompt`), and the window can read it back. So a refusal before the model protects only the model. The wall is the folder a conversation works in (brief 275, slice 3). Not a fault Joyfillia can mend without the engine. Owner: the orchestrator. Revisit: after slice 3; and when the engine changes how it stores a turn.
+
