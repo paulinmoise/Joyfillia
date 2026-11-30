@@ -1195,6 +1195,8 @@ def by_agents_folders(folder: str | Path) -> bool:
     Workspace's label is put there (`low._may_label` asks the same of the real path): the label is inherited by
     everything below it, so it would reach every Agent's folder, and a command at Low could plant a link or a junction
     among them (review 295, finding 2). Each Agent's own folder gets its label one by one (`low.label_low_held`)."""
+    if low_rules.unjudged(folder):
+        return True
     return any(low_rules.by_agents_place(form) for form in _forms(str(folder)))
 
 

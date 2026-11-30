@@ -571,6 +571,20 @@ def test_the_agents_own_folders_are_never_labelled_as_a_workspace(tmp_path, monk
     assert low._may_label(home / "Joyfillia" / "Bakery", data) is True
 
 
+def test_a_path_the_label_rules_will_not_judge_is_never_labelled_and_never_raises(tmp_path, monkeypatch):
+    """The orchestrator's Windows run (review 295 go): `_away_from_own` judged a path by `resolve`, which takes a NUL on
+    Windows and turns an empty path into the folder the process stands in. Such a path is refused before it is
+    resolved, on every system."""
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(low, "_icacls", lambda *a: pytest.fail("must not label"))
+    for path in ["", ".", "relative", "/x\x00y", "/x\ty", "/x\x7fy", str(tmp_path / "a\x01b")]:
+        assert low._away_from_own(Path(path), data) is False, repr(path)
+        assert low.label_low(path, data_folder=data) is False, repr(path)
+        assert low.label_low_held(path, data_folder=data, identity=(0, 0)) is False, repr(path)
+
+
 # ── at Low, on throwaway folders (Windows) ────────────────────────────────────
 
 

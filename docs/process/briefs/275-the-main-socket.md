@@ -791,6 +791,24 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 4. Delete `Agents\frank` while the app runs, then send a message in Frank's existing chat (if it was made in that folder): the folder sentence, not the Workspace one. Restart: the folder is back and the chat runs.
 5. Choose `…\Joyfillia`, `…\Joyfillia\Agents` or `…\Agents\frank` as a Workspace's folder: refused with `HOLDS_OWN`.
 
+
+**Review 295, after your Windows run: a path the rules will not judge (30 November 2026, Opus 5.5).**
+- **The fault:** `by_agents_place` answered "cannot be told" only when `resolve` raised. Windows' `resolve` takes a NUL without a word, so `/no\x00where` was judged and answered False. On Python 3.14, `resolve` without `strict` raises almost never on either system: here a loop of links, a 300-letter name, a 6,000-letter path and a folder that cannot be entered were all answered. Only a NUL raised, and only on Linux. An empty path silently becomes the folder the process stands in.
+- **The fix:** `low.py:308` `unjudged`: a path that is not text, empty, not absolute, or holds a control character (below 0x20, or 0x7F). It is refused before anything is resolved, on every system:
+  - `by_agents_place` (`:317`) answers True for it;
+  - `own_places.py:1198` `by_agents_folders` asks it of the folder itself before its spellings;
+  - `_away_from_own` (`:336`) answers False for it, so `label_low` and `label_low_held` never label it.
+  - Both still answer "cannot be told" when `resolve` raises (now `OSError`, `ValueError` or `RuntimeError`).
+- **The tests:** yours unchanged, plus `test_a_path_the_rule_will_not_judge_is_taken_as_by_the_agents_folders_on_every_system` (empty, relative, a tab, a new line, 0x01, 0x1F, 0x7F, a NUL after a drive, not text) and `test_a_path_the_label_rules_will_not_judge_is_never_labelled_and_never_raises` (`.` and empty with the process standing in a scratch folder, so the old code would have judged that folder).
+  - **A truly unresolvable path:** I can name none for an absolute path on Python 3.14, on either system. So `test_a_path_that_fails_to_resolve_is_taken_as_by_the_agents_folders` makes `resolve` raise, and holds the answer to it.
+- **Who else relied on `resolve` raising:** only `_away_from_own`, fixed here.
+  - Before this, an empty path given to `label_low` was judged as the folder the process stands in, and `Path("").is_dir()` is True there: `icacls .` would have labelled it. No caller passes one today: `_existing_folder` refuses an empty, relative or missing path first (and `is_dir` answers False for a NUL on both systems).
+  - `agent_folders` judges only real paths of folders that exist, from ids checked by name.
+  - The other `resolve` calls in `low.py` (`_stamp`, the tools store) judge no place for these rules.
+  - One effect on Linux only: a real folder whose name holds a tab is now refused as a Workspace (`HOLDS_OWN`). Windows forbids such names.
+- **Mutations:** 6 tried, 6 caught: the rule without the guard, `_away_from_own` without it, relative paths judged, control characters judged, 0x7F judged, a `resolve` error taken as "not by it".
+- **Checks here:** the eight affected add-on files (`test_agent_folders`, `test_own_places`, `test_low`, `test_api`, `test_first_set`, `test_tool_lines`, `test_import_cycles`, `test_system`): 1,238 passed, 48 skipped. Ruff clean. No TypeScript changed. The full suite was not run again for this two-function change.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**

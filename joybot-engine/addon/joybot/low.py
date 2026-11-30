@@ -305,12 +305,24 @@ def agents_place() -> Path:
     return Path.home().joinpath(*AGENTS_PLACE)
 
 
-def by_agents_place(folder: str | Path) -> bool:
+def unjudged(path: object) -> bool:
+    """A path the rules on places here will not judge: not text, empty, not absolute, or holding a control character.
+    Never left to `resolve` (the orchestrator's Windows run, after review 295): Windows' takes a NUL without a word,
+    Linux's raises, and an empty or relative path becomes the folder the process stands in."""
+    text = os.fspath(path) if isinstance(path, (str, os.PathLike)) else None
+    return (not isinstance(text, str) or not text or not os.path.isabs(text)
+            or any(ord(letter) < 0x20 or ord(letter) == 0x7F for letter in text))
+
+
+def by_agents_place(folder: object) -> bool:
     """Whether `folder`, by its real path, is the Agents' own place, lies in it, or holds it (`Joyfillia`, the home
-    folder, the drive). True when it cannot be told. own_places.by_agents_folders asks this of every spelling."""
+    folder, the drive). True for a path it will not judge (`unjudged`) and when it cannot be told.
+    own_places.by_agents_folders asks this of every spelling."""
+    if unjudged(folder):
+        return True
     try:
         found, place = Path(folder).resolve(), agents_place().resolve()
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         return True
     return found == place or place in found.parents or found in place.parents
 
@@ -323,11 +335,14 @@ def _may_label(folder: Path, data_folder: Path) -> bool:
 
 def _away_from_own(folder: Path, data_folder: Path) -> bool:
     """Never a folder whose label would reach the data folder, the home folder, the copy of Git, a whole
-    drive or Windows' own folders: the label is inherited by everything below it."""
+    drive or Windows' own folders: the label is inherited by everything below it. Never a path it will not judge
+    (`unjudged`)."""
+    if unjudged(folder):
+        return False
     try:
         folder, data = folder.resolve(), Path(data_folder).resolve()
         home, shell = Path.home().resolve(), shell_folder().resolve()
-    except OSError:
+    except (OSError, ValueError, RuntimeError):
         return False
     if folder.parent == folder:
         return False
