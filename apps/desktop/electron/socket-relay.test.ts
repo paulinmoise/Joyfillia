@@ -12,7 +12,7 @@ import { afterEach, test } from 'vitest'
 import { type WebSocket as EngineSocket, WebSocketServer } from 'ws'
 
 import { createSocketRelay, RELAY_PROTOCOL, type RelayMessage, type RelayPort } from './socket-relay'
-import { AGENT_FOLDER_MISSING, createWorkFolders, type Judgement } from './work-folders'
+import { AGENT_FOLDER_MISSING, createWorkFolders, type Judgement, NO_FOLDER } from './work-folders'
 
 const TICKET = 'tkt-0123456789-secret'
 const servers: WebSocketServer[] = []
@@ -377,6 +377,7 @@ const HOME_WORDS = 'A Workspace cannot be your whole home folder. Choose a folde
 const STOPPED_WORDS = 'Stopped before it was sent.'
 const BUSY_WORDS = 'Joyfillia has too much to do at once. Wait a moment, then try again.'
 const RESTART_WORDS = 'Joyfillia has opened too many conversations since it started. Restart Joyfillia to start a new one.'
+const NO_FOLDER_WORDS = "A new conversation needs a folder to work in. Start it from a Workspace, or open an Agent's own conversation."
 
 const yes = (real: string, ino = 7n): Judgement => ({ verdict: 'yes', folder: { real, dev: 1n, ino } })
 
@@ -443,24 +444,25 @@ test('a named folder passes only when main\'s judge says so; the engine gets the
   win.send(complete(7, '/anywhere'))
   win.send(create(8))
   win.send(create(9, '/home/b'))
-  await until(() => sentIds(stand).length === 5)
-  assert.deepEqual(sentIds(stand).sort(), [2, 4, 6, 7, 8], 'nothing waits behind the folder of another frame still being judged')
+  await until(() => sentIds(stand).length === 4)
+  assert.deepEqual(sentIds(stand).sort(), [2, 4, 6, 7], 'nothing waits behind the folder of another frame still being judged')
 
   release(yes('/w/slow-real'))
-  await until(() => sentIds(stand).length === 6)
-  assert.equal(sentIds(stand)[5], 1)
+  await until(() => sentIds(stand).length === 5)
+  assert.equal(sentIds(stand)[4], 1)
   const sent = stand.received.map(frame => JSON.parse(String(frame)))
   assert.equal(sent.find(frame => frame.id === 1).params.cwd, '/w/slow-real', 'the real path judged, never the typed one')
   assert.equal(sent.find(frame => frame.id === 4).params.payload.cwd, '/w', 'an alias hands on the Workspace\'s own folder')
   assert.equal(sent.find(frame => frame.id === 6).params.cwd, '/w')
   assert.equal(sent.find(frame => frame.id === 7).params.cwd, '/anywhere', 'complete.path is not judged: the engine lists the Session\'s own folder')
   assert.deepEqual(asked, ['/w/slow', '/home/a', '/w-alias', '/starting', '/w-alias', '/home/b'])
-  await win.until(() => toldOf(win).length === 3)
-  assert.deepEqual(toldOf(win), [
+  await win.until(() => toldOf(win).length === 4)
+  assert.deepEqual(toldOf(win).sort((a, b) => a.id - b.id), [
     { jsonrpc: '2.0', id: 3, error: { code: -32003, message: HOME_WORDS } },
     { jsonrpc: '2.0', id: 5, error: { code: -32003, message: SETTING_UP_WORDS } },
+    { jsonrpc: '2.0', id: 8, error: { code: -32003, message: NO_FOLDER_WORDS } },
     { jsonrpc: '2.0', id: 9, error: { code: -32003, message: FOLDER_WORDS } }
-  ], 'a listed Workspace main\'s refusal turns down says why; any other refused folder reads the general words')
+  ], 'a listed Workspace main\'s refusal turns down says why; a create with no folder says so (slice 4); any other refused folder reads the general words')
 })
 
 test('a relay without main\'s judge, a judge that fails, or one that says yes without a folder refuses the frame', async () => {
@@ -684,7 +686,7 @@ test('a conversation\'s folder is judged again before each turn, against the fol
   await told(14)
   assert.deepEqual(toldOf(win)[13], { jsonrpc: '2.0', id: 19, error: { code: -32003, message: FOLDER_WORDS } })
 
-  // A conversation main never recorded (no folder named: step 3) passes as before.
+  // A conversation main never recorded (a resume in a folder no judge passes: step 4) passes as before.
   win.send(submit(13, 'unknown'))
   await until(() => stand.received.length === 14)
 })
@@ -913,6 +915,34 @@ test('a create with no id, or with id null, closes the relay and never reaches t
 // Review 294, finding 2: a reply is the engine's answer to one request, by its id and the id's kind. An engine request
 // that carries an id equal to one in flight answers nothing (it has a method), and a reply to the string "1" is not the
 // reply to the number 1 (the engine echoes the id as it was sent, tui_gateway/ws.py).
+// Brief 275, slice 4 (the orchestrator's go of 30 November 2026): a create with no folder would work wherever the engine
+// falls back to, the home folder. It never reaches the engine; the window reads words about a folder; the relay stays
+// open, and a create in a folder still goes.
+test('a create with no folder never reaches the engine, and the person reads why; the relay stays open', async () => {
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    workFolders: { judge: async cwd => yes(String(cwd)), again: async folder => ({ verdict: 'yes', folder }) }
+  })
+
+  const { stand, win } = await opened(relay)
+
+  const bare = (id: number, params: Record<string, unknown>) =>
+    JSON.stringify({ jsonrpc: '2.0', id, method: 'session.create', params: { request_id: `r${id}`, source: 'gui', ...params } })
+
+  win.send(create(1))
+  win.send(bare(2, { cwd: '' }))
+  win.send(bare(3, { profile: 'frank', title: 'Bot Chat', hidden: true, follow_profile_config: true }))
+  await win.until(() => toldOf(win).length === 3)
+  assert.deepEqual(toldOf(win).map(told => [told.id, told.error.message]), [[1, NO_FOLDER_WORDS], [2, NO_FOLDER_WORDS], [3, NO_FOLDER_WORDS]])
+  assert.equal(stand.received.length, 0)
+
+  win.send(create(4, '/w'))
+  await until(() => stand.received.length === 1)
+  assert.equal(JSON.parse(String(stand.received[0])).params.cwd, '/w')
+  assert.equal(NO_FOLDER, NO_FOLDER_WORDS)
+})
+
 test('only the engine\'s reply to that very id, of that kind, settles a request', async () => {
   let stillThere = true
 
@@ -974,8 +1004,8 @@ test('at the cap of conversations recorded, a frame that needs a new record is r
   }
 
   // Full: a new conversation in a folder, or a resume of one main does not keep, is refused with words to act on; a
-  // resume of one it keeps goes. A create with no folder records nothing (review 294, finding 4): it goes, and its
-  // reply is not recorded past the cap.
+  // resume of one it keeps goes. A create with no folder is refused before any cap (brief 275, slice 4): there is no
+  // exemption left for it.
   win.send(create(3, '/w/c'))
   win.send(resume(4, 'other'))
   await win.until(() => toldOf(win).length === 4)
@@ -983,20 +1013,16 @@ test('at the cap of conversations recorded, a frame that needs a new record is r
   win.send(resume(5, 'a'))
   await until(() => stand.received.length === 3)
   win.send(create(9))
-  await until(() => stand.received.length === 4)
-  reply(9, { session_id: 'chat', stored_session_id: 'chat', revision: 1, info: { cwd: '/w/chat' } })
   await win.until(() => toldOf(win).length === 5)
-  stillThere = false
-  win.send(submit(10, 'chat'))
-  await until(() => stand.received.length === 5)
-  stillThere = true
+  assert.deepEqual(toldOf(win)[4], { jsonrpc: '2.0', id: 9, error: { code: -32003, message: NO_FOLDER_WORDS } })
+  assert.equal(stand.received.length, 3, 'never sent')
 
   // The first conversation recorded is still judged: its swapped folder refuses its next message.
   stillThere = false
   win.send(submit(6, 'a'))
   await win.until(() => toldOf(win).length === 6)
   assert.equal(toldOf(win)[5].error.message, FOLDER_WORDS)
-  assert.equal(stand.received.length, 5)
+  assert.equal(stand.received.length, 3)
 })
 
 // Re-review 293, N6: every wait of a relay has a cap, and each fails closed. The 64 frames held while main checks them

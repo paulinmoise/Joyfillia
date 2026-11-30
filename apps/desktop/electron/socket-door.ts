@@ -413,7 +413,7 @@ const LONGEST_METHOD = 128
 export interface SocketDoorAnswer {
   listed: boolean
   method: string | null
-  why?: 'answer' | 'batch' | 'id' | 'not-an-object' | 'not-json' | 'not-listed' | 'params' | 'spelling'
+  why?: 'answer' | 'batch' | 'id' | 'no-folder' | 'not-an-object' | 'not-json' | 'not-listed' | 'params' | 'spelling'
 }
 
 const LISTED = new Map(SOCKET_DOOR.map(line => [line[0], line]))
@@ -692,6 +692,13 @@ function answerOf(frame: unknown, openRequest?: OpenRequest): { answer: SocketDo
     return answer({ listed: false, method, why: 'params' })
   }
 
+  // JOYBOT: brief 275, step 3, slice 4. A new conversation that names no folder would work wherever the engine falls
+  // back to, the home folder (gateway/session_controls.py). It is refused with a reason of its own, so the person reads
+  // words about a folder, not about the list. A conversation already made is opened again by `session.resume`: step 4.
+  if (method === 'session.create' && isRecord(params) && (params.cwd === undefined || params.cwd === '')) {
+    return answer({ listed: false, method, why: 'no-folder' })
+  }
+
   // A method that answers a request of the engine's names it, and passes only while that request is open on this relay,
   // of its kind, as an answer does (isListedAnswer).
   const answers = QUESTIONS_ANSWERED[method]
@@ -712,6 +719,7 @@ const REASONS: Record<NonNullable<SocketDoorAnswer['why']>, string> = {
   answer: '(an answer to a request of the engine\'s)',
   batch: '(a batch of frames)',
   id: '(an id longer than any the window gives)',
+  'no-folder': '(a new conversation with no folder)',
   'not-an-object': '(a frame that is not an object)',
   'not-json': '(a frame that is not JSON)',
   'not-listed': '',

@@ -38,6 +38,10 @@ export const WORKSPACE_HOLDS_OWN = 'A Workspace cannot be your whole home folder
  *  own folder, listed by the add-on but gone, swapped or refused. Never FOLDER_REFUSED, which speaks of Workspaces. */
 export const AGENT_FOLDER_MISSING = 'Joyfillia could not make a folder for this Agent. Check that your home folder has room, then try again.'
 
+/** Proposed for step 3, slice 4, on the Owner's list: what a person reads when a new conversation names no folder (the
+ *  quick entry, a new chat with no Workspace chosen). AGENT_FOLDER_MISSING does not fit: no folder failed to be made. */
+export const NO_FOLDER = "A new conversation needs a folder to work in. Start it from a Workspace, or open an Agent's own conversation."
+
 export type WorkFolderVerdict = 'no' | 'setting-up' | 'yes'
 
 /** The folder main judged: its real path, which is what the engine is handed (review 292, finding 1), and its identity

@@ -435,9 +435,10 @@ test('the conversation paths never seen on the run are off the list', () => {
 // config.get. Each now takes what its callers send, found in the window's code.
 test('the conversation\'s own lines take only what the window sends: no address, key, yolo, source, clone or unattended turn', () => {
   const sent: [string, unknown][] = [
-    // api/canonical-protocol.ts prepareCreate: the composer's, a Bot Chat's (canonical-chat.ts) and a hire's create.
-    ['session.create', { request_id: 'r', source: 'gui' }],
-    ['session.create', { request_id: 'r', source: 'gui', profile: 'frank', title: 'Bot Chat', hidden: true, follow_profile_config: true }],
+    // api/canonical-protocol.ts prepareCreate: the composer's, a Bot Chat's (canonical-chat.ts) and a hire's create, each
+    // in a folder (brief 275, slice 4: a create with no folder is refused, below).
+    ['session.create', { request_id: 'r', source: 'gui', cwd: '/w' }],
+    ['session.create', { request_id: 'r', source: 'gui', profile: 'frank', cwd: '/a/frank', cwd_explicit: true, title: 'Bot Chat', hidden: true, follow_profile_config: true }],
     ['session.create', { request_id: 'r', source: 'gui', cwd: '/w', cwd_explicit: true, model: 'm', provider: 'p', toolsets: ['web'], reasoning: 'high', service_tier: 'priority' }],
     // resume-owner.ts primaryResumeParams, client.ts attachForRequest, session.activate (canonical-protocol.ts).
     ['session.resume', { session_id: 's', cols: 96, source: 'desktop', defer_history: true, omit_messages: true, profile: 'frank' }],
@@ -576,7 +577,7 @@ function valueOf(type: string): unknown {
 
 /** The late rules: a frame each caller sends, and the keys their callers send (any other key is refused alone). */
 const LATE_RULES: readonly [method: string, sent: Record<string, unknown>, keys: readonly string[]][] = [
-  ['session.create', { request_id: 'r', source: 'gui' },
+  ['session.create', { request_id: 'r', source: 'gui', cwd: '/w' },
     ['request_id', 'source', 'cwd', 'cwd_explicit', 'model', 'provider', 'toolsets', 'reasoning', 'title', 'hidden', 'follow_profile_config', 'service_tier', 'profile']],
   ['session.resume', { session_id: 's' }, ['session_id', 'cols', 'source', 'defer_history', 'omit_messages', 'profile']],
   ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x' },
@@ -1251,8 +1252,13 @@ test('the three frames that name a folder hand it to main\'s judge, and only tho
     ({ session_id: 's', request_id: 'r', expected_revision: 1, operation, payload })
 
   assert.equal(pass('session.create', { request_id: 'r', source: 'gui', cwd: '/w' }).worksIn, '/w')
-  assert.equal(pass('session.create', { request_id: 'r', source: 'gui', cwd: '' }).worksIn, '', 'an empty folder is judged too, and refused')
-  assert.equal(pass('session.create', { request_id: 'r', source: 'gui' }).worksIn, undefined)
+
+  // Slice 4: a create with an empty folder or none is refused by the door itself, before any judge.
+  for (const none of [{ cwd: '' }, {}]) {
+    const refused = pass('session.create', { request_id: 'r', source: 'gui', ...none })
+    assert.deepEqual([refused.answer.why, refused.worksIn], ['no-folder', undefined], JSON.stringify(none))
+  }
+
   assert.equal(pass('session.mutate', mutate('workspace', { cwd: '/w/.worktrees/session-0123abcd' })).worksIn, '/w/.worktrees/session-0123abcd')
   assert.equal(pass('session.mutate', mutate('rename', { title: '/w' })).worksIn, undefined)
   assert.equal(pass('complete.path', { word: '@src', cwd: '/w', session_id: 's' }).worksIn, undefined, 'the engine lists the Session\'s own folder')
@@ -1345,6 +1351,21 @@ test('cwd_explicit passes only beside a folder, and false only when the engine w
   assert.equal(create({ cwd_explicit: false, profile: 'frank' }), false)
   assert.equal(create({ cwd: '/w' }), true)
   assert.equal(create({ cwd: '/w', cwd_explicit: 'false', profile: 'frank' }), false)
+})
+
+// Brief 275, slice 4 (the orchestrator's go of 30 November 2026): no conversation starts without a folder. A create that
+// names none would work wherever the engine falls back to (the home folder), which main never judged. Refused with a
+// reason of its own, so the person reads words about a folder, not "not on the list".
+test('a create with no folder is refused, with a reason of its own; one in a folder still passes the list', () => {
+  const create = (more: Record<string, unknown>) => ask('session.create', { request_id: 'r', source: 'gui', ...more })
+
+  for (const without of [{}, { cwd: '' }, { profile: 'frank', title: 'Bot Chat', hidden: true, follow_profile_config: true }, { follow_profile_config: true, hidden: true, title: 'Group: Kitchen' }]) {
+    assert.deepEqual(create(without), { listed: false, method: 'session.create', why: 'no-folder' }, JSON.stringify(without))
+  }
+
+  assert.deepEqual(create({ cwd: 7 }), { listed: false, method: 'session.create', why: 'params' }, 'a folder that is no text is no shape the window sends')
+  assert.deepEqual(create({ cwd: '/w' }), { listed: true, method: 'session.create' })
+  assert.deepEqual(create({ cwd: '/w', yolo: true }), { listed: false, method: 'session.create', why: 'params' }, 'the rest of the rule still holds')
 })
 
 test('a completed file name stays inside the folder: no absolute path, home or way up', () => {

@@ -809,6 +809,69 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 - **Mutations:** 6 tried, 6 caught: the rule without the guard, `_away_from_own` without it, relative paths judged, control characters judged, 0x7F judged, a `resolve` error taken as "not by it".
 - **Checks here:** the eight affected add-on files (`test_agent_folders`, `test_own_places`, `test_low`, `test_api`, `test_first_set`, `test_tool_lines`, `test_import_cycles`, `test_system`): 1,238 passed, 48 skipped. Ruff clean. No TypeScript changed. The full suite was not run again for this two-function change.
 
+
+**Step 3, slice 4: a create with no folder (30 November 2026, Opus 5.5).**
+
+*Before the code: who still sends a create with no folder.* Joyfillia's own screens never do. Every way a person starts a conversation there goes through `plugins/joybot/startSession.ts:28` `host.newChatInFolder(folder, …)`, which sets `$newChatWorkspaceTarget` to that folder. A grep of `plugins/joybot` for `newChat(`, `$newChatWorkspaceTarget`, `startFreshSession`, `NEW_CHAT_ROUTE` and `QUICK_TARGET_NEW` finds only that one call. What is left is the engine app's own paths. A person can reach them by keyboard, not from any screen:
+- **The quick entry** (`Ctrl+Shift+Space`): on by default (`electron/quick-entry.ts:20`, `:369`). Its "new conversation" target (`app/contrib/hooks/use-quick-entry-bridge.ts`) sends `submitTextToNewSession` → `desktopSessionCreateParams(resolveNewSessionCwd())` (`app/session/hooks/use-session-actions/index.ts:809`). `resolveNewSessionCwd` (`store/projects.ts:168`) gives `''` in the Home scope, and otherwise the profile's stored folder (`store/session.ts` `workspaceCwdForNewSession`). In Joyfillia that is usually none, so the create usually has no folder.
+- **`Ctrl+N`, `Ctrl+T`, and the palette's "New chat"** (`lib/keybinds/actions.ts:176`; `command-palette/index.tsx:830`): they open `/` with no Joyfillia draft, and the first message goes through `createBackendSessionForSend` (`index.ts:605–614`). It sends `''` when no Workspace was chosen or in Home; otherwise the last live folder, which can be a Workspace's. Read, not run.
+- **The tile path** (`index.ts:1015`): `''` when a tile asks for no folder. No Joyfillia screen draws tiles.
+- **Group rooms:** the relay is not started and the Bots pane is not drawn, so no person can reach them. **A correction to my step 3 Report** (line 605 above): the door does not refuse them. `api/canonical-protocol.ts` `prepareCreate` strips `room_plumbing`, so a room's create reaches the door as a plain create with no folder. After slice 4 it is refused for that reason.
+- **An unbound Bot Chat:** none in Joyfillia. `bindAgentFolder` runs at hire, and the create sends the Agent's folder.
+- **A branch with messages:** refused in the window already (`prepareCreate` throws on `messages`).
+
+*What an Agent whose Bot Chat sits in the home folder does after slice 4: it still opens and still runs.* `openBotCanonicalChat` (`plugins/hermes-bots/canonical-chat.ts`, after `findExistingCanonicalChat`) opens an existing Bot Chat with `host.openSession`, which is a `session.resume`, never a create. Slice 4 judges only creates. The resume goes on as today: main does not record that conversation (its folder passes no judge), and its messages pass (`socket-relay.test.ts:689`, "a conversation main never recorded … passes as before"). Step 4 changes this. A chat that no longer exists is created afresh in the Agent's own folder. **No chat a person has today stops opening, so I built it.**
+
+*The code:*
+- `apps/desktop/electron/socket-door.ts:695–700`: after the shape rule, a `session.create` whose `cwd` is missing or `''` is refused with a reason of its own, `why: 'no-folder'`. The record says "a new conversation with no folder". It has a `JOYBOT:` comment. `cwd` that is not text stays `params`.
+- `socket-relay.ts`: such a refusal answers the window with `NO_FOLDER_REFUSAL` (`:188`, `:781`), and the relay stays open. Every other refusal keeps `REFUSAL`.
+  - The cap no longer exempts a create with no folder (`:603`), and nothing is left of "a create that named no folder" (`Awaited`, `expect`, `learnt`): every create that passes names one.
+- **The words** (proposed, for the Owner's list): `work-folders.ts` `NO_FOLDER` = "A new conversation needs a folder to work in. Start it from a Workspace, or open an Agent's own conversation."
+  - Step 3's `AGENT_FOLDER_MISSING` does not fit: no folder failed to be made. The person pressed a key that names none.
+  - Like the other sentences, it is not shown on a Joyfillia screen. The quick entry and `/` show the engine app's error line.
+- **Tests first** (they failed before the code):
+  - door: "a create with no folder is refused, with a reason of its own; one in a folder still passes the list";
+  - relay: "a create with no folder never reaches the engine, and the person reads why; the relay stays open".
+  - Changed to match, nothing removed: the door's "sent" frames and the late-rule frame now carry `cwd`. The hold-order test's `create(8)` and the cap test's `create(9)` are now refused with the new words and never sent. The folder-hand-off test checks that `''` and none are refused before any judge.
+- **Mutations:** 6 tried, 6 caught:
+  - `''` let through;
+  - "missing" let through;
+  - the reason given as `params`;
+  - the relay giving the list's words;
+  - the door rule removed (caught by the relay tests);
+  - a create's failing folder not kept.
+
+*Checks here (Linux sandbox, 30 November 2026):*
+- Door and relay tests: 100 of 100.
+- Main's tests: 15 failed, in the same 13 files as the baseline.
+- Typecheck: 0 errors.
+- Lint: the five changed files are clean.
+- No add-on file was changed, so the add-on suite was not run.
+- **Not run:** the app. I have no Windows here. A walk would press `Ctrl+Shift+Space` and `Ctrl+N` in Home, send, and expect the words above with nothing sent to the engine. Joyfillia's own start, an Agent's chat, and a Workspace session should be unchanged.
+
+*The approach for step 4's main side (no code; the read-only box waits for JF-32).*
+1. **The judge on `session.resume`.** `learnt` already judges the folder a resume answers (`judgedAnswer(reply.info?.cwd, named)`). Step 4 sets `named` to true for every resume, as for a create, so a resume whose folder fails is **recorded with no folder** instead of left out. From then on, every frame that runs in that conversation (`socket-door.ts:212` `RUNS_IN_SESSION`: `prompt.submit`, `session.steer`, `slash.exec`, and a `session.mutate` other than `workspace`, `rename` or `archive`) meets `stillThere` and is refused, with the folder words (`folderRefusal`: Workspace, Agent folder, or general).
+   - The cap: a resume of a conversation main does not keep already needs a record, and stays refused past the cap with `RESTART`.
+   - The resume itself is never refused. The window must open the chat to show it.
+   - **Open:** `file.attach` (its own path check), `clarify.lock` (an answer to the engine) and `cli.exec` (no conversation) are not in `RUNS_IN_SESSION`. A refused turn makes the first two moot. The third is judged by its own rules (slice 2), not by any conversation.
+2. **What still passes** in such a conversation: reading it (`session.resume` itself, `session.events.since`, the history the resume carries), `/title` rename and archive (`session.mutate` `rename`, `archive`: no folder in them, so no judge), and delete where a screen has it. `session.mutate` `workspace` (a move) is judged as today: a move into a folder that passes gives the conversation a new record and makes it live again.
+3. **An Agent whose Bot Chat sits in the home folder gets a new one in its own folder, and the old one stays readable.** The wrinkle: the engine finds a Bot Chat by its title (`gateway/session_controls.py:507` `resolve_titled_session`). A create titled "Bot Chat" while the old one holds the title gives back the old one, in the home folder. So the add-on (not main) moves the title out of the way first, then creates:
+   - On the Agent's chat read (`/summary`, where `make_folder` already runs), if its Bot Chat's folder is not its own folder, the add-on renames the old one, for example "Bot Chat (before 30 November 2026)". The words are the Owner's. It is hidden as now, or shown in the Agent's history: a screen question for JF-32.
+   - The window's next open finds no "Bot Chat", so `createCanonicalChat` makes one with the Agent's folder (`bindAgentFolder`), and main records it with the folder judged.
+   - The old one opens by its id, read-only (point 1). It is never deleted.
+   - Main does nothing new here. It refuses turns in the old one and lets the new one through.
+   - **Risk:** the rename is a write to a person's chat history. It must be once per Agent and tested with a crash halfway: renamed, nothing created yet. The window then creates; the old chat is found by id.
+4. **An existing chat whose folder was deleted.** Proposed:
+   - On the folder refusal of a turn in an Agent's chat (`because: 'agent-folder'`), the window asks `/summary` with `make_folder` for that Agent (the add-on makes the folder again: step 3) and resumes the chat once more.
+   - Main judges the folder afresh. The resume's revision is the same, so `keep` would not replace the old record. Step 4 adds one rule: a resume replaces a record whose folder failed (`folder: null`), whatever the revision, and never one that passed.
+   - For a Workspace chat whose folder was deleted, nothing is made. It stays read-only with the Workspace words, and the person moves it (`workspace`) or starts a new one.
+5. **Tests I would write first:**
+   - a resume in the home folder is recorded and its `prompt.submit` refused, while rename and archive pass;
+   - the same with the Agent words;
+   - a resume after the folder is made again lets the next turn through;
+   - a resume never replaces a record that passed;
+   - in the add-on, the rename and create (crash between them; done twice, still one new chat).
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**

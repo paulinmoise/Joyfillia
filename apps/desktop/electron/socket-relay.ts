@@ -13,7 +13,7 @@
 import crypto from 'node:crypto'
 
 import { engineRequestsIn, type SocketDoorAnswer, socketDoorPass } from './socket-door'
-import { AGENT_FOLDER_MISSING, FOLDER_REFUSED, type JudgedFolder, type Judgement, STILL_SETTING_UP, WORKSPACE_HOLDS_OWN } from './work-folders'
+import { AGENT_FOLDER_MISSING, FOLDER_REFUSED, type JudgedFolder, type Judgement, NO_FOLDER, STILL_SETTING_UP, WORKSPACE_HOLDS_OWN } from './work-folders'
 
 /** The engine's canonical protocol; the ticket rides beside it as `hermes-gateway-ticket.<ticket>`. */
 export const RELAY_PROTOCOL = 'hermes-gateway-v1'
@@ -183,6 +183,10 @@ const WORKSPACE_HOLDS_OWN_REFUSAL = { code: -32003, message: WORKSPACE_HOLDS_OWN
 /** An Agent's own folder that main turns down (review 295, point 4): the folder sentence proposed for step 3. */
 const AGENT_FOLDER_REFUSAL = { code: -32003, message: AGENT_FOLDER_MISSING }
 
+/** JOYBOT: brief 275, step 3, slice 4. A new conversation that names no folder: words about a folder, proposed for the
+ *  Owner's list (NO_FOLDER), never the list's own words. */
+const NO_FOLDER_REFUSAL = { code: -32003, message: NO_FOLDER }
+
 /** The words for a folder main does not let a conversation work in. */
 function folderRefusal(judged: Judgement) {
   const because = 'because' in judged ? judged.because : undefined
@@ -196,7 +200,8 @@ const UNREADABLE: ReadonlySet<SocketDoorAnswer['why']> = new Set(['not-json', 'n
 const REFUSED_WHY: Partial<Record<NonNullable<SocketDoorAnswer['why']>, string>> = {
   'not-listed': 'not on the list',
   params: 'arguments not on the list',
-  answer: 'an answer not on the list'
+  answer: 'an answer not on the list',
+  'no-folder': 'a new conversation with no folder'
 }
 
 /** Where and how main dials the engine's socket at `path` with `ticket`: no Origin, the ticket in the subprotocol. The
@@ -290,8 +295,8 @@ export function createSocketRelay(deps: {
   // like any folder; never the window's request. Shared by every relay, so a second window or a reconnect is judged the
   // same. `revision` is the engine's revision of that answer: a newer answer may replace an older one, a create never
   // replaces, and an exact retry of an old move (which returns its old receipt, gateway/session_mutations.py) is older.
-  // `kept` is a promise while the folder is being judged: null then means "not recorded" (a resume or a create that
-  // named no folder, in a folder that is no Workspace's: steps 3 and 4), and the entry goes.
+  // `kept` is a promise while the folder is being judged: null then means "not recorded" (a resume of a conversation main
+  // does not keep, in a folder that passes no judge: step 4), and the entry goes.
   const recorded = new Map<string, { revision: number; kept: Promise<Kept | null> }>()
 
   const keep = (session: unknown, revision: number, kept: Promise<Kept | null>, replaces: 'never' | 'older') => {
@@ -420,7 +425,7 @@ export function createSocketRelay(deps: {
     // The window's requests whose reply teaches main a conversation's folder, by id.
     type Awaited =
       | { kind: 'branch'; parent: string }
-      | { kind: 'create'; named: boolean }
+      | { kind: 'create' }
       | { kind: 'resume' }
       | { kind: 'workspace' }
     const awaited = new Map<string, Awaited>()
@@ -593,11 +598,9 @@ export function createSocketRelay(deps: {
 
       if (awaited.size >= MOST_AWAITED) {return { why: 'too many replies awaited', error: BUSY }}
 
-      // At the cap, a resume or a move of a conversation main already keeps adds no record, and a create with no folder
-      // records none past it (`learnt`; review 294, finding 4).
-      const keeps =
-        (pass.session !== undefined && recorded.has(pass.session) && (pass.learns === 'resume' || pass.learns === 'workspace')) ||
-        (pass.learns === 'create' && pass.worksIn === undefined)
+      // At the cap, a resume or a move of a conversation main already keeps adds no record. A create always names a
+      // folder now (the door refuses one that does not: brief 275, slice 4), so it always needs a record.
+      const keeps = pass.session !== undefined && recorded.has(pass.session) && (pass.learns === 'resume' || pass.learns === 'workspace')
 
       return recorded.size >= mostRecorded && !keeps ? { why: 'too many conversations recorded', error: RESTART } : null
     }
@@ -614,7 +617,7 @@ export function createSocketRelay(deps: {
       if (pass.id === null || !pass.learns) {return}
 
       const what: Awaited | null =
-        pass.learns === 'create' ? { kind: 'create', named: pass.worksIn !== undefined }
+        pass.learns === 'create' ? { kind: 'create' }
           : pass.learns === 'resume' ? { kind: 'resume' }
             : pass.learns === 'workspace' ? { kind: 'workspace' }
               : pass.session !== undefined ? { kind: 'branch', parent: pass.session } : null
@@ -745,13 +748,10 @@ export function createSocketRelay(deps: {
       const revision = revisionOf(reply)
 
       if (what.kind === 'create' || what.kind === 'resume') {
-        // A create that named no folder is a conversation main need not keep (step 3): past the cap it is not recorded.
-        if (what.kind === 'create' && !what.named && recorded.size >= mostRecorded) {return}
-
         for (const session of new Set([reply.session_id, reply.stored_session_id])) {
-          // A folder that fails is kept, to refuse, when the create named one or main already keeps the conversation:
-          // a resume never turns a record main keeps into none.
-          const named = what.kind === 'create' ? what.named : typeof session === 'string' && recorded.has(session)
+          // A folder that fails is kept, to refuse, for a create (every create names one: slice 4) or a conversation main
+          // already keeps: a resume never turns a record main keeps into none.
+          const named = what.kind === 'create' || (typeof session === 'string' && recorded.has(session))
           keep(session, revision, judgedAnswer(reply.info?.cwd, named), what.kind === 'create' ? 'never' : 'older')
         }
       } else if (what.kind === 'workspace') {
@@ -778,7 +778,7 @@ export function createSocketRelay(deps: {
 
       // A request waits for its answer: it is told, as the engine would tell it. An answer of the window's waits for none.
       if (answer.method !== null && id !== null) {
-        port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id, error: REFUSAL }) })
+        port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id, error: answer.why === 'no-folder' ? NO_FOLDER_REFUSAL : REFUSAL }) })
       }
     }
 
