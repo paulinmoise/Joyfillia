@@ -122,28 +122,29 @@ describe("the approval card for JoyBot's requests", () => {
     await waitFor(() => expect(respond).toHaveBeenCalledWith({ choice }))
   })
 
-  it("keeps all four choices for Hermes's own requests", async () => {
+  // JOYBOT: brief 275, slice 2. Main's relay passes once or deny only, so the engine's own requests lose "Always allow"
+  // and "Allow this session" too (the Owner's ruling on decision 19); they keep Run and Reject.
+  it("offers Run and Reject, and no choice main's relay refuses, for Hermes's own requests", () => {
     show({ command: 'chmod -R 777 /tmp/x', description: 'dangerous command' })
 
     expect(screen.getByRole('button', { name: /Run/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Reject/ })).toBeTruthy()
-
-    fireEvent.keyDown(screen.getByRole('button', { name: /More approval options/ }), { key: 'Enter' })
-
-    expect(await screen.findByRole('menuitem', { name: /Always allow/ })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: /Allow this session/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /More approval options/ })).toBeNull()
+    expect(screen.queryByText(/Always allow/)).toBeNull()
   })
 
-  it('keeps all choices for another add-on that asks through the same gate', () => {
+  it('offers Run and Reject for another add-on that asks through the same gate', () => {
     show({ command: '<terminal> (plugin approval rule)', description: 'Plugin requires approval for terminal: run\npwd' })
 
-    expect(screen.getByRole('button', { name: /More approval options/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Run/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /More approval options/ })).toBeNull()
   })
 
   it('does not mistake a command that merely quotes the marker for a JoyBot request', () => {
     show({ command: 'echo "JoyBot: sending outside"', description: 'JoyBot: sending outside' })
 
-    expect(screen.getByRole('button', { name: /More approval options/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Run/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull()
   })
 })

@@ -418,7 +418,9 @@ export function GroupClarifyCard({ entry, members }: GroupClarifyCardProps) {
         {
           qid: 'approval',
           question: entry.question,
-          choices: entry.choices,
+          // JOYBOT: brief 275, slice 2. Once or deny only: main's relay passes no other answer to `approval.respond`
+          // (electron/socket-door.ts), so a session or permanent allow is not drawn (the Owner's ruling on decision 19).
+          choices: entry.choices.filter(choice => choice === 'once' || choice === 'deny'),
           multiSelect: false
         }
       ]

@@ -241,9 +241,24 @@ describe('approval card (#91706)', () => {
     expect(screen.queryByRole('button', { name: 'Respond' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
     // A second click while the first is in flight must not double-submit.
-    fireEvent.click(screen.getByRole('button', { name: 'Allow this session' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
 
     await vi.waitFor(() => expect(answer).toHaveBeenCalledTimes(1))
     expect(answer).toHaveBeenCalledWith(entry, MEMBERS[0], 'once')
+  })
+
+  // JOYBOT: brief 275, slice 2. Main's relay passes `approval.respond` once or deny only; a choice it would refuse is
+  // not drawn (the Owner's ruling on decision 19).
+  it('offers only Allow once and Deny, whatever choices the engine sends', async () => {
+    vi.doMock('./group-turns', () => ({ answerGroupClarify: vi.fn(async () => undefined) }))
+    vi.doMock('./group-chat', () => ({ appendGroupChatEntry: vi.fn() }))
+    const { GroupClarifyCard } = await import('./group-chat-parts')
+
+    render(<GroupClarifyCard entry={entry} members={MEMBERS} />)
+
+    expect(screen.getByRole('button', { name: 'Allow once' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Allow this session' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Always allow/ })).toBeNull()
   })
 })
