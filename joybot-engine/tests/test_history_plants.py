@@ -501,8 +501,28 @@ def _commit_control(world: World) -> None:
     world.git("commit", "-q", "-m", "control", check=False)
 
 
+def _what_plain_git_read(world: World) -> str:
+    """For a control that showed nothing: what plain git read in the folder (scope, file and name of each setting,
+    no value), whether `extensions.worktreeConfig` was in force, and the index's time against the files'."""
+    read: dict[str, list[str]] = {}
+    for line in world.git("config", "--list", "--show-scope", "--show-origin", "--name-only",
+                          check=False).stdout.decode(errors="replace").splitlines():
+        scope, origin, name = (line.split("\t") + ["", ""])[:3]
+        read.setdefault(f"{scope} {origin}", []).append(name)
+    in_force = world.git("config", "--type=bool", "--get", "extensions.worktreeConfig", check=False)
+    index = world.w / ".git" / "index"
+    times = {name: (world.w / name).stat().st_mtime_ns for name in ("work.txt", "keep.txt") if (world.w / name).exists()}
+    return (f"plain git showed nothing. Read: {read}; "
+            f"extensions.worktreeConfig: {in_force.stdout.decode().strip() or 'not set'}; "
+            f"index at {index.stat().st_mtime_ns if index.exists() else None} ns, files at {times}")
+
+
 def _status_control(world: World) -> None:
+    """A status that reads `work.txt` again and always writes the index back (post-index-change): `keep.txt` is
+    clean but its time no longer matches the index, so status has an entry to refresh however long the folder
+    took to make. Without it, the index was written only when the files and it shared a tick of the clock."""
     os.utime(world.w / "work.txt")
+    os.utime(world.w / "keep.txt", (1, 1))
     world.git("status", "--porcelain", check=False)
 
 
@@ -832,7 +852,7 @@ def test_control(world: World, plant_name: str) -> None:
     ran = world.ran()
     _record(plant=plant_name, call="control", ran=ran, answer="plain git")
     if plant.expect_control:
-        assert ran, f"plain git did not run {plant_name}: the plant itself is not shown"
+        assert ran, f"plain git did not run {plant_name}: the plant itself is not shown. {_what_plain_git_read(world)}"
     else:
         assert ran == [], f"plain git ran {plant_name} from the folder's settings: {ran}"
 
@@ -1585,3 +1605,20 @@ def test_plain_git_log_starts_gpg_for_such_a_save(world: World):
     world.clear()
     world.git("log", "-1", check=False)
     assert "path:gpg" in world.ran()
+
+
+@pytest.mark.parametrize("plant_name", ["hook_worktree_config_true", "includeif_worktree_config_true", "includeif_settings",
+                                        "include_path"])
+def test_the_status_control_shows_its_plant_however_long_the_folder_took_to_make(world: World, plant_name: str):
+    """A status rewrites the index, and so fires `post-index-change`, only when it has an entry to refresh. When the
+    folder's files and the index were not written in the same tick of the clock (a slow run), no entry was
+    (run, git 2.56.1): the control then showed nothing (the Owner's Windows run, 30 November 2026). Made so here by
+    moving the index's time on."""
+    base(world)
+    change(world)
+    later = time.time() + 5
+    os.utime(world.w / ".git" / "index", (later, later))
+    _PLANTS[plant_name].apply(world)
+    world.clear()
+    _PLANTS[plant_name].control(world)
+    assert world.ran(), _what_plain_git_read(world)
