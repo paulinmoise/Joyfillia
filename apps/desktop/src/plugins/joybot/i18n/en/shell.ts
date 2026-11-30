@@ -228,7 +228,7 @@ export const shell = {
     close: 'Close this list',
     mode: {
       smart: { label: 'Changes freely', hint: 'It asks you only before a command that looks risky.' },
-      manual: { label: 'Asks first', hint: 'It asks you before every command that could change or remove something.' },
+      manual: { label: 'Asks first', hint: 'It asks you before a command that looks risky or that leaves your folder.' },
       reads: { label: 'Reads only', hint: 'It reads, searches and answers. It changes no file, runs no command and sends nothing.' }
     },
     note: 'This is the Agent’s setting in all its conversations. Sending anything outside your Company always waits for your Approval.',

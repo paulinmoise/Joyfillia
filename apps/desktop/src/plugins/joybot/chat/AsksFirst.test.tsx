@@ -156,6 +156,17 @@ describe('the chips under the message box', () => {
     expect(screen.getByRole('menu').textContent ?? '').not.toMatch(/never ask|without asking/i)
   })
 
+  it('"Asks first" says what happens: it asks before a risky command or one that leaves the folder', async () => {
+    focused.set('c-frank')
+    render(<AsksFirst />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
+
+    const item = screen.getByRole('menuitemradio', { name: /Asks first/ })
+
+    expect(item.textContent).toContain('It asks you before a command that looks risky or that leaves your folder')
+    expect(item.textContent).not.toContain('every command')
+  })
+
   it('change the setting, show it at once and close the menu', async () => {
     focused.set('c-frank')
     render(<AsksFirst />)
