@@ -60,8 +60,6 @@ import {
   assignLegacyThreads,
   handleSessionsGatewayTransition,
   hydrateGroupChatTombstones,
-  pullGroupChatServerState,
-  scheduleGroupChatServerSync,
   setGroupChatSyncDisposed,
   stopGroupChatServerSync,
   sweepGroupChatMembersForRemovedConnection,
@@ -72,7 +70,7 @@ import { groupWorkspaceOwnerKey } from './group-membership'
 import { annotateOrphanedGroupChatMembers } from './hygiene'
 import { BOTS_LOCALES, botsText } from './i18n'
 import { displayName } from './labels'
-import { startBotRelay, stopBotRelay } from './relay'
+import { stopBotRelay } from './relay'
 import { $activityToasts } from './roster-actions'
 import {
   botChatOwnsWorkspace,
@@ -122,9 +120,9 @@ export default {
     const disposeLocales = ctx.i18n.register(BOTS_LOCALES)
     setGroupChatSyncDisposed(false)
     startFaceClock()
-    // The cross-connection relay rides every gateway socket this Desktop
-    // holds: roster sync + envelope drain/deliver/reply loops.
-    startBotRelay()
+    // JOYBOT: brief 275, slice 2, the Owner's ruling of 30 November 2026. Joyfillia never shows the Bots pane, and
+    // main's relay refuses its relay loops (`bot_relay.roster.sync`, the envelope drain, deliver and reply): the
+    // relay is not started. The engine's code called startBotRelay() here; stopBotRelay below stays harmless.
     // Opt-in per bot: raise a bot's Screen tab on its first live screen tool call.
     const stopScreenAutoRaise = startScreenAutoRaise()
 
@@ -342,8 +340,8 @@ export default {
 
               if (annotated.changed) {
                 // Per-room updateGroupChat keeps the durable record's full
-                // shape (sessionOwners, holds) in storage; sync:false —
-                // the scheduleGroupChatServerSync below publishes once.
+                // shape (sessionOwners, holds) in storage; sync:false.
+                // JOYBOT: brief 275: nothing publishes them (below).
                 for (const [roomName, room] of Object.entries(annotated.rooms)) {
                   if (room !== $groupChats.get()[roomName]) {
                     updateGroupChat(roomName, () => room, {
@@ -357,12 +355,10 @@ export default {
             }
           }
 
-          // Receive before publish. A fresh Desktop with no local room cache
-          // must hydrate the gateway projection instead of merely avoiding an
-          // empty overwrite and then rendering an empty conversation.
           await tombstonesHydrated
-          await pullGroupChatServerState().catch(() => false)
-          scheduleGroupChatServerSync($groupChats.get())
+          // JOYBOT: brief 275, slice 2, the Owner's ruling of 30 November 2026. Joyfillia never shows the Bots pane,
+          // and main's relay refuses the room mirror it published in the engine's app: rooms are no longer pulled
+          // from, nor published to, the default profile's ui_meta. The engine's code pulled then scheduled a sync.
         })
         .catch(() => undefined)
     } catch {

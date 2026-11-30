@@ -31,10 +31,13 @@ vi.mock('@hermes/plugin-sdk', async importOriginal => {
   }
 })
 
-import { $canonicalGroupBindings, publishCanonicalGroup } from './canonical-group-registry'
+import { $canonicalGroupBindings, publishCanonicalGroup, setGatewayGroupRoomsRead } from './canonical-group-registry'
 import { renderGatewayRooms } from './gateway-group-rooms-test-harness'
 import { $groupChatWorkspace } from './group-chat'
 import { dropGroupMainTab, recordGroupMainTab } from './group-panes'
+
+// JOYBOT: brief 275, slice 2. Joyfillia never reads the gateway room list; these are the engine's tests of it.
+setGatewayGroupRoomsRead(true)
 
 const room = { room_id: 'room-1', name: 'Launch crew', members: [{ member_id: 'm1', profile: 'work', handle: 'work' }] }
 let rooms: (typeof room)[] = []

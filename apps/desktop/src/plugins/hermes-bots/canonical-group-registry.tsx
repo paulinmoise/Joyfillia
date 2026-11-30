@@ -235,6 +235,17 @@ async function listGatewayGroupRooms(route: CanonicalGroupRoute): Promise<Gatewa
 
 const ROOMS_KEY = [ID, 'gateway-group-rooms']
 
+// JOYBOT: brief 275, slice 2, the Owner's ruling of 30 November 2026. Joyfillia never shows the Bots pane, which it
+// keeps mounted out of sight (joybot/hermes.tsx RosterKeeper), and main's relay refuses `groups.list`: the roster's
+// room list is not read, on an open socket nor on the poll. The engine's code always read it. The switch exists only
+// so the engine's own tests of the list keep running; nothing in the app turns it on.
+let gatewayGroupRoomsRead = false
+
+/** Test seam (brief 275): the engine's tests of the gateway room list turn its read back on. */
+export function setGatewayGroupRoomsRead(on: boolean): void {
+  gatewayGroupRoomsRead = on
+}
+
 /** Gateway Group Chats for the Bots roster, kept current without a refresh
  *  button: re-read on a poll, on every socket/source change and after a
  *  create or disband here. A failed read keeps the last good list (the roster
@@ -249,7 +260,8 @@ export function useGatewayGroupRooms(): GatewayGroupRoom[] {
 
   const { data, refetch } = useQuery({
     queryKey: [...ROOMS_KEY, connectionId, profile],
-    enabled: Boolean(connectionId && profile) && gateway === 'open',
+    // JOYBOT: brief 275, slice 2: read only when the switch above is on, which Joyfillia never turns on.
+    enabled: gatewayGroupRoomsRead && Boolean(connectionId && profile) && gateway === 'open',
     queryFn: () => listGatewayGroupRooms({ connectionId: connectionId!, profile }),
     refetchInterval: 10_000,
     retry: false,

@@ -35,8 +35,11 @@ vi.mock('@hermes/plugin-sdk', async importOriginal => {
   }
 })
 
-import { $canonicalGroupBindings, forgetCanonicalGroup, refreshGatewayGroupRooms } from './canonical-group-registry'
+import { $canonicalGroupBindings, forgetCanonicalGroup, refreshGatewayGroupRooms, setGatewayGroupRoomsRead } from './canonical-group-registry'
 import { renderGatewayRooms } from './gateway-group-rooms-test-harness'
+
+// JOYBOT: brief 275, slice 2. Joyfillia never reads the gateway room list; these are the engine's tests of it.
+setGatewayGroupRoomsRead(true)
 
 const gatewayState = () => gateway.state as ReturnType<typeof atom<string>>
 const connectionId = () => connection.id as ReturnType<typeof atom<null | string>>
