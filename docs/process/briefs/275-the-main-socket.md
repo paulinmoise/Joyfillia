@@ -789,3 +789,13 @@ On `dec7a37e0f0` merged with `main` (tested tree `72924001494`; what went to `ma
 - **Steps 1 and 2 merged to `main`, 30 November** (the merged tree is the tested tree; the diff read for keys, dependencies and debug code: none; VERSION 157). Three reviews by another model: 292 (block), 293 (block), 294 (pass with should-fix, closed by the small go and read by me, not reviewed a fourth time).
 - **Open after the merge, by design, until steps 3 and 4:** a create with no folder passes (an Agent's own chat still works in the home folder); a conversation main does not keep passes unjudged; old conversations in the home folder still run. Known issues holds the `@file:` entry until then.
 
+### Slice 3, step 3 (an Agent's own folder), slices 1 to 3: checked here, not merged (30 November 2026, the orchestrator)
+
+On `dc77c7de0b` merged with `main` (tree `1a60da62a75`, VERSION 158).
+
+- **Tests on Windows:** the step's main-process files, 12 passed, 243 tests, 1 skipped; `src/api` and our own screens, 221 files, 2,498 passed; `src/plugins/hermes-bots`, 161 files, 1,585 passed, 2 skipped; typecheck 0; lint on the 10 changed files 0; the engine check prints nothing. The add-on: `test_agent_folders.py`, `test_api.py`, `test_first_set.py`, `test_tool_lines.py`, `test_own_places.py`, `test_install.py`: 1,104 passed, 2 skipped.
+- **The real app (the second app):** before the start there was no `Agents` folder; after it `<home>\Joyfillia\Agents\default` and `rank` exist. Labels read with `icacls`: each Agent's folder Low (`(OI)(CI)(NW)`), `Agents` and `Joyfillia` themselves not, none a link. `/summary` through the app answers version 158 and lists both under `agents`. An Agent hired on screen as "Con" got `Agents\con (Agent)`; its first chat opened, answered, and `mkdir own-folder-check` landed in that folder, not in the home folder. Frank's existing chat still opens (it stays in the home folder until step 4, as the builder wrote).
+- **Not walked:** a folder that cannot be made; the retry on a click; the composer with no Workspace chosen (I met no screen that shows one); the Chief of Staff's own chat.
+- **Left on this computer:** the Agent "Con" in the second app's Company and its folder.
+- **Merge:** after review 295.
+
