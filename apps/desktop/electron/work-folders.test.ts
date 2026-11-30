@@ -523,3 +523,107 @@ test('main asks the add-on to make a folder only for an Agent\'s id as the engin
 
   assert.deepEqual(asked.filter(made => made !== undefined), [])
 })
+
+// Review 297 (F2): only a folder that is not there is made again. Another real folder put at the place (a new identity)
+// stays refused, as a Workspace's does, and nothing is asked of the add-on.
+test('an Agent\'s folder swapped for another real folder at its place is refused, never made or taken as its folder', async () => {
+  const { root, w } = scratch()
+  const agents = agentsIn(root, 'frank')
+  const frank = path.join(agents, 'frank')
+  const asked: (string | undefined)[] = []
+
+  const folders = createWorkFolders({
+    readWorkspaces: async (makeFolder?: string) => {
+      asked.push(makeFolder)
+
+      return { ...summary(w), agents: [{ id: 'frank', folder: frank, place: frank }] }
+    },
+    refuse: async () => {},
+    platform: process.platform
+  })
+
+  const first = await folders.judge(frank)
+  assert.ok(first.verdict === 'yes')
+  fs.renameSync(frank, path.join(root, 'aside'))
+  fs.mkdirSync(frank)
+  assert.deepEqual(await folders.again(first.folder), { verdict: 'no', because: 'agent-folder' })
+  assert.deepEqual(await folders.remade(frank), { verdict: 'no', because: 'agent-folder' })
+  assert.deepEqual(asked.filter(Boolean), [])
+})
+
+// Review 297 (F1): one make at a time per Agent, and after a make that failed, a wait before the add-on is asked again.
+test('the add-on is asked to make an Agent\'s folder once at a time, and not again soon after a make that failed', async () => {
+  const { root, w } = scratch()
+  const frank = path.join(agentsIn(root), 'frank')
+  const asked: (string | undefined)[] = []
+  let clock = 0
+
+  let answer: () => void = () => {}
+
+  const folders = createWorkFolders({
+    readWorkspaces: async (makeFolder?: string) => {
+      asked.push(makeFolder)
+
+      if (makeFolder !== undefined) {await new Promise<void>(resolve => { answer = resolve })}
+
+      return { ...summary(w), agents: [{ id: 'frank', folder: null, place: frank }] }
+    },
+    refuse: async () => {},
+    platform: process.platform,
+    now: () => clock
+  })
+
+  const makes = () => asked.filter(Boolean).length
+  const both = [folders.remade(frank), folders.remade(frank)]
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(makes(), 1, 'one make in flight for both')
+  answer()
+  assert.deepEqual(await Promise.all(both), [{ verdict: 'no', because: 'agent-folder' }, { verdict: 'no', because: 'agent-folder' }])
+
+  for (const at of [1, 4999]) {
+    clock = at
+    assert.deepEqual(await folders.remade(frank), { verdict: 'no', because: 'agent-folder' })
+  }
+
+  assert.equal(makes(), 1, 'not asked again soon after it failed')
+  clock = 5001
+  const later = folders.remade(frank)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  answer()
+  assert.equal((await later).verdict, 'no')
+  assert.equal(makes(), 2, 'asked again after the wait')
+})
+
+// Review 297 (F3a, F3c): an Agent listed with a folder and no place is never asked for (no id to ask with); a place is
+// compared as the system compares names, so on a system that tells case apart another spelling is not the place.
+test('nothing is asked for an Agent listed with no place, nor for another spelling of a place on a system that tells case apart', async () => {
+  const { root, w } = scratch()
+  const agents = agentsIn(root)
+  const frank = path.join(agents, 'frank')
+  const asked: (string | undefined)[] = []
+
+  const noPlace = createWorkFolders({
+    readWorkspaces: async (makeFolder?: string) => {
+      asked.push(makeFolder)
+
+      return { ...summary(w), agents: [{ id: 'frank', folder: frank }] }
+    },
+    refuse: async () => {},
+    platform: process.platform
+  })
+
+  assert.deepEqual(await noPlace.remade(frank), { verdict: 'no', because: 'agent-folder' })
+
+  const posix = createWorkFolders({
+    readWorkspaces: async (makeFolder?: string) => {
+      asked.push(makeFolder)
+
+      return { ...summary(w), agents: [{ id: 'frank', folder: null, place: '/home/x/Joyfillia/Agents/frank' }] }
+    },
+    refuse: async () => {},
+    platform: 'linux'
+  })
+
+  assert.deepEqual(await posix.remade('/home/x/Joyfillia/Agents/Frank'), { verdict: 'no' })
+  assert.deepEqual(asked.filter(made => made !== undefined), [])
+})

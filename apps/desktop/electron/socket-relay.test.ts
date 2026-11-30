@@ -1064,6 +1064,49 @@ test('a file name completed in a conversation whose folder fails is refused like
   assert.equal(stand.received.length, 2)
 })
 
+// Review 297 (F3b): a record replaced while main was making an Agent's folder again (a newer resume from another window)
+// is never overwritten by the folder that make found.
+test('a record replaced while an Agent\'s folder is being made again keeps the newer one', async () => {
+  const againAsked: string[] = []
+
+  let release: (judged: Judgement) => void = () => {}
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    workFolders: {
+      judge: async folder => yes(String(folder)),
+      again: async folder => {
+        againAsked.push(folder.real)
+
+        return folder.real === '/w' ? yes('/w') : { verdict: 'no', because: 'agent-folder' }
+      },
+      remade: () => new Promise<Judgement>(resolve => { release = resolve })
+    }
+  })
+
+  const first = await opened(relay)
+  const second = await opened(relay)
+
+  first.win.send(create(1, '/agents/frank'))
+  await until(() => first.stand.received.length === 1)
+  first.engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { session_id: 'f', stored_session_id: 'f', revision: 1, info: { cwd: '/agents/frank' } } }))
+  await first.win.until(() => toldOf(first.win).length === 1)
+
+  first.win.send(submit(2, 'f'))
+  await until(() => againAsked.length === 1)
+  second.win.send(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'session.resume', params: { session_id: 'f' } }))
+  await until(() => second.stand.received.length === 1)
+  second.engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 3, result: { session_id: 'f', stored_session_id: 'f', revision: 5, info: { cwd: '/w' } } }))
+  await second.win.until(() => toldOf(second.win).length === 1)
+
+  release(yes('/agents/frank', 9n))
+  await until(() => first.stand.received.length === 2)
+  second.win.send(submit(4, 'f'))
+  await until(() => second.stand.received.length === 2)
+  assert.equal(againAsked.at(-1), '/w', 'the newer record, judged')
+})
+
 // Review 294, finding 1: a request with no id, or `id: null`, would run in the engine and its reply could never be
 // recorded (the review's probe: a create of a copy with no id, the copy swapped, the next message reached the engine).
 // The window's client always gives an id, so such a frame closes the relay and reaches nothing.

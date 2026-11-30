@@ -1065,6 +1065,25 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
   - So a rule in the relay would judge only the window's two roads: Joyfillia's `hermes.tsx` `answerApproval`, still on the list, and an answer frame to an `approval` request. The Approval window's yes would pass unjudged.
   - `approval-door.ts` is not touched. Where the rule belongs: a yes there would ask main's own judge of the card's conversation before `send`, the same `again` and `remade` the relay uses (`work-folders.ts`). That is the owner of `approval-door.ts` to build, or a go for me to share the judge with it.
 
+
+**Review 297's should-fix (30 November 2026, Opus 5.5), on top of `241c275b46`.**
+- **F2, only a folder that is absent is made again.** `work-folders.ts:314`: `remade` goes on only when the place gives "not found" (`lstat`, `ENOENT`). A folder that is there with another identity stays refused with the Agent's words, and nothing is asked: the same rule as a Workspace's. Any other error (a folder that cannot be looked at) counts as there. The Report's "only for a deleted folder" is now true.
+  - Test: "an Agent's folder swapped for another real folder at its place is refused, never made or taken as its folder".
+- **F1, a limit.** In `remade`, the owner (`work-folders.ts:292`):
+  - one make in flight per Agent id, shared by every turn that asks while it runs;
+  - after a make that failed, the add-on is not asked again for 5 seconds (`REMAKE_WAIT_MS`, `:69`); inside the wait the turn reads the Agent's words.
+  - 20 refused turns in a row now give one `/summary?make_folder` read per 5 seconds at most.
+  - Test: "the add-on is asked to make an Agent's folder once at a time, and not again soon after a make that failed" (a clock of the test's own).
+- **F3, the three survivors:**
+  - (a) an Agent listed with a folder and no place, and (c) another spelling of a place on a system that tells case apart (run with the `linux` rules, so it holds on any machine). Test: "nothing is asked for an Agent listed with no place, nor for another spelling of a place on a system that tells case apart". Both mutations are caught now.
+  - (b) the guard `recorded.get(session) === entry` in `stillThere`. Test added: "a record replaced while an Agent's folder is being made again keeps the newer one" (two windows; a newer resume lands while the make is in flight). **That mutation still survives, and cannot be caught: it is equivalent.** When a newer resume replaces the record, it puts a new entry in the map. Without the guard, the old make writes into the old entry, which no later frame reads (every frame looks the record up afresh, `socket-relay.ts`, the `recorded.get` in `fromWindow`), and its "is this still the entry" clean-up does not depend on it. The guard stays, because it says what is meant at no cost. The test shows the behaviour: the newer record is the one judged.
+- **Mutations: 7 tried, 6 caught, 1 equivalent:**
+  - caught: F2 removed; the shared make removed; a failed make not recorded; no wait; (a); (c);
+  - equivalent: (b), explained above.
+- **Checks here:** the door, relay and work-folders tests 126 of 126. Eslint clean on the three files. `tsc -p tsconfig.electron.json` 0 errors. No add-on file changed.
+- **Not changed, as you ruled:** the notes on sentences 15 and 14. F4 (an answer in a conversation main does not keep passes) is part B's: slice 1 records every conversation opened again, so only a conversation never made or opened through main is left.
+- **A slip of mine:** to stop my own run of the add-on suite I used `pkill` with the full path of that run, against the rule. It matched only my own run; from then on, by number only.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**

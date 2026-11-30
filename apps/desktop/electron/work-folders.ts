@@ -64,6 +64,9 @@ const COPY_NAME = /^session-[0-9a-f]{8}$/
 
 /** How long one read of the Workspaces serves: a folder's own checks are made fresh for every frame. */
 const LIST_FOR_MS = 2000
+
+/** Review 297 (F1): after a make of an Agent's folder that failed, how long before the add-on is asked again. */
+const REMAKE_WAIT_MS = 5000
 const LONGEST = 4096
 
 // eslint-disable-next-line no-control-regex
@@ -285,6 +288,10 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
     return one(after) && one(atReal) ? { verdict: 'yes', folder: { real, dev: before.dev, ino: before.ino } } : { verdict: 'no' }
   }
 
+  // Review 297 (F1): the make of an Agent's folder in flight, and when the last one failed, by Agent id.
+  const remaking = new Map<string, Promise<Judgement>>()
+  const remakeFailedAt = new Map<string, number>()
+
   return {
     judge,
     /** JOYBOT: brief 275, step 4, part A. An Agent's own folder that was deleted, made again: the add-on is asked to
@@ -302,9 +309,34 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
         return saying(folder, { verdict: 'no' })
       }
 
-      await workspaceFolders(true, agent)
+      // Only a folder that is not there (review 297, F2): another folder at the place is not the one judged, and stays
+      // refused, as a Workspace's does. A place that cannot be looked at is taken as there.
+      const there = await fs.promises.lstat(folder).then(() => true, (error: NodeJS.ErrnoException) => error?.code !== 'ENOENT')
+      const failed = remakeFailedAt.get(agent)
 
-      return judge(folder)
+      if (there || (failed !== undefined && now() - failed < REMAKE_WAIT_MS)) {
+        return { verdict: 'no', because: 'agent-folder' }
+      }
+
+      // One make at a time per Agent, and a wait after one that failed (review 297, F1).
+      const running = remaking.get(agent)
+
+      if (running) {
+        return running
+      }
+
+      const run = workspaceFolders(true, agent)
+        .then(() => judge(folder))
+        .then(judged => {
+          if (judged.verdict === 'yes') {remakeFailedAt.delete(agent)} else {remakeFailedAt.set(agent, now())}
+
+          return judged
+        })
+        .finally(() => remaking.delete(agent))
+
+      remaking.set(agent, run)
+
+      return run
     },
     /** A conversation's folder, judged again when something runs in it (review 292, finding 1): it passes only when it is
      *  still a Workspace's own folder or copy, or an Agent's own folder, passes main's refusal, and is the very folder judged before. */
