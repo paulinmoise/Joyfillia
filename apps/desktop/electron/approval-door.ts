@@ -787,7 +787,10 @@ export function createApprovalDoor(deps: {
      *  in the middle of a redial's wait, and lists its waiting sessions. Main never starts an engine itself. */
     engineReady(label: string): void {
       if (shut || !label) {return}
-      const wasWaiting = retry.delete(label)
+      // A redial's wait ends now; its record stays until the engine answers, so the reconnect still says so.
+      const wait = retry.get(label)
+
+      if (wait) {wait.notBefore = 0}
       const known = readers.get(label)
 
       if (known && !known.closed) {
@@ -795,8 +798,6 @@ export function createApprovalDoor(deps: {
       } else {
         readerFor(label)
       }
-
-      if (wasWaiting) {changed()}
     },
 
     /** Sends `choice` for the one card `key` names, if it still waits with the same `fingerprint`. True when the engine

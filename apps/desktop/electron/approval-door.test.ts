@@ -1063,7 +1063,8 @@ test('the window\'s start finding the engine again cuts a redial\'s wait short',
   const stand = await engine()
   stand.session('s1')
   stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
-  const { door } = doorFor(stand, { retryMs: 60_000 })
+  const lines: string[] = []
+  const { door } = doorFor(stand, { lines, retryMs: 60_000 })
 
   door.observe('route-a', cardEvent('s1'))
   await until(() => door.view().current !== null)
@@ -1072,6 +1073,8 @@ test('the window\'s start finding the engine again cuts a redial\'s wait short',
   await until(() => door.view().reconnecting)
   door.engineReady('route-a')
   await until(() => door.view().current !== null && !door.view().reconnecting, 3_000)
+  // The engine answered again: the log says so, as it does after a redial (the orchestrator's real-app run).
+  assert.equal(lines.filter(line => line === '[approval-door] the engine is back').length, 1, lines.join('\n'))
   door.close()
 })
 
