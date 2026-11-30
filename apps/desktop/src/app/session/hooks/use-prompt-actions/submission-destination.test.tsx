@@ -546,11 +546,9 @@ describe('submission intent destinations', () => {
       gate.resolve({ type: 'skill', name: 'private-skill', message: 'expanded private skill' })
       await pending
     })
-    // Main's typed-slash metric (0631b2498cb) rides the same pinned destination.
-    expect(requests).toEqual([
-      ['owner-a', 'alice', 'shared_metrics.slash_command'],
-      ['owner-a', 'alice', 'slash.exec']
-    ])
+    // JOYBOT: brief 275, slice 2. No typed-slash counter is sent from Joyfillia's window (slash.ts); before, it rode
+    // the same pinned destination ahead of slash.exec.
+    expect(requests).toEqual([['owner-a', 'alice', 'slash.exec']])
     expect(submitPromptText).toHaveBeenCalledWith(
       'expanded private skill',
       expect.objectContaining({
