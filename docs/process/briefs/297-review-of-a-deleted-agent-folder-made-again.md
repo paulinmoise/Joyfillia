@@ -60,4 +60,38 @@ Wrong one way, a person's chat with an Agent is refused with no way on. Wrong th
 
 ## Report
 
+**Review of `dfa8e91260` (Sonnet 5.5, high, cloud Linux, 30 November 2026). Verdict: pass with should-fix.** Nothing lets a folder be made, accepted or read that should not. Two should-fix, both small. Reviewed `7068e9b83e..dfa8e91260` and `b9d840aec9..c40fcb65fd`.
+
+**Ran:** `vitest` on door, relay and work-folders tests: 120 of 120. `eslint` on the six files: clean. `tsc -p tsconfig.electron.json`: 0 errors. `pytest test_agent_folders.py`: 24 passed. No dependency, secret, debug code, skipped test or loosened rule in the diff. The only removed assertions are the old sentences, replaced by the Owner's. Old sentences are found in no code or test, only in the record.
+
+**Mutations: 15 tried, 12 caught, 3 survived** (F3). Caught: remade for any refusal; the Agent check and typed check removed; any id asked (two ways); subfolder accepted; remade without the judge; record not replaced; `file.attach` and `clarify.lock` unjudged; asking conversation ignored; clarify lane shared; empty `cwd` only.
+
+**F1. Should fix, certain (run).** `socket-relay.ts:343`, `work-folders.ts:294`. Nothing limits or shares `remade`. Each turn in a conversation whose Agent folder fails makes one `/summary?make_folder` read. Probe: 20 turns in a folder that cannot be made gave 20 reads. When the make or the Low label keeps failing, the add-on retries it every turn. A driven window can send this at the speed of `MOST_HELD` frames per 3 s: the "rate limit" class of the bar. Fix: in `remade`, keep one in-flight promise per id and a cooldown of about 5 s after a failed make; return the same refusal inside it.
+
+**F2. Should fix, certain (run).** `socket-relay.ts:342-347`. `remade` fires for any `agent-folder` refusal, not only for a deleted folder. Probe: Frank's folder moved aside and a different real folder made at the same path (new inode) is accepted on the next turn, `make_folder` is asked, and the record takes the new identity. So the "same folder as judged" rule is gone for an Agent's chat, and the Report's "only for a deleted folder" is not true. Harm is small: a link or junction is still refused (real path must be the listed path). Fix: in `remade`, go on only when `folder` is absent (stat gives ENOENT); a folder that is there but is not the one judged stays refused. Add that test.
+
+**F3. Note, certain (run).** Three survivors: (a) `if (!agent)` as `agent === null`: an Agent listed with a folder and no place gets `make_folder=` (empty id) and a pointless fresh read; the add-on makes nothing for `''`. (b) `recorded.get(session) === entry` in `stillThere`: with it gone, a move made while `remade` is in flight can be overwritten by the stale record. (c) a posix case-fold in `agentAt`. Add one test each. (c) cannot be tested for Windows here: `agentAt` uses the host's `path`, not `path.win32`.
+
+**F4. Note, read not run.** `socket-door.ts:605`, `socket-relay.ts:577`. A `clarify.lock` whose request carries no `session_id`, or whose conversation main does not keep, passes unjudged, as every frame of an unrecorded conversation does (part B). The engine always sets `session_id` (`session_server_requests.py:174`), so today this is only the part B gap. Part B should make an unknown conversation fail closed for answers too.
+
+**F5. Note, words (the Owner's).** `HOLDS_AGENTS` says "holds the Agents' own folders" also for a folder inside `Agents`. `AGENT_FOLDER_MISSING` says "could not make… room" also when a junction sits at the place or main's refusal fails. Neither blocks. Nothing in the tests or screens expects an old sentence.
+
+**Point 1, `remade`.** Only a frame from the window, in a conversation whose recorded folder (the engine's `info.cwd`, never the window's) matches a listed `place`. The id comes from the add-on's own row and must match `AGENT_ID`. The path is never the window's: a create or a move to a deleted place is refused, nothing asked (judge does not call `remade`). A driven window can already ask the add-on for any Agent's folder itself (`brain/api.ts:374`), so main gives it no new right. The add-on's `place` is the real home plus `Joyfillia/Agents/<name>` with a checked name: it cannot point outside `Agents`; a link at `Agents` is refused by `_way_in_is_plain` and by main (listed path must be its real path). Main trusts `id` (regex) and `place` (string, local add-on). A hostile place only gets a `make_folder` for a real Agent id, then a judge that must list it. After the make the folder is judged as a new chat's (listed, real path its own, refusal, same identity start to end); a link planted before the judge is refused (tested); after it, the TOCTOU any judge has. Rate: F1.
+
+**Point 2, never a Workspace.** A deleted and re-made Workspace, a copy, a subfolder of an Agent's place: `agentAt` finds no Agent, `remade` returns no, `asked` is empty (tested, and mutations 3, 5 caught). Case, 8.3 names and trailing dot or space on Windows: not run (F3c); by reading, `path.resolve` keeps a trailing dot, so such a name is not the place and is refused; main hands the engine the real path anyway.
+
+**Point 3.** An Agent with a folder and no place gives `''`: nothing asked (F3a). Ids are lower case only, so two Agents cannot share a place on a case-blind disk. `default` is an id and has a place.
+
+**Point 4, `clarify.lock`.** The conversation comes from the engine's request frame or replay (`engineRequestsIn`), kept per request on that relay; the window's params cannot carry `session_id` (the list refuses it, run). It is dropped on `request.cancel` or close; capped at 256, past it not answerable. The window cannot judge an answer against another conversation's folder. It gets its own lane, so it never waits behind a held frame; it cannot get ahead of a judgement, because it is judged itself and answers a question the turn already runs. No frame or no kept conversation: F4.
+
+**Point 5, `file.attach`.** Judged with the path check in one `Promise.all`; both must pass (mutations 11, 12 caught).
+
+**Point 6, a create with no folder.** Run through the door: no `cwd`, `''`, `cwd_explicit` alone with `cwd:''` give the folder sentence; whitespace gives the Workspace sentence via the judge; not text, `null`, no params, `params:null` give the plain refusal. All refused, none reach the engine. A person loses only the quick entry and `Ctrl+N` with no Workspace, decided by the Owner (16). Group rooms and branches by reading.
+
+**The two questions.** Does it solve today's problem: yes, the deleted folder goes on and no create has no folder. Next change: one owner mostly (`work-folders.ts`), but `stillThere` now also owns "when a failed record is replaced", so F1 and F2 fix belong in `remade`.
+
+**Not checked:** Windows (junctions, Low label, 8.3, trailing dot), the real app, a real `clarify` request; `test_api.py` and `test_tool_lines.py` (this machine has Python 3.11, they need 3.12: `os.path.isjunction`).
+
 ## Verification
+
+- **30 November 2026, the orchestrator:** the Report read (taken as text; the branch not merged). Verdict pass with should-fix. Its two should-fix points and three missing tests sent to brief 275's builder the same night. Its two notes on the sentences kept as they are. Not run again by me: its mutations.
