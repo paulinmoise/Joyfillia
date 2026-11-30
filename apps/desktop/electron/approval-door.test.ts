@@ -623,6 +623,79 @@ test('an engine that does not answer in time is logged as such, and the session 
   door.close()
 })
 
+test('a first read that fails is tried again by itself, with no second frame, and counted until it works', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  stand.mute.add('approval.pending')
+  const lines: string[] = []
+  const { door } = doorFor(stand, { lines, callMs: 100, retryMs: 50 })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => lines.includes('[approval-door] could not look at a session: no answer in time'))
+  assert.equal(door.view().unseen, 1)
+  assert.equal(door.view().current, null)
+
+  stand.mute.delete('approval.pending')
+  await until(() => door.view().current !== null)
+  assert.equal(door.view().unseen, 0)
+  door.close()
+})
+
+test('a session whose reads keep failing is given up after a bound, with a growing wait, and said so', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  stand.mute.add('approval.pending')
+  const lines: string[] = []
+  const { door } = doorFor(stand, { lines, callMs: 20, retryMs: 5 })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => lines.includes('[approval-door] gave up on a session: no answer in time'), 15_000)
+  const reads = stand.mainCalls().filter(call => call.method === 'approval.pending').length
+
+  assert.ok(reads >= 4 && reads <= 8, String(reads))
+  assert.equal(lines.filter(line => line.startsWith('[approval-door] could not look at a session')).length, 1)
+  assert.equal(door.view().unseen, 0)
+  await pause(300)
+  assert.equal(stand.mainCalls().filter(call => call.method === 'approval.pending').length, reads)
+  door.close()
+})
+
+test('a card already shown stays shown while its session cannot be read, and ends when the engine says so', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const { door } = doorFor(stand, { callMs: 40 })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().current !== null)
+  stand.mute.add('approval.pending')
+  const before = stand.calls.filter(call => call.method === 'approval.pending').length
+
+  await until(() => stand.calls.filter(call => call.method === 'approval.pending').length >= before + 3)
+  await pause(100)
+  assert.equal(door.view().current?.promptId, 'p1')
+
+  stand.mute.delete('approval.pending')
+  stand.settle('s1', 'p1')
+  await until(() => door.view().current === null)
+  door.close()
+})
+
+test('a card frame quoted inside another event\'s payload does not make main look', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const { door, labels } = doorFor(stand)
+
+  door.observe('route-a', '{"jsonrpc": "2.0", "method": "event", "params": {"type": "message.delta", "session_id": "s1", "payload": {"type": "approval.request", "session_id": "s1"}}}')
+  door.observe('route-a', '{"jsonrpc": "2.0", "method": "event", "params": {"session_id": "s1", "payload": {"type": "approval.request"}}}')
+  await pause(200)
+  assert.deepEqual(labels, [])
+  door.close()
+})
+
 test('main\'s connection lost: its cards are not shown; the next card frame dials again', async () => {
   const stand = await engine()
   stand.session('s1')

@@ -77,6 +77,10 @@ const CONNECT_MS = 15_000
 /** A lost engine is dialled again after RETRY_MS, then twice as long each time, MOST_REDIALS times (about a minute). */
 const RETRY_MS = 1_000
 const MOST_REDIALS = 6
+/** A session main was told of whose reads fail is read again after the same doubling wait, MOST_READ_TRIES times
+ *  after the first, and counted in `unseen` meanwhile: a card frame comes once, so dropping it at once would hide the
+ *  card for good (re-review 290). */
+const MOST_READ_TRIES = 6
 /** The most of a card's text main keeps and shows. The engine never cuts a command (gateway/run.py
  *  `_format_exec_approval_fallback`), so a card past it says so and can only be refused. */
 const MOST_TEXT = 64 * 1024
@@ -158,6 +162,9 @@ interface Tracked {
   label: string; sessionId: string; profile?: string; found: boolean; reading: boolean; again: boolean
   /** Cards the engine listed for it that main could not keep (MOST_CARDS). */
   overflow: number
+  /** Reads that failed since the last one that worked, and when the next may be tried. */
+  failures: number
+  notBefore: number
 }
 
 /** A failure of main's own, by kind: what the log may say of it. */
@@ -209,7 +216,7 @@ export function createApprovalDoor(deps: {
     let reconnecting = false
 
     for (const entry of tracked.values()) {
-      unseen += entry.overflow
+      unseen += entry.overflow + (entry.failures && !cards.some(inSession(entry)) ? 1 : 0)
       reconnecting ||= retry.has(entry.label)
     }
 
@@ -538,6 +545,8 @@ export function createApprovalDoor(deps: {
     try {
       do {
         entry.again = false
+
+        if (Date.now() < entry.notBefore) {return}
         const link = readerFor(entry.label)
 
         if (!link) {return}
@@ -554,20 +563,37 @@ export function createApprovalDoor(deps: {
         const known = cards.some(inSession(entry))
 
         if ('reason' in found) {
-          if (found.reason === 'not_found' && known) {
-            // The conversation is gone, and so are its cards.
-            drop(inSession(entry), 'a card ended')
+          if (found.reason === 'not_found') {
+            // No Agent holds the conversation: it is gone, and so are its cards.
+            if (known) {drop(inSession(entry), 'a card ended')} else {log(`could not look at a session: ${found.reason}`)}
+            untrack(trackKey(entry.label, entry.sessionId))
           } else if (!known) {
-            log(`could not look at a session: ${found.reason}`)
+            // Not read yet: tried again after a doubling wait, counted in `unseen`, then given up.
+            entry.failures += 1
+
+            if (entry.failures === 1) {log(`could not look at a session: ${found.reason}`)}
+
+            if (entry.failures > MOST_READ_TRIES) {
+              log(`gave up on a session: ${found.reason}`)
+              untrack(trackKey(entry.label, entry.sessionId))
+            } else {
+              entry.notBefore = Date.now() + (deps.retryMs ?? RETRY_MS) * 2 ** (entry.failures - 1)
+            }
+
+            changed()
           }
 
-          // A card already shown stays, and is read again, after a failure that is not the session's end.
-          if (found.reason === 'not_found' || !known) {untrack(trackKey(entry.label, entry.sessionId))}
-
+          // A card already shown stays, and is read again on the poll.
           continue
         }
 
         entry.found = true
+
+        if (entry.failures) {
+          entry.failures = 0
+          entry.notBefore = 0
+          changed()
+        }
 
         if (found.profile !== undefined) {entry.profile = found.profile}
         const approvals = found.approvals.filter(isRecord)
@@ -616,7 +642,7 @@ export function createApprovalDoor(deps: {
         return
       }
 
-      entry = { label, sessionId, found: false, reading: false, again: false, overflow: 0 }
+      entry = { label, sessionId, found: false, reading: false, again: false, overflow: 0, failures: 0, notBefore: 0 }
       tracked.set(key, entry)
     }
 
