@@ -98,4 +98,25 @@ From `apps/desktop`: `pnpm run typecheck` exits 0; `pnpm run lint` shows no new 
 
 ## Report
 
+*Sonnet 5.5, 30 November 2026. Code commits: 1 `e9cd609d18`, 2 `6cd05c5bb7`, 3 `dd3b7bc583`, 4 `8e456e2d2d`. Tests first for 1, 2, 3 and each entry of 4 (each failed first; the entry tests were also run with the entry's ask removed: all 7 failed). `newConversation.ts` itself was written before its own unit tests.*
+
+- **1.** `plugins/joybot/i18n/en/shell.ts` `asks.mode.manual.hint` = "It asks you before a command that looks risky or that leaves your folder." Label unchanged. Test in `AsksFirst.test.tsx`.
+- **2.** `electron/git-owner-remote.ts` `OWNER_LIMITS.fetchMs` 30_000 to 120_000; push 300_000 kept. Why 30 s (`git log -S`): a plain literal written in 277 slice 3 (`2f41940937`), named in `0b4ca16672`; no test or screen depended on it (nothing waits on the fetch's total in the renderer). Test: `git-owner-push.test.ts` (21 passed).
+- **3.** The words and rule live in `plugins/joybot/slashOffer.ts` (`notOfferedMessage`) and `lib/desktop-slash-commands.ts` (`slashNotOfferedAnswer`, same test as the menu). The note is asked in `use-composer-submit.ts` beside `refusedDuringSetup`: id `slash-not-offered`, words stay, nothing sent, no conversation, Enter and the queue key. **Deviation:** the hook only asks when the message box gives it `refuseSlash` (`composer/index.tsx`). Asked always, 12 existing tests of that hook (`/btw`, `/bg`, `/background`, "still runs slash commands inline") fail, and I may not edit them. Those tests are old behaviour the ruling changes: your call whether to rewrite them and make the gate unconditional.
+- **4.** Rule: `plugins/joybot/newConversation.ts` (no imports; bound from `plugin.tsx` through `hermes.tsx` `bindNewConversation`). A start with no folder (`resolveNewSessionCwd() === ''`, the test main's refusal matches) opens the Chief's chat through `openAgentChat`; with a folder the engine's start runs as before. One new SDK line, `host.newChatHasNoFolder` (`sdk/index.ts`, `JOYBOT:`), because plugins may import only the SDK.
+- **Entries, each asks it and has a test:** Ctrl+N (`use-keybinds.ts`), Ctrl+T and the tab strip "+" (`new-session-tab.ts`), palette "New chat", shell menu "New chat", sidebar "New session" row (`selectSidebarItem`; the engine's sidebar is not mounted in Joyfillia), quick entry (`use-quick-entry-bridge.ts`, words go to the Chief's chat), and `/new` (`slash.ts`, found by the grep).
+- **Left alone, by grep:** `navigate(NEW_CHAT_ROUTE)` that only returns to `/` (overlay return, catch-all redirects `surfaces.tsx:46,215,217`, `local-models-settings.tsx:77`, `plugin-install-modal.tsx:172`, `closeSettings`); `/` is also the road a Workspace Session starts on, so it cannot be redirected. Also the voice start (`wiring.tsx:870`), the connection switch reset (`:885`), the draft after archive or delete (`startFreshSessionDraft(true)`), and drags (`openNewSessionTile`), none a person presses to start a conversation. Say if you want any of them sent to the Chief.
+- **Chief with no chat yet:** `newConversation.chief-chat.joybot.test.tsx`: through the real `bindNewConversation` and `openAgentChat`, the one `session.create` has `profile: default`, `cwd: <her folder>`, `cwd_explicit: true`; with no folder nothing is created and "Couldn't open this conversation" shows. Stop condition did not trigger.
+- **Debt:** a failed open of the Chief's chat uses the roster's existing words, no new sentence. Owner: orchestrator.
+- **Where each rule lives:** 1 the chip's i18n; 2 the one constant; 3 `slashOffer.ts` and the box; 4 `newConversation.ts`, every entry only asks.
+- **Not run:** the real app (nothing on screen was seen); the full `test:ui`.
+
 ## Verification
+
+From `apps/desktop`, Node 26.13.1, pnpm 12.15.0 (this machine's default Node 24 and pnpm 12.16 are refused by the repo):
+- `pnpm run typecheck`: exit 0, needs `NODE_OPTIONS=--max-old-space-size=6144` (the default heap ran out of memory).
+- `pnpm run lint` on the 28 files changed: 0 errors, 2 warnings, both old (`git-owner-push.test.ts:538`, `use-session-actions/index.ts:2822`).
+- `vitest run --project ui src/plugins/joybot src/app/chat src/store`: `Tests 8 failed | 6212 passed`, `Test Files 3 failed | 616 passed`. The 8 are in `src/store/{active-route-config-writes,connections-new-chat-route,connections-route-scope}.test.ts` ("WebSocket error before open"); the same 8 fail on `a2657fcf0d`.
+- My other new tests plus their neighbours (`src/app/hooks command-palette context-menu contrib/hooks session`, `src/lib/desktop-slash`): `Tests 10 failed | 1953 passed`. The 10 are in `profile-rail-fresh-chat-owner.test.tsx` and `ambient-local-owner.test.tsx`; the same 10 fail on `a2657fcf0d`.
+- `vitest run --project electron electron/git-owner-push.test.ts`: 21 passed.
+- `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"`: prints nothing.
