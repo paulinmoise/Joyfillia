@@ -18,7 +18,7 @@ import {
   NO_SUBMODULES,
   refFromWindow
 } from './git-careful'
-import { ownerPush } from './git-owner-remote'
+import { ghTarget, ownerPush } from './git-owner-remote'
 import { type GitGuard, type GitPlace, NO_WINDOW, PIN_SETTINGS, pinned, pinnedEnv, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
 import {
@@ -106,14 +106,29 @@ function ghEnv(ghBin, gitBin = '') {
   return { ...process.env, PATH: [...extra, process.env.PATH].filter(Boolean).join(path.delimiter) }
 }
 
+// What would point gh's git at a repository, a store or a work tree of the window's.
+const NOT_FOR_GH = [
+  'GIT_WORK_TREE',
+  'GIT_COMMON_DIR',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_NAMESPACE'
+]
+
+// The repository and branch gh is told by argument (git-owner-remote.ts, ghTarget), or null.
+async function ghTargetFor(cwd, gitBin, place?: GitPlace | null) {
+  const at = place ?? (await placeOf(cwd, gitBin || 'git').catch(() => null))
+
+  return at ? ghTarget(gitBin || 'git', cwd, at).catch(() => null) : null
+}
+
 // Run the `gh` CLI in a repo. Resolves { ok, stdout, stderr } so callers branch
 // on availability/auth without a throw. gh missing/unauthed → ok:false.
-// JOYBOT: gh runs git itself, in the window's folder; it gets the app's careful settings through git's environment
-// (git-careful.ts, carefulGitEnvFor; brief 268, review 267 finding 2), so no program the folder's settings name runs.
-// When they cannot be given (a git older than 2.31, filters that cannot be read), gh is not run: the answer is the
-// one for gh missing.
-// JOYBOT: and on the checked place, through git's own variables, when the bridge checked one (git-place.ts, pinnedEnv;
-// send-back 2 of brief 268).
+// JOYBOT: gh would run git itself, on the window's folder. It is given the app's careful settings through git's
+// environment (git-careful.ts, carefulGitEnvFor; brief 268, review 267 finding 2); when they cannot be given (a git
+// older than 2.31, a folder the push would refuse), gh is not run: the answer is the one for gh missing. Since review
+// 287 (N3) it is given no folder at all: see the env below.
 async function runGh(
   args,
   cwd,
@@ -127,8 +142,7 @@ async function runGh(
   // calls that read the folder first go through the host, at Low.
   // JOYBOT: gh starts only by its full path, never from inside the repository, and stands in the app's own empty folder
   // (no-console-git.ts, fullPathOutside; brief 277, slice 3, review 283 F3): a `gh.exe` left in the Workspace would
-  // otherwise be found first. The repository is given by git's own variables, which gh's git inherits; without one,
-  // gh is not run. Either way the answer is the one for gh missing.
+  // otherwise be found first. Without a checked place gh is not run: the answer is the one for gh missing.
   const at = place ?? (await placeOf(cwd, gitBin || 'git').catch(() => null))
   const gh = at && fullPathOutside(ghBin, [cwd, at.tree, at.gitDir])
 
@@ -142,7 +156,14 @@ async function runGh(
     return { ok: false, stdout: '', stderr: '' }
   }
 
-  const env = { ...careful, ...pinnedEnv(at) }
+  // JOYBOT: gh is given no folder (review 287, N3): its callers name the repository and the branch by argument
+  // (ghTarget), and git's own variables point any git gh starts at the app's empty folder, which is not a repository,
+  // so no git of gh's reads the Workspace's settings at the Owner's level.
+  const env: NodeJS.ProcessEnv = { ...careful, GIT_DIR: gitHostFolder() }
+
+  for (const key of NOT_FOR_GH) {
+    delete env[key]
+  }
 
   return new Promise(resolve => {
     execFile(
@@ -851,7 +872,20 @@ async function reviewShipInfo(repoPath, ghBin, gitBin = 'git', place: GitPlace |
     return { ghReady: false, pr: null }
   }
 
-  const view = await runGh(['pr', 'view', '--json', 'url,state,number'], cwd, ghBin, gitBin, place)
+  // JOYBOT: the repository and the branch by argument, never the folder (review 287, N3).
+  const target = await ghTargetFor(cwd, gitBin, place)
+
+  if (!target?.branch) {
+    return { ghReady: true, pr: null }
+  }
+
+  const view = await runGh(
+    ['pr', 'view', target.branch, `--repo=${target.repo}`, '--json', 'url,state,number'],
+    cwd,
+    ghBin,
+    gitBin,
+    place
+  )
 
   if (!view.ok) {
     // gh exits non-zero when no PR exists for the branch — that's not an error.
@@ -921,7 +955,21 @@ async function reviewPrList(repoPath, ghBin, branches, numbers, gitBin = 'git', 
     return { ghReady: false, prs: [] }
   }
 
-  const repo = await runGh(['repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner'], cwd, ghBin, gitBin, place)
+  // JOYBOT: the repository by argument, never the folder (review 287, N3).
+  const target = await ghTargetFor(cwd, gitBin, place)
+
+  if (!target) {
+    return { ghReady: false, prs: [] }
+  }
+
+  const repo = await runGh(
+    ['repo', 'view', target.repo, '--json', 'nameWithOwner', '-q', '.nameWithOwner'],
+    cwd,
+    ghBin,
+    gitBin,
+    place
+  )
+
   const [owner, name] = repo.stdout.trim().split('/')
 
   if (!repo.ok || !owner || !name) {
@@ -942,7 +990,7 @@ async function reviewPrList(repoPath, ghBin, branches, numbers, gitBin = 'git', 
 
   for (const [branchChunk, numberChunk] of chunks) {
     const query = prQueryFor(owner, name, branchChunk, numberChunk)
-    const res = await runGh(['api', 'graphql', '-f', `query=${query}`], cwd, ghBin, gitBin, place)
+    const res = await runGh(['api', 'graphql', `--hostname=${target.host}`, '-f', `query=${query}`], cwd, ghBin, gitBin, place)
 
     if (!res.ok) {
       continue
@@ -979,7 +1027,32 @@ async function reviewCreatePr(repoPath, gitBin, ghBin, place?: GitPlace | null) 
 
   await reviewPush(repoPath, gitBin, place).catch(() => undefined)
 
-  const created = await runGh(['pr', 'create', '--fill'], cwd, ghBin, gitBin, place ?? null)
+  // JOYBOT: the app pushed the branch itself, above, through the Owner's push (ownerPush). gh is told the repository,
+  // the branch, the base and the words by argument, which --fill read from the folder, so it needs no git on it
+  // (review 287, N3). `--x=value`, so a title that starts with a dash stays a title.
+  const target = await ghTargetFor(cwd, gitBin, place)
+
+  if (!target?.branch) {
+    throw new Error('gh pr create failed: this folder has no GitHub remote for a branch that is checked out.')
+  }
+
+  const { title, body, base } = await target.text()
+
+  const created = await runGh(
+    [
+      'pr',
+      'create',
+      `--repo=${target.repo}`,
+      `--head=${target.branch}`,
+      ...(base ? [`--base=${base}`] : []),
+      `--title=${title || target.branch}`,
+      `--body=${body}`
+    ],
+    cwd,
+    ghBin,
+    gitBin,
+    place ?? null
+  )
 
   if (!created.ok) {
     // gh's own stderr says why the create failed (e.g. "no commits between

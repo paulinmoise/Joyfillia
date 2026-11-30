@@ -12,7 +12,7 @@ import path from 'node:path'
 
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 
-import { reviewPrList, reviewShipInfo } from './git-review-ops'
+import { reviewCreatePr, reviewPrList, reviewShipInfo } from './git-review-ops'
 import {
   configureGitLevel,
   execFolderGit,
@@ -55,7 +55,7 @@ const recorder = path.join(scratch, 'gh-recorder.cjs')
 
 fs.writeFileSync(
   recorder,
-  `require('fs').appendFileSync(${JSON.stringify(record)}, JSON.stringify({ cwd: process.cwd(), gitDir: process.env.GIT_DIR || null, tree: process.env.GIT_WORK_TREE || null }) + '\\n'); process.exit(1)\n`
+  `require('fs').appendFileSync(${JSON.stringify(record)}, JSON.stringify({ cwd: process.cwd(), gitDir: process.env.GIT_DIR || null, tree: process.env.GIT_WORK_TREE || null, args: process.argv.slice(2) }) + '\\n'); process.exit(1)\n`
 )
 
 function standInGh(folder: string, name = WINDOWS ? 'gh.exe' : 'gh'): string {
@@ -76,7 +76,7 @@ const starts = () =>
         .readFileSync(record, 'utf8')
         .split('\n')
         .filter(Boolean)
-        .map(line => JSON.parse(line) as { cwd: string; gitDir: string | null; tree: string | null })
+        .map(line => JSON.parse(line) as { cwd: string; gitDir: string | null; tree: string | null; args: string[] })
     : []
 
 describe('F3: gh is never started by its bare name, nor from the Workspace', () => {
@@ -113,7 +113,7 @@ describe('F3: gh is never started by its bare name, nor from the Workspace', () 
     expect(starts()).toEqual([])
   })
 
-  it("a gh found outside starts from the app's empty folder, the repository given by git's own variables", async () => {
+  it("a gh found outside starts from the app's empty folder, and git's own variables name no repository (review 287 N3)", async () => {
     const dir = repository()
     const outside = path.join(scratch, `gh-home-${n}`)
 
@@ -134,8 +134,8 @@ describe('F3: gh is never started by its bare name, nor from the Workspace', () 
 
     expect(real(started.cwd)).toBe(real(gitHostFolder()))
     expect(fs.readdirSync(started.cwd)).toEqual([])
-    expect(real(started.gitDir!)).toBe(real(path.join(dir, '.git')))
-    expect(real(started.tree!)).toBe(real(dir))
+    expect(real(started.gitDir!)).toBe(real(gitHostFolder()))
+    expect(started.tree).toBeNull()
   })
 
   it('on Windows with no host, git in a folder starts only by a full path found outside it, at the Owner level too', () => {
@@ -196,4 +196,120 @@ describe('F5: a site that keeps the Owner level runs its one git command and no 
 
     expect(passed.stderr).not.toMatch(/may run git/)
   })
+})
+
+describe("N3: gh is given no folder; the repository, the branch and the words go by argument", () => {
+  // A Workspace with a GitHub remote over ssh; its push goes to a stand-in ssh that refuses, so nothing leaves.
+  function gitHubWorkspace() {
+    const dir = repository()
+
+    git(dir, 'switch', '-q', '-c', 'feature/new-words')
+    git(dir, 'commit', '-q', '--allow-empty', '-m', 'Say hello', '-m', 'The body of it.')
+    git(dir, 'remote', 'add', 'origin', 'git@github.com:acme/widget.git')
+    // git runs it through its shell with the address after it, which the comment swallows.
+    vi.stubEnv('GIT_SSH_COMMAND', 'false #')
+    vi.stubEnv('GIT_SSH_VARIANT', 'simple')
+
+    return dir
+  }
+
+  it('pr create: --repo, --head and the commit\'s words by argument, no --fill, no repository for its git', async () => {
+    const dir = gitHubWorkspace()
+    const outside = path.join(scratch, `gh-home-${n}`)
+
+    fs.mkdirSync(outside)
+
+    const gh = standInGh(outside)
+
+    fs.rmSync(record, { force: true })
+    vi.stubEnv('NODE_OPTIONS', `--require "${recorder.replace(/\\/g, '/')}"`)
+
+    await expect(reviewCreatePr(dir, 'git', gh)).rejects.toThrow(/gh pr create failed/)
+
+    const [started] = starts()
+
+    expect(started.args).toEqual([
+      'create',
+      '--repo=github.com/acme/widget',
+      '--head=feature/new-words',
+      '--title=Say hello',
+      '--body=The body of it.'
+    ])
+    expect(fs.realpathSync.native(started.gitDir!)).toBe(fs.realpathSync.native(gitHostFolder()))
+    expect(started.tree).toBeNull()
+  })
+
+  it('a folder with no GitHub remote: gh is not asked to create anything', async () => {
+    const dir = repository()
+    const outside = path.join(scratch, `gh-home-${n}`)
+
+    fs.mkdirSync(outside)
+    fs.rmSync(record, { force: true })
+    vi.stubEnv('NODE_OPTIONS', `--require "${recorder.replace(/\\/g, '/')}"`)
+
+    await expect(reviewCreatePr(dir, 'git', standInGh(outside))).rejects.toThrow(/no GitHub remote/)
+    expect(starts()).toEqual([])
+  })
+
+  // The real gh, with a stand-in git first on its PATH that writes down every git gh starts. gh's API calls go to a
+  // closed port on this computer: nothing leaves it, and no sign-in is needed for the git gh runs before them.
+  const realGh = ['/usr/bin/gh', '/usr/local/bin/gh', '/opt/homebrew/bin/gh'].find(file => fs.existsSync(file))
+
+  it.skipIf(process.platform !== 'linux' || !realGh)(
+    'the real gh: in the folder it reads the folder\'s settings (the control); from the app it reads none',
+    async () => {
+      const dir = gitHubWorkspace()
+      const bin = path.join(scratch, `git-bin-${n}`)
+      const log = path.join(scratch, `gh-gits-${n}.txt`)
+      const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+
+      fs.mkdirSync(bin)
+      fs.writeFileSync(
+        path.join(bin, 'git'),
+        `#!/bin/sh\n[ "$(cat /proc/$PPID/comm 2>/dev/null)" = gh ] && echo "$PWD|\${GIT_DIR:-}|$*" >> '${log}'\nexec '${realGit}' "$@"\n`,
+        { mode: 0o755 }
+      )
+
+      const offline = {
+        GH_TOKEN: 'not-a-token',
+        GH_CONFIG_DIR: path.join(scratch, `gh-config-${n}`),
+        GH_PROMPT_DISABLED: '1',
+        HTTPS_PROXY: 'http://127.0.0.1:9',
+        HTTP_PROXY: 'http://127.0.0.1:9',
+        NO_PROXY: ''
+      }
+
+      for (const [key, value] of Object.entries(offline)) {
+        vi.stubEnv(key, value)
+      }
+
+      const gits = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [])
+
+      // The control: gh given the folder, as before, reads its settings with git there.
+      try {
+        execFileSync(realGh!, ['pr', 'create', '--fill'], {
+          cwd: dir,
+          env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+          stdio: 'ignore'
+        })
+      } catch {
+        // gh fails at its first API call; the git it ran before is what counts.
+      }
+
+      expect(gits().some(line => line.startsWith(`${dir}|`))).toBe(true)
+      fs.rmSync(log)
+
+      // The app: every git gh starts stands in the app's empty folder, with git's variables naming it, not a repository.
+      await expect(reviewCreatePr(dir, path.join(bin, 'git'), realGh)).rejects.toThrow(/gh pr create failed/)
+
+      expect(gits().length).toBeGreaterThan(0)
+
+      for (const line of gits()) {
+        const [cwd, gitDir] = line.split('|')
+
+        expect(fs.realpathSync(cwd), line).toBe(fs.realpathSync(gitHostFolder()))
+        expect(gitDir && fs.realpathSync(gitDir), line).toBe(fs.realpathSync(gitHostFolder()))
+      }
+    }
+  )
 })

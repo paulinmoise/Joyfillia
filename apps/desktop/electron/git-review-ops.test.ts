@@ -32,6 +32,8 @@ vi.mock('node:child_process', async importOriginal => {
 const tempDirs: string[] = []
 
 afterEach(() => {
+  vi.unstubAllEnvs()
+
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { force: true, recursive: true })
   }
@@ -311,8 +313,19 @@ function failGh(stderr: string): void {
   })
 }
 
+// JOYBOT: gh is told the repository by argument, from the folder's GitHub remote (review 287, N3), so the folder has
+// one; the push before it goes to a stand-in ssh that refuses, with no network.
+function makeGitHubRepo() {
+  const { dir, sshScript } = makeRepoWithSshRemote()
+
+  execFileSync('git', ['remote', 'set-url', 'origin', 'ssh://git@example.invalid/acme/widget.git'], { cwd: dir })
+  vi.stubEnv('GIT_SSH_COMMAND', sshScript)
+
+  return dir
+}
+
 test('reviewCreatePr surfaces gh stderr when pr create fails', async () => {
-  const dir = makeRepo()
+  const dir = makeGitHubRepo()
 
   failGh('no commits between main and feature')
 
@@ -320,7 +333,7 @@ test('reviewCreatePr surfaces gh stderr when pr create fails', async () => {
 })
 
 test('reviewCreatePr falls back to the generic message when gh reports no stderr', async () => {
-  const dir = makeRepo()
+  const dir = makeGitHubRepo()
 
   failGh('')
 

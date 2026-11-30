@@ -209,7 +209,16 @@ async function folderReader(gitBin: string, cwd: string, place: GitPlace | null 
     return { objects: real, format, shallow: lines }
   }
 
-  return { low, value, address, store, reread }
+  // A branch name, checked whole: no space or control sign, not an option, and git's own rules for a branch.
+  const branch = async (name: null | string): Promise<null | string> =>
+    name &&
+    ![...name].some(char => char <= ' ' || char === '\x7f') &&
+    !name.startsWith('-') &&
+    (await low(['check-ref-format', `refs/heads/${name}`])).code === 0
+      ? name
+      : null
+
+  return { low, value, address, store, reread, branch }
 }
 
 // A bare repository of the app's own that stands for the folder: an empty config, the folder's shallow list, and
@@ -276,16 +285,12 @@ const branchName = (ref: string | null) => (ref && ref.startsWith('refs/heads/')
  *  then becomes its upstream. Throws git's words, the refusal, or REMOTE_NOT_ALLOWED. */
 export async function ownerPush(gitBin: string, cwd: string, place: GitPlace | null | undefined, setUpstream: boolean) {
   const folder = await folderReader(gitBin, cwd, place)
-  const branch = branchName(await folder.value(['symbolic-ref', '-q', 'HEAD']))
-
-  if (!branch) {
-    throw new Error('There is no branch to push.')
-  }
-
   // The push goes only to the branch being shared, under its own name (review 287, N1): the upstream a folder names is
   // the Agent's to write, and plain git's default (push.default=simple) refuses a different one too. The name is
   // checked whole as a branch, so nothing after it is read as more of the address or the refspec.
-  if ([...branch].some(char => char <= ' ' || char === '\x7f') || branch.startsWith('-') || (await folder.low(['check-ref-format', `refs/heads/${branch}`])).code !== 0) {
+  const branch = await folder.branch(branchName(await folder.value(['symbolic-ref', '-q', 'HEAD'])))
+
+  if (!branch) {
     throw new Error('There is no branch to push.')
   }
 
@@ -359,7 +364,7 @@ export async function ownerFetch(
 ): Promise<boolean> {
   const folder = await folderReader(gitBin, cwd, place)
 
-  if ([...branch].some(char => char <= ' ' || char === '\x7f') || branch.startsWith('-') || (await folder.low(['check-ref-format', `refs/heads/${branch}`])).code !== 0) {
+  if (!(await folder.branch(branch))) {
     return false
   }
 
@@ -454,4 +459,76 @@ export async function ownerFetch(
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true })
   }
+}
+
+// A GitHub repository as gh's `--repo` takes it, `HOST/OWNER/REPO`, from an https or ssh address; null for anything
+// else. Plain signs only, so nothing in it can read as one of gh's options or a second argument.
+const SLUG_PART = '([A-Za-z0-9_][A-Za-z0-9_.-]*?)'
+const SLUG_TAIL = `/${SLUG_PART}/${SLUG_PART}(?:\\.git)?/?$`
+
+const SLUG_FORMS = [
+  new RegExp(`^(?:https|ssh)://(?:[A-Za-z0-9._-]+@)?([A-Za-z0-9.-]+)(?::[0-9]+)?${SLUG_TAIL}`, 'i'),
+  new RegExp(`^(?:[A-Za-z0-9._-]+@)?([A-Za-z0-9.-]+):/?${SLUG_TAIL.slice(1)}`)
+]
+
+export function githubRepoOf(address: string): null | string {
+  for (const form of SLUG_FORMS) {
+    const found = form.exec(address)
+
+    if (found && /^[A-Za-z0-9]/.test(found[1])) {
+      const host = found[1].toLowerCase() === 'ssh.github.com' ? 'github.com' : found[1].toLowerCase()
+
+      return `${host}/${found[2]}/${found[3]}`
+    }
+  }
+
+  return null
+}
+
+export interface GhTarget {
+  /** `HOST/OWNER/REPO`, for `--repo`. */
+  repo: string
+  host: string
+  /** The branch checked out, checked whole; null when none is. */
+  branch: null | string
+  /** What `gh pr create --fill` would have read from the folder: the commits of the branch since the remote's default
+   *  branch. One commit gives its subject and body; more give the branch's name and their subjects. */
+  text: () => Promise<{ title: string; body: string; base: null | string }>
+}
+
+/** What gh is told in place of the folder (review 287, N3): gh then needs no git on the folder, and is given none.
+ *  Everything is read at Low with the careful settings, after the same refusals as a push. Null when the folder has
+ *  no GitHub https or ssh remote for the branch. */
+export async function ghTarget(gitBin: string, cwd: string, place: GitPlace | null | undefined): Promise<GhTarget | null> {
+  const folder = await folderReader(gitBin, cwd, place)
+  const branch = await folder.branch(branchName(await folder.value(['symbolic-ref', '-q', 'HEAD'])))
+  const named = branch ? await folder.value(['config', '--get', `branch.${branch}.remote`]) : null
+  const remote = named && /^[A-Za-z0-9._-]+$/.test(named) && !named.startsWith('-') ? named : 'origin'
+  const address = await folder.address(remote, true).catch(() => null)
+  const repo = address && githubRepoOf(address)
+
+  if (!repo) {
+    return null
+  }
+
+  const text = async () => {
+    const head = branchName(await folder.value(['symbolic-ref', '-q', `refs/remotes/${remote}/HEAD`]).then(ref => ref?.replace(`refs/remotes/${remote}/`, 'refs/heads/') ?? null))
+    const base = await folder.branch(head)
+    const range = base && branch && base !== branch ? [`refs/remotes/${remote}/${base}..refs/heads/${branch}`] : ['-1', 'HEAD']
+    const log = await folder.low(['log', '--no-color', '-n', '100', '--format=%s%x1f%b%x1e', ...range, '--'])
+
+    const commits = log.code === 0
+      ? log.stdout.split('\x1e').map(entry => entry.trim()).filter(Boolean).map(entry => entry.split('\x1f'))
+      : []
+
+    if (commits.length === 1) {
+      return { title: commits[0][0].trim(), body: (commits[0][1] ?? '').trim(), base }
+    }
+
+    const title = (branch ?? 'Changes').replace(/[-_/]+/g, ' ').trim()
+
+    return { title: title.charAt(0).toUpperCase() + title.slice(1), body: commits.map(([subject]) => `- ${subject.trim()}`).join('\n'), base }
+  }
+
+  return { repo, host: repo.split('/')[0], branch, text }
 }
