@@ -259,6 +259,10 @@ Slice 1's diff is read by the orchestrator and accepted to build on; its Windows
 - **Why it passed before:** this assertion is new. I added it in send-back 1 (`dda838e841`), so it did not exist at `b5de1507ac3`. Linux, here and on the hosted machine, has no system helper, so the extra entry never appeared there. The guard of send-back 1 checks each git's environment, not an explicit `--system` read, which is why it missed this.
 - **Checks:** `electron/git electron/no-console-git electron/git-test-isolation`: 270 passed, 16 skipped (Windows only). Typecheck clean, lint 0 errors, engine check prints nothing. **Yours on Windows:** `pnpm exec vitest run --project electron electron/git-careful-env`.
 
+**After merging 279 (30 November 2026, worker).** Head `13153b13856`: `origin/main` merged (clean, add-on and docs only) and `VERSION` at 156. One more change was needed: 279's `test_the_two_lists_agree` lists the careful lines the app lacked, and six of them ("not yet in the app; its git moves to Low (brief 277)") are in the app since slice 3. I took them out of `ONLY_IN_THE_ADD_ON`, so the test now requires them on both sides. `log.showsignature` stays add-on-only.
+- Add-on (`test_low_start`, `test_tool_lines`, `test_low`, `test_history_copies`, `test_history_plants`, `test_session_copies`, `test_worker_wall`): 1997 passed, 4 failed. All 4 are in `test_history_copies` ("The merge stopped part-way…" or `KeyError: 'merged'`), with names that change from run to run, and the same file fails on `origin/main` alone on this machine. Not ours. `test_session_copies` failed once in a batch and passes alone.
+- App: `electron/git electron/no-console-git electron/git-test-isolation` 270 passed, 16 skipped (Windows only). Typecheck clean, lint 0 errors, engine check prints nothing.
+
 ## Verification
 
 **S0, the Windows measures. The orchestrator ran them on 29 November 2026, in a session above Medium (member of Administrators: yes), with the launcher `python -I joybot-engine\addon\joybot\low.py`, in scratch repositories under the second app's data. `W` labelled Low, `R` not.**
