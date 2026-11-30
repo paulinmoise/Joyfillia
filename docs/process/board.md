@@ -303,7 +303,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 287 | [Security review of the app's git at Low, slice 3 (277)](briefs/287-review-of-the-apps-git-slice-3.md) | Sonnet 5.5, high | cloud | thr_96mbtcaicr | reported and read, 30 November: pass with should-fix, one near a block (the Owner's push lands on the branch a folder's setting names). Five points to 277's builder | the Report in the brief | |
 | 288 | [Security review of the approval door in main (282, slices 0 and 1)](briefs/288-review-of-the-approval-door.md) | Sonnet 5.5, high | cloud | thr_x2m84djyjv | reported and read, 30 November: pass with should-fix; main's watching as a second viewer keeps a session from closing; a card can be dropped silently at the caps; the fingerprint leaves fields out. To 282's builder | the Report in the brief | |
 | 289 | [Security review of the main socket's refusal (275, slice 2)](briefs/289-review-of-the-main-socket-refusal.md) | Sonnet 5.5, high | cloud | thr_ukvzwu5vfg | reported and read, 30 November: **block**. The list names 103 methods where Joyfillia's screens send 43; four of the rest copy any file, write an environment variable, let another computer run turns here, or hand the window a ticket. To 275's builder | the Report in the brief | |
-| 290 | [Re-review of the approval door's fixes (282, after review 288)](briefs/290-re-review-of-the-approval-doors-fixes.md) | Sonnet 5.5, high | cloud | (starting) | in progress since 30 November | the Report in the brief | |
+| 290 | [Re-review of the approval door's fixes (282, after review 288)](briefs/290-re-review-of-the-approval-doors-fixes.md) | Sonnet 5.5, high | cloud | thr_zu4pzi4cnz | in progress since 30 November | the Report in the brief | |
 
 ## Scheduled jobs
 
