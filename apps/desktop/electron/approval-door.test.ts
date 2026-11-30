@@ -1005,24 +1005,24 @@ test('observe reads only the head of a frame: the engine\'s own key order is see
   }
 })
 
-test('main\'s connector dials the route\'s engine with a ticket it mints, in the protocol and never in the address', async () => {
+test('main\'s connector dials only an engine the window\'s start found, with a ticket it mints, and never starts one', async () => {
   const stand = await engine()
   stand.session('s1')
   stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
   const endpoint = { profile_id: '/h', control_home: null, instance_id: 'i', authority_epoch: 1, runtime_protocol: 1, api_origin: stand.base, capabilities: ['session-authority-v1'], supervisor: 'none' }
-  const ensured: string[] = []
-  const forgotten: string[] = []
   const opened: { url: string; protocols: string[] }[] = []
+  let engineUp = true
+  let minted = 0
 
-  const connect = approvalConnector({
-    ensure: async route => {
-      ensured.push(JSON.stringify(route))
-
-      return { baseUrl: stand.base, gatewayEndpoint: endpoint }
-    },
-    forget: route => { forgotten.push(JSON.stringify(route)) },
+  const engines = approvalConnector({
     launchHome: () => '/h',
-    mint: async () => MAIN_TICKET,
+    mint: async () => {
+      minted += 1
+
+      if (!engineUp) {throw new Error('Gateway ticket control socket missing')}
+
+      return MAIN_TICKET
+    },
     open: (url, protocols) => {
       opened.push({ url, protocols })
 
@@ -1030,28 +1030,104 @@ test('main\'s connector dials the route\'s engine with a ticket it mints, in the
     }
   })
 
-  const door = createApprovalDoor({ connect, log: () => {}, pollMs: 50 })
+  const label = approvalLabel({ profile: '' })
 
-  door.observe(approvalLabel({ profile: '' }), cardEvent('s1'))
+  // No engine found by the window yet: nothing is dialled, nothing minted, nothing started.
+  await assert.rejects(engines.connect(label), /no engine running/)
+  assert.equal(minted, 0)
+  await assert.rejects(engines.connect('not a label'))
+
+  engines.running(label, { baseUrl: stand.base, gatewayEndpoint: endpoint })
+  const door = createApprovalDoor({ connect: engines.connect, log: () => {}, pollMs: 50, retryMs: 10 })
+
+  door.observe(label, cardEvent('s1'))
   await until(() => door.view().current !== null)
-  assert.deepEqual(ensured, ['{"profile":""}'])
   assert.equal(opened.length, 1)
   assert.ok(!opened[0].url.includes(MAIN_TICKET))
   assert.ok(opened[0].protocols.includes(`hermes-gateway-ticket.${MAIN_TICKET}`))
-  assert.ok(stand.mainCalls().length > 0)
 
-  await connect(approvalLabel({ connectionId: 'conn-1', profile: '' })).then(socket => socket.close())
-  assert.deepEqual(ensured.at(-1), '{"connectionId":"conn-1","profile":""}')
-  await assert.rejects(connect('not a label'))
-  assert.equal(ensured.length, 2)
-  assert.deepEqual(forgotten, [])
+  // The engine goes down: the redials fail, the engine found is forgotten, and no start is asked of anyone.
+  engineUp = false
+
+  for (const socket of stand.sockets) {socket.terminate()}
+  await until(() => !door.view().reconnecting && door.view().current === null, 15_000)
+  const mintedWhileDown = minted
+
+  assert.ok(mintedWhileDown <= 2, String(mintedWhileDown))
+  await assert.rejects(engines.connect(label), /no engine running/)
+  assert.equal(minted, mintedWhileDown)
   door.close()
 })
 
-test('in main.ts the door dials through its connector, and is closed when the app quits', () => {
+test('the window\'s start finding the engine again cuts a redial\'s wait short', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const { door } = doorFor(stand, { retryMs: 60_000 })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().current !== null)
+
+  for (const socket of stand.sockets) {socket.terminate()}
+  await until(() => door.view().reconnecting)
+  door.engineReady('route-a')
+  await until(() => door.view().current !== null && !door.view().reconnecting, 3_000)
+  door.close()
+})
+
+test('once closed (the quit began), the door dials nothing more and answers nothing', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const { door, labels } = doorFor(stand, { retryMs: 20 })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().current !== null)
+  const card = door.view().current
+
+  assert.ok(card)
+
+  for (const socket of stand.sockets) {socket.terminate()}
+  await until(() => door.view().reconnecting)
+  door.close()
+  const dials = labels.length
+
+  await pause(300)
+  door.engineReady('route-a')
+  door.observe('route-a', cardEvent('s1'))
+  assert.equal(await door.answer(card.key, card.fingerprint, 'deny'), false)
+  await pause(100)
+  assert.equal(labels.length, dials)
+
+  // A card still shown when the quit begins is not answered either.
+  const second = doorFor(stand)
+
+  second.door.observe('route-a', cardEvent('s1'))
+  await until(() => second.door.view().current !== null)
+  const shown = second.door.view().current
+
+  assert.ok(shown)
+  second.door.close()
+  const before = second.labels.length
+
+  assert.equal(await second.door.answer(shown.key, shown.fingerprint, 'deny'), false)
+  assert.equal(second.labels.length, before)
+  assert.equal(second.door.view().current, null)
+  assert.equal(stand.calls.filter(call => call.method === 'approval.respond' || call.method === 'session.resume').length, 0)
+})
+
+test('in main.ts the door dials only what the window\'s start found, and stops when the quit begins', () => {
   const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+  const wiring = main.slice(main.indexOf('const approvalEngines'), main.indexOf('const socketRelay'))
   const willQuit = main.slice(main.indexOf("app.on('will-quit'"), main.indexOf('})', main.indexOf("app.on('will-quit'")))
 
-  assert.match(main, /createApprovalDoor\(\{\s*connect: approvalConnector\(/)
+  assert.match(wiring, /const approvalEngines = approvalConnector\(\{\s*launchHome:/)
+  assert.match(wiring, /createApprovalDoor\(\{\s*connect: approvalEngines\.connect/)
+  // No start of any kind in the door's own wiring.
+  assert.doesNotMatch(wiring, /ensureBackend|ensureRegistryBackend|startHermes|joinPrimaryBoot/)
+  // Both of the window's dials tell the door what their start found.
+  assert.equal(main.match(/\.then\(found => approvalEngineFound\(/g)?.length, 2)
+  // The fence the window's start obeys: the lifecycle's signal aborts when the quit begins.
+  assert.match(main, /localBackendLifecycle\.signal\.addEventListener\('abort', \(\) => approvalDoor\.close\(\)/)
   assert.match(willQuit, /approvalDoor\.close\(\)/)
 })

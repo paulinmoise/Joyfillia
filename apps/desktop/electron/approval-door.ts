@@ -426,6 +426,7 @@ export function createApprovalDoor(deps: {
 
   /** The long-lived connection that reads cards for `label`, or null while a lost engine's next dial must wait. */
   function readerFor(label: string): Link | null {
+    if (shut) {return null}
     const known = readers.get(label)
 
     if (known && !known.closed) {return known}
@@ -801,6 +802,12 @@ export function createApprovalDoor(deps: {
     /** Sends `choice` for the one card `key` names, if it still waits with the same `fingerprint`. True when the engine
      *  took it. Only `once` or `deny`, and only a choice the card offers. */
     async answer(key: string, fingerprint: string, choice: ApprovalChoice): Promise<boolean> {
+      if (shut) {
+        log('an answer was refused: the app is quitting')
+
+        return false
+      }
+
       if (choice !== 'once' && choice !== 'deny') {
         log('an answer was refused: not once or deny')
 
@@ -858,7 +865,10 @@ export function createApprovalDoor(deps: {
     },
 
     /** Closes main's connections and stops reading (the app quits). */
+    /** Stops reading and redialling, closes main's connections, and answers nothing more: the quit began (main.ts,
+     *  on the fence the window's start obeys). */
     close(): void {
+      if (shut) {return}
       shut = true
 
       if (poller) {clearInterval(poller)}
@@ -869,46 +879,68 @@ export function createApprovalDoor(deps: {
       tracked.clear()
       putOff.clear()
       retry.clear()
+
+      if (cards.splice(0).length) {changed()}
     }
   }
 }
 
-/** Main's own connection to the engine a label names, for the approval door: the route's engine is made ready
- *  (`ensure`), a ticket is minted for it in main (local-gateway.ts `localGatewayDial`, which also forgets a stale
- *  engine and tries once more), and the ticket goes in the socket's protocol, never in its address (socket-relay.ts
- *  `engineDial`). No window is part of it. */
+/** What the window's start found for a route: the engine's address and the endpoint a ticket is minted for. */
+export interface ApprovalEngine { baseUrl: string; gatewayEndpoint?: GatewayEndpoint }
+
+/** Main's own connections to the engines the window's start found, for the approval door. The door never starts an
+ *  engine (re-review 290): `running` is told what the window's own start found (main.ts, at the window's dial), and
+ *  `connect` dials only that. A ticket is minted for it in main (local-gateway.ts `localGatewayDial`). When the ticket
+ *  cannot be had (the engine stopped), the engine found is forgotten and the dial fails until the window's start finds
+ *  one again. The ticket goes in the socket's protocol, never in its address (socket-relay.ts `engineDial`). */
 export function approvalConnector(deps: {
-  ensure: (route: ApprovalRoute) => Promise<{ baseUrl: string; gatewayEndpoint?: GatewayEndpoint }>
-  forget: (route: ApprovalRoute) => Promise<void> | void
   /** The app's data folder; read when a connection is made (main.ts declares it after the door). */
   launchHome: () => string
   /** The ticket's mint (tests). */
   mint?: Parameters<typeof localGatewayDial>[0]['mint']
   /** Opens the socket (tests). */
   open?: (url: string, protocols: string[]) => EngineSocket
-}): (label: string) => Promise<EngineSocket> {
-  return async label => {
-    const route = approvalRoute(label)
+}) {
+  const engines = new Map<string, ApprovalEngine>()
 
-    if (!route) {throw new Error('Not an approval route')}
-    let dial: { url: string; protocols: string[] } | null = null
+  const known = (label: string) => {
+    const engine = engines.get(label)
 
-    await localGatewayDial({
-      ensure: () => deps.ensure(route),
-      forget: () => deps.forget(route),
-      launchHome: deps.launchHome(),
-      ...(deps.mint ? { mint: deps.mint } : {}),
-      prepare: (baseUrl, ticket) => {
-        dial = engineDial(baseUrl, ticket)
+    if (!engine?.gatewayEndpoint) {throw failure('no engine running')}
 
-        return ''
-      },
-      profile: route.profile
-    })
+    return engine
+  }
 
-    if (!dial) {throw new Error('No local engine for this route')}
-    const { url, protocols } = dial as { url: string; protocols: string[] }
+  return {
+    /** The window's own start found `engine` for `label`. */
+    running(label: string, engine: ApprovalEngine): void {
+      if (approvalRoute(label) && engine?.gatewayEndpoint) {engines.set(label, engine)}
+    },
 
-    return deps.open ? deps.open(url, protocols) : (new globalThis.WebSocket(url, protocols) as unknown as EngineSocket)
+    async connect(label: string): Promise<EngineSocket> {
+      const route = approvalRoute(label)
+
+      if (!route) {throw new Error('Not an approval route')}
+      known(label)
+      let dial: { url: string; protocols: string[] } | null = null
+
+      await localGatewayDial({
+        ensure: async () => known(label),
+        forget: () => { engines.delete(label) },
+        launchHome: deps.launchHome(),
+        ...(deps.mint ? { mint: deps.mint } : {}),
+        prepare: (baseUrl, ticket) => {
+          dial = engineDial(baseUrl, ticket)
+
+          return ''
+        },
+        profile: route.profile
+      })
+
+      if (!dial) {throw failure('no engine running')}
+      const { url, protocols } = dial as { url: string; protocols: string[] }
+
+      return deps.open ? deps.open(url, protocols) : (new globalThis.WebSocket(url, protocols) as unknown as EngineSocket)
+    }
   }
 }
