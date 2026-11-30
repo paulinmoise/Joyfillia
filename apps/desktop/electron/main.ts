@@ -1,5 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
+// JOYBOT: brief 282, slice 1. Which Approval cards wait, and the only sender of their answer: one module in main.
+import { approvalLabel, approvalRoute, createApprovalDoor } from './approval-door'
 // JOYBOT: brief 254, the door's key between the app and its local engine (door-key.ts).
 import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, sendWithDoorHeader, withDoorKey } from './door-key'
 // JOYBOT: brief 223, the engine's gateway clients start in an empty folder of their own (engine-client-folder.ts).
@@ -10,12 +12,50 @@ import { configurePythonGatewayTicketClient, createLocalGatewayDials, createStal
 import { closeGatewayTicketBridges, createGatewayTicketResolver, ticketRuntimeFor } from './local-gateway-python'
 import { createPluginWsUrlHandler } from './plugin-ws-url'
 // JOYBOT: brief 275, slice 1. Main owns the engine's main socket: the window gets a relay, never its ticket.
-import { createSocketRelay, type RelayPort } from './socket-relay'
+import { createSocketRelay, engineDial, type RelayPort } from './socket-relay'
 
 // JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 const localGatewayDials = createLocalGatewayDials()
+
+// JOYBOT: brief 282, slice 1. The approval door's own connection to the engine and profile a relay's label names: a
+// ticket minted here for that profile, used here to dial, never handed to a window (approval-door.ts).
+const approvalDoor = createApprovalDoor({
+  connect: async label => {
+    const route = approvalRoute(label)
+
+    if (!route) {throw new Error('Not an approval route')}
+    const profile = route.profile
+    const registry = route.connectionId !== undefined
+    let dial: { url: string; protocols: string[] } | null = null
+
+    await localGatewayDial({
+      ensure: () => (registry ? ensureRegistryBackend(route.connectionId, profile) : ensureBackend(profile)),
+      forget: () => (registry ? forgetRegistryLocalGatewayDescriptor(route.connectionId, profile) : forgetLocalGatewayDescriptor(profile)),
+      launchHome: HERMES_HOME,
+      profile,
+      prepare: (baseUrl, ticket) => {
+        dial = engineDial(baseUrl, ticket)
+
+        return ''
+      }
+    })
+
+    if (!dial) {throw new Error('No local engine for this route')}
+    const { url, protocols } = dial as { url: string; protocols: string[] }
+
+    return new globalThis.WebSocket(url, protocols)
+  },
+  log: line => rememberLog(line)
+})
+
 // JOYBOT: brief 275, slice 1. The main socket's ticket stays here; main dials the engine for the window (socket-relay.ts).
-const socketRelay = createSocketRelay({ dial: (url, protocols) => new globalThis.WebSocket(url, protocols), log: line => rememberLog(line) })
+// Brief 282: the engine's text frames to the window are shown, read only, to the approval door.
+const socketRelay = createSocketRelay({
+  dial: (url, protocols) => new globalThis.WebSocket(url, protocols),
+  log: line => rememberLog(line),
+  observe: (label, text) => approvalDoor.observe(label, text)
+})
+
 configurePythonGatewayTicketClient(createGatewayTicketResolver(
   async () => ensureRuntime(await resolveHermesBackend([]), () => undefined), resolveHermesCwd))
 import crypto from 'node:crypto'
@@ -7674,8 +7714,10 @@ async function freshGatewayWsUrl(profile, webContentsId) {
 
   if (connection.gatewayEndpoint) {
     return localGatewayDial({ ensure: () => ensureBackend(profile), forget: () => forgetLocalGatewayDescriptor(profile), launchHome: HERMES_HOME,
-      // JOYBOT: brief 275, slice 1. A relay address for the window; the ticket stays in main (socket-relay.ts).
-      prepare: (baseUrl, ticket) => socketRelay.reserve(baseUrl, ticket, webContentsId), profile: String(profile ?? '') })
+      // JOYBOT: brief 275, slice 1. A relay address for the window; the ticket stays in main (socket-relay.ts). Brief 282:
+      // labelled with its profile, so the approval door can look at a card on its own connection to the same engine.
+      prepare: (baseUrl, ticket) => socketRelay.reserve(baseUrl, ticket, webContentsId, approvalLabel({ profile: String(profile ?? '') })),
+      profile: String(profile ?? '') })
   }
 
   if (connection.authMode === 'oauth') {
@@ -14922,8 +14964,10 @@ ipcMain.handle('hermes:gateway:ws-url-for', async (_event, payload) => {
     if (connection.gatewayEndpoint) {
       return localGatewayDial({ ensure: () => ensureRegistryBackend(payload?.connectionId, payload?.profile), launchHome: HERMES_HOME,
         forget: () => forgetRegistryLocalGatewayDescriptor(payload?.connectionId, payload?.profile), profile: String(payload?.profile ?? ''),
-        // JOYBOT: brief 275, slice 1. A relay address for the window; the ticket stays in main (socket-relay.ts).
-        prepare: (baseUrl, ticket) => socketRelay.reserve(baseUrl, ticket, _event.sender.id) })
+        // JOYBOT: brief 275, slice 1. A relay address for the window; the ticket stays in main (socket-relay.ts). Brief 282:
+        // labelled with its source and profile, for the approval door.
+        prepare: (baseUrl, ticket) => socketRelay.reserve(baseUrl, ticket, _event.sender.id,
+          approvalLabel({ connectionId: String(payload?.connectionId ?? ''), profile: String(payload?.profile ?? '') })) })
     }
 
     return registryGatewayWsUrlHandler(payload)
