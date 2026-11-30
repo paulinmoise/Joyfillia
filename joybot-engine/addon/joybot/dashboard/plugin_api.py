@@ -129,6 +129,10 @@ _NEW_FOLDERS = "Joyfillia"
 """Where "start with an empty folder" makes one: in a folder of this name, in the Owner's own."""
 
 
+HOLDS_OWN = "A Workspace cannot be your whole home folder. Choose a folder inside it."
+"""The orchestrator's words until the Owner gives his (ledger, 30 November 2026, answer 4)."""
+
+
 def _existing_folder(folder: Any) -> str:
     """The folder the Owner chose, if a Workspace may live there. Refused in words otherwise."""
     if not isinstance(folder, str) or not folder.strip():
@@ -144,6 +148,10 @@ def _existing_folder(folder: Any) -> str:
         raise ValueError("That folder is where Joyfillia keeps its own files. Choose another.")
     if resolved.parent == resolved:
         raise ValueError("A whole drive cannot be a Workspace. Choose a folder on it.")
+    # Nor a folder that holds Joyfillia's own files (brief 275, slice 3, step 2; the Owner's answer 4, 30 November 2026):
+    # an Agent working there reaches them by a relative path. own_places' rule, every spelling of each.
+    if _part("own_places").holds_own(resolved, data):
+        raise ValueError(HOLDS_OWN)
     return str(resolved)
 
 
