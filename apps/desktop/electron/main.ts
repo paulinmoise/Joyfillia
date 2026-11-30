@@ -42,8 +42,9 @@ const socketRelay = createSocketRelay({
   log: line => rememberLog(line),
   observe: (label, text) => approvalDoor.observe(label, text),
   engineReadable: target => engineReadableForRelay(target),
-  // JOYBOT: brief 275, slice 3, step 1. The folder a conversation would work in is judged by main (work-folders.ts).
-  workFolder: folder => workFolderForRelay(folder)
+  // JOYBOT: brief 275, slice 3, step 1. The folder a conversation would work in is judged by main (work-folders.ts), and
+  // judged again when something runs in it (review 292).
+  workFolders: { judge: folder => workFoldersForRelay().judge(folder), again: folder => workFoldersForRelay().again(folder) }
 })
 
 configurePythonGatewayTicketClient(createGatewayTicketResolver(
@@ -793,7 +794,7 @@ import {
 } from './windows-stack-cookie-fallback'
 import { readWindowsUserEnvVar } from './windows-user-env'
 // JOYBOT: brief 275, slice 3, step 1. Main judges the folder a conversation works in.
-import { createWorkFolders, type WorkFolderVerdict } from './work-folders'
+import { createWorkFolders } from './work-folders'
 import { isPackagedInstallPath as isPackagedInstallPathUnderRoots } from './workspace-cwd'
 import { readWslWindowsClipboardImage } from './wsl-clipboard-image'
 import { resolvePickerDefaultPath, setActiveGatewayProfile, setWslBridgeProfileState } from './wsl-path-bridge'
@@ -17127,8 +17128,8 @@ const workFolders = createWorkFolders({
   refuse: folder => fsIpc.refuseWorkFolder(folder)
 })
 
-function workFolderForRelay(folder: string): Promise<WorkFolderVerdict> {
-  return workFolders.judge(folder)
+function workFoldersForRelay(): typeof workFolders {
+  return workFolders
 }
 
 // Git-driven features (worktrees, review pane, repo scan) — see git-ipc.ts.
