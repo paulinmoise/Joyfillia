@@ -88,6 +88,8 @@ UNSAFE_SETTINGS = (
     "credential.*", "gpg.program", "gpg.*.program", "core.hookspath", "core.editor", "core.pager",
     "sequence.editor", "diff.external", "merge.*.driver", "remote.*.uploadpack", "remote.*.receivepack",
     "core.attributesfile",
+    # A file git opens: a FIFO holds the call until its limit; on Windows a server's path is reached (review 286).
+    "core.excludesfile", "diff.orderfile", "mailmap.file",
 )
 """Settings of a folder's own history that can start a program or pull in another file. Anyone who
 can change a file in the folder can write them, an Agent included, so a folder that has one is
@@ -411,6 +413,7 @@ HIDDEN_SAVE_UNSAFE = (
     "core.attributesfile",         # attributes from elsewhere can name a filter of the computer's settings
     "core.gitproxy",               # a program; not run by these calls, but nothing gains from allowing it
     "core.alternaterefscommand", "*.command", "*.cmd",  # programs of names not all known here: refused
+    "core.excludesfile", "diff.orderfile", "mailmap.file",  # a file these calls open: a FIFO holds them (review 286)
 )
 """The settings of a folder's own history that set the hidden save aside (the versions keep the folder then).
 Every other setting of `UNSAFE_SETTINGS` is switched off for its own calls on their command line

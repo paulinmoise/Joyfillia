@@ -28,6 +28,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -1443,3 +1444,77 @@ def test_a_copy_is_still_saved_in_its_own_place(world: World):
     world.write("copy.txt", "changed in the copy\n", copy)
     copies_mod.merge_copy(_w(world), "c1", "saved in the copy")
     assert "saved in the copy" in world.git("log", "--format=%s", "main").stdout.decode()
+
+
+OPENS_A_FILE = {
+    "core.excludesFile": ("bring_back", "bring_back_unsaved", "changes", "copies", "ensure_history",
+                          "keep_folders_version", "keep_unsaved", "kept_files", "make_copy", "merge_copy", "save",
+                          "undo_all", "worker_wall_state"),
+    "diff.orderFile": ("bring_back_unsaved", "changes", "keep_folders_version", "merge_copy", "read_unsaved", "save",
+                       "undo_all", "unsaved_holds", "unsaved_versions"),
+    "mailmap.file": ("bring_back_unsaved", "keep_folders_version", "merge_copy", "read_unsaved", "save", "saves",
+                     "unsaved_holds", "unsaved_versions"),
+}
+"""Review 286, finding 3: settings of a folder's own history whose value is a file git opens, with the calls that
+opened it (run, git 2.56.1: each key set to a FIFO, every call of `CALLS`; 17 path settings tried, only these
+three were opened). A FIFO, or on Windows a server's path, holds the call until its limit."""
+_NO_FIFO = "Windows has no FIFO to show a file being opened (a server's path there: read, not run)"
+
+
+def _held_open(fifo: Path, running: Callable[[], bool], within: float = 8.0) -> bool:
+    """Whether something opened `fifo` to read while `running()`: a writer's open without waiting succeeds only
+    then. Opening it lets the reader go on (it reads nothing)."""
+    ends = time.monotonic() + within
+    while running() and time.monotonic() < ends:
+        try:
+            os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+            return True
+        except OSError:
+            time.sleep(0.05)
+    return False
+
+
+def _fifo_setting(world: World, key: str) -> Path:
+    fifo = world.tmp / "a-fifo"
+    os.mkfifo(fifo)
+    world.git("config", key, str(fifo))
+    return fifo
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason=_NO_FIFO)
+@pytest.mark.parametrize(("key", "call_name"), [(key, call) for key, calls in OPENS_A_FILE.items() for call in calls])
+def test_a_setting_that_names_a_file_git_opens_is_refused(world: World, made_states, key: str, call_name: str):
+    _prepared(world, _CALLS[call_name], made_states)
+    fifo = _fifo_setting(world, key)
+
+    def call() -> None:
+        with contextlib.suppress(ValueError, LookupError):
+            _CALLS[call_name].run(world)
+
+    calling = threading.Thread(target=call, daemon=True)
+    calling.start()
+    opened = _held_open(fifo, calling.is_alive)
+    calling.join(10)
+    assert not opened, f"{call_name} opened the file {key} names"
+    assert not calling.is_alive()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason=_NO_FIFO)
+@pytest.mark.parametrize(("key", "command"), [
+    ("core.excludesFile", ("status", "--porcelain")),
+    ("diff.orderFile", ("diff", "--cached", "--name-only")),
+    ("mailmap.file", ("log", "-1", "--format=%an")),
+])
+def test_plain_git_opens_the_file_such_a_setting_names(world: World, key: str, command: tuple[str, ...]):
+    """The control."""
+    base(world)
+    change(world)
+    world.git("add", "-A")
+    fifo = _fifo_setting(world, key)
+    plain = subprocess.Popen(["git", *command], cwd=world.w, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        assert _held_open(fifo, lambda: plain.poll() is None)
+    finally:
+        while _held_open(fifo, lambda: plain.poll() is None, within=20):
+            pass  # git opens it again for each list it reads: let each go
+        plain.wait(20)
