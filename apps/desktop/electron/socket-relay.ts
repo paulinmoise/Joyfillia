@@ -13,7 +13,7 @@
 import crypto from 'node:crypto'
 
 import { engineRequestsIn, type SocketDoorAnswer, socketDoorPass } from './socket-door'
-import { FOLDER_REFUSED, type JudgedFolder, type Judgement, STILL_SETTING_UP } from './work-folders'
+import { FOLDER_REFUSED, type JudgedFolder, type Judgement, STILL_SETTING_UP, WORKSPACE_HOLDS_OWN } from './work-folders'
 
 /** The engine's canonical protocol; the ticket rides beside it as `hermes-gateway-ticket.<ticket>`. */
 export const RELAY_PROTOCOL = 'hermes-gateway-v1'
@@ -118,7 +118,13 @@ function plainJudgement(judged: unknown): Judgement {
     return { verdict: 'yes', folder: { real: folder.real, dev: folder.dev, ino: folder.ino } }
   }
 
-  return { verdict: verdict === 'setting-up' ? 'setting-up' : 'no' }
+  if (verdict === 'setting-up') {
+    return { verdict: 'setting-up' }
+  }
+
+  return (judged as { because?: unknown } | null)?.because === 'workspace-holds-own'
+    ? { verdict: 'no', because: 'workspace-holds-own' }
+    : { verdict: 'no' }
 }
 
 /** Conversations whose folder main keeps, across every relay of this main process: more drops the oldest. */
@@ -138,6 +144,12 @@ const STILL_SETTING_UP_REFUSAL = { code: -32003, message: STILL_SETTING_UP }
 /** A folder main does not let a conversation work in (review 292, point 9): words a person can act on, the Owner's to
  *  give (FOLDER_REFUSED). */
 const FOLDER_REFUSAL = { code: -32003, message: FOLDER_REFUSED }
+
+/** A listed Workspace's own folder that main's refusal turns down (the orchestrator, after send-back 1). */
+const WORKSPACE_HOLDS_OWN_REFUSAL = { code: -32003, message: WORKSPACE_HOLDS_OWN }
+
+/** The words for a folder main does not let a conversation work in. */
+const folderRefusal = (judged: Judgement) => ('because' in judged && judged.because === 'workspace-holds-own' ? WORKSPACE_HOLDS_OWN_REFUSAL : FOLDER_REFUSAL)
 
 /** A frame the list cannot read: the window's own client never sends one, so the relay is closed. */
 const UNREADABLE: ReadonlySet<SocketDoorAnswer['why']> = new Set(['not-json', 'not-an-object', 'batch', 'spelling'])
@@ -526,11 +538,11 @@ export function createSocketRelay(deps: {
           : works && works.verdict !== 'yes'
             ? works.verdict === 'setting-up'
               ? { why: 'main could not read the Workspaces yet', error: STILL_SETTING_UP_REFUSAL }
-              : { why: 'a folder main does not let a conversation work in', error: FOLDER_REFUSAL }
+              : { why: 'a folder main does not let a conversation work in', error: folderRefusal(works) }
             : still && still.verdict !== 'yes'
               ? still.verdict === 'setting-up'
                 ? { why: 'main could not read the Workspaces yet', error: STILL_SETTING_UP_REFUSAL }
-                : { why: 'its conversation\'s folder is no longer the one main judged', error: FOLDER_REFUSAL }
+                : { why: 'its conversation\'s folder is no longer the one main judged', error: folderRefusal(still) }
               : null
 
         if (!refused) {

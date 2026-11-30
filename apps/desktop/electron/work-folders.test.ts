@@ -11,7 +11,7 @@ import path from 'node:path'
 
 import { afterEach, test } from 'vitest'
 
-import { createWorkFolders, type Judgement, samePlace, STILL_SETTING_UP, typedWorkFolder } from './work-folders'
+import { createWorkFolders, type Judgement, samePlace, STILL_SETTING_UP, typedWorkFolder, WORKSPACE_HOLDS_OWN } from './work-folders'
 
 const made: string[] = []
 const WINDOWS = process.platform === 'win32'
@@ -149,6 +149,23 @@ test('every folder passes main\'s own refusal, whoever listed it: a Workspace th
   assert.equal(await judge(root), 'no', 'the folder that holds the data folder')
   assert.equal(await judge(w), 'yes')
   assert.deepEqual(asked, [data, root, w], 'the refusal is asked of the folder as it is, every time')
+})
+
+// The orchestrator, after send-back 1: a listed Workspace that main's refusal turns down (the home folder made a
+// Workspace before the add-on refused it) reads the add-on's own sentence for it (ledger, 30 November 2026, answer 4).
+// Any other folder refused reads FOLDER_REFUSED; a copy of a Workspace is not the Workspace.
+test('a listed Workspace that main\'s refusal turns down says why in the add-on\'s words; any other refused folder does not', async () => {
+  const { root, w, copy, other } = scratch()
+  const refused = new Set([root, copy, other])
+
+  const { judged } = judgeWith(async () => summary(w, root), async folder => {
+    if (refused.has(folder)) {throw new Error('refused')}
+  })
+
+  assert.deepEqual(await judged(root), { verdict: 'no', because: 'workspace-holds-own' })
+  assert.deepEqual(await judged(copy), { verdict: 'no' }, 'a copy is not the Workspace')
+  assert.deepEqual(await judged(other), { verdict: 'no' }, 'no Workspace')
+  assert.equal(WORKSPACE_HOLDS_OWN, 'A Workspace cannot be your whole home folder. Choose a folder inside it.')
 })
 
 test('a folder that is missing, a file, swapped while it is judged, or without a file id is refused', async () => {

@@ -24,6 +24,11 @@ export const STILL_SETTING_UP = 'Joyfillia is still setting up. Try again in a m
  *  folder. Words a person can act on, in place of "Not on the list of what this app may send to its engine." */
 export const FOLDER_REFUSED = "A conversation can only work in a Workspace's own folder. Start it from a Workspace, or choose another folder for that Workspace."
 
+/** The orchestrator's words, after send-back 1: what a person reads when a listed Workspace's own folder is turned down
+ *  by main's refusal (the home folder, made a Workspace before the add-on refused it). The add-on's own sentence for it
+ *  (plugin_api.py HOLDS_OWN; ledger, 30 November 2026, answer 4), until the Owner gives his. */
+export const WORKSPACE_HOLDS_OWN = 'A Workspace cannot be your whole home folder. Choose a folder inside it.'
+
 export type WorkFolderVerdict = 'no' | 'setting-up' | 'yes'
 
 /** The folder main judged: its real path, which is what the engine is handed (review 292, finding 1), and its identity
@@ -34,7 +39,11 @@ export interface JudgedFolder {
   ino: bigint
 }
 
-export type Judgement = { verdict: 'no' | 'setting-up' } | { verdict: 'yes'; folder: JudgedFolder }
+/** `because: 'workspace-holds-own'`: the folder is a listed Workspace's own, and main's refusal turned it down. */
+export type Judgement =
+  | { verdict: 'no'; because?: 'workspace-holds-own' }
+  | { verdict: 'setting-up' }
+  | { verdict: 'yes'; folder: JudgedFolder }
 
 /** A copy's own folder, as session_copies.py names it (`COPIES` and `_NAME`). */
 const COPIES = '.worktrees'
@@ -123,20 +132,24 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
     return folders
   }
 
-  /** Whether `real` is a Workspace's own folder, or one of its copies, by real path. */
-  async function isWorkspaceOrCopy(real: string, folders: string[]): Promise<boolean> {
+  /** Whether `real` is a Workspace's own folder or one of its copies, by real path; null when it is neither. */
+  async function isWorkspaceOrCopy(real: string, folders: string[]): Promise<'copy' | 'workspace' | null> {
     const parent = path.dirname(real)
     const copyOf = same(path.basename(parent), COPIES) && COPY_NAME.test(path.basename(real)) ? path.dirname(parent) : null
 
     for (const folder of folders) {
       const workspace = await realOrNull(folder)
 
-      if (workspace && (same(real, workspace) || (copyOf !== null && same(copyOf, workspace)))) {
-        return true
+      if (workspace && same(real, workspace)) {
+        return 'workspace'
+      }
+
+      if (workspace && copyOf !== null && same(copyOf, workspace)) {
+        return 'copy'
       }
     }
 
-    return false
+    return null
   }
 
   async function judge(cwd: unknown): Promise<Judgement> {
@@ -159,14 +172,18 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
     }
 
     // A Workspace made a moment ago is not in a list read before it: on a miss, one fresh read (review 292, finding 6).
-    if (!(await isWorkspaceOrCopy(real, folders))) {
+    let found = await isWorkspaceOrCopy(real, folders)
+
+    if (!found) {
       const again = await workspaceFolders(true)
 
       if (!again) {
         return { verdict: 'setting-up' }
       }
 
-      if (!(await isWorkspaceOrCopy(real, again))) {
+      found = await isWorkspaceOrCopy(real, again)
+
+      if (!found) {
         return { verdict: 'no' }
       }
     }
@@ -174,7 +191,7 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
     try {
       await refuse(cwd)
     } catch {
-      return { verdict: 'no' }
+      return found === 'workspace' ? { verdict: 'no', because: 'workspace-holds-own' } : { verdict: 'no' }
     }
 
     // The folder handed on is the one judged: the same identity at the start and at the end, by its name and its real path.

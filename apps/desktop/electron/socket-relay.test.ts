@@ -373,6 +373,7 @@ test('a relay without a check of the path refuses every file to attach', async (
 // person can act on. The frames of one conversation keep their order; another conversation's do not wait.
 const FOLDER_WORDS = "A conversation can only work in a Workspace's own folder. Start it from a Workspace, or choose another folder for that Workspace."
 const SETTING_UP_WORDS = 'Joyfillia is still setting up. Try again in a moment.'
+const HOME_WORDS = 'A Workspace cannot be your whole home folder. Choose a folder inside it.'
 
 const yes = (real: string, ino = 7n): Judgement => ({ verdict: 'yes', folder: { real, dev: 1n, ino } })
 
@@ -414,7 +415,13 @@ test('a named folder passes only when main\'s judge says so; the engine gets the
 
         if (folder === '/w/slow') {return new Promise(resolve => { release = resolve })}
 
-        return folder === '/w-alias' ? yes('/w') : folder === '/starting' ? { verdict: 'setting-up' } : { verdict: 'no' }
+        return folder === '/w-alias'
+          ? yes('/w')
+          : folder === '/starting'
+            ? { verdict: 'setting-up' }
+            : folder === '/home/a'
+              ? { verdict: 'no', because: 'workspace-holds-own' }
+              : { verdict: 'no' }
       },
       again: async folder => yes(folder.real)
     }
@@ -432,6 +439,7 @@ test('a named folder passes only when main\'s judge says so; the engine gets the
   win.send(project(6, '/w-alias'))
   win.send(complete(7, '/anywhere'))
   win.send(create(8))
+  win.send(create(9, '/home/b'))
   await until(() => sentIds(stand).length === 5)
   assert.deepEqual(sentIds(stand).sort(), [2, 4, 6, 7, 8], 'nothing waits behind the folder of another frame still being judged')
 
@@ -443,12 +451,13 @@ test('a named folder passes only when main\'s judge says so; the engine gets the
   assert.equal(sent.find(frame => frame.id === 4).params.payload.cwd, '/w', 'an alias hands on the Workspace\'s own folder')
   assert.equal(sent.find(frame => frame.id === 6).params.cwd, '/w')
   assert.equal(sent.find(frame => frame.id === 7).params.cwd, '/anywhere', 'complete.path is not judged: the engine lists the Session\'s own folder')
-  assert.deepEqual(asked, ['/w/slow', '/home/a', '/w-alias', '/starting', '/w-alias'])
-  await win.until(() => toldOf(win).length === 2)
+  assert.deepEqual(asked, ['/w/slow', '/home/a', '/w-alias', '/starting', '/w-alias', '/home/b'])
+  await win.until(() => toldOf(win).length === 3)
   assert.deepEqual(toldOf(win), [
-    { jsonrpc: '2.0', id: 3, error: { code: -32003, message: FOLDER_WORDS } },
-    { jsonrpc: '2.0', id: 5, error: { code: -32003, message: SETTING_UP_WORDS } }
-  ])
+    { jsonrpc: '2.0', id: 3, error: { code: -32003, message: HOME_WORDS } },
+    { jsonrpc: '2.0', id: 5, error: { code: -32003, message: SETTING_UP_WORDS } },
+    { jsonrpc: '2.0', id: 9, error: { code: -32003, message: FOLDER_WORDS } }
+  ], 'a listed Workspace main\'s refusal turns down says why; any other refused folder reads the general words')
 })
 
 test('a relay without main\'s judge, a judge that fails, or one that says yes without a folder refuses the frame', async () => {
