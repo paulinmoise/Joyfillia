@@ -380,7 +380,7 @@ const ANSWERS_BY_KIND: Readonly<Record<string, readonly ((result: unknown) => bo
   clarify: [fields({})],
   sudo: VALUE,
   secret: VALUE,
-  'display.install.sudo': VALUE,
+  // Not `display.install.sudo`: its card is the screen pane's, hidden in Joyfillia (re-review 291, finding 5).
   'vault.unlock_prompt': VALUE,
   'vault.save_login': VALUE,
   'vault.code': VALUE,

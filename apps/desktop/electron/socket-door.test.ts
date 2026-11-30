@@ -852,6 +852,17 @@ test('with the open requests known, each kind of request takes only its own card
   assert.equal(socketDoorPass(JSON.stringify({ id: 'srq-000000000003', error: { code: 1, message: 'x' } }), lookup).answer.listed, true)
 })
 
+// Re-review 291, finding 5: the screen pane that asks for a password to install its display is hidden in Joyfillia, so
+// no card of the window answers that request, and a driven window may not either: no value, no error.
+test('the hidden screen pane\'s install password is not an answer the window gives', () => {
+  const lookup = (id: string) => (id === 'srq-00000000000a' ? 'display.install.sudo' : undefined)
+  const pass = (body: Record<string, unknown>) => socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id: 'srq-00000000000a', ...body }), lookup).answer.listed
+
+  assert.equal(pass({ result: { value: 'pw' } }), false)
+  assert.equal(pass({ result: { value: '' } }), false)
+  assert.equal(pass({ error: { code: 1, message: 'x' } }), false)
+})
+
 test('what main forwards is the object the door read, written again: never the text it was given', () => {
   assert.deepEqual(socketDoorPass(' \n{"jsonrpc":"2.0","id":1,"method":"gateway.ping","params":{}}\r\n'), {
     answer: { listed: true, method: 'gateway.ping' }, send: '{"jsonrpc":"2.0","id":1,"method":"gateway.ping","params":{}}', id: 1
