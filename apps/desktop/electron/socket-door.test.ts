@@ -199,14 +199,12 @@ const REFUSED_ON_PURPOSE: readonly [method: string, params: Record<string, unkno
   ['groups.list', { limit: 100, offset: 0 }, 'the hidden bots pane\'s group chats: no longer read']
 ]
 
-test('no code in the window sends the engine maker\'s shared metrics, so start-up sends neither', () => {
-  const files = (fs.readdirSync(SRC, { recursive: true }) as string[])
-    .filter(file => /\.tsx?$/.test(file) && !/\.(test|spec)\.tsx?$/.test(file) && !file.endsWith('.d.ts'))
-
+test('no code in the window sends the engine maker\'s shared metrics, so start-up sends neither', { timeout: 120_000 }, () => {
+  // One parse of the window's code, shared with the refused-on-purpose table (windowSends), not one per name.
   for (const method of ['shared_metrics.status', 'shared_metrics.startup_latency', 'shared_metrics.slash_command']) {
+    assert.ok(engineMethods().has(method), `${method}: the engine declares it, so the scan looks for it`)
     assert.equal(ask(method, {}).why, 'not-listed', method)
-    const senders = files.filter(file => sendersIn(path.join(SRC, file), method).size > 0)
-    assert.deepEqual(senders, [], `${method} is sent by ${senders.join(', ')}`)
+    assert.deepEqual([...windowSends().get(method) ?? []], [], `${method} is sent`)
   }
 })
 
