@@ -1068,7 +1068,7 @@ function windowSends(): Map<string, Set<string>> {
 }
 
 /** The "refused on purpose" table, made from the engine's table and the scan, never typed: what the window's code sends
- *  that is not on the list, grouped by the first part that sends it. SOCKET_DOOR_TABLE=<file> writes it out. */
+ *  that is not on the list, grouped by the first part that sends it (committed: socket-door.refused-on-purpose.json). */
 function refusedOnPurposeTable(): Map<string, string[]> {
   const listed = new Set(SOCKET_DOOR.map(([method]) => method))
   const table = new Map<string, string[]>(PANES.map(([, pane]) => [pane, []]))
@@ -1098,9 +1098,21 @@ test('every method the window\'s code sends is on the list or refused on purpose
   const table = refusedOnPurposeTable()
   const refused = [...table.values()].flat()
 
-  if (process.env.SOCKET_DOOR_TABLE) {
-    fs.writeFileSync(process.env.SOCKET_DOOR_TABLE, [...table].map(([pane, methods]) => `## ${pane} (${methods.length})\n\n${methods.join('\n')}\n`).join('\n'))
-  }
+  // Re-review 291, finding 4: the table is committed, and a send the scan finds that is on neither the list nor the
+  // committed table fails here, from anywhere under src/. SOCKET_DOOR_WRITE_REFUSED=1 writes the table again, for a
+  // change the Owner has approved.
+  const committedFile = path.join(__dirname, 'socket-door.refused-on-purpose.json')
+  const made = Object.fromEntries(table)
+
+  if (process.env.SOCKET_DOOR_WRITE_REFUSED === '1') {fs.writeFileSync(committedFile, `${JSON.stringify(made, null, 2)}\n`)}
+  const committed = JSON.parse(fs.readFileSync(committedFile, 'utf8')) as Record<string, string[]>
+  const committedNames = new Set(Object.values(committed).flat())
+  const fresh = refused.filter(method => !committedNames.has(method))
+  const gone = [...committedNames].filter(method => !refused.includes(method))
+
+  assert.deepEqual(fresh, [], `the window's code now sends ${fresh.join(', ')}: on neither the list nor the refused table`)
+  assert.deepEqual(gone, [], `no longer sent, or now listed: ${gone.join(', ')}; write the table again`)
+  assert.deepEqual(made, committed, 'a name changed pane')
 
   for (const method of refused) {
     assert.equal(ask(method, {}).why, 'not-listed', `${method}: in the refused table, but on the list`)
