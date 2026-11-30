@@ -110,6 +110,12 @@ const relayWith = (lines: string[] = [], now?: () => number) =>
 
 const nonceOf = (address: string) => new URL(address).searchParams.get('native_dial') as string
 
+/** A request of the engine's to the window, as the engine writes one (tui_gateway/server_requests.py, frame). */
+const request = (id: string, method: string, params: Record<string, unknown> = {}) =>
+  JSON.stringify({ jsonrpc: '2.0', id, method, params: { session_id: 's', ...params } })
+
+const answer = (id: string, result: unknown) => JSON.stringify({ jsonrpc: '2.0', id, result })
+
 /** A frame on the list (brief 275, slice 2): `gateway.ping`, with an id and, if asked, padding of `pad` characters. */
 const ping = (id: number, pad = 0) => JSON.stringify({ jsonrpc: '2.0', id, method: 'gateway.ping', ...(pad ? { params: { pad: 'p'.repeat(pad) } } : {}) })
 
@@ -305,8 +311,11 @@ test('what is on the list is sent as the list read it, never as the text the win
   const win = windowPort()
 
   relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
-  await stand.next()
+  const engineSide = await stand.next()
   await win.until(() => win.posted.some(m => m.t === 'open'))
+  // The engine asks a card of the window, so its answer below has an open request to answer.
+  engineSide.send(request('srq-0123456789ab', 'approval'))
+  await win.until(() => win.posted.some(m => m.t === 'message'))
   win.send(' \n{"jsonrpc":"2.0","id":1,"method":"gateway.ping"}\r\n')
   win.send('{"jsonrpc":"2.0","id":2,"method":"shell.exec","method":"gateway.ping"}')
   win.send('{"jsonrpc":"2.0","id":3,"method":"gateway.p\\u0069ng"}')
@@ -318,6 +327,78 @@ test('what is on the list is sent as the list read it, never as the text the win
     '{"jsonrpc":"2.0","id":3,"method":"gateway.ping"}',
     '{"jsonrpc":"2.0","id":"srq-0123456789ab","result":{"choice":"once"}}'
   ])
+})
+
+// Brief 275, slice 2 (the orchestrator's condition on answers): main learns the open requests from the engine's own
+// frames on this relay (a request, a replay in `open_requests`, a `request.cancel`), never from the window's. An answer
+// passes once, to an open request of this relay, in the shapes its kind's card sends.
+test('an answer passes once, to a request the engine sent on this relay and still open, in its kind\'s shape', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+  const win = windowPort()
+  const other = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  const engineSide = await stand.next()
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, other.port)
+  const otherEngine = await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  await other.until(() => other.posted.some(m => m.t === 'open'))
+
+  engineSide.send(request('srq-aaaaaaaaaaaa', 'approval', { command: 'rm -rf x' }))
+  engineSide.send(request('srq-bbbbbbbbbbbb', 'sudo'))
+  engineSide.send(request('srq-cccccccccccc', 'secret', { env_var: 'X_KEY' }))
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', method: 'event', params: { type: 'request.cancel', session_id: 's', payload: { id: 'srq-cccccccccccc', method: 'secret', reason: 'expired' } } }))
+  // A replay after a reconnect: the open requests ride in a result (session.events.since).
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 5, result: { events: [], open_requests: [{ id: 'srq-dddddddddddd', method: 'clarify', params: {} }] } }))
+  otherEngine.send(request('srq-eeeeeeeeeeee', 'approval'))
+  await win.until(() => win.posted.filter(m => m.t === 'message').length === 5)
+  await other.until(() => other.posted.some(m => m.t === 'message'))
+
+  const sent = [
+    answer('srq-aaaaaaaaaaaa', { choice: 'once' }), // passes
+    answer('srq-aaaaaaaaaaaa', { choice: 'once' }), // answered already
+    answer('srq-bbbbbbbbbbbb', { choice: 'once' }), // a card's answer to a sudo request
+    answer('srq-bbbbbbbbbbbb', { value: 'pw' }), // passes
+    answer('srq-cccccccccccc', { value: 'k' }), // cancelled by the engine
+    answer('srq-dddddddddddd', {}), // passes: replayed
+    answer('srq-eeeeeeeeeeee', { choice: 'deny' }), // another relay's request
+    answer('srq-ffffffffffff', { choice: 'deny' }), // made up
+    // The window cannot open a request by sending one: only the engine's frames count.
+    request('srq-999999999999', 'approval'),
+    answer('srq-999999999999', { choice: 'once' }),
+    ping(9)
+  ]
+
+  for (const text of sent) {win.send(text)}
+  await until(() => stand.received.includes(ping(9)))
+  assert.deepEqual(stand.received, [answer('srq-aaaaaaaaaaaa', { choice: 'once' }), answer('srq-bbbbbbbbbbbb', { value: 'pw' }), answer('srq-dddddddddddd', {}), ping(9)])
+
+  // On its own relay the other request is answered once.
+  other.send(answer('srq-eeeeeeeeeeee', { choice: 'deny' }))
+  other.send(answer('srq-eeeeeeeeeeee', { choice: 'deny' }))
+  other.send(ping(10))
+  await until(() => stand.received.includes(ping(10)))
+  assert.deepEqual(stand.received.slice(4), [answer('srq-eeeeeeeeeeee', { choice: 'deny' }), ping(10)])
+})
+
+test('a refusal to answer passes for an open request, once', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  const engineSide = await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  engineSide.send(request('srq-aaaaaaaaaaaa', 'window.read'))
+  await win.until(() => win.posted.some(m => m.t === 'message'))
+  const declined = JSON.stringify({ jsonrpc: '2.0', id: 'srq-aaaaaaaaaaaa', error: { code: -32601, message: 'cannot answer' } })
+
+  win.send(declined)
+  win.send(declined)
+  win.send(ping(2))
+  await until(() => stand.received.includes(ping(2)))
+  assert.deepEqual(stand.received, [declined, ping(2)])
 })
 
 test('a frame sent before the engine answered is judged as well: the first frame too', async () => {

@@ -3,7 +3,7 @@
 // (`cli.exec`), switches Approval cards off and answers them (docs/engineering/the-main-socket-methods.md, "What was
 // run"), and a command at Low can drive the window. So the window may send only what the beta's screens send: one line
 // per method, with its caller in the beta's code (`src/`) and its kind, and for some lines the arguments their caller
-// sends (`SOCKET_DOOR_PARAMS`), and the answers its cards give the engine's requests (`ANSWER_RESULTS`). Slice 0 writes
+// sends (`SOCKET_DOOR_PARAMS`), and the answers its cards give the engine's requests (`ANSWERS_BY_KIND`). Slice 0 writes
 // down what is not on the list (`recordSocketDoor`, called by the window's `openGatewaySocket`). Since slice 2 main's
 // relay (socket-relay.ts) asks `socketDoorPass` of every frame and refuses what is not on the list; it forwards the frame
 // as this module read it, written again, never the text it was given. Nothing here may import Node: the window imports
@@ -320,36 +320,125 @@ const LISTED = new Map(SOCKET_DOOR.map(line => [line[0], line]))
 /** An id the engine gives its own requests to the window (tui_gateway/server_requests.py, ServerRequest). */
 const ENGINE_REQUEST_ID = /^srq-[0-9a-f]{12}$/
 
-/** The answers the window's cards give the engine's requests (store/server-requests.ts respondToServerRequest and the
- *  handlers of app/session/hooks/use-message-stream/gateway-event/server-requests.ts): a password, a key or a typed
- *  value; nothing; a card closed; a card answered once or denied (store/prompts.ts answerApproval, never for good, for
- *  the conversation or every card at once, as approval.respond); a name typed or a message sent instead (store/
- *  setup-beat.ts); a look picked (store/theme-pick.ts). A first-run card's picks (plugins and apps to install) are not
- *  on it. */
-const ANSWER_RESULTS: readonly ((result: unknown) => boolean)[] = [
-  fields({}),
-  fields({ value: isText }, ['value']),
-  fields({ cancelled: isTrue }, ['cancelled']),
-  fields({ choice: oneOf('once', 'deny') }, ['choice']),
-  fields({ said: isText }, ['said']),
-  fields({ wrote_instead: isTrue }, ['wrote_instead']),
-  fields({ picked: isRecord, said: isText }, ['picked'])
-]
+/** The answers the window's cards give the engine's requests, by the kind of request (the handlers of
+ *  app/session/hooks/use-message-stream/gateway-event/server-requests.ts and the stores they open): a card answered
+ *  once or denied (store/prompts.ts answerApproval; never for good, for the conversation or every card at once, as
+ *  approval.respond); a question answered (store/clarify.ts: the answers go by `clarify.lock`, the reply is empty); a
+ *  password, a key or a login typed (components/prompt-overlays.tsx); a bridge's reading as text (`answerValue`); a
+ *  first-run card's picks, a name typed or a message sent instead (store/setup-beat.ts; the engine takes only the card's
+ *  own ids, agent/onboarding_flow.py valid_answer); a look picked, words typed or the picker closed (store/theme-pick.ts).
+ *  A kind not here has no card in the window: nothing answers it. */
+const VALUE = [fields({ value: isText }, ['value'])]
+
+/** A first-run card's picks, one shape per card (the shared contract's Setup…Answer): a name, a look, a layout, the
+ *  apps connected, the plugins installed, a tour, a first task. Picks only: installing or connecting is done by the
+ *  card's own doors before it answers, and the engine takes ids from the card's options only (valid_answer). */
+const isTextOrNone = (value: unknown) => value === null || isText(value)
+
+const isSetupPicks = (answer: unknown) =>
+  [
+    fields({ name: isText }, ['name']),
+    fields({ accent: isTextOrNone, mode: isTextOrNone }),
+    fields({ layout: isText }, ['layout']),
+    fields({ connected: isTextList, newly_connected: isTextList }, ['connected']),
+    fields({ installed: isTextList, label: isTextOrNone }, ['installed']),
+    fields({ tour: isText, label: isTextOrNone }, ['tour']),
+    fields({ build: isText, label: isTextOrNone }, ['build'])
+  ].some(rule => rule(answer))
+
+const ANSWERS_BY_KIND: Readonly<Record<string, readonly ((result: unknown) => boolean)[]>> = {
+  approval: [fields({ choice: oneOf('once', 'deny') }, ['choice'])],
+  clarify: [fields({})],
+  sudo: VALUE,
+  secret: VALUE,
+  'display.install.sudo': VALUE,
+  'vault.unlock_prompt': VALUE,
+  'vault.save_login': VALUE,
+  'vault.code': VALUE,
+  'terminal.read': VALUE,
+  'preview.read': VALUE,
+  'window.read': VALUE,
+  'preview.act': VALUE,
+  tour: VALUE,
+  'theme.apply': VALUE,
+  setup_beat: [fields({}), fields({ answer: isSetupPicks }, ['answer']), fields({ said: isText }, ['said']), fields({ wrote_instead: isTrue }, ['wrote_instead'])],
+  'theme.pick': [fields({ picked: isRecord }, ['picked']), fields({ said: isText }, ['said']), fields({ cancelled: isTrue }, ['cancelled'])]
+}
+
+/** Every shape any card answers with: the list's word on an answer when the open requests are not known (slice 0's
+ *  record of what the window sends). */
+const ANY_ANSWER = [...new Set(Object.values(ANSWERS_BY_KIND).flat())]
+
+/** The kind of an open request of the engine's by its id, or undefined: main's relay knows them from the engine's own
+ *  frames on that relay (socket-relay.ts). */
+export type OpenRequest = (id: string) => string | undefined
 
 /** An answer to one of the engine's requests, in one of the shapes above, or a refusal to answer it (json-rpc-channel.ts
- *  deliverRequest: `fail`, `decline`). */
-function isListedAnswer(read: Record<string, unknown>): boolean {
+ *  deliverRequest: `fail`, `decline`). With the open requests known, only to an open one, in its kind's shapes. */
+function isListedAnswer(read: Record<string, unknown>, openRequest?: OpenRequest): boolean {
   const body = Object.hasOwn(read, 'result') ? 'result' : 'error'
 
-  return (
-    typeof read.id === 'string' &&
-    ENGINE_REQUEST_ID.test(read.id) &&
-    Object.keys(read).every(key => key === 'jsonrpc' || key === 'id' || key === body) &&
-    (!Object.hasOwn(read, 'jsonrpc') || read.jsonrpc === '2.0') &&
-    (body === 'result'
-      ? ANSWER_RESULTS.some(rule => rule(read.result))
-      : fields({ code: value => Number.isSafeInteger(value), message: isText }, ['code'])(read.error))
-  )
+  if (
+    typeof read.id !== 'string' ||
+    !ENGINE_REQUEST_ID.test(read.id) ||
+    !Object.keys(read).every(key => key === 'jsonrpc' || key === 'id' || key === body) ||
+    (Object.hasOwn(read, 'jsonrpc') && read.jsonrpc !== '2.0')
+  ) {
+    return false
+  }
+
+  const kind = openRequest ? openRequest(read.id) : null
+
+  if (kind === undefined) {return false}
+  const shapes = kind === null ? ANY_ANSWER : Object.hasOwn(ANSWERS_BY_KIND, kind) ? ANSWERS_BY_KIND[kind] : []
+
+  if (body === 'error') {
+    return shapes.length > 0 && fields({ code: value => Number.isSafeInteger(value), message: isText }, ['code'])(read.error)
+  }
+
+  return shapes.some(rule => rule(read.result))
+}
+
+/** The engine's requests a frame of the engine's opens and closes: a request to the window (`srq-` id and a method),
+ *  the requests still open replayed in a result (`open_requests`, session.events.since), and a `request.cancel` event
+ *  (tui_gateway/server_requests.py). Anything else opens and closes nothing. Never throws. */
+export function engineRequestsIn(frame: string): { opened: [string, string][]; closed: string[] } {
+  const none = { opened: [], closed: [] }
+
+  if (!frame.includes('srq-')) {return none}
+  let read: unknown
+
+  try {
+    read = JSON.parse(frame)
+  } catch {
+    return none
+  }
+
+  if (!isRecord(read)) {return none}
+  const isId = (value: unknown): value is string => typeof value === 'string' && ENGINE_REQUEST_ID.test(value)
+  const isKind = (value: unknown): value is string => typeof value === 'string' && value !== 'event' && value.length <= LONGEST_METHOD && PLAIN_METHOD.test(value)
+
+  if (isId(read.id) && isKind(read.method)) {return { opened: [[read.id, read.method]], closed: [] }}
+
+  if (read.method === 'event' && isRecord(read.params) && read.params.type === 'request.cancel') {
+    const payload = read.params.payload
+
+    return isRecord(payload) && isId(payload.id) ? { opened: [], closed: [payload.id] } : none
+  }
+
+  const replayed = isRecord(read.result) ? read.result.open_requests : undefined
+
+  if (!Object.hasOwn(read, 'method') && Array.isArray(replayed)) {
+    const opened: [string, string][] = []
+
+    for (const entry of replayed) {
+      if (isRecord(entry) && isId(entry.id) && isKind(entry.method)) {opened.push([entry.id, entry.method])}
+    }
+
+    return { opened, closed: [] }
+  }
+
+  return none
 }
 
 /** What the list says of one frame the window sends: its text, or the object it holds. Never throws. */
@@ -360,8 +449,8 @@ export function socketDoorAnswer(frame: unknown): SocketDoorAnswer {
 /** What main does with one frame of the window's: the list's answer; when listed, the text to send the engine (the
  *  object the list read, written again, never the text it was given); and the id of the window's request, so a refusal
  *  can answer it. Never throws. */
-export function socketDoorPass(frame: unknown): { answer: SocketDoorAnswer; send?: string; id: number | string | null } {
-  const { answer, read } = judged(frame)
+export function socketDoorPass(frame: unknown, openRequest?: OpenRequest): { answer: SocketDoorAnswer; send?: string; id: number | string | null } {
+  const { answer, read } = judged(frame, openRequest)
   const id = isRecord(read) && (typeof read.id === 'string' || typeof read.id === 'number') ? read.id : null
 
   if (!answer.listed) {
@@ -375,15 +464,15 @@ export function socketDoorPass(frame: unknown): { answer: SocketDoorAnswer; send
   }
 }
 
-function judged(frame: unknown): { answer: SocketDoorAnswer; read?: unknown } {
+function judged(frame: unknown, openRequest?: OpenRequest): { answer: SocketDoorAnswer; read?: unknown } {
   try {
-    return answerOf(frame)
+    return answerOf(frame, openRequest)
   } catch {
     return { answer: { listed: false, method: null, why: 'not-json' } }
   }
 }
 
-function answerOf(frame: unknown): { answer: SocketDoorAnswer; read?: unknown } {
+function answerOf(frame: unknown, openRequest?: OpenRequest): { answer: SocketDoorAnswer; read?: unknown } {
   let read: unknown = frame
   const answer = (value: SocketDoorAnswer) => ({ answer: value, read })
 
@@ -412,7 +501,7 @@ function answerOf(frame: unknown): { answer: SocketDoorAnswer; read?: unknown } 
     // cards answer with, to an engine's request id (isListedAnswer).
     const answers = Object.hasOwn(read, 'result') !== Object.hasOwn(read, 'error')
 
-    if (answers && isListedAnswer(read)) {return answer({ listed: true, method: null })}
+    if (answers && isListedAnswer(read, openRequest)) {return answer({ listed: true, method: null })}
 
     return answer({ listed: false, method: null, why: Object.hasOwn(read, 'result') || Object.hasOwn(read, 'error') ? 'answer' : 'spelling' })
   }

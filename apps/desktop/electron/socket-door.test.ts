@@ -332,6 +332,15 @@ test('an answer to an engine\'s request passes only in the shapes the window\'s 
     { result: { said: 'Ada' } },
     { result: { wrote_instead: true } },
     { result: { picked: { theme: 'dark' } } },
+    // A first-run card's picks (store/setup-beat.ts answerSetupBeat): every card's Continue sends one, so the first run
+    // cannot finish without them (brief 275, slice 2: the first-run walk). The engine takes only the card's own ids.
+    { result: { answer: { name: 'Ada' } } },
+    { result: { answer: { accent: 'blue', mode: null } } },
+    { result: { answer: { layout: 'wide' } } },
+    { result: { answer: { connected: ['github'], newly_connected: [] } } },
+    { result: { answer: { installed: ['blender'], label: 'Blender' } } },
+    { result: { answer: { tour: 'yes', label: null } } },
+    { result: { answer: { build: 'own', label: 'Something of my own' } } },
     { error: { code: -32601, message: 'cannot answer' } },
     { error: { code: 4091, message: 'not shown' } }
   ]) {
@@ -344,8 +353,10 @@ test('an answer to an engine\'s request passes only in the shapes the window\'s 
     [{ result: { choice: 'session' } }],
     [{ result: { choice: 'once', all: true } }],
     [{ result: { choice: 'deny', all: false } }],
-    // A first-run card's picks (plugins and apps to install), a question's answers sent whole.
+    // A first-run answer in no card's shape, a question's answers sent whole.
     [{ result: { answer: { plugins: ['x'] } } }],
+    [{ result: { answer: { installed: 'x' } } }],
+    [{ result: { answer: { name: 'Ada', build: 'own' } } }],
     [{ result: { answers: { q1: 'yes' } } }],
     [{ result: { value: 1 } }],
     [{ result: { value: 'x', extra: 1 } }],
@@ -361,6 +372,47 @@ test('an answer to an engine\'s request passes only in the shapes the window\'s 
   ] as [Record<string, unknown>, unknown?][]) {
     assert.deepEqual(answer(body, ...(id === undefined ? [] : [id])), { listed: false, method: null, why: 'answer' }, `${JSON.stringify(body)} ${String(id)}`)
   }
+})
+
+test('with the open requests known, each kind of request takes only its own card\'s answers', () => {
+  const open: Record<string, string> = {
+    'srq-000000000001': 'approval', 'srq-000000000002': 'clarify', 'srq-000000000003': 'sudo', 'srq-000000000004': 'secret',
+    'srq-000000000005': 'setup_beat', 'srq-000000000006': 'theme.pick', 'srq-000000000007': 'window.read', 'srq-000000000008': 'shell'
+  }
+
+  const lookup = (id: string) => open[id]
+  const pass = (id: string, result: unknown) => socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id, result }), lookup).answer.listed
+
+  for (const [id, result] of [
+    ['srq-000000000001', { choice: 'once' }], ['srq-000000000001', { choice: 'deny' }],
+    ['srq-000000000002', {}],
+    ['srq-000000000003', { value: 'pw' }], ['srq-000000000003', { value: '' }],
+    ['srq-000000000004', { value: 'k' }],
+    ['srq-000000000005', {}], ['srq-000000000005', { said: 'Ada' }], ['srq-000000000005', { wrote_instead: true }],
+    ['srq-000000000006', { picked: { theme: 'dark' } }], ['srq-000000000006', { cancelled: true }], ['srq-000000000006', { said: 'dark please' }],
+    ['srq-000000000005', { answer: { installed: ['blender'] } }],
+    ['srq-000000000007', { value: '{"x":1}' }]
+  ] as const) {
+    assert.equal(pass(id, result), true, `${open[id]} ${JSON.stringify(result)}`)
+  }
+
+  for (const [id, result] of [
+    ['srq-000000000001', { choice: 'always' }], ['srq-000000000001', { choice: 'session' }], ['srq-000000000001', { choice: 'once', all: true }],
+    ['srq-000000000001', {}], ['srq-000000000001', { value: 'once' }],
+    ['srq-000000000002', { answers: { q: 'yes' } }], ['srq-000000000002', { value: 'x' }],
+    ['srq-000000000003', { choice: 'once' }], ['srq-000000000003', {}],
+    ['srq-000000000004', { value: 1 }],
+    ['srq-000000000006', { value: 'x' }], ['srq-000000000006', {}],
+    ['srq-000000000005', { answer: { plugins: ['x'] } }], ['srq-000000000005', { choice: 'once' }],
+    ['srq-000000000007', { choice: 'once' }],
+    // A kind the window has no card for, and an id the engine never sent.
+    ['srq-000000000008', {}], ['srq-000000000009', { value: 'x' }]
+  ] as const) {
+    assert.equal(pass(id, result), false, `${open[id]} ${JSON.stringify(result)}`)
+  }
+
+  assert.equal(socketDoorPass(JSON.stringify({ id: 'srq-000000000009', error: { code: 1, message: 'x' } }), lookup).answer.listed, false)
+  assert.equal(socketDoorPass(JSON.stringify({ id: 'srq-000000000003', error: { code: 1, message: 'x' } }), lookup).answer.listed, true)
 })
 
 test('what main forwards is the object the door read, written again: never the text it was given', () => {

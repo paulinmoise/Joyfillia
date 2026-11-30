@@ -12,7 +12,7 @@
 
 import crypto from 'node:crypto'
 
-import { type SocketDoorAnswer, socketDoorPass } from './socket-door'
+import { engineRequestsIn, type SocketDoorAnswer, socketDoorPass } from './socket-door'
 
 /** The engine's canonical protocol; the ticket rides beside it as `hermes-gateway-ticket.<ticket>`. */
 export const RELAY_PROTOCOL = 'hermes-gateway-v1'
@@ -67,6 +67,8 @@ const MOST_FRAME_BYTES = 8 * 1024 * 1024
 const MOST_BUFFERED_BYTES = 16 * 1024 * 1024
 /** Relays one window may hold open at once: its main sockets (one per Agent's route), voice, a reconnect's overlap. */
 const MOST_LIVE_PER_WINDOW = 64
+/** The engine's requests to one window open at once that main keeps track of. */
+const MOST_OPEN_REQUESTS = 256
 const OPEN = 1
 
 /** What the window's request is told when the list refuses it. Words a person may read: the Owner's to change. */
@@ -201,6 +203,9 @@ export function createSocketRelay(deps: {
     // The main socket is judged by the list; a voice stream carries sound and passes unread.
     const door = entry.path === '/api/ws'
     const logged = new Set<string>()
+    // The engine's requests to this window still open, id → kind, learnt from the engine's own frames on this relay
+    // only (brief 275, slice 2: the orchestrator's condition on answers). An answer spends its id.
+    const openRequests = new Map<string, string>()
     let ended = false
     let queued: Frame[] = []
     let queuedBytes = 0
@@ -293,7 +298,7 @@ export function createSocketRelay(deps: {
       }
 
       if (door) {
-        const pass = typeof frame === 'string' ? socketDoorPass(frame) : null
+        const pass = typeof frame === 'string' ? socketDoorPass(frame, id => openRequests.get(id)) : null
 
         if (!pass || pass.send === undefined) {
           refuse(pass)
@@ -301,6 +306,8 @@ export function createSocketRelay(deps: {
           return
         }
 
+        // An answer, once: its request leaves the open set as it goes.
+        if (pass.answer.method === null && typeof pass.id === 'string') {openRequests.delete(pass.id)}
         frame = pass.send
       }
 
@@ -321,6 +328,24 @@ export function createSocketRelay(deps: {
       // A request waits for its answer: it is told, as the engine would tell it. An answer of the window's waits for none.
       if (answer.method !== null && id !== null) {
         port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id, error: REFUSAL }) })
+      }
+    }
+
+    /** What a frame of the engine's opens and closes among its requests to the window. The set is capped: a request past
+     *  the cap is not answerable from this window, and the engine's own wait ends it. */
+    function learn(data: string) {
+      const { opened, closed } = engineRequestsIn(data)
+
+      for (const id of closed) {openRequests.delete(id)}
+
+      for (const [id, kind] of opened) {
+        if (openRequests.size >= MOST_OPEN_REQUESTS && !openRequests.has(id)) {
+          logOnce('an engine request past the cap: not answerable')
+
+          continue
+        }
+
+        openRequests.set(id, kind)
       }
     }
 
@@ -391,6 +416,8 @@ export function createSocketRelay(deps: {
     socket.addEventListener('message', event => {
       if (ended) {return}
       const data = event.data
+
+      if (door && typeof data === 'string') {learn(data)}
 
       if (typeof data === 'string' || data instanceof ArrayBuffer) {
         port.post({ t: 'message', data })
