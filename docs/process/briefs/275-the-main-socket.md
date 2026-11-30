@@ -1084,6 +1084,64 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 - **Not changed, as you ruled:** the notes on sentences 15 and 14. F4 (an answer in a conversation main does not keep passes) is part B's: slice 1 records every conversation opened again, so only a conversation never made or opened through main is left.
 - **A slip of mine:** to stop my own run of the add-on suite I used `pkill` with the full path of that run, against the rule. It matched only my own run; from then on, by number only.
 
+
+**Step 4, part B, slices 1 and 2 (30 November 2026, Opus 5.5). Not to be merged alone: they ship with slices 3 and 4.**
+
+*Slice 1, main: the judge on `session.resume`.*
+- `socket-relay.ts:776` (`learnt`): every resume now records its conversation's folder as the engine answered it (`info.cwd`), passing or not, as a create and a move already did.
+  - A conversation opened again in the home folder is kept as "a path to judge again", so everything that runs there is refused with the folder sentence: turns, `slash.exec`, `file.attach`, `complete.path`, `clarify.lock`.
+  - A reply with no folder is kept as nothing to judge, and refused: main cannot tell. The engine gives `info.cwd` whenever the conversation has its rules (`gateway/session_local.py:471`).
+  - `judgedAnswer` lost its "named" flag; it is always kept now.
+- **What still passes:**
+  - the resume itself;
+  - reading (`session.events.since`, `process.list` and the other reads);
+  - rename and archive;
+  - stops (`session.interrupt`, `prompt.cancel`).
+  - **One exception, already there since review 294:** at the cap of conversations recorded, a resume of one main does not keep is refused with the restart sentence.
+- An Agent's own folder that fails on a resumed chat still goes through part A: it is made again and judged afresh.
+- **What a person meets with slice 1 alone, which is why it does not ship alone:** an Agent whose Bot Chat sits in the home folder opens it, and a message there reads "A conversation can only work in a Workspace's own folder…". Slice 3 replaces the message box there, and slice 4 gives the way on.
+- **Test, failing first:** "a conversation opened again in a folder that fails is recorded: what runs there is refused; reading, rename, archive and a stop pass". It covers the home folder, a reply with no folder, an Agent's place made again, and a Workspace's folder.
+  - One comment changed in the old test of a conversation never recorded. Its assertion is unchanged, because a submit for a conversation never made or opened through main still passes.
+- **Mutations: 2 tried, 2 caught:** a resume of a conversation not yet kept left unrecorded; a reply with no folder taken as "not recorded".
+
+*Slice 2: which conversation is started in the home folder* (data and a pure function only; nothing drawn yet).
+- **The add-on:** `/summary` carries `home` (`plugin_api.py:427`, `_home` at `:381`), the home folder `agent_folders.home` knows, or None when it cannot be told. VERSION 161, with the pin.
+- **The window:**
+  - `brain/api.ts:124`: `Summary.home`, absent from an older add-on or when not text.
+  - `sessions.ts:49` `startedInHome(cwd, home)`: true only for the home folder itself, however it is spelled (case, slashes, a last separator). Never a folder inside it, beside it, or a conversation or home not known.
+  - Main stays the one that refuses. This only says what slice 3 draws.
+  - A conversation in another failing folder keeps its message box (your point 3).
+- **Tests, failing first:**
+  - `sessions.test.ts`: "startedInHome": "is the home folder itself, however it is spelled", and "is never a folder in it, beside it, or a conversation or home not known".
+  - `brain/api.test.ts`: "reads the home folder from the summary; none from an older add-on or one that is not text".
+  - `test_api.py`: `test_the_summary_tells_the_home_folder_and_still_answers_when_it_cannot`.
+- **Mutations: 4 tried, 4 caught:**
+  - an empty folder taken as home;
+  - a folder inside home taken as home;
+  - any `home` passed on;
+  - only one kind of error caught when the home cannot be told.
+
+*Checks here (Linux sandbox, 30 November 2026):*
+- Main's tests: 15 failed, in the same 13 files as the baseline.
+- `src/plugins/joybot`: 2,276 of 2,276.
+- Typecheck: 0 errors. Eslint clean on the eight changed files. Ruff clean.
+- `test_api`, `test_tool_lines`, `test_agent_folders`: 674 passed.
+- **The add-on's whole suite** (on these slices with review 297's fixes beneath): 13,503 passed, 508 skipped, 19 xfailed, 16 failed.
+  - 15 are the known Linux git-merge family.
+  - 1, `test_health.py::test_the_key_check_holds_when_the_engine_removal_lets_a_key_through`, passed alone 5 times of 5 (3 with these changes, 2 without), and its whole file passes (114). It counts log lines around a key it makes at random, and touches nothing changed here.
+  - The real home folder: no `Joyfillia` folder after the run.
+- The engine is untouched.
+- **Not run:** Windows, the app.
+
+*The two questions.*
+1. **Today's problem:** slice 1 closes the last road by which a conversation runs in a folder main never judged, one opened again. Slice 2 gives slice 3 the one fact it needs, without a new door.
+2. **The next change: easier.**
+   - Every conversation main sees now has a record, so "may it run here" has one answer in one place (`stillThere`).
+   - What to draw is a pure function beside the other folder rules in `sessions.ts`.
+   - Slice 3 needs only to call it.
+
+*Next:* slice 3 waits for your word that brief 296 is on `main`.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**

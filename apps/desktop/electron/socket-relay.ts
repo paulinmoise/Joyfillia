@@ -305,8 +305,8 @@ export function createSocketRelay(deps: {
   // like any folder; never the window's request. Shared by every relay, so a second window or a reconnect is judged the
   // same. `revision` is the engine's revision of that answer: a newer answer may replace an older one, a create never
   // replaces, and an exact retry of an old move (which returns its old receipt, gateway/session_mutations.py) is older.
-  // `kept` is a promise while the folder is being judged: null then means "not recorded" (a resume of a conversation main
-  // does not keep, in a folder that passes no judge: step 4), and the entry goes.
+  // `kept` is a promise while the folder is being judged. Every create, resume and move is recorded, its folder passing
+  // or not (brief 275, step 4, part B, slice 1); a null would mean "not recorded", and the entry goes.
   const recorded = new Map<string, { revision: number; kept: Promise<Kept | null> }>()
 
   const keep = (session: unknown, revision: number, kept: Promise<Kept | null>, replaces: 'never' | 'older') => {
@@ -322,13 +322,11 @@ export function createSocketRelay(deps: {
   }
 
   /** The folder the engine answered, judged: kept with its identity when it passes; when it does not, kept as the path to
-   *  judge again (so the conversation is refused until it passes) if `named`, else not recorded. */
-  const judgedAnswer = (cwd: unknown, named: boolean): Promise<Kept | null> => {
-    if (typeof cwd !== 'string') {return Promise.resolve(named ? { path: null, folder: null } : null)}
+   *  judge again, so the conversation is refused until it passes; with no folder, kept as nothing to judge (refused). */
+  const judgedAnswer = (cwd: unknown): Promise<Kept> => {
+    if (typeof cwd !== 'string') {return Promise.resolve({ path: null, folder: null })}
 
-    return judge(cwd).then(judged =>
-      judged.verdict === 'yes' ? { path: cwd, folder: judged.folder } : named ? { path: cwd, folder: null } : null
-    )
+    return judge(cwd).then(judged => (judged.verdict === 'yes' ? { path: cwd, folder: judged.folder } : { path: cwd, folder: null }))
   }
 
   /** What a conversation's recorded folder says now: its identity judged again, or its path judged afresh (then its
@@ -772,13 +770,13 @@ export function createSocketRelay(deps: {
 
       if (what.kind === 'create' || what.kind === 'resume') {
         for (const session of new Set([reply.session_id, reply.stored_session_id])) {
-          // A folder that fails is kept, to refuse, for a create (every create names one: slice 4) or a conversation main
-          // already keeps: a resume never turns a record main keeps into none.
-          const named = what.kind === 'create' || (typeof session === 'string' && recorded.has(session))
-          keep(session, revision, judgedAnswer(reply.info?.cwd, named), what.kind === 'create' ? 'never' : 'older')
+          // A folder that fails is kept, to refuse: for a create (every create names one: slice 4), and for a resume
+          // (brief 275, step 4, part B, slice 1): a conversation opened again in the home folder, or with no folder in the
+          // reply, is recorded so that what runs there is refused; reading it, renaming and archiving it still pass.
+          keep(session, revision, judgedAnswer(reply.info?.cwd), what.kind === 'create' ? 'never' : 'older')
         }
       } else if (what.kind === 'workspace') {
-        keep(reply.session_id, revision, judgedAnswer(reply.cwd, true), 'older')
+        keep(reply.session_id, revision, judgedAnswer(reply.cwd), 'older')
       } else {
         const parent = recorded.get(what.parent)
 

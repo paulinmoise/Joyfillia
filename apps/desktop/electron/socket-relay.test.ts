@@ -686,7 +686,7 @@ test('a conversation\'s folder is judged again before each turn, against the fol
   await told(14)
   assert.deepEqual(toldOf(win)[13], { jsonrpc: '2.0', id: 19, error: { code: -32003, message: FOLDER_WORDS } })
 
-  // A conversation main never recorded (a resume in a folder no judge passes: step 4) passes as before.
+  // A conversation main never recorded (neither made nor opened again through main since it started) passes as before.
   win.send(submit(13, 'unknown'))
   await until(() => stand.received.length === 14)
 })
@@ -1105,6 +1105,72 @@ test('a record replaced while an Agent\'s folder is being made again keeps the n
   second.win.send(submit(4, 'f'))
   await until(() => second.stand.received.length === 2)
   assert.equal(againAsked.at(-1), '/w', 'the newer record, judged')
+})
+
+// Brief 275, step 4, part B, slice 1 (the orchestrator's go of 30 November 2026): a conversation opened again whose folder
+// fails (one started in the home folder before Joyfillia judged folders) is recorded with that folder, so everything
+// that runs there is refused with the folder's words; reading it, renaming it, archiving it and stopping it pass, and
+// the resume itself is never refused. A reply with no folder is refused too: main cannot tell. An Agent's own folder
+// still goes through `remade` (part A).
+test('a conversation opened again in a folder that fails is recorded: what runs there is refused; reading, rename, archive and a stop pass', async () => {
+  const remadeFor: string[] = []
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    engineReadable: async () => true,
+    workFolders: {
+      judge: async folder => (folder === '/w' ? yes(folder) : folder === '/agents/frank' ? { verdict: 'no', because: 'agent-folder' } : { verdict: 'no' }),
+      again: async folder => yes(folder.real),
+      remade: async folder => {
+        remadeFor.push(folder)
+
+        return yes(folder, 9n)
+      }
+    }
+  })
+
+  const { stand, win, engineSide } = await opened(relay)
+  const reply = (id: number, result: Record<string, unknown>) => engineSide.send(JSON.stringify({ jsonrpc: '2.0', id, result }))
+  const send = (id: number, method: string, params: Record<string, unknown>) => win.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
+  const errors = () => toldOf(win).filter(told => told.error).map(told => [told.id, told.error.message])
+
+  const reopened = [['home', { cwd: '/home/x' }], ['bare', {}], ['frank', { cwd: '/agents/frank' }], ['fine', { cwd: '/w' }]] as const
+
+  for (const [index, [session, info]] of reopened.entries()) {
+    send(index + 1, 'session.resume', { session_id: session })
+    await until(() => stand.received.length === index + 1)
+    reply(index + 1, { session_id: session, stored_session_id: session, revision: 1, info })
+  }
+
+  await win.until(() => toldOf(win).length === 4)
+  assert.deepEqual(errors(), [], 'the resume itself is never refused')
+
+  send(10, 'prompt.submit', { session_id: 'home', text: 'hi', submission_id: 'x10' })
+  send(11, 'file.attach', { name: 'n', session_id: 'home', path: '/home/x/notes.md' })
+  send(12, 'complete.path', { word: '@src', session_id: 'home' })
+  send(13, 'slash.exec', { session_id: 'home', command: '/compress' })
+  send(14, 'prompt.submit', { session_id: 'bare', text: 'hi', submission_id: 'x14' })
+  await win.until(() => errors().length === 5)
+  assert.deepEqual(errors().sort(), [[10, FOLDER_WORDS], [11, FOLDER_WORDS], [12, FOLDER_WORDS], [13, FOLDER_WORDS], [14, FOLDER_WORDS]])
+  assert.equal(stand.received.length, 4)
+
+  const mutate = (id: number, operation: string, payload: Record<string, unknown>) =>
+    send(id, 'session.mutate', { session_id: 'home', request_id: `m${id}`, expected_revision: 1, operation, payload })
+
+  mutate(20, 'rename', { title: 'Earlier conversation with Frank' })
+  mutate(21, 'archive', { archived: true })
+  send(22, 'session.events.since', { session_id: 'home', after: 0 })
+  send(23, 'session.interrupt', { session_id: 'home' })
+  send(24, 'process.list', { session_id: 'home' })
+  await until(() => stand.received.length === 9)
+  assert.deepEqual(sentIds(stand).slice(4).sort(), [20, 21, 22, 23, 24])
+
+  // An Agent's own folder: made again and judged afresh (part A), then its turn goes; a Workspace's folder goes as before.
+  send(30, 'prompt.submit', { session_id: 'frank', text: 'hi', submission_id: 'x30' })
+  send(31, 'prompt.submit', { session_id: 'fine', text: 'hi', submission_id: 'x31' })
+  await until(() => stand.received.length === 11)
+  assert.deepEqual(remadeFor, ['/agents/frank'])
 })
 
 // Review 294, finding 1: a request with no id, or `id: null`, would run in the engine and its reply could never be
