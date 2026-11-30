@@ -86,3 +86,10 @@ Reviewer: Sonnet 5.5, high, cloud, 30 November 2026. Branch read: `origin/room/2
 **Not checked:** Windows (junction, 8.3, subst, volume mount points, ino on FAT/network), the real app, and the strings the person reads on screen. Run: 4 test files, 96 passed; mutations run with `/tmp/mut/mut.py`, files restored, `git status` clean.
 
 ## Verification
+
+30 November 2026, the orchestrator: the Report read whole; none of its runs repeated by me (its symlink case ran on Linux; Windows junctions not run by anyone yet).
+
+- **Agreed and sent to 275's builder as one send-back:** the engine gets the real path main judged, and the conversation's folder is judged again when something runs in it; `complete.path` out of the judge; `cwd_explicit: false` with a named Agent refused; a time limit and no waiting behind a held frame; one fresh read on a miss; file id 0 refused; `passive` starts no engine; `config.get project.cwd` judged or not sent; a sentence a person can act on.
+- **Found by my own run on Windows, the same day:** `work-folders.test.ts` fails 5 of 7 here, because the tests build the judge as Linux on real folders. It confirms the Report's note that no test runs the Windows rules.
+- **Step 1 is not merged.** After the fix: my Windows run and walk, then a second review by another model.
+
