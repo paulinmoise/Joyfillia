@@ -333,6 +333,51 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
   - Run on Windows: an old home-folder Session opens and reads; sending shows the sentence; nothing reaches the engine (log line).
 - **C, the size cap.** The engine's own figures (`tui_gateway/prompt_attachments.py:15-23`): a file named by path has no cap (copied in chunks); bytes sent inline have 256 MiB, "the native Desktop reader's own attach cap"; images by bytes 25 MiB; PDFs 50 MiB or 25 pages. Proposed: **256 MiB**, the engine's and Electron's own inline cap. Anything larger is refused with your sentence, "This file is too large to attach here."
 
+**Slice 3, step 2: the add-on's door refuses a folder that holds Joyfillia's own files (30 November 2026, Opus 5.5, commits `4e99baacf4` and `c849dbed96`; `main` merged first at `e836f02df3`).**
+- **Where:** `_existing_folder` (`dashboard/plugin_api.py`), the one gate for every door that takes a Workspace's folder: `POST /workspaces`, `PATCH /workspaces/{id}` `folder`, and `/folders/look` (which looks before a Workspace is made). Nothing else calls `store.create_workspace` with a folder or `store.set_folder`.
+- **The rule is own_places', not a second one:** `own_places.holds_own(folder, data_folder)`, a new public function in the module that owns the places. It is true when `Places(data_folder).kind(folder)` names any kind. That covers `ABOVE`: the data folder, `profiles`, every home, and every folder that holds the data folder, up to the drive. It is also true when the folder holds the Low shell (`RUN`) or the store's witnesses, each by every spelling (`_forms`).
+- **The order and the words:**
+  1. The data folder, or a folder inside it, keeps its words: "That folder is where Joyfillia keeps its own files. Choose another."
+  2. A whole drive keeps its words.
+  3. Only then a holder is refused, with your sentence: "A Workspace cannot be your whole home folder. Choose a folder inside it." (`HOLDS_OWN`).
+- **A Workspace that already is such a folder:** kept and listed. It can still be renamed and given another folder (tested). Main refuses every conversation in it (step 1).
+  - **Not yet the same sentence:** today main answers such a conversation with the general refusal. To show your sentence there, main's judge would return a third verdict when the folder is a listed Workspace's but fails the `work` refusal, and the relay would answer with `HOLDS_OWN`. That is a small main change, not built: step 2 was the add-on only. Say if you want it, with step 3 or now.
+- **`addon/joybot/VERSION` 156 → 157.**
+- **Threat note (step 2).** Closes: a driven window (or a command at Low that drives it) making the home folder, or any folder above the data folder, a Workspace through the add-on's own door, and the Low label that `_let_low_work_in` would then put on it (Low could write in the home folder). Main's step 1 already refused conversations there; this closes the door where the folder is taken. Not covered by this rule: a folder that holds the person's `.ssh` or PowerShell profile but not the data folder. own_places does not list those, but main's `work` refusal does, so no conversation starts there.
+- **Tests first** (`joybot-engine/tests/test_api.py`, `test_own_places.py`). Before the fix, the two door tests failed and the kept-Workspace and drive tests passed (they protect behaviour). With `holds_own`'s holder part removed, its test fails.
+- **Checks, 30 November, Linux sandbox, the engine's Python (`/tmp/hvenv`, the lock's dev group):**
+  - the new tests: `test_api.py -k "holds_the_data_folder or whole_drive_keeps"` 4 passed; `test_own_places.py -k holds_own` 1 passed;
+  - ruff clean; the engine check prints nothing;
+  - **the whole add-on suite:** 13,472 passed, 504 skipped, 11 failed, none from step 2:
+    - `test_tool_lines.py::test_the_add_ons_version_is_raised_for_brief_232` pins VERSION to "155". It fails on `main` too (156 there). Updating that pin is yours.
+    - The other ten fail the same way with step 2's door taken out (the file put back as it was before, same run: 11 failed; with it, 10): `test_team_api.py` ×5 (`KeyError: 'clash'`/`'merged'`), `test_team_report_doors.py` ×2, `test_plugin_shelf.py` ×1 (a swap after the walk not refused), `test_history_online.py` ×1, and one that passed on the second run. All are git, timing or Linux-sandbox cases, none about a Workspace's folder.
+  - The app's checks: not run, since no file under `apps/` changed in step 2.
+- **What you must run on Windows and see (step 2):**
+  1. Making a Workspace of `C:\Users\<name>` (by the folder dialog, or typed): refused with the sentence, nothing made.
+  2. `C:\Users\<name>\Projects` passes.
+  3. Moving an existing Workspace's folder to `C:\Users\<name>` is refused, and the folder is unchanged.
+  4. A Workspace made before this (if one is in the test data) is still listed, and a new Session in it is refused by main.
+
+**Proposed for the ledger (yours to word and write):**
+- Ruling: (30 November 2026, the orchestrator, brief 275 slice 3) **main reads which Workspaces exist only from its own local engine, and never starts one to ask.** Main asks the add-on itself (`/summary`), with the credential it already holds for that engine (the grant minted per request; the door key above Medium). When main's primary connection is anything but its local engine (the window can change it), the read fails and no folder passes: the person reads "Joyfillia is still setting up. Try again in a moment." Rejected: the api door's general route (it follows the primary connection, which the window can point at another engine), and a list the add-on writes into the data folder (shown wrong by review 291). If wrong: a person whose engine is not the local one cannot start a conversation in a Workspace until it is.
+- Ruling: (30 November 2026, the orchestrator, brief 275 slice 3) **a Session's copy is recognised by main by real path and exact name** (`<the Workspace's folder>/.worktrees/session-<8 hex>`), not by the add-on's list of copies. Rejected: the add-on's list, which is read from git inside the Workspace's folder, where an Agent's commands write. If wrong: a folder an Agent makes under that exact name can hold a conversation; it lies inside the Workspace, which that conversation could reach anyway.
+
+**Step 3: what a person sees, and an Agent let go (answers; not built).**
+- **Seen in the app: nothing new.**
+  - The folder is made by the add-on; no screen lists or names it.
+  - In the Agent's own chat, `@` offers that folder's files (none at first), and a file the Agent writes lands there.
+  - Outside the app, the person finds it in Explorer under `Joyfillia\Agents\<agent id>`, beside the Workspaces' folders.
+  - Whether the chat's bar names the folder is the open ledger question of 20 November; nothing is built for it.
+- **An Agent let go:** today no Joyfillia screen lets an Agent go. No screen sends a profile delete, and the api door's list has none. When one comes, I propose:
+  - The folder and its files are kept. Joyfillia does not delete a person's files unasked.
+  - It is no longer listed for main, so the Agent's old chats open read-only (step 4).
+  - An Agent hired again with the same id gets the same folder back, files included. If that surprise is wrong, a new id per hire avoids it.
+
+**The refused slash command (`/status`).**
+- **Where the sentence comes from:** main's relay. A refused request is answered with error -32003 and `REFUSAL.message`, "Not on the list of what this app may send to its engine." (`electron/socket-relay.ts`). The composer prints a failed command's error as `error: <message>` (`app/session/hooks/use-prompt-actions/slash-session-commands.ts:79`).
+- **Not offered:** it already is not. Since slice 2 the menu and `/help` offer only the commands whose road main passes (`plugins/joybot/slashOffer.ts`, read by `isDesktopSlashSuggestionWithOptions`); `/status` is not among them. The line appears only when a person types `/status` by hand: the composer still sends a command it does not offer.
+- **Proposed (small, `JOYBOT:`, no new element):** a typed command that is not offered is not sent. The dispatcher (`slash.ts`, where it already answers an `unavailable` command with one line) answers it the same way, with one line in the Owner's words: proposed "/status is not available in Joyfillia."; the existing wording is "/status is not available in the desktop app." Nothing then reaches main or is logged. The refusal sentence stays for anything else main refuses. Say yes and the words, and it goes with the next go.
+
 
 ## Verification
 
