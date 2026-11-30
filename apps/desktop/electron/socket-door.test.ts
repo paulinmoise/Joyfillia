@@ -274,6 +274,48 @@ test('the lines that run code take only what Joyfillia\'s screens send, and noth
   }
 })
 
+// Brief 275, slice 2 (brief 282's measure, run on the real engine): `slash.exec "/approve"` answered a waiting card and
+// `/yolo` switched asking off. The engine's own commands that answer a card, switch asking off or change who may answer
+// (hermes_cli/commands.py: approve, deny, yolo, approvals, memory's gate, config, sethome, tools, toolsets, plugins,
+// skills, restart, update) are not on the allow list in any spelling the engine takes: it drops spaces and one `/`,
+// lower-cases the first word and looks up aliases (tui_gateway/methods_tools.py slash.exec, hermes_cli/commands.py
+// resolve_command). Nor is `/goal gate add <cmd>`, which adds a command the engine runs.
+test('no slash command that answers a card, switches asking off or changes who may answer passes, in any spelling', () => {
+  const commands = [
+    '/approve', 'approve', ' /approve', '/approve ', '  /approve  ', '/APPROVE', '/Approve', 'APPROVE', '//approve', '/ approve',
+    '/approve session', '/approve always', '/approve all', '/approve\tall', '/approve\nall', 'approve all', '　/approve',
+    '/deny', '/deny all', '/yolo', 'yolo', '/YOLO', '/yolo on', '/approvals off', '/approvals manual', '/approvals smart',
+    '/memory approve', '/config set approvals.mode off', '/sethome', '/set-home', '/tools enable terminal', '/toolsets all',
+    '/plugins install x', '/skills install x', '/restart', '/update', '/reload', '/queue /approve', '/q /approve', '/steer /approve',
+    '/goal gate add rm -rf /', '/goal wait 1234', '/goal draft x', '/goal -- x', '/goal write the report', '/goal status /approve',
+    '/goal status\n/approve', '/goal status; /approve', 'goal status && approve', '/retry now', '/retry /approve', '/undo 1 /approve',
+    '/undo x', '/compress\n/approve'
+  ]
+
+  for (const command of commands) {
+    assert.equal(ask('slash.exec', { session_id: 's', command }).listed, false, JSON.stringify(command))
+  }
+
+  for (const [name, arg] of [
+    ['approve', ''], ['Approve', ''], ['/approve', ''], ['approve ', ''], ['deny', ''], ['yolo', ''], ['approvals', 'off'],
+    ['memory', 'approve'], ['config', 'set approvals.mode off'], ['sethome', ''], ['q', '/approve'], ['queue', '/approve'],
+    ['goal', 'gate add rm -rf /'], ['goal', 'write the report'], ['retry', 'x'], ['undo', 'x']
+  ]) {
+    assert.equal(ask('command.dispatch', { session_id: 's', name, arg }).listed, false, `${name} ${arg}`)
+  }
+
+  // What Joyfillia's screens send through these two (store/goals.ts, use-prompt-actions/slash.ts) still passes.
+  for (const command of ['goal status', '/goal pause', '/goal resume', '/goal clear', '/goal show', '/goal', ' /goal  status ', '/retry', '/undo', '/undo 2', '/compress', '/compact', '/compress here 3']) {
+    assert.equal(ask('slash.exec', { session_id: 's', command }).listed, true, JSON.stringify(command))
+  }
+
+  for (const [name, arg] of [['goal', 'status'], ['goal', ''], ['retry', ''], ['undo', '2'], ['compress', 'here 3']]) {
+    assert.equal(ask('command.dispatch', { session_id: 's', name, arg }).listed, true, `${name} ${arg}`)
+  }
+
+  assert.equal(ask('command.dispatch', { session_id: 's', name: 'retry' }).listed, true)
+})
+
 // Brief 275, slice 2: the window answers some requests of the engine's (a card, a question, a password the Owner types).
 // An answer names no method; it passes only as an answer to an engine's request id and only in the shapes the window's
 // cards answer with (store/server-requests.ts respondToServerRequest, json-rpc-channel.ts deliverRequest).

@@ -155,17 +155,36 @@ const isOneLine = (value: unknown) => typeof value === 'string' && ONE_LINE.test
 const isHubSkill = (value: unknown) =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._/@-]{0,199}$/.test(value) && !value.includes('..') && !value.includes('//')
 
-/** The slash commands the composer may send (store/goals.ts sends `goal status` by itself; the person types the
- *  others). A typed `/model` or `/compress` already travels as `session.mutate` (api/canonical-protocol.ts
- *  prepareMutation). Read as the engine reads it (tui_gateway/methods_tools.py, slash.exec: strip, drop the `/`, the
- *  first word): plain lower-case letters, then spaces, so the first word the engine sees is the one judged here. */
-const SLASH_COMMANDS = new Set(['goal', 'retry', 'undo', 'compress', 'compact'])
-const SLASH_LINE = /^ *\/?([a-z]+)(?: +[^ ].*)? *$/s
+/** The slash commands the composer may send, each with the arguments it may carry (store/goals.ts sends `goal status`
+ *  by itself; the composer, app/session/hooks/use-prompt-actions/slash.ts, sends what the person types; a typed
+ *  `/model` or `/compress <focus>` already travels as `session.mutate`, api/canonical-protocol.ts prepareMutation). An
+ *  allow list: the engine's commands that answer a card, switch asking off or change who may answer (approve, deny,
+ *  yolo, approvals, memory's gate, config, sethome, tools, plugins…, hermes_cli/commands.py) are not on it, and `goal`
+ *  takes only what the goal chip sends, never `gate add <cmd>` (a command the engine runs), `wait`, `draft` or a new goal.
+ *  Read as the engine reads it (tui_gateway/methods_tools.py, slash.exec: strip, drop one `/`, the first word, the rest
+ *  as one argument): plain lower-case letters, then spaces, so the first word the engine sees is the one judged here. */
+const SLASH_COMMANDS: Readonly<Record<string, (arg: string) => boolean>> = {
+  goal: arg => ['', 'status', 'pause', 'resume', 'clear', 'show'].includes(arg),
+  retry: arg => arg === '',
+  undo: arg => /^(?:[1-9][0-9]?)?$/.test(arg),
+  compress: arg => /^(?:here(?: [1-9][0-9]?)?|--preview|--dry-run)?$/.test(arg),
+  compact: arg => /^(?:here(?: [1-9][0-9]?)?|--preview|--dry-run)?$/.test(arg)
+}
 
+const SLASH_LINE = /^ *\/?([a-z]+)(?: +(.*?))? *$/s
+
+/** A command line as the engine splits it: its first word and its argument, or null when it is not on the list. */
 const isSlashCommand = (value: unknown) => {
   const match = isOneLine(value) ? SLASH_LINE.exec(value as string) : null
 
-  return !!match && SLASH_COMMANDS.has(match[1])
+  return !!match && Object.hasOwn(SLASH_COMMANDS, match[1]) && SLASH_COMMANDS[match[1]](match[2] ?? '')
+}
+
+/** command.dispatch names the command and its argument apart (slash.ts: `{ name, arg }`). */
+const isDispatch = (params: unknown) => {
+  const { name, arg } = params as { name: unknown; arg?: unknown }
+
+  return typeof name === 'string' && Object.hasOwn(SLASH_COMMANDS, name) && SLASH_COMMANDS[name](typeof arg === 'string' ? arg.trim() : '')
 }
 
 /** The operations `session.mutate` carries, each with the payload the window builds (api/canonical-protocol.ts
@@ -236,10 +255,8 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   // store/goals.ts and the composer (app/session/hooks/use-prompt-actions/slash.ts): the commands on SLASH_COMMANDS.
   'slash.exec': fields({ session_id: isText, command: isSlashCommand, confirm_expensive_model: isTrue, profile: isText }, ['session_id', 'command']),
   // slash.ts falls back to command.dispatch for the same commands.
-  'command.dispatch': fields(
-    { session_id: isText, name: value => typeof value === 'string' && SLASH_COMMANDS.has(value), arg: isOneLine, profile: isText },
-    ['session_id', 'name']
-  ),
+  'command.dispatch': params =>
+    fields({ session_id: isText, name: isText, arg: isOneLine, profile: isText }, ['session_id', 'name'])(params) && isDispatch(params),
   // api/canonical-protocol.ts: a conversation renamed, archived, compressed, rewound, branched, its model or effort
   // changed, or moved to another folder, each with its own payload.
   'session.mutate': params =>
