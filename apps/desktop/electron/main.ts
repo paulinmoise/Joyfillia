@@ -10463,7 +10463,11 @@ async function ensureBackend(
     const joined = await joinPrimaryBoot(request, route, {
       primaryKey: primaryProfileKey,
       resolveRoute: next => resolveProfileBackendRoute(next, profileRouteOptions(next, opts.request)),
-      start: boot => startHermes(boot.key, boot.inheritsPrimary)
+      start: boot => startHermes(boot.key, boot.inheritsPrimary),
+      // JOYBOT: brief 275, slice 3 (review 292, point 7): a passive read joins a primary that is up or starting, and
+      // never starts one (startHermes returns the attempt in flight, backendConnectionState).
+      passive,
+      booted: () => Boolean(backendConnectionState.getPromise())
     })
 
     setWslBridgeProfileState(joined.key, joined.connection.mode !== 'remote')
