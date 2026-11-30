@@ -81,3 +81,12 @@ Who abuses it: an Agent that read an instruction in a page or a file, running a 
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
+
+
+**Slices 0 and 1, 30 November 2026, the orchestrator, on the Owner's computer** (the Report is on the worker's branch; this is written on `main` before the merge).
+
+- **First look, head `4948f42f9e4`:** the five test files: 109 passed, 9 skipped; lint and the electron types clean. On the second app the door logged `could not look at a session` when a card of an Agent that is not the first one came: main never saw the card. Sent back (1).
+- **After the fix, head `30773f21561`** (main-process bundle rebuilt from it, the second app with its own data folder): a card raised in Frank's Session at "Asks first" (a recursive delete). `desktop.log`, by kind only: `watching a session (1 watched)`, `a card waits (1 waiting)`; "Run" pressed in the window; `a card ended (0 waiting)`, `stopped watching a session (0 watched)`. The folder was gone from the disk; a further message in the same Session was answered.
+- **Not run by me after the fix:** the test files and types again (the builder's report: 121 passed, clean); no hosted run (GitHub's billing, known issues). **Not walked:** a card of the first Agent, two cards at once, the engine stopped while a card waits, a reload of the window while a card waits.
+- **Next:** review 288 by another model; then the merge of slices 0 and 1. Slice 2 on waits for the Owner's answers.
+
