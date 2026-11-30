@@ -202,6 +202,101 @@ const MUTATION_PAYLOADS: Readonly<Record<string, (payload: unknown) => boolean>>
   workspace: fields({ cwd: isText }, ['cwd'])
 }
 
+/** An Agent's own sections (the line's callers above). */
+const agentConfigure = fields(
+  {
+    name: isAgentId,
+    profile: isText,
+    soul: isText,
+    ui_meta: value => isRecord(value) && Object.keys(value).every(key => key === 'joybot' || key === 'hermes-bots'),
+    ui_meta_expected_revisions: value =>
+      isRecord(value) && Object.entries(value).every(([key, count]) => (key === 'joybot' || key === 'hermes-bots') && isCount(count)),
+    model: isText,
+    provider: isText,
+    confirm_expensive_model: isTrue,
+    disabled_skills: isTextList,
+    enabled_toolsets: isTextList,
+    enabled_mcp_servers: isTextList
+  },
+  ['name']
+)
+
+/** A text of at most `most` characters. */
+const isShort = (most: number) => (value: unknown) => typeof value === 'string' && value.length <= most
+const isStamp = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0
+const listOf = (most: number, rule: (value: unknown) => boolean) => (value: unknown) => Array.isArray(value) && value.length <= most && value.every(rule)
+
+const recordOf = (rule: (value: unknown) => boolean) => (value: unknown) =>
+  isRecord(value) && Object.entries(value).every(([key, entry]) => key.length <= 256 && rule(entry))
+
+/** A room's picture as the window makes it from a picked file (hermes-bots/avatar-image.ts): a PNG, JPEG, WebP or GIF
+ *  written into the text itself, never an address the reading window would fetch. */
+const isRoomPicture = (value: unknown) =>
+  value === null || (typeof value === 'string' && value.length <= 24_000 && /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(value))
+
+/** One room of the group chat's sync, as hermes-bots/group-chat.ts groupChatSyncSnapshot writes it, with its bounds:
+ *  16 messages of 1,200 characters, 6 members, names and ids cut as there. */
+const isGroupChatRoom = fields(
+  {
+    name: isShort(64),
+    roomId: isShort(128),
+    log: listOf(
+      16,
+      fields(
+        {
+          id: isShort(160),
+          from: fields({ kind: oneOf('member', 'user'), name: isShort(128), source: isShort(128) }, ['kind', 'name']),
+          text: isShort(1200),
+          at: isStamp,
+          thread: isShort(128),
+          truncated: isTrue
+        },
+        ['from', 'text', 'at']
+      )
+    ),
+    engine: value =>
+      value === 'desktop' ||
+      fields({ kind: oneOf('gateway'), connectionId: isShort(128), profile: isShort(128), roomId: isShort(128) }, ['kind', 'connectionId', 'profile', 'roomId'])(value),
+    holdDetection: value => typeof value === 'boolean',
+    revision: isStamp,
+    omitted: isCount,
+    members: listOf(
+      6,
+      fields(
+        {
+          name: isShort(128),
+          handle: isShort(128),
+          connectionId: isShort(128),
+          connectionKind: isShort(64),
+          connectionLabel: isShort(128),
+          sourceScoped: isTrue,
+          hermesHandleTaken: isTrue
+        },
+        ['name']
+      )
+    ),
+    image: isRoomPicture
+  },
+  ['log']
+)
+
+/** The group chat's sync between windows (hermes-bots/group-chat.ts, the write under `GROUP_CHAT_SYNC_META_KEY`): the
+ *  default Agent's `ui_meta` key `hermes-bots-groups` alone, its version-3 envelope of rooms and disbanded rooms, at
+ *  most 48,000 characters as JSON (the window's own bound, GROUP_CHAT_SYNC_MAX_BYTES, counts more), and its revision. */
+const isGroupChatSnapshot = (value: unknown) =>
+  fields({ version: v => v === 3, updatedAt: isStamp, rooms: recordOf(isGroupChatRoom), deleted: recordOf(isStamp) }, ['version', 'rooms'])(value) &&
+  JSON.stringify(value).length <= 48_000
+
+const isGroupChatSync = fields(
+  {
+    name: value => value === 'default',
+    profile: isText,
+    ui_meta: fields({ 'hermes-bots-groups': isGroupChatSnapshot }, ['hermes-bots-groups']),
+    ui_meta_expected_revisions: fields({ 'hermes-bots-groups': isCount }, ['hermes-bots-groups'])
+  },
+  ['name', 'ui_meta']
+)
+
 /** The lines whose arguments are narrowed: anything else in the params is not on the list. */
 export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => boolean>> = {
   // plugins/joybot/hermes.tsx:153 sends this command and no other. The bots pane's (`profile delete`, `profile
@@ -268,23 +363,8 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
     MUTATION_PAYLOADS[(params as { operation: string }).operation]((params as { payload: unknown }).payload),
   // plugins/joybot/hermes.tsx (an Agent's instructions, its look, its record) and the bots pane (hermes-bots/
   // profile-config.tsx applyAdvancedConfig, data.ts): those sections only, JoyBot's and the bots pane's own records.
-  'profiles.configure': fields(
-    {
-      name: isAgentId,
-      profile: isText,
-      soul: isText,
-      ui_meta: value => isRecord(value) && Object.keys(value).every(key => key === 'joybot' || key === 'hermes-bots'),
-      ui_meta_expected_revisions: value =>
-        isRecord(value) && Object.entries(value).every(([key, count]) => (key === 'joybot' || key === 'hermes-bots') && isCount(count)),
-      model: isText,
-      provider: isText,
-      confirm_expensive_model: isTrue,
-      disabled_skills: isTextList,
-      enabled_toolsets: isTextList,
-      enabled_mcp_servers: isTextList
-    },
-    ['name']
-  ),
+  // Or the group chat's sync between windows, alone in its call (isGroupChatSync).
+  'profiles.configure': params => isGroupChatSync(params) || agentConfigure(params),
   // plugins/hermes-bots/screen-connection.ts (displayRequest) names the route's profile and nothing else.
   'display.start': fields({ profile: isText }),
   // plugins/joybot/hermes.tsx:382 and 397 answer once or deny, one card by its id; api/canonical-protocol.ts sends the
