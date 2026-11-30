@@ -1699,3 +1699,23 @@ def test_a_git_command_none_of_gits_own_is_held_where_a_judged_place_is_near(wor
     for line in ("git status", "git log --oneline", "git -c alias.co=checkout co main", "git x"):
         assert command(world, line, base=cakes) is None, line  # nothing of the data folder near
     assert spaces_verdict(world, "terminal", {"command": "git status"}, agent="gina") is None
+
+
+def test_holds_own_is_the_data_folder_every_folder_above_it_and_every_folder_holding_the_shell_or_the_witnesses(
+        tmp_path, monkeypatch):
+    """Brief 275, slice 3, step 2 (the Owner's answer 4, 30 November 2026): what a Workspace may not be."""
+    data, shell, kept = tmp_path / "home" / "D", tmp_path / "apps" / "lowshell", tmp_path / "local" / "witness"
+    beside, inside_apps = tmp_path / "home" / "Projects", tmp_path / "apps" / "other"
+    for folder in (data / "profiles" / "frank", shell, kept, beside, inside_apps):
+        folder.mkdir(parents=True)
+    monkeypatch.setattr(own.low_rules, "shell_folder", lambda: shell)
+    monkeypatch.setattr(own.witness_rules, "folder", lambda: kept)
+
+    for folder in (data, data / "profiles", data / "profiles" / "frank", data.parent, tmp_path, shell, kept,
+                   shell.parent, kept.parent, Path(tmp_path.anchor)):
+        assert own.holds_own(folder, data), folder
+    for folder in (beside, inside_apps):
+        assert not own.holds_own(folder, data), folder
+    link = tmp_path / "home-link"
+    link.symlink_to(data.parent, target_is_directory=True)
+    assert own.holds_own(link, data), "a link to a folder that holds D is that folder"
