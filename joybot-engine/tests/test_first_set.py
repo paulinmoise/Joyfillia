@@ -626,6 +626,17 @@ def test_the_add_on_installs_the_first_set_when_it_starts(starting):
     assert "register_memory_provider" in ctx.registered
 
 
+def test_the_add_on_s_start_makes_every_agent_s_own_folder(starting, monkeypatch):
+    # Brief 275, slice 3, step 3: `register` itself does it, so a chat finds its folder from the first start.
+    from conftest import part
+
+    folders = part("agent_folders")
+    monkeypatch.setattr(folders, "label_low", lambda folder, data_folder: True)
+    addon, _home = starting
+    addon.register(_Ctx())
+    assert (folders.home() / "Joyfillia" / "Agents" / "default").is_dir()
+
+
 def test_it_installs_the_first_set_once_in_a_process(starting, monkeypatch):
     addon, _home = starting
     calls = []

@@ -55,6 +55,29 @@ def no_limit_by_load(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def a_home_of_its_own(tmp_path_factory, monkeypatch):
+    """Brief 275, slice 3, step 3: `/summary` makes an Agent's own folder in the home folder. Every test has a home of
+    its own and its own run, never the computer's."""
+    own = tmp_path_factory.mktemp("owner-home")
+
+    # Both copies of the add-on a test may load: its own (`part`), and the dashboard's (`plugin_api._part`).
+    for agent_folders in (part("agent_folders"), _owner_api_part("agent_folders")):
+        monkeypatch.setattr(agent_folders, "home", lambda: own)
+        monkeypatch.setattr(agent_folders, "_tried", set())
+
+
+def _owner_api_part(name: str):
+    """One file of the add-on as the dashboard's web API loads it (`dashboard/plugin_api.py` `_part`)."""
+    owner = "joybot_owner_api"
+    if owner not in sys.modules:
+        spec = importlib.util.spec_from_file_location(owner, ADDON_DIR / "__init__.py", submodule_search_locations=[str(ADDON_DIR)])
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[owner] = module
+        spec.loader.exec_module(module)
+    return importlib.import_module(f"{owner}.{name}")
+
+
+@pytest.fixture(autouse=True)
 def witnesses_of_its_own(tmp_path_factory, monkeypatch):
     """Every test keeps the store's witnesses (send back 1 of review 194) in a folder of its own, never in the
     computer's: a store a test makes is witnessed there, and nowhere else. The product reads only `LOCALAPPDATA`

@@ -615,12 +615,24 @@ def _stand_aside() -> None:
         pass  # `stand.start` notes its own failures; an import that fails leaves nowhere to note it
 
 
+def _own_agent_folders() -> None:
+    """At the add-on's start, every Agent's own folder, where its own chat works (brief 275, slice 3, step 3;
+    `agent_folders.py`): made and labelled for Low when it is not there. Never stops the add-on."""
+    try:
+        from . import agent_folders
+
+        agent_folders.listed(_addon_home().parent)
+    except Exception:
+        pass  # an Agent without a folder is listed without one; its chat says so
+
+
 def register(ctx) -> None:
     _stand_aside()
     _own_plan_folder()
     plan.respell_board_path()
     plan.mark_board_task()
     _install_first_set()
+    _own_agent_folders()
     ctx.register_memory_provider(BrainProvider())
     register_hooks(ctx)
     _register_vault_source()

@@ -371,8 +371,20 @@ def health() -> dict:
     return {"ok": True, "version": _version()}
 
 
+def _agents_listed(again: str | None) -> list[dict]:
+    """Every Agent with its own folder; `again`, the Agent whose own chat asks, has a missing one tried again. A failure
+    lists none and never stops the summary."""
+    try:
+        return _part("agent_folders").listed(_root(), again=again)
+    except Exception:
+        return []
+
+
 @router.get("/summary")
-def summary(today_from: str = Query(..., description="Local midnight, as a UTC time.")) -> dict:
+def summary(
+    today_from: str = Query(..., description="Local midnight, as a UTC time."),
+    make_folder: str | None = Query(None, max_length=64, description="The Agent whose own chat asks for its folder."),
+) -> dict:
     store_part = _part("store")
     try:
         store = store_part.BrainStore(_folder(), attempts=3, wait_s=0.1)
@@ -389,6 +401,10 @@ def summary(today_from: str = Query(..., description="Local midnight, as a UTC t
             "version": version,
             **store.counts(today_from=today_from),
             "workspaces": [_workspace(workspace, orders) for workspace in store.workspaces()],
+            # Brief 275, slice 3, step 3: every Agent's own folder, where its own chat works; None when it could not be
+            # made. Made here at most once per Agent per run, for a profile the engine lists (`agent_folders.listed`);
+            # tried again only for `make_folder`, the Agent whose own chat asks (a click), never on the poll.
+            "agents": _agents_listed(make_folder),
             # Only Agents running this version of the add-on: one that loaded the Brain last week
             # and has since been left on an old or broken copy is not connected.
             "connected": {agent: at for agent, at in store.seen().items() if agent in current},
