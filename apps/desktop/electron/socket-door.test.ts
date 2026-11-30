@@ -583,7 +583,8 @@ const LATE_RULES: readonly [method: string, sent: Record<string, unknown>, keys:
     ['session_id', 'text', 'submission_id', 'attachments', 'interrupted', 'display_kind', 'surface', 'voice_context', 'voice_turn', 'queued', 'title_preview', 'clarify_batch', 'profile']],
   ['profiles.create', { name: 'frank' }, ['name', 'description', 'soul', 'no_alias']],
   ['profiles.configure', { name: 'frank' }, ['name', 'profile', 'soul', 'ui_meta', 'ui_meta_expected_revisions']],
-  ['config.get', { key: 'busy' }, ['key', 'session_id', 'profile', 'cwd']]
+  ['config.get', { key: 'busy' }, ['key', 'session_id', 'profile', 'cwd']],
+  ['complete.path', { word: '@src' }, ['word', 'cwd', 'session_id', 'profile']]
 ]
 
 test('each key the engine takes on a late rule and its callers never send is refused alone, with a value of its type', () => {
@@ -1236,4 +1237,40 @@ test('the module imports nothing: the window imports it too', () => {
   const text = fs.readFileSync(path.join(__dirname, 'socket-door.ts'), 'utf8')
   assert.doesNotMatch(text, /^\s*import\s/m)
   assert.doesNotMatch(text, /require\(/)
+})
+
+// Brief 275, slice 3, step 1 (the orchestrator's yes of 30 November 2026, on the Owner's four answers). The three frames
+// that name the folder a conversation works in, or lists names in, hand that folder to main's relay, which judges it
+// (work-folders.ts) before the frame goes on. A frame that names none passes as before.
+test('the three frames that name a folder hand it to main\'s judge, and only those', () => {
+  const pass = (method: string, params: Record<string, unknown>) => socketDoorPass(frame(method, params))
+
+  const mutate = (operation: string, payload: Record<string, unknown>) =>
+    ({ session_id: 's', request_id: 'r', expected_revision: 1, operation, payload })
+
+  assert.equal(pass('session.create', { request_id: 'r', source: 'gui', cwd: '/w' }).worksIn, '/w')
+  assert.equal(pass('session.create', { request_id: 'r', source: 'gui', cwd: '' }).worksIn, '', 'an empty folder is judged too, and refused')
+  assert.equal(pass('session.create', { request_id: 'r', source: 'gui' }).worksIn, undefined)
+  assert.equal(pass('session.mutate', mutate('workspace', { cwd: '/w/.worktrees/session-0123abcd' })).worksIn, '/w/.worktrees/session-0123abcd')
+  assert.equal(pass('session.mutate', mutate('rename', { title: '/w' })).worksIn, undefined)
+  assert.equal(pass('complete.path', { word: '@src', cwd: '/w', session_id: 's' }).worksIn, '/w')
+  assert.equal(pass('complete.path', { word: '@src', session_id: 's' }).worksIn, undefined)
+  assert.equal(pass('config.get', { key: 'project', cwd: '/w' }).worksIn, undefined, 'a read of a folder\'s project, not work in it')
+
+  // A frame the list refuses hands nothing on.
+  assert.equal(pass('session.create', { request_id: 'r', source: 'cli', cwd: '/w' }).worksIn, undefined)
+})
+
+test('a completed file name stays inside the folder: no absolute path, home or way up', () => {
+  for (const word of ['', '@', '@src', '@src/app', '@file:', '@file:src/x.ts', '@folder:', '@folder:src/', '@.github', '@a..b', '@diff', '@mcp:server']) {
+    assert.equal(ask('complete.path', { word, cwd: '/w', session_id: 's' }).listed, true, word)
+  }
+
+  for (const word of [
+    '@/etc', '@file:/etc/passwd', '@folder:/', '@\\server\\share', '@~', '@~/x', '@file:~/.ssh', '@folder:~',
+    '@C:/Users', '@file:C:\\x', '@c:', '@../x', '@file:a/../../x', '@folder:..', '@file:a\\..\\x', '/etc', '~/x', '../x',
+    '@src\nx', 3, null
+  ]) {
+    assert.deepEqual(ask('complete.path', { word, cwd: '/w' }), { listed: false, method: 'complete.path', why: 'params' }, JSON.stringify(word))
+  }
 })

@@ -34,7 +34,7 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   // The engine's conversation screen, which the beta shows (plugins/joybot/hermes.tsx): what its client sends. No screen
   // sends the plain `ping` (only `gateway.ping`): it is not on the list.
   ['gateway.ping', '../../shared/src/json-rpc-channel.ts › startHeartbeat the socket is alive (answered by the engine\'s reader itself)', ''],
-  ['session.create', 'plugins/hermes-bots/canonical-chat.ts › createCanonicalChat a new conversation (its folder is judged by main in slice 2)', 'P'],
+  ['session.create', 'plugins/hermes-bots/canonical-chat.ts › createCanonicalChat a new conversation (its folder is judged by main: WORK_FOLDER_PARAMS)', 'P'],
   ['session.resume', 'api/canonical-protocol.ts › wire a conversation opened again', ''],
   ['session.events.since', 'components/assistant-ui/clarify/use-undelivered.ts › useUndeliveredClarify what happened while away', ''],
   ['session.interrupt', 'plugins/hermes-bots/group-rounds.ts › stopGroupThread a turn stopped', ''],
@@ -153,8 +153,8 @@ export const MUTATION_PAYLOADS: Readonly<Record<string, (payload: unknown) => bo
   branch: fields({ title: isText, through_message_id: isCount }),
   model: fields({ model: isText, provider: isText, reasoning: isText, confirm: isText }),
   reasoning: fields({ effort: isText }, ['effort']),
-  // Move to project and the composer's folder picker. The folder itself is judged by main in a later slice (the
-  // Approach, answer 5: held to a Workspace by 262's places rule); today it is any folder, as session.create's is.
+  // Move to project and the composer's folder picker. The folder itself is judged by main (WORK_FOLDER_PARAMS, brief
+  // 275 slice 3): a Workspace's own folder or one of its copies.
   workspace: fields({ cwd: isText }, ['cwd'])
 }
 
@@ -182,6 +182,26 @@ const isSessionRead = fields({ session_id: isText, profile: isText }, ['session_
  *  reads at the Owner's level, by the param that names it. The door cannot read the disk; main's relay asks its check of
  *  the path before the frame goes on (socket-relay.ts, fs-ipc.ts refuseEngineRead), and refuses it without one. */
 export const ENGINE_READ_PATHS: Readonly<Record<string, string>> = { 'file.attach': 'path' }
+
+/** JOYBOT: brief 275, slice 3, step 1 (the orchestrator's yes of 30 November 2026, on the Owner's four answers). The
+ *  folder a frame names for a conversation to work in, or to list names in: a new conversation's `cwd`, a conversation
+ *  moved (`session.mutate` `workspace`), and a completed file name's folder. Main's relay judges it before the frame goes
+ *  on (socket-relay.ts, work-folders.ts). Undefined when the frame names none: the engine then uses the Session's own. */
+export const WORK_FOLDER_PARAMS: Readonly<Record<string, (params: Record<string, unknown>) => unknown>> = {
+  'session.create': params => params.cwd,
+  'session.mutate': params => (params.operation === 'workspace' && isRecord(params.payload) ? params.payload.cwd : undefined),
+  'complete.path': params => params.cwd
+}
+
+/** The part of a completed name that is a path (tui_gateway/methods_complete.py: one `@`, then `file:` or `folder:`). It
+ *  must stay inside the folder it is completed in: not absolute, not from home, never a way up. */
+function isHeldWord(value: unknown): boolean {
+  if (!isOneLine(value)) {return false}
+  const query = (value as string).replace(/^@/, '')
+  const part = /^(?:file|folder):/.test(query) ? query.slice(query.indexOf(':') + 1) : query
+
+  return !/^(?:[\\/~]|[A-Za-z]:)/.test(part) && !part.split(/[\\/]/).includes('..')
+}
 
 /** The lines whose arguments are narrowed: anything else in the params is not on the list. */
 export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => boolean>> = {
@@ -229,6 +249,9 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   // plugins/joybot/hermes.tsx: an Agent's instructions, its look, its record (agentConfigure). Not the hidden bots pane's
   // editor (re-review 291), nor the group chat's sync between windows (the Owner's ruling of 30 November 2026).
   'profiles.configure': agentConfigure,
+  // app/chat/composer/hooks/use-at-completions.ts: the word typed after `@`, the conversation and its folder. The folder
+  // is judged by main (WORK_FOLDER_PARAMS); the word stays inside it (brief 275, slice 3), or any folder's names list.
+  'complete.path': fields({ word: isHeldWord, cwd: isText, session_id: isText, profile: isText }),
   // Review 289, point 2 (found on the last pass, 30 November 2026). api/canonical-protocol.ts prepareCreate writes every
   // create the window sends (the composer's, a Bot Chat's, a hire's): those fields, and `source` always `gui`. Never a
   // model address or key, `yolo`, rules or hooks ignored, a client's environment, skills, an editor, or another source:
@@ -481,7 +504,7 @@ export function socketDoorAnswer(frame: unknown): SocketDoorAnswer {
 export function socketDoorPass(
   frame: unknown,
   openRequest?: OpenRequest
-): { answer: SocketDoorAnswer; send?: string; id: number | string | null; reads?: string } {
+): { answer: SocketDoorAnswer; send?: string; id: number | string | null; reads?: string; worksIn?: string } {
   const { answer, read } = judged(frame, openRequest)
   const id = isRecord(read) && (typeof read.id === 'string' || typeof read.id === 'number') ? read.id : null
 
@@ -492,9 +515,18 @@ export function socketDoorPass(
   // The file the engine will read, as it is in what is sent: main's relay checks it first (ENGINE_READ_PATHS).
   const param = answer.method === null ? undefined : ENGINE_READ_PATHS[answer.method]
   const named = param && isRecord(read) && isRecord(read.params) ? read.params[param] : undefined
+  // The folder a conversation would work in, as it is in what is sent: main's relay judges it first (WORK_FOLDER_PARAMS).
+  const folderOf = answer.method === null ? undefined : WORK_FOLDER_PARAMS[answer.method]
+  const folder = folderOf && isRecord(read) && isRecord(read.params) ? folderOf(read.params) : undefined
 
   try {
-    return { answer, send: JSON.stringify(read), id, ...(typeof named === 'string' ? { reads: named } : {}) }
+    return {
+      answer,
+      send: JSON.stringify(read),
+      id,
+      ...(typeof named === 'string' ? { reads: named } : {}),
+      ...(typeof folder === 'string' ? { worksIn: folder } : {})
+    }
   } catch {
     return { answer: { listed: false, method: answer.method, why: 'not-json' }, id }
   }
