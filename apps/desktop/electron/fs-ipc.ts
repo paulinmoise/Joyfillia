@@ -129,6 +129,10 @@ export const HARD_LINK_BLOCKED = 'A file that has a second name elsewhere cannot
 // say them too (brief 268).
 export { PLACE_BLOCKED }
 
+/** JOYBOT: brief 275, slice 3 (re-review 293, N8). Set on a refusal of a folder that holds Joyfillia's own files (the
+ *  home folder holds the data folder), and on no other: work-folders.ts then says so in the add-on's words. */
+export const HOLDS_OWN_FILES = 'holdsJoyfilliaOwnFiles'
+
 /** JOYBOT: what a door does with the path (brief 262). `write` puts text in a file; `make` makes the folders that are
  *  not there yet (`mkdir -p`); `move` renames or bins what is there, so a folder that holds a protected place counts
  *  too: moved away, a copy built elsewhere could be renamed into its place. `work` (brief 275, slice 3): a conversation
@@ -203,13 +207,14 @@ export async function refuseDataFolder(
     }
 
     // JOYBOT: a move may not take a folder that holds a protected place, by name or by identity (brief 262), nor may a
-    // conversation work in one (brief 275, slice 3).
+    // conversation work in one (brief 275, slice 3). A folder that holds Joyfillia's own is told apart (HOLDS_OWN_FILES),
+    // so its words can say so (re-review 293, N8).
     if (
       (how === 'move' || how === 'work') &&
       (spellings.some(spelling => roots.some(root => insideLoose(root, spelling))) ||
         (here && (await overlapsByIdentity(real, roots))))
     ) {
-      blocked(words)
+      throw Object.assign(new Error(words), words === JOYFILLIA_DATA_BLOCKED ? { [HOLDS_OWN_FILES]: true } : {})
     }
   }
 

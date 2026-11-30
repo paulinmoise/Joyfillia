@@ -25,7 +25,7 @@ vi.mock('./desktop-plugins-root', () => ({
   reconcileUnifiedDesktopHalves: vi.fn()
 }))
 
-import { JOYFILLIA_DATA_BLOCKED, PLACE_BLOCKED, refuseDataFolder, registerFsIpc } from './fs-ipc'
+import { HOLDS_OWN_FILES, JOYFILLIA_DATA_BLOCKED, PLACE_BLOCKED, refuseDataFolder, registerFsIpc } from './fs-ipc'
 
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-work-folder-')))
 const home = path.join(scratch, 'home')
@@ -85,5 +85,23 @@ describe('the folder a conversation works in', () => {
     await expect(refuseDataFolder(home, [data], 'linux', { how: 'work' })).rejects.toThrow(JOYFILLIA_DATA_BLOCKED)
     await expect(refuseDataFolder(home, [data], 'linux', { how: 'move' })).rejects.toThrow(JOYFILLIA_DATA_BLOCKED)
     await expect(refuseDataFolder(beside, [data], 'linux', { how: 'write' })).resolves.toBeUndefined()
+  })
+
+  // Re-review 293, N8: the refusal says when the folder holds Joyfillia's own files, and only then, so the person reads
+  // "A Workspace cannot be your whole home folder" only when it is true (work-folders.ts).
+  it('says when the folder holds Joyfillia\'s own files, and only then', async () => {
+    const holds = (target: string, places = { own: [data], others: [] as string[] }) =>
+      refuseDataFolder(target, places.own, 'linux', { how: 'work', others: places.others }).then(
+        () => 'passes',
+        (error: Record<string, unknown>) => error[HOLDS_OWN_FILES] === true
+      )
+
+    expect(await holds(home)).toBe(true)
+    expect(await holds(scratch)).toBe(true)
+    expect(await holds(data)).toBe(false)
+    expect(await holds(path.join(data, 'profiles'))).toBe(false)
+    expect(await holds(home, { own: [], others: [ssh] })).toBe(false)
+    expect(await holds(work)).toBe('passes')
+    expect(await refuseWorkFolder(home).catch((error: Record<string, unknown>) => error[HOLDS_OWN_FILES])).toBe(true)
   })
 })

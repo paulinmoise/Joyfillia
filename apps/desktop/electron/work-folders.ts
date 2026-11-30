@@ -25,7 +25,8 @@ export const STILL_SETTING_UP = 'Joyfillia is still setting up. Try again in a m
 export const FOLDER_REFUSED = "A conversation can only work in a Workspace's own folder. Start it from a Workspace, or choose another folder for that Workspace."
 
 /** The orchestrator's words, after send-back 1: what a person reads when a listed Workspace's own folder is turned down
- *  by main's refusal (the home folder, made a Workspace before the add-on refused it). The add-on's own sentence for it
+ *  by main's refusal because it holds Joyfillia's own files (the home folder, made a Workspace before the add-on refused
+ *  it; re-review 293, N8). The add-on's own sentence for it
  *  (plugin_api.py HOLDS_OWN; ledger, 30 November 2026, answer 4), until the Owner gives his. */
 export const WORKSPACE_HOLDS_OWN = 'A Workspace cannot be your whole home folder. Choose a folder inside it.'
 
@@ -79,7 +80,8 @@ interface WorkFoldersDeps {
   /** The add-on's answer to `GET /api/plugins/joybot/summary` (`{reachable, workspaces: [{id, folder}]}`), read by main.
    *  Throws when it cannot be read. */
   readWorkspaces: () => Promise<unknown>
-  /** Main's refusal of a folder a conversation would work in (fs-ipc.ts refuseWorkFolder): throws to refuse. */
+  /** Main's refusal of a folder a conversation would work in (fs-ipc.ts refuseWorkFolder): throws to refuse. An error
+   *  with `holdsJoyfilliaOwnFiles: true` (fs-ipc.ts HOLDS_OWN_FILES) says the folder holds Joyfillia's own files. */
   refuse: (folder: string) => Promise<void>
   platform?: NodeJS.Platform
   now?: () => number
@@ -190,8 +192,11 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
 
     try {
       await refuse(cwd)
-    } catch {
-      return found === 'workspace' ? { verdict: 'no', because: 'workspace-holds-own' } : { verdict: 'no' }
+    } catch (error) {
+      // The add-on's words only when they are true: a listed Workspace that holds Joyfillia's own files (re-review 293, N8).
+      const holdsOwn = (error as Record<string, unknown> | null)?.holdsJoyfilliaOwnFiles === true
+
+      return found === 'workspace' && holdsOwn ? { verdict: 'no', because: 'workspace-holds-own' } : { verdict: 'no' }
     }
 
     // The folder handed on is the one judged: the same identity at the start and at the end, by its name and its real path.
