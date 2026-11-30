@@ -634,8 +634,8 @@ export async function connectStarterModel(key: string): Promise<boolean> {
   }
 
   await keysApi.connectStarterModel(key)
-  // The first Agent's conversations run in the engine's own process, which read its keys at start.
-  await host.request('reload.env').catch(() => undefined)
+  // Brief 275, slice 2, the Owner's ruling of 30 November 2026: the engine is not asked to read its keys again
+  // (`reload.env`, refused by main's relay). A key saved here reaches the first Agent's next turn without it.
 
   return agentCanAnswer(CHIEF_OF_STAFF_ID)
 }

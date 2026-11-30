@@ -27,7 +27,8 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['profiles.configure', 'plugins/joybot/hermes.tsx › write an Agent\'s description; the bots pane\'s editor (hermes-bots/profile-config.tsx)', 'W'],
   ['profiles.create', 'plugins/joybot/hermes.tsx › create an Agent hired', 'W'],
   ['profiles.list', 'plugins/hermes-bots/canonical-chat.ts › readServerProfileRow the Agents', ''],
-  ['reload.env', 'plugins/joybot/hermes.tsx › connectStarterModel the keys read again after one was saved', 'WK'],
+  // `reload.env` is not on the list (the Owner's ruling of 30 November 2026): a saved key reaches the first Agent's
+  // next turn without it, and Joyfillia's screens no longer send it.
   ['setup.runtime_check', 'plugins/joybot/hermes.tsx › agentCanAnswer whether an Agent can start', ''],
   ['session.active_list', 'plugins/joybot/hermes.tsx › queryFn the conversations that are running', ''],
   // The engine's conversation screen, which the beta shows (plugins/joybot/hermes.tsx): what its client sends. No screen

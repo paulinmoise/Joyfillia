@@ -204,6 +204,20 @@ test('no code in the window sends the engine maker\'s shared metrics, so start-u
   }
 })
 
+// The Owner's ruling of 30 November 2026: a saved key reaches the first Agent's next turn without it (the brief's run).
+test("Joyfillia's screens never ask the engine to read its keys again, and main refuses it", () => {
+  const JOYBOT = path.join(SRC, 'plugins', 'joybot')
+
+  const files = (fs.readdirSync(JOYBOT, { recursive: true }) as string[])
+    .filter(file => /\.tsx?$/.test(file) && !/\.(test|spec)\.tsx?$/.test(file) && !file.endsWith('.d.ts'))
+
+  const senders = files.filter(file => sendersIn(path.join(JOYBOT, file), 'reload.env').size > 0)
+
+  assert.ok(files.length > 50, 'the scan reads the whole of Joyfillia\'s screens')
+  assert.deepEqual(senders, [], `reload.env is sent by ${senders.join(', ')}`)
+  assert.equal(ask('reload.env', {}).why, 'not-listed')
+})
+
 test('every method the window sent on the run of every path passes the door, or is refused on purpose', () => {
   const recorded = JSON.parse(fs.readFileSync(path.join(__dirname, 'socket-door.window-sends.json'), 'utf8')) as { methods: string[] }
   const listed = new Set(SOCKET_DOOR.map(([method]) => method))
