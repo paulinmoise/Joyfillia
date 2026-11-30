@@ -8,6 +8,9 @@
 //   it never passes a window). The engine answers only a viewer of the session (gateway/session_authority.py:1067), so
 //   main subscribes (`session.resume`, which lists the waiting prompts), keeps each approval card in the order it came,
 //   and stops watching (`session.detach`) when the session has none left.
+// - A session of an Agent that is not the connection's own (a named profile) is reached only by naming that profile in
+//   each call; the engine says `not_found` otherwise (gateway/session_controls.py:313-327). Main asks the engine which
+//   profile holds it (`profiles.list`, then `session.resume` with each), never the window (brief 282's send-back).
 // - A card ends when the engine says so on main's own connection (`approval.settled`, sent for every viewer whatever
 //   answered it: gateway/session_pending_controls.py:63 and :85), or when main's connection is lost.
 // - `answer` sends `once` or `deny` for one card, by its id, with exactly the four fields of the engine's owner road
@@ -28,6 +31,9 @@ export interface ApprovalCard {
   /** Which engine and profile it waits on (the relay's label). */
   label: string
   sessionId: string
+  /** The Agent (the engine's profile) the session belongs to, when it is not the connection's own: every call about it
+   *  names it, or the engine answers `not_found`. */
+  profile?: string
   promptId: string
   generation: number
   command: string
@@ -52,6 +58,10 @@ const MOST_CARDS = 256
 /** The most of a card's text main keeps; the engine already shortens what it sends. */
 const MOST_TEXT = 64 * 1024
 const CALL_MS = 30_000
+/** The most Agents asked about one session before main gives up. */
+const MOST_PROFILES = 64
+/** An engine's reason as it writes one (`not_found`, `permission_denied`): the only part of an error main logs. */
+const REASON = /^[a-z][a-z_]{0,39}$/
 const OPEN = 1
 
 /** Which engine and profile a relay reaches: the app's own engine for `profile`, or a saved connection's. */
@@ -83,12 +93,34 @@ export function approvalRoute(label: string): ApprovalRoute | null {
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, MOST_TEXT) : '')
 
+/** Why a call failed, by kind: main's own words for no connection or no answer, else the engine's reason when it is
+ *  plainly written, else "error". Never the engine's message, which can carry a session or a path. */
+function reasonOf(reply: Record<string, unknown>): string {
+  const error = isRecord(reply.error) ? reply.error : null
+
+  if (!error) {return 'no result'}
+
+  if (typeof error.mine === 'string') {return error.mine}
+  const reason = isRecord(error.data) ? error.data.reason : error.message
+
+  return typeof reason === 'string' && REASON.test(reason) ? reason : 'error'
+}
+
+/** Main's own failure, in the shape of an engine's error. */
+const own = (mine: string) => ({ error: { mine } })
+
+/** The params that address a session, with its Agent named when it is not the connection's own. */
+const at = (sessionId: string, profile: string | undefined, rest: Record<string, unknown> = {}) =>
+  (profile === undefined ? { session_id: sessionId, ...rest } : { session_id: sessionId, ...rest, profile })
+
+interface Watch { subscription: string | null; profile?: string }
+
 interface Link {
   ready: Promise<EngineSocket>
   socket: EngineSocket | null
   calls: Map<string, { resolve: (frame: Record<string, unknown>) => void; timer: ReturnType<typeof setTimeout> }>
-  /** Sessions watched on this connection, with the engine's subscription id once it gave one. */
-  watched: Map<string, string | null>
+  /** Sessions watched on this connection: the engine's subscription id once it gave one, and the session's Agent. */
+  watched: Map<string, Watch | null>
   closed: boolean
 }
 
@@ -98,6 +130,8 @@ export function createApprovalDoor(deps: {
   log: (line: string) => void
   /** Called whenever the waiting cards change. */
   onChange?: (view: ApprovalDoorView) => void
+  /** How long a call may wait for the engine (tests). */
+  callMs?: number
 }) {
   const links = new Map<string, Link>()
   const cards: ApprovalCard[] = []
@@ -124,10 +158,10 @@ export function createApprovalDoor(deps: {
 
   const fingerprintOf = (card: Omit<ApprovalCard, 'fingerprint' | 'key'>) =>
     crypto.createHash('sha256')
-      .update(JSON.stringify([card.label, card.sessionId, card.promptId, card.generation, card.command, card.description, card.choices]))
+      .update(JSON.stringify([card.label, card.sessionId, card.profile ?? null, card.promptId, card.generation, card.command, card.description, card.choices]))
       .digest('hex')
 
-  function add(label: string, sessionId: string, prompt: unknown) {
+  function add(label: string, sessionId: string, profile: string | undefined, prompt: unknown) {
     if (!isRecord(prompt) || prompt.kind !== 'approval') {return}
     const promptId = prompt.prompt_id
     const generation = prompt.execution_generation
@@ -143,7 +177,10 @@ export function createApprovalDoor(deps: {
     }
 
     const choices = Array.isArray(prompt.choices) ? prompt.choices.filter((choice): choice is string => typeof choice === 'string') : []
-    const read = { label, sessionId, promptId, generation: generation as number, command: text(prompt.command), description: text(prompt.description), choices }
+
+    const read = { label, sessionId, ...(profile === undefined ? {} : { profile }), promptId, generation: generation as number,
+      command: text(prompt.command), description: text(prompt.description), choices }
+
     cards.push({ ...read, key: crypto.randomUUID(), fingerprint: fingerprintOf(read) })
     log(`a card waits (${cards.length} waiting)`)
     changed()
@@ -172,7 +209,7 @@ export function createApprovalDoor(deps: {
       const socket = link.socket
 
       if (!socket || socket.readyState !== OPEN || link.closed) {
-        resolve({ error: { message: 'not connected' } })
+        resolve(own('not connected'))
 
         return
       }
@@ -181,8 +218,8 @@ export function createApprovalDoor(deps: {
 
       const timer = setTimeout(() => {
         link.calls.delete(id)
-        resolve({ error: { message: 'no answer' } })
-      }, CALL_MS)
+        resolve(own('no answer in time'))
+      }, deps.callMs ?? CALL_MS)
 
       link.calls.set(id, { resolve, timer })
 
@@ -191,7 +228,7 @@ export function createApprovalDoor(deps: {
       } catch {
         clearTimeout(timer)
         link.calls.delete(id)
-        resolve({ error: { message: 'not sent' } })
+        resolve(own('not sent'))
       }
     })
   }
@@ -224,7 +261,7 @@ export function createApprovalDoor(deps: {
     if (!params || typeof sessionId !== 'string' || !link.watched.has(sessionId)) {return}
 
     if (params.type === 'approval.request') {
-      add(label, sessionId, params.payload)
+      add(label, sessionId, link.watched.get(sessionId)?.profile, params.payload)
     } else if (params.type === 'approval.settled' && isRecord(params.payload)) {
       const promptId = params.payload.prompt_id
       drop(card => card.label === label && card.sessionId === sessionId && card.promptId === promptId, 'a card ended')
@@ -240,7 +277,7 @@ export function createApprovalDoor(deps: {
 
     for (const waiting of link.calls.values()) {
       clearTimeout(waiting.timer)
-      waiting.resolve({ error: { message: 'connection lost' } })
+      waiting.resolve(own('connection lost'))
     }
 
     link.calls.clear()
@@ -291,10 +328,43 @@ export function createApprovalDoor(deps: {
 
   function leaveIfDone(label: string, link: Link, sessionId: string) {
     if (cards.some(card => card.label === label && card.sessionId === sessionId)) {return}
-    const subscription = link.watched.get(sessionId)
+    const watch = link.watched.get(sessionId)
     link.watched.delete(sessionId)
 
-    if (typeof subscription === 'string') {void call(link, 'session.detach', { session_id: sessionId, subscription_id: subscription })}
+    if (typeof watch?.subscription === 'string') {
+      void call(link, 'session.detach', at(sessionId, watch.profile, { subscription_id: watch.subscription }))
+      log(`stopped watching a session (${link.watched.size} watched)`)
+    }
+  }
+
+  /** Subscribes to a session on main's connection. The connection's own Agent first; when the engine does not find the
+   *  session there (another Agent's: the window reaches it by naming its profile), each Agent the engine lists. The
+   *  profile comes from the engine, never from the window. */
+  async function resume(link: Link, sessionId: string): Promise<{ result: Record<string, unknown>; profile?: string } | { reason: string }> {
+    const first = await call(link, 'session.resume', { session_id: sessionId })
+
+    if (isRecord(first.result)) {return { result: first.result }}
+    const reason = reasonOf(first)
+
+    if (reason !== 'not_found') {return { reason }}
+    const listed = await call(link, 'profiles.list', {})
+    const profiles = isRecord(listed.result) && Array.isArray(listed.result.profiles) ? listed.result.profiles : null
+
+    if (!profiles) {return { reason: `not_found, and the Agents could not be listed: ${reasonOf(listed)}` }}
+
+    for (const entry of profiles.slice(0, MOST_PROFILES)) {
+      const name = isRecord(entry) ? entry.name : null
+
+      if (typeof name !== 'string' || !PLAIN_ID.test(name) || link.closed) {continue}
+      const tried = await call(link, 'session.resume', { session_id: sessionId, profile: name })
+
+      if (isRecord(tried.result)) {return { result: tried.result, profile: name }}
+      const why = reasonOf(tried)
+
+      if (why !== 'not_found') {return { reason: why }}
+    }
+
+    return { reason: 'not_found' }
   }
 
   /** Looks at one session on main's own connection: watches it and keeps the approval cards the engine lists. */
@@ -318,20 +388,21 @@ export function createApprovalDoor(deps: {
       return
     }
 
-    const answer = await call(link, 'session.resume', { session_id: sessionId })
-    const result = isRecord(answer.result) ? answer.result : null
+    const found = await resume(link, sessionId)
 
-    if (!result || link.closed) {
+    if (!('result' in found) || link.closed) {
       link.watched.delete(sessionId)
 
-      if (!link.closed) {log('could not look at a session')}
+      if (!link.closed) {log(`could not look at a session: ${'reason' in found ? found.reason : 'connection lost'}`)}
 
       return
     }
 
-    link.watched.set(sessionId, typeof result.subscription_id === 'string' ? result.subscription_id : null)
+    const { result, profile } = found
+    link.watched.set(sessionId, { subscription: typeof result.subscription_id === 'string' ? result.subscription_id : null, profile })
+    log(`watching a session (${link.watched.size} watched)`)
 
-    for (const prompt of Array.isArray(result.prompts) ? result.prompts : []) {add(label, sessionId, prompt)}
+    for (const prompt of Array.isArray(result.prompts) ? result.prompts : []) {add(label, sessionId, profile, prompt)}
     leaveIfDone(label, link, sessionId)
   }
 
@@ -399,9 +470,8 @@ export function createApprovalDoor(deps: {
       answering.add(key)
 
       try {
-        const reply = await call(link, 'approval.respond', {
-          session_id: card.sessionId, execution_generation: card.generation, prompt_id: card.promptId, choice
-        })
+        const reply = await call(link, 'approval.respond',
+          at(card.sessionId, card.profile, { execution_generation: card.generation, prompt_id: card.promptId, choice }))
 
         const status = isRecord(reply.result) ? reply.result.status : null
 
@@ -409,7 +479,7 @@ export function createApprovalDoor(deps: {
           drop(waiting => waiting.key === key, status === 'resolved' ? `answered ${choice}` : 'a card was already answered')
           leaveIfDone(card.label, link, card.sessionId)
         } else {
-          log('the engine did not take an answer')
+          log(`the engine did not take an answer: ${reasonOf(reply)}`)
         }
 
         return status === 'resolved'

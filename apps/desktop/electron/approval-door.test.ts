@@ -25,13 +25,19 @@ afterEach(async () => {
 
 interface Prompt { kind: 'approval'; prompt_id: string; execution_generation: number; command: string; description: string; choices: string[] }
 
-/** A stand-in engine: sessions with waiting prompts, viewers that subscribe, and the owner road's answer. */
+/** A stand-in engine: sessions with waiting prompts, viewers that subscribe, and the owner road's answer. A connection
+ *  is its ticket's profile ('default' here, as the app's relay is); a session of another Agent (a named profile) is
+ *  reached only by naming that profile in `profile`, or the engine answers `not_found` (gateway/session_controls.py:313-327,
+ *  run on the engine on a scratch data folder, brief 282's send-back). */
 async function engine() {
   const server = new WebSocketServer({ port: 0, host: '127.0.0.1', handleProtocols: protocols => (protocols.has(RELAY_PROTOCOL) ? RELAY_PROTOCOL : false) })
   servers.push(server)
   await new Promise(resolve => server.once('listening', resolve))
 
   const sessions = new Map<string, Prompt[]>()
+  const profiles = new Map<string, string>()
+  const profileList = ['default']
+  const mute = new Set<string>()
   const viewers = new Map<string, Map<string, EngineSide>>()
   const calls: { protocols: string; method: string; params: Record<string, unknown> }[] = []
   const answered: { session: string; prompt: string; choice: string }[] = []
@@ -51,12 +57,24 @@ async function engine() {
     socket.on('message', raw => {
       const frame = JSON.parse(raw.toString())
       const params = frame.params ?? {}
-      calls.push({ protocols, method: frame.method, params })
+      calls.push({ protocols, method: frame.method, params: { ...params } })
+
+      if (mute.has(frame.method)) {return}
       const reply = (result: unknown) => socket.send(JSON.stringify({ jsonrpc: '2.0', id: frame.id, result }))
-      const fail = (reason: string) => socket.send(JSON.stringify({ jsonrpc: '2.0', id: frame.id, error: { code: 4001, message: reason } }))
+      const fail = (reason: string) => socket.send(JSON.stringify({ jsonrpc: '2.0', id: frame.id, error: { code: 4001, message: reason, data: { reason } } }))
+      const named = typeof params.profile === 'string' && params.profile ? params.profile : 'default'
+
+      if (frame.method === 'profiles.list') {return reply({ profiles: profileList.map(name => ({ name, path: `/home/${name}` })) })}
+
+      if (frame.method === 'session.resume' || frame.method === 'session.detach' || frame.method === 'approval.respond') {
+        if (named !== 'default' && !profileList.includes(named)) {return fail('unknown_profile')}
+
+        if (sessions.has(params.session_id) && profiles.get(params.session_id) !== named) {return fail('not_found')}
+        delete params.profile
+      }
 
       if (frame.method === 'session.resume') {
-        if (!sessions.has(params.session_id)) {return fail('session_not_found')}
+        if (!sessions.has(params.session_id)) {return fail('not_found')}
         const subscription = `sub-${++subscriptions}`
         viewers.set(params.session_id, (viewers.get(params.session_id) ?? new Map()).set(subscription, socket))
 
@@ -96,7 +114,14 @@ async function engine() {
     calls,
     answered,
     sockets,
-    session(id: string) { sessions.set(id, sessions.get(id) ?? []) },
+    session(id: string, profile = 'default') {
+      sessions.set(id, sessions.get(id) ?? [])
+      profiles.set(id, profile)
+
+      if (!profileList.includes(profile)) {profileList.push(profile)}
+    },
+    /** Methods the engine leaves unanswered, to stand for an engine that does not answer in time. */
+    mute,
     raise(sessionId: string, prompt: Omit<Prompt, 'kind' | 'choices'> & { choices?: string[] }) {
       const card: Prompt = { kind: 'approval', choices: ['once', 'deny', 'session', 'always'], ...prompt }
       sessions.set(sessionId, [...(sessions.get(sessionId) ?? []), card])
@@ -115,7 +140,7 @@ async function engine() {
 type Engine = Awaited<ReturnType<typeof engine>>
 
 /** A door whose own connection is dialled to `stand` with main's own ticket, as main.ts does. */
-function doorFor(stand: Engine, lines: string[] = [], views: ApprovalDoorView[] = []) {
+function doorFor(stand: Engine, lines: string[] = [], views: ApprovalDoorView[] = [], callMs?: number) {
   const labels: string[] = []
 
   const door = createApprovalDoor({
@@ -125,7 +150,8 @@ function doorFor(stand: Engine, lines: string[] = [], views: ApprovalDoorView[] 
       return new WebSocket(new URL('/api/ws', stand.base.replace(/^http/, 'ws')).toString(), [RELAY_PROTOCOL, `hermes-gateway-ticket.${MAIN_TICKET}`])
     },
     log: line => lines.push(line),
-    onChange: view => views.push(view)
+    onChange: view => views.push(view),
+    callMs
   })
 
   return { door, labels, lines, views }
@@ -404,4 +430,61 @@ test('a relay\'s label names its route both ways; anything else names none', () 
   }
 
   for (const label of ['', 'frank', '[]', 'null', '{"c":1,"p":"x"}', '{"p":3}', '{"c":"x"}']) {assert.equal(approvalRoute(label), null)}
+})
+
+test('a card in another Agent\'s session is found: main asks the engine which profile holds it, then answers and stops watching there', async () => {
+  const stand = await engine()
+  stand.session('s-frank', 'frank')
+  stand.session('s-other', 'zoe')
+  stand.raise('s-frank', { prompt_id: 'p1', execution_generation: 2, command: 'rm -rf old-site', description: 'd' })
+  const lines: string[] = []
+  const { door } = doorFor(stand, lines)
+
+  door.observe('route-a', cardEvent('s-frank'))
+  await until(() => door.view().current !== null)
+  const card = door.view().current
+
+  assert.ok(card)
+  assert.equal(card.command, 'rm -rf old-site')
+  assert.equal(card.profile, 'frank')
+  const resumes = stand.calls.filter(call => call.method === 'session.resume').map(call => call.params)
+  assert.deepEqual(resumes, [{ session_id: 's-frank' }, { session_id: 's-frank', profile: 'default' }, { session_id: 's-frank', profile: 'frank' }])
+
+  assert.equal(await door.answer(card.key, card.fingerprint, 'once'), true)
+  assert.deepEqual(stand.calls.find(call => call.method === 'approval.respond')?.params,
+    { session_id: 's-frank', execution_generation: 2, prompt_id: 'p1', choice: 'once', profile: 'frank' })
+  await until(() => stand.calls.some(call => call.method === 'session.detach'))
+  assert.equal(stand.calls.find(call => call.method === 'session.detach')?.params.profile, 'frank')
+  assert.equal(stand.viewersOf('s-frank'), 0)
+  assert.ok(!lines.some(line => line.includes('could not')), lines.join('\n'))
+  assert.ok(lines.every(line => !line.includes('frank') && !line.includes('s-frank')), lines.join('\n'))
+})
+
+test('a session no profile holds is not watched, and the log says why by the engine\'s reason', async () => {
+  const stand = await engine()
+  stand.session('s-frank', 'frank')
+  const lines: string[] = []
+  const { door } = doorFor(stand, lines)
+
+  door.observe('route-a', cardEvent('s-nobody'))
+  await until(() => lines.some(line => line.includes('could not look at a session')))
+  assert.ok(lines.includes('[approval-door] could not look at a session: not_found'), lines.join('\n'))
+  assert.equal(door.view().current, null)
+})
+
+test('an engine that does not answer in time is logged as such, and the session can be looked at again', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  stand.mute.add('session.resume')
+  const lines: string[] = []
+  const { door } = doorFor(stand, lines, [], 200)
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => lines.some(line => line.includes('could not look at a session')))
+  assert.ok(lines.includes('[approval-door] could not look at a session: no answer in time'), lines.join('\n'))
+
+  stand.mute.delete('session.resume')
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().current !== null)
 })
