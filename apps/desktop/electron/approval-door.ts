@@ -42,7 +42,13 @@ export interface ApprovalCard {
   command: string
   description: string
   choices: readonly string[]
-  /** A digest of what the "yes" agrees to: what is shown is what is answered (checked again when the answer is sent). */
+  /** The command or the description is longer than main keeps: what is shown is not all of it. */
+  cut: boolean
+  /** Whether "allow once" may be sent: the card offers it, is shown in full, and carries nothing main does not show (an
+   *  `edit`, found when an answer attaches). "Deny" agrees to nothing and may always be sent. */
+  canAllow: boolean
+  /** A digest of all of what the "yes" agrees to, the text past what is shown included (checked again when the answer
+   *  is sent): what is shown is what is answered. */
   fingerprint: string
 }
 
@@ -58,7 +64,8 @@ const PLAIN_ID = /^[A-Za-z0-9._:-]{1,256}$/
 /** The most sessions main reads at once, and the most cards it keeps. */
 const MOST_SESSIONS = 64
 const MOST_CARDS = 256
-/** The most of a card's text main keeps; the engine already shortens what it sends. */
+/** The most of a card's text main keeps and shows. The engine never cuts a command (gateway/run.py
+ *  `_format_exec_approval_fallback`), so a card past it says so and can only be refused. */
 const MOST_TEXT = 64 * 1024
 const CALL_MS = 30_000
 /** How often the sessions with waiting cards are read again. */
@@ -96,7 +103,7 @@ export function approvalRoute(label: string): ApprovalRoute | null {
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
-const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, MOST_TEXT) : '')
+const whole = (value: unknown) => (typeof value === 'string' ? value : '')
 const strings = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [])
 
 /** Why a call failed, by kind: main's own words for no connection or no answer, else the engine's reason when it is
@@ -170,11 +177,13 @@ export function createApprovalDoor(deps: {
   const trackKey = (label: string, sessionId: string) => `${label}\n${sessionId}`
   const inSession = (entry: { label: string; sessionId: string }) => (card: ApprovalCard) => card.label === entry.label && card.sessionId === entry.sessionId
 
-  /** The digest of what a "yes" agrees to, from the engine's own fields. */
+  /** The digest of what a "yes" agrees to, from the engine's own fields, whole: which Agent and conversation, which
+   *  card, the command and the description, the choices, and an `edit` (none on a card main read: `approval.pending`
+   *  carries none, so none is shown). The card's time limit and the turn's generation do not change what "yes" means. */
   const fingerprintOf = (sessionId: string, profile: string | undefined, promptId: string, command: string, description: string,
-    choices: readonly string[]) =>
+    choices: readonly string[], edit: unknown = null) =>
     crypto.createHash('sha256')
-      .update(JSON.stringify([sessionId, profile ?? null, promptId, command, description, [...choices].sort()]))
+      .update(JSON.stringify([sessionId, profile ?? null, promptId, command, description, [...choices].sort(), edit ?? null]))
       .digest('hex')
 
   function add(entry: Tracked, approval: Record<string, unknown>) {
@@ -191,8 +200,9 @@ export function createApprovalDoor(deps: {
     }
 
     const choices = strings(approval.choices)
-    const command = text(approval.command)
-    const description = text(approval.description)
+    const command = whole(approval.command)
+    const description = whole(approval.description)
+    const cut = command.length > MOST_TEXT || description.length > MOST_TEXT
 
     cards.push({
       key: crypto.randomUUID(),
@@ -200,9 +210,11 @@ export function createApprovalDoor(deps: {
       sessionId: entry.sessionId,
       ...(entry.profile === undefined ? {} : { profile: entry.profile }),
       promptId,
-      command,
-      description,
+      command: command.slice(0, MOST_TEXT),
+      description: description.slice(0, MOST_TEXT),
       choices,
+      cut,
+      canAllow: !cut && choices.includes('once'),
       fingerprint: fingerprintOf(entry.sessionId, entry.profile, promptId, command, description, choices)
     })
     log(`a card waits (${cards.length} waiting)`)
@@ -519,7 +531,8 @@ export function createApprovalDoor(deps: {
   }
 
   /** Attaches on a connection of the answer's own, reads the card again there, sends `choice`, and drops the
-   *  connection: 'resolved', 'gone' (the card no longer waits), 'changed', or why it failed. */
+   *  connection: 'resolved', 'gone' (the card no longer waits), 'changed', 'edit' (an allow for a card that carries
+   *  an edit), or why it failed. */
   async function send(card: ApprovalCard, choice: ApprovalChoice): Promise<string> {
     const link = dial(card.label)
 
@@ -539,8 +552,13 @@ export function createApprovalDoor(deps: {
         .find((p): p is Record<string, unknown> => isRecord(p) && p.kind === 'approval' && p.prompt_id === card.promptId)
 
       if (!prompt) {return 'gone'}
+
+      // An edit is what "allow" would write, and main does not show it: it is never allowed. "Deny" agrees to nothing.
+      if (choice === 'once' && 'edit' in prompt) {return 'edit'}
       const choices = strings(prompt.choices)
-      const now = fingerprintOf(card.sessionId, card.profile, card.promptId, text(prompt.command), text(prompt.description), choices)
+
+      const now = fingerprintOf(card.sessionId, card.profile, card.promptId, whole(prompt.command), whole(prompt.description), choices,
+        choice === 'once' ? prompt.edit : null)
 
       if (now !== card.fingerprint || !choices.includes(choice) || !Number.isSafeInteger(prompt.execution_generation)) {return 'changed'}
 
@@ -589,6 +607,18 @@ export function createApprovalDoor(deps: {
         return false
       }
 
+      if (choice === 'once' && card.cut) {
+        log('an answer was refused: the card is not shown in full')
+
+        return false
+      }
+
+      if (choice === 'once' && !card.canAllow) {
+        log('an answer was refused: the card holds a change that is not shown')
+
+        return false
+      }
+
       answering.add(key)
 
       try {
@@ -598,6 +628,14 @@ export function createApprovalDoor(deps: {
           drop(waiting => waiting.key === key, `answered ${choice}`)
         } else if (outcome === 'gone') {
           drop(waiting => waiting.key === key, 'a card was already answered')
+        } else if (outcome === 'edit') {
+          log('an answer was refused: the card holds a change that is not shown')
+          const index = cards.findIndex(waiting => waiting.key === key)
+
+          if (index >= 0) {
+            cards[index] = { ...cards[index], canAllow: false }
+            changed()
+          }
         } else if (outcome === 'changed') {
           log('an answer was refused: the card changed')
           look(card.label, card.sessionId)

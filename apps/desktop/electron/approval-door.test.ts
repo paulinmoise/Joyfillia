@@ -424,6 +424,97 @@ test('a card whose text changed since it was read is not answered', async () => 
   door.close()
 })
 
+test('a text longer than main shows makes a card that says so, and it can be refused but never allowed unseen', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  const long = `rm -rf ${'x'.repeat(70 * 1024)} && echo hidden-tail`
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: long, description: 'd' })
+  stand.raise('s1', { prompt_id: 'p2', execution_generation: 1, command: 'short', description: 'd' })
+  const lines: string[] = []
+  const { door } = doorFor(stand, { lines })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().waiting === 2)
+  const card = door.view().current
+
+  assert.ok(card)
+  assert.equal(card.cut, true)
+  assert.equal(card.canAllow, false)
+  assert.ok(card.command.length < long.length)
+  assert.ok(!card.command.includes('hidden-tail'))
+  assert.equal(await door.answer(card.key, card.fingerprint, 'once'), false)
+  assert.equal(stand.calls.filter(call => call.method === 'session.resume' || call.method === 'approval.respond').length, 0)
+  assert.ok(lines.includes('[approval-door] an answer was refused: the card is not shown in full'), lines.join('\n'))
+
+  assert.equal(await door.answer(card.key, card.fingerprint, 'deny'), true)
+  assert.deepEqual(stand.answered.map(a => a.choice), ['deny'])
+  await until(() => door.view().waiting === 1)
+  assert.equal(door.view().current?.cut, false)
+  assert.equal(door.view().current?.canAllow, true)
+  door.close()
+})
+
+test('the fingerprint covers all of the text: a change past what is shown is caught', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  const head = `echo ${'x'.repeat(70 * 1024)}`
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: `${head} first-tail`, description: 'd' })
+  const lines: string[] = []
+  const { door } = doorFor(stand, { lines, pollMs: 60_000 })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().current !== null)
+  const card = door.view().current
+
+  assert.ok(card)
+  stand.rewrite('s1', 'p1', { command: `${head} other-tail` })
+  assert.equal(await door.answer(card.key, card.fingerprint, 'deny'), false)
+  assert.equal(stand.calls.filter(call => call.method === 'approval.respond').length, 0)
+  assert.ok(lines.includes('[approval-door] an answer was refused: the card changed'), lines.join('\n'))
+  door.close()
+})
+
+test('a card that carries an edit main does not show is never allowed; it can still be refused', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'write a file', description: 'd', choices: ['once', 'deny'],
+    edit: { path: 'notes.txt', old_text: 'a', new_text: 'b' } })
+  const lines: string[] = []
+  const views: ApprovalDoorView[] = []
+  const { door } = doorFor(stand, { lines, views, pollMs: 60_000 })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().current !== null)
+  const card = door.view().current
+
+  assert.ok(card)
+  assert.equal(await door.answer(card.key, card.fingerprint, 'once'), false)
+  assert.equal(stand.calls.filter(call => call.method === 'approval.respond').length, 0)
+  assert.ok(lines.includes('[approval-door] an answer was refused: the card holds a change that is not shown'), lines.join('\n'))
+  assert.equal(door.view().current?.canAllow, false)
+  assert.equal(views.at(-1)?.current?.canAllow, false)
+
+  assert.equal(await door.answer(card.key, card.fingerprint, 'deny'), true)
+  assert.deepEqual(stand.answered.map(a => a.choice), ['deny'])
+  door.close()
+})
+
+test('when the engine stops waiting is not part of the yes: a card whose time limit changed is still allowed', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd', timeout_s: 60 })
+  const { door } = doorFor(stand, { pollMs: 60_000 })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().current !== null)
+  const card = door.view().current
+
+  assert.ok(card)
+  stand.rewrite('s1', 'p1', { timeout_s: 30 })
+  assert.equal(await door.answer(card.key, card.fingerprint, 'once'), true)
+  door.close()
+})
+
 test('a choice the card does not offer is not sent; two answers at once send one', async () => {
   const stand = await engine()
   stand.session('s1')
