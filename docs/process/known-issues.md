@@ -900,3 +900,10 @@ Also from that job: its probe once opened and closed a connection to the open ap
 - **Two screens show their own general words for a refusal** (`FilesPanel.tsx`, `SplitDialog.tsx`), so the add-on's sentence that says what to do is lost. Owner: the orchestrator. When: with the next change to either screen; small.
 - **Save refuses some ordinary set-ups** when they are set in the repository itself: hooks kept in the repository, large-file filters, a signing program, a credential helper, an ssh command. Global settings are not looked at. Said in the beta's notes; whether any is let through is the Owner's.
 
+## The hosted Windows runs do not start: GitHub's billing (30 November 2026, 00:18 UTC)
+
+- **What:** every run of "Joyfillia on Windows" since 00:18 UTC, on `main` and on every branch, ends at once with no job started: "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings". The repository is public; the stop is on the account. Read by the orchestrator on run 46328106120.
+- **What it costs:** no Windows result from a hosted machine. Until it is fixed the orchestrator runs the Windows tests on the Owner's computer (the plants file alone takes 20 minutes here), one run at a time.
+- **Who can fix it:** only the Owner, in GitHub: Settings, Billing and plans. Nothing in the repository changes it.
+- **Not to do:** the workers do not retry or wait on a hosted run until this entry is closed.
+
