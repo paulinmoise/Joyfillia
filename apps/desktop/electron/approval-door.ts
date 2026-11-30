@@ -24,7 +24,8 @@
 
 import crypto from 'node:crypto'
 
-import type { EngineSocket } from './socket-relay'
+import { type GatewayEndpoint, localGatewayDial } from './local-gateway'
+import { engineDial, type EngineSocket } from './socket-relay'
 
 export type ApprovalChoice = 'deny' | 'once'
 
@@ -86,6 +87,12 @@ const POLL_MS = 2_000
 const MOST_PROFILES = 64
 /** An engine's reason as it writes one (`not_found`, `permission_denied`): the only part of an error main logs. */
 const REASON = /^[a-z][a-z_]{0,39}$/
+/** How much of a frame to the window main reads to learn which session it names. */
+const HEAD = 4096
+const EVENT_HEAD = /^\{\s*"jsonrpc"\s*:\s*"2\.0"\s*,\s*"method"\s*:\s*"event"\s*,\s*"params"\s*:\s*\{/
+const CARD_TYPE = /(?<!\\)"type"\s*:\s*"approval\.(?:request|settled)"/
+const SESSION_FIELD = /(?<!\\)"session_id"\s*:\s*"([^"\\]{1,256})"/
+const REPLY_HEAD = /^\{\s*"jsonrpc"\s*:\s*"2\.0"\s*,\s*"id"\s*:\s*(?:"[^"\\]{0,256}"|-?\d{1,20})\s*,\s*"result"\s*:\s*\{\s*"session_id"\s*:\s*"([^"\\]{1,256})"/
 const OPEN = 1
 
 /** Which engine and profile a relay reaches: the app's own engine for `profile`, or a saved connection's. */
@@ -243,7 +250,8 @@ export function createApprovalDoor(deps: {
 
     if (typeof promptId !== 'string' || !PLAIN_ID.test(promptId)) {return true}
 
-    if (cards.some(card => inSession(entry)(card) && card.promptId === promptId)) {return true}
+    // Kept already, by this route or another window's route to the same engine: one card per prompt.
+    if (cards.some(card => card.sessionId === entry.sessionId && card.promptId === promptId)) {return true}
 
     if (cards.length >= mostCards) {return false}
 
@@ -630,32 +638,25 @@ export function createApprovalDoor(deps: {
     }
   }
 
-  /** The session a frame of the engine's to the window names when its cards may have changed, or null. Never a card's
-   *  text: the card is read on main's own connection. */
+  /** The session a frame of the engine's to the window names when its cards may have changed, or null. Only the
+   *  frame's head is read (HEAD), never the whole frame, and never a card's text: the card is read on main's own
+   *  connection. Two shapes, in the engine's own key order:
+   *  - an event: its turn's stamp, then `type` and `session_id` before `payload` (gateway/session_events.py:79), for
+   *    `approval.request` and `approval.settled`. Only the fields before the payload count, so a text that quotes them
+   *    does not;
+   *  - a reply whose result names a session first (a window's `session.resume`, gateway/session_controls.py:729). Its
+   *    prompts come after the transcript, past the head, so main reads that session's cards to know. */
   function sessionNamed(raw: string): string | null {
-    if (!raw.includes('approval')) {return null}
-    let frame: unknown
+    const head = raw.slice(0, HEAD)
 
-    try {
-      frame = JSON.parse(raw)
-    } catch {
-      return null
+    if (EVENT_HEAD.test(head)) {
+      const end = head.indexOf('"payload"')
+      const fields = end < 0 ? head : head.slice(0, end)
+
+      return CARD_TYPE.test(fields) ? (SESSION_FIELD.exec(fields)?.[1] ?? null) : null
     }
 
-    if (!isRecord(frame)) {return null}
-
-    if (frame.method === 'event' && isRecord(frame.params)
-      && (frame.params.type === 'approval.request' || frame.params.type === 'approval.settled')) {
-      return typeof frame.params.session_id === 'string' ? frame.params.session_id : null
-    }
-
-    const result = 'method' in frame ? null : frame.result
-
-    if (isRecord(result) && Array.isArray(result.prompts) && result.prompts.some(p => isRecord(p) && p.kind === 'approval')) {
-      return typeof result.session_id === 'string' ? result.session_id : null
-    }
-
-    return null
+    return REPLY_HEAD.exec(head)?.[1] ?? null
   }
 
   /** Attaches on a connection of the answer's own, reads the card again there, sends `choice`, and drops the
@@ -790,5 +791,45 @@ export function createApprovalDoor(deps: {
       putOff.clear()
       retry.clear()
     }
+  }
+}
+
+/** Main's own connection to the engine a label names, for the approval door: the route's engine is made ready
+ *  (`ensure`), a ticket is minted for it in main (local-gateway.ts `localGatewayDial`, which also forgets a stale
+ *  engine and tries once more), and the ticket goes in the socket's protocol, never in its address (socket-relay.ts
+ *  `engineDial`). No window is part of it. */
+export function approvalConnector(deps: {
+  ensure: (route: ApprovalRoute) => Promise<{ baseUrl: string; gatewayEndpoint?: GatewayEndpoint }>
+  forget: (route: ApprovalRoute) => Promise<void> | void
+  /** The app's data folder; read when a connection is made (main.ts declares it after the door). */
+  launchHome: () => string
+  /** The ticket's mint (tests). */
+  mint?: Parameters<typeof localGatewayDial>[0]['mint']
+  /** Opens the socket (tests). */
+  open?: (url: string, protocols: string[]) => EngineSocket
+}): (label: string) => Promise<EngineSocket> {
+  return async label => {
+    const route = approvalRoute(label)
+
+    if (!route) {throw new Error('Not an approval route')}
+    let dial: { url: string; protocols: string[] } | null = null
+
+    await localGatewayDial({
+      ensure: () => deps.ensure(route),
+      forget: () => deps.forget(route),
+      launchHome: deps.launchHome(),
+      ...(deps.mint ? { mint: deps.mint } : {}),
+      prepare: (baseUrl, ticket) => {
+        dial = engineDial(baseUrl, ticket)
+
+        return ''
+      },
+      profile: route.profile
+    })
+
+    if (!dial) {throw new Error('No local engine for this route')}
+    const { url, protocols } = dial as { url: string; protocols: string[] }
+
+    return deps.open ? deps.open(url, protocols) : (new globalThis.WebSocket(url, protocols) as unknown as EngineSocket)
   }
 }

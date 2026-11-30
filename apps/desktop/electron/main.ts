@@ -1,7 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
 // JOYBOT: brief 282, slice 1. Which Approval cards wait, and the only sender of their answer: one module in main.
-import { approvalLabel, approvalRoute, createApprovalDoor } from './approval-door'
+import { approvalConnector, approvalLabel, createApprovalDoor } from './approval-door'
 // JOYBOT: brief 254, the door's key between the app and its local engine (door-key.ts).
 import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, sendWithDoorHeader, withDoorKey } from './door-key'
 // JOYBOT: brief 223, the engine's gateway clients start in an empty folder of their own (engine-client-folder.ts).
@@ -12,7 +12,7 @@ import { configurePythonGatewayTicketClient, createLocalGatewayDials, createStal
 import { closeGatewayTicketBridges, createGatewayTicketResolver, ticketRuntimeFor } from './local-gateway-python'
 import { createPluginWsUrlHandler } from './plugin-ws-url'
 // JOYBOT: brief 275, slice 1. Main owns the engine's main socket: the window gets a relay, never its ticket.
-import { createSocketRelay, engineDial, type RelayPort } from './socket-relay'
+import { createSocketRelay, type RelayPort } from './socket-relay'
 
 // JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 const localGatewayDials = createLocalGatewayDials()
@@ -20,31 +20,13 @@ const localGatewayDials = createLocalGatewayDials()
 // JOYBOT: brief 282, slice 1. The approval door's own connection to the engine and profile a relay's label names: a
 // ticket minted here for that profile, used here to dial, never handed to a window (approval-door.ts).
 const approvalDoor = createApprovalDoor({
-  connect: async label => {
-    const route = approvalRoute(label)
-
-    if (!route) {throw new Error('Not an approval route')}
-    const profile = route.profile
-    const registry = route.connectionId !== undefined
-    let dial: { url: string; protocols: string[] } | null = null
-
-    await localGatewayDial({
-      ensure: () => (registry ? ensureRegistryBackend(route.connectionId, profile) : ensureBackend(profile)),
-      forget: () => (registry ? forgetRegistryLocalGatewayDescriptor(route.connectionId, profile) : forgetLocalGatewayDescriptor(profile)),
-      launchHome: HERMES_HOME,
-      profile,
-      prepare: (baseUrl, ticket) => {
-        dial = engineDial(baseUrl, ticket)
-
-        return ''
-      }
-    })
-
-    if (!dial) {throw new Error('No local engine for this route')}
-    const { url, protocols } = dial as { url: string; protocols: string[] }
-
-    return new globalThis.WebSocket(url, protocols)
-  },
+  connect: approvalConnector({
+    ensure: route => (route.connectionId === undefined ? ensureBackend(route.profile) : ensureRegistryBackend(route.connectionId, route.profile)),
+    forget: route => (route.connectionId === undefined
+      ? forgetLocalGatewayDescriptor(route.profile)
+      : forgetRegistryLocalGatewayDescriptor(route.connectionId, route.profile)),
+    launchHome: () => HERMES_HOME
+  }),
   log: line => rememberLog(line)
 })
 
@@ -16659,6 +16641,7 @@ app.on('before-quit', () => {
 // hold the event loop open or leak FDs past app teardown.
 app.on('will-quit', () => {
   engineClientFolder.remove() // JOYBOT: brief 223
+  approvalDoor.close() // JOYBOT: brief 282: main's own connections to the engine end with the app
   closeGatewayTicketBridges()
   killTimedGitChildren()
   sshIsolatedKeepalives.stopAll()

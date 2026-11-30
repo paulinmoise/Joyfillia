@@ -7,12 +7,14 @@
 // `approval.respond` takes exactly four fields from a viewer, `approval.settled` ends a card for every viewer, and a
 // session of another Agent is reached only by naming its profile.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import type { AddressInfo } from 'node:net'
+import path from 'node:path'
 
-import { afterEach, test } from 'vitest'
+import { afterEach, test, vi } from 'vitest'
 import { type WebSocket as EngineSide, WebSocketServer } from 'ws'
 
-import { type ApprovalDoorView, approvalLabel, approvalRoute, createApprovalDoor } from './approval-door'
+import { approvalConnector, type ApprovalDoorView, approvalLabel, approvalRoute, createApprovalDoor } from './approval-door'
 import { createSocketRelay, RELAY_PROTOCOL, type RelayMessage, type RelayPort } from './socket-relay'
 
 const MAIN_TICKET = 'main-own-ticket-0123456789'
@@ -844,4 +846,100 @@ test('a relay\'s label names its route both ways; anything else names none', () 
   }
 
   for (const label of ['', 'frank', '[]', 'null', '{"c":1,"p":"x"}', '{"p":3}', '{"c":"x"}']) {assert.equal(approvalRoute(label), null)}
+})
+
+test('two windows on two routes to the same engine show one card per prompt', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const { door } = doorFor(stand)
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().waiting === 1)
+  door.observe('route-b', cardEvent('s1'))
+  await until(() => stand.mainCalls().filter(call => call.method === 'approval.pending').length >= 3)
+  await pause(150)
+  assert.equal(door.view().waiting, 1)
+
+  const card = door.view().current
+
+  assert.ok(card)
+  assert.equal(await door.answer(card.key, card.fingerprint, 'once'), true)
+  await until(() => door.view().waiting === 0)
+  door.close()
+})
+
+test('observe reads only the head of a frame: the engine\'s own key order is seen, a big frame is never parsed whole', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.session('s2')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  stand.raise('s2', { prompt_id: 'p2', execution_generation: 1, command: 'c2', description: 'd' })
+  const { door } = doorFor(stand)
+  const parse = vi.spyOn(JSON, 'parse')
+
+  try {
+    // The engine's event: its turn's stamp first, then type, session and payload (gateway/session_events.py), with
+    // Python's separators.
+    door.observe('route-a', `{"jsonrpc": "2.0", "method": "event", "params": {"execution_generation": 1, "turn_id": "t-1", "type": "approval.request", "session_id": "s1", "payload": {"command": "${'y'.repeat(200_000)}"}, "replay_epoch": "e", "seq": 9}}`)
+    await until(() => door.view().waiting === 1)
+    // A window's resume reply: the session first, the transcript, and the prompts last (gateway/session_controls.py).
+    door.observe('route-a', `{"jsonrpc": "2.0", "id": "w-2", "result": {"session_id": "s2", "stored_session_id": "s2", "messages": [{"role": "user", "content": "${'z'.repeat(2_000_000)}"}], "prompts": [{"kind": "approval", "prompt_id": "p2"}]}}`)
+    await until(() => door.view().waiting === 2)
+    assert.ok(parse.mock.calls.every(([text]) => typeof text !== 'string' || text.length < 100_000), 'a big frame was parsed whole')
+  } finally {
+    parse.mockRestore()
+    door.close()
+  }
+})
+
+test('main\'s connector dials the route\'s engine with a ticket it mints, in the protocol and never in the address', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const endpoint = { profile_id: '/h', control_home: null, instance_id: 'i', authority_epoch: 1, runtime_protocol: 1, api_origin: stand.base, capabilities: ['session-authority-v1'], supervisor: 'none' }
+  const ensured: string[] = []
+  const forgotten: string[] = []
+  const opened: { url: string; protocols: string[] }[] = []
+
+  const connect = approvalConnector({
+    ensure: async route => {
+      ensured.push(JSON.stringify(route))
+
+      return { baseUrl: stand.base, gatewayEndpoint: endpoint }
+    },
+    forget: route => { forgotten.push(JSON.stringify(route)) },
+    launchHome: () => '/h',
+    mint: async () => MAIN_TICKET,
+    open: (url, protocols) => {
+      opened.push({ url, protocols })
+
+      return new WebSocket(url, protocols)
+    }
+  })
+
+  const door = createApprovalDoor({ connect, log: () => {}, pollMs: 50 })
+
+  door.observe(approvalLabel({ profile: '' }), cardEvent('s1'))
+  await until(() => door.view().current !== null)
+  assert.deepEqual(ensured, ['{"profile":""}'])
+  assert.equal(opened.length, 1)
+  assert.ok(!opened[0].url.includes(MAIN_TICKET))
+  assert.ok(opened[0].protocols.includes(`hermes-gateway-ticket.${MAIN_TICKET}`))
+  assert.ok(stand.mainCalls().length > 0)
+
+  await connect(approvalLabel({ connectionId: 'conn-1', profile: '' })).then(socket => socket.close())
+  assert.deepEqual(ensured.at(-1), '{"connectionId":"conn-1","profile":""}')
+  await assert.rejects(connect('not a label'))
+  assert.equal(ensured.length, 2)
+  assert.deepEqual(forgotten, [])
+  door.close()
+})
+
+test('in main.ts the door dials through its connector, and is closed when the app quits', () => {
+  const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+  const willQuit = main.slice(main.indexOf("app.on('will-quit'"), main.indexOf('})', main.indexOf("app.on('will-quit'")))
+
+  assert.match(main, /createApprovalDoor\(\{\s*connect: approvalConnector\(/)
+  assert.match(willQuit, /approvalDoor\.close\(\)/)
 })
