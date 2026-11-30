@@ -428,3 +428,60 @@ test('no call of the bridge hands the window the main socket\'s ticket: every su
   assert.doesNotMatch(main, /localGatewayDials\.prepare\(/)
   assert.equal(main.match(/prepare: \(baseUrl, ticket\) => socketRelay\.reserve\(baseUrl, ticket, /g)?.length, 2)
 })
+
+// JOYBOT: brief 282, slice 1. The approval door (approval-door.ts) learns that a card may wait from what the engine sends
+// the window, never from what the window sends: a read-only look at the engine's text frames, with the relay's own label.
+test('the engine\'s text frames are shown to the observer with the relay\'s label; the window\'s frames never are', async () => {
+  const stand = await engine()
+  const seen: [string, string][] = []
+  const relay = createSocketRelay({ dial: (url, protocols) => new WebSocket(url, protocols), log: () => {}, observe: (label, text) => seen.push([label, text]) })
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, 'route-a')), 7, win.port)
+  const engineSide = await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+
+  win.send('{"jsonrpc":"2.0","method":"event","params":{"type":"approval.request","session_id":"forged"}}')
+  await until(() => stand.received.length === 1)
+  engineSide.send('{"jsonrpc":"2.0","method":"event","params":{"type":"approval.request","session_id":"s1"}}')
+  engineSide.send(Buffer.from([4, 5]))
+  engineSide.send('after')
+  await win.until(() => win.posted.filter(m => m.t === 'message').length === 3)
+
+  assert.deepEqual(seen, [
+    ['route-a', '{"jsonrpc":"2.0","method":"event","params":{"type":"approval.request","session_id":"s1"}}'],
+    ['route-a', 'after']
+  ])
+})
+
+test('an observer that throws changes nothing the window receives; a relay without a label is not observed', async () => {
+  const stand = await engine()
+
+  let calls = 0
+
+  const relay = createSocketRelay({ dial: (url, protocols) => new WebSocket(url, protocols), log: () => {}, observe: () => {
+    calls += 1
+
+    throw new Error('observer failed')
+  } })
+
+  const labelled = windowPort()
+  const plain = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, 'route-a')), 7, labelled.port)
+  const first = await stand.next()
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, plain.port)
+  const second = await stand.next()
+  await labelled.until(() => labelled.posted.some(m => m.t === 'open'))
+  await plain.until(() => plain.posted.some(m => m.t === 'open'))
+
+  first.send('one')
+  first.send('two')
+  second.send('three')
+  await labelled.until(() => labelled.posted.filter(m => m.t === 'message').length === 2)
+  await plain.until(() => plain.posted.filter(m => m.t === 'message').length === 1)
+
+  assert.deepEqual(labelled.posted.filter(m => m.t === 'message').map(m => (m as { data: unknown }).data), ['one', 'two'])
+  assert.equal(calls, 2)
+  assert.ok(!labelled.isClosed())
+})

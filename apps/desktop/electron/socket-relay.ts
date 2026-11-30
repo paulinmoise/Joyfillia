@@ -44,13 +44,19 @@ export interface EngineSocket {
   addEventListener(type: string, listener: (event: any) => void): void
 }
 
-interface Pending { baseUrl: string; ticket: string; webContentsId: number; expires: number }
+interface Pending { baseUrl: string; ticket: string; webContentsId: number; expires: number; label: string }
 
 const LIFETIME_MS = 25_000
 const MOST_PENDING = 100
 /** What may wait for the engine to answer the dial; more closes the relay (the engine's own frame limit is 8 MiB). */
 const MOST_QUEUED_BYTES = 16 * 1024 * 1024
 const OPEN = 1
+
+/** Where and how main dials the engine's main socket with `ticket`: no Origin, the ticket in the subprotocol. The relay
+ *  dials so for the window; the approval door (brief 282) dials its own connection the same way. */
+export function engineDial(baseUrl: string, ticket: string): { url: string; protocols: string[] } {
+  return { url: new URL('/api/ws', baseUrl.replace(/^http/, 'ws')).toString(), protocols: [RELAY_PROTOCOL, `${TICKET_PROTOCOL}${ticket}`] }
+}
 
 const sizeOf = (data: Frame) => (typeof data === 'string' ? data.length * 2 : data.byteLength)
 
@@ -86,6 +92,10 @@ export function createSocketRelay(deps: {
   dial: (url: string, protocols: string[]) => EngineSocket
   log: (line: string) => void
   now?: () => number
+  /** JOYBOT: brief 282, slice 1. A read-only look at each text frame the ENGINE sends the window, with the label the
+   *  relay was reserved with (approval-door.ts learns there that a card may wait). Never the window's frames, never
+   *  bytes; it cannot change what the window receives, and its failure is ignored. */
+  observe?: (label: string, text: string) => void
 }) {
   const now = deps.now ?? Date.now
   const pending = new Map<string, Pending>()
@@ -104,13 +114,14 @@ export function createSocketRelay(deps: {
   }
 
   return {
-    /** A relay for this window to the engine at `baseUrl`, with `ticket` kept here: the address the window is handed. */
-    reserve(baseUrl: string, ticket: string, webContentsId: number): string {
+    /** A relay for this window to the engine at `baseUrl`, with `ticket` kept here: the address the window is handed.
+     *  `label` (brief 282): which engine and profile it reaches, for `observe`; '' is not observed. */
+    reserve(baseUrl: string, ticket: string, webContentsId: number, label = ''): string {
       sweep()
 
       if (pending.size >= MOST_PENDING) {throw new Error('Too many pending gateway relays')}
       const nonce = crypto.randomUUID()
-      pending.set(nonce, { baseUrl, ticket, webContentsId, expires: now() + LIFETIME_MS })
+      pending.set(nonce, { baseUrl, ticket, webContentsId, expires: now() + LIFETIME_MS, label })
       const url = new URL('/api/ws', baseUrl.replace(/^http/, 'ws'))
       url.searchParams.set('native_dial', nonce)
       url.searchParams.set('relay', '1')
@@ -231,10 +242,10 @@ export function createSocketRelay(deps: {
       queued.push(frame)
     }
 
-    const target = new URL('/api/ws', entry.baseUrl.replace(/^http/, 'ws')).toString()
+    const target = engineDial(entry.baseUrl, entry.ticket)
 
     try {
-      socket = deps.dial(target, [RELAY_PROTOCOL, `${TICKET_PROTOCOL}${entry.ticket}`])
+      socket = deps.dial(target.url, target.protocols)
     } catch {
       log('could not dial the engine')
 
@@ -269,6 +280,14 @@ export function createSocketRelay(deps: {
 
       if (typeof data === 'string' || data instanceof ArrayBuffer) {
         port.post({ t: 'message', data })
+
+        if (typeof data === 'string' && entry.label && deps.observe) {
+          try {
+            deps.observe(entry.label, data)
+          } catch {
+            // The observer never stands in the way of the window's frames.
+          }
+        }
       } else if (ArrayBuffer.isView(data)) {
         port.post({ t: 'message', data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice().buffer })
       }
