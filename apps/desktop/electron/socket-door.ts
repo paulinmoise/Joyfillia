@@ -190,11 +190,12 @@ const isSlashCommand = (value: unknown) => {
   return !!match && Object.hasOwn(SLASH_COMMANDS, match[1]) && SLASH_COMMANDS[match[1]](match[2] ?? '')
 }
 
-/** command.dispatch names the command and its argument apart (slash.ts: `{ name, arg }`). */
+/** command.dispatch names the command and its argument apart (slash.ts: `{ name, arg }`, the argument trimmed by the
+ *  window). The argument is judged as sent, so the engine reads only what was judged (review 289, finding 8). */
 const isDispatch = (params: unknown) => {
   const { name, arg } = params as { name: unknown; arg?: unknown }
 
-  return typeof name === 'string' && Object.hasOwn(SLASH_COMMANDS, name) && SLASH_COMMANDS[name](typeof arg === 'string' ? arg.trim() : '')
+  return typeof name === 'string' && Object.hasOwn(SLASH_COMMANDS, name) && SLASH_COMMANDS[name](typeof arg === 'string' ? arg : '')
 }
 
 /** The operations `session.mutate` carries, each with the payload the window builds (api/canonical-protocol.ts

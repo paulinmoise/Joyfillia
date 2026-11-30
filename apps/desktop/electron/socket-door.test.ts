@@ -402,6 +402,16 @@ test('no slash command that answers a card, switches asking off or changes who m
   assert.equal(ask('command.dispatch', { session_id: 's', name: 'retry' }).listed, true)
 })
 
+// Review 289, finding 8: the argument is judged as it is sent, so the engine never reads one the door did not. The
+// window trims it before sending (shared/src/slash.ts parseSlashCommand); the engine's own strip keeps U+FEFF.
+test('command.dispatch judges its argument as sent, never a trimmed copy', () => {
+  for (const arg of ['\ufeffstatus', 'status\ufeff', ' status', 'status ', '\u00a0clear']) {
+    assert.equal(ask('command.dispatch', { session_id: 's', name: 'goal', arg }).why, 'params', JSON.stringify(arg))
+  }
+
+  assert.equal(ask('command.dispatch', { session_id: 's', name: 'goal', arg: 'status' }).listed, true)
+})
+
 // Brief 275, slice 2: the window answers some requests of the engine's (a card, a question, a password the Owner types).
 // An answer names no method; it passes only as an answer to an engine's request id and only in the shapes the window's
 // cards answer with (store/server-requests.ts respondToServerRequest, json-rpc-channel.ts deliverRequest).
