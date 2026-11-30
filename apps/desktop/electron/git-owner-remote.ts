@@ -33,9 +33,10 @@ export const REMOTE_NOT_ALLOWED =
 
 /** How long the Owner's push and fetch may take. A sign-in helper (Git Credential Manager) may open a window and wait
  *  for the person: the push gives that five minutes, then stops git and everything it started, the helper included,
- *  and says so; the fetch, which only helps "Start work in a new worktree", gives 30 seconds and then makes the
- *  worktree from what the folder has (brief 277, send-back 1 of slice 3: a push with no limit waited for ever). */
-export const OWNER_LIMITS = { pushMs: 300_000, fetchMs: 30_000 }
+ *  and says so; the fetch, which only helps "Start work in a new worktree", gives two minutes (the Owner's answer
+ *  7 of 30 November 2026: 30 seconds was too short to sign in) and then makes the worktree from what the folder has
+ *  (brief 277, send-back 1 of slice 3: a push with no limit waited for ever). */
+export const OWNER_LIMITS = { pushMs: 300_000, fetchMs: 120_000 }
 
 /** decision 18: https and ssh only; every other transport refused, also by git's own switch. */
 export const OWNER_PROTOCOLS = ['protocol.allow=never', 'protocol.https.allow=always', 'protocol.ssh.allow=always']
