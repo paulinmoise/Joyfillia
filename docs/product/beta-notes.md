@@ -13,6 +13,8 @@ What a person who tries the beta is told before they start. Each line is here be
 - **Not yet stopped:** such a command can still reach Joyfillia's window, read what is in it, act in it as you would, and stop the app. (Decision 15, in the words of 27 November 2026.)
 - **`gh`, the program that signs in to the online copy of a folder, keeps its sign-in where a command at Low can read it.** If you have signed in with `gh` on this computer, an Agent's command can use that sign-in. Closing it means Joyfillia keeping the sign-in itself; that comes after the beta. (Decision 20.)
 - **"Asks first" asks before a command that looks risky, not before every command.** A command that makes or removes one empty folder runs without a question; a command that deletes a folder with what is in it brings one. (Found on 30 November; the chip's words are the Owner's to change. [Known issues](../process/known-issues.md).)
+- **Save, and the history Joyfillia keeps, refuse a folder whose own git settings could start a program.** That also refuses some ordinary set-ups when they are set inside the folder: hooks kept in the folder, large-file filters, a signing program, a sign-in helper, an ssh command. Settings for your whole computer are not looked at. (Brief 279.)
+- **Not yet stopped:** an Agent's command that is still running while you save can change those settings in that moment and get past the check. (Review 286.)
 - **A message an Agent sends to a chat you connected goes without a question.** (Decision 9: the question is built after the beta's list.)
 
 ## What is switched off for the beta

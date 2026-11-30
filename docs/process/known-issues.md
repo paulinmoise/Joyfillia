@@ -894,3 +894,9 @@ Also from that job: its probe once opened and closed a connection to the open ap
 - **The plants file under load:** on the Owner's computer, with other work running, 2 of 1,168 failed and both passed alone (`test_held[uploadpack_packobjectshook-keep_folders_version]`, `test_control[hook_worktree_config_true]`); the file took 20 minutes here against 11 on the hosted machine.
 - **Who owns it:** the orchestrator. **When:** after the beta list: the week test gets a fixed clock; the plants file's waits are looked at if it fails again alone.
 
+## Open after brief 279: settings changed while a save runs, and screens that hide a refusal (review 286, 30 November 2026)
+
+- **A process that changes a folder's git settings during a save gets past the judge.** The add-on judges a folder's settings once per call; a save can run for up to two minutes, the background save for longer. The reviewer's run: a process flipping the settings ran its program by the 4th save. It needs an Agent's process alive while the Owner saves or the background save runs. **Not closed.** Owner: the orchestrator. The real fix is the add-on's own git at Low, as brief 277 does for the app's; 279's builder is asked what that takes. When: after the beta list, with the Owner's yes.
+- **Two screens show their own general words for a refusal** (`FilesPanel.tsx`, `SplitDialog.tsx`), so the add-on's sentence that says what to do is lost. Owner: the orchestrator. When: with the next change to either screen; small.
+- **Save refuses some ordinary set-ups** when they are set in the repository itself: hooks kept in the repository, large-file filters, a signing program, a credential helper, an ssh command. Global settings are not looked at. Said in the beta's notes; whether any is let through is the Owner's.
+

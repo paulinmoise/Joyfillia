@@ -74,3 +74,11 @@ Wrong one way, a person's ordinary repository (signing, a credential helper, lar
 **Not checked.** Windows (short names, UNC, helper lookup in the folder, `git.exe` older than 2.44), a git older than 2.56, an Agent's process outliving its step (1 needs it).
 
 ## Verification
+
+30 November 2026, the orchestrator: the Report read whole. Nothing of it was run again by me.
+
+- **Sent to 279's builder (send-back 2):** the `.git` file that leads to another repository (finding 2), the settings that name a file git opens (3), the words that would tell a person to delete a real history (4), `log.showSignature`.
+- **Finding 1 stays open and is said so:** a process that changes the folder's settings while a save runs gets past the judge. It needs an Agent's process alive during the Owner's save or the background save. No small fix; the add-on's own git at Low is the real one. Known issues and the beta's notes.
+- **The screens that swallow the refusal:** the copy chip is fixed on `main` (30 November). `FilesPanel.tsx` and `SplitDialog.tsx` use their own general words: known issues.
+- **The ordinary set-ups that Save refuses** (hooks kept in the repository, large-file filters set per repository, a signing program, a credential helper or an ssh command set per repository): the beta's notes.
+
