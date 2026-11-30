@@ -370,8 +370,7 @@ export function createApprovalDoor(deps: {
 
   /** A new connection of main's for `label`; `ready` settles when it is open or has failed. */
   function dial(label: string): Link {
-    const link: Link = { ready: Promise.reject(new Error('not dialled')), socket: null, calls: new Map(), closed: false }
-    link.ready.catch(() => {})
+    const link: Link = { ready: new Promise<EngineSocket>(() => {}), socket: null, calls: new Map(), closed: false }
 
     link.ready = (async () => {
       let timer: ReturnType<typeof setTimeout> | undefined
