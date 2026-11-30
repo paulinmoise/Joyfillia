@@ -197,6 +197,8 @@ export function createApprovalDoor(deps: {
   /** The engines main lost and dials again: how many times, and not before when. */
   const retry = new Map<string, { tries: number; notBefore: number }>()
   let lastUnseen = 0
+  /** The labels whose waiting sessions are being listed now: one sweep at a time each. */
+  const sweeping = new Set<string>()
   const cards: ApprovalCard[] = []
   const answering = new Set<string>()
   let calls = 0
@@ -439,6 +441,7 @@ export function createApprovalDoor(deps: {
       }
 
       socket.addEventListener('close', () => lost(label, link))
+      void sweep(label, link)
     }, error => {
       log(`could not reach the engine: ${failureOf(error)}`)
       lost(label, link)
@@ -477,6 +480,41 @@ export function createApprovalDoor(deps: {
 
     changed()
     pollIfNeeded()
+  }
+
+  /** Lists each Agent's live sessions (`session.active_list`, read-only) and reads the ones whose turn waits on a
+   *  question: a card raised before main connected, or in a session no window has open, is found without a frame. Run
+   *  each time main's reader connects, and when the window's start finds the engine (`engineReady`). */
+  async function sweep(label: string, link: Link) {
+    if (sweeping.has(label) || shut) {return}
+    sweeping.add(label)
+
+    try {
+      const agents = await call(link, 'profiles.list', {})
+
+      const named = isRecord(agents.result) && Array.isArray(agents.result.profiles)
+        ? agents.result.profiles.slice(0, MOST_PROFILES).map(agent => (isRecord(agent) ? agent.name : null))
+          .filter((name): name is string => typeof name === 'string' && PLAIN_ID.test(name))
+        : []
+
+      for (const profile of [undefined, ...named]) {
+        if (link.closed || shut) {return}
+        const reply = await call(link, 'session.active_list', profile === undefined ? {} : { profile })
+        const rows = isRecord(reply.result) && Array.isArray(reply.result.sessions) ? reply.result.sessions : null
+
+        if (!rows) {
+          if (profile === undefined) {log(`could not list the waiting sessions: ${reasonOf(reply)}`)}
+
+          continue
+        }
+
+        for (const row of rows) {
+          if (isRecord(row) && row.status === 'waiting' && typeof row.id === 'string') {look(label, row.id)}
+        }
+      }
+    } finally {
+      sweeping.delete(label)
+    }
   }
 
   /** Stops reading a session, and reads the next one put off if there is room. */
@@ -743,6 +781,22 @@ export function createApprovalDoor(deps: {
     },
 
     view,
+
+    /** The window's own start found the engine `label` names (main.ts, at the window's dial). Main dials it now, even
+     *  in the middle of a redial's wait, and lists its waiting sessions. Main never starts an engine itself. */
+    engineReady(label: string): void {
+      if (shut || !label) {return}
+      const wasWaiting = retry.delete(label)
+      const known = readers.get(label)
+
+      if (known && !known.closed) {
+        void known.ready.then(() => sweep(label, known), () => {})
+      } else {
+        readerFor(label)
+      }
+
+      if (wasWaiting) {changed()}
+    },
 
     /** Sends `choice` for the one card `key` names, if it still waits with the same `fingerprint`. True when the engine
      *  took it. Only `once` or `deny`, and only a choice the card offers. */

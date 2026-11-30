@@ -87,6 +87,14 @@ async function engine() {
 
       if (frame.method === 'profiles.list') {return reply({ profiles: profileList.map(name => ({ name, path: `/home/${name}` })) })}
 
+      if (frame.method === 'session.active_list') {
+        // The live sessions of one Agent, with a turn that waits on a question marked so (gateway/session_active_list.py).
+        if (named !== 'default' && !profileList.includes(named)) {return fail('unknown_profile')}
+
+        return reply({ sessions: [...sessions].filter(([id]) => profiles.get(id) === named)
+          .map(([id, waiting]) => ({ id, session_key: id, title: '', status: waiting.length ? 'waiting' : 'idle' })) })
+      }
+
       if (['session.resume', 'session.detach', 'approval.respond', 'approval.pending'].includes(frame.method)) {
         if (named !== 'default' && !profileList.includes(named)) {return fail('unknown_profile')}
 
@@ -248,7 +256,8 @@ test('reading a card never makes main a viewer of the session: no attach, no det
   await until(() => door.view().current !== null)
   await pause(200)
 
-  assert.deepEqual([...new Set(stand.mainCalls().map(call => call.method))], ['approval.pending'])
+  // Only the engine's read-only calls: its cards, its Agents, its live sessions. Never an attach or a detach.
+  assert.deepEqual([...new Set(stand.mainCalls().map(call => call.method))].sort(), ['approval.pending', 'profiles.list', 'session.active_list'])
   assert.equal(stand.viewersOf('s1'), 0)
   door.close()
 })
@@ -696,6 +705,36 @@ test('a card frame quoted inside another event\'s payload does not make main loo
   door.close()
 })
 
+test('cards main was never told of are found when it connects: a card raised before, in any Agent\'s session', async () => {
+  const stand = await engine()
+  stand.session('s-early')
+  stand.session('s-frank', 'frank')
+  stand.session('s-told')
+  stand.session('s-idle')
+  stand.raise('s-early', { prompt_id: 'p1', execution_generation: 1, command: 'early', description: 'd' })
+  stand.raise('s-frank', { prompt_id: 'p2', execution_generation: 1, command: 'frank', description: 'd' })
+  stand.raise('s-told', { prompt_id: 'p3', execution_generation: 1, command: 'told', description: 'd' })
+  const { door } = doorFor(stand)
+
+  door.observe('route-a', cardEvent('s-told'))
+  await until(() => door.view().waiting === 3)
+  assert.ok(!stand.mainCalls().some(call => call.method === 'approval.pending' && call.params.session_id === 's-idle'))
+  assert.ok(!stand.mainCalls().some(call => call.method === 'session.resume'))
+  door.close()
+})
+
+test('the window\'s start finding the engine makes main look for waiting cards, with no card frame at all', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const { door, labels } = doorFor(stand)
+
+  door.engineReady('route-a')
+  await until(() => door.view().current !== null)
+  assert.deepEqual(labels, ['route-a'])
+  door.close()
+})
+
 test('main\'s connection lost: its cards are not shown; the next card frame dials again', async () => {
   const stand = await engine()
   stand.session('s1')
@@ -947,7 +986,6 @@ test('observe reads only the head of a frame: the engine\'s own key order is see
   stand.session('s1')
   stand.session('s2')
   stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
-  stand.raise('s2', { prompt_id: 'p2', execution_generation: 1, command: 'c2', description: 'd' })
   const { door } = doorFor(stand)
   const parse = vi.spyOn(JSON, 'parse')
 
@@ -956,6 +994,7 @@ test('observe reads only the head of a frame: the engine\'s own key order is see
     // Python's separators.
     door.observe('route-a', `{"jsonrpc": "2.0", "method": "event", "params": {"execution_generation": 1, "turn_id": "t-1", "type": "approval.request", "session_id": "s1", "payload": {"command": "${'y'.repeat(200_000)}"}, "replay_epoch": "e", "seq": 9}}`)
     await until(() => door.view().waiting === 1)
+    stand.raise('s2', { prompt_id: 'p2', execution_generation: 1, command: 'c2', description: 'd' })
     // A window's resume reply: the session first, the transcript, and the prompts last (gateway/session_controls.py).
     door.observe('route-a', `{"jsonrpc": "2.0", "id": "w-2", "result": {"session_id": "s2", "stored_session_id": "s2", "messages": [{"role": "user", "content": "${'z'.repeat(2_000_000)}"}], "prompts": [{"kind": "approval", "prompt_id": "p2"}]}}`)
     await until(() => door.view().waiting === 2)
