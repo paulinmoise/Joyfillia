@@ -363,6 +363,78 @@ test('a relay without a check of the path refuses every file to attach', async (
   await win.until(() => win.posted.some(m => m.t === 'message'))
 })
 
+// Brief 275, slice 3, step 1 (the orchestrator's yes of 30 November 2026, on the Owner's four answers). A frame that
+// names the folder a conversation works in passes only when main's judge says so (work-folders.ts); while main cannot
+// read the Workspaces the window is told, in the Owner's words, that Joyfillia is still setting up. The frames after it
+// wait, so the order holds.
+test('a folder a conversation would work in passes only when main\'s judge says so, and the person is told when it is still setting up', async () => {
+  const stand = await engine()
+  const asked: string[] = []
+
+  let release: (verdict: 'no' | 'setting-up' | 'yes') => void = () => {}
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    workFolder: async folder => {
+      asked.push(folder)
+
+      if (folder === '/w/slow') {return new Promise(resolve => { release = resolve })}
+
+      return folder === '/w' ? 'yes' : folder === '/starting' ? 'setting-up' : 'no'
+    }
+  })
+
+  const win = windowPort()
+  const create = (id: number, cwd?: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'session.create', params: { request_id: `r${id}`, source: 'gui', ...(cwd === undefined ? {} : { cwd }) } })
+  const move = (id: number, cwd: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'session.mutate', params: { session_id: 's', request_id: `m${id}`, expected_revision: 1, operation: 'workspace', payload: { cwd } } })
+  const complete = (id: number, cwd: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'complete.path', params: { word: '@s', cwd } })
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  win.send(create(1, '/w/slow'))
+  win.send(ping(2))
+  win.send(create(3, '/home/a'))
+  win.send(move(4, '/w'))
+  win.send(complete(5, '/starting'))
+  win.send(complete(6, '/w'))
+  win.send(create(7))
+  await until(() => asked.length === 5)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual(stand.received, [], 'nothing overtakes the folder still being judged')
+
+  release('yes')
+  await until(() => stand.received.length === 5)
+  assert.deepEqual(stand.received.map(frame => JSON.parse(String(frame)).id), [1, 2, 4, 6, 7])
+  assert.deepEqual(asked, ['/w/slow', '/home/a', '/w', '/starting', '/w'], 'the folder as it is sent, and nothing for a frame that names none')
+  await win.until(() => win.posted.filter(m => m.t === 'message').length === 2)
+  const told = win.posted.filter(m => m.t === 'message').map(m => JSON.parse(String((m as { data: unknown }).data)))
+  assert.deepEqual(told, [
+    { jsonrpc: '2.0', id: 3, error: { code: -32003, message: 'Not on the list of what this app may send to its engine.' } },
+    { jsonrpc: '2.0', id: 5, error: { code: -32003, message: 'Joyfillia is still setting up. Try again in a moment.' } }
+  ])
+})
+
+test('a relay without main\'s judge refuses every frame that names a folder, and a judge that fails refuses too', async () => {
+  for (const workFolder of [undefined, async () => { throw new Error('x') }, async () => 'maybe' as never]) {
+    const stand = await engine()
+    const relay = createSocketRelay({ dial: (url, protocols) => new WebSocket(url, protocols), log: () => undefined, workFolder })
+    const win = windowPort()
+
+    relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+    await stand.next()
+    await win.until(() => win.posted.some(m => m.t === 'open'))
+    win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session.create', params: { request_id: 'r', source: 'gui', cwd: '/w' } }))
+    win.send(ping(2))
+    await until(() => stand.received.length === 1)
+    assert.deepEqual(stand.received, [ping(2)])
+    await win.until(() => win.posted.some(m => m.t === 'message'))
+    const told = win.posted.filter(m => m.t === 'message').map(m => JSON.parse(String((m as { data: unknown }).data)))
+    assert.deepEqual(told, [{ jsonrpc: '2.0', id: 1, error: { code: -32003, message: 'Not on the list of what this app may send to its engine.' } }])
+  }
+})
+
 test('what is on the list is sent as the list read it, never as the text the window gave', async () => {
   const stand = await engine()
   const relay = relayWith()

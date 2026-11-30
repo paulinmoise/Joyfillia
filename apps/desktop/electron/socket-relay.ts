@@ -13,6 +13,7 @@
 import crypto from 'node:crypto'
 
 import { engineRequestsIn, type SocketDoorAnswer, socketDoorPass } from './socket-door'
+import { STILL_SETTING_UP, type WorkFolderVerdict } from './work-folders'
 
 /** The engine's canonical protocol; the ticket rides beside it as `hermes-gateway-ticket.<ticket>`. */
 export const RELAY_PROTOCOL = 'hermes-gateway-v1'
@@ -90,7 +91,19 @@ function readableBy(check: ((target: string) => Promise<boolean>) | undefined) {
       .then(answer => answer === true, () => false)
 }
 
+/** Main's judge of a folder a conversation would work in: 'no' when there is none, it throws, or it says anything else. */
+function judgedBy(judge: ((folder: string) => Promise<WorkFolderVerdict>) | undefined) {
+  return (folder: string): Promise<WorkFolderVerdict> =>
+    Promise.resolve()
+      .then(() => (judge ? judge(folder) : 'no'))
+      .then(verdict => (verdict === 'yes' || verdict === 'setting-up' ? verdict : 'no'), () => 'no' as const)
+}
+
 export const REFUSAL = { code: -32003, message: 'Not on the list of what this app may send to its engine.' }
+
+/** JOYBOT: brief 275, slice 3, step 1. While main cannot read the Workspaces, a conversation cannot start: the Owner's
+ *  words (ledger, 30 November 2026, answer 3). */
+const STILL_SETTING_UP_REFUSAL = { code: -32003, message: STILL_SETTING_UP }
 
 /** A frame the list cannot read: the window's own client never sends one, so the relay is closed. */
 const UNREADABLE: ReadonlySet<SocketDoorAnswer['why']> = new Set(['not-json', 'not-an-object', 'batch', 'spelling'])
@@ -161,6 +174,9 @@ export function createSocketRelay(deps: {
   /** JOYBOT: brief 275, slice 2 (the Owner's decision 2). Whether the engine may read the file a frame names (socket-door.ts
    *  ENGINE_READ_PATHS): main.ts asks the file doors' refusal (fs-ipc.ts refuseEngineRead). Without it, none passes. */
   engineReadable?: (target: string) => Promise<boolean>
+  /** JOYBOT: brief 275, slice 3, step 1. Whether a conversation may work in the folder a frame names (socket-door.ts
+   *  WORK_FOLDER_PARAMS): main.ts asks work-folders.ts. Without it, none passes. */
+  workFolder?: (folder: string) => Promise<WorkFolderVerdict>
   /** JOYBOT: brief 282, slice 1. A read-only look at each text frame the ENGINE sends the window, with the label the
    *  relay was reserved with (approval-door.ts learns there that a card may wait). Never the window's frames, never
    *  bytes; it cannot change what the window receives, and its failure is ignored. */
@@ -168,6 +184,7 @@ export function createSocketRelay(deps: {
 }) {
   const now = deps.now ?? Date.now
   const readable = readableBy(deps.engineReadable)
+  const workFolder = judgedBy(deps.workFolder)
   const pending = new Map<string, Pending>()
   const live = new Map<number, Set<() => void>>()
 
@@ -359,9 +376,9 @@ export function createSocketRelay(deps: {
         if (pass.answer.method === null && typeof pass.id === 'string') {openRequests.delete(pass.id)}
         frame = pass.send
 
-        // A frame that names a file for the engine to read waits for main's check of it, and every frame after it waits
-        // behind it, so none overtakes another.
-        if (pass.reads !== undefined || held > 0) {
+        // A frame that names a file for the engine to read, or a folder for a conversation to work in, waits for main's
+        // check of it, and every frame after it waits behind it, so none overtakes another.
+        if (pass.reads !== undefined || pass.worksIn !== undefined || held > 0) {
           hold(frame, pass)
 
           return
@@ -380,24 +397,33 @@ export function createSocketRelay(deps: {
       }
 
       held++
-      const verdict = pass.reads === undefined ? Promise.resolve(true) : readable(pass.reads)
+
+      const verdict = Promise.all([
+        pass.reads === undefined ? true : readable(pass.reads),
+        pass.worksIn === undefined ? 'yes' : workFolder(pass.worksIn)
+      ])
 
       checked = checked.then(async () => {
-        const passes = await verdict
+        const [passes, works] = await verdict
         held--
 
         if (ended) {return}
 
-        if (passes) {
+        if (passes && works === 'yes') {
           toEngine(frame)
 
           return
         }
 
-        logRefusal(`refused ${pass.answer.method} (a file main does not let the engine read)`)
+        logRefusal(
+          `refused ${pass.answer.method} (${
+            !passes ? 'a file main does not let the engine read' : works === 'setting-up' ? 'main could not read the Workspaces yet' : 'a folder main does not let a conversation work in'
+          })`
+        )
 
         if (pass.id !== null) {
-          port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id: pass.id, error: REFUSAL }) })
+          const error = passes && works === 'setting-up' ? STILL_SETTING_UP_REFUSAL : REFUSAL
+          port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id: pass.id, error }) })
         }
       })
     }
