@@ -125,9 +125,9 @@ describe('desktop slash description localization', () => {
             expect(items.find(item => item.metadata?.command === '/new')?.description).toBe(
               TRANSLATIONS[locale].composer.commandDescs['/new']
             )
-            expect(items.find(item => item.metadata?.command === '/my-skill')?.description).toBe(
-              'Author-owned description'
-            )
+            // JOYBOT: brief 275, slice 2. No skill by slash is offered in Joyfillia (plugins/joybot/slashOffer.ts);
+            // before, /my-skill kept its author's words in every language.
+            expect(items.find(item => item.metadata?.command === '/my-skill')).toBeUndefined()
           },
           { timeout: 2000 }
         )

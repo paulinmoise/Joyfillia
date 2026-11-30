@@ -81,7 +81,9 @@ describe('desktop slash command curation', () => {
 
   it('treats registry and plugin commands as exec when the catalog says so', () => {
     expect(resolveDesktopCommand('/refine')?.argumentMode).toBe('text')
-    expect(isDesktopSlashSuggestion('/refine')).toBe(true)
+    // JOYBOT: brief 275, slice 2. Joyfillia's menu offers only commands whose road main's relay passes
+    // (plugins/joybot/slashOffer.ts): an exec command goes to slash.exec, so it runs when typed and is not offered.
+    expect(isDesktopSlashSuggestion('/refine')).toBe(false)
     expect(isDesktopSlashSuggestion('/background')).toBe(false)
     expect(isDesktopSlashCommand('/bg')).toBe(true)
     expect(desktopSlashCommandArgumentMode('/bg')).toBe('text')
@@ -147,8 +149,10 @@ describe('desktop slash command curation', () => {
   })
 
   it('surfaces skill and quick commands (extensions) in suggestions and lets them run', () => {
-    expect(isDesktopSlashSuggestion('/my-skill')).toBe(true)
-    expect(isDesktopSlashSuggestion('/gif-search')).toBe(true)
+    // JOYBOT: brief 275, slice 2. Joyfillia's menu offers only commands whose road main's relay passes
+    // (plugins/joybot/slashOffer.ts): a skill by slash goes to slash.exec, so it runs when typed and is not offered.
+    expect(isDesktopSlashSuggestion('/my-skill')).toBe(false)
+    expect(isDesktopSlashSuggestion('/gif-search')).toBe(false)
     expect(isDesktopSlashCommand('/my-skill')).toBe(true)
   })
 
@@ -266,18 +270,13 @@ describe('desktop slash command curation', () => {
       skill_count: 2
     })
 
-    expect(filtered.categories).toEqual([
-      { name: 'Session', pairs: [['/new', 'Start a new desktop chat']] },
-      { name: 'User commands', pairs: [['/ship-it', 'Run release checklist']] }
-    ])
-    expect(filtered.pairs).toEqual([
-      ['/new', 'Start a new desktop chat'],
-      ['/ship-it', 'Run release checklist']
-    ])
-    // skill_count is recomputed from the filtered output (only /ship-it is an
-    // extension command — /new is a built-in) so the /help footer matches what
-    // the user actually sees rather than echoing the unfiltered backend total.
-    expect(filtered.skill_count).toBe(1)
+    // JOYBOT: brief 275, slice 2. A skill or quick command by slash goes to slash.exec, which main's relay refuses, so
+    // Joyfillia's menu and /help drop /ship-it too (plugins/joybot/slashOffer.ts); before, it was kept.
+    expect(filtered.categories).toEqual([{ name: 'Session', pairs: [['/new', 'Start a new desktop chat']] }])
+    expect(filtered.pairs).toEqual([['/new', 'Start a new desktop chat']])
+    // skill_count is recomputed from the filtered output so the /help footer matches what the user actually sees
+    // rather than echoing the unfiltered backend total.
+    expect(filtered.skill_count).toBe(0)
   })
 
   it('recomputes skill_count to reflect only extensions surfaced on desktop', () => {
@@ -291,8 +290,10 @@ describe('desktop slash command curation', () => {
       skill_count: 12
     })
 
-    expect(filtered.pairs?.map(([cmd]) => cmd)).toEqual(['/new', '/gif-search', '/ship-it'])
-    expect(filtered.skill_count).toBe(2)
+    // JOYBOT: brief 275, slice 2. No skill by slash is offered in Joyfillia (plugins/joybot/slashOffer.ts); before,
+    // the two extensions stayed and counted 2.
+    expect(filtered.pairs?.map(([cmd]) => cmd)).toEqual(['/new'])
+    expect(filtered.skill_count).toBe(0)
   })
 
   it('builds /skin completions from desktop themes', () => {

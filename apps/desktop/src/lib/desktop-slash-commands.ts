@@ -1,5 +1,7 @@
 import { translateNow } from '@/i18n/runtime'
 import { peekCachedSlashCompletion } from '@/lib/slash-completion-cache'
+// JOYBOT: what Joyfillia's slash menu offers: only commands whose road main's relay passes (brief 275, slice 2).
+import { offersSlashCommand } from '@/plugins/joybot/slashOffer'
 
 import desktopSlashRegistry from './desktop-slash-registry.json'
 
@@ -801,6 +803,13 @@ export function isDesktopSlashSuggestion(command: string): boolean {
  */
 export function isDesktopSlashSuggestionWithOptions(command: string, options: { exactAlias?: string } = {}): boolean {
   const normalized = normalizeCommand(command)
+
+  // JOYBOT: brief 275, slice 2. The menu (and /help, through filterDesktopCommandsCatalog) offers only a command whose
+  // road main's relay passes (plugins/joybot/slashOffer.ts), aliases by their command. A skill or quick command by slash
+  // goes to slash.exec, which main refuses, so none is offered. Typed by hand, a command still runs its road.
+  if (!offersSlashCommand(resolveDesktopCommand(normalized)?.surface)) {
+    return false
+  }
 
   // Aliases stay hidden so the popover isn't cluttered with duplicates.
   if (isAliasCommand(normalized)) {
