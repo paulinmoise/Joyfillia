@@ -457,6 +457,69 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
   - The engine is untouched.
   - Not run: Windows, the app, our screens' tests (no file under the plugin changed since the 2,270 above).
 
+**Slice 3, step 1, send-back 2 of 2: re-review 293 closed (30 November 2026, Opus 5.5; `main` merged at `9ccb95a741`; commits `120772ab06`, `18c554f53f`, `9f7732ef5e`).** Paths under `apps/desktop/electron/`.
+
+- **N1. The record is the engine's answer, judged.**
+  - Main records a conversation's folder only from the engine's reply (`socket-relay.ts` `learnt` `:695`):
+    - `info.cwd` of a create or a resume, which is the engine's own `policy.cwd` (`gateway/session_local.py:471`);
+    - `cwd` of a move (`hermes_state_mutation_prepared.py` `workspace_in_transaction`);
+    - for a branch, the parent's record.
+  - The session ids are the ones the engine answers with. The folder is judged like any other (`judgedAnswer` `:297`).
+  - A create never replaces a record. A resume or a move replaces one only with a newer engine `revision` (`keep` `:283`, `:287`).
+    - Why the revision: an exact retry of an old move returns its old receipt without moving (`gateway/session_mutations.py`, "the durable receipt is the result"). The old receipt carries the old revision, so it does not win.
+  - A folder that fails is kept, so the conversation is refused, when the create named a folder or main already keeps the conversation (`:732`). A resume never turns a kept record into none.
+  - On each turn a kept folder is judged again by identity, or by its path when it never passed (`stillThere` `:307`).
+  - Tests: `socket-relay.test.ts:584`; the review's probes on real folders at `:694`.
+    - A create with the title of an existing conversation: the engine answers with that conversation in its swapped copy. The record is not replaced, and the next message is refused.
+    - With no record (a conversation from before a restart), the engine's answer is judged, kept as refused, and the next message is refused.
+- **N2. An id in flight is refused** (`room` `:570`, `inFlight` `:405`, `:535`). The engine's reply frees it (`answered` `:687`). The probes are in `socket-relay.test.ts:694`:
+  - Two creates with one id: the second is refused, the first's reply records the copy, and after the swap the next message is refused.
+  - A ping reusing a create's id is refused; the create still records.
+- **N3. Nothing is forgotten into passing. I chose "refuse".**
+  - No record is ever dropped (cap 65,536, `:136`).
+  - At the cap, a frame that would need a new record is refused (`room` `:570`): a create, a branch, or a resume or move of a conversation main does not keep.
+  - Why not "ask the engine": main would have to send its own requests on the window's socket, a new door to build and check. A person never reaches 65,536 conversations in one run of the app.
+  - The refusal uses the list's sentence; words are the Owner's if wanted.
+  - Test: `socket-relay.test.ts:842` (cap lowered to 2 through `mostRecorded`; the first record is still judged).
+- **N5. A stop means stop.**
+  - A `session.interrupt` or `prompt.cancel` marks its conversation's held turns (`prompt.submit`, `session.steer`, `slash.exec`) as dropped (`:542`, `TURNS` `:142`). When their turn comes they are not sent; the window gets an error (`:647`).
+  - Proposed words for the Owner: **"Stopped before it was sent."** (`STOPPED_BEFORE_SENT` `:146`).
+  - A held attach, another conversation's message, and a message sent after the stop all go.
+  - Tests: `socket-relay.test.ts:540` (both stops), and `:506`, whose last assertion is now the drop.
+- **N6. Each wait has a cap, and each fails closed.** Test: `socket-relay.test.ts:884`.
+  - Held bytes: 16 MB per relay; past it the relay closes (`:86`, `:609`).
+  - The 64 held frames: now tested.
+  - Replies awaited: past 256, the request is refused, never dropped (`:138`, `room`).
+  - Requests in flight: past 4,096, refused (`:88`). I used 4,096, not 1,024, because the existing burst test sends 2,000 requests to a stand-in that never answers.
+  - An id: at most 128 characters or a safe whole number, else the relay closes (`socket-door.ts:218`, `:573`; `socket-relay.ts:180`). Test: `socket-door.test.ts:1315`.
+- **N7. Rename and archive pass even when the folder is gone** (`socket-door.ts:210`). They run nothing: the engine's `_METADATA` in `gateway/session_mutations.py`. Every other operation is still judged. Test: `socket-door.test.ts:1274`.
+- **N8. The home-folder sentence only when true.**
+  - `fs-ipc.ts` marks only the refusal of a folder that holds Joyfillia's own places (`HOLDS_OWN_FILES` `:134`, `:217`). `work-folders.ts:197` reads that mark.
+  - A listed Workspace refused for any other reason reads the general words.
+  - Tests: `fs-ipc-work-folder.test.ts:92`, `work-folders.test.ts:159`.
+- **N4. I agree with your reading, with the engine line.** The guard's Workspace hold works from the resolved folder: when the copy's path leads outside every Workspace, `found is None: return written` (`joybot-engine/addon/joybot/folder.py:2030-2031`). That turn is then held as a conversation in no Workspace is held, like a Bot Chat today. That is the reach a command at Low has from any folder; its level is not moved.
+- **Mutations, each caught (23):**
+  - N1: a create replaces; a create's failing answer not kept; a move recorded from the request.
+  - N2: an id in flight allowed; a reply does not free its id.
+  - N3: no record cap; the cap refuses a kept conversation's resume; a resume drops a kept record; a stale move replaces.
+  - N5: a stop drops nothing; a stop drops every held frame.
+  - N6: no byte cap; no 64-frame cap; no awaited cap; no in-flight cap; no id cap; a long id leaves the relay open.
+  - N7: rename judged.
+  - N8: the mark ignored; the mark always set.
+  - Also: branch not inherited; a refused path passing.
+  - One mutation survived first because my test's folder equalled the substitute. I added a case where the move's reply names a different folder, and it is now caught.
+- **Still open until steps 3 and 4:**
+  - A conversation main does not keep still passes on its turns: a Bot Chat with no folder, a conversation from before main restarted until it is resumed into a Workspace, and a resume whose folder fails.
+  - A create with no `cwd` (step 3).
+  - Within one turn (N4), `approval.respond` and `clarify.lock` are not judged again. `complete.path` and `rollback.list` read the engine's `policy.cwd` unjudged.
+  - A branch's exact retry, for a branch main never recorded, takes the parent's current record.
+- **Checks (Linux, this sandbox, 30 November 2026):**
+  - The changed modules' tests plus `fs-ipc`: 175 tests, 173 passed. The 2 `hardening` file-mode failures are the sandbox's own.
+  - The whole electron set: 4,906 passed. The same 15 failures in the same 13 files as before; none in a changed module.
+  - Our own screens' tests: 2,270 passed.
+  - Typecheck and lint: clean. The engine is untouched. No dependency, key or debug line in the diff.
+  - **Not run:** Windows, the app, the add-on suite (no add-on file changed).
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
