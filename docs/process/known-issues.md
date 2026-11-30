@@ -872,3 +872,11 @@ Also from that job: its probe once opened and closed a connection to the open ap
 - **Settings added after the check:** the push re-reads the folder's own settings at the Owner's level; a `receivepack` or a `hook.*` line added after the app's check runs. Run by the reviewer on Linux.
 - **A remote that is a folder:** its `post-receive` runs at the Owner's level on push. Known since review 276; the Owner ruled https and ssh only (29 November).
 - **Fix:** brief 277, slice 3, in that order. Owner: the orchestrator. Revisit: when slice 3 reports; the first is then tried on the Owner's computer with a stand-in `gh.exe`.
+
+## "Asks first" says more than the engine does (30 November 2026, seen while checking brief 275)
+
+- **What:** at "Asks first" the chip says "It asks you before every command that could change or remove something." On the second app a `mkdir` and an `rmdir` in a Workspace ran with no card; a recursive delete brought one. The engine asks only for commands it flags as dangerous. The guard's own walls (another Workspace's folder, a send outside the Company) are not touched by this.
+- **Not new:** nothing of brief 275 changes it; the setting is written and read back correctly.
+- **Who owns it:** the orchestrator, with the Owner for the words.
+- **When:** before the beta's notes are written: either the words say what happens, or a later brief makes the guard ask for every command that is not known to read. The second is tier 3 and after the beta list.
+
