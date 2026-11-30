@@ -520,6 +520,45 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
   - Typecheck and lint: clean. The engine is untouched. No dependency, key or debug line in the diff.
   - **Not run:** Windows, the app, the add-on suite (no add-on file changed).
 
+**Slice 3, step 1, after review 294: the small go before the merge (30 November 2026, Opus 5.5; `main` merged at `45e8ee1067`; commits `741fb4e04f`, `70b5a10c3e`).** Paths under `apps/desktop/electron/`.
+
+1. **A request with no id, or `id: null`, now closes the relay** (`socket-door.ts:576`; `socket-relay.ts` treats `why: 'id'` as a frame it cannot read).
+   - **Why close, not refuse:** a refusal is an answer addressed by id, so a request without one cannot be told anything. Letting it through would leave its reply unrecorded. And the window's own client never sends one.
+   - **Shown that no screen sends one:**
+     - Every frame on the main socket comes from `apps/shared/src/json-rpc-channel.ts`. Requests get `createRequestId(++this.nextId)` (`:309`, sent at `:363`; the desktop's `createRequestId` is `nextId => nextId`, `src/api/client.ts:579`). Pings get `heartbeat-<n>` (`:636`, sent at `:649`). Answers carry the engine's own id (`:407`).
+     - A grep of `src/` for other `jsonrpc: '2.0'` writers finds only test fixtures. The other sockets (`browser-terminal.ts`, `voice-*.ts`) are not the main socket.
+     - The fixture `socket-door.window-sends.json` records method names, not whole frames, so it cannot show ids. The grep is the proof.
+   - **The review's probe:** `socket-relay.test.ts:845`. A create of a copy with no id, and with `id: null`, closes the relay; nothing reaches the engine. Door rule: `socket-door.test.ts:1318`.
+2. **The two loosenings now have tests:** `socket-relay.test.ts:866`.
+   - An engine request carrying an in-flight id (it has a `method`, `:717`) frees nothing and spends no awaited reply. The create's own reply still records, and the swapped copy's next message is refused.
+   - `"1"` is not `1` (`idKey` `:168`). A ping with id `"1"` goes while `1` is in flight, and a reply to `"1"` settles nothing.
+3. **A move under an earlier id of a reset conversation: not real, no fix.** A conversation has one working folder, under one id:
+   - The policy, with its `cwd`, is stored under the id the request names (`POLICY_PREFIX + session_id`, `hermes_state_mutation_prepared.py:13`). A move writes it there (`:38`).
+   - A reset keeps the policy at the conversation's id and only adds a transcript row, the new `target` (`hermes_state_mutation_reset.py:13-14`, `:29-37`). The move's update of the target's `cwd` column (`hermes_state_mutation_prepared.py:91-94`) is for the sidebar.
+   - A turn runs on the id it names: `SessionRef(..., params['session_id'])` (`gateway/session_controls.py:326`), restored only from a receipt stored under that same id (`gateway/session_local_recovery.py:119-122`, `owned_receipt`, which refuses a receipt whose `session_id` is another id).
+   - An earlier segment's id has no policy. A turn under it is refused or mounted read-only (`gateway/session_history_mount.py:71-80`), and a move under it fails (`runtime_coordination_required`, `hermes_state_mutation_prepared.py:15`).
+   - So the id main records for a move (the reply's `session_id`, the id sent) is the id whose folder the turns use.
+4. **The words:**
+   - The in-flight, awaited and record-cap refusals no longer read the list's sentence (`room` `socket-relay.ts:578`). Proposed for the Owner:
+     - **"Joyfillia has too much to do at once. Wait a moment, then try again."** (`TOO_MUCH_AT_ONCE` `:147`): an id already in flight, 4,096 requests in flight, 256 replies awaited.
+     - **"Joyfillia has opened too many conversations since it started. Restart Joyfillia to start a new one."** (`RESTART_FOR_MORE` `:148`): the record cap.
+   - A create with no folder is not refused at the cap (`:593`), and past the cap its reply is not recorded (`:742`), so a Bot Chat still starts. Tests: `socket-relay.test.ts:905`, `:954`.
+- **Mutations, each caught:**
+  - the `'method' in message` check removed;
+  - `idKey` dropping the type;
+  - a request with no id allowed;
+  - `id: null` allowed;
+  - a create with no folder refused at the cap;
+  - a create with no folder recorded past the cap;
+  - the record cap reading the busy words;
+  - the busy words reading the list's sentence;
+  - the awaited cap and the in-flight cap reading the restart words.
+- **Checks (Linux, this sandbox):**
+  - The whole electron set: 4,908 passed; the same 15 failures in the same 13 files as before.
+  - Our own screens' tests: 2,270 passed.
+  - Typecheck and lint: clean. The engine is untouched. No dependency, key or debug line.
+  - **Not run:** Windows, the app.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
