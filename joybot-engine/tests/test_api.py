@@ -852,8 +852,9 @@ def test_a_workspace_that_already_holds_the_data_folder_is_kept_and_listed(clien
     assert client.patch(f"/workspaces/{kept.id}", json={"folder": str(inside)}).json()["workspace"]["folder"] == str(inside.resolve())
 
 
-def test_a_whole_drive_keeps_its_own_words(client):
-    answer = client.post("/workspaces", json={"name": "Drive", "folder": "/"})
+def test_a_whole_drive_keeps_its_own_words(client, tmp_path):
+    # The drive the scratch folder is on: "/" here, "C:\\" on Windows, where "/" is no whole path.
+    answer = client.post("/workspaces", json={"name": "Drive", "folder": tmp_path.anchor})
 
     assert (answer.status_code, answer.json()["detail"]) == (422, "A whole drive cannot be a Workspace. Choose a folder on it.")
 
