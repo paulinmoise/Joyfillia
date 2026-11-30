@@ -62,6 +62,40 @@ From `apps/desktop`: `pnpm run typecheck` exits 0; `pnpm run lint` shows no new 
 
 ## Approach
 
+*Sonnet 5.5, 30 November 2026. Read only; nothing built. Tools installed (Node 26, the pinned pnpm 12.15.0) so the tests can run.*
+
+**1. "Asks first" says what happens.**
+- Owner: `plugins/joybot/i18n/en/shell.ts:231`, `asks.mode.manual.hint`. The chip's name (`label`) stays. Words become "It asks you before a command that looks risky or that leaves your folder".
+- First test: `plugins/joybot/chat/AsksFirst.test.tsx` (the list's items read "Asks first" + hint; line 153 already splits on `It `): the "Asks first" item's text equals the new sentence. Fails now. The `planMode` hints are not named, so not touched.
+
+**2. A fetch waits two minutes for a sign-in.**
+- Owner: `electron/git-owner-remote.ts:38`, `OWNER_LIMITS.fetchMs` 30_000 to 120_000; the doc comment above it (it says "30 seconds") changes with it. `pushMs` stays 300_000. Why 30 s: brief 277 send-back 1 (`0b4ca16672`); it was the "give up quickly, make the worktree from what the folder has" budget, which does not leave time to sign in.
+- First test: `electron/git-owner-push.test.ts`, one small test beside the push's limit test: `OWNER_LIMITS` equals `{ pushMs: 300_000, fetchMs: 120_000 }`. Fails now. (A real two-minute wait is not tested; the existing push test already proves the limit is what `ownerGit` stops at.)
+
+**3. A slash command Joyfillia does not offer, typed by hand.**
+- Owner of the rule: `plugins/joybot/slashOffer.ts` (it already owns what is offered). Add there `notOfferedMessage(typed)` = `/<typed> is not available in Joyfillia.` and use `offersSlashCommand(resolveDesktopCommand(name)?.surface)` as the test.
+- Where the box asks: `app/chat/composer/hooks/use-composer-submit.ts`, next to `refusedDuringSetup` (line ~459), the pattern that already exists: every send action asks first, the words stay put, one note says why. A `JOYBOT:` comment there. Nothing reaches `executeSlashCommand`, so nothing is sent. Main's list is not touched.
+- **Why the box and not `runSlash`:** `use-prompt-actions/index.test.tsx` runs `/goal status` (not offered) through `submitText` and expects `slash.exec`; a gate in `runSlash` would fail that existing test, which is not mine to change. The gate in the box leaves it alone.
+- First tests (new file `use-composer-submit.joybot.test.tsx`, patterned on `use-composer-submit.test.tsx`): `/status` typed: a note with "/status is not available in Joyfillia.", the send action is not called, the draft is kept; `/model` and a plain message still send. Fails now.
+- **A question for you:** I show the answer as a note (the app's `notify`, the way setup's note shows), not as a line in the conversation, because a refused command should not create a conversation. If you want it as a line in the transcript, say so.
+
+**4. Ctrl+N on Home opens the Chief of Staff's chat.**
+- Rule: a new conversation that would start with **no folder** goes to the Chief of Staff's chat instead. The test is the one main already uses (`resolveNewSessionCwd() === ''`, `store/projects.ts:168`, empty in Home), so the key and main's refusal agree. In a Workspace it is not empty and the key does what it does today.
+- Owner: one new function in `plugins/joybot/hermes.tsx` beside `openAgentChat` (which opens the Chief of Staff's standing chat; it resumes, never creates), `newConversationOrChief(startFresh)`. Each engine entry point calls it, with a `JOYBOT:` comment.
+- **Every way to the engine's new-conversation screen** (grep `NEW_CHAT_ROUTE`, `session.new`, `startFreshSession`, `submitTextToNewSession`): 
+  - the key `session.new` (`app/hooks/use-keybinds.ts:319`) and `session.newTab`, Ctrl+T (`:328`, through `app/chat/new-session-tab.ts`);
+  - the palette's "New chat" (`app/command-palette/index.tsx:830`);
+  - the context menu's "New chat" (`app/context-menu/shell-menu-items.tsx:27`);
+  - the sidebar's new-session row (`app/chat/sidebar/index.tsx:218`, action `new-session`), if Joyfillia draws it (I will check by running it);
+  - the quick entry's "new conversation" (`app/contrib/hooks/use-quick-entry-bridge.ts`, Ctrl+Shift+Space).
+  - Left alone, and said so in the Report: `navigate(NEW_CHAT_ROUTE)` that only goes back to `/` (the overlay return, the catch-all redirects, two settings screens). `/` is also the road a Workspace Session takes (`newChatInFolder`), so it cannot be redirected. I will list each with what it shows.
+- First tests: `plugins/joybot/hermes.test.tsx` for the function (no folder: the Chief's chat opens, `startFresh` is not called; a folder: `startFresh` is called, the chat is not opened); `app/hooks/use-keybinds` test for the key calling it; one test each for the palette, menu and quick entry if their existing tests allow.
+- **Stop condition watched:** `openAgentChat` calls `openBotCanonicalChat`, which opens an existing chat and creates one only in the Agent's own folder (brief 275 slice 3, step 3). If it would ever create with no folder, I stop and report.
+
+**Risks.** (a) Item 4 touches 4 to 5 engine files; each gets a `JOYBOT:` comment, and the engine's own behaviour is kept for a Workspace. (b) The existing tests of those files may assume the old key; any that fail I report, I do not edit them. (c) The check: `pnpm run typecheck`, `pnpm run lint` on changed files, `pnpm exec vitest run --project ui src/plugins/joybot src/app/chat src/store` (the key's test also under `src/app/hooks`), the electron test, and the engine diff stat.
+
+**Where each rule lives:** 1 the i18n file of the chip; 2 the one constant; 3 `slashOffer.ts` (what is offered and what is said about the rest), asked at one place in the box; 4 one function in the Joyfillia plugin, each entry point only asks it.
+
 ## Report
 
 ## Verification
