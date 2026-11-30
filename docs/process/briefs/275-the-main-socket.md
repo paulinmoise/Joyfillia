@@ -166,3 +166,13 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 - **Not walked:** hiring an Agent, the bots pane with a group, the screen pane, voice, "Reads only". They carry no refusal yet; they are walked on slice 2, where a missing name would show.
 - **Seen on the way, not slice 1's:** at "Asks first" a `mkdir` and an `rmdir` ran with no card; the engine asks only for commands it flags. The chip's words say "every command that could change or remove something". To known issues.
 - **Next:** a security review by another model (brief 285) before slice 2 refuses anything. Not merged until it is read.
+
+**Slice 2, first look, 30 November 2026, the orchestrator, on the Owner's computer, head `0886db1ba8`. Sent back (1).**
+
+- Tests here: electron (the socket relay and door, the local gateway, the api door, the relay's handlers): 5 files, 119 passed, 9 skipped; `--project ui src/api`: 39 files, 224 passed; the main-process bundle builds; the engine check prints nothing. Not run by me: typecheck and lint (the builder's report: clean), no hosted run (GitHub's billing, known issues).
+- **The second app with refusal on** (its own data folder, the bundle rebuilt from this head), before and after a reload: the main address and the voice address hold no ticket; a voice address for `/api/ws` is refused; a made-up relay id gets no port; 13 screens by route, no alert; a chat answered; a card for a recursive delete showed only "Reject" and "Run"; "Run" answered it and the folder was gone; the three "Asks first" choices each written and shown.
+- **The fault:** opening a Session shows "Session controls unavailable: Not on the list of what this app may send to its engine." Main's log: `session.control.read`, `subagent.roster`, `subagent.list` and `process.list` refused, once per opening. Slice 0's record came from a walk with no chat in it (mine), so the list misses the engine app's own traffic on a chat.
+- **Sent back with:** find the whole set by a run of every path a person can take, each missing read on the list with a param rule, a fixture of the names with a test, no refusal sentence on an ordinary screen; and from the builder's own findings: group chat syncing between windows must pass, the usage counter passes or is not sent, the keys' reload after a save shown on `main` too or fixed.
+- **Not walked:** hiring an Agent (the button was not on that screen), the bots pane with a group, the screen pane, voice, a crash of the window, a navigation, a slash command typed by hand (my helper mangled it).
+- **After the fix:** the walk again, then a review by another model, then the merge.
+
