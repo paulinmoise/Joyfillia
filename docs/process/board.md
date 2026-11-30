@@ -301,7 +301,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 285 | [Security review of the main socket's relay (275, slices 0 and 1)](briefs/285-review-of-the-main-socket-relay.md) | Sonnet 5.5, high | cloud | thr_nehztf4tyy | reported and read, 30 November: pass with should-fix; the voice ticket still opens the main socket from outside the window, main's memory has no bound, a close can leave a socket open. All to 275's builder with slice 2 | the Report in the brief | |
 | 286 | [Security review of the add-on's git against planted settings (279)](briefs/286-review-of-the-add-ons-git-against-plants.md) | Sonnet 5.5, high | cloud | thr_zbgrixt262 | reported and read, 30 November: pass with should-fix; four fixes to 279's builder; one hole stays open and is said so (settings changed while a save runs) | the Report in the brief | |
 | 287 | [Security review of the app's git at Low, slice 3 (277)](briefs/287-review-of-the-apps-git-slice-3.md) | Sonnet 5.5, high | cloud | thr_96mbtcaicr | reported and read, 30 November: pass with should-fix, one near a block (the Owner's push lands on the branch a folder's setting names). Five points to 277's builder | the Report in the brief | |
-| 288 | [Security review of the approval door in main (282, slices 0 and 1)](briefs/288-review-of-the-approval-door.md) | Sonnet 5.5, high | cloud | (starting) | in progress since 30 November | the Report in the brief | |
+| 288 | [Security review of the approval door in main (282, slices 0 and 1)](briefs/288-review-of-the-approval-door.md) | Sonnet 5.5, high | cloud | thr_x2m84djyjv | in progress since 30 November | the Report in the brief | |
 
 ## Scheduled jobs
 
