@@ -533,6 +533,12 @@ Ruling: (30 November 2026, the orchestrator, brief 275, after re-review 291; **t
 
 Ruling: (30 November 2026, the orchestrator, brief 275) **slice 2 merges with the swap between main's check of an attached file and the engine's read still open, written as debt.** Rejected: refusing every attachment until main hands the engine its own copy (a person loses files in messages for a hole that needs a command at Low, a driven window and exact timing, where `main` today judges no path at all). Revisit: the slice after slice 2, approach first.
 
+Ruling: (30 November 2026, the Owner: "go with your recommendations on all four") **four answers on where a conversation may work (brief 275, slice 3).**
+1. **An Agent's own chat works in a folder of its own that Joyfillia makes beside the Workspaces,** the Chief of Staff's too. Not the home folder, where it works today and from where a message could hand the model Joyfillia's own files. Rejected: the Agent's first Workspace (the Chief of Staff has none, and a chat would then change a Workspace's files unasked). If wrong: an Agent asked in its own chat to "look at my files" finds an empty folder and must be given a path or a Workspace.
+2. **A conversation that already sits in the home folder is shown read-only:** it can be read, not continued. Rejected: refusing it (a person loses what was said) and moving it (the engine keeps its folder with its history; moving rewrites a record that is not Joyfillia's). If wrong: a person must start a new Session to go on with old work.
+3. **While Joyfillia is still setting up and a conversation cannot start, a person reads: "Joyfillia is still setting up. Try again in a moment."**
+4. **A Workspace may not be the home folder, nor any folder that holds Joyfillia's own files.** The sentence is the orchestrator's until the Owner gives his: "A Workspace cannot be your whole home folder. Choose a folder inside it." If wrong: a person who keeps everything loose in the home folder must make a folder first.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.
