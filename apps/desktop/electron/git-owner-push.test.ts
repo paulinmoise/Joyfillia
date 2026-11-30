@@ -177,6 +177,41 @@ describe("F1: the Owner's push starts nothing the folder gains after the check",
   })
 })
 
+describe("N1: the Owner's push goes only to the branch being shared, under its own name", () => {
+  it("an upstream set to another branch: plain git refuses; the app refuses in words that name both, and sends nothing", async () => {
+    const w = workspace()
+    const main = tip(w.remote, 'refs/heads/main')
+
+    git(w.dir, 'switch', '-q', '-c', 'feature')
+    git(w.dir, 'push', '-q', '-u', 'origin', 'feature')
+    git(w.dir, 'commit', '-q', '--allow-empty', '-m', "the Agent's commit")
+    // What an Agent at Low can write: the upstream of `feature` is now the remote's `main`.
+    git(w.dir, 'config', 'branch.feature.merge', 'refs/heads/main')
+
+    // The control: plain git's default (push.default=simple) refuses that set-up.
+    expect(() => git(w.dir, 'push', '-q')).toThrow(/does not match\s+the name of your current branch/)
+    expect(tip(w.remote, 'refs/heads/main')).toBe(main)
+
+    moment.started = []
+    await expect(reviewPush(w.dir, 'git')).rejects.toThrow(/"feature".*"main"/)
+
+    expect(moment.started).toEqual([])
+    expect(tip(w.remote, 'refs/heads/main')).toBe(main)
+    expect(tip(w.remote, 'refs/heads/feature')).not.toBe(git(w.dir, 'rev-parse', 'HEAD'))
+  })
+
+  it('an upstream under its own name still pushes', async () => {
+    const w = workspace()
+
+    git(w.dir, 'switch', '-q', '-c', 'feature')
+    git(w.dir, 'push', '-q', '-u', 'origin', 'feature')
+    git(w.dir, 'commit', '-q', '--allow-empty', '-m', 'more')
+    await reviewPush(w.dir, 'git')
+
+    expect(tip(w.remote, 'refs/heads/feature')).toBe(git(w.dir, 'rev-parse', 'HEAD'))
+  })
+})
+
 describe("F1: the Owner's fetch starts nothing the folder gains after the check", () => {
   it('plain git runs the plants and takes the decoy; the app fetches the remote and runs none', async () => {
     const w = workspace()

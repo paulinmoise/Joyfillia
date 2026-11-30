@@ -211,11 +211,27 @@ export async function ownerPush(gitBin: string, cwd: string, place: GitPlace | n
     throw new Error('There is no branch to push.')
   }
 
-  const remote = setUpstream ? 'origin' : await folder.value(['config', '--get', `branch.${branch}.remote`])
-  const target = setUpstream ? `refs/heads/${branch}` : await folder.value(['config', '--get', `branch.${branch}.merge`])
+  // The push goes only to the branch being shared, under its own name (review 287, N1): the upstream a folder names is
+  // the Agent's to write, and plain git's default (push.default=simple) refuses a different one too. The name is
+  // checked whole as a branch, so nothing after it is read as more of the address or the refspec.
+  if ([...branch].some(char => char <= ' ' || char === '\x7f') || branch.startsWith('-') || (await folder.low(['check-ref-format', `refs/heads/${branch}`])).code !== 0) {
+    throw new Error('There is no branch to push.')
+  }
 
-  if (!remote || !branchName(target)) {
+  const target = `refs/heads/${branch}`
+  const remote = setUpstream ? 'origin' : await folder.value(['config', '--get', `branch.${branch}.remote`])
+  const merge = setUpstream ? target : await folder.value(['config', '--get', `branch.${branch}.merge`])
+
+  if (!remote || !merge) {
     throw new Error('This branch has no upstream to push to.')
+  }
+
+  if (merge !== target) {
+    const other = [...(branchName(merge) ?? merge)].filter(char => char >= ' ' && char !== '\x7f').join('').slice(0, 200)
+
+    throw new Error(
+      `This branch, "${branch}", is set to share to "${other}" on the remote. Joyfillia shares a branch only under its own name, so nothing was sent.`
+    )
   }
 
   const address = await folder.address(remote, true)
@@ -246,11 +262,11 @@ export async function ownerPush(gitBin: string, cwd: string, place: GitPlace | n
 
   // What a push by the remote's name writes in the folder, written at Low.
   await folder.reread()
-  await folder.low(['update-ref', `refs/remotes/${remote}/${branchName(target)}`, commit])
+  await folder.low(['update-ref', `refs/remotes/${remote}/${branch}`, commit])
 
   if (setUpstream) {
     await folder.low(['config', `branch.${branch}.remote`, remote])
-    await folder.low(['config', `branch.${branch}.merge`, target!])
+    await folder.low(['config', `branch.${branch}.merge`, target])
   }
 }
 
