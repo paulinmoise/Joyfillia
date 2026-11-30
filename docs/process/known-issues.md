@@ -880,3 +880,23 @@ Also from that job: its probe once opened and closed a connection to the open ap
 - **Who owns it:** the orchestrator, with the Owner for the words.
 - **When:** before the beta's notes are written: either the words say what happens, or a later brief makes the guard ask for every command that is not known to read. The second is tier 3 and after the beta list.
 
+## On `main`: the main socket's relay, what review 285 left open (30 November 2026)
+
+- **The voice ticket opens the main socket from outside the window.** The window still gets a ticket for voice; by the engine's code it is the main socket's own kind, and a program on the computer that reads it out of the window can dial `/api/ws` with it, past main and past the list. Read, not run. Until it is closed, refusing by the list stops only a script that stays in the window. Owner: brief 275's builder, first in the next slice (voice through the relay).
+- **Main's memory has no bound** once the engine has answered (400 MiB of frames raised it by 400 MiB, the reviewer's run), and relays per window are not counted. Owner: 275 slice 2.
+- **A close with a long reason leaves the engine's socket open.** Owner: 275 slice 2.
+- **The glue in `main.ts` and the preload's port forwarding have no test** (three hand-made breaks passed). Owner: 275 slice 2.
+- **Debt:** the door's list names its callers by line, and the lines drift (4 of 10 picked were not the sender); the screen pane reserves a relay it does not use. Owner: the orchestrator; revisit when slice 2 is merged: name callers by function, or drop the column.
+
+## Two tests that depend on the clock or the load (30 November 2026)
+
+- **`test_loop_week_api::test_the_real_engine_plans_a_loop_made_through_the_door` breaks near the end of a week:** on a hosted run at 23:55 UTC on a Sunday the week it checks held one planned run, not the number it expects (277's worker, run 46324674319). Not from any branch.
+- **The plants file under load:** on the Owner's computer, with other work running, 2 of 1,168 failed and both passed alone (`test_held[uploadpack_packobjectshook-keep_folders_version]`, `test_control[hook_worktree_config_true]`); the file took 20 minutes here against 11 on the hosted machine.
+- **Who owns it:** the orchestrator. **When:** after the beta list: the week test gets a fixed clock; the plants file's waits are looked at if it fails again alone.
+
+## Open after brief 279: settings changed while a save runs, and screens that hide a refusal (review 286, 30 November 2026)
+
+- **A process that changes a folder's git settings during a save gets past the judge.** The add-on judges a folder's settings once per call; a save can run for up to two minutes, the background save for longer. The reviewer's run: a process flipping the settings ran its program by the 4th save. It needs an Agent's process alive while the Owner saves or the background save runs. **Not closed.** Owner: the orchestrator. The real fix is the add-on's own git at Low, as brief 277 does for the app's; 279's builder is asked what that takes. When: after the beta list, with the Owner's yes.
+- **Two screens show their own general words for a refusal** (`FilesPanel.tsx`, `SplitDialog.tsx`), so the add-on's sentence that says what to do is lost. Owner: the orchestrator. When: with the next change to either screen; small.
+- **Save refuses some ordinary set-ups** when they are set in the repository itself: hooks kept in the repository, large-file filters, a signing program, a credential helper, an ssh command. Global settings are not looked at. Said in the beta's notes; whether any is let through is the Owner's.
+
