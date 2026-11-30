@@ -2,6 +2,9 @@
 // the Windows no-console host (send-back 2 of brief 268, review 272 finding 4). Off Windows, or with no bundled Python,
 // the Review doors ran plain git: a commit ran the folder's pre-commit hook and a status its fsmonitor. Real git, only
 // in scratch folders this file makes.
+// JOYBOT: these tests run the app's git at the Owner's level, as before brief 277 (git-tests-at-owner-level.ts).
+import './git-tests-at-owner-level'
+
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -9,6 +12,7 @@ import path from 'node:path'
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { sshStandIn } from './git-remote-test-support'
 import type * as NoConsoleGit from './no-console-git'
 
 const electron = vi.hoisted(() => ({
@@ -56,6 +60,14 @@ const HOOKS = [
 
 let n = 0
 
+// JOYBOT: the bare remote is reached over ssh, the only kind besides https the app pushes to (git-remote-test-support.ts;
+// brief 277, slice 3, decision 18): with a folder as remote the push door would be refused before it ran anything.
+const ssh = sshStandIn(scratch)
+
+for (const [key, value] of Object.entries(ssh.env)) {
+  vi.stubEnv(key, value)
+}
+
 // A Workspace whose own settings name a hook folder and an fsmonitor; `.git/hooks` holds the same hooks. Each writes a
 // line to the marks file when it runs. A bare remote takes pushes.
 function plantedWorkspace(): { dir: string; marks: string } {
@@ -77,7 +89,7 @@ function plantedWorkspace(): { dir: string; marks: string } {
   git(dir, 'commit', '-q', '-m', 'work')
   git(dir, 'switch', '-q', '-c', 'other')
   git(dir, 'switch', '-q', 'main')
-  git(dir, 'remote', 'add', 'origin', remote)
+  git(dir, 'remote', 'add', 'origin', ssh.url(remote))
   git(dir, 'push', '-q', '-u', 'origin', 'main')
 
   for (const hook of HOOKS) {

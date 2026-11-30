@@ -13,16 +13,25 @@ import { simpleGit } from 'simple-git'
 
 import {
   carefulGitArgsIn,
-  carefulGitEnv,
   carefulGitEnvFor,
   carefulGitSettingsIn,
   NO_SUBMODULES,
-  refFromWindow,
-  remoteGitSettingsIn
+  refFromWindow
 } from './git-careful'
+import { ghTarget, ownerPush } from './git-owner-remote'
 import { type GitGuard, type GitPlace, NO_WINDOW, PIN_SETTINGS, pinned, pinnedEnv, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
-import { execGit, NO_LAZY_FETCH_ENV, noConsoleGitEnv, simpleGitBinary, windowsGitHost } from './no-console-git'
+import {
+  execFolderGit,
+  fullPathOutside,
+  gitHostFolder,
+  gitLevel,
+  type GitLevel,
+  NO_LAZY_FETCH_ENV,
+  noConsoleGitEnv,
+  simpleGitPlacement,
+  windowsGitHost
+} from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 import { pathTools } from './plugin-files-guards'
 import { lstatOrNull, realpathOrNull } from './plugin-files-ops'
@@ -46,7 +55,16 @@ const UNTRACKED_LINE_COUNT_MAX_BYTES = 1024 * 1024
 // transport and askpass helpers `git push` authenticates with, and
 // GIT_TERMINAL_PROMPT, which stops a credential prompt from blocking a git
 // process that has no terminal.
-export const SIMPLE_GIT_ALLOWED_ENV = ['GIT_SSH_COMMAND', 'GIT_SSH', 'GIT_ASKPASS', 'SSH_ASKPASS', 'GIT_TERMINAL_PROMPT']
+// JOYBOT: GIT_CONFIG_NOSYSTEM too: it only takes a source of settings away, so git honours the Owner's choice, and the
+// tests switch the computer's own settings off with it (brief 277, send-back 1 of slice 3).
+export const SIMPLE_GIT_ALLOWED_ENV = [
+  'GIT_SSH_COMMAND',
+  'GIT_SSH',
+  'GIT_ASKPASS',
+  'SSH_ASKPASS',
+  'GIT_TERMINAL_PROMPT',
+  'GIT_CONFIG_NOSYSTEM'
+]
 
 // simple-git's vulnerability check additionally rejects GIT_SSH/GIT_SSH_COMMAND
 // and GIT_ASKPASS/SSH_ASKPASS in an explicit `.env()` (the Windows host path
@@ -97,14 +115,29 @@ function ghEnv(ghBin, gitBin = '') {
   return { ...process.env, PATH: [...extra, process.env.PATH].filter(Boolean).join(path.delimiter) }
 }
 
+// What would point gh's git at a repository, a store or a work tree of the window's.
+const NOT_FOR_GH = [
+  'GIT_WORK_TREE',
+  'GIT_COMMON_DIR',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_NAMESPACE'
+]
+
+// The repository and branch gh is told by argument (git-owner-remote.ts, ghTarget), or null.
+async function ghTargetFor(cwd, gitBin, place?: GitPlace | null) {
+  const at = place ?? (await placeOf(cwd, gitBin || 'git').catch(() => null))
+
+  return at ? ghTarget(gitBin || 'git', cwd, at).catch(() => null) : null
+}
+
 // Run the `gh` CLI in a repo. Resolves { ok, stdout, stderr } so callers branch
 // on availability/auth without a throw. gh missing/unauthed → ok:false.
-// JOYBOT: gh runs git itself, in the window's folder; it gets the app's careful settings through git's environment
-// (git-careful.ts, carefulGitEnvFor; brief 268, review 267 finding 2), so no program the folder's settings name runs.
-// When they cannot be given (a git older than 2.31, filters that cannot be read), gh is not run: the answer is the
-// one for gh missing.
-// JOYBOT: and on the checked place, through git's own variables, when the bridge checked one (git-place.ts, pinnedEnv;
-// send-back 2 of brief 268).
+// JOYBOT: gh would run git itself, on the window's folder. It is given the app's careful settings through git's
+// environment (git-careful.ts, carefulGitEnvFor; brief 268, review 267 finding 2); when they cannot be given (a git
+// older than 2.31, a folder the push would refuse), gh is not run: the answer is the one for gh missing. Since review
+// 287 (N3) it is given no folder at all: see the env below.
 async function runGh(
   args,
   cwd,
@@ -112,63 +145,49 @@ async function runGh(
   gitBin = 'git',
   place: GitPlace | null = null
 ): Promise<{ ok: boolean; stdout: string; stderr: string }> {
-  const careful = await carefulGitEnvFor(gitBin, cwd, ghEnv(ghBin, gitBin), pinned(place, [])).catch(() => null)
-  const env = careful && place ? { ...careful, ...pinnedEnv(place) } : careful
+  // JOYBOT: gh holds the Owner's sign-in, which works at Low too (brief 277, measure 7). It is the third named exception
+  // that keeps the Owner's level, beside push and fetch (OWNER_LEVEL_SITES, which lists git's own): it is started here,
+  // by execFile, the one place in main that starts gh (git-start-sites.test.ts), never through the git host. The git
+  // calls that read the folder first go through the host, at Low.
+  // JOYBOT: gh starts only by its full path, never from inside the repository, and stands in the app's own empty folder
+  // (no-console-git.ts, fullPathOutside; brief 277, slice 3, review 283 F3): a `gh.exe` left in the Workspace would
+  // otherwise be found first. Without a checked place gh is not run: the answer is the one for gh missing.
+  const at = place ?? (await placeOf(cwd, gitBin || 'git').catch(() => null))
+  const gh = at && fullPathOutside(ghBin, [cwd, at.tree, at.gitDir])
 
-  if (!env) {
+  if (!at || !gh) {
     return { ok: false, stdout: '', stderr: '' }
+  }
+
+  const careful = await carefulGitEnvFor(gitBin, cwd, ghEnv(gh, gitBin), pinned(at, [])).catch(() => null)
+
+  if (!careful) {
+    return { ok: false, stdout: '', stderr: '' }
+  }
+
+  // JOYBOT: gh is given no folder (review 287, N3): its callers name the repository and the branch by argument
+  // (ghTarget), and git's own variables point any git gh starts at the app's empty folder, which is not a repository,
+  // so no git of gh's reads the Workspace's settings at the Owner's level.
+  const env: NodeJS.ProcessEnv = { ...careful, GIT_DIR: gitHostFolder() }
+
+  for (const key of NOT_FOR_GH) {
+    delete env[key]
   }
 
   return new Promise(resolve => {
     execFile(
-      ghBin || 'gh',
+      gh,
       args,
-      { cwd, env, windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 },
+      { cwd: gitHostFolder(), env, windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 },
       (err, stdout, stderr) =>
         resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(err?.stderr ?? stderr ?? '') })
     )
   })
 }
 
-// JOYBOT: no door uses gitFor any more: carefulGit below runs the careful settings on every platform (send-back 2 of
-// brief 268). It stays as it was for the tests of the host's own behaviour.
-function gitFor(cwd, gitBin) {
-  // `gitBin` is resolved inside the Electron main process from known install
-  // locations or PATH — never renderer/user input, and the Windows tuple below is
-  // built there too: `gitBin` is the resolved install/path and the python host is
-  // this process's own interpreter. simple-git's ASCII whitelist accepts
-  // backslashes but rejects every character outside it — the space in the default
-  // `C:\Program Files\Git\cmd\git.exe`, the parentheses in `Program Files (x86)`,
-  // the accent in `C:\Users\João\...` — and without the escape hatch it THROWS
-  // inside the factory, silently breaking the Review pane. Key the hatch on "we
-  // resolved this binary ourselves", not on a `/\s/` guess, which still throws for
-  // every other restricted character. Falling back to PATH instead is not an
-  // option (often absent in GUI-launched apps, and a PATH lookup could resolve a
-  // repo-local git.exe).
-  // On Windows the binary tuple is [python.exe, host script]. simple-git has no
-  // creationFlags slot; the script spawns the real git with CREATE_NO_WINDOW and
-  // forwards argv unchanged.
-  const host = windowsGitHost()
-  const binary = simpleGitBinary(gitBin, host)
-  const unsafeBinary = Boolean(gitBin) || Array.isArray(binary)
-
-  const git = simpleGit({
-    allowEnvironment: SIMPLE_GIT_ALLOWED_ENV,
-    baseDir: cwd,
-    binary,
-    maxConcurrentProcesses: 4,
-    trimmed: false,
-    unsafe: { ...SIMPLE_GIT_ALLOWED_ENV_UNSAFE, ...(unsafeBinary ? { allowUnsafeCustomBinary: true } : {}) }
-  })
-
-  // JOYBOT: through the host, git starts no program the folder's history names
-  // (git-careful.ts). simple-git would refuse these settings on its own command line.
-  return Array.isArray(binary) ? git.env(carefulGitEnv(simpleGitHostEnv(process.env, gitBin || 'git'))) : git
-}
-
 // JOYBOT: what simple-git's own guards must let through for the careful settings (send-back 2 of brief 268, review 272
-// finding 4). gitFor above gave them to git only through the Windows host: off Windows, or with no bundled Python, the
-// doors below ran plain git, and a commit ran the folder's pre-commit hook, a status its fsmonitor. Each switch lets
+// finding 4). A former `gitFor` gave them to git only through the Windows host: off Windows, or with no bundled Python,
+// the doors below ran plain git, and a commit ran the folder's pre-commit hook, a status its fsmonitor. Each switch lets
 // one kind of setting reach git's command line; the only settings there are the app's own (carefulGit's `config`):
 // the window gives no option to these calls (its paths go after `--`, its refs through refFromWindow).
 const CAREFUL_UNSAFE = {
@@ -201,20 +220,42 @@ async function carefulGit(cwd: string, gitBin: string, given?: GitPlace | null) 
   }
 
   const config = [...PIN_SETTINGS, ...(await carefulGitSettingsIn(gitBin || 'git', place.tree, pinned(place, [])))]
-  const binary = simpleGitBinary(gitBin, windowsGitHost())
-  const unsafeBinary = Boolean(gitBin) || Array.isArray(binary)
+  const env = { ...simpleGitHostEnv(process.env, gitBin || 'git'), ...pinnedEnv(place), ...NO_LAZY_FETCH_ENV }
 
-  const git = simpleGit({
+  return keptOutOfSubmodules(doorSimpleGit(gitBin, cwd, env, config, gitLevel(), windowsGitHost()))
+}
+
+// JOYBOT: the one simple-git of the app (git-start-sites.test.ts), at the level the caller names: carefulGit gives
+// gitLevel's (brief 277). It is placed by simpleGitPlacement: the host in its own folder, or with no host on Windows a
+// full path found outside the folder; at Low with no host it throws the refusal, and git is not run.
+// `gitBin` is resolved inside the Electron main process from known install locations or PATH, never renderer or user
+// input; simple-git's ASCII whitelist rejects a space, parentheses or an accent in it (`C:\Program Files\Git`,
+// `Program Files (x86)`, `C:\Users\João`) and would throw inside the factory, so the escape hatch is keyed on "we
+// resolved this binary ourselves" (gitBin given, or the host's tuple). On Windows the binary may be the tuple
+// [python.exe, host script]: simple-git has no creationFlags slot; the host starts git with CREATE_NO_WINDOW and
+// forwards argv unchanged.
+function doorSimpleGit(
+  gitBin: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  config: string[],
+  level: GitLevel,
+  host: ReturnType<typeof windowsGitHost> | { isWindows: boolean; pythonBin: string; scriptPath: string }
+) {
+  const placed = simpleGitPlacement(gitBin || 'git', cwd, env, level, host)
+  const unsafeBinary = Boolean(gitBin) || Array.isArray(placed.binary)
+
+  return simpleGit({
     allowEnvironment: [...SIMPLE_GIT_ALLOWED_ENV, 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_NO_LAZY_FETCH'],
-    baseDir: cwd,
-    binary,
+    baseDir: placed.baseDir,
+    binary: placed.binary,
     config,
+    // JOYBOT: the host's refusal of a git at Low becomes PLACE_BLOCKED (brief 277, slice 2).
+    errors: placed.errors,
     maxConcurrentProcesses: 4,
     trimmed: false,
     unsafe: { ...CAREFUL_UNSAFE, ...(unsafeBinary ? { allowUnsafeCustomBinary: true } : {}) }
-  }).env({ ...simpleGitHostEnv(process.env, gitBin || 'git'), ...pinnedEnv(place), ...NO_LAZY_FETCH_ENV })
-
-  return keptOutOfSubmodules(git)
+  }).env(placed.env)
 }
 
 // JOYBOT: every status and diff this git runs carries NO_SUBMODULES on its own command line (review 278 of brief
@@ -237,13 +278,6 @@ function keptOutOfSubmodules(git) {
     )
 
   return git
-}
-
-// JOYBOT: the branch a first push sends, as a full refspec (review 274 of brief 268, finding 4). The name comes from
-// the folder's `.git/HEAD`, and git accepts a branch named `--receive-pack=<a shell line>`: handed to `git push -u
-// origin` bare, it was read as that option and the line ran. A refspec starts with `refs/`, so it is never an option.
-function firstPush(branch: string): string[] {
-  return ['push', '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]
 }
 
 // simple-git reports renames as `old => new` (and `dir/{old => new}/f`); resolve
@@ -559,7 +593,7 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin, pl
   // simple-git's reject-on-nonzero with a raw execFile).
   // JOYBOT: no external diff program, no textconv and no filter the folder names (git-careful.ts).
   return carefulGitArgsIn(gitBin || 'git', cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', filePath])
-    .then(args => execGit(gitBin || 'git', args, { cwd, timeoutMs: 30_000 }))
+    .then(args => execFolderGit(gitBin || 'git', args, { cwd, timeoutMs: 30_000 }))
     .then(
       result => result.stdout,
       () => ''
@@ -602,7 +636,7 @@ async function fileDiffVsHead(repoPath, filePath, gitBin, place?: GitPlace | nul
 
   // JOYBOT: no external diff program, no textconv and no filter the folder names (git-careful.ts).
   return carefulGitArgsIn(gitBin || 'git', cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', filePath])
-    .then(args => execGit(gitBin || 'git', args, { cwd, timeoutMs: 30_000 }))
+    .then(args => execFolderGit(gitBin || 'git', args, { cwd, timeoutMs: 30_000 }))
     .then(
       result => result.stdout,
       () => ''
@@ -656,7 +690,7 @@ async function reviewRevert(repoPath, filePath, gitBin, guard: GitGuard) {
   }
 
   const run = async (args: string[]) =>
-    execGit(gitBin, await carefulGitArgsIn(gitBin, cwd, args, pinned(place, [])), { cwd, timeoutMs: 30_000 })
+    execFolderGit(gitBin, await carefulGitArgsIn(gitBin, cwd, args, pinned(place, [])), { cwd, timeoutMs: 30_000 })
 
   const scope = filePath ? ['--', filePath] : []
   const listed = await run(['ls-files', '-z', '--others', '--exclude-standard', '--directory', ...scope])
@@ -698,17 +732,11 @@ async function reviewRevert(repoPath, filePath, gitBin, guard: GitGuard) {
 // remoteGitSettingsIn; send-back 1 of brief 268, review 270 finding 3): a folder whose own settings name a credential
 // helper or a transport setting is refused, and only the Owner's own helpers run. It went through simple-git, which
 // runs plain git off Windows and reset no helper on it.
-async function pushCarefully(gitBin, cwd, args: string[], place: GitPlace) {
-  const settings = await remoteGitSettingsIn(gitBin || 'git', cwd, pinned(place, []))
-
-  const pushed = await execGit(gitBin || 'git', [...settings.flatMap(setting => ['-c', setting]), ...pinned(place, args)], {
-    cwd,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: process.env.GIT_TERMINAL_PROMPT || '0' }
-  })
-
-  if (pushed.code !== 0) {
-    throw new Error(pushed.stderr || `git exited ${pushed.code}`)
-  }
+// JOYBOT: one of the three call sites that keep the Owner's level: a push needs the Owner's sign-in (brief 277). It
+// reads the folder at Low and pushes from a repository of the app's own, to an https or ssh address only, so nothing
+// the folder has or gains after the check runs or picks the place (git-owner-remote.ts; slice 3, review 283 F1, F2).
+async function pushCarefully(gitBin, cwd, place: GitPlace, setUpstream: boolean) {
+  await ownerPush(gitBin || 'git', cwd, place, setUpstream)
 }
 
 // Resolve a ref to a commit sha (captures the turn baseline for "Last turn").
@@ -754,9 +782,9 @@ async function reviewCommit(repoPath, message, push, gitBin, place?: GitPlace | 
     const fresh = await git.status()
 
     if (fresh.tracking) {
-      await pushCarefully(gitBin, cwd, ['push'], at)
+      await pushCarefully(gitBin, cwd, at, false)
     } else if (fresh.current) {
-      await pushCarefully(gitBin, cwd, firstPush(fresh.current), at)
+      await pushCarefully(gitBin, cwd, at, true)
     }
   }
 
@@ -827,9 +855,9 @@ async function reviewPush(repoPath, gitBin, place?: GitPlace | null) {
   const status = await git.status()
 
   if (status.tracking) {
-    await pushCarefully(gitBin, cwd, ['push'], at)
+    await pushCarefully(gitBin, cwd, at, false)
   } else if (status.current) {
-    await pushCarefully(gitBin, cwd, firstPush(status.current), at)
+    await pushCarefully(gitBin, cwd, at, true)
   }
 
   return { ok: true }
@@ -853,7 +881,20 @@ async function reviewShipInfo(repoPath, ghBin, gitBin = 'git', place: GitPlace |
     return { ghReady: false, pr: null }
   }
 
-  const view = await runGh(['pr', 'view', '--json', 'url,state,number'], cwd, ghBin, gitBin, place)
+  // JOYBOT: the repository and the branch by argument, never the folder (review 287, N3).
+  const target = await ghTargetFor(cwd, gitBin, place)
+
+  if (!target?.branch) {
+    return { ghReady: true, pr: null }
+  }
+
+  const view = await runGh(
+    ['pr', 'view', target.branch, `--repo=${target.repo}`, '--json', 'url,state,number'],
+    cwd,
+    ghBin,
+    gitBin,
+    place
+  )
 
   if (!view.ok) {
     // gh exits non-zero when no PR exists for the branch — that's not an error.
@@ -923,7 +964,21 @@ async function reviewPrList(repoPath, ghBin, branches, numbers, gitBin = 'git', 
     return { ghReady: false, prs: [] }
   }
 
-  const repo = await runGh(['repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner'], cwd, ghBin, gitBin, place)
+  // JOYBOT: the repository by argument, never the folder (review 287, N3).
+  const target = await ghTargetFor(cwd, gitBin, place)
+
+  if (!target) {
+    return { ghReady: false, prs: [] }
+  }
+
+  const repo = await runGh(
+    ['repo', 'view', target.repo, '--json', 'nameWithOwner', '-q', '.nameWithOwner'],
+    cwd,
+    ghBin,
+    gitBin,
+    place
+  )
+
   const [owner, name] = repo.stdout.trim().split('/')
 
   if (!repo.ok || !owner || !name) {
@@ -944,7 +999,7 @@ async function reviewPrList(repoPath, ghBin, branches, numbers, gitBin = 'git', 
 
   for (const [branchChunk, numberChunk] of chunks) {
     const query = prQueryFor(owner, name, branchChunk, numberChunk)
-    const res = await runGh(['api', 'graphql', '-f', `query=${query}`], cwd, ghBin, gitBin, place)
+    const res = await runGh(['api', 'graphql', `--hostname=${target.host}`, '-f', `query=${query}`], cwd, ghBin, gitBin, place)
 
     if (!res.ok) {
       continue
@@ -981,7 +1036,32 @@ async function reviewCreatePr(repoPath, gitBin, ghBin, place?: GitPlace | null) 
 
   await reviewPush(repoPath, gitBin, place).catch(() => undefined)
 
-  const created = await runGh(['pr', 'create', '--fill'], cwd, ghBin, gitBin, place ?? null)
+  // JOYBOT: the app pushed the branch itself, above, through the Owner's push (ownerPush). gh is told the repository,
+  // the branch, the base and the words by argument, which --fill read from the folder, so it needs no git on it
+  // (review 287, N3). `--x=value`, so a title that starts with a dash stays a title.
+  const target = await ghTargetFor(cwd, gitBin, place)
+
+  if (!target?.branch) {
+    throw new Error('gh pr create failed: this folder has no GitHub remote for a branch that is checked out.')
+  }
+
+  const { title, body, base } = await target.text()
+
+  const created = await runGh(
+    [
+      'pr',
+      'create',
+      `--repo=${target.repo}`,
+      `--head=${target.branch}`,
+      ...(base ? [`--base=${base}`] : []),
+      `--title=${title || target.branch}`,
+      `--body=${body}`
+    ],
+    cwd,
+    ghBin,
+    gitBin,
+    place ?? null
+  )
 
   if (!created.ok) {
     // gh's own stderr says why the create failed (e.g. "no commits between
@@ -1101,8 +1181,8 @@ async function repoStatus(repoPath, gitBin, place?: GitPlace | null) {
 
 export {
   branchBase,
+  doorSimpleGit,
   fileDiffVsHead,
-  gitFor,
   repoStatus,
   resolveRenamePath,
   REVIEW_FILE_CAP,

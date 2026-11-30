@@ -339,9 +339,11 @@ const GIT_TIMEOUT_MS = 300_000
 
 function runGit(gitBin: string, args: string[], cwd?: string): Promise<{ code: number; stderr: string }> {
   return new Promise((resolve, reject) => {
+    // JOYBOT: the level is named (brief 277, slice 3, F4): a plugin's clone is the app's own, in its plugins folder.
     const spec = hiddenGitSpawnSpec(gitBin, args, {
       cwd,
       env: noninteractiveGitEnv(),
+      level: 'owner',
       stdio: ['ignore', 'ignore', 'pipe']
     })
 
@@ -412,9 +414,11 @@ async function cloneToTemp(gitBin: string, gitUrl: string, subdir: string | null
 const COMMIT_SHA = /^[0-9a-f]{40}$/
 
 async function headSha(gitBin: string, cloneRoot: string, revision = 'HEAD'): Promise<string> {
+  // JOYBOT: the app's own clone, at the Owner's level, named (brief 277, slice 3, F4).
   const { code, stdout, stderr } = await execGit(gitBin, ['rev-parse', revision], {
     cwd: cloneRoot,
     env: noninteractiveGitEnv(),
+    level: 'owner',
     timeoutMs: GIT_TIMEOUT_MS
   })
 
@@ -673,7 +677,8 @@ export async function installDesktopPluginFromGit(
 
 /** Resolve git binary via execFile which path on unix; caller passes Windows-resolved path. */
 export function runGitVersion(gitBin: string): Promise<boolean> {
-  return execGit(gitBin, ['--version'], { timeoutMs: 5_000 }).then(
+  // JOYBOT: the level is named (brief 277, slice 3, F4); a version asks no folder.
+  return execGit(gitBin, ['--version'], { timeoutMs: 5_000, level: 'owner' }).then(
     result => result.code === 0,
     () => false
   )

@@ -42,7 +42,11 @@ const electronNative: TestProjectConfiguration = {
     testTimeout: 30_000,
     // Only these contracts need the Hermes test interpreter; resolving it may
     // sync the Python environment, which UI-only runs must not wait for.
-    globalSetup: ['./vitest.hermes-python.ts']
+    // JOYBOT: no test reads the computer's own git settings or starts its sign-in helpers, and a git that waits
+    // fails instead of hanging (brief 277, send-back 1 of slice 3: a test's git asked Git Credential Manager on the
+    // Owner's computer and waited for ever).
+    globalSetup: ['./vitest.hermes-python.ts', './vitest.git-isolation.ts'],
+    setupFiles: ['./vitest.git-isolation.setup.ts']
   }
 }
 

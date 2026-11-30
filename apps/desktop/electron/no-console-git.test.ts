@@ -1,3 +1,6 @@
+// JOYBOT: these tests run the app's git at the Owner's level, as before brief 277 (git-tests-at-owner-level.ts).
+import './git-tests-at-owner-level'
+
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -90,10 +93,10 @@ test('a timed-out git command reaps descendants, including the Windows Python ho
   const tree = hangingTreeFixture()
 
   try {
-    const success = await execGit(process.execPath, ['-e', 'process.stdout.write("ok")'], { timeoutMs: 5000 })
+    const success = await execGit(process.execPath, ['-e', 'process.stdout.write("ok")'], { timeoutMs: 5000, level: 'owner' })
     expect(success).toMatchObject({ code: 0, stdout: 'ok' })
 
-    const error = await execGit(process.execPath, tree.args, { timeoutMs: 5000 }).catch(error => error)
+    const error = await execGit(process.execPath, tree.args, { timeoutMs: 5000, level: 'owner' }).catch(error => error)
     const port = await tree.port()
     await vi.waitFor(async () => expect(await tree.listening(port)).toBe(false), { timeout: 3000 })
     expect(error).toMatchObject({ code: 'ETIMEDOUT' })
@@ -106,7 +109,7 @@ test('app quit kills a timed git command still running, descendants included', a
   const tree = hangingTreeFixture()
 
   try {
-    const pending = execGit(process.execPath, tree.args, { timeoutMs: 60_000 }).catch(error => error)
+    const pending = execGit(process.execPath, tree.args, { timeoutMs: 60_000, level: 'owner' }).catch(error => error)
     const port = await tree.port()
     expect(await tree.listening(port)).toBe(true)
 
@@ -121,6 +124,7 @@ test('app quit kills a timed git command still running, descendants included', a
 
 test('windows git spawn uses a CREATE_NO_WINDOW host and does not rewrite git argv', () => {
   const plan = planNoConsoleGitSpawn({
+    level: 'owner',
     gitBin,
     args: gitArgs,
     isWindows: true,
@@ -141,6 +145,7 @@ test('windows git spawn uses a CREATE_NO_WINDOW host and does not rewrite git ar
 
 test('non-windows git spawn keeps the git binary and argv', () => {
   const plan = planNoConsoleGitSpawn({
+    level: 'owner',
     gitBin: '/usr/bin/git',
     args: ['status', '--porcelain'],
     isWindows: false,
@@ -155,6 +160,7 @@ test('non-windows git spawn keeps the git binary and argv', () => {
 
 test('missing python does not rewrite git argv', () => {
   const plan = planNoConsoleGitSpawn({
+    level: 'owner',
     gitBin: 'git.exe',
     args: gitArgs,
     isWindows: true,

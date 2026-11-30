@@ -795,6 +795,19 @@ def _low_token() -> tuple[int, int]:
 
 def _start_low(argv: list[str]) -> int:
     """Start argv at Low, without admin rights or privileges, with this program's standard handles; wait."""
+    return start_low(argv)
+
+
+def start_low(argv: list[str], cwd: str | None = None, handles: tuple | None = None, no_window: bool = False) -> int:
+    """Start argv at Low with the token an Agent's command gets (`_low_token`), wait, and give back its exit code.
+
+    `cwd`: the child's folder (None: this program's). `handles`: its standard input, output and error as Windows
+    handles, each None for this program's own; None: all three this program's own. A handle given is made
+    inheritable, so the child gets it. `no_window`: the child gets no console of its own (CREATE_NO_WINDOW).
+    The app's git host (brief 277) loads this file by its path and starts git with it; the launcher's own `main`
+    starts its program with the defaults. Windows only: raises OSError elsewhere, and on any failure to start."""
+    if os.name != "nt":
+        raise OSError("Low exists on Windows only.")
     import ctypes
     from ctypes import wintypes as w
 
@@ -814,6 +827,7 @@ def _start_low(argv: list[str]) -> int:
 
     kernel32.GetStdHandle.restype = w.HANDLE
     kernel32.GetStdHandle.argtypes = [w.DWORD]
+    kernel32.SetHandleInformation.argtypes = [w.HANDLE, w.DWORD, w.DWORD]
     kernel32.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
     kernel32.GetExitCodeProcess.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
     kernel32.CloseHandle.argtypes = [w.HANDLE]
@@ -824,15 +838,26 @@ def _start_low(argv: list[str]) -> int:
         if not ok:
             raise ctypes.WinError(ctypes.get_last_error())
 
+    own_handles = [kernel32.GetStdHandle(n) for n in (0xFFFFFFF6, 0xFFFFFFF5, 0xFFFFFFF4)]
+    given = list(handles) if handles is not None else [None, None, None]
+    chosen = []
+    for mine, handle in zip(own_handles, given):
+        if handle is None:
+            chosen.append(mine)
+        else:
+            check(kernel32.SetHandleInformation(handle, 0x1, 0x1))  # HANDLE_FLAG_INHERIT
+            chosen.append(handle)
+
     token, own = (w.HANDLE(handle) for handle in _low_token())
 
     info = StartupInfo()
     info.cb = ctypes.sizeof(info)
     info.dwFlags = 0x100  # STARTF_USESTDHANDLES
-    info.hStdInput, info.hStdOutput, info.hStdError = (kernel32.GetStdHandle(n) for n in (0xFFFFFFF6, 0xFFFFFFF5, 0xFFFFFFF4))
+    info.hStdInput, info.hStdOutput, info.hStdError = chosen
     started = ProcessInformation()
     line = ctypes.create_unicode_buffer(subprocess.list2cmdline(argv))
-    check(advapi32.CreateProcessAsUserW(token, None, line, None, None, True, 0x400, None, None,
+    flags = 0x400 | (0x08000000 if no_window else 0)  # CREATE_UNICODE_ENVIRONMENT, CREATE_NO_WINDOW
+    check(advapi32.CreateProcessAsUserW(token, None, line, None, None, True, flags, None, cwd,
                                         ctypes.byref(info), ctypes.byref(started)))
     # No job of its own: the engine kills the whole tree (taskkill /T), and `server &` outlives its command as
     # it does today.

@@ -452,7 +452,13 @@ import {
 } from './native-oauth'
 import { runNativeLogin } from './native-oauth-login'
 import { loadNativeTokenSet, type NativeTokenStoreIo, persistNativeTokenSet } from './native-token-store'
-import { execGit, killTimedGitChildren, setNoConsoleGitRoots } from './no-console-git'
+import {
+  configureGitLevel,
+  execGit,
+  gitLevelFromDataFolder,
+  killTimedGitChildren,
+  setNoConsoleGitRoots
+} from './no-console-git'
 import { registerNativeNotifications } from './notification-ipc'
 import { connectionConfigUrls, createRemovedConnectionCookieCleaner } from './oauth-jar-removal'
 import { loginFlightKey, OauthLoginFlights } from './oauth-login-flights'
@@ -1367,6 +1373,8 @@ if (isPrimaryInstance) {
 // up with identical layouts and can share one install.
 const ACTIVE_HERMES_ROOT = path.join(HERMES_HOME, 'hermes-agent')
 setNoConsoleGitRoots([!IS_PACKAGED ? SOURCE_REPO_ROOT : null, ACTIVE_HERMES_ROOT])
+// JOYBOT: the git doors' level reads the Low switch and the add-on's launcher from the data folder (brief 277).
+configureGitLevel(gitLevelFromDataFolder(HERMES_HOME))
 // VENV_ROOT — venv lives inside the repo, exactly like install.ps1 does it.
 const VENV_ROOT = path.join(ACTIVE_HERMES_ROOT, 'venv')
 // BOOTSTRAP_COMPLETE_MARKER — written by the first-launch bootstrap runner
@@ -17191,7 +17199,8 @@ function resolveHermesVersion(scope: { connectionId?: string; profile?: string }
 // report in-sync rather than risk a false "your install is torn" warning.
 const checkRendererSkew = createBundleSkewChecker(
   INSTALL_STAMP,
-  (args, options) => execGit(resolveGitBinary(), args, options),
+  // JOYBOT: the app's own install tree, at the Owner's level, named (brief 277, slice 3, F4).
+  (args, options) => execGit(resolveGitBinary(), args, { ...options, level: 'owner' }),
   // Only a LIVE marker defers the warning: Desktop never deletes a dead one,
   // so a leftover file would otherwise suppress it indefinitely.
   { isUpdating: async () => updateInFlight || isQuittingForHandoff || Boolean(await readLiveUpdateMarker(HERMES_HOME)) }

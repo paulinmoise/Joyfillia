@@ -25,7 +25,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { execGit, NO_LAZY_FETCH_ENV } from './no-console-git'
+import { execFolderGit, execGit, gitHostFolder, NO_LAZY_FETCH_ENV } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 
 export const CAREFUL_GIT_ENV = 'HERMES_GIT_CAREFUL'
@@ -72,7 +72,18 @@ export function carefulGitConfig(): string[] {
     // does not show in Review; a commit there is made from the submodule's own folder.
     'diff.ignoreSubmodules=all',
     'status.submoduleSummary=false',
-    'protocol.ext.allow=never'
+    'protocol.ext.allow=never',
+    // JOYBOT: what the add-on's own list has and this one lacked (history.py, `_careful`; brief 277, slice 3). No
+    // commit or tag is signed, so no signing program starts (the cost: a folder that asks for signed commits gets
+    // unsigned ones from Review); no housekeeping after a commit (`gc --auto`, `maintenance`), which runs on its own
+    // after the call; no transport by file descriptor; no command goes on into a submodule. Not `diff.external=`, which
+    // the add-on has: empty, it breaks `git diff` on git 2.54, so the doors' diffs say `--no-ext-diff` instead.
+    'commit.gpgSign=false',
+    'tag.gpgSign=false',
+    'maintenance.auto=false',
+    'gc.auto=0',
+    'protocol.fd.allow=never',
+    'submodule.recurse=false'
   ]
 }
 
@@ -195,7 +206,7 @@ export function envWithoutRepo(base: NodeJS.ProcessEnv = process.env): NodeJS.Pr
 // gets them through the environment). Rejects, so git is not run, when the names cannot be read. `pin` (git-place.ts,
 // pinned) reads the filters of the repository the call is fixed to (send-back 2 of brief 268).
 export async function carefulGitSettingsIn(gitBin: string, cwd: string, pin: string[] = []): Promise<string[]> {
-  const found = await execGit(
+  const found = await execFolderGit(
     gitBin,
     carefulGitArgs([...pin, 'config', '--show-scope', '--includes', '-z', '--name-only', '--get-regexp', NAMED_KEYS]),
     { cwd, env: envWithoutRepo(), timeoutMs: 30_000 }
@@ -247,7 +258,7 @@ async function gitmodulesKeys(gitBin: string, cwd: string, pin: string[]): Promi
     return ''
   }
 
-  const found = await execGit(gitBin, carefulGitArgs(['config', '--file', file, '-z', '--name-only', '--list']), {
+  const found = await execFolderGit(gitBin, carefulGitArgs(['config', '--file', file, '-z', '--name-only', '--list']), {
     cwd,
     env: envWithoutRepo(),
     timeoutMs: 30_000
@@ -285,15 +296,24 @@ export async function carefulGitArgsIn(
 export const TRANSPORT_KEYS =
   /^(credential|http|url|protocol)\.|^remote\..+\.(receivepack|uploadpack|proxy|proxyauthmethod|vcs)$/
 
-// JOYBOT: the careful settings for a call that talks to a remote (send-back 1 of brief 268). The folder's own settings
-// (`.git/config`, a worktree's, and the files they include) are read first, which runs nothing; one of TRANSPORT_KEYS
-// refuses the folder. Then the credential helpers are reset (`credential.helper=` empties the list git built from
-// every file) and only the Owner's own come back, read from the system and global settings, outside the folder. So
-// a helper the folder gains after the read never runs either. `pin`: the settings read are those of the repository the
-// call is fixed to (git-place.ts, pinned; send-back 2 of brief 268).
-export async function remoteGitSettingsIn(gitBin: string, cwd: string, pin: string[] = []): Promise<string[]> {
-  for (const scope of ['--local', '--worktree']) {
-    const own = await execGit(
+// JOYBOT: the refusal of a folder whose own settings name one of TRANSPORT_KEYS (send-back 1 of brief 268). Reading
+// runs nothing. The app's push and fetch ask it first too (git-owner-remote.ts; brief 277, slice 3).
+export async function refuseTransportSettings(gitBin: string, cwd: string, pin: string[] = []): Promise<void> {
+  // JOYBOT: a worktree's own settings exist only with `extensions.worktreeConfig`; without it git refuses `--worktree`
+  // as soon as a second worktree exists, which refused every push of a Workspace the app had made a worktree in
+  // (found in brief 277, slice 3). Without the extension, `--local` is the whole of the folder's settings.
+  const extension = await execFolderGit(
+    gitBin,
+    carefulGitArgs([...pin, 'config', '--local', '--type=bool', '--get', 'extensions.worktreeConfig']),
+    { cwd, env: envWithoutRepo(), timeoutMs: 30_000 }
+  )
+
+  if (extension.code !== 0 && extension.code !== 1) {
+    throw new Error(PLACE_BLOCKED)
+  }
+
+  for (const scope of ['--local', ...(extension.stdout.trim() === 'true' ? ['--worktree'] : [])]) {
+    const own = await execFolderGit(
       gitBin,
       carefulGitArgs([...pin, 'config', scope, '--includes', '-z', '--name-only', '--list']),
       { cwd, env: envWithoutRepo(), timeoutMs: 30_000 }
@@ -303,14 +323,43 @@ export async function remoteGitSettingsIn(gitBin: string, cwd: string, pin: stri
       throw new Error(PLACE_BLOCKED)
     }
   }
+}
+
+// JOYBOT: the careful settings for a call that talks to a remote (send-back 1 of brief 268). The folder's own settings
+// (`.git/config`, a worktree's, and the files they include) are read first, which runs nothing; one of TRANSPORT_KEYS
+// refuses the folder. Then the credential helpers are reset (`credential.helper=` empties the list git built from
+// every file) and only the Owner's own come back, read from the system and global settings, outside the folder. So
+// a helper the folder gains after the read never runs either. `pin`: the settings read are those of the repository the
+// call is fixed to (git-place.ts, pinned; send-back 2 of brief 268).
+// GIT_CONFIG_NOSYSTEM as git reads it (a boolean: true, yes, on, or a number other than 0); a value git cannot read
+// as one counts as on, so fewer of the computer's settings are taken, never more.
+function systemSettingsOff(env: NodeJS.ProcessEnv): boolean {
+  const value = (env.GIT_CONFIG_NOSYSTEM ?? '').trim().toLowerCase()
+
+  if (/^(?:false|no|off|)$/.test(value)) {
+    return false
+  }
+
+  return /^-?\d+$/.test(value) ? Number(value) !== 0 : true
+}
+
+export async function remoteGitSettingsIn(gitBin: string, cwd: string, pin: string[] = []): Promise<string[]> {
+  await refuseTransportSettings(gitBin, cwd, pin)
 
   const owners: string[] = []
 
-  for (const scope of ['--system', '--global']) {
+  // JOYBOT: the system file only when git itself would read it: an explicit `--system` reads it even with
+  // GIT_CONFIG_NOSYSTEM set, which plain git honours, so the Owner's choice to switch it off held for his own git and
+  // not for the app's push (send-back 2 of brief 277's slice 3: the tests switch it off, and Git for Windows' own
+  // helper still came back).
+  for (const scope of systemSettingsOff(process.env) ? ['--global'] : ['--system', '--global']) {
+    // JOYBOT: the Owner's own settings, read at his level from the app's empty folder, with no repository named: they
+    // read no folder, and a git at Low (whose output a program the folder starts could forge) does not hand the
+    // Owner's helpers to gh's git (brief 277, slice 3, review 283 F6).
     const found = await execGit(
       gitBin,
       carefulGitArgs(['config', scope, '--includes', '-z', '--get-regexp', '^credential\\..*helper$']),
-      { cwd, timeoutMs: 30_000 }
+      { cwd: gitHostFolder(), env: envWithoutRepo(), timeoutMs: 30_000, level: 'owner' }
     )
 
     for (const entry of found.code === 0 ? found.stdout.split('\0').filter(Boolean) : []) {
@@ -335,7 +384,7 @@ export async function refFromWindow(gitBin: string, value: unknown): Promise<nul
     return null
   }
 
-  const checked = await execGit(gitBin, ['check-ref-format', '--allow-onelevel', value], { timeoutMs: 30_000 })
+  const checked = await execFolderGit(gitBin, ['check-ref-format', '--allow-onelevel', value], { timeoutMs: 30_000 })
 
   return checked.code === 0 ? value : null
 }
@@ -349,7 +398,7 @@ export async function carefulGitEnvFor(
   base: NodeJS.ProcessEnv = process.env,
   pin: string[] = []
 ): Promise<NodeJS.ProcessEnv | null> {
-  const version = await execGit(gitBin, ['version'], { timeoutMs: 30_000 })
+  const version = await execFolderGit(gitBin, ['version'], { timeoutMs: 30_000 })
 
   if (version.code !== 0 || !readsSettingsFromEnv(version.stdout)) {
     return null
