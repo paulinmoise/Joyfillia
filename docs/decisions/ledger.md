@@ -543,6 +543,25 @@ Ruling: (30 November 2026, the orchestrator, brief 275 slice 3) **main reads whi
 
 Ruling: (30 November 2026, the orchestrator, brief 275 slice 3) **a Session's copy is recognised by main by real path and exact name** (`<the Workspace's folder>/.worktrees/session-<8 hex>`), not by the add-on's list of copies. Rejected: the add-on's list, which is read from git inside the Workspace's folder, where an Agent's commands write. If wrong: a folder an Agent makes under that exact name can hold a conversation; it lies inside the Workspace, which that conversation could reach anyway.
 
+Ruling: (30 November 2026, the Owner, sixteen answers in one message, to the questions of the day's page) **sixteen answers.**
+1. Allowing without a mouse in the Approval window: yes, a key the main process itself sees (Alt+A, shown on the button), never Enter.
+2. The words not on drawing JF-31: as proposed ("Joyfillia asks you in its own window." with "Show the question"; "2 more are waiting"; "Show the whole command"; "{Agent} asks to run a command").
+3. Escape and the close box mean "Don't allow", and nothing is answered in the first second.
+4. "Asks first": the words now ("It asks you before a command that looks risky or that leaves your folder"), the stricter rule after the beta.
+5. What a person reads when the window may not send something: "Joyfillia does not allow this from its window."
+6. The marks around `.git` in his sentence stay; brief 279's two other sentences stay the orchestrator's.
+7. A fetch in a Session's copy waits two minutes for a sign-in.
+8. GitHub's billing: fixed by him.
+9. A private scratch repository on his GitHub account for the orchestrator's walks: yes.
+10. Drawing JF-32, "A conversation you can only read": yes ("yes draw it in paper first": it is drawn in the design file, shown to him before his answer, now named final and saved in `design/screens/`). Rejected by the orchestrator: reading his words as "not approved until drawn again": the drawing he saw is the Paper drawing. Cost if wrong: one screen built to a drawing he wanted changed; it is one box in one screen.
+11. A slash command Joyfillia does not offer: the box answers "/status is not available in Joyfillia." and nothing is sent.
+12. A folder that holds Joyfillia's own files: "A Workspace cannot be a folder that holds Joyfillia's own files. Choose another folder."
+13. Brief 275's four sentences as proposed (a folder refused for a conversation; "Stopped before it was sent."; too much at once; the record full).
+14. "Joyfillia could not make a folder for this Agent. Check that your home folder has room, then try again."
+15. "That folder holds the Agents' own folders. Choose another."
+16. "A new conversation needs a folder to work in. Start it from a Workspace, or open an Agent's own conversation."; Ctrl+N on Home opens the Chief of Staff's chat.
+Each as recommended. He also raised his spending limit. What it starts: 282's slice 2 on; 275 step 4 whole, with sentences 5, 12 and 15; brief 296 for 4, 7, 11 and 16.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.
