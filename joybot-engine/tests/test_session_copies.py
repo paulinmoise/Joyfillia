@@ -69,6 +69,11 @@ def everything(folder) -> dict:
     return found
 
 
+def saved_in_copy(cakes: Path, one: dict, line: str) -> None:
+    """A save in a copy, as the add-on makes one: with the copy's place in the folder's history (review 286)."""
+    history.save(one["path"], line, admin=copies._copy(str(cakes), one["name"])["admin"])
+
+
 def made(cakes: Path, books) -> dict:
     return sessions.make(str(cakes), books=books, look=lambda: None, taken_in=lambda _made: None)
 
@@ -202,7 +207,7 @@ def test_only_a_sessions_copy_is_reached_here(cakes, books, name):
 def test_an_unmerged_copy_survives_the_add_on_being_loaded_again(cakes, books):
     one = made(cakes, books)
     (Path(one["path"]) / "prices.md").write_text("mine\n", encoding="utf-8")
-    history.save(one["path"], "mine")
+    saved_in_copy(cakes, one, "mine")
     import importlib
 
     importlib.reload(sessions)
@@ -224,7 +229,7 @@ def test_a_copy_with_anything_in_it_or_bound_to_a_session_is_not_dropped(cakes, 
     (Path(changed["path"]) / "prices.md").write_text("mine\n", encoding="utf-8")
     saved = made(cakes, books)
     (Path(saved["path"]) / "new.md").write_text("new\n", encoding="utf-8")
-    history.save(saved["path"], "mine")
+    saved_in_copy(cakes, saved, "mine")
     bound = made(cakes, books)
     sessions.held_copy(books, "s1", bound["path"], [("Cakes", str(cakes))], may_bind=True)
     for one in (changed, saved, bound):

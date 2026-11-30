@@ -907,3 +907,20 @@ Also from that job: its probe once opened and closed a connection to the open ap
 - **Who can fix it:** only the Owner, in GitHub: Settings, Billing and plans. Nothing in the repository changes it.
 - **Not to do:** the workers do not retry or wait on a hosted run until this entry is closed.
 
+## On `main`: a model key changed in Account, Keys does not reach Agents hired before (found by brief 275's builder, 30 November 2026)
+
+- **What:** a key saved in Account, Keys (or in Welcome) is used by the first Agent's next turn, with no restart. An Agent hired earlier keeps its own copy of the key from the day it was hired and goes on using the old one. Run by the builder on a scratch engine with two Agents; not run by the orchestrator.
+- **What a person sees:** they change a key that ran out or was withdrawn, the first Agent works, every other Agent fails or goes on spending on the old key.
+- **Beside it:** after a key is saved the app asks the engine to re-read its keys without naming a conversation; the engine refuses, the app ignores it, nothing shows. The same on `main`.
+- **Who owns it:** the orchestrator. **When:** before the beta goes out: a person's first week includes a key change. It needs a small brief (where the one copy of a key lives, and who reads it): tier 3, keys.
+
+## On `main`: UI tests that fail and are not on the baseline's list (reported by brief 275's builder, 30 November 2026)
+
+- 8 tests in three connection-routing test files, and 10 in `use-gateway-request.test.ts`, fail on `main` on the builder's Linux machine. Not run by the orchestrator. Not on the list in what is built.
+- **Who owns it:** the orchestrator. **When:** at the next full run of the screens' tests on this computer: confirm, then list them or mend them.
+
+## The engine maker's measurements (30 November 2026, brief 275)
+
+- The window no longer asks the engine about shared metrics and no longer sends the start-up time or a count of typed slash commands; the sharing toggle is gone from the engine's Privacy page (the orchestrator's ruling for the Owner, the day's page).
+- **Left:** after an app update the window sends one record with no consent check; main refuses it, the person sees nothing. The engine counts a saved key on its own side, outside the window: not looked at.
+
