@@ -21,6 +21,7 @@ import { Slot as ContribSlot } from '@/contrib/react/slot'
 import { useI18n } from '@/i18n'
 import { chatMessageText } from '@/lib/chat-messages'
 import { sanitizeComposerInput } from '@/lib/composer-input-sanitize'
+import { slashNotOfferedAnswer } from '@/lib/desktop-slash-commands'
 import { DATA_IMAGE_URL_RE } from '@/lib/embedded-images'
 import { triggerHaptic } from '@/lib/haptics'
 import { $touchPointer } from '@/lib/touch-interaction'
@@ -427,6 +428,8 @@ export function ChatBar({
   // The submit engine — the orchestration seam where draft + queue meet. Owns
   // the submit decision tree, the send-with-restore primitive, and steer.
   const { queueDraft, steerDraft, submitDraft } = useComposerSubmit({
+    // JOYBOT: brief 296, item 3. A slash command Joyfillia does not offer is answered by the box (plugins/joybot/slashOffer.ts).
+    refuseSlash: slashNotOfferedAnswer,
     busyInputMode,
     activeQueueSessionKey,
     activeQueueSessionKeyRef,
