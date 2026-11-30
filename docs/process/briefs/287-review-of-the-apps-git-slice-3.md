@@ -89,3 +89,10 @@ Wrong one way, Save and share stops working for an ordinary repository (a remote
 **Not checked:** Windows (Low, junctions, UNC, 8.3 names, `gh.exe` plants), the real app, `gh pr create` past login, OpenSSH older than 9.2, Git LFS.
 
 ## Verification
+
+30 November 2026, the orchestrator: the Report read (the worker's summary and the Report's findings). Nothing of it was run again by me.
+
+- **Sent to 277's builder (slice 3, send-back 1):** N1 (the Owner's push lands on the ref a folder's setting names: the reviewer moved a remote's `main` with it), N2 with N4 (links inside the object store; `alternates`), N3 (`gh pr create` runs its own git on the folder's settings), N5 (the address check against git's own reading), N6 (ways to start git the scan does not see).
+- **On Windows, by me, at `e4ea87ca4d9`:** `electron/git-low-windows` 5 passed; `electron/git-owner-sites electron/git-start-sites` 2 files, 7 passed. The larger git set and the real app (a stand-in `gh.exe` in a Workspace, the pre-push plant with a real push, a folder remote's words, an elevated app's new Workspace) wait for the fixes: they would be run twice otherwise.
+- **To the beta's notes:** remotes that are now refused (`http:`, `git:`, a folder, a drive, a shared drive, `file:`).
+
