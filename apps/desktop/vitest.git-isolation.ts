@@ -18,12 +18,21 @@ export function isolationProblem(env: NodeJS.ProcessEnv, ours: string | undefine
     return 'the git isolation of the tests was not set up'
   }
 
-  if (env.GIT_CONFIG_NOSYSTEM !== '1' || env.GIT_CONFIG_SYSTEM) {
+  const within = (file: string, folder: string) => {
+    const relative = path.relative(path.resolve(folder), path.resolve(file))
+
+    return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
+  }
+
+  const home = path.dirname(ours)
+  const testsOwn = (file: string) => file === ours || within(file, home) || within(file, os.tmpdir())
+
+  // The system settings: switched off, or a stand-in file of the test's own (GIT_CONFIG_SYSTEM; rule 3).
+  if (env.GIT_CONFIG_SYSTEM ? !testsOwn(env.GIT_CONFIG_SYSTEM) : env.GIT_CONFIG_NOSYSTEM !== '1') {
     return 'git would read the system settings (GIT_CONFIG_NOSYSTEM is not 1)'
   }
 
   const global = env.GIT_CONFIG_GLOBAL
-  const home = path.dirname(ours)
 
   // A git whose GIT_CONFIG_GLOBAL was dropped on the way (simple-git's guard refuses it) reads $HOME/.gitconfig and
   // $XDG_CONFIG_HOME/git/config: both the run's own empty folder.
@@ -33,13 +42,7 @@ export function isolationProblem(env: NodeJS.ProcessEnv, ours: string | undefine
       : 'git would read the global settings (no GIT_CONFIG_GLOBAL, and HOME is not the test\'s own)'
   }
 
-  const within = (file: string, folder: string) => {
-    const relative = path.relative(path.resolve(folder), path.resolve(file))
-
-    return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
-  }
-
-  if (global !== ours && !within(global, path.dirname(ours)) && !within(global, os.tmpdir())) {
+  if (!testsOwn(global)) {
     return `git would read a global settings file that is not the test's own: ${global}`
   }
 

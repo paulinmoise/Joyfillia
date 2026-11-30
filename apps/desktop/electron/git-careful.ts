@@ -331,12 +331,28 @@ export async function refuseTransportSettings(gitBin: string, cwd: string, pin: 
 // every file) and only the Owner's own come back, read from the system and global settings, outside the folder. So
 // a helper the folder gains after the read never runs either. `pin`: the settings read are those of the repository the
 // call is fixed to (git-place.ts, pinned; send-back 2 of brief 268).
+// GIT_CONFIG_NOSYSTEM as git reads it (a boolean: true, yes, on, or a number other than 0); a value git cannot read
+// as one counts as on, so fewer of the computer's settings are taken, never more.
+function systemSettingsOff(env: NodeJS.ProcessEnv): boolean {
+  const value = (env.GIT_CONFIG_NOSYSTEM ?? '').trim().toLowerCase()
+
+  if (/^(?:false|no|off|)$/.test(value)) {
+    return false
+  }
+
+  return /^-?\d+$/.test(value) ? Number(value) !== 0 : true
+}
+
 export async function remoteGitSettingsIn(gitBin: string, cwd: string, pin: string[] = []): Promise<string[]> {
   await refuseTransportSettings(gitBin, cwd, pin)
 
   const owners: string[] = []
 
-  for (const scope of ['--system', '--global']) {
+  // JOYBOT: the system file only when git itself would read it: an explicit `--system` reads it even with
+  // GIT_CONFIG_NOSYSTEM set, which plain git honours, so the Owner's choice to switch it off held for his own git and
+  // not for the app's push (send-back 2 of brief 277's slice 3: the tests switch it off, and Git for Windows' own
+  // helper still came back).
+  for (const scope of systemSettingsOff(process.env) ? ['--global'] : ['--system', '--global']) {
     // JOYBOT: the Owner's own settings, read at his level from the app's empty folder, with no repository named: they
     // read no folder, and a git at Low (whose output a program the folder starts could forge) does not hand the
     // Owner's helpers to gh's git (brief 277, slice 3, review 283 F6).

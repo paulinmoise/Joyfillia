@@ -96,6 +96,27 @@ describe('gh is given that environment', () => {
   })
 })
 
+// The credential helpers plain git would use with `env` outside any repository, as `name=value`, in its order.
+function ownersOwn(env: NodeJS.ProcessEnv): string[] {
+  const empty = fs.mkdtempSync(path.join(scratch, 'no-repository-'))
+  let out = ''
+
+  try {
+    out = execFileSync('git', ['config', '--includes', '-z', '--get-regexp', '^credential\\..*helper$'], {
+      cwd: empty,
+      env: { ...env, GIT_CEILING_DIRECTORIES: path.dirname(empty) },
+      encoding: 'utf8'
+    })
+  } catch {
+    // None set: git exits 1.
+  }
+
+  return out
+    .split('\0')
+    .filter(Boolean)
+    .map(entry => entry.replace('\n', '='))
+}
+
 describe('the settings of a call that talks to a remote (send-back 1 of brief 268)', () => {
   const fill = (cwd: string, settings: string[], env: NodeJS.ProcessEnv) => {
     try {
@@ -126,13 +147,23 @@ describe('the settings of a call that talks to a remote (send-back 1 of brief 26
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1')
 
     const settings = await remoteGitSettingsIn('git', dir)
+    const helpers = settings.filter(setting => /^credential\./i.test(setting))
 
-    // The Owner's helpers are read from the test's own global file only (send-back 1 of slice 3): the list is reset,
-    // then the stand-in, and nothing of the computer's own.
-    expect(settings.filter(setting => /^credential\./i.test(setting))).toEqual([
+    // The Owner's helpers are what plain git itself would use outside any repository, with the same settings, in the
+    // order the computer has them; the list is reset first, so nothing of the folder's stays (send-back 2 of slice 3:
+    // built from git's own answer, not a count). The message names each helper's program only.
+    const named = (list: string[]) =>
+      list.map(setting => {
+        const [key, value = ''] = setting.split(/=(.*)/s)
+
+        return `${key}=${path.basename(value.replace(/^!/, '').trim().split(/\s+/)[0] ?? '')}`
+      })
+
+    expect(helpers, `the helpers the call hands on: ${named(helpers).join(', ')}`).toEqual([
       'credential.helper=',
-      `credential.helper=!f() { touch '${slash(owner)}'; }; f`
+      ...ownersOwn(env)
     ])
+    expect(helpers).toContain(`credential.helper=!f() { touch '${slash(owner)}'; }; f`)
 
     vi.unstubAllEnvs()
     execFileSync('git', ['config', 'credential.https://example.com.helper', `!f() { touch '${slash(folder)}'; }; f`], {
@@ -141,7 +172,40 @@ describe('the settings of a call that talks to a remote (send-back 1 of brief 26
 
     fill(dir, settings, env)
     expect(fs.existsSync(owner)).toBe(true)
+    // The folder's planted helper, by name: never in the list, and it never ran.
+    expect(helpers.some(setting => setting.includes(slash(folder)))).toBe(false)
     expect(fs.existsSync(folder)).toBe(false)
+  })
+
+  it("with the system settings switched off, as plain git does, the computer's system helper is not handed on", async () => {
+    const dir = path.join(scratch, 'system-helpers')
+    const system = path.join(scratch, 'computer.gitconfig')
+    const global = path.join(scratch, 'owner-only.gitconfig')
+
+    fs.mkdirSync(dir)
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    // The computer's own helper, as Git for Windows sets one in its system settings, and the Owner's.
+    fs.writeFileSync(system, '[credential]\n\thelper = computer-helper\n')
+    fs.writeFileSync(global, '[credential]\n\thelper = owner-helper\n')
+    vi.stubEnv('GIT_CONFIG_SYSTEM', system)
+    vi.stubEnv('GIT_CONFIG_GLOBAL', global)
+
+    // Switched off: plain git reads no system file, and neither does the call (an explicit `--system` would).
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1')
+    expect((await remoteGitSettingsIn('git', dir)).filter(setting => /^credential\./i.test(setting))).toEqual([
+      'credential.helper=',
+      'credential.helper=owner-helper'
+    ])
+
+    // On: both, the system's first, as git reads them.
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '')
+    expect((await remoteGitSettingsIn('git', dir)).filter(setting => /^credential\./i.test(setting))).toEqual([
+      'credential.helper=',
+      'credential.helper=computer-helper',
+      'credential.helper=owner-helper'
+    ])
+
+    vi.unstubAllEnvs()
   })
 
   it('a folder whose settings, or a file they include, name a transport setting is refused', async () => {
