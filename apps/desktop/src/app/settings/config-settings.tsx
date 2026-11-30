@@ -58,7 +58,6 @@ import { MemoryConnect } from './memory/connect'
 import { MemoryLayersSlot } from './memory/memory-layers'
 import { ProviderConfigPanel } from './memory/provider-config-panel'
 import { ModelSettings, ModelSettingsSkeleton } from './model-settings'
-import { OnboardingSettings } from './onboarding-settings'
 import { EmptyState, ListRow, SettingsContent, SettingsSkeleton, ToggleRow } from './primitives'
 import { SettingsProfileScope } from './profile-scope'
 import { QuickEntrySettings } from './quick-entry-settings'
@@ -502,7 +501,9 @@ function ConfigSettingsInner({
             onChange={setAlwaysExternalLinks}
           />
           <QuickEntrySettings />
-          <OnboardingSettings />
+          {/* JOYBOT: brief 275, slice 2. No "Run onboarding again": Joyfillia has its own first run, its add-on keeps the
+              engine's setup chat off (attach.py, onboarding.run false), and main's relay refuses onboarding.start, so the
+              button would only end in "Could not start onboarding" (the Owner's ruling on decision 19). */}
         </>
       )}
       {/* Device-local attach/preview byte cap (main-process IPC guard). Chat is

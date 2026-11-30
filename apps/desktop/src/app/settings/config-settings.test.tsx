@@ -153,3 +153,16 @@ describe('ConfigSettings autosave', () => {
     }
   })
 })
+
+// JOYBOT: brief 275, slice 2. Joyfillia has its own first run and its add-on keeps the engine's setup chat off
+// (joybot-engine/addon/joybot/attach.py, `onboarding.run: false`); main's relay refuses `onboarding.start`, so
+// "Run onboarding again" would only end in "Could not start onboarding". It is not drawn (the Owner's ruling on decision 19).
+describe('ConfigSettings in Joyfillia', () => {
+  it('does not offer "Run onboarding again" among the desktop settings', async () => {
+    renderConfigSettings('advanced')
+
+    expect((await screen.findAllByText(/Disable F12/i)).length).toBeGreaterThan(0)
+    expect(screen.queryByText('Run onboarding again')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Run again' })).toBeNull()
+  })
+})
