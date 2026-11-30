@@ -482,7 +482,8 @@ test('the conversation\'s own lines take only what the window sends: no address,
     ['session.resume', { session_id: 's', workspace: '/' }],
     ['session.resume', { session_id: 's', editor: 'vim' }],
     ['session.resume', { latest: true }],
-    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', finite: true, unattended: true }],
+    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', finite: true }],
+    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', unattended: true }],
     ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', model_override: { model: 'm', provider: 'p' } }],
     ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', turn_author: { name: 'Owner' } }],
     ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', api_text: 'other words' }],
@@ -493,7 +494,8 @@ test('the conversation\'s own lines take only what the window sends: no address,
     ['profiles.create', { name: 'frank', clone_all: true }],
     ['profiles.create', { name: 'frank', share_auth: true }],
     ['profiles.create', { name: 'frank', mirror_credentials: true }],
-    ['profiles.create', { name: 'frank', model: 'm', provider: 'p' }],
+    ['profiles.create', { name: 'frank', model: 'm' }],
+    ['profiles.create', { name: 'frank', provider: 'p' }],
     ['profiles.create', { name: '../frank' }],
     ['config.get', { key: 'mtime' }],
     ['config.get', { key: 'profile' }],
@@ -503,6 +505,120 @@ test('the conversation\'s own lines take only what the window sends: no address,
 
   for (const [method, params] of wider) {
     assert.deepEqual(ask(method, params), { listed: false, method, why: 'params' }, `${method} ${JSON.stringify(params)}`)
+  }
+})
+
+// Re-review 291, finding 3: a rule loosened by one key must fail a test, so each key goes alone, with a value of the
+// type the engine declares. The keys are read from the engine's own contracts (tui_gateway/contracts/*.py: each class
+// the method's contract names, and the classes it extends), so a key the engine adds in a release is tried too.
+function contractClasses(): Map<string, { parent: string; fields: Map<string, string> }> {
+  const dir = path.join(REPO, 'tui_gateway', 'contracts')
+  const classes = new Map<string, { parent: string; fields: Map<string, string> }>()
+
+  for (const file of fs.readdirSync(dir).filter(name => name.endsWith('.py'))) {
+    const text = fs.readFileSync(path.join(dir, file), 'utf8')
+
+    for (const [, name, parent, body] of text.matchAll(/^class (\w+)\((\w+)[^)]*\):\n((?:(?: {4}.*)?\n)*)/gm)) {
+      const fields = new Map<string, string>()
+
+      for (const [, key, type] of body.matchAll(/^ {4}(\w+): ([^=\n]+?)(?: = .*)?$/gm)) {
+        if (key !== 'model_config') {fields.set(key, type.trim())}
+      }
+
+      classes.set(name, { parent, fields })
+    }
+  }
+
+  return classes
+}
+
+/** Every param the engine's contracts declare for `method`, with its type. */
+function contractParams(method: string): Map<string, string> {
+  const all = fs.readdirSync(path.join(REPO, 'tui_gateway', 'contracts')).filter(name => name.endsWith('.py'))
+    .map(name => fs.readFileSync(path.join(REPO, 'tui_gateway', 'contracts', name), 'utf8')).join('\n')
+  const escaped = method.replace(/\./g, '\\.')
+  const named = [
+    ...all.matchAll(new RegExp(`\\b(?:canonical_)?method\\(\\s*["']${escaped}["']\\s*,\\s*params=(\\w+)`, 'g')),
+    ...all.matchAll(new RegExp(`\\(\\s*["']${escaped}["'],\\s*(\\w+Params)\\b`, 'g'))
+  ].map(([, name]) => name)
+  const classes = contractClasses()
+  const params = new Map<string, string>()
+
+  for (let name of named) {
+    while (classes.has(name)) {
+      for (const [key, type] of classes.get(name)!.fields) {if (!params.has(key)) {params.set(key, type)}}
+      name = classes.get(name)!.parent
+    }
+  }
+
+  return params
+}
+
+/** A value of the declared type: what a loosened rule for that one key would let through. */
+function valueOf(type: string): unknown {
+  const first = type.split('|')[0].trim()
+  const literal = /^Literal\[\s*['"]([^'"]*)['"]/.exec(first)
+
+  if (literal) {return literal[1]}
+
+  if (first === 'bool') {return true}
+
+  if (first === 'int' || first === 'float') {return 1}
+
+  if (first === 'str') {return 'x'}
+
+  if (first.startsWith('list[')) {return ['x']}
+
+  if (first.startsWith('dict[')) {return { x: 'y' }}
+
+  return {}
+}
+
+/** The late rules: a frame each caller sends, and the keys their callers send (any other key is refused alone). */
+const LATE_RULES: readonly [method: string, sent: Record<string, unknown>, keys: readonly string[]][] = [
+  ['session.create', { request_id: 'r', source: 'gui' },
+    ['request_id', 'source', 'cwd', 'cwd_explicit', 'model', 'provider', 'toolsets', 'reasoning', 'title', 'hidden', 'follow_profile_config', 'service_tier', 'profile']],
+  ['session.resume', { session_id: 's' }, ['session_id', 'cols', 'source', 'defer_history', 'omit_messages', 'profile']],
+  ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x' },
+    ['session_id', 'text', 'submission_id', 'attachments', 'interrupted', 'display_kind', 'surface', 'voice_context', 'voice_turn', 'queued', 'title_preview', 'clarify_batch', 'profile']],
+  ['profiles.create', { name: 'frank' }, ['name', 'description', 'soul', 'no_alias']],
+  ['profiles.configure', { name: 'frank' }, ['name', 'profile', 'soul', 'ui_meta', 'ui_meta_expected_revisions']],
+  ['config.get', { key: 'busy' }, ['key', 'session_id', 'profile', 'cwd']]
+]
+
+test('each key the engine takes on a late rule and its callers never send is refused alone, with a value of its type', () => {
+  for (const [method, sent, keys] of LATE_RULES) {
+    const params = contractParams(method)
+    assert.ok(params.size >= keys.length, `${method}: the engine's contract is read (${params.size} params)`)
+    assert.deepEqual(ask(method, sent), { listed: true, method }, `${method} as sent`)
+
+    for (const key of keys) {assert.ok(params.has(key), `${method}: ${key} is not a param the engine declares`)}
+
+    for (const [key, type] of params) {
+      if (keys.includes(key)) {continue}
+
+      const frame = { ...sent, [key]: valueOf(type) }
+      assert.deepEqual(ask(method, frame), { listed: false, method, why: 'params' }, `${method} ${JSON.stringify(frame)}`)
+    }
+  }
+
+  // The four values that are narrowed, each wider alone.
+  for (const [method, params] of [
+    ['session.create', { request_id: 'r', source: 'cli' }],
+    ['session.resume', { session_id: 's', source: 'cli' }],
+    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', display_kind: 'tool' }],
+    ['config.get', { key: 'busy', cwd: '/w' }]
+  ] as const) {
+    assert.equal(ask(method, params).why, 'params', `${method} ${JSON.stringify(params)}`)
+  }
+
+  // cli.exec: Joyfillia's one command, and each of its five words changed alone.
+  const argv = ['-p', 'frank', 'sessions', 'refresh-prompts', '--json']
+  assert.equal(ask('cli.exec', { argv }).listed, true)
+
+  for (const [index, word] of [[0, '-P'], [1, '../x'], [2, 'config'], [3, 'delete'], [4, '--yes']] as const) {
+    const changed = argv.map((value, at) => (at === index ? word : value))
+    assert.equal(ask('cli.exec', { argv: changed }).why, 'params', JSON.stringify(changed))
   }
 })
 
