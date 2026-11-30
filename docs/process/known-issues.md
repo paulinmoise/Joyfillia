@@ -932,3 +932,19 @@ Also from that job: its probe once opened and closed a connection to the open ap
 
 Slice 3 moved the Owner-level push and fetch into the app's own scratch repository and refuses any remote that is not https or ssh. That last rule also ends the way pushes were walked before (a folder as the remote). So on the real app nobody has seen: a push that lands, with a pre-push hook planted and not run; a push that goes only to the branch's own name; a worktree made from a branch new on the remote; Create PR; the sign-in window and the stop after five minutes. Tests with stand-in programs hold each of them on Windows. Owner: the orchestrator. What it needs: a private scratch repository on the Owner's account that the walks may push to, which is his to allow. Revisit: before sharing online is offered to anyone outside (the beta is local only).
 
+## A message can hand the model Joyfillia's own files (30 November 2026, brief 275's builder, run on a scratch engine; tier 3)
+
+On `main` today. A message whose text holds `@file:` or `@folder:` with a path is expanded by the engine at its own level, inside the conversation's folder. An Agent's own chat and the Chief of Staff's run in the home folder, and the data folder lies inside it, so `@file:` on the data folder's settings, memories and other conversations reached the model in the run; only the file of keys was refused by the engine. Who can use it: anything that can send a message (a driven window; a person who is talked into pasting one). Not measured on Windows or on the Owner's own app. Owner: the orchestrator. Next: brief 275's builder writes where the rule belongs (the add-on, where the engine's own parser runs, or main), approach first. Revisit: before the beta.
+
+## A folder that holds Joyfillia's own files can be made a Workspace (30 November 2026, review 291, read; tier 3)
+
+The add-on refuses the data folder and anything below it as a Workspace's folder, not a folder that holds it: the home folder passes, and the Workspace's folder is then labelled so that an Agent's commands at Low may write in it. A person can choose it in the dialog; a driven window can ask for it with no person. Not run. Owner: the orchestrator. Next: with brief 275's slice 3 (main decides the folders), and a rule in the add-on's own door; the sentence a person reads is the Owner's. Revisit: before the beta.
+
+## An attached file is judged, then read (30 November 2026, review 291, read; Windows)
+
+Main judges the path of `file.attach`, then the engine reads it. A command at Low in a Workspace can turn a folder into a link to the data folder in between, and a driven window can try as often as it likes. Debt taken on purpose (ledger, 30 November). Owner: the orchestrator. Revisit: the slice after 275's slice 2.
+
+## Ten screen tests fail on `main` under `src/app/session` (30 November 2026, run by the orchestrator on the Owner's computer)
+
+`pnpm exec vitest run --project ui src/app/session` on `main` (`2996f53fcdc`): 2 files failed, 154 passed; 10 tests: `hooks/profile-rail-fresh-chat-owner.test.tsx` (7 of 9) and `hooks/use-session-actions/ambient-local-owner.test.tsx` (3 of 5). The same on brief 275's branch. They are the engine app's tests of who owns a conversation; They were already red at `4eed2785f12` (269 slice 1, 30 November 05:04), so before 275, 282 and 277 were merged; how much older is not looked into (a run of older points was cut off). Owner: the orchestrator. Revisit: with `diagnosing-bugs`, after 275's slice 2; a branch is compared with these 10 by name.
+
