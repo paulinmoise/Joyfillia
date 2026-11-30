@@ -987,12 +987,6 @@ ONLY_IN_THE_APP = {
 ONLY_IN_THE_ADD_ON = {
     "core.quotepath": "names come back as written, for the add-on's own reading of git's answers",
     "diff.external": "the app gives its diff commands `--no-ext-diff` instead (git 2.54 refuses an empty one there)",
-    "commit.gpgsign": "not yet in the app, whose commits sign when the Owner asks; its git moves to Low (brief 277)",
-    "tag.gpgsign": "not yet in the app; its git moves to Low (brief 277)",
-    "maintenance.auto": "not yet in the app; its git moves to Low (brief 277)",
-    "gc.auto": "not yet in the app; its git moves to Low (brief 277)",
-    "protocol.fd.allow": "not yet in the app; its git moves to Low (brief 277)",
-    "submodule.recurse": "not yet in the app, which keeps git out of submodules by name; its git moves to Low (277)",
     "log.showsignature": "not yet in the app (review 286 found it in the add-on's `saves`); its git moves to Low (277)",
 }
 """Every key on one side only, and why. Values may differ on a shared key (`core.sshCommand` is `ssh` in the app,
