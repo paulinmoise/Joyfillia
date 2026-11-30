@@ -204,10 +204,21 @@ export const WORK_FOLDER_PARAMS: Readonly<Record<string, {
 }
 
 /** JOYBOT: brief 275, slice 3 (review 292, finding 1). The frames that run a turn or a command in their conversation:
- *  main judges that conversation's folder again before each one, against what it recorded at create or resume. */
+ *  main judges that conversation's folder again before each one, against what it recorded at create or resume. A move
+ *  is judged as a folder; a rename or an archive runs nothing (gateway/session_mutations.py `_METADATA`), so it passes
+ *  even when the folder is gone (re-review 293, N7). Any other operation is judged. */
+const PASSES_UNJUDGED: ReadonlySet<unknown> = new Set(['workspace', 'rename', 'archive'])
+
 const RUNS_IN_SESSION = (method: string, params: Record<string, unknown>) =>
   method === 'prompt.submit' || method === 'session.steer' || method === 'slash.exec' ||
-  (method === 'session.mutate' && params.operation !== 'workspace')
+  (method === 'session.mutate' && !PASSES_UNJUDGED.has(params.operation))
+
+/** JOYBOT: brief 275, slice 3 (re-review 293, N6). The id the window gives a request: a short text or a whole number.
+ *  Main keys what it waits for by it, so a longer one is no id the window's client sends, and the relay closes. */
+const MOST_ID_LENGTH = 128
+
+const isShortId = (id: unknown) =>
+  id === undefined || id === null || (typeof id === 'string' && id.length <= MOST_ID_LENGTH) || (typeof id === 'number' && Number.isSafeInteger(id))
 
 /** JOYBOT: brief 275, slice 3 (review 292, point 4). Frames that never wait behind a held frame: a stop, and an answer
  *  the engine is waiting for (an Approval card's, or any answer to the engine's own request). */
@@ -400,7 +411,7 @@ const LONGEST_METHOD = 128
 export interface SocketDoorAnswer {
   listed: boolean
   method: string | null
-  why?: 'answer' | 'batch' | 'not-an-object' | 'not-json' | 'not-listed' | 'params' | 'spelling'
+  why?: 'answer' | 'batch' | 'id' | 'not-an-object' | 'not-json' | 'not-listed' | 'params' | 'spelling'
 }
 
 const LISTED = new Map(SOCKET_DOOR.map(line => [line[0], line]))
@@ -558,6 +569,11 @@ export function socketDoorPass(
   learns?: FolderLesson
 } {
   const { answer, read } = judged(frame, openRequest)
+
+  if (isRecord(read) && !isShortId(read.id)) {
+    return { answer: { listed: false, method: answer.method, why: 'id' }, id: null }
+  }
+
   const id = isRecord(read) && (typeof read.id === 'string' || typeof read.id === 'number') ? read.id : null
 
   if (!answer.listed) {
@@ -692,6 +708,7 @@ const QUESTIONS_ANSWERED: Readonly<Record<string, readonly [param: string, kind:
 const REASONS: Record<NonNullable<SocketDoorAnswer['why']>, string> = {
   answer: '(an answer to a request of the engine\'s)',
   batch: '(a batch of frames)',
+  id: '(an id longer than any the window gives)',
   'not-an-object': '(a frame that is not an object)',
   'not-json': '(a frame that is not JSON)',
   'not-listed': '',

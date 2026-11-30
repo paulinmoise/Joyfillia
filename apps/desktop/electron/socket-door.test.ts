@@ -1290,6 +1290,16 @@ test('which frames run in a conversation, which never wait, and what a reply tea
   }
 
   assert.equal(pass('session.mutate', mutate('workspace', { cwd: '/w' })).runs, undefined, 'a move is judged as a folder, not again')
+
+  // Re-review 293, N7: a rename or an archive runs nothing (gateway/session_mutations.py `_METADATA`): it passes even when
+  // the conversation's folder is gone. Every other operation is judged.
+  assert.equal(pass('session.mutate', mutate('rename', { title: 't' })).runs, undefined)
+  assert.equal(pass('session.mutate', mutate('archive', { archived: true })).runs, undefined)
+
+  for (const [operation, payload] of [['compress', {}], ['rewind', { target_message_id: 3 }], ['model', { model: 'm' }], ['reasoning', { effort: 'high' }]] as const) {
+    assert.equal(pass('session.mutate', mutate(operation, payload)).runs, true, operation)
+  }
+
   assert.equal(pass('session.interrupt', { session_id: 's' }).urgent, true)
   assert.equal(pass('prompt.cancel', { session_id: 's' }).urgent, true)
   assert.equal(pass('prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x' }).urgent, undefined)
@@ -1298,6 +1308,20 @@ test('which frames run in a conversation, which never wait, and what a reply tea
   assert.equal(pass('session.mutate', mutate('workspace', { cwd: '/w' })).learns, 'workspace')
   assert.equal(pass('session.mutate', mutate('branch')).learns, 'branch')
   assert.equal(pass('session.mutate', mutate('rename', { title: 't' })).learns, undefined)
+})
+
+// Re-review 293, N6: main keys what it waits for by the request's id, so an id is a short text or a whole number. A
+// longer one is no frame the window's client sends: the relay closes on it.
+test('an id is at most 128 characters or a whole number; anything else is a frame this app cannot read', () => {
+  const asked = (id: unknown) => socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id, method: 'gateway.ping' }))
+
+  for (const id of ['i'.repeat(128), 7, 0, Number.MAX_SAFE_INTEGER, null]) {assert.equal(asked(id).answer.listed, true, String(id))}
+
+  for (const id of ['i'.repeat(129), 1.5, 2 ** 60, {}, [], true]) {
+    assert.deepEqual(asked(id), { answer: { listed: false, method: 'gateway.ping', why: 'id' }, id: null }, JSON.stringify(id))
+  }
+
+  assert.equal(socketDoorPass(JSON.stringify({ jsonrpc: '2.0', method: 'gateway.ping' })).answer.listed, true, 'no id')
 })
 
 // Review 292, point 3: with `cwd_explicit` false and a named Agent, the engine works in that Agent's own folder
