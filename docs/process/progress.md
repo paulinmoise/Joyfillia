@@ -79,3 +79,10 @@ One dated line per session, newest last.
 - 30 November 2026, night: 275 slice 3 step 3 (each Agent's own folder beside the Workspaces, made and labelled by the add-on, judged by main, used by a new Agent's chat) merged after review 295 and a hand check with a planted link. Next: slice 4, then step 4 when JF-32 is approved.
 - 30 November 2026, late night: 275 slice 4 (main refuses a new conversation that names no folder) walked on the second app and merged. Ctrl+N on Home ends in the refusal: known issue and question 16. Next: step 4's parts with nothing new on screen; the read-only conversation waits for JF-32.
 - 30 November 2026, end of day: the Owner answered all sixteen open questions as recommended and approved JF-32. 282 slice 2, 275 step 4 and brief 296 started on it.
+- 30 November 2026, 11:40 PM, paused by the Owner (he changes his account; continue only when he says). Where each job stands:
+  - **275 step 4 part A + sentences** (`dfa8e91260`): my Windows run in `%TEMP%\jf-msgs275a.txt` (electron 275 passed, ui 2,498, typecheck 0, eslint 0; the add-on's tests were still running: read the file's end). Review 297: pass with should-fix, sent to the builder (thr_rdttxmkfw2), fix not reported yet. Not walked on the second app (four hand steps in the brief's Report). Not merged.
+  - **275 part B**: approach approved with two rulings (ledger); slices 1 and 2 being built; slice 3 only after 296 is on `main`. Also asked: `complete.path` and a yes to an Approval judged like a turn.
+  - **296** (`18bc9565b4`, thr_qv2vgjpabr): reported, code read by me; its Windows run queued in `v296.txt`; its failures "same on main" not yet compared; four hand checks owed. Not merged.
+  - **282 slice 2** (`9d76075aaf`, thr_c4vp7h6mi8): reported, nothing checked. Owed: Windows run, a look at the window on the real app, a picture for the Owner, the two gaps against JF-31 (no mascot, no "Working in" line).
+  - Not done from the Owner's answers: 8 (a hosted Windows run to confirm billing), 9 (the scratch repository).
+
