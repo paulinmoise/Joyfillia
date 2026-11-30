@@ -187,10 +187,11 @@ test('a relay opens once, for the window it was made for, before it runs out', a
   assert.ok(lines.some(line => line.startsWith('[socket-relay] ')))
 })
 
-test('no more than 100 relays wait to be opened', () => {
+// After review 289 (finding 5) the cap is one window's, 32, where it was 100 for all windows together.
+test('no more than 32 relays wait to be opened for one window', () => {
   const relay = relayWith()
 
-  for (let index = 0; index < 100; index++) {relay.reserve('http://127.0.0.1:5151', TICKET, 7)}
+  for (let index = 0; index < 32; index++) {relay.reserve('http://127.0.0.1:5151', TICKET, 7)}
   assert.throws(() => relay.reserve('http://127.0.0.1:5151', TICKET, 7), /Too many/)
 })
 
@@ -770,4 +771,38 @@ test('no call of the bridge hands the window the main socket\'s ticket: every su
   assert.equal(main.match(/prepare: \(baseUrl, ticket\) => socketRelay\.reserve\(baseUrl, ticket, /g)?.length, 3)
   // No ticket of any kind reaches the window: voice is relayed too (no `prepareVoice`).
   assert.doesNotMatch(main, /prepareVoice/)
+})
+
+// Brief 275, slice 2, after review 289 (finding 5): the pending relays are capped per window, so one window cannot
+// lock every other window out of new relays for their 25 seconds.
+test('one window\'s pending relays do not stop another window reserving one', () => {
+  const relay = relayWith()
+
+  for (let i = 0; i < 32; i++) {relay.reserve('http://127.0.0.1:9', TICKET, 7)}
+  assert.throws(() => relay.reserve('http://127.0.0.1:9', TICKET, 7), /Too many pending gateway relays/)
+  assert.doesNotThrow(() => relay.reserve('http://127.0.0.1:9', TICKET, 8))
+})
+
+// Review 289, finding 6: a relay logs a bounded number of refusals, and a name that is not shaped like a method's is
+// not written as one.
+test('a relay logs a bounded number of refusals, and only names shaped like a method\'s', async () => {
+  const stand = await engine()
+  const lines: string[] = []
+  const relay = relayWith(lines)
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: `a.${'b'.repeat(100)}` }))
+
+  for (let i = 0; i < 300; i++) {win.send(JSON.stringify({ jsonrpc: '2.0', id: i + 2, method: `made.up${i}` }))}
+  win.send(ping(999))
+  await until(() => stand.received.length === 1)
+
+  const refused = lines.filter(line => line.includes('refused'))
+  assert.ok(lines.includes('[socket-relay] refused a name that is not a method\'s (not on the list)'), lines.join('\n'))
+  assert.ok(!lines.some(line => line.includes('bbbbbbbbbb')))
+  assert.ok(refused.length <= 33, `${refused.length} lines`)
+  assert.ok(lines.includes('[socket-relay] more refusals on this relay, not logged'), lines.join('\n'))
 })

@@ -58,7 +58,14 @@ export interface EngineSocket {
 interface Pending { baseUrl: string; path: string; ticket: string; webContentsId: number; expires: number }
 
 const LIFETIME_MS = 25_000
-const MOST_PENDING = 100
+/** Relays one window may have reserved and not yet opened. Per window, so one window cannot lock out the others (review
+ *  289, finding 5). */
+const MOST_PENDING_PER_WINDOW = 32
+/** Refusal lines one relay may log; then one line says more were not (review 289, finding 6). */
+const MOST_LOGGED = 32
+/** A refused name is logged as itself only in a method's shape: the list's spelling and at most 64 characters. */
+const METHOD_SHAPE = /^[a-z][a-z0-9_]*(?:\.[a-z][a-zA-Z0-9_]*)*$/
+const shapedLikeAMethod = (name: string) => name.length <= 64 && METHOD_SHAPE.test(name)
 /** What may wait for the engine to answer the dial; more closes the relay. */
 const MOST_QUEUED_BYTES = 16 * 1024 * 1024
 /** The largest frame the window may send: the engine's own limit. */
@@ -158,7 +165,11 @@ export function createSocketRelay(deps: {
       if (!RELAYED_PATHS.has(path)) {throw new Error('Not a relayed socket')}
       sweep()
 
-      if (pending.size >= MOST_PENDING) {throw new Error('Too many pending gateway relays')}
+      let mine = 0
+
+      for (const entry of pending.values()) {if (entry.webContentsId === webContentsId) {mine++}}
+
+      if (mine >= MOST_PENDING_PER_WINDOW) {throw new Error('Too many pending gateway relays')}
       const nonce = crypto.randomUUID()
       pending.set(nonce, { baseUrl, path, ticket, webContentsId, expires: now() + LIFETIME_MS })
       const url = new URL(path, baseUrl.replace(/^http/, 'ws'))
@@ -288,6 +299,15 @@ export function createSocketRelay(deps: {
       log(line)
     }
 
+    /** A refusal, once, and at most MOST_LOGGED of them per relay: a script sending made-up names writes one more line. */
+    let refusalsLogged = 0
+
+    const logRefusal = (line: string) => {
+      if (logged.has(line) || refusalsLogged > MOST_LOGGED) {return}
+      refusalsLogged++
+      logOnce(refusalsLogged > MOST_LOGGED ? 'more refusals on this relay, not logged' : line)
+    }
+
     /** A frame from the window. The checks stand first, before anything is sent or queued. */
     function fromWindow(frame: Frame) {
       if (sizeOf(frame) > MOST_FRAME_BYTES) {
@@ -323,7 +343,8 @@ export function createSocketRelay(deps: {
       }
 
       const { answer, id } = pass
-      logOnce(`refused ${answer.method ?? 'an answer'} (${REFUSED_WHY[answer.why ?? 'not-listed'] ?? 'not on the list'})`)
+      const name = answer.method === null ? 'an answer' : shapedLikeAMethod(answer.method) ? answer.method : 'a name that is not a method\'s'
+      logRefusal(`refused ${name} (${REFUSED_WHY[answer.why ?? 'not-listed'] ?? 'not on the list'})`)
 
       // A request waits for its answer: it is told, as the engine would tell it. An answer of the window's waits for none.
       if (answer.method !== null && id !== null) {
