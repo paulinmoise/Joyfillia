@@ -31,6 +31,12 @@ import { pathTools } from './plugin-files-guards'
 export const REMOTE_NOT_ALLOWED =
   "This folder's remote is not a web (https) or ssh address, so Joyfillia does not push to it or fetch from it here."
 
+/** How long the Owner's push and fetch may take. A sign-in helper (Git Credential Manager) may open a window and wait
+ *  for the person: the push gives that five minutes, then stops git and everything it started, the helper included,
+ *  and says so; the fetch, which only helps "Start work in a new worktree", gives 30 seconds and then makes the
+ *  worktree from what the folder has (brief 277, send-back 1 of slice 3: a push with no limit waited for ever). */
+export const OWNER_LIMITS = { pushMs: 300_000, fetchMs: 30_000 }
+
 /** decision 18: https and ssh only; every other transport refused, also by git's own switch. */
 export const OWNER_PROTOCOLS = ['protocol.allow=never', 'protocol.https.allow=always', 'protocol.ssh.allow=always']
 
@@ -320,8 +326,17 @@ export async function ownerPush(gitBin: string, cwd: string, place: GitPlace | n
       scratch,
       { GIT_OBJECT_DIRECTORY: objects },
       ['push', '--no-verify', '--receive-pack=git-receive-pack', '--', address, `${commit}:${target}`],
-      'pushCarefully'
-    )
+      'pushCarefully',
+      OWNER_LIMITS.pushMs
+    ).catch((error: NodeJS.ErrnoException) => {
+      if (error?.code === 'ETIMEDOUT') {
+        throw new Error(
+          `Sharing took longer than ${Math.round(OWNER_LIMITS.pushMs / 60_000) || 1} minutes, so Joyfillia stopped it. If a sign-in window was open, sign in and share again.`
+        )
+      }
+
+      throw error
+    })
 
     if (pushed.code !== 0) {
       throw new Error(pushed.stderr || `git exited ${pushed.code}`)
@@ -401,7 +416,7 @@ export async function ownerFetch(
         `+refs/heads/${branch}:refs/heads/fetched`
       ],
       'fetchTrackingRef',
-      30_000
+      OWNER_LIMITS.fetchMs
     )
 
     const ref = path.join(scratch, 'refs', 'heads', 'fetched')

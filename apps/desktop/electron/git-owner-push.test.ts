@@ -56,7 +56,7 @@ vi.mock('./no-console-git', async importOriginal => {
   }
 })
 
-import { allowedRemote, REMOTE_NOT_ALLOWED } from './git-owner-remote'
+import { allowedRemote, OWNER_LIMITS, REMOTE_NOT_ALLOWED } from './git-owner-remote'
 import { sshStandIn } from './git-remote-test-support'
 import { reviewPush } from './git-review-ops'
 import { addWorktree } from './git-worktree-ops'
@@ -502,4 +502,47 @@ describe('N5: the address check reads an address as git does', () => {
       expect(allowedRemote(address), address).toBe(address)
     }
   })
+})
+
+describe("the Owner's push has a time limit: a sign-in that never answers ends in words, not a wait for ever", () => {
+  it('a remote that never answers: the push stops at the limit, with words, and the git under it is stopped', async () => {
+    const w = workspace()
+    const hang = path.join(scratch, `hang-ssh-${n}.cjs`)
+    const pidFile = path.join(scratch, `hang-ssh-${n}.pid`)
+
+    fs.writeFileSync(hang, `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)\n`)
+    vi.stubEnv('GIT_SSH_COMMAND', `"${slash(process.execPath)}" "${slash(hang)}"`)
+    OWNER_LIMITS.pushMs = 3_000
+
+    try {
+      const started = Date.now()
+
+      await expect(reviewPush(w.dir, 'git')).rejects.toThrow(/took longer than/)
+      expect(Date.now() - started).toBeLessThan(20_000)
+    } finally {
+      OWNER_LIMITS.pushMs = 300_000
+
+      for (const [key, value] of Object.entries(ssh.env)) {
+        vi.stubEnv(key, value)
+      }
+    }
+
+    // The stand-in ssh, where a sign-in helper would wait, was stopped with git.
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'))
+    const alive = () => {
+      try {
+        process.kill(pid, 0)
+
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    for (let tries = 0; alive() && tries < 50; tries += 1) {
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+
+    expect(alive()).toBe(false)
+  }, 30_000)
 })
