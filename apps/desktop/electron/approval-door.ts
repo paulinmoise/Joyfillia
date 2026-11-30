@@ -2,21 +2,25 @@
 // (`approval.respond`). Until now the Owner answered a card in the app's window, and a command at Low that drives the
 // window could answer its own Agent's card (brief 275, known issues). Now:
 //
-// - Main learns that a card MAY wait from the engine's frames to the window (socket-relay.ts `observe`): only which
-//   session, never the card's text, and never from a frame the window sent.
-// - Main then looks at that session on its OWN connection to the engine (`connect`, with a ticket main mints and keeps:
-//   it never passes a window), never asking for the transcript (`omit_messages`). The engine answers only a viewer of the session (gateway/session_authority.py:1067), so
-//   main subscribes (`session.resume`, which lists the waiting prompts), keeps each approval card in the order it came,
-//   and stops watching (`session.detach`) when the session has none left.
+// - Main learns that a card MAY wait, or may have ended, from the engine's frames to the window (socket-relay.ts
+//   `observe`): only which session, never the card's text, and never from a frame the window sent.
+// - Main then READS that session's cards on its own connection to the engine (`connect`, with a ticket main mints and
+//   keeps: it never passes a window) with `approval.pending`, which attaches nothing (gateway/session_ancillary.py:201).
+//   Main is never a viewer while it reads: a viewer fires the plugins' `on_session_open`, cancels a pending close, and
+//   kept a conversation the window had left from being ended (review 288; run on the engine with a scratch data folder).
+// - While cards wait, main reads their sessions again every `pollMs`, and at once when the window's frames say a card
+//   settled: a card no longer listed has ended, whatever ended it, in a session a window has open or not.
 // - A session of an Agent that is not the connection's own (a named profile) is reached only by naming that profile in
 //   each call; the engine says `not_found` otherwise (gateway/session_controls.py:313-327). Main asks the engine which
-//   profile holds it (`profiles.list`, then `session.resume` with each), never the window (brief 282's send-back).
-// - A card ends when the engine says so on main's own connection (`approval.settled`, sent for every viewer whatever
-//   answered it: gateway/session_pending_controls.py:63 and :85), or when main's connection is lost.
-// - `answer` sends `once` or `deny` for one card, by its id, with exactly the four fields of the engine's owner road
-//   (gateway/session_controls.py:968). Slice 3 puts the person's press in front of it; nothing else calls it.
+//   profile holds it (`profiles.list`, then `approval.pending` with each), never the window.
+// - `answer` sends `once` or `deny` for one card. The engine takes an answer only from a viewer
+//   (gateway/session_authority.py:1067), so each answer has a connection of its own: it attaches (`session.resume`,
+//   never the transcript: `omit_messages`), reads the card again there, sends exactly the fields of the engine's owner
+//   road (gateway/session_controls.py:968), and is then DROPPED, never detached. A dropped connection is a viewer gone
+//   (gateway/session_controls.py:985-998): when no one else watches, the engine arms the conversation's own close again
+//   as if main had never come. What that attach costs is in brief 282's Report ("After review 288").
 //
-// The log says what happened by kind and count only: never a command, a path, a session, a prompt or a ticket.
+// The log says what happened by kind and count only: never a command, a path, a session, a prompt, an Agent or a ticket.
 
 import crypto from 'node:crypto'
 
@@ -35,11 +39,10 @@ export interface ApprovalCard {
    *  names it, or the engine answers `not_found`. */
   profile?: string
   promptId: string
-  generation: number
   command: string
   description: string
   choices: readonly string[]
-  /** A digest of everything above: what is shown is what is answered (slice 3 checks it against the window's showing). */
+  /** A digest of what the "yes" agrees to: what is shown is what is answered (checked again when the answer is sent). */
   fingerprint: string
 }
 
@@ -52,12 +55,14 @@ export interface ApprovalDoorView {
 
 /** A session or prompt id as the engine writes one. Anything else is not looked at. */
 const PLAIN_ID = /^[A-Za-z0-9._:-]{1,256}$/
-/** The most sessions main watches at once, and the most cards it keeps. */
+/** The most sessions main reads at once, and the most cards it keeps. */
 const MOST_SESSIONS = 64
 const MOST_CARDS = 256
 /** The most of a card's text main keeps; the engine already shortens what it sends. */
 const MOST_TEXT = 64 * 1024
 const CALL_MS = 30_000
+/** How often the sessions with waiting cards are read again. */
+const POLL_MS = 2_000
 /** The most Agents asked about one session before main gives up. */
 const MOST_PROFILES = 64
 /** An engine's reason as it writes one (`not_found`, `permission_denied`): the only part of an error main logs. */
@@ -92,6 +97,7 @@ export function approvalRoute(label: string): ApprovalRoute | null {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, MOST_TEXT) : '')
+const strings = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [])
 
 /** Why a call failed, by kind: main's own words for no connection or no answer, else the engine's reason when it is
  *  plainly written, else "error". Never the engine's message, which can carry a session or a path. */
@@ -113,30 +119,35 @@ const own = (mine: string) => ({ error: { mine } })
 const at = (sessionId: string, profile: string | undefined, rest: Record<string, unknown> = {}) =>
   (profile === undefined ? { session_id: sessionId, ...rest } : { session_id: sessionId, ...rest, profile })
 
-interface Watch { subscription: string | null; profile?: string }
-
+/** One connection of main's to the engine: the long-lived one that reads for a label, or one answer's own. */
 interface Link {
   ready: Promise<EngineSocket>
   socket: EngineSocket | null
   calls: Map<string, { resolve: (frame: Record<string, unknown>) => void; timer: ReturnType<typeof setTimeout> }>
-  /** Sessions watched on this connection: the engine's subscription id once it gave one, and the session's Agent. */
-  watched: Map<string, Watch | null>
   closed: boolean
 }
 
+/** A session main reads: its Agent once the engine named it (undefined: the connection's own), and its read's state. */
+interface Tracked { label: string; sessionId: string; profile?: string; found: boolean; reading: boolean; again: boolean }
+
 export function createApprovalDoor(deps: {
-  /** Main's own connection to the engine and profile `label` names, dialled with a ticket main minted for it. */
+  /** A connection of main's to the engine and profile `label` names, dialled with a ticket main minted for it. */
   connect: (label: string) => Promise<EngineSocket>
   log: (line: string) => void
   /** Called whenever the waiting cards change. */
   onChange?: (view: ApprovalDoorView) => void
   /** How long a call may wait for the engine (tests). */
   callMs?: number
+  /** How often sessions with waiting cards are read again (tests). */
+  pollMs?: number
 }) {
-  const links = new Map<string, Link>()
+  const readers = new Map<string, Link>()
+  const tracked = new Map<string, Tracked>()
   const cards: ApprovalCard[] = []
   const answering = new Set<string>()
   let calls = 0
+  let poller: ReturnType<typeof setInterval> | null = null
+  let shut = false
 
   const log = (line: string) => {
     try {
@@ -156,19 +167,22 @@ export function createApprovalDoor(deps: {
     }
   }
 
-  const fingerprintOf = (card: Omit<ApprovalCard, 'fingerprint' | 'key'>) =>
+  const trackKey = (label: string, sessionId: string) => `${label}\n${sessionId}`
+  const inSession = (entry: { label: string; sessionId: string }) => (card: ApprovalCard) => card.label === entry.label && card.sessionId === entry.sessionId
+
+  /** The digest of what a "yes" agrees to, from the engine's own fields. */
+  const fingerprintOf = (sessionId: string, profile: string | undefined, promptId: string, command: string, description: string,
+    choices: readonly string[]) =>
     crypto.createHash('sha256')
-      .update(JSON.stringify([card.label, card.sessionId, card.profile ?? null, card.promptId, card.generation, card.command, card.description, card.choices]))
+      .update(JSON.stringify([sessionId, profile ?? null, promptId, command, description, [...choices].sort()]))
       .digest('hex')
 
-  function add(label: string, sessionId: string, profile: string | undefined, prompt: unknown) {
-    if (!isRecord(prompt) || prompt.kind !== 'approval') {return}
-    const promptId = prompt.prompt_id
-    const generation = prompt.execution_generation
+  function add(entry: Tracked, approval: Record<string, unknown>) {
+    const promptId = approval.request_id
 
-    if (typeof promptId !== 'string' || !PLAIN_ID.test(promptId) || !Number.isSafeInteger(generation)) {return}
+    if (typeof promptId !== 'string' || !PLAIN_ID.test(promptId)) {return}
 
-    if (cards.some(card => card.label === label && card.sessionId === sessionId && card.promptId === promptId)) {return}
+    if (cards.some(card => inSession(entry)(card) && card.promptId === promptId)) {return}
 
     if (cards.length >= MOST_CARDS) {
       log('a card was not kept: too many wait')
@@ -176,12 +190,21 @@ export function createApprovalDoor(deps: {
       return
     }
 
-    const choices = Array.isArray(prompt.choices) ? prompt.choices.filter((choice): choice is string => typeof choice === 'string') : []
+    const choices = strings(approval.choices)
+    const command = text(approval.command)
+    const description = text(approval.description)
 
-    const read = { label, sessionId, ...(profile === undefined ? {} : { profile }), promptId, generation: generation as number,
-      command: text(prompt.command), description: text(prompt.description), choices }
-
-    cards.push({ ...read, key: crypto.randomUUID(), fingerprint: fingerprintOf(read) })
+    cards.push({
+      key: crypto.randomUUID(),
+      label: entry.label,
+      sessionId: entry.sessionId,
+      ...(entry.profile === undefined ? {} : { profile: entry.profile }),
+      promptId,
+      command,
+      description,
+      choices,
+      fingerprint: fingerprintOf(entry.sessionId, entry.profile, promptId, command, description, choices)
+    })
     log(`a card waits (${cards.length} waiting)`)
     changed()
   }
@@ -233,8 +256,8 @@ export function createApprovalDoor(deps: {
     })
   }
 
-  /** The engine's frames on main's own connection: answers to main's calls, and the session's events. */
-  function heard(label: string, link: Link, data: unknown) {
+  /** The engine's answers to main's calls. Main reads as no viewer, so its connection carries nothing else it needs. */
+  function heard(link: Link, data: unknown) {
     if (typeof data !== 'string') {return}
     let frame: unknown
 
@@ -244,36 +267,18 @@ export function createApprovalDoor(deps: {
       return
     }
 
-    if (!isRecord(frame)) {return}
+    if (!isRecord(frame) || typeof frame.id !== 'string' || 'method' in frame) {return}
+    const waiting = link.calls.get(frame.id)
 
-    if (typeof frame.id === 'string' && link.calls.has(frame.id) && !('method' in frame)) {
-      const waiting = link.calls.get(frame.id)
-      link.calls.delete(frame.id)
-      clearTimeout(waiting?.timer)
-      waiting?.resolve(frame)
-
-      return
-    }
-
-    const params = frame.method === 'event' && isRecord(frame.params) ? frame.params : null
-    const sessionId = params?.session_id
-
-    if (!params || typeof sessionId !== 'string' || !link.watched.has(sessionId)) {return}
-
-    if (params.type === 'approval.request') {
-      add(label, sessionId, link.watched.get(sessionId)?.profile, params.payload)
-    } else if (params.type === 'approval.settled' && isRecord(params.payload)) {
-      const promptId = params.payload.prompt_id
-      drop(card => card.label === label && card.sessionId === sessionId && card.promptId === promptId, 'a card ended')
-      leaveIfDone(label, link, sessionId)
-    }
+    if (!waiting) {return}
+    link.calls.delete(frame.id)
+    clearTimeout(waiting.timer)
+    waiting.resolve(frame)
   }
 
-  function lost(label: string, link: Link) {
+  function ended(link: Link) {
     if (link.closed) {return}
     link.closed = true
-
-    if (links.get(label) === link) {links.delete(label)}
 
     for (const waiting of link.calls.values()) {
       clearTimeout(waiting.timer)
@@ -281,32 +286,29 @@ export function createApprovalDoor(deps: {
     }
 
     link.calls.clear()
-    const dropped = drop(card => card.label === label, 'lost the engine: its cards are no longer shown')
-
-    if (!dropped) {log('lost the engine')}
   }
 
-  function linkFor(label: string): Link {
-    const known = links.get(label)
+  function hangUp(link: Link) {
+    try {
+      link.socket?.close(1000)
+    } catch {
+      // Already closed.
+    }
 
-    if (known && !known.closed) {return known}
+    ended(link)
+  }
 
-    const link: Link = { ready: Promise.resolve(null as never), socket: null, calls: new Map(), watched: new Map(), closed: false }
-    links.set(label, link)
+  /** A new connection of main's for `label`; `ready` settles when it is open or has failed. */
+  function dial(label: string): Link {
+    const link: Link = { ready: Promise.reject(new Error('not dialled')), socket: null, calls: new Map(), closed: false }
+    link.ready.catch(() => {})
+
     link.ready = (async () => {
       const socket = await deps.connect(label)
       link.socket = socket
-      socket.addEventListener('message', event => heard(label, link, event?.data))
-      socket.addEventListener('close', () => lost(label, link))
-      socket.addEventListener('error', () => {
-        try {
-          socket.close()
-        } catch {
-          // Already closed.
-        }
-
-        lost(label, link)
-      })
+      socket.addEventListener('message', event => heard(link, event?.data))
+      socket.addEventListener('close', () => ended(link))
+      socket.addEventListener('error', () => hangUp(link))
 
       if (socket.readyState !== OPEN) {
         await new Promise<void>((resolve, reject) => {
@@ -316,9 +318,25 @@ export function createApprovalDoor(deps: {
         })
       }
 
+      if (link.closed) {throw new Error('closed')}
+
       return socket
     })()
-    link.ready.catch(() => {
+    link.ready.catch(() => ended(link))
+
+    return link
+  }
+
+  /** The long-lived connection that reads cards for `label`. Losing it drops the cards read on it. */
+  function readerFor(label: string): Link {
+    const known = readers.get(label)
+
+    if (known && !known.closed) {return known}
+    const link = dial(label)
+    readers.set(label, link)
+    link.ready.then(socket => {
+      socket.addEventListener('close', () => lost(label, link))
+    }, () => {
       log('could not reach the engine')
       lost(label, link)
     })
@@ -326,39 +344,47 @@ export function createApprovalDoor(deps: {
     return link
   }
 
-  function leaveIfDone(label: string, link: Link, sessionId: string) {
-    if (cards.some(card => card.label === label && card.sessionId === sessionId)) {return}
-    const watch = link.watched.get(sessionId)
-    link.watched.delete(sessionId)
+  function lost(label: string, link: Link) {
+    if (readers.get(label) !== link) {return}
+    readers.delete(label)
 
-    if (typeof watch?.subscription === 'string') {
-      void call(link, 'session.detach', at(sessionId, watch.profile, { subscription_id: watch.subscription }))
-      log(`stopped watching a session (${link.watched.size} watched)`)
+    for (const [key, entry] of [...tracked]) {
+      if (entry.label === label) {tracked.delete(key)}
     }
+
+    if (!drop(card => card.label === label, 'lost the engine: its cards are no longer shown')) {log('lost the engine')}
+    pollIfNeeded()
   }
 
-  /** Subscribes to a session on main's connection. The connection's own Agent first; when the engine does not find the
-   *  session there (another Agent's: the window reaches it by naming its profile), each Agent the engine lists. The
-   *  profile comes from the engine, never from the window. */
-  async function resume(link: Link, sessionId: string): Promise<{ result: Record<string, unknown>; profile?: string } | { reason: string }> {
-    const first = await call(link, 'session.resume', { session_id: sessionId, omit_messages: true })
+  /** `approval.pending` for one session: the connection's own Agent first; when the engine does not find the session
+   *  there (another Agent's: the window reaches it by naming its profile), each Agent the engine lists. The profile
+   *  comes from the engine, never from the window. */
+  async function pending(link: Link, entry: Tracked): Promise<{ approvals: unknown[]; profile?: string } | { reason: string }> {
+    const readAt = (profile: string | undefined) => call(link, 'approval.pending', at(entry.sessionId, profile))
 
-    if (isRecord(first.result)) {return { result: first.result }}
+    const listed = (reply: Record<string, unknown>) =>
+      (isRecord(reply.result) && Array.isArray(reply.result.approvals) ? reply.result.approvals : null)
+
+    const first = await readAt(entry.found ? entry.profile : undefined)
+    const approvals = listed(first)
+
+    if (approvals) {return { approvals, profile: entry.found ? entry.profile : undefined }}
     const reason = reasonOf(first)
 
-    if (reason !== 'not_found') {return { reason }}
-    const listed = await call(link, 'profiles.list', {})
-    const profiles = isRecord(listed.result) && Array.isArray(listed.result.profiles) ? listed.result.profiles : null
+    if (reason !== 'not_found' || entry.found) {return { reason }}
+    const agents = await call(link, 'profiles.list', {})
+    const profiles = isRecord(agents.result) && Array.isArray(agents.result.profiles) ? agents.result.profiles : null
 
-    if (!profiles) {return { reason: `not_found, and the Agents could not be listed: ${reasonOf(listed)}` }}
+    if (!profiles) {return { reason: `not_found, and the Agents could not be listed: ${reasonOf(agents)}` }}
 
-    for (const entry of profiles.slice(0, MOST_PROFILES)) {
-      const name = isRecord(entry) ? entry.name : null
+    for (const agent of profiles.slice(0, MOST_PROFILES)) {
+      const name = isRecord(agent) ? agent.name : null
 
       if (typeof name !== 'string' || !PLAIN_ID.test(name) || link.closed) {continue}
-      const tried = await call(link, 'session.resume', { session_id: sessionId, omit_messages: true, profile: name })
+      const tried = await readAt(name)
+      const found = listed(tried)
 
-      if (isRecord(tried.result)) {return { result: tried.result, profile: name }}
+      if (found) {return { approvals: found, profile: name }}
       const why = reasonOf(tried)
 
       if (why !== 'not_found') {return { reason: why }}
@@ -367,48 +393,107 @@ export function createApprovalDoor(deps: {
     return { reason: 'not_found' }
   }
 
-  /** Looks at one session on main's own connection: watches it and keeps the approval cards the engine lists. */
-  async function look(label: string, sessionId: string) {
-    if (!label || typeof sessionId !== 'string' || !PLAIN_ID.test(sessionId)) {return}
-    const link = linkFor(label)
-
-    if (link.watched.has(sessionId)) {return}
-
-    if (link.watched.size >= MOST_SESSIONS) {
-      log('a session was not looked at: too many are watched')
+  /** Reads one session's cards: new ones are kept in the order they came, ones no longer listed have ended. A session
+   *  with no card left is no longer read. */
+  async function read(entry: Tracked) {
+    if (entry.reading) {
+      entry.again = true
 
       return
     }
 
-    link.watched.set(sessionId, null)
+    entry.reading = true
 
     try {
-      await link.ready
-    } catch {
-      return
+      do {
+        entry.again = false
+        const link = readerFor(entry.label)
+
+        try {
+          await link.ready
+        } catch {
+          return
+        }
+
+        const found = await pending(link, entry)
+
+        if (shut || tracked.get(trackKey(entry.label, entry.sessionId)) !== entry || link.closed) {return}
+        const known = cards.some(inSession(entry))
+
+        if ('reason' in found) {
+          if (found.reason === 'not_found' && known) {
+            // The conversation is gone, and so are its cards.
+            drop(inSession(entry), 'a card ended')
+          } else if (!known) {
+            log(`could not look at a session: ${found.reason}`)
+          }
+
+          // A card already shown stays, and is read again, after a failure that is not the session's end.
+          if (found.reason === 'not_found' || !known) {tracked.delete(trackKey(entry.label, entry.sessionId))}
+
+          continue
+        }
+
+        entry.found = true
+
+        if (found.profile !== undefined) {entry.profile = found.profile}
+        const listed = new Set<string>()
+
+        for (const approval of found.approvals) {
+          if (!isRecord(approval)) {continue}
+
+          if (typeof approval.request_id === 'string') {listed.add(approval.request_id)}
+          add(entry, approval)
+        }
+
+        drop(card => inSession(entry)(card) && !listed.has(card.promptId), 'a card ended')
+
+        if (!cards.some(inSession(entry))) {tracked.delete(trackKey(entry.label, entry.sessionId))}
+      } while (entry.again)
+    } finally {
+      entry.reading = false
+      pollIfNeeded()
     }
-
-    const found = await resume(link, sessionId)
-
-    if (!('result' in found) || link.closed) {
-      link.watched.delete(sessionId)
-
-      if (!link.closed) {log(`could not look at a session: ${'reason' in found ? found.reason : 'connection lost'}`)}
-
-      return
-    }
-
-    const { result, profile } = found
-    link.watched.set(sessionId, { subscription: typeof result.subscription_id === 'string' ? result.subscription_id : null, profile })
-    log(`watching a session (${link.watched.size} watched)`)
-
-    for (const prompt of Array.isArray(result.prompts) ? result.prompts : []) {add(label, sessionId, profile, prompt)}
-    leaveIfDone(label, link, sessionId)
   }
 
-  /** The session a frame from the engine to the window says may have a card waiting, or null. Never its text. */
+  /** Reads one session (a frame of the engine's to the window named it). */
+  function look(label: string, sessionId: string) {
+    if (shut || !label || !PLAIN_ID.test(sessionId)) {return}
+    const key = trackKey(label, sessionId)
+    let entry = tracked.get(key)
+
+    if (!entry) {
+      if (tracked.size >= MOST_SESSIONS) {
+        log('a session was not looked at: too many are read')
+
+        return
+      }
+
+      entry = { label, sessionId, found: false, reading: false, again: false }
+      tracked.set(key, entry)
+    }
+
+    void read(entry)
+  }
+
+  /** Reads the sessions with waiting cards again, while there are any. */
+  function pollIfNeeded() {
+    if (shut) {return}
+
+    if (tracked.size && !poller) {
+      poller = setInterval(() => {
+        for (const entry of [...tracked.values()]) {void read(entry)}
+      }, deps.pollMs ?? POLL_MS)
+    } else if (!tracked.size && poller) {
+      clearInterval(poller)
+      poller = null
+    }
+  }
+
+  /** The session a frame of the engine's to the window names when its cards may have changed, or null. Never a card's
+   *  text: the card is read on main's own connection. */
   function sessionNamed(raw: string): string | null {
-    if (!raw.includes('approval') && !raw.includes('"prompts"')) {return null}
+    if (!raw.includes('approval')) {return null}
     let frame: unknown
 
     try {
@@ -419,7 +504,8 @@ export function createApprovalDoor(deps: {
 
     if (!isRecord(frame)) {return null}
 
-    if (frame.method === 'event' && isRecord(frame.params) && frame.params.type === 'approval.request') {
+    if (frame.method === 'event' && isRecord(frame.params)
+      && (frame.params.type === 'approval.request' || frame.params.type === 'approval.settled')) {
       return typeof frame.params.session_id === 'string' ? frame.params.session_id : null
     }
 
@@ -432,14 +518,53 @@ export function createApprovalDoor(deps: {
     return null
   }
 
+  /** Attaches on a connection of the answer's own, reads the card again there, sends `choice`, and drops the
+   *  connection: 'resolved', 'gone' (the card no longer waits), 'changed', or why it failed. */
+  async function send(card: ApprovalCard, choice: ApprovalChoice): Promise<string> {
+    const link = dial(card.label)
+
+    try {
+      try {
+        await link.ready
+      } catch {
+        return 'not connected'
+      }
+
+      const attached = await call(link, 'session.resume', at(card.sessionId, card.profile, { omit_messages: true }))
+      const result = isRecord(attached.result) ? attached.result : null
+
+      if (!result) {return reasonOf(attached) === 'not_found' ? 'gone' : reasonOf(attached)}
+
+      const prompt = (Array.isArray(result.prompts) ? result.prompts : [])
+        .find((p): p is Record<string, unknown> => isRecord(p) && p.kind === 'approval' && p.prompt_id === card.promptId)
+
+      if (!prompt) {return 'gone'}
+      const choices = strings(prompt.choices)
+      const now = fingerprintOf(card.sessionId, card.profile, card.promptId, text(prompt.command), text(prompt.description), choices)
+
+      if (now !== card.fingerprint || !choices.includes(choice) || !Number.isSafeInteger(prompt.execution_generation)) {return 'changed'}
+
+      const reply = await call(link, 'approval.respond',
+        at(card.sessionId, card.profile, { execution_generation: prompt.execution_generation, prompt_id: card.promptId, choice }))
+
+      const status = isRecord(reply.result) ? reply.result.status : null
+
+      return status === 'resolved' ? 'resolved' : status === 'already_resolved' ? 'gone' : reasonOf(reply)
+    } finally {
+      // Dropped, never detached: the engine then counts main as a viewer that left, and arms the conversation's own
+      // close again if no one else watches (review 288).
+      hangUp(link)
+    }
+  }
+
   return {
     /** A text frame the engine sent the window on the relay labelled `label` (socket-relay.ts `observe`). Read only to
-     *  learn which session to look at; the card itself is read on main's own connection. Never throws. */
+     *  learn which session to read; the card itself is read on main's own connection. Never throws. */
     observe(label: string, raw: string): void {
       try {
         const sessionId = typeof raw === 'string' ? sessionNamed(raw) : null
 
-        if (sessionId) {void look(label, sessionId)}
+        if (sessionId) {look(label, sessionId)}
       } catch {
         // A frame main cannot read is not a card.
       }
@@ -450,13 +575,13 @@ export function createApprovalDoor(deps: {
     /** Sends `choice` for the one card `key` names, if it still waits with the same `fingerprint`. True when the engine
      *  took it. Only `once` or `deny`, and only a choice the card offers. */
     async answer(key: string, fingerprint: string, choice: ApprovalChoice): Promise<boolean> {
-      const card = cards.find(waiting => waiting.key === key)
-
       if (choice !== 'once' && choice !== 'deny') {
         log('an answer was refused: not once or deny')
 
         return false
       }
+
+      const card = cards.find(waiting => waiting.key === key)
 
       if (!card || card.fingerprint !== fingerprint || !card.choices.includes(choice) || answering.has(key)) {
         log('an answer was refused: no such card waits')
@@ -464,41 +589,38 @@ export function createApprovalDoor(deps: {
         return false
       }
 
-      const link = links.get(card.label)
-
-      if (!link || link.closed) {return false}
       answering.add(key)
 
       try {
-        const reply = await call(link, 'approval.respond',
-          at(card.sessionId, card.profile, { execution_generation: card.generation, prompt_id: card.promptId, choice }))
+        const outcome = await send(card, choice)
 
-        const status = isRecord(reply.result) ? reply.result.status : null
-
-        if (status === 'resolved' || status === 'already_resolved') {
-          drop(waiting => waiting.key === key, status === 'resolved' ? `answered ${choice}` : 'a card was already answered')
-          leaveIfDone(card.label, link, card.sessionId)
+        if (outcome === 'resolved') {
+          drop(waiting => waiting.key === key, `answered ${choice}`)
+        } else if (outcome === 'gone') {
+          drop(waiting => waiting.key === key, 'a card was already answered')
+        } else if (outcome === 'changed') {
+          log('an answer was refused: the card changed')
+          look(card.label, card.sessionId)
         } else {
-          log(`the engine did not take an answer: ${reasonOf(reply)}`)
+          log(`the engine did not take an answer: ${outcome}`)
         }
 
-        return status === 'resolved'
+        return outcome === 'resolved'
       } finally {
         answering.delete(key)
       }
     },
 
-    /** Closes main's own connections (the app quits). */
+    /** Closes main's connections and stops reading (the app quits). */
     close(): void {
-      for (const [label, link] of [...links]) {
-        try {
-          link.socket?.close(1000)
-        } catch {
-          // Already closed.
-        }
+      shut = true
 
-        lost(label, link)
-      }
+      if (poller) {clearInterval(poller)}
+      poller = null
+
+      for (const link of readers.values()) {hangUp(link)}
+      readers.clear()
+      tracked.clear()
     }
   }
 }
