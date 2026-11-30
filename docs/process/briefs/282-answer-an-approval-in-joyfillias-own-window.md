@@ -170,6 +170,49 @@ Tier 3, turn-based. Read on 30 November 2026 on `main` (`7486e261b0`) and 275's 
 - **Checks:** the five files, 148 passed; typecheck exit 0; lint exit 0 (none of the warnings is in my files); the engine check printed nothing.
 - Today's problem: yes, no card is lost to a failed read, and the door starts no engine. Next change: easier. The engine's start has one owner (the window's), and the door is told of it at one place.
 
+**Slice 2, 30 November 2026** (after the Owner's answers 1 to 3; `main` merged). Commits:
+- `70d2c73cb5`: the `the engine is back` fix;
+- `c48f3c20e5`: the words, the visible signs, and the Agent's name in one place;
+- `ac3b832893` and `35762dd9ef`: the window.
+
+**What it does.** When a card waits, main opens its own window over the app's (`approval-window.ts`). Its page (`approval-dialog/`) asks main what to show and fills itself as text only.
+- "Don't allow", Escape and the close box answer `deny`, never in the first second after the window shows and has the focus.
+- Enter and Space do nothing.
+- An allow from the page is not taken (slice 3).
+- The next card reloads the page with a new token; when no card is left, the window closes.
+
+**Tests:**
+- `approval-window.test.ts` (9): opens one window with words and a token; nothing in the first second; after it, button, Escape and close box each deny; Enter and Space do nothing, allow not taken; only the own page, frame, address and token is heard; the next card reloads, and no card closes; the options; the guards; main.ts's wiring.
+- `approval-dialog/dialog.test.ts` (6): text only; boxed signs; cut with "Show the whole command"; buttons with the token and focus on the text; Allow off with the Owner's sentence 5; nothing to press.
+- `approval-words.test.ts` (5) and `visible-text.test.ts` (4).
+- `agentName.test.ts` (2), and the door's `agentOf` (1).
+- `approval-dialog-build.test.mjs` (2). Written together with its code, not first.
+- The fix's test failed first: "the window's start finding the engine again cuts a redial's wait short" now checks the line.
+
+**Checks:** the ten electron files, 240 passed; `--project ui src/plugins/joybot`, 2275 passed (`agents.ts` now uses the shared name rule); typecheck exit 0; lint exit 0 (none of the warnings is in my files); the engine check printed nothing.
+
+**Run end to end on Linux** (real Electron 44 under Xvfb, the real bundle from `bundle-electron-main.mjs`, the real door, the engine on a scratch data folder):
+- The engine's `rm -rf` card was read, shown, and "Don't allow" clicked.
+- The engine took `deny`, the stand-in window heard `approval.settled`, the dialog closed, and the folder stayed.
+- In the page: no `require`, no `process`, only `shown` and `answer`.
+
+**Choices I made, for you to check:**
+1. A guard card's title is "{Agent} asks to {headline}" when the headline starts with one of the guard's verbs (Delete, Run, Install, Sign, Add, Pay, Change, Stop, Send, Publish); otherwise the headline as written ("Email to …").
+2. The line under the title is the drawing's tail: "{Agent} is waiting. Nothing happens until you choose."
+3. The command shown is only the guard's last "It runs:" line, so a file named like one cannot pass for it.
+4. A card cut past 64 KiB, or holding an `edit`, shows the Owner's sentence 5 and Allow is off.
+5. The window has the system's frame (its close box). The drawing's blurred backdrop cannot be drawn by a separate window.
+
+**Gaps against JF-31:**
+- "Who is asking" has the name and its initial, not the mascot, and no "Working in {Workspace}, on {conversation}" line: main does not know those yet.
+- The badge, buttons and footer note are the drawing's.
+
+**Not run on Linux:**
+- Windows: the look, the frame, the parent window staying behind, the focus rule with a real close box and a real Escape. Only Escape was sent by the test tool; the close box is covered by the unit test only.
+- The installed app and the second app, a screen reader, input from Low.
+
+**Today's problem:** a person answers "no" in a window no Agent can drive; the window's own cards still answer until slices 4 and 5. **Next change:** easier. Slice 3 adds the press rule in one module (`approval-window.ts`, the `once` branch and `before-input-event`); the words and the page do not change.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
