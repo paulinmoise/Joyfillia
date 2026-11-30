@@ -493,6 +493,69 @@ def file_id(path: Any) -> tuple[int, int] | None:
     return (found.st_dev, found.st_ino) if found.st_ino else None
 
 
+def label_low_on(folder: Any, identity: tuple[int, int]) -> bool:
+    """Windows' Low label, `(OI)(CI)` as `icacls /setintegritylevel (OI)(CI)low` puts it, on the folder at `folder`
+    itself (review 295, finding 2). The folder is opened without following a link or junction at its place and held
+    open, unshared for deleting, so it cannot be renamed or replaced while it is labelled; it is labelled only when what
+    was opened is a folder, no link or junction, and of `identity` (as `file_id` gives it). What is already in it keeps
+    its own label. False when refused, and on any other system."""
+    if not is_windows():
+        return False
+    import ctypes
+    from ctypes import wintypes as w
+
+    class _Info(ctypes.Structure):  # BY_HANDLE_FILE_INFORMATION
+        _fields_ = [("attributes", w.DWORD), ("created", w.FILETIME), ("accessed", w.FILETIME),
+                    ("written", w.FILETIME), ("volume", w.DWORD), ("size_high", w.DWORD), ("size_low", w.DWORD),
+                    ("links", w.DWORD), ("index_high", w.DWORD), ("index_low", w.DWORD)]
+
+    class _Id(ctypes.Structure):  # FILE_ID_INFO: where Python's own `os.stat` takes `st_dev` and `st_ino` from
+        _fields_ = [("volume", ctypes.c_ulonglong), ("file", ctypes.c_ubyte * 16)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, ctypes.c_void_p, w.DWORD, w.DWORD, w.HANDLE]
+    kernel32.CreateFileW.restype = w.HANDLE
+    kernel32.GetFileInformationByHandle.argtypes = [w.HANDLE, ctypes.POINTER(_Info)]
+    kernel32.GetFileInformationByHandleEx.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD]
+    kernel32.CloseHandle.argtypes = [w.HANDLE]
+    advapi32.ConvertStringSidToSidW.argtypes = [w.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+    advapi32.InitializeAcl.argtypes = [ctypes.c_void_p, w.DWORD, w.DWORD]
+    advapi32.AddMandatoryAce.argtypes = [ctypes.c_void_p, w.DWORD, w.DWORD, w.DWORD, ctypes.c_void_p]
+    advapi32.SetSecurityInfo.argtypes = [w.HANDLE, ctypes.c_int, w.DWORD, ctypes.c_void_p, ctypes.c_void_p,
+                                         ctypes.c_void_p, ctypes.c_void_p]
+    # READ_CONTROL | WRITE_OWNER (a label needs it); shared for reading and writing, never for deleting: the folder
+    # cannot be renamed or removed while held. OPEN_EXISTING; FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT.
+    handle = kernel32.CreateFileW(str(folder), 0x00020000 | 0x00080000, 0x1 | 0x2, None, 3, 0x02000000 | 0x00200000, None)
+    if handle in (None, w.HANDLE(-1).value):
+        return False
+    sid = ctypes.c_void_p()
+    try:
+        info = _Info()
+        if not kernel32.GetFileInformationByHandle(handle, ctypes.byref(info)):
+            return False
+        if not info.attributes & 0x10 or info.attributes & 0x400:  # a folder, and no reparse point
+            return False
+        # The identity as `os.stat` gives it: FILE_ID_INFO (FileIdInfo, 18), else the volume and index above.
+        found = _Id()
+        if kernel32.GetFileInformationByHandleEx(handle, 18, ctypes.byref(found), ctypes.sizeof(found)):
+            own = (found.volume, int.from_bytes(bytes(found.file), "little"))
+        else:
+            own = (info.volume, (info.index_high << 32) | info.index_low)
+        if own != tuple(identity):
+            return False
+        if not advapi32.ConvertStringSidToSidW("S-1-16-4096", ctypes.byref(sid)):  # Low
+            return False
+        acl = ctypes.create_string_buffer(256)
+        if not (advapi32.InitializeAcl(acl, 256, 2) and advapi32.AddMandatoryAce(acl, 2, 0x1 | 0x2, 0x1, sid)):  # OI|CI; no write up
+            return False
+        return advapi32.SetSecurityInfo(handle, 1, 0x10, None, None, None, acl) == 0  # a file; its label
+    finally:
+        if sid:
+            kernel32.LocalFree(sid)
+        kernel32.CloseHandle(handle)
+
+
 # ── the door's key (brief 254): who listens on a port, whether a process runs, a protected file read ──
 
 

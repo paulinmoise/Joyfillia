@@ -366,6 +366,27 @@ export const brainApi = {
     }
   },
 
+  /** An Agent's own folder, where its own chat works (brief 275, slice 3, step 3): the add-on makes it when it lists
+   *  the Agent (agent_folders.py). Null when the Agent is listed without one, is not listed, or the add-on is older than
+   *  version 158. Throws when the add-on cannot be read: that is never read as "no folder". `make_folder` names the
+   *  Agent: this read is a person's click, so a folder that could not be made is tried again for it; the poll
+   *  (`summary`) never does. */
+  async agentFolder(agentId: string): Promise<null | string> {
+    const wire = await call<{ reachable?: boolean; agents?: unknown }>(
+      withQuery('/summary', { today_from: new Date().toISOString(), make_folder: agentId })
+    )
+
+    if (wire.reachable !== true) {
+      throw new Error("the Brain's web API could not be read")
+    }
+
+    const row = Array.isArray(wire.agents)
+      ? (wire.agents as { id?: unknown; folder?: unknown }[]).find(agent => agent?.id === agentId)
+      : undefined
+
+    return typeof row?.folder === 'string' && row.folder.length > 0 ? row.folder : null
+  },
+
   /** With `query`, a search as the Owner types; without, the newest first. */
   async memories(filter: { query?: string; layer?: Layer; workspaceId?: number }): Promise<Memory[]> {
     const path = withQuery('/memories', {

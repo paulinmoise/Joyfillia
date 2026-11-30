@@ -90,6 +90,32 @@ describe('brainApi', () => {
     expect(await brainApi.summary('2026-11-15T15:00:00Z')).toEqual({ reachable: false })
   })
 
+  // Brief 275, slice 3, step 3: an Agent's own chat works in the folder the add-on lists for it (agent_folders.py).
+  it('reads an Agent\'s own folder from the summary; none for an Agent listed without one, unknown, or an older add-on', async () => {
+    rest.mockResolvedValue({
+      reachable: true,
+      agents: [{ id: 'default', folder: 'C:\\Users\\a\\Joyfillia\\Agents\\default' }, { id: 'frank', folder: null }, { id: 'con', folder: 7 }]
+    })
+
+    expect(await brainApi.agentFolder('default')).toBe('C:\\Users\\a\\Joyfillia\\Agents\\default')
+    // The chat's own read names its Agent, so a folder that could not be made is tried again for it (never the poll).
+    expect(rest.mock.calls[0][0]).toMatch(/^\/summary\?today_from=[^&]+&make_folder=default&profile=default$/)
+    expect(await brainApi.agentFolder('frank')).toBeNull()
+    expect(await brainApi.agentFolder('con')).toBeNull()
+    expect(await brainApi.agentFolder('stella')).toBeNull()
+
+    rest.mockResolvedValue({ reachable: true, workspaces: [] })
+    expect(await brainApi.agentFolder('default')).toBeNull()
+  })
+
+  it('fails to read an Agent\'s folder when the add-on cannot be read, never reading it as no folder', async () => {
+    rest.mockResolvedValue({ reachable: false })
+    await expect(brainApi.agentFolder('default')).rejects.toThrow()
+
+    rest.mockRejectedValue(new Error('offline'))
+    await expect(brainApi.agentFolder('default')).rejects.toThrow('offline')
+  })
+
   it('adds a Memory in the layer the Owner picked', async () => {
     rest.mockResolvedValue({ memory: WIRE_MEMORY })
 

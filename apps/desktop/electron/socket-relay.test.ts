@@ -12,7 +12,7 @@ import { afterEach, test } from 'vitest'
 import { type WebSocket as EngineSocket, WebSocketServer } from 'ws'
 
 import { createSocketRelay, RELAY_PROTOCOL, type RelayMessage, type RelayPort } from './socket-relay'
-import { createWorkFolders, type Judgement } from './work-folders'
+import { AGENT_FOLDER_MISSING, createWorkFolders, type Judgement } from './work-folders'
 
 const TICKET = 'tkt-0123456789-secret'
 const servers: WebSocketServer[] = []
@@ -834,6 +834,56 @@ test('on real folders: an alias re-pointed moves nothing the engine has; a copy 
     win.send(create(5, copy))
     await win.until(() => toldOf(win).length === 4)
     assert.equal(toldOf(win)[3].id, 5)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+// Brief 275, slice 3, step 3, slice 2: an Agent's own chat works in the Agent's own folder, listed by the add-on beside the
+// Workspaces. Through the relay on real folders: it passes as itself, its subfolder does not, and `Agents` turned into a
+// junction after the chat started refuses the next message (the folder is no longer the one judged).
+test('on real folders: an Agent\'s own folder starts its chat; a subfolder does not; `Agents` turned into a junction refuses the next message', async () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'relay-agents-')))
+
+  try {
+    const home = path.join(root, 'home')
+    const agents = path.join(home, 'Joyfillia', 'Agents')
+    const frank = path.join(agents, 'frank')
+    const sub = path.join(frank, 'src')
+
+    for (const folder of [sub, path.join(home, 'frank')]) {fs.mkdirSync(folder, { recursive: true })}
+
+    const workFolders = createWorkFolders({
+      readWorkspaces: async () => ({ reachable: true, workspaces: [], agents: [{ id: 'frank', folder: frank }] }),
+      refuse: async () => {},
+      platform: process.platform
+    })
+
+    const relay = createSocketRelay({ dial: (url, protocols) => new WebSocket(url, protocols), log: () => undefined, workFolders })
+    const { stand, win, engineSide } = await opened(relay)
+    const reply = (id: number, result: Record<string, unknown>) => engineSide.send(JSON.stringify({ jsonrpc: '2.0', id, result }))
+
+    win.send(create(1, frank))
+    await until(() => stand.received.length === 1)
+    assert.equal(JSON.parse(String(stand.received.at(-1))).params.cwd, frank)
+    reply(1, { session_id: 'f', stored_session_id: 'f', info: { cwd: frank } })
+    await win.until(() => toldOf(win).length === 1)
+
+    win.send(create(2, sub))
+    await win.until(() => toldOf(win).length === 2)
+    assert.deepEqual(toldOf(win)[1], { jsonrpc: '2.0', id: 2, error: { code: -32003, message: FOLDER_WORDS } })
+
+    win.send(submit(3, 'f'))
+    await until(() => stand.received.length === 2)
+
+    // `Agents` moved aside and made a junction to the home folder: the listed path now leads to `home/frank`. The
+    // person reads the Agent folder's words, not the Workspace's (review 295, point 4).
+    fs.renameSync(agents, path.join(root, 'aside'))
+    fs.symlinkSync(home, agents, 'junction')
+    win.send(submit(4, 'f'))
+    await win.until(() => toldOf(win).length === 3)
+    assert.deepEqual(toldOf(win)[2], { jsonrpc: '2.0', id: 4, error: { code: -32003, message: AGENT_FOLDER_MISSING } })
+    assert.equal(stand.received.length, 2)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

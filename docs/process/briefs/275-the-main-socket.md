@@ -559,6 +559,256 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
   - Typecheck and lint: clean. The engine is untouched. No dependency, key or debug line.
   - **Not run:** Windows, the app.
 
+**Slice 3, step 3: approach, an Agent's own folder (30 November 2026, Opus 5.5; `main` merged first). No code until you answer.**
+
+*Files and order of slices (each slice tested, committed and reported on its own):*
+1. **The add-on makes and lists the folder.**
+   - A new `joybot-engine/addon/joybot/agent_folders.py`: the folder's name from an agent id, `ensure(agent_id)`, and `listed()`.
+   - `dashboard/plugin_api.py` `/summary` adds `agents: [{id, folder}]`.
+   - `__init__.py` `register` calls `ensure` for every Agent at start-up.
+   - `VERSION` 158, and the pin in `tests/test_tool_lines.py`.
+   - Tests: `tests/test_agent_folders.py`, plus `test_api.py` for `/summary`.
+2. **Main accepts an Agent's folder** (`apps/desktop/electron/work-folders.ts`).
+   - `foldersIn` reads `agents` beside `workspaces`.
+   - An Agent's folder passes only as itself: no copies, no subfolders. It is still judged like any folder: the `work` refusal, the real path handed on, recorded from the engine's reply.
+   - A listed Agent folder whose real path is not its own path (a link or a junction) is refused.
+   - Tests in `work-folders.test.ts`, and one relay test on real folders.
+3. **The Bot Chat sends the Agent's folder as `cwd`.**
+   - `plugins/hermes-bots/canonical-chat.ts` `createCanonicalChat` (`:542`) is a `JOYBOT:` change in the engine's app. It asks Joyfillia's plugin for the folder, through a resolver that `plugins/joybot` registers from the `/summary` it already reads.
+   - With no folder it sends no create and throws. The person sees it through the existing `notifyBotOpenFailure` (`:277`): nothing new on screen, one new sentence (below).
+   - Tests in `canonical-chat` and `plugins/joybot`.
+4. **Then a create with no folder is refused.**
+   - `socket-door.ts`: `session.create` requires `cwd`.
+   - `socket-relay.ts`: the cap's exemption for a create with no folder goes, as there is none left.
+   - Door and relay tests. Then the Report.
+
+*Where the folder is made, and when it cannot be:*
+- **Start-up:** `register` makes one for every Agent that has none, the Chief of Staff (id `default`) included.
+- **Hire and first chat:** hiring is the window's `profiles.create` to the engine (`plugins/joybot/hermes.tsx:666`), which the add-on never sees. So `/summary` makes the folder for any listed Agent that lacks one.
+  - Its cost: a read with a side effect, at most one `mkdir` and one label per Agent, ever.
+  - The Bot Chat reads `/summary` before it creates, so a new hire's folder exists at its first chat.
+- **Labelled for Low** with the Workspaces' own `_let_low_work_in` (`plugin_api.py:158`; `low.py:322` `label_low`, which already refuses the data folder and system places).
+- **When it cannot be made** (no room, no right, a file in the way, a link in the way): the Agent is listed with `folder: null`. The Bot Chat sends nothing and the person reads, in the existing failure notice, a sentence that is the Owner's. Proposed: **"Joyfillia could not make a folder for this Agent. Check that your home folder has room, then try again."**
+  - A folder already there is used as it is, if it is a real folder: not a link, a junction, or a file.
+- **Let go:** the folder and its files are kept (agreed).
+
+*The id as a folder name:*
+- An agent id is the engine's profile name, `^[a-z0-9][a-z0-9_-]{0,63}$` or `default` (`hermes_cli/profiles.py:349`, `validate_profile_name` `:399`). So it has no separator, no dot, no `..`, no drive, no space and no upper case. Lower case only means no two ids fold to one folder on Windows.
+- **But Windows device names are valid ids:** `con`, `prn`, `aux`, `nul`, `com0`-`com9`, `lpt0`-`lpt9`. An Agent named "Con" gets id `con`, and `Agents\con` cannot be made.
+  - Proposed: such an id's folder is `<id> (Agent)`, for example `Agents\con (Agent)`. No id holds a space or a bracket, so it never clashes.
+- `agent_folders` re-checks every id against the same rule. The ids come from the folder names under `profiles` (`attach.agent_homes`), which an engine bug or a hand could make. It then checks that the made path's parent is exactly `Agents`, by real path. Anything else gets no folder.
+- **The test of a hostile id:** `..`, `../x`, `a/b`, `a\b`, `C:x`, `\\server\x`, `x.`, ` x`, an empty id, 65 characters, upper case, Unicode, `nul` and `COM1`. Each yields no folder, or the `(Agent)` name, and nothing is made outside `Agents`. A link already at `Agents\<id>` is refused, not followed.
+
+*Which screens start a conversation with no folder today* (by grep; the fixture `socket-door.window-sends.json` records methods, not frames). Every create goes through `session.create` on the door; `onboarding.start` is not on the list.
+- **The Bot Chat**, every Agent's own chat, the Chief of Staff's too: `plugins/hermes-bots/canonical-chat.ts:542`, reached from `openBotCanonicalChat` (`plugins/joybot/hermes.tsx:9`) and the hire dialog (`plugins/hermes-bots/create-dialog.tsx:712`). No `cwd` today. Slice 3 gives it one.
+- **The composer's send with no conversation open** (`use-prompt-actions/resolve-target-session.ts:127`, `slash.ts:287`, then `use-session-actions/session-create-request.ts:139`). It sends `cwd` only when one is set; a Workspace Session always sets it (`workspace-session-target.ts:73`, `:123`). With no Workspace chosen it sends none. **Your walk:** say whether any Joyfillia screen shows that composer with no Workspace. After slice 4 it is refused with the folder sentence.
+- **Group rooms** (`plugins/hermes-bots/group-turns.ts:395`): no `cwd`, and already refused by the door, which does not take `room_plumbing`. Not changed.
+- **Branch by messages** (`use-session-actions/index.ts:2652`, `:2668`): already refused, since the door does not take `messages`.
+
+*A person with chats in the home folder, after this step and before step 4:* **they still open and still run, as today.** Main never recorded them, so their messages pass unjudged. Their old Bot Chat is found by `session.list` and resumed (`canonical-chat.ts` `findExistingCanonicalChat`), so it stays in the home folder. Only a Bot Chat made new after this step works in the Agent's own folder. This stays open until step 4.
+- **A wrinkle for step 4:** a create titled "Bot Chat" returns the existing one (`gateway/session_controls.py:507`, `resolve_titled_session`). So a new Bot Chat for an Agent that already has one in the home folder needs that old one renamed or archived first. That is step 4's choice, not built here.
+
+*Threat note:*
+- **Gained:**
+  - After slice 4, no conversation can start outside a Workspace's folder, its copy, or an Agent's own folder: not the home folder, and not a folder the window names.
+  - A driven window with a hostile profile name cannot place a folder outside `Agents`.
+- **Costs:**
+  - An Agent's folder is labelled Low, so any Agent's command at Low can write in any Agent's folder, as in any Workspace's. It holds nothing of Joyfillia's.
+  - Main does not bind a folder to its Agent: Frank's folder could hold Stella's conversation, if the window asks. Binding would need the create's `profile` on every reply. Proposed: not now; say if you want it.
+  - `/summary` makes folders. A window that polls it makes at most one per Agent.
+- **A junction planted at `Agents\<id>`:** `<home>\Joyfillia` is not labelled, so Low cannot make one there unless a Workspace is `<home>\Joyfillia` itself (step 2 allows that). For that case:
+  - the add-on refuses to list a link;
+  - main refuses an Agent folder whose real path is not itself;
+  - `again` refuses a swap after a conversation started.
+
+*What you run on Windows, and see on the real app:*
+1. At start-up every Agent, the Chief of Staff too, has `…\Joyfillia\Agents\<id>`. `icacls` shows `Mandatory Label\Low`.
+2. Hire "Con": the folder is `Agents\con (Agent)`.
+3. A new Bot Chat for a new Agent:
+   - it starts there;
+   - a command writes a file there at Low;
+   - `@file:` offers only that folder's files;
+   - the log shows the create's `cwd` as that folder.
+4. An old Bot Chat in the home folder still opens and still runs.
+5. With a file named `Agents` in `…\Joyfillia`, the Bot Chat shows the sentence and nothing reaches the engine.
+6. After slice 4, your probe of a create with no `cwd` is refused.
+7. The step's main-process tests, the add-on's tests, our screens' tests, typecheck and lint.
+
+
+**Slice 3, step 3, slices 1 to 3: built (30 November 2026, Opus 5.5). Stopped before slice 4, as you asked.**
+
+*The two questions.*
+1. Today's problem: a new Agent's chat, the Chief of Staff's too, works in `<home>\Joyfillia\Agents\<id>`, not the home folder, and main lets it start there and nowhere near it.
+2. The next change: easier. Each rule has one owner: `agent_folders.py` makes and lists the folder, `work-folders.ts` judges it, `canonical-chat.ts` sends it. Step 4 only makes the door require `cwd`.
+
+*Slice 1, the add-on makes and lists the folder* (commit `524177f919`).
+- `joybot-engine/addon/joybot/agent_folders.py`:
+  - `:49` `spelled`: the kept names case-blind (`con`, `prn`, `aux`, `nul`, `conin$`, `conout$`, `com`/`lpt` with 0 to 9 and ¹ ² ³), and a name ending in a dot or a space, get ` (Agent)`. The same rule on every system.
+  - `:57` `folder_name`: `default` or the engine's profile rule, re-checked; anything else gets no folder.
+  - `:80` `_way_in_is_plain`: `Joyfillia` and `Agents`, where they exist, must be real folders at their own place before anything is made.
+  - `:101` `ensure`: makes the folder only when it is missing; refuses a link, a junction or a file in its place; refuses the data folder, a folder inside it, or one holding Joyfillia's own files (`own_places.holds_own`); labels for Low only when newly made; never raises.
+  - `:133` `listed`: every Agent `attach.agent_homes` lists, with its folder or `null`.
+- `dashboard/plugin_api.py:374` `_agents_listed`, and `:407` `/summary` answers `agents: [{id, folder}]`.
+- `__init__.py:618` `_own_agent_folders`, called in `register` (`:635`): every Agent's folder at start-up; never stops the add-on.
+- `VERSION` 158, and the pin in `tests/test_tool_lines.py`.
+- **`/summary` makes folders: your four points.**
+  - Only for an Agent the engine lists (`attach.agent_homes`) that has no folder. Never for any other id: the id list is the engine's, re-checked by name.
+  - At most once per Agent per run (`_tried`, `:41`). After that, a missing folder is only looked for, never made.
+  - When it cannot be made, the Agent is listed with `folder: null`. When the listing itself throws, `/summary` answers `agents: []` and everything else as before (test `test_api.py`). Nothing is thrown at the whole summary.
+  - Its cost: 3.3 ms per poll with 11 Agents (Linux, scratch folders). Not measured on Windows.
+- **A failed make is tried again on a click, never on the poll** (your ruling, after my first report).
+  - `agent_folders.py` `listed(data_folder, again=...)`: `again` is the Agent whose own chat asks; it is tried again only when the engine lists it.
+  - `/summary` takes `make_folder` (at most 64 characters). Only the chat's own read sends it (`brain/api.ts` `agentFolder`); the poll (`brainApi.summary`) never does, and its test pins its exact address.
+  - Its cost: a window that sends `make_folder` again and again makes at most one attempt per call, for one listed Agent with no folder. A name the engine does not list makes nothing.
+  - So "then try again" in the proposed sentence is true: the next click tries again.
+- Tests: `tests/test_agent_folders.py` (15), `test_api.py` (3), `test_first_set.py` (1, `register` makes the folder).
+
+*Slice 2, main accepts an Agent's folder* (commit `05240b700d`).
+- `apps/desktop/electron/work-folders.ts`:
+  - `:109` `foldersIn` reads `agents` beside `workspaces`. An answer without `agents` (an older add-on), or with `agents` written wrong, lists none and still judges the Workspaces.
+  - `:172` an Agent's folder passes only when the folder judged is it by real path, **and** its listed path is its own real path (`:175`). `Agents` turned into a junction after the listing leads nowhere. No copies (the copy rule reads only Workspaces), no subfolders, not `Agents` itself.
+  - The rest is unchanged and applies: main's `work` refusal, the real path handed on, the identity, `again` on every run frame. The Workspace sentence (`workspace-holds-own`) is never given for an Agent's folder.
+- Tests: `work-folders.test.ts`, 4 new; `socket-relay.test.ts`, 1 new on real folders (a create there passes with its real path; a subfolder is refused; `Agents` swapped for a junction to the home folder refuses the next message).
+
+*Slice 3, the Bot Chat sends the Agent's folder* (commit `0267a27e64`).
+- `plugins/hermes-bots/canonical-chat.ts`, `JOYBOT:` comments:
+  - `:64` `bindAgentFolder`;
+  - `:69` `NoAgentFolderError` (`noAgentFolder: true`);
+  - `:79` `agentFolderFields`;
+  - `:581` the create sends `cwd` and `cwd_explicit: true` (the door wants it for a named profile).
+  - With no folder: no create, and the open rejects.
+- `plugins/joybot/brain/api.ts:374` `brainApi.agentFolder(id)`: a fresh `/summary` read naming the Agent (`make_folder`), which also makes a new hire's folder, or tries a failed one again. An add-on that cannot be read throws; it is never read as "no folder".
+- `plugins/joybot/hermes.tsx:214` `bindAgentFolders` (lint lets only `hermes.tsx` reach `hermes-bots`), called in the plugin's `register` (`plugin.tsx:72`).
+- **With nothing bound** (the engine's own `hermes-bots` tests): a create names no folder, as upstream. In Joyfillia the plugin binds it at `register`, before any screen. Slice 4's door refuses such a create, so the wall stays in main.
+- Tests: `canonical-chat-agent-folder.joybot.test.ts` (4), `brain/api.test.ts` (2), `plugin.test.ts` (1).
+
+*A correction to my approach: where the person reads it.* I wrote that the person sees the failure through `notifyBotOpenFailure`. That was wrong for Joyfillia. That notice belongs to the roster pane, which Joyfillia never shows. Joyfillia's screens open a chat through `openAgentChat` (`hermes.tsx:236`), and each one shows its own words on failure: "Couldn't open this conversation" (`shell/Sidebar.tsx:1083`, `screens/Home.tsx:423`, `screens/Inbox.tsx:393`, `screens/Approvals.tsx:265`).
+- **So after slice 3, an Agent with no folder shows "Couldn't open this conversation"**, not the proposed sentence.
+- Showing the sentence there is new wording on four screens (rule 1). Proposed: where a screen marks the open as failed, it keeps the error and shows the sentence when `noAgentFolder` is true. Not built: your and the Owner's yes first.
+
+*What an existing Agent's Bot Chat does after this step.* `openBotCanonicalChat` finds the old "Bot Chat" first and opens it, without asking for a folder (test 4 in `canonical-chat-agent-folder.joybot.test.ts`). It resumes in the home folder. The Agent's own folder is made (at start-up and on `/summary`) but unused. Only an Agent with no Bot Chat yet gets one in its own folder. This stays until step 4.
+
+*Debt for known issues (yours to file), two entries.*
+
+*1. Main does not bind a folder to its own Agent.*
+- What binding would gain: a driven window could not start Agent A's chat in Agent B's folder.
+- What it would not gain: no other level of access (both folders carry the same Low label), and no folder outside `Agents` (main already refuses one).
+- Revisit with step 4, or when Agents get identities of their own.
+
+*2. The Low label does not keep Agents apart* (your ruling: taken as written, beside entry 1). Every Agent's commands run at the same Low level, and the label is per folder, so any Agent's command can write in every Agent's folder and every Workspace's. `Joyfillia` and `Agents` carry no label and stay closed to it. Fixing it needs an identity per Agent (an AppContainer or a user per Agent). Revisit with entry 1.
+
+*Threat note: a correction to the Low label.* You wrote that `Agents` and the other Agents' folders are not writable by an Agent's command at Low. The first half holds; the second does not.
+- `Joyfillia` and `Agents` carry no Low label. A Low command cannot write there: it cannot make, rename or plant a junction in them.
+- The label is per folder, and every Agent's commands run at the same Low level. So **any Agent's Low command can write in every Agent's folder**, as it can in every Workspace's. Mandatory labels do not tell one Low process from another. Separating them would need an identity per Agent (an AppContainer or a user per Agent): not in this brief.
+- What is newly writable at Low: the Agents' own folders, which hold nothing of Joyfillia's (refused when they would: `ensure`).
+- Not run on Windows by me (no Windows here). On your run: `icacls` of `Agents` (no Low label) and of an Agent's folder (`Mandatory Label\Low`), and one Agent's Low command writing in another Agent's folder (expected: it can).
+
+*Mutation checks* (each change made, its tests run, then undone):
+- Slice 1, 15 tried, all caught after the fixes below. Four were for the retry on a click: the poll retrying, `again` ignored, `/summary` dropping `make_folder`, and any `make_folder` retrying every Agent. Two first missed, both redundant layers: a folder inside the data folder (now pinned on its own with `holds_own` turned off) and a link at the folder's place (the real-path compare refuses it too; the link check stays as a belt). `register` no longer making the folders was missed until the new `test_first_set.py` test.
+- Slice 2, 5 tried. The listed-path rule is caught by `work-folders.test.ts`; the relay test alone misses it, because there the identity check catches the swap first. One gap found and closed: an `agents` that is a single object, not a list.
+- Slice 3, 6 tried, 6 caught: a create with no folder, `cwd_explicit` dropped, the folder not sent, `register` not binding, an unreachable add-on read as "no folder", another Agent's folder.
+
+*Checks run here (Linux sandbox, 30 November 2026, on the final code of the three commits):*
+- **Typecheck:** `pnpm run typecheck` passes, 0 errors.
+- **Lint:** `pnpm run lint` passes, 0 errors. The 427 warnings are in other files; the changed files have none.
+- **Our screens:** `pnpm exec vitest run --project ui src/plugins/joybot`: 181 files, 2,273 tests passed. That run was before `make_folder` was added; the two files changed since (`brain/api.test.ts`, `plugin.test.ts`) pass, 32 of 32. The `hermes-bots` tests that load `canonical-chat`: 27 files, 249 passed, 2 skipped (both in `plugin-panes.test.tsx`, unchanged).
+- **Main's tests:** `pnpm exec vitest run --project electron`: 15 failed in 13 files, the same 13 files as the baseline; 4,913 passed. New: `work-folders.test.ts` 14 of 14, `socket-relay.test.ts` 49 of 49.
+- **The add-on, whole suite:** 13,486 passed, 504 skipped, 19 xfailed, 16 failed.
+  - None of the 16 is in a file these slices touch.
+  - 13 of them also fail at `e0d1cce405`, the commit before these slices (a scratch worktree, three runs on each side, the same 13 on both, varying run to run in the same way). These are the Linux failures already in known issues (brief 245): `test_team_api.py` ×7, `test_team_report_doors.py` ×2, `test_plugin_shelf.py`, `test_history_online.py`, `test_handed_ordinary_review199.py`, `test_history_copies.py` ×1.
+  - The other 3 (`test_history_copies.py` ×2, `test_session_copies.py` ×1) failed only in the full run, with the main-process tests running beside it. They passed in all six reruns, with and without these slices.
+  - Afterwards, the changed files alone (`test_agent_folders.py`, `test_api.py`, `test_first_set.py`, `test_tool_lines.py`): 775 passed, 9 skipped.
+- **The engine is untouched:** `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` prints nothing.
+- **The real home folder:** after every run, `/home/cloudroom-agent/Joyfillia` does not exist. No test wrote outside its scratch folders.
+- **Not run:** the full screen run (`pnpm run test:ui`), the platform tests and the build: that is the end of the phase. Nothing on the real app: no Windows here.
+
+*For your Windows run,* items 1 to 5 and 7 of my approach, plus:
+- `test_each_kept_name_s_folder_is_made_for_real` (each kept name's folder made for real);
+- the new relay test on real folders (junctions);
+- the `icacls` and cross-Agent write checks in the threat note;
+- `/summary`'s time with the real Agents.
+
+
+**Slice 3, step 3, review 295's five points: built (30 November 2026, Opus 5.5; commits `7faae0c289` the add-on, `63444a2ba4` main). VERSION stays 158. Slice 4 not started.**
+
+*The two questions.* 1. Today's problem: a race, a failed label, a deleted folder and a Workspace over `Agents` no longer leave an Agent's folder half-ready or open to Low, and a refusal names the Agent's folder. 2. The next change: easier. Each rule still has one owner: `own_places.by_agents_folders` keeps Workspaces and their labels away from `Agents`; `agent_folders.ensure` decides "ready"; `low.label_low_held` puts the label; main's judge picks the words.
+
+*1. Two makes at once* (`joybot-engine/addon/joybot/agent_folders.py:143`). A make that finds the folder already made (`FileExistsError`) carries on, and `_real_folder_at` judges it like any folder found. Test: two threads on a barrier both reach the make, and both get the folder (`test_two_makes_at_once_both_take_the_one_folder`).
+
+*2. A Workspace by `Agents`, and the junction between the make and the label.*
+- The rule: `low.py:308` `by_agents_place` compares a folder's real path with `<home>/Joyfillia/Agents`: it is the place, lies in it, or holds it (`Joyfillia`, the home folder, the drive). It answers yes when the path cannot be resolved. `own_places.py:1192` `by_agents_folders` asks it of every spelling (`_forms`: a share of this computer, short names). A folder beside it (`Agents-old`, `Bakery`) is not refused.
+  - The place is `low.py:302` `agents_place`, and `agent_folders` asks it there too (`:76`). It sits in `low` because `low` is the lowest of the three modules: `own_places` imports `low`. With the rule in `own_places`, `low` and `agent_folders` would each import it back, a loop `test_import_cycles` forbids. The full suite caught my first try at exactly that.
+  - `dashboard/plugin_api.py:157` `_existing_folder` refuses it with `HOLDS_OWN`, as you said: a new Workspace, a moved one, and `/folders/look`.
+  - `low.py:318` `_may_label` refuses it, so no Workspace's label is ever put there (`_away_from_own`, `:324`, is the old check, unchanged).
+  - **The words do not fit:** `HOLDS_OWN` says "A Workspace cannot be your whole home folder. Choose a folder inside it.", which is untrue for `Agents`. Proposed for the Owner's list: "That folder holds the Agents' own folders. Choose another." Not built.
+- **The junction between the make and the label: closed in code.** `low.py:355` `label_low_held` (the policy: `_away_from_own`) and `system.py:496` `label_low_on` (the call, in the seam where brief 168 keeps every system call; `test_system` holds `low.py` to its count) replace `icacls`, which follows a junction to its target, for an Agent's folder:
+  - it opens the folder without following a link or junction (`FILE_FLAG_OPEN_REPARSE_POINT`), and holds it open without sharing it for deleting, so it cannot be renamed or replaced while labelled;
+  - it labels only when what it opened is a folder, not a reparse point, and has the identity `ensure` judged a moment before (`system.file_id`, `agent_folders.py:149`: volume and file id as `os.stat` gives them, read from the handle the same way, `FILE_ID_INFO`, else the older values). A disk that gives no file id gets no label, and no folder;
+  - it puts the same label as `icacls /setintegritylevel (OI)(CI)low` with `SetSecurityInfo` on that handle.
+  - So a junction put at the place before the open is refused (a reparse point); another folder put there fails the identity; nothing can be swapped while it is held. The label never lands on a target.
+  - **One difference from `icacls`:** what is already in the folder keeps its own label. Only what is made in it later inherits Low. A new folder is empty; a folder restored by hand keeps its files at Medium (Low can add files, not change those).
+- **What stays open:** a Workspace at `<home>\Joyfillia` made before this version is kept, labelled Low. `Agents` made inside it inherits Low, so a command at Low can plant a link at a new Agent's place before it is made. Then `ensure` refuses the link: the Agent gets no folder (its chat cannot start), and nothing is labelled through it. Choosing that Workspace's folder again is now refused.
+
+*3. A label that failed* (`agent_folders.py:115` `_labelled`, `:151`).
+- The label's answer counts. `_ready` (`:50`) records, per Agent per run, the identity of the folder labelled. A folder there but not labelled this run is listed with `folder: null`.
+- Each folder is labelled once per run, at its first listing (start-up), made or found. This also covers a folder made by hand or restored from a backup (review 295's case).
+- After that, the poll never labels; the chat's own read (`make_folder`) labels again. Tests: `test_a_label_that_fails_leaves_the_folder_not_ready_until_that_agent_s_chat_asks`, `test_a_folder_already_there_is_labelled_once_per_run_too`, `test_the_folder_is_made_in_agents_and_labelled_for_low_once_per_run`.
+- Its cost: one `SetSecurityInfo` per Agent at start-up, no process started (`icacls` was one process each). Not timed on Windows.
+
+*4. A folder deleted while the app runs.*
+- The add-on: the poll never makes it again; the chat's own read does, and labels it. Another folder put in its place (a new identity) is not ready until that read labels it (`test_a_folder_deleted_or_replaced_while_the_app_runs_is_made_and_labelled_again_only_on_that_agent_s_chat`).
+- Main's words: `apps/desktop/electron/work-folders.ts:39` `AGENT_FOLDER_MISSING` (the step 3 sentence, still on the Owner's list). A refusal of a folder that, by its path, is an Agent's as the add-on lists it (gone, swapped, refused, or no longer the one judged in `again`) carries `because: 'agent-folder'` (`:189`, `:196`, `:271`). The relay answers it with those words (`socket-relay.ts:131`, `:184`, `:187`). A subfolder or any other folder keeps `FOLDER_REFUSED`.
+- **What a person meets, honestly:**
+  - A new Bot Chat for an Agent whose folder was deleted: the window's read makes it again, and the chat starts.
+  - An existing Bot Chat whose folder was deleted: each message reads the folder sentence, and "try again" does not help yet. The window opens an existing chat without asking for its folder, and main's record keeps the old folder's identity (a resume replaces it only with a newer revision). Start-up makes the folder again, and after a restart the resume records it fresh. Proposed for step 4: on that refusal, the window asks `make_folder` and main records the folder again.
+
+*5. A linked `Joyfillia`:* `test_joyfillia_itself_led_elsewhere_by_a_link_is_refused`; nothing is made in its target.
+
+*Mutation checks* (each made, its tests run, then undone):
+- The add-on, 16 tried, 16 caught: the race's loser gives no folder; the label's answer ignored; the poll labelling again; "ready" kept by id, not identity; "ready" never recorded; the label given another identity; no identity taken as one; the way in skipping `Joyfillia`; labels missing read as "not ready" where none exist; the place's compare with "lies in" only, or "holds" only; a place that cannot be resolved taken as "not by it"; one spelling only (caught by a Windows test: a share of this computer); `_existing_folder` without the rule; `_may_label` without the rule. Three were caught only after I added a test: no identity, a place that cannot be resolved, one spelling.
+- Main, 6 tried, 6 caught: no Agent words; Agent words for any folder; `again`'s mismatch without them; Agent words on a yes; the relay dropping `agent-folder`; the relay giving `FOLDER_REFUSED`.
+- `label_low_held` runs only on Windows: its three tests are yours (below).
+
+*Checks here (Linux sandbox, 30 November 2026, on the final code):*
+- **The add-on, whole suite:** 13,498 passed, 508 skipped, 19 xfailed, 15 failed.
+  - None of the 15 is in a file these changes touch.
+  - 11 are in the known Linux set (brief 245).
+  - The other 4 flake the same way at `dc77c7de0b`, before these changes (three runs on each side: there 0 to 1 failed, here 1 to 2): `test_history_copies.py` ×1 and `test_team_api.py` ×2, git merges; and `test_secretscan.py` `[hex-last]`, which passed 5 of 5 alone (`secretscan.py` is untouched).
+  - My first full run failed `test_import_cycles.py` ×2 and `test_system.py` ×2: my code made two module loops and put system calls outside `system.py`. Both were fixed in the code, with neither check's list changed; both pass now.
+- **The changed add-on files alone** (`test_agent_folders`, `test_own_places`, `test_low`, `test_api`, `test_first_set`, `test_tool_lines`, `test_import_cycles`, `test_system`): 1,233 passed, 47 skipped.
+- **Main's tests:** 15 failed in the same 13 files as the baseline; 4,914 passed. `work-folders.test.ts` and `socket-relay.test.ts`: 64 of 64.
+- **Typecheck** passes, 0 errors. **Lint:** the four changed TypeScript files are clean; ruff is clean on the changed Python.
+- **The engine is untouched:** the check prints nothing. **The real home folder:** no `Joyfillia` folder after any run.
+- **Not run:** the three Windows tests of `label_low_held` and the share spelling (skipped here), the app, the full screen run.
+
+*For your Windows run:*
+1. `test_own_places.py -k share` (the Agents' place spelled `\\localhost\C$\…`), and `test_low.py -k "agents_folder"`: the label on the very folder, inherited by a new file, never on `Agents`; a junction at the place refused, its target never labelled; another folder put in the place refused. These take the identity judged before the swap, so they hit the window between the make and the label every time.
+2. `test_agent_folders.py`, `test_own_places.py -k agents`, `test_api.py -k agents_own_folders`.
+3. On the app, the junction by hand:
+   1. `$a = "$env:USERPROFILE\Joyfillia\Agents"; mkdir C:\Temp\target; New-Item -ItemType Junction -Path "$a\junk" -Target C:\Temp\target`
+   2. Hire an Agent named "Junk" (id `junk`), then open its chat. Expected: "Couldn't open this conversation"; `/summary` lists `junk` with `folder: null`; `icacls C:\Temp\target` shows no `Mandatory Label\Low`.
+   3. `Remove-Item "$a\junk"` (the junction only), open the chat again: the folder is made, `icacls "$a\junk"` shows `Low Mandatory Level`, and the chat starts.
+4. Delete `Agents\frank` while the app runs, then send a message in Frank's existing chat (if it was made in that folder): the folder sentence, not the Workspace one. Restart: the folder is back and the chat runs.
+5. Choose `…\Joyfillia`, `…\Joyfillia\Agents` or `…\Agents\frank` as a Workspace's folder: refused with `HOLDS_OWN`.
+
+
+**Review 295, after your Windows run: a path the rules will not judge (30 November 2026, Opus 5.5).**
+- **The fault:** `by_agents_place` answered "cannot be told" only when `resolve` raised. Windows' `resolve` takes a NUL without a word, so `/no\x00where` was judged and answered False. On Python 3.14, `resolve` without `strict` raises almost never on either system: here a loop of links, a 300-letter name, a 6,000-letter path and a folder that cannot be entered were all answered. Only a NUL raised, and only on Linux. An empty path silently becomes the folder the process stands in.
+- **The fix:** `low.py:308` `unjudged`: a path that is not text, empty, not absolute, or holds a control character (below 0x20, or 0x7F). It is refused before anything is resolved, on every system:
+  - `by_agents_place` (`:317`) answers True for it;
+  - `own_places.py:1198` `by_agents_folders` asks it of the folder itself before its spellings;
+  - `_away_from_own` (`:336`) answers False for it, so `label_low` and `label_low_held` never label it.
+  - Both still answer "cannot be told" when `resolve` raises (now `OSError`, `ValueError` or `RuntimeError`).
+- **The tests:** yours unchanged, plus `test_a_path_the_rule_will_not_judge_is_taken_as_by_the_agents_folders_on_every_system` (empty, relative, a tab, a new line, 0x01, 0x1F, 0x7F, a NUL after a drive, not text) and `test_a_path_the_label_rules_will_not_judge_is_never_labelled_and_never_raises` (`.` and empty with the process standing in a scratch folder, so the old code would have judged that folder).
+  - **A truly unresolvable path:** I can name none for an absolute path on Python 3.14, on either system. So `test_a_path_that_fails_to_resolve_is_taken_as_by_the_agents_folders` makes `resolve` raise, and holds the answer to it.
+- **Who else relied on `resolve` raising:** only `_away_from_own`, fixed here.
+  - Before this, an empty path given to `label_low` was judged as the folder the process stands in, and `Path("").is_dir()` is True there: `icacls .` would have labelled it. No caller passes one today: `_existing_folder` refuses an empty, relative or missing path first (and `is_dir` answers False for a NUL on both systems).
+  - `agent_folders` judges only real paths of folders that exist, from ids checked by name.
+  - The other `resolve` calls in `low.py` (`_stamp`, the tools store) judge no place for these rules.
+  - One effect on Linux only: a real folder whose name holds a tab is now refused as a Workspace (`HOLDS_OWN`). Windows forbids such names.
+- **Mutations:** 6 tried, 6 caught: the rule without the guard, `_away_from_own` without it, relative paths judged, control characters judged, 0x7F judged, a `resolve` error taken as "not by it".
+- **Checks here:** the eight affected add-on files (`test_agent_folders`, `test_own_places`, `test_low`, `test_api`, `test_first_set`, `test_tool_lines`, `test_import_cycles`, `test_system`): 1,238 passed, 48 skipped. Ruff clean. No TypeScript changed. The full suite was not run again for this two-function change.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**

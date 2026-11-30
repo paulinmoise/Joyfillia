@@ -4,6 +4,14 @@ import plugin from './plugin'
 import type * as CommentsModule from './shell/Comments'
 
 const comments = vi.hoisted(() => ({ stop: vi.fn(), started: 0 }))
+const bound = vi.hoisted(() => ({ agentFolder: null as ((agentId: string) => Promise<null | string>) | null }))
+
+vi.mock('../hermes-bots/canonical-chat', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  bindAgentFolder: (next: (agentId: string) => Promise<null | string>) => {
+    bound.agentFolder = next
+  }
+}))
 
 vi.mock('./shell/Comments', async importOriginal => ({
   ...(await importOriginal<typeof CommentsModule>()),
@@ -96,5 +104,15 @@ describe('Loops (stage 5, 12b)', () => {
     } as never)
 
     expect(paths).toContain('/loops')
+  })
+
+  // Brief 275, slice 3, step 3: an Agent's own chat is created in the folder the add-on lists for it.
+  it('hands the Bot Chat each Agent\'s own folder, read from the add-on', async () => {
+    const rest = vi.fn(async () => ({ reachable: true, agents: [{ id: 'frank', folder: '/home/a/Joyfillia/Agents/frank' }] }))
+
+    plugin.register({ register: () => () => {}, registerMany: () => () => {}, onDispose: vi.fn(), rest } as never)
+
+    expect(await bound.agentFolder?.('frank')).toBe('/home/a/Joyfillia/Agents/frank')
+    expect(await bound.agentFolder?.('shema')).toBeNull()
   })
 })

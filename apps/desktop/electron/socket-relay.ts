@@ -13,7 +13,7 @@
 import crypto from 'node:crypto'
 
 import { engineRequestsIn, type SocketDoorAnswer, socketDoorPass } from './socket-door'
-import { FOLDER_REFUSED, type JudgedFolder, type Judgement, STILL_SETTING_UP, WORKSPACE_HOLDS_OWN } from './work-folders'
+import { AGENT_FOLDER_MISSING, FOLDER_REFUSED, type JudgedFolder, type Judgement, STILL_SETTING_UP, WORKSPACE_HOLDS_OWN } from './work-folders'
 
 /** The engine's canonical protocol; the ticket rides beside it as `hermes-gateway-ticket.<ticket>`. */
 export const RELAY_PROTOCOL = 'hermes-gateway-v1'
@@ -126,9 +126,9 @@ function plainJudgement(judged: unknown): Judgement {
     return { verdict: 'setting-up' }
   }
 
-  return (judged as { because?: unknown } | null)?.because === 'workspace-holds-own'
-    ? { verdict: 'no', because: 'workspace-holds-own' }
-    : { verdict: 'no' }
+  const because = (judged as { because?: unknown } | null)?.because
+
+  return because === 'workspace-holds-own' || because === 'agent-folder' ? { verdict: 'no', because } : { verdict: 'no' }
 }
 
 /** Conversations whose folder main keeps, across every relay of this main process. None is ever dropped: at the cap, a
@@ -180,8 +180,15 @@ const FOLDER_REFUSAL = { code: -32003, message: FOLDER_REFUSED }
 /** A listed Workspace's own folder that main's refusal turns down (the orchestrator, after send-back 1). */
 const WORKSPACE_HOLDS_OWN_REFUSAL = { code: -32003, message: WORKSPACE_HOLDS_OWN }
 
+/** An Agent's own folder that main turns down (review 295, point 4): the folder sentence proposed for step 3. */
+const AGENT_FOLDER_REFUSAL = { code: -32003, message: AGENT_FOLDER_MISSING }
+
 /** The words for a folder main does not let a conversation work in. */
-const folderRefusal = (judged: Judgement) => ('because' in judged && judged.because === 'workspace-holds-own' ? WORKSPACE_HOLDS_OWN_REFUSAL : FOLDER_REFUSAL)
+function folderRefusal(judged: Judgement) {
+  const because = 'because' in judged ? judged.because : undefined
+
+  return because === 'workspace-holds-own' ? WORKSPACE_HOLDS_OWN_REFUSAL : because === 'agent-folder' ? AGENT_FOLDER_REFUSAL : FOLDER_REFUSAL
+}
 
 /** A frame the list cannot read: the window's own client never sends one, so the relay is closed. */
 const UNREADABLE: ReadonlySet<SocketDoorAnswer['why']> = new Set(['not-json', 'not-an-object', 'batch', 'spelling', 'id'])

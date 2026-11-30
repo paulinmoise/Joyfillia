@@ -51,6 +51,45 @@ export const PROFILE_SESSION_LIST_LIMIT = 200
  *  recognize canonical-titled tabs without restating the literal. */
 export const CANONICAL_CHAT_TITLE = 'Bot Chat'
 
+// JOYBOT: brief 275, slice 3, step 3 (the orchestrator's go of 30 November 2026). An Agent's own chat works in the
+// Agent's own folder (`<home>/Joyfillia/Agents/<id>`), never the home folder the engine falls back to. Joyfillia's
+// plugin reads the folder from its add-on and hands it in here (plugins/joybot/plugin.tsx `register`); main judges it
+// like any folder (electron/work-folders.ts). With none bound, as in this plugin's own tests, a create names no folder,
+// as upstream; main's door refuses such a create (step 4).
+type AgentFolder = (agentId: string) => Promise<null | string>
+
+let agentFolder: AgentFolder | null = null
+
+/** JOYBOT: called once, from Joyfillia's plugin `register`. */
+export function bindAgentFolder(next: AgentFolder | null): void {
+  agentFolder = next
+}
+
+/** JOYBOT: the Agent has no folder of its own (the add-on could not make it), so no conversation is created for it. */
+export class NoAgentFolderError extends Error {
+  readonly noAgentFolder = true
+
+  constructor(agentId: string) {
+    super(`${agentId} has no folder of its own`)
+  }
+}
+
+/** JOYBOT: the create's folder fields: the Agent's own folder, picked explicitly (the door wants `cwd_explicit` for a
+ *  named profile, socket-door.ts). Throws when there is none: no conversation is created without it. */
+async function agentFolderFields(agentId: string): Promise<{ cwd?: string; cwd_explicit?: true }> {
+  if (!agentFolder) {
+    return {}
+  }
+
+  const folder = await agentFolder(agentId)
+
+  if (!folder) {
+    throw new NoAgentFolderError(agentId)
+  }
+
+  return { cwd: folder, cwd_explicit: true }
+}
+
 /** A `session.list` row as the registry lookup reads it. CanonicalSession
  *  models the roster's `canonical_session` field, which carries no
  *  `message_count` — the listing row does. `readonly` because the count is
@@ -537,11 +576,16 @@ export function createCanonicalChat(
 
     // Same click gesture as the foreground lookup above: a first-ever open
     // has no row to find and mints one, still on the user's dial.
+    const profile = backendTargetProfile(route, name)
+    // JOYBOT: in the Agent's own folder, or not at all (brief 275, slice 3, step 3).
+    const folder = await agentFolderFields(profile)
+
     const res = await requestForBot<{ session_id?: string; stored_session_id?: string }>(
       bot,
       'session.create',
       {
-        profile: backendTargetProfile(route, name),
+        profile,
+        ...folder,
         title: CANONICAL_CHAT_TITLE,
         // Always born hidden from the global sidebar — Bot Mode sessions are
         // plugin-owned. Core applies this via the generic `hidden` flag

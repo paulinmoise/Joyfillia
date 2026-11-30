@@ -1189,6 +1189,17 @@ def holds_own(folder: str | Path, data_folder: str | Path) -> bool:
                for form in _forms(str(folder)) for own in (*places.tops, *places.runs, *places.witnessed))
 
 
+def by_agents_folders(folder: str | Path) -> bool:
+    """Whether `folder` is the Agents' own place, `<home>/Joyfillia/Agents` (agent_folders.py), lies in it, or holds it
+    (`Joyfillia`, the home folder, the drive), by every spelling (`_forms`). No Workspace may be such a folder, and no
+    Workspace's label is put there (`low._may_label` asks the same of the real path): the label is inherited by
+    everything below it, so it would reach every Agent's folder, and a command at Low could plant a link or a junction
+    among them (review 295, finding 2). Each Agent's own folder gets its label one by one (`low.label_low_held`)."""
+    if low_rules.unjudged(folder):
+        return True
+    return any(low_rules.by_agents_place(form) for form in _forms(str(folder)))
+
+
 def same(one: object, other: object) -> bool:
     """Equal, and of the same kinds all the way down: `1`, `1.0` and `True` are three values here, as they are to a
     tool (Python's `==` makes them one)."""

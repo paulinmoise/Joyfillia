@@ -73,6 +73,65 @@ def test_the_summary_counts_and_lists_workspaces_with_their_members(client, bake
     assert body["problem"] is None
 
 
+def test_the_summary_lists_every_agent_with_its_own_folder_and_none_when_it_cannot_be_made(client, root, monkeypatch):
+    """Brief 275, slice 3, step 3: an Agent's own chat works in `<home>/Joyfillia/Agents/<id>`, listed for main here. A
+    folder that cannot be made lists the Agent without one; the summary itself still answers."""
+    folders = part("agent_folders")
+    home = folders.home()
+    for name in ("frank", "con"):
+        (root / "profiles" / name).mkdir(parents=True)
+        (root / "profiles" / name / "config.yaml").write_text("")
+    agents = home / "Joyfillia" / "Agents"
+    agents.mkdir(parents=True)
+    (agents / "frank").write_text("in the way")
+
+    body = client.get("/summary", params={"today_from": TODAY_FROM}).json()
+
+    assert body["reachable"] is True
+    assert body["agents"] == [
+        {"id": "default", "folder": str((agents / "default").resolve())},
+        {"id": "con", "folder": str((agents / "con (Agent)").resolve())},
+        {"id": "frank", "folder": None},
+    ]
+    assert (agents / "default").is_dir() and (agents / "con (Agent)").is_dir()
+
+
+def test_the_summary_tries_a_missing_folder_again_only_for_the_agent_whose_chat_asks(client, root, monkeypatch):
+    """The poll (no `make_folder`) never tries a failed folder again; the chat's own read names its Agent."""
+    folders = api._part("agent_folders")
+    full = {"on": True}
+    real = folders._make
+
+    def make(folder):
+        if full["on"]:
+            raise OSError(28, "No space left on device")
+        return real(folder)
+
+    monkeypatch.setattr(folders, "_make", make)
+    monkeypatch.setattr(folders, "_tried", set())
+
+    def folder_of_default(**params):
+        body = client.get("/summary", params={"today_from": TODAY_FROM, **params}).json()
+        return body["agents"][0]["folder"]
+
+    assert folder_of_default() is None
+    full["on"] = False
+    assert folder_of_default() is None, "the poll"
+    assert folder_of_default(make_folder="frank") is None, "another name"
+    assert folder_of_default(make_folder="default") == str((folders.home() / "Joyfillia" / "Agents" / "default").resolve())
+
+
+def test_the_summary_answers_when_listing_the_agents_fails(client, monkeypatch):
+    def broken(data_folder, again=None):
+        raise RuntimeError("the profiles folder could not be read")
+
+    monkeypatch.setattr(api._part("agent_folders"), "listed", broken)
+
+    body = client.get("/summary", params={"today_from": TODAY_FROM}).json()
+
+    assert body["reachable"] is True and body["agents"] == []
+
+
 def test_the_summary_counts_what_is_new_today(client, bakery):
     assert client.get("/summary", params={"today_from": "2000-01-01T00:00:00Z"}).json()["new_today"] == 1
     assert client.get("/summary", params={"today_from": "2999-01-01T00:00:00Z"}).json()["new_today"] == 0
@@ -825,6 +884,31 @@ def test_a_folder_that_holds_the_data_folder_cannot_be_a_workspace(client, root,
     finally:
         link.unlink()
     assert listed(client) == []
+
+
+def test_a_workspace_may_not_be_hold_or_lie_in_the_agents_own_folders(client, root):
+    """Review 295, finding 2: a Workspace's label for Low would reach every Agent's own folder, and a command at Low could
+    then plant a link there. Not `Agents`, nothing in it, nor a folder that holds it (`Joyfillia`); own_places' rule."""
+    home = part("agent_folders").home()
+    agents = home / "Joyfillia" / "Agents"
+    (agents / "frank" / "notes").mkdir(parents=True)
+    bakery = home / "Joyfillia" / "Bakery"
+    bakery.mkdir()
+    near = home / "Joyfillia" / "Agents-old"
+    near.mkdir()
+
+    for folder in (agents, agents / "frank", agents / "frank" / "notes", home / "Joyfillia"):
+        answer = client.post("/workspaces", json={"name": "Agents", "folder": str(folder)})
+        assert (answer.status_code, answer.json()["detail"]) == (422, HOLDS_OWN), folder
+        looked = client.post("/folders/look", json={"path": str(folder)})
+        assert (looked.status_code, looked.json()["detail"]) == (422, HOLDS_OWN), folder
+    assert listed(client) == []
+
+    made = client.post("/workspaces", json={"name": "Bakery", "folder": str(bakery)})
+    assert made.status_code == 200, "a Workspace beside the Agents' folders"
+    assert client.post("/workspaces", json={"name": "Old", "folder": str(near)}).status_code == 200
+    moved = client.patch(f"/workspaces/{made.json()['workspace']['id']}", json={"folder": str(agents)})
+    assert (moved.status_code, moved.json()["detail"]) == (422, HOLDS_OWN)
 
 
 def test_a_workspace_cannot_be_moved_to_a_folder_that_holds_the_data_folder(client, root, tmp_path):

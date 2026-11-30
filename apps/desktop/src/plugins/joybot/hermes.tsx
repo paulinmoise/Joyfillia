@@ -6,7 +6,7 @@ import { atom, host, useQuery, useValue } from '@hermes/plugin-sdk'
 import { useEffect, useMemo } from 'react'
 import { useLocation } from 'react-router'
 
-import { openBotCanonicalChat } from '../hermes-bots/canonical-chat'
+import { bindAgentFolder, openBotCanonicalChat } from '../hermes-bots/canonical-chat'
 import { cachedUnionRoster, useRoster } from '../hermes-bots/data'
 import { BotsPane } from '../hermes-bots/roster-pane'
 
@@ -207,6 +207,12 @@ export async function saveAgentLook(agentId: string, look: Required<Look> & { ro
       host.notify({ kind: 'error', message: t.shell.look.notTold(look.name) })
     }
   })
+}
+
+/** Brief 275, slice 3, step 3: an Agent's own chat is created in the Agent's own folder, which the add-on lists
+ *  (`brainApi.agentFolder`). Called once, from the plugin's `register`. */
+export function bindAgentFolders(): void {
+  bindAgentFolder(agentId => brainApi.agentFolder(agentId))
 }
 
 /** Opens one Agent's standing conversation and gives its id. Null when it would not open. */
