@@ -566,3 +566,13 @@ On `dec7a37e0f0` merged with `main` (tested tree `72924001494`; what went to `ma
 - **My wrong turns:** I started the second app through the Bash tool. Since this computer restarted at 2:36 PM, what that tool starts can write into a folder closed with a deny rule, so the app refused, rightly, to start its engine ("no folder the engine could be started in safely"). Started from PowerShell it came up. My first two slash commands were turned into paths by the shell and reached Frank as ordinary messages.
 - **Merged to `main`** as slice 2 only (`dec7a37e0f0`). The builder's speed-up of the scan (`8037298093`) and slice 3's step 1 come with slice 3's check.
 
+### Slice 3, steps 1 and 2: checked here, not merged (30 November 2026, the orchestrator)
+
+- **Step 1, first report (`e8018d09a7a`):** `work-folders.test.ts` failed 5 of 7 on Windows (the tests built the judge as Linux); review 292 blocked (the engine got the typed path). Sent back, 1 of 2.
+- **Step 1 after send-back 1 (`f8bcb167e8` merged with `main`, tree `746ed062510`):** the step's main-process tests on Windows, 13 files, 254 passed, 10 skipped; typecheck 0; lint on the 11 changed files 0; the engine check prints nothing. On the second app: 13 routes, no alert; a new Session in "Bakery site" shows its branch and runs `mkdir relay-check-s3`; after a reload the resumed Session takes a message and runs it; one refusal in the log, my own probe. Re-review 293 blocks: the record behind the second judge is taken from the window's request (N1, N2). Sent back, 2 of 2.
+- **Step 2 (the add-on, VERSION 157), same tree, on Windows:** `test_api.py`, `test_own_places.py`, `test_install.py`, `test_tool_lines.py`: 974 passed, 2 skipped. First run (`883584e7fe`): 1 failed, the builder's own test posting `/`; fixed by the builder. On the second app, through the add-on's own door (`/folders/look`): the home folder, the Users folder and AppData each answer 422 "A Workspace cannot be your whole home folder. Choose a folder inside it."; a whole drive keeps its own sentence; "Evening cakes" is accepted with its 40 files.
+- **For the Owner:** that sentence is not true for the Users folder or AppData.
+- **Not walked:** making or moving a Workspace through the screen's own folder dialog (a native dialog); a Workspace that already is the home folder.
+- **My wrong turn:** one run script was built through a shell heredoc and lost a backslash again, so the add-on tests did not run the first time; run again alone.
+- **Merge:** steps 1 and 2 go in together after send-back 2 passes my run and a third read of N1, N2, N3 and N5.
+
