@@ -110,8 +110,8 @@ const relayWith = (lines: string[] = [], now?: () => number) =>
 
 const nonceOf = (address: string) => new URL(address).searchParams.get('native_dial') as string
 
-/** A frame on the list (brief 275, slice 2): `ping`, with an id and, if asked, padding of `pad` characters. */
-const ping = (id: number, pad = 0) => JSON.stringify({ jsonrpc: '2.0', id, method: 'ping', ...(pad ? { params: { pad: 'p'.repeat(pad) } } : {}) })
+/** A frame on the list (brief 275, slice 2): `gateway.ping`, with an id and, if asked, padding of `pad` characters. */
+const ping = (id: number, pad = 0) => JSON.stringify({ jsonrpc: '2.0', id, method: 'gateway.ping', ...(pad ? { params: { pad: 'p'.repeat(pad) } } : {}) })
 
 async function until(check: () => boolean, ms = 10_000) {
   const end = Date.now() + ms
@@ -307,15 +307,15 @@ test('what is on the list is sent as the list read it, never as the text the win
   relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
   await stand.next()
   await win.until(() => win.posted.some(m => m.t === 'open'))
-  win.send(' \n{"jsonrpc":"2.0","id":1,"method":"ping"}\r\n')
-  win.send('{"jsonrpc":"2.0","id":2,"method":"shell.exec","method":"ping"}')
-  win.send('{"jsonrpc":"2.0","id":3,"method":"p\\u0069ng"}')
+  win.send(' \n{"jsonrpc":"2.0","id":1,"method":"gateway.ping"}\r\n')
+  win.send('{"jsonrpc":"2.0","id":2,"method":"shell.exec","method":"gateway.ping"}')
+  win.send('{"jsonrpc":"2.0","id":3,"method":"gateway.p\\u0069ng"}')
   win.send('{"jsonrpc":"2.0","id":"srq-0123456789ab","result":{"choice":"once"}}')
   await until(() => stand.received.length === 4)
   assert.deepEqual(stand.received, [
-    '{"jsonrpc":"2.0","id":1,"method":"ping"}',
-    '{"jsonrpc":"2.0","id":2,"method":"ping"}',
-    '{"jsonrpc":"2.0","id":3,"method":"ping"}',
+    '{"jsonrpc":"2.0","id":1,"method":"gateway.ping"}',
+    '{"jsonrpc":"2.0","id":2,"method":"gateway.ping"}',
+    '{"jsonrpc":"2.0","id":3,"method":"gateway.ping"}',
     '{"jsonrpc":"2.0","id":"srq-0123456789ab","result":{"choice":"once"}}'
   ])
 })

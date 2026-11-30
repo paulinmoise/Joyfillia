@@ -3,8 +3,10 @@
 // on the list, which names its method and never a value.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
+import ts from 'typescript'
 import { afterEach, test } from 'vitest'
 
 import { recordSocketDoor, resetSocketDoorRecord, SOCKET_DOOR, SOCKET_DOOR_PARAMS, socketDoorAnswer, socketDoorPass } from './socket-door'
@@ -30,7 +32,7 @@ function writtenMethods(): Map<string, { road: string; kind: string }> {
 
 test('the frames the beta sends are on the list', () => {
   for (const [method, params] of [
-    ['ping', undefined],
+    ['gateway.ping', undefined],
     ['gateway.ping', {}],
     ['session.create', { cwd: '/w', cwd_explicit: true }],
     ['prompt.submit', { session_id: 's', text: 'hello', submission_id: 'x' }],
@@ -320,17 +322,17 @@ test('an answer to an engine\'s request passes only in the shapes the window\'s 
 })
 
 test('what main forwards is the object the door read, written again: never the text it was given', () => {
-  assert.deepEqual(socketDoorPass(' \n{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}\r\n'), {
-    answer: { listed: true, method: 'ping' }, send: '{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}', id: 1
+  assert.deepEqual(socketDoorPass(' \n{"jsonrpc":"2.0","id":1,"method":"gateway.ping","params":{}}\r\n'), {
+    answer: { listed: true, method: 'gateway.ping' }, send: '{"jsonrpc":"2.0","id":1,"method":"gateway.ping","params":{}}', id: 1
   })
   // A doubled key: the engine is sent the one the door judged, once.
-  assert.equal(socketDoorPass('{"id":1,"method":"shell.exec","method":"ping"}').send, '{"id":1,"method":"ping"}')
+  assert.equal(socketDoorPass('{"id":1,"method":"shell.exec","method":"gateway.ping"}').send, '{"id":1,"method":"gateway.ping"}')
   // Escapes are sent decoded as the door read them.
-  assert.equal(socketDoorPass('{"id":"a","method":"p\\u0069ng"}').send, '{"id":"a","method":"ping"}')
+  assert.equal(socketDoorPass('{"id":"a","method":"gateway.p\\u0069ng"}').send, '{"id":"a","method":"gateway.ping"}')
   // Refused: nothing to send, and the id the window's request waits on.
   assert.deepEqual(socketDoorPass('{"id":"r-9","method":"shell.exec","params":{}}'), { answer: { listed: false, method: 'shell.exec', why: 'not-listed' }, id: 'r-9' })
   assert.deepEqual(socketDoorPass('[1]'), { answer: { listed: false, method: null, why: 'batch' }, id: null })
-  assert.deepEqual(socketDoorPass({ id: 2, method: 'ping' }), { answer: { listed: true, method: 'ping' }, send: '{"id":2,"method":"ping"}', id: 2 })
+  assert.deepEqual(socketDoorPass({ id: 2, method: 'gateway.ping' }), { answer: { listed: true, method: 'gateway.ping' }, send: '{"id":2,"method":"gateway.ping"}', id: 2 })
 })
 
 test('every line with an argument rule is a line of the list', () => {
@@ -343,10 +345,10 @@ test('every line with an argument rule is a line of the list', () => {
 
 test('params that are not an object are not on the list, for a listed method too', () => {
   for (const params of [[], 'x', 3, true]) {
-    assert.deepEqual(ask('ping', params), { listed: false, method: 'ping', why: 'params' }, JSON.stringify(params))
+    assert.deepEqual(ask('gateway.ping', params), { listed: false, method: 'gateway.ping', why: 'params' }, JSON.stringify(params))
   }
 
-  assert.equal(ask('ping', null).listed, true)
+  assert.equal(ask('gateway.ping', null).listed, true)
 })
 
 test('a frame that is not one JSON object is not on the list', () => {
@@ -375,13 +377,13 @@ test("an answer to the engine's own request is told apart and not on the list", 
 })
 
 test('the text is read as the engine reads it: stripped, one value, the last of a doubled key, escapes decoded', () => {
-  assert.equal(socketDoorAnswer(` \n${frame('ping')}\r\n`).listed, true)
+  assert.equal(socketDoorAnswer(` \n${frame('gateway.ping')}\r\n`).listed, true)
   // JSON's last doubled key wins, in the window and in the engine (Python's json.loads): judged on the one that runs.
-  assert.deepEqual(socketDoorAnswer('{"id":1,"method":"ping","method":"shell.exec"}'), { listed: false, method: 'shell.exec', why: 'not-listed' })
-  assert.equal(socketDoorAnswer('{"id":1,"method":"shell.exec","method":"ping"}').listed, true)
+  assert.deepEqual(socketDoorAnswer('{"id":1,"method":"gateway.ping","method":"shell.exec"}'), { listed: false, method: 'shell.exec', why: 'not-listed' })
+  assert.equal(socketDoorAnswer('{"id":1,"method":"shell.exec","method":"gateway.ping"}').listed, true)
   // An escaped name is the name the engine looks up.
   assert.deepEqual(socketDoorAnswer('{"id":1,"method":"shell\\u002eexec"}'), { listed: false, method: 'shell.exec', why: 'not-listed' })
-  assert.equal(socketDoorAnswer('{"id":1,"method":"p\\u0069ng"}').listed, true)
+  assert.equal(socketDoorAnswer('{"id":1,"method":"gateway.p\\u0069ng"}').listed, true)
   // A doubled params key: the last one is judged.
   assert.equal(socketDoorAnswer('{"id":1,"method":"config.set","params":{"key":"approvals.mode","value":"manual"},"params":{"key":"yolo","value":"on","session_id":"s"}}').why, 'params')
 })
@@ -398,7 +400,7 @@ test('a method written any way but the plain one is not on the list', () => {
 })
 
 test('a frame the window sends as an object is read the same as its text', () => {
-  assert.equal(socketDoorAnswer({ id: 1, method: 'ping' }).listed, true)
+  assert.equal(socketDoorAnswer({ id: 1, method: 'gateway.ping' }).listed, true)
   assert.equal(socketDoorAnswer({ id: 1, method: 'shell.exec', params: {} }).why, 'not-listed')
 })
 
@@ -419,17 +421,102 @@ test('every line is a method the engine answers on this ticket, with the kind th
   }
 })
 
-test("each line names its caller in the beta's code, at a line that names the method", () => {
+// Brief 275, slice 2, point 5: a caller is named by file and function, not by line (4 of 10 lines had drifted, review
+// 285). The function must hold the method's name where it is sent: an argument of a call that is not a lookup or a
+// capability check, a name a function returns, a branch of either, or a field's value (`method: 'x'`, a map of actions).
+// A comment, a type, a key, a comparison, a table or an event's `type` is not a caller.
+const LOOKUPS = new Set(['includes', 'has', 'add', 'delete', 'get', 'set', 'startsWith', 'endsWith', 'indexOf', 'push', 'test', 'match', 'replace', 'equal', 'toBe', 'toEqual'])
+const NOT_SENT_KEYS = new Set(['type', 'kind', 'event', 'name', 'label'])
+
+function isSend(node: ts.Node): boolean {
+  const parent = node.parent
+
+  if (ts.isCallExpression(parent) && parent.arguments.includes(node as ts.Expression)) {
+    const callee = parent.expression
+    const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : ''
+
+    return !LOOKUPS.has(name) && !/^(offers|has|is|supports|can)[A-Z]/.test(name)
+  }
+
+  if (ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === node)) {return true}
+
+  if ((ts.isConditionalExpression(parent) && (parent.whenTrue === node || parent.whenFalse === node)) || ts.isParenthesizedExpression(parent)) {
+    return isSend(parent)
+  }
+
+  return ts.isPropertyAssignment(parent) && parent.initializer === node && !(ts.isIdentifier(parent.name) && NOT_SENT_KEYS.has(parent.name.text))
+}
+
+function functionName(node: ts.Node): string | null {
+  if ((ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) && node.name) {return node.name.getText()}
+
+  if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
+    const parent = node.parent
+
+    if ((ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent) || ts.isPropertyDeclaration(parent)) && ts.isIdentifier(parent.name)) {
+      return parent.name.text
+    }
+  }
+
+  return null
+}
+
+/** The functions of a file that send `method`, by name. */
+function sendersIn(file: string, method: string): Set<string> {
+  const text = fs.readFileSync(file, 'utf8')
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  const senders = new Set<string>()
+
+  const visit = (node: ts.Node, enclosing: string | null) => {
+    const here = functionName(node) ?? enclosing
+
+    if (here && ts.isStringLiteralLike(node) && node.text === method && isSend(node)) {senders.add(here)}
+    ts.forEachChild(node, child => visit(child, here))
+  }
+
+  visit(source, null)
+
+  return senders
+}
+
+test("each line names its caller in the beta's code: a file and a function that sends the method", () => {
   const seen = new Set<string>()
 
   for (const [method, caller] of SOCKET_DOOR) {
     assert.ok(!seen.has(method), `${method} twice`)
     seen.add(method)
-    const [file, line] = caller.split(' ')[0].split(':')
-    const lines = fs.readFileSync(path.join(SRC, file), 'utf8').split('\n')
-    const quoted = new RegExp(`['"\`]${method.replace(/\./g, '\\.')}['"\`]`)
-    assert.ok(quoted.test(lines[Number(line) - 1] ?? ''), `${method}: ${caller}`)
+    const named = /^(\S+\.tsx?) › ([A-Za-z_$][\w$]*) \S/.exec(caller)
+    assert.ok(named, `${method}: "${caller}" names no file › function`)
+    const [, file, name] = named
+    assert.ok(sendersIn(path.join(SRC, file), method).has(name), `${method}: ${file} › ${name} does not send it`)
   }
+})
+
+test('the caller check tells a send from a mention', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'socket-door-'))
+  const file = path.join(dir, 'callers.ts')
+
+  fs.writeFileSync(file, [
+    "// 'x.comment' in a comment",
+    "type Kind = 'x.type'",
+    "const table = new Set(['x.table'])",
+    "export function compares(method: string) { return method === 'x.compared' ? 1 : table.has('x.lookup') }",
+    "export function emits(emit: (e: object) => void) { emit({ type: 'x.event' }) }",
+    "export function checks(methods: string[]) { return offersMethod(methods, 'x.offered') }",
+    "export async function sends(request: (m: string, p?: object) => Promise<unknown>) { await request('x.sent', {}) }",
+    "export const wire = (method: string) => method === 'a' ? 'x.returned' : method",
+    "export function heartbeat(send: (t: string) => void) { send(JSON.stringify({ id: 1, method: 'x.field' })) }",
+    "declare function offersMethod(m: string[], name: string): boolean"
+  ].join('\n'))
+
+  for (const method of ['x.comment', 'x.type', 'x.table', 'x.compared', 'x.lookup', 'x.event', 'x.offered']) {
+    assert.deepEqual([...sendersIn(file, method)], [], method)
+  }
+
+  assert.deepEqual([...sendersIn(file, 'x.sent')], ['sends'])
+  assert.deepEqual([...sendersIn(file, 'x.returned')], ['wire'])
+  assert.deepEqual([...sendersIn(file, 'x.field')], ['heartbeat'])
+  fs.rmSync(dir, { recursive: true })
 })
 
 test('the record names a frame not on the list once, by its method, never by a value', () => {
@@ -445,7 +532,7 @@ test('the record names a frame not on the list once, by its method, never by a v
   recordSocketDoor('[1]', log)
   recordSocketDoor('{not json: ticket=abc', log)
   recordSocketDoor('7', log)
-  recordSocketDoor(frame('ping'), log)
+  recordSocketDoor(frame('gateway.ping'), log)
 
   assert.deepEqual(lines, [
     '[socket-door] not on the list shell.exec',
