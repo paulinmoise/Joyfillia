@@ -94,6 +94,11 @@ Tier 3, turn-based. Read on 30 November 2026 on `main` (`7486e261b0`) and 275's 
 - Several cards: one window. The rest wait in the order they came. Below the badge: "2 more are waiting". When one is answered, the next shows, with its own 1 s.
 - A press from a person: main accepts `once` only if it saw, through `webContents` `input-event` (the browser side, fed by the computer's own input), a left mouse down and up inside Allow's place, both after the 1 s. Allow's place comes from main's fixed layout constants, never from the page. Without that, "once" from the page is dropped and logged.
 
+**Corrections from the orchestrator (30 November 2026), each carried into its slice.**
+- *Slice 3, allow without a mouse:* the door's rule is "an input main saw", not "a mouse press". A key main sees on the dialog's `webContents` (`before-input-event`, the browser side) counts under the same 1 s, token and hash check. Never Enter or Space alone. Proposed: Alt+A, shown on the button. Nothing of it is built before the Owner's yes. A program at Low cannot send keys to a Medium window, any more than clicks (measure 2 covers keys too).
+- *Slice 2, Escape and the close box take the 1 s too:* inside the first second nothing is answered, "no" included, and the window stays.
+- *Slice 3, a cut command is not allowed unseen:* when the text passes the limit, Allow is taken only after "Show the whole command" was opened in this showing. Main keeps that with the token.
+
 **Windows and who can press** (read; not run here). A program at Low cannot send input to a window of a higher level: no `SendInput` into it, no posted mouse messages, no hooks, and no UI Automation to it without `uiAccess`. So it cannot press the dialog of an app at Medium. With the app elevated (High), programs at Medium cannot press it either. A program at Medium (any ordinary program of the Owner's, and an Agent's command when Low is off) can press a Medium app's dialog. The press rule does not stop it. A screen reader's "activate" may come as an accessibility action rather than input, and then it is not taken.
 
 **The threat note, line by line.**
@@ -125,7 +130,24 @@ Tier 3, turn-based. Read on 30 November 2026 on `main` (`7486e261b0`) and 275's 
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Slices 0 and 1, 30 November 2026, Opus 5.5, code commit `7c2f4f9f98`** (built on 275's `616691a0ae`, `main` merged).
+
+**Slice 0, run** on the engine's own server: scratch data folder, add-on installed by `install.py`, a stand-in model on the loopback, and two connections, each with a ticket minted as main mints one.
+1. **Main's own connection can answer, once it watches the session.** Without that it got `permission_denied`: the engine takes an answer only from a viewer (`gateway/session_authority.py:1067`). After `session.resume` it got `{"status":"resolved"}` and the command ran. The approach stands: main subscribes, and `session.detach`es when no card is left.
+2. **One kind of frame, listed by both:** the engine's card and the guard's card are both the event `approval.request` (`prompt_id`, `execution_generation`, `command`, `description`, `choices`). The guard's `command` is `<terminal> (plugin approval rule)`; its `description` is the guard's card (headline, the command, `Request N`). `approval.pending` and `session.resume` (`prompts`) list both.
+3. **`approval.settled`** goes to every viewer whenever a waiting card ends, whatever answered it (`gateway/session_pending_controls.py:63`, `:85`; `/approve`: `gateway/session_commands.py:516`). The door closes the card on it. When main answered, the window's own subscription heard `approval.settled` through the relay, so its card clears.
+4. The owner road takes exactly `session_id`, `execution_generation`, `prompt_id`, `choice`; `request_id` is refused. With `server_requests: true`, no `approval` server request came (events only).
+5. **Found, serious: `slash.exec` `/approve` from the window answered the card, and the folder was deleted.** `slash.exec` `/yolo` turned on "all commands auto-approved" for the session; `command.dispatch` `yolo` flipped it back. Both methods are on 275's list (`socket-door.ts`). Refusing `approval.respond` (slice 4) does not close this road. The list's `slash.exec` and `command.dispatch` lines must refuse `approve`, `yolo` and their like (`deny` is safe). That is 275's file, outside this go: I did not touch it.
+6. **Not measured** (needs Windows): what a screen reader's "activate" arrives as; keys from Low.
+
+**Slice 1, built.** `electron/approval-door.ts`: main learns which session may hold a card only from the engine's frames to the window. It looks at that session on its own connection and reads the card there, so the window can name a session but never write a card. It keeps cards in order, drops them on `approval.settled` or when its connection is lost, and `answer(key, fingerprint, choice)` sends only `once` or `deny`, only a choice the card offers, one at a time. `socket-relay.ts`: a label per relay and a read-only `observe` of engine text frames (`engineDial` shared). `main.ts` wiring: its own connection's ticket is minted in main by `localGatewayDial` for the relay's engine and profile, and goes only into its own dial. Nothing calls `answer` yet and nothing is refused: the window answers as before.
+- Tests: `approval-door.test.ts` 12 (with the real relay: main answers, the window hears it settle; the log never holds a command, path, session, prompt, ticket or label) and `socket-relay.test.ts` +2. I wrote the door's tests before its code but did not run them until the code existed. Then I broke two of its rules on purpose: 2 tests failed, so the tests catch it.
+- `vitest --project electron electron/approval-door electron/socket-relay electron/socket-door electron/api-door electron/local-gateway.test`: 5 files, 118 passed. Typecheck exit 0 (with `NODE_OPTIONS=--max-old-space-size=5500`: the first project ran out of heap at the default). Lint exit 0, 0 errors, no warning in my files. The engine check printed nothing.
+- **The real door on the scratch engine:** the engine's card (`rm -rf` outside) was answered `once` by main's connection. The folder was deleted, `always` was refused, and the window heard `approval.settled`. The guard's card ("sending outside") was answered `deny`.
+- Hosted run 46326845167 (head `7c2f4f9f98`): Types pass. App tests fail 8 names, all 8 also failing on `main`'s run 46313216451: the 4 git names on the list, and 4 of the folder guard's (`plugin-files` 2, `-hardening` 1, `-ipc` 1). `socket-relay` (18) and `socket-door` (21) pass there. The add-on's job did not run (no add-on change).
+
+**Debt and notes.** (1) The workflow lists test files by name and does not run `electron/approval-door`; adding it is a `.github` change, for you. (2) Remote engines have no relay, so the door does not see their cards. (3) `approvalDoor.close()` is not called on quit (the process ends its sockets). (4) The pre-commit hook needs `just`. Here it came from the test setup's tool folder; I did not skip it.
+- Today's problem: not yet; slice 1 alone leaves the window able to answer. Next change: easier. Slices 2 and 3 call `view`, `onChange` and `answer`; slice 4 removes one list line, plus the `slash.exec` lines from finding 5.
 
 ## Verification
 
