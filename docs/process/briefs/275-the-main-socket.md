@@ -728,6 +728,69 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 - the `icacls` and cross-Agent write checks in the threat note;
 - `/summary`'s time with the real Agents.
 
+
+**Slice 3, step 3, review 295's five points: built (30 November 2026, Opus 5.5). VERSION stays 158. Slice 4 not started.**
+
+*The two questions.* 1. Today's problem: a race, a failed label, a deleted folder and a Workspace over `Agents` no longer leave an Agent's folder half-ready or open to Low, and a refusal names the Agent's folder. 2. The next change: easier. Each rule still has one owner: `own_places.by_agents_folders` keeps Workspaces and their labels away from `Agents`; `agent_folders.ensure` decides "ready"; `low.label_low_held` puts the label; main's judge picks the words.
+
+*1. Two makes at once* (`joybot-engine/addon/joybot/agent_folders.py:143`). A make that finds the folder already made (`FileExistsError`) carries on, and `_real_folder_at` judges it like any folder found. Test: two threads on a barrier both reach the make, and both get the folder (`test_two_makes_at_once_both_take_the_one_folder`).
+
+*2. A Workspace by `Agents`, and the junction between the make and the label.*
+- The rule: `low.py:308` `by_agents_place` compares a folder's real path with `<home>/Joyfillia/Agents`: it is the place, lies in it, or holds it (`Joyfillia`, the home folder, the drive). It answers yes when the path cannot be resolved. `own_places.py:1192` `by_agents_folders` asks it of every spelling (`_forms`: a share of this computer, short names). A folder beside it (`Agents-old`, `Bakery`) is not refused.
+  - The place is `low.py:302` `agents_place`, and `agent_folders` asks it there too (`:76`). It sits in `low` because `low` is the lowest of the three modules: `own_places` imports `low`. With the rule in `own_places`, `low` and `agent_folders` would each import it back, a loop `test_import_cycles` forbids. The full suite caught my first try at exactly that.
+  - `dashboard/plugin_api.py:157` `_existing_folder` refuses it with `HOLDS_OWN`, as you said: a new Workspace, a moved one, and `/folders/look`.
+  - `low.py:318` `_may_label` refuses it, so no Workspace's label is ever put there (`_away_from_own`, `:324`, is the old check, unchanged).
+  - **The words do not fit:** `HOLDS_OWN` says "A Workspace cannot be your whole home folder. Choose a folder inside it.", which is untrue for `Agents`. Proposed for the Owner's list: "That folder holds the Agents' own folders. Choose another." Not built.
+- **The junction between the make and the label: closed in code.** `low.py:355` `label_low_held` (the policy: `_away_from_own`) and `system.py:496` `label_low_on` (the call, in the seam where brief 168 keeps every system call; `test_system` holds `low.py` to its count) replace `icacls`, which follows a junction to its target, for an Agent's folder:
+  - it opens the folder without following a link or junction (`FILE_FLAG_OPEN_REPARSE_POINT`), and holds it open without sharing it for deleting, so it cannot be renamed or replaced while labelled;
+  - it labels only when what it opened is a folder, not a reparse point, and has the identity `ensure` judged a moment before (`system.file_id`, `agent_folders.py:149`: volume and file id as `os.stat` gives them, read from the handle the same way, `FILE_ID_INFO`, else the older values). A disk that gives no file id gets no label, and no folder;
+  - it puts the same label as `icacls /setintegritylevel (OI)(CI)low` with `SetSecurityInfo` on that handle.
+  - So a junction put at the place before the open is refused (a reparse point); another folder put there fails the identity; nothing can be swapped while it is held. The label never lands on a target.
+  - **One difference from `icacls`:** what is already in the folder keeps its own label. Only what is made in it later inherits Low. A new folder is empty; a folder restored by hand keeps its files at Medium (Low can add files, not change those).
+- **What stays open:** a Workspace at `<home>\Joyfillia` made before this version is kept, labelled Low. `Agents` made inside it inherits Low, so a command at Low can plant a link at a new Agent's place before it is made. Then `ensure` refuses the link: the Agent gets no folder (its chat cannot start), and nothing is labelled through it. Choosing that Workspace's folder again is now refused.
+
+*3. A label that failed* (`agent_folders.py:115` `_labelled`, `:151`).
+- The label's answer counts. `_ready` (`:50`) records, per Agent per run, the identity of the folder labelled. A folder there but not labelled this run is listed with `folder: null`.
+- Each folder is labelled once per run, at its first listing (start-up), made or found. This also covers a folder made by hand or restored from a backup (review 295's case).
+- After that, the poll never labels; the chat's own read (`make_folder`) labels again. Tests: `test_a_label_that_fails_leaves_the_folder_not_ready_until_that_agent_s_chat_asks`, `test_a_folder_already_there_is_labelled_once_per_run_too`, `test_the_folder_is_made_in_agents_and_labelled_for_low_once_per_run`.
+- Its cost: one `SetSecurityInfo` per Agent at start-up, no process started (`icacls` was one process each). Not timed on Windows.
+
+*4. A folder deleted while the app runs.*
+- The add-on: the poll never makes it again; the chat's own read does, and labels it. Another folder put in its place (a new identity) is not ready until that read labels it (`test_a_folder_deleted_or_replaced_while_the_app_runs_is_made_and_labelled_again_only_on_that_agent_s_chat`).
+- Main's words: `apps/desktop/electron/work-folders.ts:39` `AGENT_FOLDER_MISSING` (the step 3 sentence, still on the Owner's list). A refusal of a folder that, by its path, is an Agent's as the add-on lists it (gone, swapped, refused, or no longer the one judged in `again`) carries `because: 'agent-folder'` (`:189`, `:196`, `:271`). The relay answers it with those words (`socket-relay.ts:131`, `:184`, `:187`). A subfolder or any other folder keeps `FOLDER_REFUSED`.
+- **What a person meets, honestly:**
+  - A new Bot Chat for an Agent whose folder was deleted: the window's read makes it again, and the chat starts.
+  - An existing Bot Chat whose folder was deleted: each message reads the folder sentence, and "try again" does not help yet. The window opens an existing chat without asking for its folder, and main's record keeps the old folder's identity (a resume replaces it only with a newer revision). Start-up makes the folder again, and after a restart the resume records it fresh. Proposed for step 4: on that refusal, the window asks `make_folder` and main records the folder again.
+
+*5. A linked `Joyfillia`:* `test_joyfillia_itself_led_elsewhere_by_a_link_is_refused`; nothing is made in its target.
+
+*Mutation checks* (each made, its tests run, then undone):
+- The add-on, 16 tried, 16 caught: the race's loser gives no folder; the label's answer ignored; the poll labelling again; "ready" kept by id, not identity; "ready" never recorded; the label given another identity; no identity taken as one; the way in skipping `Joyfillia`; labels missing read as "not ready" where none exist; the place's compare with "lies in" only, or "holds" only; a place that cannot be resolved taken as "not by it"; one spelling only (caught by a Windows test: a share of this computer); `_existing_folder` without the rule; `_may_label` without the rule. Three were caught only after I added a test: no identity, a place that cannot be resolved, one spelling.
+- Main, 6 tried, 6 caught: no Agent words; Agent words for any folder; `again`'s mismatch without them; Agent words on a yes; the relay dropping `agent-folder`; the relay giving `FOLDER_REFUSED`.
+- `label_low_held` runs only on Windows: its three tests are yours (below).
+
+*Checks here (Linux sandbox, 30 November 2026, on the final code):*
+- **The add-on, whole suite:** 13,498 passed, 508 skipped, 19 xfailed, 15 failed.
+  - None of the 15 is in a file these changes touch.
+  - 11 are in the known Linux set (brief 245).
+  - The other 4 flake the same way at `dc77c7de0b`, before these changes (three runs on each side: there 0 to 1 failed, here 1 to 2): `test_history_copies.py` ×1 and `test_team_api.py` ×2, git merges; and `test_secretscan.py` `[hex-last]`, which passed 5 of 5 alone (`secretscan.py` is untouched).
+  - My first full run failed `test_import_cycles.py` ×2 and `test_system.py` ×2: my code made two module loops and put system calls outside `system.py`. Both were fixed in the code, with neither check's list changed; both pass now.
+- **The changed add-on files alone** (`test_agent_folders`, `test_own_places`, `test_low`, `test_api`, `test_first_set`, `test_tool_lines`, `test_import_cycles`, `test_system`): 1,233 passed, 47 skipped.
+- **Main's tests:** 15 failed in the same 13 files as the baseline; 4,914 passed. `work-folders.test.ts` and `socket-relay.test.ts`: 64 of 64.
+- **Typecheck** passes, 0 errors. **Lint:** the four changed TypeScript files are clean; ruff is clean on the changed Python.
+- **The engine is untouched:** the check prints nothing. **The real home folder:** no `Joyfillia` folder after any run.
+- **Not run:** the three Windows tests of `label_low_held` and the share spelling (skipped here), the app, the full screen run.
+
+*For your Windows run:*
+1. `test_own_places.py -k share` (the Agents' place spelled `\\localhost\C$\…`), and `test_low.py -k "agents_folder"`: the label on the very folder, inherited by a new file, never on `Agents`; a junction at the place refused, its target never labelled; another folder put in the place refused. These take the identity judged before the swap, so they hit the window between the make and the label every time.
+2. `test_agent_folders.py`, `test_own_places.py -k agents`, `test_api.py -k agents_own_folders`.
+3. On the app, the junction by hand:
+   1. `$a = "$env:USERPROFILE\Joyfillia\Agents"; mkdir C:\Temp\target; New-Item -ItemType Junction -Path "$a\junk" -Target C:\Temp\target`
+   2. Hire an Agent named "Junk" (id `junk`), then open its chat. Expected: "Couldn't open this conversation"; `/summary` lists `junk` with `folder: null`; `icacls C:\Temp\target` shows no `Mandatory Label\Low`.
+   3. `Remove-Item "$a\junk"` (the junction only), open the chat again: the folder is made, `icacls "$a\junk"` shows `Low Mandatory Level`, and the chat starts.
+4. Delete `Agents\frank` while the app runs, then send a message in Frank's existing chat (if it was made in that folder): the folder sentence, not the Workspace one. Restart: the folder is back and the chat runs.
+5. Choose `…\Joyfillia`, `…\Joyfillia\Agents` or `…\Agents\frank` as a Workspace's folder: refused with `HOLDS_OWN`.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
