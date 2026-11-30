@@ -258,3 +258,11 @@ Your report names it: `worker_wall.state` runs a status through `history._run` a
 - **For the Owner's run:** `& $env:__HERMES_TEST_PYTHON -m pytest joybot-engine/tests/test_history_plants.py -q -p no:cacheprovider`. Expected: `1168 passed, 104 skipped, 17 xfailed`.
 
 ## Verification
+
+**30 November 2026, the orchestrator, on the Owner's computer, head `89d8e906d7`** (the Report and the last code are on the worker's branch; this section is written on `main` before the merge).
+
+- **The plants file here:** `pytest joybot-engine/tests/test_history_plants.py`: 1,166 passed, 104 skipped, 17 expected failures, **2 failed**, in 20 min 35 s, while other work ran on this computer. The two (`test_held[uploadpack_packobjectshook-keep_folders_version]`, `test_control[hook_worktree_config_true]`) run alone: 2 passed in 8.6 s. Taken as load, not as a fault: the hosted Windows run 46315543054 had none failing in this file (the worker's reading; its failing names against `main`'s list read by me on run 46309385613, not again on this one).
+- **The diff since my last read (`5a1cd035d7`):** `history.py` only, 24 lines: the refusal of a `.git` Joyfillia did not make sits before `init`, with the Owner's sentence word for word in one constant; `_as_judged` after `init` is gone, so the next git judges. Tests: 144 lines added, one skip added (a computer that lets no program make a link). Nothing outside the add-on, its tests and this brief. The engine check prints nothing.
+- **Open, by my read:** between the look for a `.git` and `init` there is a moment in which one can be planted; review 286 is asked to weigh it.
+- **Not yet:** the review by another model (brief 286), the real app (Save and share on a folder with a planted `.git`: the sentence shown), the merge. `VERSION` is 155 on this branch and on 277's; the second to merge takes 156.
+

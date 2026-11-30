@@ -846,3 +846,57 @@ Also from that job: its probe once opened and closed a connection to the open ap
 - **The app's careful git list has no line for signing, housekeeping after a commit, `protocol.fd` or `submodule.recurse` (30 November 2026, brief 279's worker, read not run).** The add-on's plants for these ran before its fix. On Windows 277 moves the app's commit to Low, where they gain nothing; on other systems and with Low off they would run at the Owner's level. Owner: the orchestrator; the drift test of 279 (S4) names the differences, and 277's slice 3 takes the missing lines. Revisit: at 277's slice 3.
 
 - **A folder with no history but a planted `.git` folder holding only a settings file (30 November 2026, brief 279's worker, finding 8, run on Linux; tier 3).** `ensure_history`'s `init` keeps those settings, and their hooks run at the engine's level. It needs a press by the Owner (Start keeping history) or a Session's copy. Not fixed by 279: closing it means refusing before `init`, which needs words on screen. Owner: the orchestrator; a decision for the Owner on the day's page. Revisit: with his answer.
+
+- **Four of the engine's own workflows started on our repository and were switched off (30 November 2026).** Until Joyfillia's own workflow was pushed, GitHub had registered none of the 46 workflow files that came with the engine. With the first push to `main` after it, four of them started for every push to `main`: `CI`, `Docker Build, Test, and Publish`, `Nix flake check` and `auto-fix lint issues & formatting`. One builds and publishes a container image; one is made to change code by itself. None had finished; all their runs were cancelled and the four were switched off in GitHub's settings (`gh workflow disable`; no file edited; `gh workflow enable <file>` brings one back). `main` was not changed by any of them (checked: every commit is the Owner's account). Others of the 46 may register when their own triggers fire (a tag, a release, a pull request, a change under their paths). Owner: the orchestrator looks at the list of workflows after each change under `.github/` and at the start of each session; the Owner decides whether the engine's workflow files leave `main` altogether (it needs his yes: the folder is the engine's). Revisit: his answer.
+- **Closed, 30 November 2026:** the Owner said yes to removing the engine's workflow files from `main` (ledger). Only `joyfillia-windows.yml` is left. The engine's own tests under `tests/ci/` that read a workflow file fail from now on; they are not in Joyfillia's checks. At the engine's next release the workflow files come back as conflicts and are deleted again.
+
+## On `main`: a file in a Workspace is now and then refused as "Joyfillia's own folder" (30 November 2026, brief 281)
+
+- **Symptom:** saving a file from the window stops with "Joyfillia's own folder cannot be written from here." although the file is in a Workspace. It comes and goes with which folders were made when. In the hosted Windows run two tests of `fs-ipc-data-folder.test.ts` fail on one run and pass on the next.
+- **Cause:** the guard tells folders apart by their identity on the disk and reads it as an ordinary number. On Windows the identity is often too large for that, so two folders can round to one. Measured on the Owner's computer: 2 pairs in 400 folders made side by side. It fails closed: a write is refused, nothing is opened.
+- **Fix:** brief 281 reads the identity whole in one place. Owner: the orchestrator. Revisit: when 281 is merged, take this entry's two test names off the hosted list in "what is built".
+- **Spot it early:** a hosted run whose only new names are those two tests is this, not the branch.
+- **Closed, 30 November 2026:** brief 281 is on `main`. A branch that has not merged `main` since can still show it, in any `fs-ipc` test.
+
+## Where a folder is spelled with a Windows short name, the folder guard's tests fail (30 November 2026, hosted run on `main`)
+
+- **Symptom:** on GitHub's Windows machines 52 of the engine's tests of the folder guard (`electron/plugin-files*.test.ts`) and 4 git tests fail on `main`: a folder is granted under `C:\Users\RUNNER~1\…` and the guard answers with `C:\Users\runneradmin\…`. On the Owner's computer all of them pass.
+- **Cause:** read from the failures, not proved: the tests make their folders under the temp folder, which Windows spells with a short name when the account's name is longer than eight letters; the guard resolves to the long name and then compares text.
+- **What is not known:** whether the app itself misbehaves for a person whose own temp folder or Workspace is reached under a short name (a plugin's granted folder refused, a worktree not found). Nobody has tried it on the real app.
+- **Fix:** none yet. Owner: the orchestrator. Revisit: after the beta's list; first try it on the real app with a folder opened under its short name, then decide between fixing the guard's comparison and fixing the tests' folders.
+- **Spot it early:** a hosted failure whose two paths differ only in `RUNNER~1` and `runneradmin`.
+
+## On `main`: three ways a folder still starts a program at the Owner's level through the app's git (review 283, 30 November 2026)
+
+- **A planted `gh`:** when `gh` is not installed, Review starts `gh` by its bare name with the Workspace as working folder, and Windows looks there first. A `gh.exe` an Agent left in the folder would run at the Owner's level when Review opens. Read by the reviewer, not yet run on Windows.
+- **Settings added after the check:** the push re-reads the folder's own settings at the Owner's level; a `receivepack` or a `hook.*` line added after the app's check runs. Run by the reviewer on Linux.
+- **A remote that is a folder:** its `post-receive` runs at the Owner's level on push. Known since review 276; the Owner ruled https and ssh only (29 November).
+- **Fix:** brief 277, slice 3, in that order. Owner: the orchestrator. Revisit: when slice 3 reports; the first is then tried on the Owner's computer with a stand-in `gh.exe`.
+
+## "Asks first" says more than the engine does (30 November 2026, seen while checking brief 275)
+
+- **What:** at "Asks first" the chip says "It asks you before every command that could change or remove something." On the second app a `mkdir` and an `rmdir` in a Workspace ran with no card; a recursive delete brought one. The engine asks only for commands it flags as dangerous. The guard's own walls (another Workspace's folder, a send outside the Company) are not touched by this.
+- **Not new:** nothing of brief 275 changes it; the setting is written and read back correctly.
+- **Who owns it:** the orchestrator, with the Owner for the words.
+- **When:** before the beta's notes are written: either the words say what happens, or a later brief makes the guard ask for every command that is not known to read. The second is tier 3 and after the beta list.
+
+## On `main`: the main socket's relay, what review 285 left open (30 November 2026)
+
+- **The voice ticket opens the main socket from outside the window.** The window still gets a ticket for voice; by the engine's code it is the main socket's own kind, and a program on the computer that reads it out of the window can dial `/api/ws` with it, past main and past the list. Read, not run. Until it is closed, refusing by the list stops only a script that stays in the window. Owner: brief 275's builder, first in the next slice (voice through the relay).
+- **Main's memory has no bound** once the engine has answered (400 MiB of frames raised it by 400 MiB, the reviewer's run), and relays per window are not counted. Owner: 275 slice 2.
+- **A close with a long reason leaves the engine's socket open.** Owner: 275 slice 2.
+- **The glue in `main.ts` and the preload's port forwarding have no test** (three hand-made breaks passed). Owner: 275 slice 2.
+- **Debt:** the door's list names its callers by line, and the lines drift (4 of 10 picked were not the sender); the screen pane reserves a relay it does not use. Owner: the orchestrator; revisit when slice 2 is merged: name callers by function, or drop the column.
+
+## Two tests that depend on the clock or the load (30 November 2026)
+
+- **`test_loop_week_api::test_the_real_engine_plans_a_loop_made_through_the_door` breaks near the end of a week:** on a hosted run at 23:55 UTC on a Sunday the week it checks held one planned run, not the number it expects (277's worker, run 46324674319). Not from any branch.
+- **The plants file under load:** on the Owner's computer, with other work running, 2 of 1,168 failed and both passed alone (`test_held[uploadpack_packobjectshook-keep_folders_version]`, `test_control[hook_worktree_config_true]`); the file took 20 minutes here against 11 on the hosted machine.
+- **Who owns it:** the orchestrator. **When:** after the beta list: the week test gets a fixed clock; the plants file's waits are looked at if it fails again alone.
+
+## Open after brief 279: settings changed while a save runs, and screens that hide a refusal (review 286, 30 November 2026)
+
+- **A process that changes a folder's git settings during a save gets past the judge.** The add-on judges a folder's settings once per call; a save can run for up to two minutes, the background save for longer. The reviewer's run: a process flipping the settings ran its program by the 4th save. It needs an Agent's process alive while the Owner saves or the background save runs. **Not closed.** Owner: the orchestrator. The real fix is the add-on's own git at Low, as brief 277 does for the app's; 279's builder is asked what that takes. When: after the beta list, with the Owner's yes.
+- **Two screens show their own general words for a refusal** (`FilesPanel.tsx`, `SplitDialog.tsx`), so the add-on's sentence that says what to do is lost. Owner: the orchestrator. When: with the next change to either screen; small.
+- **Save refuses some ordinary set-ups** when they are set in the repository itself: hooks kept in the repository, large-file filters, a signing program, a credential helper, an ssh command. Global settings are not looked at. Said in the beta's notes; whether any is let through is the Owner's.
+
