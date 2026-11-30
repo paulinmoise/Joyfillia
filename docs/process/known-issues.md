@@ -948,3 +948,11 @@ Main judges the path of `file.attach`, then the engine reads it. A command at Lo
 
 `pnpm exec vitest run --project ui src/app/session` on `main` (`2996f53fcdc`): 2 files failed, 154 passed; 10 tests: `hooks/profile-rail-fresh-chat-owner.test.tsx` (7 of 9) and `hooks/use-session-actions/ambient-local-owner.test.tsx` (3 of 5). The same on brief 275's branch. They are the engine app's tests of who owns a conversation; They were already red at `4eed2785f12` (269 slice 1, 30 November 05:04), so before 275, 282 and 277 were merged; how much older is not looked into (a run of older points was cut off). Owner: the orchestrator. Revisit: with `diagnosing-bugs`, after 275's slice 2; a branch is compared with these 10 by name.
 
+## Two bots-pane test files time out when the computer is busy (30 November 2026, the orchestrator, run)
+
+`src/plugins/hermes-bots/bot-delete.test.ts` and `hidden-bots.test.ts` load their whole module graph in `beforeAll` under a 60 s limit. Alone on a quiet computer they take about 60 s and pass, on `main` too; in a shared run or right after another run they fail with "Hook timed out in 60000ms" before any test runs. Not a product fault. Owner: the orchestrator. Next: run them alone when they fail; a fix (a cheaper load, not a longer limit by itself) as a small brief after the beta list. Revisit: when the hosted run is back.
+
+## What the Bash tool starts can write into a closed folder (30 November 2026, the orchestrator, run; this computer only)
+
+Since the restart of 30 November, 2:36 PM, a program started through the session's Bash tool can make files in a folder closed with a deny rule; started from PowerShell it cannot. The second app started that way refuses to start its engine, as it should. Start the second app from PowerShell. The Owner's own app was closed by that restart; it is his to open.
+
