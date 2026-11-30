@@ -3,11 +3,16 @@
 // run any of the socket's methods (docs/engineering/the-main-socket-methods.md). Now main keeps the ticket: the window
 // is handed a relay address that names the engine and a one-use relay, never the ticket (`reserve`); it asks main to
 // open it (preload `openGatewayRelay`) and gets a port. Main dials the engine with Node's own WebSocket (no Origin, the
-// ticket in the subprotocol, as the window did) and passes frames both ways as they were sent. Nothing is refused or
-// rewritten in this slice. Slice 2's check stands in `fromWindow`, before `send`: the frame is asked of the socket
-// door's list (socket-door.ts) and what passes is sent as the door read it.
+// ticket in the subprotocol, as the window did) and passes the engine's frames to the window as they were sent.
+// Slice 2: every frame the window sends on the main socket is asked of the socket door's list (socket-door.ts) at the
+// top of `fromWindow`, before it is sent or queued; what passes is sent as the door read it, written again, never the
+// text the window gave. What is not on the list never reaches the engine, and a request is answered with a refusal; a
+// frame the list cannot read closes the relay. Voice streams are relayed too, unread: no ticket of any kind reaches
+// the window.
 
 import crypto from 'node:crypto'
+
+import { type SocketDoorAnswer, socketDoorPass } from './socket-door'
 
 /** The engine's canonical protocol; the ticket rides beside it as `hermes-gateway-ticket.<ticket>`. */
 export const RELAY_PROTOCOL = 'hermes-gateway-v1'
@@ -55,6 +60,18 @@ const MOST_PENDING = 100
 /** What may wait for the engine to answer the dial; more closes the relay (the engine's own frame limit is 8 MiB). */
 const MOST_QUEUED_BYTES = 16 * 1024 * 1024
 const OPEN = 1
+
+/** What the window's request is told when the list refuses it. Words a person may read: the Owner's to change. */
+export const REFUSAL = { code: -32003, message: 'Not on the list of what this app may send to its engine.' }
+
+/** A frame the list cannot read: the window's own client never sends one, so the relay is closed. */
+const UNREADABLE: ReadonlySet<SocketDoorAnswer['why']> = new Set(['not-json', 'not-an-object', 'batch', 'spelling'])
+
+const REFUSED_WHY: Partial<Record<NonNullable<SocketDoorAnswer['why']>, string>> = {
+  'not-listed': 'not on the list',
+  params: 'arguments not on the list',
+  answer: 'an answer not on the list'
+}
 
 const sizeOf = (data: Frame) => (typeof data === 'string' ? data.length * 2 : data.byteLength)
 
@@ -150,6 +167,9 @@ export function createSocketRelay(deps: {
   }
 
   function relay(entry: Pending, port: RelayPort, webContentsId: number) {
+    // The main socket is judged by the list; a voice stream carries sound and passes unread.
+    const door = entry.path === '/api/ws'
+    const logged = new Set<string>()
     let ended = false
     let queued: Frame[] = []
     let queuedBytes = 0
@@ -217,10 +237,57 @@ export function createSocketRelay(deps: {
       if (frame !== null) {fromWindow(frame)}
     })
 
-    /** A frame from the window, sent on as it is. Slice 2's check stands here, before `send`. */
+    /** Once per kind of refusal and relay: a plain method name (socket-door.ts PLAIN_METHOD) and why, never a value. */
+    const logOnce = (line: string) => {
+      if (logged.has(line)) {return}
+      logged.add(line)
+      log(line)
+    }
+
+    /** A frame from the window. The check stands first, before anything is sent or queued. */
     function fromWindow(frame: Frame) {
+      if (door) {
+        const pass = typeof frame === 'string' ? socketDoorPass(frame) : null
+
+        if (!pass || pass.send === undefined) {
+          refuse(pass)
+
+          return
+        }
+
+        frame = pass.send
+      }
+
+      toEngine(frame)
+    }
+
+    function refuse(pass: ReturnType<typeof socketDoorPass> | null) {
+      if (!pass || UNREADABLE.has(pass.answer.why)) {
+        logOnce('closed a relay: a frame this app cannot read')
+        end({ t: 'close', code: 1008, reason: 'a frame this app cannot read', wasClean: false }, 1000)
+
+        return
+      }
+
+      const { answer, id } = pass
+      logOnce(`refused ${answer.method ?? 'an answer'} (${REFUSED_WHY[answer.why ?? 'not-listed'] ?? 'not on the list'})`)
+
+      // A request waits for its answer: it is told, as the engine would tell it. An answer of the window's waits for none.
+      if (answer.method !== null && id !== null) {
+        port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id, error: REFUSAL }) })
+      }
+    }
+
+    /** The one place a frame is handed to the engine's socket: the direct send and the queue's flush both come here,
+     *  and only with a frame `fromWindow` already passed. */
+    function sendNow(frame: Frame) {
+      socket?.send(frame)
+    }
+
+    /** A frame for the engine: now, or after the engine answered, in order. */
+    function toEngine(frame: Frame) {
       if (socket && socket.readyState === OPEN) {
-        socket.send(frame)
+        sendNow(frame)
 
         return
       }
@@ -264,7 +331,7 @@ export function createSocketRelay(deps: {
       opened = true
       port.post({ t: 'open', protocol: socket?.protocol ?? '' })
 
-      for (const frame of queued) {socket?.send(frame)}
+      for (const frame of queued) {sendNow(frame)}
       queued = []
       queuedBytes = 0
     })

@@ -7,7 +7,7 @@ import path from 'node:path'
 
 import { afterEach, test } from 'vitest'
 
-import { recordSocketDoor, resetSocketDoorRecord, SOCKET_DOOR, SOCKET_DOOR_PARAMS, socketDoorAnswer } from './socket-door'
+import { recordSocketDoor, resetSocketDoorRecord, SOCKET_DOOR, SOCKET_DOOR_PARAMS, socketDoorAnswer, socketDoorPass } from './socket-door'
 
 const REPO = path.resolve(__dirname, '../../..')
 const SRC = path.join(REPO, 'apps/desktop/src')
@@ -160,6 +160,177 @@ test('client.capabilities says only what the window\'s client says of itself', (
   for (const params of [{}, { desktop_local: false }, { desktop_local: 'yes' }, { desktop_local: true, server_requests: true }, { other: true }]) {
     assert.equal(ask('client.capabilities', params).why, 'params', JSON.stringify(params))
   }
+})
+
+// Brief 275, slice 2 (review 285, "slice 2 must"): each line that runs code takes only what Joyfillia's own screens
+// send, found from the callers; anything wider is not on the list.
+test('the lines that run code take only what Joyfillia\'s screens send, and nothing wider', () => {
+  const listed: [string, unknown][] = [
+    // plugins/hermes-bots/mcp-setup.tsx (startSetup) and sdk/index.ts (completeMcpOAuth): a server from the catalog.
+    ['mcp.servers.add', { profile: 'writer', name: 'github', preset: 'github' }],
+    ['mcp.servers.add', { name: 'brave-search', preset: 'brave-search' }],
+    // mcp-setup.tsx (submitKeys): a server already added.
+    ['mcp.servers.test', { profile: 'writer', name: 'github' }],
+    // plugins/hermes-bots/skills-hub.tsx (search, install).
+    ['skills.manage', { action: 'search', query: 'pdf tables' }],
+    ['skills.manage', { action: 'install', query: 'anthropics/skills/pdf' }],
+    ['skills.manage', { action: 'install', query: 'pdf', profile: 'writer' }],
+    // plugins/hermes-bots/cron.tsx (loadRoutines, the row's actions, the new routine).
+    ['cron.manage', { action: 'list', include_disabled: true }],
+    ['cron.manage', { action: 'list', include_disabled: true, profile: 'writer' }],
+    ['cron.manage', { action: 'pause', name: 'job-1', profile: 'writer' }],
+    ['cron.manage', { action: 'resume', name: 'job-1' }],
+    ['cron.manage', { action: 'remove', name: 'job-1' }],
+    ['cron.manage', { action: 'add', name: '[bot:writer] Digest', schedule: '0 9 * * *', prompt: 'Write the digest.', profile: 'writer', repeat: 3, continuity: true, deliver: 'bot-chat' }],
+    // store/goals.ts (refreshGoalStatus) and the composer (use-prompt-actions/slash.ts) for the commands on its list.
+    ['slash.exec', { session_id: 's', command: 'goal status' }],
+    ['slash.exec', { session_id: 's', command: 'goal pause' }],
+    ['slash.exec', { session_id: 's', command: '/compress', profile: 'writer' }],
+    ['slash.exec', { session_id: 's', command: 'undo' }],
+    ['slash.exec', { session_id: 's', command: '  goal  status ' }],
+    ['command.dispatch', { session_id: 's', name: 'goal', arg: 'clear' }],
+    ['command.dispatch', { session_id: 's', name: 'retry', arg: '' }],
+    // api/canonical-protocol.ts (retainedMutation): the conversation's own edits.
+    ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, operation: 'rename', payload: { title: 'Plans' } }],
+    ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, operation: 'archive', payload: { archived: true }, profile: 'writer' }],
+    ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, expected_generation: 2, operation: 'compress', payload: {} }],
+    ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, expected_generation: 2, operation: 'rewind', payload: { target_message_id: 'm' } }],
+    ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, expected_generation: 2, operation: 'model', payload: { model: 'm', provider: 'p', confirm: 'tok' } }],
+    ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, expected_generation: 2, operation: 'reasoning', payload: { effort: 'high' } }],
+    ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, expected_generation: 2, operation: 'branch', payload: { title: 'b' } }],
+    ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, expected_generation: 2, operation: 'workspace', payload: { cwd: '/w' } }],
+    // plugins/joybot/hermes.tsx (the Agent's instructions, its look, its record) and the bots pane's editor and data.
+    ['profiles.configure', { name: 'writer', soul: 'You write.' }],
+    ['profiles.configure', { name: 'writer', ui_meta: { joybot: { name: 'Ada', mascot: 'owl' } } }],
+    ['profiles.configure', { name: 'writer', ui_meta: { 'hermes-bots': { x: 1 } }, ui_meta_expected_revisions: { 'hermes-bots': 4 } }],
+    ['profiles.configure', { name: 'writer', model: 'm', provider: 'p', disabled_skills: ['a'], enabled_toolsets: [], enabled_mcp_servers: ['github'] }],
+    ['profiles.configure', { name: 'writer', model: 'm', provider: 'p', confirm_expensive_model: true }],
+    // plugins/hermes-bots/screen-connection.ts (displayRequest): the route's profile only.
+    ['display.start', { profile: 'writer' }]
+  ]
+
+  for (const [method, params] of listed) {
+    assert.deepEqual(ask(method, params), { listed: true, method }, `${method} ${JSON.stringify(params)}`)
+  }
+
+  const wider: [string, unknown][] = [
+    // A server of the caller's own making: a program and its arguments, a URL, its environment.
+    ['mcp.servers.add', { name: 'x', command: 'sh', args: ['-c', 'id'] }],
+    ['mcp.servers.add', { name: 'x', preset: 'x', command: 'sh' }],
+    ['mcp.servers.add', { name: 'x', url: 'http://evil' }],
+    ['mcp.servers.add', { name: 'x', preset: 'x', env: { A: '1' } }],
+    ['mcp.servers.add', { name: 'x' }],
+    ['mcp.servers.add', { name: '../x', preset: 'x' }],
+    ['mcp.servers.test', { name: 'x', command: 'sh' }],
+    ['mcp.servers.test', {}],
+    // Another action, or an address or a folder to install from.
+    ['skills.manage', { action: 'uninstall', query: 'pdf' }],
+    ['skills.manage', { action: 'install', query: 'https://evil/skill' }],
+    ['skills.manage', { action: 'install', query: '/home/me/skill' }],
+    ['skills.manage', { action: 'install', query: '../skill' }],
+    ['skills.manage', { action: 'install', query: 'pdf', force: true }],
+    ['skills.manage', { action: 'search', query: 'x', profile: 'writer' }],
+    // A job that runs a script, in a folder, with a model of its own; a list without its flag.
+    ['cron.manage', { action: 'add', name: '[bot:w] x', schedule: '* * * * *', prompt: 'p', script: 'id' }],
+    ['cron.manage', { action: 'add', name: '[bot:w] x', schedule: '* * * * *', prompt: 'p', workdir: '/' }],
+    ['cron.manage', { action: 'add', name: 'x', schedule: '* * * * *', prompt: 'p' }],
+    ['cron.manage', { action: 'add', name: '[bot:w] x', schedule: '* * * * *', prompt: 'p', deliver: 'telegram' }],
+    ['cron.manage', { action: 'run', name: 'job-1' }],
+    ['cron.manage', { action: 'update', name: 'job-1', prompt: 'p' }],
+    ['cron.manage', { action: 'list' }],
+    // A command off the composer's list, a shell, a quick command; a command with a second line.
+    ['slash.exec', { session_id: 's', command: 'shell id' }],
+    ['slash.exec', { session_id: 's', command: 'plan x' }],
+    ['slash.exec', { session_id: 's', command: 'goal status\nshell id' }],
+    ['slash.exec', { session_id: 's', command: 'GOAL status' }],
+    ['slash.exec', { session_id: 's', command: 'goal\tstatus' }],
+    ['slash.exec', { session_id: 's', command: 'goal\u00a0status' }],
+    ['slash.exec', { session_id: 's', command: 'goal\ufeffx' }],
+    ['slash.exec', { session_id: 's', command: 'model gpt-5 --global' }],
+    ['slash.exec', { command: 'goal status' }],
+    ['command.dispatch', { session_id: 's', name: 'work', arg: '' }],
+    ['command.dispatch', { session_id: 's', name: '/goal', arg: '' }],
+    ['command.dispatch', { session_id: 's', name: 'goal', arg: 'x\ny' }],
+    // An operation the screens never send, or a field beside it.
+    ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, operation: 'delete', payload: {} }],
+    ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, operation: 'rename', payload: { title: 't', cwd: '/' } }],
+    ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, operation: 'rename', payload: { title: 't' }, yolo: true }],
+    ['session.mutate', { session_id: 's', request_id: 'r', operation: 'rename', payload: { title: 't' } }],
+    // A description, another app's record, a field the engine might add later.
+    ['profiles.configure', { name: 'writer', description: 'x' }],
+    ['profiles.configure', { name: 'writer', ui_meta: { other: {} } }],
+    ['profiles.configure', { name: 'writer', approvals: { mode: 'off' } }],
+    ['profiles.configure', { soul: 'x' }],
+    ['profiles.configure', { name: 'writer', enabled_toolsets: 'terminal' }],
+    // Anything but the route's profile.
+    ['display.start', { profile: 'writer', image: 'evil' }],
+    ['display.start', { profile: 'writer', sudo: true }]
+  ]
+
+  for (const [method, params] of wider) {
+    assert.deepEqual(ask(method, params), { listed: false, method, why: 'params' }, `${method} ${JSON.stringify(params)}`)
+  }
+})
+
+// Brief 275, slice 2: the window answers some requests of the engine's (a card, a question, a password the Owner types).
+// An answer names no method; it passes only as an answer to an engine's request id and only in the shapes the window's
+// cards answer with (store/server-requests.ts respondToServerRequest, json-rpc-channel.ts deliverRequest).
+test('an answer to an engine\'s request passes only in the shapes the window\'s cards answer with', () => {
+  const answer = (body: Record<string, unknown>, id: unknown = 'srq-0123456789ab') => socketDoorAnswer(JSON.stringify({ jsonrpc: '2.0', id, ...body }))
+
+  for (const body of [
+    { result: {} },
+    { result: { value: 'typed' } },
+    { result: { value: '' } },
+    { result: { cancelled: true } },
+    { result: { choice: 'once' } },
+    { result: { choice: 'deny' } },
+    { result: { said: 'Ada' } },
+    { result: { wrote_instead: true } },
+    { result: { picked: { theme: 'dark' } } },
+    { error: { code: -32601, message: 'cannot answer' } },
+    { error: { code: 4091, message: 'not shown' } }
+  ]) {
+    assert.deepEqual(answer(body), { listed: true, method: null }, JSON.stringify(body))
+  }
+
+  for (const [body, id] of [
+    // A card answered for good, for the conversation, or every card at once.
+    [{ result: { choice: 'always' } }],
+    [{ result: { choice: 'session' } }],
+    [{ result: { choice: 'once', all: true } }],
+    [{ result: { choice: 'deny', all: false } }],
+    // A first-run card's picks (plugins and apps to install), a question's answers sent whole.
+    [{ result: { answer: { plugins: ['x'] } } }],
+    [{ result: { answers: { q1: 'yes' } } }],
+    [{ result: { value: 1 } }],
+    [{ result: { value: 'x', extra: 1 } }],
+    [{ result: 'once' }],
+    [{ result: {}, error: { code: 1, message: 'x' } }],
+    [{ error: { code: 1.5, message: 'x' } }],
+    [{ result: {} , params: {} }],
+    // Not an engine's request id.
+    [{ result: {} }, 'srq-1'],
+    [{ result: {} }, 7],
+    [{ result: {} }, 'srq-0123456789ab\n'],
+    [{ result: {} }, null]
+  ] as [Record<string, unknown>, unknown?][]) {
+    assert.deepEqual(answer(body, ...(id === undefined ? [] : [id])), { listed: false, method: null, why: 'answer' }, `${JSON.stringify(body)} ${String(id)}`)
+  }
+})
+
+test('what main forwards is the object the door read, written again: never the text it was given', () => {
+  assert.deepEqual(socketDoorPass(' \n{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}\r\n'), {
+    answer: { listed: true, method: 'ping' }, send: '{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}', id: 1
+  })
+  // A doubled key: the engine is sent the one the door judged, once.
+  assert.equal(socketDoorPass('{"id":1,"method":"shell.exec","method":"ping"}').send, '{"id":1,"method":"ping"}')
+  // Escapes are sent decoded as the door read them.
+  assert.equal(socketDoorPass('{"id":"a","method":"p\\u0069ng"}').send, '{"id":"a","method":"ping"}')
+  // Refused: nothing to send, and the id the window's request waits on.
+  assert.deepEqual(socketDoorPass('{"id":"r-9","method":"shell.exec","params":{}}'), { answer: { listed: false, method: 'shell.exec', why: 'not-listed' }, id: 'r-9' })
+  assert.deepEqual(socketDoorPass('[1]'), { answer: { listed: false, method: null, why: 'batch' }, id: null })
+  assert.deepEqual(socketDoorPass({ id: 2, method: 'ping' }), { answer: { listed: true, method: 'ping' }, send: '{"id":2,"method":"ping"}', id: 2 })
 })
 
 test('every line with an argument rule is a line of the list', () => {

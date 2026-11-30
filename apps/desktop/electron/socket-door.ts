@@ -3,10 +3,11 @@
 // (`cli.exec`), switches Approval cards off and answers them (docs/engineering/the-main-socket-methods.md, "What was
 // run"), and a command at Low can drive the window. So the window may send only what the beta's screens send: one line
 // per method, with its caller in the beta's code (`src/`) and its kind, and for some lines the arguments their caller
-// sends (`SOCKET_DOOR_PARAMS`). Slice 0 only writes down what is not on the list (`recordSocketDoor`, called by the
-// window's `openGatewaySocket`); nothing is refused yet. In slice 1 main owns the socket and asks this module; it then
-// forwards the frame as this module read it, never the text it was given. Nothing here may import Node: the window
-// imports it too.
+// sends (`SOCKET_DOOR_PARAMS`), and the answers its cards give the engine's requests (`ANSWER_RESULTS`). Slice 0 writes
+// down what is not on the list (`recordSocketDoor`, called by the window's `openGatewaySocket`). Since slice 2 main's
+// relay (socket-relay.ts) asks `socketDoorPass` of every frame and refuses what is not on the list; it forwards the frame
+// as this module read it, written again, never the text it was given. Nothing here may import Node: the window imports
+// it too.
 
 /** What a method does, for the Owner: P starts a program or an Agent, W writes a file or a setting, A answers a card or
  *  a question, K reads or hands over a key or private data, O sends something out or spends money; '' none of these. */
@@ -135,6 +136,52 @@ function fields(kinds: Record<string, (value: unknown) => boolean>, required: re
 
 const oneOf = (...values: readonly string[]) => (value: unknown) => typeof value === 'string' && values.includes(value)
 
+const isTrue = (value: unknown) => value === true
+const isTextList = (value: unknown) => Array.isArray(value) && value.every(isText)
+const isCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0
+
+/** A name an app server, a catalog entry or a job goes by: letters, digits, `.`, `_` and `-`, no path. */
+const PLAIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+const isPlainName = (value: unknown) => typeof value === 'string' && PLAIN_NAME.test(value)
+const isAgentId = (value: unknown) => typeof value === 'string' && AGENT_ID.test(value)
+
+/** Text on one line: no control sign, no line break of any alphabet. */
+// eslint-disable-next-line no-control-regex
+const ONE_LINE = /^[^\u0000-\u001f\u007f\u0085\u2028\u2029]*$/
+const isOneLine = (value: unknown) => typeof value === 'string' && ONE_LINE.test(value)
+
+/** A skill as the hub names one (`owner/repo/skill`): no address, no folder on this computer, no space. */
+const isHubSkill = (value: unknown) =>
+  typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._/@-]{0,199}$/.test(value) && !value.includes('..') && !value.includes('//')
+
+/** The slash commands the composer may send (store/goals.ts sends `goal status` by itself; the person types the
+ *  others). A typed `/model` or `/compress` already travels as `session.mutate` (api/canonical-protocol.ts
+ *  prepareMutation). Read as the engine reads it (tui_gateway/methods_tools.py, slash.exec: strip, drop the `/`, the
+ *  first word): plain lower-case letters, then spaces, so the first word the engine sees is the one judged here. */
+const SLASH_COMMANDS = new Set(['goal', 'retry', 'undo', 'compress', 'compact'])
+const SLASH_LINE = /^ *\/?([a-z]+)(?: +[^ ].*)? *$/s
+
+const isSlashCommand = (value: unknown) => {
+  const match = isOneLine(value) ? SLASH_LINE.exec(value as string) : null
+
+  return !!match && SLASH_COMMANDS.has(match[1])
+}
+
+/** The operations `session.mutate` carries, each with the payload the window builds (api/canonical-protocol.ts
+ *  retainedMutation, prepareMutation, policyEdit, branchBoundary). */
+const MUTATION_PAYLOADS: Readonly<Record<string, (payload: unknown) => boolean>> = {
+  rename: fields({ title: isText }, ['title']),
+  archive: fields({ archived: value => typeof value === 'boolean' }, ['archived']),
+  compress: fields({ focus: isText }),
+  rewind: fields({ target_message_id: value => isText(value) || isCount(value) }, ['target_message_id']),
+  branch: fields({ title: isText, through_message_id: isCount }),
+  model: fields({ model: isText, provider: isText, reasoning: isText, confirm: isText }),
+  reasoning: fields({ effort: isText }, ['effort']),
+  // Move to project and the composer's folder picker. The folder itself is judged by main in a later slice (the
+  // Approach, answer 5: held to a Workspace by 262's places rule); today it is any folder, as session.create's is.
+  workspace: fields({ cwd: isText }, ['cwd'])
+}
+
 /** The lines whose arguments are narrowed: anything else in the params is not on the list. */
 export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => boolean>> = {
   // plugins/joybot/hermes.tsx:153 sends this command and no other. The bots pane's (`profile delete`, `profile
@@ -167,6 +214,61 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   'client.capabilities': params =>
     fields({ desktop_local: value => value === true }, ['desktop_local'])(params) ||
     fields({ server_requests: value => value === true }, ['server_requests'])(params),
+  // plugins/hermes-bots/mcp-setup.tsx (startSetup) and sdk/index.ts (completeMcpOAuth) add a server from the engine's
+  // catalog by its preset. Never a server of the caller's making (a program, its arguments, a URL, its environment).
+  'mcp.servers.add': fields({ name: isPlainName, preset: isPlainName, profile: isText }, ['name', 'preset']),
+  // mcp-setup.tsx (submitKeys) tests a server already added, by its name.
+  'mcp.servers.test': fields({ name: isPlainName, profile: isText }, ['name']),
+  // plugins/hermes-bots/skills-hub.tsx searches the hub and installs a skill from it by its name.
+  'skills.manage': params =>
+    fields({ action: oneOf('search'), query: isOneLine }, ['action', 'query'])(params) ||
+    fields({ action: oneOf('install'), query: isHubSkill, profile: isText }, ['action', 'query'])(params),
+  // plugins/hermes-bots/cron.tsx lists a bot's routines, pauses, resumes or removes one, and adds one that sends a bot
+  // a prompt on a schedule, in its own chat. Never a script, a folder, a model or another place to deliver to.
+  'cron.manage': params =>
+    fields({ action: oneOf('list'), include_disabled: isTrue, profile: isText }, ['action', 'include_disabled'])(params) ||
+    fields({ action: oneOf('pause', 'resume', 'remove'), name: isText, profile: isText }, ['action', 'name'])(params) ||
+    (fields(
+      { action: oneOf('add'), name: isOneLine, schedule: isOneLine, prompt: isText, profile: isText, repeat: isCount, continuity: isTrue, deliver: oneOf('bot-chat') },
+      ['action', 'name', 'schedule', 'prompt']
+    )(params) && String((params as { name: unknown }).name).startsWith('[bot:')),
+  // store/goals.ts and the composer (app/session/hooks/use-prompt-actions/slash.ts): the commands on SLASH_COMMANDS.
+  'slash.exec': fields({ session_id: isText, command: isSlashCommand, confirm_expensive_model: isTrue, profile: isText }, ['session_id', 'command']),
+  // slash.ts falls back to command.dispatch for the same commands.
+  'command.dispatch': fields(
+    { session_id: isText, name: value => typeof value === 'string' && SLASH_COMMANDS.has(value), arg: isOneLine, profile: isText },
+    ['session_id', 'name']
+  ),
+  // api/canonical-protocol.ts: a conversation renamed, archived, compressed, rewound, branched, its model or effort
+  // changed, or moved to another folder, each with its own payload.
+  'session.mutate': params =>
+    fields(
+      { session_id: isText, request_id: isText, expected_revision: isCount, expected_generation: isCount, operation: isText, payload: isRecord, profile: isText },
+      ['session_id', 'request_id', 'expected_revision', 'operation', 'payload']
+    )(params) &&
+    Object.hasOwn(MUTATION_PAYLOADS, (params as { operation: string }).operation) &&
+    MUTATION_PAYLOADS[(params as { operation: string }).operation]((params as { payload: unknown }).payload),
+  // plugins/joybot/hermes.tsx (an Agent's instructions, its look, its record) and the bots pane (hermes-bots/
+  // profile-config.tsx applyAdvancedConfig, data.ts): those sections only, JoyBot's and the bots pane's own records.
+  'profiles.configure': fields(
+    {
+      name: isAgentId,
+      profile: isText,
+      soul: isText,
+      ui_meta: value => isRecord(value) && Object.keys(value).every(key => key === 'joybot' || key === 'hermes-bots'),
+      ui_meta_expected_revisions: value =>
+        isRecord(value) && Object.entries(value).every(([key, count]) => (key === 'joybot' || key === 'hermes-bots') && isCount(count)),
+      model: isText,
+      provider: isText,
+      confirm_expensive_model: isTrue,
+      disabled_skills: isTextList,
+      enabled_toolsets: isTextList,
+      enabled_mcp_servers: isTextList
+    },
+    ['name']
+  ),
+  // plugins/hermes-bots/screen-connection.ts (displayRequest) names the route's profile and nothing else.
+  'display.start': fields({ profile: isText }),
   // plugins/joybot/hermes.tsx:382 and 397 answer once or deny, one card by its id; api/canonical-protocol.ts sends the
   // engine's own shape (`prompt_id`, `execution_generation`). Never `always` or `session`, which keep a kind of command
   // allowed from then on, and never `all`, which answers every card at once.
@@ -197,67 +299,130 @@ export interface SocketDoorAnswer {
 
 const LISTED = new Map(SOCKET_DOOR.map(line => [line[0], line]))
 
+/** An id the engine gives its own requests to the window (tui_gateway/server_requests.py, ServerRequest). */
+const ENGINE_REQUEST_ID = /^srq-[0-9a-f]{12}$/
+
+/** The answers the window's cards give the engine's requests (store/server-requests.ts respondToServerRequest and the
+ *  handlers of app/session/hooks/use-message-stream/gateway-event/server-requests.ts): a password, a key or a typed
+ *  value; nothing; a card closed; a card answered once or denied (store/prompts.ts answerApproval, never for good, for
+ *  the conversation or every card at once, as approval.respond); a name typed or a message sent instead (store/
+ *  setup-beat.ts); a look picked (store/theme-pick.ts). A first-run card's picks (plugins and apps to install) are not
+ *  on it. */
+const ANSWER_RESULTS: readonly ((result: unknown) => boolean)[] = [
+  fields({}),
+  fields({ value: isText }, ['value']),
+  fields({ cancelled: isTrue }, ['cancelled']),
+  fields({ choice: oneOf('once', 'deny') }, ['choice']),
+  fields({ said: isText }, ['said']),
+  fields({ wrote_instead: isTrue }, ['wrote_instead']),
+  fields({ picked: isRecord, said: isText }, ['picked'])
+]
+
+/** An answer to one of the engine's requests, in one of the shapes above, or a refusal to answer it (json-rpc-channel.ts
+ *  deliverRequest: `fail`, `decline`). */
+function isListedAnswer(read: Record<string, unknown>): boolean {
+  const body = Object.hasOwn(read, 'result') ? 'result' : 'error'
+
+  return (
+    typeof read.id === 'string' &&
+    ENGINE_REQUEST_ID.test(read.id) &&
+    Object.keys(read).every(key => key === 'jsonrpc' || key === 'id' || key === body) &&
+    (!Object.hasOwn(read, 'jsonrpc') || read.jsonrpc === '2.0') &&
+    (body === 'result'
+      ? ANSWER_RESULTS.some(rule => rule(read.result))
+      : fields({ code: value => Number.isSafeInteger(value), message: isText }, ['code'])(read.error))
+  )
+}
+
 /** What the list says of one frame the window sends: its text, or the object it holds. Never throws. */
 export function socketDoorAnswer(frame: unknown): SocketDoorAnswer {
+  return judged(frame).answer
+}
+
+/** What main does with one frame of the window's: the list's answer; when listed, the text to send the engine (the
+ *  object the list read, written again, never the text it was given); and the id of the window's request, so a refusal
+ *  can answer it. Never throws. */
+export function socketDoorPass(frame: unknown): { answer: SocketDoorAnswer; send?: string; id: number | string | null } {
+  const { answer, read } = judged(frame)
+  const id = isRecord(read) && (typeof read.id === 'string' || typeof read.id === 'number') ? read.id : null
+
+  if (!answer.listed) {
+    return { answer, id }
+  }
+
   try {
-    return answerOf(frame)
+    return { answer, send: JSON.stringify(read), id }
   } catch {
-    return { listed: false, method: null, why: 'not-json' }
+    return { answer: { listed: false, method: answer.method, why: 'not-json' }, id }
   }
 }
 
-function answerOf(frame: unknown): SocketDoorAnswer {
+function judged(frame: unknown): { answer: SocketDoorAnswer; read?: unknown } {
+  try {
+    return answerOf(frame)
+  } catch {
+    return { answer: { listed: false, method: null, why: 'not-json' } }
+  }
+}
+
+function answerOf(frame: unknown): { answer: SocketDoorAnswer; read?: unknown } {
   let read: unknown = frame
+  const answer = (value: SocketDoorAnswer) => ({ answer: value, read })
 
   if (typeof frame === 'string') {
     // The engine strips the text and reads one JSON value (tui_gateway/ws.py:696-701).
     try {
       read = JSON.parse(frame.trim())
     } catch {
-      return { listed: false, method: null, why: 'not-json' }
+      return answer({ listed: false, method: null, why: 'not-json' })
     }
   }
 
   if (Array.isArray(read)) {
-    return { listed: false, method: null, why: 'batch' }
+    return answer({ listed: false, method: null, why: 'batch' })
   }
 
   // A plain object only: what JSON gives, or what the window built. Bytes, a buffer or any other kind of object are not
   // a frame of this socket.
   if (!isRecord(read) || ![Object.prototype, null].includes(Object.getPrototypeOf(read))) {
-    return { listed: false, method: null, why: 'not-an-object' }
+    return answer({ listed: false, method: null, why: 'not-an-object' })
   }
 
   if (!Object.hasOwn(read, 'method')) {
     // An answer to a request the engine sent the window (a `sudo` password, a secret): it names no method
-    // (tui_gateway/server_requests.py:428, gateway/session_server_requests.py:72).
-    return { listed: false, method: null, why: Object.hasOwn(read, 'result') || Object.hasOwn(read, 'error') ? 'answer' : 'spelling' }
+    // (tui_gateway/server_requests.py:428, gateway/session_server_requests.py:72). Listed only in the shapes the window's
+    // cards answer with, to an engine's request id (isListedAnswer).
+    const answers = Object.hasOwn(read, 'result') !== Object.hasOwn(read, 'error')
+
+    if (answers && isListedAnswer(read)) {return answer({ listed: true, method: null })}
+
+    return answer({ listed: false, method: null, why: Object.hasOwn(read, 'result') || Object.hasOwn(read, 'error') ? 'answer' : 'spelling' })
   }
 
   const method = read.method
 
   if (typeof method !== 'string' || method.length > LONGEST_METHOD || !PLAIN_METHOD.test(method)) {
-    return { listed: false, method: null, why: 'spelling' }
+    return answer({ listed: false, method: null, why: 'spelling' })
   }
 
   if (!LISTED.has(method)) {
-    return { listed: false, method, why: 'not-listed' }
+    return answer({ listed: false, method, why: 'not-listed' })
   }
 
   const params = Object.hasOwn(read, 'params') ? read.params : undefined
 
   // The engine refuses params that are not an object (gateway/session_controls.py:299-303); the list does too.
   if (params !== undefined && params !== null && !isRecord(params)) {
-    return { listed: false, method, why: 'params' }
+    return answer({ listed: false, method, why: 'params' })
   }
 
   const rule = SOCKET_DOOR_PARAMS[method]
 
   if (rule && !rule(params ?? {})) {
-    return { listed: false, method, why: 'params' }
+    return answer({ listed: false, method, why: 'params' })
   }
 
-  return { listed: true, method }
+  return answer({ listed: true, method })
 }
 
 const REASONS: Record<NonNullable<SocketDoorAnswer['why']>, string> = {
