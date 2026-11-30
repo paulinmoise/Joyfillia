@@ -729,7 +729,7 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 - `/summary`'s time with the real Agents.
 
 
-**Slice 3, step 3, review 295's five points: built (30 November 2026, Opus 5.5). VERSION stays 158. Slice 4 not started.**
+**Slice 3, step 3, review 295's five points: built (30 November 2026, Opus 5.5; commits `7faae0c289` the add-on, `63444a2ba4` main). VERSION stays 158. Slice 4 not started.**
 
 *The two questions.* 1. Today's problem: a race, a failed label, a deleted folder and a Workspace over `Agents` no longer leave an Agent's folder half-ready or open to Low, and a refusal names the Agent's folder. 2. The next change: easier. Each rule still has one owner: `own_places.by_agents_folders` keeps Workspaces and their labels away from `Agents`; `agent_folders.ensure` decides "ready"; `low.label_low_held` puts the label; main's judge picks the words.
 
