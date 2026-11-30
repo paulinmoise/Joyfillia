@@ -80,3 +80,10 @@ Wrong one way, the door hides a waiting card or keeps the engine busy for ever. 
 **Could not check:** Windows, a real engine run (the engine claims are read, plus the builder's measures), typecheck and lint, "closed the Company" (no such event in main; the nearest is the profile-deletion gate, which `ensureBackend` does honour), the hosted run.
 
 ## Verification
+
+30 November 2026, the orchestrator: the Report read. Nothing of it was run again by me.
+
+- **Sent to 282's builder as one more small go** (new findings, not a repeat of a send-back): a failed first read must not hide a card for good; the door never starts an engine and stops redialling when the quit begins; a test for each of the two mutations that survived.
+- **Agrees with my walk:** after I killed the second app's engine with a card waiting, an engine was running again 12 seconds later. I could not tell whose start it was; the reviewer's reading says it can be the door's.
+- Slices 0 and 1 stay off `main` until these are in.
+
