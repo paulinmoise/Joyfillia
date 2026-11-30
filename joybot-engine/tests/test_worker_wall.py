@@ -394,3 +394,46 @@ def test_a_folder_with_no_history_of_its_own_is_a_look_that_could_not_be_made(ca
 
     with pytest.raises(ValueError):
         wall.state(str(cakes), str(mine(cakes)))
+
+
+# ── brief 279, S5: the wall's own git judges the folder's settings ───────────────────────────────────────────────
+
+
+def plant_filter(cakes: Path, tmp_path: Path) -> Path:
+    """A clean filter in the folder's own settings, named for every file, and a file git must read again: the
+    filter would run at the engine's level on the wall's status (brief 279, finding 7). What it would write."""
+    ran = tmp_path / "the filter ran"
+    git(cakes, "config", "filter.planted.clean", f'touch "{ran.as_posix()}"; cat')
+    (cakes / ".gitattributes").write_text("* filter=planted\n", encoding="utf-8")
+    os.utime(cakes / "prices.md", (1, 1))
+    return ran
+
+
+def test_a_folder_whose_settings_could_start_a_program_is_never_looked_at_and_the_call_is_held(worker, cakes, tmp_path):
+    ran = plant_filter(cakes, tmp_path)
+
+    answer = guard.before_tool(tool_name="terminal", args={"command": "python make.py"}, tool_call_id="c1", session_id="s1")
+
+    assert answer == {"action": "block", "message": guard.COULD_NOT_CHECK}
+    [card] = [request for request in waiting(worker) if wall.HEADLINE in request.summary or "wall" in request.detail.get("body", "")]
+    assert "The wall could not look before one of Frank's calls, so that call was held and did not run." in card.detail["body"]
+    assert not ran.exists()
+
+
+def test_a_setting_planted_during_a_call_is_told_as_git_could_not_read_the_folder(books, cakes, tmp_path):
+    assert wall.before_call(books, "a", str(cakes), str(mine(cakes)))
+    ran = plant_filter(cakes, tmp_path)
+
+    assert after(books, "a") is not None
+
+    [card] = walls(books)
+    assert "The wall could not watch one of Frank's calls: git could not read the folder or a copy." in card.detail["body"]
+    assert not ran.exists()
+
+
+def test_a_folder_with_husky_hooks_keeps_the_wall(books, cakes):
+    """The wall judges by the hidden save's rule: hooks are switched off on its git, so they refuse nothing."""
+    git(cakes, "config", "core.hooksPath", ".husky")
+
+    assert wall.before_call(books, "a", str(cakes), str(mine(cakes)))
+    assert after(books, "a") is None

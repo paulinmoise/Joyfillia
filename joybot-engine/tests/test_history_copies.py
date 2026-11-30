@@ -65,11 +65,12 @@ def names(folder) -> list[str]:
 
 
 def work_in(copy: str, path: str, text: str, line: str) -> None:
-    """A worker's change in its copy, saved there."""
+    """A worker's change in its copy, saved there, as the add-on saves in a copy: with the copy's place in the
+    folder's history (`<folder>/.worktrees/<name>`; review 286)."""
     whole = Path(copy) / path
     whole.parent.mkdir(parents=True, exist_ok=True)
     whole.write_text(text, encoding="utf-8", newline="")
-    history.save(copy, line)
+    history.save(copy, line, admin=copies._admin(str(Path(copy).parents[1]), copy))
 
 
 # ── making a copy ─────────────────────────────────────────────────────────────
@@ -181,7 +182,7 @@ def test_file_names_that_look_like_options_merge_as_files(kept):
     one = copies.make_copy(str(kept), "odd")["path"]
     (Path(one) / "-rf").write_text("not an option\n", encoding="utf-8")
     (Path(one) / "--help").write_text("nor this\n", encoding="utf-8")
-    history.save(one, "Odd names")
+    history.save(one, "Odd names", admin=copies._admin(str(kept), one))
 
     assert copies.merge_copy(str(kept), "odd")["merged"] is True
     assert (kept / "-rf").read_text(encoding="utf-8") == "not an option\n"
