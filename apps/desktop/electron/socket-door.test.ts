@@ -803,6 +803,127 @@ test("each line names its caller in the beta's code: a file and a function that 
   }
 })
 
+// Brief 275, slice 2, point 4 (the Owner's yes of 30 November 2026). The engine's own method table, read from its
+// contract catalog: every name it serves is declared there (tui_gateway/contracts/registry.py: a handler without a
+// contract fails at import). Read as text, so the test runs no Python: `method(` and `canonical_method(` with the name
+// first, and the tuples a loop declares (canonical_projections.py: `('config.get', ConfigGetParams, …)`).
+function engineMethods(): Set<string> {
+  const dir = path.join(REPO, 'tui_gateway', 'contracts')
+  const names = new Set<string>()
+
+  for (const file of fs.readdirSync(dir).filter(name => name.endsWith('.py'))) {
+    const text = fs.readFileSync(path.join(dir, file), 'utf8')
+
+    for (const [, name] of text.matchAll(/\b(?:canonical_)?method\(\s*["']([\w.]+)["']/g)) {names.add(name)}
+
+    for (const [, name] of text.matchAll(/\(\s*["']([a-z][\w.]*)["'],\s*\w+Params\b/g)) {names.add(name)}
+  }
+
+  return names
+}
+
+// What the scan cannot see: a name built at run time (`` `pet.${x}` ``) or kept in a constant and sent by that name
+// (`const M = 'x'; request(M)`); a name the engine hands the window (a command's answer that names another); code
+// loaded at run time (a plugin installed into the data folder); and whether a send is reachable at all, which only a
+// run of the real app shows (socket-door.window-sends.json). Main's own sends (electron/) are not the window's.
+/** The parts of the window, in the order a method is grouped by: the first part that sends it. */
+const PANES: readonly [folder: string, pane: string][] = [
+  ['apps/desktop/src/plugins/joybot/', "Joyfillia's screens"],
+  ['apps/desktop/src/plugins/hermes-bots/', 'the bots pane'],
+  ['apps/desktop/src/sdk/', "the plugins' kit"],
+  ['apps/shared/src/', "the window's client"],
+  ['apps/desktop/src/', "the engine's chat and shell"]
+]
+
+let scanned: Map<string, Set<string>> | null = null
+
+/** Every engine method the window's code sends, with the files that send it: each file of the window (tests left out)
+ *  read once, a method's name counted where it is sent (isSend), not where it is mentioned. */
+function windowSends(): Map<string, Set<string>> {
+  if (scanned) {return scanned}
+
+  const names = engineMethods()
+  const sends = new Map<string, Set<string>>()
+
+  for (const root of ['apps/desktop/src', 'apps/shared/src']) {
+    for (const file of fs.readdirSync(path.join(REPO, root), { recursive: true }) as string[]) {
+      if (!/\.tsx?$/.test(file) || /\.(test|spec|test-d)\.tsx?$/.test(file) || file.endsWith('.d.ts')) {continue}
+
+      const where = `${root}/${file.split(path.sep).join('/')}`
+      const text = fs.readFileSync(path.join(REPO, where), 'utf8')
+      const source = ts.createSourceFile(where, text, ts.ScriptTarget.Latest, true, where.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+
+      const visit = (node: ts.Node) => {
+        if (ts.isStringLiteralLike(node) && names.has(node.text) && isSend(node)) {
+          sends.set(node.text, (sends.get(node.text) ?? new Set()).add(where))
+        }
+
+        ts.forEachChild(node, visit)
+      }
+
+      visit(source)
+    }
+  }
+
+  return (scanned = sends)
+}
+
+/** The "refused on purpose" table, made from the engine's table and the scan, never typed: what the window's code sends
+ *  that is not on the list, grouped by the first part that sends it. SOCKET_DOOR_TABLE=<file> writes it out. */
+function refusedOnPurposeTable(): Map<string, string[]> {
+  const listed = new Set(SOCKET_DOOR.map(([method]) => method))
+  const table = new Map<string, string[]>(PANES.map(([, pane]) => [pane, []]))
+
+  for (const [method, files] of [...windowSends()].sort(([a], [b]) => a.localeCompare(b))) {
+    if (listed.has(method)) {continue}
+
+    const pane = PANES.find(([folder]) => [...files].some(file => file.startsWith(folder)))![1]
+    table.get(pane)!.push(method)
+  }
+
+  return table
+}
+
+test("the engine's method table is the one written down: a name it gains in a release is new, undecided", () => {
+  const engine = engineMethods()
+  const written = writtenMethods()
+  const undecided = [...engine].filter(method => !written.has(method))
+
+  assert.deepEqual(undecided, [], `new, undecided: ${undecided.join(', ')}`)
+  assert.deepEqual([...written.keys()].filter(method => !engine.has(method)), [], 'written down, but the engine no longer declares it')
+  assert.equal(engine.size, 290)
+})
+
+test('every method the window\'s code sends is on the list or refused on purpose, in a table made from the scan', { timeout: 120_000 }, () => {
+  const sends = windowSends()
+  const table = refusedOnPurposeTable()
+  const refused = [...table.values()].flat()
+
+  if (process.env.SOCKET_DOOR_TABLE) {
+    fs.writeFileSync(process.env.SOCKET_DOOR_TABLE, [...table].map(([pane, methods]) => `## ${pane} (${methods.length})\n\n${methods.join('\n')}\n`).join('\n'))
+  }
+
+  for (const method of refused) {
+    assert.equal(ask(method, {}).why, 'not-listed', `${method}: in the refused table, but on the list`)
+  }
+
+  // Each line of the list is sent by the window, as the scan sees a send; `gateway.ping` is answered before the engine's
+  // table (tui_gateway/ws.py) and is not in it.
+  for (const [method] of SOCKET_DOOR) {
+    if (method !== 'gateway.ping') {assert.ok(sends.has(method), `${method}: on the list, but the scan finds no send`)}
+  }
+
+  // Every name the run's record holds is one the scan finds sent: what the scan reads is what the app sends.
+  const recorded = JSON.parse(fs.readFileSync(path.join(__dirname, 'socket-door.window-sends.json'), 'utf8')) as { methods: string[] }
+
+  for (const method of recorded.methods) {
+    if (method !== 'gateway.ping') {assert.ok(sends.has(method), `${method}: sent on the run, but the scan finds no send`)}
+  }
+
+  assert.equal(table.get("Joyfillia's screens")!.length, 0, `Joyfillia's own screens send a refused method: ${table.get("Joyfillia's screens")!.join(', ')}`)
+  assert.equal(SOCKET_DOOR.length + refused.length, sends.size + 1)
+})
+
 test('the caller check tells a send from a mention', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'socket-door-'))
   const file = path.join(dir, 'callers.ts')
