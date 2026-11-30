@@ -888,3 +888,9 @@ Also from that job: its probe once opened and closed a connection to the open ap
 - **The glue in `main.ts` and the preload's port forwarding have no test** (three hand-made breaks passed). Owner: 275 slice 2.
 - **Debt:** the door's list names its callers by line, and the lines drift (4 of 10 picked were not the sender); the screen pane reserves a relay it does not use. Owner: the orchestrator; revisit when slice 2 is merged: name callers by function, or drop the column.
 
+## Two tests that depend on the clock or the load (30 November 2026)
+
+- **`test_loop_week_api::test_the_real_engine_plans_a_loop_made_through_the_door` breaks near the end of a week:** on a hosted run at 23:55 UTC on a Sunday the week it checks held one planned run, not the number it expects (277's worker, run 46324674319). Not from any branch.
+- **The plants file under load:** on the Owner's computer, with other work running, 2 of 1,168 failed and both passed alone (`test_held[uploadpack_packobjectshook-keep_folders_version]`, `test_control[hook_worktree_config_true]`); the file took 20 minutes here against 11 on the hosted machine.
+- **Who owns it:** the orchestrator. **When:** after the beta list: the week test gets a fixed clock; the plants file's waits are looked at if it fails again alone.
+
