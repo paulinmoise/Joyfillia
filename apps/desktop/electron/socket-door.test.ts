@@ -535,11 +535,14 @@ function contractClasses(): Map<string, { parent: string; fields: Map<string, st
 function contractParams(method: string): Map<string, string> {
   const all = fs.readdirSync(path.join(REPO, 'tui_gateway', 'contracts')).filter(name => name.endsWith('.py'))
     .map(name => fs.readFileSync(path.join(REPO, 'tui_gateway', 'contracts', name), 'utf8')).join('\n')
+
   const escaped = method.replace(/\./g, '\\.')
+
   const named = [
     ...all.matchAll(new RegExp(`\\b(?:canonical_)?method\\(\\s*["']${escaped}["']\\s*,\\s*params=(\\w+)`, 'g')),
     ...all.matchAll(new RegExp(`\\(\\s*["']${escaped}["'],\\s*(\\w+Params)\\b`, 'g'))
   ].map(([, name]) => name)
+
   const classes = contractClasses()
   const params = new Map<string, string>()
 
