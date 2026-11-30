@@ -163,7 +163,9 @@ export type GitLevel = 'low' | 'owner'
 // handed to a program at Low (brief 277, answer 2). JOYBOT: each site may run its one git command and no other,
 // checked in execFolderGit (slice 3, review 283 F5). `gh` is not a git call of the app's: it is started by runGh
 // (git-review-ops.ts) on its own, by its full path, and is the third named exception (review 283 F4).
-export const OWNER_LEVEL_SITES = { pushCarefully: 'push', fetchTrackingRef: 'fetch' } as const
+// `bundleFetched` is the fetch's second step: what the fetch brought, packed from the app's own scratch repository for
+// the git at Low to read in (review 287, N2).
+export const OWNER_LEVEL_SITES = { pushCarefully: 'push', fetchTrackingRef: 'fetch', bundleFetched: 'bundle' } as const
 export type OwnerLevelSite = keyof typeof OWNER_LEVEL_SITES
 
 interface GitLevelContext {

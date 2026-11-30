@@ -322,7 +322,8 @@ it('every git is at Low, except the push and the fetch of the named call sites a
   const owner = calls.filter(call => call.level === 'owner' && !ownersSettings(call))
 
   for (const call of calls) {
-    const ownerLevel = call.sub === 'push' || call.sub === 'fetch' || ownersSettings(call)
+    // `bundle`: the fetch's second step, in the app's own scratch repository, when the fetch brought something new.
+    const ownerLevel = ['push', 'fetch', 'bundle'].includes(call.sub) || ownersSettings(call)
 
     expect(call.level, `${call.door}: git ${call.sub} in ${call.gitCwd}`).toBe(ownerLevel ? 'owner' : 'low')
   }
@@ -331,7 +332,7 @@ it('every git is at Low, except the push and the fetch of the named call sites a
   expect(calls.some(call => ownersSettings(call) && call.level === 'owner')).toBe(true)
 
   // Both named git call sites were reached: commit with push, push, create PR; and a worktree from origin.
-  expect(new Set(owner.map(call => call.sub))).toEqual(new Set(['push', 'fetch']))
+  expect(new Set(owner.map(call => call.sub).filter(sub => sub !== 'bundle'))).toEqual(new Set(['push', 'fetch']))
   expect(new Set(owner.filter(call => call.sub === 'push').map(call => call.door))).toEqual(
     new Set(['review:commit', 'review:push', 'review:createPr'])
   )

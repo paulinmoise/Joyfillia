@@ -85,6 +85,68 @@ const realOrNull = (file: string): null | string => {
   }
 }
 
+// A store whose alternates stay on this computer (review 287, N4): no `info/http-alternates` line, and every line of `info/alternates` and
+// of the alternates they name, down git's own five levels, a local path; never a share
+// (`\\host` or `//host`), a URL, or a link. Read by the app itself, before any Owner-level git opens the store: a
+// share named there would make Windows sign in to a host the Agent picked. Checked once, before the transfer.
+// A share, or a scheme of two letters or more (a drive is one letter), or `://` anywhere.
+const OFF_THIS_COMPUTER = /^(?:\\\\|\/\/|[A-Za-z][A-Za-z0-9+.-]+:)|:\/\//
+
+function localAlternates(objects: string, depth = 0): boolean {
+  const info = path.join(objects, 'info')
+  const kind = lstatOrNull(info)
+
+  if (!kind) {
+    return true
+  }
+
+  if (!kind.isDirectory() || depth > 5) {
+    return false
+  }
+
+  for (const name of ['alternates', 'http-alternates']) {
+    const file = path.join(info, name)
+    const found = lstatOrNull(file)
+
+    if (!found) {
+      continue
+    }
+
+    if (!found.isFile()) {
+      return false
+    }
+
+    const entries = fs
+      .readFileSync(file, 'utf8')
+      .split(/\r?\n/)
+      .map(line => line.trim())
+      .filter(line => line && !line.startsWith('#'))
+
+    for (const entry of entries) {
+      if (name === 'http-alternates' || entry.startsWith('"') || OFF_THIS_COMPUTER.test(entry)) {
+        return false
+      }
+
+      const next = path.resolve(objects, entry)
+      const at = lstatOrNull(next)
+
+      if (at && (!at.isDirectory() || !localAlternates(next, depth + 1))) {
+        return false
+      }
+    }
+  }
+
+  return true
+}
+
+function lstatOrNull(file: string): fs.Stats | null {
+  try {
+    return fs.lstatSync(file)
+  } catch {
+    return null
+  }
+}
+
 async function folderReader(gitBin: string, cwd: string, place: GitPlace | null | undefined) {
   const pin = pinned(place, [])
 
@@ -140,7 +202,7 @@ async function folderReader(gitBin: string, cwd: string, place: GitPlace | null 
 
     const lines = shallowFile ? fs.readFileSync(shallowFile, 'utf8').split('\n').filter(Boolean) : []
 
-    if (lines.some(line => !HEX.test(line))) {
+    if (lines.some(line => !HEX.test(line)) || !localAlternates(real)) {
       throw new Error("The folder's git could not be read; git was not run.")
     }
 
@@ -181,7 +243,16 @@ function scratchRepository(format: string, shallow: string[], haves: string[] = 
 }
 
 // The Owner's git, in the scratch repository, from the app's empty folder.
-function ownerGit(gitBin: string, scratch: string, objects: string, args: string[], site: OwnerLevelSite, timeoutMs?: number) {
+// `store` says how it sees the folder's objects: as its own store (a push, which only reads), or as a read-only
+// alternate beside the scratch's own (a fetch, which writes; review 287, N2).
+function ownerGit(
+  gitBin: string,
+  scratch: string,
+  store: { GIT_OBJECT_DIRECTORY: string } | { GIT_ALTERNATE_OBJECT_DIRECTORIES: string },
+  args: string[],
+  site: OwnerLevelSite,
+  timeoutMs?: number
+) {
   return execFolderGit(
     gitBin,
     [`--git-dir=${scratch}`, ...[...carefulGitConfig(), ...OWNER_PROTOCOLS].flatMap(setting => ['-c', setting]), ...args],
@@ -190,7 +261,7 @@ function ownerGit(gitBin: string, scratch: string, objects: string, args: string
       env: {
         ...envWithoutRepo(),
         ...NO_LAZY_FETCH_ENV,
-        GIT_OBJECT_DIRECTORY: objects,
+        ...store,
         GIT_TERMINAL_PROMPT: process.env.GIT_TERMINAL_PROMPT || '0'
       },
       ...(timeoutMs ? { timeoutMs } : {})
@@ -248,7 +319,7 @@ export async function ownerPush(gitBin: string, cwd: string, place: GitPlace | n
     const pushed = await ownerGit(
       gitBin,
       scratch,
-      objects,
+      { GIT_OBJECT_DIRECTORY: objects },
       ['push', '--no-verify', '--receive-pack=git-receive-pack', '--', address, `${commit}:${target}`],
       'pushCarefully'
     )
@@ -270,7 +341,15 @@ export async function ownerPush(gitBin: string, cwd: string, place: GitPlace | n
   }
 }
 
-/** Fetch `refs/heads/<branch>` of `remote` into `refs/remotes/<remote>/<branch>`; true when the remote has it. */
+// A fetch sees the folder's store as an alternate; git would then list the alternate's refs by starting a git in the
+// folder's repository, at the Owner's level, on its settings. A comment in place of that command lists none (the haves
+// are given as refs instead); git appends the path after it, inside the comment.
+const NO_ALTERNATE_REFS = ['-c', 'core.alternateRefsCommand=true #']
+
+/** Fetch `refs/heads/<branch>` of `remote` into `refs/remotes/<remote>/<branch>`; true when the remote has it.
+ *  The Owner's git writes only in the app's own scratch repository, where the folder's store is a read-only alternate;
+ *  what is new comes into the folder through a bundle that a git at Low reads (review 287, N2): a link in the
+ *  folder's store can then lead only where Low may write. */
 export async function ownerFetch(
   gitBin: string,
   cwd: string,
@@ -279,19 +358,32 @@ export async function ownerFetch(
   place: GitPlace | null | undefined
 ): Promise<boolean> {
   const folder = await folderReader(gitBin, cwd, place)
+
+  if ([...branch].some(char => char <= ' ' || char === '\x7f') || branch.startsWith('-') || (await folder.low(['check-ref-format', `refs/heads/${branch}`])).code !== 0) {
+    return false
+  }
+
   const address = await folder.address(remote, false)
   const { objects, format, shallow } = await folder.store()
+
+  // GIT_ALTERNATE_OBJECT_DIRECTORIES splits on the path separator and reads a leading quote as C quoting.
+  if (objects.includes(path.delimiter) || objects.startsWith('"')) {
+    return false
+  }
+
   const listed = await folder.low(['for-each-ref', '--format=%(objectname)'])
   const haves = [...new Set(listed.stdout.split('\n').map(line => line.trim()))].filter(sha => HEX.test(sha))
   const scratch = scratchRepository(format, shallow, haves)
-  let fetched: string | null = null
+  const alternate = { GIT_ALTERNATE_OBJECT_DIRECTORIES: objects }
+  const tracking = `refs/remotes/${remote}/${branch}`
 
   try {
     const result = await ownerGit(
       gitBin,
       scratch,
-      objects,
+      alternate,
       [
+        ...NO_ALTERNATE_REFS,
         '-c',
         'gc.auto=0',
         '-c',
@@ -313,20 +405,53 @@ export async function ownerFetch(
       30_000
     )
 
-    if (result.code === 0) {
-      const ref = path.join(scratch, 'refs', 'heads', 'fetched')
+    const ref = path.join(scratch, 'refs', 'heads', 'fetched')
+    const fetched = result.code === 0 && fs.existsSync(ref) ? fs.readFileSync(ref, 'utf8').trim() : null
 
-      fetched = fs.existsSync(ref) ? fs.readFileSync(ref, 'utf8').trim() : null
+    if (!fetched || !HEX.test(fetched)) {
+      return false
     }
+
+    await folder.reread()
+
+    // Nothing new: the folder has the commit already, and only the tracking ref is written, at Low.
+    if ((await folder.low(['cat-file', '-e', `${fetched}^{commit}`])).code === 0) {
+      return (await folder.low(['update-ref', tracking, fetched])).code === 0
+    }
+
+    // What is new, written by the Owner's git into a bundle in the scratch folder (Low may read it, not write it),
+    // then read into the folder by the git at Low, which also writes the tracking ref. No shell at Low.
+    const bundle = path.join(scratch, 'fetched.bundle')
+
+    const made = await ownerGit(
+      gitBin,
+      scratch,
+      alternate,
+      [...NO_ALTERNATE_REFS, 'bundle', 'create', '-q', bundle, 'refs/heads/fetched', '--not', '--glob=refs/haves'],
+      'bundleFetched',
+      30_000
+    )
+
+    if (made.code !== 0) {
+      return false
+    }
+
+    const brought = await folder.low([
+      '-c',
+      'gc.auto=0',
+      '-c',
+      'maintenance.auto=false',
+      'fetch',
+      '--no-tags',
+      '--no-recurse-submodules',
+      '--no-write-fetch-head',
+      '--',
+      bundle,
+      `+refs/heads/fetched:${tracking}`
+    ])
+
+    return brought.code === 0 && (await folder.value(['rev-parse', '--verify', '-q', tracking])) === fetched
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true })
   }
-
-  if (!fetched || !HEX.test(fetched)) {
-    return false
-  }
-
-  await folder.reread()
-
-  return (await folder.low(['update-ref', `refs/remotes/${remote}/${branch}`, fetched])).code === 0
 }

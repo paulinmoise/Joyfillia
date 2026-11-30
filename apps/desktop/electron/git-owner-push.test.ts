@@ -15,7 +15,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type * as NoConsoleGit from './no-console-git'
 
 // Writes the plants when the named Owner-level site starts its git, once.
-const moment = vi.hoisted(() => ({ site: '', plant: () => {}, started: [] as string[] }))
+const moment = vi.hoisted(() => ({
+  site: '',
+  plant: () => {},
+  started: [] as string[],
+  envs: [] as { site: string; env: NodeJS.ProcessEnv }[],
+  // Called as each Owner-level git ends, before anything at Low runs after it.
+  ended: (_site: string) => {}
+}))
 
 vi.mock('./no-console-git', async importOriginal => {
   const actual = await importOriginal<typeof NoConsoleGit>()
@@ -32,7 +39,19 @@ vi.mock('./no-console-git', async importOriginal => {
         moment.plant()
       }
 
-      return actual.execFolderGit(...args)
+      if (!args[3]) {
+        return actual.execFolderGit(...args)
+      }
+
+      const site = args[3]
+
+      moment.envs.push({ site, env: { ...args[2].env } })
+
+      return actual.execFolderGit(...args).then(result => {
+        moment.ended(site)
+
+        return result
+      })
     }
   }
 })
@@ -330,5 +349,115 @@ describe("F6: the Owner's push and fetch use the folder's object store only wher
     expect(moment.started).toEqual([])
     expect(packs()).toEqual(before)
     expect(tip(w.remote, 'refs/heads/main')).not.toBe(git(w.dir, 'rev-parse', 'HEAD'))
+  })
+})
+
+describe("N2: the Owner's fetch never writes into the folder's object store", () => {
+  it('links inside the store from the start: plain git writes the remote\'s files through them; the Owner-level git writes nothing there', async () => {
+    const w = workspace()
+    const other = path.join(scratch, `other${n}`)
+    const objects = path.join(w.dir, '.git', 'objects')
+    const outPack = path.join(scratch, `out-pack${n}`)
+    const outLoose = path.join(scratch, `out-loose${n}`)
+    const files = (dir: string) => fs.readdirSync(dir).sort()
+
+    git(scratch, 'clone', '-q', ssh.url(w.remote), other)
+    git(other, 'commit', '-q', '--allow-empty', '-m', 'feature on the remote')
+    git(other, 'push', '-q', 'origin', 'HEAD:refs/heads/feature')
+
+    const wanted = tip(w.remote, 'refs/heads/feature')
+
+    // What Low can leave in its own store: `pack` and the new commit's `<xx>` folder as links (junctions on Windows).
+    fs.renameSync(path.join(objects, 'pack'), outPack)
+    fs.symlinkSync(outPack, path.join(objects, 'pack'), 'junction')
+    fs.mkdirSync(outLoose)
+    fs.symlinkSync(outLoose, path.join(objects, wanted.slice(0, 2)), 'junction')
+
+    // The control: plain git's fetch writes the remote's objects through both links.
+    const packsBefore = files(outPack)
+
+    git(w.dir, '-c', 'transfer.unpackLimit=100000', 'fetch', '-q', 'origin', 'feature')
+    expect(files(outLoose)).toContain(wanted.slice(2))
+    git(w.dir, '-c', 'transfer.unpackLimit=1', 'fetch', '-q', '--refetch', 'origin', 'feature')
+    expect(files(outPack).length).toBeGreaterThan(packsBefore.length)
+
+    // Undo the control: the objects and the tracking ref go again.
+    for (const file of files(outLoose)) {
+      fs.rmSync(path.join(outLoose, file))
+    }
+
+    for (const file of files(outPack).filter(name => !packsBefore.includes(name))) {
+      fs.rmSync(path.join(outPack, file))
+    }
+
+    git(w.dir, 'update-ref', '-d', 'refs/remotes/origin/feature')
+    expect(() => git(w.dir, 'cat-file', '-e', wanted)).toThrow()
+
+    // The app: as each Owner-level git ends, nothing of the remote's is in the folder's store or behind its links.
+    const atEnd: string[][] = []
+
+    moment.envs = []
+    moment.ended = () => atEnd.push([...files(outLoose), ...files(outPack).filter(name => !packsBefore.includes(name))])
+
+    const made = await addWorktree(w.dir, { base: 'origin/feature', branch: `n2-${n}`, name: `n2-${n}` }, 'git')
+
+    moment.ended = () => {}
+
+    expect(atEnd.length).toBeGreaterThan(0)
+    expect(atEnd.flat()).toEqual([])
+
+    for (const { env } of moment.envs) {
+      expect(env.GIT_OBJECT_DIRECTORY).toBeUndefined()
+      expect(env.GIT_ALTERNATE_OBJECT_DIRECTORIES).toBe(fs.realpathSync.native(objects))
+    }
+
+    // The objects came in afterwards, through the git at Low (here the same user, so through the links too).
+    expect(git(w.dir, 'rev-parse', 'refs/remotes/origin/feature')).toBe(wanted)
+    expect(git(made.path, 'rev-parse', 'HEAD')).toBe(wanted)
+  })
+
+  it('a fetch that brings nothing new still sets the tracking ref', async () => {
+    const w = workspace()
+    const head = git(w.dir, 'rev-parse', 'HEAD~1')
+
+    git(w.dir, 'update-ref', '-d', 'refs/remotes/origin/main')
+    await addWorktree(w.dir, { base: 'origin/main', branch: `n2b-${n}`, name: `n2b-${n}` }, 'git')
+
+    expect(git(w.dir, 'rev-parse', 'refs/remotes/origin/main')).toBe(head)
+  })
+})
+
+describe("N4: a store that names alternates off this computer is refused before any Owner-level git", () => {
+  for (const [file, line] of [
+    ['alternates', '\\\\attacker.example\\share\\objects'],
+    ['alternates', '//attacker.example/share/objects'],
+    ['alternates', 'https://attacker.example/objects'],
+    ['http-alternates', 'https://attacker.example/objects']
+  ]) {
+    it(`objects/info/${file}: ${line}`, async () => {
+      const w = workspace()
+      const info = path.join(w.dir, '.git', 'objects', 'info')
+
+      fs.mkdirSync(info, { recursive: true })
+      fs.writeFileSync(path.join(info, file), `${line}\n`)
+
+      moment.started = []
+      await expect(reviewPush(w.dir, 'git')).rejects.toThrow("The folder's git could not be read; git was not run.")
+      await addWorktree(w.dir, { base: 'origin/main', branch: `n4-${n}`, name: `n4-${n}` }, 'git').catch(() => null)
+
+      expect(moment.started).toEqual([])
+    })
+  }
+
+  it('a plain local alternate, as `git clone --reference` makes, still pushes', async () => {
+    const w = workspace()
+    const shared = path.join(scratch, `shared${n}.git`)
+
+    git(scratch, 'init', '-q', '--bare', shared)
+    fs.mkdirSync(path.join(w.dir, '.git', 'objects', 'info'), { recursive: true })
+    fs.writeFileSync(path.join(w.dir, '.git', 'objects', 'info', 'alternates'), `${path.join(shared, 'objects')}\n`)
+    await reviewPush(w.dir, 'git')
+
+    expect(tip(w.remote, 'refs/heads/main')).toBe(git(w.dir, 'rev-parse', 'HEAD'))
   })
 })

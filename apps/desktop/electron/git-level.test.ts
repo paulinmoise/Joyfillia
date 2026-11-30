@@ -67,12 +67,13 @@ const hostPlan = (level: 'low' | 'owner') =>
     hostCwd: 'C:\\Users\\o\\AppData\\Local\\Temp\\joyfillia-git-host-1'
   })
 
-test('on Windows with Low on a git is Low, and only the two named git call sites are the Owner level', () => {
+test('on Windows with Low on a git is Low, and only the three named git call sites are the Owner level', () => {
   configureGitLevel({ isWindows: true, lowOn: () => true })
 
   expect(gitLevel()).toBe('low')
-  // Slice 3, F4 and F5: each site with the one git command it may run; gh is runGh's own, outside this list.
-  expect(OWNER_LEVEL_SITES).toEqual({ fetchTrackingRef: 'fetch', pushCarefully: 'push' })
+  // Slice 3, F4 and F5: each site with the one git command it may run; gh is runGh's own, outside this list. Review 287
+  // N2: the fetch's bundle of what it brought, from the app's own scratch repository, is the third.
+  expect(OWNER_LEVEL_SITES).toEqual({ bundleFetched: 'bundle', fetchTrackingRef: 'fetch', pushCarefully: 'push' })
 
   for (const site of Object.keys(OWNER_LEVEL_SITES) as (keyof typeof OWNER_LEVEL_SITES)[]) {
     expect(gitLevel(site)).toBe('owner')
