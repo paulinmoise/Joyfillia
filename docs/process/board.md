@@ -299,6 +299,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 283 | [Security review of the app's git at Low (277, slices 1 and 2)](briefs/283-review-of-the-apps-git-at-low.md) | Sonnet 5.5, high | cloud | thr_f32i4zvxw8 | reported and read, 30 November: pass with should-fix; the Owner-level sites still start what the folder names (F1, F2, F3). Sent to 277 as slice 3 | the Report: verdict and findings | not yet | |
 | 284 | [Review of "a folder's identity, read whole" (281)](briefs/284-review-of-a-folders-identity.md) | Sonnet 5.5, high | cloud | thr_ybjaa9mzdk | reported and read, 30 November: pass with one should-fix, tests only | the Report: verdict and findings | not yet | |
 | 285 | [Security review of the main socket's relay (275, slices 0 and 1)](briefs/285-review-of-the-main-socket-relay.md) | Sonnet 5.5, high | cloud | thr_nehztf4tyy | reported and read, 30 November: pass with should-fix; the voice ticket still opens the main socket from outside the window, main's memory has no bound, a close can leave a socket open. All to 275's builder with slice 2 | the Report in the brief | |
+| 286 | [Security review of the add-on's git against planted settings (279)](briefs/286-review-of-the-add-ons-git-against-plants.md) | Sonnet 5.5, high | cloud | (starting) | in progress since 30 November | the Report in the brief | |
 
 ## Scheduled jobs
 
