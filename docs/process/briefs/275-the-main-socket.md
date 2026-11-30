@@ -188,6 +188,70 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 - **How main compares:** whole identities, as 281. The asked folder is resolved by real path and compared, as a whole, with each listed folder resolved the same way. A subfolder of a Workspace is refused; tell me if the composer's folder picker should reach subfolders.
 - **The three methods:** `session.create` `cwd`, `session.mutate` `workspace` `cwd`, and `complete.path` `cwd`. `complete.path`'s `word` must stay inside that folder too: no absolute path, `~` or `..`, otherwise it lists any folder by name. The relay already waits on a check (`file.attach`), so these three wait on the file's read the same way.
 
+**After re-review 291, 30 November 2026, Opus 5.5, commits `a0c14cdb47` to `e827daa541`, one per point (plus the lint's blank lines).**
+1. **Finding 1 (`a0c14cdb47`):** `profiles.configure` takes only `name`, `profile`, `soul`, `ui_meta`, `ui_meta_expected_revisions`; one test row per other key the engine takes.
+2. **Finding 3 (`27114bf159`):** every key the engine declares (`tui_gateway/contracts/*.py`, with parent classes) on a late rule and its callers never send is tried alone, with a value of its type, and refused; `cli.exec`'s five words each changed alone.
+3. **Finding 4 (`ce7e568b0d`):** the refused-on-purpose table is committed (`electron/socket-door.refused-on-purpose.json`), compared exactly, and lists **155 names** by pane (bots pane 48, the engine's chat and shell 106, the window's client 1). The commit says 156: `prompt.resolve_unknown` left it in the next commit. A send from anywhere under `src/` that is on neither list fails.
+4. **Point 8 (`39e311849f`):** the Discard is back. Caller: `discardLostPrompt` (`src/app/chat/composer/discard-lost-prompt.ts:4`, from `queue-slot.tsx:118`) sends `{session_id, admission_id}`; `src/api/canonical-protocol.ts:460-466` adds `execution_generation`. Handler: `gateway/session_controls.py:940` `resolve_unknown`, which demands exactly those three keys. Rule: those three, plus `profile` if sent; nothing else (tested).
+5. **Finding 5 (`d32b956ae1`):** `ANSWERS_BY_KIND['display.install.sudo']` is gone (tested). `server-requests.ts:907` still handles that card, but only the hidden screen pane, which is off, asks for it.
+- **The numbers.** List 47, fixture 47. List only: `prompt.resolve_unknown`. Fixture only: `session.status` (refused on purpose).
+- **Checks, 30 November, from `apps/desktop`:** electron (socket-relay, socket-door, local-gateway.test, api-door, relay-port-forward, socket-relay-ipc, fs-ipc*, approval-door): 12 files, 242 passed. `--project ui src/api src/app/session`: 196 files, 1,769 passed, 10 failed, all in the two files that fail on `main` too (`profile-rail-fresh-chat-owner` 7, `ambient-local-owner` 3). `src/plugins/joybot`: 181 files, 2,270 passed. Typecheck exit 0. Lint exit 0, no warning in my files. The engine check prints nothing. Every new test failed before its fix.
+- **Debt, as you asked:** the swap between main's check of `file.attach` and the engine's read goes in known issues (approach C below closes it). Writing that file is yours.
+
+**Approach A: references in a message's text (no code; waits for your yes).** Read, not run.
+- **No hook before expansion.** The Desktop expands `@file:`/`@folder:` in `tui_gateway/prompt_turn.py:731` (`preprocess_context_references`, `cwd` = `allowed_root` = the Session's folder) before the agent starts. The messaging doors do it in `gateway/session_context_refs.py`. `pre_gateway_dispatch` skips local turns. A plugin cannot take a built-in `@` prefix. The engine's deny-list (`_ensure_reference_path_allowed` → `agent/file_safety.get_read_block_error`) has no extension point.
+- **The one hook after it: `pre_llm_call`** (`agent/turn_context.py:918`). It runs in every agent turn, so every door at once, and may veto (`{"action": "block"}`). The add-on already holds it (the guard's `before_turn`). Its `user_message` is the expanded text; the tokens stay where they were typed (`context_references.py:264`). The add-on would:
+  - re-parse with the engine's public `parse_context_references`;
+  - resolve each path the engine's way, against the Session's folder;
+  - veto any that lands in the data folder or another protected place (`own_places.py`).
+- **What it costs:**
+  - **The read has already happened.** The model never sees it, but the veto keeps the typed text in `display_metadata.withheld_prompt` (`turn_context.py:865-885`). Here "typed" is the expanded text, so the file's contents would be stored and shown in the transcript. That is a leak to the window, not to the model. To confirm on a scratch home before relying on it.
+  - **The hook gets no `cwd`.** The add-on would look the Session up by `session_id`; when it cannot, it fails closed.
+  - **`_resolve_path` is private.** Copying its rule is drift; importing it is fragile. Fail closed if the import breaks.
+  - **The hook does not run** on agents with `_persist_disabled` (background review). Those take no typed `@`.
+- **So the rule cannot live wholly in the engine's parser.** Proposed, in order:
+  1. **Slice 3 (B), first.** No conversation runs in a folder that holds the data folder. Today a Bot Chat runs in the home folder, and a Workspace may be the home folder too (`_existing_folder` refuses the data folder and what is inside it, not a folder that holds it). With B, `allowed_root` keeps `@file:` inside a safe folder, by the engine's own resolution, for every door. That closes the hole as you met it.
+  2. **The add-on's `pre_llm_call` veto as a second wall.** It catches what slips past B (a junction inside a Workspace, the shared folders below). If the withheld-text leak is confirmed, the veto's message must replace the stored text, or this wall waits.
+  3. **Main's rule on `prompt.submit`/`session.steer` text, only if you want the window held without the add-on.** Main finds the engine's grammar (`@file:`, `@folder:`, quoted forms, `:line` ranges), resolves each path against the Session's folder as main knows it from B, and refuses through `refusePlace`/`refuseDataFolder`. It refuses ordinary messages that:
+     - quote a reference to the data folder or a credential file while talking about it;
+     - paste text containing such a reference;
+     - hold an email-like `x@file:` or `@folder:` token at a protected path.
+     A path that does not exist is not refused. Its weakness: a second copy of the engine's grammar, which drifts when the engine changes it.
+- **The always-allowed folders** (`tools/credential_files.py:248`, `context_references.py:503-544`). They sit under each Agent's own engine home, so they are shared by all of that Agent's conversations, not split per conversation:
+  - `cache/documents`: files dropped or downloaded;
+  - `cache/images`: pictures;
+  - `cache/web`: fetched pages;
+  - `cache/spillover`: tool output too large for the conversation;
+  - `cache/delegation`, `cache/screenshots`, `cache/audio`, `cache/videos`, and generated media;
+  - `attachments`: the composer's file drops;
+  - `composer-pastes`: long pastes. This one is in every engine home, the root's included, so it can be shared across Agents.
+  
+  **Yes:** one conversation of an Agent can read another's through `@file:` or `@folder:` (which lists them) on these folders. Across Agents only where both resolve to the same home (the root's `composer-pastes`). Narrowing it would mean the add-on's veto refusing these folders unless the file was staged for this Session. That is a product choice; it would take away re-using an old attachment.
+
+**Approach B: slice 3 again, "main decides" (no code; waits for your yes).**
+- **Where main gets the candidates.** From the add-on's API, which main reads itself with its own credentials (the same door the window uses, `dashboard/plugin_api.py` `/summary`: each Workspace's `folder`; the copies from `session_copies.py`). Not a file: nothing the engine can write is trusted. When main cannot read it, every frame that names a folder is refused (fail closed).
+- **Every candidate passes main's own refusal**, whoever proposed it: `refusePlace` plus `refuseDataFolder` (`fs-ipc.ts:145-285`), whole identity, real path. One addition: a folder that **holds** a protected place is refused too. Today only `how === 'move'` checks that; the `cwd` check needs it, or the home folder passes.
+- **A Workspace the window made without main's folder dialog** (typed path through `POST /workspaces`, or `/folders/new` in `~/Joyfillia/<name>`) is listed like any other and judged the same way when a conversation starts. A bad one cannot start a conversation and gets the refusal sentence. The add-on's own check is not trusted for this.
+- **A listed folder swapped for a junction.** Main records each folder's identity when it judges it (device and inode; on Windows, volume serial and file id, read by `fs.stat` with `bigint`). Main judges again and compares it on every frame that uses it. A junction or replacement changes the identity, so the frame is refused. The engine still opens the path later; that window is the same kind of debt as `file.attach`'s, and A's second wall covers references.
+- **Main asks for an absolute `cwd`, as typed.** A relative path, `~`, or a path that differs from its real path only by case or separators is compared after resolving. A raw relative or empty `cwd` is refused, never filled with the home folder.
+- **Subfolders.** A conversation starts in a Workspace's own folder or in one of its copies (`<folder>/.worktrees/session-xxxxxxxx`, matched exactly against the add-on's list), never in a subfolder.
+- **The three methods:** `session.create` `cwd`, `session.mutate` `workspace` `cwd`, and `complete.path` `cwd` (with `word` held inside it).
+- **`session.resume` of Sessions already in the home folder.** Main checks the resumed Session's stored `cwd` (from the engine's reply, before the window gets the stream) and refuses a resume whose folder fails. The person then sees the refusal sentence instead of the conversation. Two ways to soften it, both yours: show such old conversations read-only, or let the add-on move them to the Agent's own folder once B's Bot Chat folder is chosen. Until then they are refused, not opened in the home folder.
+- **Bot Chats follow.** Their folder and the sentence for "still setting up" are the Owner's. The approach works for Workspaces and copies first. Bot Chats keep failing closed (no `cwd` is refused) until their folder is chosen and listed by the add-on. That makes this the Owner's decision before B can ship whole: today it would refuse every Bot Chat.
+- **Changes:** main (`socket-door.ts` late rules, a small reader of the add-on's list, the holder check in `fs-ipc.ts`); the add-on only if it must list the copies with their Workspace (VERSION 156 → 157).
+
+**Approach C: `file.attach` by a copy main makes (no code; waits for your yes).**
+- Main opens the named file once, read-only, without following a final link (Windows: no reparse point).
+- Main judges that **open** file: its identity and real path (`fs.fstat`, and the handle's final path) through `refusePlace`/`refuseDataFolder`. A folder is refused (attach takes files).
+- Main copies from that same handle into a staging folder the engine already allows (the Agent's `attachments`, under a new random name), with a size cap.
+- Main rewrites the frame's `path` to the copy and sends it. The engine reads the copy only. Swapping the original after the check changes nothing.
+- **Costs:**
+  - The copy uses disk until the engine's attachment cleanup removes it.
+  - A file over the cap is refused with a sentence (yours).
+  - `image.attach` takes the same road.
+  - Attaching a whole folder stays refused.
+
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
