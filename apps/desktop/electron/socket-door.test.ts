@@ -114,7 +114,7 @@ test('approval.respond answers once or deny, one card, never every card or for g
   }
 })
 
-test('the twelve names the record found on the second app are on the list (brief 275, slice 1)', () => {
+test('the names the record found on the second app are on the list (brief 275, slice 1), but the engine maker\'s two', () => {
   for (const [method, params] of [
     ['client.capabilities', { desktop_local: true }],
     ['client.capabilities', { server_requests: true }],
@@ -122,8 +122,6 @@ test('the twelve names the record found on the second app are on the list (brief
     ['onboarding.state', {}],
     ['wake.status', {}],
     ['mcp.servers.status', {}],
-    ['shared_metrics.status', undefined],
-    ['shared_metrics.startup_latency', { ms: 1200 }],
     ['setup.status', {}],
     ['free_tier.status', undefined],
     ['billing.state', {}],
@@ -188,8 +186,23 @@ test("the Session's own panels pass in the shapes their callers send, and nothin
 // window sends a name that is neither on the list nor here, or when a frame here passes.
 const REFUSED_ON_PURPOSE: readonly [method: string, params: Record<string, unknown>, why: string][] = [
   ['session.status', { session_id: 's' }, '/status typed by hand: not offered; its answer is the engine\'s own status text'],
-  ['slash.exec', { session_id: 's', command: 'skills' }, 'an engine command typed by hand, off SLASH_COMMANDS: not offered']
+  ['slash.exec', { session_id: 's', command: 'skills' }, 'an engine command typed by hand, off SLASH_COMMANDS: not offered'],
+  // The Owner's yes of 30 November 2026: for the engine maker's measurements, not the person. The window sent them on the
+  // run of every path; it sends them no more (store/shared-metrics.ts, app/gateway/report-startup-latency.ts).
+  ['shared_metrics.status', {}, 'the engine maker\'s shared-metrics consent: the window no longer reads it'],
+  ['shared_metrics.startup_latency', { elapsed_ms: 1200, launch_id: 'l', surface: 'desktop_attach' }, 'the start-up time for the engine maker\'s shared metrics: no longer sent']
 ]
+
+test('no code in the window sends the engine maker\'s shared metrics, so start-up sends neither', () => {
+  const files = (fs.readdirSync(SRC, { recursive: true }) as string[])
+    .filter(file => /\.tsx?$/.test(file) && !/\.(test|spec)\.tsx?$/.test(file) && !file.endsWith('.d.ts'))
+
+  for (const method of ['shared_metrics.status', 'shared_metrics.startup_latency', 'shared_metrics.slash_command']) {
+    assert.equal(ask(method, {}).why, 'not-listed', method)
+    const senders = files.filter(file => sendersIn(path.join(SRC, file), method).size > 0)
+    assert.deepEqual(senders, [], `${method} is sent by ${senders.join(', ')}`)
+  }
+})
 
 test('every method the window sent on the run of every path passes the door, or is refused on purpose', () => {
   const recorded = JSON.parse(fs.readFileSync(path.join(__dirname, 'socket-door.window-sends.json'), 'utf8')) as { methods: string[] }

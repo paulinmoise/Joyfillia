@@ -62,7 +62,6 @@ import { EmptyState, ListRow, SettingsContent, SettingsSkeleton, ToggleRow } fro
 import { SettingsProfileScope } from './profile-scope'
 import { QuickEntrySettings } from './quick-entry-settings'
 import { SETTING_IDS, settingElementId } from './settings-manifest'
-import { SharedMetricsSettings } from './shared-metrics-settings'
 import { useSettingDeepLink } from './use-setting-deep-link'
 
 export function ConfigSettings({
@@ -510,9 +509,9 @@ function ConfigSettingsInner({
           where image-attachment behavior already lives, so this sits above the
           schema fields for that section. */}
       {showAttachments ? <AttachmentSizeSetting /> : null}
-      {/* Shared metrics are two coupled opt-ins with a consent side effect, so they
-          go through their own RPC rather than the generic field autosave. */}
-      {showSharedMetrics ? <SharedMetricsSettings /> : null}
+      {/* JOYBOT: brief 275, slice 2, the Owner's yes of 30 November 2026. No shared-metrics toggle: the window no longer
+          reads the engine maker's consent (store/shared-metrics.ts), and main's relay refuses `shared_metrics.set`, so
+          the toggle could only be refused. The engine drew <SharedMetricsSettings /> here. */}
       <MemoryLayersSlot
         builtin={{
           memory: getNested(config, 'memory.memory_enabled') !== false,

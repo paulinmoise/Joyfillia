@@ -67,8 +67,8 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['onboarding.state', 'store/onboarding-run.ts › readAndStart whether the first-run chat ran', ''],
   ['wake.status', 'store/wake-word.ts › armWakeWord whether the wake word is on', ''],
   ['mcp.servers.status', 'store/mcp-health.ts › sweep the app servers\' health, read without connecting', ''],
-  ['shared_metrics.status', 'store/shared-metrics.ts › readSharedMetricsConsent whether the Owner shares usage numbers', ''],
-  ['shared_metrics.startup_latency', 'app/gateway/report-startup-latency.ts › reportStartupLatency how long start-up took, shared if the Owner agreed', 'O'],
+  // Not `shared_metrics.status` or `shared_metrics.startup_latency` (the Owner's yes, 30 November 2026): the engine
+  // maker's measurements, not the person's; the window no longer sends them.
   ['setup.status', 'lib/runtime-readiness.ts › fetchRuntimeReadinessSignals whether the engine is set up', ''],
   ['free_tier.status', 'store/free-tier.ts › refreshFreeTierStatus the free plan\'s state', ''],
   ['billing.state', 'app/settings/billing/api.ts › fetchBillingState the account\'s credits', ''],

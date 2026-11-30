@@ -43,14 +43,11 @@ function isConsent(value: unknown): value is SharedMetricsConsent {
  * backend could not say — an older backend without the method, or a flap —
  * which every caller treats as "don't ask".
  */
-export async function readSharedMetricsConsent(request: SharedMetricsRequester): Promise<SharedMetricsConsent | null> {
-  try {
-    const consent = await request<SharedMetricsConsent>('shared_metrics.status')
-
-    return isConsent(consent) ? consent : null
-  } catch {
-    return null
-  }
+export async function readSharedMetricsConsent(_request: SharedMetricsRequester): Promise<SharedMetricsConsent | null> {
+  // JOYBOT: brief 275, slice 2, the Owner's yes of 30 November 2026. Shared metrics are the engine maker's measurements,
+  // not the person's, and main's relay refuses `shared_metrics.status`: the window no longer asks. "Could not say" is
+  // what every caller reads as "do not ask, do not send": no offer, and the desktop metrics gate stays shut.
+  return null
 }
 
 /** Write both opt-ins; the backend forces `send` off without `enabled` and reconciles consent. */
