@@ -33,8 +33,16 @@ export async function joinPrimaryBoot<Connection extends object, Route extends {
     primaryKey: () => string
     resolveRoute: (key: string) => Route
     start: (request: PrimaryBootRequest) => Promise<Connection>
+    /** JOYBOT: brief 275, slice 3 (review 292, point 7). A passive caller joins a primary engine that is up or starting
+     *  (`booted`), and never starts one: main's read of the Workspaces is such a caller. */
+    passive?: boolean
+    booted?: () => boolean
   }
 ) {
+  if (deps.passive && !deps.booted?.()) {
+    throw new Error(`Passive read: no warm backend for "${request.key}"`)
+  }
+
   const connection = await deps.start(request)
   const key = request.inheritsPrimary ? deps.primaryKey() : request.key
   const settled = key === request.key ? route : deps.resolveRoute(key)

@@ -34,7 +34,7 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   // The engine's conversation screen, which the beta shows (plugins/joybot/hermes.tsx): what its client sends. No screen
   // sends the plain `ping` (only `gateway.ping`): it is not on the list.
   ['gateway.ping', '../../shared/src/json-rpc-channel.ts › startHeartbeat the socket is alive (answered by the engine\'s reader itself)', ''],
-  ['session.create', 'plugins/hermes-bots/canonical-chat.ts › createCanonicalChat a new conversation (its folder is judged by main in slice 2)', 'P'],
+  ['session.create', 'plugins/hermes-bots/canonical-chat.ts › createCanonicalChat a new conversation (its folder is judged by main: WORK_FOLDER_PARAMS)', 'P'],
   ['session.resume', 'api/canonical-protocol.ts › wire a conversation opened again', ''],
   ['session.events.since', 'components/assistant-ui/clarify/use-undelivered.ts › useUndeliveredClarify what happened while away', ''],
   ['session.interrupt', 'plugins/hermes-bots/group-rounds.ts › stopGroupThread a turn stopped', ''],
@@ -153,8 +153,8 @@ export const MUTATION_PAYLOADS: Readonly<Record<string, (payload: unknown) => bo
   branch: fields({ title: isText, through_message_id: isCount }),
   model: fields({ model: isText, provider: isText, reasoning: isText, confirm: isText }),
   reasoning: fields({ effort: isText }, ['effort']),
-  // Move to project and the composer's folder picker. The folder itself is judged by main in a later slice (the
-  // Approach, answer 5: held to a Workspace by 262's places rule); today it is any folder, as session.create's is.
+  // Move to project and the composer's folder picker. The folder itself is judged by main (WORK_FOLDER_PARAMS, brief
+  // 275 slice 3): a Workspace's own folder or one of its copies.
   workspace: fields({ cwd: isText }, ['cwd'])
 }
 
@@ -182,6 +182,74 @@ const isSessionRead = fields({ session_id: isText, profile: isText }, ['session_
  *  reads at the Owner's level, by the param that names it. The door cannot read the disk; main's relay asks its check of
  *  the path before the frame goes on (socket-relay.ts, fs-ipc.ts refuseEngineRead), and refuses it without one. */
 export const ENGINE_READ_PATHS: Readonly<Record<string, string>> = { 'file.attach': 'path' }
+
+/** JOYBOT: brief 275, slice 3, step 1 (the orchestrator's yes of 30 November 2026, on the Owner's four answers). The
+ *  folder a frame names for a conversation to work in, or for the engine to run in: a new conversation's `cwd`, a
+ *  conversation moved (`session.mutate` `workspace`), and a folder's project read (`config.get` `project`: the engine runs
+ *  git there; review 292 point 8: judged like the others, since Joyfillia's composer sends it for every new Workspace
+ *  Session, app/session/workspace-session-target.ts:75, hooks/use-cwd-actions.ts:42 and :83). Main's relay judges it
+ *  before the frame goes on (socket-relay.ts, work-folders.ts) and hands the engine the real path it judged, never the
+ *  typed one (`put`; review 292, finding 1). Not `complete.path`: the engine lists the Session's own folder whatever the
+ *  window sends (gateway/session_complete_path.py; review 292, finding 3); its word is held by `isHeldWord`. */
+export const WORK_FOLDER_PARAMS: Readonly<Record<string, {
+  get: (params: Record<string, unknown>) => unknown
+  put: (params: Record<string, unknown>, folder: string) => void
+}>> = {
+  'session.create': { get: params => params.cwd, put: (params, folder) => { params.cwd = folder } },
+  'session.mutate': {
+    get: params => (params.operation === 'workspace' && isRecord(params.payload) ? params.payload.cwd : undefined),
+    put: (params, folder) => { (params.payload as Record<string, unknown>).cwd = folder }
+  },
+  'config.get': { get: params => (params.key === 'project' ? params.cwd : undefined), put: (params, folder) => { params.cwd = folder } }
+}
+
+/** JOYBOT: brief 275, slice 3 (review 292, finding 1). The frames that run a turn or a command in their conversation:
+ *  main judges that conversation's folder again before each one, against what it recorded at create or resume. A move
+ *  is judged as a folder; a rename or an archive runs nothing (gateway/session_mutations.py `_METADATA`), so it passes
+ *  even when the folder is gone (re-review 293, N7). Any other operation is judged. */
+const PASSES_UNJUDGED: ReadonlySet<unknown> = new Set(['workspace', 'rename', 'archive'])
+
+const RUNS_IN_SESSION = (method: string, params: Record<string, unknown>) =>
+  method === 'prompt.submit' || method === 'session.steer' || method === 'slash.exec' ||
+  (method === 'session.mutate' && !PASSES_UNJUDGED.has(params.operation))
+
+/** JOYBOT: brief 275, slice 3 (re-review 293, N6). The id the window gives a request: a short text or a whole number.
+ *  Main keys what it waits for by it, so a longer one is no id the window's client sends, and the relay closes. A
+ *  request with none, or `null`, closes it too (review 294, finding 1): the engine would run it, main could not record
+ *  its reply, and a refusal could not be addressed to it. */
+const MOST_ID_LENGTH = 128
+
+const isShortId = (id: unknown) =>
+  id === undefined || id === null || (typeof id === 'string' && id.length <= MOST_ID_LENGTH) || (typeof id === 'number' && Number.isSafeInteger(id))
+
+/** JOYBOT: brief 275, slice 3 (review 292, point 4). Frames that never wait behind a held frame: a stop, and an answer
+ *  the engine is waiting for (an Approval card's, or any answer to the engine's own request). */
+const NEVER_WAITS: ReadonlySet<null | string> = new Set([null, 'session.interrupt', 'prompt.cancel', 'approval.respond', 'clarify.lock'])
+
+/** What the engine's reply to a frame teaches main about a conversation's folder (socket-relay.ts records it). */
+export type FolderLesson = 'branch' | 'create' | 'resume' | 'workspace'
+
+/** The part of a completed name that is a path (tui_gateway/methods_complete.py: one `@`, then `file:` or `folder:`). It
+ *  must stay inside the folder it is completed in: not absolute, not from home, never a way up. */
+function isHeldWord(value: unknown): boolean {
+  if (!isOneLine(value)) {return false}
+  const query = (value as string).replace(/^@/, '')
+  const part = /^(?:file|folder):/.test(query) ? query.slice(query.indexOf(':') + 1) : query
+
+  return !/^(?:[\\/~]|[A-Za-z]:)/.test(part) && !part.split(/[\\/]/).includes('..')
+}
+
+/** JOYBOT: brief 275, slice 3 (review 292, finding 4). `cwd_explicit` rides only with a `cwd`, as Joyfillia's composer
+ *  sends it (session-create-request.ts), and never `false` for a named Agent: the engine would then work in that Agent's
+ *  configured folder instead of the one main judged (gateway/session_policy.py:450-451, `_profile_workspace_cwd`, for any
+ *  profile but `default`). */
+function heldExplicit(params: Record<string, unknown>): boolean {
+  if (!Object.hasOwn(params, 'cwd_explicit')) {return true}
+
+  if (!Object.hasOwn(params, 'cwd')) {return false}
+
+  return params.cwd_explicit === true || !(typeof params.profile === 'string' && params.profile !== '' && params.profile !== 'default')
+}
 
 /** The lines whose arguments are narrowed: anything else in the params is not on the list. */
 export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => boolean>> = {
@@ -229,11 +297,15 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   // plugins/joybot/hermes.tsx: an Agent's instructions, its look, its record (agentConfigure). Not the hidden bots pane's
   // editor (re-review 291), nor the group chat's sync between windows (the Owner's ruling of 30 November 2026).
   'profiles.configure': agentConfigure,
+  // app/chat/composer/hooks/use-at-completions.ts: the word typed after `@`, the conversation and its folder. The engine
+  // lists the Session's own folder whatever `cwd` says (gateway/session_complete_path.py; review 292, finding 3); the
+  // word stays inside it (brief 275, slice 3), or any folder's names list.
+  'complete.path': fields({ word: isHeldWord, cwd: isText, session_id: isText, profile: isText }),
   // Review 289, point 2 (found on the last pass, 30 November 2026). api/canonical-protocol.ts prepareCreate writes every
   // create the window sends (the composer's, a Bot Chat's, a hire's): those fields, and `source` always `gui`. Never a
   // model address or key, `yolo`, rules or hooks ignored, a client's environment, skills, an editor, or another source:
   // a CLI Session the window made could ask for an unattended, self-approving turn (gateway/session_finite.py).
-  'session.create': fields(
+  'session.create': params => fields(
     {
       request_id: isText,
       source: oneOf('gui'),
@@ -250,7 +322,7 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
       profile: isText
     },
     ['request_id', 'source']
-  ),
+  )(params) && heldExplicit(params as Record<string, unknown>),
   // resume-owner.ts primaryResumeParams, api/client.ts attachForRequest, session.activate (canonical-protocol.ts): a
   // conversation opened again, as the desktop. Never a key, a workspace, an editor or another source.
   'session.resume': fields(
@@ -341,7 +413,7 @@ const LONGEST_METHOD = 128
 export interface SocketDoorAnswer {
   listed: boolean
   method: string | null
-  why?: 'answer' | 'batch' | 'not-an-object' | 'not-json' | 'not-listed' | 'params' | 'spelling'
+  why?: 'answer' | 'batch' | 'id' | 'not-an-object' | 'not-json' | 'not-listed' | 'params' | 'spelling'
 }
 
 const LISTED = new Map(SOCKET_DOOR.map(line => [line[0], line]))
@@ -481,8 +553,30 @@ export function socketDoorAnswer(frame: unknown): SocketDoorAnswer {
 export function socketDoorPass(
   frame: unknown,
   openRequest?: OpenRequest
-): { answer: SocketDoorAnswer; send?: string; id: number | string | null; reads?: string } {
+): {
+  answer: SocketDoorAnswer
+  send?: string
+  id: number | string | null
+  reads?: string
+  /** The folder the frame names for work (WORK_FOLDER_PARAMS), and the text to send with the folder main judged instead. */
+  worksIn?: string
+  sendWith?: (folder: string) => string
+  /** The conversation the frame belongs to (`session_id`), when it names one. */
+  session?: string
+  /** True when it runs a turn or a command in that conversation (RUNS_IN_SESSION). */
+  runs?: boolean
+  /** True when it never waits behind a held frame (NEVER_WAITS). */
+  urgent?: boolean
+  /** What its reply teaches main about a conversation's folder. */
+  learns?: FolderLesson
+} {
   const { answer, read } = judged(frame, openRequest)
+
+  // A request carries an id the window's client gives (review 294, finding 1); an answer carries the engine's.
+  if (isRecord(read) && (!isShortId(read.id) || (answer.method !== null && (read.id === undefined || read.id === null)))) {
+    return { answer: { listed: false, method: answer.method, why: 'id' }, id: null }
+  }
+
   const id = isRecord(read) && (typeof read.id === 'string' || typeof read.id === 'number') ? read.id : null
 
   if (!answer.listed) {
@@ -492,9 +586,42 @@ export function socketDoorPass(
   // The file the engine will read, as it is in what is sent: main's relay checks it first (ENGINE_READ_PATHS).
   const param = answer.method === null ? undefined : ENGINE_READ_PATHS[answer.method]
   const named = param && isRecord(read) && isRecord(read.params) ? read.params[param] : undefined
+  // The folder a conversation would work in, as it is in what is sent: main's relay judges it first (WORK_FOLDER_PARAMS).
+  const method = answer.method
+  const params = isRecord(read) && isRecord(read.params) ? read.params : {}
+  const place = method === null ? undefined : WORK_FOLDER_PARAMS[method]
+  const folder = place ? place.get(params) : undefined
+  const session = typeof params.session_id === 'string' ? params.session_id : undefined
+
+  const learns: FolderLesson | undefined =
+    method === 'session.create' ? 'create'
+      : method === 'session.resume' ? 'resume'
+        : method === 'session.mutate' && params.operation === 'workspace' ? 'workspace'
+          : method === 'session.mutate' && params.operation === 'branch' ? 'branch'
+            : undefined
 
   try {
-    return { answer, send: JSON.stringify(read), id, ...(typeof named === 'string' ? { reads: named } : {}) }
+    return {
+      answer,
+      send: JSON.stringify(read),
+      id,
+      ...(typeof named === 'string' ? { reads: named } : {}),
+      ...(typeof folder === 'string' && place
+        ? {
+            worksIn: folder,
+            sendWith: (judged: string) => {
+              const again = structuredClone(read) as { params: Record<string, unknown> }
+              place.put(again.params, judged)
+
+              return JSON.stringify(again)
+            }
+          }
+        : {}),
+      ...(session === undefined ? {} : { session }),
+      ...(method !== null && session !== undefined && RUNS_IN_SESSION(method, params) ? { runs: true } : {}),
+      ...(NEVER_WAITS.has(method) ? { urgent: true } : {}),
+      ...(learns ? { learns } : {})
+    }
   } catch {
     return { answer: { listed: false, method: answer.method, why: 'not-json' }, id }
   }
@@ -584,6 +711,7 @@ const QUESTIONS_ANSWERED: Readonly<Record<string, readonly [param: string, kind:
 const REASONS: Record<NonNullable<SocketDoorAnswer['why']>, string> = {
   answer: '(an answer to a request of the engine\'s)',
   batch: '(a batch of frames)',
+  id: '(an id longer than any the window gives)',
   'not-an-object': '(a frame that is not an object)',
   'not-json': '(a frame that is not JSON)',
   'not-listed': '',

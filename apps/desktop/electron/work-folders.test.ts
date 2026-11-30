@@ -1,0 +1,322 @@
+// JOYBOT: brief 275, slice 3, step 1 (the orchestrator's yes of 30 November 2026, on the Owner's four answers). Main
+// decides which folder a conversation may work in, whoever proposes it: a Workspace's own folder or one of its copies,
+// read by main from the add-on, each through main's own refusal, compared as a whole identity. Scratch folders only.
+// Send-back 1 (the orchestrator's Windows run, review 292): the judge runs on real folders as the host it is on, so the
+// Windows rules run on Windows; the rules on a typed path run as both systems on every machine; links are made as
+// junctions, which Windows makes without a right (on other systems the kind is ignored: a symbolic link).
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { afterEach, test } from 'vitest'
+
+import { createWorkFolders, type Judgement, samePlace, STILL_SETTING_UP, typedWorkFolder, WORKSPACE_HOLDS_OWN } from './work-folders'
+
+const made: string[] = []
+const WINDOWS = process.platform === 'win32'
+
+afterEach(() => {
+  for (const folder of made.splice(0)) {fs.rmSync(folder, { recursive: true, force: true })}
+})
+
+/** A scratch place: a Workspace `w` with a copy, a subfolder, and a folder that is no Workspace. */
+function scratch() {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'work-folders-')))
+  made.push(root)
+  const w = path.join(root, 'w')
+  const copy = path.join(w, '.worktrees', 'session-0123abcd')
+  const sub = path.join(w, 'src')
+  const other = path.join(root, 'other')
+  const data = path.join(root, 'data')
+
+  for (const folder of [copy, sub, other, data]) {fs.mkdirSync(folder, { recursive: true })}
+
+  return { root, w, copy, sub, other, data }
+}
+
+/** A junction on Windows (no right needed), a symbolic link elsewhere. */
+const junction = (target: string, link: string) => fs.symlinkSync(target, link, 'junction')
+
+const summary = (...folders: (null | string)[]) => ({
+  reachable: true,
+  workspaces: folders.map((folder, index) => ({ id: index + 1, name: `W${index}`, folder }))
+})
+
+const verdictOf = (judged: Judgement) => judged.verdict
+
+function judgeWith(answer: () => Promise<unknown>, refuse: (folder: string) => Promise<void> = async () => {}, now = () => 0) {
+  let reads = 0
+
+  const folders = createWorkFolders({
+    readWorkspaces: () => {
+      reads++
+
+      return answer()
+    },
+    refuse,
+    platform: process.platform,
+    now
+  })
+
+  return { judge: (cwd: unknown) => folders.judge(cwd).then(verdictOf), judged: folders.judge, again: folders.again, reads: () => reads }
+}
+
+test('a Workspace\'s own folder and its copies pass; a subfolder, another folder or a copy\'s subfolder do not', async () => {
+  const { w, copy, sub, other } = scratch()
+  const { judge } = judgeWith(async () => summary(w, null))
+
+  assert.equal(await judge(w), 'yes')
+  assert.equal(await judge(`${w}${path.sep}`), 'yes', 'the same folder, written with its last separator')
+  assert.equal(await judge(copy), 'yes')
+  assert.equal(await judge(sub), 'no', 'a subfolder is not a Workspace\'s folder')
+  assert.equal(await judge(path.join(copy, 'x')), 'no')
+  assert.equal(await judge(other), 'no')
+
+  for (const name of ['session-0123abc', 'session-0123abcde', 'team-0123abcd', ...(WINDOWS ? [] : ['session-0123ABCD'])]) {
+    const near = path.join(w, '.worktrees', name)
+    fs.mkdirSync(near, { recursive: true })
+    assert.equal(await judge(near), 'no', name)
+  }
+
+  const deeper = path.join(sub, '.worktrees', 'session-0123abcd')
+  fs.mkdirSync(deeper, { recursive: true })
+  assert.equal(await judge(deeper), 'no', 'a copy is the Workspace\'s own, not a subfolder\'s')
+})
+
+test('on Windows the folder is compared without regard to case, as the disk does', async () => {
+  const { w } = scratch()
+  const { judge } = judgeWith(async () => summary(w.toUpperCase()))
+
+  assert.equal(await judge(WINDOWS ? w.toLowerCase() : w), WINDOWS ? 'yes' : 'no', 'elsewhere another case is another folder')
+
+  for (const [a, b, platform, same] of [
+    ['C:\\Users\\A\\W', 'c:\\users\\a\\w', 'win32', true],
+    ['C:\\Users\\A\\W', 'C:\\Users\\A\\W2', 'win32', false],
+    ['/home/a/W', '/home/a/w', 'linux', false],
+    ['/home/a/W', '/home/a/W', 'darwin', true]
+  ] as const) {
+    assert.equal(samePlace(a, b, platform), same, `${a} ${b} ${platform}`)
+  }
+})
+
+test('the engine is handed the real path judged: an alias to a Workspace hands on the Workspace\'s own folder', async () => {
+  const { root, w } = scratch()
+  const { judged } = judgeWith(async () => summary(w))
+
+  const alias = path.join(root, 'alias-to-w')
+  junction(w, alias)
+  const answer = await judged(alias)
+  assert.equal(answer.verdict, 'yes')
+  assert.equal(answer.verdict === 'yes' && answer.folder.real, fs.realpathSync.native(w), 'never the alias')
+})
+
+test('a copy that leads elsewhere is refused, whether swapped before the check or after the conversation started', async () => {
+  const { w, other, copy } = scratch()
+  const { judge, judged, again } = judgeWith(async () => summary(w))
+
+  // Swapped before: the copy is a junction to a folder outside the Workspace.
+  const swapped = path.join(w, '.worktrees', 'session-feedbeef')
+  junction(other, swapped)
+  assert.equal(await judge(swapped), 'no')
+
+  // Swapped after: the conversation started in the real copy; then the copy is replaced by a junction to another folder.
+  const first = await judged(copy)
+  assert.equal(first.verdict, 'yes')
+  assert.equal(first.verdict === 'yes' && (await again(first.folder)).verdict, 'yes', 'unchanged, it passes again')
+  // The real copy is moved aside, not deleted: a disk may give a deleted folder's number to the next one made.
+  fs.renameSync(copy, `${copy}-aside`)
+  junction(other, copy)
+  assert.equal(first.verdict === 'yes' && (await again(first.folder)).verdict, 'no', 'the copy is no longer the folder judged')
+
+  // A copy put back as a new folder at the same path is another folder too.
+  fs.rmSync(copy, { recursive: true, force: true })
+  fs.mkdirSync(copy)
+  assert.equal(first.verdict === 'yes' && (await again(first.folder)).verdict, 'no')
+})
+
+test('every folder passes main\'s own refusal, whoever listed it: a Workspace that is Joyfillia\'s folder or holds it is refused', async () => {
+  const { root, w, data } = scratch()
+  const asked: string[] = []
+
+  const { judge } = judgeWith(async () => summary(w, data, root), async folder => {
+    asked.push(folder)
+
+    if (folder === data || folder === root) {throw new Error('refused')}
+  })
+
+  assert.equal(await judge(data), 'no')
+  assert.equal(await judge(root), 'no', 'the folder that holds the data folder')
+  assert.equal(await judge(w), 'yes')
+  assert.deepEqual(asked, [data, root, w], 'the refusal is asked of the folder as it is, every time')
+})
+
+// The orchestrator, after send-back 1: a listed Workspace that main's refusal turns down (the home folder made a
+// Workspace before the add-on refused it) reads the add-on's own sentence for it (ledger, 30 November 2026, answer 4).
+// Any other folder refused reads FOLDER_REFUSED; a copy of a Workspace is not the Workspace.
+// Re-review 293, N8: and only when it is true, when main's refusal says the folder holds Joyfillia's own files
+// (fs-ipc.ts HOLDS_OWN_FILES). A listed Workspace refused for anything else reads the general words.
+test('a listed Workspace that main\'s refusal turns down says why in the add-on\'s words; any other refused folder does not', async () => {
+  const { root, w, copy, other, data } = scratch()
+  const holding = new Set([root, copy, other])
+
+  const { judged } = judgeWith(async () => summary(w, root, data), async folder => {
+    if (holding.has(folder)) {throw Object.assign(new Error('refused'), { holdsJoyfilliaOwnFiles: true })}
+
+    if (folder === data) {throw new Error('refused for another reason')}
+  })
+
+  assert.deepEqual(await judged(root), { verdict: 'no', because: 'workspace-holds-own' })
+  assert.deepEqual(await judged(data), { verdict: 'no' }, 'a listed Workspace refused for another reason')
+  assert.deepEqual(await judged(copy), { verdict: 'no' }, 'a copy is not the Workspace')
+  assert.deepEqual(await judged(other), { verdict: 'no' }, 'no Workspace')
+  assert.equal(WORKSPACE_HOLDS_OWN, 'A Workspace cannot be your whole home folder. Choose a folder inside it.')
+})
+
+test('a folder that is missing, a file, swapped while it is judged, or without a file id is refused', async () => {
+  const { root, w } = scratch()
+  const file = path.join(root, 'file.txt')
+  fs.writeFileSync(file, 'x')
+  const { judge } = judgeWith(async () => summary(w, file, path.join(root, 'gone')))
+
+  assert.equal(await judge(path.join(root, 'gone')), 'no')
+  assert.equal(await judge(file), 'no')
+
+  // While main's refusal is asked, the Workspace's folder is moved away and another put in its place.
+  const swapping = judgeWith(async () => summary(w), async () => {
+    fs.renameSync(w, `${w}-moved`)
+    fs.mkdirSync(w)
+  })
+
+  assert.equal(await swapping.judge(w), 'no', 'the folder sent is not the one judged')
+
+  // A disk that gives every folder the file id 0 gives no identity to compare.
+  fs.rmSync(w, { recursive: true })
+  fs.mkdirSync(w)
+  const realStat = fs.promises.stat
+  const zero = judgeWith(async () => summary(w))
+
+  fs.promises.stat = (async (target: fs.PathLike, options?: fs.StatOptions) => {
+    const found = await realStat(target, options as never)
+
+    return Object.assign(Object.create(Object.getPrototypeOf(found)), found, { ino: typeof found.ino === 'bigint' ? 0n : 0 })
+  }) as typeof fs.promises.stat
+
+  try {
+    assert.equal(await zero.judge(w), 'no')
+  } finally {
+    fs.promises.stat = realStat
+  }
+
+  assert.equal(await zero.judge(w), 'yes', 'with its file id, the same folder passes')
+})
+
+test('main asks for an absolute folder as typed: the rules for Windows and for other systems, run on every machine', async () => {
+  const { w } = scratch()
+  const { judge, reads } = judgeWith(async () => summary(w))
+
+  for (const typed of ['', ' ', 'w', `.${path.sep}w`, '~', `~${path.sep}w`, path.join(w, '..') + `${path.sep}..${path.sep}w`, ` ${w}`, `${w} `, `${w}\n`, `${w}\u0000`, 3, null, undefined, {}]) {
+    assert.equal(await judge(typed), 'no', JSON.stringify(typed))
+  }
+
+  assert.equal(reads(), 0, 'a folder refused as typed asks the add-on nothing')
+
+  const WINDOWS_TABLE: readonly (readonly [string, boolean])[] = [
+    ['C:\\Users\\a\\W', true],
+    ['C:/Users/a/W', true],
+    ['c:\\W\\', true],
+    ['C:W', false],
+    ['C:', false],
+    ['\\W', false],
+    ['/W', false],
+    ['\\\\server\\share\\W', false],
+    ['//server/share/W', false],
+    ['\\\\?\\C:\\W', false],
+    ['\\\\.\\C:\\W', false],
+    ['C:\\W\\..\\X', false],
+    ['C:\\W\\.\\X', false],
+    ['C:\\W/../X', false],
+    ['~\\W', false],
+    ['C:\\~a\\W', false],
+    ['C:\\W ', false],
+    [' C:\\W', false]
+  ]
+
+  const POSIX_TABLE: readonly (readonly [string, boolean])[] = [
+    ['/home/a/W', true],
+    ['/home/a/W/', true],
+    ['home/a/W', false],
+    ['C:\\W', false],
+    ['~/W', false],
+    ['/home/a/../W', false],
+    ['/home/./W', false],
+    ['/home/a/W ', false]
+  ]
+
+  for (const [typed, passes] of WINDOWS_TABLE) {assert.equal(typedWorkFolder(typed, 'win32'), passes, `win32 ${typed}`)}
+
+  for (const platform of ['linux', 'darwin'] as const) {
+    for (const [typed, passes] of POSIX_TABLE) {assert.equal(typedWorkFolder(typed, platform), passes, `${platform} ${typed}`)}
+  }
+})
+
+test('when main cannot read the add-on\'s Workspaces, nothing passes, and the person reads that Joyfillia is still setting up', async () => {
+  const { w } = scratch()
+
+  assert.equal(STILL_SETTING_UP, 'Joyfillia is still setting up. Try again in a moment.')
+
+  for (const answer of [
+    async () => { throw new Error('ECONNREFUSED') },
+    async () => ({ reachable: false }),
+    async () => ({ reachable: true }),
+    async () => ({ reachable: true, workspaces: 'x' }),
+    async () => null,
+    async () => 'html'
+  ]) {
+    assert.equal(await judgeWith(answer).judge(w), 'setting-up')
+  }
+
+  // A Workspace row that is not one is left out; the others still count.
+  const { judge } = judgeWith(async () => ({ reachable: true, workspaces: [null, { id: 2 }, { folder: 7 }, { id: 3, folder: w }] }))
+  assert.equal(await judge(w), 'yes')
+})
+
+test('the add-on is read at most once in two seconds, again at once after a failed read, and fresh once on a miss', async () => {
+  const { w, other } = scratch()
+  let clock = 0
+  let fail = true
+  let listedNow: string[] = [w]
+
+  const { judge, reads } = judgeWith(async () => {
+    if (fail) {throw new Error('not yet')}
+
+    return summary(...listedNow)
+  }, undefined, () => clock)
+
+  assert.equal(await judge(w), 'setting-up')
+  fail = false
+  assert.equal(await judge(w), 'yes')
+  assert.equal(await judge(w), 'yes')
+  assert.equal(reads(), 2, 'a failed read is not kept')
+
+  clock = 1999
+  assert.equal(await judge(w), 'yes')
+  assert.equal(reads(), 2)
+
+  clock = 2000
+  assert.equal(await judge(w), 'yes')
+  assert.equal(reads(), 3)
+
+  // Two judged at once share one read.
+  clock = 5000
+  await Promise.all([judge(w), judge(w)])
+  assert.equal(reads(), 4)
+
+  // A Workspace made a moment ago: the list kept does not have it, so one fresh read is made before "no".
+  listedNow = [w, other]
+  assert.equal(await judge(other), 'yes')
+  assert.equal(reads(), 5)
+  // A folder that is no Workspace costs one fresh read, and is refused.
+  assert.equal(await judge(path.join(w, 'src')), 'no')
+  assert.equal(reads(), 6)
+})

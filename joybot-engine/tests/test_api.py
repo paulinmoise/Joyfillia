@@ -807,6 +807,58 @@ def test_the_data_folder_and_anything_inside_it_cannot_be_a_workspace(client, ro
         assert "keeps its own files" in answer.json()["detail"]
 
 
+HOLDS_OWN = "A Workspace cannot be your whole home folder. Choose a folder inside it."
+
+
+def test_a_folder_that_holds_the_data_folder_cannot_be_a_workspace(client, root, tmp_path):
+    """Brief 275, slice 3, step 2 (the Owner's answer 4, 30 November 2026): not the home folder, nor any folder that
+    holds Joyfillia's own files. A conversation there reaches them by a relative path. Judged by own_places' rule."""
+    holder = root.parent
+    link = tmp_path.parent / f"{tmp_path.name}-link"
+    link.symlink_to(holder, target_is_directory=True)
+    try:
+        for folder in (holder, link, root.parent / "." / root.name / ".."):
+            answer = client.post("/workspaces", json={"name": "Everything", "folder": str(folder)})
+            assert (answer.status_code, answer.json()["detail"]) == (422, HOLDS_OWN), folder
+            looked = client.post("/folders/look", json={"path": str(folder)})
+            assert (looked.status_code, looked.json()["detail"]) == (422, HOLDS_OWN), folder
+    finally:
+        link.unlink()
+    assert listed(client) == []
+
+
+def test_a_workspace_cannot_be_moved_to_a_folder_that_holds_the_data_folder(client, root, tmp_path):
+    cakes = tmp_path / "cakes"
+    cakes.mkdir()
+    made = client.post("/workspaces", json={"name": "Cakes", "folder": str(cakes)}).json()["workspace"]
+
+    answer = client.patch(f"/workspaces/{made['id']}", json={"folder": str(root.parent)})
+
+    assert (answer.status_code, answer.json()["detail"]) == (422, HOLDS_OWN)
+    assert [workspace["folder"] for workspace in listed(client)] == [str(cakes.resolve())]
+
+
+def test_a_workspace_that_already_holds_the_data_folder_is_kept_and_listed(client, root):
+    """Made before step 2: kept and listed, and it can still be renamed or given another folder. Main refuses every
+    conversation in it (apps/desktop/electron/work-folders.ts)."""
+    store = BrainStore(root / "joybot")
+    kept = store.create_workspace("Everything", folder=str(root.parent))
+    store.close()
+
+    assert [(workspace["name"], workspace["folder"]) for workspace in listed(client)] == [("Everything", str(root.parent))]
+    assert client.patch(f"/workspaces/{kept.id}", json={"name": "Old things"}).status_code == 200
+    inside = root.parent / "work"
+    inside.mkdir()
+    assert client.patch(f"/workspaces/{kept.id}", json={"folder": str(inside)}).json()["workspace"]["folder"] == str(inside.resolve())
+
+
+def test_a_whole_drive_keeps_its_own_words(client, tmp_path):
+    # The drive the scratch folder is on: "/" here, "C:\\" on Windows, where "/" is no whole path.
+    answer = client.post("/workspaces", json={"name": "Drive", "folder": tmp_path.anchor})
+
+    assert (answer.status_code, answer.json()["detail"]) == (422, "A whole drive cannot be a Workspace. Choose a folder on it.")
+
+
 def test_one_folder_belongs_to_one_workspace(client, tmp_path):
     cakes = tmp_path / "cakes"
     cakes.mkdir()

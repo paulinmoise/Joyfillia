@@ -199,14 +199,12 @@ const REFUSED_ON_PURPOSE: readonly [method: string, params: Record<string, unkno
   ['groups.list', { limit: 100, offset: 0 }, 'the hidden bots pane\'s group chats: no longer read']
 ]
 
-test('no code in the window sends the engine maker\'s shared metrics, so start-up sends neither', () => {
-  const files = (fs.readdirSync(SRC, { recursive: true }) as string[])
-    .filter(file => /\.tsx?$/.test(file) && !/\.(test|spec)\.tsx?$/.test(file) && !file.endsWith('.d.ts'))
-
+test('no code in the window sends the engine maker\'s shared metrics, so start-up sends neither', { timeout: 120_000 }, () => {
+  // One parse of the window's code, shared with the refused-on-purpose table (windowSends), not one per name.
   for (const method of ['shared_metrics.status', 'shared_metrics.startup_latency', 'shared_metrics.slash_command']) {
+    assert.ok(engineMethods().has(method), `${method}: the engine declares it, so the scan looks for it`)
     assert.equal(ask(method, {}).why, 'not-listed', method)
-    const senders = files.filter(file => sendersIn(path.join(SRC, file), method).size > 0)
-    assert.deepEqual(senders, [], `${method} is sent by ${senders.join(', ')}`)
+    assert.deepEqual([...windowSends().get(method) ?? []], [], `${method} is sent`)
   }
 })
 
@@ -585,7 +583,8 @@ const LATE_RULES: readonly [method: string, sent: Record<string, unknown>, keys:
     ['session_id', 'text', 'submission_id', 'attachments', 'interrupted', 'display_kind', 'surface', 'voice_context', 'voice_turn', 'queued', 'title_preview', 'clarify_batch', 'profile']],
   ['profiles.create', { name: 'frank' }, ['name', 'description', 'soul', 'no_alias']],
   ['profiles.configure', { name: 'frank' }, ['name', 'profile', 'soul', 'ui_meta', 'ui_meta_expected_revisions']],
-  ['config.get', { key: 'busy' }, ['key', 'session_id', 'profile', 'cwd']]
+  ['config.get', { key: 'busy' }, ['key', 'session_id', 'profile', 'cwd']],
+  ['complete.path', { word: '@src' }, ['word', 'cwd', 'session_id', 'profile']]
 ]
 
 test('each key the engine takes on a late rule and its callers never send is refused alone, with a value of its type', () => {
@@ -1238,4 +1237,126 @@ test('the module imports nothing: the window imports it too', () => {
   const text = fs.readFileSync(path.join(__dirname, 'socket-door.ts'), 'utf8')
   assert.doesNotMatch(text, /^\s*import\s/m)
   assert.doesNotMatch(text, /require\(/)
+})
+
+// Brief 275, slice 3, step 1 (the orchestrator's yes of 30 November 2026, on the Owner's four answers), and send-back 1
+// (review 292). The three frames that name the folder a conversation works in, or a folder's project, hand that folder to
+// main's relay, which judges it (work-folders.ts) and puts the real path it judged in its place before the frame goes on.
+// complete.path is not one: the engine lists the Session's own folder whatever the window sends
+// (gateway/session_complete_path.py:38), so its word rule is what holds.
+test('the three frames that name a folder hand it to main\'s judge, and only those; the folder judged goes in its place', () => {
+  const pass = (method: string, params: Record<string, unknown>) => socketDoorPass(frame(method, params))
+
+  const mutate = (operation: string, payload: Record<string, unknown>) =>
+    ({ session_id: 's', request_id: 'r', expected_revision: 1, operation, payload })
+
+  assert.equal(pass('session.create', { request_id: 'r', source: 'gui', cwd: '/w' }).worksIn, '/w')
+  assert.equal(pass('session.create', { request_id: 'r', source: 'gui', cwd: '' }).worksIn, '', 'an empty folder is judged too, and refused')
+  assert.equal(pass('session.create', { request_id: 'r', source: 'gui' }).worksIn, undefined)
+  assert.equal(pass('session.mutate', mutate('workspace', { cwd: '/w/.worktrees/session-0123abcd' })).worksIn, '/w/.worktrees/session-0123abcd')
+  assert.equal(pass('session.mutate', mutate('rename', { title: '/w' })).worksIn, undefined)
+  assert.equal(pass('complete.path', { word: '@src', cwd: '/w', session_id: 's' }).worksIn, undefined, 'the engine lists the Session\'s own folder')
+  assert.equal(pass('config.get', { key: 'project', cwd: '/w-alias' }).worksIn, '/w-alias', 'the composer reads a new Workspace Session\'s project')
+  assert.equal(pass('config.get', { key: 'project' }).worksIn, undefined)
+  assert.equal(pass('config.get', { key: 'busy', session_id: 's' }).worksIn, undefined)
+
+  // The folder judged goes in place of the typed one, in the object the door read; nothing else changes.
+  const put = (method: string, params: Record<string, unknown>) => JSON.parse(pass(method, params).sendWith?.('/real') ?? 'null')
+  assert.deepEqual(put('session.create', { request_id: 'r', source: 'gui', cwd: '/w-alias', model: 'm' }).params, { request_id: 'r', source: 'gui', cwd: '/real', model: 'm' })
+  assert.deepEqual(put('session.mutate', mutate('workspace', { cwd: '/w-alias' })).params, mutate('workspace', { cwd: '/real' }))
+  assert.deepEqual(put('config.get', { key: 'project', cwd: '/w-alias' }).params, { key: 'project', cwd: '/real' })
+  assert.equal(pass('prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x' }).sendWith, undefined)
+
+  // A frame the list refuses hands nothing on.
+  assert.equal(pass('session.create', { request_id: 'r', source: 'cli', cwd: '/w' }).worksIn, undefined)
+})
+
+test('which frames run in a conversation, which never wait, and what a reply teaches main', () => {
+  const pass = (method: string, params: Record<string, unknown>) => socketDoorPass(frame(method, params))
+
+  const mutate = (operation: string, payload: Record<string, unknown> = {}) =>
+    ({ session_id: 's', request_id: 'r', expected_revision: 1, operation, payload })
+
+  for (const [method, params] of [
+    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x' }],
+    ['session.steer', { session_id: 's', text: 'hi' }],
+    ['slash.exec', { session_id: 's', command: 'goal status' }],
+    ['session.mutate', mutate('branch')]
+  ] as const) {
+    const read = pass(method, params)
+    assert.equal(read.answer.listed, true, `${method} is on the list`)
+    assert.equal(read.runs, true, `${method} runs in its conversation`)
+    assert.equal(read.session, 's')
+  }
+
+  assert.equal(pass('session.mutate', mutate('workspace', { cwd: '/w' })).runs, undefined, 'a move is judged as a folder, not again')
+
+  // Re-review 293, N7: a rename or an archive runs nothing (gateway/session_mutations.py `_METADATA`): it passes even when
+  // the conversation's folder is gone. Every other operation is judged.
+  assert.equal(pass('session.mutate', mutate('rename', { title: 't' })).runs, undefined)
+  assert.equal(pass('session.mutate', mutate('archive', { archived: true })).runs, undefined)
+
+  for (const [operation, payload] of [['compress', {}], ['rewind', { target_message_id: 3 }], ['model', { model: 'm' }], ['reasoning', { effort: 'high' }]] as const) {
+    assert.equal(pass('session.mutate', mutate(operation, payload)).runs, true, operation)
+  }
+
+  assert.equal(pass('session.interrupt', { session_id: 's' }).urgent, true)
+  assert.equal(pass('prompt.cancel', { session_id: 's' }).urgent, true)
+  assert.equal(pass('prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x' }).urgent, undefined)
+  assert.equal(pass('session.create', { request_id: 'r', source: 'gui', cwd: '/w' }).learns, 'create')
+  assert.equal(pass('session.resume', { session_id: 's' }).learns, 'resume')
+  assert.equal(pass('session.mutate', mutate('workspace', { cwd: '/w' })).learns, 'workspace')
+  assert.equal(pass('session.mutate', mutate('branch')).learns, 'branch')
+  assert.equal(pass('session.mutate', mutate('rename', { title: 't' })).learns, undefined)
+})
+
+// Re-review 293, N6: main keys what it waits for by the request's id, so an id is a short text or a whole number. A
+// longer one is no frame the window's client sends: the relay closes on it. Review 294, finding 1: nor is a request
+// with no id, or `id: null`; the engine would run it and main could neither record its reply nor answer a refusal.
+// The window's client always gives one (apps/shared/src/json-rpc-channel.ts: `createRequestId(++this.nextId)` at :309,
+// `heartbeat-<n>` at :636, the engine's own id in an answer at :407).
+test('a request\'s id is at most 128 characters or a whole number, and is there; anything else is a frame this app cannot read', () => {
+  const asked = (id: unknown) => socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id, method: 'gateway.ping' }))
+
+  for (const id of ['i'.repeat(128), 7, 0, Number.MAX_SAFE_INTEGER, 'heartbeat-3']) {assert.equal(asked(id).answer.listed, true, String(id))}
+
+  for (const id of ['i'.repeat(129), 1.5, 2 ** 60, {}, [], true, null]) {
+    assert.deepEqual(asked(id), { answer: { listed: false, method: 'gateway.ping', why: 'id' }, id: null }, JSON.stringify(id))
+  }
+
+  for (const read of [{ jsonrpc: '2.0', method: 'gateway.ping' }, { jsonrpc: '2.0', method: 'session.create', params: { request_id: 'r', source: 'gui', cwd: '/w' } }]) {
+    assert.deepEqual(socketDoorPass(JSON.stringify(read)), { answer: { listed: false, method: read.method, why: 'id' }, id: null }, 'no id')
+  }
+})
+
+// Review 292, point 3: with `cwd_explicit` false and a named Agent, the engine works in that Agent's own folder
+// (gateway/session_policy.py:450-451 and :510), which main never judged. Only what Joyfillia's screens send passes:
+// session-create-request.ts:139 sends `cwd_explicit` beside a `cwd`, and never alone.
+test('cwd_explicit passes only beside a folder, and false only when the engine would still work in that folder', () => {
+  const create = (more: Record<string, unknown>) => ask('session.create', { request_id: 'r', source: 'gui', ...more }).listed
+
+  assert.equal(create({ cwd: '/w', cwd_explicit: true }), true)
+  assert.equal(create({ cwd: '/w', cwd_explicit: true, profile: 'frank' }), true)
+  assert.equal(create({ cwd: '/w', cwd_explicit: false }), true, 'the default Agent has no folder of its own')
+  assert.equal(create({ cwd: '/w', cwd_explicit: false, profile: 'default' }), true)
+  assert.equal(create({ cwd: '/w', cwd_explicit: false, profile: '' }), true)
+  assert.equal(create({ cwd: '/w', cwd_explicit: false, profile: 'frank' }), false, 'a named Agent would work in its own folder')
+  assert.equal(create({ cwd_explicit: true }), false, 'never without a folder')
+  assert.equal(create({ cwd_explicit: false, profile: 'frank' }), false)
+  assert.equal(create({ cwd: '/w' }), true)
+  assert.equal(create({ cwd: '/w', cwd_explicit: 'false', profile: 'frank' }), false)
+})
+
+test('a completed file name stays inside the folder: no absolute path, home or way up', () => {
+  for (const word of ['', '@', '@src', '@src/app', '@file:', '@file:src/x.ts', '@folder:', '@folder:src/', '@.github', '@a..b', '@diff', '@mcp:server']) {
+    assert.equal(ask('complete.path', { word, cwd: '/w', session_id: 's' }).listed, true, word)
+  }
+
+  for (const word of [
+    '@/etc', '@file:/etc/passwd', '@folder:/', '@\\server\\share', '@~', '@~/x', '@file:~/.ssh', '@folder:~',
+    '@C:/Users', '@file:C:\\x', '@c:', '@../x', '@file:a/../../x', '@folder:..', '@file:a\\..\\x', '/etc', '~/x', '../x',
+    '@src\nx', 3, null
+  ]) {
+    assert.deepEqual(ask('complete.path', { word, cwd: '/w' }), { listed: false, method: 'complete.path', why: 'params' }, JSON.stringify(word))
+  }
 })

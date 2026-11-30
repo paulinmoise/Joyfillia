@@ -1,0 +1,225 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
+// JOYBOT: brief 275, slice 3, step 1 (the orchestrator's yes of 30 November 2026, on the Owner's four answers in the
+// ledger). Which folder a conversation may work in is decided here, in main, whoever proposes it: a frame of the
+// window's main socket that names one (socket-door.ts WORK_FOLDER_PARAMS) waits for this judge (socket-relay.ts).
+//
+// A folder passes when it is a Workspace's own folder, or one of its copies (`<folder>/.worktrees/session-<8 hex>`,
+// session_copies.py), compared as the folder it is (its real path), never a subfolder; and when main's own refusal lets
+// a conversation work there (fs-ipc.ts refuseWorkFolder: not inside, and not holding, Joyfillia's own folders or the
+// places beside them), asked every time, whoever listed it. The Workspaces are read by main itself from the add-on's API
+// (main.ts, with main's own credentials), never from a file the engine can write. The folder's identity is taken when it
+// is judged and compared again at the end, so a folder swapped while it is judged is refused. When main cannot read the
+// Workspaces, nothing passes and the person reads STILL_SETTING_UP (the Owner's sentence).
+//
+// Review 292: the engine is handed the real path judged, never the typed one (an alias the Agent re-points later is
+// then nothing to the engine), and a conversation's folder is judged again, against the identity recorded for it, each
+// time something runs in it (`again`): a copy swapped for a junction after its conversation started is refused.
+
+/** The Owner's words (ledger, 30 November 2026, answer 3). */
+export const STILL_SETTING_UP = 'Joyfillia is still setting up. Try again in a moment.'
+
+/** Proposed to the Owner (review 292, point 9): what a person reads when main does not let a conversation work in a
+ *  folder. Words a person can act on, in place of "Not on the list of what this app may send to its engine." */
+export const FOLDER_REFUSED = "A conversation can only work in a Workspace's own folder. Start it from a Workspace, or choose another folder for that Workspace."
+
+/** The orchestrator's words, after send-back 1: what a person reads when a listed Workspace's own folder is turned down
+ *  by main's refusal because it holds Joyfillia's own files (the home folder, made a Workspace before the add-on refused
+ *  it; re-review 293, N8). The add-on's own sentence for it
+ *  (plugin_api.py HOLDS_OWN; ledger, 30 November 2026, answer 4), until the Owner gives his. */
+export const WORKSPACE_HOLDS_OWN = 'A Workspace cannot be your whole home folder. Choose a folder inside it.'
+
+export type WorkFolderVerdict = 'no' | 'setting-up' | 'yes'
+
+/** The folder main judged: its real path, which is what the engine is handed (review 292, finding 1), and its identity
+ *  (volume and file id), which a conversation's later frames are compared against. */
+export interface JudgedFolder {
+  real: string
+  dev: bigint
+  ino: bigint
+}
+
+/** `because: 'workspace-holds-own'`: the folder is a listed Workspace's own, and main's refusal turned it down. */
+export type Judgement =
+  | { verdict: 'no'; because?: 'workspace-holds-own' }
+  | { verdict: 'setting-up' }
+  | { verdict: 'yes'; folder: JudgedFolder }
+
+/** A copy's own folder, as session_copies.py names it (`COPIES` and `_NAME`). */
+const COPIES = '.worktrees'
+const COPY_NAME = /^session-[0-9a-f]{8}$/
+
+/** How long one read of the Workspaces serves: a folder's own checks are made fresh for every frame. */
+const LIST_FOR_MS = 2000
+const LONGEST = 4096
+
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f]/
+
+/** A folder as main takes it: whole and absolute as typed, on one line, without `~`, `.` or `..` and nothing around it
+ *  the engine would strip or expand (tui_gateway/session_workdir.py: `abspath(expanduser(raw))`). On Windows a drive's
+ *  folder only: no share, device or long-path prefix (the beta is local only, ledger 27 November 2026). */
+export function typedWorkFolder(typed: unknown, platform: NodeJS.Platform = process.platform): typed is string {
+  if (typeof typed !== 'string' || typed.length === 0 || typed.length > LONGEST || CONTROL.test(typed) || typed.trim() !== typed) {
+    return false
+  }
+
+  const absolute = platform === 'win32' ? /^[A-Za-z]:[\\/]/.test(typed) : typed.startsWith('/')
+  const segments = typed.split(platform === 'win32' ? /[\\/]/ : '/')
+
+  return absolute && !segments.some(segment => segment === '.' || segment === '..' || segment.startsWith('~'))
+}
+
+/** Whether two real paths name the same folder: case-blind on Windows, where the disk is, exact elsewhere. */
+export function samePlace(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {
+  return platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
+}
+
+interface WorkFoldersDeps {
+  /** The add-on's answer to `GET /api/plugins/joybot/summary` (`{reachable, workspaces: [{id, folder}]}`), read by main.
+   *  Throws when it cannot be read. */
+  readWorkspaces: () => Promise<unknown>
+  /** Main's refusal of a folder a conversation would work in (fs-ipc.ts refuseWorkFolder): throws to refuse. An error
+   *  with `holdsJoyfilliaOwnFiles: true` (fs-ipc.ts HOLDS_OWN_FILES) says the folder holds Joyfillia's own files. */
+  refuse: (folder: string) => Promise<void>
+  platform?: NodeJS.Platform
+  now?: () => number
+}
+
+/** The Workspaces' folders in the add-on's answer, or null when it is not an answer from a running add-on. */
+function foldersIn(answer: unknown): null | string[] {
+  if (!answer || typeof answer !== 'object' || (answer as { reachable?: unknown }).reachable !== true) {
+    return null
+  }
+
+  const rows = (answer as { workspaces?: unknown }).workspaces
+
+  if (!Array.isArray(rows)) {
+    return null
+  }
+
+  return rows
+    .map(row => (row && typeof row === 'object' ? (row as { folder?: unknown }).folder : null))
+    .filter((folder): folder is string => typeof folder === 'string' && folder.length > 0)
+}
+
+// The system's own resolution (Windows: the final path of the opened folder, long names, junctions and links followed).
+const realOrNull = (target: string) =>
+  new Promise<null | string>(resolve => fs.realpath.native(target, (error, real) => resolve(error ? null : real)))
+
+const statOrNull = (target: string) => fs.promises.stat(target, { bigint: true }).catch(() => null)
+
+export function createWorkFolders({ readWorkspaces, refuse, platform = process.platform, now = Date.now }: WorkFoldersDeps) {
+  const same = (a: string, b: string) => samePlace(a, b, platform)
+  let listed: { at: number; folders: Promise<null | string[]> } | null = null
+
+  /** The Workspaces' folders, read at most once per LIST_FOR_MS unless `fresh`; a read that fails is not kept. */
+  function workspaceFolders(fresh = false): Promise<null | string[]> {
+    if (!fresh && listed && now() - listed.at < LIST_FOR_MS) {
+      return listed.folders
+    }
+
+    const folders = Promise.resolve()
+      .then(readWorkspaces)
+      .then(foldersIn, () => null)
+      .then(found => {
+        if (!found && listed?.folders === folders) {listed = null}
+
+        return found
+      })
+
+    listed = { at: now(), folders }
+
+    return folders
+  }
+
+  /** Whether `real` is a Workspace's own folder or one of its copies, by real path; null when it is neither. */
+  async function isWorkspaceOrCopy(real: string, folders: string[]): Promise<'copy' | 'workspace' | null> {
+    const parent = path.dirname(real)
+    const copyOf = same(path.basename(parent), COPIES) && COPY_NAME.test(path.basename(real)) ? path.dirname(parent) : null
+
+    for (const folder of folders) {
+      const workspace = await realOrNull(folder)
+
+      if (workspace && same(real, workspace)) {
+        return 'workspace'
+      }
+
+      if (workspace && copyOf !== null && same(copyOf, workspace)) {
+        return 'copy'
+      }
+    }
+
+    return null
+  }
+
+  async function judge(cwd: unknown): Promise<Judgement> {
+    if (!typedWorkFolder(cwd, platform)) {
+      return { verdict: 'no' }
+    }
+
+    const folders = await workspaceFolders()
+
+    if (!folders) {
+      return { verdict: 'setting-up' }
+    }
+
+    const before = await statOrNull(cwd)
+    const real = before?.isDirectory() ? await realOrNull(cwd) : null
+
+    // A file id of 0 is no identity: a compare against it would always hold (review 292, finding 7).
+    if (!before || !real || before.ino === 0n) {
+      return { verdict: 'no' }
+    }
+
+    // A Workspace made a moment ago is not in a list read before it: on a miss, one fresh read (review 292, finding 6).
+    let found = await isWorkspaceOrCopy(real, folders)
+
+    if (!found) {
+      const again = await workspaceFolders(true)
+
+      if (!again) {
+        return { verdict: 'setting-up' }
+      }
+
+      found = await isWorkspaceOrCopy(real, again)
+
+      if (!found) {
+        return { verdict: 'no' }
+      }
+    }
+
+    try {
+      await refuse(cwd)
+    } catch (error) {
+      // The add-on's words only when they are true: a listed Workspace that holds Joyfillia's own files (re-review 293, N8).
+      const holdsOwn = (error as Record<string, unknown> | null)?.holdsJoyfilliaOwnFiles === true
+
+      return found === 'workspace' && holdsOwn ? { verdict: 'no', because: 'workspace-holds-own' } : { verdict: 'no' }
+    }
+
+    // The folder handed on is the one judged: the same identity at the start and at the end, by its name and its real path.
+    const [after, atReal] = await Promise.all([statOrNull(cwd), statOrNull(real)])
+    const one = (found: typeof after) => !!found && found.isDirectory() && found.dev === before.dev && found.ino === before.ino
+
+    return one(after) && one(atReal) ? { verdict: 'yes', folder: { real, dev: before.dev, ino: before.ino } } : { verdict: 'no' }
+  }
+
+  return {
+    judge,
+    /** A conversation's folder, judged again when something runs in it (review 292, finding 1): it passes only when it is
+     *  still a Workspace's own folder or copy, passes main's refusal, and is the very folder judged before. */
+    async again(folder: JudgedFolder): Promise<Judgement> {
+      const now = await judge(folder.real)
+
+      if (now.verdict !== 'yes') {
+        return now
+      }
+
+      return now.folder.dev === folder.dev && now.folder.ino === folder.ino && same(now.folder.real, folder.real)
+        ? now
+        : { verdict: 'no' }
+    }
+  }
+}

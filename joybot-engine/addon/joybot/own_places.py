@@ -1177,6 +1177,18 @@ def _parameters(tool_name: str) -> dict | None:
     return found if isinstance(found, dict) else None
 
 
+def holds_own(folder: str | Path, data_folder: str | Path) -> bool:
+    """Whether `folder` is one of Joyfillia's own places by this module's rule (any kind but none: `ABOVE` for D and
+    every folder that holds it), or holds one of the others: the Low shell (`RUN`) or the store's witnesses. A Workspace
+    may not be such a folder (brief 275, slice 3, step 2; the Owner's answer 4 of 30 November 2026): an Agent working
+    there reaches them by a relative path. Every spelling of each counts (`_forms`)."""
+    places = Places(data_folder)
+    if places.kind(str(folder)) is not None:
+        return True
+    return any(_parts_below(own, form) is not None
+               for form in _forms(str(folder)) for own in (*places.tops, *places.runs, *places.witnessed))
+
+
 def same(one: object, other: object) -> bool:
     """Equal, and of the same kinds all the way down: `1`, `1.0` and `True` are three values here, as they are to a
     tool (Python's `==` makes them one)."""

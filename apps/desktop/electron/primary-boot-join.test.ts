@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { test } from 'vitest'
 
@@ -131,4 +133,40 @@ test('a default profile kept local with only remembered SSH settings still repai
 
   assert.deepEqual(reads, ['profiles'])
   assert.equal(connection.profile, 'default')
+})
+
+// JOYBOT: brief 275, slice 3 (review 292, point 7). ensureBackend's primary route started the engine even for a passive
+// read; main's read of the Workspaces is passive and must never start one.
+test('a passive caller joins a primary engine that is up or starting, and never starts one', async () => {
+  const request = primaryBootRequest('default', 'default')
+  const route = { descriptorProfile: null }
+  let starts = 0
+
+  const start = async () => {
+    starts++
+
+    return { baseUrl: 'http://127.0.0.1:1' }
+  }
+
+  const base = { primaryKey: () => 'default', resolveRoute: () => route, start }
+
+  await assert.rejects(joinPrimaryBoot(request, route, { ...base, passive: true, booted: () => false }), /Passive read/)
+  await assert.rejects(joinPrimaryBoot(request, route, { ...base, passive: true }), /Passive read/, 'not knowing counts as not up')
+  assert.equal(starts, 0)
+
+  await joinPrimaryBoot(request, route, { ...base, passive: true, booted: () => true })
+  await joinPrimaryBoot(request, route, base)
+  assert.equal(starts, 2, 'up already, it is joined; not passive, it starts as before')
+})
+
+// Review 292, point 7: the path the review named. main.ts cannot be loaded in a test, so this reads its text:
+// ensureBackend's primary branch hands its caller's `passive` and the state of the primary's boot to joinPrimaryBoot.
+test('ensureBackend hands a passive caller\'s word and the primary\'s boot to the join, so a passive read starts nothing', () => {
+  const main = readFileSync(join(import.meta.dirname, 'main.ts'), 'utf8')
+  const ensure = main.slice(main.indexOf('async function ensureBackend('))
+  const join_ = ensure.slice(ensure.indexOf('await joinPrimaryBoot(request, route, {'), ensure.indexOf('})', ensure.indexOf('await joinPrimaryBoot(')))
+
+  assert.match(ensure, /const passive = Boolean\(opts\.passive\)/)
+  assert.match(join_, /\n\s+passive,\n/)
+  assert.match(join_, /booted: \(\) => Boolean\(backendConnectionState\.getPromise\(\)\)/)
 })

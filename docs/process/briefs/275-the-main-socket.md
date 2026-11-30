@@ -251,6 +251,313 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
   - `image.attach` takes the same road.
   - Attaching a whole folder stays refused.
 
+**The slow test (30 November 2026, `8037298093`).** It was the time limit. "No code in the window sends the engine maker's shared metrics…" parsed all 2,306 files under `src/` once per name, three times: 11.5 s alone. It now reads the one parse the refused-on-purpose table already makes (`windowSends`). Result: 2.0 s, and the whole file 27 s to 4 s. The check is as strong as before: the engine must declare each name, and a planted sender in `src/store/shared-metrics.ts` still fails it.
+
+**Slice 3, step 1: main decides the folder, for Workspaces and copies (30 November 2026, Opus 5.5, commits `51afec8381` to `977cb74375`, tests first, one slice each).**
+- **What it does.** Three frames name a folder: `session.create` `cwd`, `session.mutate` `workspace` `cwd`, and `complete.path` `cwd`. The door hands that folder to the relay (`socket-door.ts` `WORK_FOLDER_PARAMS`). The relay holds the frame, and every frame after it, until main's judge answers (`work-folders.ts`, the same hold `file.attach` uses). The judge passes a folder only when all of this is true:
+  - it is absolute as typed, with no `~`, `.`, `..`, space at either end or control sign; on Windows a drive's folder only (no share, `\\?\` or `\\.\`);
+  - it exists and is a directory;
+  - by real path it is a Workspace's own folder, or `<that folder>/.worktrees/session-<8 hex>` (never a subfolder, never a copy of a subfolder);
+  - it passes main's refusal asked as the new `work` kind (`fs-ipc.ts` `refuseWorkFolder`): not inside, and not holding, the data folder, the app's own places, the places beside them (`.ssh`, the Start-up folders, the PowerShell profiles…) or the system's, by name and by identity;
+  - its identity (device and file id) is the same at the start and at the end of the check, by its name and by its real path.
+- **The person's words.** A refused folder gets the existing -32003 sentence. When main cannot read the Workspaces, nothing passes and the window is told the Owner's words: "Joyfillia is still setting up. Try again in a moment."
+- **`complete.path`** now has a late rule: `word`, `cwd`, `session_id`, `profile` only. The path part of the word (after one `@` and `file:`/`folder:`) may not start with `/`, `\`, `~` or a drive, and has no `..` part. Before, it listed any folder's names by an absolute word, whatever the `cwd`.
+- **Which credential, and which address.** Main reads `GET /api/plugins/joybot/summary?today_from=…&profile=default`, the Workspaces Joyfillia's screens read (`brain/api.ts`), with a credential it already holds for its local engine:
+  - a grant minted per request from the engine's own descriptor (`fetchJsonForBackend` → `nativeGatewayHttpHeaders`);
+  - above Medium, the door key (`door-key.ts`).
+  The request is main's own: a fixed path, no connection id, nothing from the window. It goes only to the local engine. **Found while building:** the window can change main's primary connection (`hermes:connections:set-primary`). So main does not use the api door's general route: it asks `ensureBackend(null, { passive: true })` and refuses to read unless that is the local engine (`gatewayEndpoint`). It never starts an engine. One read serves 2 s; a failed read is not kept.
+- **One change to the approach you approved: copies.** I wrote "matched exactly against the add-on's list". The add-on's list of copies is itself read from git inside the Workspace folder (`history_copies.copies`), which an Agent's commands can write. So main recognises a copy by real path instead: the exact name, directly under that Workspace's `.worktrees`. A copy swapped for a link or junction resolves elsewhere and is refused (tested). A folder an Agent makes under that name is, at worst, a folder inside the Workspace. It also needs no add-on change, so `addon/joybot/VERSION` stays 156 for step 1 and goes to 157 with step 2. Say if you want the add-on's list as well.
+- **Threat note (step 1).**
+  - **Closes:** a driven window, or a command at Low that drives it, starting or moving a conversation into the home folder, the data folder, a folder that holds either, or any non-Workspace folder; and listing names anywhere by `complete.path`.
+  - **Still open, until steps 2–4:** a create with no `cwd` (Bot Chats; the engine then works in its own folder, the home folder) passes. Step 3 closes it. A resumed conversation already in the home folder runs; step 4 closes it.
+  - **Still open, accepted:** between main's last check and the engine's use there is a gap of microseconds. If the folder is gone by then, the engine falls back to its own folder, the home folder (`session_workdir.py:71`, `_completion_cwd`, which a create uses too, `:255`). The swap is not impossible, only very narrow. `config.get` `project` `cwd` (a read of a folder's project, not work in it) is not judged.
+  - **Side effects to know:** a Workspace that is the whole Documents, AppData or home folder can no longer start a conversation (each holds a protected place). The window's own default folder, when it is not a Workspace (the engine's projects or a configured folder: `resolveNewSessionCwd`), is refused too. The walk must show whether a Joyfillia screen still sends one.
+  - **Not done on purpose:** no secret or path is logged. The relay logs the method name and why only.
+- **Each new test failed without its fix.** Nine mutations, each failing its test:
+  - in the judge: the identity compare, the refusal, the copy's Workspace, the failed read not kept;
+  - `work` holding;
+  - the word rule;
+  - the folder handed on;
+  - the setting-up sentence;
+  - no judge means refused.
+- **Checks, 30 November, from `apps/desktop`:**
+  - electron (socket-relay, socket-door, local-gateway.test, api-door, relay-port-forward, socket-relay-ipc, fs-ipc*, approval-door, work-folders): 14 files, 258 passed;
+  - typecheck exit 0;
+  - lint exit 0, no warning in my files;
+  - the engine check prints nothing;
+  - `src/` tests not run: no file under `src/` changed.
+- **What you must run on Windows and see (step 1).** Wait on the second app until Joyfillia has finished starting, then:
+  1. A new Session in a Workspace starts; an "On a copy" Session starts and answers.
+  2. Typing `@` in the composer still offers the Workspace's files. `@C:/` and `@~/` offer nothing.
+  3. A Workspace made of the home folder (through the add-on's door, which step 2 closes) cannot start a conversation: the refusal sentence, and one `[socket-relay] refused session.create (a folder main does not let a conversation work in)` in the log.
+  4. Right after start-up, before the engine serves: a new Session reads "Joyfillia is still setting up. Try again in a moment."
+  5. Frank's Bot Chat still starts (no `cwd`, as before).
+  6. The log has no path.
+
+**A: the withheld-text question, run on a scratch home (30 November 2026).**
+- The run mirrors the Desktop path: `preprocess_context_references(typed, cwd, allowed_root=cwd)`, then `run_conversation(expanded, persist_user_message=expanded)`, as `tui_gateway/prompt_turn.py:731-737` and `:800-801` call them. The veto was patched in as the engine's own test does (`tests/agent/test_pre_llm_block_hook.py`).
+- The scratch script was `/tmp/probe/withheld.py`, with the engine's Python, `-I`. It had a scratch `HERMES_HOME`, and a file holding `MARKER-FROM-THE-FILE-7731` was typed as `@file:notes.txt what is in it`. Output:
+  ```
+  1. expanded by the engine: True | blocked: False
+  2. turn: blocked_by_plugin_pre_llm_call | api calls: 0 | reply: Refused: a protected place.
+  3. stored row content has the file's text: False
+  4. stored display_metadata.withheld_prompt has the file's text: True
+  5. transcript (what session.resume shows) has the file's text: True
+  6. rows in state.db holding the file's text: 1
+     transcript user text: '@file:notes.txt what is in it\n\n--- Attached Context ---\n\n📄 @file:notes.txt (7 tokens)\n```\nMARKER-FROM-THE-FILE-7731\n\n```'
+  ```
+- **So:** a vetoed turn never reaches the model, but it stores the expanded text, file contents included, and the transcript shows it to the window. The cause is in the engine: the Desktop passes the expanded text as `persist_user_message` (`prompt_turn.py:800-801`). An ordinary, not-vetoed turn stores the same expanded text as its row.
+- **For the second wall:** a veto alone does not keep the file out of the transcript. The add-on cannot change what the engine stores, because the engine is not edited. I see no way for `pre_llm_call` to fix this. So B (and step 3) is the wall that counts, and the veto only protects the model. Not run on the full socket: the prompt.submit row staged before the turn is rewritten by the same code (`_withhold_blocked_prompt`). I would confirm that on the walk.
+
+**Steps 2 to 4 and C: proposals (no code; each waits for your check of step 1).**
+- **Step 2, the add-on's door.**
+  - Where: `_existing_folder` (`dashboard/plugin_api.py:132`). It is the one gate for both doors that take a Workspace's folder: `POST /workspaces` and `PATCH /workspaces/{id}` `folder`, plus `/folders/look`. `store.set_folder` and `create_workspace` are reached only through it.
+  - The rule: refuse a folder that holds the data folder or a place `own_places` protects, by real path and identity. `own_places`' `HOLDING` kinds name this case. I would read its places rather than write a second list.
+  - The sentence: yours.
+  - **A Workspace that already is such a folder:** kept and listed. Main refuses every conversation in it (step 1 already does). The add-on's `PATCH` lets the person choose another folder. The screen's sentence for it is the same one.
+  - Threat: a driven window can no longer make the home folder a Workspace.
+  - Run on Windows: making a Workspace of `C:\Users\<name>` is refused with the sentence; `C:\Users\<name>\Projects` passes.
+- **Step 3, an Agent's own folder.**
+  - Proposed place: `<home>\Joyfillia\Agents\<agent id>`, for example `C:\Users\Ann\Joyfillia\Agents\chief-of-staff`. That is beside the Workspaces `/folders/new` makes in `<home>\Joyfillia\`, under the Agent's id (`[a-z0-9_-]`, safe on every disk). Made by the add-on when the Agent is hired, and at start-up for Agents that have none.
+  - Listed for main: as `agents: [{id, folder}]` in `/summary`. Main accepts that exact folder for that Agent's own conversations, with no copies and no subfolders. A create with no `cwd` is then refused.
+  - **Labelled like a Workspace's folder: yes.** The Agent's commands run at Low; without the label they cannot write a single file in their own folder, and say so. The folder holds nothing of Joyfillia's. The cost: like every Workspace folder, any Agent's command at Low can write in it.
+  - The chat sends as `cwd`: the folder the add-on lists for that Agent, from `createCanonicalChat` (`plugins/hermes-bots/canonical-chat.ts`, a `JOYBOT:` change), read from `/summary`.
+  - Run on Windows: Frank's Bot Chat starts in `…\Joyfillia\Agents\frank`; a file it writes lands there; `@file:` in it offers only that folder's files.
+- **Step 4, read-only old conversations.**
+  - How the screen knows, with the least change outside Joyfillia's screens: main already sees the engine's frames on the relay. On a `session.resume` reply it reads the Session's `cwd` and judges it.
+  - When the judge says no, main remembers that session id for that window. Every frame that runs something in it is refused with your sentence: `prompt.submit`, `session.steer`, `slash.exec`, `session.mutate` except `rename`/`archive`, `file.attach` and `complete.path`. Reading (`session.resume`, `session.events.since`) passes.
+  - The box: one small IPC, `joyfillia:session:read-only(id)`, answered from main's own record. Joyfillia's composer wrapper uses it to show the sentence instead of the box.
+  - **Rule 1:** that box is new on screen, so it needs a drawing the Owner approves before it is built. Your sentence covers its words, not its look.
+  - Also: a conversation in a since-deleted Workspace, or in a subfolder, fails the same judge. "Started in your home folder" would be wrong for it. A second sentence is the Owner's.
+  - Threat: a driven window cannot continue a conversation that works in the home folder.
+  - Run on Windows: an old home-folder Session opens and reads; sending shows the sentence; nothing reaches the engine (log line).
+- **C, the size cap.** The engine's own figures (`tui_gateway/prompt_attachments.py:15-23`): a file named by path has no cap (copied in chunks); bytes sent inline have 256 MiB, "the native Desktop reader's own attach cap"; images by bytes 25 MiB; PDFs 50 MiB or 25 pages. Proposed: **256 MiB**, the engine's and Electron's own inline cap. Anything larger is refused with your sentence, "This file is too large to attach here."
+
+**Slice 3, step 2: the add-on's door refuses a folder that holds Joyfillia's own files (30 November 2026, Opus 5.5, commits `4e99baacf4` and `c849dbed96`; `main` merged first at `e836f02df3`).**
+- **Where:** `_existing_folder` (`dashboard/plugin_api.py`), the one gate for every door that takes a Workspace's folder: `POST /workspaces`, `PATCH /workspaces/{id}` `folder`, and `/folders/look` (which looks before a Workspace is made). Nothing else calls `store.create_workspace` with a folder or `store.set_folder`.
+- **The rule is own_places', not a second one:** `own_places.holds_own(folder, data_folder)`, a new public function in the module that owns the places. It is true when `Places(data_folder).kind(folder)` names any kind. That covers `ABOVE`: the data folder, `profiles`, every home, and every folder that holds the data folder, up to the drive. It is also true when the folder holds the Low shell (`RUN`) or the store's witnesses, each by every spelling (`_forms`).
+- **The order and the words:**
+  1. The data folder, or a folder inside it, keeps its words: "That folder is where Joyfillia keeps its own files. Choose another."
+  2. A whole drive keeps its words.
+  3. Only then a holder is refused, with your sentence: "A Workspace cannot be your whole home folder. Choose a folder inside it." (`HOLDS_OWN`).
+- **A Workspace that already is such a folder:** kept and listed. It can still be renamed and given another folder (tested). Main refuses every conversation in it (step 1).
+  - **Not yet the same sentence:** today main answers such a conversation with the general refusal. To show your sentence there, main's judge would return a third verdict when the folder is a listed Workspace's but fails the `work` refusal, and the relay would answer with `HOLDS_OWN`. That is a small main change, not built: step 2 was the add-on only. Say if you want it, with step 3 or now.
+- **`addon/joybot/VERSION` 156 → 157.**
+- **Threat note (step 2).** Closes: a driven window (or a command at Low that drives it) making the home folder, or any folder above the data folder, a Workspace through the add-on's own door, and the Low label that `_let_low_work_in` would then put on it (Low could write in the home folder). Main's step 1 already refused conversations there; this closes the door where the folder is taken. Not covered by this rule: a folder that holds the person's `.ssh` or PowerShell profile but not the data folder. own_places does not list those, but main's `work` refusal does, so no conversation starts there.
+- **Tests first** (`joybot-engine/tests/test_api.py`, `test_own_places.py`). Before the fix, the two door tests failed and the kept-Workspace and drive tests passed (they protect behaviour). With `holds_own`'s holder part removed, its test fails.
+- **Checks, 30 November, Linux sandbox, the engine's Python (`/tmp/hvenv`, the lock's dev group):**
+  - the new tests: `test_api.py -k "holds_the_data_folder or whole_drive_keeps"` 4 passed; `test_own_places.py -k holds_own` 1 passed;
+  - ruff clean; the engine check prints nothing;
+  - **the whole add-on suite:** 13,472 passed, 504 skipped, 11 failed, none from step 2:
+    - `test_tool_lines.py::test_the_add_ons_version_is_raised_for_brief_232` pins VERSION to "155". It fails on `main` too (156 there). Updating that pin is yours.
+    - The other ten fail the same way with step 2's door taken out (the file put back as it was before, same run: 11 failed; with it, 10): `test_team_api.py` ×5 (`KeyError: 'clash'`/`'merged'`), `test_team_report_doors.py` ×2, `test_plugin_shelf.py` ×1 (a swap after the walk not refused), `test_history_online.py` ×1, and one that passed on the second run. All are git, timing or Linux-sandbox cases, none about a Workspace's folder.
+  - The app's checks: not run, since no file under `apps/` changed in step 2.
+- **What you must run on Windows and see (step 2):**
+  1. Making a Workspace of `C:\Users\<name>` (by the folder dialog, or typed): refused with the sentence, nothing made.
+  2. `C:\Users\<name>\Projects` passes.
+  3. Moving an existing Workspace's folder to `C:\Users\<name>` is refused, and the folder is unchanged.
+  4. A Workspace made before this (if one is in the test data) is still listed, and a new Session in it is refused by main.
+
+**Proposed for the ledger (yours to word and write):**
+- Ruling: (30 November 2026, the orchestrator, brief 275 slice 3) **main reads which Workspaces exist only from its own local engine, and never starts one to ask.** Main asks the add-on itself (`/summary`), with the credential it already holds for that engine (the grant minted per request; the door key above Medium). When main's primary connection is anything but its local engine (the window can change it), the read fails and no folder passes: the person reads "Joyfillia is still setting up. Try again in a moment." Rejected: the api door's general route (it follows the primary connection, which the window can point at another engine), and a list the add-on writes into the data folder (shown wrong by review 291). If wrong: a person whose engine is not the local one cannot start a conversation in a Workspace until it is.
+- Ruling: (30 November 2026, the orchestrator, brief 275 slice 3) **a Session's copy is recognised by main by real path and exact name** (`<the Workspace's folder>/.worktrees/session-<8 hex>`), not by the add-on's list of copies. Rejected: the add-on's list, which is read from git inside the Workspace's folder, where an Agent's commands write. If wrong: a folder an Agent makes under that exact name can hold a conversation; it lies inside the Workspace, which that conversation could reach anyway.
+
+**Step 3: what a person sees, and an Agent let go (answers; not built).**
+- **Seen in the app: nothing new.**
+  - The folder is made by the add-on; no screen lists or names it.
+  - In the Agent's own chat, `@` offers that folder's files (none at first), and a file the Agent writes lands there.
+  - Outside the app, the person finds it in Explorer under `Joyfillia\Agents\<agent id>`, beside the Workspaces' folders.
+  - Whether the chat's bar names the folder is the open ledger question of 20 November; nothing is built for it.
+- **An Agent let go:** today no Joyfillia screen lets an Agent go. No screen sends a profile delete, and the api door's list has none. When one comes, I propose:
+  - The folder and its files are kept. Joyfillia does not delete a person's files unasked.
+  - It is no longer listed for main, so the Agent's old chats open read-only (step 4).
+  - An Agent hired again with the same id gets the same folder back, files included. If that surprise is wrong, a new id per hire avoids it.
+
+**The refused slash command (`/status`).**
+- **Where the sentence comes from:** main's relay. A refused request is answered with error -32003 and `REFUSAL.message`, "Not on the list of what this app may send to its engine." (`electron/socket-relay.ts`). The composer prints a failed command's error as `error: <message>` (`app/session/hooks/use-prompt-actions/slash-session-commands.ts:79`).
+- **Not offered:** it already is not. Since slice 2 the menu and `/help` offer only the commands whose road main passes (`plugins/joybot/slashOffer.ts`, read by `isDesktopSlashSuggestionWithOptions`); `/status` is not among them. The line appears only when a person types `/status` by hand: the composer still sends a command it does not offer.
+- **Proposed (small, `JOYBOT:`, no new element):** a typed command that is not offered is not sent. The dispatcher (`slash.ts`, where it already answers an `unavailable` command with one line) answers it the same way, with one line in the Owner's words: proposed "/status is not available in Joyfillia."; the existing wording is "/status is not available in the desktop app." Nothing then reaches main or is logged. The refusal sentence stays for anything else main refuses. Say yes and the words, and it goes with the next go.
+
+
+**Slice 3, step 1, send-back 1: closed (30 November 2026, Opus 5.5, commits `f6be78818d`, `8d4ffa7cc6`, `fce3f3088e`).** Paths under `apps/desktop/electron/`. Step 2 is unchanged (`4e99baacf4`, `c849dbed96`, reported above).
+
+- **A. Your Windows run.**
+  - The judge now runs as the host it is on (`work-folders.test.ts` `judgeWith`, `platform: process.platform`). Windows' own rules therefore run on Windows: case-blind compare (`:87`), junctions everywhere links are made (`junction()`, `fs.symlinkSync(…, 'junction')`; a symbolic link elsewhere).
+  - The typed-path rules run as both systems on every machine: `WINDOWS_TABLE` and `POSIX_TABLE` (`:192`).
+  - 9 of 9 pass on Linux. Not run on Windows here.
+- **B1. The engine gets the folder main judged; judged again when something runs.**
+  - The frame is rewritten to the real path judged: `socket-relay.ts:540` (`sendWith`, `socket-door.ts:593`). The typed text never reaches the engine.
+  - Each conversation's folder is recorded from the engine's reply to create, move, branch or resume (`socket-relay.ts:237`, `learnt` `:555`). A branch inherits its parent's record (`:582`). A resume never replaces a record main already holds (`:587`).
+  - Re-judged before `prompt.submit`, `session.steer`, `slash.exec` and every `session.mutate` but the move (`socket-door.ts:208`; `socket-relay.ts:512`). `again` refuses a folder whose volume, file id or real path differs from the record (`work-folders.ts:191-198`).
+  - **The review's case, on real folders with junctions:** `socket-relay.test.ts:598`.
+    - An alias is made and a session is started through it. The engine is handed the Workspace's own folder.
+    - The alias is then re-pointed at another folder. The next message **passes**, because nothing the engine holds names the alias any more; the conversation goes on in the folder judged. That is stronger than refusing it.
+    - The case that must be refused is refused: a session in a copy, the copy swapped for a junction to another folder, the next message refused, and a new create through the swapped copy refused too.
+    - The same case at the judge: `work-folders.test.ts:114`.
+- **B2. `complete.path` leaves the judge; the word rule stays.**
+  - Shown in `socket-door.ts` `WORK_FOLDER_PARAMS` `:194`; the rule is `:290`.
+  - The engine lists the Session's own folder whatever `cwd` the window sends: `gateway/session_complete_path.py:38` lists `policy.cwd`, and with no `session_id` it lists nothing (`:15-40`).
+- **B3. `cwd_explicit`.** `socket-door.ts:233` `heldExplicit`:
+  - It passes only beside a `cwd`. `false` passes only with no Agent named, `''`, or `default`; `false` with a named Agent is refused.
+  - That is the case where the engine would use the Agent's own folder (`gateway/session_policy.py:450-451`, `:510`).
+  - Joyfillia's screens send it only beside a `cwd` (`app/session/hooks/use-session-actions/session-create-request.ts:139`).
+  - Test: `socket-door.test.ts:1306`.
+  - **For your walk:** if the screens send `false` with a named Agent in a normal start, that start is now refused. I did not meet such a case in the code, but did not run the app.
+- **B4. A time limit; nothing waits that need not.**
+  - Every check has 3 s (`socket-relay.ts:96`, `within` `:99`). Past it, a folder gets "still setting up" and a file is refused (fail closed). Test: `:472`.
+  - Stops, cancels, Approval answers and every answer to the engine's request go at once (`socket-door.ts:214` `NEVER_WAITS`; `socket-relay.ts:451`). Test: `:496`.
+  - **How order is kept inside one conversation:** one lane per conversation (`socket-relay.ts:326`, `:462`). Each held frame chains on the lane's promise (`hold` `:496`), so a conversation's frames reach the engine in the order sent, and a refused one does not block those behind it.
+  - A new conversation (a create with a folder) gets a lane of its own. A frame with no conversation and nothing to check goes at once.
+  - **Two consequences to know:**
+    - A stop can now overtake a message of the same conversation still being checked. The stop then meets no turn, and the message runs after it.
+    - Slice 2's test now expects a ping to go ahead of a file still being checked (`socket-relay.test.ts:315`, assertion changed from "nothing overtakes" to "nothing of its conversation overtakes"). That follows your ruling 4; the file's own conversation keeps its order.
+- **B5. A Workspace made a moment ago.** On a miss, one fresh read of the Workspaces, then "no" (`work-folders.ts:163`). Test: `work-folders.test.ts:262`.
+- **B6. A file id of 0 is refused** (`work-folders.ts:157`). Test: `work-folders.test.ts:154`.
+- **B7. `passive` never starts the engine.**
+  - `ensureBackend` hands its caller's `passive` and whether a primary boot is up or in flight to `joinPrimaryBoot` (`main.ts:10469`). The join throws "no warm backend" when none is (`primary-boot-join.ts:42`).
+  - Tests: `primary-boot-join.test.ts:140` (the join) and `:164` (main's text: `main.ts` cannot be loaded in a test).
+  - **Change in behaviour:** passive callers (sidebar tagging, the install-id resolver, the window's passive reads) no longer start a primary engine that is down.
+- **B8. `config.get` `project.cwd`: judged, and rewritten to the real path** (`socket-door.ts:203`).
+  - Why: Joyfillia's composer sends it for every new Workspace Session (`app/session/workspace-session-target.ts:75`, `:125`; `app/session/hooks/use-cwd-actions.ts:42`, `:83`), so a Workspace's folder passes as before.
+  - Not sending it would break the composer's read of that Workspace's project.
+  - A folder that is no Workspace's is now refused there too. No conversation may work there anyway.
+- **B9. The words.** Proposed, yours to give to the Owner: **"A conversation can only work in a Workspace's own folder. Start it from a Workspace, or choose another folder for that Workspace."** (`work-folders.ts:25`, used at `socket-relay.ts:140`). A refused file keeps the old sentence.
+
+**Gaps, not closed by this step:**
+- A conversation main never recorded passes run frames unchecked until steps 3 and 4. That covers a Bot Chat created with no `cwd`, a conversation from before main restarted that is not resumed through this relay, and a resume whose folder judges "no".
+- `complete.path` is not re-judged on run frames; it lists the Session's own folder.
+- The record lives in main's memory (at most 4,096 conversations; the oldest is dropped, and then passes as unrecorded).
+
+**Checks (30 November 2026, Linux, this sandbox):**
+- The four changed modules' tests (`socket-relay`, `socket-door`, `work-folders`, `primary-boot-join`): 104 passed.
+- Typecheck: clean. Lint on the changed files: clean.
+- Our own screens' tests: 181 files, 2,270 passed.
+- The engine is untouched: `git diff --stat v0.23.1 -- …` prints nothing.
+- The electron set: 4,898 passed, 15 failed in 13 files, all of the engine's app (file modes as root, preload, signing, MSIX, SSH, the computer's Python). None imports a changed module.
+- Mutations, each caught by a test: the typed path sent, `again` skipped, branch not inherited, resume replacing, urgent frames waiting, no time limit, one lane for all, `cwd_explicit` without `cwd`, `false` with an Agent, a file id of 0, no fresh read, `again` without identity, `passive` ignored, `ensureBackend` not handing on `passive`.
+- **Not run:**
+  - Windows: yours.
+  - The app.
+  - The full screen run.
+  - The add-on suite (step 2's code is unchanged since its report).
+- Only the last commit's tree was type-checked; the first two may not type-check alone.
+
+**After your Windows run of step 2 (30 November 2026, Opus 5.5; `main` merged at `ed2d4c3df2`).**
+- **The whole-drive test** now posts the drive of `tmp_path` (`tmp_path.anchor`): "/" here, the drive on Windows. Same rule proven on both (`joybot-engine/tests/test_api.py:855`). Product code unchanged. Commit `5828b3d984`.
+- **The version pin** is "157" (`joybot-engine/tests/test_tool_lines.py:1097`), with `VERSION` 157. Same commit.
+- **The home-folder sentence in main.** Commit `71e7d4154a`.
+  - When a listed Workspace's own folder fails main's `work` refusal, the judge says why (`work-folders.ts`, `because: 'workspace-holds-own'`). The person then reads "A Workspace cannot be your whole home folder. Choose a folder inside it." (`WORKSPACE_HOLDS_OWN`, the add-on's `HOLDS_OWN`).
+  - A copy of a Workspace, or any other refused folder, reads the proposed `FOLDER_REFUSED`. This holds at create and on a turn's re-judge alike (`socket-relay.ts` `folderRefusal`).
+  - Tests: `work-folders.test.ts` "a listed Workspace that main's refusal turns down…"; `socket-relay.test.ts` "a named folder passes…" (ids 3 and 9).
+  - Mutations, each caught: the plain "no" always, a copy given the Workspace's words, the relay's general words always, `because` dropped by the relay, the Workspace's words always.
+- **Checks (Linux):**
+  - `test_api.py`, `test_own_places.py`, `test_install.py`, `test_tool_lines.py`: 962 passed, 14 skipped.
+  - The four changed modules' tests (`socket-relay`, `socket-door`, `work-folders`, `primary-boot-join`): 100 passed.
+  - Typecheck and lint: clean.
+  - The engine is untouched.
+  - Not run: Windows, the app, our screens' tests (no file under the plugin changed since the 2,270 above).
+
+**Slice 3, step 1, send-back 2 of 2: re-review 293 closed (30 November 2026, Opus 5.5; `main` merged at `9ccb95a741`; commits `120772ab06`, `18c554f53f`, `9f7732ef5e`).** Paths under `apps/desktop/electron/`.
+
+- **N1. The record is the engine's answer, judged.**
+  - Main records a conversation's folder only from the engine's reply (`socket-relay.ts` `learnt` `:695`):
+    - `info.cwd` of a create or a resume, which is the engine's own `policy.cwd` (`gateway/session_local.py:471`);
+    - `cwd` of a move (`hermes_state_mutation_prepared.py` `workspace_in_transaction`);
+    - for a branch, the parent's record.
+  - The session ids are the ones the engine answers with. The folder is judged like any other (`judgedAnswer` `:297`).
+  - A create never replaces a record. A resume or a move replaces one only with a newer engine `revision` (`keep` `:283`, `:287`).
+    - Why the revision: an exact retry of an old move returns its old receipt without moving (`gateway/session_mutations.py`, "the durable receipt is the result"). The old receipt carries the old revision, so it does not win.
+  - A folder that fails is kept, so the conversation is refused, when the create named a folder or main already keeps the conversation (`:732`). A resume never turns a kept record into none.
+  - On each turn a kept folder is judged again by identity, or by its path when it never passed (`stillThere` `:307`).
+  - Tests: `socket-relay.test.ts:584`; the review's probes on real folders at `:694`.
+    - A create with the title of an existing conversation: the engine answers with that conversation in its swapped copy. The record is not replaced, and the next message is refused.
+    - With no record (a conversation from before a restart), the engine's answer is judged, kept as refused, and the next message is refused.
+- **N2. An id in flight is refused** (`room` `:570`, `inFlight` `:405`, `:535`). The engine's reply frees it (`answered` `:687`). The probes are in `socket-relay.test.ts:694`:
+  - Two creates with one id: the second is refused, the first's reply records the copy, and after the swap the next message is refused.
+  - A ping reusing a create's id is refused; the create still records.
+- **N3. Nothing is forgotten into passing. I chose "refuse".**
+  - No record is ever dropped (cap 65,536, `:136`).
+  - At the cap, a frame that would need a new record is refused (`room` `:570`): a create, a branch, or a resume or move of a conversation main does not keep.
+  - Why not "ask the engine": main would have to send its own requests on the window's socket, a new door to build and check. A person never reaches 65,536 conversations in one run of the app.
+  - The refusal uses the list's sentence; words are the Owner's if wanted.
+  - Test: `socket-relay.test.ts:842` (cap lowered to 2 through `mostRecorded`; the first record is still judged).
+- **N5. A stop means stop.**
+  - A `session.interrupt` or `prompt.cancel` marks its conversation's held turns (`prompt.submit`, `session.steer`, `slash.exec`) as dropped (`:542`, `TURNS` `:142`). When their turn comes they are not sent; the window gets an error (`:647`).
+  - Proposed words for the Owner: **"Stopped before it was sent."** (`STOPPED_BEFORE_SENT` `:146`).
+  - A held attach, another conversation's message, and a message sent after the stop all go.
+  - Tests: `socket-relay.test.ts:540` (both stops), and `:506`, whose last assertion is now the drop.
+- **N6. Each wait has a cap, and each fails closed.** Test: `socket-relay.test.ts:884`.
+  - Held bytes: 16 MB per relay; past it the relay closes (`:86`, `:609`).
+  - The 64 held frames: now tested.
+  - Replies awaited: past 256, the request is refused, never dropped (`:138`, `room`).
+  - Requests in flight: past 4,096, refused (`:88`). I used 4,096, not 1,024, because the existing burst test sends 2,000 requests to a stand-in that never answers.
+  - An id: at most 128 characters or a safe whole number, else the relay closes (`socket-door.ts:218`, `:573`; `socket-relay.ts:180`). Test: `socket-door.test.ts:1315`.
+- **N7. Rename and archive pass even when the folder is gone** (`socket-door.ts:210`). They run nothing: the engine's `_METADATA` in `gateway/session_mutations.py`. Every other operation is still judged. Test: `socket-door.test.ts:1274`.
+- **N8. The home-folder sentence only when true.**
+  - `fs-ipc.ts` marks only the refusal of a folder that holds Joyfillia's own places (`HOLDS_OWN_FILES` `:134`, `:217`). `work-folders.ts:197` reads that mark.
+  - A listed Workspace refused for any other reason reads the general words.
+  - Tests: `fs-ipc-work-folder.test.ts:92`, `work-folders.test.ts:159`.
+- **N4. I agree with your reading, with the engine line.** The guard's Workspace hold works from the resolved folder: when the copy's path leads outside every Workspace, `found is None: return written` (`joybot-engine/addon/joybot/folder.py:2030-2031`). That turn is then held as a conversation in no Workspace is held, like a Bot Chat today. That is the reach a command at Low has from any folder; its level is not moved.
+- **Mutations, each caught (23):**
+  - N1: a create replaces; a create's failing answer not kept; a move recorded from the request.
+  - N2: an id in flight allowed; a reply does not free its id.
+  - N3: no record cap; the cap refuses a kept conversation's resume; a resume drops a kept record; a stale move replaces.
+  - N5: a stop drops nothing; a stop drops every held frame.
+  - N6: no byte cap; no 64-frame cap; no awaited cap; no in-flight cap; no id cap; a long id leaves the relay open.
+  - N7: rename judged.
+  - N8: the mark ignored; the mark always set.
+  - Also: branch not inherited; a refused path passing.
+  - One mutation survived first because my test's folder equalled the substitute. I added a case where the move's reply names a different folder, and it is now caught.
+- **Still open until steps 3 and 4:**
+  - A conversation main does not keep still passes on its turns: a Bot Chat with no folder, a conversation from before main restarted until it is resumed into a Workspace, and a resume whose folder fails.
+  - A create with no `cwd` (step 3).
+  - Within one turn (N4), `approval.respond` and `clarify.lock` are not judged again. `complete.path` and `rollback.list` read the engine's `policy.cwd` unjudged.
+  - A branch's exact retry, for a branch main never recorded, takes the parent's current record.
+- **Checks (Linux, this sandbox, 30 November 2026):**
+  - The changed modules' tests plus `fs-ipc`: 175 tests, 173 passed. The 2 `hardening` file-mode failures are the sandbox's own.
+  - The whole electron set: 4,906 passed. The same 15 failures in the same 13 files as before; none in a changed module.
+  - Our own screens' tests: 2,270 passed.
+  - Typecheck and lint: clean. The engine is untouched. No dependency, key or debug line in the diff.
+  - **Not run:** Windows, the app, the add-on suite (no add-on file changed).
+
+**Slice 3, step 1, after review 294: the small go before the merge (30 November 2026, Opus 5.5; `main` merged at `45e8ee1067`; commits `741fb4e04f`, `70b5a10c3e`).** Paths under `apps/desktop/electron/`.
+
+1. **A request with no id, or `id: null`, now closes the relay** (`socket-door.ts:576`; `socket-relay.ts` treats `why: 'id'` as a frame it cannot read).
+   - **Why close, not refuse:** a refusal is an answer addressed by id, so a request without one cannot be told anything. Letting it through would leave its reply unrecorded. And the window's own client never sends one.
+   - **Shown that no screen sends one:**
+     - Every frame on the main socket comes from `apps/shared/src/json-rpc-channel.ts`. Requests get `createRequestId(++this.nextId)` (`:309`, sent at `:363`; the desktop's `createRequestId` is `nextId => nextId`, `src/api/client.ts:579`). Pings get `heartbeat-<n>` (`:636`, sent at `:649`). Answers carry the engine's own id (`:407`).
+     - A grep of `src/` for other `jsonrpc: '2.0'` writers finds only test fixtures. The other sockets (`browser-terminal.ts`, `voice-*.ts`) are not the main socket.
+     - The fixture `socket-door.window-sends.json` records method names, not whole frames, so it cannot show ids. The grep is the proof.
+   - **The review's probe:** `socket-relay.test.ts:845`. A create of a copy with no id, and with `id: null`, closes the relay; nothing reaches the engine. Door rule: `socket-door.test.ts:1318`.
+2. **The two loosenings now have tests:** `socket-relay.test.ts:866`.
+   - An engine request carrying an in-flight id (it has a `method`, `:717`) frees nothing and spends no awaited reply. The create's own reply still records, and the swapped copy's next message is refused.
+   - `"1"` is not `1` (`idKey` `:168`). A ping with id `"1"` goes while `1` is in flight, and a reply to `"1"` settles nothing.
+3. **A move under an earlier id of a reset conversation: not real, no fix.** A conversation has one working folder, under one id:
+   - The policy, with its `cwd`, is stored under the id the request names (`POLICY_PREFIX + session_id`, `hermes_state_mutation_prepared.py:13`). A move writes it there (`:38`).
+   - A reset keeps the policy at the conversation's id and only adds a transcript row, the new `target` (`hermes_state_mutation_reset.py:13-14`, `:29-37`). The move's update of the target's `cwd` column (`hermes_state_mutation_prepared.py:91-94`) is for the sidebar.
+   - A turn runs on the id it names: `SessionRef(..., params['session_id'])` (`gateway/session_controls.py:326`), restored only from a receipt stored under that same id (`gateway/session_local_recovery.py:119-122`, `owned_receipt`, which refuses a receipt whose `session_id` is another id).
+   - An earlier segment's id has no policy. A turn under it is refused or mounted read-only (`gateway/session_history_mount.py:71-80`), and a move under it fails (`runtime_coordination_required`, `hermes_state_mutation_prepared.py:15`).
+   - So the id main records for a move (the reply's `session_id`, the id sent) is the id whose folder the turns use.
+4. **The words:**
+   - The in-flight, awaited and record-cap refusals no longer read the list's sentence (`room` `socket-relay.ts:578`). Proposed for the Owner:
+     - **"Joyfillia has too much to do at once. Wait a moment, then try again."** (`TOO_MUCH_AT_ONCE` `:147`): an id already in flight, 4,096 requests in flight, 256 replies awaited.
+     - **"Joyfillia has opened too many conversations since it started. Restart Joyfillia to start a new one."** (`RESTART_FOR_MORE` `:148`): the record cap.
+   - A create with no folder is not refused at the cap (`:593`), and past the cap its reply is not recorded (`:742`), so a Bot Chat still starts. Tests: `socket-relay.test.ts:905`, `:954`.
+- **Mutations, each caught:**
+  - the `'method' in message` check removed;
+  - `idKey` dropping the type;
+  - a request with no id allowed;
+  - `id: null` allowed;
+  - a create with no folder refused at the cap;
+  - a create with no folder recorded past the cap;
+  - the record cap reading the busy words;
+  - the busy words reading the list's sentence;
+  - the awaited cap and the in-flight cap reading the restart words.
+- **Checks (Linux, this sandbox):**
+  - The whole electron set: 4,908 passed; the same 15 failures in the same 13 files as before.
+  - Our own screens' tests: 2,270 passed.
+  - Typecheck and lint: clean. The engine is untouched. No dependency, key or debug line.
+  - **Not run:** Windows, the app.
 
 ## Verification
 

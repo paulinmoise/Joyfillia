@@ -41,7 +41,10 @@ const socketRelay = createSocketRelay({
   dial: (url, protocols) => new globalThis.WebSocket(url, protocols),
   log: line => rememberLog(line),
   observe: (label, text) => approvalDoor.observe(label, text),
-  engineReadable: target => engineReadableForRelay(target)
+  engineReadable: target => engineReadableForRelay(target),
+  // JOYBOT: brief 275, slice 3, step 1. The folder a conversation would work in is judged by main (work-folders.ts), and
+  // judged again when something runs in it (review 292).
+  workFolders: { judge: folder => workFoldersForRelay().judge(folder), again: folder => workFoldersForRelay().again(folder) }
 })
 
 configurePythonGatewayTicketClient(createGatewayTicketResolver(
@@ -790,6 +793,8 @@ import {
   writeGpuStackCookieMarker
 } from './windows-stack-cookie-fallback'
 import { readWindowsUserEnvVar } from './windows-user-env'
+// JOYBOT: brief 275, slice 3, step 1. Main judges the folder a conversation works in.
+import { createWorkFolders } from './work-folders'
 import { isPackagedInstallPath as isPackagedInstallPathUnderRoots } from './workspace-cwd'
 import { readWslWindowsClipboardImage } from './wsl-clipboard-image'
 import { resolvePickerDefaultPath, setActiveGatewayProfile, setWslBridgeProfileState } from './wsl-path-bridge'
@@ -10458,7 +10463,11 @@ async function ensureBackend(
     const joined = await joinPrimaryBoot(request, route, {
       primaryKey: primaryProfileKey,
       resolveRoute: next => resolveProfileBackendRoute(next, profileRouteOptions(next, opts.request)),
-      start: boot => startHermes(boot.key, boot.inheritsPrimary)
+      start: boot => startHermes(boot.key, boot.inheritsPrimary),
+      // JOYBOT: brief 275, slice 3 (review 292, point 7): a passive read joins a primary that is up or starting, and
+      // never starts one (startHermes returns the attempt in flight, backendConnectionState).
+      passive,
+      booted: () => Boolean(backendConnectionState.getPromise())
     })
 
     setWslBridgeProfileState(joined.key, joined.connection.mode !== 'remote')
@@ -17092,6 +17101,39 @@ const fsIpc = registerFsIpc({
 // on its main socket names (`file.attach`): the file doors' own refusal of the data folder and the places beside it.
 function engineReadableForRelay(target: string): Promise<boolean> {
   return fsIpc.refuseEngineRead(target).then(() => true, () => false)
+}
+
+// JOYBOT: brief 275, slice 3, step 1 (the orchestrator's yes of 30 November 2026, on the Owner's four answers). Which
+// folder a conversation on the main socket may work in: a Workspace's own folder or one of its copies, each through the
+// file doors' refusal as `work`. Main reads the Workspaces itself from the add-on (`/summary`, as Joyfillia's screens
+// read them, plugins/joybot/brain/api.ts), with the credential it already holds for its local engine (a grant minted
+// per request from the engine's own descriptor, fetchJsonForBackend; the door key above Medium, door-key.ts). The
+// request is main's own: a fixed path, the first profile, no connection id, nothing the window gives. It goes only to
+// the local engine: when main's primary connection is anything else (the window can change it, `hermes:connections:
+// set-primary`), the read fails and nothing passes. It never starts an engine (`passive`).
+const workFolders = createWorkFolders({
+  readWorkspaces: () => {
+    const todayFrom = new Date(new Date().setHours(0, 0, 0, 0)).toISOString()
+    const summaryPath = `/api/plugins/joybot/summary?today_from=${encodeURIComponent(todayFrom)}&profile=default`
+
+    const localEngine = () =>
+      ensureBackend(null, { passive: true }).then(found => {
+        if (!found?.gatewayEndpoint) {throw new Error('main reads the Workspaces from its local engine only')}
+
+        return found
+      })
+
+    return redialLocalGateway({
+      ensure: localEngine,
+      forget: () => forgetLocalGatewayDescriptor(null),
+      use: found => fetchJsonForBackend(found, summaryPath, { method: 'GET', timeoutMs: 5_000 })
+    })
+  },
+  refuse: folder => fsIpc.refuseWorkFolder(folder)
+})
+
+function workFoldersForRelay(): typeof workFolders {
+  return workFolders
 }
 
 // Git-driven features (worktrees, review pane, repo scan) — see git-ipc.ts.

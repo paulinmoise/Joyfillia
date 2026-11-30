@@ -13,6 +13,7 @@
 import crypto from 'node:crypto'
 
 import { engineRequestsIn, type SocketDoorAnswer, socketDoorPass } from './socket-door'
+import { FOLDER_REFUSED, type JudgedFolder, type Judgement, STILL_SETTING_UP, WORKSPACE_HOLDS_OWN } from './work-folders'
 
 /** The engine's canonical protocol; the ticket rides beside it as `hermes-gateway-ticket.<ticket>`. */
 export const RELAY_PROTOCOL = 'hermes-gateway-v1'
@@ -81,6 +82,10 @@ const OPEN = 1
 /** What the window's request is told when the list refuses it. Words a person may read: the Owner's to change. */
 /** Frames one relay holds while main checks a file one of them names: more closes the relay. */
 const MOST_HELD = 64
+/** JOYBOT: brief 275, slice 3 (re-review 293, N6). The bytes those frames may hold together: more closes the relay. */
+const MOST_HELD_BYTES = 16 * 1024 * 1024
+/** The window's requests one relay has sent the engine and not had answered: more is refused (re-review 293, N2, N6). */
+const MOST_IN_FLIGHT = 4096
 
 /** Main's check of a file the engine is asked to read: false when there is none, it throws, or it says anything but yes. */
 function readableBy(check: ((target: string) => Promise<boolean>) | undefined) {
@@ -90,10 +95,96 @@ function readableBy(check: ((target: string) => Promise<boolean>) | undefined) {
       .then(answer => answer === true, () => false)
 }
 
+/** JOYBOT: brief 275, slice 3 (review 292, point 4). How long a frame waits for main's check of a file or a folder;
+ *  then it is refused, as if main could not tell. */
+const CHECK_LIMIT_MS = 3000
+
+/** `work` within `limit`: `late` past it, `failed` when it throws. Never rejects. */
+function within<T>(work: () => Promise<T> | T, limit: number, late: T, failed: T): Promise<T> {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve(late), limit)
+
+    const done = (value: T) => {
+      clearTimeout(timer)
+      resolve(value)
+    }
+
+    Promise.resolve().then(work).then(done, () => done(failed))
+  })
+}
+
+/** A judgement main can act on: 'yes' only with the folder judged, its real path and its identity. */
+function plainJudgement(judged: unknown): Judgement {
+  const folder = (judged as { folder?: Partial<JudgedFolder> } | null)?.folder
+  const verdict = (judged as { verdict?: unknown } | null)?.verdict
+
+  if (verdict === 'yes' && folder && typeof folder.real === 'string' && typeof folder.dev === 'bigint' && typeof folder.ino === 'bigint') {
+    return { verdict: 'yes', folder: { real: folder.real, dev: folder.dev, ino: folder.ino } }
+  }
+
+  if (verdict === 'setting-up') {
+    return { verdict: 'setting-up' }
+  }
+
+  return (judged as { because?: unknown } | null)?.because === 'workspace-holds-own'
+    ? { verdict: 'no', because: 'workspace-holds-own' }
+    : { verdict: 'no' }
+}
+
+/** Conversations whose folder main keeps, across every relay of this main process. None is ever dropped: at the cap, a
+ *  frame that would need a new record is refused (re-review 293, N3). */
+const MOST_RECORDED = 65_536
+/** Replies one relay waits for to learn a conversation's folder: more is refused, never dropped (re-review 293, N6). */
+const MOST_AWAITED = 256
+
+/** JOYBOT: brief 275, slice 3 (re-review 293, N5). The frames a stop or a cancel drops when it overtakes them: a person's
+ *  message, a correction, a command typed in the composer. */
+const TURNS: ReadonlySet<null | string> = new Set(['prompt.submit', 'session.steer', 'slash.exec'])
+const STOPS: ReadonlySet<null | string> = new Set(['session.interrupt', 'prompt.cancel'])
+
+/** Proposed to the Owner (review 294, finding 4): what a request reads when it finds main's waits full (requests in
+ *  flight, replies awaited, an id already in flight), and when main keeps as many conversations as it can. */
+export const TOO_MUCH_AT_ONCE = 'Joyfillia has too much to do at once. Wait a moment, then try again.'
+export const RESTART_FOR_MORE = 'Joyfillia has opened too many conversations since it started. Restart Joyfillia to start a new one.'
+
+/** Proposed to the Owner (re-review 293, N5): what the window is told of a message a stop overtook, which never ran. */
+export const STOPPED_BEFORE_SENT = 'Stopped before it was sent.'
+const STOPPED = { code: -32003, message: STOPPED_BEFORE_SENT }
+const BUSY = { code: -32003, message: TOO_MUCH_AT_ONCE }
+const RESTART = { code: -32003, message: RESTART_FOR_MORE }
+
+/** What main keeps of a conversation's folder: the path the engine answered (null when it answered none), and the
+ *  folder's identity when main judged it a Workspace's own or a copy. */
+interface Kept {
+  path: null | string
+  folder: JudgedFolder | null
+}
+
+/** The engine's revision in a reply (gateway/session_controls.py resume, hermes_state_runtime.py mutate): 0 without. */
+const revisionOf = (reply: { revision?: unknown }) =>
+  typeof reply.revision === 'number' && Number.isFinite(reply.revision) ? reply.revision : 0
+
+/** The key of a JSON-RPC id, a number and a string kept apart. */
+const idKey = (id: number | string) => `${typeof id}:${id}`
+
 export const REFUSAL = { code: -32003, message: 'Not on the list of what this app may send to its engine.' }
 
+/** JOYBOT: brief 275, slice 3, step 1. While main cannot read the Workspaces, a conversation cannot start: the Owner's
+ *  words (ledger, 30 November 2026, answer 3). */
+const STILL_SETTING_UP_REFUSAL = { code: -32003, message: STILL_SETTING_UP }
+
+/** A folder main does not let a conversation work in (review 292, point 9): words a person can act on, the Owner's to
+ *  give (FOLDER_REFUSED). */
+const FOLDER_REFUSAL = { code: -32003, message: FOLDER_REFUSED }
+
+/** A listed Workspace's own folder that main's refusal turns down (the orchestrator, after send-back 1). */
+const WORKSPACE_HOLDS_OWN_REFUSAL = { code: -32003, message: WORKSPACE_HOLDS_OWN }
+
+/** The words for a folder main does not let a conversation work in. */
+const folderRefusal = (judged: Judgement) => ('because' in judged && judged.because === 'workspace-holds-own' ? WORKSPACE_HOLDS_OWN_REFUSAL : FOLDER_REFUSAL)
+
 /** A frame the list cannot read: the window's own client never sends one, so the relay is closed. */
-const UNREADABLE: ReadonlySet<SocketDoorAnswer['why']> = new Set(['not-json', 'not-an-object', 'batch', 'spelling'])
+const UNREADABLE: ReadonlySet<SocketDoorAnswer['why']> = new Set(['not-json', 'not-an-object', 'batch', 'spelling', 'id'])
 
 const REFUSED_WHY: Partial<Record<NonNullable<SocketDoorAnswer['why']>, string>> = {
   'not-listed': 'not on the list',
@@ -161,13 +252,78 @@ export function createSocketRelay(deps: {
   /** JOYBOT: brief 275, slice 2 (the Owner's decision 2). Whether the engine may read the file a frame names (socket-door.ts
    *  ENGINE_READ_PATHS): main.ts asks the file doors' refusal (fs-ipc.ts refuseEngineRead). Without it, none passes. */
   engineReadable?: (target: string) => Promise<boolean>
+  /** JOYBOT: brief 275, slice 3, step 1. Whether a conversation may work in the folder a frame names (socket-door.ts
+   *  WORK_FOLDER_PARAMS), and whether a conversation's recorded folder is still the one judged (`again`): main.ts asks
+   *  work-folders.ts. Without it, no frame that names a folder passes. */
+  workFolders?: { judge: (folder: string) => Promise<Judgement>; again: (folder: JudgedFolder) => Promise<Judgement> }
+  /** How long a check may take (CHECK_LIMIT_MS); tests shorten it. */
+  checkLimitMs?: number
+  /** How many conversations main keeps the folder of (MOST_RECORDED); tests lower it. */
+  mostRecorded?: number
   /** JOYBOT: brief 282, slice 1. A read-only look at each text frame the ENGINE sends the window, with the label the
    *  relay was reserved with (approval-door.ts learns there that a card may wait). Never the window's frames, never
    *  bytes; it cannot change what the window receives, and its failure is ignored. */
   observe?: (label: string, text: string) => void
 }) {
   const now = deps.now ?? Date.now
-  const readable = readableBy(deps.engineReadable)
+  const limit = deps.checkLimitMs ?? CHECK_LIMIT_MS
+  const mostRecorded = deps.mostRecorded ?? MOST_RECORDED
+  const readable = (target: string) => within(() => readableBy(deps.engineReadable)(target), limit, false, false)
+  const NO: Judgement = { verdict: 'no' }
+  const SETTING_UP: Judgement = { verdict: 'setting-up' }
+
+  const judge = (folder: string) =>
+    within(() => (deps.workFolders ? deps.workFolders.judge(folder) : NO), limit, SETTING_UP, NO).then(plainJudgement)
+
+  const again = (folder: JudgedFolder) =>
+    within(() => (deps.workFolders ? deps.workFolders.again(folder) : NO), limit, SETTING_UP, NO).then(plainJudgement)
+
+  // JOYBOT: brief 275, slice 3 (review 292, finding 1; re-review 293, N1 to N3). Each conversation's folder as the
+  // ENGINE answered it (`info.cwd` of a create or a resume, `cwd` of a move, its parent's for a branch), judged by main
+  // like any folder; never the window's request. Shared by every relay, so a second window or a reconnect is judged the
+  // same. `revision` is the engine's revision of that answer: a newer answer may replace an older one, a create never
+  // replaces, and an exact retry of an old move (which returns its old receipt, gateway/session_mutations.py) is older.
+  // `kept` is a promise while the folder is being judged: null then means "not recorded" (a resume or a create that
+  // named no folder, in a folder that is no Workspace's: steps 3 and 4), and the entry goes.
+  const recorded = new Map<string, { revision: number; kept: Promise<Kept | null> }>()
+
+  const keep = (session: unknown, revision: number, kept: Promise<Kept | null>, replaces: 'never' | 'older') => {
+    if (typeof session !== 'string' || session === '') {return}
+    const had = recorded.get(session)
+
+    if (had && (replaces === 'never' || revision <= had.revision)) {return}
+    const entry = { revision, kept }
+    recorded.set(session, entry)
+    void kept.then(found => {
+      if (!found && recorded.get(session) === entry) {recorded.delete(session)}
+    })
+  }
+
+  /** The folder the engine answered, judged: kept with its identity when it passes; when it does not, kept as the path to
+   *  judge again (so the conversation is refused until it passes) if `named`, else not recorded. */
+  const judgedAnswer = (cwd: unknown, named: boolean): Promise<Kept | null> => {
+    if (typeof cwd !== 'string') {return Promise.resolve(named ? { path: null, folder: null } : null)}
+
+    return judge(cwd).then(judged =>
+      judged.verdict === 'yes' ? { path: cwd, folder: judged.folder } : named ? { path: cwd, folder: null } : null
+    )
+  }
+
+  /** What a conversation's recorded folder says now: its identity judged again, or its path judged afresh (then its
+   *  identity is kept), or no. */
+  const stillThere = (session: string, entry: { kept: Promise<Kept | null> }, kept: Kept): Promise<Judgement> => {
+    if (kept.folder) {return again(kept.folder)}
+
+    if (kept.path === null) {return Promise.resolve(NO)}
+    const path = kept.path
+
+    return judge(path).then(judged => {
+      if (judged.verdict === 'yes' && recorded.get(session) === entry) {entry.kept = Promise.resolve({ path, folder: judged.folder })}
+
+      return judged
+    })
+  }
+
   const pending = new Map<string, Pending>()
   const live = new Map<number, Set<() => void>>()
 
@@ -244,9 +400,23 @@ export function createSocketRelay(deps: {
     // only (brief 275, slice 2: the orchestrator's condition on answers). An answer spends its id.
     const openRequests = new Map<string, string>()
     let ended = false
-    // Frames held while main checks the file one of them names, in the order the window sent them (ENGINE_READ_PATHS).
-    let checked: Promise<void> = Promise.resolve()
+    // Frames held while main checks a file or a folder, by lane: one conversation's frames keep their order behind a held
+    // one; another conversation's, a stop and an answer do not wait (review 292, point 4).
+    // A lane's held turns, which a stop or a cancel of that conversation drops (re-review 293, N5).
+    const lanes = new Map<string, { tail: Promise<void>; waiting: number; turns: Set<{ dropped: boolean }> }>()
     let held = 0
+    let heldBytes = 0
+    let fresh = 0
+    // The window's requests sent or held and not yet answered by the engine, by id: an id in flight is not taken twice,
+    // so a reply is the reply to one request (re-review 293, N2).
+    const inFlight = new Set<string>()
+    // The window's requests whose reply teaches main a conversation's folder, by id.
+    type Awaited =
+      | { kind: 'branch'; parent: string }
+      | { kind: 'create'; named: boolean }
+      | { kind: 'resume' }
+      | { kind: 'workspace' }
+    const awaited = new Map<string, Awaited>()
     let queued: Frame[] = []
     let queuedBytes = 0
     let socket: EngineSocket | null = null
@@ -359,20 +529,96 @@ export function createSocketRelay(deps: {
         if (pass.answer.method === null && typeof pass.id === 'string') {openRequests.delete(pass.id)}
         frame = pass.send
 
-        // A frame that names a file for the engine to read waits for main's check of it, and every frame after it waits
-        // behind it, so none overtakes another.
-        if (pass.reads !== undefined || held > 0) {
-          hold(frame, pass)
+        // A request: its id not already in flight, and room for it (re-review 293, N2, N3, N6).
+        if (pass.answer.method !== null && pass.id !== null) {
+          const full = room(pass)
+
+          if (full) {
+            refuseNow(pass, full)
+
+            return
+          }
+
+          inFlight.add(idKey(pass.id))
+        }
+
+        // A stop or an answer the engine waits for goes at once, whatever is held. A stop or a cancel drops the turns its
+        // conversation still holds: what the person stopped never runs after it (re-review 293, N5).
+        if (pass.urgent) {
+          if (STOPS.has(pass.answer.method) && pass.session !== undefined) {
+            for (const turn of lanes.get(pass.session)?.turns ?? []) {turn.dropped = true}
+          }
+
+          toEngine(frame)
 
           return
         }
+
+        // A frame that names a file for the engine to read or a folder for a conversation to work in, or that runs in a
+        // conversation whose folder main recorded, waits for main's check; the frames of that conversation after it wait
+        // behind it, so none overtakes another. A new conversation's frame has a lane of its own.
+        const entry = pass.runs && pass.session !== undefined ? recorded.get(pass.session) : undefined
+        const checks = pass.reads !== undefined || pass.worksIn !== undefined || entry !== undefined
+        const lane = pass.session ?? (checks ? `\u0000new${++fresh}` : '')
+
+        if (checks || lanes.has(lane)) {
+          hold(frame, pass, lane, entry)
+
+          return
+        }
+
+        expect(pass)
       }
 
       toEngine(frame)
     }
 
-    function hold(frame: Frame, pass: ReturnType<typeof socketDoorPass>) {
-      if (held >= MOST_HELD) {
+    /** Why a request may not go now, and what the person reads, or null: its id is in flight, or a cap is reached. Each
+     *  cap refuses, never drops. */
+    function room(pass: ReturnType<typeof socketDoorPass>): null | { why: string; error: typeof REFUSAL } {
+      if (pass.id === null) {return null}
+
+      if (inFlight.has(idKey(pass.id))) {return { why: 'an id already in flight', error: BUSY }}
+
+      if (inFlight.size >= MOST_IN_FLIGHT) {return { why: 'too many requests in flight', error: BUSY }}
+
+      if (!pass.learns) {return null}
+
+      if (awaited.size >= MOST_AWAITED) {return { why: 'too many replies awaited', error: BUSY }}
+
+      // At the cap, a resume or a move of a conversation main already keeps adds no record, and a create with no folder
+      // records none past it (`learnt`; review 294, finding 4).
+      const keeps =
+        (pass.session !== undefined && recorded.has(pass.session) && (pass.learns === 'resume' || pass.learns === 'workspace')) ||
+        (pass.learns === 'create' && pass.worksIn === undefined)
+
+      return recorded.size >= mostRecorded && !keeps ? { why: 'too many conversations recorded', error: RESTART } : null
+    }
+
+    /** A request refused before it is sent or held: the window is told why, in words a person can act on. */
+    function refuseNow(pass: ReturnType<typeof socketDoorPass>, full: { why: string; error: typeof REFUSAL }) {
+      logRefusal(`refused ${pass.answer.method ?? 'a request'} (${full.why})`)
+      port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id: pass.id, error: full.error }) })
+    }
+
+    /** Remembers a request whose reply teaches main a conversation's folder (`learnt`). Only the request's kind: what is
+     *  recorded is the engine's answer. */
+    function expect(pass: ReturnType<typeof socketDoorPass>) {
+      if (pass.id === null || !pass.learns) {return}
+
+      const what: Awaited | null =
+        pass.learns === 'create' ? { kind: 'create', named: pass.worksIn !== undefined }
+          : pass.learns === 'resume' ? { kind: 'resume' }
+            : pass.learns === 'workspace' ? { kind: 'workspace' }
+              : pass.session !== undefined ? { kind: 'branch', parent: pass.session } : null
+
+      if (what) {awaited.set(idKey(pass.id), what)}
+    }
+
+    function hold(frame: Frame, pass: ReturnType<typeof socketDoorPass>, lane: string, entry: { kept: Promise<Kept | null> } | undefined) {
+      const bytes = sizeOf(frame)
+
+      if (held >= MOST_HELD || heldBytes + bytes > MOST_HELD_BYTES) {
         logOnce('closed a relay: too many frames waiting on a check')
         end({ t: 'close', code: 1008, reason: 'too many frames waiting on a check', wasClean: false }, 1000)
 
@@ -380,26 +626,135 @@ export function createSocketRelay(deps: {
       }
 
       held++
-      const verdict = pass.reads === undefined ? Promise.resolve(true) : readable(pass.reads)
+      heldBytes += bytes
+      const line = lanes.get(lane) ?? { tail: Promise.resolve(), waiting: 0, turns: new Set<{ dropped: boolean }>() }
+      line.waiting++
+      lanes.set(lane, line)
+      const turn = TURNS.has(pass.answer.method) ? { dropped: false } : null
 
-      checked = checked.then(async () => {
-        const passes = await verdict
+      if (turn) {line.turns.add(turn)}
+      const session = pass.session
+
+      const verdict = Promise.all([
+        pass.reads === undefined ? true : readable(pass.reads),
+        pass.worksIn === undefined ? null : judge(pass.worksIn),
+        entry === undefined || session === undefined
+          ? null
+          : entry.kept.then(kept => (kept ? stillThere(session, entry, kept) : null), () => NO)
+      ])
+
+      line.tail = line.tail.then(async () => {
+        const [passes, works, still] = await verdict
         held--
+        heldBytes -= bytes
+        line.waiting--
+
+        if (turn) {line.turns.delete(turn)}
+
+        if (line.waiting === 0 && lanes.get(lane) === line) {lanes.delete(lane)}
 
         if (ended) {return}
 
-        if (passes) {
-          toEngine(frame)
+        // A stop or a cancel of this conversation overtook it: it is not sent, and the window is told (N5).
+        if (turn?.dropped) {
+          answered(pass.id)
+          logRefusal(`dropped ${pass.answer.method} (a stop overtook it)`)
+
+          if (pass.id !== null) {port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id: pass.id, error: STOPPED }) })}
 
           return
         }
 
-        logRefusal(`refused ${pass.answer.method} (a file main does not let the engine read)`)
+        const refused = !passes
+          ? { why: 'a file main does not let the engine read', error: REFUSAL }
+          : works && works.verdict !== 'yes'
+            ? works.verdict === 'setting-up'
+              ? { why: 'main could not read the Workspaces yet', error: STILL_SETTING_UP_REFUSAL }
+              : { why: 'a folder main does not let a conversation work in', error: folderRefusal(works) }
+            : still && still.verdict !== 'yes'
+              ? still.verdict === 'setting-up'
+                ? { why: 'main could not read the Workspaces yet', error: STILL_SETTING_UP_REFUSAL }
+                : { why: 'its conversation\'s folder is no longer the one main judged', error: folderRefusal(still) }
+              : null
+
+        if (!refused) {
+          // The engine is handed the real path main judged, never the typed one (review 292, finding 1).
+          const judged = works?.verdict === 'yes' ? works.folder : null
+          expect(pass)
+          toEngine(judged && pass.sendWith ? pass.sendWith(judged.real) : frame)
+
+          return
+        }
+
+        answered(pass.id)
+        logRefusal(`refused ${pass.answer.method} (${refused.why})`)
 
         if (pass.id !== null) {
-          port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id: pass.id, error: REFUSAL }) })
+          port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id: pass.id, error: refused.error }) })
         }
       })
+    }
+
+    /** A request of the window's is answered, by the engine or by main: its id leaves the flight. */
+    function answered(id: null | number | string) {
+      if (id !== null) {inFlight.delete(idKey(id))}
+    }
+
+    /** What the engine's reply teaches main (re-review 293, N1 and N2): the reply spends its request's id, and a reply to
+     *  a create, a resume, a move or a branch records the conversation's folder the ENGINE answered, judged by main. A
+     *  create never replaces what main keeps; a resume or a move replaces it only with a newer revision; a branch takes
+     *  its parent's record, when the branch has none. */
+    function learnt(data: string) {
+      if (inFlight.size === 0 && awaited.size === 0) {return}
+      let message: unknown
+
+      try {
+        message = JSON.parse(data)
+      } catch {
+        return
+      }
+
+      if (!message || typeof message !== 'object' || Array.isArray(message) || 'method' in message) {return}
+      const { id, result } = message as { id?: unknown; result?: unknown }
+
+      if (typeof id !== 'string' && typeof id !== 'number') {return}
+      answered(id)
+      const what = awaited.get(idKey(id))
+
+      if (!what) {return}
+      awaited.delete(idKey(id))
+
+      if (!result || typeof result !== 'object') {return}
+
+      const reply = result as {
+        branched_session_id?: unknown
+        cwd?: unknown
+        info?: { cwd?: unknown }
+        revision?: unknown
+        session_id?: unknown
+        stored_session_id?: unknown
+      }
+
+      const revision = revisionOf(reply)
+
+      if (what.kind === 'create' || what.kind === 'resume') {
+        // A create that named no folder is a conversation main need not keep (step 3): past the cap it is not recorded.
+        if (what.kind === 'create' && !what.named && recorded.size >= mostRecorded) {return}
+
+        for (const session of new Set([reply.session_id, reply.stored_session_id])) {
+          // A folder that fails is kept, to refuse, when the create named one or main already keeps the conversation:
+          // a resume never turns a record main keeps into none.
+          const named = what.kind === 'create' ? what.named : typeof session === 'string' && recorded.has(session)
+          keep(session, revision, judgedAnswer(reply.info?.cwd, named), what.kind === 'create' ? 'never' : 'older')
+        }
+      } else if (what.kind === 'workspace') {
+        keep(reply.session_id, revision, judgedAnswer(reply.cwd, true), 'older')
+      } else {
+        const parent = recorded.get(what.parent)
+
+        // Older than any answer the engine gives about the branch itself.
+        if (parent) {keep(reply.branched_session_id, -1, parent.kept, 'never')}
+      }
     }
 
     function refuse(pass: ReturnType<typeof socketDoorPass> | null) {
@@ -506,7 +861,10 @@ export function createSocketRelay(deps: {
       if (ended) {return}
       const data = event.data
 
-      if (door && typeof data === 'string') {learn(data)}
+      if (door && typeof data === 'string') {
+        learn(data)
+        learnt(data)
+      }
 
       if (typeof data === 'string' || data instanceof ArrayBuffer) {
         port.post({ t: 'message', data })
