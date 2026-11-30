@@ -960,3 +960,7 @@ Since the restart of 30 November, 2:36 PM, a program started through the session
 
 The engine stores a message with its `@file:` and `@folder:` references already expanded, file contents included, as the person's own line of the conversation; a turn refused before the model still keeps it (`withheld_prompt`), and the window can read it back. So a refusal before the model protects only the model. The wall is the folder a conversation works in (brief 275, slice 3). Not a fault Joyfillia can mend without the engine. Owner: the orchestrator. Revisit: after slice 3; and when the engine changes how it stores a turn.
 
+## Inside one turn, a command can move its own copy (30 November 2026, review 293, read; not run on Windows)
+
+Main judges a conversation's folder when a message is sent. Inside the turn, an Agent's command at Low can step out of a Session's copy, replace the copy with a junction to another folder, and its next command runs there. Only a copy can be swapped, not a Workspace's own folder. What it gains is what a command at Low reaches from any folder; the engine's own level does not move. Debt taken on purpose. Owner: the orchestrator. Revisit: with the hold on a Workspace's folder, after brief 275.
+
