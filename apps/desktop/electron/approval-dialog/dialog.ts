@@ -1,0 +1,93 @@
+// JOYBOT: brief 282, slice 2. The Approval window's page: it asks main what to show (`shown`), fills itself with those
+// words as text only (every hidden sign shown, visible-text.ts), and asks main for an answer (`answer`). It decides
+// nothing: main checks every answer (approval-window.ts).
+
+import type { DialogWords } from '../approval-words'
+import { showable, visiblePieces } from '../visible-text'
+
+export interface Given { token: string; words: DialogWords }
+export interface Bridge { answer: (choice: 'deny' | 'once', token: string) => void }
+
+/** Puts `text` in `node` as text: plain runs as text nodes, each hidden sign as a boxed mark. */
+function fill(node: HTMLElement, text: string) {
+  const doc = node.ownerDocument
+
+  node.replaceChildren(...visiblePieces(text).map(piece => {
+    if ('text' in piece) {return doc.createTextNode(piece.text)}
+    const sign = doc.createElement('span')
+
+    sign.className = 'sign'
+    sign.textContent = piece.sign
+
+    return sign
+  }))
+}
+
+/** Shows `given` in `doc`; nothing to press when main gives nothing. */
+export function render(doc: Document, given: Given | null, bridge: Bridge): void {
+  const byId = (id: string) => doc.getElementById(id) as HTMLElement
+  const card = byId('card')
+
+  if (!given) {
+    card.hidden = true
+
+    return
+  }
+
+  const { token, words } = given
+
+  const say = (id: string, text: string) => {
+    fill(byId(id), text)
+    byId(id).hidden = !text
+  }
+
+  say('badge', words.badge)
+  say('title', words.title)
+  say('plain', words.plain)
+  say('who', words.who)
+  byId('initial').textContent = [...words.who.trim()][0]?.toUpperCase() ?? ''
+  say('what-title', words.whatTitle)
+  say('what-detail', words.whatDetail)
+  byId('command-box').hidden = !words.command
+  say('command-label', words.commandLabel)
+  const cut = showable(words.command)
+  const whole = byId('show-whole')
+
+  fill(byId('command'), cut.text)
+  whole.textContent = words.showWhole
+  whole.hidden = !cut.cut
+
+  whole.onclick = () => {
+    fill(byId('command'), words.command)
+    whole.hidden = true
+  }
+
+  say('more', words.more)
+  say('note', words.note)
+  say('cannot', words.cannotAllow)
+  byId('deny').textContent = words.deny
+  byId('allow-label').textContent = words.allow
+  byId('allow-key').textContent = words.allowKey
+  const allow = byId('allow') as HTMLButtonElement
+
+  allow.disabled = !!words.cannotAllow
+  byId('deny').onclick = () => bridge.answer('deny', token)
+
+  allow.onclick = () => {
+    if (!allow.disabled) {bridge.answer('once', token)}
+  }
+
+  card.hidden = false
+  // Focus starts on the text, never on a button.
+  card.focus()
+}
+
+declare global {
+  interface Window { approvalDialog?: { shown: () => Promise<Given | null>; answer: Bridge['answer'] } }
+}
+
+if (typeof window !== 'undefined' && window.approvalDialog) {
+  const bridge = window.approvalDialog
+
+  void bridge.shown().then(given => render(document, given, bridge), () => render(document, null, bridge))
+}

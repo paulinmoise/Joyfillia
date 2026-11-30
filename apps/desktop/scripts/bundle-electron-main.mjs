@@ -6,6 +6,8 @@ import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { isMain, workspaceTool } from '../../../scripts/build/frontend-common.mjs'
 import { environmentDefaultsBanner } from './bundle-env.mjs'
+// JOYBOT: brief 282, slice 2. The Approval window's page and preload (approval-dialog-build.mjs).
+import { bundleApprovalDialog } from './approval-dialog-build.mjs'
 
 const repoRoot = resolve(import.meta.dirname, '../../..')
 
@@ -89,6 +91,8 @@ export async function bundleElectronMain({ source, out, stamp, dev = false }) {
     format: 'cjs',
     outfile: join(out, electronOutputs.previewGuestPreload),
   })
+  // JOYBOT: brief 282, slice 2. The Approval window's own page and preload; they bake no stamp.
+  await bundleApprovalDialog({ build, desktop: join(source, 'apps/desktop'), out, common })
   return { stampClock: bakedStamp }
 }
 

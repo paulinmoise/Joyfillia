@@ -1134,3 +1134,22 @@ test('in main.ts the door dials only what the window\'s start found, and stops w
   assert.match(main, /localBackendLifecycle\.signal\.addEventListener\('abort', \(\) => approvalDoor\.close\(\)/)
   assert.match(willQuit, /approvalDoor\.close\(\)/)
 })
+
+test('the Agent a card belongs to is named from the engine\'s list of Agents, never from the window', async () => {
+  const stand = await engine()
+  stand.session('s-frank', 'frank')
+  stand.session('s-own')
+  stand.raise('s-frank', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  stand.raise('s-own', { prompt_id: 'p2', execution_generation: 1, command: 'c', description: 'd' })
+  const { door } = doorFor(stand)
+
+  door.observe('route-a', cardEvent('s-frank', { agent: 'Mallory' }))
+  await until(() => door.view().waiting === 2)
+  const cards = [door.view().current]
+
+  assert.ok(cards[0])
+  assert.equal(await door.agentOf({ ...cards[0], profile: 'frank' }), 'Frank')
+  assert.equal(await door.agentOf({ ...cards[0], profile: undefined, label: approvalLabel({ profile: '' }) }), 'Default')
+  assert.equal(await door.agentOf({ ...cards[0], profile: 'nobody' }), 'Nobody')
+  door.close()
+})

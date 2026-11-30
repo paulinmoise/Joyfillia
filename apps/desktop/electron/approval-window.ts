@@ -1,0 +1,245 @@
+// JOYBOT: brief 282, slice 2. The Approval window (drawing JF-31): main shows the card that waits in a window of its
+// own and is the one that answers it. Its page (approval-dialog/) only shows the words main gives it and asks for an
+// answer; main takes "Don't allow" (the button, Escape or the close box) only from that page, only for the card it
+// shows, and never in the first second after the window is shown and has the focus (the Owner, 30 November 2026). An
+// allow is not taken from the window yet: the press rule that takes it is slice 3. Its words: approval-words.ts.
+
+import crypto from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+
+import type { BrowserWindowConstructorOptions, Session, WebContents } from 'electron'
+
+import type { ApprovalCard, ApprovalChoice, ApprovalDoorView } from './approval-door'
+import { dialogWords, type DialogWords } from './approval-words'
+
+/** The partition of the dialog's page: in memory only, its own, every permission refused. */
+export const DIALOG_PARTITION = 'approval-dialog'
+/** Nothing is answered sooner than this after the window shows a card and has the focus. */
+const WAIT_MS = 1_000
+
+/** The parts of Electron's BrowserWindow main uses. */
+export interface DialogWindow {
+  webContents: { mainFrame: unknown; on(name: 'before-input-event', listener: (event: { preventDefault(): void }, input: KeyInput) => void): void }
+  on(name: 'blur' | 'close' | 'closed' | 'focus' | 'show', listener: (event: { preventDefault(): void }) => void): void
+  loadFile(path: string): Promise<void>
+  show(): void
+  focus(): void
+  isFocused(): boolean
+  destroy(): void
+  isDestroyed(): boolean
+}
+
+interface KeyInput { type?: string; key?: string; alt?: boolean; control?: boolean; meta?: boolean; shift?: boolean }
+
+/** What an IPC call from a page carries. */
+export interface DialogCaller { sender: unknown; senderFrame: { url: string } | null | undefined }
+
+/** The window's options: a fixed, sandboxed window over the app's own, not modal (the Owner can still read the
+ *  Session behind it). */
+export function approvalWindowOptions(opts: { parent: BrowserWindowConstructorOptions['parent'] | null; preload: string; packaged: boolean }): BrowserWindowConstructorOptions {
+  return {
+    ...(opts.parent ? { parent: opts.parent } : {}),
+    modal: false,
+    width: 640,
+    height: 720,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    show: false,
+    title: 'Joyfillia',
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      webviewTag: false,
+      partition: DIALOG_PARTITION,
+      preload: opts.preload,
+      devTools: !opts.packaged,
+      spellcheck: false,
+      navigateOnDragDrop: false
+    }
+  }
+}
+
+/** The dialog's page goes nowhere, opens nothing and is given no permission. */
+export function guardDialog(contents: Pick<WebContents, 'on' | 'setWindowOpenHandler'>, session: Pick<Session, 'setPermissionCheckHandler' | 'setPermissionRequestHandler'>): void {
+  const stop = (event: { preventDefault(): void }) => event.preventDefault()
+
+  for (const name of ['will-navigate', 'will-redirect', 'will-attach-webview', 'will-frame-navigate'] as const) {
+    contents.on(name as 'will-navigate', stop as never)
+  }
+
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  session.setPermissionCheckHandler(() => false)
+}
+
+/** One showing of one card: what the page was given, and since when the window has shown it with the focus. */
+interface Showing { card: ApprovalCard; waiting: number; token: string; seen: boolean; armedAt: number }
+
+export function createApprovalWindow(deps: {
+  door: { view(): ApprovalDoorView; answer(key: string, fingerprint: string, choice: ApprovalChoice): Promise<boolean> }
+  /** The name of the Agent whose card it is (profiles.list, agentName.ts). */
+  nameOf: (card: ApprovalCard) => Promise<string>
+  /** A new window with the dialog's options and guards (main.ts). */
+  open: () => DialogWindow
+  /** The page's address: the only page heard. */
+  page: string
+  log: (line: string) => void
+  now?: () => number
+}) {
+  const now = deps.now ?? Date.now
+  let window: DialogWindow | null = null
+  let showing: Showing | null = null
+
+  const log = (line: string) => {
+    try {
+      deps.log(`[approval-window] ${line}`)
+    } catch {
+      // The log never stands in the way of a card.
+    }
+  }
+
+  const ownPage = (caller: DialogCaller) =>
+    !!window && !window.isDestroyed() && caller?.sender === window.webContents && caller.senderFrame === window.webContents.mainFrame
+    && caller.senderFrame?.url === deps.page
+
+  /** The second starts when the page has the card and the window has the focus, whichever comes last. */
+  const arm = () => {
+    if (showing?.seen && window?.isFocused()) {showing.armedAt = now()}
+  }
+
+  function load(card: ApprovalCard, waiting: number) {
+    showing = { card, waiting, token: crypto.randomUUID(), seen: false, armedAt: 0 }
+    void window?.loadFile(fileURLToPath(deps.page)).catch(() => log('the page did not load'))
+  }
+
+  function deny(how: string) {
+    const current = showing
+
+    if (!current) {return}
+
+    if (!current.armedAt || now() - current.armedAt < WAIT_MS) {
+      log('a press came too soon: nothing was answered')
+
+      return
+    }
+
+    // One answer per showing: a second press waits for the next card.
+    current.armedAt = 0
+    log(`the window answered deny (${how})`)
+    void deps.door.answer(current.card.key, current.card.fingerprint, 'deny').catch(() => log('the answer was not sent'))
+  }
+
+  function opened(): DialogWindow {
+    const made = deps.open()
+
+    made.on('show', arm)
+    made.on('focus', arm)
+    made.on('blur', () => { if (showing) {showing.armedAt = 0} })
+    // Only main closes the window, when no card is left. The close box means "Don't allow".
+    made.on('close', event => {
+      event.preventDefault()
+      deny('close box')
+    })
+    made.on('closed', () => {
+      if (window === made) {
+        window = null
+        showing = null
+      }
+    })
+    made.webContents.on('before-input-event', (event, input) => {
+      if (input?.type !== 'keyDown') {return}
+
+      if (input.key === 'Escape') {
+        event.preventDefault()
+        deny('Escape')
+      } else if (input.key === 'Enter' || input.key === ' ' || input.key === 'NumpadEnter' || input.key === 'Spacebar') {
+        // Enter and Space answer nothing: a key aimed at the composer as the window appears must not land here.
+        event.preventDefault()
+      }
+    })
+
+    return made
+  }
+
+  return {
+    /** The door's waiting cards changed. */
+    changed(view: ApprovalDoorView): void {
+      const card = view.current
+
+      if (!card) {
+        const gone = window
+
+        window = null
+        showing = null
+
+        if (gone && !gone.isDestroyed()) {gone.destroy()}
+
+        return
+      }
+
+      if (showing && showing.card.key === card.key && showing.card.fingerprint === card.fingerprint && showing.waiting === view.waiting
+        && showing.card.canAllow === card.canAllow && window && !window.isDestroyed()) {return}
+
+      if (!window || window.isDestroyed()) {
+        window = opened()
+        load(card, view.waiting)
+        window.show()
+        window.focus()
+        log(`the window shows a card (${view.waiting} waiting)`)
+
+        return
+      }
+
+      load(card, view.waiting)
+    },
+
+    /** The page asks what to show: the words and the token of this showing, or null. */
+    async shown(caller: DialogCaller): Promise<{ token: string; words: DialogWords } | null> {
+      if (!ownPage(caller) || !showing) {
+        if (!ownPage(caller)) {log('a call from outside the window was refused')}
+
+        return null
+      }
+
+      const current = showing
+      const words = dialogWords(current.card, await deps.nameOf(current.card).catch(() => ''), current.waiting)
+
+      if (showing !== current) {return null}
+      current.seen = true
+      arm()
+
+      return { token: current.token, words }
+    },
+
+    /** The page asks for an answer to what it shows. */
+    async answer(caller: DialogCaller, choice: unknown, token: unknown): Promise<void> {
+      if (!ownPage(caller) || !showing || token !== showing.token) {
+        log('a call from outside the window was refused')
+
+        return
+      }
+
+      if (choice !== 'deny') {
+        log('an allow from the window was not taken')
+
+        return
+      }
+
+      deny('button')
+    },
+
+    /** The app quits: the window goes, nothing is answered. */
+    close(): void {
+      const gone = window
+
+      window = null
+      showing = null
+
+      if (gone && !gone.isDestroyed()) {gone.destroy()}
+    }
+  }
+}
