@@ -1311,17 +1311,22 @@ test('which frames run in a conversation, which never wait, and what a reply tea
 })
 
 // Re-review 293, N6: main keys what it waits for by the request's id, so an id is a short text or a whole number. A
-// longer one is no frame the window's client sends: the relay closes on it.
-test('an id is at most 128 characters or a whole number; anything else is a frame this app cannot read', () => {
+// longer one is no frame the window's client sends: the relay closes on it. Review 294, finding 1: nor is a request
+// with no id, or `id: null`; the engine would run it and main could neither record its reply nor answer a refusal.
+// The window's client always gives one (apps/shared/src/json-rpc-channel.ts: `createRequestId(++this.nextId)` at :309,
+// `heartbeat-<n>` at :636, the engine's own id in an answer at :407).
+test('a request\'s id is at most 128 characters or a whole number, and is there; anything else is a frame this app cannot read', () => {
   const asked = (id: unknown) => socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id, method: 'gateway.ping' }))
 
-  for (const id of ['i'.repeat(128), 7, 0, Number.MAX_SAFE_INTEGER, null]) {assert.equal(asked(id).answer.listed, true, String(id))}
+  for (const id of ['i'.repeat(128), 7, 0, Number.MAX_SAFE_INTEGER, 'heartbeat-3']) {assert.equal(asked(id).answer.listed, true, String(id))}
 
-  for (const id of ['i'.repeat(129), 1.5, 2 ** 60, {}, [], true]) {
+  for (const id of ['i'.repeat(129), 1.5, 2 ** 60, {}, [], true, null]) {
     assert.deepEqual(asked(id), { answer: { listed: false, method: 'gateway.ping', why: 'id' }, id: null }, JSON.stringify(id))
   }
 
-  assert.equal(socketDoorPass(JSON.stringify({ jsonrpc: '2.0', method: 'gateway.ping' })).answer.listed, true, 'no id')
+  for (const read of [{ jsonrpc: '2.0', method: 'gateway.ping' }, { jsonrpc: '2.0', method: 'session.create', params: { request_id: 'r', source: 'gui', cwd: '/w' } }]) {
+    assert.deepEqual(socketDoorPass(JSON.stringify(read)), { answer: { listed: false, method: read.method, why: 'id' }, id: null }, 'no id')
+  }
 })
 
 // Review 292, point 3: with `cwd_explicit` false and a named Agent, the engine works in that Agent's own folder

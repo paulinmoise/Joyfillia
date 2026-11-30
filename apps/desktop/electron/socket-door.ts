@@ -214,7 +214,9 @@ const RUNS_IN_SESSION = (method: string, params: Record<string, unknown>) =>
   (method === 'session.mutate' && !PASSES_UNJUDGED.has(params.operation))
 
 /** JOYBOT: brief 275, slice 3 (re-review 293, N6). The id the window gives a request: a short text or a whole number.
- *  Main keys what it waits for by it, so a longer one is no id the window's client sends, and the relay closes. */
+ *  Main keys what it waits for by it, so a longer one is no id the window's client sends, and the relay closes. A
+ *  request with none, or `null`, closes it too (review 294, finding 1): the engine would run it, main could not record
+ *  its reply, and a refusal could not be addressed to it. */
 const MOST_ID_LENGTH = 128
 
 const isShortId = (id: unknown) =>
@@ -570,7 +572,8 @@ export function socketDoorPass(
 } {
   const { answer, read } = judged(frame, openRequest)
 
-  if (isRecord(read) && !isShortId(read.id)) {
+  // A request carries an id the window's client gives (review 294, finding 1); an answer carries the engine's.
+  if (isRecord(read) && (!isShortId(read.id) || (answer.method !== null && (read.id === undefined || read.id === null)))) {
     return { answer: { listed: false, method: answer.method, why: 'id' }, id: null }
   }
 
