@@ -9,7 +9,7 @@ import path from 'node:path'
 import ts from 'typescript'
 import { afterEach, test } from 'vitest'
 
-import { ENGINE_READ_PATHS, MUTATION_PAYLOADS, recordSocketDoor, resetSocketDoorRecord, SOCKET_DOOR, SOCKET_DOOR_PARAMS, socketDoorAnswer, socketDoorPass } from './socket-door'
+import { ENGINE_READ_PATHS, engineRequestsIn, MUTATION_PAYLOADS, recordSocketDoor, resetSocketDoorRecord, SOCKET_DOOR, SOCKET_DOOR_PARAMS, socketDoorAnswer, socketDoorPass } from './socket-door'
 
 const REPO = path.resolve(__dirname, '../../..')
 const SRC = path.join(REPO, 'apps/desktop/src')
@@ -354,6 +354,28 @@ test('clarify.lock answers a question the engine asked on this relay and has not
   ] as const) {
     assert.equal(lock(params, open).listed, false, JSON.stringify(params))
   }
+})
+
+// Brief 275, step 4, part A, point 2: a file put in a message is staged in its conversation's folder, and an answer to
+// an Agent's question lets its turn go on there. Each runs in its conversation, judged like a turn. An answer names no
+// conversation: the one that asked is the engine's request's own (`session_id` in its params, kept by main's relay).
+test('a file put in a message runs in its conversation; an answer to a question runs in the conversation that asked it', () => {
+  const attach = socketDoorPass(frame('file.attach', { session_id: 's', path: '/w/notes.md' }))
+  assert.deepEqual([attach.session, attach.runs], ['s', true])
+
+  const asked = (id: string) => (id === 'srq-0123456789ab' ? 'clarify' : undefined)
+  const askedIn = (id: string) => (id === 'srq-0123456789ab' ? 's' : undefined)
+  const card = { answer: 'Blue', question_id: 'q0', request_id: 'srq-0123456789ab' }
+  const lock = socketDoorPass(frame('clarify.lock', card), asked, askedIn)
+  assert.deepEqual([lock.answer.listed, lock.session, lock.runs, lock.urgent], [true, 's', true, true])
+  const unknown = socketDoorPass(frame('clarify.lock', card), asked)
+  assert.deepEqual([unknown.answer.listed, unknown.session, unknown.runs], [true, undefined, undefined])
+
+  const request = { jsonrpc: '2.0', id: 'srq-0123456789ab', method: 'clarify', params: { session_id: 's', questions: [] } }
+  assert.deepEqual(engineRequestsIn(JSON.stringify(request)).opened, [['srq-0123456789ab', 'clarify', 's']])
+  assert.deepEqual(engineRequestsIn(JSON.stringify({ ...request, params: {} })).opened, [['srq-0123456789ab', 'clarify', undefined]])
+  const replayed = { jsonrpc: '2.0', id: 9, result: { open_requests: [{ id: 'srq-0123456789ab', method: 'clarify', params: { session_id: 't' } }] } }
+  assert.deepEqual(engineRequestsIn(JSON.stringify(replayed)).opened, [['srq-0123456789ab', 'clarify', 't']])
 })
 
 // The Owner's ruling of 30 November 2026 (the cut, after review 289): the panes Joyfillia keeps out of sight send

@@ -379,7 +379,10 @@ def _agents_listed(again: str | None) -> list[dict]:
     """Every Agent with its own folder; `again`, the Agent whose own chat asks, has a missing one tried again. A failure
     lists none and never stops the summary."""
     try:
-        return _part("agent_folders").listed(_root(), again=again)
+        folders = _part("agent_folders")
+        # Each row tells where the folder goes too, also when it is not there (brief 275, step 4, part A): main finds the
+        # Agent of a conversation whose folder was deleted by it, and asks for that folder on the person's next turn.
+        return [{**row, "place": str(folders.place(row["id"]))} for row in folders.listed(_root(), again=again)]
     except Exception:
         return []
 

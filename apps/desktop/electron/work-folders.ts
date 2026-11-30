@@ -91,9 +91,10 @@ export function samePlace(a: string, b: string, platform: NodeJS.Platform = proc
 
 interface WorkFoldersDeps {
   /** The add-on's answer to `GET /api/plugins/joybot/summary` (`{reachable, workspaces: [{id, folder}], agents: [{id,
-   *  folder}]}`), read by main.
+   *  folder, place}]}`), read by main. With `makeFolder`, an Agent's id from that answer, the read asks the add-on to make
+   *  that Agent's own folder first (`make_folder`; brief 275, step 4, part A).
    *  Throws when it cannot be read. */
-  readWorkspaces: () => Promise<unknown>
+  readWorkspaces: (makeFolder?: string) => Promise<unknown>
   /** Main's refusal of a folder a conversation would work in (fs-ipc.ts refuseWorkFolder): throws to refuse. An error
    *  with `holdsJoyfilliaOwnFiles: true` (fs-ipc.ts HOLDS_OWN_FILES) says the folder holds Joyfillia's own files. */
   refuse: (folder: string) => Promise<void>
@@ -106,12 +107,26 @@ interface WorkFoldersDeps {
 interface Listed {
   workspaces: string[]
   agents: string[]
+  /** Where each Agent's own folder goes (`place`, agent_folders.place), also while it is gone or not ready: main finds
+   *  the Agent of a conversation whose folder was deleted by it (brief 275, step 4, part A). */
+  places: { id: string; place: string }[]
 }
 
 const folderOf = (row: unknown) => (row && typeof row === 'object' ? (row as { folder?: unknown }).folder : null)
 
 const foldersOf = (rows: unknown[]) =>
   rows.map(folderOf).filter((folder): folder is string => typeof folder === 'string' && folder.length > 0)
+
+/** An Agent's id as the engine names a profile (agent_folders.py `_ID`, and `default`): the only name main asks the
+ *  add-on to make a folder for. */
+const AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/
+
+const placesOf = (rows: unknown[]) =>
+  rows.flatMap(row => {
+    const { id, place } = row && typeof row === 'object' ? (row as { id?: unknown; place?: unknown }) : {}
+
+    return typeof id === 'string' && AGENT_ID.test(id) && typeof place === 'string' && place.length > 0 ? [{ id, place }] : []
+  })
 
 /** The listed folders in the add-on's answer, or null when it is not an answer from a running add-on. An answer without
  *  `agents` (an add-on before version 158) lists no Agent's folder. */
@@ -126,7 +141,11 @@ function foldersIn(answer: unknown): Listed | null {
     return null
   }
 
-  return { workspaces: foldersOf(workspaces), agents: Array.isArray(agents) ? foldersOf(agents) : [] }
+  return {
+    workspaces: foldersOf(workspaces),
+    agents: Array.isArray(agents) ? foldersOf(agents) : [],
+    places: Array.isArray(agents) ? placesOf(agents) : []
+  }
 }
 
 // The system's own resolution (Windows: the final path of the opened folder, long names, junctions and links followed).
@@ -139,14 +158,15 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
   const same = (a: string, b: string) => samePlace(a, b, platform)
   let listed: { at: number; folders: Promise<Listed | null> } | null = null
 
-  /** The listed folders, read at most once per LIST_FOR_MS unless `fresh`; a read that fails is not kept. */
-  function workspaceFolders(fresh = false): Promise<Listed | null> {
-    if (!fresh && listed && now() - listed.at < LIST_FOR_MS) {
+  /** The listed folders, read at most once per LIST_FOR_MS unless `fresh`; a read that fails is not kept. With
+   *  `makeFolder`, the add-on is asked to make that Agent's own folder first (`make_folder`), a fresh read. */
+  function workspaceFolders(fresh = false, makeFolder?: string): Promise<Listed | null> {
+    if (!fresh && makeFolder === undefined && listed && now() - listed.at < LIST_FOR_MS) {
       return listed.folders
     }
 
     const folders = Promise.resolve()
-      .then(readWorkspaces)
+      .then(() => (makeFolder === undefined ? readWorkspaces() : readWorkspaces(makeFolder)))
       .then(foldersIn, () => null)
       .then(found => {
         if (!found && listed?.folders === folders) {listed = null}
@@ -189,11 +209,18 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
     return null
   }
 
+  /** The Agent whose own folder `folder` is, by its path, as the add-on lists it (its folder, or its place while the
+   *  folder is gone), or null. */
+  async function agentAt(folder: string): Promise<null | string> {
+    const listed = await workspaceFolders()
+    const at = (listedPath: string) => same(path.resolve(listedPath), path.resolve(folder))
+
+    return listed?.places.find(row => at(row.place))?.id ?? (listed?.agents.some(at) ? '' : null)
+  }
+
   /** Whether `folder`, by its path, is an Agent's own folder as the add-on lists it (gone or not). */
   async function listedForAnAgent(folder: string): Promise<boolean> {
-    const listed = await workspaceFolders()
-
-    return !!listed && listed.agents.some(agent => same(path.resolve(agent), path.resolve(folder)))
+    return (await agentAt(folder)) !== null
   }
 
   /** A refusal of an Agent's own folder carries the Agent folder's words (review 295, point 4). */
@@ -261,6 +288,25 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
 
   return {
     judge,
+    /** JOYBOT: brief 275, step 4, part A. An Agent's own folder that was deleted, made again: the add-on is asked to
+     *  make it (`make_folder`, only for the Agent whose place `folder` is), then it is judged afresh, as a new chat's
+     *  folder is. Called by main's relay when a conversation's recorded folder fails on the person's turn. Never for a
+     *  Workspace's folder or any other: those are refused, with nothing asked. */
+    async remade(folder: string): Promise<Judgement> {
+      if (!typedWorkFolder(folder, platform)) {
+        return { verdict: 'no' }
+      }
+
+      const agent = await agentAt(folder)
+
+      if (!agent) {
+        return saying(folder, { verdict: 'no' })
+      }
+
+      await workspaceFolders(true, agent)
+
+      return judge(folder)
+    },
     /** A conversation's folder, judged again when something runs in it (review 292, finding 1): it passes only when it is
      *  still a Workspace's own folder or copy, or an Agent's own folder, passes main's refusal, and is the very folder judged before. */
     async again(folder: JudgedFolder): Promise<Judgement> {

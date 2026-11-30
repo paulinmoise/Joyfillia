@@ -209,8 +209,11 @@ export const WORK_FOLDER_PARAMS: Readonly<Record<string, {
  *  even when the folder is gone (re-review 293, N7). Any other operation is judged. */
 const PASSES_UNJUDGED: ReadonlySet<unknown> = new Set(['workspace', 'rename', 'archive'])
 
+// Brief 275, step 4, part A, point 2: a file put in a message is staged in the conversation's folder
+// (gateway/session_ancillary.py attach_file), and an answer to an Agent's question lets its turn go on there.
 const RUNS_IN_SESSION = (method: string, params: Record<string, unknown>) =>
   method === 'prompt.submit' || method === 'session.steer' || method === 'slash.exec' ||
+  method === 'file.attach' || method === 'clarify.lock' ||
   (method === 'session.mutate' && !PASSES_UNJUDGED.has(params.operation))
 
 /** JOYBOT: brief 275, slice 3 (re-review 293, N6). The id the window gives a request: a short text or a whole number.
@@ -503,7 +506,7 @@ function isListedAnswer(read: Record<string, unknown>, openRequest?: OpenRequest
 /** The engine's requests a frame of the engine's opens and closes: a request to the window (`srq-` id and a method),
  *  the requests still open replayed in a result (`open_requests`, session.events.since), and a `request.cancel` event
  *  (tui_gateway/server_requests.py). Anything else opens and closes nothing. Never throws. */
-export function engineRequestsIn(frame: string): { opened: [string, string][]; closed: string[] } {
+export function engineRequestsIn(frame: string): { opened: [id: string, kind: string, session: string | undefined][]; closed: string[] } {
   const none = { opened: [], closed: [] }
 
   if (!frame.includes('srq-')) {return none}
@@ -519,7 +522,11 @@ export function engineRequestsIn(frame: string): { opened: [string, string][]; c
   const isId = (value: unknown): value is string => typeof value === 'string' && ENGINE_REQUEST_ID.test(value)
   const isKind = (value: unknown): value is string => typeof value === 'string' && value !== 'event' && value.length <= LONGEST_METHOD && PLAIN_METHOD.test(value)
 
-  if (isId(read.id) && isKind(read.method)) {return { opened: [[read.id, read.method]], closed: [] }}
+  // The conversation that asked (gateway/session_server_requests.py `_ask` puts `session_id` in every request's params):
+  // an answer to it runs in that conversation (brief 275, step 4, part A).
+  const askedIn = (params: unknown) => (isRecord(params) && typeof params.session_id === 'string' ? params.session_id : undefined)
+
+  if (isId(read.id) && isKind(read.method)) {return { opened: [[read.id, read.method, askedIn(read.params)]], closed: [] }}
 
   if (read.method === 'event' && isRecord(read.params) && read.params.type === 'request.cancel') {
     const payload = read.params.payload
@@ -530,10 +537,10 @@ export function engineRequestsIn(frame: string): { opened: [string, string][]; c
   const replayed = isRecord(read.result) ? read.result.open_requests : undefined
 
   if (!Object.hasOwn(read, 'method') && Array.isArray(replayed)) {
-    const opened: [string, string][] = []
+    const opened: [string, string, string | undefined][] = []
 
     for (const entry of replayed) {
-      if (isRecord(entry) && isId(entry.id) && isKind(entry.method)) {opened.push([entry.id, entry.method])}
+      if (isRecord(entry) && isId(entry.id) && isKind(entry.method)) {opened.push([entry.id, entry.method, askedIn(entry.params)])}
     }
 
     return { opened, closed: [] }
@@ -552,7 +559,8 @@ export function socketDoorAnswer(frame: unknown): SocketDoorAnswer {
  *  can answer it. Never throws. */
 export function socketDoorPass(
   frame: unknown,
-  openRequest?: OpenRequest
+  openRequest?: OpenRequest,
+  askedIn?: (id: string) => string | undefined
 ): {
   answer: SocketDoorAnswer
   send?: string
@@ -591,7 +599,10 @@ export function socketDoorPass(
   const params = isRecord(read) && isRecord(read.params) ? read.params : {}
   const place = method === null ? undefined : WORK_FOLDER_PARAMS[method]
   const folder = place ? place.get(params) : undefined
-  const session = typeof params.session_id === 'string' ? params.session_id : undefined
+  // An answer to one of the engine's questions names no conversation: it is the one that asked (`askedIn`).
+  const answers = method === null ? undefined : QUESTIONS_ANSWERED[method]
+  const asked = answers && typeof params[answers[0]] === 'string' ? askedIn?.(params[answers[0]] as string) : undefined
+  const session = typeof params.session_id === 'string' ? params.session_id : asked
 
   const learns: FolderLesson | undefined =
     method === 'session.create' ? 'create'

@@ -439,3 +439,87 @@ test('an Agent\'s listed folder that is gone or no longer the one judged is refu
   assert.equal(AGENT_FOLDER_MISSING, 'Joyfillia could not make a folder for this Agent. Check that your home folder has room, then try again.')
 })
 
+
+// Brief 275, step 4, part A (the orchestrator's go of 30 November 2026): an existing chat whose Agent's folder was
+// deleted goes on. Main finds the Agent by the place the add-on lists for it (`place`, also while the folder is gone),
+// asks the add-on to make it (`make_folder`: only the add-on makes it, on the person's turn), then judges it afresh, as a
+// new chat's folder is. A Workspace's folder is never made again; a link planted at the place is refused.
+test('an Agent\'s deleted folder is made again by the add-on and judged afresh; a Workspace\'s never; a link at its place is refused', async () => {
+  const { root, w } = scratch()
+  const agents = agentsIn(root, 'frank')
+  const frank = path.join(agents, 'frank')
+  const asked: (string | undefined)[] = []
+  let makes = true
+
+  const folders = createWorkFolders({
+    // A stand-in for the add-on: it makes the folder only when asked for that Agent, and lists whatever is at the place,
+    // a link too (the worst an add-on could answer): main's own rule must refuse it.
+    readWorkspaces: async (makeFolder?: string) => {
+      asked.push(makeFolder)
+
+      if (makeFolder === 'frank' && makes && !fs.existsSync(frank)) {fs.mkdirSync(frank)}
+
+      return { ...summary(w), agents: [{ id: 'frank', folder: fs.existsSync(frank) ? frank : null, place: frank }] }
+    },
+    refuse: async () => {},
+    platform: process.platform
+  })
+
+  const first = await folders.judge(frank)
+  assert.ok(first.verdict === 'yes')
+  fs.renameSync(frank, path.join(root, 'aside-1'))
+  assert.deepEqual(await folders.again(first.folder), { verdict: 'no', because: 'agent-folder' }, 'gone: the Agent\'s words, by its place')
+  assert.deepEqual(await folders.judge(frank), { verdict: 'no', because: 'agent-folder' })
+  assert.ok(!asked.includes('frank'), 'judging never makes a folder')
+
+  const remade = await folders.remade(frank)
+  assert.ok(remade.verdict === 'yes', remade.verdict)
+  assert.ok(fs.statSync(frank).isDirectory())
+  assert.equal(remade.folder.real, frank)
+  assert.notEqual(remade.folder.ino, first.folder.ino, 'the new folder, by its own identity')
+  assert.deepEqual(asked.filter(Boolean), ['frank'], 'the add-on is asked for that Agent, once')
+
+  // The add-on cannot make it: refused, with the Agent's words.
+  fs.renameSync(frank, path.join(root, 'aside-2'))
+  makes = false
+  assert.deepEqual(await folders.remade(frank), { verdict: 'no', because: 'agent-folder' })
+
+  // A link planted where the folder goes: refused, even listed, and nothing is made through it.
+  junction(path.join(root, 'aside-2'), frank)
+  makes = true
+  assert.deepEqual(await folders.remade(frank), { verdict: 'no', because: 'agent-folder' })
+  assert.deepEqual(fs.readdirSync(path.join(root, 'aside-2')), [])
+  fs.unlinkSync(frank)
+
+  // A Workspace's folder deleted and made again by someone is never taken as the folder judged, and nothing is asked.
+  fs.mkdirSync(frank)
+  asked.length = 0
+  fs.renameSync(w, path.join(root, 'aside-w'))
+  fs.mkdirSync(w)
+  assert.deepEqual(await folders.remade(w), { verdict: 'no' })
+  assert.deepEqual(await folders.remade(path.join(frank, 'src')), { verdict: 'no' }, 'a subfolder of the place is no Agent\'s folder')
+  assert.deepEqual(await folders.remade(7 as unknown as string), { verdict: 'no' })
+  assert.deepEqual(asked.filter(Boolean), [])
+})
+
+test('main asks the add-on to make a folder only for an Agent\'s id as the engine names one', async () => {
+  const { root, w } = scratch()
+  const odd = path.join(agentsIn(root), 'odd')
+  const asked: unknown[] = []
+
+  for (const id of ['../x', 'Frank', '', 'a/b', 'x'.repeat(65), 7, null]) {
+    const folders = createWorkFolders({
+      readWorkspaces: async (makeFolder?: string) => {
+        asked.push(makeFolder)
+
+        return { ...summary(w), agents: [{ id, folder: null, place: odd }] }
+      },
+      refuse: async () => {},
+      platform: process.platform
+    })
+
+    assert.deepEqual(await folders.remade(odd), { verdict: 'no' }, String(id))
+  }
+
+  assert.deepEqual(asked.filter(made => made !== undefined), [])
+})

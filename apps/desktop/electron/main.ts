@@ -17112,9 +17112,12 @@ function engineReadableForRelay(target: string): Promise<boolean> {
 // the local engine: when main's primary connection is anything else (the window can change it, `hermes:connections:
 // set-primary`), the read fails and nothing passes. It never starts an engine (`passive`).
 const workFolders = createWorkFolders({
-  readWorkspaces: () => {
+  // JOYBOT: brief 275, step 4, part A. `makeFolder`, an Agent's id from the add-on's own answer (work-folders.ts), asks
+  // the add-on to make that Agent's deleted folder again (`make_folder`) on the person's turn; never a name the window gives.
+  readWorkspaces: (makeFolder?: string) => {
     const todayFrom = new Date(new Date().setHours(0, 0, 0, 0)).toISOString()
-    const summaryPath = `/api/plugins/joybot/summary?today_from=${encodeURIComponent(todayFrom)}&profile=default`
+    const making = makeFolder === undefined ? '' : `&make_folder=${encodeURIComponent(makeFolder)}`
+    const summaryPath = `/api/plugins/joybot/summary?today_from=${encodeURIComponent(todayFrom)}&profile=default${making}`
 
     const localEngine = () =>
       ensureBackend(null, { passive: true }).then(found => {

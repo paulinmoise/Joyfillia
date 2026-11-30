@@ -88,10 +88,12 @@ def test_the_summary_lists_every_agent_with_its_own_folder_and_none_when_it_cann
     body = client.get("/summary", params={"today_from": TODAY_FROM}).json()
 
     assert body["reachable"] is True
+    real = agents.resolve()
+    # Brief 275, step 4, part A: each row tells the place too, also for an Agent listed without a folder.
     assert body["agents"] == [
-        {"id": "default", "folder": str((agents / "default").resolve())},
-        {"id": "con", "folder": str((agents / "con (Agent)").resolve())},
-        {"id": "frank", "folder": None},
+        {"id": "default", "folder": str(real / "default"), "place": str(real / "default")},
+        {"id": "con", "folder": str(real / "con (Agent)"), "place": str(real / "con (Agent)")},
+        {"id": "frank", "folder": None, "place": str(real / "frank")},
     ]
     assert (agents / "default").is_dir() and (agents / "con (Agent)").is_dir()
 

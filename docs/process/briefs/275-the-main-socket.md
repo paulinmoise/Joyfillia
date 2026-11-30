@@ -872,6 +872,114 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
    - a resume never replaces a record that passed;
    - in the add-on, the rename and create (crash between them; done twice, still one new chat).
 
+
+**Step 4, part A (30 November 2026, Opus 5.5).** Nothing new on screen. VERSION 159.
+
+*1. An existing chat whose Agent's folder was deleted goes on.*
+- **What I found first: a fault in step 3's words.** The real add-on lists a folder that is gone as `folder: None` (`agent_folders.listed`). So once main's list is more than 2 seconds old, main could no longer tell a gone Agent folder was an Agent's. The person read the Workspace sentence, not the Agent one. The work-folders test listed the gone folder by path, which the add-on never does. Your hand step 4 of review 295 may have read either sentence. Fixed below.
+- **The add-on** tells where each Agent's folder goes, by its real path, also while it is gone or not ready. This is `agent_folders.py:82` `place`, and every `/summary` row now carries `place` (`plugin_api.py:385`). It makes nothing.
+- **Main** (`work-folders.ts`):
+  - `placesOf` (`:124`) reads `place`, only for an id the engine gives an Agent (`AGENT_ID`, `:122`).
+  - `agentAt` (`:214`) finds the Agent of a folder by its place or its folder, so a gone folder now reads the Agent sentence.
+  - `remade` (`:295`) runs only for a folder that is an Agent's place. It asks the add-on to make it (`make_folder`: a fresh read of `/summary`, `main.ts:17117`, with an id from the add-on's own answer, never from the window). Then it **judges the folder afresh, as a new chat's folder is** (listed as ready, its real path its own, main's refusal, the same identity from start to end).
+  - Never for a Workspace, a subfolder, or anything else: those are refused and nothing is asked.
+- **The relay** (`socket-relay.ts:337` `stillThere`): when a frame that runs in a conversation finds its recorded folder failing with `because: 'agent-folder'`, it calls `remade`. A folder that passes is recorded in place of the old one, and the frame goes. The person's own turn is the click: the poll never makes anything, and main asks only on a frame from the window. A folder that cannot be made keeps the step 3 sentence ("…then try again"). Trying again is now true: each turn tries once more.
+- **A link planted at the place** is refused twice over. The add-on makes nothing through it (`_real_folder_at`, step 3). Main refuses it even if listed, because the listed path must be its own real path. The link's target stays empty (tested).
+- **What a person meets now:** delete `Agents\frank` while the app runs, then send to Frank. The folder is made again, with the Low label on Windows, and the message runs. No refusal, no restart. This closes the known issue "A chat whose Agent's folder was deleted stays refused until a restart".
+
+*2. `file.attach`, `clarify.lock` and `cli.exec`.*
+- **`file.attach`** is judged like a turn (`socket-door.ts:214` `RUNS_IN_SESSION`). The engine stages the file in the conversation's frozen folder (`gateway/session_ancillary.py:137` `attach_file`, `policy.cwd`). Its own path check stays.
+- **`clarify.lock`** is judged like a turn, against the conversation that asked. Its params name no conversation, so main keeps one per open question: the engine puts `session_id` in every request's params (`gateway/session_server_requests.py:174` `_ask`, and the `open_requests` replay). `engineRequestsIn` reads it (`socket-door.ts:527`), the relay keeps it beside the kind, and `socketDoorPass` takes it from there. It still never waits behind a held frame: when judged it gets a lane of its own (`socket-relay.ts:580`).
+- **`cli.exec`: not built, and I think it should not be.** Joyfillia's one command (`-p <agent> sessions refresh-prompts --json`) names an Agent, not a conversation. It writes a refresh number in that Agent's own `state.db` (`hermes_cli/sessions_cmd.py:1312`) and touches no folder. The rebuild it asks for happens on each conversation's next turn, which is judged. Judging it "like a turn" would need a rule such as "refused if any of the Agent's conversations fails". After part B that would block every instructions refresh for an Agent with an old home-folder chat. Your call.
+- **Every other method on the list that names a conversation** (grep of `session_id` in `SOCKET_DOOR_PARAMS`), and whether it is judged:
+  - **Judged:**
+    - turns: `prompt.submit`, `session.steer`, `slash.exec`;
+    - the two above;
+    - `session.mutate`: a move (`workspace`) is judged as a folder; compress, rewind, model and the rest are judged like a turn.
+  - **Passes, runs nothing in the folder:**
+    - `session.mutate` rename and archive;
+    - stops: `session.interrupt`, `prompt.cancel`, `prompt.resolve_unknown`, `process.kill`. A stop is never refused.
+  - **Reads, nothing in the folder:** `session.resume`, `session.events.since`, `session.control.read`, `subagent.list`, `process.list`, `rollback.list`, and `config.get` with a `session_id`.
+  - **A setting:** `config.set` `busy`.
+  - **`complete.path`: not judged.** It lists names in the conversation's own folder (`gateway/session_complete_path.py`). It runs nothing, but after a swap it would list another folder's names. Proposed: judge it like a turn (one line). Not built: it was not in the go.
+  - **`approval.respond` `once`, and the window's answer to an `approval` request: not judged, and the most important of these.** They let an Agent's waiting command run in the conversation's folder. The turn that raised the card was judged when it started, but the folder could have been swapped while the card waited. A `deny` must always pass. Proposed: judge a `once` like a turn. Not built: the guard and Approval are Tier 3, a decision for you.
+  - **The window's answers to `sudo` or `secret` requests:** hand a value to a running turn. Not judged; nothing runs in the folder because of them alone.
+
+*Commits:* the one that carries this Report.
+
+*Tests, each failing before its code:*
+- **Add-on:**
+  - `test_agent_folders.py`: `test_the_place_of_each_agent_s_folder_is_told_also_while_the_folder_is_not_there`, `test_the_place_is_told_by_its_real_path_when_the_home_folder_is_reached_through_a_link`.
+  - `test_api.py`: `test_the_summary_lists_every_agent_with_its_own_folder_and_none_when_it_cannot_be_made`, which now expects `place` on every row.
+  - `test_tool_lines.py`: the version pin, 159.
+- **Main:**
+  - `work-folders.test.ts`: "an Agent's deleted folder is made again by the add-on and judged afresh; a Workspace's never; a link at its place is refused", and "main asks the add-on to make a folder only for an Agent's id as the engine names one".
+  - `socket-relay.test.ts`: "on real folders: an Agent's chat whose folder was deleted goes on at the next turn; a Workspace's stays refused", and "a file put in a message, or an answer to an Agent's question, in a conversation whose folder fails is refused like a turn".
+  - `socket-door.test.ts`: "a file put in a message runs in its conversation; an answer to a question runs in the conversation that asked it".
+- **Mutations: 16 tried, 16 caught**, three only after I added a check:
+  - `work-folders.ts`:
+    - any id asked;
+    - the make never asked;
+    - a non-Agent folder remade;
+    - the Agent found by its folder only.
+  - `socket-relay.ts`:
+    - `remade` for any refusal (caught after the test counted the asks);
+    - `remade` never called;
+    - the record not replaced (caught after the test sent a second turn);
+    - the asking conversation not kept;
+    - the answer held in its conversation's lane.
+  - `socket-door.ts`:
+    - `file.attach` not judged;
+    - `clarify.lock` not judged;
+    - no asking conversation;
+    - none read from a request;
+    - none read from a replay.
+  - The add-on:
+    - `place` given for any id;
+    - `place` not resolved (caught after the test of a home folder reached through a link).
+
+*Checks here (Linux sandbox, 30 November 2026):*
+- The door, relay and work-folders tests: 119 of 119.
+- Main's tests: 15 failed, in the same 13 files as the baseline.
+- Typecheck: 0 errors. Eslint: the seven changed files are clean. Ruff: clean.
+- `test_agent_folders.py` and `test_api.py`: 159 passed.
+- **The add-on's whole suite:** 13,502 passed, 508 skipped, 19 xfailed, 16 failed.
+  - 15 are the known Linux git-merge family (`test_team_api`, `test_team_report_doors`, `test_history_copies`, `test_history_online`, `test_session_copies`, `test_plugin_shelf`, `test_handed_ordinary_review199`). `test_history_copies.py` alone fails here without these changes too, a different test each run.
+  - 1 was mine: `test_tool_lines.py::test_the_add_ons_version_is_raised_for_brief_232`, the version pin. It follows VERSION, as at 156, 157 and 158, and is now 159; that file passes.
+  - The real home folder: no `Joyfillia` folder after the run.
+- **Not run here:**
+  - Windows: the junction tests (`fs.symlinkSync(..., 'junction')` is a symbolic link here), the Low label on the folder made again, `fs.realpath.native` on a long or short name;
+  - the app;
+  - a real engine's `clarify` request.
+- **A hand check for the second app:**
+  1. Open Frank's chat and send. Move `%USERPROFILE%\Joyfillia\Agents\frank` aside (or delete it) and send again: it answers. The folder is back, and `icacls` shows `Low Mandatory Level`.
+  2. Move it aside again and put a junction in its place: the next message reads the Agent sentence, and the junction's target is untouched.
+  3. In a Workspace chat, move the Workspace's folder aside and make a new empty one at the same path: the Workspace sentence, never a pass.
+  4. An Agent asks a question (`clarify`). Swap its folder before answering: the answer is refused with the folder sentence.
+
+*The two questions.*
+1. **Today's problem:** a deleted Agent folder no longer needs a restart, and its refusal reads the right sentence. A file put in a message and an answer to a question can no longer act in a swapped folder.
+2. **The next change: easier.**
+   - The rule for "may this conversation run here" stays in one place (`RUNS_IN_SESSION`); adding `complete.path` or an `approval.respond` `once` is one line each.
+   - "Where an Agent's folder goes" has one owner (`agent_folders.place`), which main reads instead of guessing paths.
+   - Making a folder has one road: the add-on, on a person's action.
+   - Part B can use `remade` as it stands.
+
+*Part B, for the Report only (no code).*
+- **Correcting my step 4 approach: no rename is needed.** The engine already retires a Bot Chat when it is archived on purpose (`hermes_state_titles.py:211` `_retire_canonical_bot_chat_in_transaction`, reached by `session.mutate` `archive`, `hermes_state_mutations.py:115`). In **one engine transaction** it takes the title "Bot Chat" off the old chat, un-hides it, and keeps it readable by its id. The next open finds no "Bot Chat" (`resolve_titled_session` skips a retired row, `gateway/session_local_title.py:23`), so `createCanonicalChat` makes a new one in the Agent's own folder (`bindAgentFolder`, step 3). The door already lets `archive` pass, and main passes it unjudged.
+- **Who does it:** Joyfillia's own open of an Agent's chat (`hermes.tsx` `openConversation`, before `openBotCanonicalChat`). If the Agent's Bot Chat row has a `cwd` that is not the Agent's `place`, the window archives it, then opens as today.
+- **The title I propose for the old chat**, for the Owner's words: **"Earlier conversation with Frank"** (the Agent's name), set by a second `rename` right after the archive. The engine's index keeps a title unique within an Agent's store, and this happens once per Agent, so it never collides. If the rename fails or never runs, the chat stays untitled, and Joyfillia shows its first message as its name (`sessions.ts` `toSession`). Nothing is lost.
+- **Where a person finds it afterwards:** today, nowhere in Joyfillia. Joyfillia lists a conversation only under the Workspace whose folder it is in (`sessions.ts:81` `belongs`), and the home folder is no Workspace. So the drawing for JF-32 must give it a place. My proposal for that drawing: one line at the top of the Agent's new chat, "Your earlier conversation with Frank", opening the old one in the read-only box. That is the Owner's to approve with the drawing.
+- **The crash test and how the next start mends it:**
+  - **Dies before the archive:** nothing changed. The next open does the same again.
+  - **Dies between the archive and the create (the case you asked about):** the old chat is archived, untitled or titled, and readable. No "Bot Chat" exists. The next open of that Agent finds none and creates it in the Agent's folder: the path every new Agent takes. Nothing has to be mended by hand, and no second new chat can appear. The title is unique, and `createCanonicalChat` lets one creation run at a time per Agent. A second window resolves the first's new "Bot Chat" by its title.
+  - **Dies between the archive and the rename:** the old chat is untitled; the next open renames nothing (no Bot Chat is left in the home folder) and opens the new one. It shows by its first words.
+  - **The tests:**
+    - (a) A window test with a stand-in host: archive succeeds, then the create throws, then a second open creates exactly once, in the Agent's folder.
+    - (b) The same with the rename throwing.
+    - (c) On a scratch engine: archive, stop the engine, start it, open. Exactly one "Bot Chat", in `Agents\frank`, and the old one readable by its id and refused for a turn (part B's judge).
+- **The judge on `session.resume`** ships with this, as you ruled: a resume whose folder fails is recorded with its folder failing, and turns are refused. Without the step above, the Chief of Staff's chat would be refused with nowhere to go.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**

@@ -79,6 +79,16 @@ def agents_folder() -> Path:
     return low.agents_place()
 
 
+def place(agent_id: Any) -> Path | None:
+    """Where the Agent's own folder goes, by its real path (the home folder resolved, then `Joyfillia/Agents/<name>`),
+    whether or not the folder is there or ready; None when it is no id the engine gives an Agent. It makes nothing.
+    Main finds the Agent of a conversation whose folder was deleted by it (brief 275, step 4, part A)."""
+    name = folder_name(agent_id)
+    if name is None:
+        return None
+    return Path(os.path.realpath(home())).joinpath(*AGENTS, name)
+
+
 def _same(one: Path, other: Path) -> bool:
     return os.path.normcase(str(one)) == os.path.normcase(str(other))
 
