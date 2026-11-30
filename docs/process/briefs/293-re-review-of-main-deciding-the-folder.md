@@ -60,9 +60,9 @@ Wrong one way, an ordinary conversation stops taking messages after a restart or
 
 ## Report
 
-Reviewer: Sonnet 5.5, high, cloud, 30 November 2026. Branch read: `origin/room/275-…-kfw2` at `beec1672d3`. No code changed. The skill `agent-skills:security-and-hardening` is not in this session's list; its checklist was applied by hand.
+Reviewer: Sonnet 5.5, high, cloud, 30 November 2026. Branch read: `origin/room/275-…-kfw2` at `beec1672d3`, then re-read at `f8bcb167e8` (with `71e7d4154a`, `5828b3d984`). No code changed. The skill `agent-skills:security-and-hardening` is not in this session's list; its checklist was applied by hand.
 
-**Verdict: block, small fix, on the second judge (N1, N2). Pass for the rest.** Main now hands the engine the real path, and the judge on create, move and `config.get project` is sound. But the record behind the second judge can be rewritten by the window, so "a swapped copy is refused on the next message" holds only against an honest window.
+**Verdict (unchanged at `f8bcb167e8`): block, small fix, on the second judge (N1, N2). Pass for the rest.** Main now hands the engine the real path, and the judge on create, move and `config.get project` is sound. But the record behind the second judge can be rewritten by the window, so "a swapped copy is refused on the next message" holds only against an honest window.
 
 **292's findings**
 1. Typed path handed on: **closed** (`socket-relay.ts:540`, `sendWith`). Run: on real links an alias re-pointed after create moves nothing (`socket-relay.test.ts:598`, passes).
@@ -89,6 +89,11 @@ Reviewer: Sonnet 5.5, high, cloud, 30 November 2026. Branch read: `origin/room/2
 **Unbuilt gaps, how wide today.** A Bot Chat with no folder: every run frame unchecked, home folder. A conversation from before main restarted: unchecked until its resume is seen; resumed into a Workspace it is recorded. A resume that judges "no" or times out: unchecked for good, the same as `main`.
 
 **Point 8, what a person loses.** `cwd_explicit: false` with a named Agent and a `cwd`: Joyfillia's Workspace flow sends `true` (`use-session-actions/index.ts:566`); the engine app's plain new chat sends `false` with an inherited `cwd` and fails the folder judge anyway. Not walked. After a restart, a message in a resumed conversation passes unless its Workspace is gone (then the folder sentence) or a check exceeds 3 s (then "still setting up", retry works).
+
+**Re-read at `f8bcb167e8` (the sentence, and the add-on tests).** `learnt`, `record` and `awaited` are untouched, so N1 to N7 stand: I ran both probes again on this head, same result (submit reaches the engine through the swapped copy, which lists `SECRET`). The 5 electron test files: 110 passed.
+- **Does the choice of sentence tell the window something?** No new fact. With the real judge and a Workspace list, I sent six folders: a missing one, an existing non-Workspace, a file, and a copy of a refused Workspace all read the general words; a listed Workspace that main refuses reads the home words; one that passes reaches the engine. The home words appear only when the real path equals a listed Workspace's real path and main's refusal throws (`work-folders.ts:191-195`); every earlier "no" (type, missing, not a folder, file id 0, not listed) is the same general sentence, so no existence oracle. The window can already list its Workspaces through the add-on and sees that refusal at creation, and "refused or not" shows in whether the create works. It does learn that an alias leads to a listed Workspace, which it could read anyway. Timing is not equalised (a listed folder runs the refusal), not a new leak.
+- **N8 (note, certain).** The home words are wrong for a listed Workspace that main refuses for any other reason: on a share or a WSL path, inside a system root, or when a read in the refusal fails once (`fs-ipc.ts:156-174`, any throw is the same). The person reads "cannot be your whole home folder" about a folder that is not their home. Fix: say the home words only when the folder holds Joyfillia's own files (a flag from `refuseDataFolder`), else the general words; or give the general words a "holds" clause.
+- **Add-on tests (`5828b3d984`).** The whole-drive test posts `tmp_path.anchor`: the same rule, "/" here; not weakened. The version pin 155 to 157 matches `VERSION` (157, since `c849dbed96`); not weakened. Neither ran here (add-on suite not run).
 
 **Run.** 5 test files in `electron/` (4 changed, plus `fs-ipc-work-folder`): 109 passed, in a scratch install outside the repo. Probes ran as throwaway tests, deleted. Diff: no dependency, secret or debug code. **Not checked:** Windows (junction, `ino` on non-NTFS, case compare), the real app, the engine's duplicate-id behaviour, the screens' words.
 
