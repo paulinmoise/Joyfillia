@@ -79,6 +79,17 @@ const MOST_OPEN_REQUESTS = 256
 const OPEN = 1
 
 /** What the window's request is told when the list refuses it. Words a person may read: the Owner's to change. */
+/** Frames one relay holds while main checks a file one of them names: more closes the relay. */
+const MOST_HELD = 64
+
+/** Main's check of a file the engine is asked to read: false when there is none, it throws, or it says anything but yes. */
+function readableBy(check: ((target: string) => Promise<boolean>) | undefined) {
+  return (target: string): Promise<boolean> =>
+    Promise.resolve()
+      .then(() => (check ? check(target) : false))
+      .then(answer => answer === true, () => false)
+}
+
 export const REFUSAL = { code: -32003, message: 'Not on the list of what this app may send to its engine.' }
 
 /** A frame the list cannot read: the window's own client never sends one, so the relay is closed. */
@@ -141,8 +152,12 @@ export function createSocketRelay(deps: {
   dial: (url: string, protocols: string[]) => EngineSocket
   log: (line: string) => void
   now?: () => number
+  /** JOYBOT: brief 275, slice 2 (the Owner's decision 2). Whether the engine may read the file a frame names (socket-door.ts
+   *  ENGINE_READ_PATHS): main.ts asks the file doors' refusal (fs-ipc.ts refuseEngineRead). Without it, none passes. */
+  engineReadable?: (target: string) => Promise<boolean>
 }) {
   const now = deps.now ?? Date.now
+  const readable = readableBy(deps.engineReadable)
   const pending = new Map<string, Pending>()
   const live = new Map<number, Set<() => void>>()
 
@@ -218,6 +233,9 @@ export function createSocketRelay(deps: {
     // only (brief 275, slice 2: the orchestrator's condition on answers). An answer spends its id.
     const openRequests = new Map<string, string>()
     let ended = false
+    // Frames held while main checks the file one of them names, in the order the window sent them (ENGINE_READ_PATHS).
+    let checked: Promise<void> = Promise.resolve()
+    let held = 0
     let queued: Frame[] = []
     let queuedBytes = 0
     let socket: EngineSocket | null = null
@@ -329,9 +347,48 @@ export function createSocketRelay(deps: {
         // An answer, once: its request leaves the open set as it goes.
         if (pass.answer.method === null && typeof pass.id === 'string') {openRequests.delete(pass.id)}
         frame = pass.send
+
+        // A frame that names a file for the engine to read waits for main's check of it, and every frame after it waits
+        // behind it, so none overtakes another.
+        if (pass.reads !== undefined || held > 0) {
+          hold(frame, pass)
+
+          return
+        }
       }
 
       toEngine(frame)
+    }
+
+    function hold(frame: Frame, pass: ReturnType<typeof socketDoorPass>) {
+      if (held >= MOST_HELD) {
+        logOnce('closed a relay: too many frames waiting on a check')
+        end({ t: 'close', code: 1008, reason: 'too many frames waiting on a check', wasClean: false }, 1000)
+
+        return
+      }
+
+      held++
+      const verdict = pass.reads === undefined ? Promise.resolve(true) : readable(pass.reads)
+
+      checked = checked.then(async () => {
+        const passes = await verdict
+        held--
+
+        if (ended) {return}
+
+        if (passes) {
+          toEngine(frame)
+
+          return
+        }
+
+        logRefusal(`refused ${pass.answer.method} (a file main does not let the engine read)`)
+
+        if (pass.id !== null) {
+          port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id: pass.id, error: REFUSAL }) })
+        }
+      })
     }
 
     function refuse(pass: ReturnType<typeof socketDoorPass> | null) {

@@ -9,7 +9,7 @@ import path from 'node:path'
 import ts from 'typescript'
 import { afterEach, test } from 'vitest'
 
-import { MUTATION_PAYLOADS, recordSocketDoor, resetSocketDoorRecord, SOCKET_DOOR, SOCKET_DOOR_PARAMS, socketDoorAnswer, socketDoorPass } from './socket-door'
+import { ENGINE_READ_PATHS, MUTATION_PAYLOADS, recordSocketDoor, resetSocketDoorRecord, SOCKET_DOOR, SOCKET_DOOR_PARAMS, socketDoorAnswer, socketDoorPass } from './socket-door'
 
 const REPO = path.resolve(__dirname, '../../..')
 const SRC = path.join(REPO, 'apps/desktop/src')
@@ -307,6 +307,27 @@ test('client.capabilities says only what the window\'s client says of itself', (
   for (const params of [{}, { desktop_local: false }, { desktop_local: 'yes' }, { desktop_local: true, server_requests: true }, { other: true }]) {
     assert.equal(ask('client.capabilities', params).why, 'params', JSON.stringify(params))
   }
+})
+
+// The Owner's decision 2 of 30 November 2026: attaching stays. The composer names the file by its path
+// (app/session/hooks/use-prompt-actions/index.ts); main's relay then checks the path (ENGINE_READ_PATHS). Never the
+// bytes the remote build sends, nor the web build's staged upload.
+test('file.attach names a file by its path, as the composer sends it, and nothing else; main checks the path', () => {
+  assert.deepEqual(ask('file.attach', { name: 'notes.md', session_id: 's', path: '/w/notes.md' }), { listed: true, method: 'file.attach' })
+  assert.deepEqual(ask('file.attach', { name: 'notes.md', session_id: 's', path: '/w/notes.md', profile: 'writer' }), { listed: true, method: 'file.attach' })
+
+  for (const params of [
+    { name: 'n', session_id: 's' },
+    { name: 'n', session_id: 's', path: 7 },
+    { name: 'n', path: '/w/notes.md' },
+    { name: 'n', session_id: 's', path: '/w/notes.md', data_url: 'data:text/plain;base64,aGk=' },
+    { name: 'n', session_id: 's', data_url: 'data:text/plain;base64,aGk=' },
+    { name: 'n', session_id: 's', staged_upload: { id: 'u' } }
+  ]) {
+    assert.equal(ask('file.attach', params).why, 'params', JSON.stringify(params))
+  }
+
+  assert.deepEqual(ENGINE_READ_PATHS, { 'file.attach': 'path' })
 })
 
 // The Owner's ruling of 30 November 2026 (the cut, after review 289): the panes Joyfillia keeps out of sight send

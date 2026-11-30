@@ -27,10 +27,12 @@ import { DOOR_KEY_BLOCKED, isDoorKeyName } from './hardening'
 import { PLACE_BLOCKED } from './place-words'
 import {
   loopbackShare,
+  onPseudoFilesystem,
   overlapsByIdentity,
   pathTools,
   protectedIdentityWithin,
   realRoots,
+  systemRoots,
   wslProtectedPath
 } from './plugin-files-guards'
 import { registerPluginFilesIpc } from './plugin-files-ipc'
@@ -219,6 +221,32 @@ export async function refuseDataFolder(
   if (file?.isFile() && file.nlink > 1) {
     throw new Error(HARD_LINK_BLOCKED)
   }
+}
+
+// JOYBOT: brief 275, slice 2 (the Owner's decision 2, 30 November 2026). The engine reads an attached file's path its
+// own way (hermes_cli/cli_terminal_input.py): it strips the ends and quotes, turns `\ ` into a space, expands `file://`,
+// `~` and variables, reads a relative path from its own folder (_resolve_attachment_path), and when the whole is not a
+// file it reads the longest part before a space that is (_detect_file_drop). Main judges only a path every one of those
+// readings leaves as it is: whole and absolute, on one line, with nothing the engine would expand. The answer is the
+// path and each part of it before a space, which the engine could read in its place, or null when it is not such a path.
+// eslint-disable-next-line no-control-regex
+const ENGINE_REWRITES = /^[\s"'~]|\s$|^file:|\$|\\ |[\u0000-\u001f\u007f]/i
+
+export function engineReadCandidates(target: unknown, platform: NodeJS.Platform = process.platform): null | string[] {
+  if (typeof target !== 'string' || target.length === 0 || target.length > 4096 || ENGINE_REWRITES.test(target)) {
+    return null
+  }
+
+  // On Windows a path names its drive or its share, and `%NAME%` is a variable the engine expands.
+  const absolute = platform === 'win32' ? /^(?:[A-Za-z]:\\|\\\\[^\\?.])/.test(target) && !target.includes('%') : target.startsWith('/')
+
+  if (!absolute) {
+    return null
+  }
+
+  const parts = [...target.matchAll(/ /g)].map(space => target.slice(0, space.index).trimEnd()).filter(Boolean)
+
+  return [target, ...new Set(parts)]
 }
 
 // The topmost part of `target` that is not there yet, or null when all of it is.
@@ -513,5 +541,30 @@ export function registerFsIpc({
     return true
   })
 
-  return { refusePlace }
+  // JOYBOT: brief 275, slice 2 (the Owner's decision 2, 30 November 2026). A file the window asks the engine to attach
+  // (`file.attach`, socket-relay.ts) passes only when it is a file whose path resolves, as a whole identity, outside the
+  // data folder and every place the doors refuse (refusePlace: Joyfillia's own, and the places beside them), the system's
+  // own views and the door key, and when no part of it the engine could read instead is in one. Throws the refusal.
+  const refuseEngineRead = async (target: unknown): Promise<void> => {
+    const candidates = engineReadCandidates(target)
+    const whole = candidates && (await realpathOrNull(candidates[0]).catch(() => null))
+    const file = whole && (await fs.promises.stat(whole).catch(() => null))
+
+    if (!candidates || !whole || !file?.isFile() || (await onPseudoFilesystem(whole))) {
+      throw new Error(PLACE_BLOCKED)
+    }
+
+    for (const candidate of candidates) {
+      // A part that is not a file is not read in the path's place: the engine reads only a file.
+      if (candidate !== candidates[0] && !(await fs.promises.stat(candidate).catch(() => null))?.isFile()) {
+        continue
+      }
+
+      refuseDoorKey(candidate)
+      await refusePlace(candidate, 'write')
+      await refuseDataFolder(candidate, systemRoots(process.platform), process.platform)
+    }
+  }
+
+  return { refusePlace, refuseEngineRead }
 }

@@ -58,7 +58,7 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['complete.path', 'app/chat/composer/hooks/use-at-completions.ts › useAtCompletions a file name completed', ''],
   ['model.options', 'plugins/hermes-bots/model-picker.tsx › queryFn the models to choose from', ''],
   ['i18n.languages', 'i18n/backend-packs.ts › syncBackendLocalePacks the languages', ''],
-  ['file.attach', 'plugins/hermes-bots/group-turns.ts › stageGroupTurnAttachments a file put in a message', ''],
+  ['file.attach', 'app/session/hooks/use-prompt-actions/index.ts › stageForSession a file put in a message, by its path: main checks the path (ENGINE_READ_PATHS)', ''],
   // Found by the record on the second app (brief 275, slice 1; the orchestrator's walk, 30 November 2026): start-up and
   // the screens, sent by the app by itself.
   ['client.capabilities', '../../shared/src/json-rpc-channel.ts › attach the client says what it is: only those two shapes (SOCKET_DOOR_PARAMS)', ''],
@@ -187,6 +187,11 @@ const isStamp = (value: unknown) => typeof value === 'number' && Number.isFinite
 
 const isSessionRead = fields({ session_id: isText, profile: isText }, ['session_id'])
 
+/** JOYBOT: brief 275, slice 2 (the Owner's decision 2, 30 November 2026). The lines whose params name a file the engine
+ *  reads at the Owner's level, by the param that names it. The door cannot read the disk; main's relay asks its check of
+ *  the path before the frame goes on (socket-relay.ts, fs-ipc.ts refuseEngineRead), and refuses it without one. */
+export const ENGINE_READ_PATHS: Readonly<Record<string, string>> = { 'file.attach': 'path' }
+
 /** The lines whose arguments are narrowed: anything else in the params is not on the list. */
 export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => boolean>> = {
   // plugins/joybot/hermes.tsx:153 sends this command and no other. The bots pane's (`profile delete`, `profile
@@ -237,6 +242,10 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   // profile-config.tsx applyAdvancedConfig, data.ts): those sections only, JoyBot's and the bots pane's own records.
   // Not the group chat's sync between windows (`hermes-bots-groups`): the Owner's ruling of 30 November 2026.
   'profiles.configure': agentConfigure,
+  // The composer (app/session/hooks/use-prompt-actions/index.ts stageForSession) names the file by its path, and main's
+  // relay checks that path before the engine reads it (ENGINE_READ_PATHS). Never the bytes (`data_url`, a remote
+  // engine's road) or a staged upload (the web build's).
+  'file.attach': fields({ name: isText, session_id: isText, path: isText, profile: isText }, ['session_id', 'path']),
   // A Session's own state, read by its id: the engine reads only these two fields (gateway/session_ancillary.py, read).
   'session.control.read': isSessionRead,
   'subagent.list': isSessionRead,
@@ -413,7 +422,10 @@ export function socketDoorAnswer(frame: unknown): SocketDoorAnswer {
 /** What main does with one frame of the window's: the list's answer; when listed, the text to send the engine (the
  *  object the list read, written again, never the text it was given); and the id of the window's request, so a refusal
  *  can answer it. Never throws. */
-export function socketDoorPass(frame: unknown, openRequest?: OpenRequest): { answer: SocketDoorAnswer; send?: string; id: number | string | null } {
+export function socketDoorPass(
+  frame: unknown,
+  openRequest?: OpenRequest
+): { answer: SocketDoorAnswer; send?: string; id: number | string | null; reads?: string } {
   const { answer, read } = judged(frame, openRequest)
   const id = isRecord(read) && (typeof read.id === 'string' || typeof read.id === 'number') ? read.id : null
 
@@ -421,8 +433,12 @@ export function socketDoorPass(frame: unknown, openRequest?: OpenRequest): { ans
     return { answer, id }
   }
 
+  // The file the engine will read, as it is in what is sent: main's relay checks it first (ENGINE_READ_PATHS).
+  const param = answer.method === null ? undefined : ENGINE_READ_PATHS[answer.method]
+  const named = param && isRecord(read) && isRecord(read.params) ? read.params[param] : undefined
+
   try {
-    return { answer, send: JSON.stringify(read), id }
+    return { answer, send: JSON.stringify(read), id, ...(typeof named === 'string' ? { reads: named } : {}) }
   } catch {
     return { answer: { listed: false, method: answer.method, why: 'not-json' }, id }
   }

@@ -306,6 +306,63 @@ test('what is not on the list never reaches the engine; the window\'s request is
   assert.equal(win.isClosed(), false)
 })
 
+// Brief 275, slice 2 (the Owner's decision 2, 30 November 2026): the engine reads the file `file.attach` names at the
+// Owner's level, so it passes only when main's check of the path says so (fs-ipc.ts refuseEngineRead). The frames after
+// it wait for the check, so they reach the engine in the order the window sent them.
+test('a file to attach passes only when main\'s check of its path says so, and the frames after it keep their order', async () => {
+  const stand = await engine()
+  const asked: string[] = []
+
+  let release: (readable: boolean) => void = () => {}
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    engineReadable: async target => {
+      asked.push(target)
+
+      return target === '/w/slow.md' ? new Promise<boolean>(resolve => { release = resolve }) : target === '/w/notes.md'
+    }
+  })
+
+  const win = windowPort()
+  const attach = (id: number, target: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'file.attach', params: { name: 'n', session_id: 's', path: target } })
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  win.send(attach(1, '/w/slow.md'))
+  win.send(ping(2))
+  win.send(attach(3, '/data/.env'))
+  win.send(attach(4, '/w/notes.md'))
+  await until(() => asked.length === 3)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual(stand.received, [], 'nothing overtakes the file whose path is still being checked')
+
+  release(true)
+  await until(() => stand.received.length === 3)
+  assert.deepEqual(stand.received.map(frame => JSON.parse(String(frame)).id), [1, 2, 4])
+  assert.deepEqual(asked, ['/w/slow.md', '/data/.env', '/w/notes.md'])
+  await win.until(() => win.posted.some(m => m.t === 'message'))
+  const told = win.posted.filter(m => m.t === 'message').map(m => JSON.parse(String((m as { data: unknown }).data)))
+  assert.deepEqual(told, [{ jsonrpc: '2.0', id: 3, error: { code: -32003, message: 'Not on the list of what this app may send to its engine.' } }])
+})
+
+test('a relay without a check of the path refuses every file to attach', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'file.attach', params: { name: 'n', session_id: 's', path: '/w/notes.md' } }))
+  win.send(ping(2))
+  await until(() => stand.received.length === 1)
+  assert.deepEqual(stand.received, [ping(2)])
+  await win.until(() => win.posted.some(m => m.t === 'message'))
+})
+
 test('what is on the list is sent as the list read it, never as the text the window gave', async () => {
   const stand = await engine()
   const relay = relayWith()

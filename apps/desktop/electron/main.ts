@@ -15,8 +15,16 @@ import { registerSocketRelayIpc } from './socket-relay-ipc'
 
 // JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 const localGatewayDials = createLocalGatewayDials()
+
 // JOYBOT: brief 275, slice 1. The main socket's ticket stays here; main dials the engine for the window (socket-relay.ts).
-const socketRelay = createSocketRelay({ dial: (url, protocols) => new globalThis.WebSocket(url, protocols), log: line => rememberLog(line) })
+// JOYBOT: brief 275, slice 2 (the Owner's decision 2). A file the engine is asked to attach passes only by the file doors'
+// refusal (engineReadableForRelay, below).
+const socketRelay = createSocketRelay({
+  dial: (url, protocols) => new globalThis.WebSocket(url, protocols),
+  log: line => rememberLog(line),
+  engineReadable: target => engineReadableForRelay(target)
+})
+
 configurePythonGatewayTicketClient(createGatewayTicketResolver(
   async () => ensureRuntime(await resolveHermesBackend([]), () => undefined), resolveHermesCwd))
 import crypto from 'node:crypto'
@@ -17038,6 +17046,12 @@ const fsIpc = registerFsIpc({
       programData: process.env.ProgramData
     })
 })
+
+// JOYBOT: brief 275, slice 2 (the Owner's decision 2, 30 November 2026). Whether the engine may read the file a frame
+// on its main socket names (`file.attach`): the file doors' own refusal of the data folder and the places beside it.
+function engineReadableForRelay(target: string): Promise<boolean> {
+  return fsIpc.refuseEngineRead(target).then(() => true, () => false)
+}
 
 // Git-driven features (worktrees, review pane, repo scan) — see git-ipc.ts.
 // JOYBOT: the git doors ask the same refusal as the file doors, and a revert bins instead of deleting (brief 268).
