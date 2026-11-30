@@ -34,7 +34,7 @@ test('the frames the beta sends are on the list', () => {
   for (const [method, params] of [
     ['gateway.ping', undefined],
     ['gateway.ping', {}],
-    ['session.create', { cwd: '/w', cwd_explicit: true }],
+    ['session.create', { request_id: 'r', source: 'gui', cwd: '/w', cwd_explicit: true }],
     ['prompt.submit', { session_id: 's', text: 'hello', submission_id: 'x' }],
     ['session.resume', { session_id: 's', profile: 'default' }],
     ['profiles.list', null],
@@ -427,6 +427,82 @@ test('the conversation paths never seen on the run are off the list', () => {
 
   for (const [method, params] of unseen) {
     assert.deepEqual(ask(method, params), { listed: false, method, why: 'not-listed' }, method)
+  }
+})
+
+// Review 289, point 2, found on the last pass (30 November 2026): five lines that stayed had no rule, and the engine's
+// contracts take far more on them than the window sends (tui_gateway/contracts/canonical_sessions.py): a model address
+// and key, `yolo`, hooks, a client's environment and another `source` on session.create (an engine-written CLI Session
+// may run an unattended, self-approving turn: gateway/session_finite.py), a key and a folder on session.resume, an
+// unattended or a one-turn model on prompt.submit, a copy of another Agent's keys on profiles.create, and any folder on
+// config.get. Each now takes what its callers send, found in the window's code.
+test('the conversation\'s own lines take only what the window sends: no address, key, yolo, source, clone or unattended turn', () => {
+  const sent: [string, unknown][] = [
+    // api/canonical-protocol.ts prepareCreate: the composer's, a Bot Chat's (canonical-chat.ts) and a hire's create.
+    ['session.create', { request_id: 'r', source: 'gui' }],
+    ['session.create', { request_id: 'r', source: 'gui', profile: 'frank', title: 'Bot Chat', hidden: true, follow_profile_config: true }],
+    ['session.create', { request_id: 'r', source: 'gui', cwd: '/w', cwd_explicit: true, model: 'm', provider: 'p', toolsets: ['web'], reasoning: 'high', service_tier: 'priority' }],
+    // resume-owner.ts primaryResumeParams, client.ts attachForRequest, session.activate (canonical-protocol.ts).
+    ['session.resume', { session_id: 's', cols: 96, source: 'desktop', defer_history: true, omit_messages: true, profile: 'frank' }],
+    ['session.resume', { session_id: 's', defer_history: true, omit_messages: true }],
+    ['session.resume', { session_id: 's', source: 'desktop', omit_messages: false }],
+    // use-prompt-actions/submit.ts submitParams, client.ts (clarify_batch), canonical-chat.ts (a Bot Chat's first words).
+    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x' }],
+    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', attachments: [{ path: '/c/images/a.png', mime: 'image/png' }], interrupted: true,
+      display_kind: 'hidden', surface: 'hud', voice_context: 'v', voice_turn: true, queued: true, title_preview: 't', clarify_batch: true, profile: 'frank' }],
+    // plugins/joybot/hermes.tsx: an Agent hired.
+    ['profiles.create', { name: 'frank', description: 'Bakes bread', soul: 'You bake.', no_alias: true }],
+    // AsksFirst.tsx, hermes.tsx, store/daybreak.ts, workspace-session-target.ts, slash.ts (/config, /reasoning).
+    ['config.get', { key: 'approvals.mode', profile: 'frank' }],
+    ['config.get', { key: 'busy', session_id: 's' }],
+    ['config.get', { key: 'daybreak' }],
+    ['config.get', { key: 'full' }],
+    ['config.get', { key: 'reasoning', session_id: 's' }],
+    ['config.get', { key: 'project', cwd: '/w', profile: 'frank' }]
+  ]
+
+  for (const [method, params] of sent) {
+    assert.deepEqual(ask(method, params), { listed: true, method }, `${method} ${JSON.stringify(params)}`)
+  }
+
+  const wider: [string, unknown][] = [
+    ['session.create', { request_id: 'r', source: 'cli' }],
+    ['session.create', { request_id: 'r' }],
+    ['session.create', { request_id: 'r', source: 'gui', base_url: 'https://elsewhere.example' }],
+    ['session.create', { request_id: 'r', source: 'gui', api_key: 'k' }],
+    ['session.create', { request_id: 'r', source: 'gui', yolo: true }],
+    ['session.create', { request_id: 'r', source: 'gui', ignore_rules: true }],
+    ['session.create', { request_id: 'r', source: 'gui', accept_hooks: true }],
+    ['session.create', { request_id: 'r', source: 'gui', client_env: { PATH: '/x' } }],
+    ['session.create', { request_id: 'r', source: 'gui', skills: ['x'] }],
+    ['session.create', { request_id: 'r', source: 'gui', editor: 'vim' }],
+    ['session.create', { request_id: 'r', source: 'gui', toolsets: 'terminal' }],
+    ['session.resume', { session_id: 's', source: 'cli' }],
+    ['session.resume', { session_id: 's', api_key: 'k' }],
+    ['session.resume', { session_id: 's', workspace: '/' }],
+    ['session.resume', { session_id: 's', editor: 'vim' }],
+    ['session.resume', { latest: true }],
+    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', finite: true, unattended: true }],
+    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', model_override: { model: 'm', provider: 'p' } }],
+    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', turn_author: { name: 'Owner' } }],
+    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', api_text: 'other words' }],
+    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', attachments: [{ path: '/a.png', mime: 'image/png', data: 'x' }] }],
+    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x', display_kind: 'tool' }],
+    ['prompt.submit', { session_id: 's', text: 'hi' }],
+    ['profiles.create', { name: 'frank', clone_from: 'default' }],
+    ['profiles.create', { name: 'frank', clone_all: true }],
+    ['profiles.create', { name: 'frank', share_auth: true }],
+    ['profiles.create', { name: 'frank', mirror_credentials: true }],
+    ['profiles.create', { name: 'frank', model: 'm', provider: 'p' }],
+    ['profiles.create', { name: '../frank' }],
+    ['config.get', { key: 'mtime' }],
+    ['config.get', { key: 'profile' }],
+    ['config.get', { key: 'approvals.mode', cwd: '/' }],
+    ['config.get', { key: 'project' }]
+  ]
+
+  for (const [method, params] of wider) {
+    assert.deepEqual(ask(method, params), { listed: false, method, why: 'params' }, `${method} ${JSON.stringify(params)}`)
   }
 })
 

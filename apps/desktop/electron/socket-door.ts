@@ -105,6 +105,7 @@ function fields(kinds: Record<string, (value: unknown) => boolean>, required: re
 const oneOf = (...values: readonly string[]) => (value: unknown) => typeof value === 'string' && values.includes(value)
 
 const isTrue = (value: unknown) => value === true
+const isBool = (value: unknown) => typeof value === 'boolean'
 const isTextList = (value: unknown) => Array.isArray(value) && value.every(isText)
 const isCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0
 
@@ -231,6 +232,66 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   // profile-config.tsx applyAdvancedConfig, data.ts): those sections only, JoyBot's and the bots pane's own records.
   // Not the group chat's sync between windows (`hermes-bots-groups`): the Owner's ruling of 30 November 2026.
   'profiles.configure': agentConfigure,
+  // Review 289, point 2 (found on the last pass, 30 November 2026). api/canonical-protocol.ts prepareCreate writes every
+  // create the window sends (the composer's, a Bot Chat's, a hire's): those fields, and `source` always `gui`. Never a
+  // model address or key, `yolo`, rules or hooks ignored, a client's environment, skills, an editor, or another source:
+  // a CLI Session the window made could ask for an unattended, self-approving turn (gateway/session_finite.py).
+  'session.create': fields(
+    {
+      request_id: isText,
+      source: oneOf('gui'),
+      cwd: isText,
+      cwd_explicit: isBool,
+      model: isText,
+      provider: isText,
+      toolsets: isTextList,
+      reasoning: isText,
+      title: isText,
+      hidden: isBool,
+      follow_profile_config: isBool,
+      service_tier: isText,
+      profile: isText
+    },
+    ['request_id', 'source']
+  ),
+  // resume-owner.ts primaryResumeParams, api/client.ts attachForRequest, session.activate (canonical-protocol.ts): a
+  // conversation opened again, as the desktop. Never a key, a workspace, an editor or another source.
+  'session.resume': fields(
+    { session_id: isText, cols: isCount, source: oneOf('desktop'), defer_history: isBool, omit_messages: isBool, profile: isText },
+    ['session_id']
+  ),
+  // use-prompt-actions/submit.ts submitParams, with api/client.ts's clarify_batch and canonical-protocol.ts's
+  // submission_id. Never an unattended turn, a one-turn model, another author or other words for the model. A picture
+  // goes by `{path, mime}`, which the engine reads only from its own staging folder (gateway/session_ingress_media.py).
+  'prompt.submit': fields(
+    {
+      session_id: isText,
+      text: isText,
+      submission_id: isText,
+      attachments: value =>
+        Array.isArray(value) && value.every(item => fields({ path: isText, mime: isText }, ['path', 'mime'])(item)),
+      interrupted: isBool,
+      display_kind: oneOf('hidden'),
+      surface: isText,
+      voice_context: isText,
+      voice_turn: isTrue,
+      queued: isBool,
+      title_preview: isText,
+      clarify_batch: isTrue,
+      profile: isText
+    },
+    ['session_id', 'text', 'submission_id']
+  ),
+  // plugins/joybot/hermes.tsx: an Agent hired, by its name, role and instructions. Never a copy of another Agent, its
+  // keys or its channels (clone_*, share_auth, mirror_credentials), nor a model chosen here.
+  'profiles.create': fields({ name: isAgentId, description: isText, soul: isText, no_alias: isTrue }, ['name']),
+  // The settings the window reads (AsksFirst.tsx, hermes.tsx, store/daybreak.ts, slash.ts /config and /reasoning,
+  // use-busy-input-mode.ts), and a folder's project only with that folder (workspace-session-target.ts,
+  // use-cwd-actions.ts). The engine itself serves presentation keys only, with secrets masked
+  // (gateway/session_config.py _client_config).
+  'config.get': params =>
+    fields({ key: oneOf('approvals.mode', 'busy', 'daybreak', 'full', 'reasoning'), session_id: isText, profile: isText }, ['key'])(params) ||
+    fields({ key: oneOf('project'), cwd: isText, profile: isText }, ['key', 'cwd'])(params),
   // The composer (app/session/hooks/use-prompt-actions/index.ts stageForSession) names the file by its path, and main's
   // relay checks that path before the engine reads it (ENGINE_READ_PATHS). Never the bytes (`data_url`, a remote
   // engine's road) or a staged upload (the web build's).
