@@ -539,6 +539,10 @@ Ruling: (30 November 2026, the Owner: "go with your recommendations on all four"
 3. **While Joyfillia is still setting up and a conversation cannot start, a person reads: "Joyfillia is still setting up. Try again in a moment."**
 4. **A Workspace may not be the home folder, nor any folder that holds Joyfillia's own files.** The sentence is the orchestrator's until the Owner gives his: "A Workspace cannot be your whole home folder. Choose a folder inside it." If wrong: a person who keeps everything loose in the home folder must make a folder first.
 
+Ruling: (30 November 2026, the orchestrator, brief 275 slice 3) **main reads which Workspaces exist only from its own local engine, and never starts one to ask.** Main asks the add-on itself (`/summary`), with the credential it already holds for that engine (the grant minted per request; the door key above Medium). When main's primary connection is anything but its local engine (the window can change it), the read fails and no folder passes: the person reads "Joyfillia is still setting up. Try again in a moment." Rejected: the api door's general route (it follows the primary connection, which the window can point at another engine), and a list the add-on writes into the data folder (shown wrong by review 291). If wrong: a person whose engine is not the local one cannot start a conversation in a Workspace until it is.
+
+Ruling: (30 November 2026, the orchestrator, brief 275 slice 3) **a Session's copy is recognised by main by real path and exact name** (`<the Workspace's folder>/.worktrees/session-<8 hex>`), not by the add-on's list of copies. Rejected: the add-on's list, which is read from git inside the Workspace's folder, where an Agent's commands write. If wrong: a folder an Agent makes under that exact name can hold a conversation; it lies inside the Workspace, which that conversation could reach anyway.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.
