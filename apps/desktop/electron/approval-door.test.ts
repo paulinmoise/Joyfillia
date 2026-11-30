@@ -183,7 +183,7 @@ test('a card the engine tells the window about is looked at on main\'s own conne
   const resume = stand.calls.find(call => call.method === 'session.resume')
   assert.ok(resume)
   assert.match(resume.protocols, new RegExp(MAIN_TICKET))
-  assert.deepEqual(resume.params, { session_id: 's1' })
+  assert.deepEqual(resume.params, { session_id: 's1', omit_messages: true })
   const card = door.view().current
   assert.equal(card?.command, 'rm -rf old-site')
   assert.equal(card?.description, 'delete in root path')
@@ -448,7 +448,7 @@ test('a card in another Agent\'s session is found: main asks the engine which pr
   assert.equal(card.command, 'rm -rf old-site')
   assert.equal(card.profile, 'frank')
   const resumes = stand.calls.filter(call => call.method === 'session.resume').map(call => call.params)
-  assert.deepEqual(resumes, [{ session_id: 's-frank' }, { session_id: 's-frank', profile: 'default' }, { session_id: 's-frank', profile: 'frank' }])
+  assert.deepEqual(resumes, [{ session_id: 's-frank', omit_messages: true }, { session_id: 's-frank', omit_messages: true, profile: 'default' }, { session_id: 's-frank', omit_messages: true, profile: 'frank' }])
 
   assert.equal(await door.answer(card.key, card.fingerprint, 'once'), true)
   assert.deepEqual(stand.calls.find(call => call.method === 'approval.respond')?.params,
@@ -487,4 +487,22 @@ test('an engine that does not answer in time is logged as such, and the session 
   stand.mute.delete('session.resume')
   door.observe('route-a', cardEvent('s1'))
   await until(() => door.view().current !== null)
+})
+
+test('main never asks the engine for a conversation\'s transcript: every session.resume it sends omits the messages', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const { door } = doorFor(stand)
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().current !== null)
+  const card = door.view().current
+
+  assert.ok(card)
+  await door.answer(card.key, card.fingerprint, 'deny')
+  const resumes = stand.calls.filter(call => call.method === 'session.resume' && !call.protocols.includes(WINDOW_TICKET))
+
+  assert.ok(resumes.length > 0)
+  for (const resume of resumes) {assert.equal(resume.params.omit_messages, true, JSON.stringify(resume.params))}
 })

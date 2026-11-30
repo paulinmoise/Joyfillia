@@ -5,7 +5,7 @@
 // - Main learns that a card MAY wait from the engine's frames to the window (socket-relay.ts `observe`): only which
 //   session, never the card's text, and never from a frame the window sent.
 // - Main then looks at that session on its OWN connection to the engine (`connect`, with a ticket main mints and keeps:
-//   it never passes a window). The engine answers only a viewer of the session (gateway/session_authority.py:1067), so
+//   it never passes a window), never asking for the transcript (`omit_messages`). The engine answers only a viewer of the session (gateway/session_authority.py:1067), so
 //   main subscribes (`session.resume`, which lists the waiting prompts), keeps each approval card in the order it came,
 //   and stops watching (`session.detach`) when the session has none left.
 // - A session of an Agent that is not the connection's own (a named profile) is reached only by naming that profile in
@@ -341,7 +341,7 @@ export function createApprovalDoor(deps: {
    *  session there (another Agent's: the window reaches it by naming its profile), each Agent the engine lists. The
    *  profile comes from the engine, never from the window. */
   async function resume(link: Link, sessionId: string): Promise<{ result: Record<string, unknown>; profile?: string } | { reason: string }> {
-    const first = await call(link, 'session.resume', { session_id: sessionId })
+    const first = await call(link, 'session.resume', { session_id: sessionId, omit_messages: true })
 
     if (isRecord(first.result)) {return { result: first.result }}
     const reason = reasonOf(first)
@@ -356,7 +356,7 @@ export function createApprovalDoor(deps: {
       const name = isRecord(entry) ? entry.name : null
 
       if (typeof name !== 'string' || !PLAIN_ID.test(name) || link.closed) {continue}
-      const tried = await call(link, 'session.resume', { session_id: sessionId, profile: name })
+      const tried = await call(link, 'session.resume', { session_id: sessionId, omit_messages: true, profile: name })
 
       if (isRecord(tried.result)) {return { result: tried.result, profile: name }}
       const why = reasonOf(tried)
