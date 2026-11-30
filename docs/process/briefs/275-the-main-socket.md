@@ -634,6 +634,100 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 6. After slice 4, your probe of a create with no `cwd` is refused.
 7. The step's main-process tests, the add-on's tests, our screens' tests, typecheck and lint.
 
+
+**Slice 3, step 3, slices 1 to 3: built (30 November 2026, Opus 5.5). Stopped before slice 4, as you asked.**
+
+*The two questions.*
+1. Today's problem: a new Agent's chat, the Chief of Staff's too, works in `<home>\Joyfillia\Agents\<id>`, not the home folder, and main lets it start there and nowhere near it.
+2. The next change: easier. Each rule has one owner: `agent_folders.py` makes and lists the folder, `work-folders.ts` judges it, `canonical-chat.ts` sends it. Step 4 only makes the door require `cwd`.
+
+*Slice 1, the add-on makes and lists the folder* (commit `524177f919`).
+- `joybot-engine/addon/joybot/agent_folders.py`:
+  - `:49` `spelled`: the kept names case-blind (`con`, `prn`, `aux`, `nul`, `conin$`, `conout$`, `com`/`lpt` with 0 to 9 and ¹ ² ³), and a name ending in a dot or a space, get ` (Agent)`. The same rule on every system.
+  - `:57` `folder_name`: `default` or the engine's profile rule, re-checked; anything else gets no folder.
+  - `:80` `_way_in_is_plain`: `Joyfillia` and `Agents`, where they exist, must be real folders at their own place before anything is made.
+  - `:101` `ensure`: makes the folder only when it is missing; refuses a link, a junction or a file in its place; refuses the data folder, a folder inside it, or one holding Joyfillia's own files (`own_places.holds_own`); labels for Low only when newly made; never raises.
+  - `:133` `listed`: every Agent `attach.agent_homes` lists, with its folder or `null`.
+- `dashboard/plugin_api.py:374` `_agents_listed`, and `:407` `/summary` answers `agents: [{id, folder}]`.
+- `__init__.py:618` `_own_agent_folders`, called in `register` (`:635`): every Agent's folder at start-up; never stops the add-on.
+- `VERSION` 158, and the pin in `tests/test_tool_lines.py`.
+- **`/summary` makes folders: your four points.**
+  - Only for an Agent the engine lists (`attach.agent_homes`) that has no folder. Never for any other id: the id list is the engine's, re-checked by name.
+  - At most once per Agent per run (`_tried`, `:41`). After that, a missing folder is only looked for, never made.
+  - When it cannot be made, the Agent is listed with `folder: null`. When the listing itself throws, `/summary` answers `agents: []` and everything else as before (test `test_api.py`). Nothing is thrown at the whole summary.
+  - Its cost: 3.3 ms per poll with 11 Agents (Linux, scratch folders). Not measured on Windows.
+- **A failed make is tried again on a click, never on the poll** (your ruling, after my first report).
+  - `agent_folders.py` `listed(data_folder, again=...)`: `again` is the Agent whose own chat asks; it is tried again only when the engine lists it.
+  - `/summary` takes `make_folder` (at most 64 characters). Only the chat's own read sends it (`brain/api.ts` `agentFolder`); the poll (`brainApi.summary`) never does, and its test pins its exact address.
+  - Its cost: a window that sends `make_folder` again and again makes at most one attempt per call, for one listed Agent with no folder. A name the engine does not list makes nothing.
+  - So "then try again" in the proposed sentence is true: the next click tries again.
+- Tests: `tests/test_agent_folders.py` (15), `test_api.py` (3), `test_first_set.py` (1, `register` makes the folder).
+
+*Slice 2, main accepts an Agent's folder* (commit `05240b700d`).
+- `apps/desktop/electron/work-folders.ts`:
+  - `:109` `foldersIn` reads `agents` beside `workspaces`. An answer without `agents` (an older add-on), or with `agents` written wrong, lists none and still judges the Workspaces.
+  - `:172` an Agent's folder passes only when the folder judged is it by real path, **and** its listed path is its own real path (`:175`). `Agents` turned into a junction after the listing leads nowhere. No copies (the copy rule reads only Workspaces), no subfolders, not `Agents` itself.
+  - The rest is unchanged and applies: main's `work` refusal, the real path handed on, the identity, `again` on every run frame. The Workspace sentence (`workspace-holds-own`) is never given for an Agent's folder.
+- Tests: `work-folders.test.ts`, 4 new; `socket-relay.test.ts`, 1 new on real folders (a create there passes with its real path; a subfolder is refused; `Agents` swapped for a junction to the home folder refuses the next message).
+
+*Slice 3, the Bot Chat sends the Agent's folder* (commit `0267a27e64`).
+- `plugins/hermes-bots/canonical-chat.ts`, `JOYBOT:` comments:
+  - `:64` `bindAgentFolder`;
+  - `:69` `NoAgentFolderError` (`noAgentFolder: true`);
+  - `:79` `agentFolderFields`;
+  - `:581` the create sends `cwd` and `cwd_explicit: true` (the door wants it for a named profile).
+  - With no folder: no create, and the open rejects.
+- `plugins/joybot/brain/api.ts:374` `brainApi.agentFolder(id)`: a fresh `/summary` read naming the Agent (`make_folder`), which also makes a new hire's folder, or tries a failed one again. An add-on that cannot be read throws; it is never read as "no folder".
+- `plugins/joybot/hermes.tsx:214` `bindAgentFolders` (lint lets only `hermes.tsx` reach `hermes-bots`), called in the plugin's `register` (`plugin.tsx:72`).
+- **With nothing bound** (the engine's own `hermes-bots` tests): a create names no folder, as upstream. In Joyfillia the plugin binds it at `register`, before any screen. Slice 4's door refuses such a create, so the wall stays in main.
+- Tests: `canonical-chat-agent-folder.joybot.test.ts` (4), `brain/api.test.ts` (2), `plugin.test.ts` (1).
+
+*A correction to my approach: where the person reads it.* I wrote that the person sees the failure through `notifyBotOpenFailure`. That was wrong for Joyfillia. That notice belongs to the roster pane, which Joyfillia never shows. Joyfillia's screens open a chat through `openAgentChat` (`hermes.tsx:236`), and each one shows its own words on failure: "Couldn't open this conversation" (`shell/Sidebar.tsx:1083`, `screens/Home.tsx:423`, `screens/Inbox.tsx:393`, `screens/Approvals.tsx:265`).
+- **So after slice 3, an Agent with no folder shows "Couldn't open this conversation"**, not the proposed sentence.
+- Showing the sentence there is new wording on four screens (rule 1). Proposed: where a screen marks the open as failed, it keeps the error and shows the sentence when `noAgentFolder` is true. Not built: your and the Owner's yes first.
+
+*What an existing Agent's Bot Chat does after this step.* `openBotCanonicalChat` finds the old "Bot Chat" first and opens it, without asking for a folder (test 4 in `canonical-chat-agent-folder.joybot.test.ts`). It resumes in the home folder. The Agent's own folder is made (at start-up and on `/summary`) but unused. Only an Agent with no Bot Chat yet gets one in its own folder. This stays until step 4.
+
+*Debt for known issues (yours to file), two entries.*
+
+*1. Main does not bind a folder to its own Agent.*
+- What binding would gain: a driven window could not start Agent A's chat in Agent B's folder.
+- What it would not gain: no other level of access (both folders carry the same Low label), and no folder outside `Agents` (main already refuses one).
+- Revisit with step 4, or when Agents get identities of their own.
+
+*2. The Low label does not keep Agents apart* (your ruling: taken as written, beside entry 1). Every Agent's commands run at the same Low level, and the label is per folder, so any Agent's command can write in every Agent's folder and every Workspace's. `Joyfillia` and `Agents` carry no label and stay closed to it. Fixing it needs an identity per Agent (an AppContainer or a user per Agent). Revisit with entry 1.
+
+*Threat note: a correction to the Low label.* You wrote that `Agents` and the other Agents' folders are not writable by an Agent's command at Low. The first half holds; the second does not.
+- `Joyfillia` and `Agents` carry no Low label. A Low command cannot write there: it cannot make, rename or plant a junction in them.
+- The label is per folder, and every Agent's commands run at the same Low level. So **any Agent's Low command can write in every Agent's folder**, as it can in every Workspace's. Mandatory labels do not tell one Low process from another. Separating them would need an identity per Agent (an AppContainer or a user per Agent): not in this brief.
+- What is newly writable at Low: the Agents' own folders, which hold nothing of Joyfillia's (refused when they would: `ensure`).
+- Not run on Windows by me (no Windows here). On your run: `icacls` of `Agents` (no Low label) and of an Agent's folder (`Mandatory Label\Low`), and one Agent's Low command writing in another Agent's folder (expected: it can).
+
+*Mutation checks* (each change made, its tests run, then undone):
+- Slice 1, 15 tried, all caught after the fixes below. Four were for the retry on a click: the poll retrying, `again` ignored, `/summary` dropping `make_folder`, and any `make_folder` retrying every Agent. Two first missed, both redundant layers: a folder inside the data folder (now pinned on its own with `holds_own` turned off) and a link at the folder's place (the real-path compare refuses it too; the link check stays as a belt). `register` no longer making the folders was missed until the new `test_first_set.py` test.
+- Slice 2, 5 tried. The listed-path rule is caught by `work-folders.test.ts`; the relay test alone misses it, because there the identity check catches the swap first. One gap found and closed: an `agents` that is a single object, not a list.
+- Slice 3, 6 tried, 6 caught: a create with no folder, `cwd_explicit` dropped, the folder not sent, `register` not binding, an unreachable add-on read as "no folder", another Agent's folder.
+
+*Checks run here (Linux sandbox, 30 November 2026, on the final code of the three commits):*
+- **Typecheck:** `pnpm run typecheck` passes, 0 errors.
+- **Lint:** `pnpm run lint` passes, 0 errors. The 427 warnings are in other files; the changed files have none.
+- **Our screens:** `pnpm exec vitest run --project ui src/plugins/joybot`: 181 files, 2,273 tests passed. That run was before `make_folder` was added; the two files changed since (`brain/api.test.ts`, `plugin.test.ts`) pass, 32 of 32. The `hermes-bots` tests that load `canonical-chat`: 27 files, 249 passed, 2 skipped (both in `plugin-panes.test.tsx`, unchanged).
+- **Main's tests:** `pnpm exec vitest run --project electron`: 15 failed in 13 files, the same 13 files as the baseline; 4,913 passed. New: `work-folders.test.ts` 14 of 14, `socket-relay.test.ts` 49 of 49.
+- **The add-on, whole suite:** 13,486 passed, 504 skipped, 19 xfailed, 16 failed.
+  - None of the 16 is in a file these slices touch.
+  - 13 of them also fail at `e0d1cce405`, the commit before these slices (a scratch worktree, three runs on each side, the same 13 on both, varying run to run in the same way). These are the Linux failures already in known issues (brief 245): `test_team_api.py` ×7, `test_team_report_doors.py` ×2, `test_plugin_shelf.py`, `test_history_online.py`, `test_handed_ordinary_review199.py`, `test_history_copies.py` ×1.
+  - The other 3 (`test_history_copies.py` ×2, `test_session_copies.py` ×1) failed only in the full run, with the main-process tests running beside it. They passed in all six reruns, with and without these slices.
+  - Afterwards, the changed files alone (`test_agent_folders.py`, `test_api.py`, `test_first_set.py`, `test_tool_lines.py`): 775 passed, 9 skipped.
+- **The engine is untouched:** `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` prints nothing.
+- **The real home folder:** after every run, `/home/cloudroom-agent/Joyfillia` does not exist. No test wrote outside its scratch folders.
+- **Not run:** the full screen run (`pnpm run test:ui`), the platform tests and the build: that is the end of the phase. Nothing on the real app: no Windows here.
+
+*For your Windows run,* items 1 to 5 and 7 of my approach, plus:
+- `test_each_kept_name_s_folder_is_made_for_real` (each kept name's folder made for real);
+- the new relay test on real folders (junctions);
+- the `icacls` and cross-Agent write checks in the threat note;
+- `/summary`'s time with the real Agents.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
