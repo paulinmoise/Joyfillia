@@ -185,9 +185,10 @@ test("the Session's own panels pass in the shapes their callers send, and nothin
 // window sends a name that is neither on the list nor here, or when a frame here passes.
 const REFUSED_ON_PURPOSE: readonly [method: string, params: Record<string, unknown>, why: string][] = [
   ['session.status', { session_id: 's' }, '/status typed by hand: not offered; its answer is the engine\'s own status text'],
-  ['slash.exec', { session_id: 's', command: 'skills' }, 'an engine command typed by hand, off SLASH_COMMANDS: not offered'],
-  // slash.ts falls back to it when slash.exec fails, so a refused command typed by hand is sent again this way.
-  ['command.dispatch', { session_id: 's', name: 'skills', arg: '' }, 'slash.exec\'s fallback: the same command, refused again'],
+  ['slash.exec', { session_id: 's', command: 'plan x' }, 'an engine command typed by hand, off SLASH_COMMANDS: not offered (the run: /plan x)'],
+  // slash.ts falls back to it when slash.exec fails, so a refused command typed by hand is sent again this way (the run
+  // with refusal on, 30 November 2026: `/plan x`, refused twice, and the composer says so).
+  ['command.dispatch', { session_id: 's', name: 'plan', arg: 'x' }, 'slash.exec\'s fallback: the same command, refused again'],
   // The Owner's yes of 30 November 2026: for the engine maker's measurements, not the person. The window sent them on the
   // run of every path; it sends them no more (store/shared-metrics.ts, app/gateway/report-startup-latency.ts).
   ['shared_metrics.status', {}, 'the engine maker\'s shared-metrics consent: the window no longer reads it'],
