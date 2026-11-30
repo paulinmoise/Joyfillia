@@ -167,7 +167,8 @@ const revisionOf = (reply: { revision?: unknown }) =>
 /** The key of a JSON-RPC id, a number and a string kept apart. */
 const idKey = (id: number | string) => `${typeof id}:${id}`
 
-export const REFUSAL = { code: -32003, message: 'Not on the list of what this app may send to its engine.' }
+/** The Owner's words (ledger, 30 November 2026, sixteen answers, 5): what a person reads when the window may not send something. */
+export const REFUSAL = { code: -32003, message: 'Joyfillia does not allow this from its window.' }
 
 /** JOYBOT: brief 275, slice 3, step 1. While main cannot read the Workspaces, a conversation cannot start: the Owner's
  *  words (ledger, 30 November 2026, answer 3). */
@@ -180,11 +181,11 @@ const FOLDER_REFUSAL = { code: -32003, message: FOLDER_REFUSED }
 /** A listed Workspace's own folder that main's refusal turns down (the orchestrator, after send-back 1). */
 const WORKSPACE_HOLDS_OWN_REFUSAL = { code: -32003, message: WORKSPACE_HOLDS_OWN }
 
-/** An Agent's own folder that main turns down (review 295, point 4): the folder sentence proposed for step 3. */
+/** An Agent's own folder that main turns down (review 295, point 4): the Owner's folder sentence (sixteen answers, 14). */
 const AGENT_FOLDER_REFUSAL = { code: -32003, message: AGENT_FOLDER_MISSING }
 
-/** JOYBOT: brief 275, step 3, slice 4. A new conversation that names no folder: words about a folder, proposed for the
- *  Owner's list (NO_FOLDER), never the list's own words. */
+/** JOYBOT: brief 275, step 3, slice 4. A new conversation that names no folder: words about a folder, the
+ *  Owner's (NO_FOLDER; sixteen answers, 16), never the list's own words. */
 const NO_FOLDER_REFUSAL = { code: -32003, message: NO_FOLDER }
 
 /** The words for a folder main does not let a conversation work in. */

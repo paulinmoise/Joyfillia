@@ -980,6 +980,80 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
     - (c) On a scratch engine: archive, stop the engine, start it, open. Exactly one "Bot Chat", in `Agents\frank`, and the old one readable by its id and refused for a turn (part B's judge).
 - **The judge on `session.resume`** ships with this, as you ruled: a resume whose folder fails is recorded with its folder failing, and turns are refused. Without the step above, the Chief of Staff's chat would be refused with nowhere to go.
 
+
+**The Owner's sentences 5, 12 and 15 (30 November 2026, Opus 5.5), after merging `main`.**
+- **5:** `socket-relay.ts` `REFUSAL` is now "Joyfillia does not allow this from its window."
+- **12:** `work-folders.ts` `WORKSPACE_HOLDS_OWN` and the add-on's `HOLDS_OWN` (`plugin_api.py`) are now "A Workspace cannot be a folder that holds Joyfillia's own files. Choose another folder."
+- **15:** new `HOLDS_AGENTS` in `plugin_api.py`, "That folder holds the Agents' own folders. Choose another." It is given when a Workspace would be, hold or lie in the Agents' own folders (`_existing_folder`; before, it gave `HOLDS_OWN`).
+- **13, 14 and 16:** unchanged. Their comments now say they are the Owner's.
+- **Tests changed with them, nothing else:** the expected words in `socket-relay.test.ts`, `work-folders.test.ts` and `test_api.py` (the Agents' test now expects `HOLDS_AGENTS`), and one comment in `fs-ipc-work-folder.test.ts`.
+- **VERSION 160**, with its pin.
+- **Checks here:**
+  - `test_api`, `test_tool_lines`, `test_own_places`, `test_low`: 1,013 passed, 41 skipped.
+  - The door, relay, work-folders and fs-ipc-work-folder tests: 126 of 126.
+  - Eslint and ruff clean on the changed files.
+  - No renderer file holds the old words (grep).
+
+**Step 4, part B: the approach (no code; 30 November 2026, Opus 5.5).**
+
+*I stop here, as the go asks, on two points that need a place on screen JF-32 does not draw.*
+1. **An Agent's old home-folder chat has no place to be found after its new chat replaces it.** Joyfillia lists a conversation only under the Workspace whose folder holds it (`plugins/joybot/sessions.ts:80` `belongs`; closed ones by `closedIn`, the same rule). An Agent's chat is found only through its row under JoyBot staff, which opens the one titled "Bot Chat" (`openBotCanonicalChat`). The search box searches actions, not conversations (`shell/QuickActions.tsx`). Once the old chat is no longer titled "Bot Chat", nothing on screen leads to it. It is kept, and readable by its id, but a person cannot reach it. **Options for the Owner:**
+   - (a) A line at the top of the Agent's new chat, "Your earlier conversation with Frank", that opens the old one read-only. This needs a small drawing. My recommendation.
+   - (b) No new place: the Agent's row opens the old chat read-only (JF-32) until the person presses New Session. After that the old one is out of sight, kept in the data. The person loses sight of their history, which they should be told before pressing.
+2. **"New Session" in a Workspace's Session started in the home folder:**
+   - These are the Sessions of a Workspace whose folder is the home folder, made before VERSION 157. JF-32 draws exactly this case: "Landing page" listed under the Workspace's Sessions.
+   - A new Session there is refused, because the Workspace's folder holds Joyfillia's own files (sentence 12). The person must first give the Workspace another folder, and no screen does that: `NewWorkspaceDialog` gives a folder only to a Workspace that has none (`Sidebar.tsx:591`, "giveFolder").
+   - Moving that Workspace to another folder would also take its old Sessions out of its list, because their folder is no longer inside the Workspace's.
+   - **Options:**
+     - (a) "New Session" opens the existing folder dialog for that Workspace, also offered when its folder is refused, and the old Sessions are listed by the Workspace's id, not only its folder. That is two changes of behaviour on existing screens.
+     - (b) "New Session" starts a new Workspace for the person (the existing dialog), and the old Workspace stays as it is, read-only.
+   - Either is the Owner's call.
+
+*The rest of the approach, so the answer can be one message.*
+
+**The slices in order** (each tested first, none merged alone: the first three ship together, as ruled):
+1. **Main: the judge on `session.resume`** (`socket-relay.ts` `learnt`).
+   - Every resume records its conversation's folder, also when it fails (today a resume main does not keep is left out).
+   - Then every frame that runs there is refused with the folder sentence: turns, `file.attach`, `clarify.lock`.
+   - Reading, rename and archive pass, as today.
+   - The resume itself is never refused.
+   - A conversation recorded with an Agent's place still goes through part A's `remade`.
+2. **Which conversation is read-only, told on screen** (`plugins/joybot`, Joyfillia's own):
+   - A pure function in `sessions.ts`: a conversation whose folder is the home folder and is no Workspace's folder or copy and no Agent's own folder.
+   - The home folder comes from the add-on: one new field `home` in `/summary` (VERSION up).
+   - Main stays the one that refuses. The window only decides what to draw, so a mistake there shows the wrong box, never a wrong pass.
+   - **A conversation in another folder that fails** (a deleted Workspace's folder, a folder on another drive started by `Ctrl+N` before slice 4): the box's words "started in your home folder" would be untrue. I propose it keeps today's message box, and a send reads main's sentence. Say if it should get the box too.
+3. **JF-32 on screen:**
+   - The line under the title, "Started in your home folder · read only": `shell/Bar.tsx`, the `note` it already draws (Joyfillia's own).
+   - The box in place of the message box: the engine app's composer offers areas that add to the box but never replace it (`app/chat/composer/contrib.ts`). So it needs one `JOYBOT:` branch in `app/chat/composer/index.tsx` (`ChatBar`, around `:1267`): when Joyfillia's plugin says the conversation is read-only, draw its box instead of the input. Also a new area name in `contrib.ts`.
+   - **These are the composer's files brief 296 may touch:** its unoffered slash command answers in the composer. This slice is built after 296 is merged, or rebased on it.
+   - The box and its words are in `plugins/joybot`.
+4. **"New Session":**
+   - **For an Agent's own chat:** the window renames the old chat "Earlier conversation with Frank" (`session.mutate` `rename`, which main passes). That frees the title "Bot Chat", so `openBotCanonicalChat` makes the Agent's new chat in its own folder (`bindAgentFolder`, step 3) and opens it. The Agent's row opens the new one from then on.
+     - No archive is needed. An archive would also free the title, but the engine then un-hides the chat and drops its title (`hermes_state_titles.py:211`), so it would show by its first words.
+   - **For a Workspace's Session:** point 2 above. Not decided.
+   - **The Agent row's chat, before anyone presses anything:** opens the old one read-only, with the box. Nothing is renamed or made by itself: the person's press is the only start.
+
+**The title I propose for the old chat:** "Earlier conversation with {Agent's name}", for example "Earlier conversation with Frank". Each Agent has its own store and this happens once per Agent, so it never meets another title. **Where a person finds it afterwards:** point 1. Today, nowhere.
+
+**The crash test between the rename and the create:**
+- **The order:** rename (one engine transaction), then create, then open.
+- **If the app dies after the rename and before the create:**
+  - The old chat is titled "Earlier conversation with Frank", hidden, and readable by its id. No "Bot Chat" exists.
+  - The next press, or the next open of the Agent's row, finds none and makes it in `Agents\frank`: the path every new Agent takes. Nothing needs mending.
+  - It cannot make two:
+    - the engine's titles are unique;
+    - `createCanonicalChat` runs one creation per Agent at a time;
+    - a second window's create returns the first by its title (`resolve_titled_session`).
+- **If it dies before the rename:** nothing changed.
+- **If it dies after the create:** the next open finds the new "Bot Chat".
+- **The tests:**
+  - (a) A window test with a stand-in host: the rename succeeds and the create throws; the next open creates exactly one, with the Agent's folder; the old id is untouched.
+  - (b) The rename refused: nothing is created, and the old chat stays the Agent's.
+  - (c) On a scratch engine: rename, stop the engine, start it, open. Exactly one "Bot Chat", in `Agents\frank`. The old one is readable by its id, and a turn in it is refused (slice 1).
+
+**What "New Session" does, the two side by side:** for an Agent's chat, the Agent goes on in a new chat of its own, in its own folder; the old chat is kept. For a Workspace's Session, a new Session of that Workspace, which needs the Workspace to have a folder it may use (point 2).
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**

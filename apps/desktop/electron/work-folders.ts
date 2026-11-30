@@ -24,21 +24,20 @@ import path from 'node:path'
 /** The Owner's words (ledger, 30 November 2026, answer 3). */
 export const STILL_SETTING_UP = 'Joyfillia is still setting up. Try again in a moment.'
 
-/** Proposed to the Owner (review 292, point 9): what a person reads when main does not let a conversation work in a
- *  folder. Words a person can act on, in place of "Not on the list of what this app may send to its engine." */
+/** The Owner's words (ledger, 30 November 2026, sixteen answers, 13): what a person reads when main does not let a
+ *  conversation work in a folder (review 292, point 9). */
 export const FOLDER_REFUSED = "A conversation can only work in a Workspace's own folder. Start it from a Workspace, or choose another folder for that Workspace."
 
-/** The orchestrator's words, after send-back 1: what a person reads when a listed Workspace's own folder is turned down
- *  by main's refusal because it holds Joyfillia's own files (the home folder, made a Workspace before the add-on refused
- *  it; re-review 293, N8). The add-on's own sentence for it
- *  (plugin_api.py HOLDS_OWN; ledger, 30 November 2026, answer 4), until the Owner gives his. */
-export const WORKSPACE_HOLDS_OWN = 'A Workspace cannot be your whole home folder. Choose a folder inside it.'
+/** The Owner's words (ledger, 30 November 2026, sixteen answers, 12): what a person reads when a listed Workspace's own
+ *  folder is turned down by main's refusal because it holds Joyfillia's own files (the home folder, made a Workspace
+ *  before the add-on refused it; re-review 293, N8). The add-on's sentence too (plugin_api.py HOLDS_OWN). */
+export const WORKSPACE_HOLDS_OWN = "A Workspace cannot be a folder that holds Joyfillia's own files. Choose another folder."
 
-/** Proposed for step 3, on the Owner's list (review 295, point 4): what a person reads when main turns down an Agent's
+/** The Owner's words (sixteen answers, 14; review 295, point 4): what a person reads when main turns down an Agent's
  *  own folder, listed by the add-on but gone, swapped or refused. Never FOLDER_REFUSED, which speaks of Workspaces. */
 export const AGENT_FOLDER_MISSING = 'Joyfillia could not make a folder for this Agent. Check that your home folder has room, then try again.'
 
-/** Proposed for step 3, slice 4, on the Owner's list: what a person reads when a new conversation names no folder (the
+/** The Owner's words (sixteen answers, 16; step 3, slice 4): what a person reads when a new conversation names no folder (the
  *  quick entry, a new chat with no Workspace chosen). AGENT_FOLDER_MISSING does not fit: no folder failed to be made. */
 export const NO_FOLDER = "A new conversation needs a folder to work in. Start it from a Workspace, or open an Agent's own conversation."
 

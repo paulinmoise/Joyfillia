@@ -868,7 +868,8 @@ def test_the_data_folder_and_anything_inside_it_cannot_be_a_workspace(client, ro
         assert "keeps its own files" in answer.json()["detail"]
 
 
-HOLDS_OWN = "A Workspace cannot be your whole home folder. Choose a folder inside it."
+HOLDS_OWN = "A Workspace cannot be a folder that holds Joyfillia's own files. Choose another folder."
+HOLDS_AGENTS = "That folder holds the Agents' own folders. Choose another."
 
 
 def test_a_folder_that_holds_the_data_folder_cannot_be_a_workspace(client, root, tmp_path):
@@ -901,16 +902,16 @@ def test_a_workspace_may_not_be_hold_or_lie_in_the_agents_own_folders(client, ro
 
     for folder in (agents, agents / "frank", agents / "frank" / "notes", home / "Joyfillia"):
         answer = client.post("/workspaces", json={"name": "Agents", "folder": str(folder)})
-        assert (answer.status_code, answer.json()["detail"]) == (422, HOLDS_OWN), folder
+        assert (answer.status_code, answer.json()["detail"]) == (422, HOLDS_AGENTS), folder
         looked = client.post("/folders/look", json={"path": str(folder)})
-        assert (looked.status_code, looked.json()["detail"]) == (422, HOLDS_OWN), folder
+        assert (looked.status_code, looked.json()["detail"]) == (422, HOLDS_AGENTS), folder
     assert listed(client) == []
 
     made = client.post("/workspaces", json={"name": "Bakery", "folder": str(bakery)})
     assert made.status_code == 200, "a Workspace beside the Agents' folders"
     assert client.post("/workspaces", json={"name": "Old", "folder": str(near)}).status_code == 200
     moved = client.patch(f"/workspaces/{made.json()['workspace']['id']}", json={"folder": str(agents)})
-    assert (moved.status_code, moved.json()["detail"]) == (422, HOLDS_OWN)
+    assert (moved.status_code, moved.json()["detail"]) == (422, HOLDS_AGENTS)
 
 
 def test_a_workspace_cannot_be_moved_to_a_folder_that_holds_the_data_folder(client, root, tmp_path):

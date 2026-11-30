@@ -170,7 +170,7 @@ test('a listed Workspace that main\'s refusal turns down says why in the add-on\
   assert.deepEqual(await judged(data), { verdict: 'no' }, 'a listed Workspace refused for another reason')
   assert.deepEqual(await judged(copy), { verdict: 'no' }, 'a copy is not the Workspace')
   assert.deepEqual(await judged(other), { verdict: 'no' }, 'no Workspace')
-  assert.equal(WORKSPACE_HOLDS_OWN, 'A Workspace cannot be your whole home folder. Choose a folder inside it.')
+  assert.equal(WORKSPACE_HOLDS_OWN, "A Workspace cannot be a folder that holds Joyfillia's own files. Choose another folder.")
 })
 
 test('a folder that is missing, a file, swapped while it is judged, or without a file id is refused', async () => {

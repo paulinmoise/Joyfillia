@@ -348,7 +348,7 @@ test('a file to attach passes only when main\'s check of its path says so, and i
   assert.deepEqual(asked, ['/w/slow.md', '/data/.env', '/w/notes.md'])
   await win.until(() => win.posted.some(m => m.t === 'message'))
   const told = win.posted.filter(m => m.t === 'message').map(m => JSON.parse(String((m as { data: unknown }).data)))
-  assert.deepEqual(told, [{ jsonrpc: '2.0', id: 3, error: { code: -32003, message: 'Not on the list of what this app may send to its engine.' } }])
+  assert.deepEqual(told, [{ jsonrpc: '2.0', id: 3, error: { code: -32003, message: 'Joyfillia does not allow this from its window.' } }])
 })
 
 test('a relay without a check of the path refuses every file to attach', async () => {
@@ -373,7 +373,7 @@ test('a relay without a check of the path refuses every file to attach', async (
 // person can act on. The frames of one conversation keep their order; another conversation's do not wait.
 const FOLDER_WORDS = "A conversation can only work in a Workspace's own folder. Start it from a Workspace, or choose another folder for that Workspace."
 const SETTING_UP_WORDS = 'Joyfillia is still setting up. Try again in a moment.'
-const HOME_WORDS = 'A Workspace cannot be your whole home folder. Choose a folder inside it.'
+const HOME_WORDS = "A Workspace cannot be a folder that holds Joyfillia's own files. Choose another folder."
 const STOPPED_WORDS = 'Stopped before it was sent.'
 const BUSY_WORDS = 'Joyfillia has too much to do at once. Wait a moment, then try again.'
 const RESTART_WORDS = 'Joyfillia has opened too many conversations since it started. Restart Joyfillia to start a new one.'
@@ -503,7 +503,7 @@ test('a check that takes too long is refused as "still setting up"; the conversa
   assert.deepEqual(sentIds(stand), [4], 'behind the refused attach, the same conversation\'s message goes next')
   assert.deepEqual(toldOf(win).map(m => [m.id, m.error.message]), [
     [1, SETTING_UP_WORDS],
-    [3, 'Not on the list of what this app may send to its engine.']
+    [3, 'Joyfillia does not allow this from its window.']
   ])
 })
 
