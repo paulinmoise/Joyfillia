@@ -106,13 +106,31 @@ def _name(name: object) -> str:
 def _main_folder(folder: object) -> str:
     """The folder, with its history, and the main checkout of that history (not a copy)."""
     whole = _history._folder(folder)
-    if not _kept(whole):
+    try:
+        kept = _kept(whole)
+    except ValueError as refused:
+        if str(refused) == _history._LEADS_ELSEWHERE and _a_copy(whole):
+            raise ValueError(_ITSELF_A_COPY) from None
+        raise
+    if not kept:
         raise ValueError("This folder has no history yet. Give it one first.")
     common = _text(_run(whole, "rev-parse", "--path-format=absolute", "--git-common-dir")).strip()
     own = os.path.join(whole, ".git")
     if not os.path.isdir(own) or os.path.islink(own) or not _same(common, own):
-        raise ValueError("This folder is itself a copy of another folder. Make copies from the folder it came from.")
+        raise ValueError(_ITSELF_A_COPY)
     return whole
+
+
+_ITSELF_A_COPY = "This folder is itself a copy of another folder. Make copies from the folder it came from."
+
+
+def _a_copy(folder: str) -> bool:
+    """Whether a folder whose `.git` leads elsewhere is a copy: its own place differs from the history it shares
+    (a `.git` leading straight to another history has the two the same). Read only, for the words."""
+    done = _run(folder, "rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir",
+                check=False, checking=True)
+    common, own = ([line.strip() for line in _text(done).splitlines()] + ["", ""])[:2]
+    return done.returncode == 0 and bool(common) and bool(own) and not _same(common, own)
 
 
 def _copies_folder(folder: str) -> Path:
@@ -543,7 +561,7 @@ def merge_copy(folder: object, name: object, line: object = None) -> dict:
         if _changes(one["path"]):
             if line is None:
                 raise ValueError("This copy has unsaved changes. Save them first, then merge.")
-            _history.save(one["path"], line)
+            _history.save(one["path"], line, admin=one["admin"])
         old = _text(_run(whole, "rev-parse", "--verify", "HEAD^{commit}")).strip()
         tip = _text(_run(whole, "rev-parse", "--verify", f"{one['branch']}^{{commit}}")).strip()
         if _run(whole, "merge-base", "--is-ancestor", tip, old, check=False).returncode != 0:
@@ -648,5 +666,5 @@ def keep_folders_version(folder: object, name: object, paths: object) -> dict:
             _run(one["path"], "rm", "-q", "-r", "--ignore-unmatch", "--", *gone, slow=True)
         line = (f"Kept the folder's version of {paths[0]}" if len(paths) == 1
                 else f"Kept the folder's versions of {len(paths)} files")
-        _history.save(one["path"], line[:_history.LONGEST_LINE])
+        _history.save(one["path"], line[:_history.LONGEST_LINE], admin=one["admin"])
         return {"kept": paths}

@@ -99,6 +99,12 @@ _NOT_OURS = "This folder already holds the start of a history Joyfillia did not 
 """For a folder with no history that holds a `.git` anyway: `init` would keep what is in it and could start a program
 from it, before any check (ledger, 30 November 2026, decision 24)."""
 
+_LEADS_ELSEWHERE = ("This folder's `.git` leads to a history kept in another folder. "
+                    "Joyfillia only keeps the history of a Workspace's own folder.")
+"""For a folder whose `.git` is a file or a link to another history: its saves would land on that history's branch
+(review 286, finding 2). A copy's `.git` leads to its place in the folder's own history, found by
+`history_copies._admin`, and is the one kind let through."""
+
 _TRY_AGAIN = "The folder's history could not be read or changed. Try again in a moment."
 _TOO_SLOW = "The folder's history took too long to answer. Nothing more was done; try again."
 _TOO_SLOW_ONLINE = "The online copy took too long to answer. Nothing more was done; try again."
@@ -320,24 +326,39 @@ def _folder(folder: object) -> str:
     return str(Path(folder).resolve())
 
 
-def _kept(folder: str, timeout: float | None = None, *, hidden: bool = False) -> bool:
-    """Whether the folder's history is kept, by the folder itself. Refused when it is part of a larger one."""
-    done = _run(folder, "rev-parse", "--show-toplevel", "--git-path", "info/attributes", check=False, timeout=timeout,
-                checking=True)
+def _kept(folder: str, timeout: float | None = None, *, hidden: bool = False, admin: Path | None = None) -> bool:
+    """Whether the folder's history is kept, by the folder itself. Refused when it is part of a larger one, and when
+    it is kept anywhere but the folder's own `.git`; for a copy, `admin`, its place that `history_copies._admin`
+    found."""
+    done = _run(folder, "rev-parse", "--show-toplevel", "--git-path", "info/attributes", "--absolute-git-dir",
+                check=False, timeout=timeout, checking=True)
     if done.returncode != 0:
         if b"safe.directory" in done.stderr:
             raise ValueError("This folder belongs to another person on this computer, so its history cannot be kept from here.")
         return False
-    top, attributes = ([line.strip() for line in _text(done).splitlines()] + ["", ""])[:2]
+    top, attributes, git_dir = ([line.strip() for line in _text(done).splitlines()] + ["", "", ""])[:3]
     if not top or not os.path.samefile(top, folder):
         raise ValueError(
             "This folder is part of a larger history, kept for a folder around it. "
             "Joyfillia only keeps the history of a Workspace's own folder."
         )
+    if not _kept_in(git_dir, admin or os.path.join(folder, ".git"), real=admin is None):
+        raise ValueError(_LEADS_ELSEWHERE)
     _refuse_unsafe_settings(folder, timeout, hidden=hidden)
     if hidden and (not attributes or _sets_attributes(os.path.join(folder, attributes))):
         raise ValueError(_UNSAFE)
     return True
+
+
+def _kept_in(git_dir: str, place: str | Path, *, real: bool) -> bool:
+    """Whether git keeps the history in `place`, compared as the same folder on the disk, not as text. `real`: the
+    place must be a folder itself, not a link or a junction to one (a link is the same folder as its target)."""
+    try:
+        if real and (not stat.S_ISDIR(os.lstat(place).st_mode) or is_junction(place)):
+            return False
+        return bool(git_dir) and os.path.samefile(git_dir, place)
+    except OSError:
+        return False
 
 
 def _sets_attributes(path: str) -> bool:
@@ -450,10 +471,10 @@ def _judge(folder: str, timeout: float | None, *, hidden: bool, ending: float | 
         _refuse_unsafe_settings(folder, timeout, hidden=hidden, ending=ending)
 
 
-def _with_history(folder: object) -> str:
-    """The folder, refused in words when its history is not kept."""
+def _with_history(folder: object, admin: Path | None = None) -> str:
+    """The folder, refused in words when its history is not kept. `admin`: as `_kept`."""
     whole = _folder(folder)
-    if not _kept(whole):
+    if not _kept(whole, admin=admin):
         raise ValueError("This folder has no history yet.")
     return whole
 
@@ -560,15 +581,11 @@ def keep_out(folder: object, name: object) -> bool:
         raise ValueError("Only a folder at the top of the Workspace's folder can be kept out of its history.")
     whole = _folder(folder)
     own = os.path.join(whole, ".git")
-    if os.path.isdir(own) and not os.path.islink(own) and not is_junction(own):
-        exclude = os.path.join(own, "info", "exclude")
-    elif os.path.isfile(own):
-        # A copy's history lives elsewhere; git says where its list is (shared by all its copies).
-        if not _kept(whole):
-            return False
-        exclude = os.path.join(whole, _text(_run(whole, "rev-parse", "--git-path", "info/exclude")).strip())
-    else:
+    if not os.path.isdir(own) or os.path.islink(own) or is_junction(own):
+        if os.path.lexists(own):
+            _kept(whole)  # a `.git` file or link that leads to a history elsewhere is refused there (review 286)
         return False
+    exclude = os.path.join(own, "info", "exclude")
     if os.path.islink(exclude) or is_junction(os.path.dirname(exclude)) or os.path.islink(os.path.dirname(exclude)):
         return False  # a list that leads somewhere else is not this folder's to write
     line = f"/{name}/"
@@ -629,14 +646,15 @@ def changes(folder: object) -> dict:
 
 
 @one_call()
-def save(folder: object, line: object) -> dict:
-    """Keep every change in the folder as one save, with the line that says what it is about."""
+def save(folder: object, line: object, *, admin: Path | None = None) -> dict:
+    """Keep every change in the folder as one save, with the line that says what it is about. `admin`: for a copy,
+    its place in the folder's history (`history_copies._copy`)."""
     if not isinstance(line, str) or not " ".join(line.split()):
         raise ValueError("Say in a line what this save is about.")
     line = " ".join(line.split())
     if len(line) > LONGEST_LINE:
         raise ValueError(f"The line of a save is at most {LONGEST_LINE} letters.")
-    whole = _with_history(folder)
+    whole = _with_history(folder, admin)
     _refuse_links_outside(whole)
     _run(whole, "add", "-A", "--", ".", slow=True)
     if _run(whole, "diff", "--no-ext-diff", "--cached", "--quiet", check=False).returncode == 0:

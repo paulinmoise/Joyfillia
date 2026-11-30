@@ -1003,7 +1003,7 @@ def test_the_two_lists_agree():
 # ── what each call costs in git calls (brief 279, S5) ───────────────────────────────────────────────────────────
 
 GIT_CALLS: dict[str, int] = {
-    "ensure_history": 9, "ensure_history_fresh": 10, "keep_out": 3, "changes": 3, "save": 12, "undo_all": 14,
+    "ensure_history": 9, "ensure_history_fresh": 10, "keep_out": 1, "changes": 3, "save": 12, "undo_all": 14,
     "bring_back": 6, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
     "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 12, "make_copy": 17,
     "merge_copy": 38, "throw_away": 8, "kept_files": 8, "keep_folders_version": 31, "online_status": 5, "share": 16,
@@ -1369,3 +1369,77 @@ def test_a_folder_with_no_history_gets_one_and_is_judged_once(world: World, monk
     assert history.ensure_history(_w(world)) is True
     assert len([command for command in started if _reading_scopes(command)]) == 1
     assert world.git("log", "--format=%s").stdout.decode().strip() == history.FIRST_LINE
+
+
+# ── review 286 ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _another_history(world: World) -> Path:
+    """Another history of the Owner's, with a save of its own, and the Workspace's folder beside it (no `.git` yet)."""
+    other = world.tmp / "other"
+    other.mkdir()
+    world.git("init", "-q", "-b", "main", cwd=other)
+    world.write("theirs.txt", "the other history's own\n", other)
+    world.git("add", "-A", cwd=other)
+    world.git("commit", "-q", "-m", "theirs", cwd=other)
+    _fresh(world)
+    return other
+
+
+def _leads_to(world: World, other: Path) -> None:
+    """Finding 2's plant: the folder's `.git` is a file that leads to that other history."""
+    world.write(".git", f"gitdir: {_slash(other / '.git')}\n")
+
+
+def _tip(world: World, where: Path) -> str:
+    return world.git("rev-parse", "main", cwd=where).stdout.decode().strip()
+
+
+@pytest.mark.parametrize("call", ["save", "saves", "changes", "ensure_history", "keep_out"])
+def test_a_git_file_that_leads_to_another_history_is_refused(world: World, call: str):
+    other = _another_history(world)
+    _leads_to(world, other)
+    before = _tip(world, other)
+    run = {"save": lambda: history.save(_w(world), "a save"), "saves": lambda: history.saves(_w(world)),
+           "changes": lambda: history.changes(_w(world)), "ensure_history": lambda: history.ensure_history(_w(world)),
+           "keep_out": lambda: history.keep_out(_w(world), "dist")}
+    with pytest.raises(ValueError) as refused:
+        run[call]()
+    assert str(refused.value) == history._LEADS_ELSEWHERE
+    assert _tip(world, other) == before
+    assert "dist" not in (other / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+
+
+def test_plain_git_saves_onto_the_other_history_through_such_a_file(world: World):
+    """The control (review 286, finding 2): this folder's files become a save on the other history's branch."""
+    other = _another_history(world)
+    _leads_to(world, other)
+    before = _tip(world, other)
+    world.git("add", "-A")
+    world.git("commit", "-q", "-m", "a save")
+    assert _tip(world, other) != before
+    assert world.git("cat-file", "-e", "main:work.txt", cwd=other).returncode == 0
+
+
+def test_a_git_link_to_another_history_is_refused(world: World):
+    """A link is the same folder to the disk as its target, so it must not pass as the folder's own `.git`."""
+    other = _another_history(world)
+    try:
+        (world.w / ".git").symlink_to(other / ".git", target_is_directory=True)
+    except OSError:
+        pytest.skip("this computer lets no program make a link (Windows without the right to)")
+    before = _tip(world, other)
+    with pytest.raises(ValueError) as refused:
+        history.save(_w(world), "a save")
+    assert str(refused.value) == history._LEADS_ELSEWHERE
+    assert _tip(world, other) == before
+
+
+def test_a_copy_is_still_saved_in_its_own_place(world: World):
+    """A copy's `.git` is a file that leads to its place in the folder's history (`history_copies._admin`): kept."""
+    base(world)
+    with_copy(world)
+    copy = world.copy_path()
+    world.write("copy.txt", "changed in the copy\n", copy)
+    copies_mod.merge_copy(_w(world), "c1", "saved in the copy")
+    assert "saved in the copy" in world.git("log", "--format=%s", "main").stdout.decode()
