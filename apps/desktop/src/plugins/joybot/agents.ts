@@ -1,5 +1,6 @@
 // Turns what the engine knows about a profile into what JoyBot shows as an
 // Agent. Pure functions only: no engine calls, no clock, no React.
+import { agentName, nameFromId } from './agentName'
 import { t } from './i18n'
 import type { Look } from './looks'
 import { MASCOT_NAMES, type MascotName } from './ui/mascots/names'
@@ -237,12 +238,6 @@ export function relativeAge(lastActiveAt: number | null | undefined, now: number
   return `${Math.floor(age / DAY)}d`
 }
 
-/** An Agent nobody named goes by its id, written as a name: "frank" as "Frank". The engine tells
- *  the Agent the same (`member` in joybot-engine/addon/joybot/staff.py). */
-function asName(id: string): string {
-  return id.replace(/\b\w/g, letter => letter.toUpperCase())
-}
-
 export function toAgent(row: ProfileRow, ctx: { now: number; waiting: ReadonlySet<string> }): JoyAgent {
   const meta = record(row.ui_meta)
   const roster = record(meta[ROSTER_KEY])
@@ -255,7 +250,7 @@ export function toAgent(row: ProfileRow, ctx: { now: number; waiting: ReadonlySe
   return {
     id: row.name,
     // The name and role the Owner gave it in JoyBot come first; older ones are kept as fallbacks.
-    name: text(own.name) || text(row.display_name) || asName(row.name),
+    name: agentName(row),
     role: text(own.role) || text(roster.title),
     mascot: faceOf(row.name, own.mascot),
     // Set by `placeInWorkspaces` from the Brain's register, the one record of who is where.
@@ -316,7 +311,7 @@ export function groupByWorkspace(agents: JoyAgent[]): { workspace: string | null
 export function asChiefOfStaff(agent: JoyAgent, labels: { name: string; role: string }): JoyAgent {
   return {
     ...agent,
-    name: [agent.id, asName(agent.id)].includes(agent.name) ? labels.name : agent.name,
+    name: [agent.id, nameFromId(agent.id)].includes(agent.name) ? labels.name : agent.name,
     role: agent.role || labels.role,
     workspace: null
   }
