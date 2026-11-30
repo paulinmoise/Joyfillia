@@ -300,9 +300,22 @@ it('every door starts git, except scanRepos, which starts none', () => {
 
 // The Owner's own credential helpers, read from his system and global settings only, standing in the app's empty
 // folder with no repository named (review 283 F6): never a read of the folder at the Owner's level.
+// Native real paths, case folded on Windows: the temp folder can come with a short name (RUNNER~1) one way only.
+const native = (file: string) => {
+  const real = fs.realpathSync.native(file)
+
+  return process.platform === 'win32' ? real.toLowerCase() : real
+}
+
+const inWorkspace = (call: Call) => {
+  const relative = call.gitCwd ? path.relative(native(call.workspace), native(call.gitCwd)) : '..'
+
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+}
+
 const ownersSettings = (call: Call) =>
   call.sub === 'config' &&
-  !call.gitCwd?.startsWith(call.workspace) &&
+  !inWorkspace(call) &&
   !Object.keys(call.env).some(key => key === 'GIT_DIR' || key === 'GIT_WORK_TREE')
 
 it('every git is at Low, except the push and the fetch of the named call sites and the Owner\'s own helpers', () => {
