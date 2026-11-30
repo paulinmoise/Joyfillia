@@ -76,3 +76,4 @@ One dated line per session, newest last.
 - 30 November 2026, night: 279, 282 slices 0 and 1, and 277 slices 1 to 3 verified on the second app and merged; the beta's fixed list is on `main`; 275 slice 2 in rework after review 289.
 - 30 November 2026: 275 slice 2 (refusal by the list on the main socket) checked on Windows and on the second app, merged to `main`. Slice 3 step 1 reported, to be checked next.
 - 30 November 2026, late: 275 slice 3 steps 1 and 2 (main decides the folder a conversation works in; the add-on refuses a folder that holds Joyfillia's own files) merged after three reviews and two send-backs. Step 3 next: an Agent's own folder.
+- 30 November 2026, night: 275 slice 3 step 3 (each Agent's own folder beside the Workspaces, made and labelled by the add-on, judged by main, used by a new Agent's chat) merged after review 295 and a hand check with a planted link. Next: slice 4, then step 4 when JF-32 is approved.

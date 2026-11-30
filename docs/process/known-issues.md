@@ -964,3 +964,15 @@ The engine stores a message with its `@file:` and `@folder:` references already 
 
 Main judges a conversation's folder when a message is sent. Inside the turn, an Agent's command at Low can step out of a Session's copy, replace the copy with a junction to another folder, and its next command runs there. Only a copy can be swapped, not a Workspace's own folder. What it gains is what a command at Low reaches from any folder; the engine's own level does not move. Debt taken on purpose. Owner: the orchestrator. Revisit: with the hold on a Workspace's folder, after brief 275.
 
+## An Agent's own folder is not tied to that Agent (30 November 2026, brief 275 step 3, read; tier 3)
+
+Main lets a conversation work in any listed Agent's folder, whichever Agent it is with, and every Agent's commands run at the same Low level, so one Agent's command can write in another Agent's folder (as in any Workspace's). A driven window gains one Agent's chat in another's folder; it gains no other level and no folder outside `Agents`. Debt taken on purpose. Owner: the orchestrator. Revisit: with the hold on a Workspace's folder.
+
+## A chat whose Agent's folder was deleted stays refused until a restart (30 November 2026, brief 275's builder, read)
+
+A new chat makes the folder again on a click. An existing chat does not ask for its folder when it opens, and main still holds the old folder's identity, so its messages are refused until Joyfillia restarts. Owner: the orchestrator. Next: with step 4 of brief 275's slice 3.
+
+## A Workspace at the Joyfillia folder made before version 158 keeps its label (30 November 2026, brief 275's builder, read)
+
+From version 158 the folder that holds the Agents' own folders is refused as a Workspace. One made before keeps its Low label, so a command at Low can put a link where a new Agent's folder would go: that Agent gets no folder, and nothing is labelled through the link (seen by hand on the second app with a planted link). Owner: the orchestrator. Revisit: before the beta, with a check at start-up.
+
