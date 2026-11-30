@@ -556,6 +556,21 @@ def test_folders_that_would_open_the_data_folder_or_the_home_are_never_labelled(
         assert low.label_low(folder, data_folder=data) is False
 
 
+def test_the_agents_own_folders_are_never_labelled_as_a_workspace(tmp_path, monkeypatch):
+    """Review 295, finding 2: `Agents`, a folder in it, and a folder that holds it (`Joyfillia`) are not a Workspace's
+    to label: own_places' rule. Their own label is put one by one (`label_low_held`)."""
+    data = tmp_path / "data"
+    data.mkdir()
+    home = part("agent_folders").home()
+    agents = home / "Joyfillia" / "Agents"
+    (agents / "frank").mkdir(parents=True)
+    monkeypatch.setattr(low, "_icacls", lambda *a: pytest.fail("must not label"))
+    for folder in (agents, agents / "frank", home / "Joyfillia"):
+        assert low._may_label(folder, data) is False, folder
+        assert low.label_low(folder, data_folder=data) is False
+    assert low._may_label(home / "Joyfillia" / "Bakery", data) is True
+
+
 # ── at Low, on throwaway folders (Windows) ────────────────────────────────────
 
 
@@ -1075,3 +1090,61 @@ def test_a_command_at_low_gets_no_key_the_vault_keeps():
     result = _low(PYTHON, "-c", asks, *made_up, env=dict(os.environ, **made_up))
     assert result.returncode == 0, result.stderr[-300:]
     assert result.stdout.strip() == "[]"
+
+
+# ── an Agent's own folder, labelled on the folder held open (review 295, finding 2; Windows) ─────────────────
+
+
+def _identity(folder: Path) -> tuple[int, int]:
+    found = os.stat(folder)
+    return (found.st_dev, found.st_ino)
+
+
+@windows_only
+def test_an_agents_folder_is_labelled_low_on_the_very_folder_and_inherited(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    folder = tmp_path / "Agents" / "frank"
+    folder.mkdir(parents=True)
+
+    assert low.label_low_held(folder, data_folder=data, identity=_identity(folder)) is True
+    assert _label(folder).startswith("Low Mandatory Level")
+    (folder / "new.txt").write_text("x")
+    assert _label(folder / "new.txt").startswith("Low Mandatory Level"), "what is made in it later inherits it"
+    assert _label(tmp_path / "Agents") == "", "never the folder above it"
+
+
+@windows_only
+def test_a_junction_at_the_agents_folder_is_refused_and_its_target_never_labelled(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    target = tmp_path / "target"
+    target.mkdir()
+    agents = tmp_path / "Agents"
+    agents.mkdir()
+    made = agents / "frank"
+    made.mkdir()
+    judged = _identity(made)
+    made.rmdir()
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(made), str(target)], check=True, capture_output=True)
+
+    assert low.label_low_held(made, data_folder=data, identity=judged) is False, "a junction in its place"
+    assert low.label_low_held(made, data_folder=data, identity=_identity(target)) is False, "even with its target's id"
+    assert _label(target) == ""
+    assert _label(made) == ""
+
+
+@windows_only
+def test_another_folder_put_in_the_agents_folders_place_is_not_labelled(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    folder = tmp_path / "Agents" / "frank"
+    folder.mkdir(parents=True)
+    judged = _identity(folder)
+    folder.rename(tmp_path / "Agents" / "aside")
+    folder.mkdir()
+
+    assert low.label_low_held(folder, data_folder=data, identity=judged) is False
+    assert _label(folder) == ""
+    assert low.label_low_held(tmp_path / "file.txt", data_folder=data, identity=(0, 0)) is False
+

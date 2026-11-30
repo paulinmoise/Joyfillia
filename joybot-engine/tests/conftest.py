@@ -60,10 +60,12 @@ def a_home_of_its_own(tmp_path_factory, monkeypatch):
     its own and its own run, never the computer's."""
     own = tmp_path_factory.mktemp("owner-home")
 
-    # Both copies of the add-on a test may load: its own (`part`), and the dashboard's (`plugin_api._part`).
-    for agent_folders in (part("agent_folders"), _owner_api_part("agent_folders")):
-        monkeypatch.setattr(agent_folders, "home", lambda: own)
+    # Both copies of the add-on a test may load: its own (`part`), and the dashboard's (`plugin_api._part`). The place
+    # is `low.agents_place`, which agent_folders and own_places both ask.
+    for low, agent_folders in ((part("low"), part("agent_folders")), (_owner_api_part("low"), _owner_api_part("agent_folders"))):
+        monkeypatch.setattr(low, "agents_place", lambda: own / "Joyfillia" / "Agents")
         monkeypatch.setattr(agent_folders, "_tried", set())
+        monkeypatch.setattr(agent_folders, "_ready", {})
 
 
 def _owner_api_part(name: str):

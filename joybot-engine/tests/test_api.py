@@ -108,7 +108,6 @@ def test_the_summary_tries_a_missing_folder_again_only_for_the_agent_whose_chat_
         return real(folder)
 
     monkeypatch.setattr(folders, "_make", make)
-    monkeypatch.setattr(folders, "label_low", lambda folder, data_folder: True)
     monkeypatch.setattr(folders, "_tried", set())
 
     def folder_of_default(**params):
@@ -885,6 +884,31 @@ def test_a_folder_that_holds_the_data_folder_cannot_be_a_workspace(client, root,
     finally:
         link.unlink()
     assert listed(client) == []
+
+
+def test_a_workspace_may_not_be_hold_or_lie_in_the_agents_own_folders(client, root):
+    """Review 295, finding 2: a Workspace's label for Low would reach every Agent's own folder, and a command at Low could
+    then plant a link there. Not `Agents`, nothing in it, nor a folder that holds it (`Joyfillia`); own_places' rule."""
+    home = part("agent_folders").home()
+    agents = home / "Joyfillia" / "Agents"
+    (agents / "frank" / "notes").mkdir(parents=True)
+    bakery = home / "Joyfillia" / "Bakery"
+    bakery.mkdir()
+    near = home / "Joyfillia" / "Agents-old"
+    near.mkdir()
+
+    for folder in (agents, agents / "frank", agents / "frank" / "notes", home / "Joyfillia"):
+        answer = client.post("/workspaces", json={"name": "Agents", "folder": str(folder)})
+        assert (answer.status_code, answer.json()["detail"]) == (422, HOLDS_OWN), folder
+        looked = client.post("/folders/look", json={"path": str(folder)})
+        assert (looked.status_code, looked.json()["detail"]) == (422, HOLDS_OWN), folder
+    assert listed(client) == []
+
+    made = client.post("/workspaces", json={"name": "Bakery", "folder": str(bakery)})
+    assert made.status_code == 200, "a Workspace beside the Agents' folders"
+    assert client.post("/workspaces", json={"name": "Old", "folder": str(near)}).status_code == 200
+    moved = client.patch(f"/workspaces/{made.json()['workspace']['id']}", json={"folder": str(agents)})
+    assert (moved.status_code, moved.json()["detail"]) == (422, HOLDS_OWN)
 
 
 def test_a_workspace_cannot_be_moved_to_a_folder_that_holds_the_data_folder(client, root, tmp_path):

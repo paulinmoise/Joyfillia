@@ -296,7 +296,32 @@ def _icacls(*args: str) -> bool:
     return system.icacls(*args)
 
 
+AGENTS_PLACE = ("Joyfillia", "Agents")
+
+
+def agents_place() -> Path:
+    """`<home>/Joyfillia/Agents`, where every Agent's own folder is made (agent_folders.py), as written. Kept here, the
+    lowest of the modules that need it (agent_folders, own_places), so none imports another in a loop."""
+    return Path.home().joinpath(*AGENTS_PLACE)
+
+
+def by_agents_place(folder: str | Path) -> bool:
+    """Whether `folder`, by its real path, is the Agents' own place, lies in it, or holds it (`Joyfillia`, the home
+    folder, the drive). True when it cannot be told. own_places.by_agents_folders asks this of every spelling."""
+    try:
+        found, place = Path(folder).resolve(), agents_place().resolve()
+    except (OSError, ValueError):
+        return True
+    return found == place or place in found.parents or found in place.parents
+
+
 def _may_label(folder: Path, data_folder: Path) -> bool:
+    """A Workspace's folder: away from Joyfillia's own places (`_away_from_own`), and never the Agents' own folders,
+    a folder in them or one that holds them (review 295, finding 2): its label would reach every Agent's folder."""
+    return _away_from_own(folder, data_folder) and not by_agents_place(folder)
+
+
+def _away_from_own(folder: Path, data_folder: Path) -> bool:
     """Never a folder whose label would reach the data folder, the home folder, the copy of Git, a whole
     drive or Windows' own folders: the label is inherited by everything below it."""
     try:
@@ -325,6 +350,19 @@ def label_low(folder: str | Path, *, data_folder: str | Path) -> bool:
     if not _may_label(folder, Path(data_folder)) or os.name != "nt" or not folder.is_dir():
         return False
     return _icacls(str(folder), "/setintegritylevel", "(OI)(CI)low")
+
+
+def label_low_held(folder: str | Path, *, data_folder: str | Path, identity: tuple[int, int]) -> bool:
+    """An Agent's own folder (agent_folders.py): the Low label, inherited by what is made in it later, put on the very
+    folder judged (review 295, finding 2), never through a link or junction put at its place: `system.label_low_on`
+    opens it without following one, holds it, and labels it only while it is a folder of `identity` (`system.file_id`).
+    Never where a Workspace's label may not go (`_away_from_own`). False when refused, and on any other system."""
+    from . import system
+
+    folder = Path(folder)
+    if not _away_from_own(folder, Path(data_folder)):
+        return False
+    return system.label_low_on(folder, identity)
 
 
 def label_medium(folder: str | Path) -> bool:

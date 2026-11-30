@@ -152,6 +152,10 @@ def _existing_folder(folder: Any) -> str:
     # an Agent working there reaches them by a relative path. own_places' rule, every spelling of each.
     if _part("own_places").holds_own(resolved, data):
         raise ValueError(HOLDS_OWN)
+    # Nor the Agents' own folders, a folder in them or one that holds them (review 295, finding 2): a Workspace's label
+    # for Low would reach every Agent's folder. own_places' rule.
+    if _part("own_places").by_agents_folders(resolved):
+        raise ValueError(HOLDS_OWN)
     return str(resolved)
 
 

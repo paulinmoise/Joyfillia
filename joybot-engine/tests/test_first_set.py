@@ -631,7 +631,6 @@ def test_the_add_on_s_start_makes_every_agent_s_own_folder(starting, monkeypatch
     from conftest import part
 
     folders = part("agent_folders")
-    monkeypatch.setattr(folders, "label_low", lambda folder, data_folder: True)
     addon, _home = starting
     addon.register(_Ctx())
     assert (folders.home() / "Joyfillia" / "Agents" / "default").is_dir()

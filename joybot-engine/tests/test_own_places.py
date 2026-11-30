@@ -1719,3 +1719,34 @@ def test_holds_own_is_the_data_folder_every_folder_above_it_and_every_folder_hol
     link = tmp_path / "home-link"
     link.symlink_to(data.parent, target_is_directory=True)
     assert own.holds_own(link, data), "a link to a folder that holds D is that folder"
+
+
+def test_a_folder_by_the_agents_own_folders_is_their_place_however_it_is_spelled(tmp_path):
+    """Review 295, finding 2: `<home>/Joyfillia/Agents` (agent_folders.py) is the Agents' own place. A folder that is it,
+    lies in it, or holds it is by it; one beside it is not. The one rule a Workspace and its label are judged by."""
+    home = part("agent_folders").home()
+    agents = home / "Joyfillia" / "Agents"
+    (agents / "frank" / "notes").mkdir(parents=True)
+    (home / "Joyfillia" / "Agents-old").mkdir()
+    link = tmp_path / "to-agents"
+    link.symlink_to(agents, target_is_directory=True)
+
+    for folder in (agents, agents / "frank", agents / "frank" / "notes", home / "Joyfillia", home, link,
+                   agents / "frank" / ".." / "frank", Path(home.anchor)):
+        assert own.by_agents_folders(folder) is True, folder
+    for folder in (home / "Joyfillia" / "Agents-old", home / "Joyfillia" / "Bakery", tmp_path):
+        assert own.by_agents_folders(folder) is False, folder
+
+
+def test_a_folder_whose_place_cannot_be_told_is_taken_as_by_the_agents_folders():
+    assert part("low").by_agents_place("/no\x00where") is True
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a share of this computer is a Windows spelling")
+def test_the_agents_place_spelled_as_a_share_of_this_computer_is_by_the_agents_folders():
+    """`low.by_agents_place` reads the real path; own_places asks it of every spelling, the share's too (`_forms`)."""
+    agents = part("agent_folders").agents_folder()
+    agents.mkdir(parents=True, exist_ok=True)
+    drive, rest = os.path.splitdrive(str(agents))
+    assert own.by_agents_folders(f"\\\\localhost\\{drive[0]}$" + rest) is True
+
