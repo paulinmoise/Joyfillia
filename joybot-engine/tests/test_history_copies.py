@@ -280,7 +280,7 @@ def test_a_clash_where_one_side_removed_the_file_says_so(kept):
     one = copies.make_copy(str(kept), "gone")["path"]
     two = copies.make_copy(str(kept), "kept")["path"]
     (Path(one) / "prices.md").unlink()
-    history.save(one, "No prices")
+    history.save(one, "No prices", admin=copies._admin(str(kept), one))
     work_in(two, "prices.md", "Sponge 9\n", "Sponge down")
     copies.merge_copy(str(kept), "gone")
 
@@ -582,7 +582,7 @@ def three_files_changed(kept):
     one = copies.make_copy(str(kept), "three")["path"]
     for name in ("a.txt", "b.txt", "c.txt"):
         (Path(one) / name).write_text(f"{name} after\n", encoding="utf-8", newline="")
-    history.save(one, "Three changed")
+    history.save(one, "Three changed", admin=copies._admin(str(kept), one))
     return one
 
 

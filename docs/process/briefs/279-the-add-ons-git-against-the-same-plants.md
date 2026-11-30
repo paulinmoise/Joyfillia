@@ -281,3 +281,17 @@ Your report names it: `worker_wall.state` runs a status through `history._run` a
 - **Open, by my read:** between the look for a `.git` and `init` there is a moment in which one can be planted; review 286 is asked to weigh it.
 - **Not yet:** the review by another model (brief 286), the real app (Save and share on a folder with a planted `.git`: the sentence shown), the merge. `VERSION` is 155 on this branch and on 277's; the second to merge takes 156.
 
+30 November 2026, the orchestrator, second run, before the merge. All on the Owner's computer (Windows 11).
+
+- **The plants file on the branch's head (`e4d9b41bda`):** `pytest joybot-engine/tests/test_history_plants.py`: **1,184 passed, 139 skipped, 17 expected failures, 0 failed**, in 17 min 10 s. The two controls that failed in the run before (the clock) pass.
+- **The touched test files on `main` merged with the branch (local merge):** seven files (`test_history.py`, `test_history_copies.py`, `test_history_online.py`, `test_session_copies.py`, `test_tool_lines.py`, `test_worker_wall.py`, `test_folder_history.py`): 1,177 passed, 3 skipped, **3 failed**, in 19 min 29 s. The three, all in `test_history_copies.py`, fail every time with the branch and pass on `main`: they save in a copy by calling `history.save` without the copy's place, which review 286's fix now refuses ("leads to a history kept in another folder"). Two of them run only on Windows, so the builder's Linux run could not show them. The add-on's own saves in a copy all pass the place (`history_copies.py`, read by me), so the product is right and the tests were behind: I gave the two calls the copy's place, as the builder had done for the others (2 lines, mine). After it: `test_history_copies.py` 62 passed. The whole of the add-on's tests (over two hours) was not run: the Owner's ruling of 30 November.
+- **The engine check** on the merged state prints nothing. `main` had not touched the add-on since the branch left it.
+- **The real app** (the second app, its own data, on `main` merged with the branch; the scratch Workspace "Evening cakes", which had no history). I put a `.git` folder in its folder holding only a settings file that names three programs, each of which would write a line into a marks file:
+  - Files, "See what changed", "Start keeping its history": the view says in red "This folder already holds the start of a history Joyfillia did not make. Remove its `.git` folder, then try again." The marks file was not made; the `.git` folder was left as I put it.
+  - A new Session, the chip "In the folder", "On a copy": the same sentence beside the chip, as an alert; the chip stays on "In the folder". No marks file. This is also the first sight on the real app of the copy chip's fix (`183f9cd201`): before it the chip said "The copy could not be made. Try again."
+  - With my `.git` removed: "On a copy" says "This folder had no history, so Joyfillia started one to make the copy." and the copy is made; back to "In the folder" drops it.
+  - Pictures kept outside the repository (the second app's shots, `279-c`, `279-h`).
+- **Seen, for the Owner's words:** the sentence shows the two marks around `.git` as typed (the screen does not draw them as code). It joins his open answer on 279's sentences.
+- **Not walked on the real app:** the sentence for a `.git` that leads elsewhere, the one for an unreadable history, a worktree, sharing online. They are covered by the plants file only.
+- **Merged to `main`.** `VERSION` 155. 277 takes 156.
+
