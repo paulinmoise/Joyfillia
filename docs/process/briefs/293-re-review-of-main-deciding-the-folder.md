@@ -98,3 +98,11 @@ Reviewer: Sonnet 5.5, high, cloud, 30 November 2026. Branch read: `origin/room/2
 **Run.** 5 test files in `electron/` (4 changed, plus `fs-ipc-work-folder`): 109 passed, in a scratch install outside the repo. Probes ran as throwaway tests, deleted. Diff: no dependency, secret or debug code. **Not checked:** Windows (junction, `ino` on non-NTFS, case compare), the real app, the engine's duplicate-id behaviour, the screens' words.
 
 ## Verification
+
+30 November 2026, the orchestrator: the Report read whole (both parts); its probes not repeated by me.
+
+- **My own run the same day,** `f8bcb167e8` merged with `main`, on Windows: the step's main-process tests, 13 files, 254 passed, 10 skipped; typecheck 0. On the second app: a new Session in "Bakery site" shows its branch and runs `mkdir`; after a reload the resumed Session takes a message and runs it; 13 routes with no alert; one refusal in the log, my own probe. So the fix costs a person nothing I could see; it does not yet hold against a driven window.
+- **Sent to 275's builder as send-back 2 of 2:** N1 and N2 (the record from the engine's reply, never replaced, an id in flight refused), N3 (nothing forgotten into passing), N5 (a stop drops the held message), N8 (the home-folder sentence only when true); N6 and N7 with them.
+- **N4 recorded as debt** (known issues): inside one turn a command at Low can swap its own copy for a junction.
+- **Step 1 is not merged.**
+
