@@ -330,6 +330,31 @@ test('file.attach names a file by its path, as the composer sends it, and nothin
   assert.deepEqual(ENGINE_READ_PATHS, { 'file.attach': 'path' })
 })
 
+// The run of 30 November 2026: the conversation's question card (store/clarify.ts lockTypedAnswer) answers an Agent's
+// question by `clarify.lock`, one question at a time. It passes only for a question the engine asked on this relay and
+// has not closed, as an answer does (isListedAnswer), in the card's own shape.
+test('clarify.lock answers a question the engine asked on this relay and has not closed, and nothing else', () => {
+  const lock = (params: unknown, open?: (id: string) => string | undefined) =>
+    socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'clarify.lock', params }), open).answer
+
+  const asked = (id: string) => (id === 'srq-0123456789ab' ? 'clarify' : id === 'srq-aaaaaaaaaaaa' ? 'approval' : undefined)
+  const card = { answer: 'Blue', question_id: 'q0', request_id: 'srq-0123456789ab' }
+
+  assert.deepEqual(lock(card, asked), { listed: true, method: 'clarify.lock' })
+  assert.deepEqual(lock({ ...card, answer: '["Blue"]', profile: 'writer' }, asked), { listed: true, method: 'clarify.lock' })
+
+  for (const [params, open] of [
+    [card, undefined],
+    [{ ...card, request_id: 'srq-ffffffffffff' }, asked],
+    [{ ...card, request_id: 'srq-aaaaaaaaaaaa' }, asked],
+    [{ ...card, answer: 3 }, asked],
+    [{ answer: 'Blue', request_id: 'srq-0123456789ab' }, asked],
+    [{ ...card, session_id: 's', all: true }, asked]
+  ] as const) {
+    assert.equal(lock(params, open).listed, false, JSON.stringify(params))
+  }
+})
+
 // The Owner's ruling of 30 November 2026 (the cut, after review 289): the panes Joyfillia keeps out of sight send
 // nothing it needs. Their names are off the list, with the params their callers send.
 test('the hidden bots pane\'s and screen pane\'s names are off the list', () => {
@@ -338,7 +363,6 @@ test('the hidden bots pane\'s and screen pane\'s names are off the list', () => 
     ...['approve', 'attachment.download', 'attachment.upload', 'capabilities', 'context', 'continue', 'create', 'disband', 'discard',
       'list', 'log', 'peer.invite', 'peer.register', 'peer.revoke', 'rename', 'retry', 'send', 'state', 'stop']
       .map(name => [`groups.${name}`, { room_id: 'r', profile: 'default' }] as [string, unknown]),
-    ['clarify.lock', { session_id: 's', request_id: 'q' }],
     ['image.attach_bytes', { session_id: 's', content_base64: 'aGk=', filename: 'a.png' }],
     // Its relay between bots (relay.ts), no longer started.
     ['bot_relay.deliver', { envelope: {} }],
@@ -370,9 +394,10 @@ test('the hidden bots pane\'s and screen pane\'s names are off the list', () => 
     ['display.thumbnail', { profile: 'writer' }]
   ]
 
-  // 36 of the bots pane's and 8 of the screen pane's never seen on the run, and two the bots pane sent by itself
-  // (`groups.list`, `bot_relay.roster.sync`), now stopped where sent.
-  assert.equal(hidden.length, 46)
+  // 35 of the bots pane's and 8 of the screen pane's never seen on the run, and two the bots pane sent by itself
+  // (`groups.list`, `bot_relay.roster.sync`), now stopped where sent. Not `clarify.lock`: the run of 30 November 2026
+  // found the conversation's own question card sends it (store/clarify.ts), so it stays, held to an open question.
+  assert.equal(hidden.length, 45)
 
   for (const [method, params] of hidden) {
     assert.deepEqual(ask(method, params), { listed: false, method, why: 'not-listed' }, method)

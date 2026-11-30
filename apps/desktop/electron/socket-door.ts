@@ -50,6 +50,9 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['prompt.steer_queued', 'app/chat/composer/discard-lost-prompt.ts › steerQueuedPrompt a queued message sent as a correction', 'P'],
   ['prompt.resolve_unknown', 'app/chat/composer/discard-lost-prompt.ts › discardLostPrompt a message whose fate was unknown', 'A'],
   ['clarify.respond', 'api/client.ts › canonicalRedirect the Owner\'s answer to an Agent\'s question', 'A'],
+  // The run of 30 November 2026: the conversation's own question card answers by this (not the bots pane only, as the
+  // cut first grouped it), one question at a time, for a question the engine asked on this relay (QUESTIONS_ANSWERED).
+  ['clarify.lock', 'store/clarify.ts › lockTypedAnswer the Owner\'s answer to one of an Agent\'s questions', 'A'],
   ['connection.respond', 'app/capabilities/connectors/data/rpc.ts › respondToAccountOperation the Owner\'s answer to a connection request', 'A'],
   ['slash.exec', 'app/session/hooks/use-prompt-actions/slash.ts › requestConfirmed a slash command typed in the composer', 'P'],
   ['command.dispatch', 'app/session/hooks/use-prompt-actions/slash.ts › runExec a slash command typed in the composer', 'P'],
@@ -246,6 +249,9 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   // relay checks that path before the engine reads it (ENGINE_READ_PATHS). Never the bytes (`data_url`, a remote
   // engine's road) or a staged upload (the web build's).
   'file.attach': fields({ name: isText, session_id: isText, path: isText, profile: isText }, ['session_id', 'path']),
+  // store/clarify.ts lockTypedAnswer: one question's answer, by the request's and the question's ids. The request must
+  // be one the engine opened on this relay and has not closed (QUESTIONS_ANSWERED, below).
+  'clarify.lock': fields({ answer: isText, question_id: isText, request_id: isText, profile: isText }, ['question_id', 'request_id']),
   // A Session's own state, read by its id: the engine reads only these two fields (gateway/session_ancillary.py, read).
   'session.control.read': isSessionRead,
   'subagent.list': isSessionRead,
@@ -509,8 +515,21 @@ function answerOf(frame: unknown, openRequest?: OpenRequest): { answer: SocketDo
     return answer({ listed: false, method, why: 'params' })
   }
 
+  // A method that answers a request of the engine's names it, and passes only while that request is open on this relay,
+  // of its kind, as an answer does (isListedAnswer).
+  const answers = QUESTIONS_ANSWERED[method]
+  const named = answers && isRecord(params) ? params[answers[0]] : undefined
+
+  if (answers && !(openRequest && typeof named === 'string' && openRequest(named) === answers[1])) {
+    return answer({ listed: false, method, why: 'params' })
+  }
+
   return answer({ listed: true, method })
 }
+
+/** JOYBOT: brief 275, slice 2. The methods that answer a request of the engine's to the window, by the param that names
+ *  it and its kind: `clarify.lock` answers one question of an Agent's (the engine's `clarify` request). */
+const QUESTIONS_ANSWERED: Readonly<Record<string, readonly [param: string, kind: string]>> = { 'clarify.lock': ['request_id', 'clarify'] }
 
 const REASONS: Record<NonNullable<SocketDoorAnswer['why']>, string> = {
   answer: '(an answer to a request of the engine\'s)',
