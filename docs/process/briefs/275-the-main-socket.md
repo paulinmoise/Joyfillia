@@ -442,6 +442,21 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
   - The add-on suite (step 2's code is unchanged since its report).
 - Only the last commit's tree was type-checked; the first two may not type-check alone.
 
+**After your Windows run of step 2 (30 November 2026, Opus 5.5; `main` merged at `ed2d4c3df2`).**
+- **The whole-drive test** now posts the drive of `tmp_path` (`tmp_path.anchor`): "/" here, the drive on Windows. Same rule proven on both (`joybot-engine/tests/test_api.py:855`). Product code unchanged. Commit `5828b3d984`.
+- **The version pin** is "157" (`joybot-engine/tests/test_tool_lines.py:1097`), with `VERSION` 157. Same commit.
+- **The home-folder sentence in main.** Commit `71e7d4154a`.
+  - When a listed Workspace's own folder fails main's `work` refusal, the judge says why (`work-folders.ts`, `because: 'workspace-holds-own'`). The person then reads "A Workspace cannot be your whole home folder. Choose a folder inside it." (`WORKSPACE_HOLDS_OWN`, the add-on's `HOLDS_OWN`).
+  - A copy of a Workspace, or any other refused folder, reads the proposed `FOLDER_REFUSED`. This holds at create and on a turn's re-judge alike (`socket-relay.ts` `folderRefusal`).
+  - Tests: `work-folders.test.ts` "a listed Workspace that main's refusal turns down…"; `socket-relay.test.ts` "a named folder passes…" (ids 3 and 9).
+  - Mutations, each caught: the plain "no" always, a copy given the Workspace's words, the relay's general words always, `because` dropped by the relay, the Workspace's words always.
+- **Checks (Linux):**
+  - `test_api.py`, `test_own_places.py`, `test_install.py`, `test_tool_lines.py`: 962 passed, 14 skipped.
+  - The four changed modules' tests (`socket-relay`, `socket-door`, `work-folders`, `primary-boot-join`): 100 passed.
+  - Typecheck and lint: clean.
+  - The engine is untouched.
+  - Not run: Windows, the app, our screens' tests (no file under the plugin changed since the 2,270 above).
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
