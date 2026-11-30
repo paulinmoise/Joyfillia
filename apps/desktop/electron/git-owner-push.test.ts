@@ -461,3 +461,45 @@ describe("N4: a store that names alternates off this computer is refused before 
     expect(tip(w.remote, 'refs/heads/main')).toBe(git(w.dir, 'rev-parse', 'HEAD'))
   })
 })
+
+describe('N5: the address check reads an address as git does', () => {
+  it("the scheme as git compares it: `HTTPS://` and `Ssh://` are not https or ssh to git, so not to the app either", () => {
+    for (const address of ['HTTPS://github.com/acme/widget.git', 'Ssh://git@github.com/acme/widget.git', 'sSh://h/r']) {
+      expect(allowedRemote(address), address).toBeNull()
+    }
+  })
+
+  it('a host or a user with anything but a host name\'s or a user name\'s signs is refused by the app, not left to ssh', () => {
+    for (const address of [
+      'ssh://h$(touch x)/r',
+      'ssh://h;id/r',
+      'ssh://h`id`/r',
+      "ssh://h'x/r",
+      'ssh://u$(id)@host/r',
+      'ssh://u;id@host/r',
+      'https://h%2dx/r',
+      'https://user:token@github.com/acme/widget.git',
+      'u$(id)@host:r',
+      'h`id`:r',
+      'host_name:r',
+      'ssh://[::1;x]/r'
+    ]) {
+      expect(allowedRemote(address), address).toBeNull()
+    }
+  })
+
+  it('plain addresses still pass', () => {
+    for (const address of [
+      'https://github.com/acme/widget.git',
+      'https://git.example.org:8443/a/b',
+      'ssh://git@github.com/acme/widget.git',
+      'ssh://git@github.com:2222/acme/widget.git',
+      'ssh://[::1]/srv/r.git',
+      'git@github.com:acme/widget.git',
+      'deploy.user-1@git.example.org:a/b.git',
+      'github.com:acme/widget.git'
+    ]) {
+      expect(allowedRemote(address), address).toBe(address)
+    }
+  })
+})

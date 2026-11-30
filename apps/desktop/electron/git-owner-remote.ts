@@ -34,36 +34,30 @@ export const REMOTE_NOT_ALLOWED =
 /** decision 18: https and ssh only; every other transport refused, also by git's own switch. */
 export const OWNER_PROTOCOLS = ['protocol.allow=never', 'protocol.https.allow=always', 'protocol.ssh.allow=always']
 
-/** An https or ssh address git would take as one, or null. Never a folder, a drive, an option or another transport. */
+// The parts of an address, in plain signs only (review 287, N5): a host name or an IPv6 address in brackets, a user
+// name, a port. Anything else in them is refused here, not left to ssh or to the network.
+const HOST = '(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]+\\])'
+const USER = '[A-Za-z0-9._-]+'
+const URL_FORM = new RegExp(`^(https|ssh)://(?:${USER}@)?${HOST}(?::[0-9]{1,5})?(?:/|$)`)
+const SCP_FORM = new RegExp(`^(?:${USER}@)?(${HOST}):(?!:)(?!-)(.+)$`)
+
+/** An https or ssh address git would take as one, or null. Never a folder, a drive, an option or another transport.
+ *  The scheme is compared as git compares it, letter case included: to git `HTTPS://` names a transport `HTTPS`,
+ *  which is not https and which `protocol.allow=never` refuses. */
 export function allowedRemote(address: string): string | null {
-  const value = address.trim()
-
-  if (!value || value !== address || /[\0\r\n\s]/.test(value) || value.startsWith('-')) {
+  if (!address || address !== address.trim() || /\s/.test(address) || address.startsWith('-') || [...address].some(char => char < ' ' || char === '\x7f')) {
     return null
   }
 
-  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(value)?.[1]?.toLowerCase()
-
-  if (scheme) {
-    if (scheme !== 'https' && scheme !== 'ssh') {
-      return null
-    }
-
-    // A host must follow, and it may not read as one of ssh's options.
-    const host = /^[a-z+.-]+:\/\/(?:[^@/]*@)?(\[[^\]]+\]|[^:/]+)/i.exec(value)?.[1]
-
-    return host && !host.startsWith('-') ? value : null
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(address)) {
+    return URL_FORM.test(address) ? address : null
   }
 
-  // scp form `[user@]host:path`. Not a transport helper (`name::address`), not a drive (`C:\x`), not a folder with a
-  // colon further on (git takes a slash before the first colon as a path).
-  const scp = /^(?:([^@/:]+)@)?([^@/:[\]]+|\[[^\]]+\]):(?!:)(.+)$/.exec(value)
+  // scp form `[user@]host:path`. Not a transport helper (`name::address`), not a drive (`C:\x`: a host has two signs
+  // or more), not a folder with a colon further on (git takes a slash before the first colon as a path).
+  const scp = SCP_FORM.exec(address)
 
-  if (!scp || scp[2].length < 2 || scp[2].startsWith('-') || (scp[1] ?? '').startsWith('-')) {
-    return null
-  }
-
-  return value
+  return scp && scp[1].length >= 2 ? address : null
 }
 
 interface Read {
