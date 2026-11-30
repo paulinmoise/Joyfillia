@@ -924,3 +924,7 @@ Also from that job: its probe once opened and closed a connection to the open ap
 - The window no longer asks the engine about shared metrics and no longer sends the start-up time or a count of typed slash commands; the sharing toggle is gone from the engine's Privacy page (the orchestrator's ruling for the Owner, the day's page).
 - **Left:** after an app update the window sends one record with no consent check; main refuses it, the person sees nothing. The engine counts a saved key on its own side, outside the window: not looked at.
 
+## The copies' tests fail at random on Linux (30 November 2026, 277's builder; not run by the orchestrator)
+
+`joybot-engine/tests/test_history_copies.py` gave 4 failures in the builder's cloud run on `main` alone and on 277's branch, a different four from run to run ("The merge stopped part-way…", `KeyError: 'merged'`); `test_session_copies.py` failed once in a batch and passes alone. On the Owner's computer the file passes whole (62 passed, 30 November, after 279). Not looked into. Owner: the orchestrator. Revisit: before the next brief that touches the merge of a copy, with `diagnosing-bugs`; until then a red run of this file on Linux is read test by test, not waved through.
+

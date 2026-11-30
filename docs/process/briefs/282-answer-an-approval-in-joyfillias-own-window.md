@@ -182,3 +182,15 @@ Tier 3, turn-based. Read on 30 November 2026 on `main` (`7486e261b0`) and 275's 
 - **Not run by me after the fix:** the test files and types again (the builder's report: 121 passed, clean); no hosted run (GitHub's billing, known issues). **Not walked:** a card of the first Agent, two cards at once, the engine stopped while a card waits, a reload of the window while a card waits.
 - **Next:** review 288 by another model; then the merge of slices 0 and 1. Slice 2 on waits for the Owner's answers.
 
+30 November 2026, the orchestrator, after re-review 290's two fixes (`e86d991665`). All on the Owner's computer.
+
+- **The diff since `914140b69c` read:** `approval-door.ts`, its test, `main.ts` (47 lines) and the brief. The connector has no start function any more; main tells it what the window's own start found, at the window's two dials; the door closes on the fence the window's start obeys. Three older tests were replaced by tests of the new shape (the connector that started engines is gone, so its test is); none skipped. No dependency, no `console`, no key.
+- **Tests on the head merged with `main` (local merge, `main` with 279 in it):** the five electron files: 139 passed, 9 skipped; `--project ui src/api`: 223 passed; `eslint` on the three files: exit 0; `pnpm run typecheck`: exit 0; the engine check prints nothing.
+- **The real app** (the second app, built from that merge). In Frank's own chat a command that deletes a folder raised a card: the log says `a card waits (1 waiting)`. I stopped the second app's engine by its process ids with the card waiting:
+  - `lost the engine: its cards are no longer shown (0 waiting)`, then `could not reach the engine: no engine running` four times in nine seconds. The door started nothing.
+  - The start that followed was the app's own: two of the window's calls failed, the log says `forgot stale canonical endpoint for primary "default"; re-ensuring`, and twelve seconds later `gateway is ready`.
+  - No `the engine is back` line was written. A second card raised after the restart was logged (`a card waits (1 waiting)`), and my Reject on it as `a card ended (0 waiting)`. So the door reads again after a restart; it does not say so in the log. Small, for slice 2's builder.
+  - The Owner's own app and its engine were not touched.
+- **Not walked:** a failed first read on the real app (the test holds it), a card of the first Agent, two cards at once, the quit with a card waiting.
+- **Merged to `main`: slices 0 and 1.** Nothing calls the door's `answer` yet; the window answers as before. `electron/approval-door` is added to the hosted workflow's list (no hosted run starts: GitHub's billing, known issues). Slice 2 on waits for the Owner's answers.
+
