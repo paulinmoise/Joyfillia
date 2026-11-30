@@ -88,3 +88,11 @@ Wrong one way, a screen a person uses stops working with a sentence they cannot 
 **Ran:** `vitest --project electron` socket-door, socket-relay, socket-relay-ipc, fs-ipc-engine-read: 4 files, 91 passed; 22 mutations of `socket-door.ts`/`socket-relay.ts`, all reverted (scratch worktree clean): 17 caught, 5 survived (finding 3); 3 scratch files under `src/` and the engine contracts, removed. **Could not check:** Windows, the real app, any engine code run (read, plus the reference parser), typecheck and lint, `@url:` reach, the `agent-skills:security-and-hardening` skill (not in the list here).
 
 ## Verification
+
+30 November 2026, the orchestrator: the Report read whole. Of it I checked one claim by reading (`_existing_folder` in the add-on's `dashboard/plugin_api.py` refuses the data folder and below, not a folder that holds it: true) and none by running.
+
+- **To 275's builder as one small go before slice 2 merges:** `profiles.configure` cut to what Joyfillia's screens send; one wider frame per key in the tests; the refused names committed and compared; the lost turn's Discard back with its exact params (I met that state on the real app today); the hidden pane's sudo answer off.
+- **Recorded as debt, not in the way of the merge:** the swap between main's check of `file.attach` and the engine's read. Slice 2 is narrower than `main`, which judges no path.
+- **My ruling on slice 3 taken back** (ledger): the list of folders is not the add-on's to write. The review shows the engine's file tools can write that file and the window can make the home folder a Workspace. Main decides; approach first.
+- **New in known issues:** a message's `@file:` reaches the data folder on `main` today; a folder that holds Joyfillia's own files can be made a Workspace.
+
