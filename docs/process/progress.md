@@ -86,3 +86,4 @@ One dated line per session, newest last.
   - **282 slice 2** (`9d76075aaf`, thr_c4vp7h6mi8): reported, nothing checked. Owed: Windows run, a look at the window on the real app, a picture for the Owner, the two gaps against JF-31 (no mascot, no "Working in" line).
   - Not done from the Owner's answers: 8 (a hosted Windows run to confirm billing), 9 (the scratch repository).
 
+  - Added after the pause note: 275's builder pushed the fix for review 297 (`5ffed436ee`: remake only when the folder is missing; one make at a time and a 5-second wait after a failure; two of three tests). Not run by me. Part B slices 1 and 2 pass at the builder's but are not committed. The builder used `pkill` once on its own run and wrote it in its Report.
