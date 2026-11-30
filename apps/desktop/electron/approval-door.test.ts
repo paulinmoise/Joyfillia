@@ -1130,8 +1130,12 @@ test('in main.ts the door dials only what the window\'s start found, and stops w
   assert.doesNotMatch(wiring, /ensureBackend|ensureRegistryBackend|startHermes|joinPrimaryBoot/)
   // Both of the window's dials tell the door what their start found.
   assert.equal(main.match(/\.then\(found => approvalEngineFound\(/g)?.length, 2)
+
   // The fence the window's start obeys: the lifecycle's signal aborts when the quit begins.
-  assert.match(main, /localBackendLifecycle\.signal\.addEventListener\('abort', \(\) => approvalDoor\.close\(\)/)
+  const abort = main.slice(main.indexOf("localBackendLifecycle.signal.addEventListener('abort'"),
+    main.indexOf('{ once: true })', main.indexOf("localBackendLifecycle.signal.addEventListener('abort'")))
+
+  assert.match(abort, /approvalDoor\.close\(\)/)
   assert.match(willQuit, /approvalDoor\.close\(\)/)
 })
 
