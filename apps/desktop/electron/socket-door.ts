@@ -36,26 +36,23 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['gateway.ping', '../../shared/src/json-rpc-channel.ts › startHeartbeat the socket is alive (answered by the engine\'s reader itself)', ''],
   ['session.create', 'plugins/hermes-bots/canonical-chat.ts › createCanonicalChat a new conversation (its folder is judged by main in slice 2)', 'P'],
   ['session.resume', 'api/canonical-protocol.ts › wire a conversation opened again', ''],
-  ['session.info', 'plugins/hermes-bots/canonical-chat.ts › findExistingCanonicalChat a conversation\'s state', ''],
   ['session.events.since', 'components/assistant-ui/clarify/use-undelivered.ts › useUndeliveredClarify what happened while away', ''],
   ['session.interrupt', 'plugins/hermes-bots/group-rounds.ts › stopGroupThread a turn stopped', ''],
   ['session.list', 'plugins/hermes-bots/canonical-chat.ts › findExistingCanonicalChat the conversations', ''],
-  ['session.history', 'app/session/hooks/use-prompt-actions/rewind.ts › resolveDurableRowId a conversation\'s messages', ''],
   ['session.mutate', 'api/canonical-protocol.ts › wire a conversation renamed, archived, branched or moved', 'W'],
   ['session.steer', 'app/chat/session-tile-actions.ts › useSessionTileActions a correction to a running turn', 'P'],
-  ['session.redirect', 'app/chat/session-tile-actions.ts › useSessionTileActions a running turn redirected', 'P'],
   ['prompt.submit', 'api/client.ts › canonicalRedirect a message to an Agent', 'P'],
   ['prompt.cancel', 'app/chat/composer/discard-lost-prompt.ts › cancelQueuedPrompt a queued message taken back', ''],
-  ['prompt.replace_queued', 'app/chat/composer/discard-lost-prompt.ts › replaceQueuedPrompt a queued message changed', 'P'],
-  ['prompt.steer_queued', 'app/chat/composer/discard-lost-prompt.ts › steerQueuedPrompt a queued message sent as a correction', 'P'],
-  ['prompt.resolve_unknown', 'app/chat/composer/discard-lost-prompt.ts › discardLostPrompt a message whose fate was unknown', 'A'],
-  ['clarify.respond', 'api/client.ts › canonicalRedirect the Owner\'s answer to an Agent\'s question', 'A'],
   // The run of 30 November 2026: the conversation's own question card answers by this (not the bots pane only, as the
   // cut first grouped it), one question at a time, for a question the engine asked on this relay (QUESTIONS_ANSWERED).
   ['clarify.lock', 'store/clarify.ts › lockTypedAnswer the Owner\'s answer to one of an Agent\'s questions', 'A'],
-  ['connection.respond', 'app/capabilities/connectors/data/rpc.ts › respondToAccountOperation the Owner\'s answer to a connection request', 'A'],
+  // Not the nine the run never saw (the Owner's ruling of 30 November 2026, "each stays only if seen"): a conversation's
+  // state and messages read by id (`session.info`, `session.history`), a running turn redirected (`session.redirect`;
+  // Joyfillia makes it queue), a queued message changed or sent as a correction (`prompt.replace_queued`,
+  // `prompt.steer_queued`; the engine's queue rows offer only Delete), a lost message discarded
+  // (`prompt.resolve_unknown`), `clarify.respond` (the card answers by `clarify.lock`), a connection request answered
+  // (`connection.respond`), and slash.exec's fallback (`command.dispatch`).
   ['slash.exec', 'app/session/hooks/use-prompt-actions/slash.ts › requestConfirmed a slash command typed in the composer', 'P'],
-  ['command.dispatch', 'app/session/hooks/use-prompt-actions/slash.ts › runExec a slash command typed in the composer', 'P'],
   ['commands.catalog', 'app/chat/composer/hooks/use-slash-completions.ts › useSlashCompletions the slash commands offered', ''],
   ['complete.slash', 'app/chat/composer/hooks/use-slash-completions.ts › useSlashCompletions a slash command completed', ''],
   ['complete.path', 'app/chat/composer/hooks/use-at-completions.ts › useAtCompletions a file name completed', ''],
@@ -143,14 +140,6 @@ const isSlashCommand = (value: unknown) => {
   return !!match && Object.hasOwn(SLASH_COMMANDS, match[1]) && SLASH_COMMANDS[match[1]](match[2] ?? '')
 }
 
-/** command.dispatch names the command and its argument apart (slash.ts: `{ name, arg }`, the argument trimmed by the
- *  window). The argument is judged as sent, so the engine reads only what was judged (review 289, finding 8). */
-const isDispatch = (params: unknown) => {
-  const { name, arg } = params as { name: unknown; arg?: unknown }
-
-  return typeof name === 'string' && Object.hasOwn(SLASH_COMMANDS, name) && SLASH_COMMANDS[name](typeof arg === 'string' ? arg : '')
-}
-
 /** The operations `session.mutate` carries, each with the payload the window builds (api/canonical-protocol.ts
  *  retainedMutation, prepareMutation, policyEdit, branchBoundary). */
 export const MUTATION_PAYLOADS: Readonly<Record<string, (payload: unknown) => boolean>> = {
@@ -229,9 +218,6 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
     fields({ server_requests: value => value === true }, ['server_requests'])(params),
   // store/goals.ts and the composer (app/session/hooks/use-prompt-actions/slash.ts): the commands on SLASH_COMMANDS.
   'slash.exec': fields({ session_id: isText, command: isSlashCommand, confirm_expensive_model: isTrue, profile: isText }, ['session_id', 'command']),
-  // slash.ts falls back to command.dispatch for the same commands.
-  'command.dispatch': params =>
-    fields({ session_id: isText, name: isText, arg: isOneLine, profile: isText }, ['session_id', 'name'])(params) && isDispatch(params),
   // api/canonical-protocol.ts: a conversation renamed, archived, compressed, rewound, branched, its model or effort
   // changed, or moved to another folder, each with its own payload.
   'session.mutate': params =>

@@ -186,6 +186,8 @@ test("the Session's own panels pass in the shapes their callers send, and nothin
 const REFUSED_ON_PURPOSE: readonly [method: string, params: Record<string, unknown>, why: string][] = [
   ['session.status', { session_id: 's' }, '/status typed by hand: not offered; its answer is the engine\'s own status text'],
   ['slash.exec', { session_id: 's', command: 'skills' }, 'an engine command typed by hand, off SLASH_COMMANDS: not offered'],
+  // slash.ts falls back to it when slash.exec fails, so a refused command typed by hand is sent again this way.
+  ['command.dispatch', { session_id: 's', name: 'skills', arg: '' }, 'slash.exec\'s fallback: the same command, refused again'],
   // The Owner's yes of 30 November 2026: for the engine maker's measurements, not the person. The window sent them on the
   // run of every path; it sends them no more (store/shared-metrics.ts, app/gateway/report-startup-latency.ts).
   ['shared_metrics.status', {}, 'the engine maker\'s shared-metrics consent: the window no longer reads it'],
@@ -404,6 +406,29 @@ test('the hidden bots pane\'s and screen pane\'s names are off the list', () => 
   }
 })
 
+// The Owner's ruling of 30 November 2026: the conversation's paths were driven on the real app with the record on, and
+// each name stays only if seen. These nine were never sent: the engine's queue rows offer only Delete, a lost turn showed
+// no Discard, Joyfillia makes a running conversation queue (never redirect), the question card answers by clarify.lock,
+// no connection request came, and slash.exec answered every command it was sent (command.dispatch is its fallback).
+test('the conversation paths never seen on the run are off the list', () => {
+  const unseen: [string, unknown][] = [
+    ['session.info', { session_id: 's' }],
+    ['session.history', { session_id: 's' }],
+    ['session.redirect', { session_id: 's', text: 'x' }],
+    ['prompt.replace_queued', { session_id: 's', submission_id: 'q', text: 'x' }],
+    ['prompt.steer_queued', { session_id: 's', submission_id: 'q' }],
+    ['prompt.resolve_unknown', { session_id: 's', submission_id: 'q', resolution: 'discard' }],
+    ['clarify.respond', { session_id: 's', request_id: 'r', answer: 'blue' }],
+    ['connection.respond', { request_id: 'r', approved: true }],
+    ['command.dispatch', { session_id: 's', name: 'goal', arg: 'status' }],
+    ['command.dispatch', { session_id: 's', name: 'retry', arg: '' }]
+  ]
+
+  for (const [method, params] of unseen) {
+    assert.deepEqual(ask(method, params), { listed: false, method, why: 'not-listed' }, method)
+  }
+})
+
 // Brief 275, slice 2 (review 285, "slice 2 must"): each line that runs code takes only what Joyfillia's own screens
 // send, found from the callers; anything wider is not on the list.
 test('the lines that run code take only what Joyfillia\'s screens send, and nothing wider', () => {
@@ -414,8 +439,6 @@ test('the lines that run code take only what Joyfillia\'s screens send, and noth
     ['slash.exec', { session_id: 's', command: '/compress', profile: 'writer' }],
     ['slash.exec', { session_id: 's', command: 'undo' }],
     ['slash.exec', { session_id: 's', command: '  goal  status ' }],
-    ['command.dispatch', { session_id: 's', name: 'goal', arg: 'clear' }],
-    ['command.dispatch', { session_id: 's', name: 'retry', arg: '' }],
     // api/canonical-protocol.ts (retainedMutation): the conversation's own edits.
     ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, operation: 'rename', payload: { title: 'Plans' } }],
     ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, operation: 'archive', payload: { archived: true }, profile: 'writer' }],
@@ -448,9 +471,6 @@ test('the lines that run code take only what Joyfillia\'s screens send, and noth
     ['slash.exec', { session_id: 's', command: 'goal\ufeffx' }],
     ['slash.exec', { session_id: 's', command: 'model gpt-5 --global' }],
     ['slash.exec', { command: 'goal status' }],
-    ['command.dispatch', { session_id: 's', name: 'work', arg: '' }],
-    ['command.dispatch', { session_id: 's', name: '/goal', arg: '' }],
-    ['command.dispatch', { session_id: 's', name: 'goal', arg: 'x\ny' }],
     // An operation the screens never send, or a field beside it.
     ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, operation: 'delete', payload: {} }],
     ['session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, operation: 'rename', payload: { title: 't', cwd: '/' } }],
@@ -499,26 +519,18 @@ test('no slash command that answers a card, switches asking off or changes who m
     assert.equal(ask('command.dispatch', { session_id: 's', name, arg }).listed, false, `${name} ${arg}`)
   }
 
-  // What Joyfillia's screens send through these two (store/goals.ts, use-prompt-actions/slash.ts) still passes.
+  // What Joyfillia's screens send through slash.exec (store/goals.ts, use-prompt-actions/slash.ts) still passes.
   for (const command of ['goal status', '/goal pause', '/goal resume', '/goal clear', '/goal show', '/goal', ' /goal  status ', '/retry', '/undo', '/undo 2', '/compress', '/compact', '/compress here 3']) {
     assert.equal(ask('slash.exec', { session_id: 's', command }).listed, true, JSON.stringify(command))
   }
-
-  for (const [name, arg] of [['goal', 'status'], ['goal', ''], ['retry', ''], ['undo', '2'], ['compress', 'here 3']]) {
-    assert.equal(ask('command.dispatch', { session_id: 's', name, arg }).listed, true, `${name} ${arg}`)
-  }
-
-  assert.equal(ask('command.dispatch', { session_id: 's', name: 'retry' }).listed, true)
 })
 
-// Review 289, finding 8: the argument is judged as it is sent, so the engine never reads one the door did not. The
-// window trims it before sending (shared/src/slash.ts parseSlashCommand); the engine's own strip keeps U+FEFF.
-test('command.dispatch judges its argument as sent, never a trimmed copy', () => {
-  for (const arg of ['\ufeffstatus', 'status\ufeff', ' status', 'status ', '\u00a0clear']) {
-    assert.equal(ask('command.dispatch', { session_id: 's', name: 'goal', arg }).why, 'params', JSON.stringify(arg))
+// Review 289, finding 8 asked that command.dispatch judge its argument as sent, never a trimmed copy. The run never saw
+// the window send it (the Owner's ruling of 30 November 2026), so it is off the list: refused whatever it carries.
+test('command.dispatch is refused, whatever its argument', () => {
+  for (const arg of ['\ufeffstatus', 'status\ufeff', ' status', 'status ', '\u00a0clear', 'status', '']) {
+    assert.equal(ask('command.dispatch', { session_id: 's', name: 'goal', arg }).why, 'not-listed', JSON.stringify(arg))
   }
-
-  assert.equal(ask('command.dispatch', { session_id: 's', name: 'goal', arg: 'status' }).listed, true)
 })
 
 // Brief 275, slice 2: the window answers some requests of the engine's (a card, a question, a password the Owner types).
