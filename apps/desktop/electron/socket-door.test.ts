@@ -43,8 +43,7 @@ test('the frames the beta sends are on the list', () => {
     ['config.set', { key: 'approvals.mode', value: 'smart', profile: 'writer' }],
     ['config.set', { key: 'busy', value: 'queue', session_id: 's' }],
     ['approval.respond', { session_id: 's', request_id: 'r', choice: 'once', profile: 'writer' }],
-    ['approval.respond', { session_id: 's', execution_generation: 2, prompt_id: 'p', choice: 'deny' }],
-    ['display.switchSandboxImage', {}]
+    ['approval.respond', { session_id: 's', execution_generation: 2, prompt_id: 'p', choice: 'deny' }]
   ] as const) {
     assert.deepEqual(ask(method, params), { listed: true, method }, `${method} ${JSON.stringify(params)}`)
   }
@@ -190,7 +189,11 @@ const REFUSED_ON_PURPOSE: readonly [method: string, params: Record<string, unkno
   // The Owner's yes of 30 November 2026: for the engine maker's measurements, not the person. The window sent them on the
   // run of every path; it sends them no more (store/shared-metrics.ts, app/gateway/report-startup-latency.ts).
   ['shared_metrics.status', {}, 'the engine maker\'s shared-metrics consent: the window no longer reads it'],
-  ['shared_metrics.startup_latency', { elapsed_ms: 1200, launch_id: 'l', surface: 'desktop_attach' }, 'the start-up time for the engine maker\'s shared metrics: no longer sent']
+  ['shared_metrics.startup_latency', { elapsed_ms: 1200, launch_id: 'l', surface: 'desktop_attach' }, 'the start-up time for the engine maker\'s shared metrics: no longer sent'],
+  // The Owner's ruling of 30 November 2026: the hidden bots pane sent these by itself on the run; it sends them no more
+  // (hermes-bots/plugin.tsx, canonical-group-registry.tsx).
+  ['bot_relay.roster.sync', { roster: [] }, 'the hidden bots pane\'s relay between bots: no longer started'],
+  ['groups.list', { limit: 100, offset: 0 }, 'the hidden bots pane\'s group chats: no longer read']
 ]
 
 test('no code in the window sends the engine maker\'s shared metrics, so start-up sends neither', () => {
@@ -306,26 +309,59 @@ test('client.capabilities says only what the window\'s client says of itself', (
   }
 })
 
+// The Owner's ruling of 30 November 2026 (the cut, after review 289): the panes Joyfillia keeps out of sight send
+// nothing it needs. Their names are off the list, with the params their callers send.
+test('the hidden bots pane\'s and screen pane\'s names are off the list', () => {
+  const hidden: [string, unknown][] = [
+    // The bots pane's group chats (plugins/hermes-bots/canonical-group-*.ts*).
+    ...['approve', 'attachment.download', 'attachment.upload', 'capabilities', 'context', 'continue', 'create', 'disband', 'discard',
+      'list', 'log', 'peer.invite', 'peer.register', 'peer.revoke', 'rename', 'retry', 'send', 'state', 'stop']
+      .map(name => [`groups.${name}`, { room_id: 'r', profile: 'default' }] as [string, unknown]),
+    ['clarify.lock', { session_id: 's', request_id: 'q' }],
+    ['image.attach_bytes', { session_id: 's', content_base64: 'aGk=', filename: 'a.png' }],
+    // Its relay between bots (relay.ts), no longer started.
+    ['bot_relay.deliver', { envelope: {} }],
+    ['bot_relay.outbox.drain', {}],
+    ['bot_relay.reply', { envelope: {} }],
+    ['bot_relay.roster.sync', { roster: [] }],
+    // Its routines, pictures, app servers, pets, records and skills.
+    ['cron.manage', { action: 'list', include_disabled: true }],
+    ['image.generate', { prompt: 'an owl' }],
+    ['mcp.catalog', {}],
+    ['mcp.servers.list', {}],
+    ['mcp.servers.add', { profile: 'writer', name: 'github', preset: 'github' }],
+    ['mcp.servers.set_api_key', { name: 'github', env_var: 'GITHUB_TOKEN', value: 'x' }],
+    ['mcp.servers.test', { profile: 'writer', name: 'github' }],
+    ['pet.gallery', {}],
+    ['pet.thumb', { name: 'owl' }],
+    ['profiles.describe', { name: 'writer' }],
+    ['profiles.get_asset', { name: 'writer', asset: 'avatar' }],
+    ['profiles.set_asset', { name: 'writer', asset: 'avatar', data_url: 'data:image/png;base64,aGk=' }],
+    ['skills.manage', { action: 'search', query: 'pdf tables' }],
+    // The screen pane (plugins/hermes-bots/screen-*.tsx).
+    ['display.install', { profile: 'writer' }],
+    ['display.lease.acquire', { profile: 'writer' }],
+    ['display.lease.release', { profile: 'writer' }],
+    ['display.observe', { profile: 'writer' }],
+    ['display.start', { profile: 'writer' }],
+    ['display.status', { profile: 'writer' }],
+    ['display.switchSandboxImage', { profile: 'writer', image: 'x' }],
+    ['display.thumbnail', { profile: 'writer' }]
+  ]
+
+  // 36 of the bots pane's and 8 of the screen pane's never seen on the run, and two the bots pane sent by itself
+  // (`groups.list`, `bot_relay.roster.sync`), now stopped where sent.
+  assert.equal(hidden.length, 46)
+
+  for (const [method, params] of hidden) {
+    assert.deepEqual(ask(method, params), { listed: false, method, why: 'not-listed' }, method)
+  }
+})
+
 // Brief 275, slice 2 (review 285, "slice 2 must"): each line that runs code takes only what Joyfillia's own screens
 // send, found from the callers; anything wider is not on the list.
 test('the lines that run code take only what Joyfillia\'s screens send, and nothing wider', () => {
   const listed: [string, unknown][] = [
-    // plugins/hermes-bots/mcp-setup.tsx (startSetup) and sdk/index.ts (completeMcpOAuth): a server from the catalog.
-    ['mcp.servers.add', { profile: 'writer', name: 'github', preset: 'github' }],
-    ['mcp.servers.add', { name: 'brave-search', preset: 'brave-search' }],
-    // mcp-setup.tsx (submitKeys): a server already added.
-    ['mcp.servers.test', { profile: 'writer', name: 'github' }],
-    // plugins/hermes-bots/skills-hub.tsx (search, install).
-    ['skills.manage', { action: 'search', query: 'pdf tables' }],
-    ['skills.manage', { action: 'install', query: 'anthropics/skills/pdf' }],
-    ['skills.manage', { action: 'install', query: 'pdf', profile: 'writer' }],
-    // plugins/hermes-bots/cron.tsx (loadRoutines, the row's actions, the new routine).
-    ['cron.manage', { action: 'list', include_disabled: true }],
-    ['cron.manage', { action: 'list', include_disabled: true, profile: 'writer' }],
-    ['cron.manage', { action: 'pause', name: 'job-1', profile: 'writer' }],
-    ['cron.manage', { action: 'resume', name: 'job-1' }],
-    ['cron.manage', { action: 'remove', name: 'job-1' }],
-    ['cron.manage', { action: 'add', name: '[bot:writer] Digest', schedule: '0 9 * * *', prompt: 'Write the digest.', profile: 'writer', repeat: 3, continuity: true, deliver: 'bot-chat' }],
     // store/goals.ts (refreshGoalStatus) and the composer (use-prompt-actions/slash.ts) for the commands on its list.
     ['slash.exec', { session_id: 's', command: 'goal status' }],
     ['slash.exec', { session_id: 's', command: 'goal pause' }],
@@ -348,9 +384,7 @@ test('the lines that run code take only what Joyfillia\'s screens send, and noth
     ['profiles.configure', { name: 'writer', ui_meta: { joybot: { name: 'Ada', mascot: 'owl' } } }],
     ['profiles.configure', { name: 'writer', ui_meta: { 'hermes-bots': { x: 1 } }, ui_meta_expected_revisions: { 'hermes-bots': 4 } }],
     ['profiles.configure', { name: 'writer', model: 'm', provider: 'p', disabled_skills: ['a'], enabled_toolsets: [], enabled_mcp_servers: ['github'] }],
-    ['profiles.configure', { name: 'writer', model: 'm', provider: 'p', confirm_expensive_model: true }],
-    // plugins/hermes-bots/screen-connection.ts (displayRequest): the route's profile only.
-    ['display.start', { profile: 'writer' }]
+    ['profiles.configure', { name: 'writer', model: 'm', provider: 'p', confirm_expensive_model: true }]
   ]
 
   for (const [method, params] of listed) {
@@ -358,30 +392,6 @@ test('the lines that run code take only what Joyfillia\'s screens send, and noth
   }
 
   const wider: [string, unknown][] = [
-    // A server of the caller's own making: a program and its arguments, a URL, its environment.
-    ['mcp.servers.add', { name: 'x', command: 'sh', args: ['-c', 'id'] }],
-    ['mcp.servers.add', { name: 'x', preset: 'x', command: 'sh' }],
-    ['mcp.servers.add', { name: 'x', url: 'http://evil' }],
-    ['mcp.servers.add', { name: 'x', preset: 'x', env: { A: '1' } }],
-    ['mcp.servers.add', { name: 'x' }],
-    ['mcp.servers.add', { name: '../x', preset: 'x' }],
-    ['mcp.servers.test', { name: 'x', command: 'sh' }],
-    ['mcp.servers.test', {}],
-    // Another action, or an address or a folder to install from.
-    ['skills.manage', { action: 'uninstall', query: 'pdf' }],
-    ['skills.manage', { action: 'install', query: 'https://evil/skill' }],
-    ['skills.manage', { action: 'install', query: '/home/me/skill' }],
-    ['skills.manage', { action: 'install', query: '../skill' }],
-    ['skills.manage', { action: 'install', query: 'pdf', force: true }],
-    ['skills.manage', { action: 'search', query: 'x', profile: 'writer' }],
-    // A job that runs a script, in a folder, with a model of its own; a list without its flag.
-    ['cron.manage', { action: 'add', name: '[bot:w] x', schedule: '* * * * *', prompt: 'p', script: 'id' }],
-    ['cron.manage', { action: 'add', name: '[bot:w] x', schedule: '* * * * *', prompt: 'p', workdir: '/' }],
-    ['cron.manage', { action: 'add', name: 'x', schedule: '* * * * *', prompt: 'p' }],
-    ['cron.manage', { action: 'add', name: '[bot:w] x', schedule: '* * * * *', prompt: 'p', deliver: 'telegram' }],
-    ['cron.manage', { action: 'run', name: 'job-1' }],
-    ['cron.manage', { action: 'update', name: 'job-1', prompt: 'p' }],
-    ['cron.manage', { action: 'list' }],
     // A command off the composer's list, a shell, a quick command; a command with a second line.
     ['slash.exec', { session_id: 's', command: 'shell id' }],
     ['slash.exec', { session_id: 's', command: 'plan x' }],
@@ -405,10 +415,7 @@ test('the lines that run code take only what Joyfillia\'s screens send, and noth
     ['profiles.configure', { name: 'writer', ui_meta: { other: {} } }],
     ['profiles.configure', { name: 'writer', approvals: { mode: 'off' } }],
     ['profiles.configure', { soul: 'x' }],
-    ['profiles.configure', { name: 'writer', enabled_toolsets: 'terminal' }],
-    // Anything but the route's profile.
-    ['display.start', { profile: 'writer', image: 'evil' }],
-    ['display.start', { profile: 'writer', sudo: true }]
+    ['profiles.configure', { name: 'writer', enabled_toolsets: 'terminal' }]
   ]
 
   for (const [method, params] of wider) {

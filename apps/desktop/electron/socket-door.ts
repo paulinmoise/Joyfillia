@@ -50,7 +50,6 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['prompt.steer_queued', 'app/chat/composer/discard-lost-prompt.ts › steerQueuedPrompt a queued message sent as a correction', 'P'],
   ['prompt.resolve_unknown', 'app/chat/composer/discard-lost-prompt.ts › discardLostPrompt a message whose fate was unknown', 'A'],
   ['clarify.respond', 'api/client.ts › canonicalRedirect the Owner\'s answer to an Agent\'s question', 'A'],
-  ['clarify.lock', 'plugins/hermes-bots/group-turns.ts › answerGroupClarify a question taken by this window', 'A'],
   ['connection.respond', 'app/capabilities/connectors/data/rpc.ts › respondToAccountOperation the Owner\'s answer to a connection request', 'A'],
   ['slash.exec', 'app/session/hooks/use-prompt-actions/slash.ts › requestConfirmed a slash command typed in the composer', 'P'],
   ['command.dispatch', 'app/session/hooks/use-prompt-actions/slash.ts › runExec a slash command typed in the composer', 'P'],
@@ -60,7 +59,6 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['model.options', 'plugins/hermes-bots/model-picker.tsx › queryFn the models to choose from', ''],
   ['i18n.languages', 'i18n/backend-packs.ts › syncBackendLocalePacks the languages', ''],
   ['file.attach', 'plugins/hermes-bots/group-turns.ts › stageGroupTurnAttachments a file put in a message', ''],
-  ['image.attach_bytes', 'plugins/hermes-bots/group-turns.ts › stageGroupTurnAttachments a picture put in a message', ''],
   // Found by the record on the second app (brief 275, slice 1; the orchestrator's walk, 30 November 2026): start-up and
   // the screens, sent by the app by itself.
   ['client.capabilities', '../../shared/src/json-rpc-channel.ts › attach the client says what it is: only those two shapes (SOCKET_DOOR_PARAMS)', ''],
@@ -84,52 +82,10 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['subagent.roster', 'app/contrib/hooks/use-live-work-roster.ts › readSource which conversations still have work running', ''],
   ['projects.list', 'store/projects.ts › refreshProjects the conversations\' folders and their looks', ''],
   ['projects.tree', 'store/projects.ts › refreshProjectTreeOn the folders with a few conversations each', ''],
-  ['rollback.list', 'app/session/hooks/use-prompt-actions/slash-session-commands.ts › undoRollbackHint /undo\'s note on the files the undone turns changed', ''],
-  // The bots pane the beta draws (plugins/hermes-bots) and the SDK: each P, W, A, K or O line is the Owner's call.
-  ['bot_relay.deliver', 'plugins/hermes-bots/relay.ts › deliverRelayEnvelope a message handed to a bot', 'O'],
-  ['bot_relay.outbox.drain', 'plugins/hermes-bots/relay.ts › drainRelayOutboxes a bot\'s messages sent on', 'O'],
-  ['bot_relay.reply', 'plugins/hermes-bots/relay.ts › postReply a bot\'s reply sent on', 'O'],
-  ['bot_relay.roster.sync', 'plugins/hermes-bots/relay.ts › syncRelayRosters the bots\' list sent on', 'O'],
-  ['cron.manage', 'plugins/hermes-bots/cron.tsx › loadRoutines a bot\'s schedules', 'P'],
-  ['display.install', 'plugins/hermes-bots/screen-install.tsx › ScreenInstallCard the bots\' desktop installed', 'P'],
-  ['display.lease.acquire', 'plugins/hermes-bots/screen-pane.tsx › BotScreenPane the bots\' desktop held', ''],
-  ['display.lease.release', 'plugins/hermes-bots/screen-pane.tsx › BotScreenPane the bots\' desktop let go', ''],
-  ['display.observe', 'plugins/hermes-bots/screen-pane.tsx › BotScreenPane the bots\' desktop watched', ''],
-  ['display.start', 'plugins/hermes-bots/screen-pane.tsx › BotScreenPane the bots\' desktop started', 'P'],
-  ['display.status', 'plugins/hermes-bots/screen-pane.tsx › BotScreenPane the bots\' desktop\'s state', ''],
-  ['display.switchSandboxImage', 'plugins/hermes-bots/screen-pane.tsx › BotScreenPane the bots\' desktop changed', 'P'],
-  ['display.thumbnail', 'plugins/hermes-bots/screen-hero.tsx › tick a picture of the bots\' desktop', ''],
-  ['groups.approve', 'plugins/hermes-bots/canonical-groups.ts › actCanonicalGroup a group\'s card answered', 'A'],
-  ['groups.attachment.download', 'plugins/hermes-bots/canonical-group-attachments.tsx › fetchCanonicalGroupAttachment a group\'s file read', ''],
-  ['groups.attachment.upload', 'plugins/hermes-bots/canonical-group-attachments.tsx › upload a file put in a group', ''],
-  ['groups.capabilities', 'plugins/hermes-bots/canonical-group-capabilities.ts › useGroupMethods what groups can do', ''],
-  ['groups.context', 'plugins/hermes-bots/canonical-group-room-settings.tsx › save a group\'s settings', 'W'],
-  ['groups.continue', 'plugins/hermes-bots/canonical-group-workspace.tsx › continueDiscussion a group goes on', 'P'],
-  ['groups.create', 'plugins/hermes-bots/canonical-groups.ts › createRoomWithIntent a group made', 'W'],
-  ['groups.disband', 'plugins/hermes-bots/canonical-groups.ts › disbandCanonicalGroup a group ended', 'W'],
-  ['groups.discard', 'plugins/hermes-bots/canonical-groups.ts › actCanonicalGroup a group\'s turn discarded', 'W'],
-  ['groups.list', 'plugins/hermes-bots/canonical-groups.ts › listCanonicalRooms the groups', ''],
-  ['groups.log', 'plugins/hermes-bots/canonical-group-workspace.tsx › refresh a group\'s log', ''],
-  ['groups.peer.invite', 'plugins/hermes-bots/canonical-group-peers.ts › peerTargetState another computer invited to a group', 'O'],
-  ['groups.peer.register', 'plugins/hermes-bots/canonical-group-peers.ts › invitedAndRegistered another computer joined', 'O'],
-  ['groups.peer.revoke', 'plugins/hermes-bots/canonical-group-peers.ts › invitedAndRegistered another computer sent away', 'O'],
-  ['groups.rename', 'plugins/hermes-bots/canonical-group-workspace.tsx › rename a group renamed', 'W'],
-  ['groups.retry', 'plugins/hermes-bots/canonical-groups.ts › actCanonicalGroup a group\'s turn again', 'P'],
-  ['groups.send', 'plugins/hermes-bots/canonical-group-workspace.tsx › sendIntent a message to a group', 'P'],
-  ['groups.state', 'plugins/hermes-bots/canonical-group-peers.ts › invitedAndRegistered a group\'s state', ''],
-  ['groups.stop', 'plugins/hermes-bots/canonical-group-workspace.tsx › requestStop a group stopped', ''],
-  ['image.generate', 'plugins/hermes-bots/avatar-image.ts › probeImagen a bot\'s picture drawn by a model', 'O'],
-  ['mcp.catalog', 'plugins/hermes-bots/create-dialog.tsx › ensureCaps the apps offered', ''],
-  ['mcp.servers.add', 'sdk/index.ts › completeMcpOAuth an app server added: a program the engine starts', 'P'],
-  ['mcp.servers.list', 'plugins/hermes-bots/mcp-setup.tsx › mcpSetupSupported the app servers', ''],
-  ['mcp.servers.set_api_key', 'plugins/hermes-bots/mcp-setup.tsx › submitKeys an app server\'s key', 'W'],
-  ['mcp.servers.test', 'plugins/hermes-bots/mcp-setup.tsx › submitKeys an app server tried: started', 'P'],
-  ['pet.gallery', 'plugins/hermes-bots/pet.tsx › queryFn the pets', ''],
-  ['pet.thumb', 'plugins/hermes-bots/pet.tsx › petThumbIcon a pet\'s picture', ''],
-  ['profiles.describe', 'plugins/hermes-bots/create-dialog.tsx › ensureCaps a bot\'s description', ''],
-  ['profiles.get_asset', 'plugins/hermes-bots/profile-ops.ts › pullServerAvatars a bot\'s picture', ''],
-  ['profiles.set_asset', 'plugins/hermes-bots/create-dialog.tsx › ensureAgentCreated a bot\'s picture saved', 'W'],
-  ['skills.manage', 'plugins/hermes-bots/skills-hub.tsx › search skills listed and installed from the network', 'P']
+  ['rollback.list', 'app/session/hooks/use-prompt-actions/slash-session-commands.ts › undoRollbackHint /undo\'s note on the files the undone turns changed', '']
+  // Not the panes Joyfillia keeps out of sight (the Owner's ruling of 30 November 2026, after review 289): the bots
+  // pane's group chats, relay, routines, pictures, app servers, pets, records and skills, and its screen pane. Their
+  // code sent nothing Joyfillia needs; what they sent by themselves is stopped where sent (plugins/hermes-bots).
 ]
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -152,19 +108,12 @@ const isTrue = (value: unknown) => value === true
 const isTextList = (value: unknown) => Array.isArray(value) && value.every(isText)
 const isCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0
 
-/** A name an app server, a catalog entry or a job goes by: letters, digits, `.`, `_` and `-`, no path. */
-const PLAIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
-const isPlainName = (value: unknown) => typeof value === 'string' && PLAIN_NAME.test(value)
 const isAgentId = (value: unknown) => typeof value === 'string' && AGENT_ID.test(value)
 
 /** Text on one line: no control sign, no line break of any alphabet. */
 // eslint-disable-next-line no-control-regex
 const ONE_LINE = /^[^\u0000-\u001f\u007f\u0085\u2028\u2029]*$/
 const isOneLine = (value: unknown) => typeof value === 'string' && ONE_LINE.test(value)
-
-/** A skill as the hub names one (`owner/repo/skill`): no address, no folder on this computer, no space. */
-const isHubSkill = (value: unknown) =>
-  typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._/@-]{0,199}$/.test(value) && !value.includes('..') && !value.includes('//')
 
 /** The slash commands the composer may send, each with the arguments it may carry (store/goals.ts sends `goal status`
  *  by itself; the composer, app/session/hooks/use-prompt-actions/slash.ts, sends what the person types; a typed
@@ -233,81 +182,8 @@ const agentConfigure = fields(
   ['name']
 )
 
-/** A text of at most `most` characters. */
-const isShort = (most: number) => (value: unknown) => typeof value === 'string' && value.length <= most
+/** A time, as the window sends one: a number of seconds, never negative. */
 const isStamp = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0
-const listOf = (most: number, rule: (value: unknown) => boolean) => (value: unknown) => Array.isArray(value) && value.length <= most && value.every(rule)
-
-const recordOf = (rule: (value: unknown) => boolean) => (value: unknown) =>
-  isRecord(value) && Object.entries(value).every(([key, entry]) => key.length <= 256 && rule(entry))
-
-/** A room's picture as the window makes it from a picked file (hermes-bots/avatar-image.ts): a PNG, JPEG, WebP or GIF
- *  written into the text itself, never an address the reading window would fetch. */
-const isRoomPicture = (value: unknown) =>
-  value === null || (typeof value === 'string' && value.length <= 24_000 && /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(value))
-
-/** One room of the group chat's sync, as hermes-bots/group-chat.ts groupChatSyncSnapshot writes it, with its bounds:
- *  16 messages of 1,200 characters, 6 members, names and ids cut as there. */
-const isGroupChatRoom = fields(
-  {
-    name: isShort(64),
-    roomId: isShort(128),
-    log: listOf(
-      16,
-      fields(
-        {
-          id: isShort(160),
-          from: fields({ kind: oneOf('member', 'user'), name: isShort(128), source: isShort(128) }, ['kind', 'name']),
-          text: isShort(1200),
-          at: isStamp,
-          thread: isShort(128),
-          truncated: isTrue
-        },
-        ['from', 'text', 'at']
-      )
-    ),
-    engine: value =>
-      value === 'desktop' ||
-      fields({ kind: oneOf('gateway'), connectionId: isShort(128), profile: isShort(128), roomId: isShort(128) }, ['kind', 'connectionId', 'profile', 'roomId'])(value),
-    holdDetection: value => typeof value === 'boolean',
-    revision: isStamp,
-    omitted: isCount,
-    members: listOf(
-      6,
-      fields(
-        {
-          name: isShort(128),
-          handle: isShort(128),
-          connectionId: isShort(128),
-          connectionKind: isShort(64),
-          connectionLabel: isShort(128),
-          sourceScoped: isTrue,
-          hermesHandleTaken: isTrue
-        },
-        ['name']
-      )
-    ),
-    image: isRoomPicture
-  },
-  ['log']
-)
-
-/** The group chat's sync between windows (hermes-bots/group-chat.ts, the write under `GROUP_CHAT_SYNC_META_KEY`): the
- *  default Agent's `ui_meta` key `hermes-bots-groups` alone, its version-3 envelope of rooms and disbanded rooms, at
- *  most 48,000 characters as JSON (the window's own bound, GROUP_CHAT_SYNC_MAX_BYTES, counts more), and its revision. */
-const isGroupChatSnapshot = (value: unknown) =>
-  fields({ version: v => v === 3, updatedAt: isStamp, rooms: recordOf(isGroupChatRoom), deleted: recordOf(isStamp) }, ['version', 'rooms'])(value) &&
-  JSON.stringify(value).length <= 48_000
-
-const isGroupChatSync = fields(
-  {
-    name: value => value === 'default',
-    profile: isText,
-    ui_meta: fields({ 'hermes-bots-groups': isGroupChatSnapshot }, ['hermes-bots-groups']),
-    ui_meta_expected_revisions: fields({ 'hermes-bots-groups': isCount }, ['hermes-bots-groups'])
-  },
-  ['name', 'ui_meta']
-)
 
 const isSessionRead = fields({ session_id: isText, profile: isText }, ['session_id'])
 
@@ -343,24 +219,6 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   'client.capabilities': params =>
     fields({ desktop_local: value => value === true }, ['desktop_local'])(params) ||
     fields({ server_requests: value => value === true }, ['server_requests'])(params),
-  // plugins/hermes-bots/mcp-setup.tsx (startSetup) and sdk/index.ts (completeMcpOAuth) add a server from the engine's
-  // catalog by its preset. Never a server of the caller's making (a program, its arguments, a URL, its environment).
-  'mcp.servers.add': fields({ name: isPlainName, preset: isPlainName, profile: isText }, ['name', 'preset']),
-  // mcp-setup.tsx (submitKeys) tests a server already added, by its name.
-  'mcp.servers.test': fields({ name: isPlainName, profile: isText }, ['name']),
-  // plugins/hermes-bots/skills-hub.tsx searches the hub and installs a skill from it by its name.
-  'skills.manage': params =>
-    fields({ action: oneOf('search'), query: isOneLine }, ['action', 'query'])(params) ||
-    fields({ action: oneOf('install'), query: isHubSkill, profile: isText }, ['action', 'query'])(params),
-  // plugins/hermes-bots/cron.tsx lists a bot's routines, pauses, resumes or removes one, and adds one that sends a bot
-  // a prompt on a schedule, in its own chat. Never a script, a folder, a model or another place to deliver to.
-  'cron.manage': params =>
-    fields({ action: oneOf('list'), include_disabled: isTrue, profile: isText }, ['action', 'include_disabled'])(params) ||
-    fields({ action: oneOf('pause', 'resume', 'remove'), name: isText, profile: isText }, ['action', 'name'])(params) ||
-    (fields(
-      { action: oneOf('add'), name: isOneLine, schedule: isOneLine, prompt: isText, profile: isText, repeat: isCount, continuity: isTrue, deliver: oneOf('bot-chat') },
-      ['action', 'name', 'schedule', 'prompt']
-    )(params) && String((params as { name: unknown }).name).startsWith('[bot:')),
   // store/goals.ts and the composer (app/session/hooks/use-prompt-actions/slash.ts): the commands on SLASH_COMMANDS.
   'slash.exec': fields({ session_id: isText, command: isSlashCommand, confirm_expensive_model: isTrue, profile: isText }, ['session_id', 'command']),
   // slash.ts falls back to command.dispatch for the same commands.
@@ -377,8 +235,8 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
     MUTATION_PAYLOADS[(params as { operation: string }).operation]((params as { payload: unknown }).payload),
   // plugins/joybot/hermes.tsx (an Agent's instructions, its look, its record) and the bots pane (hermes-bots/
   // profile-config.tsx applyAdvancedConfig, data.ts): those sections only, JoyBot's and the bots pane's own records.
-  // Or the group chat's sync between windows, alone in its call (isGroupChatSync).
-  'profiles.configure': params => isGroupChatSync(params) || agentConfigure(params),
+  // Not the group chat's sync between windows (`hermes-bots-groups`): the Owner's ruling of 30 November 2026.
+  'profiles.configure': agentConfigure,
   // A Session's own state, read by its id: the engine reads only these two fields (gateway/session_ancillary.py, read).
   'session.control.read': isSessionRead,
   'subagent.list': isSessionRead,
@@ -393,8 +251,6 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   'projects.tree': fields({ preview_limit: isCount, profile: isText }, ['profile']),
   // /undo's note, after the rewind it asked for: never /rollback's own list, diff or restore.
   'rollback.list': fields({ session_id: isText, undo_since: isStamp, undo_message_id: isCount, profile: isText }, ['session_id', 'undo_since']),
-  // plugins/hermes-bots/screen-connection.ts (displayRequest) names the route's profile and nothing else.
-  'display.start': fields({ profile: isText }),
   // plugins/joybot/hermes.tsx:382 and 397 answer once or deny, one card by its id; api/canonical-protocol.ts sends the
   // engine's own shape (`prompt_id`, `execution_generation`). Never `always` or `session`, which keep a kind of command
   // allowed from then on, and never `all`, which answers every card at once.

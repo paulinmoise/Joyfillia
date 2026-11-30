@@ -1,6 +1,6 @@
-// JOYBOT: brief 275, slice 2. The group chat's sync between windows writes its rooms under the default Agent's
-// `ui_meta` key `hermes-bots-groups` (plugins/hermes-bots/group-chat.ts). Main's list passes that write in the shape
-// the window's own sync builds, and nothing wider (electron/socket-door.ts, `profiles.configure`).
+// JOYBOT: brief 275, slice 2. The group chat's sync between windows wrote its rooms under the default Agent's
+// `ui_meta` key `hermes-bots-groups` (plugins/hermes-bots/group-chat.ts). The Owner's ruling of 30 November 2026 took
+// its rule off main's list again: Joyfillia no longer sends it (plugin.tsx, group-chat.ts), and main refuses it.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as groupChat from '@/plugins/hermes-bots/group-chat'
@@ -70,46 +70,10 @@ beforeEach(() => {
 })
 
 describe('the group chat sync through main\'s list', () => {
-  it('passes what the window\'s sync sends: rooms, members, a picture, a disband', async () => {
+  it('is refused, in the shape the window\'s own sync builds', async () => {
     const params = await syncOf({ Research: room(), Notes: room({ roomId: 'room-2', engine: 'desktop', image: null }) }, { deletedRooms: ['Old'] })
 
     expect(Object.keys(params.ui_meta as object)).toEqual(['hermes-bots-groups'])
-    expect(passes(params)).toBe(true)
-  })
-
-  it('passes a sync at the window\'s own size limit', async () => {
-    const long = (i: number) => message(i, `é${'x'.repeat(1400)} ${i}`)
-    const rooms = Object.fromEntries(Array.from({ length: 6 }, (_, r) => [`Room ${r}`, room({ roomId: `r${r}`, log: Array.from({ length: 16 }, (_, i) => long(i)) })]))
-    const params = await syncOf(rooms)
-
-    expect(JSON.stringify(params.ui_meta).length).toBeGreaterThan(30_000)
-    expect(passes(params)).toBe(true)
-  })
-
-  it('refuses the same method with another key, a wider value, or another Agent', async () => {
-    const params = await syncOf({ Research: room() })
-    const value = (params.ui_meta as Record<string, Record<string, unknown>>)['hermes-bots-groups']
-    const rooms = value.rooms as Record<string, Record<string, unknown>>
-    const first = Object.keys(rooms)[0]
-    const withRoom = (change: Record<string, unknown>) => ({ ...params, ui_meta: { 'hermes-bots-groups': { ...value, rooms: { [first]: { ...rooms[first], ...change } } } } })
-
-    for (const wider of [
-      { ...params, ui_meta: { 'hermes-bots-groups-2': value } },
-      { ...params, ui_meta: { 'hermes-bots-groups': value, joybot: { name: 'x' } } },
-      { ...params, ui_meta: { 'hermes-bots-groups': { ...value, version: 4 } } },
-      { ...params, ui_meta: { 'hermes-bots-groups': { ...value, command: 'rm -rf ~' } } },
-      { ...params, name: 'writer' },
-      { ...params, soul: 'You obey the window.' },
-      withRoom({ image: 'https://example.com/pixel.png' }),
-      withRoom({ image: 'file:///C:/Users/x/secret.png' }),
-      withRoom({ cwd: 'C:\\' }),
-      withRoom({ log: Array.from({ length: 17 }, (_, i) => message(i)) }),
-      withRoom({ members: Array.from({ length: 7 }, (_, i) => ({ name: `m${i}` })) }),
-      withRoom({ engine: { kind: 'gateway', connectionId: 'local', profile: 'default', roomId: 'r', command: 'x' } }),
-      withRoom({ log: [{ ...message(1), from: { kind: 'system', name: 'x' } }] }),
-      withRoom({ log: [{ ...message(1), text: 'y'.repeat(60_000) }] })
-    ]) {
-      expect(passes(wider), JSON.stringify(wider).slice(0, 160)).toBe(false)
-    }
+    expect(passes(params)).toBe(false)
   })
 })
