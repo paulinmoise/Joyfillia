@@ -320,3 +320,98 @@ test('the add-on is read at most once in two seconds, again at once after a fail
   assert.equal(await judge(path.join(w, 'src')), 'no')
   assert.equal(reads(), 6)
 })
+
+// Brief 275, slice 3, step 3, slice 2 (the orchestrator's go of 30 November 2026): an Agent's own chat works in its own
+// folder, which the add-on lists in `/summary` `agents` (agent_folders.py). It passes exactly as itself: never a
+// subfolder, never a copy, never `Agents` itself; the real path is handed on; it is judged again when something runs.
+const withAgents = (workspaces: (null | string)[], agents: Record<string, null | string>) => ({
+  ...summary(...workspaces),
+  agents: Object.entries(agents).map(([id, folder]) => ({ id, folder }))
+})
+
+/** `<root>/home/Joyfillia/Agents/<names>` as the add-on makes them. */
+function agentsIn(root: string, ...names: string[]) {
+  const agents = path.join(root, 'home', 'Joyfillia', 'Agents')
+
+  for (const name of names) {fs.mkdirSync(path.join(agents, name), { recursive: true })}
+
+  return agents
+}
+
+test('an Agent\'s own folder passes exactly as itself: not a subfolder, a copy, `Agents` itself, or an Agent listed without one', async () => {
+  const { root, w } = scratch()
+  const agents = agentsIn(root, 'default', 'frank', 'con (Agent)', 'shema')
+  const frank = path.join(agents, 'frank')
+  const copy = path.join(frank, '.worktrees', 'session-0123abcd')
+  fs.mkdirSync(copy, { recursive: true })
+  fs.mkdirSync(path.join(frank, 'src'))
+
+  const { judge, judged, again } = judgeWith(async () =>
+    withAgents([w], { default: path.join(agents, 'default'), frank, con: path.join(agents, 'con (Agent)'), shema: null }))
+
+  assert.equal(await judge(path.join(agents, 'default')), 'yes')
+  assert.equal(await judge(frank), 'yes')
+  assert.equal(await judge(`${frank}${path.sep}`), 'yes', 'the same folder, written with its last separator')
+  assert.equal(await judge(path.join(agents, 'con (Agent)')), 'yes')
+  assert.equal(await judge(path.join(frank, 'src')), 'no', 'a subfolder is not the Agent\'s folder')
+  assert.equal(await judge(copy), 'no', 'an Agent\'s folder has no copies')
+  assert.equal(await judge(agents), 'no', '`Agents` itself is no Agent\'s folder')
+  assert.equal(await judge(path.join(agents, 'shema')), 'no', 'an Agent listed without a folder lists none')
+  assert.equal(await judge(w), 'yes', 'the Workspaces still pass beside the Agents')
+
+  // The real path is handed on, never an alias; and it is judged again when something runs in it.
+  const alias = path.join(root, 'alias-to-frank')
+  junction(frank, alias)
+  const first = await judged(alias)
+  assert.equal(first.verdict === 'yes' && first.folder.real, fs.realpathSync.native(frank))
+  assert.equal(first.verdict === 'yes' && (await again(first.folder)).verdict, 'yes', 'unchanged, it passes again')
+  fs.renameSync(frank, `${frank}-aside`)
+  junction(w, frank)
+  assert.equal(first.verdict === 'yes' && (await again(first.folder)).verdict, 'no', 'swapped for a junction after it started')
+})
+
+test('an Agent\'s listed folder whose real path is not itself is refused: `Agents` turned into a junction leads nowhere', async () => {
+  const { root, w } = scratch()
+  // The home folder as a Workspace would be: the folder `Agents` is turned into a junction to.
+  const home = path.join(root, 'home')
+  fs.mkdirSync(path.join(home, 'Joyfillia'), { recursive: true })
+  fs.mkdirSync(path.join(home, 'frank'))
+  const agents = path.join(home, 'Joyfillia', 'Agents')
+  junction(home, agents)
+  const frank = path.join(agents, 'frank')
+
+  const { judge } = judgeWith(async () => withAgents([w], { frank }))
+
+  assert.equal(await judge(frank), 'no', 'listed through a junction')
+  assert.equal(await judge(path.join(home, 'frank')), 'no', 'nor where the junction leads')
+})
+
+test('an Agent\'s folder passes main\'s own refusal too, and is never read as a Workspace that holds Joyfillia\'s own files', async () => {
+  const { root, w } = scratch()
+  const agents = agentsIn(root, 'frank', 'shema')
+  const frank = path.join(agents, 'frank')
+  const shema = path.join(agents, 'shema')
+  const asked: string[] = []
+
+  const { judged } = judgeWith(async () => withAgents([w], { frank, shema }), async folder => {
+    asked.push(folder)
+
+    if (folder === frank) {throw Object.assign(new Error('refused'), { holdsJoyfilliaOwnFiles: true })}
+  })
+
+  assert.deepEqual(await judged(frank), { verdict: 'no' }, 'the Workspace sentence is not about an Agent')
+  assert.equal((await judged(shema)).verdict, 'yes')
+  assert.deepEqual(asked, [frank, shema])
+})
+
+test('an answer without Agents, or with Agents written wrong, still judges the Workspaces and lets no Agent\'s folder pass', async () => {
+  const { root, w } = scratch()
+  const agents = agentsIn(root, 'frank')
+  const frank = path.join(agents, 'frank')
+
+  for (const wrong of [undefined, null, 'frank', { frank }, { id: 'frank', folder: frank }, [frank], [{ id: 'frank' }], [{ id: 'frank', folder: 7 }], [{ id: 'frank', folder: '' }]]) {
+    const { judge } = judgeWith(async () => ({ ...summary(w), agents: wrong }))
+    assert.equal(await judge(w), 'yes', JSON.stringify(wrong))
+    assert.equal(await judge(frank), 'no', JSON.stringify(wrong))
+  }
+})

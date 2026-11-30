@@ -16,6 +16,10 @@ import path from 'node:path'
 // Review 292: the engine is handed the real path judged, never the typed one (an alias the Agent re-points later is
 // then nothing to the engine), and a conversation's folder is judged again, against the identity recorded for it, each
 // time something runs in it (`again`): a copy swapped for a junction after its conversation started is refused.
+//
+// Brief 275, slice 3, step 3 (the orchestrator's go of 30 November 2026): an Agent's own folder, which the add-on lists
+// beside the Workspaces (`/summary` `agents`, agent_folders.py), passes too, exactly as itself (no copies, no subfolder),
+// only while its listed path is its own real path, through the same refusal, identity and judging again.
 
 /** The Owner's words (ledger, 30 November 2026, answer 3). */
 export const STILL_SETTING_UP = 'Joyfillia is still setting up. Try again in a moment.'
@@ -77,7 +81,8 @@ export function samePlace(a: string, b: string, platform: NodeJS.Platform = proc
 }
 
 interface WorkFoldersDeps {
-  /** The add-on's answer to `GET /api/plugins/joybot/summary` (`{reachable, workspaces: [{id, folder}]}`), read by main.
+  /** The add-on's answer to `GET /api/plugins/joybot/summary` (`{reachable, workspaces: [{id, folder}], agents: [{id,
+   *  folder}]}`), read by main.
    *  Throws when it cannot be read. */
   readWorkspaces: () => Promise<unknown>
   /** Main's refusal of a folder a conversation would work in (fs-ipc.ts refuseWorkFolder): throws to refuse. An error
@@ -87,21 +92,32 @@ interface WorkFoldersDeps {
   now?: () => number
 }
 
-/** The Workspaces' folders in the add-on's answer, or null when it is not an answer from a running add-on. */
-function foldersIn(answer: unknown): null | string[] {
+/** The folders the add-on lists for a conversation. Each Agent's own folder (`agents`, agent_folders.py) passes only as
+ *  itself, never a copy (brief 275, slice 3, step 3). */
+interface Listed {
+  workspaces: string[]
+  agents: string[]
+}
+
+const folderOf = (row: unknown) => (row && typeof row === 'object' ? (row as { folder?: unknown }).folder : null)
+
+const foldersOf = (rows: unknown[]) =>
+  rows.map(folderOf).filter((folder): folder is string => typeof folder === 'string' && folder.length > 0)
+
+/** The listed folders in the add-on's answer, or null when it is not an answer from a running add-on. An answer without
+ *  `agents` (an add-on before version 158) lists no Agent's folder. */
+function foldersIn(answer: unknown): Listed | null {
   if (!answer || typeof answer !== 'object' || (answer as { reachable?: unknown }).reachable !== true) {
     return null
   }
 
-  const rows = (answer as { workspaces?: unknown }).workspaces
+  const { workspaces, agents } = answer as { workspaces?: unknown; agents?: unknown }
 
-  if (!Array.isArray(rows)) {
+  if (!Array.isArray(workspaces)) {
     return null
   }
 
-  return rows
-    .map(row => (row && typeof row === 'object' ? (row as { folder?: unknown }).folder : null))
-    .filter((folder): folder is string => typeof folder === 'string' && folder.length > 0)
+  return { workspaces: foldersOf(workspaces), agents: Array.isArray(agents) ? foldersOf(agents) : [] }
 }
 
 // The system's own resolution (Windows: the final path of the opened folder, long names, junctions and links followed).
@@ -112,10 +128,10 @@ const statOrNull = (target: string) => fs.promises.stat(target, { bigint: true }
 
 export function createWorkFolders({ readWorkspaces, refuse, platform = process.platform, now = Date.now }: WorkFoldersDeps) {
   const same = (a: string, b: string) => samePlace(a, b, platform)
-  let listed: { at: number; folders: Promise<null | string[]> } | null = null
+  let listed: { at: number; folders: Promise<Listed | null> } | null = null
 
-  /** The Workspaces' folders, read at most once per LIST_FOR_MS unless `fresh`; a read that fails is not kept. */
-  function workspaceFolders(fresh = false): Promise<null | string[]> {
+  /** The listed folders, read at most once per LIST_FOR_MS unless `fresh`; a read that fails is not kept. */
+  function workspaceFolders(fresh = false): Promise<Listed | null> {
     if (!fresh && listed && now() - listed.at < LIST_FOR_MS) {
       return listed.folders
     }
@@ -134,12 +150,14 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
     return folders
   }
 
-  /** Whether `real` is a Workspace's own folder or one of its copies, by real path; null when it is neither. */
-  async function isWorkspaceOrCopy(real: string, folders: string[]): Promise<'copy' | 'workspace' | null> {
+  /** Whether `real` is a Workspace's own folder or one of its copies, or an Agent's own folder, by real path; null when
+   *  it is none of them. An Agent's folder counts only when its listed path is its own real path: `Agents` turned into a
+   *  junction after the add-on listed it leads nowhere (brief 275, slice 3, step 3). */
+  async function isWorkspaceOrCopy(real: string, listed: Listed): Promise<'agent' | 'copy' | 'workspace' | null> {
     const parent = path.dirname(real)
     const copyOf = same(path.basename(parent), COPIES) && COPY_NAME.test(path.basename(real)) ? path.dirname(parent) : null
 
-    for (const folder of folders) {
+    for (const folder of listed.workspaces) {
       const workspace = await realOrNull(folder)
 
       if (workspace && same(real, workspace)) {
@@ -148,6 +166,14 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
 
       if (workspace && copyOf !== null && same(copyOf, workspace)) {
         return 'copy'
+      }
+    }
+
+    for (const folder of listed.agents) {
+      const own = await realOrNull(folder)
+
+      if (own && same(real, own) && same(own, path.resolve(folder))) {
+        return 'agent'
       }
     }
 
@@ -209,7 +235,7 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
   return {
     judge,
     /** A conversation's folder, judged again when something runs in it (review 292, finding 1): it passes only when it is
-     *  still a Workspace's own folder or copy, passes main's refusal, and is the very folder judged before. */
+     *  still a Workspace's own folder or copy, or an Agent's own folder, passes main's refusal, and is the very folder judged before. */
     async again(folder: JudgedFolder): Promise<Judgement> {
       const now = await judge(folder.real)
 
