@@ -413,6 +413,112 @@ test('frames sent before the engine answered wait and go in order; too many clos
   assert.deepEqual(flood.posted.at(-1), { t: 'close', code: 1009, reason: 'too much sent before the engine answered', wasClean: false })
 })
 
+// Brief 275, slice 2, point 3 (review 285, findings 2 and 3): main's memory is bounded, and a close always closes.
+test('a frame larger than the engine takes closes the relay; nothing of it reaches the engine', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+
+  for (const [path, frame] of [['/api/ws', ping(1, 8 * 1024 * 1024)], ['/api/audio/transcribe-stream', new Uint8Array(8 * 1024 * 1024 + 1).buffer]] as const) {
+    const win = windowPort()
+    relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, path)), 7, win.port)
+    await stand.next()
+    await win.until(() => win.posted.some(m => m.t === 'open'))
+    win.send(frame)
+    await win.until(() => win.isClosed())
+    assert.deepEqual(win.posted.at(-1), { t: 'close', code: 1009, reason: 'a frame too large', wasClean: false }, path)
+  }
+
+  assert.deepEqual(stand.received, [])
+})
+
+test('an engine that stops reading closes the relay before main holds more than its cap', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  const engineSide = await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  // The engine stops reading its socket: what main sends waits in main.
+  ;(engineSide as unknown as { _socket: { pause(): void } })._socket.pause()
+  const before = process.memoryUsage().rss
+
+  for (let index = 0; index < 400 && !win.isClosed(); index++) {
+    win.send(ping(index, 1024 * 1024))
+    await new Promise(resolve => setImmediate(resolve))
+  }
+
+  await win.until(() => win.isClosed(), 20_000)
+  assert.deepEqual(win.posted.at(-1), { t: 'close', code: 1009, reason: 'the engine is not reading', wasClean: false })
+  assert.ok(process.memoryUsage().rss - before < 200 * 1024 * 1024, 'main held far more than the cap')
+})
+
+test('a window has at most 64 relays open at once; one more is refused, and one closed makes room', () => {
+  const sockets: { closed: boolean }[] = []
+  const lines: string[] = []
+
+  const relay = createSocketRelay({
+    dial: () => {
+      const socket = { binaryType: '', protocol: '', readyState: 0, closed: false, send() {}, close() { socket.closed = true }, addEventListener() {} }
+      sockets.push(socket)
+
+      return socket
+    },
+    log: line => lines.push(line)
+  })
+
+  const ports = Array.from({ length: 64 }, () => windowPort())
+
+  for (const win of ports) {assert.equal(relay.open(nonceOf(relay.reserve('http://127.0.0.1:1', TICKET, 7)), 7, win.port), true)}
+  assert.equal(relay.open(nonceOf(relay.reserve('http://127.0.0.1:1', TICKET, 7)), 7, windowPort().port), false)
+  assert.ok(lines.includes('[socket-relay] refused a relay: this window has too many open'))
+  // Another window is not held by this one's count.
+  assert.equal(relay.open(nonceOf(relay.reserve('http://127.0.0.1:1', TICKET, 8)), 8, windowPort().port), true)
+  ports[0].close()
+  assert.equal(relay.open(nonceOf(relay.reserve('http://127.0.0.1:1', TICKET, 7)), 7, windowPort().port), true)
+  assert.equal(sockets.length, 66)
+})
+
+test('a close with any reason closes the engine\'s socket; the reason is cut by bytes, not letters', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+
+  for (const reason of ['é'.repeat(62), '😀'.repeat(40), 'x'.repeat(200), 'fine']) {
+    const win = windowPort()
+    relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+    await stand.next()
+    await win.until(() => win.posted.some(m => m.t === 'open'))
+    const count = stand.closes.length
+    win.close(4000, reason)
+    await until(() => stand.closes.length === count + 1)
+    const sent = stand.closes.at(-1) as { code: number; reason: string }
+    assert.equal(sent.code, 4000)
+    assert.ok(Buffer.byteLength(sent.reason) <= 123, reason)
+    assert.ok(reason.startsWith(sent.reason), reason)
+    assert.ok(!sent.reason.includes('�'), reason)
+  }
+})
+
+test('a socket that will not take a reason is closed without one', () => {
+  const calls: unknown[][] = []
+
+  const relay = createSocketRelay({
+    dial: () => ({ binaryType: '', protocol: '', readyState: 1, send() {}, addEventListener() {},
+      close(...args: unknown[]) {
+        calls.push(args)
+
+        if (args.length > 1) {throw new SyntaxError('reason too long')}
+      } }),
+    log: () => {}
+  })
+
+  const win = windowPort()
+  relay.open(nonceOf(relay.reserve('http://127.0.0.1:1', TICKET, 7)), 7, win.port)
+  win.close(4000, 'why')
+  assert.deepEqual(calls, [[4000, 'why'], [4000]])
+  assert.equal(win.isClosed(), true)
+})
+
 test('the engine closing closes the window\'s end, with its code and reason', async () => {
   const stand = await engine()
   const relay = relayWith()

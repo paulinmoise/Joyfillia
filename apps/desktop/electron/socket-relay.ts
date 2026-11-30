@@ -48,6 +48,8 @@ export interface EngineSocket {
   binaryType: string
   readonly protocol: string
   readonly readyState: number
+  /** What was handed to `send` and not yet written to the engine. */
+  readonly bufferedAmount?: number
   send(data: Frame): void
   close(code?: number, reason?: string): void
   addEventListener(type: string, listener: (event: any) => void): void
@@ -57,8 +59,14 @@ interface Pending { baseUrl: string; path: string; ticket: string; webContentsId
 
 const LIFETIME_MS = 25_000
 const MOST_PENDING = 100
-/** What may wait for the engine to answer the dial; more closes the relay (the engine's own frame limit is 8 MiB). */
+/** What may wait for the engine to answer the dial; more closes the relay. */
 const MOST_QUEUED_BYTES = 16 * 1024 * 1024
+/** The largest frame the window may send: the engine's own limit. */
+const MOST_FRAME_BYTES = 8 * 1024 * 1024
+/** What may wait in main for an engine that is slow to read; more closes the relay (review 285, finding 2). */
+const MOST_BUFFERED_BYTES = 16 * 1024 * 1024
+/** Relays one window may hold open at once: its main sockets (one per Agent's route), voice, a reconnect's overlap. */
+const MOST_LIVE_PER_WINDOW = 64
 const OPEN = 1
 
 /** What the window's request is told when the list refuses it. Words a person may read: the Owner's to change. */
@@ -73,13 +81,30 @@ const REFUSED_WHY: Partial<Record<NonNullable<SocketDoorAnswer['why']>, string>>
   answer: 'an answer not on the list'
 }
 
-const sizeOf = (data: Frame) => (typeof data === 'string' ? data.length * 2 : data.byteLength)
+const sizeOf = (data: Frame) => (typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength)
 
 /** A code a client may send when it closes (1000, or 3000 to 4999); anything else becomes 1000. */
 const closeCode = (code: unknown) =>
   typeof code === 'number' && Number.isInteger(code) && (code === 1000 || (code >= 3000 && code <= 4999)) ? code : 1000
 
-const closeReason = (reason: unknown) => (typeof reason === 'string' ? reason.slice(0, 120) : '')
+/** A close frame holds a reason of 123 bytes at most: cut by bytes, at a whole character (review 285, finding 3). */
+function closeReason(reason: unknown): string {
+  if (typeof reason !== 'string') {return ''}
+  let out = ''
+  let bytes = 0
+
+  for (const character of reason) {
+    // A half of a pair is not a character: it is left out.
+    if (character.length === 1 && /[\ud800-\udfff]/.test(character)) {continue}
+    const size = Buffer.byteLength(character)
+
+    if (bytes + size > 123) {break}
+    out += character
+    bytes += size
+  }
+
+  return out
+}
 
 /** A frame as the window may send one: text, bytes, or a view of bytes. Anything else is not a frame. */
 function frameOf(message: unknown): Frame | null {
@@ -155,6 +180,12 @@ export function createSocketRelay(deps: {
         return false
       }
 
+      if ((live.get(webContentsId)?.size ?? 0) >= MOST_LIVE_PER_WINDOW) {
+        log('refused a relay: this window has too many open')
+
+        return false
+      }
+
       relay(entry, port, webContentsId)
 
       return true
@@ -201,11 +232,18 @@ export function createSocketRelay(deps: {
         // Already closed.
       }
 
-      try {
-        // Node's WebSocket takes only 1000 or 3000 to 4999 from a client.
-        socket?.close(closeCode(code), reason)
-      } catch {
-        // Already closed.
+      // Node's WebSocket takes only 1000 or 3000 to 4999 from a client, and a reason of 123 bytes. A socket that will not
+      // take the reason is closed without it, so a close never leaves the engine's socket open (review 285, finding 3).
+      const closing = closeCode(code)
+      const why = closeReason(reason)
+
+      for (const close of [() => socket?.close(closing, why), () => socket?.close(closing), () => socket?.close()]) {
+        try {
+          close()
+          break
+        } catch {
+          // Try the next, plainer close.
+        }
       }
     }
 
@@ -244,8 +282,15 @@ export function createSocketRelay(deps: {
       log(line)
     }
 
-    /** A frame from the window. The check stands first, before anything is sent or queued. */
+    /** A frame from the window. The checks stand first, before anything is sent or queued. */
     function fromWindow(frame: Frame) {
+      if (sizeOf(frame) > MOST_FRAME_BYTES) {
+        logOnce('closed a relay: a frame too large')
+        end({ t: 'close', code: 1009, reason: 'a frame too large', wasClean: false }, 1000)
+
+        return
+      }
+
       if (door) {
         const pass = typeof frame === 'string' ? socketDoorPass(frame) : null
 
@@ -281,7 +326,13 @@ export function createSocketRelay(deps: {
     /** The one place a frame is handed to the engine's socket: the direct send and the queue's flush both come here,
      *  and only with a frame `fromWindow` already passed. */
     function sendNow(frame: Frame) {
-      socket?.send(frame)
+      if (ended || !socket) {return}
+      socket.send(frame)
+
+      if ((socket.bufferedAmount ?? 0) > MOST_BUFFERED_BYTES) {
+        logOnce('closed a relay: the engine is not reading')
+        end({ t: 'close', code: 1009, reason: 'the engine is not reading', wasClean: false }, 1000)
+      }
     }
 
     /** A frame for the engine: now, or after the engine answered, in order. */
