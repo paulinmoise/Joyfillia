@@ -111,7 +111,7 @@ From `apps/desktop`: `pnpm run typecheck` exits 0; `pnpm run lint` shows no new 
 - **Where each rule lives:** 1 the chip's i18n; 2 the one constant; 3 `slashOffer.ts` and the box; 4 `newConversation.ts`, every entry only asks.
 - **Not run:** the real app (nothing on screen was seen); the full `test:ui`.
 
-## Verification
+### Checks I ran (the worker's, not the orchestrator's verification)
 
 From `apps/desktop`, Node 26.13.1, pnpm 12.15.0 (this machine's default Node 24 and pnpm 12.16 are refused by the repo):
 - `pnpm run typecheck`: exit 0, needs `NODE_OPTIONS=--max-old-space-size=6144` (the default heap ran out of memory).
@@ -120,3 +120,5 @@ From `apps/desktop`, Node 26.13.1, pnpm 12.15.0 (this machine's default Node 24 
 - My other new tests plus their neighbours (`src/app/hooks command-palette context-menu contrib/hooks session`, `src/lib/desktop-slash`): `Tests 10 failed | 1953 passed`. The 10 are in `profile-rail-fresh-chat-owner.test.tsx` and `ambient-local-owner.test.tsx`; the same 10 fail on `a2657fcf0d`.
 - `vitest run --project electron electron/git-owner-push.test.ts`: 21 passed.
 - `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"`: prints nothing.
+
+## Verification
