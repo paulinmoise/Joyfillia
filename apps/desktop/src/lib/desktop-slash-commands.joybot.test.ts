@@ -18,14 +18,14 @@ import {
 
 const OFFERED = [
   '/new', '/help', '/steer', '/queue', '/history', '/config', '/retry', '/undo', '/compress', '/title', '/branch', '/reasoning',
-  '/timestamps', '/palette', '/skin', '/export', '/import', '/profile'
+  '/timestamps', '/palette', '/skin', '/export', '/import', '/profile', '/agents'
 ]
 
 const REFUSED_ON_THE_ROAD = [
   // The engine's own commands (slash.exec), first those that answer a card or switch asking off.
   '/approve', '/deny', '/approvals', '/yolo', '/memory', '/tools', '/skills', '/goal', '/plan', '/usage',
   // The app's own handlers that send a method main refuses.
-  '/stop', '/btw', '/background', '/rollback', '/agents', '/save', '/wake', '/handoff', '/browser', '/pet', '/hatch',
+  '/stop', '/btw', '/background', '/rollback', '/save', '/wake', '/handoff', '/browser', '/pet', '/hatch',
   '/journey', '/status',
   // A skill or a quick command by slash.
   '/my-skill', '/ship-it'
@@ -50,7 +50,7 @@ describe('the slash menu in Joyfillia', () => {
   it('shows an alias typed in full only when its command is offered', () => {
     expect(isDesktopSlashSuggestionWithOptions('/reset', { exactAlias: '/reset' })).toBe(true)
     expect(isDesktopSlashSuggestionWithOptions('/s', { exactAlias: '/s' })).toBe(true)
-    expect(isDesktopSlashSuggestionWithOptions('/tasks', { exactAlias: '/tasks' })).toBe(false)
+    expect(isDesktopSlashSuggestionWithOptions('/tasks', { exactAlias: '/tasks' })).toBe(true)
     expect(isDesktopSlashSuggestionWithOptions('/bg', { exactAlias: '/bg' })).toBe(false)
   })
 
@@ -82,7 +82,11 @@ const SENDS: Record<string, [string, Record<string, unknown>][]> = {
   '/history': [['session.resume', { session_id: 's' }]],
   '/config': [['config.get', { session_id: 's', key: 'full' }]],
   '/retry': [['session.rewind', { session_id: 's', target_message_id: 7, derived_target: true }], ['prompt.submit', { session_id: 's', text: 'again', submission_id: 'r1' }]],
-  '/undo': [['session.rewind', { session_id: 's', target_message_id: 7, derived_target: true }]],
+  '/undo': [
+    ['session.rewind', { session_id: 's', target_message_id: 7, derived_target: true }],
+    ['rollback.list', { session_id: 's', undo_since: 1764467700.5, undo_message_id: 7 }]
+  ],
+  '/agents': [['subagent.list', { session_id: 's' }], ['process.list', { session_id: 's' }]],
   '/compress': [['session.compress', { session_id: 's' }], ['session.compress', { session_id: 's', focus_topic: 'the budget' }]],
   '/title': [['session.title', { session_id: 's', title: 'Quotes for May' }]],
   '/branch': [['session.branch', { session_id: 's', through_message_id: 7 }]],
@@ -94,7 +98,6 @@ const REFUSED_SENDS: Record<string, [string, Record<string, unknown>]> = {
   '/stop': ['process.stop', { session_id: 's' }],
   '/btw': ['prompt.btw', { session_id: 's', text: 'x' }],
   '/background': ['prompt.background', { session_id: 's', text: 'x' }],
-  '/agents': ['subagent.list', { session_id: 's' }],
   '/save': ['session.save', { session_id: 's' }],
   '/rollback': ['rollback.list', { session_id: 's' }],
   '/wake': ['wake.start', { persist: true }],

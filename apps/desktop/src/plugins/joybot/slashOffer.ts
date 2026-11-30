@@ -8,12 +8,13 @@
 // - steer: a correction to the running turn (session.steer); queue: a message for after it (prompt.submit later);
 // - history: the conversation as text (session.resume); config: the settings, read only (config.get);
 // - retry, undo, compress, title, branch and reasoning <level>: the window writes them as `session.mutate` (rewind,
-//   compress, rename, branch, reasoning: api/canonical-protocol.ts); /undo's note on files (rollback.list) is refused
-//   and left out quietly, and /reasoning's display words (show, hide) are refused;
+//   compress, rename, branch, reasoning: api/canonical-protocol.ts); /undo's note on files (rollback.list, after the
+//   rewind only) passes, and /reasoning's display words (show, hide) are refused;
+// - agents: the conversation's sub-agents and background programs, read (subagent.list, process.list);
 // - timestamps, palette, skin: the window's own; export, import, profile: the app's own doors, not this socket;
 // - the pickers: model (the composer's model picker, opened bare) and session (resume a conversation).
 // Not offered, with the method main refuses: stop (process.stop; the composer's Stop button interrupts the turn),
-// btw and background (prompt.btw, prompt.background), rollback, agents (subagent.list), save (session.save), yolo
+// btw and background (prompt.btw, prompt.background), rollback (its list, diff and restore), save (session.save), yolo
 // (config.set yolo), wake, handoff, browser, pet, the status line (session.status), hatch and journey (not proven);
 // every command the engine runs itself (slash.exec), and every skill by slash. Proven in lib/desktop-slash-commands.joybot.test.ts. No React
 // and no imports: the engine app's slash commands read it.
@@ -36,7 +37,8 @@ export const OFFERED_SLASH_ACTIONS: ReadonlySet<string> = new Set([
   'skin',
   'export',
   'import',
-  'profile'
+  'profile',
+  'agents'
 ])
 
 export const OFFERED_SLASH_PICKERS: ReadonlySet<string> = new Set(['model', 'session'])
