@@ -379,6 +379,69 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 - **Proposed (small, `JOYBOT:`, no new element):** a typed command that is not offered is not sent. The dispatcher (`slash.ts`, where it already answers an `unavailable` command with one line) answers it the same way, with one line in the Owner's words: proposed "/status is not available in Joyfillia."; the existing wording is "/status is not available in the desktop app." Nothing then reaches main or is logged. The refusal sentence stays for anything else main refuses. Say yes and the words, and it goes with the next go.
 
 
+**Slice 3, step 1, send-back 1: closed (30 November 2026, Opus 5.5, commits `f6be78818d`, `8d4ffa7cc6`, `fce3f3088e`).** Paths under `apps/desktop/electron/`. Step 2 is unchanged (`4e99baacf4`, `c849dbed96`, reported above).
+
+- **A. Your Windows run.**
+  - The judge now runs as the host it is on (`work-folders.test.ts` `judgeWith`, `platform: process.platform`). Windows' own rules therefore run on Windows: case-blind compare (`:87`), junctions everywhere links are made (`junction()`, `fs.symlinkSync(…, 'junction')`; a symbolic link elsewhere).
+  - The typed-path rules run as both systems on every machine: `WINDOWS_TABLE` and `POSIX_TABLE` (`:192`).
+  - 9 of 9 pass on Linux. Not run on Windows here.
+- **B1. The engine gets the folder main judged; judged again when something runs.**
+  - The frame is rewritten to the real path judged: `socket-relay.ts:540` (`sendWith`, `socket-door.ts:593`). The typed text never reaches the engine.
+  - Each conversation's folder is recorded from the engine's reply to create, move, branch or resume (`socket-relay.ts:237`, `learnt` `:555`). A branch inherits its parent's record (`:582`). A resume never replaces a record main already holds (`:587`).
+  - Re-judged before `prompt.submit`, `session.steer`, `slash.exec` and every `session.mutate` but the move (`socket-door.ts:208`; `socket-relay.ts:512`). `again` refuses a folder whose volume, file id or real path differs from the record (`work-folders.ts:191-198`).
+  - **The review's case, on real folders with junctions:** `socket-relay.test.ts:598`.
+    - An alias is made and a session is started through it. The engine is handed the Workspace's own folder.
+    - The alias is then re-pointed at another folder. The next message **passes**, because nothing the engine holds names the alias any more; the conversation goes on in the folder judged. That is stronger than refusing it.
+    - The case that must be refused is refused: a session in a copy, the copy swapped for a junction to another folder, the next message refused, and a new create through the swapped copy refused too.
+    - The same case at the judge: `work-folders.test.ts:114`.
+- **B2. `complete.path` leaves the judge; the word rule stays.**
+  - Shown in `socket-door.ts` `WORK_FOLDER_PARAMS` `:194`; the rule is `:290`.
+  - The engine lists the Session's own folder whatever `cwd` the window sends: `gateway/session_complete_path.py:38` lists `policy.cwd`, and with no `session_id` it lists nothing (`:15-40`).
+- **B3. `cwd_explicit`.** `socket-door.ts:233` `heldExplicit`:
+  - It passes only beside a `cwd`. `false` passes only with no Agent named, `''`, or `default`; `false` with a named Agent is refused.
+  - That is the case where the engine would use the Agent's own folder (`gateway/session_policy.py:450-451`, `:510`).
+  - Joyfillia's screens send it only beside a `cwd` (`app/session/hooks/use-session-actions/session-create-request.ts:139`).
+  - Test: `socket-door.test.ts:1306`.
+  - **For your walk:** if the screens send `false` with a named Agent in a normal start, that start is now refused. I did not meet such a case in the code, but did not run the app.
+- **B4. A time limit; nothing waits that need not.**
+  - Every check has 3 s (`socket-relay.ts:96`, `within` `:99`). Past it, a folder gets "still setting up" and a file is refused (fail closed). Test: `:472`.
+  - Stops, cancels, Approval answers and every answer to the engine's request go at once (`socket-door.ts:214` `NEVER_WAITS`; `socket-relay.ts:451`). Test: `:496`.
+  - **How order is kept inside one conversation:** one lane per conversation (`socket-relay.ts:326`, `:462`). Each held frame chains on the lane's promise (`hold` `:496`), so a conversation's frames reach the engine in the order sent, and a refused one does not block those behind it.
+  - A new conversation (a create with a folder) gets a lane of its own. A frame with no conversation and nothing to check goes at once.
+  - **Two consequences to know:**
+    - A stop can now overtake a message of the same conversation still being checked. The stop then meets no turn, and the message runs after it.
+    - Slice 2's test now expects a ping to go ahead of a file still being checked (`socket-relay.test.ts:315`, assertion changed from "nothing overtakes" to "nothing of its conversation overtakes"). That follows your ruling 4; the file's own conversation keeps its order.
+- **B5. A Workspace made a moment ago.** On a miss, one fresh read of the Workspaces, then "no" (`work-folders.ts:163`). Test: `work-folders.test.ts:262`.
+- **B6. A file id of 0 is refused** (`work-folders.ts:157`). Test: `work-folders.test.ts:154`.
+- **B7. `passive` never starts the engine.**
+  - `ensureBackend` hands its caller's `passive` and whether a primary boot is up or in flight to `joinPrimaryBoot` (`main.ts:10469`). The join throws "no warm backend" when none is (`primary-boot-join.ts:42`).
+  - Tests: `primary-boot-join.test.ts:140` (the join) and `:164` (main's text: `main.ts` cannot be loaded in a test).
+  - **Change in behaviour:** passive callers (sidebar tagging, the install-id resolver, the window's passive reads) no longer start a primary engine that is down.
+- **B8. `config.get` `project.cwd`: judged, and rewritten to the real path** (`socket-door.ts:203`).
+  - Why: Joyfillia's composer sends it for every new Workspace Session (`app/session/workspace-session-target.ts:75`, `:125`; `app/session/hooks/use-cwd-actions.ts:42`, `:83`), so a Workspace's folder passes as before.
+  - Not sending it would break the composer's read of that Workspace's project.
+  - A folder that is no Workspace's is now refused there too. No conversation may work there anyway.
+- **B9. The words.** Proposed, yours to give to the Owner: **"A conversation can only work in a Workspace's own folder. Start it from a Workspace, or choose another folder for that Workspace."** (`work-folders.ts:25`, used at `socket-relay.ts:140`). A refused file keeps the old sentence.
+
+**Gaps, not closed by this step:**
+- A conversation main never recorded passes run frames unchecked until steps 3 and 4. That covers a Bot Chat created with no `cwd`, a conversation from before main restarted that is not resumed through this relay, and a resume whose folder judges "no".
+- `complete.path` is not re-judged on run frames; it lists the Session's own folder.
+- The record lives in main's memory (at most 4,096 conversations; the oldest is dropped, and then passes as unrecorded).
+
+**Checks (30 November 2026, Linux, this sandbox):**
+- The four changed modules' tests (`socket-relay`, `socket-door`, `work-folders`, `primary-boot-join`): 104 passed.
+- Typecheck: clean. Lint on the changed files: clean.
+- Our own screens' tests: 181 files, 2,270 passed.
+- The engine is untouched: `git diff --stat v0.23.1 -- …` prints nothing.
+- The electron set: 4,898 passed, 15 failed in 13 files, all of the engine's app (file modes as root, preload, signing, MSIX, SSH, the computer's Python). None imports a changed module.
+- Mutations, each caught by a test: the typed path sent, `again` skipped, branch not inherited, resume replacing, urgent frames waiting, no time limit, one lane for all, `cwd_explicit` without `cwd`, `false` with an Agent, a file id of 0, no fresh read, `again` without identity, `passive` ignored, `ensureBackend` not handing on `passive`.
+- **Not run:**
+  - Windows: yours.
+  - The app.
+  - The full screen run.
+  - The add-on suite (step 2's code is unchanged since its report).
+- Only the last commit's tree was type-checked; the first two may not type-check alone.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
