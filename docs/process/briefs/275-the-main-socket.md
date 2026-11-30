@@ -559,6 +559,81 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
   - Typecheck and lint: clean. The engine is untouched. No dependency, key or debug line.
   - **Not run:** Windows, the app.
 
+**Slice 3, step 3: approach, an Agent's own folder (30 November 2026, Opus 5.5; `main` merged first). No code until you answer.**
+
+*Files and order of slices (each slice tested, committed and reported on its own):*
+1. **The add-on makes and lists the folder.**
+   - A new `joybot-engine/addon/joybot/agent_folders.py`: the folder's name from an agent id, `ensure(agent_id)`, and `listed()`.
+   - `dashboard/plugin_api.py` `/summary` adds `agents: [{id, folder}]`.
+   - `__init__.py` `register` calls `ensure` for every Agent at start-up.
+   - `VERSION` 158, and the pin in `tests/test_tool_lines.py`.
+   - Tests: `tests/test_agent_folders.py`, plus `test_api.py` for `/summary`.
+2. **Main accepts an Agent's folder** (`apps/desktop/electron/work-folders.ts`).
+   - `foldersIn` reads `agents` beside `workspaces`.
+   - An Agent's folder passes only as itself: no copies, no subfolders. It is still judged like any folder: the `work` refusal, the real path handed on, recorded from the engine's reply.
+   - A listed Agent folder whose real path is not its own path (a link or a junction) is refused.
+   - Tests in `work-folders.test.ts`, and one relay test on real folders.
+3. **The Bot Chat sends the Agent's folder as `cwd`.**
+   - `plugins/hermes-bots/canonical-chat.ts` `createCanonicalChat` (`:542`) is a `JOYBOT:` change in the engine's app. It asks Joyfillia's plugin for the folder, through a resolver that `plugins/joybot` registers from the `/summary` it already reads.
+   - With no folder it sends no create and throws. The person sees it through the existing `notifyBotOpenFailure` (`:277`): nothing new on screen, one new sentence (below).
+   - Tests in `canonical-chat` and `plugins/joybot`.
+4. **Then a create with no folder is refused.**
+   - `socket-door.ts`: `session.create` requires `cwd`.
+   - `socket-relay.ts`: the cap's exemption for a create with no folder goes, as there is none left.
+   - Door and relay tests. Then the Report.
+
+*Where the folder is made, and when it cannot be:*
+- **Start-up:** `register` makes one for every Agent that has none, the Chief of Staff (id `default`) included.
+- **Hire and first chat:** hiring is the window's `profiles.create` to the engine (`plugins/joybot/hermes.tsx:666`), which the add-on never sees. So `/summary` makes the folder for any listed Agent that lacks one.
+  - Its cost: a read with a side effect, at most one `mkdir` and one label per Agent, ever.
+  - The Bot Chat reads `/summary` before it creates, so a new hire's folder exists at its first chat.
+- **Labelled for Low** with the Workspaces' own `_let_low_work_in` (`plugin_api.py:158`; `low.py:322` `label_low`, which already refuses the data folder and system places).
+- **When it cannot be made** (no room, no right, a file in the way, a link in the way): the Agent is listed with `folder: null`. The Bot Chat sends nothing and the person reads, in the existing failure notice, a sentence that is the Owner's. Proposed: **"Joyfillia could not make a folder for this Agent. Check that your home folder has room, then try again."**
+  - A folder already there is used as it is, if it is a real folder: not a link, a junction, or a file.
+- **Let go:** the folder and its files are kept (agreed).
+
+*The id as a folder name:*
+- An agent id is the engine's profile name, `^[a-z0-9][a-z0-9_-]{0,63}$` or `default` (`hermes_cli/profiles.py:349`, `validate_profile_name` `:399`). So it has no separator, no dot, no `..`, no drive, no space and no upper case. Lower case only means no two ids fold to one folder on Windows.
+- **But Windows device names are valid ids:** `con`, `prn`, `aux`, `nul`, `com0`-`com9`, `lpt0`-`lpt9`. An Agent named "Con" gets id `con`, and `Agents\con` cannot be made.
+  - Proposed: such an id's folder is `<id> (Agent)`, for example `Agents\con (Agent)`. No id holds a space or a bracket, so it never clashes.
+- `agent_folders` re-checks every id against the same rule. The ids come from the folder names under `profiles` (`attach.agent_homes`), which an engine bug or a hand could make. It then checks that the made path's parent is exactly `Agents`, by real path. Anything else gets no folder.
+- **The test of a hostile id:** `..`, `../x`, `a/b`, `a\\b`, `C:x`, `\\\\server\\x`, `x.`, ` x`, an empty id, 65 characters, upper case, Unicode, `nul` and `COM1`. Each yields no folder, or the `(Agent)` name, and nothing is made outside `Agents`. A link already at `Agents\<id>` is refused, not followed.
+
+*Which screens start a conversation with no folder today* (by grep; the fixture `socket-door.window-sends.json` records methods, not frames). Every create goes through `session.create` on the door; `onboarding.start` is not on the list.
+- **The Bot Chat**, every Agent's own chat, the Chief of Staff's too: `plugins/hermes-bots/canonical-chat.ts:542`, reached from `openBotCanonicalChat` (`plugins/joybot/hermes.tsx:9`) and the hire dialog (`plugins/hermes-bots/create-dialog.tsx:712`). No `cwd` today. Slice 3 gives it one.
+- **The composer's send with no conversation open** (`use-prompt-actions/resolve-target-session.ts:127`, `slash.ts:287`, then `use-session-actions/session-create-request.ts:139`). It sends `cwd` only when one is set; a Workspace Session always sets it (`workspace-session-target.ts:73`, `:123`). With no Workspace chosen it sends none. **Your walk:** say whether any Joyfillia screen shows that composer with no Workspace. After slice 4 it is refused with the folder sentence.
+- **Group rooms** (`plugins/hermes-bots/group-turns.ts:395`): no `cwd`, and already refused by the door, which does not take `room_plumbing`. Not changed.
+- **Branch by messages** (`use-session-actions/index.ts:2652`, `:2668`): already refused, since the door does not take `messages`.
+
+*A person with chats in the home folder, after this step and before step 4:* **they still open and still run, as today.** Main never recorded them, so their messages pass unjudged. Their old Bot Chat is found by `session.list` and resumed (`canonical-chat.ts` `findExistingCanonicalChat`), so it stays in the home folder. Only a Bot Chat made new after this step works in the Agent's own folder. This stays open until step 4.
+- **A wrinkle for step 4:** a create titled "Bot Chat" returns the existing one (`gateway/session_controls.py:507`, `resolve_titled_session`). So a new Bot Chat for an Agent that already has one in the home folder needs that old one renamed or archived first. That is step 4's choice, not built here.
+
+*Threat note:*
+- **Gained:**
+  - After slice 4, no conversation can start outside a Workspace's folder, its copy, or an Agent's own folder: not the home folder, and not a folder the window names.
+  - A driven window with a hostile profile name cannot place a folder outside `Agents`.
+- **Costs:**
+  - An Agent's folder is labelled Low, so any Agent's command at Low can write in any Agent's folder, as in any Workspace's. It holds nothing of Joyfillia's.
+  - Main does not bind a folder to its Agent: Frank's folder could hold Stella's conversation, if the window asks. Binding would need the create's `profile` on every reply. Proposed: not now; say if you want it.
+  - `/summary` makes folders. A window that polls it makes at most one per Agent.
+- **A junction planted at `Agents\<id>`:** `<home>\Joyfillia` is not labelled, so Low cannot make one there unless a Workspace is `<home>\Joyfillia` itself (step 2 allows that). For that case:
+  - the add-on refuses to list a link;
+  - main refuses an Agent folder whose real path is not itself;
+  - `again` refuses a swap after a conversation started.
+
+*What you run on Windows, and see on the real app:*
+1. At start-up every Agent, the Chief of Staff too, has `…\Joyfillia\Agents\<id>`. `icacls` shows `Mandatory Label\Low`.
+2. Hire "Con": the folder is `Agents\con (Agent)`.
+3. A new Bot Chat for a new Agent:
+   - it starts there;
+   - a command writes a file there at Low;
+   - `@file:` offers only that folder's files;
+   - the log shows the create's `cwd` as that folder.
+4. An old Bot Chat in the home folder still opens and still runs.
+5. With a file named `Agents` in `…\Joyfillia`, the Bot Chat shows the sentence and nothing reaches the engine.
+6. After slice 4, your probe of a create with no `cwd` is refused.
+7. The step's main-process tests, the add-on's tests, our screens' tests, typecheck and lint.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
