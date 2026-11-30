@@ -93,3 +93,10 @@ Wrong one way, a screen a person uses stops working with a sentence they cannot 
 **Could not check:** the real app, Windows, a real reload or crash; the engine (Python not installed: every engine line is read, none run, so findings 1 and 2 are "certain" about the code, not shown end to end); typecheck and lint; the api door (269) and the app's own IPC (`readFileText`, `fs:writeText`, `git:*`, `saveGatewayFile`, `openInTerminal`), which give a driven window files and git without this socket: undoes the aim at app level, not slice 2's.
 
 ## Verification
+
+30 November 2026, the orchestrator: the Report read (the reviewer's summary and its findings). Nothing of it was run again by me; the four certain findings are from the reviewer's reading of the engine's code and its probes of the door.
+
+- **The block stands.** Sent to 275's builder as send-back 2, the last for the slice: the list cut to what Joyfillia's screens really send (43 names seen on the real app, not 103); a param rule for every remaining method that takes a path, an address, a variable's name, a command or a credential; the test gaps; a fixture test that fails on a new send; the cap per window; the folder of a new conversation held to a Workspace.
+- **My own miss:** I walked slice 2 on the second app before the review and looked only at what a person sees; I did not count the list against what the screens send. From now on the walk reads the list's length beside the fixture's.
+- **Not this brief's, written down:** remote engines are not relayed; the app's own file and git doors reach files without this socket.
+
