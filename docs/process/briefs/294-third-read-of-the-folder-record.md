@@ -79,3 +79,6 @@ Reviewer: Sonnet 5.5, high, cloud, 30 November 2026. Read `origin/room/275-…-k
 **Not checked:** Windows (junction, file id), the real app, the real engine's behaviour with a reset conversation (finding 3), the cap fill rate.
 
 ## Verification
+
+30 November 2026, the orchestrator: the Report read whole; its probes not repeated by me. My own run of the same head on Windows and on the second app is in brief 275's Verification (green). Finding 1 (a listed request with no `id`), finding 2 (two untested loosenings), finding 3 (ids after a reset, to settle by reading the engine) and finding 4 (the words) went to 275's builder as one small go; the merge of steps 1 and 2 waits for it.
+
