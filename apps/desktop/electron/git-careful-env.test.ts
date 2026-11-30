@@ -1,5 +1,8 @@
 // JOYBOT: `gh` runs git itself in the window's folder; it gets the app's careful settings through git's environment,
 // and is not run with a git too old to read them (brief 268, review 267 finding 2). Real git, in scratch folders only.
+// JOYBOT: these tests run the app's git at the Owner's level, as before brief 277 (git-tests-at-owner-level.ts).
+import './git-tests-at-owner-level'
+
 import type * as ChildProcess from 'node:child_process'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -83,7 +86,8 @@ describe('gh is given that environment', () => {
     fs.mkdirSync(dir)
     execFileSync('git', ['init', '-q'], { cwd: dir })
 
-    await expect(reviewShipInfo(dir, 'gh', 'git')).resolves.toEqual({ ghReady: false, pr: null })
+    // JOYBOT: gh is started only by its full path, outside the repository (brief 277, slice 3, F3); it is not run here.
+    await expect(reviewShipInfo(dir, path.join(scratch, 'gh'), 'git')).resolves.toEqual({ ghReady: false, pr: null })
 
     const keys = Object.keys(gh.env ?? {}).filter(key => key.startsWith('GIT_CONFIG_KEY_'))
 
@@ -91,6 +95,27 @@ describe('gh is given that environment', () => {
     expect(keys.map(key => gh.env![key])).toEqual(expect.arrayContaining(['core.fsmonitor', 'core.hooksPath']))
   })
 })
+
+// The credential helpers plain git would use with `env` outside any repository, as `name=value`, in its order.
+function ownersOwn(env: NodeJS.ProcessEnv): string[] {
+  const empty = fs.mkdtempSync(path.join(scratch, 'no-repository-'))
+  let out = ''
+
+  try {
+    out = execFileSync('git', ['config', '--includes', '-z', '--get-regexp', '^credential\\..*helper$'], {
+      cwd: empty,
+      env: { ...env, GIT_CEILING_DIRECTORIES: path.dirname(empty) },
+      encoding: 'utf8'
+    })
+  } catch {
+    // None set: git exits 1.
+  }
+
+  return out
+    .split('\0')
+    .filter(Boolean)
+    .map(entry => entry.replace('\n', '='))
+}
 
 describe('the settings of a call that talks to a remote (send-back 1 of brief 268)', () => {
   const fill = (cwd: string, settings: string[], env: NodeJS.ProcessEnv) => {
@@ -122,6 +147,23 @@ describe('the settings of a call that talks to a remote (send-back 1 of brief 26
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1')
 
     const settings = await remoteGitSettingsIn('git', dir)
+    const helpers = settings.filter(setting => /^credential\./i.test(setting))
+
+    // The Owner's helpers are what plain git itself would use outside any repository, with the same settings, in the
+    // order the computer has them; the list is reset first, so nothing of the folder's stays (send-back 2 of slice 3:
+    // built from git's own answer, not a count). The message names each helper's program only.
+    const named = (list: string[]) =>
+      list.map(setting => {
+        const [key, value = ''] = setting.split(/=(.*)/s)
+
+        return `${key}=${path.basename(value.replace(/^!/, '').trim().split(/\s+/)[0] ?? '')}`
+      })
+
+    expect(helpers, `the helpers the call hands on: ${named(helpers).join(', ')}`).toEqual([
+      'credential.helper=',
+      ...ownersOwn(env)
+    ])
+    expect(helpers).toContain(`credential.helper=!f() { touch '${slash(owner)}'; }; f`)
 
     vi.unstubAllEnvs()
     execFileSync('git', ['config', 'credential.https://example.com.helper', `!f() { touch '${slash(folder)}'; }; f`], {
@@ -130,7 +172,40 @@ describe('the settings of a call that talks to a remote (send-back 1 of brief 26
 
     fill(dir, settings, env)
     expect(fs.existsSync(owner)).toBe(true)
+    // The folder's planted helper, by name: never in the list, and it never ran.
+    expect(helpers.some(setting => setting.includes(slash(folder)))).toBe(false)
     expect(fs.existsSync(folder)).toBe(false)
+  })
+
+  it("with the system settings switched off, as plain git does, the computer's system helper is not handed on", async () => {
+    const dir = path.join(scratch, 'system-helpers')
+    const system = path.join(scratch, 'computer.gitconfig')
+    const global = path.join(scratch, 'owner-only.gitconfig')
+
+    fs.mkdirSync(dir)
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    // The computer's own helper, as Git for Windows sets one in its system settings, and the Owner's.
+    fs.writeFileSync(system, '[credential]\n\thelper = computer-helper\n')
+    fs.writeFileSync(global, '[credential]\n\thelper = owner-helper\n')
+    vi.stubEnv('GIT_CONFIG_SYSTEM', system)
+    vi.stubEnv('GIT_CONFIG_GLOBAL', global)
+
+    // Switched off: plain git reads no system file, and neither does the call (an explicit `--system` would).
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1')
+    expect((await remoteGitSettingsIn('git', dir)).filter(setting => /^credential\./i.test(setting))).toEqual([
+      'credential.helper=',
+      'credential.helper=owner-helper'
+    ])
+
+    // On: both, the system's first, as git reads them.
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '')
+    expect((await remoteGitSettingsIn('git', dir)).filter(setting => /^credential\./i.test(setting))).toEqual([
+      'credential.helper=',
+      'credential.helper=computer-helper',
+      'credential.helper=owner-helper'
+    ])
+
+    vi.unstubAllEnvs()
   })
 
   it('a folder whose settings, or a file they include, name a transport setting is refused', async () => {

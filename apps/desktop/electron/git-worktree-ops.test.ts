@@ -1,11 +1,15 @@
+// JOYBOT: these tests run the app's git at the Owner's level, as before brief 277 (git-tests-at-owner-level.ts).
+import './git-tests-at-owner-level'
+
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { test } from 'vitest'
+import { afterAll, test, vi } from 'vitest'
 
+import { sshStandIn } from './git-remote-test-support'
 import {
   addWorktree,
   ensureGitRepo,
@@ -15,6 +19,17 @@ import {
   sanitizeBranch,
   switchBranch
 } from './git-worktree-ops'
+
+// JOYBOT: a clone's origin is reached over ssh, the only kind besides https the app fetches from (brief 277, slice 3,
+// decision 18; git-remote-test-support.ts): a folder as remote is refused before any fetch.
+const sshScratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-worktree-ssh-')))
+const ssh = sshStandIn(sshScratch)
+
+for (const [key, value] of Object.entries(ssh.env)) {
+  vi.stubEnv(key, value)
+}
+
+afterAll(() => fs.rmSync(sshScratch, { recursive: true, force: true }))
 
 test('sanitizeBranch: spaces → hyphens, forbidden chars dropped, edges trimmed', () => {
   assert.equal(sanitizeBranch('beach vibes'), 'beach-vibes')
@@ -339,6 +354,7 @@ function seedNarrowClone(label) {
   const tip = execFileSync('git', ['-C', remoteDir, 'rev-parse', 'HEAD']).toString().trim()
 
   execFileSync('git', ['clone', '-q', '--single-branch', '--branch', 'v0', remoteDir, cloneDir])
+  execFileSync('git', ['-C', cloneDir, 'remote', 'set-url', 'origin', ssh.url(remoteDir)])
 
   return { cloneDir, remoteDir, tip }
 }
@@ -501,6 +517,7 @@ function seedRemoteAndClone(label, branches) {
   }
 
   execFileSync('git', ['clone', remoteDir, cloneDir])
+  execFileSync('git', ['-C', cloneDir, 'remote', 'set-url', 'origin', ssh.url(remoteDir)])
 
   return { cloneDir, remoteDir }
 }
@@ -626,6 +643,33 @@ test('switchBranch: repo dir still validates the branch name and switches', asyn
     const result = await switchBranch(dir, 'main', 'git')
     assert.deepEqual(result, { branch: 'main' })
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// JOYBOT: the retry for a branch name already taken asks git, not its words (brief 277, slice 3): git at Low has no
+// locale of the app's. Git for Windows speaks the language LANG names; elsewhere it needs that locale installed.
+test('addWorktree: a branch name already taken gets its own worktree, in any language git answers in', async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-taken-')))
+
+  try {
+    execFileSync('git', ['init', '-q', '-b', 'main', dir])
+    execFileSync('git', ['-C', dir, ...IDENT, 'commit', '-q', '--allow-empty', '-m', 'root'])
+    execFileSync('git', ['-C', dir, 'branch', 'taken'])
+    vi.stubEnv('LANG', 'de_DE.UTF-8')
+    vi.stubEnv('LANGUAGE', 'de')
+
+    const result = await addWorktree(dir, { branch: 'taken', name: 'taken' }, 'git')
+
+    assert.equal(result.branch, 'taken')
+    assert.equal(execFileSync('git', ['-C', result.path, 'branch', '--show-current']).toString().trim(), 'taken')
+  } finally {
+    vi.unstubAllEnvs()
+
+    for (const [key, value] of Object.entries(ssh.env)) {
+      vi.stubEnv(key, value)
+    }
+
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })

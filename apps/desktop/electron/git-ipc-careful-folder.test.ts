@@ -3,6 +3,9 @@
 // no-console host and without it: a hook named in the settings (git 2.54 on), a missing object that makes git fetch,
 // a submodule's own settings, a branch whose name is one of push's options, and the command that finds an ssh
 // signing key. Real git, only in scratch folders this file makes.
+// JOYBOT: these tests run the app's git at the Owner's level, as before brief 277 (git-tests-at-owner-level.ts).
+import './git-tests-at-owner-level'
+
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

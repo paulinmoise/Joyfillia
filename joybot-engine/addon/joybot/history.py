@@ -27,6 +27,8 @@ when it has none is that one call given Joyfillia's.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import fnmatch
 import hashlib
 import json
@@ -38,7 +40,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -71,6 +73,14 @@ _ELSEWHERE = (
 )
 # Settings in the computer's environment that change how git reads the names it is given.
 _PATTERNS = ("GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
+# Settings in the computer's environment that hand git settings of their own (`GIT_CONFIG_KEY_<n>` and
+# `GIT_CONFIG_VALUE_<n>` with them): a hook or a filter named there would run on every call (brief 279, finding 6).
+# The app drops the same ones (`REPO_ENV_KEYS`, git-careful.ts).
+_SETTINGS_HANDED = ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG")
+_SETTINGS_NUMBERED = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
+_NO_WINDOW = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
+"""For a call that reaches the online copy, nothing asks for a sign-in: not git in a terminal, not a program that
+asks for a password, not the Owner's credential manager in a window. A sign-in he already gave is used as it is."""
 
 UNSAFE_SETTINGS = (
     "filter.*", "*.textconv", "*.command", "*.cmd", "include.path", "includeif.*", "core.fsmonitor",
@@ -78,6 +88,8 @@ UNSAFE_SETTINGS = (
     "credential.*", "gpg.program", "gpg.*.program", "core.hookspath", "core.editor", "core.pager",
     "sequence.editor", "diff.external", "merge.*.driver", "remote.*.uploadpack", "remote.*.receivepack",
     "core.attributesfile",
+    # A file git opens: a FIFO holds the call until its limit; on Windows a server's path is reached (review 286).
+    "core.excludesfile", "diff.orderfile", "mailmap.file",
 )
 """Settings of a folder's own history that can start a program or pull in another file. Anyone who
 can change a file in the folder can write them, an Agent included, so a folder that has one is
@@ -85,7 +97,23 @@ refused. Matched without regard to capitals; `*` stands for any part of a name. 
 settings for the whole computer are trusted and not looked at."""
 _UNSAFE = "This folder's history has settings that could start a program. Joyfillia will not use it until they are removed."
 
+_NOT_OURS = "This folder already holds the start of a history Joyfillia did not make. Remove its `.git` folder, then try again."
+"""For a folder with no history that holds a `.git` anyway: `init` would keep what is in it and could start a program
+from it, before any check (ledger, 30 November 2026, decision 24)."""
+
+_UNREADABLE = "This folder's history could not be read by this version of git. Nothing was changed."
+"""For a `.git` that holds a real history this git cannot read (a newer storage format): `_NOT_OURS` would tell a
+person to remove their saves (review 286, finding 4). The orchestrator's words until the Owner gives his."""
+
+_LEADS_ELSEWHERE = ("This folder's `.git` leads to a history kept in another folder. "
+                    "Joyfillia only keeps the history of a Workspace's own folder.")
+"""For a folder whose `.git` is a file or a link to another history: its saves would land on that history's branch
+(review 286, finding 2). A copy's `.git` leads to its place in the folder's own history, found by
+`history_copies._admin`, and is the one kind let through."""
+
 _TRY_AGAIN = "The folder's history could not be read or changed. Try again in a moment."
+_TOO_SLOW = "The folder's history took too long to answer. Nothing more was done; try again."
+_TOO_SLOW_ONLINE = "The online copy took too long to answer. Nothing more was done; try again."
 _no_hooks: str | None = None
 
 
@@ -98,7 +126,8 @@ def _empty_hooks_folder() -> str:
 
 
 def _careful() -> list[str]:
-    """Settings for every call that keep git from starting any program the folder's history names."""
+    """Settings for every call that keep git from starting any program the folder's history names. A setting on
+    the command line beats the folder's own files."""
     return [
         "-c", "core.quotepath=off",
         "-c", "core.fsmonitor=false",
@@ -107,7 +136,66 @@ def _careful() -> list[str]:
         "-c", "core.editor=true",
         "-c", "core.pager=cat",
         "-c", "diff.external=",
+        # No save is signed, so no signing program starts, nor the folder's own way of finding a key (brief 279,
+        # finding 2). The cost: a folder that asks for signed saves gets unsigned ones.
+        "-c", "commit.gpgSign=false",
+        "-c", "tag.gpgSign=false",
+        "-c", "gpg.ssh.defaultKeyCommand=",
+        # Nor is a signature checked: the computer's `gpg` would read what the folder holds (review 286).
+        "-c", "log.showSignature=false",
+        # No housekeeping after a commit: it runs what the folder's `gc.*` and `maintenance.*` name (finding 5).
+        "-c", "maintenance.auto=false",
+        "-c", "gc.auto=0",
+        # No transport that runs a command, whatever the folder's `protocol.*` allows (finding 4), and no command
+        # that goes on into a submodule (finding 3; a status is kept out by `_run`, `_OPTIONS`).
+        "-c", "protocol.ext.allow=never",
+        "-c", "protocol.fd.allow=never",
+        "-c", "submodule.recurse=false",
     ]
+
+
+_OPTIONS = {"status": ("--ignore-submodules=all",)}
+"""Options `_run` gives every call of these git commands, right after the command's name. A status otherwise starts
+a second git inside each submodule, which reads the submodule's own settings: its filters and hooks ran (brief
+279, finding 3). An option on the command line beats `submodule.<name>.ignore` in `.gitmodules` and in the
+settings (review 276 of brief 268)."""
+
+
+def _command(args: tuple[str, ...]) -> int:
+    """Where the name of the git command is in `args`: the first word that is neither an option nor the value of a
+    `-c` before it; `len(args)` when there is none."""
+    at = 0
+    while at < len(args) and args[at].startswith("-"):
+        at += 2 if args[at] == "-c" else 1
+    return at
+
+
+def _with_options(args: tuple[str, ...]) -> list[str]:
+    """`args` with `_OPTIONS` given to its git command."""
+    at = _command(args)
+    if at < len(args) and args[at] in _OPTIONS:
+        return [*args[:at + 1], *_OPTIONS[args[at]], *args[at + 1:]]
+    return list(args)
+
+
+def _submodules_left_out(folder: str, args: tuple[str, ...], index: str | None, timeout: float | None,
+                         ) -> tuple[tuple[str, ...], bytes | None]:
+    """For an `add` of names (`-- <name>...`, no input of its own): the same names, each a name whatever it holds,
+    and every submodule the index holds left out, given on git's input; else `args` as they are, and no input.
+    `add` starts a status inside each submodule the index holds, whatever any setting or option says, and the
+    submodule's own filters and hooks ran (brief 279, finding 3); only leaving it out by name keeps git out (review
+    276 of brief 268, finding E). The cost: one more git call for each add, and an add takes in no new commit of a
+    submodule."""
+    at = _command(args)
+    if at >= len(args) or args[at] != "add" or "--" not in args:
+        return args, None
+    held = _text(_run(folder, "ls-files", "--stage", "-z", index=index, timeout=timeout))
+    submodules = [entry.partition("\t")[2] for entry in held.split("\0") if entry.startswith("160000 ")]
+    if not submodules:
+        return args, None
+    end = args.index("--")
+    names = [f":(literal){name}" for name in args[end + 1:]] + [f":(exclude,literal){name}" for name in submodules]
+    return (*args[:end], "--pathspec-from-file=-", "--pathspec-file-nul"), _nul(names)
 
 
 _ENDING = 10
@@ -164,26 +252,62 @@ def _start_and_wait(
     return subprocess.CompletedProcess(command, started.returncode, stdout, stderr)
 
 
+def _environment() -> dict[str, str]:
+    """The computer's environment for one call, without what would point git at another history, change how it
+    reads names, or hand it settings; and no object a call needs is fetched from a remote the folder names (a
+    partial clone's `uploadpack`, or an `ext::` command its `protocol.*` allows, brief 279, finding 4)."""
+    environment = {
+        key: value for key, value in os.environ.items()
+        if key not in _ELSEWHERE and key not in _PATTERNS and key not in _SETTINGS_HANDED
+        and not key.startswith(_SETTINGS_NUMBERED)
+    }
+    environment["GIT_TERMINAL_PROMPT"] = "0"  # nothing waits for a password nobody can type
+    environment["GIT_NO_LAZY_FETCH"] = "1"
+    return environment
+
+
 def _run(
     folder: str, *args: str, slow: bool = False, index: str | None = None, check: bool = True,
     timeout: float | None = None, ending: float | None = None, feed: bytes | None = None,
-    patterns: bool = False, dated: str | None = None,
+    patterns: bool = False, dated: str | None = None, reaching: str | None = None, hidden: bool = False,
+    checking: bool = False,
 ):
-    """git on `folder`. Refused in words when the program is missing, too slow, or fails. `timeout`, in
-    seconds, when it must answer sooner than usual; `ending`, when ending it may take less time than
-    usual (`_start_and_wait`); `feed`, what it reads (`--pathspec-from-file=-`). `patterns`: the names
-    given are Joyfillia's own patterns (`SECRETS`), never a file's name. `dated`: the time a commit is
-    given (`@seconds +0000`)."""
-    environment = {key: value for key, value in os.environ.items() if key not in _ELSEWHERE and key not in _PATTERNS}
-    environment["GIT_TERMINAL_PROMPT"] = "0"  # nothing waits for a password nobody can type
+    """git on `folder`: the one door of every git the history modules start on a folder (brief 279). Refused in
+    words when the program is missing, too slow, or fails. `timeout`, in seconds, when it must answer sooner than
+    usual; `ending`, when ending it may take less time than usual (`_start_and_wait`); `feed`, what it reads
+    (`--pathspec-from-file=-`). `patterns`: the names given are Joyfillia's own patterns (`SECRETS`), never a
+    file's name. `dated`: the time a commit is given (`@seconds +0000`). `reaching`: the call reaches the online
+    copy, with this way of starting ssh (`history_online`): `_NO_WINDOW` is added, and it may take `_SLOW`
+    seconds. Every call has the settings of `_careful` and the options of `_OPTIONS`.
+
+    A folder no check of this call judged (`one_call`) is judged first, by `UNSAFE_SETTINGS`, or by the hidden
+    save's rule when the caller says so (`hidden`): a caller that forgets fails closed. `checking`: not judged first,
+    for the check's own reads (`rev-parse` in `_kept` and `history_copies._admin`, `_own_settings`) and the `init`
+    of a folder holding no `.git` at all (`ensure_history`) (brief 279, S5 and decision 24)."""
+    if not checking:
+        began = time.monotonic()
+        _judge(folder, timeout, hidden=hidden, ending=ending)
+        if timeout is not None:  # `timeout` is for the whole call, the check's read included
+            timeout -= time.monotonic() - began
+            if timeout <= 0:
+                raise ValueError(_TOO_SLOW_ONLINE if reaching is not None else _TOO_SLOW)
+    if feed is None:
+        given = args
+        args, feed = _submodules_left_out(folder, args, index, timeout)
+        patterns = patterns or args is not given  # the names given carry their own `literal`
+    environment = _environment()
+    if reaching is not None:
+        environment.update(_NO_WINDOW)
+        environment["GIT_SSH_COMMAND"] = reaching
     if index is not None:
         environment["GIT_INDEX_FILE"] = index
     if dated is not None:
         environment["GIT_AUTHOR_DATE"] = environment["GIT_COMMITTER_DATE"] = dated
     try:
         done = _start_and_wait(
-            [_PROGRAM, *([] if patterns else ["--literal-pathspecs"]), "-C", folder, *_careful(), *args], environment,
-            timeout or (_SLOW if slow else _QUICK), **({} if ending is None else {"ending": ending}),
+            [_PROGRAM, *([] if patterns else ["--literal-pathspecs"]), "-C", folder, *_careful(),
+             *_with_options(args)], environment,
+            timeout or (_SLOW if slow or reaching is not None else _QUICK), **({} if ending is None else {"ending": ending}),
             **({} if feed is None else {"feed": feed}),
         )
     except FileNotFoundError:
@@ -191,7 +315,7 @@ def _run(
             "The program that keeps a folder's history (git) is not on this computer. Install it, then try again."
         ) from None
     except subprocess.TimeoutExpired:
-        raise ValueError("The folder's history took too long to answer. Nothing more was done; try again.") from None
+        raise ValueError(_TOO_SLOW_ONLINE if reaching is not None else _TOO_SLOW) from None
     if check and done.returncode != 0:
         if b"index.lock" in done.stderr:
             raise ValueError("Something else is changing this folder's history right now. Try again in a moment.")
@@ -210,23 +334,39 @@ def _folder(folder: object) -> str:
     return str(Path(folder).resolve())
 
 
-def _kept(folder: str, timeout: float | None = None, *, hidden: bool = False) -> bool:
-    """Whether the folder's history is kept, by the folder itself. Refused when it is part of a larger one."""
-    done = _run(folder, "rev-parse", "--show-toplevel", "--git-path", "info/attributes", check=False, timeout=timeout)
+def _kept(folder: str, timeout: float | None = None, *, hidden: bool = False, admin: Path | None = None) -> bool:
+    """Whether the folder's history is kept, by the folder itself. Refused when it is part of a larger one, and when
+    it is kept anywhere but the folder's own `.git`; for a copy, `admin`, its place that `history_copies._admin`
+    found."""
+    done = _run(folder, "rev-parse", "--show-toplevel", "--git-path", "info/attributes", "--absolute-git-dir",
+                check=False, timeout=timeout, checking=True)
     if done.returncode != 0:
         if b"safe.directory" in done.stderr:
             raise ValueError("This folder belongs to another person on this computer, so its history cannot be kept from here.")
         return False
-    top, attributes = ([line.strip() for line in _text(done).splitlines()] + ["", ""])[:2]
+    top, attributes, git_dir = ([line.strip() for line in _text(done).splitlines()] + ["", "", ""])[:3]
     if not top or not os.path.samefile(top, folder):
         raise ValueError(
             "This folder is part of a larger history, kept for a folder around it. "
             "Joyfillia only keeps the history of a Workspace's own folder."
         )
+    if not _kept_in(git_dir, admin or os.path.join(folder, ".git"), real=admin is None):
+        raise ValueError(_LEADS_ELSEWHERE)
     _refuse_unsafe_settings(folder, timeout, hidden=hidden)
     if hidden and (not attributes or _sets_attributes(os.path.join(folder, attributes))):
         raise ValueError(_UNSAFE)
     return True
+
+
+def _kept_in(git_dir: str, place: str | Path, *, real: bool) -> bool:
+    """Whether git keeps the history in `place`, compared as the same folder on the disk, not as text. `real`: the
+    place must be a folder itself, not a link or a junction to one (a link is the same folder as its target)."""
+    try:
+        if real and (not stat.S_ISDIR(os.lstat(place).st_mode) or is_junction(place)):
+            return False
+        return bool(git_dir) and os.path.samefile(git_dir, place)
+    except OSError:
+        return False
 
 
 def _sets_attributes(path: str) -> bool:
@@ -243,15 +383,30 @@ def _sets_attributes(path: str) -> bool:
     return any(line.strip() and not line.strip().startswith(b"#") for line in text.splitlines())
 
 
-def _own_settings(folder: str, scope: str, timeout: float | None = None) -> list[tuple[str, str]]:
-    """The settings written in the folder's own history, read as text: nothing they name is run, and a
-    file they include is not read."""
-    done = _run(folder, "config", scope, "--list", "--null", check=False, timeout=timeout)
-    if done.returncode != 0:
-        raise ValueError(_TRY_AGAIN)
+_SCOPES = ("system", "global", "local", "worktree", "command")
+"""Every place git says a setting comes from (`config --show-scope`)."""
+_OWN_SCOPES = ("local", "worktree")
+"""The places that are the folder's own history, which anyone who can change a file in the folder can write."""
+
+
+def _own_settings(folder: str, timeout: float | None = None, ending: float | None = None) -> list[tuple[str, str]]:
+    """The settings of the folder's own history, as git itself reads them, in one call: every file git reads, each
+    entry named with the place it comes from, and those of scope `local` or `worktree` kept. So `config.worktree`
+    is judged however `extensions.worktreeConfig` turns it on, and what an include brings is judged as the file
+    that includes it (brief 279, finding 1). Read as text: nothing they name is run.
+
+    Fails closed: when git cannot give every entry its place (a git older than 2.26, an error, an answer that does
+    not come out even, a place it does not name), the folder is refused (`_UNSAFE`) and no other git runs."""
+    done = _run(folder, "config", "--list", "--show-scope", "--includes", "--null", check=False, timeout=timeout,
+                ending=ending, checking=True)
+    parts = _text(done).split("\0")
+    if done.returncode != 0 or parts[-1] != "" or len(parts) % 2 != 1:
+        raise ValueError(_UNSAFE)
     found = []
-    for entry in _text(done).split("\0"):
-        if entry:
+    for scope, entry in zip(parts[0:-1:2], parts[1:-1:2], strict=True):
+        if scope not in _SCOPES:
+            raise ValueError(_UNSAFE)
+        if scope in _OWN_SCOPES:
             key, _, value = entry.partition("\n")
             found.append((key.lower(), value))
     return found
@@ -264,6 +419,7 @@ HIDDEN_SAVE_UNSAFE = (
     "core.attributesfile",         # attributes from elsewhere can name a filter of the computer's settings
     "core.gitproxy",               # a program; not run by these calls, but nothing gains from allowing it
     "core.alternaterefscommand", "*.command", "*.cmd",  # programs of names not all known here: refused
+    "core.excludesfile", "diff.orderfile", "mailmap.file",  # a file these calls open: a FIFO holds them (review 286)
 )
 """The settings of a folder's own history that set the hidden save aside (the versions keep the folder then).
 Every other setting of `UNSAFE_SETTINGS` is switched off for its own calls on their command line
@@ -272,24 +428,62 @@ hooks (`core.hooksPath`), `core.fsmonitor`, `core.sshCommand`, `core.askpass`, `
 editors, `diff.external`, and signing (`gpg.*`: no hidden save is signed). A text converter, a merge driver
 and `remote.*.uploadpack` are not used by the calls a hidden save makes (`update-index`, `ls-files`,
 `write-tree`, `commit-tree`, `update-ref`, `read-tree`, `log --no-textconv --no-ext-diff`, `cat-file`,
-`restore`). The rule for Save is not loosened (`UNSAFE_SETTINGS`)."""
+`restore`), and no call fetches a missing object (`GIT_NO_LAZY_FETCH`, `_environment`; it did before brief 279).
+The rule for Save is not loosened (`UNSAFE_SETTINGS`)."""
 
 
-def _refuse_unsafe_settings(folder: str, timeout: float | None = None, *, hidden: bool = False) -> None:
+def _refuse_unsafe_settings(folder: str, timeout: float | None = None, *, hidden: bool = False,
+                            ending: float | None = None) -> None:
     """Refused in words when the folder's own history has a setting that can start a program; for the
     hidden save and its readers (`hidden`), only one that could still do so (`HIDDEN_SAVE_UNSAFE`)."""
-    settings = _own_settings(folder, "--local", timeout)
-    if ("extensions.worktreeconfig", "true") in settings:
-        settings += _own_settings(folder, "--worktree", timeout)
-    for key, _ in settings:
+    for key, _ in _own_settings(folder, timeout, ending):
         if any(fnmatch.fnmatchcase(key, unsafe) for unsafe in (HIDDEN_SAVE_UNSAFE if hidden else UNSAFE_SETTINGS)):
             raise ValueError(_UNSAFE)
+    _as_judged(folder)
 
 
-def _with_history(folder: object) -> str:
-    """The folder, refused in words when its history is not kept."""
+_JUDGED: contextvars.ContextVar[set[str] | None] = contextvars.ContextVar("joyfillia_history_judged", default=None)
+"""The folders whose settings a check of the call now running judged (`one_call`); None outside any call."""
+
+
+@contextlib.contextmanager
+def one_call() -> Iterator[None]:
+    """One public call of the history, or one look of the wall: a folder's settings judged once in it are not read
+    again by `_run` before each git of the same call. The answer goes when the outermost call ends, so a setting an
+    Agent writes after it is judged by the next call (brief 279, S5). A thread the call starts runs in its context
+    (`contextvars.copy_context`): the hidden save that goes on in the background keeps its own call's answer."""
+    if _JUDGED.get() is not None:
+        yield
+        return
+    entered = _JUDGED.set(set())
+    try:
+        yield
+    finally:
+        _JUDGED.reset(entered)
+
+
+def _judged_as(folder: str) -> str:
+    return os.path.normcase(os.path.abspath(folder))
+
+
+def _as_judged(folder: str) -> None:
+    judged = _JUDGED.get()
+    if judged is not None:
+        judged.add(_judged_as(folder))
+
+
+def _judge(folder: str, timeout: float | None, *, hidden: bool, ending: float | None) -> None:
+    """Judge the folder's settings, unless a check of this call already did (`one_call`), within the caller's
+    `timeout` and `ending`."""
+    judged = _JUDGED.get()
+    if judged is None or _judged_as(folder) not in judged:
+        _refuse_unsafe_settings(folder, timeout, hidden=hidden, ending=ending)
+
+
+def _with_history(folder: object, admin: Path | None = None) -> str:
+    """The folder, refused in words when its history is not kept. `admin`: as `_kept`."""
     whole = _folder(folder)
-    if not _kept(whole):
+    if not _kept(whole, admin=admin):
         raise ValueError("This folder has no history yet.")
     return whole
 
@@ -384,6 +578,7 @@ def _refuse_links_outside(folder: str) -> None:
 _PLAIN_NAME = re.compile(r"[^\\/:*?\"<>|\[\]!#\x00-\x1f]+")
 
 
+@one_call()
 def keep_out(folder: object, name: object) -> bool:
     """Keep the folder `name`, at the top of `folder`, out of the folder's history: one line in the
     history's local list of ignored files (`info/exclude`), which is never shared. So Save, Undo all,
@@ -395,15 +590,11 @@ def keep_out(folder: object, name: object) -> bool:
         raise ValueError("Only a folder at the top of the Workspace's folder can be kept out of its history.")
     whole = _folder(folder)
     own = os.path.join(whole, ".git")
-    if os.path.isdir(own) and not os.path.islink(own) and not is_junction(own):
-        exclude = os.path.join(own, "info", "exclude")
-    elif os.path.isfile(own):
-        # A copy's history lives elsewhere; git says where its list is (shared by all its copies).
-        if not _kept(whole):
-            return False
-        exclude = os.path.join(whole, _text(_run(whole, "rev-parse", "--git-path", "info/exclude")).strip())
-    else:
+    if not os.path.isdir(own) or os.path.islink(own) or is_junction(own):
+        if os.path.lexists(own):
+            _kept(whole)  # a `.git` file or link that leads to a history elsewhere is refused there (review 286)
         return False
+    exclude = os.path.join(own, "info", "exclude")
     if os.path.islink(exclude) or is_junction(os.path.dirname(exclude)) or os.path.islink(os.path.dirname(exclude)):
         return False  # a list that leads somewhere else is not this folder's to write
     line = f"/{name}/"
@@ -420,13 +611,46 @@ def keep_out(folder: object, name: object) -> bool:
     return True
 
 
+def _git_entry(folder: str) -> str | None:
+    """The entry of the folder that Windows or git could take for `.git`, or None: a folder, a file, a link or a
+    junction, in any capitals, with a trailing dot or space, or by the short name Windows gives it (`GIT~1`)."""
+    try:
+        for name in (".git", "GIT~1"):  # the disk's own rule
+            if os.path.lexists(os.path.join(folder, name)):
+                return os.path.join(folder, name)
+        with os.scandir(folder) as entries:  # a name the disk keeps as written, which it would not match above
+            return next((entry.path for entry in entries if entry.name.rstrip(" .").casefold() in (".git", "git~1")),
+                        None)
+    except OSError as error:
+        raise ValueError(_TRY_AGAIN) from error
+
+
+def _holds_a_history(entry: str) -> bool:
+    """Whether a `.git` git did not take for a history still holds one: a folder itself (not a file or a link, whose
+    removal takes no save away) with the marks git looks for (`HEAD`, `objects`, `refs`). Read as files, never by
+    git, and no pointer is followed (it could name a server). So a history in a storage format this git does not
+    know is told from a `.git` that holds none (review 286, finding 4)."""
+    try:
+        if not stat.S_ISDIR(os.lstat(entry).st_mode) or is_junction(entry):
+            return False
+        return (os.path.isfile(os.path.join(entry, "HEAD")) and os.path.isdir(os.path.join(entry, "objects"))
+                and os.path.isdir(os.path.join(entry, "refs")))
+    except OSError:
+        return False
+
+
+@one_call()
 def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -> bool:
     """Give the folder a history if it has none: start one, then a first save of what is there.
     Returns whether the first save was made now. A folder whose history is already kept is left alone.
     The folders named in `kept_out` are kept out of the history before anything is saved."""
     whole = _folder(folder)
     if not _kept(whole):
-        _run(whole, "init", "-q")
+        entry = _git_entry(whole)
+        if entry is not None:
+            raise ValueError(_UNREADABLE if _holds_a_history(entry) else _NOT_OURS)
+        # Unchecked, and judged by the next git: a history `init` made in a folder with no `.git` holds only git's own.
+        _run(whole, "init", "-q", checking=True)
     for name in kept_out:
         keep_out(whole, name)
     if _has_a_save(whole):
@@ -437,6 +661,7 @@ def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -
     return True
 
 
+@one_call()
 def changes(folder: object) -> dict:
     """Each file changed, new or removed since the last save. A folder with no history has none,
     and is not given one."""
@@ -446,14 +671,16 @@ def changes(folder: object) -> dict:
     return {"history": True, "changes": _changes(whole)}
 
 
-def save(folder: object, line: object) -> dict:
-    """Keep every change in the folder as one save, with the line that says what it is about."""
+@one_call()
+def save(folder: object, line: object, *, admin: Path | None = None) -> dict:
+    """Keep every change in the folder as one save, with the line that says what it is about. `admin`: for a copy,
+    its place in the folder's history (`history_copies._copy`)."""
     if not isinstance(line, str) or not " ".join(line.split()):
         raise ValueError("Say in a line what this save is about.")
     line = " ".join(line.split())
     if len(line) > LONGEST_LINE:
         raise ValueError(f"The line of a save is at most {LONGEST_LINE} letters.")
-    whole = _with_history(folder)
+    whole = _with_history(folder, admin)
     _refuse_links_outside(whole)
     _run(whole, "add", "-A", "--", ".", slow=True)
     if _run(whole, "diff", "--no-ext-diff", "--cached", "--quiet", check=False).returncode == 0:
@@ -462,6 +689,7 @@ def save(folder: object, line: object) -> dict:
     return _saves(whole, 1)["saves"][0]
 
 
+@one_call()
 def undo_all(folder: object) -> dict:
     """Bring the folder back to the last save, new files included. What is taken away is first kept as
     a hidden save, not in the list of saves, which `bring_back` brings back. Files git is told to
@@ -483,6 +711,7 @@ def undo_all(folder: object) -> dict:
     return {"kept": kept}
 
 
+@one_call()
 def bring_back(folder: object, kept: object) -> dict:
     """Bring back what one Undo all took away. Refused while the folder has changes, so nothing is mixed."""
     whole = _with_history(folder)
@@ -520,6 +749,7 @@ def _saves(folder: str, most: int) -> dict:
     return {"history": True, "online": online, "saves": found}
 
 
+@one_call()
 def saves(folder: object, most: object = 50) -> dict:
     """The saves, newest first: each with its line, who made it, when, and whether it is only on this
     computer or also on the folder's online copy. `online` says whether there is an online copy."""
@@ -762,6 +992,7 @@ def _write(place: str, name: str, text: str) -> None:
     os.replace(passing, os.path.join(place, name))
 
 
+@one_call()
 def keep_unsaved(folder: object, place: str | os.PathLike, *, now: datetime | None = None) -> Unsaved | None:
     """Keep the folder as it is, unsaved work included, in a hidden save (`UNSAVED`), before an Agent's
     terminal step: git's own `add -A` into an index of Joyfillia's own in `place` (the data folder, never
@@ -787,8 +1018,8 @@ def keep_unsaved(folder: object, place: str | os.PathLike, *, now: datetime | No
             return Unsaved(_tip(whole), False, going_on=True)  # another step's save goes on
         time.sleep(0.05)
     box: dict = {}
-    going = threading.Thread(target=_in_background, args=(whole, place, now, box), daemon=True,
-                             name="joyfillia-hidden-save")
+    going = threading.Thread(target=contextvars.copy_context().run, args=(_in_background, whole, place, now, box),
+                             daemon=True, name="joyfillia-hidden-save")
     going.start()
     going.join(max(deadline - time.monotonic(), 0))
     if going.is_alive():
@@ -830,7 +1061,7 @@ def _tip(whole: str) -> str | None:
     """The last hidden save, or None when it cannot be read at once."""
     try:
         return _text(_run(whole, "rev-parse", "--verify", "-q", f"{UNSAVED}^{{commit}}", check=False, timeout=2,
-                          ending=1)).strip() or None
+                          ending=1, hidden=True)).strip() or None
     except ValueError:
         return None
 
@@ -923,7 +1154,8 @@ def _together(work: Callable[[Any], Any], items: list) -> list:
     started = []
     for number, item in enumerate(items):
         gate.acquire()
-        going = threading.Thread(target=one, args=(number, item), daemon=True, name="joyfillia-nested-save")
+        going = threading.Thread(target=contextvars.copy_context().run, args=(one, number, item), daemon=True,
+                                 name="joyfillia-nested-save")
         going.start()
         started.append(going)
     for going in started:
@@ -1408,6 +1640,7 @@ def _glob_escaped(name: str) -> str:
     return re.sub(r"([\\*?\[\]])", r"\\\1", name)
 
 
+@one_call()
 def regenerable(folder: object, names: Iterable[str]) -> set[str] | None:
     """Of names from the folder (with /; files or folders), those a delete loses nothing of that a program
     cannot make again (review 114): the rules of the folder's last save ignore each whole (the Owner's own
@@ -1536,12 +1769,14 @@ def _held_earlier(folder: str, files: list[tuple[str, str]]) -> set[str]:
     return found
 
 
+@one_call()
 def saved_holds(folder: str, files: list[tuple[str, str]]) -> set[str]:
     """Of (name from the folder with /, whole path), those whose file is in the last save, unchanged; a file
     in a nested history, in that one's last save."""
     return _by_history(folder, files, "HEAD")
 
 
+@one_call()
 def unsaved_holds(folder: str, files: list[tuple[str, str]]) -> set[str]:
     """Of (name from the folder with /, whole path), those whose file is in the last hidden save
     (`keep_unsaved`) with exactly the bytes it has now; a file in a nested history, in that one's own."""
@@ -1573,7 +1808,7 @@ def _chain_versions(whole: str, names: list[str]) -> dict[str, list[tuple[str, i
         return found
     # `log` reads no names from its input; after `--` and literal, a name is only a name.
     printed = "".join(_run(
-        whole, "-c", "log.follow=false", "-c", "log.showSignature=false", "log", "--first-parent", "--root",
+        whole, "-c", "log.follow=false", "log", "--first-parent", "--root",
         "--no-renames", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--raw", "-z", "--format=%x01%H %ct",
         UNSAVED, "--", *batch, slow=True).stdout.decode("utf-8", "surrogateescape") for batch in _batches(names))
     for record in printed.split("\x01")[1:]:
@@ -1588,6 +1823,7 @@ def _chain_versions(whole: str, names: list[str]) -> dict[str, list[tuple[str, i
     return found
 
 
+@one_call()
 def unsaved_versions(folder: object, path: object) -> list[dict]:
     """The versions of one file the hidden saves hold, newest first: the save that holds it (`save`, for
     `bring_back_unsaved` and `read_unsaved`), when (`at`, UTC, ISO 8601) and its size in bytes. A file of a nested history, from
@@ -1623,6 +1859,7 @@ def _chosen(whole: str, name: str, version: object) -> tuple[str, str, str]:
     return chosen[0][0], chosen[0][2], chosen[0][3]
 
 
+@one_call()
 def read_unsaved(folder: object, path: object, version: object = None) -> bytes:
     """What one file held in the hidden saves, as bringing it back would write it, without writing anything:
     the newest version, or the one of the save `version` (`unsaved_versions`). LookupError when none holds it."""
@@ -1674,6 +1911,7 @@ def _keep_present(whole: str, name: str) -> None:
                 os.remove(leftover)
 
 
+@one_call()
 def bring_back_unsaved(folder: object, path: object, version: object = None) -> dict:
     """Bring one file back from the hidden saves into the folder, where it was: the newest version they hold,
     or the one of the save `version` (from `unsaved_versions`). When a file of that name is there with other

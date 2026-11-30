@@ -5,10 +5,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { carefulGitArgsIn, refFromWindow, remoteGitSettingsIn } from './git-careful'
+import { carefulGitArgsIn, refFromWindow } from './git-careful'
+import { ownerFetch } from './git-owner-remote'
 import { type GitGuard, type GitPlace, pinned, pinRepo } from './git-place'
 import { resolveRequestedPathForIpc } from './hardening'
-import { execGit } from './no-console-git'
+import { execFolderGit } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 import { pathTools } from './plugin-files-guards'
 import { lstatOrNull, realpathOrNull } from './plugin-files-ops'
@@ -16,7 +17,7 @@ import { lstatOrNull, realpathOrNull } from './plugin-files-ops'
 // JOYBOT: `place`, when the bridge checked one, is fixed on git's command line (git-place.ts; send-back 2 of brief 268).
 async function runGit(gitBin, args, cwd, place?: GitPlace | null): Promise<string> {
   // JOYBOT: git starts no program the folder's history names, its filters included (git-careful.ts).
-  return execGit(gitBin, await carefulGitArgsIn(gitBin, cwd, args, pinned(place, [])), { cwd, timeoutMs: 30_000 }).then(
+  return execFolderGit(gitBin, await carefulGitArgsIn(gitBin, cwd, args, pinned(place, [])), { cwd, timeoutMs: 30_000 }).then(
     result => {
       if (result.code !== 0) {
         const error = new Error(result.stderr || `git exited ${result.code}`) as Error & { stderr?: string }
@@ -38,20 +39,11 @@ async function runGit(gitBin, args, cwd, place?: GitPlace | null): Promise<strin
 // JOYBOT: a fetch talks to a remote: the remote settings, so no credential helper or transport setting of the
 // folder's own runs (git-careful.ts, remoteGitSettingsIn; send-back 1 of brief 268). A folder that names one gets no
 // fetch, as an offline one does.
+// JOYBOT: one of the three call sites that keep the Owner's level: a fetch needs the Owner's sign-in (brief 277). It
+// reads the folder at Low and fetches into a repository of the app's own, from an https or ssh address only, so nothing
+// the folder has or gains after the check runs or picks the place (git-owner-remote.ts; slice 3, review 283 F1, F2).
 async function fetchTrackingRef(gitBin, root, remote, branch, place?: GitPlace | null): Promise<boolean> {
-  try {
-    const settings = await remoteGitSettingsIn(gitBin, root, pinned(place, []))
-    const args = ['fetch', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]
-
-    const result = await execGit(gitBin, [...settings.flatMap(setting => ['-c', setting]), ...pinned(place, args)], {
-      cwd: root,
-      timeoutMs: 30_000
-    })
-
-    return result.code === 0
-  } catch {
-    return false
-  }
+  return ownerFetch(gitBin, root, remote, branch, place).catch(() => false)
 }
 
 // Parse `git worktree list --porcelain`. The first record is the main worktree.
@@ -491,7 +483,14 @@ async function addWorktree(repoPath, options, gitBin, guard?: GitGuard) {
   } catch (err) {
     // Branch name may already exist — retry checking out the existing branch
     // into a fresh worktree dir instead of failing the whole flow.
-    if (/already exists/i.test(err.stderr || '')) {
+    // JOYBOT: asked of git, not read from its words (brief 277, slice 3): git at Low on Windows has no locale of the
+    // app's and may answer in the Owner's language.
+    const taken = await runGit(gitBin, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], root, at).then(
+      () => true,
+      () => false
+    )
+
+    if (taken) {
       await runGit(gitBin, ['worktree', 'add', dir, branch], root, at)
     } else {
       throw err

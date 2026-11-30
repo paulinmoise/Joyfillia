@@ -55,7 +55,7 @@ export interface EngineSocket {
   addEventListener(type: string, listener: (event: any) => void): void
 }
 
-interface Pending { baseUrl: string; path: string; ticket: string; webContentsId: number; expires: number }
+interface Pending { baseUrl: string; path: string; ticket: string; webContentsId: number; expires: number; label: string }
 
 const LIFETIME_MS = 25_000
 /** Relays one window may have reserved and not yet opened. Per window, so one window cannot lock out the others (review
@@ -99,6 +99,12 @@ const REFUSED_WHY: Partial<Record<NonNullable<SocketDoorAnswer['why']>, string>>
   'not-listed': 'not on the list',
   params: 'arguments not on the list',
   answer: 'an answer not on the list'
+}
+
+/** Where and how main dials the engine's socket at `path` with `ticket`: no Origin, the ticket in the subprotocol. The
+ *  relay dials so for the window; the approval door (brief 282) dials its own connection the same way. */
+export function engineDial(baseUrl: string, ticket: string, path = '/api/ws'): { url: string; protocols: string[] } {
+  return { url: new URL(path, baseUrl.replace(/^http/, 'ws')).toString(), protocols: [RELAY_PROTOCOL, `${TICKET_PROTOCOL}${ticket}`] }
 }
 
 const sizeOf = (data: Frame) => (typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength)
@@ -155,6 +161,10 @@ export function createSocketRelay(deps: {
   /** JOYBOT: brief 275, slice 2 (the Owner's decision 2). Whether the engine may read the file a frame names (socket-door.ts
    *  ENGINE_READ_PATHS): main.ts asks the file doors' refusal (fs-ipc.ts refuseEngineRead). Without it, none passes. */
   engineReadable?: (target: string) => Promise<boolean>
+  /** JOYBOT: brief 282, slice 1. A read-only look at each text frame the ENGINE sends the window, with the label the
+   *  relay was reserved with (approval-door.ts learns there that a card may wait). Never the window's frames, never
+   *  bytes; it cannot change what the window receives, and its failure is ignored. */
+  observe?: (label: string, text: string) => void
 }) {
   const now = deps.now ?? Date.now
   const readable = readableBy(deps.engineReadable)
@@ -175,8 +185,9 @@ export function createSocketRelay(deps: {
 
   return {
     /** A relay for this window to the engine's socket at `path` (the main socket unless a voice stream is named), with
-     *  `ticket` kept here: the address the window is handed. */
-    reserve(baseUrl: string, ticket: string, webContentsId: number, path = '/api/ws'): string {
+     *  `ticket` kept here: the address the window is handed. `label` (brief 282): which engine and profile it reaches,
+     *  for `observe`; '' is not observed. */
+    reserve(baseUrl: string, ticket: string, webContentsId: number, label = '', path = '/api/ws'): string {
       if (!RELAYED_PATHS.has(path)) {throw new Error('Not a relayed socket')}
       sweep()
 
@@ -186,7 +197,7 @@ export function createSocketRelay(deps: {
 
       if (mine >= MOST_PENDING_PER_WINDOW) {throw new Error('Too many pending gateway relays')}
       const nonce = crypto.randomUUID()
-      pending.set(nonce, { baseUrl, path, ticket, webContentsId, expires: now() + LIFETIME_MS })
+      pending.set(nonce, { baseUrl, path, ticket, webContentsId, expires: now() + LIFETIME_MS, label })
       const url = new URL(path, baseUrl.replace(/^http/, 'ws'))
       url.searchParams.set('native_dial', nonce)
       url.searchParams.set('relay', '1')
@@ -459,10 +470,10 @@ export function createSocketRelay(deps: {
       queued.push(frame)
     }
 
-    const target = new URL(entry.path, entry.baseUrl.replace(/^http/, 'ws')).toString()
+    const target = engineDial(entry.baseUrl, entry.ticket, entry.path)
 
     try {
-      socket = deps.dial(target, [RELAY_PROTOCOL, `${TICKET_PROTOCOL}${entry.ticket}`])
+      socket = deps.dial(target.url, target.protocols)
     } catch {
       log('could not dial the engine')
 
@@ -499,6 +510,14 @@ export function createSocketRelay(deps: {
 
       if (typeof data === 'string' || data instanceof ArrayBuffer) {
         port.post({ t: 'message', data })
+
+        if (typeof data === 'string' && entry.label && deps.observe) {
+          try {
+            deps.observe(entry.label, data)
+          } catch {
+            // The observer never stands in the way of the window's frames.
+          }
+        }
       } else if (ArrayBuffer.isView(data)) {
         port.post({ t: 'message', data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice().buffer })
       }

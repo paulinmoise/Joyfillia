@@ -232,7 +232,7 @@ test('a voice stream is a relay too: its address holds no ticket, and main dials
 
   for (const stream of ['/api/audio/speak-stream', '/api/audio/transcribe-stream']) {
     const win = windowPort()
-    const address = relay.reserve(stand.base, TICKET, 7, stream)
+    const address = relay.reserve(stand.base, TICKET, 7, '', stream)
     const url = new URL(address)
 
     assert.equal(url.pathname, stream)
@@ -262,7 +262,7 @@ test('a relay opens the main socket or a voice stream, nothing else', () => {
   const relay = relayWith()
 
   for (const other of ['/api/display/ws', '/api/pty', '/api/audio/speak-stream/', '/API/WS', '/api/ws/', '/api/audio/../ws', '/api/audio/%73peak-stream', 'api/ws']) {
-    assert.throws(() => relay.reserve('http://127.0.0.1:5151', TICKET, 7, other), /Not a relayed socket/, other)
+    assert.throws(() => relay.reserve('http://127.0.0.1:5151', TICKET, 7, '', other), /Not a relayed socket/, other)
   }
 })
 
@@ -498,7 +498,7 @@ test('a voice stream is not the main socket: its frames pass unread', async () =
   const relay = relayWith()
   const win = windowPort()
 
-  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, '/api/audio/transcribe-stream')), 7, win.port)
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, '', '/api/audio/transcribe-stream')), 7, win.port)
   await stand.next()
   await win.until(() => win.posted.some(m => m.t === 'open'))
   win.send('{"sample_rate":16000}')
@@ -559,7 +559,7 @@ test('a frame larger than the engine takes closes the relay; nothing of it reach
 
   for (const [path, frame] of [['/api/ws', ping(1, 8 * 1024 * 1024)], ['/api/audio/transcribe-stream', new Uint8Array(8 * 1024 * 1024 + 1).buffer]] as const) {
     const win = windowPort()
-    relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, path)), 7, win.port)
+    relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, '', path)), 7, win.port)
     await stand.next()
     await win.until(() => win.posted.some(m => m.t === 'open'))
     win.send(frame)
@@ -862,4 +862,63 @@ test('a relay logs a bounded number of refusals, and only names shaped like a me
   assert.ok(!lines.some(line => line.includes('bbbbbbbbbb')))
   assert.ok(refused.length <= 33, `${refused.length} lines`)
   assert.ok(lines.includes('[socket-relay] more refusals on this relay, not logged'), lines.join('\n'))
+})
+
+// JOYBOT: brief 282, slice 1. The approval door (approval-door.ts) learns that a card may wait from what the engine sends
+// the window, never from what the window sends: a read-only look at the engine's text frames, with the relay's own label.
+test('the engine\'s text frames are shown to the observer with the relay\'s label; the window\'s frames never are', async () => {
+  const stand = await engine()
+  const seen: [string, string][] = []
+  const relay = createSocketRelay({ dial: (url, protocols) => new WebSocket(url, protocols), log: () => {}, observe: (label, text) => seen.push([label, text]) })
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, 'route-a')), 7, win.port)
+  const engineSide = await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+
+  // A frame the list passes (slice 2 refuses an unlisted one before it is sent), carrying the same look-alike card.
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'prompt.submit',
+    params: { session_id: 'forged', submission_id: 'x', text: '{"type":"approval.request","session_id":"forged"}' } }))
+  await until(() => stand.received.length === 1)
+  engineSide.send('{"jsonrpc":"2.0","method":"event","params":{"type":"approval.request","session_id":"s1"}}')
+  engineSide.send(Buffer.from([4, 5]))
+  engineSide.send('after')
+  await win.until(() => win.posted.filter(m => m.t === 'message').length === 3)
+
+  assert.deepEqual(seen, [
+    ['route-a', '{"jsonrpc":"2.0","method":"event","params":{"type":"approval.request","session_id":"s1"}}'],
+    ['route-a', 'after']
+  ])
+})
+
+test('an observer that throws changes nothing the window receives; a relay without a label is not observed', async () => {
+  const stand = await engine()
+
+  let calls = 0
+
+  const relay = createSocketRelay({ dial: (url, protocols) => new WebSocket(url, protocols), log: () => {}, observe: () => {
+    calls += 1
+
+    throw new Error('observer failed')
+  } })
+
+  const labelled = windowPort()
+  const plain = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, 'route-a')), 7, labelled.port)
+  const first = await stand.next()
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, plain.port)
+  const second = await stand.next()
+  await labelled.until(() => labelled.posted.some(m => m.t === 'open'))
+  await plain.until(() => plain.posted.some(m => m.t === 'open'))
+
+  first.send('one')
+  first.send('two')
+  second.send('three')
+  await labelled.until(() => labelled.posted.filter(m => m.t === 'message').length === 2)
+  await plain.until(() => plain.posted.filter(m => m.t === 'message').length === 1)
+
+  assert.deepEqual(labelled.posted.filter(m => m.t === 'message').map(m => (m as { data: unknown }).data), ['one', 'two'])
+  assert.equal(calls, 2)
+  assert.ok(!labelled.isClosed())
 })

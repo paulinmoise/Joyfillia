@@ -17,7 +17,7 @@ import path from 'node:path'
 
 import type { PlaceHow } from './fs-ipc'
 import { carefulGitArgsIn, envWithoutRepo } from './git-careful'
-import { execGit } from './no-console-git'
+import { execFolderGit } from './no-console-git'
 import { PLACE_BLOCKED } from './place-words'
 import { pathTools } from './plugin-files-guards'
 import { lstatOrNull, realpathOrNull } from './plugin-files-ops'
@@ -70,7 +70,7 @@ export async function pinRepo(gitBin: string, folder: string, guard: GitGuard): 
     return null
   }
 
-  const asked = await execGit(
+  const asked = await execFolderGit(
     gitBin,
     await carefulGitArgsIn(gitBin, tree, [
       'rev-parse',

@@ -4,6 +4,9 @@
  * Run with: pnpm exec vitest run --project electron electron/git-careful.test.ts
  */
 
+// JOYBOT: these tests run the app's git at the Owner's level, as before brief 277 (git-tests-at-owner-level.ts).
+import './git-tests-at-owner-level'
+
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -67,7 +70,15 @@ test('every setting that can start a program is pinned', () => {
     'gpg.ssh.defaultKeyCommand',
     'diff.ignoreSubmodules',
     'status.submoduleSummary',
-    'protocol.ext.allow'
+    'protocol.ext.allow',
+    // JOYBOT: six added with brief 277, slice 3, from the add-on's list (no signing, no housekeeping, no fd transport,
+    // no command into a submodule).
+    'commit.gpgSign',
+    'tag.gpgSign',
+    'maintenance.auto',
+    'gc.auto',
+    'protocol.fd.allow',
+    'submodule.recurse'
   ])
 })
 
@@ -315,7 +326,7 @@ test.runIf(process.platform === 'win32')('a planted ext:: remote does not run un
   assert.ok(fs.existsSync(marker), 'the planted ext:: remote should run under plain git')
   fs.rmSync(marker)
 
-  await execGit('git', carefulGitArgs(['fetch', '-q', 'planted']), { cwd: dir, timeoutMs: 30_000 })
+  await execGit('git', carefulGitArgs(['fetch', '-q', 'planted']), { cwd: dir, timeoutMs: 30_000, level: 'owner' })
 
   assert.equal(fs.existsSync(marker), false)
 })

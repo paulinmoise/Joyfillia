@@ -1,5 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
+// JOYBOT: brief 282, slice 1. Which Approval cards wait, and the only sender of their answer: one module in main.
+import { approvalConnector, type ApprovalEngine, approvalLabel, createApprovalDoor } from './approval-door'
 // JOYBOT: brief 254, the door's key between the app and its local engine (door-key.ts).
 import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, sendWithDoorHeader, withDoorKey } from './door-key'
 // JOYBOT: brief 223, the engine's gateway clients start in an empty folder of their own (engine-client-folder.ts).
@@ -16,12 +18,29 @@ import { registerSocketRelayIpc } from './socket-relay-ipc'
 // JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 const localGatewayDials = createLocalGatewayDials()
 
+// JOYBOT: brief 282, slice 1. The approval door's own connections to the engine and profile a relay's label names: a
+// ticket minted here, used here to dial, never handed to a window (approval-door.ts). Re-review 290: the door never starts
+// an engine. It dials only what the window's own start found (approvalEngineFound, at the window's two dials), and stops
+// when the quit begins (localBackendLifecycle's signal, below).
+const approvalEngines = approvalConnector({ launchHome: () => HERMES_HOME })
+const approvalDoor = createApprovalDoor({ connect: approvalEngines.connect, log: line => rememberLog(line) })
+
+/** The window's own start found `found` for the relay labelled `label`: the approval door may dial it, now. */
+function approvalEngineFound<T extends ApprovalEngine>(label: string, found: T): T {
+  approvalEngines.running(label, found)
+  approvalDoor.engineReady(label)
+
+  return found
+}
+
 // JOYBOT: brief 275, slice 1. The main socket's ticket stays here; main dials the engine for the window (socket-relay.ts).
+// Brief 282: the engine's text frames to the window are shown, read only, to the approval door.
 // JOYBOT: brief 275, slice 2 (the Owner's decision 2). A file the engine is asked to attach passes only by the file doors'
 // refusal (engineReadableForRelay, below).
 const socketRelay = createSocketRelay({
   dial: (url, protocols) => new globalThis.WebSocket(url, protocols),
   log: line => rememberLog(line),
+  observe: (label, text) => approvalDoor.observe(label, text),
   engineReadable: target => engineReadableForRelay(target)
 })
 
@@ -437,7 +456,13 @@ import {
 } from './native-oauth'
 import { runNativeLogin } from './native-oauth-login'
 import { loadNativeTokenSet, type NativeTokenStoreIo, persistNativeTokenSet } from './native-token-store'
-import { execGit, killTimedGitChildren, setNoConsoleGitRoots } from './no-console-git'
+import {
+  configureGitLevel,
+  execGit,
+  gitLevelFromDataFolder,
+  killTimedGitChildren,
+  setNoConsoleGitRoots
+} from './no-console-git'
 import { registerNativeNotifications } from './notification-ipc'
 import { connectionConfigUrls, createRemovedConnectionCookieCleaner } from './oauth-jar-removal'
 import { loginFlightKey, OauthLoginFlights } from './oauth-login-flights'
@@ -1352,6 +1377,8 @@ if (isPrimaryInstance) {
 // up with identical layouts and can share one install.
 const ACTIVE_HERMES_ROOT = path.join(HERMES_HOME, 'hermes-agent')
 setNoConsoleGitRoots([!IS_PACKAGED ? SOURCE_REPO_ROOT : null, ACTIVE_HERMES_ROOT])
+// JOYBOT: the git doors' level reads the Low switch and the add-on's launcher from the data folder (brief 277).
+configureGitLevel(gitLevelFromDataFolder(HERMES_HOME))
 // VENV_ROOT — venv lives inside the repo, exactly like install.ps1 does it.
 const VENV_ROOT = path.join(ACTIVE_HERMES_ROOT, 'venv')
 // BOOTSTRAP_COMPLETE_MARKER — written by the first-launch bootstrap runner
@@ -1922,6 +1949,10 @@ const localBackendLifecycle = createLocalBackendLifecycle<ChildProcess>({
     bootstrapAbortController?.abort()
   }
 })
+
+// JOYBOT: brief 282, re-review 290. The approval door stops reading, redialling and answering when the quit begins: the
+// same fence the window's start obeys (it aborts before the quit's teardown; will-quit comes after it).
+localBackendLifecycle.signal.addEventListener('abort', () => approvalDoor.close(), { once: true })
 
 const remoteLiveness = new RemoteLivenessTracker()
 
@@ -7682,9 +7713,14 @@ async function freshGatewayWsUrl(profile, webContentsId) {
   const connection = await ensureBackend(profile)
 
   if (connection.gatewayEndpoint) {
-    return localGatewayDial({ ensure: () => ensureBackend(profile), forget: () => forgetLocalGatewayDescriptor(profile), launchHome: HERMES_HOME,
-      // JOYBOT: brief 275, slice 1. A relay address for the window; the ticket stays in main (socket-relay.ts).
-      prepare: (baseUrl, ticket) => socketRelay.reserve(baseUrl, ticket, webContentsId), profile: String(profile ?? '') })
+    const label = approvalLabel({ profile: String(profile ?? '') })
+
+    return localGatewayDial({ ensure: () => ensureBackend(profile).then(found => approvalEngineFound(label, found)),
+      forget: () => forgetLocalGatewayDescriptor(profile), launchHome: HERMES_HOME,
+      // JOYBOT: brief 275, slice 1. A relay address for the window; the ticket stays in main (socket-relay.ts). Brief 282:
+      // labelled with its profile, so the approval door can look at a card on its own connection to the same engine.
+      prepare: (baseUrl, ticket) => socketRelay.reserve(baseUrl, ticket, webContentsId, label),
+      profile: String(profile ?? '') })
   }
 
   if (connection.authMode === 'oauth') {
@@ -14929,10 +14965,14 @@ ipcMain.handle('hermes:gateway:ws-url-for', async (_event, payload) => {
     const connection = await ensureRegistryBackend(payload?.connectionId, payload?.profile)
 
     if (connection.gatewayEndpoint) {
-      return localGatewayDial({ ensure: () => ensureRegistryBackend(payload?.connectionId, payload?.profile), launchHome: HERMES_HOME,
+      const label = approvalLabel({ connectionId: String(payload?.connectionId ?? ''), profile: String(payload?.profile ?? '') })
+
+      return localGatewayDial({ ensure: () => ensureRegistryBackend(payload?.connectionId, payload?.profile).then(found => approvalEngineFound(label, found)),
+        launchHome: HERMES_HOME,
         forget: () => forgetRegistryLocalGatewayDescriptor(payload?.connectionId, payload?.profile), profile: String(payload?.profile ?? ''),
-        // JOYBOT: brief 275, slice 1. A relay address for the window; the ticket stays in main (socket-relay.ts).
-        prepare: (baseUrl, ticket) => socketRelay.reserve(baseUrl, ticket, _event.sender.id) })
+        // JOYBOT: brief 275, slice 1. A relay address for the window; the ticket stays in main (socket-relay.ts). Brief 282:
+        // labelled with its source and profile, for the approval door.
+        prepare: (baseUrl, ticket) => socketRelay.reserve(baseUrl, ticket, _event.sender.id, label) })
     }
 
     return registryGatewayWsUrlHandler(payload)
@@ -14957,7 +14997,7 @@ registerSocketRelayIpc({
         ensure,
         forget: () => (connectionId ? forgetRegistryLocalGatewayDescriptor(connectionId, profile) : forgetLocalGatewayDescriptor(profile)),
         launchHome: HERMES_HOME,
-        prepare: (baseUrl, ticket) => socketRelay.reserve(baseUrl, ticket, webContentsId, streamPath),
+        prepare: (baseUrl, ticket) => socketRelay.reserve(baseUrl, ticket, webContentsId, '', streamPath),
         profile: String(profile ?? '')
       })
     }
@@ -16582,6 +16622,7 @@ app.on('before-quit', () => {
 // hold the event loop open or leak FDs past app teardown.
 app.on('will-quit', () => {
   engineClientFolder.remove() // JOYBOT: brief 223
+  approvalDoor.close() // JOYBOT: brief 282: main's own connections to the engine end with the app
   closeGatewayTicketBridges()
   killTimedGitChildren()
   sshIsolatedKeepalives.stopAll()
@@ -17126,7 +17167,8 @@ function resolveHermesVersion(scope: { connectionId?: string; profile?: string }
 // report in-sync rather than risk a false "your install is torn" warning.
 const checkRendererSkew = createBundleSkewChecker(
   INSTALL_STAMP,
-  (args, options) => execGit(resolveGitBinary(), args, options),
+  // JOYBOT: the app's own install tree, at the Owner's level, named (brief 277, slice 3, F4).
+  (args, options) => execGit(resolveGitBinary(), args, { ...options, level: 'owner' }),
   // Only a LIVE marker defers the warning: Desktop never deletes a dead one,
   // so a leftover file would otherwise suppress it indefinitely.
   { isUpdating: async () => updateInFlight || isQuittingForHandoff || Boolean(await readLiveUpdateMarker(HERMES_HOME)) }

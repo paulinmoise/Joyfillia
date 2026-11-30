@@ -109,7 +109,7 @@ test('a destroyed window closes all of its relays, and only its own', () => {
   const staying = new FakeWindow(8)
 
   open(going, nonceOf(relay.reserve('http://127.0.0.1:1', 'tkt', 7)))
-  open(going, nonceOf(relay.reserve('http://127.0.0.1:1', 'tkt', 7, '/api/audio/speak-stream')))
+  open(going, nonceOf(relay.reserve('http://127.0.0.1:1', 'tkt', 7, '', '/api/audio/speak-stream')))
   open(staying, nonceOf(relay.reserve('http://127.0.0.1:1', 'tkt', 8)))
   assert.equal(sockets.length, 3)
 
@@ -151,5 +151,5 @@ test('main.ts wires these doors to its relay, and builds a local voice address a
 
   assert.equal(main.match(/registerSocketRelayIpc\(\{/g)?.length, 1)
   assert.doesNotMatch(main, /ipcMain\.(on|handle)\('hermes:gateway:(relay-open|audio-ws-url)'/)
-  assert.match(main, /prepare: \(baseUrl, ticket\) => socketRelay\.reserve\(baseUrl, ticket, webContentsId, streamPath\)/)
+  assert.match(main, /prepare: \(baseUrl, ticket\) => socketRelay\.reserve\(baseUrl, ticket, webContentsId, '', streamPath\)/)
 })

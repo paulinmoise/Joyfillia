@@ -45,13 +45,6 @@ _REFUSED = (
 )
 """Settings of the folder's own history that could send what is shared, or the Owner's sign-in, to
 another place than the online copy the folder names. Matched without regard to capitals."""
-_NETWORK = (
-    "-c", "protocol.ext.allow=never", "-c", "protocol.fd.allow=never", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
-)
-"""Added to the careful settings of `history._run` for a call that reaches the online copy, and no more."""
-_NO_WINDOW = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
-"""Nothing asks for a sign-in: not git in a terminal, not a program that asks for a password, not the
-Owner's credential manager in a window. A sign-in he already gave is used as it is."""
 _SSH_NEVER_ASKS = "ssh -o BatchMode=yes"
 """ssh, when the Owner has no ssh command of his own: it never asks for a password or about a server."""
 _ONLINE_ADDRESS = re.compile(r"(?:https|ssh|git)://(?:[^\s/\\@]+@)?[A-Za-z0-9][^\s/\\@]*(?:/[^\s\\]*)?", re.IGNORECASE | re.ASCII)
@@ -114,10 +107,7 @@ def _addresses(folder: str, remote: str, key: str) -> list[str]:
 
 def _refuse_elsewhere(folder: str, remote: str) -> None:
     """Refused in words when the folder's own settings could send it elsewhere (see the top)."""
-    settings = _own_settings(folder, "--local")
-    if ("extensions.worktreeconfig", "true") in settings:
-        settings += _own_settings(folder, "--worktree")
-    for key, _ in settings:
+    for key, _ in _own_settings(folder):  # the folder's own, `config.worktree` and includes among them
         if any(fnmatch.fnmatchcase(key, refused) for refused in _REFUSED):
             raise ValueError(_elsewhere(key))
     urls, pushurls = _addresses(folder, remote, "url"), _addresses(folder, remote, "pushurl")
@@ -163,8 +153,8 @@ def _owners_setting(key: str) -> str:
 
 def _ssh_command() -> str:
     """How ssh is started: the Owner's own way (his GIT_SSH_COMMAND, core.sshCommand or GIT_SSH) as it
-    is; with none, ssh that never asks. Given as GIT_SSH_COMMAND, which comes before the careful
-    `core.sshCommand=false` every history call carries."""
+    is; with none, ssh that never asks. Given as GIT_SSH_COMMAND (`history._run`, `reaching`), which comes before
+    the careful `core.sshCommand=false` every history call carries."""
     given = os.environ.get("GIT_SSH_COMMAND", "").strip() or _owners_setting("core.sshCommand")
     if given:
         return given
@@ -172,29 +162,11 @@ def _ssh_command() -> str:
     return f'"{program}"' if program else _SSH_NEVER_ASKS
 
 
-def _run_reaching(folder: str, *args: str) -> subprocess.CompletedProcess:
-    """git on `folder` as `history._run` runs it (the same careful settings and surroundings), for a
-    call that reaches the online copy. Nothing asks for a sign-in, and its time limit ends every
-    program the call started."""
-    environment = {key: value for key, value in os.environ.items() if key not in _history._ELSEWHERE}
-    environment.update(_NO_WINDOW)
-    environment["GIT_SSH_COMMAND"] = _ssh_command()
-    command = [_history._PROGRAM, "--literal-pathspecs", "-C", folder, *_history._careful(), *args]
-    try:
-        return _history._start_and_wait(command, environment, _history._SLOW)
-    except FileNotFoundError:
-        raise ValueError(
-            "The program that keeps a folder's history (git) is not on this computer. Install it, then try again."
-        ) from None
-    except subprocess.TimeoutExpired:
-        raise ValueError("The online copy took too long to answer. Nothing more was done; try again.") from None
-
-
 def _reach(folder: str, *args: str, rejected: str | None = None):
     """One call that reaches the online copy. What it prints is read only to tell a failed sign-in
     from anything else, then dropped: it is never shown, logged or kept. A push the online copy
     turned down because it has newer saves is refused with `rejected`."""
-    done = _run_reaching(folder, *_NETWORK, *args)
+    done = _run(folder, *args, reaching=_ssh_command(), check=False)  # `history._run`: nothing asks for a sign-in
     if done.returncode == 0:
         return done
     if rejected is not None and b"\t[rejected]" in done.stdout:
@@ -220,6 +192,7 @@ def _within(folder: str, older: str, newer: str) -> bool:
     return _run(folder, "merge-base", "--is-ancestor", older, newer, check=False).returncode == 0
 
 
+@_history.one_call()
 def status(folder: object) -> dict:
     """Whether the folder has an online copy: a remote that its current branch follows. Nothing is
     reached over the network."""
@@ -239,6 +212,7 @@ def _pushed_to(folder: str, name: str, remote: str) -> str:
     return remote
 
 
+@_history.one_call()
 def share(folder: object) -> dict:
     """Send the saves that are only on this computer to the online copy: the current branch to the
     branch of the same name, on the remote git itself pushes it to, and nothing else. No force, no
@@ -308,6 +282,7 @@ def _review_page(host: str, path: str, branch: str) -> str:
     return f"https://gitlab.com/{path}/-/merge_requests/new?merge_request%5Bsource_branch%5D={quote(branch, safe='')}"
 
 
+@_history.one_call()
 def review_address(folder: object) -> dict:
     """The address of the code-hosting site's page for a new review request, for the branch just
     shared: from the folder's online copy (the remote git itself pushes this branch to), https or ssh
@@ -350,6 +325,7 @@ def _joined(folder: str, old: str, theirs: str) -> tuple[str | None, list[dict]]
     return joined.strip(), []
 
 
+@_history.one_call()
 def get_latest(folder: object) -> dict:
     """Bring in what others shared to the online copy. Worked out first without writing. Refused
     while anything is unsaved; on a clash nothing is written and both versions of each clashing file

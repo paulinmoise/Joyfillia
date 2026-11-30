@@ -59,4 +59,31 @@ Wrong one way, the door hides a waiting card or keeps the engine busy for ever. 
 
 ## Report
 
+**Verdict: pass with should-fix.** The reader is now harmless to the engine and the answer is tightly checked. One real way remains for a card to stay hidden (1), and the redial can start an engine (2). 288's five points: **1 omit_messages closed, 2 second viewer closed, 3 hidden card partly, 4 shown = answered closed, 5 note partly.** Read the five commits and the engine; ran the electron tests (approval-door + socket-relay: 52 passed) in a throwaway worktree.
+
+**288's points, with the closing line** (`approval-door.ts`; the commit messages number them in the other order)
+1. Closed: `:674` `omit_messages: true`; test catches its removal (3 fail).
+2. Closed: reads are `approval.pending` (`gateway/session_ancillary.py:201`: needs the session live or `not_found`, no attach, no write, no `snapshot`, no lease). The attach lives only in `send` (`:674`), dropped at `:702`; removing the drop fails 2 tests.
+3. Partly. Closed: `unseen`, redial 1 to 32 s, connect limit (`:377`, test fails without it). **Open: finding 1.** Nit: past 64 + 1024 put-off sessions the session is only logged (`:607`), not counted in `unseen`.
+4. Closed: cut flag, `edit` refused (`:685`), fingerprint takes command, description, choices, ids, profile, `edit`; left out `kind`, `execution_generation`, `timeout_s` change nothing agreed (the engine re-checks the generation and `prompt_id` is exact, `session_pending_controls.py:68`). Each of 4 tests fails when undone.
+5. Partly. Dedupe across labels closed (`:254`, 3 tests fail without it). Same prompt id with new text still keeps the old card and old fingerprint (`:254` returns true): every press then says `changed`, and the person never sees the new text. Fails closed; no road found in the engine (ids are per request). Dedupe ignores `label`, so two engines with equal session and prompt ids would merge (unsure; random ids).
+
+**New findings**
+1. **Should fix, certain (run).** `:565`: a first read that fails or times out (engine busy, `no answer in time`, `error`) calls `untrack`; the poll covers only tracked sessions, and `approval.request` is one frame. The card is never shown and not counted in `unseen`. Scratch test: mute `approval.pending`, then answer; 1.5 s later, no card. The old test "read again" (`test:608`) sends a second frame by hand, which hides this. Fix: keep the session tracked after a failure that is not `not_found` (retry on the poll, with a bound; count it in `unseen`).
+2. **Should fix, likely (read).** `main.ts:24`: the door's `ensure` is the window's start call (`ensureBackend` without `passive`), so a redial, or an `answer` after the engine died, starts the engine through `startHermes`. Fenced: `localBackendLifecycle.assertCanStart()` (`main.ts:11653`, after quit began) and the update wait (`waitForUpdateToFinish`, parks, not refuses). Not fenced: a stop the app made for another reason (reconnect teardown, `main.ts:3760`). Single-flight (`joinPrimaryBoot`, the pool) stops two engines. The door only needs a running engine: dial the existing descriptor, never `ensure`. `close()` runs at `will-quit` (`main.ts:16644`), after the quit teardown, so it is not what stops a redial on quit; the lifecycle fence is.
+3. **Note, likely (run).** A card that timed out stays listed (`approval.pending` never calls `snapshot`; only attach, answer, active-list do), so the poll runs for as long as it is listed: 1 call per 2 s per card, cheap, bounded only by a window opening or the person pressing (press: attach, `gone`, dropped, fail closed). Scratch test: 10+ polls per second at 50 ms. A driven window cannot multiply it: one interval, one `reading` guard per session, at most 64 sessions.
+4. **Note, likely (read).** `send` calls `session.resume` first. If the session ended between read and press, `authorize` mounts it again from the store (`session_authority.py:210`), fires `on_session_open`, finds no prompt (`gone`), and the drop arms the close again. No lost or double answer. Fix: `approval.pending` on the answer's own link first.
+5. **Note, unsure.** Discovery is by frames only; the poll never finds a session it was not told of. A missed frame is "never looks" until the next frame, not "looks later". `observe` itself is sound: the head scan stops at `"payload"`, and a look-alike object nested in a payload did not make main look (scratch test), but no test guards it: removing the cut left all 34 passing.
+
+**Tests (12 undone by hand):** caught: omit, poll off, edit, cut, ended-drop, no hang-up, dedupe, fingerprint, connect limit, redial cap. **Survive:** a failed read dropping a known card (`:557`, nothing tests that it stays), the pre-payload cut in `sessionNamed`. Nothing weakened, skipped or deleted; no dependency, secret, `console.*`; the log is kind and count only (cap and redial lines repeat per frame: nit). The file is still not in `joyfillia-windows.yml` (orchestrator).
+
+**Could not check:** Windows, a real engine run (the engine claims are read, plus the builder's measures), typecheck and lint, "closed the Company" (no such event in main; the nearest is the profile-deletion gate, which `ensureBackend` does honour), the hosted run.
+
 ## Verification
+
+30 November 2026, the orchestrator: the Report read. Nothing of it was run again by me.
+
+- **Sent to 282's builder as one more small go** (new findings, not a repeat of a send-back): a failed first read must not hide a card for good; the door never starts an engine and stops redialling when the quit begins; a test for each of the two mutations that survived.
+- **Agrees with my walk:** after I killed the second app's engine with a card waiting, an engine was running again 12 seconds later. I could not tell whose start it was; the reviewer's reading says it can be the door's.
+- Slices 0 and 1 stay off `main` until these are in.
+
