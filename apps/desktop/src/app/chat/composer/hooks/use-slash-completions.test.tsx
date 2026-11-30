@@ -119,7 +119,9 @@ describe('useSlashCompletions', () => {
 
     const inline = (await completions(api, '')).filter(isSkillItem)
 
-    expect(inline.map(item => (item.metadata as { command?: string })?.command)).toEqual(['/work'])
+    // JOYBOT: brief 275, slice 2. No skill by slash is offered in Joyfillia (plugins/joybot/slashOffer.ts): a skill goes
+    // to slash.exec, which main's relay refuses. Before, /work was left.
+    expect(inline.map(item => (item.metadata as { command?: string })?.command)).toEqual([])
   })
 
   // An alphabetical `/` menu buries the skills someone runs daily under the
@@ -130,7 +132,10 @@ describe('useSlashCompletions', () => {
 
     const skills = commandsOf((await completions(api, '')).filter(isSkillItem))
 
-    expect(skills).toEqual(['/work', '/research', '/docx'])
+    // JOYBOT: brief 275, slice 2. No skill by slash is offered in Joyfillia (plugins/joybot/slashOffer.ts); the ranking
+    // itself stays tested in lib/desktop-slash-commands.test.ts (rankSkillCommands). Before: /work, /research, /docx.
+    expect(skills).toEqual([])
+    expect(commandsOf(await completions(api, ''))).toContain('/new')
   })
 
   // Typing is a search, and a search that hides a match is broken. Order
@@ -142,13 +147,11 @@ describe('useSlashCompletions', () => {
         method === 'commands.catalog'
           ? RANKED_CATALOG
           : {
+              // JOYBOT: brief 275, slice 2. Two offered commands out of alphabetical order, and a skill Joyfillia does
+              // not offer (plugins/joybot/slashOffer.ts); before, two skills.
               items: [
-                {
-                  text: '/research-paper-writing',
-                  display: '/research-paper-writing',
-                  kind: 'skill',
-                  meta: 'Write a paper'
-                },
+                { text: '/history', display: '/history', kind: 'command', meta: 'Show the conversation' },
+                { text: '/help', display: '/help', kind: 'command', meta: 'Show commands' },
                 { text: '/research', display: '/research', kind: 'skill', meta: 'Look it up' }
               ]
             }
@@ -157,7 +160,7 @@ describe('useSlashCompletions', () => {
 
     const api = harness({ request } as unknown as HermesGateway)
 
-    expect(commandsOf(await completions(api, 'research'))).toEqual(['/research-paper-writing', '/research'])
+    expect(commandsOf(await completions(api, 'h'))).toEqual(['/history', '/help'])
   })
 
   it('keeps a registry command in Commands even when the desktop table has no row', async () => {
@@ -182,9 +185,10 @@ describe('useSlashCompletions', () => {
       (items.find(item => (item.metadata as { command?: string })?.command === command)?.metadata as { group?: string })
         ?.group
 
-    expect(commandsOf(items)).toEqual(['/refine', '/compress', '/docx'])
-    expect(groupOf('/refine')).toBe('Commands')
+    // JOYBOT: brief 275, slice 2. /refine and /docx go to slash.exec, which main's relay refuses, so Joyfillia does not
+    // offer them (plugins/joybot/slashOffer.ts); the grouping by backend kind stays tested in
+    // lib/desktop-slash-commands.test.ts (slashCompletionGroup). Before: all three, grouped.
+    expect(commandsOf(items)).toEqual(['/compress'])
     expect(groupOf('/compress')).toBe('Commands')
-    expect(groupOf('/docx')).toBe('Skills')
   })
 })

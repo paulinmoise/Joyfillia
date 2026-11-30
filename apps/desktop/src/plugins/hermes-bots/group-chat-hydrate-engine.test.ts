@@ -74,7 +74,7 @@ vi.mock('./group-chat', async () => {
     assignLegacyThreads: (log: unknown[]) => log,
     handleSessionsGatewayTransition: vi.fn(),
     hydrateGroupChatTombstones: vi.fn(async () => undefined),
-    pullGroupChatServerState: async () => false,
+    pullGroupChatServerState: vi.fn(async () => false),
     scheduleGroupChatServerSync: vi.fn(),
     setGroupChatSyncDisposed: vi.fn(),
     stopGroupChatServerSync: vi.fn(),
@@ -107,7 +107,8 @@ vi.mock('./i18n', async importOriginal => {
   return { ...actual, BOTS_LOCALES: {} }
 })
 const plugin = (await import('./plugin')).default
-const { $groupChats } = await import('./group-chat')
+const { $groupChats, pullGroupChatServerState, scheduleGroupChatServerSync } = await import('./group-chat')
+const { startBotRelay } = await import('./relay')
 
 // The stored map comes from the real writer, not a hand-built seed: a field the
 // writer drops is one hydration never sees.
@@ -141,5 +142,16 @@ describe('group-chat hydration', () => {
 
     expect($groupChats.get().Mixed.engine).toBe('desktop')
     expect($groupChats.get().Plain.engine).toBeUndefined()
+  })
+
+  // JOYBOT: brief 275, slice 2, the Owner's ruling of 30 November 2026. Joyfillia never shows the Bots pane:
+  // registering it starts no relay loops (`bot_relay.*`) and neither pulls nor publishes the room mirror.
+  it('in Joyfillia, starts no bot relay and no room mirror', async () => {
+    await vi.waitFor(() => expect(Object.keys($groupChats.get())).toEqual(['Mixed', 'Plain']))
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(startBotRelay).not.toHaveBeenCalled()
+    expect(pullGroupChatServerState).not.toHaveBeenCalled()
+    expect(scheduleGroupChatServerSync).not.toHaveBeenCalled()
   })
 })

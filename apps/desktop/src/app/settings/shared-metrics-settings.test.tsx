@@ -44,36 +44,20 @@ afterEach(() => {
   requestGatewayForAgent.mockReset()
 })
 
+// JOYBOT: brief 275, slice 2, the Owner's yes of 30 November 2026. Joyfillia does not draw this toggle
+// (config-settings.tsx), and the consent read it starts sends nothing (store/shared-metrics.ts). The engine's tests of
+// the switch are replaced by this: drawn anyway, it asks the engine nothing and cannot be switched.
 describe('SharedMetricsSettings', () => {
-  it('is one switch: on shares (both opt-ins), off clears both', async () => {
-    backend({ enabled: false, send: false, decided: true })
+  it('in Joyfillia, asks the engine nothing and stays off and disabled', async () => {
+    backend({ enabled: true, send: true, decided: true })
 
     render(<SharedMetricsSettings />)
 
     const share = await screen.findByRole('switch', { name: copy.sendLabel })
-    await waitFor(() => expect(share.hasAttribute('disabled')).toBe(false))
-    expect(screen.getAllByRole('switch')).toHaveLength(1)
-    expect(share.getAttribute('aria-checked')).toBe('false')
-
-    fireEvent.click(share)
-    await waitFor(() => expect(share.getAttribute('aria-checked')).toBe('true'))
-
-    fireEvent.click(share)
     await waitFor(() => expect(share.getAttribute('aria-checked')).toBe('false'))
-
-    expect(setCalls()).toEqual([
-      { enabled: true, send: true },
-      { enabled: false, send: false }
-    ])
-  })
-
-  it('reads a retired collect-only answer as not sharing', async () => {
-    backend({ enabled: true, send: false, decided: true })
-
-    render(<SharedMetricsSettings />)
-
-    const share = await screen.findByRole('switch', { name: copy.sendLabel })
-    await waitFor(() => expect(share.hasAttribute('disabled')).toBe(false))
-    expect(share.getAttribute('aria-checked')).toBe('false')
+    expect(share.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(share)
+    expect(requestGatewayForAgent).not.toHaveBeenCalled()
+    expect(setCalls()).toEqual([])
   })
 })

@@ -755,7 +755,7 @@ describe('connectStarterModel', () => {
     world.keys.checkStarterKey = vi.fn(async () => 'ok')
   })
 
-  it('saves the key and the model, has the engine read its keys again, then asks whether the Chief of Staff can answer', async () => {
+  it('saves the key and the model, then asks whether the Chief of Staff can answer', async () => {
     const order: string[] = []
 
     world.keys.connectStarterModel = vi.fn(async () => void order.push('save'))
@@ -763,7 +763,7 @@ describe('connectStarterModel', () => {
 
     expect(await hermes.connectStarterModel('sk-or-v1-abc')).toBe(true)
     expect(world.keys.connectStarterModel).toHaveBeenCalledWith('sk-or-v1-abc')
-    expect(order).toEqual(['save', 'reload.env', 'setup.runtime_check'])
+    expect(order).toEqual(['save', 'setup.runtime_check'])
     expect(request).toHaveBeenLastCalledWith('setup.runtime_check', { profile: 'default' })
   })
 
@@ -778,16 +778,13 @@ describe('connectStarterModel', () => {
     expect(request).not.toHaveBeenCalled()
   })
 
-  it('still asks when the engine could not be told to read its keys again', async () => {
-    request.mockImplementation(async method => {
-      if (method === 'reload.env') {
-        throw new Error('not now')
-      }
-
-      return { ok: false }
-    })
+  // Brief 275, slice 2, the Owner's ruling of 30 November 2026: main's relay refuses `reload.env`, and a saved key
+  // reaches the first Agent's next turn without it (the run in the brief's Report).
+  it('never asks the engine to read its keys again', async () => {
+    request.mockResolvedValue({ ok: false })
 
     expect(await hermes.connectStarterModel('sk-or-v1-abc')).toBe(false)
+    expect(request.mock.calls.map(([method]) => method)).not.toContain('reload.env')
   })
 
   it('rejects, and asks nothing more, when the key was not saved', async () => {

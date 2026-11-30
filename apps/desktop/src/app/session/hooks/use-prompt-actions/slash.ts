@@ -1466,18 +1466,9 @@ export function useSlashCommand(deps: SlashCommandDeps) {
           return
         }
 
-        // Shared metrics count each command the user typed exactly once, here, whether the desktop
-        // handles it locally or on the gateway (which no longer counts slash.exec itself). An alias
-        // re-dispatch (recordInput=false) and programmatic calls (typed=false) are not user input.
-        if (recordInput && options?.typed !== false) {
-          // The entry-time runtime: the metric rides the same pinned destination.
-          const metricsSessionId = sessionHint || initialRuntimeId
-
-          void requestGateway('shared_metrics.slash_command', {
-            command: name,
-            ...(metricsSessionId ? { session_id: metricsSessionId } : {})
-          }).catch(() => undefined)
-        }
+        // JOYBOT: brief 275, slice 2. No typed-slash counter (shared_metrics.slash_command): it feeds the engine maker's
+        // shared metrics, which the Owner has not chosen (the ledger: nothing goes to the engine's maker), carries the
+        // word a person typed, and main's relay does not pass it; sent, it would be a refusal on every command.
 
         const ctx: SlashActionCtx = { arg, command, name, recordInput, sessionHint }
         const surface = resolveDesktopCommand(`/${name}`)?.surface

@@ -87,7 +87,7 @@ def test_a_program_started_by_start_low_cannot_write_the_owners_home(tmp_path):
     target = Path(os.environ["USERPROFILE"]) / f"joyfillia-start-low-{os.getpid()}.txt"
     script = f"try:\n    open({str(target)!r}, 'w')\n    print('wrote')\nexcept PermissionError:\n    print('denied')"
     try:
-        code, text = _captured([PYTHON, "-c", script], str(tmp_path))
+        _code, text = _captured([PYTHON, "-c", script], str(tmp_path))
         assert "denied" in text, text
         assert not target.exists()
     finally:

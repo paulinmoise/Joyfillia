@@ -83,8 +83,7 @@ export function KeysCard() {
       }
 
       await keysApi.removeModelKey(known.keyName)
-      // The engine's own process read its keys at start.
-      await host.request('reload.env').catch(() => undefined)
+      // Brief 275, slice 2: the engine is not asked to read its keys again (`reload.env`, refused by main's relay).
       setRemoving(null)
       await readAgain(true)
     })
@@ -214,7 +213,7 @@ function AddKeyDialog({
         }
 
         await keysApi.saveModelKey(provider.keyName, key)
-        await host.request('reload.env').catch(() => undefined)
+        // Brief 275, slice 2: no `reload.env` (refused by main's relay); the first Agent's next turn reads the key.
         setKey('')
         onSaved()
       })

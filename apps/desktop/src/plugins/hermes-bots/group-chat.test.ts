@@ -515,6 +515,22 @@ describe('durable projection', () => {
   })
 })
 
+// JOYBOT: brief 275, slice 2, the Owner's ruling of 30 November 2026. Joyfillia never shows the Bots pane, so a
+// socket that reopens does not pull or republish its rooms: main's relay refuses the room mirror.
+describe('in Joyfillia, a gateway transition', () => {
+  it('neither pulls nor republishes the room mirror', async () => {
+    const room = await loadRoom()
+
+    room.chat.updateGroupChat('Research', current => ({ ...current, members: [{ name: 'research' }], roomId: 'r1' }), { sync: false })
+    const before = room.gateway.rpc.length
+
+    room.chat.handleSessionsGatewayTransition()
+    await drain(() => true, 50)
+
+    expect(room.gateway.rpc.slice(before).map(call => call.method)).toEqual([])
+  })
+})
+
 describe('gateway mirror', () => {
   it('mirrors room messages and members through bounded profile metadata', async () => {
     const room = await loadRoom()

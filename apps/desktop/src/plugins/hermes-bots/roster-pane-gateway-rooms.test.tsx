@@ -31,7 +31,11 @@ vi.mock('@hermes/plugin-sdk', async importOriginal => {
   }
 })
 
+import { setGatewayGroupRoomsRead } from './canonical-group-registry'
 import { BotsPane } from './roster-pane'
+
+// JOYBOT: brief 275, slice 2. Joyfillia never reads the gateway room list; these are the engine's tests of it.
+setGatewayGroupRoomsRead(true)
 
 afterEach(() => {
   cleanup()

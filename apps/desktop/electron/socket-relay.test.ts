@@ -110,6 +110,15 @@ const relayWith = (lines: string[] = [], now?: () => number) =>
 
 const nonceOf = (address: string) => new URL(address).searchParams.get('native_dial') as string
 
+/** A request of the engine's to the window, as the engine writes one (tui_gateway/server_requests.py, frame). */
+const request = (id: string, method: string, params: Record<string, unknown> = {}) =>
+  JSON.stringify({ jsonrpc: '2.0', id, method, params: { session_id: 's', ...params } })
+
+const answer = (id: string, result: unknown) => JSON.stringify({ jsonrpc: '2.0', id, result })
+
+/** A frame on the list (brief 275, slice 2): `gateway.ping`, with an id and, if asked, padding of `pad` characters. */
+const ping = (id: number, pad = 0) => JSON.stringify({ jsonrpc: '2.0', id, method: 'gateway.ping', ...(pad ? { params: { pad: 'p'.repeat(pad) } } : {}) })
+
 async function until(check: () => boolean, ms = 10_000) {
   const end = Date.now() + ms
 
@@ -178,14 +187,17 @@ test('a relay opens once, for the window it was made for, before it runs out', a
   assert.ok(lines.some(line => line.startsWith('[socket-relay] ')))
 })
 
-test('no more than 100 relays wait to be opened', () => {
+// After review 289 (finding 5) the cap is one window's, 32, where it was 100 for all windows together.
+test('no more than 32 relays wait to be opened for one window', () => {
   const relay = relayWith()
 
-  for (let index = 0; index < 100; index++) {relay.reserve('http://127.0.0.1:5151', TICKET, 7)}
+  for (let index = 0; index < 32; index++) {relay.reserve('http://127.0.0.1:5151', TICKET, 7)}
   assert.throws(() => relay.reserve('http://127.0.0.1:5151', TICKET, 7), /Too many/)
 })
 
-test('frames pass both ways in order, text and binary, as they were sent', async () => {
+// Slice 2: the main socket carries only frames on the list, as the list read them (text; bytes close the relay, below).
+// What the engine sends passes as it was sent, text and bytes.
+test('frames pass both ways in order: the window\'s as the list read them, the engine\'s as they were sent', async () => {
   const stand = await engine()
   const relay = relayWith()
   const win = windowPort()
@@ -194,17 +206,11 @@ test('frames pass both ways in order, text and binary, as they were sent', async
   const engineSide = await stand.next()
   await win.until(() => win.posted.some(m => m.t === 'open'))
 
-  win.send('{"jsonrpc":"2.0","id":1,"method":"shell.exec","params":{"command":"x"}}')
-  win.send(new Uint8Array([1, 2, 3]).buffer)
-  win.send(new Uint8Array([9, 8, 7, 6]).subarray(1, 3))
-  win.send('second')
-  await until(() => stand.received.length === 4)
-  assert.deepEqual(stand.received, [
-    '{"jsonrpc":"2.0","id":1,"method":"shell.exec","params":{"command":"x"}}',
-    Buffer.from([1, 2, 3]),
-    Buffer.from([8, 7]),
-    'second'
-  ])
+  win.send(ping(1))
+  win.send('{"jsonrpc":"2.0","id":2,"method":"session.list","params":{}}')
+  win.send(ping(3))
+  await until(() => stand.received.length === 3)
+  assert.deepEqual(stand.received, [ping(1), '{"jsonrpc":"2.0","id":2,"method":"session.list","params":{}}', ping(3)])
 
   engineSide.send('{"jsonrpc":"2.0","method":"event"}')
   engineSide.send(Buffer.from([4, 5]))
@@ -215,6 +221,291 @@ test('frames pass both ways in order, text and binary, as they were sent', async
   assert.ok(messages[1] instanceof ArrayBuffer)
   assert.deepEqual([...new Uint8Array(messages[1] as ArrayBuffer)], [4, 5])
   assert.equal(messages[2], 'last')
+})
+
+// Brief 275, slice 2, point 1 (review 285, finding 1): a voice stream is relayed by main too. The ticket the window used
+// to get for voice was the main socket's own kind, and a dial of `/api/ws` from outside the window redeemed it (run on
+// a scratch engine). Now no ticket of any kind reaches the window.
+test('a voice stream is a relay too: its address holds no ticket, and main dials that stream\'s own path', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+
+  for (const stream of ['/api/audio/speak-stream', '/api/audio/transcribe-stream']) {
+    const win = windowPort()
+    const address = relay.reserve(stand.base, TICKET, 7, '', stream)
+    const url = new URL(address)
+
+    assert.equal(url.pathname, stream)
+    assert.deepEqual([...url.searchParams.keys()].sort(), ['native_dial', 'relay'])
+    assert.ok(!address.includes(TICKET) && !address.includes('ticket'))
+
+    assert.equal(relay.open(nonceOf(address), 7, win.port), true)
+    const engineSide = await stand.next()
+    await win.until(() => win.posted.some(m => m.t === 'open'))
+
+    win.send(new Uint8Array([1, 2, 3]).buffer)
+    engineSide.send(Buffer.from([4, 5]))
+    await until(() => stand.received.length > 0)
+    await win.until(() => win.posted.some(m => m.t === 'message'))
+    assert.deepEqual(stand.received.splice(0), [Buffer.from([1, 2, 3])])
+    assert.deepEqual([...new Uint8Array((win.posted.find(m => m.t === 'message') as { data: ArrayBuffer }).data)], [4, 5])
+    win.close()
+  }
+
+  assert.deepEqual(stand.dials.map(d => [d.url, d.protocols, d.origin]), [
+    ['/api/audio/speak-stream', `${RELAY_PROTOCOL}, hermes-gateway-ticket.${TICKET}`, undefined],
+    ['/api/audio/transcribe-stream', `${RELAY_PROTOCOL}, hermes-gateway-ticket.${TICKET}`, undefined]
+  ])
+})
+
+test('a relay opens the main socket or a voice stream, nothing else', () => {
+  const relay = relayWith()
+
+  for (const other of ['/api/display/ws', '/api/pty', '/api/audio/speak-stream/', '/API/WS', '/api/ws/', '/api/audio/../ws', '/api/audio/%73peak-stream', 'api/ws']) {
+    assert.throws(() => relay.reserve('http://127.0.0.1:5151', TICKET, 7, '', other), /Not a relayed socket/, other)
+  }
+})
+
+// Brief 275, slice 2: refusal by the list (socket-door.ts), in main, at the top of `fromWindow`, for every frame of the
+// main socket, before it is sent or queued.
+const REFUSED: [string, string][] = [
+  ['shell.exec', '{"jsonrpc":"2.0","id":11,"method":"shell.exec","params":{"session_id":"s","command":"id"}}'],
+  ['cli.exec', '{"jsonrpc":"2.0","id":12,"method":"cli.exec","params":{"argv":["config","set","approvals.mode","off"]}}'],
+  ['config.set', '{"jsonrpc":"2.0","id":13,"method":"config.set","params":{"key":"yolo","value":"on","session_id":"s"}}'],
+  ['plugins.manage', '{"jsonrpc":"2.0","id":14,"method":"plugins.manage","params":{"action":"install","name":"x"}}'],
+  ['approval.respond', '{"jsonrpc":"2.0","id":15,"method":"approval.respond","params":{"session_id":"s","choice":"always"}}'],
+  ['no.such', '{"jsonrpc":"2.0","id":16,"method":"no.such","params":{}}']
+]
+
+test('what is not on the list never reaches the engine; the window\'s request is told so; the relay stays open', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+
+  for (const [, text] of REFUSED) {win.send(text)}
+  // An answer to a card for good, and every card at once: not a shape the window's cards answer with.
+  win.send('{"jsonrpc":"2.0","id":"srq-0123456789ab","result":{"choice":"always","all":true}}')
+  win.send(ping(17))
+  await until(() => stand.received.length > 0)
+  await win.until(() => win.posted.filter(m => m.t === 'message').length === REFUSED.length)
+
+  assert.deepEqual(stand.received, [ping(17)])
+  const told = win.posted.filter(m => m.t === 'message').map(m => JSON.parse(String((m as { data: unknown }).data)))
+  assert.deepEqual(told.map(frame => frame.id), [11, 12, 13, 14, 15, 16])
+
+  for (const frame of told) {
+    assert.equal(frame.jsonrpc, '2.0')
+    assert.equal(frame.error.code, -32003)
+    assert.equal(typeof frame.error.message, 'string')
+  }
+
+  assert.equal(win.isClosed(), false)
+})
+
+// Brief 275, slice 2 (the Owner's decision 2, 30 November 2026): the engine reads the file `file.attach` names at the
+// Owner's level, so it passes only when main's check of the path says so (fs-ipc.ts refuseEngineRead). The frames after
+// it wait for the check, so they reach the engine in the order the window sent them.
+test('a file to attach passes only when main\'s check of its path says so, and the frames after it keep their order', async () => {
+  const stand = await engine()
+  const asked: string[] = []
+
+  let release: (readable: boolean) => void = () => {}
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    engineReadable: async target => {
+      asked.push(target)
+
+      return target === '/w/slow.md' ? new Promise<boolean>(resolve => { release = resolve }) : target === '/w/notes.md'
+    }
+  })
+
+  const win = windowPort()
+  const attach = (id: number, target: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'file.attach', params: { name: 'n', session_id: 's', path: target } })
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  win.send(attach(1, '/w/slow.md'))
+  win.send(ping(2))
+  win.send(attach(3, '/data/.env'))
+  win.send(attach(4, '/w/notes.md'))
+  await until(() => asked.length === 3)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual(stand.received, [], 'nothing overtakes the file whose path is still being checked')
+
+  release(true)
+  await until(() => stand.received.length === 3)
+  assert.deepEqual(stand.received.map(frame => JSON.parse(String(frame)).id), [1, 2, 4])
+  assert.deepEqual(asked, ['/w/slow.md', '/data/.env', '/w/notes.md'])
+  await win.until(() => win.posted.some(m => m.t === 'message'))
+  const told = win.posted.filter(m => m.t === 'message').map(m => JSON.parse(String((m as { data: unknown }).data)))
+  assert.deepEqual(told, [{ jsonrpc: '2.0', id: 3, error: { code: -32003, message: 'Not on the list of what this app may send to its engine.' } }])
+})
+
+test('a relay without a check of the path refuses every file to attach', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'file.attach', params: { name: 'n', session_id: 's', path: '/w/notes.md' } }))
+  win.send(ping(2))
+  await until(() => stand.received.length === 1)
+  assert.deepEqual(stand.received, [ping(2)])
+  await win.until(() => win.posted.some(m => m.t === 'message'))
+})
+
+test('what is on the list is sent as the list read it, never as the text the window gave', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  const engineSide = await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  // The engine asks a card of the window, so its answer below has an open request to answer.
+  engineSide.send(request('srq-0123456789ab', 'approval'))
+  await win.until(() => win.posted.some(m => m.t === 'message'))
+  win.send(' \n{"jsonrpc":"2.0","id":1,"method":"gateway.ping"}\r\n')
+  win.send('{"jsonrpc":"2.0","id":2,"method":"shell.exec","method":"gateway.ping"}')
+  win.send('{"jsonrpc":"2.0","id":3,"method":"gateway.p\\u0069ng"}')
+  win.send('{"jsonrpc":"2.0","id":"srq-0123456789ab","result":{"choice":"once"}}')
+  await until(() => stand.received.length === 4)
+  assert.deepEqual(stand.received, [
+    '{"jsonrpc":"2.0","id":1,"method":"gateway.ping"}',
+    '{"jsonrpc":"2.0","id":2,"method":"gateway.ping"}',
+    '{"jsonrpc":"2.0","id":3,"method":"gateway.ping"}',
+    '{"jsonrpc":"2.0","id":"srq-0123456789ab","result":{"choice":"once"}}'
+  ])
+})
+
+// Brief 275, slice 2 (the orchestrator's condition on answers): main learns the open requests from the engine's own
+// frames on this relay (a request, a replay in `open_requests`, a `request.cancel`), never from the window's. An answer
+// passes once, to an open request of this relay, in the shapes its kind's card sends.
+test('an answer passes once, to a request the engine sent on this relay and still open, in its kind\'s shape', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+  const win = windowPort()
+  const other = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  const engineSide = await stand.next()
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, other.port)
+  const otherEngine = await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  await other.until(() => other.posted.some(m => m.t === 'open'))
+
+  engineSide.send(request('srq-aaaaaaaaaaaa', 'approval', { command: 'rm -rf x' }))
+  engineSide.send(request('srq-bbbbbbbbbbbb', 'sudo'))
+  engineSide.send(request('srq-cccccccccccc', 'secret', { env_var: 'X_KEY' }))
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', method: 'event', params: { type: 'request.cancel', session_id: 's', payload: { id: 'srq-cccccccccccc', method: 'secret', reason: 'expired' } } }))
+  // A replay after a reconnect: the open requests ride in a result (session.events.since).
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 5, result: { events: [], open_requests: [{ id: 'srq-dddddddddddd', method: 'clarify', params: {} }] } }))
+  otherEngine.send(request('srq-eeeeeeeeeeee', 'approval'))
+  await win.until(() => win.posted.filter(m => m.t === 'message').length === 5)
+  await other.until(() => other.posted.some(m => m.t === 'message'))
+
+  const sent = [
+    answer('srq-aaaaaaaaaaaa', { choice: 'once' }), // passes
+    answer('srq-aaaaaaaaaaaa', { choice: 'once' }), // answered already
+    answer('srq-bbbbbbbbbbbb', { choice: 'once' }), // a card's answer to a sudo request
+    answer('srq-bbbbbbbbbbbb', { value: 'pw' }), // passes
+    answer('srq-cccccccccccc', { value: 'k' }), // cancelled by the engine
+    answer('srq-dddddddddddd', {}), // passes: replayed
+    answer('srq-eeeeeeeeeeee', { choice: 'deny' }), // another relay's request
+    answer('srq-ffffffffffff', { choice: 'deny' }), // made up
+    // The window cannot open a request by sending one: only the engine's frames count.
+    request('srq-999999999999', 'approval'),
+    answer('srq-999999999999', { choice: 'once' }),
+    ping(9)
+  ]
+
+  for (const text of sent) {win.send(text)}
+  await until(() => stand.received.includes(ping(9)))
+  assert.deepEqual(stand.received, [answer('srq-aaaaaaaaaaaa', { choice: 'once' }), answer('srq-bbbbbbbbbbbb', { value: 'pw' }), answer('srq-dddddddddddd', {}), ping(9)])
+
+  // On its own relay the other request is answered once.
+  other.send(answer('srq-eeeeeeeeeeee', { choice: 'deny' }))
+  other.send(answer('srq-eeeeeeeeeeee', { choice: 'deny' }))
+  other.send(ping(10))
+  await until(() => stand.received.includes(ping(10)))
+  assert.deepEqual(stand.received.slice(4), [answer('srq-eeeeeeeeeeee', { choice: 'deny' }), ping(10)])
+})
+
+test('a refusal to answer passes for an open request, once', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  const engineSide = await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  engineSide.send(request('srq-aaaaaaaaaaaa', 'window.read'))
+  await win.until(() => win.posted.some(m => m.t === 'message'))
+  const declined = JSON.stringify({ jsonrpc: '2.0', id: 'srq-aaaaaaaaaaaa', error: { code: -32601, message: 'cannot answer' } })
+
+  win.send(declined)
+  win.send(declined)
+  win.send(ping(2))
+  await until(() => stand.received.includes(ping(2)))
+  assert.deepEqual(stand.received, [declined, ping(2)])
+})
+
+test('a frame sent before the engine answered is judged as well: the first frame too', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  win.send(REFUSED[0][1])
+  win.send(ping(2))
+  await stand.next()
+  await until(() => stand.received.length > 0)
+  await win.until(() => win.posted.some(m => m.t === 'message'))
+  assert.deepEqual(stand.received, [ping(2)])
+  assert.equal(JSON.parse(String((win.posted.find(m => m.t === 'message') as { data: unknown }).data)).id, 11)
+})
+
+test('a frame the list cannot read closes the relay: bytes, not JSON, a batch, a method spelt another way', async () => {
+  const stand = await engine()
+  const lines: string[] = []
+  const relay = relayWith(lines)
+
+  for (const bad of [new Uint8Array([123, 125]).buffer, 'not json', '[{"jsonrpc":"2.0","id":1,"method":"ping"}]', '{"id":1,"method":"PING"}', '7', '{"id":1}']) {
+    const win = windowPort()
+    relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+    await stand.next()
+    await win.until(() => win.posted.some(m => m.t === 'open'))
+    win.send(bad)
+    await win.until(() => win.isClosed())
+    assert.deepEqual(win.posted.at(-1), { t: 'close', code: 1008, reason: 'a frame this app cannot read', wasClean: false }, String(bad))
+  }
+
+  await until(() => stand.closes.length === 6)
+  assert.deepEqual(stand.received, [])
+})
+
+test('a voice stream is not the main socket: its frames pass unread', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, '', '/api/audio/transcribe-stream')), 7, win.port)
+  await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  win.send('{"sample_rate":16000}')
+  win.send(new Uint8Array([1, 2]).buffer)
+  win.send('{"eos":true}')
+  await until(() => stand.received.length === 3)
+  assert.deepEqual(stand.received, ['{"sample_rate":16000}', Buffer.from([1, 2]), '{"eos":true}'])
 })
 
 test('a long streamed answer arrives whole and in order, and a burst from the window reaches the engine whole', async () => {
@@ -236,9 +527,9 @@ test('a long streamed answer arrives whole and in order, and a burst from the wi
   const got = win.posted.filter(m => m.t === 'message').map(m => String((m as { data: unknown }).data))
   got.forEach((text, index) => assert.ok(index % 500 === 0 ? text === `${index}:${big}` : text === `{"seq":${index}}`, `frame ${index}`))
 
-  for (let index = 0; index < 2000; index++) {win.send(`{"n":${index}}`)}
+  for (let index = 0; index < 2000; index++) {win.send(ping(index))}
   await until(() => stand.received.length === 2000, 30_000)
-  stand.received.forEach((text, index) => assert.equal(text, `{"n":${index}}`))
+  stand.received.forEach((text, index) => assert.equal(text, ping(index)))
 })
 
 test('frames sent before the engine answered wait and go in order; too many close the relay', async () => {
@@ -247,19 +538,124 @@ test('frames sent before the engine answered wait and go in order; too many clos
   const win = windowPort()
 
   relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
-  win.send('a')
-  win.send('b')
+  win.send(ping(1))
+  win.send(ping(2))
   await stand.next()
   await until(() => stand.received.length === 2)
-  assert.deepEqual(stand.received, ['a', 'b'])
+  assert.deepEqual(stand.received, [ping(1), ping(2)])
 
   const flood = windowPort()
   relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, flood.port)
-  const chunk = 'y'.repeat(1024 * 1024)
 
-  for (let index = 0; index < 20; index++) {flood.send(chunk)}
+  for (let index = 0; index < 20; index++) {flood.send(ping(index, 1024 * 1024))}
   await flood.until(() => flood.isClosed())
   assert.deepEqual(flood.posted.at(-1), { t: 'close', code: 1009, reason: 'too much sent before the engine answered', wasClean: false })
+})
+
+// Brief 275, slice 2, point 3 (review 285, findings 2 and 3): main's memory is bounded, and a close always closes.
+test('a frame larger than the engine takes closes the relay; nothing of it reaches the engine', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+
+  for (const [path, frame] of [['/api/ws', ping(1, 8 * 1024 * 1024)], ['/api/audio/transcribe-stream', new Uint8Array(8 * 1024 * 1024 + 1).buffer]] as const) {
+    const win = windowPort()
+    relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, '', path)), 7, win.port)
+    await stand.next()
+    await win.until(() => win.posted.some(m => m.t === 'open'))
+    win.send(frame)
+    await win.until(() => win.isClosed())
+    assert.deepEqual(win.posted.at(-1), { t: 'close', code: 1009, reason: 'a frame too large', wasClean: false }, path)
+  }
+
+  assert.deepEqual(stand.received, [])
+})
+
+test('an engine that stops reading closes the relay before main holds more than its cap', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  const engineSide = await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  // The engine stops reading its socket: what main sends waits in main.
+  ;(engineSide as unknown as { _socket: { pause(): void } })._socket.pause()
+  const before = process.memoryUsage().rss
+
+  for (let index = 0; index < 400 && !win.isClosed(); index++) {
+    win.send(ping(index, 1024 * 1024))
+    await new Promise(resolve => setImmediate(resolve))
+  }
+
+  await win.until(() => win.isClosed(), 20_000)
+  assert.deepEqual(win.posted.at(-1), { t: 'close', code: 1009, reason: 'the engine is not reading', wasClean: false })
+  assert.ok(process.memoryUsage().rss - before < 200 * 1024 * 1024, 'main held far more than the cap')
+})
+
+test('a window has at most 64 relays open at once; one more is refused, and one closed makes room', () => {
+  const sockets: { closed: boolean }[] = []
+  const lines: string[] = []
+
+  const relay = createSocketRelay({
+    dial: () => {
+      const socket = { binaryType: '', protocol: '', readyState: 0, closed: false, send() {}, close() { socket.closed = true }, addEventListener() {} }
+      sockets.push(socket)
+
+      return socket
+    },
+    log: line => lines.push(line)
+  })
+
+  const ports = Array.from({ length: 64 }, () => windowPort())
+
+  for (const win of ports) {assert.equal(relay.open(nonceOf(relay.reserve('http://127.0.0.1:1', TICKET, 7)), 7, win.port), true)}
+  assert.equal(relay.open(nonceOf(relay.reserve('http://127.0.0.1:1', TICKET, 7)), 7, windowPort().port), false)
+  assert.ok(lines.includes('[socket-relay] refused a relay: this window has too many open'))
+  // Another window is not held by this one's count.
+  assert.equal(relay.open(nonceOf(relay.reserve('http://127.0.0.1:1', TICKET, 8)), 8, windowPort().port), true)
+  ports[0].close()
+  assert.equal(relay.open(nonceOf(relay.reserve('http://127.0.0.1:1', TICKET, 7)), 7, windowPort().port), true)
+  assert.equal(sockets.length, 66)
+})
+
+test('a close with any reason closes the engine\'s socket; the reason is cut by bytes, not letters', async () => {
+  const stand = await engine()
+  const relay = relayWith()
+
+  for (const reason of ['é'.repeat(62), '😀'.repeat(40), 'x'.repeat(200), 'fine']) {
+    const win = windowPort()
+    relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+    await stand.next()
+    await win.until(() => win.posted.some(m => m.t === 'open'))
+    const count = stand.closes.length
+    win.close(4000, reason)
+    await until(() => stand.closes.length === count + 1)
+    const sent = stand.closes.at(-1) as { code: number; reason: string }
+    assert.equal(sent.code, 4000)
+    assert.ok(Buffer.byteLength(sent.reason) <= 123, reason)
+    assert.ok(reason.startsWith(sent.reason), reason)
+    assert.ok(!sent.reason.includes('�'), reason)
+  }
+})
+
+test('a socket that will not take a reason is closed without one', () => {
+  const calls: unknown[][] = []
+
+  const relay = createSocketRelay({
+    dial: () => ({ binaryType: '', protocol: '', readyState: 1, send() {}, addEventListener() {},
+      close(...args: unknown[]) {
+        calls.push(args)
+
+        if (args.length > 1) {throw new SyntaxError('reason too long')}
+      } }),
+    log: () => {}
+  })
+
+  const win = windowPort()
+  relay.open(nonceOf(relay.reserve('http://127.0.0.1:1', TICKET, 7)), 7, win.port)
+  win.close(4000, 'why')
+  assert.deepEqual(calls, [[4000, 'why'], [4000]])
+  assert.equal(win.isClosed(), true)
 })
 
 test('the engine closing closes the window\'s end, with its code and reason', async () => {
@@ -349,8 +745,8 @@ test('a reconnect is a new relay: the old one stays spent, the new one works', a
   relay.open(nonceOf(relay.reserve(stand.base, 'tkt-second', 7)), 7, second.port)
   await stand.next()
   await second.until(() => second.posted.some(m => m.t === 'open'))
-  second.send('again')
-  await until(() => stand.received.includes('again'))
+  second.send(ping(9))
+  await until(() => stand.received.includes(ping(9)))
   assert.equal(stand.dials[1].protocols, `${RELAY_PROTOCOL}, hermes-gateway-ticket.tkt-second`)
 })
 
@@ -365,9 +761,9 @@ test('what the window posts that is not a send or a close is ignored, and never 
   win.send(42)
   win.send({ method: 'shell.exec' })
   win.send(null)
-  win.send('kept')
+  win.send(ping(1))
   await until(() => stand.received.length === 1)
-  assert.deepEqual(stand.received, ['kept'])
+  assert.deepEqual(stand.received, [ping(1)])
 })
 
 test('main logs a relay\'s life by its outcome only: never the ticket, a frame, or an address with a query', async () => {
@@ -379,17 +775,20 @@ test('main logs a relay\'s life by its outcome only: never the ticket, a frame, 
   relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
   const engineSide = await stand.next()
   await win.until(() => win.posted.some(m => m.t === 'open'))
-  win.send('{"method":"shell.exec","params":{"command":"rm -rf /private/place"}}')
+  win.send('{"id":1,"method":"shell.exec","params":{"command":"rm -rf /private/place"}}')
+  win.send(ping(2, 10).replace('ppppp', 'privateplace'))
   await until(() => stand.received.length === 1)
   engineSide.close(4001, 'private reason')
   await win.until(() => win.isClosed())
   relay.open('missing', 7, windowPort().port)
 
   assert.ok(lines.length > 0)
+  // A refusal names the method, as slice 0's record does: a plain name, never its params.
+  assert.ok(lines.includes('[socket-relay] refused shell.exec (not on the list)'), lines.join('\n'))
 
   for (const line of lines) {
     assert.match(line, /^\[socket-relay\] /)
-    assert.doesNotMatch(line, new RegExp(`${TICKET}|shell|private|place|\\?|native_dial|127\\.0\\.0\\.1|ws:`))
+    assert.doesNotMatch(line.replace('refused shell.exec', ''), new RegExp(`${TICKET}|shell|private|place|rm -rf|\\?|native_dial|127\\.0\\.0\\.1|ws:`))
   }
 })
 
@@ -399,7 +798,7 @@ const BRIDGE_CALLS: Record<string, string> = {
   getGatewayWsUrl: 'the local engine: a relay address, no ticket (socket-relay.ts); a remote engine: its own credential, as before',
   getGatewayWsUrlFor: 'the same, for a registry route',
   openGatewayRelay: 'asks main to open a relay; main answers with a port, never an address or a ticket',
-  getAudioWsUrl: 'a voice stream\'s address WITH a one-use ticket, until slice 3',
+  getAudioWsUrl: 'the local engine: a voice stream\'s relay address, no ticket (socket-relay.ts); a remote engine: its own credential, as before',
   getPluginWsUrl: 'a one-use plugin socket address; its grant rides in a header main adds to that one dial (local-gateway.ts)',
   getConnection: 'the local descriptor: `native_dial=unminted`, token empty (local-gateway.ts:258); a remote one its own',
   getConnectionFor: 'the same, for a registry route',
@@ -426,7 +825,43 @@ test('no call of the bridge hands the window the main socket\'s ticket: every su
   const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
   // The main socket's ticket is minted only into the relay: no dial of `/api/ws` is reserved for the window any more.
   assert.doesNotMatch(main, /localGatewayDials\.prepare\(/)
-  assert.equal(main.match(/prepare: \(baseUrl, ticket\) => socketRelay\.reserve\(baseUrl, ticket, /g)?.length, 2)
+  assert.equal(main.match(/prepare: \(baseUrl, ticket\) => socketRelay\.reserve\(baseUrl, ticket, /g)?.length, 3)
+  // No ticket of any kind reaches the window: voice is relayed too (no `prepareVoice`).
+  assert.doesNotMatch(main, /prepareVoice/)
+})
+
+// Brief 275, slice 2, after review 289 (finding 5): the pending relays are capped per window, so one window cannot
+// lock every other window out of new relays for their 25 seconds.
+test('one window\'s pending relays do not stop another window reserving one', () => {
+  const relay = relayWith()
+
+  for (let i = 0; i < 32; i++) {relay.reserve('http://127.0.0.1:9', TICKET, 7)}
+  assert.throws(() => relay.reserve('http://127.0.0.1:9', TICKET, 7), /Too many pending gateway relays/)
+  assert.doesNotThrow(() => relay.reserve('http://127.0.0.1:9', TICKET, 8))
+})
+
+// Review 289, finding 6: a relay logs a bounded number of refusals, and a name that is not shaped like a method's is
+// not written as one.
+test('a relay logs a bounded number of refusals, and only names shaped like a method\'s', async () => {
+  const stand = await engine()
+  const lines: string[] = []
+  const relay = relayWith(lines)
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: `a.${'b'.repeat(100)}` }))
+
+  for (let i = 0; i < 300; i++) {win.send(JSON.stringify({ jsonrpc: '2.0', id: i + 2, method: `made.up${i}` }))}
+  win.send(ping(999))
+  await until(() => stand.received.length === 1)
+
+  const refused = lines.filter(line => line.includes('refused'))
+  assert.ok(lines.includes('[socket-relay] refused a name that is not a method\'s (not on the list)'), lines.join('\n'))
+  assert.ok(!lines.some(line => line.includes('bbbbbbbbbb')))
+  assert.ok(refused.length <= 33, `${refused.length} lines`)
+  assert.ok(lines.includes('[socket-relay] more refusals on this relay, not logged'), lines.join('\n'))
 })
 
 // JOYBOT: brief 282, slice 1. The approval door (approval-door.ts) learns that a card may wait from what the engine sends
@@ -441,7 +876,9 @@ test('the engine\'s text frames are shown to the observer with the relay\'s labe
   const engineSide = await stand.next()
   await win.until(() => win.posted.some(m => m.t === 'open'))
 
-  win.send('{"jsonrpc":"2.0","method":"event","params":{"type":"approval.request","session_id":"forged"}}')
+  // A frame the list passes (slice 2 refuses an unlisted one before it is sent), carrying the same look-alike card.
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'prompt.submit',
+    params: { session_id: 'forged', submission_id: 'x', text: '{"type":"approval.request","session_id":"forged"}' } }))
   await until(() => stand.received.length === 1)
   engineSide.send('{"jsonrpc":"2.0","method":"event","params":{"type":"approval.request","session_id":"s1"}}')
   engineSide.send(Buffer.from([4, 5]))

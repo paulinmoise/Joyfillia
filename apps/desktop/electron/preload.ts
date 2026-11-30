@@ -28,15 +28,12 @@ const localSkin = ipcRenderer.sendSync('hermes:skin:local')
 const uiPreferencesSnapshot = ipcRenderer.sendSync('hermes:ui-preferences:snapshot')
 
 import { unwrapExpectedNotFound } from './api-expected-404'
+// JOYBOT: brief 275, slice 2. The preload's part of main's relay.
+import { forwardRelayPorts } from './relay-port-forward'
 
-// JOYBOT: brief 275, slice 1. Main answers `openGatewayRelay` with a port to the engine's main socket (socket-relay.ts).
-// A port cannot cross the bridge, so it is posted to this window's page, which takes it by the relay's one-use id
-// (src/api/gateway-relay-socket.ts). No port means main said no.
-ipcRenderer.on('hermes:gateway:relay-port', (event, message) => {
-  const nonce = typeof message?.nonce === 'string' ? message.nonce : ''
-
-  window.postMessage({ type: 'joyfillia:gateway-relay', nonce }, '*', event.ports)
-})
+// JOYBOT: brief 275, slices 1 and 2. Main answers `openGatewayRelay` with a port to the engine (socket-relay.ts); a port
+// cannot cross the bridge, so it is posted to this window's own page (relay-port-forward.ts, tested there).
+forwardRelayPorts(ipcRenderer, window)
 
 contextBridge.exposeInMainWorld('hermesDesktop', {
   glassSupported: translucencySupport?.glass === true,
@@ -86,8 +83,8 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
   // JOYBOT: brief 275, slice 1. Opens the relay address getGatewayWsUrl handed out; main answers with a port, posted to
   // the page ('joyfillia:gateway-relay'). The main socket's ticket never reaches the window.
   openGatewayRelay: (nonce: string): void => ipcRenderer.send('hermes:gateway:relay-open', nonce),
-  // JOYBOT: brief 275, slice 1. A voice stream's own address (sibling-ws-url.ts): with a one-use ticket of its own for a
-  // local engine, until slice 3.
+  // JOYBOT: brief 275, slices 1 and 2. A voice stream's own address (sibling-ws-url.ts): for a local engine a relay address
+  // with no ticket, opened through `openGatewayRelay` as the main socket's is.
   getAudioWsUrl: payload => ipcRenderer.invoke('hermes:gateway:audio-ws-url', payload),
   // { connectionId, profile, pluginId, path } → one-use local plugin socket URL, null, or { refused: 'permission' }.
   getPluginWsUrl: payload => ipcRenderer.invoke('hermes:plugin:ws-url', payload),

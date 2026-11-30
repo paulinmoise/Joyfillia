@@ -1414,11 +1414,9 @@ export function handleSessionsGatewayTransition() {
   }
 
   $groupChats.set(rooms)
-  // Pull before re-publishing so a reconnect or source swap never lets this
-  // client's stale cache hide a room written by another Desktop/mobile client.
-  void pullGroupChatServerState()
-    .catch(() => false)
-    .then(() => scheduleGroupChatServerSync($groupChats.get()))
+  // JOYBOT: brief 275, slice 2, the Owner's ruling of 30 November 2026. Joyfillia never shows the Bots pane, and
+  // main's relay refuses the room mirror: a reconnect neither pulls nor republishes it. The engine's code pulled the
+  // mirror, then scheduled a sync of $groupChats.
 }
 
 /** Re-arm the mirror after a dispose. `register()` owns this door: an

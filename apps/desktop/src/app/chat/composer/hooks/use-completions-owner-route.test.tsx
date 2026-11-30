@@ -44,7 +44,9 @@ function ownerAnswers(method: string, params: Record<string, unknown>) {
   }
 
   if (method === 'complete.slash') {
-    return { items: [{ text: '/research-only', display: '/research-only' }], replace_from: 1 }
+    // JOYBOT: brief 275, slice 2. An offered command (plugins/joybot/slashOffer.ts) marks the owner's answer; before, a
+    // made-up `/research-only`, which Joyfillia's menu would not offer.
+    return { items: [{ text: '/resume', display: '/resume' }], replace_from: 1 }
   }
 
   return { items: [{ text: `@file:${String(params.word).slice(1)}notes.md`, display: 'notes.md' }] }
@@ -101,7 +103,7 @@ describe('composer completions route to the session owner', () => {
     const typed = await settle(api, 'res')
 
     expect(bare.map(item => (item.metadata as { command?: string }).command)).toContain('/new')
-    expect(typed.map(item => (item.metadata as { command?: string }).command)).toContain('/research-only')
+    expect(typed.map(item => (item.metadata as { command?: string }).command)).toContain('/resume')
     expect(gateway.request).not.toHaveBeenCalled()
     expect(routed.requestGatewayForAgent).toHaveBeenCalledWith('local', 'research', 'commands.catalog', {
       session_id: SESSION
@@ -120,8 +122,10 @@ describe('composer completions route to the session owner', () => {
 
     const gateway = {
       request: vi.fn(async () => ({
-        categories: [{ name: 'Session', pairs: [['/launch-only', 'Launch profile command']] }],
-        pairs: [['/launch-only', 'Launch profile command']]
+        // JOYBOT: brief 275, slice 2. An offered command (plugins/joybot/slashOffer.ts) marks the launch profile's
+        // answer; before, a made-up `/launch-only`, which Joyfillia's menu would not offer.
+        categories: [{ name: 'Session', pairs: [['/palette', 'Launch profile command']] }],
+        pairs: [['/palette', 'Launch profile command']]
       }))
     } as unknown as HermesGateway & { request: ReturnType<typeof vi.fn> }
 
@@ -138,7 +142,7 @@ describe('composer completions route to the session owner', () => {
     const commands = (items: readonly Unstable_TriggerItem[]) =>
       items.map(item => (item.metadata as { command?: string }).command)
 
-    expect(commands(await settle(api, ''))).toContain('/launch-only')
+    expect(commands(await settle(api, ''))).toContain('/palette')
 
     setSessionOwnerHint(SESSION, OWNER)
     // A fresh composer (next popover open, a pane remount) asks the shared
@@ -149,7 +153,7 @@ describe('composer completions route to the session owner', () => {
     const owned = commands(await settle(api, ''))
 
     expect(owned).toContain('/new')
-    expect(owned).not.toContain('/launch-only')
+    expect(owned).not.toContain('/palette')
     expect(routed.requestGatewayForAgent).toHaveBeenCalledWith('local', 'research', 'commands.catalog', {
       session_id: SESSION
     })

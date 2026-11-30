@@ -3,15 +3,24 @@
 // run any of the socket's methods (docs/engineering/the-main-socket-methods.md). Now main keeps the ticket: the window
 // is handed a relay address that names the engine and a one-use relay, never the ticket (`reserve`); it asks main to
 // open it (preload `openGatewayRelay`) and gets a port. Main dials the engine with Node's own WebSocket (no Origin, the
-// ticket in the subprotocol, as the window did) and passes frames both ways as they were sent. Nothing is refused or
-// rewritten in this slice. Slice 2's check stands in `fromWindow`, before `send`: the frame is asked of the socket
-// door's list (socket-door.ts) and what passes is sent as the door read it.
+// ticket in the subprotocol, as the window did) and passes the engine's frames to the window as they were sent.
+// Slice 2: every frame the window sends on the main socket is asked of the socket door's list (socket-door.ts) at the
+// top of `fromWindow`, before it is sent or queued; what passes is sent as the door read it, written again, never the
+// text the window gave. What is not on the list never reaches the engine, and a request is answered with a refusal; a
+// frame the list cannot read closes the relay. Voice streams are relayed too, unread: no ticket of any kind reaches
+// the window.
 
 import crypto from 'node:crypto'
+
+import { engineRequestsIn, type SocketDoorAnswer, socketDoorPass } from './socket-door'
 
 /** The engine's canonical protocol; the ticket rides beside it as `hermes-gateway-ticket.<ticket>`. */
 export const RELAY_PROTOCOL = 'hermes-gateway-v1'
 const TICKET_PROTOCOL = 'hermes-gateway-ticket.'
+
+/** The sockets main relays: the main socket and the two voice streams (brief 275, slice 2, point 1: no ticket of any kind
+ *  reaches the window). Compared whole: no other path, spelling or encoding. */
+export const RELAYED_PATHS: ReadonlySet<string> = new Set(['/api/ws', '/api/audio/speak-stream', '/api/audio/transcribe-stream'])
 
 /** A frame: text, bytes, or a view of bytes. */
 type Frame = string | ArrayBuffer | ArrayBufferView<ArrayBuffer>
@@ -39,32 +48,89 @@ export interface EngineSocket {
   binaryType: string
   readonly protocol: string
   readonly readyState: number
+  /** What was handed to `send` and not yet written to the engine. */
+  readonly bufferedAmount?: number
   send(data: Frame): void
   close(code?: number, reason?: string): void
   addEventListener(type: string, listener: (event: any) => void): void
 }
 
-interface Pending { baseUrl: string; ticket: string; webContentsId: number; expires: number; label: string }
+interface Pending { baseUrl: string; path: string; ticket: string; webContentsId: number; expires: number; label: string }
 
 const LIFETIME_MS = 25_000
-const MOST_PENDING = 100
-/** What may wait for the engine to answer the dial; more closes the relay (the engine's own frame limit is 8 MiB). */
+/** Relays one window may have reserved and not yet opened. Per window, so one window cannot lock out the others (review
+ *  289, finding 5). */
+const MOST_PENDING_PER_WINDOW = 32
+/** Refusal lines one relay may log; then one line says more were not (review 289, finding 6). */
+const MOST_LOGGED = 32
+/** A refused name is logged as itself only in a method's shape: the list's spelling and at most 64 characters. */
+const METHOD_SHAPE = /^[a-z][a-z0-9_]*(?:\.[a-z][a-zA-Z0-9_]*)*$/
+const shapedLikeAMethod = (name: string) => name.length <= 64 && METHOD_SHAPE.test(name)
+/** What may wait for the engine to answer the dial; more closes the relay. */
 const MOST_QUEUED_BYTES = 16 * 1024 * 1024
+/** The largest frame the window may send: the engine's own limit. */
+const MOST_FRAME_BYTES = 8 * 1024 * 1024
+/** What may wait in main for an engine that is slow to read; more closes the relay (review 285, finding 2). */
+const MOST_BUFFERED_BYTES = 16 * 1024 * 1024
+/** Relays one window may hold open at once: its main sockets (one per Agent's route), voice, a reconnect's overlap. */
+const MOST_LIVE_PER_WINDOW = 64
+/** The engine's requests to one window open at once that main keeps track of. */
+const MOST_OPEN_REQUESTS = 256
 const OPEN = 1
 
-/** Where and how main dials the engine's main socket with `ticket`: no Origin, the ticket in the subprotocol. The relay
- *  dials so for the window; the approval door (brief 282) dials its own connection the same way. */
-export function engineDial(baseUrl: string, ticket: string): { url: string; protocols: string[] } {
-  return { url: new URL('/api/ws', baseUrl.replace(/^http/, 'ws')).toString(), protocols: [RELAY_PROTOCOL, `${TICKET_PROTOCOL}${ticket}`] }
+/** What the window's request is told when the list refuses it. Words a person may read: the Owner's to change. */
+/** Frames one relay holds while main checks a file one of them names: more closes the relay. */
+const MOST_HELD = 64
+
+/** Main's check of a file the engine is asked to read: false when there is none, it throws, or it says anything but yes. */
+function readableBy(check: ((target: string) => Promise<boolean>) | undefined) {
+  return (target: string): Promise<boolean> =>
+    Promise.resolve()
+      .then(() => (check ? check(target) : false))
+      .then(answer => answer === true, () => false)
 }
 
-const sizeOf = (data: Frame) => (typeof data === 'string' ? data.length * 2 : data.byteLength)
+export const REFUSAL = { code: -32003, message: 'Not on the list of what this app may send to its engine.' }
+
+/** A frame the list cannot read: the window's own client never sends one, so the relay is closed. */
+const UNREADABLE: ReadonlySet<SocketDoorAnswer['why']> = new Set(['not-json', 'not-an-object', 'batch', 'spelling'])
+
+const REFUSED_WHY: Partial<Record<NonNullable<SocketDoorAnswer['why']>, string>> = {
+  'not-listed': 'not on the list',
+  params: 'arguments not on the list',
+  answer: 'an answer not on the list'
+}
+
+/** Where and how main dials the engine's socket at `path` with `ticket`: no Origin, the ticket in the subprotocol. The
+ *  relay dials so for the window; the approval door (brief 282) dials its own connection the same way. */
+export function engineDial(baseUrl: string, ticket: string, path = '/api/ws'): { url: string; protocols: string[] } {
+  return { url: new URL(path, baseUrl.replace(/^http/, 'ws')).toString(), protocols: [RELAY_PROTOCOL, `${TICKET_PROTOCOL}${ticket}`] }
+}
+
+const sizeOf = (data: Frame) => (typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength)
 
 /** A code a client may send when it closes (1000, or 3000 to 4999); anything else becomes 1000. */
 const closeCode = (code: unknown) =>
   typeof code === 'number' && Number.isInteger(code) && (code === 1000 || (code >= 3000 && code <= 4999)) ? code : 1000
 
-const closeReason = (reason: unknown) => (typeof reason === 'string' ? reason.slice(0, 120) : '')
+/** A close frame holds a reason of 123 bytes at most: cut by bytes, at a whole character (review 285, finding 3). */
+function closeReason(reason: unknown): string {
+  if (typeof reason !== 'string') {return ''}
+  let out = ''
+  let bytes = 0
+
+  for (const character of reason) {
+    // A half of a pair is not a character: it is left out.
+    if (character.length === 1 && /[\ud800-\udfff]/.test(character)) {continue}
+    const size = Buffer.byteLength(character)
+
+    if (bytes + size > 123) {break}
+    out += character
+    bytes += size
+  }
+
+  return out
+}
 
 /** A frame as the window may send one: text, bytes, or a view of bytes. Anything else is not a frame. */
 function frameOf(message: unknown): Frame | null {
@@ -92,12 +158,16 @@ export function createSocketRelay(deps: {
   dial: (url: string, protocols: string[]) => EngineSocket
   log: (line: string) => void
   now?: () => number
+  /** JOYBOT: brief 275, slice 2 (the Owner's decision 2). Whether the engine may read the file a frame names (socket-door.ts
+   *  ENGINE_READ_PATHS): main.ts asks the file doors' refusal (fs-ipc.ts refuseEngineRead). Without it, none passes. */
+  engineReadable?: (target: string) => Promise<boolean>
   /** JOYBOT: brief 282, slice 1. A read-only look at each text frame the ENGINE sends the window, with the label the
    *  relay was reserved with (approval-door.ts learns there that a card may wait). Never the window's frames, never
    *  bytes; it cannot change what the window receives, and its failure is ignored. */
   observe?: (label: string, text: string) => void
 }) {
   const now = deps.now ?? Date.now
+  const readable = readableBy(deps.engineReadable)
   const pending = new Map<string, Pending>()
   const live = new Map<number, Set<() => void>>()
 
@@ -114,15 +184,21 @@ export function createSocketRelay(deps: {
   }
 
   return {
-    /** A relay for this window to the engine at `baseUrl`, with `ticket` kept here: the address the window is handed.
-     *  `label` (brief 282): which engine and profile it reaches, for `observe`; '' is not observed. */
-    reserve(baseUrl: string, ticket: string, webContentsId: number, label = ''): string {
+    /** A relay for this window to the engine's socket at `path` (the main socket unless a voice stream is named), with
+     *  `ticket` kept here: the address the window is handed. `label` (brief 282): which engine and profile it reaches,
+     *  for `observe`; '' is not observed. */
+    reserve(baseUrl: string, ticket: string, webContentsId: number, label = '', path = '/api/ws'): string {
+      if (!RELAYED_PATHS.has(path)) {throw new Error('Not a relayed socket')}
       sweep()
 
-      if (pending.size >= MOST_PENDING) {throw new Error('Too many pending gateway relays')}
+      let mine = 0
+
+      for (const entry of pending.values()) {if (entry.webContentsId === webContentsId) {mine++}}
+
+      if (mine >= MOST_PENDING_PER_WINDOW) {throw new Error('Too many pending gateway relays')}
       const nonce = crypto.randomUUID()
-      pending.set(nonce, { baseUrl, ticket, webContentsId, expires: now() + LIFETIME_MS, label })
-      const url = new URL('/api/ws', baseUrl.replace(/^http/, 'ws'))
+      pending.set(nonce, { baseUrl, path, ticket, webContentsId, expires: now() + LIFETIME_MS, label })
+      const url = new URL(path, baseUrl.replace(/^http/, 'ws'))
       url.searchParams.set('native_dial', nonce)
       url.searchParams.set('relay', '1')
 
@@ -143,6 +219,12 @@ export function createSocketRelay(deps: {
         return false
       }
 
+      if ((live.get(webContentsId)?.size ?? 0) >= MOST_LIVE_PER_WINDOW) {
+        log('refused a relay: this window has too many open')
+
+        return false
+      }
+
       relay(entry, port, webContentsId)
 
       return true
@@ -155,7 +237,16 @@ export function createSocketRelay(deps: {
   }
 
   function relay(entry: Pending, port: RelayPort, webContentsId: number) {
+    // The main socket is judged by the list; a voice stream carries sound and passes unread.
+    const door = entry.path === '/api/ws'
+    const logged = new Set<string>()
+    // The engine's requests to this window still open, id → kind, learnt from the engine's own frames on this relay
+    // only (brief 275, slice 2: the orchestrator's condition on answers). An answer spends its id.
+    const openRequests = new Map<string, string>()
     let ended = false
+    // Frames held while main checks the file one of them names, in the order the window sent them (ENGINE_READ_PATHS).
+    let checked: Promise<void> = Promise.resolve()
+    let held = 0
     let queued: Frame[] = []
     let queuedBytes = 0
     let socket: EngineSocket | null = null
@@ -186,11 +277,19 @@ export function createSocketRelay(deps: {
         // Already closed.
       }
 
-      try {
-        // Node's WebSocket takes only 1000 or 3000 to 4999 from a client.
-        socket?.close(closeCode(code), reason)
-      } catch {
-        // Already closed.
+      // Node's WebSocket takes only 1000 or 3000 to 4999 from a client, and a reason of 123 bytes. A socket that will not
+      // take the reason is closed without it, so a close never leaves the engine's socket open (review 285, finding 3).
+      const closing = closeCode(code)
+      const why = closeReason(reason)
+
+      for (const close of [() => socket?.close(closing, why), () => socket?.close(closing), () => socket?.close()]) {
+        try {
+          close()
+
+          break
+        } catch {
+          // Try the next, plainer close.
+        }
       }
     }
 
@@ -222,10 +321,139 @@ export function createSocketRelay(deps: {
       if (frame !== null) {fromWindow(frame)}
     })
 
-    /** A frame from the window, sent on as it is. Slice 2's check stands here, before `send`. */
+    /** Once per kind of refusal and relay: a plain method name (socket-door.ts PLAIN_METHOD) and why, never a value. */
+    const logOnce = (line: string) => {
+      if (logged.has(line)) {return}
+      logged.add(line)
+      log(line)
+    }
+
+    /** A refusal, once, and at most MOST_LOGGED of them per relay: a script sending made-up names writes one more line. */
+    let refusalsLogged = 0
+
+    const logRefusal = (line: string) => {
+      if (logged.has(line) || refusalsLogged > MOST_LOGGED) {return}
+      refusalsLogged++
+      logOnce(refusalsLogged > MOST_LOGGED ? 'more refusals on this relay, not logged' : line)
+    }
+
+    /** A frame from the window. The checks stand first, before anything is sent or queued. */
     function fromWindow(frame: Frame) {
+      if (sizeOf(frame) > MOST_FRAME_BYTES) {
+        logOnce('closed a relay: a frame too large')
+        end({ t: 'close', code: 1009, reason: 'a frame too large', wasClean: false }, 1000)
+
+        return
+      }
+
+      if (door) {
+        const pass = typeof frame === 'string' ? socketDoorPass(frame, id => openRequests.get(id)) : null
+
+        if (!pass || pass.send === undefined) {
+          refuse(pass)
+
+          return
+        }
+
+        // An answer, once: its request leaves the open set as it goes.
+        if (pass.answer.method === null && typeof pass.id === 'string') {openRequests.delete(pass.id)}
+        frame = pass.send
+
+        // A frame that names a file for the engine to read waits for main's check of it, and every frame after it waits
+        // behind it, so none overtakes another.
+        if (pass.reads !== undefined || held > 0) {
+          hold(frame, pass)
+
+          return
+        }
+      }
+
+      toEngine(frame)
+    }
+
+    function hold(frame: Frame, pass: ReturnType<typeof socketDoorPass>) {
+      if (held >= MOST_HELD) {
+        logOnce('closed a relay: too many frames waiting on a check')
+        end({ t: 'close', code: 1008, reason: 'too many frames waiting on a check', wasClean: false }, 1000)
+
+        return
+      }
+
+      held++
+      const verdict = pass.reads === undefined ? Promise.resolve(true) : readable(pass.reads)
+
+      checked = checked.then(async () => {
+        const passes = await verdict
+        held--
+
+        if (ended) {return}
+
+        if (passes) {
+          toEngine(frame)
+
+          return
+        }
+
+        logRefusal(`refused ${pass.answer.method} (a file main does not let the engine read)`)
+
+        if (pass.id !== null) {
+          port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id: pass.id, error: REFUSAL }) })
+        }
+      })
+    }
+
+    function refuse(pass: ReturnType<typeof socketDoorPass> | null) {
+      if (!pass || UNREADABLE.has(pass.answer.why)) {
+        logOnce('closed a relay: a frame this app cannot read')
+        end({ t: 'close', code: 1008, reason: 'a frame this app cannot read', wasClean: false }, 1000)
+
+        return
+      }
+
+      const { answer, id } = pass
+      const name = answer.method === null ? 'an answer' : shapedLikeAMethod(answer.method) ? answer.method : 'a name that is not a method\'s'
+      logRefusal(`refused ${name} (${REFUSED_WHY[answer.why ?? 'not-listed'] ?? 'not on the list'})`)
+
+      // A request waits for its answer: it is told, as the engine would tell it. An answer of the window's waits for none.
+      if (answer.method !== null && id !== null) {
+        port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id, error: REFUSAL }) })
+      }
+    }
+
+    /** What a frame of the engine's opens and closes among its requests to the window. The set is capped: a request past
+     *  the cap is not answerable from this window, and the engine's own wait ends it. */
+    function learn(data: string) {
+      const { opened, closed } = engineRequestsIn(data)
+
+      for (const id of closed) {openRequests.delete(id)}
+
+      for (const [id, kind] of opened) {
+        if (openRequests.size >= MOST_OPEN_REQUESTS && !openRequests.has(id)) {
+          logOnce('an engine request past the cap: not answerable')
+
+          continue
+        }
+
+        openRequests.set(id, kind)
+      }
+    }
+
+    /** The one place a frame is handed to the engine's socket: the direct send and the queue's flush both come here,
+     *  and only with a frame `fromWindow` already passed. */
+    function sendNow(frame: Frame) {
+      if (ended || !socket) {return}
+      socket.send(frame)
+
+      if ((socket.bufferedAmount ?? 0) > MOST_BUFFERED_BYTES) {
+        logOnce('closed a relay: the engine is not reading')
+        end({ t: 'close', code: 1009, reason: 'the engine is not reading', wasClean: false }, 1000)
+      }
+    }
+
+    /** A frame for the engine: now, or after the engine answered, in order. */
+    function toEngine(frame: Frame) {
       if (socket && socket.readyState === OPEN) {
-        socket.send(frame)
+        sendNow(frame)
 
         return
       }
@@ -242,7 +470,7 @@ export function createSocketRelay(deps: {
       queued.push(frame)
     }
 
-    const target = engineDial(entry.baseUrl, entry.ticket)
+    const target = engineDial(entry.baseUrl, entry.ticket, entry.path)
 
     try {
       socket = deps.dial(target.url, target.protocols)
@@ -269,7 +497,7 @@ export function createSocketRelay(deps: {
       opened = true
       port.post({ t: 'open', protocol: socket?.protocol ?? '' })
 
-      for (const frame of queued) {socket?.send(frame)}
+      for (const frame of queued) {sendNow(frame)}
       queued = []
       queuedBytes = 0
     })
@@ -277,6 +505,8 @@ export function createSocketRelay(deps: {
     socket.addEventListener('message', event => {
       if (ended) {return}
       const data = event.data
+
+      if (door && typeof data === 'string') {learn(data)}
 
       if (typeof data === 'string' || data instanceof ArrayBuffer) {
         port.post({ t: 'message', data })

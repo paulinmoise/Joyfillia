@@ -10,18 +10,9 @@ import { SCAFFOLD_LABEL_CLASS, ScaffoldRow } from '@/components/chat/scaffold-ro
 import { Button } from '@/components/ui/button'
 import { CardStack, type CardStackAction } from '@/components/ui/card-stack'
 import { Codicon } from '@/components/ui/codicon'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle
-} from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useI18n } from '@/i18n'
 import { triggerHaptic } from '@/lib/haptics'
-import { ChevronDown, Loader2 } from '@/lib/icons'
+import { Loader2 } from '@/lib/icons'
 import { releaseApprovalKey } from '@/lib/keybinds/approval-keys'
 import { cn } from '@/lib/utils'
 // JOYBOT: JoyBot's card marks, from one small module of the plugin with no imports (brief 140).
@@ -46,7 +37,8 @@ import { isApprovalActivity } from './approval-activity'
 import { toolEntryDisclosureId } from './fallback-model/targets'
 import { isToolCallPart, summarizeToolRun } from './run-summary'
 
-type ApprovalChoice = 'once' | 'session' | 'always' | 'deny'
+// JOYBOT: brief 275, slice 2. Once or deny only: main's relay passes no other answer to a card.
+type ApprovalChoice = 'once' | 'deny'
 export const ApprovalPlacementContext = createContext<'inline' | 'floating'>('inline')
 
 // One transcript-owned host for the session. Execution rows never mount,
@@ -245,9 +237,6 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
   const gateway = useStore($gateway)
   const [submitting, setSubmitting] = useState<ApprovalChoice | null>(null)
   const submittingRef = useRef(false)
-  // "Always allow" persists the pattern to ~/.hermes/config.yaml permanently, so
-  // it goes through a confirm step rather than firing straight from the menu.
-  const [confirmAlways, setConfirmAlways] = useState(false)
 
   const present = stack.active
   const busy = submitting !== null || !present || stack.busy
@@ -280,10 +269,6 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
     }
   }, [])
 
-  // false when the backend won't honor a permanent allow → hide "Always allow".
-  const allowPermanent = request.allowPermanent !== false
-  const choices = request.choices ?? (request.smartDenied ? ['once', 'deny'] : undefined)
-
   // JOYBOT: a send outside the Company, a change outside a Workspace's folder, a plugin's action and an
   // Agent's publish get one answer each, yes or no. The engine marks such a request with one of its
   // first lines (joybot-engine/addon/joybot/outside.py, CARD_MARKS; the plugin's cardMarks.ts holds the
@@ -291,9 +276,9 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
   // whose command is always the synthetic `<tool> (...)`.
   const joybotSend = /^<[^>]+> \(/.test(request.command.trim()) && isJoybotCard(request.description.trimStart())
 
-  const allowSession = !joybotSend && (choices ? choices.includes('session') : true)
-  const allowAlways = !joybotSend && (choices ? choices.includes('always') : allowPermanent)
-  const hasMoreOptions = allowSession || allowAlways
+  // JOYBOT: brief 275, slice 2. Every card is answered once or rejected: main's relay passes no other answer
+  // (electron/socket-door.ts, `approval.respond` and ANSWERS_BY_KIND), so "Allow this session" and "Always allow…"
+  // are not drawn (the Owner's ruling on decision 19: a control that would only be refused does not stay on screen).
   const hasCommand = request.command.trim().length > 0
   // A plugin `approve` rule escalates through the same gate with a synthetic
   // display target (`<tool> (plugin approval rule)`) while the real command /
@@ -365,72 +350,11 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
           {/* JOYBOT: the Owner approves or declines a send; "Run" and "Reject" are for commands. */}
           {submitting === 'deny' ? <Loader2 className="size-3 animate-spin" /> : joybotSend ? joybot.approvals.detail.decline : copy.reject}
         </Button>
-        {hasMoreOptions && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button aria-label={copy.moreOptions} disabled={busy} size="sm" variant="secondary">
-                {copy.alwaysAllowMenu}
-                <ChevronDown className="size-3" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-44">
-              {allowSession && (
-                <DropdownMenuItem onSelect={() => void respond('session')}>{copy.allowSession}</DropdownMenuItem>
-              )}
-              {allowAlways && (
-                <DropdownMenuItem
-                  onSelect={() => {
-                    // Defer one tick so the menu fully unmounts before the dialog
-                    // mounts — otherwise Radix's focus-return races the dialog and
-                    // dismisses it via onInteractOutside.
-                    setTimeout(() => setConfirmAlways(true), 0)
-                  }}
-                >
-                  {copy.alwaysAllowMenu}
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem onSelect={() => void respond('deny')} variant="destructive">
-                {copy.reject}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
         <Button data-approval-run="" disabled={busy} onClick={() => void respond('once')} size="sm">
           {submitting === 'once' ? <Loader2 className="size-3 animate-spin" /> : joybotSend ? joybot.approvals.detail.approve : copy.run}
           <span className="opacity-60">↵</span>
         </Button>
       </div>
-
-      <Dialog onOpenChange={setConfirmAlways} open={confirmAlways}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>{copy.alwaysTitle}</DialogTitle>
-            <DialogDescription>{copy.alwaysDescription(request.description)}</DialogDescription>
-          </DialogHeader>
-
-          {request.command.trim() && (
-            <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md border border-(--ui-stroke-tertiary) bg-(--ui-chat-surface-background) px-2.5 py-1.5 font-mono text-xs leading-snug text-foreground">
-              {request.command.trim()}
-            </pre>
-          )}
-
-          <DialogFooter>
-            <Button onClick={() => setConfirmAlways(false)} size="sm" variant="ghost">
-              {t.common.cancel}
-            </Button>
-            <Button
-              onClick={() => {
-                setConfirmAlways(false)
-                void respond('always')
-              }}
-              size="sm"
-              variant="destructive"
-            >
-              {copy.alwaysAllow}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </article>
   )
 }

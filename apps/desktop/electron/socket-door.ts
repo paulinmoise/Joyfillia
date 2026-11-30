@@ -3,120 +3,91 @@
 // (`cli.exec`), switches Approval cards off and answers them (docs/engineering/the-main-socket-methods.md, "What was
 // run"), and a command at Low can drive the window. So the window may send only what the beta's screens send: one line
 // per method, with its caller in the beta's code (`src/`) and its kind, and for some lines the arguments their caller
-// sends (`SOCKET_DOOR_PARAMS`). Slice 0 only writes down what is not on the list (`recordSocketDoor`, called by the
-// window's `openGatewaySocket`); nothing is refused yet. In slice 1 main owns the socket and asks this module; it then
-// forwards the frame as this module read it, never the text it was given. Nothing here may import Node: the window
-// imports it too.
+// sends (`SOCKET_DOOR_PARAMS`), and the answers its cards give the engine's requests (`ANSWERS_BY_KIND`). Slice 0 writes
+// down what is not on the list (`recordSocketDoor`, called by the window's `openGatewaySocket`). Since slice 2 main's
+// relay (socket-relay.ts) asks `socketDoorPass` of every frame and refuses what is not on the list; it forwards the frame
+// as this module read it, written again, never the text it was given. Nothing here may import Node: the window imports
+// it too.
 
 /** What a method does, for the Owner: P starts a program or an Agent, W writes a file or a setting, A answers a card or
  *  a question, K reads or hands over a key or private data, O sends something out or spends money; '' none of these. */
 export type SocketDoorKind = '' | 'A' | 'K' | 'O' | 'P' | 'W' | 'WK'
 
-/** Method as the engine names it, the beta's caller (a file under `src/`, its line, what it is), and its kind. */
+/** Method as the engine names it, the beta's caller (a file under `src/` › the function that sends it, then what it is),
+ *  and its kind. By function, not line: a line moves with every edit of the file (brief 275, slice 2, point 5). */
 export type SocketDoorLine = readonly [method: string, caller: string, kind: SocketDoorKind]
 
 export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   // Joyfillia's own screens (brief 275, Approach, answer 5).
-  ['cli.exec', 'plugins/joybot/hermes.tsx:153 an Agent\'s first instructions refreshed: only that command (SOCKET_DOOR_PARAMS)', 'P'],
-  ['config.get', 'plugins/joybot/chat/AsksFirst.tsx:47 how an Agent asks first', ''],
-  ['config.set', 'plugins/joybot/chat/AsksFirst.tsx:63 Asks first, and hermes.tsx:600 a running conversation queues: only those keys (SOCKET_DOOR_PARAMS)', 'W'],
-  ['approval.pending', 'plugins/joybot/hermes.tsx:389 the cards waiting', ''],
-  ['approval.respond', 'plugins/joybot/hermes.tsx:397 the Owner\'s answer to a card: once or deny only (SOCKET_DOOR_PARAMS)', 'A'],
-  ['profiles.configure', 'plugins/joybot/hermes.tsx:160 an Agent\'s description; the bots pane\'s editor (hermes-bots/profile-config.tsx)', 'W'],
-  ['profiles.create', 'plugins/joybot/hermes.tsx:666 an Agent hired', 'W'],
-  ['profiles.list', 'plugins/joybot/engine.ts:1 the Agents', ''],
-  ['reload.env', 'plugins/joybot/hermes.tsx:638 the keys read again after one was saved', 'WK'],
-  ['setup.runtime_check', 'plugins/joybot/hermes.tsx:612 whether an Agent can start', ''],
-  ['session.active_list', 'plugins/joybot/engine.ts:1 the conversations that are running', ''],
-  // The engine's conversation screen, which the beta shows (plugins/joybot/hermes.tsx:137): what its client sends.
-  ['ping', 'components/ui/status-pulse.tsx:83 the connection is alive', ''],
-  ['gateway.ping', 'lib/gateway-liveness-policy.ts:46 the socket is alive (answered by the engine\'s reader itself)', ''],
-  ['session.create', 'api/client.ts:74 a new conversation (its folder is judged by main in slice 2)', 'P'],
-  ['session.resume', 'api/canonical-protocol.ts:353 a conversation opened again', ''],
-  ['session.info', 'api/canonical-protocol.ts:628 a conversation\'s state', ''],
-  ['session.events.since', 'api/canonical-protocol.ts:695 what happened while away', ''],
-  ['session.interrupt', 'api/client.ts:54 a turn stopped', ''],
-  ['session.list', 'sdk/index.ts:2151 the conversations', ''],
-  ['session.history', 'app/session/hooks/use-prompt-actions/rewind.ts:209 a conversation\'s messages', ''],
-  ['session.mutate', 'api/canonical-protocol.ts:144 a conversation renamed, archived, branched or moved', 'W'],
-  ['session.steer', 'api/canonical-protocol.ts:452 a correction to a running turn', 'P'],
-  ['session.redirect', 'api/canonical-protocol.ts:452 a running turn redirected', 'P'],
-  ['prompt.submit', 'api/client.ts:51 a message to an Agent', 'P'],
-  ['prompt.cancel', 'api/client.ts:57 a queued message taken back', ''],
-  ['prompt.replace_queued', 'api/client.ts:60 a queued message changed', 'P'],
-  ['prompt.steer_queued', 'api/client.ts:59 a queued message sent as a correction', 'P'],
-  ['prompt.resolve_unknown', 'api/canonical-protocol.ts:460 a message whose fate was unknown', 'A'],
-  ['clarify.respond', 'api/canonical-protocol.ts:468 the Owner\'s answer to an Agent\'s question', 'A'],
-  ['clarify.lock', 'api/client.ts:520 a question taken by this window', 'A'],
-  ['connection.respond', 'api/canonical-protocol.ts:216 the Owner\'s answer to a connection request', 'A'],
-  ['slash.exec', 'api/canonical-protocol.ts:278 a slash command typed in the composer', 'P'],
-  ['command.dispatch', 'app/session/hooks/use-prompt-actions/slash.ts:561 a slash command typed in the composer', 'P'],
-  ['commands.catalog', 'app/chat/composer/hooks/completion-route.ts:8 the slash commands offered', ''],
-  ['complete.slash', 'app/chat/composer/hooks/completion-route.ts:8 a slash command completed', ''],
-  ['complete.path', 'app/chat/composer/hooks/completion-route.ts:9 a file name completed', ''],
-  ['model.options', 'sdk/index.ts:2050 the models to choose from', ''],
-  ['i18n.languages', 'sdk/i18n.ts:20 the languages', ''],
-  ['file.attach', 'plugins/hermes-bots/group-turns.ts:946 a file put in a message', ''],
-  ['image.attach_bytes', 'plugins/hermes-bots/group-turns.ts:958 a picture put in a message', ''],
+  ['cli.exec', 'plugins/joybot/hermes.tsx › refresh an Agent\'s first instructions refreshed: only that command (SOCKET_DOOR_PARAMS)', 'P'],
+  ['config.get', 'plugins/joybot/chat/AsksFirst.tsx › readAsks how an Agent asks first', ''],
+  ['config.set', 'plugins/joybot/chat/AsksFirst.tsx › writeAsks Asks first, and hermes.tsx a running conversation queues: only those keys (SOCKET_DOOR_PARAMS)', 'W'],
+  ['approval.pending', 'plugins/joybot/hermes.tsx › answerApproval the cards waiting', ''],
+  ['approval.respond', 'plugins/joybot/hermes.tsx › answerApproval the Owner\'s answer to a card: once or deny only (SOCKET_DOOR_PARAMS)', 'A'],
+  ['profiles.configure', 'plugins/joybot/hermes.tsx › write an Agent\'s instructions or its look: only those (SOCKET_DOOR_PARAMS)', 'W'],
+  ['profiles.create', 'plugins/joybot/hermes.tsx › create an Agent hired', 'W'],
+  ['profiles.list', 'plugins/hermes-bots/canonical-chat.ts › readServerProfileRow the Agents', ''],
+  // `reload.env` is not on the list (the Owner's ruling of 30 November 2026): a saved key reaches the first Agent's
+  // next turn without it, and Joyfillia's screens no longer send it.
+  ['setup.runtime_check', 'plugins/joybot/hermes.tsx › agentCanAnswer whether an Agent can start', ''],
+  ['session.active_list', 'plugins/joybot/hermes.tsx › queryFn the conversations that are running', ''],
+  // The engine's conversation screen, which the beta shows (plugins/joybot/hermes.tsx): what its client sends. No screen
+  // sends the plain `ping` (only `gateway.ping`): it is not on the list.
+  ['gateway.ping', '../../shared/src/json-rpc-channel.ts › startHeartbeat the socket is alive (answered by the engine\'s reader itself)', ''],
+  ['session.create', 'plugins/hermes-bots/canonical-chat.ts › createCanonicalChat a new conversation (its folder is judged by main in slice 2)', 'P'],
+  ['session.resume', 'api/canonical-protocol.ts › wire a conversation opened again', ''],
+  ['session.events.since', 'components/assistant-ui/clarify/use-undelivered.ts › useUndeliveredClarify what happened while away', ''],
+  ['session.interrupt', 'plugins/hermes-bots/group-rounds.ts › stopGroupThread a turn stopped', ''],
+  ['session.list', 'plugins/hermes-bots/canonical-chat.ts › findExistingCanonicalChat the conversations', ''],
+  ['session.mutate', 'api/canonical-protocol.ts › wire a conversation renamed, archived, branched or moved', 'W'],
+  ['session.steer', 'app/chat/session-tile-actions.ts › useSessionTileActions a correction to a running turn', 'P'],
+  ['prompt.submit', 'api/client.ts › canonicalRedirect a message to an Agent', 'P'],
+  ['prompt.cancel', 'app/chat/composer/discard-lost-prompt.ts › cancelQueuedPrompt a queued message taken back', ''],
+  // Back after re-review 291 (the orchestrator met "Turn lost during restart" on the real app; Discard was the way out):
+  // the lost admission's id and its generation, nothing else (SOCKET_DOOR_PARAMS).
+  ['prompt.resolve_unknown', 'app/chat/composer/discard-lost-prompt.ts › discardLostPrompt a message whose fate was unknown, discarded', 'A'],
+  // The run of 30 November 2026: the conversation's own question card answers by this (not the bots pane only, as the
+  // cut first grouped it), one question at a time, for a question the engine asked on this relay (QUESTIONS_ANSWERED).
+  ['clarify.lock', 'store/clarify.ts › lockTypedAnswer the Owner\'s answer to one of an Agent\'s questions', 'A'],
+  // Not the eight the run never saw (the Owner's ruling of 30 November 2026, "each stays only if seen"): a conversation's
+  // state and messages read by id (`session.info`, `session.history`), a running turn redirected (`session.redirect`;
+  // Joyfillia makes it queue), a queued message changed or sent as a correction (`prompt.replace_queued`,
+  // `prompt.steer_queued`; the engine's queue rows offer only Delete), `clarify.respond` (the card answers by `clarify.lock`), a connection request answered
+  // (`connection.respond`), and slash.exec's fallback (`command.dispatch`).
+  ['slash.exec', 'app/session/hooks/use-prompt-actions/slash.ts › requestConfirmed a slash command typed in the composer', 'P'],
+  ['commands.catalog', 'app/chat/composer/hooks/use-slash-completions.ts › useSlashCompletions the slash commands offered', ''],
+  ['complete.slash', 'app/chat/composer/hooks/use-slash-completions.ts › useSlashCompletions a slash command completed', ''],
+  ['complete.path', 'app/chat/composer/hooks/use-at-completions.ts › useAtCompletions a file name completed', ''],
+  ['model.options', 'plugins/hermes-bots/model-picker.tsx › queryFn the models to choose from', ''],
+  ['i18n.languages', 'i18n/backend-packs.ts › syncBackendLocalePacks the languages', ''],
+  ['file.attach', 'app/session/hooks/use-prompt-actions/index.ts › stageForSession a file put in a message, by its path: main checks the path (ENGINE_READ_PATHS)', ''],
   // Found by the record on the second app (brief 275, slice 1; the orchestrator's walk, 30 November 2026): start-up and
   // the screens, sent by the app by itself.
-  ['client.capabilities', '../../shared/src/json-rpc-channel.ts:276 the client says what it is: only those two shapes (SOCKET_DOOR_PARAMS)', ''],
-  ['pet.info', 'components/pet/floating-pet.tsx:196 the floating pet', ''],
-  ['onboarding.state', 'store/onboarding-run.ts:257 whether the first-run chat ran', ''],
-  ['wake.status', 'store/wake-word.ts:272 whether the wake word is on', ''],
-  ['mcp.servers.status', 'store/mcp-health.ts:200 the app servers\' health, read without connecting', ''],
-  ['shared_metrics.status', 'store/shared-metrics.ts:48 whether the Owner shares usage numbers', ''],
-  ['shared_metrics.startup_latency', 'app/gateway/report-startup-latency.ts:24 how long start-up took, shared if the Owner agreed', 'O'],
-  ['setup.status', 'lib/runtime-readiness.ts:109 whether the engine is set up', ''],
-  ['free_tier.status', 'store/free-tier.ts:65 the free plan\'s state', ''],
-  ['billing.state', 'app/settings/billing/api.ts:160 the account\'s credits', ''],
-  ['subscription.state', 'app/settings/billing/api.ts:161 the account\'s plan', ''],
-  ['plugins.manage', 'store/agent-plugins.ts:167 the engine\'s plugins listed by Settings (app/settings/plugin-settings.tsx:179): the list only (SOCKET_DOOR_PARAMS)', 'P'],
-  // The bots pane the beta draws (plugins/hermes-bots) and the SDK: each P, W, A, K or O line is the Owner's call.
-  ['bot_relay.deliver', 'sdk/index.ts:1571 a message handed to a bot', 'O'],
-  ['bot_relay.outbox.drain', 'plugins/hermes-bots/relay.ts:585 a bot\'s messages sent on', 'O'],
-  ['bot_relay.reply', 'plugins/hermes-bots/relay.ts:733 a bot\'s reply sent on', 'O'],
-  ['bot_relay.roster.sync', 'plugins/hermes-bots/relay.ts:438 the bots\' list sent on', 'O'],
-  ['cron.manage', 'plugins/hermes-bots/cron.tsx:125 a bot\'s schedules', 'P'],
-  ['display.install', 'plugins/hermes-bots/screen-install.tsx:5 the bots\' desktop installed', 'P'],
-  ['display.lease.acquire', 'plugins/hermes-bots/screen-pane.tsx:397 the bots\' desktop held', ''],
-  ['display.lease.release', 'plugins/hermes-bots/screen-pane.tsx:422 the bots\' desktop let go', ''],
-  ['display.observe', 'plugins/hermes-bots/screen-connection.ts:8 the bots\' desktop watched', ''],
-  ['display.start', 'plugins/hermes-bots/screen-pane.tsx:359 the bots\' desktop started', 'P'],
-  ['display.status', 'plugins/hermes-bots/screen-pane.tsx:4 the bots\' desktop\'s state', ''],
-  ['display.switchSandboxImage', 'plugins/hermes-bots/screen-pane.tsx:376 the bots\' desktop changed', 'P'],
-  ['display.thumbnail', 'plugins/hermes-bots/screen-hero.tsx:4 a picture of the bots\' desktop', ''],
-  ['groups.approve', 'plugins/hermes-bots/canonical-group-details.tsx:132 a group\'s card answered', 'A'],
-  ['groups.attachment.download', 'plugins/hermes-bots/canonical-group-attachments.tsx:15 a group\'s file read', ''],
-  ['groups.attachment.upload', 'plugins/hermes-bots/canonical-group-attachments.tsx:85 a file put in a group', ''],
-  ['groups.capabilities', 'plugins/hermes-bots/canonical-group-capabilities.ts:40 what groups can do', ''],
-  ['groups.context', 'plugins/hermes-bots/canonical-group-room-settings.tsx:26 a group\'s settings', 'W'],
-  ['groups.continue', 'plugins/hermes-bots/canonical-group-workspace.tsx:27 a group goes on', 'P'],
-  ['groups.create', 'plugins/hermes-bots/canonical-group-capabilities.ts:31 a group made', 'W'],
-  ['groups.disband', 'plugins/hermes-bots/canonical-group-peer-join.tsx:122 a group ended', 'W'],
-  ['groups.discard', 'plugins/hermes-bots/canonical-group-details.tsx:132 a group\'s turn discarded', 'W'],
-  ['groups.list', 'plugins/hermes-bots/canonical-group-registry.tsx:14 the groups', ''],
-  ['groups.log', 'plugins/hermes-bots/canonical-group-workspace.tsx:192 a group\'s log', ''],
-  ['groups.peer.invite', 'plugins/hermes-bots/canonical-group-peers.ts:19 another computer invited to a group', 'O'],
-  ['groups.peer.register', 'plugins/hermes-bots/canonical-group-capabilities.ts:256 another computer joined', 'O'],
-  ['groups.peer.revoke', 'plugins/hermes-bots/canonical-group-peers.ts:217 another computer sent away', 'O'],
-  ['groups.rename', 'plugins/hermes-bots/canonical-group-workspace.tsx:463 a group renamed', 'W'],
-  ['groups.retry', 'plugins/hermes-bots/canonical-group-details.tsx:132 a group\'s turn again', 'P'],
-  ['groups.send', 'plugins/hermes-bots/canonical-group-history.tsx:42 a message to a group', 'P'],
-  ['groups.state', 'plugins/hermes-bots/canonical-group-activity.tsx:10 a group\'s state', ''],
-  ['groups.stop', 'plugins/hermes-bots/canonical-group-workspace.tsx:392 a group stopped', ''],
-  ['image.generate', 'plugins/hermes-bots/avatar-image.ts:2 a bot\'s picture drawn by a model', 'O'],
-  ['mcp.catalog', 'plugins/hermes-bots/create-dialog.tsx:441 the apps offered', ''],
-  ['mcp.servers.add', 'sdk/index.ts:674 an app server added: a program the engine starts', 'P'],
-  ['mcp.servers.list', 'plugins/hermes-bots/mcp-setup.tsx:77 the app servers', ''],
-  ['mcp.servers.set_api_key', 'plugins/hermes-bots/mcp-setup.tsx:214 an app server\'s key', 'W'],
-  ['mcp.servers.test', 'plugins/hermes-bots/mcp-setup.tsx:230 an app server tried: started', 'P'],
-  ['pet.gallery', 'plugins/hermes-bots/pet.tsx:18 the pets', ''],
-  ['pet.thumb', 'plugins/hermes-bots/pet.tsx:19 a pet\'s picture', ''],
-  ['profiles.describe', 'plugins/hermes-bots/create-dialog.tsx:438 a bot\'s description', ''],
-  ['profiles.get_asset', 'plugins/hermes-bots/profile-ops.ts:48 a bot\'s picture', ''],
-  ['profiles.set_asset', 'plugins/hermes-bots/create-dialog.tsx:608 a bot\'s picture saved', 'W'],
-  ['skills.manage', 'plugins/hermes-bots/skills-hub.tsx:146 skills listed and installed from the network', 'P']
+  ['client.capabilities', '../../shared/src/json-rpc-channel.ts › attach the client says what it is: only those two shapes (SOCKET_DOOR_PARAMS)', ''],
+  ['pet.info', 'components/pet/floating-pet.tsx › pull the floating pet', ''],
+  ['onboarding.state', 'store/onboarding-run.ts › readAndStart whether the first-run chat ran', ''],
+  ['wake.status', 'store/wake-word.ts › armWakeWord whether the wake word is on', ''],
+  ['mcp.servers.status', 'store/mcp-health.ts › sweep the app servers\' health, read without connecting', ''],
+  // Not `shared_metrics.status` or `shared_metrics.startup_latency` (the Owner's yes, 30 November 2026): the engine
+  // maker's measurements, not the person's; the window no longer sends them.
+  ['setup.status', 'lib/runtime-readiness.ts › fetchRuntimeReadinessSignals whether the engine is set up', ''],
+  ['free_tier.status', 'store/free-tier.ts › refreshFreeTierStatus the free plan\'s state', ''],
+  ['billing.state', 'app/settings/billing/api.ts › fetchBillingState the account\'s credits', ''],
+  ['subscription.state', 'app/settings/billing/api.ts › fetchSubscriptionState the account\'s plan', ''],
+  ['plugins.manage', 'store/agent-plugins.ts › loadAgentPlugins the engine\'s plugins listed by Settings (app/settings/plugin-settings.tsx): the list only (SOCKET_DOOR_PARAMS)', 'P'],
+  // Found by running every path (brief 275, slice 2, sent back (1); the record is socket-door.window-sends.json): a
+  // Session's own panels, and the sidebar's records the conversation screen keeps. Each takes only what its caller sends.
+  ['session.control.read', 'store/session-control.ts › refreshSessionControl the Session\'s controls under the conversation', ''],
+  ['subagent.list', 'app/chat/composer/status-stack/use-subagent-snapshot.ts › refresh the Session\'s sub-agents, in the status stack', ''],
+  ['process.list', 'store/composer-status.ts › refreshBackgroundProcesses the Session\'s background programs, in the status stack', ''],
+  ['process.kill', 'store/composer-status.ts › stopBackgroundProcess one of the Session\'s own background programs stopped', 'P'],
+  ['subagent.roster', 'app/contrib/hooks/use-live-work-roster.ts › readSource which conversations still have work running', ''],
+  ['projects.list', 'store/projects.ts › refreshProjects the conversations\' folders and their looks', ''],
+  ['projects.tree', 'store/projects.ts › refreshProjectTreeOn the folders with a few conversations each', ''],
+  ['rollback.list', 'app/session/hooks/use-prompt-actions/slash-session-commands.ts › undoRollbackHint /undo\'s note on the files the undone turns changed', '']
+  // Not the panes Joyfillia keeps out of sight (the Owner's ruling of 30 November 2026, after review 289): the bots
+  // pane's group chats, relay, routines, pictures, app servers, pets, records and skills, and its screen pane. Their
+  // code sent nothing Joyfillia needs; what they sent by themselves is stopped where sent (plugins/hermes-bots).
 ]
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -134,6 +105,83 @@ function fields(kinds: Record<string, (value: unknown) => boolean>, required: re
 }
 
 const oneOf = (...values: readonly string[]) => (value: unknown) => typeof value === 'string' && values.includes(value)
+
+const isTrue = (value: unknown) => value === true
+const isBool = (value: unknown) => typeof value === 'boolean'
+const isTextList = (value: unknown) => Array.isArray(value) && value.every(isText)
+const isCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0
+
+const isAgentId = (value: unknown) => typeof value === 'string' && AGENT_ID.test(value)
+
+/** Text on one line: no control sign, no line break of any alphabet. */
+// eslint-disable-next-line no-control-regex
+const ONE_LINE = /^[^\u0000-\u001f\u007f\u0085\u2028\u2029]*$/
+const isOneLine = (value: unknown) => typeof value === 'string' && ONE_LINE.test(value)
+
+/** The slash commands the composer may send, each with the arguments it may carry (store/goals.ts sends `goal status`
+ *  by itself; the composer, app/session/hooks/use-prompt-actions/slash.ts, sends what the person types; a typed
+ *  `/model` or `/compress <focus>` already travels as `session.mutate`, api/canonical-protocol.ts prepareMutation). An
+ *  allow list: the engine's commands that answer a card, switch asking off or change who may answer (approve, deny,
+ *  yolo, approvals, memory's gate, config, sethome, tools, plugins…, hermes_cli/commands.py) are not on it, and `goal`
+ *  takes only what the goal chip sends, never `gate add <cmd>` (a command the engine runs), `wait`, `draft` or a new goal.
+ *  Read as the engine reads it (tui_gateway/methods_tools.py, slash.exec: strip, drop one `/`, the first word, the rest
+ *  as one argument): plain lower-case letters, then spaces, so the first word the engine sees is the one judged here. */
+const SLASH_COMMANDS: Readonly<Record<string, (arg: string) => boolean>> = {
+  goal: arg => ['', 'status', 'pause', 'resume', 'clear', 'show'].includes(arg),
+  retry: arg => arg === '',
+  undo: arg => /^(?:[1-9][0-9]?)?$/.test(arg),
+  compress: arg => /^(?:here(?: [1-9][0-9]?)?|--preview|--dry-run)?$/.test(arg),
+  compact: arg => /^(?:here(?: [1-9][0-9]?)?|--preview|--dry-run)?$/.test(arg)
+}
+
+const SLASH_LINE = /^ *\/?([a-z]+)(?: +(.*?))? *$/s
+
+/** A command line as the engine splits it: its first word and its argument, or null when it is not on the list. */
+const isSlashCommand = (value: unknown) => {
+  const match = isOneLine(value) ? SLASH_LINE.exec(value as string) : null
+
+  return !!match && Object.hasOwn(SLASH_COMMANDS, match[1]) && SLASH_COMMANDS[match[1]](match[2] ?? '')
+}
+
+/** The operations `session.mutate` carries, each with the payload the window builds (api/canonical-protocol.ts
+ *  retainedMutation, prepareMutation, policyEdit, branchBoundary). */
+export const MUTATION_PAYLOADS: Readonly<Record<string, (payload: unknown) => boolean>> = {
+  rename: fields({ title: isText }, ['title']),
+  archive: fields({ archived: value => typeof value === 'boolean' }, ['archived']),
+  compress: fields({ focus: isText }),
+  rewind: fields({ target_message_id: value => isText(value) || isCount(value) }, ['target_message_id']),
+  branch: fields({ title: isText, through_message_id: isCount }),
+  model: fields({ model: isText, provider: isText, reasoning: isText, confirm: isText }),
+  reasoning: fields({ effort: isText }, ['effort']),
+  // Move to project and the composer's folder picker. The folder itself is judged by main in a later slice (the
+  // Approach, answer 5: held to a Workspace by 262's places rule); today it is any folder, as session.create's is.
+  workspace: fields({ cwd: isText }, ['cwd'])
+}
+
+/** An Agent's own sections, as Joyfillia's screens write them (plugins/joybot/hermes.tsx: its instructions or its
+ *  `ui_meta`; the bots pane's record rides `ui_meta` too). Never its model, skills, tools or app servers: those are the
+ *  hidden bots pane's editor (re-review 291, finding 1). */
+const agentConfigure = fields(
+  {
+    name: isAgentId,
+    profile: isText,
+    soul: isText,
+    ui_meta: value => isRecord(value) && Object.keys(value).every(key => key === 'joybot' || key === 'hermes-bots'),
+    ui_meta_expected_revisions: value =>
+      isRecord(value) && Object.entries(value).every(([key, count]) => (key === 'joybot' || key === 'hermes-bots') && isCount(count))
+  },
+  ['name']
+)
+
+/** A time, as the window sends one: a number of seconds, never negative. */
+const isStamp = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+const isSessionRead = fields({ session_id: isText, profile: isText }, ['session_id'])
+
+/** JOYBOT: brief 275, slice 2 (the Owner's decision 2, 30 November 2026). The lines whose params name a file the engine
+ *  reads at the Owner's level, by the param that names it. The door cannot read the disk; main's relay asks its check of
+ *  the path before the frame goes on (socket-relay.ts, fs-ipc.ts refuseEngineRead), and refuses it without one. */
+export const ENGINE_READ_PATHS: Readonly<Record<string, string>> = { 'file.attach': 'path' }
 
 /** The lines whose arguments are narrowed: anything else in the params is not on the list. */
 export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => boolean>> = {
@@ -167,6 +215,107 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   'client.capabilities': params =>
     fields({ desktop_local: value => value === true }, ['desktop_local'])(params) ||
     fields({ server_requests: value => value === true }, ['server_requests'])(params),
+  // store/goals.ts and the composer (app/session/hooks/use-prompt-actions/slash.ts): the commands on SLASH_COMMANDS.
+  'slash.exec': fields({ session_id: isText, command: isSlashCommand, confirm_expensive_model: isTrue, profile: isText }, ['session_id', 'command']),
+  // api/canonical-protocol.ts: a conversation renamed, archived, compressed, rewound, branched, its model or effort
+  // changed, or moved to another folder, each with its own payload.
+  'session.mutate': params =>
+    fields(
+      { session_id: isText, request_id: isText, expected_revision: isCount, expected_generation: isCount, operation: isText, payload: isRecord, profile: isText },
+      ['session_id', 'request_id', 'expected_revision', 'operation', 'payload']
+    )(params) &&
+    Object.hasOwn(MUTATION_PAYLOADS, (params as { operation: string }).operation) &&
+    MUTATION_PAYLOADS[(params as { operation: string }).operation]((params as { payload: unknown }).payload),
+  // plugins/joybot/hermes.tsx: an Agent's instructions, its look, its record (agentConfigure). Not the hidden bots pane's
+  // editor (re-review 291), nor the group chat's sync between windows (the Owner's ruling of 30 November 2026).
+  'profiles.configure': agentConfigure,
+  // Review 289, point 2 (found on the last pass, 30 November 2026). api/canonical-protocol.ts prepareCreate writes every
+  // create the window sends (the composer's, a Bot Chat's, a hire's): those fields, and `source` always `gui`. Never a
+  // model address or key, `yolo`, rules or hooks ignored, a client's environment, skills, an editor, or another source:
+  // a CLI Session the window made could ask for an unattended, self-approving turn (gateway/session_finite.py).
+  'session.create': fields(
+    {
+      request_id: isText,
+      source: oneOf('gui'),
+      cwd: isText,
+      cwd_explicit: isBool,
+      model: isText,
+      provider: isText,
+      toolsets: isTextList,
+      reasoning: isText,
+      title: isText,
+      hidden: isBool,
+      follow_profile_config: isBool,
+      service_tier: isText,
+      profile: isText
+    },
+    ['request_id', 'source']
+  ),
+  // resume-owner.ts primaryResumeParams, api/client.ts attachForRequest, session.activate (canonical-protocol.ts): a
+  // conversation opened again, as the desktop. Never a key, a workspace, an editor or another source.
+  'session.resume': fields(
+    { session_id: isText, cols: isCount, source: oneOf('desktop'), defer_history: isBool, omit_messages: isBool, profile: isText },
+    ['session_id']
+  ),
+  // use-prompt-actions/submit.ts submitParams, with api/client.ts's clarify_batch and canonical-protocol.ts's
+  // submission_id. Never an unattended turn, a one-turn model, another author or other words for the model. A picture
+  // goes by `{path, mime}`, which the engine reads only from its own staging folder (gateway/session_ingress_media.py).
+  'prompt.submit': fields(
+    {
+      session_id: isText,
+      text: isText,
+      submission_id: isText,
+      attachments: value =>
+        Array.isArray(value) && value.every(item => fields({ path: isText, mime: isText }, ['path', 'mime'])(item)),
+      interrupted: isBool,
+      display_kind: oneOf('hidden'),
+      surface: isText,
+      voice_context: isText,
+      voice_turn: isTrue,
+      queued: isBool,
+      title_preview: isText,
+      clarify_batch: isTrue,
+      profile: isText
+    },
+    ['session_id', 'text', 'submission_id']
+  ),
+  // plugins/joybot/hermes.tsx: an Agent hired, by its name, role and instructions. Never a copy of another Agent, its
+  // keys or its channels (clone_*, share_auth, mirror_credentials), nor a model chosen here.
+  'profiles.create': fields({ name: isAgentId, description: isText, soul: isText, no_alias: isTrue }, ['name']),
+  // The settings the window reads (AsksFirst.tsx, hermes.tsx, store/daybreak.ts, slash.ts /config and /reasoning,
+  // use-busy-input-mode.ts), and a folder's project only with that folder (workspace-session-target.ts,
+  // use-cwd-actions.ts). The engine itself serves presentation keys only, with secrets masked
+  // (gateway/session_config.py _client_config).
+  'config.get': params =>
+    fields({ key: oneOf('approvals.mode', 'busy', 'daybreak', 'full', 'reasoning'), session_id: isText, profile: isText }, ['key'])(params) ||
+    fields({ key: oneOf('project'), cwd: isText, profile: isText }, ['key', 'cwd'])(params),
+  // The composer (app/session/hooks/use-prompt-actions/index.ts stageForSession) names the file by its path, and main's
+  // relay checks that path before the engine reads it (ENGINE_READ_PATHS). Never the bytes (`data_url`, a remote
+  // engine's road) or a staged upload (the web build's).
+  'file.attach': fields({ name: isText, session_id: isText, path: isText, profile: isText }, ['session_id', 'path']),
+  // store/clarify.ts lockTypedAnswer: one question's answer, by the request's and the question's ids. The request must
+  // be one the engine opened on this relay and has not closed (QUESTIONS_ANSWERED, below).
+  'clarify.lock': fields({ answer: isText, question_id: isText, request_id: isText, profile: isText }, ['question_id', 'request_id']),
+  // discard-lost-prompt.ts, with canonical-protocol.ts's generation: exactly what the engine takes
+  // (gateway/session_controls.py resolve_unknown), and the profile that routes it.
+  'prompt.resolve_unknown': fields(
+    { session_id: isText, admission_id: isText, execution_generation: isCount, profile: isText },
+    ['session_id', 'admission_id', 'execution_generation']
+  ),
+  // A Session's own state, read by its id: the engine reads only these two fields (gateway/session_ancillary.py, read).
+  'session.control.read': isSessionRead,
+  'subagent.list': isSessionRead,
+  'process.list': isSessionRead,
+  // composer-status.ts stops one program by its id; the engine finds it among this Session's own and no other's
+  // (gateway/session_ancillary.py, kill_process). Never every program at once (`process.stop`).
+  'process.kill': fields({ process_id: isText, session_id: isText, profile: isText }, ['process_id', 'session_id']),
+  // use-live-work-roster.ts asks for a profile's conversations with work running: counts only.
+  'subagent.roster': fields({ profile: isText }),
+  // store/projects.ts and gateway-project-looks.ts read a profile's folders; nothing that adds, moves or deletes one.
+  'projects.list': fields({ profile: isText }, ['profile']),
+  'projects.tree': fields({ preview_limit: isCount, profile: isText }, ['profile']),
+  // /undo's note, after the rewind it asked for: never /rollback's own list, diff or restore.
+  'rollback.list': fields({ session_id: isText, undo_since: isStamp, undo_message_id: isCount, profile: isText }, ['session_id', 'undo_since']),
   // plugins/joybot/hermes.tsx:382 and 397 answer once or deny, one card by its id; api/canonical-protocol.ts sends the
   // engine's own shape (`prompt_id`, `execution_generation`). Never `always` or `session`, which keep a kind of command
   // allowed from then on, and never `all`, which answers every card at once.
@@ -197,68 +346,240 @@ export interface SocketDoorAnswer {
 
 const LISTED = new Map(SOCKET_DOOR.map(line => [line[0], line]))
 
+/** An id the engine gives its own requests to the window (tui_gateway/server_requests.py, ServerRequest). */
+const ENGINE_REQUEST_ID = /^srq-[0-9a-f]{12}$/
+
+/** The answers the window's cards give the engine's requests, by the kind of request (the handlers of
+ *  app/session/hooks/use-message-stream/gateway-event/server-requests.ts and the stores they open): a card answered
+ *  once or denied (store/prompts.ts answerApproval; never for good, for the conversation or every card at once, as
+ *  approval.respond); a question answered (store/clarify.ts: the answers go by `clarify.lock`, the reply is empty); a
+ *  password, a key or a login typed (components/prompt-overlays.tsx); a bridge's reading as text (`answerValue`); a
+ *  first-run card's picks, a name typed or a message sent instead (store/setup-beat.ts; the engine takes only the card's
+ *  own ids, agent/onboarding_flow.py valid_answer); a look picked, words typed or the picker closed (store/theme-pick.ts).
+ *  A kind not here has no card in the window: nothing answers it. */
+const VALUE = [fields({ value: isText }, ['value'])]
+
+/** A first-run card's picks, one shape per card (the shared contract's Setup…Answer): a name, a look, a layout, the
+ *  apps connected, the plugins installed, a tour, a first task. Picks only: installing or connecting is done by the
+ *  card's own doors before it answers, and the engine takes ids from the card's options only (valid_answer). */
+const isTextOrNone = (value: unknown) => value === null || isText(value)
+
+const isSetupPicks = (answer: unknown) =>
+  [
+    fields({ name: isText }, ['name']),
+    fields({ accent: isTextOrNone, mode: isTextOrNone }),
+    fields({ layout: isText }, ['layout']),
+    fields({ connected: isTextList, newly_connected: isTextList }, ['connected']),
+    fields({ installed: isTextList, label: isTextOrNone }, ['installed']),
+    fields({ tour: isText, label: isTextOrNone }, ['tour']),
+    fields({ build: isText, label: isTextOrNone }, ['build'])
+  ].some(rule => rule(answer))
+
+const ANSWERS_BY_KIND: Readonly<Record<string, readonly ((result: unknown) => boolean)[]>> = {
+  approval: [fields({ choice: oneOf('once', 'deny') }, ['choice'])],
+  clarify: [fields({})],
+  sudo: VALUE,
+  secret: VALUE,
+  // Not `display.install.sudo`: its card is the screen pane's, hidden in Joyfillia (re-review 291, finding 5).
+  'vault.unlock_prompt': VALUE,
+  'vault.save_login': VALUE,
+  'vault.code': VALUE,
+  'terminal.read': VALUE,
+  'preview.read': VALUE,
+  'window.read': VALUE,
+  'preview.act': VALUE,
+  tour: VALUE,
+  'theme.apply': VALUE,
+  setup_beat: [fields({}), fields({ answer: isSetupPicks }, ['answer']), fields({ said: isText }, ['said']), fields({ wrote_instead: isTrue }, ['wrote_instead'])],
+  'theme.pick': [fields({ picked: isRecord }, ['picked']), fields({ said: isText }, ['said']), fields({ cancelled: isTrue }, ['cancelled'])]
+}
+
+/** Every shape any card answers with: the list's word on an answer when the open requests are not known (slice 0's
+ *  record of what the window sends). */
+const ANY_ANSWER = [...new Set(Object.values(ANSWERS_BY_KIND).flat())]
+
+/** The kind of an open request of the engine's by its id, or undefined: main's relay knows them from the engine's own
+ *  frames on that relay (socket-relay.ts). */
+export type OpenRequest = (id: string) => string | undefined
+
+/** An answer to one of the engine's requests, in one of the shapes above, or a refusal to answer it (json-rpc-channel.ts
+ *  deliverRequest: `fail`, `decline`). With the open requests known, only to an open one, in its kind's shapes. */
+function isListedAnswer(read: Record<string, unknown>, openRequest?: OpenRequest): boolean {
+  const body = Object.hasOwn(read, 'result') ? 'result' : 'error'
+
+  if (
+    typeof read.id !== 'string' ||
+    !ENGINE_REQUEST_ID.test(read.id) ||
+    !Object.keys(read).every(key => key === 'jsonrpc' || key === 'id' || key === body) ||
+    (Object.hasOwn(read, 'jsonrpc') && read.jsonrpc !== '2.0')
+  ) {
+    return false
+  }
+
+  const kind = openRequest ? openRequest(read.id) : null
+
+  if (kind === undefined) {return false}
+  const shapes = kind === null ? ANY_ANSWER : Object.hasOwn(ANSWERS_BY_KIND, kind) ? ANSWERS_BY_KIND[kind] : []
+
+  if (body === 'error') {
+    return shapes.length > 0 && fields({ code: value => Number.isSafeInteger(value), message: isText }, ['code'])(read.error)
+  }
+
+  return shapes.some(rule => rule(read.result))
+}
+
+/** The engine's requests a frame of the engine's opens and closes: a request to the window (`srq-` id and a method),
+ *  the requests still open replayed in a result (`open_requests`, session.events.since), and a `request.cancel` event
+ *  (tui_gateway/server_requests.py). Anything else opens and closes nothing. Never throws. */
+export function engineRequestsIn(frame: string): { opened: [string, string][]; closed: string[] } {
+  const none = { opened: [], closed: [] }
+
+  if (!frame.includes('srq-')) {return none}
+  let read: unknown
+
+  try {
+    read = JSON.parse(frame)
+  } catch {
+    return none
+  }
+
+  if (!isRecord(read)) {return none}
+  const isId = (value: unknown): value is string => typeof value === 'string' && ENGINE_REQUEST_ID.test(value)
+  const isKind = (value: unknown): value is string => typeof value === 'string' && value !== 'event' && value.length <= LONGEST_METHOD && PLAIN_METHOD.test(value)
+
+  if (isId(read.id) && isKind(read.method)) {return { opened: [[read.id, read.method]], closed: [] }}
+
+  if (read.method === 'event' && isRecord(read.params) && read.params.type === 'request.cancel') {
+    const payload = read.params.payload
+
+    return isRecord(payload) && isId(payload.id) ? { opened: [], closed: [payload.id] } : none
+  }
+
+  const replayed = isRecord(read.result) ? read.result.open_requests : undefined
+
+  if (!Object.hasOwn(read, 'method') && Array.isArray(replayed)) {
+    const opened: [string, string][] = []
+
+    for (const entry of replayed) {
+      if (isRecord(entry) && isId(entry.id) && isKind(entry.method)) {opened.push([entry.id, entry.method])}
+    }
+
+    return { opened, closed: [] }
+  }
+
+  return none
+}
+
 /** What the list says of one frame the window sends: its text, or the object it holds. Never throws. */
 export function socketDoorAnswer(frame: unknown): SocketDoorAnswer {
+  return judged(frame).answer
+}
+
+/** What main does with one frame of the window's: the list's answer; when listed, the text to send the engine (the
+ *  object the list read, written again, never the text it was given); and the id of the window's request, so a refusal
+ *  can answer it. Never throws. */
+export function socketDoorPass(
+  frame: unknown,
+  openRequest?: OpenRequest
+): { answer: SocketDoorAnswer; send?: string; id: number | string | null; reads?: string } {
+  const { answer, read } = judged(frame, openRequest)
+  const id = isRecord(read) && (typeof read.id === 'string' || typeof read.id === 'number') ? read.id : null
+
+  if (!answer.listed) {
+    return { answer, id }
+  }
+
+  // The file the engine will read, as it is in what is sent: main's relay checks it first (ENGINE_READ_PATHS).
+  const param = answer.method === null ? undefined : ENGINE_READ_PATHS[answer.method]
+  const named = param && isRecord(read) && isRecord(read.params) ? read.params[param] : undefined
+
   try {
-    return answerOf(frame)
+    return { answer, send: JSON.stringify(read), id, ...(typeof named === 'string' ? { reads: named } : {}) }
   } catch {
-    return { listed: false, method: null, why: 'not-json' }
+    return { answer: { listed: false, method: answer.method, why: 'not-json' }, id }
   }
 }
 
-function answerOf(frame: unknown): SocketDoorAnswer {
+function judged(frame: unknown, openRequest?: OpenRequest): { answer: SocketDoorAnswer; read?: unknown } {
+  try {
+    return answerOf(frame, openRequest)
+  } catch {
+    return { answer: { listed: false, method: null, why: 'not-json' } }
+  }
+}
+
+function answerOf(frame: unknown, openRequest?: OpenRequest): { answer: SocketDoorAnswer; read?: unknown } {
   let read: unknown = frame
+  const answer = (value: SocketDoorAnswer) => ({ answer: value, read })
 
   if (typeof frame === 'string') {
     // The engine strips the text and reads one JSON value (tui_gateway/ws.py:696-701).
     try {
       read = JSON.parse(frame.trim())
     } catch {
-      return { listed: false, method: null, why: 'not-json' }
+      return answer({ listed: false, method: null, why: 'not-json' })
     }
   }
 
   if (Array.isArray(read)) {
-    return { listed: false, method: null, why: 'batch' }
+    return answer({ listed: false, method: null, why: 'batch' })
   }
 
   // A plain object only: what JSON gives, or what the window built. Bytes, a buffer or any other kind of object are not
   // a frame of this socket.
   if (!isRecord(read) || ![Object.prototype, null].includes(Object.getPrototypeOf(read))) {
-    return { listed: false, method: null, why: 'not-an-object' }
+    return answer({ listed: false, method: null, why: 'not-an-object' })
   }
 
   if (!Object.hasOwn(read, 'method')) {
     // An answer to a request the engine sent the window (a `sudo` password, a secret): it names no method
-    // (tui_gateway/server_requests.py:428, gateway/session_server_requests.py:72).
-    return { listed: false, method: null, why: Object.hasOwn(read, 'result') || Object.hasOwn(read, 'error') ? 'answer' : 'spelling' }
+    // (tui_gateway/server_requests.py:428, gateway/session_server_requests.py:72). Listed only in the shapes the window's
+    // cards answer with, to an engine's request id (isListedAnswer).
+    const answers = Object.hasOwn(read, 'result') !== Object.hasOwn(read, 'error')
+
+    if (answers && isListedAnswer(read, openRequest)) {return answer({ listed: true, method: null })}
+
+    return answer({ listed: false, method: null, why: Object.hasOwn(read, 'result') || Object.hasOwn(read, 'error') ? 'answer' : 'spelling' })
   }
 
   const method = read.method
 
   if (typeof method !== 'string' || method.length > LONGEST_METHOD || !PLAIN_METHOD.test(method)) {
-    return { listed: false, method: null, why: 'spelling' }
+    return answer({ listed: false, method: null, why: 'spelling' })
   }
 
   if (!LISTED.has(method)) {
-    return { listed: false, method, why: 'not-listed' }
+    return answer({ listed: false, method, why: 'not-listed' })
   }
 
   const params = Object.hasOwn(read, 'params') ? read.params : undefined
 
   // The engine refuses params that are not an object (gateway/session_controls.py:299-303); the list does too.
   if (params !== undefined && params !== null && !isRecord(params)) {
-    return { listed: false, method, why: 'params' }
+    return answer({ listed: false, method, why: 'params' })
   }
 
   const rule = SOCKET_DOOR_PARAMS[method]
 
   if (rule && !rule(params ?? {})) {
-    return { listed: false, method, why: 'params' }
+    return answer({ listed: false, method, why: 'params' })
   }
 
-  return { listed: true, method }
+  // A method that answers a request of the engine's names it, and passes only while that request is open on this relay,
+  // of its kind, as an answer does (isListedAnswer).
+  const answers = QUESTIONS_ANSWERED[method]
+  const named = answers && isRecord(params) ? params[answers[0]] : undefined
+
+  if (answers && !(openRequest && typeof named === 'string' && openRequest(named) === answers[1])) {
+    return answer({ listed: false, method, why: 'params' })
+  }
+
+  return answer({ listed: true, method })
 }
+
+/** JOYBOT: brief 275, slice 2. The methods that answer a request of the engine's to the window, by the param that names
+ *  it and its kind: `clarify.lock` answers one question of an Agent's (the engine's `clarify` request). */
+const QUESTIONS_ANSWERED: Readonly<Record<string, readonly [param: string, kind: string]>> = { 'clarify.lock': ['request_id', 'clarify'] }
 
 const REASONS: Record<NonNullable<SocketDoorAnswer['why']>, string> = {
   answer: '(an answer to a request of the engine\'s)',

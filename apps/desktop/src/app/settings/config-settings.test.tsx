@@ -34,6 +34,9 @@ vi.mock('@/hermes', async () => ({
   setApiRequestProfile: () => {}
 }))
 
+// The shared-metrics toggle, drawn as a marker: the Joyfillia test below checks it is not on the Privacy page.
+vi.mock('./shared-metrics-settings', () => ({ SharedMetricsSettings: () => <p>shared-metrics-toggle</p> }))
+
 vi.mock('../hooks/use-on-profile-switch', () => ({
   useOnProfileSwitch: () => {}
 }))
@@ -81,14 +84,14 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function renderConfigSettings(activeSectionId = 'safety') {
+function renderConfigSettings(activeSectionId = 'safety', subpage?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const importInputRef = createRef<HTMLInputElement>()
 
   render(
     <MemoryRouter>
       <QueryClientProvider client={client}>
-        <ConfigSettings activeSectionId={activeSectionId} importInputRef={importInputRef} />
+        <ConfigSettings activeSectionId={activeSectionId} importInputRef={importInputRef} subpage={subpage} />
       </QueryClientProvider>
     </MemoryRouter>
   )
@@ -151,5 +154,30 @@ describe('ConfigSettings autosave', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+// JOYBOT: brief 275, slice 2. Joyfillia has its own first run and its add-on keeps the engine's setup chat off
+// (joybot-engine/addon/joybot/attach.py, `onboarding.run: false`); main's relay refuses `onboarding.start`, so
+// "Run onboarding again" would only end in "Could not start onboarding". It is not drawn (the Owner's ruling on decision 19).
+describe('ConfigSettings in Joyfillia', () => {
+  it('does not offer "Run onboarding again" among the desktop settings', async () => {
+    renderConfigSettings('advanced')
+
+    expect((await screen.findAllByText(/Disable F12/i)).length).toBeGreaterThan(0)
+    expect(screen.queryByText('Run onboarding again')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Run again' })).toBeNull()
+  })
+
+  // JOYBOT: brief 275, slice 2, the Owner's yes of 30 November 2026. The window no longer reads or writes the engine
+  // maker's shared-metrics consent (store/shared-metrics.ts), and main refuses `shared_metrics.set`: the toggle could
+  // only be refused, so it is not drawn.
+  it('does not draw the shared-metrics toggle on the Privacy page', async () => {
+    getHermesConfigRecord.mockResolvedValue({ security: { redact_secrets: true } })
+    renderConfigSettings('safety', 'privacy')
+
+    await vi.waitFor(() => expect(getHermesConfigRecord).toHaveBeenCalled())
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(screen.queryByText('shared-metrics-toggle')).toBeNull()
   })
 })

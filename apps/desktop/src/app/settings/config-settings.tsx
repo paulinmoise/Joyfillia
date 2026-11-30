@@ -58,12 +58,10 @@ import { MemoryConnect } from './memory/connect'
 import { MemoryLayersSlot } from './memory/memory-layers'
 import { ProviderConfigPanel } from './memory/provider-config-panel'
 import { ModelSettings, ModelSettingsSkeleton } from './model-settings'
-import { OnboardingSettings } from './onboarding-settings'
 import { EmptyState, ListRow, SettingsContent, SettingsSkeleton, ToggleRow } from './primitives'
 import { SettingsProfileScope } from './profile-scope'
 import { QuickEntrySettings } from './quick-entry-settings'
 import { SETTING_IDS, settingElementId } from './settings-manifest'
-import { SharedMetricsSettings } from './shared-metrics-settings'
 import { useSettingDeepLink } from './use-setting-deep-link'
 
 export function ConfigSettings({
@@ -502,16 +500,18 @@ function ConfigSettingsInner({
             onChange={setAlwaysExternalLinks}
           />
           <QuickEntrySettings />
-          <OnboardingSettings />
+          {/* JOYBOT: brief 275, slice 2. No "Run onboarding again": Joyfillia has its own first run, its add-on keeps the
+              engine's setup chat off (attach.py, onboarding.run false), and main's relay refuses onboarding.start, so the
+              button would only end in "Could not start onboarding" (the Owner's ruling on decision 19). */}
         </>
       )}
       {/* Device-local attach/preview byte cap (main-process IPC guard). Chat is
           where image-attachment behavior already lives, so this sits above the
           schema fields for that section. */}
       {showAttachments ? <AttachmentSizeSetting /> : null}
-      {/* Shared metrics are two coupled opt-ins with a consent side effect, so they
-          go through their own RPC rather than the generic field autosave. */}
-      {showSharedMetrics ? <SharedMetricsSettings /> : null}
+      {/* JOYBOT: brief 275, slice 2, the Owner's yes of 30 November 2026. No shared-metrics toggle: the window no longer
+          reads the engine maker's consent (store/shared-metrics.ts), and main's relay refuses `shared_metrics.set`, so
+          the toggle could only be refused. The engine drew <SharedMetricsSettings /> here. */}
       <MemoryLayersSlot
         builtin={{
           memory: getNested(config, 'memory.memory_enabled') !== false,
