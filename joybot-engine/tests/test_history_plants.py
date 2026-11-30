@@ -973,6 +973,7 @@ ONLY_IN_THE_ADD_ON = {
     "gc.auto": "not yet in the app; its git moves to Low (brief 277)",
     "protocol.fd.allow": "not yet in the app; its git moves to Low (brief 277)",
     "submodule.recurse": "not yet in the app, which keeps git out of submodules by name; its git moves to Low (277)",
+    "log.showsignature": "not yet in the app (review 286 found it in the add-on's `saves`); its git moves to Low (277)",
 }
 """Every key on one side only, and why. Values may differ on a shared key (`core.sshCommand` is `ssh` in the app,
 `false` in the add-on): the keys are what must agree."""
@@ -1551,3 +1552,36 @@ def test_plain_git_cannot_read_such_a_history_either(world: World, case: str):
     _unreadable(world, case)
     assert world.git("log", "-1", check=False).returncode != 0
     assert any((world.w / ".git" / "objects").rglob("*"))
+
+
+def _signed_head(world: World) -> None:
+    """A save at HEAD that carries a signature (made by hand: no key is needed), and a folder that asks to see it."""
+    head = world.git("rev-parse", "HEAD").stdout.decode().strip()
+    tree = world.git("rev-parse", "HEAD^{tree}").stdout.decode().strip()
+    body = (f"tree {tree}\nparent {head}\nauthor Owner <owner@example.invalid> 1700000000 +0000\n"
+            "committer Owner <owner@example.invalid> 1700000000 +0000\n"
+            "gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEE\n -----END PGP SIGNATURE-----\n\nsigned\n")
+    made = world.git("hash-object", "-t", "commit", "-w", "--stdin", feed=body.encode()).stdout.decode().strip()
+    world.git("update-ref", "refs/heads/main", made)
+    world.git("config", "log.showSignature", "true")
+
+
+@pytest.mark.skipif(os.name == "nt", reason=_STAND_IN_NOT_STARTED)
+def test_the_list_of_saves_starts_no_program_to_check_a_signature(world: World):
+    """Review 286: the computer's `gpg`, given the folder's bytes to read."""
+    base(world)
+    _signed_head(world)
+    world.clear()
+    listed = history.saves(_w(world))
+    assert listed["saves"][0]["line"] == "signed"
+    assert world.ran() == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason=_STAND_IN_NOT_STARTED)
+def test_plain_git_log_starts_gpg_for_such_a_save(world: World):
+    """The control."""
+    base(world)
+    _signed_head(world)
+    world.clear()
+    world.git("log", "-1", check=False)
+    assert "path:gpg" in world.ran()

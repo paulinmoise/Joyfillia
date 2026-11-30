@@ -141,6 +141,8 @@ def _careful() -> list[str]:
         "-c", "commit.gpgSign=false",
         "-c", "tag.gpgSign=false",
         "-c", "gpg.ssh.defaultKeyCommand=",
+        # Nor is a signature checked: the computer's `gpg` would read what the folder holds (review 286).
+        "-c", "log.showSignature=false",
         # No housekeeping after a commit: it runs what the folder's `gc.*` and `maintenance.*` name (finding 5).
         "-c", "maintenance.auto=false",
         "-c", "gc.auto=0",
@@ -1806,7 +1808,7 @@ def _chain_versions(whole: str, names: list[str]) -> dict[str, list[tuple[str, i
         return found
     # `log` reads no names from its input; after `--` and literal, a name is only a name.
     printed = "".join(_run(
-        whole, "-c", "log.follow=false", "-c", "log.showSignature=false", "log", "--first-parent", "--root",
+        whole, "-c", "log.follow=false", "log", "--first-parent", "--root",
         "--no-renames", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--raw", "-z", "--format=%x01%H %ct",
         UNSAVED, "--", *batch, slow=True).stdout.decode("utf-8", "surrogateescape") for batch in _batches(names))
     for record in printed.split("\x01")[1:]:
