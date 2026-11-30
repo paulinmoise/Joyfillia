@@ -1518,3 +1518,36 @@ def test_plain_git_opens_the_file_such_a_setting_names(world: World, key: str, c
         while _held_open(fifo, lambda: plain.poll() is None, within=20):
             pass  # git opens it again for each list it reads: let each go
         plain.wait(20)
+
+
+UNREADABLE = {
+    "reftable_v9": ("extensions.refStorage", "reftable-v9"),
+    "a_newer_format": ("core.repositoryFormatVersion", "2"),
+}
+"""Review 286, finding 4: a real history, with a save, that this git cannot read (a storage format it does not know)."""
+
+
+def _unreadable(world: World, case: str) -> None:
+    base(world)
+    key, value = UNREADABLE[case]
+    world.git("config", "core.repositoryFormatVersion", "1")
+    world.git("config", key, value)
+
+
+@pytest.mark.parametrize("case", sorted(UNREADABLE))
+def test_a_history_this_git_cannot_read_is_not_called_one_joyfillia_did_not_make(world: World, case: str):
+    _unreadable(world, case)
+    before = _held_as(world.w / ".git")
+    with pytest.raises(ValueError) as refused:
+        history.ensure_history(_w(world))
+    assert str(refused.value) == history._UNREADABLE == (
+        "This folder's history could not be read by this version of git. Nothing was changed.")
+    assert _held_as(world.w / ".git") == before
+
+
+@pytest.mark.parametrize("case", sorted(UNREADABLE))
+def test_plain_git_cannot_read_such_a_history_either(world: World, case: str):
+    """The control: git itself refuses it, so `_kept` finds no history; its saves are still there on the disk."""
+    _unreadable(world, case)
+    assert world.git("log", "-1", check=False).returncode != 0
+    assert any((world.w / ".git" / "objects").rglob("*"))

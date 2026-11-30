@@ -101,6 +101,10 @@ _NOT_OURS = "This folder already holds the start of a history Joyfillia did not 
 """For a folder with no history that holds a `.git` anyway: `init` would keep what is in it and could start a program
 from it, before any check (ledger, 30 November 2026, decision 24)."""
 
+_UNREADABLE = "This folder's history could not be read by this version of git. Nothing was changed."
+"""For a `.git` that holds a real history this git cannot read (a newer storage format): `_NOT_OURS` would tell a
+person to remove their saves (review 286, finding 4). The orchestrator's words until the Owner gives his."""
+
 _LEADS_ELSEWHERE = ("This folder's `.git` leads to a history kept in another folder. "
                     "Joyfillia only keeps the history of a Workspace's own folder.")
 """For a folder whose `.git` is a file or a link to another history: its saves would land on that history's branch
@@ -605,16 +609,32 @@ def keep_out(folder: object, name: object) -> bool:
     return True
 
 
-def _holds_a_git(folder: str) -> bool:
-    """Whether the folder holds anything Windows or git could take for `.git`: a folder, a file, a link or a junction,
-    in any capitals, with a trailing dot or space, or by the short name Windows gives it (`GIT~1`)."""
+def _git_entry(folder: str) -> str | None:
+    """The entry of the folder that Windows or git could take for `.git`, or None: a folder, a file, a link or a
+    junction, in any capitals, with a trailing dot or space, or by the short name Windows gives it (`GIT~1`)."""
     try:
-        if any(os.path.lexists(os.path.join(folder, name)) for name in (".git", "GIT~1")):  # the disk's own rule
-            return True
+        for name in (".git", "GIT~1"):  # the disk's own rule
+            if os.path.lexists(os.path.join(folder, name)):
+                return os.path.join(folder, name)
         with os.scandir(folder) as entries:  # a name the disk keeps as written, which it would not match above
-            return any(entry.name.rstrip(" .").casefold() in (".git", "git~1") for entry in entries)
+            return next((entry.path for entry in entries if entry.name.rstrip(" .").casefold() in (".git", "git~1")),
+                        None)
     except OSError as error:
         raise ValueError(_TRY_AGAIN) from error
+
+
+def _holds_a_history(entry: str) -> bool:
+    """Whether a `.git` git did not take for a history still holds one: a folder itself (not a file or a link, whose
+    removal takes no save away) with the marks git looks for (`HEAD`, `objects`, `refs`). Read as files, never by
+    git, and no pointer is followed (it could name a server). So a history in a storage format this git does not
+    know is told from a `.git` that holds none (review 286, finding 4)."""
+    try:
+        if not stat.S_ISDIR(os.lstat(entry).st_mode) or is_junction(entry):
+            return False
+        return (os.path.isfile(os.path.join(entry, "HEAD")) and os.path.isdir(os.path.join(entry, "objects"))
+                and os.path.isdir(os.path.join(entry, "refs")))
+    except OSError:
+        return False
 
 
 @one_call()
@@ -624,8 +644,9 @@ def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -
     The folders named in `kept_out` are kept out of the history before anything is saved."""
     whole = _folder(folder)
     if not _kept(whole):
-        if _holds_a_git(whole):
-            raise ValueError(_NOT_OURS)
+        entry = _git_entry(whole)
+        if entry is not None:
+            raise ValueError(_UNREADABLE if _holds_a_history(entry) else _NOT_OURS)
         # Unchecked, and judged by the next git: a history `init` made in a folder with no `.git` holds only git's own.
         _run(whole, "init", "-q", checking=True)
     for name in kept_out:
