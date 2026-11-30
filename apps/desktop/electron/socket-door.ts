@@ -200,7 +200,7 @@ const isDispatch = (params: unknown) => {
 
 /** The operations `session.mutate` carries, each with the payload the window builds (api/canonical-protocol.ts
  *  retainedMutation, prepareMutation, policyEdit, branchBoundary). */
-const MUTATION_PAYLOADS: Readonly<Record<string, (payload: unknown) => boolean>> = {
+export const MUTATION_PAYLOADS: Readonly<Record<string, (payload: unknown) => boolean>> = {
   rename: fields({ title: isText }, ['title']),
   archive: fields({ archived: value => typeof value === 'boolean' }, ['archived']),
   compress: fields({ focus: isText }),

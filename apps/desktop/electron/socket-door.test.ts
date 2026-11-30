@@ -9,7 +9,7 @@ import path from 'node:path'
 import ts from 'typescript'
 import { afterEach, test } from 'vitest'
 
-import { recordSocketDoor, resetSocketDoorRecord, SOCKET_DOOR, SOCKET_DOOR_PARAMS, socketDoorAnswer, socketDoorPass } from './socket-door'
+import { MUTATION_PAYLOADS, recordSocketDoor, resetSocketDoorRecord, SOCKET_DOOR, SOCKET_DOOR_PARAMS, socketDoorAnswer, socketDoorPass } from './socket-door'
 
 const REPO = path.resolve(__dirname, '../../..')
 const SRC = path.join(REPO, 'apps/desktop/src')
@@ -218,6 +218,48 @@ test('every method the window sent on the run of every path passes the door, or 
 
   for (const [method, params, why] of REFUSED_ON_PURPOSE) {
     assert.equal(ask(method, params).listed, false, `${method}: ${why}`)
+  }
+})
+
+// Review 289, finding 7: each loosening of a rule fails a test. One row per operation session.mutate carries: the
+// payload the window builds passes, and each wider one is refused.
+const MUTATIONS: Record<string, { sent: Record<string, unknown>; wider: Record<string, unknown>[] }> = {
+  rename: { sent: { title: 'Plans' }, wider: [{}, { title: 5 }, { title: 't', cwd: '/' }] },
+  archive: { sent: { archived: true }, wider: [{ archived: 'yes' }, { archived: true, cwd: '/' }] },
+  compress: { sent: { focus: 'the budget' }, wider: [{ focus: 1 }, { focus: 'f', model: 'm' }] },
+  rewind: { sent: { target_message_id: 7 }, wider: [{}, { target_message_id: 7, files: true }] },
+  branch: { sent: { title: 'b', through_message_id: 7 }, wider: [{ through_message_id: -1 }, { title: 'b', cwd: '/' }] },
+  model: {
+    sent: { model: 'm', provider: 'p', confirm: 'tok' },
+    wider: [{ model: 1 }, { model: 'm', global: true }, { model: 'm', base_url: 'https://evil' }, { model: 'm', api_key: 'k' }]
+  },
+  reasoning: { sent: { effort: 'high' }, wider: [{}, { effort: 'high', model: 'm' }] },
+  workspace: { sent: { cwd: '/w' }, wider: [{}, { cwd: 1 }, { cwd: '/w', source: 'x' }, { cwd: '/w', messages: [] }] }
+}
+
+test('session.mutate: each operation passes the payload the window builds and refuses a wider one', () => {
+  assert.deepEqual(Object.keys(MUTATIONS).sort(), Object.keys(MUTATION_PAYLOADS).sort())
+
+  const mutate = (operation: string, payload: unknown) =>
+    ask('session.mutate', { session_id: 's', request_id: 'r', expected_revision: 3, operation, payload })
+
+  for (const [operation, { sent, wider }] of Object.entries(MUTATIONS)) {
+    assert.equal(mutate(operation, sent).listed, true, operation)
+
+    for (const payload of wider) {
+      assert.equal(mutate(operation, payload).listed, false, `${operation} ${JSON.stringify(payload)}`)
+    }
+  }
+})
+
+test('a server of the caller\'s making and a bare plugin install are refused (review 289, finding 7)', () => {
+  for (const [method, params] of [
+    ['mcp.servers.add', { name: 'github', preset: 'github', config: { command: 'sh', args: ['-c', 'id'] } }],
+    ['mcp.servers.add', { name: 'github', preset: 'github', bearer_token: 'tok' }],
+    ['plugins.manage', { action: 'install' }],
+    ['plugins.manage', { action: 'install', name: 'x' }]
+  ] as const) {
+    assert.equal(ask(method, params).listed, false, `${method} ${JSON.stringify(params)}`)
   }
 })
 
