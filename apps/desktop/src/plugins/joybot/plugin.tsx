@@ -12,7 +12,7 @@ import { bindAppsEngine } from './apps/client'
 import { bindBrainApi, call } from './brain/api'
 import { AsksFirst } from './chat/AsksFirst'
 import { OnACopy } from './chat/OnACopy'
-import { bindAgentFolders } from './hermes'
+import { bindAgentFolders, bindNewConversation } from './hermes'
 import { Shelf } from './plugins/Shelf'
 import { AiAccounts } from './screens/AiAccounts'
 import { Brain } from './screens/Brain'
@@ -70,6 +70,8 @@ const plugin: HermesPlugin = {
     bindBrainApi(ctx.rest)
     // Brief 275, slice 3, step 3: an Agent's own chat is created in the Agent's own folder, which the add-on lists.
     bindAgentFolders()
+    // Brief 296, item 4: a new conversation that would have no folder opens the Chief of Staff's chat.
+    bindNewConversation()
     // An Agent's key goes to Hermes's own key store, through Hermes's own bridge.
     bindKeysApi(request => window.hermesDesktop.api(request))
     // Stage 5, phase 10b: an app's connector goes into each allowed Agent's settings through the engine's own routes.

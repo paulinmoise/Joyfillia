@@ -62,6 +62,7 @@ import {
 import { getServers } from '@/lib/mcp-servers'
 import { normalize } from '@/lib/text'
 import { cn } from '@/lib/utils'
+import { startNewConversation } from '@/plugins/joybot/newConversation'
 import { $repoWorktrees } from '@/store/coding-status'
 import {
   $commandPaletteOpen,
@@ -827,7 +828,9 @@ function CommandPaletteBody({ onExited }: { onExited: () => void }) {
             id: 'nav-new',
             keywords: ['chat', 'create'],
             label: cc.nav.newChat.title,
-            run: go(NEW_CHAT_ROUTE)
+            // JOYBOT: brief 296, item 4. No folder to start in (Home): the Chief of Staff's chat instead
+            // (plugins/joybot/newConversation.ts).
+            run: () => startNewConversation(go(NEW_CHAT_ROUTE))
           },
           ...(canOpenNewWindow()
             ? [

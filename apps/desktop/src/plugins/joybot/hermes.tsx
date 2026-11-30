@@ -25,6 +25,7 @@ import { refusalBefore } from './licence/useLicence'
 import { type Look, noteSavedLook, syncLooks, useLooks } from './looks'
 import { decideMission as decide, type Done, type MissionDeps, startMission as start } from './missions/actions'
 import { type Mission, missionsApi } from './missions/api'
+import { bindChiefChat } from './newConversation'
 import { plansApi } from './plans/api'
 import { type Reach, resolveReach } from './reach'
 import { createSender } from './send'
@@ -213,6 +214,20 @@ export async function saveAgentLook(agentId: string, look: Required<Look> & { ro
  *  (`brainApi.agentFolder`). Called once, from the plugin's `register`. */
 export function bindAgentFolders(): void {
   bindAgentFolder(agentId => brainApi.agentFolder(agentId))
+}
+
+/** Brief 296, item 4: a new conversation that would have no folder opens the Chief of Staff's chat instead
+ *  (newConversation.ts). Called once, from the plugin's `register`. The words for a chat that will not open are the
+ *  roster's own. */
+export function bindNewConversation(): void {
+  bindChiefChat({
+    noFolder: () => host.newChatHasNoFolder(),
+    open: () =>
+      openAgentChat(CHIEF_OF_STAFF_ID).catch(() => {
+        host.notify({ kind: 'error', message: t.shell.roster.openFailed })
+      }),
+    send: text => sendToChiefOfStaff(text)
+  })
 }
 
 /** Opens one Agent's standing conversation and gives its id. Null when it would not open. */

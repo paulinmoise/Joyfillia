@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 
+import { startNewConversationWith } from '@/plugins/joybot/newConversation'
 import {
   initQuickEntryBridge,
   QUICK_TARGET_CURRENT,
@@ -113,8 +114,15 @@ export function useQuickEntryBridge({ submitText, submitTextToNewSession }: Quic
         // Create and submit as one route-neutral operation so drift cannot
         // orphan the new session (#85590).
         try {
-          const created = await submitNewRef.current(text, correlationId)
-          ack({ ok: true, runtimeSessionId: created.runtimeSessionId, sessionId: created.sessionId })
+          // JOYBOT: brief 296, item 4. With no folder to start in (Home) the words go to the Chief of Staff's chat
+          // and nothing is created here (plugins/joybot/newConversation.ts); the answer is then a plain "taken".
+          const created = await startNewConversationWith(text, () => submitNewRef.current(text, correlationId))
+
+          ack(
+            created
+              ? { ok: true, runtimeSessionId: created.runtimeSessionId, sessionId: created.sessionId }
+              : { ok: true }
+          )
         } catch (error) {
           ack({
             code: 'submit-failed',

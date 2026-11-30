@@ -90,8 +90,8 @@ import {
   setActiveProfile,
   setShowAllProfiles
 } from '@/store/profile'
-// JOYBOT: for `host.newChatInFolder` and `host.renameSession` below.
-import { applyRenamedSessionTitle, requestStartWorkSession } from '@/store/projects'
+// JOYBOT: for `host.newChatInFolder`, `host.newChatHasNoFolder` and `host.renameSession` below.
+import { applyRenamedSessionTitle, requestStartWorkSession, resolveNewSessionCwd } from '@/store/projects'
 import {
   $activeSessionId,
   $connection,
@@ -1287,6 +1287,11 @@ export const host = {
     // Not as a tab beside what is open: Joyfillia shows one conversation at a time and lists the rest.
     requestStartWorkSession(folder, draft, { owner: { connectionId: owner.connectionId, profile: owner.profile } })
   },
+
+  /** JOYBOT: brief 296, item 4. True when a new chat started now would have no folder to work in (Home): the same
+   *  answer the app's own start uses for its folder, so a screen can send the person elsewhere instead of to a create
+   *  that main refuses. */
+  newChatHasNoFolder: (): boolean => resolveNewSessionCwd() === '',
 
   /** JOYBOT: give a stored chat another title, and show it in every list at once: the same call
    *  and the same two list updates as the app's own rename dialog. Resolves with the title kept. */
