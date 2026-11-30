@@ -2,7 +2,7 @@ import { host, useValue } from '@hermes/plugin-sdk'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-import { call } from '../brain/api'
+import { call, refusal } from '../brain/api'
 import { startOfToday } from '../brain/model'
 import { useSpeaker } from '../conversations'
 import { type DraftSession, useDraftSession } from '../draft'
@@ -325,6 +325,7 @@ const ON_A_COPY = /^(.*)[\\/]\.worktrees[\\/]session-[0-9a-f]{8}[\\/]?$/
 function CopyChip({ draft }: { draft: DraftSession }) {
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<null | string>(null)
+  const [refused, setRefused] = useState(false)
   const copyOf = ON_A_COPY.exec(draft.folder)
   const where: Where = copyOf ? 'copy' : 'folder'
 
@@ -335,6 +336,7 @@ function CopyChip({ draft }: { draft: DraftSession }) {
 
     setBusy(true)
     setSaid(null)
+    setRefused(false)
 
     try {
       const words = (await host.composer.getDraft(null)) ?? undefined
@@ -357,8 +359,10 @@ function CopyChip({ draft }: { draft: DraftSession }) {
         // The copy has had no message: dropped when nothing in it can be lost, kept otherwise.
         void copiesApi.dropUnused(draft.folder).catch(() => undefined)
       }
-    } catch {
-      setSaid(onACopy.failed)
+    } catch (error) {
+      // The add-on's own sentence says what to do (a folder with a `.git` Joyfillia did not make): "try again" would not.
+      setSaid(refusal(error) ?? onACopy.failed)
+      setRefused(true)
     } finally {
       setBusy(false)
     }
@@ -376,7 +380,7 @@ function CopyChip({ draft }: { draft: DraftSession }) {
         words={{ folder: onACopy.folder, copy: onACopy.copy }}
       />
       {said && (
-        <span className="text-small font-semibold text-ink-soft" role={said === onACopy.failed ? 'alert' : 'status'}>
+        <span className="text-small font-semibold text-ink-soft" role={refused ? 'alert' : 'status'}>
           {said}
         </span>
       )}

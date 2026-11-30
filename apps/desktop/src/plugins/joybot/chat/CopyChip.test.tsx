@@ -30,7 +30,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
   }
 })
 
-vi.mock('../brain/api', () => ({ call: world.call }))
+vi.mock('../brain/api', async () => ({ ...(await vi.importActual('../brain/api')), call: world.call }))
 vi.mock('../licence/useLicence', () => ({ refusalBefore: world.refusal }))
 vi.mock('../plans/api', () => ({ plansApi: { plans: world.plans, setThinks: vi.fn() } }))
 
@@ -108,6 +108,22 @@ describe('the chip "In the folder / On a copy"', () => {
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(world.newChatInFolder).not.toHaveBeenCalled()
     expect(await chip('In the folder')).toBeTruthy()
+  })
+
+  it("says the add-on's own sentence when the copy is refused, and not \"try again\"", async () => {
+    const sentence = 'This folder already holds the start of a history Joyfillia did not make. Remove its `.git` folder, then try again.'
+
+    doors(async () => {
+      throw new Error(`POST /sessions/copies/make 422: ${JSON.stringify({ detail: sentence })}`)
+    })
+    setDraftSession({ agentId: 'frank', folder: CAKES })
+    render(<AsksFirst />)
+
+    fireEvent.click(await chip('In the folder'))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /On a copy/ }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(sentence)
+    expect(world.newChatInFolder).not.toHaveBeenCalled()
   })
 
   it('drops the new copy and starts nothing when Free has no room for another Session', async () => {
