@@ -210,10 +210,11 @@ export const WORK_FOLDER_PARAMS: Readonly<Record<string, {
 const PASSES_UNJUDGED: ReadonlySet<unknown> = new Set(['workspace', 'rename', 'archive'])
 
 // Brief 275, step 4, part A, point 2: a file put in a message is staged in the conversation's folder
-// (gateway/session_ancillary.py attach_file), and an answer to an Agent's question lets its turn go on there.
+// (gateway/session_ancillary.py attach_file), and an answer to an Agent's question lets its turn go on there. A file name
+// completed lists that folder (gateway/session_complete_path.py; the orchestrator's ruling of 30 November 2026).
 const RUNS_IN_SESSION = (method: string, params: Record<string, unknown>) =>
   method === 'prompt.submit' || method === 'session.steer' || method === 'slash.exec' ||
-  method === 'file.attach' || method === 'clarify.lock' ||
+  method === 'file.attach' || method === 'clarify.lock' || method === 'complete.path' ||
   (method === 'session.mutate' && !PASSES_UNJUDGED.has(params.operation))
 
 /** JOYBOT: brief 275, slice 3 (re-review 293, N6). The id the window gives a request: a short text or a whole number.

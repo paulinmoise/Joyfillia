@@ -1036,6 +1036,34 @@ test('a file put in a message, or an answer to an Agent\'s question, in a conver
   await until(() => stand.received.length === 5)
 })
 
+// Brief 275, step 4 (the orchestrator's ruling of 30 November 2026): a file name completed in a conversation whose
+// recorded folder fails is refused like a turn; in one whose folder holds, it goes.
+test('a file name completed in a conversation whose folder fails is refused like a turn', async () => {
+  let there = true
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    workFolders: { judge: async folder => yes(String(folder)), again: async folder => (there ? yes(folder.real) : { verdict: 'no' }) }
+  })
+
+  const { stand, win, engineSide } = await opened(relay)
+  const complete = (id: number) => JSON.stringify({ jsonrpc: '2.0', id, method: 'complete.path', params: { word: '@src', session_id: 'f' } })
+
+  win.send(create(1, '/w'))
+  await until(() => stand.received.length === 1)
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { session_id: 'f', stored_session_id: 'f', info: { cwd: '/w' } } }))
+  await win.until(() => toldOf(win).length === 1)
+
+  win.send(complete(2))
+  await until(() => stand.received.length === 2)
+  there = false
+  win.send(complete(3))
+  await win.until(() => toldOf(win).length === 2)
+  assert.deepEqual(toldOf(win)[1], { jsonrpc: '2.0', id: 3, error: { code: -32003, message: FOLDER_WORDS } })
+  assert.equal(stand.received.length, 2)
+})
+
 // Review 294, finding 1: a request with no id, or `id: null`, would run in the engine and its reply could never be
 // recorded (the review's probe: a create of a copy with no id, the copy swapped, the next message reached the engine).
 // The window's client always gives an id, so such a frame closes the relay and reaches nothing.

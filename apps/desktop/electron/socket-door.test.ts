@@ -378,6 +378,16 @@ test('a file put in a message runs in its conversation; an answer to a question 
   assert.deepEqual(engineRequestsIn(JSON.stringify(replayed)).opened, [['srq-0123456789ab', 'clarify', 't']])
 })
 
+// Brief 275, step 4 (the orchestrator's ruling of 30 November 2026): a file name completed in a conversation lists its
+// folder (gateway/session_complete_path.py, rooted in the conversation's own folder), so it is judged like a turn. With
+// no conversation the engine lists nothing, and nothing is judged.
+test('a file name completed in a conversation runs in it; one with no conversation does not', () => {
+  const completed = socketDoorPass(frame('complete.path', { word: '@src', session_id: 's' }))
+  assert.deepEqual([completed.answer.listed, completed.session, completed.runs], [true, 's', true])
+  const alone = socketDoorPass(frame('complete.path', { word: '@src' }))
+  assert.deepEqual([alone.answer.listed, alone.session, alone.runs], [true, undefined, undefined])
+})
+
 // The Owner's ruling of 30 November 2026 (the cut, after review 289): the panes Joyfillia keeps out of sight send
 // nothing it needs. Their names are off the list, with the params their callers send.
 test('the hidden bots pane\'s and screen pane\'s names are off the list', () => {

@@ -1054,6 +1054,17 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 
 **What "New Session" does, the two side by side:** for an Agent's chat, the Agent goes on in a new chat of its own, in its own folder; the old chat is kept. For a Workspace's Session, a new Session of that Workspace, which needs the Workspace to have a folder it may use (point 2).
 
+
+**Step 4: `complete.path`, and stopped on `approval.respond` (30 November 2026, Opus 5.5; the orchestrator's ruling of that day).**
+- **`complete.path` is judged like a turn** (`socket-door.ts` `RUNS_IN_SESSION`). The engine lists the conversation's own folder (`gateway/session_complete_path.py:15`, rooted in its frozen folder). With no `session_id` the engine lists nothing (`:20`), so nothing is judged.
+  - Tests, failing first: door, "a file name completed in a conversation runs in it; one with no conversation does not"; relay, "a file name completed in a conversation whose folder fails is refused like a turn".
+  - Mutation: `complete.path` taken out of the rule. Caught.
+  - Door and relay tests: 105 of 105. Eslint clean.
+- **`approval.respond` `once`, and the window's answer to an `approval` request: stopped, not built, as the go says.** The Approval window of brief 282 answers by a road that does not pass the relay.
+  - `approval-door.ts` `send` (around `:729`) dials **main's own connection** to the engine (`dial(card.label)`, a ticket main mints, `engineDial`). It attaches (`session.resume`, `omit_messages`) and sends `approval.respond` itself. `main.ts:26` makes the door, and it reads the relay only through `observe`.
+  - So a rule in the relay would judge only the window's two roads: Joyfillia's `hermes.tsx` `answerApproval`, still on the list, and an answer frame to an `approval` request. The Approval window's yes would pass unjudged.
+  - `approval-door.ts` is not touched. Where the rule belongs: a yes there would ask main's own judge of the card's conversation before `send`, the same `again` and `remade` the relay uses (`work-folders.ts`). That is the owner of `approval-door.ts` to build, or a go for me to share the judge with it.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
