@@ -74,7 +74,7 @@ describe('openGatewaySocket records what the socket door would refuse', () => {
     const frames = [
       frame('shell.exec', { session_id: 's', command: 'rm -rf /private/place' }),
       frame('shell.exec', { session_id: 's', command: 'again' }),
-      frame('session.create', { cwd: '/w' }),
+      frame('session.create', { request_id: 'r', source: 'gui', cwd: '/w' }),
       frame('config.set', { key: 'yolo', value: 'on', session_id: 's' })
     ]
 
