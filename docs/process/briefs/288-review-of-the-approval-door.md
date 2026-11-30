@@ -75,3 +75,10 @@ Wrong one way, a card never reaches the person, or the door loads the engine wit
 **Could not check:** Windows, the real app, a real engine run (findings 1, 2, 6 are read), the hosted run (billing), typecheck and lint.
 
 ## Verification
+
+30 November 2026, the orchestrator: the Report read. Nothing of it was run again by me; the engine findings are from the reviewer's reading of the engine's code, not from a run.
+
+- **Sent to 282's builder (send-back 2):** main reads cards without attaching as a second viewer (first shown with a run); no transcript asked for; a card that cannot be kept is never silent, with a redial and a connect limit; what is shown is all of what is answered (no silent cut, the fingerprint covers every field of the yes); the smaller five.
+- **Agrees with my walk on the second app** as far as it went: the window's stream and its next prompt were unharmed. The walk did not look at a session's closing, which is where the reviewer found the harm.
+- Slices 0 and 1 are not merged until these are in and walked once more.
+
