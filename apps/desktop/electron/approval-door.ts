@@ -57,13 +57,25 @@ export interface ApprovalDoorView {
   current: ApprovalCard | null
   /** How many wait, the current one included. */
   waiting: number
+  /** At least this many more may wait than main keeps or reads now (cards past its limit, sessions put off): never a
+   *  silent card. They show as room frees. */
+  unseen: number
+  /** Main lost the engine while cards waited and is dialling it again: its cards show again when it is back. */
+  reconnecting: boolean
 }
 
 /** A session or prompt id as the engine writes one. Anything else is not looked at. */
 const PLAIN_ID = /^[A-Za-z0-9._:-]{1,256}$/
-/** The most sessions main reads at once, and the most cards it keeps. */
+/** The most sessions main reads at once, and the most cards it keeps. Past them, a session is put off (read when room
+ *  frees, up to MOST_PUT_OFF) and a card is counted in the view's `unseen` until it can be kept. */
 const MOST_SESSIONS = 64
 const MOST_CARDS = 256
+const MOST_PUT_OFF = 1024
+/** How long a connection may take to open. */
+const CONNECT_MS = 15_000
+/** A lost engine is dialled again after RETRY_MS, then twice as long each time, MOST_REDIALS times (about a minute). */
+const RETRY_MS = 1_000
+const MOST_REDIALS = 6
 /** The most of a card's text main keeps and shows. The engine never cuts a command (gateway/run.py
  *  `_format_exec_approval_fallback`), so a card past it says so and can only be refused. */
 const MOST_TEXT = 64 * 1024
@@ -135,7 +147,15 @@ interface Link {
 }
 
 /** A session main reads: its Agent once the engine named it (undefined: the connection's own), and its read's state. */
-interface Tracked { label: string; sessionId: string; profile?: string; found: boolean; reading: boolean; again: boolean }
+interface Tracked {
+  label: string; sessionId: string; profile?: string; found: boolean; reading: boolean; again: boolean
+  /** Cards the engine listed for it that main could not keep (MOST_CARDS). */
+  overflow: number
+}
+
+/** A failure of main's own, by kind: what the log may say of it. */
+const failure = (mine: string) => Object.assign(new Error(mine), { mine })
+const failureOf = (error: unknown) => (error instanceof Error && typeof (error as { mine?: unknown }).mine === 'string' ? (error as Error & { mine: string }).mine : 'failed')
 
 export function createApprovalDoor(deps: {
   /** A connection of main's to the engine and profile `label` names, dialled with a ticket main minted for it. */
@@ -147,9 +167,22 @@ export function createApprovalDoor(deps: {
   callMs?: number
   /** How often sessions with waiting cards are read again (tests). */
   pollMs?: number
+  /** How long a connection may take to open (tests). */
+  connectMs?: number
+  /** The first wait before a lost engine is dialled again (tests). */
+  retryMs?: number
+  /** Smaller limits (tests). */
+  limits?: { cards?: number; sessions?: number }
 }) {
+  const mostCards = deps.limits?.cards ?? MOST_CARDS
+  const mostSessions = deps.limits?.sessions ?? MOST_SESSIONS
   const readers = new Map<string, Link>()
   const tracked = new Map<string, Tracked>()
+  /** Sessions a frame named while MOST_SESSIONS were read: read, in order, when room frees. */
+  const putOff = new Map<string, { label: string; sessionId: string }>()
+  /** The engines main lost and dials again: how many times, and not before when. */
+  const retry = new Map<string, { tries: number; notBefore: number }>()
+  let lastUnseen = 0
   const cards: ApprovalCard[] = []
   const answering = new Set<string>()
   let calls = 0
@@ -164,11 +197,29 @@ export function createApprovalDoor(deps: {
     }
   }
 
-  const view = (): ApprovalDoorView => ({ current: cards[0] ?? null, waiting: cards.length })
+  const view = (): ApprovalDoorView => {
+    let unseen = putOff.size
+    let reconnecting = false
+
+    for (const entry of tracked.values()) {
+      unseen += entry.overflow
+      reconnecting ||= retry.has(entry.label)
+    }
+
+    return { current: cards[0] ?? null, waiting: cards.length, unseen, reconnecting }
+  }
 
   const changed = () => {
+    const now = view()
+
+    if (now.unseen !== lastUnseen) {
+      lastUnseen = now.unseen
+
+      if (now.unseen) {log(`more wait than can be shown (${now.unseen})`)}
+    }
+
     try {
-      deps.onChange?.(view())
+      deps.onChange?.(now)
     } catch {
       // A listener's failure changes no card.
     }
@@ -186,18 +237,15 @@ export function createApprovalDoor(deps: {
       .update(JSON.stringify([sessionId, profile ?? null, promptId, command, description, [...choices].sort(), edit ?? null]))
       .digest('hex')
 
-  function add(entry: Tracked, approval: Record<string, unknown>) {
+  /** Keeps a card the engine listed, unless it is kept already. False when main keeps as many as it can. */
+  function add(entry: Tracked, approval: Record<string, unknown>): boolean {
     const promptId = approval.request_id
 
-    if (typeof promptId !== 'string' || !PLAIN_ID.test(promptId)) {return}
+    if (typeof promptId !== 'string' || !PLAIN_ID.test(promptId)) {return true}
 
-    if (cards.some(card => inSession(entry)(card) && card.promptId === promptId)) {return}
+    if (cards.some(card => inSession(entry)(card) && card.promptId === promptId)) {return true}
 
-    if (cards.length >= MOST_CARDS) {
-      log('a card was not kept: too many wait')
-
-      return
-    }
+    if (cards.length >= mostCards) {return false}
 
     const choices = strings(approval.choices)
     const command = whole(approval.command)
@@ -219,6 +267,8 @@ export function createApprovalDoor(deps: {
     })
     log(`a card waits (${cards.length} waiting)`)
     changed()
+
+    return true
   }
 
   function drop(match: (card: ApprovalCard) => boolean, why: string) {
@@ -316,56 +366,118 @@ export function createApprovalDoor(deps: {
     link.ready.catch(() => {})
 
     link.ready = (async () => {
-      const socket = await deps.connect(label)
-      link.socket = socket
-      socket.addEventListener('message', event => heard(link, event?.data))
-      socket.addEventListener('close', () => ended(link))
-      socket.addEventListener('error', () => hangUp(link))
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(failure('no answer in time')), deps.connectMs ?? CONNECT_MS) })
+      const dialling = deps.connect(label)
 
-      if (socket.readyState !== OPEN) {
-        await new Promise<void>((resolve, reject) => {
-          socket.addEventListener('open', () => resolve())
-          socket.addEventListener('close', () => reject(new Error('closed before it opened')))
-          socket.addEventListener('error', () => reject(new Error('could not open')))
-        })
+      // A socket that comes after the time limit is closed at once.
+      late.catch(() => dialling.then(socket => {
+        if (link.socket !== socket) {
+          try {
+            socket.close(1000)
+          } catch {
+            // Already closed.
+          }
+        }
+      }, () => {}))
+
+      try {
+        const socket = await Promise.race([dialling, late])
+        link.socket = socket
+        socket.addEventListener('message', event => heard(link, event?.data))
+        socket.addEventListener('close', () => ended(link))
+        socket.addEventListener('error', () => hangUp(link))
+
+        if (socket.readyState !== OPEN) {
+          await Promise.race([late, new Promise<void>((resolve, reject) => {
+            socket.addEventListener('open', () => resolve())
+            socket.addEventListener('close', () => reject(failure('closed before it opened')))
+            socket.addEventListener('error', () => reject(failure('could not open')))
+          })])
+        }
+
+        if (link.closed) {throw failure('closed before it opened')}
+
+        return socket
+      } finally {
+        clearTimeout(timer)
       }
-
-      if (link.closed) {throw new Error('closed')}
-
-      return socket
     })()
-    link.ready.catch(() => ended(link))
+    link.ready.catch(() => hangUp(link))
 
     return link
   }
 
-  /** The long-lived connection that reads cards for `label`. Losing it drops the cards read on it. */
-  function readerFor(label: string): Link {
+  /** The long-lived connection that reads cards for `label`, or null while a lost engine's next dial must wait. */
+  function readerFor(label: string): Link | null {
     const known = readers.get(label)
 
     if (known && !known.closed) {return known}
+    const wait = retry.get(label)
+
+    if (wait && Date.now() < wait.notBefore) {return null}
     const link = dial(label)
     readers.set(label, link)
     link.ready.then(socket => {
+      if (retry.delete(label)) {
+        log('the engine is back')
+        changed()
+      }
+
       socket.addEventListener('close', () => lost(label, link))
-    }, () => {
-      log('could not reach the engine')
+    }, error => {
+      log(`could not reach the engine: ${failureOf(error)}`)
       lost(label, link)
     })
 
     return link
   }
 
+  /** Main's connection for `label` is lost or could not be made: its cards are no longer shown (they cannot be answered),
+   *  its sessions are kept, and the engine is dialled again after a wait that doubles, MOST_REDIALS times. */
   function lost(label: string, link: Link) {
     if (readers.get(label) !== link) {return}
     readers.delete(label)
+    const shown = drop(card => card.label === label, 'lost the engine: its cards are no longer shown')
+    const wait = retry.get(label) ?? { tries: 0, notBefore: 0 }
 
-    for (const [key, entry] of [...tracked]) {
-      if (entry.label === label) {tracked.delete(key)}
+    wait.tries += 1
+
+    if (wait.tries > MOST_REDIALS) {
+      retry.delete(label)
+      let given = 0
+
+      for (const [key, entry] of [...tracked]) {
+        if (entry.label === label) {
+          untrack(key)
+          given += 1
+        }
+      }
+
+      log(`gave up on the engine (${given} sessions not read)`)
+    } else {
+      if (!shown && wait.tries === 1) {log('lost the engine')}
+      wait.notBefore = Date.now() + (deps.retryMs ?? RETRY_MS) * 2 ** (wait.tries - 1)
+      retry.set(label, wait)
     }
 
-    if (!drop(card => card.label === label, 'lost the engine: its cards are no longer shown')) {log('lost the engine')}
+    changed()
     pollIfNeeded()
+  }
+
+  /** Stops reading a session, and reads the next one put off if there is room. */
+  function untrack(key: string) {
+    tracked.delete(key)
+    let moved = false
+
+    while (tracked.size < mostSessions && putOff.size && !shut) {
+      const [next, wanted] = putOff.entries().next().value as [string, { label: string; sessionId: string }]
+      putOff.delete(next)
+      moved = true
+      look(wanted.label, wanted.sessionId)
+    }
+
+    if (moved) {changed()}
   }
 
   /** `approval.pending` for one session: the connection's own Agent first; when the engine does not find the session
@@ -421,6 +533,8 @@ export function createApprovalDoor(deps: {
         entry.again = false
         const link = readerFor(entry.label)
 
+        if (!link) {return}
+
         try {
           await link.ready
         } catch {
@@ -441,7 +555,7 @@ export function createApprovalDoor(deps: {
           }
 
           // A card already shown stays, and is read again, after a failure that is not the session's end.
-          if (found.reason === 'not_found' || !known) {tracked.delete(trackKey(entry.label, entry.sessionId))}
+          if (found.reason === 'not_found' || !known) {untrack(trackKey(entry.label, entry.sessionId))}
 
           continue
         }
@@ -449,18 +563,23 @@ export function createApprovalDoor(deps: {
         entry.found = true
 
         if (found.profile !== undefined) {entry.profile = found.profile}
-        const listed = new Set<string>()
+        const approvals = found.approvals.filter(isRecord)
+        const listed = new Set(approvals.map(approval => approval.request_id))
 
-        for (const approval of found.approvals) {
-          if (!isRecord(approval)) {continue}
+        // Ended cards go first, so the room they free takes the next ones.
+        drop(card => inSession(entry)(card) && !listed.has(card.promptId), 'a card ended')
+        let overflow = 0
 
-          if (typeof approval.request_id === 'string') {listed.add(approval.request_id)}
-          add(entry, approval)
+        for (const approval of approvals) {
+          if (!add(entry, approval)) {overflow += 1}
         }
 
-        drop(card => inSession(entry)(card) && !listed.has(card.promptId), 'a card ended')
+        if (overflow !== entry.overflow) {
+          entry.overflow = overflow
+          changed()
+        }
 
-        if (!cards.some(inSession(entry))) {tracked.delete(trackKey(entry.label, entry.sessionId))}
+        if (!overflow && !cards.some(inSession(entry))) {untrack(trackKey(entry.label, entry.sessionId))}
       } while (entry.again)
     } finally {
       entry.reading = false
@@ -475,13 +594,22 @@ export function createApprovalDoor(deps: {
     let entry = tracked.get(key)
 
     if (!entry) {
-      if (tracked.size >= MOST_SESSIONS) {
-        log('a session was not looked at: too many are read')
+      if (tracked.size >= mostSessions) {
+        if (putOff.has(key)) {return}
+
+        if (putOff.size >= MOST_PUT_OFF) {
+          log('a session was not looked at: too many wait to be read')
+
+          return
+        }
+
+        putOff.set(key, { label, sessionId })
+        changed()
 
         return
       }
 
-      entry = { label, sessionId, found: false, reading: false, again: false }
+      entry = { label, sessionId, found: false, reading: false, again: false, overflow: 0 }
       tracked.set(key, entry)
     }
 
@@ -659,6 +787,8 @@ export function createApprovalDoor(deps: {
       for (const link of readers.values()) {hangUp(link)}
       readers.clear()
       tracked.clear()
+      putOff.clear()
+      retry.clear()
     }
   }
 }

@@ -175,7 +175,9 @@ async function engine() {
 type Engine = Awaited<ReturnType<typeof engine>>
 
 /** A door whose connections are dialled to `stand` with main's own ticket, as main.ts does. */
-function doorFor(stand: Engine, options: { lines?: string[]; views?: ApprovalDoorView[]; callMs?: number; pollMs?: number } = {}) {
+function doorFor(stand: Engine, options: {
+  lines?: string[]; views?: ApprovalDoorView[]; callMs?: number; pollMs?: number; retryMs?: number; limits?: { cards?: number; sessions?: number }
+} = {}) {
   const labels: string[] = []
   const lines = options.lines ?? []
   const views = options.views ?? []
@@ -189,7 +191,9 @@ function doorFor(stand: Engine, options: { lines?: string[]; views?: ApprovalDoo
     log: line => lines.push(line),
     onChange: view => views.push(view),
     callMs: options.callMs,
-    pollMs: options.pollMs ?? 50
+    pollMs: options.pollMs ?? 50,
+    retryMs: options.retryMs,
+    limits: options.limits
   })
 
   return { door, labels, lines, views }
@@ -635,6 +639,108 @@ test('main\'s connection lost: its cards are not shown; the next card frame dial
   await until(() => door.view().current !== null)
   assert.ok(labels.length >= 2)
   door.close()
+})
+
+test('more cards than main keeps: the view counts the ones not shown, and they show when room frees', async () => {
+  const stand = await engine()
+  stand.session('s1')
+
+  for (const id of ['p1', 'p2', 'p3']) {stand.raise('s1', { prompt_id: id, execution_generation: 1, command: id, description: 'd' })}
+  const lines: string[] = []
+  const { door, views } = doorFor(stand, { lines, limits: { cards: 2 } })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().waiting === 2 && door.view().unseen === 1)
+  assert.equal(views.at(-1)?.unseen, 1)
+  assert.ok(lines.includes('[approval-door] more wait than can be shown (1)'), lines.join('\n'))
+
+  stand.settle('s1', 'p1')
+  await until(() => door.view().waiting === 2 && door.view().unseen === 0)
+  assert.deepEqual([door.view().current?.command], ['p2'])
+  door.close()
+})
+
+test('more sessions than main reads: the one put off is counted, and read when room frees', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.session('s2')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'first', description: 'd' })
+  stand.raise('s2', { prompt_id: 'p2', execution_generation: 1, command: 'second', description: 'd' })
+  const { door } = doorFor(stand, { limits: { sessions: 1 } })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().waiting === 1)
+  door.observe('route-a', cardEvent('s2'))
+  await until(() => door.view().unseen === 1)
+  assert.equal(door.view().current?.command, 'first')
+
+  stand.settle('s1', 'p1')
+  await until(() => door.view().current?.command === 'second')
+  assert.equal(door.view().unseen, 0)
+  door.close()
+})
+
+test('main\'s connection lost while a card waits: it says so, dials again by itself, and the card comes back', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const lines: string[] = []
+  const { door, labels, views } = doorFor(stand, { lines, retryMs: 20 })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().current !== null)
+
+  for (const socket of stand.sockets) {socket.terminate()}
+  await until(() => views.some(view => view.reconnecting && view.current === null))
+  await until(() => door.view().current !== null && !door.view().reconnecting)
+  assert.ok(labels.length >= 2)
+  assert.ok(lines.includes('[approval-door] the engine is back'), lines.join('\n'))
+  door.close()
+})
+
+test('the engine stopped while a card waits: main dials again with a growing wait, then gives up and says so', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const lines: string[] = []
+  const { door, labels } = doorFor(stand, { lines, retryMs: 10 })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().current !== null)
+  await new Promise(resolve => {
+    for (const client of servers[0].clients) {client.terminate()}
+    servers[0].close(resolve)
+  })
+  servers.splice(0)
+  await until(() => lines.some(line => line.startsWith('[approval-door] gave up on the engine')), 15_000)
+  const dials = labels.length
+
+  assert.ok(dials >= 4 && dials <= 10, String(dials))
+  assert.equal(door.view().current, null)
+  assert.equal(door.view().reconnecting, false)
+  await pause(300)
+  assert.equal(labels.length, dials)
+  door.close()
+})
+
+test('a connection that does not open in time is closed and logged as such', async () => {
+  const lines: string[] = []
+  let closed = 0
+  const silent = { binaryType: 'arraybuffer', protocol: '', readyState: 0, send: () => {}, close: () => { closed += 1 }, addEventListener: () => {} }
+  const door = createApprovalDoor({ connect: async () => silent, log: line => lines.push(line), connectMs: 100, retryMs: 60_000 })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => lines.length > 0)
+  assert.ok(lines.includes('[approval-door] could not reach the engine: no answer in time'), lines.join('\n'))
+  assert.ok(closed >= 1)
+
+  const never = createApprovalDoor({ connect: () => new Promise(() => {}), log: line => lines.push(line), connectMs: 100, retryMs: 60_000 })
+  lines.length = 0
+  never.observe('route-a', cardEvent('s1'))
+  await until(() => lines.length > 0)
+  assert.ok(lines.includes('[approval-door] could not reach the engine: no answer in time'), lines.join('\n'))
+  door.close()
+  never.close()
 })
 
 test('a connection that cannot be made adds nothing and is logged by its outcome only', async () => {
