@@ -305,6 +305,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 289 | [Security review of the main socket's refusal (275, slice 2)](briefs/289-review-of-the-main-socket-refusal.md) | Sonnet 5.5, high | cloud | thr_ukvzwu5vfg | reported and read, 30 November: **block**. The list names 103 methods where Joyfillia's screens send 43; four of the rest copy any file, write an environment variable, let another computer run turns here, or hand the window a ticket. To 275's builder | the Report in the brief | |
 | 290 | [Re-review of the approval door's fixes (282, after review 288)](briefs/290-re-review-of-the-approval-doors-fixes.md) | Sonnet 5.5, high | cloud | thr_zu4pzi4cnz | reported and read, 30 November: pass with should-fix; a failed first read hides a card for good; the door's redial can start the engine. To 282's builder | the Report in the brief | |
 | 291 | [Re-review of the main socket's refusal (275 slice 2, after review 289)](briefs/291-re-review-of-the-main-sockets-refusal.md) | Sonnet 5.5, high | cloud | thr_cf28wt2rus | reported and read, 30 November: pass with should-fix; 289's blockers closed; `profiles.configure` too wide, the attach swap, test gaps, slice 3's list no root of trust. To 275's builder | the Report in the brief | |
+| 292 | [Review of main deciding the folder a conversation works in (275 slice 3, step 1)](briefs/292-review-of-main-deciding-the-folder.md) | Sonnet 5.5, high | cloud | (starting) | in progress since 30 November | Tier 3: the review by another model before step 1 merges |
 
 ## Scheduled jobs
 
