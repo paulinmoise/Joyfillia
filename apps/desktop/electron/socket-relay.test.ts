@@ -374,6 +374,7 @@ test('a relay without a check of the path refuses every file to attach', async (
 const FOLDER_WORDS = "A conversation can only work in a Workspace's own folder. Start it from a Workspace, or choose another folder for that Workspace."
 const SETTING_UP_WORDS = 'Joyfillia is still setting up. Try again in a moment.'
 const HOME_WORDS = 'A Workspace cannot be your whole home folder. Choose a folder inside it.'
+const STOPPED_WORDS = 'Stopped before it was sent.'
 
 const yes = (real: string, ino = 7n): Judgement => ({ verdict: 'yes', folder: { real, dev: 1n, ino } })
 
@@ -527,11 +528,60 @@ test('a stop, an Approval answer and another conversation\'s frames never wait b
   assert.deepEqual(sentIds(stand), [3, 4, 5, 6, 'srq-0123456789ab'], 'conversation a\'s message waits behind its attach; nothing else does')
 
   release(true)
-  await until(() => stand.received.length === 7)
-  assert.deepEqual(sentIds(stand).slice(5), [1, 2], 'conversation a, in the order it was sent')
+  await until(() => stand.received.length === 6)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual(sentIds(stand).slice(5), [1], 'the attach goes; the message the stop overtook does not (re-review 293, N5)')
+  assert.deepEqual(toldOf(win).slice(1), [{ jsonrpc: '2.0', id: 2, error: { code: -32003, message: STOPPED_WORDS } }])
 })
 
-test('a conversation\'s folder is judged again before each turn, against what main recorded at create, resume, move or branch', async () => {
+// Re-review 293, N5 (the orchestrator's ruling): a stop means stop. A stop or a cancel that overtakes a held message of
+// its conversation drops that message, which never reaches the engine; the window is told. Another conversation's held
+// message, and a held frame that is no turn, go as before.
+test('a stop or a cancel drops the held turns of its conversation, and nothing else', async () => {
+  for (const stop of ['session.interrupt', 'prompt.cancel']) {
+    const releases: ((readable: boolean) => void)[] = []
+
+    const relay = createSocketRelay({
+      dial: (url, protocols) => new WebSocket(url, protocols),
+      log: () => undefined,
+      engineReadable: () => new Promise(resolve => { releases.push(resolve) })
+    })
+
+    const { stand, win } = await opened(relay)
+
+    const attach = (id: number, session: string) =>
+      JSON.stringify({ jsonrpc: '2.0', id, method: 'file.attach', params: { name: 'n', session_id: session, path: '/w/notes.md' } })
+
+    const steer = JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'session.steer', params: { session_id: 'a', text: 'no, the other one' } })
+    const slash = JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'slash.exec', params: { session_id: 'a', command: 'goal status' } })
+
+    win.send(attach(1, 'a'))
+    win.send(submit(2, 'a'))
+    win.send(steer)
+    win.send(slash)
+    win.send(attach(5, 'b'))
+    win.send(submit(6, 'b'))
+    await until(() => releases.length === 2)
+    win.send(JSON.stringify({ jsonrpc: '2.0', id: 7, method: stop, params: { session_id: 'a' } }))
+    await until(() => stand.received.length === 1)
+    assert.deepEqual(sentIds(stand), [7], `${stop} goes at once`)
+
+    // Sent after the stop, a message is the person's next one: it goes.
+    win.send(submit(8, 'a'))
+
+    for (const release of releases) {release(true)}
+    await until(() => stand.received.length === 5)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    assert.deepEqual(new Set(sentIds(stand)), new Set([7, 1, 5, 6, 8]), `${stop}: the attach, the other conversation and the later message go`)
+    assert.deepEqual(sentIds(stand).filter(id => id === 1 || id === 8), [1, 8], 'conversation a keeps its order')
+    assert.deepEqual(toldOf(win).map(m => [m.id, m.error.message]), [[2, STOPPED_WORDS], [3, STOPPED_WORDS], [4, STOPPED_WORDS]])
+  }
+})
+
+// Re-review 293, N1 and N2 (the orchestrator's ruling): what main records of a conversation's folder is the ENGINE's
+// answer (`info.cwd`, a move's `cwd`, the session id the engine answers with), judged as a folder; never the request. A
+// create never replaces a record; a resume or a move replaces it only with a newer revision; a branch takes its parent's.
+test('a conversation\'s folder is judged again before each turn, against the folder the engine answered', async () => {
   const againAsked: string[] = []
   let stillThere = true
 
@@ -550,55 +600,180 @@ test('a conversation\'s folder is judged again before each turn, against what ma
 
   const { stand, win, engineSide } = await opened(relay)
   const reply = (id: number, result: Record<string, unknown>) => engineSide.send(JSON.stringify({ jsonrpc: '2.0', id, result }))
+  const told = (count: number) => win.until(() => toldOf(win).length === count)
 
-  // Created in a Workspace's copy: the engine's reply names the conversation; main records the folder it judged.
+  // Created in a Workspace's copy: main records the folder the engine answered, not the one the window asked for.
   win.send(create(1, '/w/.worktrees/session-0123abcd'))
   await until(() => stand.received.length === 1)
-  reply(1, { session_id: 'live-1', stored_session_id: 'stored-1', info: { cwd: '/w/.worktrees/session-0123abcd' } })
-  await win.until(() => toldOf(win).length === 1)
+  reply(1, { session_id: 'live-1', stored_session_id: 'stored-1', revision: 1, info: { cwd: '/w/.worktrees/session-0123abcd' } })
+  await told(1)
   win.send(submit(2, 'live-1'))
   await until(() => stand.received.length === 2)
   assert.deepEqual(againAsked, ['/w/.worktrees/session-0123abcd'])
 
-  // A branch of a recorded conversation inherits its record; a resume does not replace a record main keeps.
+  // A branch takes its parent's record; a resume at the same revision changes nothing.
   win.send(JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'session.mutate', params: { session_id: 'live-1', request_id: 'm5', expected_revision: 1, operation: 'branch', payload: {} } }))
   await until(() => stand.received.length === 3)
-  reply(5, { session_id: 'live-1', operation: 'branch', branched_session_id: 'branch-1' })
+  reply(5, { session_id: 'live-1', revision: 2, operation: 'branch', branched_session_id: 'branch-1' })
   win.send(JSON.stringify({ jsonrpc: '2.0', id: 6, method: 'session.resume', params: { session_id: 'stored-1' } }))
   await until(() => stand.received.length === 4)
-  reply(6, { session_id: 'live-1', stored_session_id: 'stored-1', info: { cwd: '/w-alias' } })
-  await win.until(() => toldOf(win).length === 3)
+  reply(6, { session_id: 'live-1', stored_session_id: 'stored-1', revision: 1, info: { cwd: '/w-alias' } })
+  await told(3)
 
-  // The copy is swapped for a junction to another folder: the next message is refused, with words to act on, by each
-  // name the conversation goes by and in its branch, all judged against the copy recorded at create.
+  // A create the engine answers with this conversation (a title it already has, N1) never replaces the record, even with
+  // a newer revision and a folder that passes.
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 16, method: 'session.create', params: { request_id: 'r16', source: 'gui', cwd: '/w', title: 'live-1' } }))
+  await until(() => stand.received.length === 5)
+  reply(16, { session_id: 'live-1', stored_session_id: 'stored-1', revision: 5, info: { cwd: '/w' } })
+  await told(4)
+  win.send(submit(17, 'live-1'))
+  await until(() => stand.received.length === 6)
+  assert.deepEqual(againAsked, Array(3).fill('/w/.worktrees/session-0123abcd'), 'the message, the branch, the message: the copy each time')
+
+  // The copy is swapped for a junction to another folder: the next message is refused, by each name the conversation
+  // goes by and in its branch.
   stillThere = false
   win.send(submit(3, 'live-1'))
   win.send(submit(4, 'stored-1'))
   win.send(submit(7, 'branch-1'))
-  await win.until(() => toldOf(win).length === 6)
-  assert.deepEqual(toldOf(win).slice(3).map(m => [m.id, m.error.message]), [[3, FOLDER_WORDS], [4, FOLDER_WORDS], [7, FOLDER_WORDS]])
-  assert.equal(stand.received.length, 4)
+  await told(7)
+  assert.deepEqual(toldOf(win).slice(4).map(m => [m.id, m.error.message]), [[3, FOLDER_WORDS], [4, FOLDER_WORDS], [7, FOLDER_WORDS]])
+  assert.equal(stand.received.length, 6)
   assert.deepEqual(new Set(againAsked), new Set(['/w/.worktrees/session-0123abcd']))
 
-  // A conversation resumed fresh: its folder from the engine's reply is judged and recorded; moved, it is recorded anew.
+  // A newer resume that answers a folder that fails keeps the conversation refused: never "not recorded".
   stillThere = true
-  win.send(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'session.resume', params: { session_id: 'other' } }))
-  await until(() => stand.received.length === 5)
-  reply(9, { session_id: 'other', stored_session_id: 'other', info: { cwd: '/w2' } })
-  await win.until(() => toldOf(win).length === 7)
-  win.send(submit(10, 'other'))
-  await until(() => stand.received.length === 6)
-  win.send(move(11, 'other', '/w3-alias'))
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 8, method: 'session.resume', params: { session_id: 'live-1' } }))
   await until(() => stand.received.length === 7)
-  reply(11, { session_id: 'other', operation: 'workspace', revision: 2 })
-  await win.until(() => toldOf(win).length === 8)
-  win.send(submit(12, 'other'))
+  reply(8, { session_id: 'live-1', stored_session_id: 'stored-1', revision: 9, info: { cwd: '/home/a' } })
+  await told(8)
+  win.send(submit(14, 'live-1'))
+  await told(9)
+  assert.deepEqual(toldOf(win)[8], { jsonrpc: '2.0', id: 14, error: { code: -32003, message: FOLDER_WORDS } })
+
+  // A conversation resumed fresh is recorded at the folder the engine answered; a move, at the folder its reply names;
+  // an exact retry of an old move (its old receipt, an older revision) does not take the record back.
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'session.resume', params: { session_id: 'other' } }))
   await until(() => stand.received.length === 8)
-  assert.deepEqual(againAsked.slice(-2), ['/w2', '/w3'], 'the resumed folder, then the folder of the move as judged')
+  reply(9, { session_id: 'other', stored_session_id: 'other', revision: 3, info: { cwd: '/w2' } })
+  await told(10)
+  win.send(submit(10, 'other'))
+  await until(() => stand.received.length === 9)
+  win.send(move(11, 'other', '/w3-alias'))
+  await until(() => stand.received.length === 10)
+  assert.equal(JSON.parse(String(stand.received.at(-1))).params.payload.cwd, '/w3')
+  reply(11, { session_id: 'other', operation: 'workspace', revision: 4, cwd: '/w3' })
+  await told(11)
+  win.send(move(15, 'other', '/w2'))
+  await until(() => stand.received.length === 11)
+  reply(15, { session_id: 'other', operation: 'workspace', revision: 2, cwd: '/w2' })
+  await told(12)
+  win.send(submit(12, 'other'))
+  await until(() => stand.received.length === 12)
+  assert.deepEqual(againAsked.slice(-2), ['/w2', '/w3'], 'the resumed folder, then the moved one; the stale receipt is not taken')
+
+  // What the move's reply names is what is recorded, not what the window asked for: a reply in a folder that fails
+  // refuses the next message.
+  win.send(move(18, 'other', '/w4'))
+  await until(() => stand.received.length === 13)
+  reply(18, { session_id: 'other', operation: 'workspace', revision: 6, cwd: '/home/x' })
+  await told(13)
+  win.send(submit(19, 'other'))
+  await told(14)
+  assert.deepEqual(toldOf(win)[13], { jsonrpc: '2.0', id: 19, error: { code: -32003, message: FOLDER_WORDS } })
 
   // A conversation main never recorded (no folder named: step 3) passes as before.
   win.send(submit(13, 'unknown'))
-  await until(() => stand.received.length === 9)
+  await until(() => stand.received.length === 14)
+})
+
+// Re-review 293's two probes, on real folders and main's real judge (junctions on Windows, symbolic links elsewhere).
+// N1: a create with the title of an existing conversation returns that conversation, in its own folder
+// (gateway/session_controls.py `_create`, resolve_titled_session). N2: an id reused while its request is in flight.
+// After each, the swapped copy's next message is refused.
+test('on real folders: a create that returns an existing conversation, or a reused id, never makes main believe another folder', async () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'relay-record-')))
+
+  try {
+    const w = path.join(root, 'w')
+    const copy = path.join(w, '.worktrees', 'session-0123abcd')
+    const elsewhere = path.join(root, 'elsewhere')
+
+    for (const folder of [copy, elsewhere]) {fs.mkdirSync(folder, { recursive: true })}
+
+    const workFolders = createWorkFolders({
+      readWorkspaces: async () => ({ reachable: true, workspaces: [{ id: 1, folder: w }] }),
+      refuse: async () => {},
+      platform: process.platform
+    })
+
+    const relay = createSocketRelay({ dial: (url, protocols) => new WebSocket(url, protocols), log: () => undefined, workFolders })
+    const { stand, win, engineSide } = await opened(relay)
+    const reply = (id: number, result: Record<string, unknown>) => engineSide.send(JSON.stringify({ jsonrpc: '2.0', id, result }))
+    const told = (count: number) => win.until(() => toldOf(win).length === count)
+
+    const titled = (id: number, cwd: string, title: string) =>
+      JSON.stringify({ jsonrpc: '2.0', id, method: 'session.create', params: { request_id: `r${id}`, source: 'gui', cwd, title } })
+
+    // N2, first: two creates with one id. The second is refused while the first is in flight; the engine's reply to the
+    // first records the copy.
+    win.send(create(1, copy))
+    await until(() => stand.received.length === 1)
+    win.send(create(1, w))
+    await told(1)
+    assert.deepEqual(toldOf(win)[0], { jsonrpc: '2.0', id: 1, error: { code: -32003, message: 'Not on the list of what this app may send to its engine.' } })
+    reply(1, { session_id: 'c', stored_session_id: 'c', revision: 1, info: { cwd: copy } })
+    await told(2)
+
+    // N2, second: an id taken by a ping while a create is in flight is refused; the create's reply still records.
+    win.send(create(2, w))
+    await until(() => stand.received.length === 2)
+    win.send(ping(2))
+    await told(3)
+    reply(2, { session_id: 'd', stored_session_id: 'd', revision: 1, info: { cwd: w } })
+    await told(4)
+    assert.equal(stand.received.length, 2, 'neither reused id reached the engine')
+
+    // Answered, an id is free again.
+    win.send(ping(1))
+    await until(() => stand.received.length === 3)
+
+    // The copy swapped for a junction to another folder: the next message is refused.
+    fs.renameSync(copy, path.join(root, 'aside'))
+    fs.symlinkSync(elsewhere, copy, 'junction')
+    win.send(submit(3, 'c'))
+    await told(5)
+    assert.equal(toldOf(win)[4].error.message, FOLDER_WORDS)
+
+    // N1: a create naming the Workspace with the title of conversation c. Main judges the Workspace and sends it; the
+    // engine answers with c in its own (swapped) copy. The record is not replaced, and c's next message is refused.
+    win.send(titled(4, w, 'c'))
+    await until(() => stand.received.length === 4)
+    assert.equal(JSON.parse(String(stand.received.at(-1))).params.cwd, w)
+    reply(4, { session_id: 'c', stored_session_id: 'c', revision: 7, info: { cwd: copy } })
+    await told(6)
+    win.send(submit(5, 'c'))
+    await told(7)
+    assert.equal(toldOf(win)[6].id, 5)
+    assert.equal(toldOf(win)[6].error.message, FOLDER_WORDS)
+
+    // N1, with no record main keeps (a conversation from before main restarted): the engine's answer is judged, and a
+    // copy that leads elsewhere is kept as refused.
+    win.send(titled(6, w, 'from before'))
+    await until(() => stand.received.length === 5)
+    reply(6, { session_id: 'old', stored_session_id: 'old', revision: 12, info: { cwd: copy } })
+    await told(8)
+    win.send(submit(7, 'old'))
+    await told(9)
+    assert.equal(toldOf(win)[8].error.message, FOLDER_WORDS)
+    assert.equal(stand.received.length, 5)
+
+    // The Workspace's own conversation goes on.
+    win.send(submit(8, 'd'))
+    await until(() => stand.received.length === 6)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
 
 // Review 292's case, on real folders and main's real judge: junctions on Windows (no right needed), symbolic links
@@ -661,6 +836,116 @@ test('on real folders: an alias re-pointed moves nothing the engine has; a copy 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+// Re-review 293, N3 (the orchestrator's ruling: nothing is forgotten into passing). No record is ever dropped: at the
+// cap, a frame that would need a new record is refused, and every conversation main keeps is still judged.
+test('at the cap of conversations recorded, a frame that needs a new record is refused, and none is forgotten', async () => {
+  let stillThere = true
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    mostRecorded: 2,
+    workFolders: { judge: async folder => yes(folder), again: async folder => (stillThere ? yes(folder.real) : { verdict: 'no' }) }
+  })
+
+  const { stand, win, engineSide } = await opened(relay)
+  const reply = (id: number, result: Record<string, unknown>) => engineSide.send(JSON.stringify({ jsonrpc: '2.0', id, result }))
+  const resume = (id: number, session: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'session.resume', params: { session_id: session } })
+
+  for (const [id, session] of [[1, 'a'], [2, 'b']] as const) {
+    win.send(create(id, `/w/${session}`))
+    await until(() => stand.received.length === id)
+    reply(id, { session_id: session, stored_session_id: session, revision: 1, info: { cwd: `/w/${session}` } })
+    await win.until(() => toldOf(win).length === id)
+  }
+
+  // Full: a new conversation, or a resume of one main does not keep, is refused; a resume of one it keeps goes.
+  win.send(create(3, '/w/c'))
+  win.send(resume(4, 'other'))
+  await win.until(() => toldOf(win).length === 4)
+  assert.deepEqual(toldOf(win).slice(2).map(m => [m.id, m.error.message]), [
+    [3, 'Not on the list of what this app may send to its engine.'],
+    [4, 'Not on the list of what this app may send to its engine.']
+  ])
+  win.send(resume(5, 'a'))
+  await until(() => stand.received.length === 3)
+
+  // The first conversation recorded is still judged: its swapped folder refuses its next message.
+  stillThere = false
+  win.send(submit(6, 'a'))
+  await win.until(() => toldOf(win).length === 5)
+  assert.equal(toldOf(win)[4].error.message, FOLDER_WORDS)
+  assert.equal(stand.received.length, 3)
+})
+
+// Re-review 293, N6: every wait of a relay has a cap, and each fails closed. The 64 frames held while main checks them
+// (the cap the review found untested), the bytes they hold, the replies awaited, the requests in flight, the id's size.
+test('the caps on held frames, held bytes, awaited replies, requests in flight and an id each fail closed', async () => {
+  const hung = () => createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    engineReadable: () => new Promise(() => {}),
+    checkLimitMs: 60_000
+  })
+
+  const attach = (id: number, size = 0) =>
+    JSON.stringify({ jsonrpc: '2.0', id, method: 'file.attach', params: { name: 'x'.repeat(size), session_id: `s${id}`, path: '/w/notes.md' } })
+
+  // 64 held frames stay open; the 65th closes the relay.
+  {
+    const { win } = await opened(hung())
+
+    for (let id = 1; id <= 64; id++) {win.send(attach(id))}
+    await new Promise(resolve => setTimeout(resolve, 50))
+    assert.equal(win.isClosed(), false)
+    win.send(attach(65))
+    await win.until(() => win.isClosed())
+    assert.deepEqual(win.posted.at(-1), { t: 'close', code: 1008, reason: 'too many frames waiting on a check', wasClean: false })
+  }
+
+  // Three held frames of 7 MB pass 16 MB together: the third closes the relay.
+  {
+    const { win } = await opened(hung())
+    win.send(attach(1, 7 * 1024 * 1024))
+    win.send(attach(2, 7 * 1024 * 1024))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    assert.equal(win.isClosed(), false)
+    win.send(attach(3, 7 * 1024 * 1024))
+    await win.until(() => win.isClosed(), 5000)
+  }
+
+  // 256 replies awaited; the 257th request that would teach main is refused, and the relay stays open.
+  {
+    const { stand, win } = await opened(hung())
+
+    for (let id = 1; id <= 257; id++) {win.send(JSON.stringify({ jsonrpc: '2.0', id, method: 'session.resume', params: { session_id: `s${id}` } }))}
+    await win.until(() => toldOf(win).length === 1, 5000)
+    await until(() => stand.received.length === 256, 5000)
+    assert.equal(toldOf(win)[0].id, 257)
+    assert.equal(win.isClosed(), false)
+  }
+
+  // 4096 requests in flight; the next is refused.
+  {
+    const { stand, win } = await opened(hung())
+
+    for (let id = 1; id <= 4097; id++) {win.send(ping(id))}
+    await win.until(() => toldOf(win).length === 1, 10_000)
+    await until(() => stand.received.length === 4096, 10_000)
+    assert.equal(toldOf(win)[0].id, 4097)
+  }
+
+  // An id of 128 characters goes; one of 129 closes the relay, as a frame the window's client never sends.
+  {
+    const { stand, win } = await opened(hung())
+    win.send(JSON.stringify({ jsonrpc: '2.0', id: 'i'.repeat(128), method: 'gateway.ping' }))
+    await until(() => stand.received.length === 1)
+    win.send(JSON.stringify({ jsonrpc: '2.0', id: 'i'.repeat(129), method: 'gateway.ping' }))
+    await win.until(() => win.isClosed())
+    assert.equal(stand.received.length, 1)
+  }
+}, 60_000)
 
 test('what is on the list is sent as the list read it, never as the text the window gave', async () => {
   const stand = await engine()
