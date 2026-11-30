@@ -9,8 +9,9 @@ import type { GatewayEndpoint } from './local-gateway'
 import { configurePythonGatewayTicketClient, createLocalGatewayDials, createStaleGatewayRestarter, ensureLocalGateway, gatewayOwnerProfile, localGatewayDial, nativeGatewayHttpHeaders, redialLocalGateway, runGatewayEnsure, runGatewayOwnerRestart } from './local-gateway'
 import { closeGatewayTicketBridges, createGatewayTicketResolver, ticketRuntimeFor } from './local-gateway-python'
 import { createPluginWsUrlHandler } from './plugin-ws-url'
-// JOYBOT: brief 275, slice 1. Main owns the engine's main socket: the window gets a relay, never its ticket.
-import { createSocketRelay, type RelayPort } from './socket-relay'
+// JOYBOT: brief 275, slices 1 and 2. Main owns the engine's main socket and voice: the window gets a relay, never a ticket.
+import { createSocketRelay } from './socket-relay'
+import { registerSocketRelayIpc } from './socket-relay-ipc'
 
 // JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 const localGatewayDials = createLocalGatewayDials()
@@ -14930,78 +14931,35 @@ ipcMain.handle('hermes:gateway:ws-url-for', async (_event, payload) => {
   })
 })
 
-// JOYBOT: brief 275, slice 1. The window opens the relay address it was handed (socket-relay.ts). Main answers on a
-// port, or without one when the relay is not that window's, is spent or ran out. A relay closes with its port: the
-// window reloading or going away disconnects it; a destroyed window closes all of its relays.
-const relayWindows = new Set<number>()
+// JOYBOT: brief 275, slices 1 and 2. The relay's doors (socket-relay-ipc.ts, tested there): the window opens a relay
+// address it was handed, on a port; and asks a voice stream's address. For a local engine a voice address is a relay
+// address, as the main socket's is: the ticket stays here. Before, the window was handed a voice ticket, which is the main
+// socket's own kind and opened `/api/ws` from outside the window (review 285, finding 1). A remote engine's is its own
+// address and credential, as the window built it before.
+registerSocketRelayIpc({
+  ipcMain,
+  newChannel: () => new MessageChannelMain(),
+  relay: socketRelay,
+  voiceAddress: async ({ streamPath, connectionId, profile, webContentsId }) => {
+    const ensure = () => (connectionId ? ensureRegistryBackend(connectionId, profile) : ensureBackend(profile))
+    const connection = await ensure()
 
-ipcMain.on('hermes:gateway:relay-open', (event, nonce) => {
-  const sender = event.sender
-  const { port1, port2 } = new MessageChannelMain()
+    if (connection.gatewayEndpoint) {
+      return localGatewayDial({
+        ensure,
+        forget: () => (connectionId ? forgetRegistryLocalGatewayDescriptor(connectionId, profile) : forgetLocalGatewayDescriptor(profile)),
+        launchHome: HERMES_HOME,
+        prepare: (baseUrl, ticket) => socketRelay.reserve(baseUrl, ticket, webContentsId, streamPath),
+        profile: String(profile ?? '')
+      })
+    }
 
-  const port: RelayPort = {
-    post: message => port1.postMessage(message),
-    onMessage: listener => port1.on('message', message => listener(message.data)),
-    onClose: listener => port1.on('close', listener),
-    close: () => port1.close()
+    const wsUrl = connectionId ? await registryGatewayWsUrlHandler({ connectionId, profile }) : await freshGatewayWsUrl(profile, webContentsId)
+    const url = new URL(wsUrl)
+    url.pathname = url.pathname.replace(/\/api\/ws$/, streamPath)
+
+    return url.toString()
   }
-
-  if (!socketRelay.open(nonce, sender.id, port)) {
-    port1.close()
-    port2.close()
-    sender.postMessage('hermes:gateway:relay-port', { nonce: typeof nonce === 'string' ? nonce : '' })
-
-    return
-  }
-
-  port1.start()
-
-  if (!relayWindows.has(sender.id)) {
-    const id = sender.id
-    relayWindows.add(id)
-    sender.once('destroyed', () => {
-      relayWindows.delete(id)
-      socketRelay.closeFor(id)
-    })
-  }
-
-  sender.postMessage('hermes:gateway:relay-port', { nonce }, [port2])
-})
-
-// JOYBOT: brief 275, slices 1 and 2. A voice stream's own address (the window's `getAudioWsUrl`, sibling-ws-url.ts and
-// voice-playback.ts ask it when the bridge has it). For a local engine it is a relay address, as the main socket's is
-// (socket-relay.ts): the ticket stays here. Before, the window was handed a voice ticket, which is the main socket's own
-// kind and opened `/api/ws` from outside the window (review 285, finding 1). A remote engine's is its own address and
-// credential, as the window built it before.
-const VOICE_STREAM_PATHS = new Set(['/api/audio/speak-stream', '/api/audio/transcribe-stream'])
-
-ipcMain.handle('hermes:gateway:audio-ws-url', async (event, payload) => {
-  const streamPath = payload?.path
-
-  if (typeof streamPath !== 'string' || !VOICE_STREAM_PATHS.has(streamPath)) {
-    throw new Error('Not a voice stream')
-  }
-
-  const connectionId = typeof payload?.connectionId === 'string' && payload.connectionId.trim() ? payload.connectionId.trim() : null
-  const profile = typeof payload?.profile === 'string' && payload.profile.trim() ? payload.profile.trim() : null
-  const ensure = () => (connectionId ? ensureRegistryBackend(connectionId, profile) : ensureBackend(profile))
-  const connection = await ensure()
-
-  if (connection.gatewayEndpoint) {
-    return localGatewayDial({
-      ensure,
-      forget: () => (connectionId ? forgetRegistryLocalGatewayDescriptor(connectionId, profile) : forgetLocalGatewayDescriptor(profile)),
-      launchHome: HERMES_HOME,
-      prepare: (baseUrl, ticket) => socketRelay.reserve(baseUrl, ticket, event.sender.id, streamPath),
-      profile: String(profile ?? '')
-    })
-  }
-
-  const wsUrl = connectionId ? await registryGatewayWsUrlHandler({ connectionId, profile }) : await freshGatewayWsUrl(profile, event.sender.id)
-  const url = new URL(wsUrl)
-  url.pathname = url.pathname.replace(/\/api\/ws$/, streamPath)
-
-  return url.toString()
 })
 
 const pluginWsUrl = createPluginWsUrlHandler({ ensureBackend, ensureRegistryBackend, forgetLocalGatewayDescriptor,

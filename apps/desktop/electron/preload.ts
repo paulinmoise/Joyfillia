@@ -28,15 +28,12 @@ const localSkin = ipcRenderer.sendSync('hermes:skin:local')
 const uiPreferencesSnapshot = ipcRenderer.sendSync('hermes:ui-preferences:snapshot')
 
 import { unwrapExpectedNotFound } from './api-expected-404'
+// JOYBOT: brief 275, slice 2. The preload's part of main's relay.
+import { forwardRelayPorts } from './relay-port-forward'
 
-// JOYBOT: brief 275, slice 1. Main answers `openGatewayRelay` with a port to the engine's main socket (socket-relay.ts).
-// A port cannot cross the bridge, so it is posted to this window's page, which takes it by the relay's one-use id
-// (src/api/gateway-relay-socket.ts). No port means main said no.
-ipcRenderer.on('hermes:gateway:relay-port', (event, message) => {
-  const nonce = typeof message?.nonce === 'string' ? message.nonce : ''
-
-  window.postMessage({ type: 'joyfillia:gateway-relay', nonce }, '*', event.ports)
-})
+// JOYBOT: brief 275, slices 1 and 2. Main answers `openGatewayRelay` with a port to the engine (socket-relay.ts); a port
+// cannot cross the bridge, so it is posted to this window's own page (relay-port-forward.ts, tested there).
+forwardRelayPorts(ipcRenderer, window)
 
 contextBridge.exposeInMainWorld('hermesDesktop', {
   glassSupported: translucencySupport?.glass === true,

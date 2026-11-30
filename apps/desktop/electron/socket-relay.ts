@@ -240,6 +240,7 @@ export function createSocketRelay(deps: {
       for (const close of [() => socket?.close(closing, why), () => socket?.close(closing), () => socket?.close()]) {
         try {
           close()
+
           break
         } catch {
           // Try the next, plainer close.
