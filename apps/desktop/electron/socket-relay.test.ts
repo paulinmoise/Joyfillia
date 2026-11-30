@@ -375,6 +375,8 @@ const FOLDER_WORDS = "A conversation can only work in a Workspace's own folder. 
 const SETTING_UP_WORDS = 'Joyfillia is still setting up. Try again in a moment.'
 const HOME_WORDS = 'A Workspace cannot be your whole home folder. Choose a folder inside it.'
 const STOPPED_WORDS = 'Stopped before it was sent.'
+const BUSY_WORDS = 'Joyfillia has too much to do at once. Wait a moment, then try again.'
+const RESTART_WORDS = 'Joyfillia has opened too many conversations since it started. Restart Joyfillia to start a new one.'
 
 const yes = (real: string, ino = 7n): Judgement => ({ verdict: 'yes', folder: { real, dev: 1n, ino } })
 
@@ -721,7 +723,7 @@ test('on real folders: a create that returns an existing conversation, or a reus
     await until(() => stand.received.length === 1)
     win.send(create(1, w))
     await told(1)
-    assert.deepEqual(toldOf(win)[0], { jsonrpc: '2.0', id: 1, error: { code: -32003, message: 'Not on the list of what this app may send to its engine.' } })
+    assert.deepEqual(toldOf(win)[0], { jsonrpc: '2.0', id: 1, error: { code: -32003, message: BUSY_WORDS } })
     reply(1, { session_id: 'c', stored_session_id: 'c', revision: 1, info: { cwd: copy } })
     await told(2)
 
@@ -837,6 +839,67 @@ test('on real folders: an alias re-pointed moves nothing the engine has; a copy 
   }
 })
 
+// Review 294, finding 1: a request with no id, or `id: null`, would run in the engine and its reply could never be
+// recorded (the review's probe: a create of a copy with no id, the copy swapped, the next message reached the engine).
+// The window's client always gives an id, so such a frame closes the relay and reaches nothing.
+test('a create with no id, or with id null, closes the relay and never reaches the engine', async () => {
+  for (const id of [undefined, null]) {
+    const relay = createSocketRelay({
+      dial: (url, protocols) => new WebSocket(url, protocols),
+      log: () => undefined,
+      workFolders: { judge: async folder => yes(folder), again: async folder => yes(folder.real) }
+    })
+
+    const { stand, win } = await opened(relay)
+    const read = { jsonrpc: '2.0', ...(id === undefined ? {} : { id }), method: 'session.create', params: { request_id: 'r', source: 'gui', cwd: '/w/.worktrees/session-0123abcd' } }
+    win.send(JSON.stringify(read))
+    await win.until(() => win.isClosed())
+    assert.deepEqual(win.posted.at(-1), { t: 'close', code: 1008, reason: 'a frame this app cannot read', wasClean: false })
+    await new Promise(resolve => setTimeout(resolve, 50))
+    assert.deepEqual(stand.received, [], String(id))
+  }
+})
+
+// Review 294, finding 2: a reply is the engine's answer to one request, by its id and the id's kind. An engine request
+// that carries an id equal to one in flight answers nothing (it has a method), and a reply to the string "1" is not the
+// reply to the number 1 (the engine echoes the id as it was sent, tui_gateway/ws.py).
+test('only the engine\'s reply to that very id, of that kind, settles a request', async () => {
+  let stillThere = true
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    workFolders: { judge: async folder => yes(folder), again: async folder => (stillThere ? yes(folder.real) : { verdict: 'no' }) }
+  })
+
+  const { stand, win, engineSide } = await opened(relay)
+  const fromEngine = (frame: Record<string, unknown>) => engineSide.send(JSON.stringify({ jsonrpc: '2.0', ...frame }))
+
+  win.send(create(1, '/w/.worktrees/session-0123abcd'))
+  await until(() => stand.received.length === 1)
+
+  // A string id that reads like the number in flight is another request: it goes.
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: '1', method: 'gateway.ping' }))
+  await until(() => stand.received.length === 2)
+
+  // Neither the engine's request with id 1, nor its reply to "1", settles the create: id 1 is still in flight...
+  fromEngine({ id: 1, method: 'approval.request', params: {}, result: { session_id: 'x', stored_session_id: 'x', revision: 1, info: { cwd: '/w/x' } } })
+  fromEngine({ id: '1', result: { session_id: 'x', stored_session_id: 'x', revision: 1, info: { cwd: '/w/x' } } })
+  await win.until(() => win.posted.filter(m => m.t === 'message').length === 2)
+  win.send(ping(1))
+  await win.until(() => toldOf(win).some(m => m.id === 1 && m.error?.message === BUSY_WORDS))
+  assert.equal(stand.received.length, 2)
+
+  // ...and the create's own reply still records its folder: swapped, the next message is refused.
+  fromEngine({ id: 1, result: { session_id: 'c', stored_session_id: 'c', revision: 1, info: { cwd: '/w/.worktrees/session-0123abcd' } } })
+  await win.until(() => toldOf(win).some(m => m.result?.session_id === 'c'))
+  stillThere = false
+  win.send(submit(2, 'c'))
+  await win.until(() => toldOf(win).some(m => m.id === 2))
+  assert.equal(toldOf(win).find(m => m.id === 2).error.message, FOLDER_WORDS)
+  assert.equal(stand.received.length, 2)
+})
+
 // Re-review 293, N3 (the orchestrator's ruling: nothing is forgotten into passing). No record is ever dropped: at the
 // cap, a frame that would need a new record is refused, and every conversation main keeps is still judged.
 test('at the cap of conversations recorded, a frame that needs a new record is refused, and none is forgotten', async () => {
@@ -860,23 +923,30 @@ test('at the cap of conversations recorded, a frame that needs a new record is r
     await win.until(() => toldOf(win).length === id)
   }
 
-  // Full: a new conversation, or a resume of one main does not keep, is refused; a resume of one it keeps goes.
+  // Full: a new conversation in a folder, or a resume of one main does not keep, is refused with words to act on; a
+  // resume of one it keeps goes. A create with no folder records nothing (review 294, finding 4): it goes, and its
+  // reply is not recorded past the cap.
   win.send(create(3, '/w/c'))
   win.send(resume(4, 'other'))
   await win.until(() => toldOf(win).length === 4)
-  assert.deepEqual(toldOf(win).slice(2).map(m => [m.id, m.error.message]), [
-    [3, 'Not on the list of what this app may send to its engine.'],
-    [4, 'Not on the list of what this app may send to its engine.']
-  ])
+  assert.deepEqual(toldOf(win).slice(2).map(m => [m.id, m.error.message]), [[3, RESTART_WORDS], [4, RESTART_WORDS]])
   win.send(resume(5, 'a'))
   await until(() => stand.received.length === 3)
+  win.send(create(9))
+  await until(() => stand.received.length === 4)
+  reply(9, { session_id: 'chat', stored_session_id: 'chat', revision: 1, info: { cwd: '/w/chat' } })
+  await win.until(() => toldOf(win).length === 5)
+  stillThere = false
+  win.send(submit(10, 'chat'))
+  await until(() => stand.received.length === 5)
+  stillThere = true
 
   // The first conversation recorded is still judged: its swapped folder refuses its next message.
   stillThere = false
   win.send(submit(6, 'a'))
-  await win.until(() => toldOf(win).length === 5)
-  assert.equal(toldOf(win)[4].error.message, FOLDER_WORDS)
-  assert.equal(stand.received.length, 3)
+  await win.until(() => toldOf(win).length === 6)
+  assert.equal(toldOf(win)[5].error.message, FOLDER_WORDS)
+  assert.equal(stand.received.length, 5)
 })
 
 // Re-review 293, N6: every wait of a relay has a cap, and each fails closed. The 64 frames held while main checks them
@@ -922,7 +992,7 @@ test('the caps on held frames, held bytes, awaited replies, requests in flight a
     for (let id = 1; id <= 257; id++) {win.send(JSON.stringify({ jsonrpc: '2.0', id, method: 'session.resume', params: { session_id: `s${id}` } }))}
     await win.until(() => toldOf(win).length === 1, 5000)
     await until(() => stand.received.length === 256, 5000)
-    assert.equal(toldOf(win)[0].id, 257)
+    assert.deepEqual(toldOf(win)[0], { jsonrpc: '2.0', id: 257, error: { code: -32003, message: BUSY_WORDS } })
     assert.equal(win.isClosed(), false)
   }
 
@@ -933,7 +1003,7 @@ test('the caps on held frames, held bytes, awaited replies, requests in flight a
     for (let id = 1; id <= 4097; id++) {win.send(ping(id))}
     await win.until(() => toldOf(win).length === 1, 10_000)
     await until(() => stand.received.length === 4096, 10_000)
-    assert.equal(toldOf(win)[0].id, 4097)
+    assert.deepEqual(toldOf(win)[0], { jsonrpc: '2.0', id: 4097, error: { code: -32003, message: BUSY_WORDS } })
   }
 
   // An id of 128 characters goes; one of 129 closes the relay, as a frame the window's client never sends.

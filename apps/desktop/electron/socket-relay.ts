@@ -142,9 +142,16 @@ const MOST_AWAITED = 256
 const TURNS: ReadonlySet<null | string> = new Set(['prompt.submit', 'session.steer', 'slash.exec'])
 const STOPS: ReadonlySet<null | string> = new Set(['session.interrupt', 'prompt.cancel'])
 
+/** Proposed to the Owner (review 294, finding 4): what a request reads when it finds main's waits full (requests in
+ *  flight, replies awaited, an id already in flight), and when main keeps as many conversations as it can. */
+export const TOO_MUCH_AT_ONCE = 'Joyfillia has too much to do at once. Wait a moment, then try again.'
+export const RESTART_FOR_MORE = 'Joyfillia has opened too many conversations since it started. Restart Joyfillia to start a new one.'
+
 /** Proposed to the Owner (re-review 293, N5): what the window is told of a message a stop overtook, which never ran. */
 export const STOPPED_BEFORE_SENT = 'Stopped before it was sent.'
 const STOPPED = { code: -32003, message: STOPPED_BEFORE_SENT }
+const BUSY = { code: -32003, message: TOO_MUCH_AT_ONCE }
+const RESTART = { code: -32003, message: RESTART_FOR_MORE }
 
 /** What main keeps of a conversation's folder: the path the engine answered (null when it answered none), and the
  *  folder's identity when main judged it a Workspace's own or a copy. */
@@ -566,27 +573,32 @@ export function createSocketRelay(deps: {
       toEngine(frame)
     }
 
-    /** Why a request may not go now, or null: its id is in flight, or a cap is reached. Each cap refuses, never drops. */
-    function room(pass: ReturnType<typeof socketDoorPass>): null | string {
+    /** Why a request may not go now, and what the person reads, or null: its id is in flight, or a cap is reached. Each
+     *  cap refuses, never drops. */
+    function room(pass: ReturnType<typeof socketDoorPass>): null | { why: string; error: typeof REFUSAL } {
       if (pass.id === null) {return null}
 
-      if (inFlight.has(idKey(pass.id))) {return 'an id already in flight'}
+      if (inFlight.has(idKey(pass.id))) {return { why: 'an id already in flight', error: BUSY }}
 
-      if (inFlight.size >= MOST_IN_FLIGHT) {return 'too many requests in flight'}
+      if (inFlight.size >= MOST_IN_FLIGHT) {return { why: 'too many requests in flight', error: BUSY }}
 
       if (!pass.learns) {return null}
 
-      if (awaited.size >= MOST_AWAITED) {return 'too many replies awaited'}
-      // At the cap, only a resume or a move of a conversation main already keeps adds no record.
-      const keeps = pass.session !== undefined && recorded.has(pass.session) && (pass.learns === 'resume' || pass.learns === 'workspace')
+      if (awaited.size >= MOST_AWAITED) {return { why: 'too many replies awaited', error: BUSY }}
 
-      return recorded.size >= mostRecorded && !keeps ? 'too many conversations recorded' : null
+      // At the cap, a resume or a move of a conversation main already keeps adds no record, and a create with no folder
+      // records none past it (`learnt`; review 294, finding 4).
+      const keeps =
+        (pass.session !== undefined && recorded.has(pass.session) && (pass.learns === 'resume' || pass.learns === 'workspace')) ||
+        (pass.learns === 'create' && pass.worksIn === undefined)
+
+      return recorded.size >= mostRecorded && !keeps ? { why: 'too many conversations recorded', error: RESTART } : null
     }
 
-    /** A request refused before it is sent or held: the window is told, as the list's refusal tells it. */
-    function refuseNow(pass: ReturnType<typeof socketDoorPass>, why: string) {
-      logRefusal(`refused ${pass.answer.method ?? 'a request'} (${why})`)
-      port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id: pass.id, error: REFUSAL }) })
+    /** A request refused before it is sent or held: the window is told why, in words a person can act on. */
+    function refuseNow(pass: ReturnType<typeof socketDoorPass>, full: { why: string; error: typeof REFUSAL }) {
+      logRefusal(`refused ${pass.answer.method ?? 'a request'} (${full.why})`)
+      port.post({ t: 'message', data: JSON.stringify({ jsonrpc: '2.0', id: pass.id, error: full.error }) })
     }
 
     /** Remembers a request whose reply teaches main a conversation's folder (`learnt`). Only the request's kind: what is
@@ -726,6 +738,9 @@ export function createSocketRelay(deps: {
       const revision = revisionOf(reply)
 
       if (what.kind === 'create' || what.kind === 'resume') {
+        // A create that named no folder is a conversation main need not keep (step 3): past the cap it is not recorded.
+        if (what.kind === 'create' && !what.named && recorded.size >= mostRecorded) {return}
+
         for (const session of new Set([reply.session_id, reply.stored_session_id])) {
           // A folder that fails is kept, to refuse, when the create named one or main already keeps the conversation:
           // a resume never turns a record main keeps into none.
