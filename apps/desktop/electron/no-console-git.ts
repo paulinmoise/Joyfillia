@@ -251,6 +251,13 @@ const LOW_ENV_KEYS = new Set([
   'APPDATA',
   'LOCALAPPDATA',
   'GIT_TERMINAL_PROMPT',
+  // Which of the Owner's own settings files git reads, and that a sign-in helper may not ask: the Owner's choices,
+  // which a git at Low can read in his files anyway; the tests switch the computer's settings off with them (brief
+  // 277, send-back 1 of slice 3).
+  'GIT_CONFIG_NOSYSTEM',
+  'GIT_CONFIG_GLOBAL',
+  'GIT_CONFIG_SYSTEM',
+  'GCM_INTERACTIVE',
   'GIT_NO_LAZY_FETCH',
   'GIT_DIR',
   'GIT_WORK_TREE'

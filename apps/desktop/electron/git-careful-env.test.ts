@@ -127,6 +127,13 @@ describe('the settings of a call that talks to a remote (send-back 1 of brief 26
 
     const settings = await remoteGitSettingsIn('git', dir)
 
+    // The Owner's helpers are read from the test's own global file only (send-back 1 of slice 3): the list is reset,
+    // then the stand-in, and nothing of the computer's own.
+    expect(settings.filter(setting => /^credential\./i.test(setting))).toEqual([
+      'credential.helper=',
+      `credential.helper=!f() { touch '${slash(owner)}'; }; f`
+    ])
+
     vi.unstubAllEnvs()
     execFileSync('git', ['config', 'credential.https://example.com.helper', `!f() { touch '${slash(folder)}'; }; f`], {
       cwd: dir

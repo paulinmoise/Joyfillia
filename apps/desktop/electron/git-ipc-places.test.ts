@@ -108,6 +108,9 @@ function workspace(): string {
   // The repository's own line endings, so what git writes back is byte for byte what was committed (Git for Windows
   // turns `\n` into `\r\n` on checkout by its own system setting).
   git(dir, 'config', 'core.autocrlf', 'false')
+  // Who commits, in the repository's own settings: the tests read none of the computer's (vitest.git-isolation.ts).
+  git(dir, 'config', 'user.email', 't@localhost')
+  git(dir, 'config', 'user.name', 't')
   fs.writeFileSync(path.join(dir, 'work.txt'), 'first\n')
   git(dir, 'add', 'work.txt')
   git(dir, 'commit', '-q', '-m', 'work')

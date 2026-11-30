@@ -26,7 +26,26 @@ export const TEST_PYTHON: string = (() => {
 
 /** PATH, and on Windows the folders Python and git need to start (SystemRoot first of all). */
 export function startEnv(): NodeJS.ProcessEnv {
-  const keep = ['PATH', 'SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'USERPROFILE', 'HOME', 'TEMP', 'TMP', 'LOCALAPPDATA', 'APPDATA']
+  // And the tests' switch-off of the computer's own git settings (vitest.git-isolation.ts; send-back 1 of slice 3).
+  const keep = [
+    'PATH',
+    'SYSTEMROOT',
+    'WINDIR',
+    'SYSTEMDRIVE',
+    'USERPROFILE',
+    'HOME',
+    'TEMP',
+    'TMP',
+    'LOCALAPPDATA',
+    'APPDATA',
+    'GIT_CONFIG_NOSYSTEM',
+    'GIT_CONFIG_GLOBAL',
+    'GIT_TERMINAL_PROMPT',
+    'GCM_INTERACTIVE',
+    'GIT_ASKPASS',
+    'SSH_ASKPASS',
+    'XDG_CONFIG_HOME'
+  ]
 
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => keep.includes(key.toUpperCase())))
 }

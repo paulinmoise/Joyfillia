@@ -121,6 +121,11 @@ const SHORT = new Set(
     'APPDATA',
     'LOCALAPPDATA',
     'GIT_TERMINAL_PROMPT',
+    // Which settings files git reads, and that a sign-in helper may not ask (send-back 1 of slice 3).
+    'GIT_CONFIG_NOSYSTEM',
+    'GIT_CONFIG_GLOBAL',
+    'GIT_CONFIG_SYSTEM',
+    'GCM_INTERACTIVE',
     'GIT_NO_LAZY_FETCH',
     'GIT_DIR',
     'GIT_WORK_TREE',

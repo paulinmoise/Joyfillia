@@ -55,7 +55,16 @@ const UNTRACKED_LINE_COUNT_MAX_BYTES = 1024 * 1024
 // transport and askpass helpers `git push` authenticates with, and
 // GIT_TERMINAL_PROMPT, which stops a credential prompt from blocking a git
 // process that has no terminal.
-export const SIMPLE_GIT_ALLOWED_ENV = ['GIT_SSH_COMMAND', 'GIT_SSH', 'GIT_ASKPASS', 'SSH_ASKPASS', 'GIT_TERMINAL_PROMPT']
+// JOYBOT: GIT_CONFIG_NOSYSTEM too: it only takes a source of settings away, so git honours the Owner's choice, and the
+// tests switch the computer's own settings off with it (brief 277, send-back 1 of slice 3).
+export const SIMPLE_GIT_ALLOWED_ENV = [
+  'GIT_SSH_COMMAND',
+  'GIT_SSH',
+  'GIT_ASKPASS',
+  'SSH_ASKPASS',
+  'GIT_TERMINAL_PROMPT',
+  'GIT_CONFIG_NOSYSTEM'
+]
 
 // simple-git's vulnerability check additionally rejects GIT_SSH/GIT_SSH_COMMAND
 // and GIT_ASKPASS/SSH_ASKPASS in an explicit `.env()` (the Windows host path
