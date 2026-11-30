@@ -135,6 +135,79 @@ test('the twelve names the record found on the second app are on the list (brief
   }
 })
 
+// Brief 275, slice 2, sent back (1): what a Session's own panels send, found by running every path. Reads of the
+// Session's state take its id and profile and nothing else; the rest take what their one caller sends.
+test("the Session's own panels pass in the shapes their callers send, and nothing wider", () => {
+  for (const [method, params] of [
+    // store/session-control.ts (refreshSessionControl), the status stack (use-subagent-snapshot.ts, composer-status.ts).
+    ['session.control.read', { session_id: 's' }],
+    ['session.control.read', { session_id: 's', profile: 'frank' }],
+    ['subagent.list', { session_id: 's' }],
+    ['process.list', { session_id: 's', profile: 'frank' }],
+    // composer-status.ts (stopBackgroundProcess, resetSessionBackground): one of the Session's own programs.
+    ['process.kill', { process_id: 'proc_1', session_id: 's' }],
+    ['process.kill', { process_id: 'proc_1', session_id: 's', profile: 'frank' }],
+    // app/contrib/hooks/use-live-work-roster.ts (readSource): which conversations of a profile have work running.
+    ['subagent.roster', {}],
+    ['subagent.roster', { profile: 'frank' }],
+    // store/projects.ts (refreshProjects, refreshProjectTreeOn) and store/gateway-project-looks.ts.
+    ['projects.list', { profile: 'frank' }],
+    ['projects.tree', { preview_limit: 3, profile: 'frank' }],
+    // slash-session-commands.ts (undoRollbackHint): /undo's note on the files the undone turns changed.
+    ['rollback.list', { session_id: 's', undo_since: 1764467700.5 }],
+    ['rollback.list', { session_id: 's', undo_since: 1764467700, undo_message_id: 12, profile: 'frank' }]
+  ] as const) {
+    assert.deepEqual(ask(method, params), { listed: true, method }, `${method} ${JSON.stringify(params)}`)
+  }
+
+  for (const [method, params] of [
+    ['session.control.read', {}],
+    ['session.control.read', { session_id: 's', action: 'mode.set' }],
+    ['subagent.list', { session_id: 's', subagent_id: 'x' }],
+    ['process.list', { session_id: 7 }],
+    ['process.kill', { session_id: 's' }],
+    ['process.kill', { process_id: 'p' }],
+    ['process.kill', { process_id: 'p', session_id: 's', all: true }],
+    ['subagent.roster', { session_id: 's' }],
+    ['projects.list', {}],
+    ['projects.list', { profile: 'frank', cwd: '/' }],
+    ['projects.tree', { profile: 'frank', session_limit: 5000 }],
+    ['projects.tree', { preview_limit: -1, profile: 'frank' }],
+    // /rollback's own reads and writes: not sent by any offered command.
+    ['rollback.list', { session_id: 's' }],
+    ['rollback.list', { session_id: 's', undo_since: 1, all: true }],
+    ['rollback.list', { session_id: 's', undo_since: 1, hash: 'abc' }],
+    ['rollback.list', { session_id: 's', undo_since: 1, undo_message_id: 1.5 }],
+    ['rollback.list', { undo_since: 1 }]
+  ] as const) {
+    assert.equal(ask(method, params).why, 'params', `${method} ${JSON.stringify(params)}`)
+  }
+})
+
+// What the window sends that main refuses on purpose: each with a frame it sends and why. The test below fails when the
+// window sends a name that is neither on the list nor here, or when a frame here passes.
+const REFUSED_ON_PURPOSE: readonly [method: string, params: Record<string, unknown>, why: string][] = [
+  ['session.status', { session_id: 's' }, '/status typed by hand: not offered; its answer is the engine\'s own status text'],
+  ['slash.exec', { session_id: 's', command: 'skills' }, 'an engine command typed by hand, off SLASH_COMMANDS: not offered']
+]
+
+test('every method the window sent on the run of every path passes the door, or is refused on purpose', () => {
+  const recorded = JSON.parse(fs.readFileSync(path.join(__dirname, 'socket-door.window-sends.json'), 'utf8')) as { methods: string[] }
+  const listed = new Set(SOCKET_DOOR.map(([method]) => method))
+  const onPurpose = new Set(REFUSED_ON_PURPOSE.map(([method]) => method))
+
+  assert.ok(recorded.methods.length > 40, 'the record is the whole run')
+
+  for (const method of recorded.methods) {
+    assert.match(method, /^[a-z][a-z0-9_]*(?:\.[a-z][a-zA-Z0-9_]*)*$/, 'a method name, never a value')
+    assert.ok(listed.has(method) || onPurpose.has(method), `${method}: neither on the list nor refused on purpose`)
+  }
+
+  for (const [method, params, why] of REFUSED_ON_PURPOSE) {
+    assert.equal(ask(method, params).listed, false, `${method}: ${why}`)
+  }
+})
+
 test('plugins.manage lists and does nothing else: no install, toggle, update, inspect or setting', () => {
   for (const params of [
     { action: 'install', identifier: 'https://example.com/x.git' },

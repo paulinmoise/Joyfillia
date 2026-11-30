@@ -74,6 +74,16 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['billing.state', 'app/settings/billing/api.ts › fetchBillingState the account\'s credits', ''],
   ['subscription.state', 'app/settings/billing/api.ts › fetchSubscriptionState the account\'s plan', ''],
   ['plugins.manage', 'store/agent-plugins.ts › loadAgentPlugins the engine\'s plugins listed by Settings (app/settings/plugin-settings.tsx): the list only (SOCKET_DOOR_PARAMS)', 'P'],
+  // Found by running every path (brief 275, slice 2, sent back (1); the record is socket-door.window-sends.json): a
+  // Session's own panels, and the sidebar's records the conversation screen keeps. Each takes only what its caller sends.
+  ['session.control.read', 'store/session-control.ts › refreshSessionControl the Session\'s controls under the conversation', ''],
+  ['subagent.list', 'app/chat/composer/status-stack/use-subagent-snapshot.ts › refresh the Session\'s sub-agents, in the status stack', ''],
+  ['process.list', 'store/composer-status.ts › refreshBackgroundProcesses the Session\'s background programs, in the status stack', ''],
+  ['process.kill', 'store/composer-status.ts › stopBackgroundProcess one of the Session\'s own background programs stopped', 'P'],
+  ['subagent.roster', 'app/contrib/hooks/use-live-work-roster.ts › readSource which conversations still have work running', ''],
+  ['projects.list', 'store/projects.ts › refreshProjects the conversations\' folders and their looks', ''],
+  ['projects.tree', 'store/projects.ts › refreshProjectTreeOn the folders with a few conversations each', ''],
+  ['rollback.list', 'app/session/hooks/use-prompt-actions/slash-session-commands.ts › undoRollbackHint /undo\'s note on the files the undone turns changed', ''],
   // The bots pane the beta draws (plugins/hermes-bots) and the SDK: each P, W, A, K or O line is the Owner's call.
   ['bot_relay.deliver', 'plugins/hermes-bots/relay.ts › deliverRelayEnvelope a message handed to a bot', 'O'],
   ['bot_relay.outbox.drain', 'plugins/hermes-bots/relay.ts › drainRelayOutboxes a bot\'s messages sent on', 'O'],
@@ -297,6 +307,8 @@ const isGroupChatSync = fields(
   ['name', 'ui_meta']
 )
 
+const isSessionRead = fields({ session_id: isText, profile: isText }, ['session_id'])
+
 /** The lines whose arguments are narrowed: anything else in the params is not on the list. */
 export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => boolean>> = {
   // plugins/joybot/hermes.tsx:153 sends this command and no other. The bots pane's (`profile delete`, `profile
@@ -365,6 +377,20 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   // profile-config.tsx applyAdvancedConfig, data.ts): those sections only, JoyBot's and the bots pane's own records.
   // Or the group chat's sync between windows, alone in its call (isGroupChatSync).
   'profiles.configure': params => isGroupChatSync(params) || agentConfigure(params),
+  // A Session's own state, read by its id: the engine reads only these two fields (gateway/session_ancillary.py, read).
+  'session.control.read': isSessionRead,
+  'subagent.list': isSessionRead,
+  'process.list': isSessionRead,
+  // composer-status.ts stops one program by its id; the engine finds it among this Session's own and no other's
+  // (gateway/session_ancillary.py, kill_process). Never every program at once (`process.stop`).
+  'process.kill': fields({ process_id: isText, session_id: isText, profile: isText }, ['process_id', 'session_id']),
+  // use-live-work-roster.ts asks for a profile's conversations with work running: counts only.
+  'subagent.roster': fields({ profile: isText }),
+  // store/projects.ts and gateway-project-looks.ts read a profile's folders; nothing that adds, moves or deletes one.
+  'projects.list': fields({ profile: isText }, ['profile']),
+  'projects.tree': fields({ preview_limit: isCount, profile: isText }, ['profile']),
+  // /undo's note, after the rewind it asked for: never /rollback's own list, diff or restore.
+  'rollback.list': fields({ session_id: isText, undo_since: isStamp, undo_message_id: isCount, profile: isText }, ['session_id', 'undo_since']),
   // plugins/hermes-bots/screen-connection.ts (displayRequest) names the route's profile and nothing else.
   'display.start': fields({ profile: isText }),
   // plugins/joybot/hermes.tsx:382 and 397 answer once or deny, one card by its id; api/canonical-protocol.ts sends the
