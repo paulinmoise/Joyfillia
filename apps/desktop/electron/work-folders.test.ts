@@ -11,7 +11,7 @@ import path from 'node:path'
 
 import { afterEach, test } from 'vitest'
 
-import { createWorkFolders, type Judgement, samePlace, STILL_SETTING_UP, typedWorkFolder, WORKSPACE_HOLDS_OWN } from './work-folders'
+import { AGENT_FOLDER_MISSING, createWorkFolders, type Judgement, samePlace, STILL_SETTING_UP, typedWorkFolder, WORKSPACE_HOLDS_OWN } from './work-folders'
 
 const made: string[] = []
 const WINDOWS = process.platform === 'win32'
@@ -383,6 +383,7 @@ test('an Agent\'s listed folder whose real path is not itself is refused: `Agent
   const { judge } = judgeWith(async () => withAgents([w], { frank }))
 
   assert.equal(await judge(frank), 'no', 'listed through a junction')
+  assert.deepEqual(await judgeWith(async () => withAgents([w], { frank })).judged(frank), { verdict: 'no', because: 'agent-folder' })
   assert.equal(await judge(path.join(home, 'frank')), 'no', 'nor where the junction leads')
 })
 
@@ -399,7 +400,7 @@ test('an Agent\'s folder passes main\'s own refusal too, and is never read as a 
     if (folder === frank) {throw Object.assign(new Error('refused'), { holdsJoyfilliaOwnFiles: true })}
   })
 
-  assert.deepEqual(await judged(frank), { verdict: 'no' }, 'the Workspace sentence is not about an Agent')
+  assert.deepEqual(await judged(frank), { verdict: 'no', because: 'agent-folder' }, 'the Workspace sentence is not about an Agent')
   assert.equal((await judged(shema)).verdict, 'yes')
   assert.deepEqual(asked, [frank, shema])
 })
@@ -415,3 +416,26 @@ test('an answer without Agents, or with Agents written wrong, still judges the W
     assert.equal(await judge(frank), 'no', JSON.stringify(wrong))
   }
 })
+
+// Review 295, point 4: an Agent's own folder that main turns down (gone, swapped, refused) reads the folder sentence
+// proposed for step 3, never FOLDER_REFUSED, which speaks of Workspaces. Only a folder the add-on lists for an Agent.
+test('an Agent\'s listed folder that is gone or no longer the one judged is refused with the Agent folder\'s words', async () => {
+  const { root, w } = scratch()
+  const agents = agentsIn(root, 'frank')
+  const frank = path.join(agents, 'frank')
+  const { judged, again } = judgeWith(async () => withAgents([w], { frank, gone: path.join(agents, 'gone') }))
+
+  assert.deepEqual(await judged(path.join(agents, 'gone')), { verdict: 'no', because: 'agent-folder' }, 'never made, or deleted')
+  assert.deepEqual(await judged(`${path.join(agents, 'gone')}${path.sep}`), { verdict: 'no', because: 'agent-folder' })
+  assert.deepEqual(await judged(path.join(frank, 'src')), { verdict: 'no' }, 'a subfolder is no Agent\'s folder')
+  assert.deepEqual(await judged(path.join(root, 'other')), { verdict: 'no' })
+
+  const first = await judged(frank)
+  assert.equal(first.verdict, 'yes')
+  fs.renameSync(frank, path.join(root, 'aside'))
+  assert.deepEqual(first.verdict === 'yes' && (await again(first.folder)), { verdict: 'no', because: 'agent-folder' }, 'deleted')
+  fs.mkdirSync(frank)
+  assert.deepEqual(first.verdict === 'yes' && (await again(first.folder)), { verdict: 'no', because: 'agent-folder' }, 'made again: another folder')
+  assert.equal(AGENT_FOLDER_MISSING, 'Joyfillia could not make a folder for this Agent. Check that your home folder has room, then try again.')
+})
+

@@ -12,7 +12,7 @@ import { afterEach, test } from 'vitest'
 import { type WebSocket as EngineSocket, WebSocketServer } from 'ws'
 
 import { createSocketRelay, RELAY_PROTOCOL, type RelayMessage, type RelayPort } from './socket-relay'
-import { createWorkFolders, type Judgement } from './work-folders'
+import { AGENT_FOLDER_MISSING, createWorkFolders, type Judgement } from './work-folders'
 
 const TICKET = 'tkt-0123456789-secret'
 const servers: WebSocketServer[] = []
@@ -876,12 +876,13 @@ test('on real folders: an Agent\'s own folder starts its chat; a subfolder does 
     win.send(submit(3, 'f'))
     await until(() => stand.received.length === 2)
 
-    // `Agents` moved aside and made a junction to the home folder: the listed path now leads to `home/frank`.
+    // `Agents` moved aside and made a junction to the home folder: the listed path now leads to `home/frank`. The
+    // person reads the Agent folder's words, not the Workspace's (review 295, point 4).
     fs.renameSync(agents, path.join(root, 'aside'))
     fs.symlinkSync(home, agents, 'junction')
     win.send(submit(4, 'f'))
     await win.until(() => toldOf(win).length === 3)
-    assert.deepEqual(toldOf(win)[2], { jsonrpc: '2.0', id: 4, error: { code: -32003, message: FOLDER_WORDS } })
+    assert.deepEqual(toldOf(win)[2], { jsonrpc: '2.0', id: 4, error: { code: -32003, message: AGENT_FOLDER_MISSING } })
     assert.equal(stand.received.length, 2)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })

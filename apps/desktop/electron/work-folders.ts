@@ -34,6 +34,10 @@ export const FOLDER_REFUSED = "A conversation can only work in a Workspace's own
  *  (plugin_api.py HOLDS_OWN; ledger, 30 November 2026, answer 4), until the Owner gives his. */
 export const WORKSPACE_HOLDS_OWN = 'A Workspace cannot be your whole home folder. Choose a folder inside it.'
 
+/** Proposed for step 3, on the Owner's list (review 295, point 4): what a person reads when main turns down an Agent's
+ *  own folder, listed by the add-on but gone, swapped or refused. Never FOLDER_REFUSED, which speaks of Workspaces. */
+export const AGENT_FOLDER_MISSING = 'Joyfillia could not make a folder for this Agent. Check that your home folder has room, then try again.'
+
 export type WorkFolderVerdict = 'no' | 'setting-up' | 'yes'
 
 /** The folder main judged: its real path, which is what the engine is handed (review 292, finding 1), and its identity
@@ -44,9 +48,10 @@ export interface JudgedFolder {
   ino: bigint
 }
 
-/** `because: 'workspace-holds-own'`: the folder is a listed Workspace's own, and main's refusal turned it down. */
+/** `because: 'workspace-holds-own'`: the folder is a listed Workspace's own, and main's refusal turned it down.
+ *  `because: 'agent-folder'`: the folder is, by its path, an Agent's own as the add-on lists it, and is turned down. */
 export type Judgement =
-  | { verdict: 'no'; because?: 'workspace-holds-own' }
+  | { verdict: 'no'; because?: 'agent-folder' | 'workspace-holds-own' }
   | { verdict: 'setting-up' }
   | { verdict: 'yes'; folder: JudgedFolder }
 
@@ -180,7 +185,25 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
     return null
   }
 
+  /** Whether `folder`, by its path, is an Agent's own folder as the add-on lists it (gone or not). */
+  async function listedForAnAgent(folder: string): Promise<boolean> {
+    const listed = await workspaceFolders()
+
+    return !!listed && listed.agents.some(agent => same(path.resolve(agent), path.resolve(folder)))
+  }
+
+  /** A refusal of an Agent's own folder carries the Agent folder's words (review 295, point 4). */
+  async function saying(folder: unknown, refused: Judgement): Promise<Judgement> {
+    return refused.verdict === 'no' && typedWorkFolder(folder, platform) && (await listedForAnAgent(folder))
+      ? { verdict: 'no', because: 'agent-folder' }
+      : refused
+  }
+
   async function judge(cwd: unknown): Promise<Judgement> {
+    return saying(cwd, await judgeFolder(cwd))
+  }
+
+  async function judgeFolder(cwd: unknown): Promise<Judgement> {
     if (!typedWorkFolder(cwd, platform)) {
       return { verdict: 'no' }
     }
@@ -245,7 +268,7 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
 
       return now.folder.dev === folder.dev && now.folder.ino === folder.ino && same(now.folder.real, folder.real)
         ? now
-        : { verdict: 'no' }
+        : saying(folder.real, { verdict: 'no' })
     }
   }
 }
