@@ -24,7 +24,7 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['config.set', 'plugins/joybot/chat/AsksFirst.tsx › writeAsks Asks first, and hermes.tsx a running conversation queues: only those keys (SOCKET_DOOR_PARAMS)', 'W'],
   ['approval.pending', 'plugins/joybot/hermes.tsx › answerApproval the cards waiting', ''],
   ['approval.respond', 'plugins/joybot/hermes.tsx › answerApproval the Owner\'s answer to a card: once or deny only (SOCKET_DOOR_PARAMS)', 'A'],
-  ['profiles.configure', 'plugins/joybot/hermes.tsx › write an Agent\'s description; the bots pane\'s editor (hermes-bots/profile-config.tsx)', 'W'],
+  ['profiles.configure', 'plugins/joybot/hermes.tsx › write an Agent\'s instructions or its look: only those (SOCKET_DOOR_PARAMS)', 'W'],
   ['profiles.create', 'plugins/joybot/hermes.tsx › create an Agent hired', 'W'],
   ['profiles.list', 'plugins/hermes-bots/canonical-chat.ts › readServerProfileRow the Agents', ''],
   // `reload.env` is not on the list (the Owner's ruling of 30 November 2026): a saved key reaches the first Agent's
@@ -156,7 +156,9 @@ export const MUTATION_PAYLOADS: Readonly<Record<string, (payload: unknown) => bo
   workspace: fields({ cwd: isText }, ['cwd'])
 }
 
-/** An Agent's own sections (the line's callers above). */
+/** An Agent's own sections, as Joyfillia's screens write them (plugins/joybot/hermes.tsx: its instructions or its
+ *  `ui_meta`; the bots pane's record rides `ui_meta` too). Never its model, skills, tools or app servers: those are the
+ *  hidden bots pane's editor (re-review 291, finding 1). */
 const agentConfigure = fields(
   {
     name: isAgentId,
@@ -164,13 +166,7 @@ const agentConfigure = fields(
     soul: isText,
     ui_meta: value => isRecord(value) && Object.keys(value).every(key => key === 'joybot' || key === 'hermes-bots'),
     ui_meta_expected_revisions: value =>
-      isRecord(value) && Object.entries(value).every(([key, count]) => (key === 'joybot' || key === 'hermes-bots') && isCount(count)),
-    model: isText,
-    provider: isText,
-    confirm_expensive_model: isTrue,
-    disabled_skills: isTextList,
-    enabled_toolsets: isTextList,
-    enabled_mcp_servers: isTextList
+      isRecord(value) && Object.entries(value).every(([key, count]) => (key === 'joybot' || key === 'hermes-bots') && isCount(count))
   },
   ['name']
 )
@@ -228,9 +224,8 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
     )(params) &&
     Object.hasOwn(MUTATION_PAYLOADS, (params as { operation: string }).operation) &&
     MUTATION_PAYLOADS[(params as { operation: string }).operation]((params as { payload: unknown }).payload),
-  // plugins/joybot/hermes.tsx (an Agent's instructions, its look, its record) and the bots pane (hermes-bots/
-  // profile-config.tsx applyAdvancedConfig, data.ts): those sections only, JoyBot's and the bots pane's own records.
-  // Not the group chat's sync between windows (`hermes-bots-groups`): the Owner's ruling of 30 November 2026.
+  // plugins/joybot/hermes.tsx: an Agent's instructions, its look, its record (agentConfigure). Not the hidden bots pane's
+  // editor (re-review 291), nor the group chat's sync between windows (the Owner's ruling of 30 November 2026).
   'profiles.configure': agentConfigure,
   // Review 289, point 2 (found on the last pass, 30 November 2026). api/canonical-protocol.ts prepareCreate writes every
   // create the window sends (the composer's, a Bot Chat's, a hire's): those fields, and `source` always `gui`. Never a

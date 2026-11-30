@@ -528,9 +528,7 @@ test('the lines that run code take only what Joyfillia\'s screens send, and noth
     // plugins/joybot/hermes.tsx (the Agent's instructions, its look, its record) and the bots pane's editor and data.
     ['profiles.configure', { name: 'writer', soul: 'You write.' }],
     ['profiles.configure', { name: 'writer', ui_meta: { joybot: { name: 'Ada', mascot: 'owl' } } }],
-    ['profiles.configure', { name: 'writer', ui_meta: { 'hermes-bots': { x: 1 } }, ui_meta_expected_revisions: { 'hermes-bots': 4 } }],
-    ['profiles.configure', { name: 'writer', model: 'm', provider: 'p', disabled_skills: ['a'], enabled_toolsets: [], enabled_mcp_servers: ['github'] }],
-    ['profiles.configure', { name: 'writer', model: 'm', provider: 'p', confirm_expensive_model: true }]
+    ['profiles.configure', { name: 'writer', ui_meta: { 'hermes-bots': { x: 1 } }, ui_meta_expected_revisions: { 'hermes-bots': 4 } }]
   ]
 
   for (const [method, params] of listed) {
@@ -558,7 +556,15 @@ test('the lines that run code take only what Joyfillia\'s screens send, and noth
     ['profiles.configure', { name: 'writer', ui_meta: { other: {} } }],
     ['profiles.configure', { name: 'writer', approvals: { mode: 'off' } }],
     ['profiles.configure', { soul: 'x' }],
-    ['profiles.configure', { name: 'writer', enabled_toolsets: 'terminal' }]
+    ['profiles.configure', { name: 'writer', enabled_toolsets: 'terminal' }],
+    // Re-review 291, finding 1: the hidden bots pane's editor (hermes-bots/profile-config.tsx), not Joyfillia's screens
+    // (plugins/joybot/hermes.tsx sends only a soul or its ui_meta). One key to a frame.
+    ['profiles.configure', { name: 'writer', model: 'm' }],
+    ['profiles.configure', { name: 'writer', provider: 'p' }],
+    ['profiles.configure', { name: 'writer', confirm_expensive_model: true }],
+    ['profiles.configure', { name: 'writer', disabled_skills: ['a'] }],
+    ['profiles.configure', { name: 'writer', enabled_toolsets: [] }],
+    ['profiles.configure', { name: 'writer', enabled_mcp_servers: ['x'] }]
   ]
 
   for (const [method, params] of wider) {
