@@ -1239,10 +1239,12 @@ test('the module imports nothing: the window imports it too', () => {
   assert.doesNotMatch(text, /require\(/)
 })
 
-// Brief 275, slice 3, step 1 (the orchestrator's yes of 30 November 2026, on the Owner's four answers). The three frames
-// that name the folder a conversation works in, or lists names in, hand that folder to main's relay, which judges it
-// (work-folders.ts) before the frame goes on. A frame that names none passes as before.
-test('the three frames that name a folder hand it to main\'s judge, and only those', () => {
+// Brief 275, slice 3, step 1 (the orchestrator's yes of 30 November 2026, on the Owner's four answers), and send-back 1
+// (review 292). The three frames that name the folder a conversation works in, or a folder's project, hand that folder to
+// main's relay, which judges it (work-folders.ts) and puts the real path it judged in its place before the frame goes on.
+// complete.path is not one: the engine lists the Session's own folder whatever the window sends
+// (gateway/session_complete_path.py:38), so its word rule is what holds.
+test('the three frames that name a folder hand it to main\'s judge, and only those; the folder judged goes in its place', () => {
   const pass = (method: string, params: Record<string, unknown>) => socketDoorPass(frame(method, params))
 
   const mutate = (operation: string, payload: Record<string, unknown>) =>
@@ -1253,12 +1255,67 @@ test('the three frames that name a folder hand it to main\'s judge, and only tho
   assert.equal(pass('session.create', { request_id: 'r', source: 'gui' }).worksIn, undefined)
   assert.equal(pass('session.mutate', mutate('workspace', { cwd: '/w/.worktrees/session-0123abcd' })).worksIn, '/w/.worktrees/session-0123abcd')
   assert.equal(pass('session.mutate', mutate('rename', { title: '/w' })).worksIn, undefined)
-  assert.equal(pass('complete.path', { word: '@src', cwd: '/w', session_id: 's' }).worksIn, '/w')
-  assert.equal(pass('complete.path', { word: '@src', session_id: 's' }).worksIn, undefined)
-  assert.equal(pass('config.get', { key: 'project', cwd: '/w' }).worksIn, undefined, 'a read of a folder\'s project, not work in it')
+  assert.equal(pass('complete.path', { word: '@src', cwd: '/w', session_id: 's' }).worksIn, undefined, 'the engine lists the Session\'s own folder')
+  assert.equal(pass('config.get', { key: 'project', cwd: '/w-alias' }).worksIn, '/w-alias', 'the composer reads a new Workspace Session\'s project')
+  assert.equal(pass('config.get', { key: 'project' }).worksIn, undefined)
+  assert.equal(pass('config.get', { key: 'busy', session_id: 's' }).worksIn, undefined)
+
+  // The folder judged goes in place of the typed one, in the object the door read; nothing else changes.
+  const put = (method: string, params: Record<string, unknown>) => JSON.parse(pass(method, params).sendWith?.('/real') ?? 'null')
+  assert.deepEqual(put('session.create', { request_id: 'r', source: 'gui', cwd: '/w-alias', model: 'm' }).params, { request_id: 'r', source: 'gui', cwd: '/real', model: 'm' })
+  assert.deepEqual(put('session.mutate', mutate('workspace', { cwd: '/w-alias' })).params, mutate('workspace', { cwd: '/real' }))
+  assert.deepEqual(put('config.get', { key: 'project', cwd: '/w-alias' }).params, { key: 'project', cwd: '/real' })
+  assert.equal(pass('prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x' }).sendWith, undefined)
 
   // A frame the list refuses hands nothing on.
   assert.equal(pass('session.create', { request_id: 'r', source: 'cli', cwd: '/w' }).worksIn, undefined)
+})
+
+test('which frames run in a conversation, which never wait, and what a reply teaches main', () => {
+  const pass = (method: string, params: Record<string, unknown>) => socketDoorPass(frame(method, params))
+
+  const mutate = (operation: string, payload: Record<string, unknown> = {}) =>
+    ({ session_id: 's', request_id: 'r', expected_revision: 1, operation, payload })
+
+  for (const [method, params] of [
+    ['prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x' }],
+    ['session.steer', { session_id: 's', text: 'hi' }],
+    ['slash.exec', { session_id: 's', command: 'goal status' }],
+    ['session.mutate', mutate('branch')]
+  ] as const) {
+    const read = pass(method, params)
+    assert.equal(read.answer.listed, true, `${method} is on the list`)
+    assert.equal(read.runs, true, `${method} runs in its conversation`)
+    assert.equal(read.session, 's')
+  }
+
+  assert.equal(pass('session.mutate', mutate('workspace', { cwd: '/w' })).runs, undefined, 'a move is judged as a folder, not again')
+  assert.equal(pass('session.interrupt', { session_id: 's' }).urgent, true)
+  assert.equal(pass('prompt.cancel', { session_id: 's' }).urgent, true)
+  assert.equal(pass('prompt.submit', { session_id: 's', text: 'hi', submission_id: 'x' }).urgent, undefined)
+  assert.equal(pass('session.create', { request_id: 'r', source: 'gui', cwd: '/w' }).learns, 'create')
+  assert.equal(pass('session.resume', { session_id: 's' }).learns, 'resume')
+  assert.equal(pass('session.mutate', mutate('workspace', { cwd: '/w' })).learns, 'workspace')
+  assert.equal(pass('session.mutate', mutate('branch')).learns, 'branch')
+  assert.equal(pass('session.mutate', mutate('rename', { title: 't' })).learns, undefined)
+})
+
+// Review 292, point 3: with `cwd_explicit` false and a named Agent, the engine works in that Agent's own folder
+// (gateway/session_policy.py:450-451 and :510), which main never judged. Only what Joyfillia's screens send passes:
+// session-create-request.ts:139 sends `cwd_explicit` beside a `cwd`, and never alone.
+test('cwd_explicit passes only beside a folder, and false only when the engine would still work in that folder', () => {
+  const create = (more: Record<string, unknown>) => ask('session.create', { request_id: 'r', source: 'gui', ...more }).listed
+
+  assert.equal(create({ cwd: '/w', cwd_explicit: true }), true)
+  assert.equal(create({ cwd: '/w', cwd_explicit: true, profile: 'frank' }), true)
+  assert.equal(create({ cwd: '/w', cwd_explicit: false }), true, 'the default Agent has no folder of its own')
+  assert.equal(create({ cwd: '/w', cwd_explicit: false, profile: 'default' }), true)
+  assert.equal(create({ cwd: '/w', cwd_explicit: false, profile: '' }), true)
+  assert.equal(create({ cwd: '/w', cwd_explicit: false, profile: 'frank' }), false, 'a named Agent would work in its own folder')
+  assert.equal(create({ cwd_explicit: true }), false, 'never without a folder')
+  assert.equal(create({ cwd_explicit: false, profile: 'frank' }), false)
+  assert.equal(create({ cwd: '/w' }), true)
+  assert.equal(create({ cwd: '/w', cwd_explicit: 'false', profile: 'frank' }), false)
 })
 
 test('a completed file name stays inside the folder: no absolute path, home or way up', () => {
