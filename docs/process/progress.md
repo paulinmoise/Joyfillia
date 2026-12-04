@@ -88,3 +88,4 @@ One dated line per session, newest last.
 
   - Added after the pause note: 275's builder pushed the fix for review 297 (`5ffed436ee`: remake only when the folder is missing; one make at a time and a 5-second wait after a failure; two of three tests). Not run by me. Part B slices 1 and 2 pass at the builder's but are not committed. The builder used `pkill` once on its own run and wrote it in its Report.
   - Later: 275 part B slices 1 and 2 pushed (`6dc9127548`, VERSION 161; the judge on a conversation opened again, and `startedInHome`). Not run by me. Must not merge without slices 3 and 4. The builder is stopped, waiting for 296 on `main`.
+- 5 December 2026: continued at the Owner's word. 275 part A: green on Windows, fails by hand (a deleted Agent folder is not made again), sent back. 296: Windows run read, its 18 failures are main's; hand check next. 282 slice 2 not checked yet.
