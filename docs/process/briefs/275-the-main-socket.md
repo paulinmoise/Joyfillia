@@ -958,3 +958,9 @@ On `dc77c7de0b` merged with `main` (tree `1a60da62a75`, VERSION 158).
 - **Merged to `main`, 30 November** (fast-forward; the merged tree is the tested tree; VERSION stays 158: main's files only). Not reviewed by another model on its own: it goes with step 4's review.
 - **Open:** the screen Ctrl+N opens is the engine's, with the engine's words, and ends in a refusal (known issues; question 16 for the Owner).
 
+### Verification of step 4, part A (the orchestrator, 5 December 2026): fails by hand, sent back
+
+- **On Windows, `dfa8e91260` and then `5ffed436ee` merged with `main` (tree `9e4c0c1be50`, VERSION 160):** electron step files 281 passed, 10 skipped; ui (`src/api src/plugins/joybot`) 2,498 passed; typecheck 0; eslint 0 on 8 files; the add-on's nine files 1,280 passed, 15 skipped; the engine untouched. Review 297 (another model): pass with should-fix; its fix read by me.
+- **On the second app, the build of that tree: it does not work.** Con's and Junk's chats (each made in its own folder): the folder moved away, a message sent: "A conversation can only work in a Workspace's own folder…", the folder not made again. Frank's old home-folder chat: the folder was made again. Pictures `a-5.png`, `a-7.png` in the second app's shots. The folders put back by me.
+- **Send-back 1 to the builder, 5 December**, with the steps, the sentences and the log line. Not merged. Steps 2 to 4 of the hand check not walked.
+

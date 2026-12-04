@@ -237,3 +237,5 @@ Tier 3, turn-based. Read on 30 November 2026 on `main` (`7486e261b0`) and 275's 
 - **Not walked:** a failed first read on the real app (the test holds it), a card of the first Agent, two cards at once, the quit with a card waiting.
 - **Merged to `main`: slices 0 and 1.** Nothing calls the door's `answer` yet; the window answers as before. `electron/approval-door` is added to the hosted workflow's list (no hosted run starts: GitHub's billing, known issues). Slice 2 on waits for the Owner's answers.
 
+- **Slice 2, 5 December 2026, the orchestrator, `9d76075aaf` merged with `main` (tree `e1daf4365e5`), on Windows:** ui 2,500 passed; typecheck 0; eslint 0 on 15 files; engine untouched; electron 185 passed, 6 failed, all `approval-window.test.ts`, `File URL path must be absolute` (the test's address, not the window). By hand on the second app: a recursive delete at "Asks first" opened the window, drawn like JF-31 (picture `282-dialog.png`); "Don't allow" by a real mouse press answered deny, the window closed, the folder stayed. Fault: the command shown is the launcher's whole line, not what the Agent typed. **Send-back 1.** Not merged.
+
