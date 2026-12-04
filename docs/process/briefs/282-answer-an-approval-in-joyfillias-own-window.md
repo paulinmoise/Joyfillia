@@ -213,6 +213,55 @@ Tier 3, turn-based. Read on 30 November 2026 on `main` (`7486e261b0`) and 275's 
 
 **Today's problem:** a person answers "no" in a window no Agent can drive; the window's own cards still answer until slices 4 and 5. **Next change:** easier. Slice 3 adds the press rule in one module (`approval-window.ts`, the `once` branch and `before-input-event`); the words and the page do not change.
 
+**Slice 2, send-back 1, 4 December 2026, commits `e8a0209377` and `8e70b6a05a`.**
+
+*1. The tests' address (`e8a0209377`).* `approval-window.test.ts` now builds its page address with `pathToFileURL(path.join(os.tmpdir(), 'approval-dialog', 'index.html'))`: a drive letter on Windows, a root on Linux. The code and its check (`ownPage`, `fileURLToPath` at `approval-window.ts:116`) are unchanged. 9 passed on Linux. Not run on Windows.
+
+*2. The command's words (`8e70b6a05a`).* Under "The command, as Frank wrote it" the window now shows only what the Agent typed. "Show the whole command" opens the launcher's whole line, under "The whole command, as it runs".
+- **Who owns "what the Agent typed":** `joybot-engine/addon/joybot/low.py` `rewrite` (line 147), the one place the launcher line is made. It writes a header, each typed line as a comment, then the typed command coded in URL-safe base64 (`JOYFILLIA_COMMAND_B64`). The launcher decodes that and runs exactly it (`_command_from_code`, line 769).
+- **Main reads it in one place:** `electron/launcher-line.ts` `typedCommand`. The text shown is the decoded command, not the comment. It is given only when the comment lines are exactly what `rewrite` writes for that decoded command (Python's line splitting, rebuilt). Otherwise main shows the whole line, as before.
+- **Why the short text cannot differ from what runs:** it is the text the launcher runs. A line of this shape is only made by `rewrite`: the guard refuses any typed command containing "joyfillia_command", with Low on or off (`guard.py` `_launcher_held`, line 1245, called at 1165 and in the fallback at 2235). When the engine hides a secret in the comment it shows, the two copies differ, so nothing short is shown and the hidden secret is not revealed.
+- **Tests first:** `electron/launcher-line.test.ts` (5):
+  - the header is the one the add-on writes, word for word (it reads `low.py`);
+  - a launcher line gives back exactly the command the launcher runs;
+  - a command that is not a launcher line has no typed command of its own;
+  - when the comment lines and the coded command differ, the coded one runs, so nothing short is shown;
+  - a coded command that is not exactly what the add-on writes is not read.
+  The launcher lines in these tests were made by the real `rewrite`, with Windows paths that have spaces. The words got one new test ("a command that runs through the launcher: …") plus a line on the engine card test. The page got one new test ("a launcher line: the Agent's typed command first; …"). All three failed before the code.
+- **On the real page (Electron 44 under Xvfb, the real bundle, preload and guards; a stand-in door holding a real `rewrite` line):** before the press, "The command, as Frank wrote it" / `rm -rf relay-check-s4`. After "Show the whole command", "The whole command, as it runs" / the whole line. Pictures are in this sandbox only: `/tmp/dlgh3/out/typed-1.png` and `typed-2.png`.
+- **For the Owner:** "The whole command, as it runs" is new wording. A label was needed because the whole line under "as Frank wrote it" was the fault. It needs his yes, or his words.
+
+*Checks, 4 December, Linux:*
+- electron, 11 files (approval-door, approval-window, approval-dialog, approval-words, launcher-line, visible-text, approval-dialog-build, socket-relay, socket-door, api-door, local-gateway): 242 passed;
+- `--project ui src/plugins/joybot`: 2,275 passed;
+- typecheck: exit 0;
+- eslint on the 7 changed files: 0 problems. The full `pnpm run lint`: 0 errors, 427 warnings, none in these files;
+- the engine check printed nothing.
+
+*Not run on Linux:* the Windows test run, and a real card at Low on Windows (Low runs only there, so no engine card here carried a launcher line).
+
+*3. Slice 3, the approach for the folder judge (no code now).* The window's yes goes out on main's own connection (`approval-door.ts` `send`), so nothing judges the conversation's folder on the way. Per the ruling of 30 November ("a yes is judged like a turn; a no always passes"), in slice 3:
+- main hands the door the same folder judge the relay gets (`work-folders.ts`, whole, through `relayWorkFolders` on 275's branch);
+- before it sends `once`, the door asks that judge about the card's conversation (its session and Agent, from the door's own record, never from the window);
+- when the judge refuses, the door does not send the yes, and the window shows the folder sentence;
+- `deny` never asks the judge.
+Tests first: a yes for a conversation whose folder fails is refused with the sentence; the same yes passes when the folder passes; a no passes either way. The order is fixed by 275: slice 3 waits for `relayWorkFolders` on `main`.
+
+*4. The two JF-31 gaps (no code).* Neither may come from a window: an Agent at Low can drive the app's window and its relay, so whatever the window says is data. Main must read both from the engine or the add-on, on its own connection.
+- **The mascot.**
+  - Where it lives: the Agent's `ui_meta.joybot.mascot` in `profiles.list`, which main already calls for the name (`agentOf`). The default when none is saved is `mascotFor(id)` in `agents.ts`; the reading is `faceOf`.
+  - Moving those two pure functions next to `agentName.ts` would let main name the mascot the same way the screens do.
+  - The drawing is the cost. The mascots are React drawings (`src/plugins/joybot/ui/mascots/art.tsx`), and the window's page has no React and a strict CSP. Main would need each drawing as a static file in `dist/approval-dialog/`, made at build time from `art.tsx`. Or the page gets a small renderer for that art data.
+  - Rough size: one build step and one name lookup. Main sends only a name from a fixed list, never the drawing's data.
+- **"Working in {Workspace}, on {conversation}".**
+  - The conversation's title: `session.active_list` gives `title` for each live session (`tui_gateway/session_registry.py:657`). The door already calls it per Agent on its sweep, so it can keep the title with the card. Cheap.
+  - The Workspace: the Agent's Workspace is in the Brain's register. The screens read it through the add-on's `/api/plugins/joybot/summary` and `placeInWorkspaces` (first Workspace the Agent is a Member of; the Chief of Staff is in none). Main has no such call today. It would need its own request to that route on the engine's address, with main's own credential, plus a test that the window cannot change it.
+  - Rough size: a new door into the add-on from main, so Tier 3 again. I would do the title first, and the Workspace after slice 3.
+
+*Strategic questions.*
+- **Today's problem:** solved. The Owner reads what the Agent typed, and the whole line is one press away. The Windows test failure is gone.
+- **Next change:** easier. "What the Agent typed" has one reader in main, pinned to its one writer in the add-on by a test. If `rewrite` changes its header or its coding, that test fails first, and the window falls back to the whole line rather than a wrong short one.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
