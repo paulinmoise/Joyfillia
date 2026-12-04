@@ -65,3 +65,8 @@ From `apps/desktop`: `pnpm run typecheck` exits 0; `pnpm run lint` shows no new 
 ## Report
 
 ## Verification
+
+- **5 December 2026, the orchestrator, `18bc9565b4` merged with `main` (tree `0ca3e036d94`), on Windows:** electron (`git-owner`, the door, the relay) 128 passed, 1 skipped; ui over eight folders 8,118 passed, 18 failed in 5 files, and the same 18 fail on `main` (run by me on `11475d92d0e`); typecheck 0; eslint 0 errors, 2 old warnings, on 28 files; the engine untouched. The diff read: no dependency, key, skipped test or debug code.
+- **By hand on the second app:** "Asks first" reads the new words; `/status` gives the note, the words stay, nothing is sent (picture `296-slash2.png`); Ctrl+N and Ctrl+T on Home open the Chief of Staff's chat (`296-n.png`). **Fails:** Ctrl+N from a Session inside the Workspace "Bakery site" leaves it for the Chief of Staff's chat. Item 2 (the two minutes) checked by its test only.
+- **Send-back 1, 5 December.** Not merged.
+
