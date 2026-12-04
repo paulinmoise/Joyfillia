@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 
+import { startNewConversationWith } from '@/plugins/joybot/newConversation'
 import {
   initQuickEntryBridge,
   QUICK_TARGET_CURRENT,
@@ -113,8 +114,22 @@ export function useQuickEntryBridge({ submitText, submitTextToNewSession }: Quic
         // Create and submit as one route-neutral operation so drift cannot
         // orphan the new session (#85590).
         try {
-          const created = await submitNewRef.current(text, correlationId)
-          ack({ ok: true, runtimeSessionId: created.runtimeSessionId, sessionId: created.sessionId })
+          // JOYBOT: brief 296, item 4. Home: the words go to the Chief of Staff's chat. A Workspace shown: they wait in
+          // the message box of a new Session there, not sent. Nothing is created here (plugins/joybot/newConversation.ts).
+          const started = await startNewConversationWith(text, () => submitNewRef.current(text, correlationId))
+
+          if (started.kind === 'engine') {
+            ack({ ok: true, runtimeSessionId: started.value.runtimeSessionId, sessionId: started.value.sessionId })
+          } else if (started.kind === 'draft') {
+            ack({
+              code: 'placed-in-draft',
+              message: 'Your words are waiting in the message box of a new Session.',
+              ok: false,
+              retryable: false
+            })
+          } else {
+            ack({ ok: true })
+          }
         } catch (error) {
           ack({
             code: 'submit-failed',

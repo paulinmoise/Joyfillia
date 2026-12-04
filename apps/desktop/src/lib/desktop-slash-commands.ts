@@ -1,7 +1,7 @@
 import { translateNow } from '@/i18n/runtime'
 import { peekCachedSlashCompletion } from '@/lib/slash-completion-cache'
 // JOYBOT: what Joyfillia's slash menu offers: only commands whose road main's relay passes (brief 275, slice 2).
-import { offersSlashCommand } from '@/plugins/joybot/slashOffer'
+import { notOfferedMessage, offersSlashCommand } from '@/plugins/joybot/slashOffer'
 
 import desktopSlashRegistry from './desktop-slash-registry.json'
 
@@ -787,6 +787,19 @@ export function isDesktopSlashCommand(command: string, arg = ''): boolean {
   }
 
   return isDesktopSlashExtensionCommand(command)
+}
+
+/** JOYBOT: brief 296, item 3. What the message box answers to a slash command typed by hand that Joyfillia does not
+ *  offer (the same test as the menu: plugins/joybot/slashOffer.ts), or null when the text may go. A skill by slash,
+ *  an unknown word and every command main refuses are all "not offered". `text` is the whole draft. */
+export function slashNotOfferedAnswer(text: string): string | null {
+  const typed = /^\/[^\s/]*/.exec(text.trimStart())?.[0]
+
+  if (!typed || typed === '/' || offersSlashCommand(resolveDesktopCommand(typed)?.surface)) {
+    return null
+  }
+
+  return notOfferedMessage(typed)
 }
 
 /** Gates discovery in the popover/completions. */

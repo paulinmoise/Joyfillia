@@ -976,10 +976,6 @@ A new chat makes the folder again on a click. An existing chat does not ask for 
 
 From version 158 the folder that holds the Agents' own folders is refused as a Workspace. One made before keeps its Low label, so a command at Low can put a link where a new Agent's folder would go: that Agent gets no folder, and nothing is labelled through the link (seen by hand on the second app with a planted link). Owner: the orchestrator. Revisit: before the beta, with a check at start-up.
 
-## Ctrl+N on Home opens a screen that can only be refused (30 November 2026, brief 275 slice 4, seen on the second app)
-
-Ctrl+N with no Workspace open shows the engine's own new-conversation screen (the big word JOYBOT, the engine's words under it). Before slice 4 a message there started a conversation in the home folder; now main refuses it and the person reads the sentence about needing a folder. Nothing is lost and nothing runs, but it is a dead end on a screen that was never drawn. Owner: the orchestrator. Next: the Owner's answer to question 16 of 30 November (the key does nothing on Home, or it opens the Chief of Staff's chat).
-
 ## An Agent's earlier home-folder chat cannot be found after New Session (30 November 2026, brief 275 step 4, decided; debt)
 
 Once a person presses New Session in an Agent's old chat (one started in the home folder, before version 157), that chat is renamed "Earlier conversation with {name}" and kept, but no screen leads to it: Joyfillia lists a conversation only under the Workspace whose folder holds it. Taken on purpose for the beta (ledger, 30 November). Owner: the orchestrator. Revisit: after the beta, with a drawing for where earlier conversations are listed.

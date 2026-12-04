@@ -1,5 +1,6 @@
 import type { useSessionActions } from '@/app/session/hooks/use-session-actions'
 import { $workspaceMode, $workspaceNewSessionTarget, $workspaceOwnerKey } from '@/components/pane-shell/workspace-scope'
+import { startNewConversation } from '@/plugins/joybot/newConversation'
 
 import { frontUntouchedDraftTab } from './reuse-draft-tab'
 
@@ -27,6 +28,12 @@ let pendingDraftCreate: null | Promise<void> = null
  * be dead just because the sidebar's current selection has nowhere to route.
  */
 export function openNewSessionTab(openNewSessionTile: OpenNewSessionTile): void {
+  // JOYBOT: brief 296, item 4. With no folder to start in (Home) a new tab is the Chief of Staff's chat instead
+  // (plugins/joybot/newConversation.ts); in a Workspace it is the engine's new session tab, as before.
+  startNewConversation(() => openEngineNewSessionTab(openNewSessionTile))
+}
+
+function openEngineNewSessionTab(openNewSessionTile: OpenNewSessionTile): void {
   const workspaceOwnerKey = $workspaceOwnerKey.get()
   const workspaceNewSessionTarget = $workspaceNewSessionTarget.get()
 

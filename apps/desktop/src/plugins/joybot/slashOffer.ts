@@ -1,7 +1,8 @@
 // What the chat's slash menu offers in Joyfillia (brief 275, slice 2). Main's relay passes on the engine's main socket
 // only what Joyfillia's screens send (apps/desktop/electron/socket-door.ts), so a command whose road it refuses is not
 // offered: a control that would only be refused does not stay on screen (the Owner's ruling on decision 19). A command
-// typed by hand that is not offered still goes its road, and a refusal there shows the refusal sentence.
+// typed by hand that is not offered is answered by the message box itself (brief 296: notOfferedMessage below;
+// use-composer-submit.ts) and nothing is sent; main still refuses it if anything else sends it.
 // Read by the app's own handler for each command (lib/desktop-slash-commands.ts, the command's surface), so an alias
 // follows its command. Each one below sends the engine only methods on the list, or nothing:
 // - new: a new chat (session.create on the first message); help: the list of these (commands.catalog);
@@ -51,3 +52,7 @@ export function offersSlashCommand(surface: { kind: string; action?: string; pic
 
   return surface?.kind === 'picker' && OFFERED_SLASH_PICKERS.has(surface.picker ?? '')
 }
+
+/** What the message box says when a command that is not offered is typed by hand (the Owner's answer 11 of
+ *  30 November 2026). `typed` is the command as the person typed it, with its slash. Nothing is sent. */
+export const notOfferedMessage = (typed: string): string => `${typed} is not available in Joyfillia.`

@@ -42,6 +42,7 @@ import { library as libraryText } from '../i18n/en/library'
 import { roadmap as roadmapText } from '../i18n/en/roadmap'
 import { vault as vaultText } from '../i18n/en/vault'
 import { useLoopsToday } from '../loops/client'
+import { setOpenWorkspace } from '../newConversation'
 import { useInProgress } from '../roadmap/useRoadmap'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { NewWorkspaceDialog } from '../screens/NewWorkspaceDialog'
@@ -404,6 +405,18 @@ export default function JoySidebar() {
   const sessionAgent = sessionPlace
     ? (staff.find(agent => sessionPlace.memberIds.includes(agent.id)) ?? staff[0])
     : undefined
+
+  // Every way of starting a conversation (Ctrl+N and the rest, newConversation.ts) starts it in the Workspace the list
+  // shows, with the Agent the quick action above would use; with none shown it opens the Chief of Staff's chat.
+  const newInFolder = workspace?.folder
+  const newWith = workspace ? (staff.find(agent => workspace.memberIds.includes(agent.id)) ?? staff[0]) : undefined
+  const newAgentId = newWith?.id
+
+  useEffect(() => {
+    setOpenWorkspace(newInFolder && newAgentId ? { agentId: newAgentId, folder: newInFolder } : null)
+
+    return () => setOpenWorkspace(null)
+  }, [newInFolder, newAgentId])
 
   const standing = new Set(staff.map(agent => agent.chatSessionId).filter((id): id is string => Boolean(id)))
   const stateWord = { working: text.sessions.state.working, 'needs-owner': text.sessions.state.needsOwner, ready: text.sessions.state.ready, idle: '' }

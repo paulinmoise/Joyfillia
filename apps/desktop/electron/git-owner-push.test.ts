@@ -504,6 +504,12 @@ describe('N5: the address check reads an address as git does', () => {
   })
 })
 
+describe("the Owner's limits (the Owner's answer 7 of 30 November 2026)", () => {
+  it('a fetch waits two minutes for a sign-in; the push keeps its five', () => {
+    expect(OWNER_LIMITS).toEqual({ pushMs: 300_000, fetchMs: 120_000 })
+  })
+})
+
 describe("the Owner's push has a time limit: a sign-in that never answers ends in words, not a wait for ever", () => {
   it('a remote that never answers: the push stops at the limit, with words, and the git under it is stopped', async () => {
     const w = workspace()
