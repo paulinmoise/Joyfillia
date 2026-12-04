@@ -2,14 +2,17 @@
 // and answers "Don't allow" for it, never in the first second, and only for the window's own page.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import { test } from 'vitest'
 
 import type { ApprovalCard, ApprovalDoorView } from './approval-door'
 import { approvalWindowOptions, createApprovalWindow, type DialogWindow, guardDialog } from './approval-window'
 
-const PAGE = 'file:///app/dist/approval-dialog/index.html'
+// An absolute file address on this system: on Windows a drive letter, elsewhere a root. The code's own check is unchanged.
+const PAGE = pathToFileURL(path.join(os.tmpdir(), 'approval-dialog', 'index.html')).toString()
 
 const card = (key: string, over: Partial<ApprovalCard> = {}): ApprovalCard => ({
   key, label: 'l', sessionId: 's', promptId: `p-${key}`, command: `rm -rf ${key}`, description: 'delete in root path',
