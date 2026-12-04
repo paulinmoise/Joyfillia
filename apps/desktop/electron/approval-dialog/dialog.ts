@@ -55,10 +55,12 @@ export function render(doc: Document, given: Given | null, bridge: Bridge): void
 
   fill(byId('command'), cut.text)
   whole.textContent = words.showWhole
-  whole.hidden = !cut.cut
+  whole.hidden = !cut.cut && !words.whole
 
+  // The whole command: all of a long one, or the whole line a command at Low runs as, under its own words.
   whole.onclick = () => {
-    fill(byId('command'), words.command)
+    if (words.whole) {say('command-label', words.wholeLabel)}
+    fill(byId('command'), words.whole || words.command)
     whole.hidden = true
   }
 

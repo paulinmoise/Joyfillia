@@ -62,6 +62,26 @@ test('an engine card: the Agent asks to run a command; the engine\'s words are w
   assert.equal(words.whatTitle, 'Delete in root path')
   assert.equal(words.whatDetail, '')
   assert.equal(words.command, 'rm -rf old-site')
+  assert.equal(words.whole, '', 'the command shown is all of it')
+})
+
+test('a command that runs through the launcher: under the Agent\'s words only what it typed; the whole line behind "Show the whole command"', () => {
+  const line = "# The command as the Agent typed it. It runs at Low, through Joyfillia's launcher on the last line.\n" +
+    `# rm -rf relay-check-s4\nJOYFILLIA_COMMAND_B64=${Buffer.from('rm -rf relay-check-s4').toString('base64url')} JOYFILLIA_LOW_HOME='C:\\low' ` +
+    "JOYFILLIA_CWD_FILE='C:\\cwd' 'C:\\python.exe' -I 'C:\\launch.py'; (exit $__joyfillia)"
+
+  const words = dialogWords(card({ command: line }), 'Frank', 1)
+
+  assert.equal(words.commandLabel, 'The command, as Frank wrote it')
+  assert.equal(words.command, 'rm -rf relay-check-s4')
+  assert.equal(words.whole, line)
+  assert.equal(words.wholeLabel, 'The whole command, as it runs')
+  assert.equal(words.showWhole, 'Show the whole command')
+
+  const changed = dialogWords(card({ command: line.replace('# rm -rf relay-check-s4', '# ls') }), 'Frank', 1)
+
+  assert.equal(changed.command, line.replace('# rm -rf relay-check-s4', '# ls'), 'its comment is not what runs: the whole line is shown')
+  assert.equal(changed.whole, '')
 })
 
 test('how many more wait, and a card that may not be allowed says so in the Owner\'s words', () => {

@@ -15,7 +15,8 @@ const words = (over: Partial<DialogWords> = {}): DialogWords => ({
   badge: 'Needs your answer', title: 'Frank asks to run a command', plain: 'Frank is waiting. Nothing happens until you choose.',
   who: 'Frank', whatTitle: 'Delete in root path', whatDetail: '', commandLabel: 'The command, as Frank wrote it',
   command: 'rm -rf C:\\Users\\Moses\\Documents\\old-site', more: '', cannotAllow: '', note: 'This window is Joyfillia\'s own. An Agent cannot press it.',
-  deny: 'Don\'t allow', allow: 'Allow this once', allowKey: 'Alt+A', showWhole: 'Show the whole command', ...over
+  deny: 'Don\'t allow', allow: 'Allow this once', allowKey: 'Alt+A', showWhole: 'Show the whole command', whole: '',
+  wholeLabel: 'The whole command, as it runs', ...over
 })
 
 beforeEach(() => {
@@ -64,6 +65,19 @@ test('a long command is cut with a way to see all of it in the window', () => {
   assert.equal(byId('show-whole').textContent, 'Show the whole command')
   byId('show-whole').click()
   assert.ok(byId('command').textContent?.endsWith('tail-end'))
+  assert.equal(byId('show-whole').hidden, true)
+})
+
+test('a launcher line: the Agent\'s typed command first; "Show the whole command" opens the whole line under its own words', () => {
+  const line = '# The command as the Agent typed it.\n# rm -rf x\nJOYFILLIA_COMMAND_B64=cm0gLXJmIHg= JOYFILLIA_LOW_HOME=low launch'
+
+  render(document, { token: 't', words: words({ command: 'rm -rf x', whole: line }) }, { answer: () => {} })
+  assert.equal(byId('command-label').textContent, 'The command, as Frank wrote it')
+  assert.equal(byId('command').textContent, 'rm -rf x')
+  assert.equal(byId('show-whole').hidden, false)
+  byId('show-whole').click()
+  assert.equal(byId('command-label').textContent, 'The whole command, as it runs')
+  assert.equal(byId('command').textContent, line.replaceAll('\n', '\u21b5'))
   assert.equal(byId('show-whole').hidden, true)
 })
 

@@ -3,6 +3,7 @@
 // and the count; the window only shows them, each as text.
 
 import type { ApprovalCard } from './approval-door'
+import { typedCommand } from './launcher-line'
 
 /** The first lines JoyBot's guard puts on its cards (src/plugins/joybot/cardMarks.ts, the add-on's `CARD_MARKS`). */
 const JOYBOT_MARK = /^JoyBot: /
@@ -25,6 +26,10 @@ export interface DialogWords {
   commandLabel: string
   /** The command as the Agent wrote it; empty when the card has none. */
   command: string
+  /** The whole line that runs, when `command` is only the Agent's part of it (launcher-line.ts); otherwise empty. */
+  whole: string
+  /** The words above `whole` once it is shown. */
+  wholeLabel: string
   /** "2 more are waiting", or empty. */
   more: string
   /** Why Allow cannot be pressed, or empty. */
@@ -43,12 +48,17 @@ export function dialogWords(card: ApprovalCard, agent: string, waiting: number):
   let title = `${agent} asks to run a command`
   let whatTitle = firstUpper(card.description)
   let whatDetail = ''
-  let command = card.command
+  // A command at Low runs through the launcher: the Agent's own words are only what it typed, and the whole line
+  // is one press away. Read only from the line the add-on makes, and only when its two copies agree.
+  const typed = typedCommand(card.command)
+  let command = typed || card.command
+  let whole = typed ? card.command : ''
 
   if (JOYBOT_MARK.test(card.description)) {
     const lines = card.description.split('\n').slice(1)
 
     if (lines.length && REQUEST_LINE.test(lines[lines.length - 1])) {lines.pop()}
+    whole = ''
     command = lines.length > 1 && lines[lines.length - 1].startsWith(RUNS) ? (lines.pop() ?? '').slice(RUNS.length) : ''
     const headline = lines.shift() ?? ''
     const verb = headline.split(' ', 1)[0]
@@ -69,6 +79,8 @@ export function dialogWords(card: ApprovalCard, agent: string, waiting: number):
     whatDetail,
     commandLabel: `The command, as ${agent} wrote it`,
     command,
+    whole,
+    wholeLabel: 'The whole command, as it runs',
     more: more > 1 ? `${more} more are waiting` : more === 1 ? '1 more is waiting' : '',
     cannotAllow: card.canAllow ? '' : 'Joyfillia does not allow this from its window.',
     note: 'This window is Joyfillia\'s own. An Agent cannot press it.',
