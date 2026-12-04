@@ -1142,6 +1142,61 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 
 *Next:* slice 3 waits for your word that brief 296 is on `main`.
 
+### Step 4, part A, send-back 1 (the worker, 4 December 2026)
+
+**The cause of points 1 and 2: main never passed the remake to the relay.**
+- `main.ts:47` gave the relay its folders through a hand-written adapter. It passed `judge` and `again`, but not `remade`.
+- So in `stillThere`, an Agent's folder that was gone got the relay's fallback: a plain "no". That replaced the Agent-folder judgement.
+- The result was the Workspace's sentence, and nothing was made. That is exactly what Con and Junk showed.
+- My tests did not see it. They gave `createWorkFolders(...)` to the relay directly, and that object has `remade`. None went through main's adapter.
+- The other suspects are not the cause. `typedWorkFolder` only refuses a path that is not whole, not absolute, has a control character, or is `.`, `..` or `~`, so a space and brackets pass. `lstat` and `realpath.native` were never reached on the remake path: `remade` was not called.
+
+**Point 2: where Junk's refusal came from.**
+- From the same relay, by the same road as Con's.
+- The relay logs each distinct refusal line once per relay (`logRefusal`, `socket-relay.ts`, the `logged` set). Con's line was already logged, so Junk's identical line was not written again.
+- The window's trace through `settleResponse` is the window receiving that refusal.
+
+**Point 3: Frank.**
+- **Main did not make Frank's folder.** On this tree, Frank's old chat works in the home folder. That folder fails the judge, so main keeps no record of the conversation (part B slice 1 changes that, and is not in this tree). The turn passes without being judged, and `remade` is never asked.
+- **What made it, in my reading of the code (not proven on Linux):** the add-on's start. `register` → `_own_agent_folders` (`joybot-engine/addon/joybot/__init__.py:618`) → `agent_folders.listed` makes and labels every Agent's missing folder.
+  - That runs in every engine process that loads the add-on, the first time it loads, because each process starts with an empty `_tried`.
+  - A message to Frank most likely started such a load (for example, a profile's runtime discovers its plugins as it starts, `gateway/run_adapters.py:1091`).
+  - It makes every missing Agent folder, not only the one of the conversation that runs. Con's and Junk's chats had been open since the start of this run, so their processes had already loaded.
+- **Why `/summary` lists it as not there:** what `/summary` knows is kept in memory, per copy of the module (`agent_folders.py:46`, `:50`).
+  - The dashboard's copy labelled Frank's first folder at its first poll, and remembers that folder's file identity.
+  - The new folder has a new identity. Frank is already in that copy's `_tried`, so the poll does not act on it again (`listed`, `ensure`).
+  - So it says "not ready" until the app restarts, or until a person's press asks for that Agent with `make_folder`. Opening Frank's own new conversation does that (`brainApi.agentFolder`), and that labels the new folder and makes it ready. Nothing a person sees stays wrong past their own press. Only the poll's view is stale.
+- **What I need captured on Windows to confirm who made it:** one line, just before `_make(folder)` in `agent_folders.ensure`:
+  `logging.getLogger("joybot.agent_folders").warning("making %s pid=%s module=%s from=%s", name, os.getpid(), __name__, "".join(traceback.format_stack(limit=8)))`
+  Then send to Frank with `Agents\frank` moved away, and send me the line and which process's log it is in. `module=joybot_owner_api.agent_folders` means the dashboard; any other name means the engine plugin's copy.
+- **A proposed fix, not built (it needs your yes):** let the poll count a folder ready when it already carries the Low label, so the view does not depend on one copy's memory. That needs a read-only label check in `low.py` (today there is only a write). My view: leave it as debt. The person's press heals it, and the cost is one stale row in `/summary`.
+
+**One more thing to watch on Windows: the 3-second limit.**
+- A remake runs inside the relay's check limit (`CHECK_LIMIT_MS`, 3 s, `socket-relay.ts:100`). That covers a fresh `/summary` read with the make, the label (`icacls`), and the judge.
+- If that takes longer than 3 seconds on Windows, the person reads "Joyfillia is still setting up. Try again in a moment.", and the next message goes through.
+- I cannot measure it here. If you see that sentence after a folder is made again, tell me and I will propose a longer limit for the remake alone.
+
+**The fix (`socket-relay.ts`, `main.ts`):**
+- The relay's folder interface now has a name, `RelayWorkFolders`.
+- `relayWorkFolders(get)` hands main's folders to the relay. They are made after the relay, so each one is asked for when it is used. Its type requires every member (`Required<RelayWorkFolders>`), so a member left out stops the typecheck.
+- `main.ts` now uses it, with a `JOYBOT:` comment.
+- **Test, failing first:** "through main's hand-over (relayWorkFolders): an Agent's chat opened again whose folder was deleted goes on, its folder made again".
+  - It runs on real folders, with a folder named `con (Agent)`, opened again from the row as on the real app.
+  - With the helper first written like main's old adapter, it failed for the same reason as on Windows: the Workspace's sentence, nothing made.
+- **Mutation: 1 tried, 1 caught.** `remade` passed on as `judge`.
+- **The type guard, tried:** with `remade` taken out of the helper, `tsc -p tsconfig.electron.json` fails (`TS2741: Property 'remade' is missing`). Put back.
+
+**Checks here (Linux sandbox, 4 December 2026):**
+- `socket-relay`, `work-folders`, `socket-door`: 128 of 128.
+- Typecheck: 0 errors.
+- Eslint: clean on the three changed files.
+- Main's tests: 4,929 passed, 15 failed, 57 skipped. The 15 failures are in the same 13 files as the baseline.
+- **Not run:** Windows and the app. The add-on is not changed, so its suite was not run.
+
+**The two questions.**
+1. **Today's problem:** yes for points 1 and 2. The remake now reaches the relay on the real road, and that road is under test. Point 3 is explained, but not changed.
+2. **The next change: easier.** The relay's folder interface has one name and one hand-over. A member added to it later cannot be forgotten in main, because the typecheck stops it.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**

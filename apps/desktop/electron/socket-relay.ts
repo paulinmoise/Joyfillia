@@ -258,6 +258,26 @@ function frameOf(message: unknown): Frame | null {
     : new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()
 }
 
+/** JOYBOT: brief 275, slice 3, step 1, and step 4, part A. What the relay asks of main's folders (work-folders.ts). */
+export interface RelayWorkFolders {
+  judge: (folder: string) => Promise<Judgement>
+  again: (folder: JudgedFolder) => Promise<Judgement>
+  /** An Agent's own folder that was deleted, made again by the add-on and judged afresh (work-folders.ts `remade`).
+   *  Without it, a deleted folder stays refused. */
+  remade?: (folder: string) => Promise<Judgement>
+}
+
+/** JOYBOT: brief 275, step 4, part A, send-back 1. main.ts makes its folders after the relay, so it hands them over
+ *  through this, asked for at each use. Every member is required here: an adapter written by hand in main.ts left out
+ *  `remade`, and on the real app an Agent's deleted folder was refused and never made again. */
+export function relayWorkFolders(get: () => Required<RelayWorkFolders>): Required<RelayWorkFolders> {
+  return {
+    judge: folder => get().judge(folder),
+    again: folder => get().again(folder),
+    remade: folder => get().remade(folder)
+  }
+}
+
 export function createSocketRelay(deps: {
   dial: (url: string, protocols: string[]) => EngineSocket
   log: (line: string) => void
@@ -268,13 +288,7 @@ export function createSocketRelay(deps: {
   /** JOYBOT: brief 275, slice 3, step 1. Whether a conversation may work in the folder a frame names (socket-door.ts
    *  WORK_FOLDER_PARAMS), and whether a conversation's recorded folder is still the one judged (`again`): main.ts asks
    *  work-folders.ts. Without it, no frame that names a folder passes. */
-  workFolders?: {
-    judge: (folder: string) => Promise<Judgement>
-    again: (folder: JudgedFolder) => Promise<Judgement>
-    /** JOYBOT: brief 275, step 4, part A. An Agent's own folder that was deleted, made again by the add-on and judged
-     *  afresh (work-folders.ts `remade`). Without it, a deleted folder stays refused. */
-    remade?: (folder: string) => Promise<Judgement>
-  }
+  workFolders?: RelayWorkFolders
   /** How long a check may take (CHECK_LIMIT_MS); tests shorten it. */
   checkLimitMs?: number
   /** How many conversations main keeps the folder of (MOST_RECORDED); tests lower it. */

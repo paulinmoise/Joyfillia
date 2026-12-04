@@ -12,7 +12,7 @@ import { configurePythonGatewayTicketClient, createLocalGatewayDials, createStal
 import { closeGatewayTicketBridges, createGatewayTicketResolver, ticketRuntimeFor } from './local-gateway-python'
 import { createPluginWsUrlHandler } from './plugin-ws-url'
 // JOYBOT: brief 275, slices 1 and 2. Main owns the engine's main socket and voice: the window gets a relay, never a ticket.
-import { createSocketRelay } from './socket-relay'
+import { createSocketRelay, relayWorkFolders } from './socket-relay'
 import { registerSocketRelayIpc } from './socket-relay-ipc'
 
 // JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
@@ -43,8 +43,9 @@ const socketRelay = createSocketRelay({
   observe: (label, text) => approvalDoor.observe(label, text),
   engineReadable: target => engineReadableForRelay(target),
   // JOYBOT: brief 275, slice 3, step 1. The folder a conversation would work in is judged by main (work-folders.ts), and
-  // judged again when something runs in it (review 292).
-  workFolders: { judge: folder => workFoldersForRelay().judge(folder), again: folder => workFoldersForRelay().again(folder) }
+  // judged again when something runs in it (review 292). Step 4, part A, send-back 1: handed over whole, with the
+  // remake of an Agent's deleted folder (socket-relay.ts relayWorkFolders).
+  workFolders: relayWorkFolders(workFoldersForRelay)
 })
 
 configurePythonGatewayTicketClient(createGatewayTicketResolver(

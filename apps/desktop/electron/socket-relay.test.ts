@@ -11,7 +11,7 @@ import path from 'node:path'
 import { afterEach, test } from 'vitest'
 import { type WebSocket as EngineSocket, WebSocketServer } from 'ws'
 
-import { createSocketRelay, RELAY_PROTOCOL, type RelayMessage, type RelayPort } from './socket-relay'
+import { createSocketRelay, RELAY_PROTOCOL, type RelayMessage, type RelayPort, relayWorkFolders } from './socket-relay'
 import { AGENT_FOLDER_MISSING, createWorkFolders, type Judgement, NO_FOLDER } from './work-folders'
 
 const TICKET = 'tkt-0123456789-secret'
@@ -972,6 +972,55 @@ test('on real folders: an Agent\'s chat whose folder was deleted goes on at the 
     assert.deepEqual(asked.filter(Boolean), [])
     assert.deepEqual(remadeFor, [frank, frank], 'a Workspace\'s folder is never offered to be made again')
     assert.equal(stand.received.length, 4)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+// Brief 275, step 4, part A, send-back 1 (the orchestrator's Windows run of 5 December 2026). main.ts hands the relay
+// its folders through relayWorkFolders, because they are made after the relay. The adapter it wrote by hand passed
+// `judge` and `again` but not `remade`, so on the real app an Agent's chat whose folder was deleted got the Workspace's
+// words and nothing was made. This test goes through the same hand-over, on a folder named like `con (Agent)`, opened
+// again from the row.
+test('through main\'s hand-over (relayWorkFolders): an Agent\'s chat opened again whose folder was deleted goes on, its folder made again', async () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'relay-handover-')))
+
+  try {
+    const con = path.join(root, 'home', 'Joyfillia', 'Agents', 'con (Agent)')
+    const asked: (string | undefined)[] = []
+    fs.mkdirSync(con, { recursive: true })
+
+    const workFolders = createWorkFolders({
+      readWorkspaces: async (makeFolder?: string) => {
+        asked.push(makeFolder)
+
+        if (makeFolder === 'con' && !fs.existsSync(con)) {fs.mkdirSync(con)}
+
+        return { reachable: true, workspaces: [], agents: [{ id: 'con', folder: fs.existsSync(con) ? con : null, place: con }] }
+      },
+      refuse: async () => {},
+      platform: process.platform
+    })
+
+    const relay = createSocketRelay({
+      dial: (url, protocols) => new WebSocket(url, protocols),
+      log: () => undefined,
+      workFolders: relayWorkFolders(() => workFolders)
+    })
+
+    const { stand, win, engineSide } = await opened(relay)
+    win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session.resume', params: { session_id: 'con' } }))
+    await until(() => stand.received.length === 1)
+    engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { session_id: 'con', stored_session_id: 'con', revision: 1, info: { cwd: con } } }))
+    await win.until(() => toldOf(win).length === 1)
+
+    fs.renameSync(con, path.join(root, 'aside'))
+    win.send(submit(2, 'con'))
+    await until(() => stand.received.length === 2 || toldOf(win).length === 2)
+    assert.deepEqual(toldOf(win).slice(1), [], 'the person is told nothing: the turn goes')
+    assert.equal(sentIds(stand)[1], 2)
+    assert.ok(fs.statSync(con).isDirectory(), 'the Agent\'s folder is made again')
+    assert.deepEqual(asked.filter(Boolean), ['con'])
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
