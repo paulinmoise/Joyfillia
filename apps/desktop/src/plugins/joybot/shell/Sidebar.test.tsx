@@ -191,6 +191,7 @@ vi.mock('./ToolPanel', () => ({
 vi.mock('../books/reminders', () => ({ useApprovalReminders: books.useApprovalReminders }))
 
 import { setDraftSession } from '../draft'
+import { bindChiefChat, startNewConversation } from '../newConversation'
 
 import { setPlace, showPlace } from './place'
 import JoySidebar from './Sidebar'
@@ -1366,5 +1367,94 @@ describe('hiring from the sidebar', () => {
     render(<JoySidebar />)
 
     expect(screen.getByText('Frank').closest('button')?.getAttribute('aria-current')).toBeNull()
+  })
+})
+
+// Brief 296, send-back 1. Where a new conversation starts is Joyfillia's own answer: is a Workspace with a folder the
+// one the list shows? The engine's own "folder for a new chat" is empty inside every Workspace, so it must not decide.
+describe('a new conversation (Ctrl+N and every other entry) follows the Workspace the list shows', () => {
+  const entry = {
+    open: vi.fn(async () => undefined),
+    send: vi.fn(async () => undefined),
+    startIn: vi.fn()
+  }
+
+  const engine = vi.fn()
+
+  beforeEach(() => {
+    bindChiefChat(entry)
+  })
+
+  afterEach(() => bindChiefChat(null))
+
+  it('with Workspace "MenyaAI" shown, starts a new Session there with its first Member, and not the Chief of Staff\'s chat', () => {
+    setPlace(1)
+    render(<JoySidebar />)
+
+    startNewConversation(engine)
+
+    expect(entry.startIn).toHaveBeenCalledWith('D:\\menya', 'frank')
+    expect(entry.open).not.toHaveBeenCalled()
+    expect(engine).not.toHaveBeenCalled()
+  })
+
+  it('also when the pane shows an Agent\'s own chat while the list is on the Workspace', () => {
+    setPlace(1)
+    hermes.useCurrentPath.mockReturnValue('/local-8f6772')
+    hermes.useOpenConversationId.mockReturnValue('c-teta')
+    hermes.useAgents.mockReturnValue({ agents: [...STAFF.slice(0, 1), agent({ id: 'teta', name: 'Teta', chatSessionId: 'c-teta' })], reach: 'ready' })
+    render(<JoySidebar />)
+
+    startNewConversation(engine)
+
+    expect(entry.startIn).toHaveBeenCalledWith('D:\\menya', 'frank')
+    expect(entry.open).not.toHaveBeenCalled()
+  })
+
+  it('on Home opens the Chief of Staff\'s chat', () => {
+    render(<JoySidebar />)
+
+    startNewConversation(engine)
+
+    expect(entry.open).toHaveBeenCalledTimes(1)
+    expect(entry.startIn).not.toHaveBeenCalled()
+  })
+
+  it('follows the list when it goes back to Home, and when the Sidebar is gone', () => {
+    setPlace(1)
+    const view = render(<JoySidebar />)
+
+    act(() => setPlace('home'))
+    startNewConversation(engine)
+    expect(entry.open).toHaveBeenCalledTimes(1)
+
+    act(() => setPlace(1))
+    startNewConversation(engine)
+    expect(entry.startIn).toHaveBeenCalledTimes(1)
+
+    view.unmount()
+    startNewConversation(engine)
+    expect(entry.open).toHaveBeenCalledTimes(2)
+  })
+
+  it('a Workspace with no folder is no place to start a Session: the Chief of Staff\'s chat opens', () => {
+    brain.useWorkspaces.mockReturnValue([{ id: 1, name: 'Old', memberIds: ['frank'], readerIds: [], memoryCount: 0, folder: null, tint: null }])
+    setPlace(1)
+    render(<JoySidebar />)
+
+    startNewConversation(engine)
+
+    expect(entry.open).toHaveBeenCalledTimes(1)
+    expect(entry.startIn).not.toHaveBeenCalled()
+  })
+
+  it('with no Member in the Workspace, the first Agent starts it, as the quick action does', () => {
+    brain.useWorkspaces.mockReturnValue([{ id: 1, name: 'Empty', memberIds: [], readerIds: [], memoryCount: 0, folder: 'D:\\empty', tint: null }])
+    setPlace(1)
+    render(<JoySidebar />)
+
+    startNewConversation(engine)
+
+    expect(entry.startIn).toHaveBeenCalledWith('D:\\empty', 'frank')
   })
 })

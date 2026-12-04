@@ -1,6 +1,7 @@
-// JOYBOT: brief 296, item 4. The quick entry's "new conversation" target asks plugins/joybot/newConversation.ts: with
-// no folder (Home) the words go to the Chief of Staff's chat and no conversation is created; in a Workspace the
-// engine's create runs as before.
+// JOYBOT: brief 296, item 4. The quick entry's "new conversation" target asks plugins/joybot/newConversation.ts: on Home
+// the words go to the Chief of Staff's chat; with a Workspace shown they wait in the box of a new Session there (told
+// to the quick entry as not sent); in neither case is a conversation created here. With nothing bound the engine's
+// create runs as before.
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,19 +12,23 @@ import { useQuickEntryBridge } from './use-quick-entry-bridge'
 
 const world = vi.hoisted(() => ({
   chiefSend: vi.fn(async (_text: string) => undefined),
-  noFolder: true,
+  kind: 'chief' as 'chief' | 'draft' | 'engine',
   submit: null as ((payload: { correlationId: string; target: string; text: string }) => Promise<void>) | null
 }))
 
 vi.mock('@/plugins/joybot/newConversation', () => ({
   startNewConversationWith: async (text: string, startEngine: () => Promise<unknown>) => {
-    if (world.noFolder) {
+    if (world.kind === 'chief') {
       await world.chiefSend(text)
 
-      return null
+      return { kind: 'chief' }
     }
 
-    return startEngine()
+    if (world.kind === 'draft') {
+      return { kind: 'draft' }
+    }
+
+    return { kind: 'engine', value: await startEngine() }
   }
 }))
 
@@ -61,7 +66,7 @@ describe('the quick entry\'s new conversation', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    world.noFolder = true
+    world.kind = 'chief'
     window.hermesDesktop = { quickEntry: { ackSubmit, pushState: vi.fn() } } as unknown as typeof window.hermesDesktop
   })
 
@@ -80,8 +85,18 @@ describe('the quick entry\'s new conversation', () => {
     expect(ackSubmit).toHaveBeenCalledWith('c-1', { ok: true })
   })
 
-  it('inside a Workspace creates the engine\'s conversation, as before', async () => {
-    world.noFolder = false
+  it('with a Workspace shown, creates nothing and tells the quick entry the words wait in a new Session\'s box', async () => {
+    world.kind = 'draft'
+    await mount()
+    await act(async () => world.submit!({ correlationId: 'c-4', target: 'new', text: 'plan my week' }))
+
+    expect(createInEngine).not.toHaveBeenCalled()
+    expect(world.chiefSend).not.toHaveBeenCalled()
+    expect(ackSubmit).toHaveBeenCalledWith('c-4', expect.objectContaining({ ok: false, code: 'placed-in-draft', retryable: false }))
+  })
+
+  it('with nothing bound, creates the engine\'s conversation, as before', async () => {
+    world.kind = 'engine'
     await mount()
     await act(async () => world.submit!({ correlationId: 'c-2', target: 'new', text: 'plan my week' }))
 

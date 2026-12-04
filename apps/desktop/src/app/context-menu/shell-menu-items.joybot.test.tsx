@@ -1,13 +1,13 @@
-// JOYBOT: brief 296, item 4. The shell menu's "New chat" asks plugins/joybot/newConversation.ts: on Home it opens the
-// Chief of Staff's chat, in a Workspace it goes to the engine's new-chat route as before.
+// JOYBOT: brief 296, item 4. The shell menu's "New chat" asks plugins/joybot/newConversation.ts where a new conversation
+// starts (the open Workspace, else the Chief of Staff's chat: shell/Sidebar.test.tsx). With nothing bound, the engine's route as before.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const world = vi.hoisted(() => ({ chief: vi.fn(), noFolder: true, toRoute: vi.fn() }))
+const world = vi.hoisted(() => ({ asked: vi.fn(), bound: true, toRoute: vi.fn() }))
 
 vi.mock('@/plugins/joybot/newConversation', () => ({
-  startNewConversation: (startEngine: () => void) => (world.noFolder ? world.chief() : startEngine())
+  startNewConversation: (startEngine: () => void) => (world.bound ? world.asked() : startEngine())
 }))
 
 vi.mock('../routes', async importOriginal => ({
@@ -40,24 +40,24 @@ function newChat() {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  world.noFolder = true
+  world.bound = true
 })
 
 afterEach(cleanup)
 
 describe('the shell menu\'s "New chat"', () => {
-  it('on Home opens the Chief of Staff\'s chat and does not go to the engine\'s new-chat screen', () => {
+  it('asks where a new conversation starts, and starts none of the engine\'s own', () => {
     fireEvent.click(newChat())
 
-    expect(world.chief).toHaveBeenCalledTimes(1)
+    expect(world.asked).toHaveBeenCalledTimes(1)
     expect(world.toRoute).not.toHaveBeenCalled()
   })
 
-  it('inside a Workspace goes to the engine\'s new-chat route, as before', () => {
-    world.noFolder = false
+  it('with nothing bound (the engine\'s own tests) runs the engine\'s own start, as before', () => {
+    world.bound = false
     fireEvent.click(newChat())
 
     expect(world.toRoute).toHaveBeenCalledTimes(1)
-    expect(world.chief).not.toHaveBeenCalled()
+    expect(world.asked).not.toHaveBeenCalled()
   })
 })

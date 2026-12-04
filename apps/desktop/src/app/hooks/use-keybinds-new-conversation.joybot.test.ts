@@ -1,15 +1,15 @@
-// JOYBOT: brief 296, item 4 (the Owner's answer 16 of 30 November 2026). Ctrl+N and Ctrl+T on Home open the Chief of
-// Staff's chat; in a Workspace they start the engine's new session as before. Each key asks
+// JOYBOT: brief 296, item 4 (the Owner's answer 16 of 30 November 2026). Ctrl+N and Ctrl+T ask where a new conversation
+// starts (the open Workspace, else the Chief of Staff's chat: shell/Sidebar.test.tsx). With nothing bound the engine's start runs as before. Each key asks
 // plugins/joybot/newConversation.ts; the module itself is proved in plugins/joybot/newConversation.test.ts.
 import { renderHook } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const world = vi.hoisted(() => ({ chief: vi.fn(), noFolder: true }))
+const world = vi.hoisted(() => ({ asked: vi.fn(), bound: true }))
 
 vi.mock('@/plugins/joybot/newConversation', () => ({
-  startNewConversation: (startEngine: () => void) => (world.noFolder ? world.chief() : startEngine()),
+  startNewConversation: (startEngine: () => void) => (world.bound ? world.asked() : startEngine()),
   startNewConversationWith: async (_text: string, startEngine: () => Promise<unknown>) => startEngine()
 }))
 
@@ -46,7 +46,7 @@ function press(letter: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  world.noFolder = true
+  world.bound = true
   unmount = renderHook(
     () =>
       useKeybinds({
@@ -65,35 +65,35 @@ beforeEach(() => {
 afterEach(() => unmount?.())
 
 describe('Ctrl+N', () => {
-  it('on Home opens the Chief of Staff\'s chat, not the engine\'s new-conversation screen', () => {
+  it('asks where a new conversation starts, and starts none of the engine\'s own', () => {
     press('n')
 
-    expect(world.chief).toHaveBeenCalledTimes(1)
+    expect(world.asked).toHaveBeenCalledTimes(1)
     expect(startFreshSession).not.toHaveBeenCalled()
   })
 
-  it('inside a Workspace starts the engine\'s new session, as before', () => {
-    world.noFolder = false
+  it('with nothing bound (the engine\'s own tests) runs the engine\'s own start, as before', () => {
+    world.bound = false
     press('n')
 
     expect(startFreshSession).toHaveBeenCalledTimes(1)
-    expect(world.chief).not.toHaveBeenCalled()
+    expect(world.asked).not.toHaveBeenCalled()
   })
 })
 
 describe('Ctrl+T (and the tab strip\'s "+", which is the same action)', () => {
-  it('on Home opens the Chief of Staff\'s chat and opens no tab', () => {
+  it('asks where a new conversation starts, and starts none of the engine\'s own', () => {
     press('t')
 
-    expect(world.chief).toHaveBeenCalledTimes(1)
+    expect(world.asked).toHaveBeenCalledTimes(1)
     expect(openNewSessionTile).not.toHaveBeenCalled()
   })
 
-  it('inside a Workspace opens the engine\'s new session tab, as before', () => {
-    world.noFolder = false
+  it('with nothing bound (the engine\'s own tests) runs the engine\'s own start, as before', () => {
+    world.bound = false
     press('t')
 
     expect(openNewSessionTile).toHaveBeenCalledTimes(1)
-    expect(world.chief).not.toHaveBeenCalled()
+    expect(world.asked).not.toHaveBeenCalled()
   })
 })

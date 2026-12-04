@@ -1,13 +1,13 @@
 // JOYBOT: brief 296, item 4. The engine sidebar's "New session" row (`selectSidebarItem`) asks
-// plugins/joybot/newConversation.ts: on Home it opens the Chief of Staff's chat, in a Workspace it starts the engine's
-// new session as before. (Joyfillia draws its own sidebar; this row is the engine's, kept in step so no entry is missed.)
+// plugins/joybot/newConversation.ts, which decides where it starts (the open Workspace, else the Chief of Staff's chat; proved in
+// plugins/joybot/newConversation.test.ts and shell/Sidebar.test.tsx). With nothing bound, the engine's own start runs as before.
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const world = vi.hoisted(() => ({ chief: vi.fn(), noFolder: true }))
+const world = vi.hoisted(() => ({ asked: vi.fn(), bound: true }))
 
 vi.mock('@/plugins/joybot/newConversation', () => ({
-  startNewConversation: (startEngine: () => void) => (world.noFolder ? world.chief() : startEngine())
+  startNewConversation: (startEngine: () => void) => (world.bound ? world.asked() : startEngine())
 }))
 
 import { createClientSessionState } from '@/lib/chat-runtime'
@@ -55,7 +55,7 @@ const newSessionRow = { action: 'new-session', id: 'new-session', label: '' } as
 
 beforeEach(() => {
   vi.clearAllMocks()
-  world.noFolder = true
+  world.bound = true
   setActiveSessionId('existing-runtime')
 })
 
@@ -65,23 +65,23 @@ afterEach(() => {
 })
 
 describe('the engine sidebar\'s "New session" row', () => {
-  it('on Home opens the Chief of Staff\'s chat and leaves the open conversation where it is', () => {
+  it('asks where a new conversation starts, and starts none of the engine\'s own', () => {
     const { navigate, result } = mountActions()
 
     act(() => result.current.selectSidebarItem(newSessionRow))
 
-    expect(world.chief).toHaveBeenCalledTimes(1)
+    expect(world.asked).toHaveBeenCalledTimes(1)
     expect(navigate).not.toHaveBeenCalled()
     expect($activeSessionId.get()).toBe('existing-runtime')
   })
 
-  it('inside a Workspace starts the engine\'s fresh session, as before', () => {
-    world.noFolder = false
+  it('with nothing bound (the engine\'s own tests) runs the engine\'s own start, as before', () => {
+    world.bound = false
     const { navigate, result } = mountActions()
 
     act(() => result.current.selectSidebarItem(newSessionRow))
 
-    expect(world.chief).not.toHaveBeenCalled()
+    expect(world.asked).not.toHaveBeenCalled()
     expect(navigate).toHaveBeenCalled()
     expect($activeSessionId.get()).toBeNull()
   })

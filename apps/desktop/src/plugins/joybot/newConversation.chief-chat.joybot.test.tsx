@@ -1,5 +1,5 @@
 // Brief 296, item 4, end to end through the plugin's own wiring (`bindNewConversation`). A new conversation with no
-// folder opens the Chief of Staff's chat. When she has no chat yet, the first one is created in her own folder (brief
+// Workspace open opens the Chief of Staff's chat; with one open it starts a Session in its folder. When she has no chat yet, the first one is created in her own folder (brief
 // 275, slice 3, step 3), never with none: main refuses a create that names no folder. The engine side of the chat's
 // creation is canonical-chat-agent-folder.joybot.test.ts's own.
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -7,11 +7,11 @@ import { beforeEach, expect, it, vi } from 'vitest'
 const { agentFolder, hostMock, requestForBotMock } = vi.hoisted(() => ({
   agentFolder: vi.fn(async (_agentId: string): Promise<null | string> => null),
   hostMock: {
-    newChatHasNoFolder: vi.fn(() => true),
+    newChatInFolder: vi.fn(),
     notify: vi.fn(),
     openSession: vi.fn(),
     request: vi.fn(),
-    state: {} as Record<string, unknown>
+    state: { connectionId: { get: () => 'local' }, sessions: { get: () => [] } }
   },
   requestForBotMock: vi.fn()
 }))
@@ -57,17 +57,17 @@ vi.mock('./settings/keys', () => ({ keysApi: {} }))
 vi.mock('./brain/useBrain', () => ({ noteAttach: vi.fn() }))
 vi.mock('react-router', () => ({ useLocation: () => ({ pathname: '/home', search: '' }) }))
 vi.mock('./missions/api', () => ({ missionsApi: {}, saidWhy: () => null }))
-vi.mock('./licence/useLicence', () => ({ refusalBefore: vi.fn() }))
+vi.mock('./licence/useLicence', () => ({ refusalBefore: vi.fn(async () => null) }))
 
 import { bindAgentFolders, bindNewConversation } from './hermes'
-import { bindChiefChat, startNewConversation } from './newConversation'
+import { bindChiefChat, setOpenWorkspace, startNewConversation } from './newConversation'
 
 let sent: { method: string; params: Record<string, unknown> }[]
 
 beforeEach(() => {
   vi.clearAllMocks()
   sent = []
-  hostMock.newChatHasNoFolder.mockReturnValue(true)
+  setOpenWorkspace(null)
   hostMock.openSession.mockResolvedValue(undefined)
   requestForBotMock.mockImplementation(async (_bot: unknown, method: string, params: Record<string, unknown>) => {
     sent.push({ method, params: params ?? {} })
@@ -103,13 +103,20 @@ it('with no folder and no chat yet for the Chief of Staff, the one create names 
   expect(created()[0]?.params.cwd_explicit).toBe(true)
 })
 
-it('inside a Workspace the same call leaves the Chief of Staff alone and starts the engine\'s', async () => {
-  hostMock.newChatHasNoFolder.mockReturnValue(false)
+it('inside a Workspace the same call starts a Session in its folder, with no create made here and the Chief left alone', async () => {
+  setOpenWorkspace({ agentId: 'frank', folder: '/home/a/Joyfillia/Bakery site' })
   const engine = vi.fn()
 
   startNewConversation(engine)
 
-  expect(engine).toHaveBeenCalledTimes(1)
+  await vi.waitFor(() =>
+    expect(hostMock.newChatInFolder).toHaveBeenCalledWith(
+      '/home/a/Joyfillia/Bakery site',
+      { connectionId: 'local', profile: 'frank' },
+      undefined
+    )
+  )
+  expect(engine).not.toHaveBeenCalled()
   expect(sent).toEqual([])
 })
 

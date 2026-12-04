@@ -1,55 +1,76 @@
-// A new conversation with no folder (brief 296, item 4; the Owner's answer 16 of 30 November 2026). Joyfillia asks
-// main for a folder for every conversation it starts, and main refuses a create that names none (brief 275, slice 4).
-// On Home no Workspace is chosen, so the engine's own new-conversation screen could only end in that refusal. There
-// the person gets the Chief of Staff's chat instead; inside a Workspace the engine's start runs as it always did.
-//
-// The test is the one the engine's start uses for its own folder (`resolveNewSessionCwd`, through `host.newChatHasNoFolder`), so the two cannot disagree:
-// what would be created with no folder is exactly what is sent to the Chief of Staff's chat. Every way of starting a
-// new conversation asks `startNewConversation` first (a grep of `startNewConversation` lists them). The Chief of Staff's
-// chat is opened by `openAgentChat`, which resumes an existing chat and creates a missing one in the Agent's own folder
-// (canonical-chat.ts `agentFolderFields`), never with none. Bound once from the plugin's `register`. This file imports
-// nothing, so the engine's own files can ask it without loading the plugin's SDK (the engine's tests mock parts of it).
+// Where a new conversation starts (brief 296, item 4; the Owner's answers 16 of 30 November 2026 and send-back 1).
+// Joyfillia asks main for a folder for every conversation it starts, and main refuses a create that names none (brief
+// 275, slice 4). The engine's own new-conversation screen knows no Joyfillia Workspace, so it could only end in that
+// refusal. Every way of starting a conversation asks `startNewConversation` first (a grep of it lists them), and
+// Joyfillia's own answer decides, the one the "New Session" button uses:
+// - a Workspace with a folder is the one the list shows (the sidebar publishes it: `setOpenWorkspace`): a new Session
+//   starts there, with that Workspace's first Member, exactly as the quick action "New Session" does, whatever the pane
+//   shows (an Agent's own chat included);
+// - otherwise (Home, or a Workspace with no folder) the Chief of Staff's chat opens. `openAgentChat` resumes an
+//   existing chat and creates a missing one in the Agent's own folder (canonical-chat.ts `agentFolderFields`), never
+//   with none.
+// The engine's own start runs only when the plugin has bound nothing (the engine's own tests). This file imports
+// nothing, so the engine's files can ask it without loading the plugin's SDK. Bound once from the plugin's `register`.
 
-interface ChiefChat {
-  /** True when a conversation started now would have no folder (`host.newChatHasNoFolder`). */
-  noFolder: () => boolean
+interface Entry {
   /** Opens the Chief of Staff's chat. Tells the person itself when it cannot; never rejects. */
   open: () => Promise<void>
   /** Sends words into that chat as if typed there. Rejects when they could not be sent. */
   send: (text: string) => Promise<void>
+  /** Starts a new Session in a Workspace's folder with an Agent: `startSession`, never a create with no folder. With
+   *  `words` they are put in the new Session's message box, not sent. */
+  startIn: (folder: string, agentId: string, words?: string) => void
 }
 
-let chief: ChiefChat | null = null
-
-export function bindChiefChat(next: ChiefChat | null): void {
-  chief = next
+/** The Workspace the list shows, when it has a folder, and the Agent a new Session there starts with. */
+export interface OpenWorkspace {
+  agentId: string
+  folder: string
 }
 
-/** True when a conversation started now would have no folder, and so goes to the Chief of Staff's chat. */
-function goesToChief(): boolean {
-  return chief !== null && chief.noFolder()
+let entry: Entry | null = null
+let workspace: null | OpenWorkspace = null
+
+export function bindChiefChat(next: Entry | null): void {
+  entry = next
 }
 
-/** Starts a new conversation the way `startEngine` does, unless that would have no folder: then it opens the Chief of
- *  Staff's chat and `startEngine` does not run. */
+/** Called by the sidebar, which is on screen whichever page is open; null when no Workspace with a folder is shown. */
+export function setOpenWorkspace(next: null | OpenWorkspace): void {
+  workspace = next
+}
+
+/** Starts a new conversation: in the open Workspace, else the Chief of Staff's chat. Only when nothing is bound does
+ *  `startEngine` (the engine's own start) run. */
 export function startNewConversation(startEngine: () => void): void {
-  if (chief && goesToChief()) {
-    void chief.open()
-
-    return
+  if (!entry) {
+    startEngine()
+  } else if (workspace) {
+    entry.startIn(workspace.folder, workspace.agentId)
+  } else {
+    void entry.open()
   }
-
-  startEngine()
 }
 
-/** The same for a start that carries words (the quick entry): with no folder the words go to the Chief of Staff's chat
- *  and the answer is null; otherwise `startEngine` runs and its answer is given back. */
-export async function startNewConversationWith<T>(text: string, startEngine: () => Promise<T>): Promise<null | T> {
-  if (chief && goesToChief()) {
-    await chief.send(text)
+/** What a start that carries words did with them. */
+export type StartedWith<T> =
+  | { kind: 'chief' } // sent to the Chief of Staff's chat
+  | { kind: 'draft' } // put in the message box of a new Session, not sent
+  | { kind: 'engine'; value: T } // the engine's own create ran
 
-    return null
+/** The same for a start that carries words (the quick entry). */
+export async function startNewConversationWith<T>(text: string, startEngine: () => Promise<T>): Promise<StartedWith<T>> {
+  if (!entry) {
+    return { kind: 'engine', value: await startEngine() }
   }
 
-  return startEngine()
+  if (workspace) {
+    entry.startIn(workspace.folder, workspace.agentId, text)
+
+    return { kind: 'draft' }
+  }
+
+  await entry.send(text)
+
+  return { kind: 'chief' }
 }
