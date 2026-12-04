@@ -977,7 +977,7 @@ test('on real folders: an Agent\'s chat whose folder was deleted goes on at the 
   }
 })
 
-// Brief 275, step 4, part A, send-back 1 (the orchestrator's Windows run of 5 December 2026). main.ts hands the relay
+// Brief 275, step 4, part A, send-backs 1 and 2 (the orchestrator's Windows runs of 5 December 2026). main.ts hands the relay
 // its folders through relayWorkFolders, because they are made after the relay. The adapter it wrote by hand passed
 // `judge` and `again` but not `remade`, so on the real app an Agent's chat whose folder was deleted got the Workspace's
 // words and nothing was made. This test goes through the same hand-over, on a folder named like `con (Agent)`, opened
@@ -1002,10 +1002,17 @@ test('through main\'s hand-over (relayWorkFolders): an Agent\'s chat opened agai
       platform: process.platform
     })
 
+    // The relay hands the engine's reply on before main has judged its folder. The folder is moved only once that
+    // judgement is done, as a person's next message comes after it: moved sooner, the resume is judged on no folder, and
+    // without part B's slice 1 such a resume is not recorded at all (send-back 2).
+    const judged: Promise<Judgement>[] = []
+
     const relay = createSocketRelay({
       dial: (url, protocols) => new WebSocket(url, protocols),
       log: () => undefined,
-      workFolders: relayWorkFolders(() => workFolders)
+      workFolders: relayWorkFolders(() => ({ ...workFolders, judge: folder => { judged.push(workFolders.judge(folder));
+
+ return judged.at(-1)! } }))
     })
 
     const { stand, win, engineSide } = await opened(relay)
@@ -1013,6 +1020,8 @@ test('through main\'s hand-over (relayWorkFolders): an Agent\'s chat opened agai
     await until(() => stand.received.length === 1)
     engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { session_id: 'con', stored_session_id: 'con', revision: 1, info: { cwd: con } } }))
     await win.until(() => toldOf(win).length === 1)
+    await until(() => judged.length === 1)
+    assert.equal((await judged[0]).verdict, 'yes', 'the resume is judged on the folder there')
 
     fs.renameSync(con, path.join(root, 'aside'))
     win.send(submit(2, 'con'))

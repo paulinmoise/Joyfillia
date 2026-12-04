@@ -1197,6 +1197,39 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 1. **Today's problem:** yes for points 1 and 2. The remake now reaches the relay on the real road, and that road is under test. Point 3 is explained, but not changed.
 2. **The next change: easier.** The relay's folder interface has one name and one hand-over. A member added to it later cannot be forgotten in main, because the typecheck stops it.
 
+### Step 4, part A, send-back 2 (the worker, 4 December 2026)
+
+**What failed: the test, not Windows.**
+- I put `586e192b22` on `5ffed436ee`, as you merge it. The new test fails on Linux too, with the same `ENOENT`.
+- It passed for me only on the branch, which has part B's slice 1 underneath. So the branch hid it, not Linux.
+
+**Why the test failed: a race in the test.**
+- The relay hands the engine's reply to the window before main has finished judging its folder.
+- The test moved Con's folder away as soon as the window had the reply. So the resume's judgement found no folder. Logged: `{"verdict":"no","because":"agent-folder"}`.
+- On part A alone, a resume whose folder fails is not recorded. So the message passed with no judge at all, and nothing was made. The add-on's list was read once, for that judge, and never asked to make anything.
+- On the branch, slice 1 records that resume anyway, so the message is judged and the folder made. The test passed there by that road, not the one it was written for.
+
+**Yes, a frame can pass with no folder, on part A alone.** It is the road part B's slice 1 closes, and the code still has it after these two commits.
+- I showed it with a throwaway probe on `5ffed436ee` plus both commits. Con's folder is gone before the chat is opened from the row. The resume is judged "no", so nothing is recorded. A message then goes to the engine unjudged: `sent=[1,2] told=[] folder-there=false asked=[null]`.
+- The same probe on the branch: the folder is made again and the turn goes on: `sent=[1,2] told=[] folder-there=true asked=[null,"con"]`.
+- **What a person meets on part A alone:** an Agent's folder gone before its chat is opened again (moved while the app was closed, or before opening the chat). The turn runs in a folder that does not exist, and main has not judged it. Your hand-walk moved the folder after opening, so it took the recorded road.
+- Merging part A without slice 1 leaves this open. Whether that is acceptable for the merge is your call. Slice 1 is ready, and has its own test ("a conversation opened again in a folder that fails is recorded…").
+
+**The fix (the test only):**
+- The test waits for the resume's judgement before moving the folder, as a person's next message comes after it. It asserts that judgement was "yes", so the test can only pass by the recorded road: `again`, then the remake.
+- It still goes through `relayWorkFolders`. The getter wraps `judge` only to watch it; `again` and `remade` are main's own.
+
+**Checks (Linux sandbox, 4 December 2026):**
+- On `5ffed436ee` plus both commits: `socket-relay.test.ts` 55 of 55. The new test passed 5 times out of 5.
+- On that tree, mutation: `remade` passed on as `judge`. Caught.
+- On the branch: `socket-relay.test.ts` 56 of 56.
+- Typecheck: 0 errors. Eslint: clean on the test file.
+- **Not run:** Windows, the app, main's whole test set (only one test file changed), the add-on (not changed).
+
+**The two questions.**
+1. **Today's problem:** yes. The test now proves the remake on the road it names, on the tree you merge, and fails without it. The road it hid is shown above, with the slice that closes it.
+2. **The next change: easier.** A test that waits for main's judgement no longer depends on which slice is underneath it.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
