@@ -1984,9 +1984,10 @@ localBackendLifecycle.signal.addEventListener('abort', () => {
 approvalDialog = createApprovalWindow({
   door: approvalDoor,
   nameOf: card => approvalDoor.agentOf(card),
+  // JOYBOT: review 302, finding 1. Owned by no window (approvalWindowOptions): it stays in sight, with its own taskbar
+  // button, when the app is minimised or hidden in the tray.
   open: () => {
-    const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
-    const dialog = new BrowserWindow(approvalWindowOptions({ parent, preload: path.join(APP_ROOT, 'dist', 'approval-preload.js'), packaged: app.isPackaged }))
+    const dialog = new BrowserWindow(approvalWindowOptions({ preload: path.join(APP_ROOT, 'dist', 'approval-preload.js'), packaged: app.isPackaged }))
 
     dialog.removeMenu()
     guardDialog(dialog.webContents, session.fromPartition(DIALOG_PARTITION))
@@ -2007,6 +2008,9 @@ approvalDialog = createApprovalWindow({
   // the main, session and instance windows), and a card's window flashes the app's taskbar button when the app is not in
   // front (it may be minimised, with the Approval window hidden along with it).
   appWindowOf: sender => [...chatWindows].find(chat => !chat.isDestroyed() && chat.webContents === sender) ?? null,
+  // JOYBOT: review 302, finding 2. The window could not show a card, even after loading it again: main says so in a box
+  // of its own. Nothing is answered.
+  tell: sentence => { void dialog.showMessageBox({ type: 'warning', title: 'Joyfillia', message: sentence, buttons: ['OK'], noLink: true }).catch(() => {}) },
   attention: () => {
     const shell = mainWindow
 

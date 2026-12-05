@@ -30,12 +30,21 @@ function fakeWindow() {
   /** What the page says of itself (`document.visibilityState`): 'hidden' when its window is fully covered. */
   let seen: Promise<unknown> | unknown = 'visible'
   /** Whether the page's Allow is on (slice 3e: off until the command was shown to its end). */
-  let allowOn = true
+  let allowOn: boolean | Promise<boolean> = true
 
   const window = {
     loads: 0, shows: 0, destroyed: false,
     webContents: {
       mainFrame,
+      /** Review 302: the page's process ended by main, so a hung page can load again. */
+      crashes: 0,
+      forcefullyCrashRenderer: () => {
+        window.webContents.crashes += 1
+
+        for (const listener of contentsListeners.get('render-process-gone') ?? []) {listener({ preventDefault: () => {} })}
+        contentsListeners.delete('render-process-gone')
+      },
+      once: (name: string, listener: Listener) => { contentsListeners.set(name, [...(contentsListeners.get(name) ?? []), listener]) },
       on: (name: string, listener: Listener) => { contentsListeners.set(name, [...(contentsListeners.get(name) ?? []), listener]) },
       asked: [] as string[],
       executeJavaScript: async (code: string) => { window.webContents.asked.push(code);
@@ -67,7 +76,11 @@ function fakeWindow() {
     /** Another window is in front, and Electron has not told main yet. */
     behind: () => { focused = false },
     /** The page reports itself so: 'visible', 'hidden', or a failure. */
-    page: (state: 'hidden' | 'visible' | Error) => { seen = state instanceof Error ? Promise.reject(state) : state },
+    page: (state: 'hang' | 'hidden' | 'visible' | Error) => {
+      seen = state instanceof Error ? Promise.reject(state) : state === 'hang' ? new Promise(() => {}) : state
+
+      if (state === 'hang') {allowOn = new Promise(() => {}) as never}
+    },
     /** The page's Allow, on or off. */
     allowOn: (on: boolean) => { allowOn = on },
     /** The close box; true when main kept the window open. */
@@ -105,6 +118,9 @@ function setUp(cards: ApprovalCard[] = [card('a')], debugging = { open: false, a
   let taken = true
   /** What the door finds when it looks again (slice 5a): the cards then. */
   let foundOnLook: ApprovalCard[] | null = null
+  /** Review 302, finding 2: main's timers (a page that does not show its card; a page that does not answer). */
+  let timers: { at: number; run: () => void; off: boolean }[] = []
+  const told: string[] = []
 
   const dialog = createApprovalWindow({
     door: {
@@ -127,7 +143,15 @@ function setUp(cards: ApprovalCard[] = [card('a')], debugging = { open: false, a
     now: () => clock,
     debugging,
     appWindowOf: sender => (sender === appWindow.app.webContents ? appWindow.app : null),
-    attention: () => { attention += 1 }
+    attention: () => { attention += 1 },
+    timer: (ms, run) => {
+      const timer = { at: clock + ms, run, off: false }
+
+      timers.push(timer)
+
+      return () => { timer.off = true }
+    },
+    tell: sentence => { told.push(sentence) }
   })
 
   return {
@@ -137,7 +161,16 @@ function setUp(cards: ApprovalCard[] = [card('a')], debugging = { open: false, a
     attention: () => attention,
     findOnLook: (next: ApprovalCard[]) => { foundOnLook = next },
     notTaken: () => { taken = false },
-    tick: (ms: number) => { clock += ms },
+    told,
+    /** The clock moves on, and main's timers that are due go off. */
+    tick: (ms: number) => {
+      clock += ms
+      const due = timers.filter(timer => !timer.off && timer.at <= clock)
+
+      timers = timers.filter(timer => !due.includes(timer))
+
+      for (const timer of due) {timer.run()}
+    },
     show: (next: ApprovalCard[]) => {
       view = { current: next[0] ?? null, waiting: next.length, unseen: 0, reconnecting: false }
       dialog.changed(view)
@@ -422,11 +455,15 @@ test('the next card loads the page again with a new token and its own second; no
   assert.equal(await run.dialog.shown(run.fake.own()), null)
 })
 
-test('the window\'s options: sandboxed, isolated, no Node, no webview, its own partition, fixed size, not modal', () => {
-  const parent = { id: 1 }
-  const options = approvalWindowOptions({ parent: parent as never, preload: '/app/dist/approval-preload.js', packaged: true })
+// Review 302, finding 1: owned by no window. An owned window goes with its owner when the app is minimised or hidden in
+// the tray (Windows); a card must stay in sight on its own, with its own taskbar button. Before, the app's main window
+// was its parent.
+test('the window\'s options: owned by no window, sandboxed, isolated, no Node, no webview, its own partition, fixed size, not modal', () => {
+  const options = approvalWindowOptions({ preload: '/app/dist/approval-preload.js', packaged: true })
 
-  assert.equal(options.parent, parent)
+  assert.equal('parent' in options, false)
+  assert.equal(options.skipTaskbar, undefined, 'its own taskbar button: findable when the app is hidden')
+  assert.equal(options.alwaysOnTop, undefined, 'not always on top (the drawing does not ask it; review of slice 3d, option 1)')
   assert.equal(options.modal, false)
   assert.equal(options.resizable, false)
   assert.equal(options.show, false)
@@ -437,7 +474,7 @@ test('the window\'s options: sandboxed, isolated, no Node, no webview, its own p
   assert.equal(options.webPreferences?.partition, 'approval-dialog')
   assert.equal(options.webPreferences?.preload, '/app/dist/approval-preload.js')
   assert.equal(options.webPreferences?.devTools, false)
-  assert.equal(approvalWindowOptions({ parent: null, preload: 'p', packaged: false }).webPreferences?.devTools, true)
+  assert.equal(approvalWindowOptions({ preload: 'p', packaged: false }).webPreferences?.devTools, true)
 })
 
 test('the dialog\'s page may not go anywhere, open anything or be given any permission', () => {
@@ -738,6 +775,18 @@ test('main.ts hears "Show the question" with nothing but its sender, from the ap
   assert.match(preload, /\n {2}showApprovalQuestion: \(\): Promise<'none' \| 'refused' \| 'shown'> => ipcRenderer\.invoke\('approval-window:show'\),\n/)
 })
 
+// Review 302, findings 1 and 2: main makes the window owned by no other window, and tells the person in a box of its own
+// when the window cannot show a card.
+test('main.ts opens the Approval window owned by no window, and tells the person in a message box of its own', () => {
+  const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+  const start = main.indexOf('approvalDialog = createApprovalWindow(')
+  const made = main.slice(start, main.indexOf('\n})', start))
+
+  assert.match(made, /new BrowserWindow\(approvalWindowOptions\(\{ preload: path\.join\(APP_ROOT, 'dist', 'approval-preload\.js'\), packaged: app\.isPackaged \}\)\)/)
+  assert.doesNotMatch(made, /parent/)
+  assert.match(made, /tell: sentence => \{ void dialog\.showMessageBox\(\{ type: 'warning', title: 'Joyfillia', message: sentence, buttons: \['OK'\], noLink: true \}\)\.catch\(\(\) => \{\}\) \}/)
+})
+
 test('every form of a debugging switch counts, by its start: dashes or underscores, one dash or a slash, any case', () => {
   const closed = { argv: ['Joyfillia.exe'], hasSwitch: () => false, env: {}, devPort: null }
 
@@ -875,4 +924,142 @@ test('the Approval window gone while a card waits: "Show the question" opens it 
   run.fake.window.destroyed = true
   assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'shown')
   assert.equal(run.opened(), 2)
+})
+
+// Review 302, finding 2: there is no second road to answer now, so a page that does not show its card, or stops
+// answering, is loaded once more; after that the window goes, nothing is answered, and main tells the person.
+/** Every promise already on its way settles (main's questions to the page go through a few). */
+const settled = () => new Promise(resolve => setImmediate(resolve))
+
+const PAGE_NOT_SHOWN = 'Joyfillia could not show the question in its own window. Nothing was allowed. Try "Show the question" again.'
+
+test('a page that does not show its card within five seconds is loaded once more; then the window goes, nothing is answered, and the person is told', async () => {
+  const run = setUp([card('a')])
+
+  run.show([card('a')])
+  run.tick(4_999)
+  assert.equal(run.fake.window.loads, 1)
+  run.tick(1)
+  assert.equal(run.fake.window.loads, 2, 'loaded once more')
+  assert.equal(run.fake.window.webContents.crashes, 1, 'in a new process: a hung one would not load it')
+  assert.ok(run.lines.includes('[approval-window] the page did not show the card: loading it once more'), run.lines.join('\n'))
+  assert.deepEqual(run.told, [])
+
+  run.tick(5_000)
+  assert.equal(run.fake.window.destroyed, true)
+  assert.deepEqual(run.told, [PAGE_NOT_SHOWN])
+  assert.deepEqual(run.answered, [])
+  assert.ok(run.lines.includes('[approval-window] the page did not show the card after loading it again: the person was told'), run.lines.join('\n'))
+
+  // The door's next look at the same card does not open the window again, which would only fail again: the person
+  // asks for it ("Show the question"), and gets one more try.
+  run.show([card('a')])
+  assert.equal(run.opened(), 1)
+  assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'shown')
+  assert.equal(run.opened(), 2)
+  run.fake.window.destroyed = false
+  assert.ok((await run.dialog.shown(run.fake.own()))?.words.command === 'rm -rf a')
+  run.tick(10_000)
+  assert.deepEqual(run.told, [PAGE_NOT_SHOWN], 'a page that showed its card is not reloaded')
+})
+
+test('a page that shows its card in time is never reloaded; a new card after a failed one opens as usual', async () => {
+  const run = setUp([card('a')])
+
+  run.show([card('a')])
+  run.tick(2_000)
+  await run.dialog.shown(run.fake.own())
+  run.tick(20_000)
+  assert.deepEqual([run.fake.window.loads, run.told], [1, []])
+
+  const other = setUp([card('a')])
+
+  other.show([card('a')])
+  other.tick(5_000)
+  other.tick(5_000)
+  assert.deepEqual(other.told, [PAGE_NOT_SHOWN])
+  other.fake.window.destroyed = false
+  other.show([card('b')])
+  assert.equal(other.opened(), 2, 'card b opens the window')
+})
+
+test('a page that stops answering at an allow answers nothing: after two seconds it is loaded once more; again, and the person is told', async () => {
+  const run = setUp([card('a')])
+
+  run.show([card('a')])
+  const { token } = (await run.dialog.shown(run.fake.own()))!
+
+  run.fake.focus()
+  run.tick(1_000)
+  run.fake.page('hang')
+  await allow(run, token)
+  run.tick(1_999)
+  assert.equal(run.fake.window.loads, 1)
+  run.tick(1)
+  await settled()
+  assert.equal(run.fake.window.loads, 2, 'loaded once more')
+  assert.equal(run.fake.window.webContents.crashes, 1, 'in a new process: a hung one would not load it')
+  assert.ok(run.lines.includes('[approval-window] the page did not answer: loading it once more'), run.lines.join('\n'))
+
+  // The page shows the card again, and stops answering again.
+  const again = (await run.dialog.shown(run.fake.own()))!
+
+  run.fake.focus()
+  run.tick(1_000)
+  await allow(run, again.token)
+  run.tick(2_000)
+  await settled()
+  assert.equal(run.fake.window.destroyed, true)
+  assert.deepEqual(run.told, [PAGE_NOT_SHOWN])
+  assert.deepEqual(run.answered, [])
+})
+
+// Review 302, finding 6 (the orchestrator's item 4): "Show the question" that brings the window to the front starts the
+// second again, so a press that lands as it appears answers nothing. A window already in front is not moved, and its
+// second is not restarted: otherwise a call every second would stop every answer.
+test('"Show the question", then a press within a second: refused; a second later it is heard', async () => {
+  const run = setUp([card('a')])
+
+  run.show([card('a')])
+  const { token } = (await run.dialog.shown(run.fake.own()))!
+
+  run.fake.focus()
+  run.tick(5_000)
+  // The person clicks the app; the Approval window goes behind it.
+  run.fake.blur()
+  run.tick(5_000)
+  assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'shown')
+  // The window comes to the front (Electron's focus event) and is pressed at once.
+  run.fake.focus()
+  await allow(run, token)
+  run.fake.key({ key: 'Escape' })
+  assert.deepEqual(run.answered, [])
+  assert.equal(run.lines.filter(line => line === '[approval-window] a press came too soon: nothing was answered').length, 2)
+
+  run.tick(1_000)
+  await allow(run, token)
+  await settled()
+  await settled()
+  assert.deepEqual(run.answered, [['a', 'f-a', 'once']])
+})
+
+test('"Show the question" when the window was not given the focus: no press is heard until it has the focus for a second', async () => {
+  const run = setUp([card('a')])
+
+  run.show([card('a')])
+  const { token } = (await run.dialog.shown(run.fake.own()))!
+
+  run.fake.focus()
+  run.tick(5_000)
+  run.fake.behind()
+  // Windows may refuse to give the window the focus (only the taskbar flashes): the second it had is gone.
+  assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'shown')
+  run.fake.key({ key: 'Escape' })
+  assert.deepEqual(run.answered, [])
+  run.fake.focus()
+  run.tick(1_000)
+  run.fake.key({ key: 'Escape' })
+  await settled()
+  assert.deepEqual(run.answered, [['a', 'f-a', 'deny']])
+  void token
 })
