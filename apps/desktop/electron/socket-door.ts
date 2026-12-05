@@ -578,8 +578,12 @@ export function socketDoorPass(
   runs?: boolean
   /** True when it never waits behind a held frame (NEVER_WAITS). */
   urgent?: boolean
-  /** An Approval's yes, by either road, with the profile `approval.respond` names (brief 275, part B, slice 5). */
-  yes?: { profile?: string }
+  /** An Approval's yes, by either road, with the profile `approval.respond` names (brief 275, part B, slice 5), and the
+   *  cards it names (send-back 1 of part B, F1): every field the engine finds a card by, `request_id` and `prompt_id`.
+   *  None for the answer to the engine's own request, which is its card. */
+  yes?: { profile?: string; cards?: string[] }
+  /** The profile the frame names (`profile`), which routes it to that profile's engine (send-back 1 of part B, F2). */
+  profile?: string
   /** What its reply teaches main about a conversation's folder. */
   learns?: FolderLesson
 } {
@@ -615,10 +619,15 @@ export function socketDoorPass(
   const yesIn = answersYes ? askedIn?.((read as { id: string }).id) : undefined
 
   // Either road's yes, marked for main (the orchestrator's ruling of 5 December 2026), with the profile that routes it.
+  // Send-back 1 of part B, F1: the engine finds the card a yes is for by `request_id` (tui_gateway/methods_prompt.py
+  // approval.respond, in every live conversation when `session_id` is not one) or by `prompt_id` (gateway/session_controls.py
+  // respond). Both are handed to main, which lets the yes go only when every card it names waits in its conversation.
+  const profile = typeof params.profile === 'string' ? params.profile : undefined
+
   const yes = answersYes
     ? {}
     : method === 'approval.respond' && params.choice === 'once'
-      ? (typeof params.profile === 'string' ? { profile: params.profile } : {})
+      ? { ...(profile === undefined ? {} : { profile }), cards: [params.request_id, params.prompt_id].filter((card): card is string => typeof card === 'string') }
       : undefined
 
   const session = typeof params.session_id === 'string' ? params.session_id : asked ?? yesIn
@@ -651,6 +660,7 @@ export function socketDoorPass(
       ...((method !== null && session !== undefined && RUNS_IN_SESSION(method, params)) || yesIn !== undefined ? { runs: true } : {}),
       ...(NEVER_WAITS.has(method) ? { urgent: true } : {}),
       ...(yes ? { yes } : {}),
+      ...(profile === undefined ? {} : { profile }),
       ...(learns ? { learns } : {})
     }
   } catch {

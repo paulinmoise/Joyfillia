@@ -1480,6 +1480,91 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 
 **Commits:** slice 5 `a472960573` and `afeea84b90`; slices 3 and 4, with this Report, in the one commit on top of them.
 
+### Step 4, part B, send-back 1: review 298 (the worker, 5 December 2026)
+
+Main was merged first (`ef6d18e0d5`, clean). Each fix has a test that failed before it.
+
+**F1. A yes goes only for a card that waits in the conversation it names.**
+- **Every field the engine reads to find a card** (read only):
+  - The older road (`tui_gateway/methods_prompt.py:1332-1346`, `1519-1546`; `tools/approval.py:144-178`):
+    - `session_id`: a live conversation. If it is not live, the engine looks for `request_id` in **every** live conversation (the hole), then reads `session_id` as a stored id.
+    - `request_id`: that card, in the conversation found.
+    - `all`: every card.
+    - None of these: the oldest card in the conversation.
+  - The canonical road (`gateway/session_controls.py:968-972`, `gateway/session_pending_controls.py:66-100`):
+    - exactly `session_id`, `execution_generation`, `prompt_id` and `choice`;
+    - `prompt_id` is looked up in that conversation's own list only;
+    - `execution_generation` only checks the card is not stale. It never picks a card.
+  - On both roads, `profile` sends the frame to that profile's engine (`session_controls.py:312-326`).
+  - The window's client turns Joyfillia's `{session_id, request_id}` into the canonical shape before sending (`api/canonical-protocol.ts` `preparePromptResponse`). So on the canonical road the engine already keeps a card to its own conversation. The hole is on the older road. It is closed in main for both.
+- **How each field is covered:**
+  - `session_id`: judged as before, by the record, or by asking the engine when there is none.
+  - `request_id` and `prompt_id`: the door hands both to main (`yes.cards`). Main asks the engine on its own connection: `session.resume`, then `approval.pending` for the conversation the engine answered, in the yes's profile. The yes goes only when every card it names is in that list.
+  - Neither named: refused. So the engine's "oldest card" pick is never reached by a yes.
+  - `all`: refused by the door's list, as before.
+  - `profile`: the ask uses the same profile, so the list comes from the engine the yes goes to.
+  - `execution_generation`: it picks no card.
+- **Words:** a yes for a card that is not there reads "Joyfillia does not allow this from its window." (the existing `REFUSAL`). No new words.
+- **A no always passes,** whatever card it names.
+- **No list kept:** main asks at each yes instead of learning cards from what passes on the window's socket. That means no cache to go stale and nothing new to parse. It costs one round trip on a connection of main's own per yes, which only a person's press starts. If the engine lists no cards (an error, or no list), no card waits there.
+- **The answer to the engine's own `approval` request** is not changed. Its id is the card, kept per relay and per conversation (`openRequests`). It still asks only for the folder when there is no record.
+
+**F2. Nothing runs unjudged.**
+- **No record:** anything that runs in a conversation main has no record of (a turn, steer, slash command, file, `complete.path`, `clarify.lock`, a run-type `session.mutate`) is now asked like a yes. Main asks on its own connection, judges, records, then lets it through or refuses it. If main cannot ask (no connection, no label, no reply in 10 s), the person reads "still setting up".
+- **Behind a resume:** a frame sent right behind the window's own `session.resume` of that conversation waits for that resume's answer (by the engine, or a refusal by main). It is then judged by the record that answer makes; with none, it is asked.
+  - Only a resume. A move does not hold back the conversation's answers (review 292, point 4, kept; that test is unchanged).
+- **The known issue "An Agent's folder gone before its chat is opened":** this closes its two remaining roads. A turn with no record, and a turn sent behind its own resume, are now judged, and an Agent's deleted folder is made again (`mayRun` → `stillThere` → `remade`). Slice 1 had closed the reopened chat. It can be closed when part B merges.
+
+**F3. Many held frames at once.**
+- **One ask per question.** Asks with the same relay label, conversation, profile and kind share one promise; the others wait on it.
+- **At most 4 conversations asked at once,** across all of main (`MOST_ASKS`). Past that, the frame is refused with "Joyfillia has too much to do at once. Wait a moment, then try again." It is never queued, and the relay is not closed.
+- **The cap on held frames is now counted in two parts:**
+  - Frames waiting on a judgement of their conversation have their own count. At 64 frames, or 16 MB, they are refused in words, and the relay stays open. A frame refused at that cap asks the engine nothing: its judgement starts only once it is held.
+  - Frames waiting on a file or folder check still close the relay at their cap, as before.
+- **The review's probe** (70 yeses for 70 unknown conversations) is now a test: 4 connections, 67 refused in words, the relay open, the rest sent once the engine answers.
+
+**F4.** `mayRun('', …)` at the cap of records: no. The guard matters only there. Without it, the folder given would be judged with no record. The test is in the existing cap test.
+
+**F6, for known issues** (left, as you said): `afresh.ts` tries ten titles, "…" and "#2" to "#9". If a driven window renames ten chats to those titles first, New Session in an Agent's home-folder chat says it could not start, and the chat stays read-only. Only a driven window can do this, and nothing runs.
+
+**Tests changed, and why** (none weakened; each now meets the new rule):
+- `socket-relay.test.ts`: 12 older tests failed, most because they sent turns in conversations main never recorded, which F2 now asks the engine about. 11 were changed. The 12th ("a file put in a message…") passed again unchanged once the wait was limited to a resume.
+  - Tests about something else now record their conversations first with `mayRun`, as the Approval door does. Their own judge is used. These are the file to attach, the named folder, the check that takes too long, the stop/cancel drop, and the observer.
+  - "A conversation main never recorded passes as before" now says the opposite: with no connection of main's own, it is refused as "still setting up".
+  - "Stop, Approval answer…": conversation b's turn now waits for its ask, so the stops go first. The respond names its card `r`.
+  - The two yes tests: the stand-in engine also answers `approval.pending`. The record test now checks that a recorded conversation's yes is judged by the record, even when the engine names another folder.
+  - The cap-of-records test answers its resume before the turn behind it (F2).
+  - The caps test holds folder checks (`config.get project`) instead of files to attach. Files to attach run in their conversation and now come under F3's cap, which refuses in words.
+- `socket-door.test.ts`: the yes now carries its `cards`, and any frame carries its `profile`.
+
+**Mutations: 19 tried, 19 caught.**
+- F1: the card check removed; "every" turned into "some"; a yes with no card let through; a recorded conversation's yes not asked about its cards; `approval.pending` asked by the requested id instead of the engine's; the door dropping `request_id`, and dropping `prompt_id`.
+- F2: a turn with no record passed; an urgent `runs` frame with no record passed; no wait behind a resume; the resume's wait never set; the wait not released when the engine answers.
+- F3: no sharing; no cap on asks; the byte cap closing the relay; the judgement started before the cap check, so a refused frame would still use one of the 4 asks; the judgement never started.
+- F4: the empty-id guard.
+- The first try left one alive (the id asked for cards). A test for an engine that answers with its own id now catches it.
+
+**Checks (Linux sandbox, 5 December 2026):**
+- Door, relay and work-folders tests: 139 of 139.
+- All of main's tests: 15 failures in 13 files, the baseline's own. Run before the last change (the judgement started only once held). That change touches only the relay, whose tests were run again after it.
+- Typecheck: 0 errors. Eslint on the four changed files: clean.
+- The engine is untouched.
+- The window's code is not changed, so its tests were not rerun.
+- **Not run:**
+  - the app and the real engine, so not F1 on the older road, F2's pipelined frame on a real engine, or how long the extra round trip per yes feels;
+  - Windows;
+  - the add-on's suite.
+
+**For brief 282 (the Approval door):** `mayRun` is unchanged and still judges only the folder. Main's door should send a yes with a card it got from its own `approval.pending` for the same conversation, on the same connection, as the relay now checks.
+
+**The two questions.**
+1. **Today's problem:** yes. A yes cannot name another conversation's card. Nothing runs in a conversation main has not judged, including right behind a resume. A burst of asks is refused in words and never drops the person's connection.
+2. **The next change: easier.**
+   - "May this run" is one function per relay (`judgeRun`), with one shared, capped way to ask the engine (`askShared`).
+   - The older tests' unspoken rule that a conversation main never saw passes unjudged is gone. A test now records its conversation first, and says so.
+
+**Commit:** this send-back's commit, on top of the merge of main.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**

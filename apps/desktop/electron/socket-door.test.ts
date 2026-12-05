@@ -404,8 +404,17 @@ test('an Approval\'s yes runs in its conversation, by either road; a no runs not
   // The orchestrator's ruling of 5 December 2026: a yes is marked, with the profile `approval.respond` names, so main
   // can ask the engine itself for a conversation it keeps no record of. A no is never marked.
   const routed = socketDoorPass(frame('approval.respond', { session_id: 's', request_id: 'r', choice: 'once', profile: 'writer' }))
-  assert.deepEqual([routed.yes, respond('once').yes, respond('deny').yes], [{ profile: 'writer' }, {}, undefined])
+  assert.deepEqual([routed.yes, respond('once').yes, respond('deny').yes], [{ profile: 'writer', cards: ['r'] }, { cards: ['r'] }, undefined])
   assert.deepEqual([yes.yes, no.yes, unknown.yes, other.yes], [{}, undefined, {}, undefined])
+
+  // Send-back 1 of part B, F1: every field the engine finds a card by is handed to main, so a yes naming another
+  // conversation's card is caught: `request_id` (the engine's older road) and `prompt_id` (its canonical one). A yes that
+  // names none is marked with none: main refuses it. The profile any frame names is handed over too (F2).
+  const canonical = socketDoorPass(frame('approval.respond', { session_id: 's', prompt_id: 'p', execution_generation: 2, choice: 'once' }))
+  const both = socketDoorPass(frame('approval.respond', { session_id: 's', request_id: 'r', prompt_id: 'p', choice: 'once' }))
+  const bare = socketDoorPass(frame('approval.respond', { session_id: 's', choice: 'once' }))
+  assert.deepEqual([canonical.yes, both.yes, bare.yes], [{ cards: ['p'] }, { cards: ['r', 'p'] }, { cards: [] }])
+  assert.deepEqual([routed.profile, respond('once').profile, socketDoorPass(frame('slash.exec', { session_id: 's', command: '/retry', profile: 'writer' })).profile], ['writer', undefined, 'writer'])
 })
 
 // Brief 275, step 4 (the orchestrator's ruling of 30 November 2026): a file name completed in a conversation lists its
