@@ -699,3 +699,24 @@ test('main.ts tells the window whether a debugging port is open, and whether the
 
   assert.match(made, /debugging: \{\s*open: debuggingOpen\(\{ argv: process\.argv, hasSwitch: name => app\.commandLine\.hasSwitch\(name\), env: process\.env, devPort: DEV_CDP\.port \}\),\s*allowAnyway: allowUnderDebugging\(\{ packaged: IS_PACKAGED, env: process\.env \}\)\s*\}/)
 })
+
+test('every form of a debugging switch counts, by its start: dashes or underscores, one dash or a slash, any case', () => {
+  const closed = { argv: ['Joyfillia.exe'], hasSwitch: () => false, env: {}, devPort: null }
+
+  const forms = ['--inspect-wait', '--inspect-wait=9229', '--inspect_brk', '--inspect-publish-uid=http', '--INSPECT', '-inspect',
+    '--debug-port=9229', '--debug_port=1', '--remote-debugging-address=0.0.0.0', '--remote_debugging_port=9222', '/remote-debugging-port=9222',
+    '-remote-debugging-pipe']
+
+  for (const arg of forms) {assert.equal(debuggingOpen({ ...closed, argv: ['Joyfillia.exe', arg] }), true, arg)}
+
+  for (const options of ['--inspect-wait', '--inspect_brk=0', '--max-old-space-size=4096 --debug-port=9229', '-inspect']) {
+    assert.equal(debuggingOpen({ ...closed, env: { NODE_OPTIONS: options } }), true, options)
+  }
+
+  for (const name of ['inspect-wait', 'inspect-port', 'inspect-publish-uid', 'inspect_brk', 'debug-port', 'remote-debugging-address']) {
+    assert.equal(debuggingOpen({ ...closed, hasSwitch: asked => asked === name }), true, name)
+  }
+
+  assert.equal(debuggingOpen({ ...closed, argv: ['Joyfillia.exe', '--lang=en', '--enable-logging', 'joyfillia://open'] }), false)
+  assert.equal(debuggingOpen({ ...closed, env: { NODE_OPTIONS: '--max-old-space-size=4096' } }), false)
+})

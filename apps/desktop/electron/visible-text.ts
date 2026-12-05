@@ -22,18 +22,28 @@ const hidden = (sign: string) => sign !== ' ' && (SHOWN_AS_CODE.test(sign) || FI
 const markOf = (sign: string) => (sign === '\t' ? '⇥' : sign === '\n' ? '↵'
   : `U+${(sign.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`)
 
-/** The text as pieces: plain runs as they are, each hidden sign as its mark. */
+/** A combining mark: it draws on the sign before it. */
+const COMBINING = /^\p{M}$/u
+
+/** The text as pieces: plain runs as they are, each hidden sign as its mark. As shown.py's `visible()` (review 301,
+ *  finding 5): a combining mark standing on nothing (at the start, after a space, a quote, or a sign shown as its code)
+ *  is shown as its code too; on a letter it is part of what is seen. */
 export function visiblePieces(text: string): Piece[] {
   const pieces: Piece[] = []
   let run = ''
+  let base = false
 
   for (const sign of text) {
-    if (sign === '\t' || sign === '\n' || hidden(sign)) {
+    const mark = COMBINING.test(sign)
+
+    if (sign === '\t' || sign === '\n' || hidden(sign) || (mark && !base)) {
       if (run) {pieces.push({ text: run })}
       run = ''
       pieces.push({ sign: markOf(sign) })
+      base = false
     } else {
       run += sign
+      base = mark ? base : sign !== ' ' && sign !== '"'
     }
   }
 

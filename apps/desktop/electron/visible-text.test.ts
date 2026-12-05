@@ -1,6 +1,7 @@
 // JOYBOT: brief 282, slice 2. What the Approval window shows of a command: every sign that hides or turns text is
 // shown, and the text is cut only with a flag that says so.
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -91,4 +92,35 @@ test('the blank braille pattern, the Hangul fillers and the variation selectors 
     'ls[U+2800]x[U+3164]y[U+115F]z[U+FFA0]w[U+FE0F]v[U+E0100]u[U+034F]t[U+180E]s[U+1680]r')
   // A plain space is a plain space.
   assert.equal(shown('rm -rf a'), 'rm -rf a')
+})
+
+// Review 301, finding 5: shown.py's own rule in `visible()`: a combining mark that stands on nothing (at the start, after
+// a space, a quote, or a sign shown as its code) is shown as its code. On a letter it is part of the letter.
+
+test('a combining mark that stands on nothing is shown as its code; on a letter it stays', () => {
+  assert.equal(shown('\u0300ls'), '[U+0300]ls')
+  assert.equal(shown('rm \u0338-rf x'), 'rm [U+0338]-rf x')
+  assert.equal(shown('echo "\u0301x"'), 'echo "[U+0301]x"')
+  assert.equal(shown('a\u200B\u0301'), 'a[U+200B][U+0301]')
+  assert.equal(shown('a\t\u0301'), 'a[\u21e5][U+0301]')
+  assert.equal(shown('\u0301\u0302'), '[U+0301][U+0302]')
+  // On a letter, one mark or more, the letter is what is seen.
+  assert.equal(shown('caf\u00e9 cafe\u0301 e\u0301\u0302'), 'caf\u00e9 cafe\u0301 e\u0301\u0302')
+})
+
+/** The digest of shown.py's rules, `_unseen` to the end of `visible()`, as the window follows them (5 December 2026). */
+const VISIBLE_PIN = '8d6077d4aa1285721b031f9380cc01f1ef30be9edc3b074ace8ee2830c190ef5'
+
+test('shown.py\'s visible() and its helpers are the ones the window follows: a change fails here until the window is checked', () => {
+  // The list test above reads the add-on's lists, so a sign added to a list is caught. A new rule inside visible() or
+  // the helpers it calls (_unseen, _pictograph, _part_of_an_emoji) is not a list: this pin fails on any change to that
+  // code, so whoever changes it checks visible-text.ts.
+  const source = fs.readFileSync(path.join(__dirname, '../../../joybot-engine/addon/joybot/shown.py'), 'utf8')
+  const body = source.slice(source.indexOf('def _unseen('), source.indexOf('def shows_as_is('))
+  const pinned = crypto.createHash('sha256').update(body.replace(/\r\n/g, '\n')).digest('hex')
+
+  assert.equal(pinned, VISIBLE_PIN, 'shown.py visible() changed: make visible-text.ts follow it, then pin the new digest')
+  // Followed means "boxes at least as much". One rule is stricter here on purpose: shown.py lets a joiner or a selector
+  // inside an emoji through (_part_of_an_emoji); the window boxes it anywhere.
+  assert.equal(shown('\u{1F468}\u200D\u{1F469} \u2764\uFE0F'), '\u{1F468}[U+200D]\u{1F469} \u2764[U+FE0F]')
 })

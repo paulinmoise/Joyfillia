@@ -148,3 +148,18 @@ test('only the add-on\'s own words at the very end of its command line mark a cu
   // An engine card is never cut by the add-on.
   assert.equal(cutOnCard(card({ command: 'ls \u2026 (5 more characters not shown)', description: 'delete in root path' })), false)
 })
+
+test('the add-on\'s cut words are read with spaces or line ends after them, or after the request line', () => {
+  const marker = '\u2026 (612 more characters not shown)'
+
+  for (const after of [' ', '  ', '\u00a0', '\r']) {
+    assert.equal(cutOnCard(card({ description: cutGuard(marker + after) })), true, JSON.stringify(after))
+  }
+
+  for (const end of ['\n', '\r\n', ' \n', '\n\n']) {
+    const description = cutGuard(marker) + end
+
+    assert.equal(cutOnCard(card({ description })), true, JSON.stringify(end))
+    assert.equal(dialogWords(card({ description, canAllow: false }), 'Frank', 1).command.startsWith('curl -s'), true, 'the command is still found')
+  }
+})

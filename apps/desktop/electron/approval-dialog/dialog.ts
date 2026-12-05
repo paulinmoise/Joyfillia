@@ -65,15 +65,27 @@ export function render(doc: Document, given: Given | null, bridge: Bridge, trust
   let shownWhole = !cut.cut
   let readTo = -1
 
+  const footer = doc.querySelector('footer')
+
+  // Review 301, finding 1: and only while the box is wholly in view, between the card's top and the footer (which
+  // sticks to the window's bottom edge). Not latched: scrolled away, Allow is off again. The mark is in the footer.
+  const inView = () => {
+    if (!words.command || !footer) {return true}
+    const at = box.getBoundingClientRect()
+
+    return at.top >= card.getBoundingClientRect().top - 1 && at.bottom <= footer.getBoundingClientRect().top + 1
+  }
+
   const update = () => {
     const height = box.scrollHeight
 
     if (shownWhole && box.scrollTop + box.clientHeight >= height - 2) {readTo = Math.max(readTo, height)}
     const read = shownWhole && readTo >= 0 && height <= readTo + 2
+    const seen = read && inView()
 
-    allow.disabled = !!words.cannotAllow || !read
+    allow.disabled = !!words.cannotAllow || !seen
     below.textContent = words.moreBelow
-    below.hidden = read || !words.command
+    below.hidden = seen || !words.command
   }
 
   fill(box, cut.text)
@@ -90,11 +102,17 @@ export function render(doc: Document, given: Given | null, bridge: Bridge, trust
   }
 
   box.addEventListener('scroll', update)
+  card.addEventListener('scroll', update)
   // The layout can change after the card is shown: the font arrives, or the window is sized.
   doc.defaultView?.addEventListener('resize', update)
   void doc.fonts?.ready.then(update, () => {})
 
-  if (typeof ResizeObserver === 'function') {new ResizeObserver(update).observe(box)}
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(update)
+
+    observer.observe(box)
+    observer.observe(card)
+  }
 
   say('more', words.more)
   say('note', words.note)

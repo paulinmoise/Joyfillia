@@ -316,3 +316,50 @@ test('a command that grows after it was read (its font arrived) turns Allow off 
   box.scrollTo(220)
   assert.equal((byId('allow') as HTMLButtonElement).disabled, false)
 })
+
+// Brief 282, review 301, finding 1: Allow only while the command box is wholly in view, between the card's top and the
+// footer, which always stays in view; the mark that says why is in the footer, so it is always seen.
+
+/** Where the card, the command box and the footer are on screen, which jsdom does not lay out. */
+function layout(at: { box: [number, number]; card?: [number, number]; footer?: [number, number] }) {
+  const place = (element: Element, [top, bottom]: [number, number]) =>
+    Object.defineProperty(element, 'getBoundingClientRect', { configurable: true, value: () => ({ top, bottom, left: 0, right: 640, width: 640, height: bottom - top, x: 0, y: top }) })
+
+  place(byId('command'), at.box)
+  place(byId('card'), at.card ?? [0, 720])
+  place(document.querySelector('footer')!, at.footer ?? [630, 720])
+}
+
+test('a command box below the fold, under the footer, or above the top: Allow off and the mark shown, until it is wholly in view', () => {
+  layout({ box: [726, 906] })
+  render(document, { token: 't', words: words() }, { answer: () => {} })
+  const allow = byId('allow') as HTMLButtonElement
+
+  const scrolled = (box: [number, number]) => { layout({ box }); byId('card').dispatchEvent(new Event('scroll')) }
+
+  assert.equal(allow.disabled, true)
+  assert.equal(byId('more-below').hidden, false)
+  assert.ok(document.querySelector('footer')!.contains(byId('more-below')), 'the mark is in the footer, always in view')
+  scrolled([500, 680])
+  assert.equal(allow.disabled, true, 'its end is under the footer')
+  scrolled([300, 480])
+  assert.equal(allow.disabled, false)
+  assert.equal(byId('more-below').hidden, true)
+  scrolled([-20, 160])
+  assert.equal(allow.disabled, true, 'its top has gone above the card')
+})
+
+test('the card is the window\'s one scroller and the footer sticks to its bottom edge', () => {
+  const css = fs.readFileSync(path.join(__dirname, 'dialog.css'), 'utf8')
+  const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+
+  assert.match(rule('html, body'), /overflow: hidden;/)
+  assert.match(rule('.card'), /height: 100%;/)
+  assert.match(rule('.card'), /overflow-y: auto;/)
+  assert.doesNotMatch(rule('.card'), /min-height/)
+  assert.match(rule('footer'), /position: sticky;/)
+  assert.match(rule('footer'), /bottom: 0;/)
+  // Nothing under the footer: the card has no bottom padding and the footer no bottom margin, so it ends at the edge.
+  assert.match(rule('.card'), /padding: \d+px \d+px 0;/)
+  assert.match(rule('footer'), /margin: auto -\d+px 0;/)
+})

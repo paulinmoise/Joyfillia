@@ -59,7 +59,8 @@ export const TOO_LONG_TO_SHOW = 'This command is too long to show here in full, 
  *  the card is not one of the guard's. The one reading, for these words and for the door's Allow. */
 function guardParts(description: string): null | { headline: string; detail: string; command: string } {
   if (!JOYBOT_MARK.test(description)) {return null}
-  const lines = description.split('\n').slice(1)
+  // Spaces and line ends after a line, or after the card's last line, are not part of it (review 301, finding 4).
+  const lines = description.trimEnd().split('\n').slice(1).map(line => line.trimEnd())
 
   if (lines.length && REQUEST_LINE.test(lines[lines.length - 1])) {lines.pop()}
   const command = lines.length > 1 && lines[lines.length - 1].startsWith(RUNS) ? (lines.pop() ?? '').slice(RUNS.length) : ''

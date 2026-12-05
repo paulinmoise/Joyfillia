@@ -20,9 +20,17 @@ const WAIT_MS = 1_000
  *  for the builders' hand checks, which drive the window over the development debugging port (slice 3c). */
 export const DEBUG_ALLOW_VARIABLE = 'JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING'
 
-/** A switch that opens a way to drive the app from outside: Chromium's debugging port or pipe, or Node's inspector. */
-const DEBUG_ARGUMENT = /^--(?:remote-debugging-(?:port|pipe)|inspect(?:-brk|-port)?)(?:=|$)/
-const DEBUG_IN_NODE_OPTIONS = /(?:^|\s)--inspect(?:-brk|-port)?(?:=|\s|$)/
+/** A switch that opens a way to drive the app from outside, by its start (review 301, finding 2): Chromium's
+ *  `remote-debugging-…`, Node's `inspect…` and `debug-port`, in any form: dashes or underscores (Node reads `_` as
+ *  `-`), any case, and one dash, two, or a slash (Chromium on Windows reads all three). */
+const DEBUG_NAME = '(?:remote[-_]debugging|inspect|debug[-_]port)'
+const DEBUG_ARGUMENT = new RegExp(`^(?:--?|/)${DEBUG_NAME}`, 'i')
+const DEBUG_IN_NODE_OPTIONS = new RegExp(`(?:^|\\s)--?${DEBUG_NAME}`, 'i')
+
+/** The names asked of Chromium's own switches (a switch added after start, from the launch settings, is not in argv). */
+const DEBUG_SWITCHES = ['remote-debugging-port', 'remote-debugging-pipe', 'remote-debugging-address', 'remote-debugging-targets',
+  'inspect', 'inspect-brk', 'inspect-port', 'inspect-wait', 'inspect-publish-uid', 'inspect-brk-node', 'debug-port']
+  .flatMap(name => [name, name.replaceAll('-', '_')])
 
 /** Whether this run of the app can be driven from outside (slice 3c): a debugging switch on its command line or in
  *  NODE_OPTIONS, or the development debugging port (dev-cdp.ts). Anything that reaches it could press the window. */
@@ -30,7 +38,7 @@ export function debuggingOpen(at: {
   argv: readonly string[]; hasSwitch: (name: string) => boolean; env: Record<string, string | undefined>; devPort: null | number
 }): boolean {
   return at.devPort !== null
-    || ['remote-debugging-port', 'remote-debugging-pipe', 'inspect', 'inspect-brk'].some(name => at.hasSwitch(name))
+    || DEBUG_SWITCHES.some(name => at.hasSwitch(name))
     || at.argv.slice(1).some(arg => DEBUG_ARGUMENT.test(arg))
     || DEBUG_IN_NODE_OPTIONS.test(at.env.NODE_OPTIONS ?? '')
 }
