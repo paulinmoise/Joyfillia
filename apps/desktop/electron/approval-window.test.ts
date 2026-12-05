@@ -83,22 +83,40 @@ function fakeWindow() {
   }
 }
 
+/** A stand-in for one of the app's own windows (main.ts `chatWindows`): its page, its main frame, and minimised or not. */
+function fakeAppWindow() {
+  const mainFrame = { url: 'app://joyfillia/index.html' }
+  const app = { webContents: { mainFrame }, minimized: false, restores: 0, isMinimized: () => app.minimized, restore: () => { app.restores += 1; app.minimized = false } }
+
+  return { app, caller: () => ({ sender: app.webContents, senderFrame: mainFrame }), subframe: () => ({ sender: app.webContents, senderFrame: { url: 'https://example.test/' } }) }
+}
+
 function setUp(cards: ApprovalCard[] = [card('a')], debugging = { open: false, allowAnyway: false }) {
   const fake = fakeWindow()
+  const appWindow = fakeAppWindow()
   const answered: [string, string, string][] = []
   const lines: string[] = []
   let clock = 10_000
   let opened = 0
+  let looks = 0
+  let attention = 0
   let view: ApprovalDoorView = { current: cards[0] ?? null, waiting: cards.length, unseen: 0, reconnecting: false }
   /** What the door answers: whether the engine took the answer. */
   let taken = true
+  /** What the door finds when it looks again (slice 5a): the cards then. */
+  let foundOnLook: ApprovalCard[] | null = null
 
   const dialog = createApprovalWindow({
     door: {
       view: () => view,
       answer: async (key, fingerprint, choice) => { answered.push([key, fingerprint, choice]);
 
- return taken }
+ return taken },
+      lookAgain: async () => {
+        looks += 1
+
+        if (foundOnLook) {view = { current: foundOnLook[0] ?? null, waiting: foundOnLook.length, unseen: 0, reconnecting: false }}
+      }
     },
     nameOf: async () => 'Frank',
     open: () => { opened += 1;
@@ -107,12 +125,17 @@ function setUp(cards: ApprovalCard[] = [card('a')], debugging = { open: false, a
     page: PAGE,
     log: line => lines.push(line),
     now: () => clock,
-    debugging
+    debugging,
+    appWindowOf: sender => (sender === appWindow.app.webContents ? appWindow.app : null),
+    attention: () => { attention += 1 }
   })
 
   return {
-    fake, dialog, answered, lines,
+    fake, dialog, answered, lines, appWindow,
     opened: () => opened,
+    looks: () => looks,
+    attention: () => attention,
+    findOnLook: (next: ApprovalCard[]) => { foundOnLook = next },
     notTaken: () => { taken = false },
     tick: (ms: number) => { clock += ms },
     show: (next: ApprovalCard[]) => {
@@ -700,6 +723,21 @@ test('main.ts tells the window whether a debugging port is open, and whether the
   assert.match(made, /debugging: \{\s*open: debuggingOpen\(\{ argv: process\.argv, hasSwitch: name => app\.commandLine\.hasSwitch\(name\), env: process\.env, devPort: DEV_CDP\.port \}\),\s*allowAnyway: allowUnderDebugging\(\{ packaged: IS_PACKAGED, env: process\.env \}\)\s*\}/)
 })
 
+// Brief 282, slice 5a: the one door "Show the question" knocks on. Main hands it only the call itself (who sent it),
+// never anything the call carries; the preload's call takes nothing.
+test('main.ts hears "Show the question" with nothing but its sender, from the app\'s chat windows, and draws attention to a minimised app', () => {
+  const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+  const preload = fs.readFileSync(path.join(__dirname, 'preload.ts'), 'utf8')
+  const start = main.indexOf('approvalDialog = createApprovalWindow(')
+  const made = main.slice(start, main.indexOf('\n})', start))
+
+  assert.match(main, /\nipcMain\.handle\('approval-window:show', event => approvalDialog\?\.bringForward\(event\) \?\? 'none'\)\n/)
+  assert.equal(main.match(/'approval-window:show'/g)?.length, 1)
+  assert.match(made, /appWindowOf: sender => \[\.\.\.chatWindows\]\.find\(chat => !chat\.isDestroyed\(\) && chat\.webContents === sender\) \?\? null/)
+  assert.match(made, /attention: \(\) => \{\s*const shell = mainWindow\s*if \(shell && !shell\.isDestroyed\(\) && !shell\.isFocused\(\)\) \{\s*shell\.flashFrame\(true\)\s*shell\.once\('focus', \(\) => \{ if \(!shell\.isDestroyed\(\)\) \{shell\.flashFrame\(false\)\} \}\)\s*\}\s*\}/)
+  assert.match(preload, /\n {2}showApprovalQuestion: \(\): Promise<'none' \| 'refused' \| 'shown'> => ipcRenderer\.invoke\('approval-window:show'\),\n/)
+})
+
 test('every form of a debugging switch counts, by its start: dashes or underscores, one dash or a slash, any case', () => {
   const closed = { argv: ['Joyfillia.exe'], hasSwitch: () => false, env: {}, devPort: null }
 
@@ -719,4 +757,122 @@ test('every form of a debugging switch counts, by its start: dashes or underscor
 
   assert.equal(debuggingOpen({ ...closed, argv: ['Joyfillia.exe', '--lang=en', '--enable-logging', 'joyfillia://open'] }), false)
   assert.equal(debuggingOpen({ ...closed, env: { NODE_OPTIONS: '--max-old-space-size=4096' } }), false)
+})
+
+
+// Brief 282, slice 5: the app's window answers no card. In its place "Show the question" (the Owner's words of 30 November
+// 2026) asks main to bring its own Approval window forward. One call, no argument, heard only from a main frame of one of
+// the app's own windows; it never names, picks or changes the card shown, so nothing can swap a card under the cursor.
+test('"Show the question" from the app\'s window brings the Approval window forward with the card it shows; an argument changes nothing', async () => {
+  const run = setUp([card('a'), card('b')])
+
+  run.show([card('a'), card('b')])
+  const { token } = (await run.dialog.shown(run.fake.own()))!
+  const loads = run.fake.window.loads
+  const shows = run.fake.window.shows
+
+  // Whatever else the call carries is not read: the card shown stays card a.
+  assert.equal(await (run.dialog.bringForward as (...args: unknown[]) => Promise<string>)(run.appWindow.caller(), 'b', { key: 'b' }), 'shown')
+  assert.deepEqual([run.fake.window.shows, run.fake.window.loads, run.opened()], [shows + 1, loads, 1])
+  assert.equal((await run.dialog.shown(run.fake.own()))!.token, token)
+  assert.ok(run.lines.includes('[approval-window] the window was brought forward (show the question)'), run.lines.join('\n'))
+  assert.deepEqual(run.answered, [])
+})
+
+test('"Show the question" is heard only from a main frame of the app\'s own windows: not the dialog\'s page, a subframe or another window', async () => {
+  const run = setUp()
+
+  run.show([card('a')])
+  const shows = run.fake.window.shows
+
+  for (const caller of [run.fake.own(), run.appWindow.subframe(), { sender: {}, senderFrame: { url: PAGE } }, { sender: run.appWindow.app.webContents, senderFrame: null }]) {
+    assert.equal(await run.dialog.bringForward(caller as never), 'refused')
+  }
+
+  assert.equal(run.fake.window.shows, shows)
+  assert.equal(run.lines.filter(line => line === '[approval-window] a call to show the question from outside the app\'s window was refused').length, 4)
+})
+
+test('"Show the question" more than once a second for the same card does nothing more; the first one after a new card is taken', async () => {
+  const run = setUp([card('a'), card('b')])
+
+  run.show([card('a'), card('b')])
+  const shows = run.fake.window.shows
+
+  assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'shown')
+  run.tick(500)
+  assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'shown')
+  assert.equal(run.fake.window.shows, shows + 1, 'the second, within the second, does nothing')
+
+  // Card a is answered and card b shows: the next ask is taken at once, whatever the time since the last.
+  run.show([card('b')])
+  run.tick(100)
+  assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'shown')
+  assert.equal(run.fake.window.shows, shows + 2)
+  run.tick(1_000)
+  assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'shown')
+  assert.equal(run.fake.window.shows, shows + 3, 'a second later it is taken again')
+})
+
+// The Owner's correction 3, case (a): the app's window shows a card and main's door holds none for it.
+test('"Show the question" with no card in main\'s door: main looks again; a card then found opens the window; none, and the app is told', async () => {
+  const run = setUp([])
+
+  assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'none')
+  assert.deepEqual([run.looks(), run.opened()], [1, 0])
+  assert.ok(run.lines.includes('[approval-window] show the question: no card waits in Joyfillia\'s own window'), run.lines.join('\n'))
+
+  // Looked again within the second: not again (the engine is not asked more than once a second from here).
+  assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'none')
+  assert.equal(run.looks(), 1)
+
+  run.tick(1_000)
+  run.findOnLook([card('c')])
+  assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'shown')
+  assert.deepEqual([run.looks(), run.opened(), run.fake.window.loads], [2, 1, 1])
+  assert.equal((await run.dialog.shown(run.fake.own()))!.words.command, 'rm -rf c')
+})
+
+// Case (c): the app's main window is minimised.
+test('"Show the question" with the app\'s window minimised restores it and brings the Approval window forward; a new card asks main to draw attention', async () => {
+  const run = setUp()
+
+  run.show([card('a')])
+  assert.equal(run.attention(), 1, 'the window opened for a card: main draws attention (main.ts: the taskbar)')
+  run.appWindow.app.minimized = true
+  const shows = run.fake.window.shows
+
+  assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'shown')
+  assert.deepEqual([run.appWindow.app.restores, run.appWindow.app.minimized, run.fake.window.shows], [1, false, shows + 1])
+
+  // The same card again, or the next one in the same window, does not ask again; a window opened anew does.
+  run.show([card('a')])
+  run.show([card('b')])
+  assert.equal(run.attention(), 1)
+})
+
+// Case (b): the Approval window's close box while a second card waits.
+test('the close box with a second card waiting answers "Don\'t allow" for the first, and the same window shows the second', async () => {
+  const run = setUp([card('a'), card('b')])
+
+  run.show([card('a'), card('b')])
+  await run.dialog.shown(run.fake.own())
+  run.fake.focus()
+  run.tick(1_000)
+  assert.equal(run.fake.closeBox(), true, 'the window stays')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(run.answered, [['a', 'f-a', 'deny']])
+  run.show([card('b')])
+  assert.deepEqual([run.fake.window.destroyed, run.opened(), run.fake.window.loads], [false, 1, 2])
+  assert.equal((await run.dialog.shown(run.fake.own()))!.words.command, 'rm -rf b')
+})
+
+// A window gone some other way (its page's process lost) while a card waits: "Show the question" opens it again.
+test('the Approval window gone while a card waits: "Show the question" opens it again with that card', async () => {
+  const run = setUp()
+
+  run.show([card('a')])
+  run.fake.window.destroyed = true
+  assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'shown')
+  assert.equal(run.opened(), 2)
 })

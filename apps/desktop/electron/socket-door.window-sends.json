@@ -1,5 +1,5 @@
 {
-  "what": "Every method the window sent on the engine's main socket on a run of every path, recorded by main's relay with refusal off (one line per method, never a value). Brief 275, slice 2, after review 289, 30 November 2026: the real app on a scratch engine and a stand-in model, after the cut (the hidden panes' own sends stopped, reload.env and the shared metrics no longer sent).",
+  "what": "Every method the window sent on the engine's main socket on a run of every path, recorded by main's relay with refusal off (one line per method, never a value). Brief 275, slice 2, after review 289, 30 November 2026: the real app on a scratch engine and a stand-in model, after the cut (the hidden panes' own sends stopped, reload.env and the shared metrics no longer sent). Brief 282, slice 5, 5 December 2026: approval.respond taken out by hand, not by a new run: every sender of it in the window's code is gone (a card is answered only in main's own Approval window), so the scan finds none.",
   "paths": [
     "start-up, and each of Joyfillia's routes: home, brain, approvals, joybot-settings, ai-accounts, mission, roadmap, library, account, plugins, loops, vault, connected-apps, settings; the company's name saved in Settings",
     "a new Workspace from an empty folder; an Agent hired into it, and the Agent's Session opened; the Chief of Staff's Bot Chat",
@@ -13,7 +13,6 @@
   ],
   "methods": [
     "approval.pending",
-    "approval.respond",
     "billing.state",
     "clarify.lock",
     "cli.exec",

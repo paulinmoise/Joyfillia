@@ -6,7 +6,7 @@
  * Room-level sequencing lives in group-rounds.ts, which drives these.
  */
 
-import { APPROVAL_RESPOND_TIMEOUT_MS, host, randomUuid } from '@hermes/plugin-sdk'
+import { host, randomUuid } from '@hermes/plugin-sdk'
 
 import { noteBotAttention } from './data'
 import { groupFailureReason, recordGroupActivity } from './group-activity'
@@ -815,8 +815,8 @@ export function renameGroupClarify(oldName: string, newName: string) {
  *  - clarify: `clarify.lock` per question, sequentially — the LAST lock
  *    resolves the blocked server request (same contract as the 1:1 batch
  *    card).
- *  - approval: `approval.respond` with the choice (once/session/always/deny),
- *    keyed by session + request_id — the queue-level wire every surface shares. */
+ *  - approval: JOYBOT: nothing, since brief 282, slice 5b (answered only in Joyfillia's own window). Before, it sent
+ *    `approval.respond` with the choice, keyed by session + request_id. */
 export async function answerGroupClarify(
   entry: GroupPrompt,
   member: GroupMember,
@@ -829,27 +829,19 @@ export async function answerGroupClarify(
   })
 
   try {
+    // JOYBOT: brief 282, slice 5b. An approval is answered only in Joyfillia's own window (main's door); main's relay
+    // refuses `approval.respond` from this window (electron/socket-door.ts). Nothing is sent, and the card stays until
+    // the member's snapshot no longer carries it (`syncGroupClarify`).
     if (entry.kind === 'approval') {
-      // Ride the backend's approvals.timeout (300s default), not the generic
-      // request timeout — the user owns the full approval window (#60654).
-      await requestForBot(
-        member,
-        'approval.respond',
-        {
-          session_id: entry.sessionId || undefined,
-          request_id: entry.requestId,
-          choice: typeof answers === 'string' && answers ? answers : 'deny'
-        },
-        { timeoutMs: APPROVAL_RESPOND_TIMEOUT_MS }
-      )
-    } else {
-      for (const question of entry.questions) {
-        await requestForBot(member, 'clarify.lock', {
-          request_id: entry.requestId,
-          question_id: question.qid,
-          answer: (answers as Record<string, null | string>)?.[question.qid] ?? null
-        })
-      }
+      return
+    }
+
+    for (const question of entry.questions) {
+      await requestForBot(member, 'clarify.lock', {
+        request_id: entry.requestId,
+        question_id: question.qid,
+        answer: (answers as Record<string, null | string>)?.[question.qid] ?? null
+      })
     }
 
     if (!binding.isLive()) {

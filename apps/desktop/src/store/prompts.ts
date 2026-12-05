@@ -2,7 +2,6 @@ import { atom, computed, type ReadableAtom } from 'nanostores'
 
 import { $clarifyRequest, $clarifyRequests } from './clarify'
 import { isSessionGone, isSessionGoneForBackgroundPolling, markSessionGone } from './runtime-gone'
-import { respondToServerRequest } from './server-requests'
 import { $activeSessionId } from './session'
 import { ambientRequestFor } from './session-gone-latch'
 import { requestForOwnedSession } from './session-states'
@@ -339,74 +338,10 @@ export async function replayPendingApproval(gateway: ApprovalGateway | null, ses
   )
 }
 
-/**
- * Resolve an approval: answer the live server request when it is still open
- * (the response frame goes back over the socket it arrived on — the owner by
- * construction), else the queue-level `approval.respond` RPC for a prompt that
- * was restored from `approval.pending` or is being answered from another
- * surface. Returns after the backend has the decision.
- */
-
-// #55433: the backend honors an answer for the whole `approvals.timeout` window
-// (default 300s), but `approval.respond` otherwise rides the generic 30s RPC
-// deadline. During a long LLM stream the gateway's WS writes can stall well past
-// 30s while the turn is still live and the approval is still pending — the
-// client gives up with "request timed out: approval.respond" long before the
-// backend would. Give the RPC a deadline that covers the backend window (300s
-// plus margin for the write to drain), and retry once on a deadline failure:
-// `resolve_gateway_approval` pops the queue entry before committing, so a
-// duplicate resolve is a harmless `resolved: 0`.
-export const APPROVAL_RESPOND_REQUEST_TIMEOUT_MS = 330_000
-
-function isRequestTimeoutError(error: unknown): boolean {
-  return error instanceof Error && /request timed out/i.test(error.message)
-}
-
-export async function answerApproval(
-  gateway: ApprovalGateway | null,
-  request: Pick<ApprovalRequest, 'requestId' | 'serverRequestId' | 'sessionId'>,
-  choice: string,
-  all = false
-): Promise<void> {
-  if (respondToServerRequest(request.serverRequestId, { choice, ...(all ? { all: true } : {}) })) {
-    return
-  }
-
-  if (!gateway) {
-    throw new Error('Joyfillia gateway is not connected')
-  }
-
-  const params = {
-    all,
-    choice,
-    ...(request.requestId ? { request_id: request.requestId } : {}),
-    session_id: request.sessionId ?? undefined
-  }
-
-  try {
-    await requestForOwnedSession(
-      request.sessionId,
-      ambientRequestFor(gateway),
-      'approval.respond',
-      params,
-      APPROVAL_RESPOND_REQUEST_TIMEOUT_MS
-    )
-  } catch (error) {
-    if (!isRequestTimeoutError(error)) {
-      throw error
-    }
-
-    // The deadline fired while the approval may still be pending server-side
-    // (WS stall behind a long LLM stream). Resolve is idempotent: re-send once.
-    await requestForOwnedSession(
-      request.sessionId,
-      ambientRequestFor(gateway),
-      'approval.respond',
-      params,
-      APPROVAL_RESPOND_REQUEST_TIMEOUT_MS
-    )
-  }
-}
+// JOYBOT: brief 282, slice 5. `answerApproval` (and its 330 s deadline and retry, #55433) is gone: a card is answered
+// only in Joyfillia's own window, which main draws (drawing JF-31); main's relay refuses `approval.respond` and an
+// answer to the engine's own `approval` request from this window (electron/socket-door.ts). Its callers went with it:
+// the card's Run and Reject, a notification's Approve and Reject, JoyBot's Home, Approvals and Inbox.
 
 /** The prompt request for one specific session — the tile counterpart of the
  *  active-session `$*Request` views (same map, fixed key). */

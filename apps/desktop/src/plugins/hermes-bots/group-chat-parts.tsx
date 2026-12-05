@@ -9,7 +9,7 @@
  */
 
 import { Button, cn, Codicon, host, Input, RowButton, Textarea, useI18n, useValue } from '@hermes/plugin-sdk'
-import type { ClipboardEvent, Ref, RefObject } from 'react'
+import type { ClipboardEvent, ComponentType, Ref, RefObject } from 'react'
 import { useImperativeHandle, useRef, useState } from 'react'
 
 import { $imagenAvailable, normalizeAvatarImage, pickImageFromDevice, probeImagen } from './avatar-image'
@@ -385,6 +385,18 @@ interface GroupClarifyQuestion {
   question: string
 }
 
+// JOYBOT: brief 282, slice 5b. A command approval in a room is answered only in Joyfillia's own window, which main draws
+// (drawing JF-31); main's relay refuses every answer to a card from this window (electron/socket-door.ts). Joyfillia's
+// plugin hands in what the card shows in place of the choices (plugins/joybot/plugin.tsx `register`), the same notice as
+// every other place. With none bound, as in this plugin's own tests, the card shows only who asks and what.
+// Capitalised: it is drawn as a component.
+let GroupApprovalNotice: ComponentType | null = null
+
+/** JOYBOT: called once, from Joyfillia's plugin `register`. */
+export function bindGroupApprovalNotice(next: ComponentType | null): void {
+  GroupApprovalNotice = next
+}
+
 interface GroupClarifyCardProps {
   entry: GroupRoomPrompt
   members: GroupMember[]
@@ -393,43 +405,54 @@ interface GroupClarifyCardProps {
 /** One member's pending prompt, rendered in the room (#90694).
  *  - clarify: choices as tap buttons (multi-select stages; single-select
  *    stages one), free text always available, batch sub-questions each get
- *    their own input.
- *  - approval: the command in a code row plus the server's choice set
- *    (once/session/always/deny) as buttons — no free text; approvals are a
- *    closed choice. Answer sends via the member's own source. */
+ *    their own input. Answer sends via the member's own source.
+ *  - approval: the command in a code row and what the member asks. JOYBOT: brief 282, slice 5b: no choice is drawn;
+ *    the card shows the notice Joyfillia's plugin binds (`bindGroupApprovalNotice`). Before, the server's choice set
+ *    (once/deny after brief 275) answered through `approval.respond`. */
 export function GroupClarifyCard({ entry, members }: GroupClarifyCardProps) {
+  return entry.kind === 'approval' ? (
+    <GroupApprovalCard entry={entry} members={members} />
+  ) : (
+    <GroupQuestionCard entry={entry} members={members} />
+  )
+}
+
+/** JOYBOT: brief 282, slice 5b. Who asks and what; the answer is given in Joyfillia's own window. */
+function GroupApprovalCard({ entry, members }: { entry: Extract<GroupRoomPrompt, { kind: 'approval' }>; members: GroupMember[] }) {
   const b = useBots()
-  const { t } = useI18n()
+  const member = members.find(m => groupMemberKey(m) === entry.memberKey) || members.find(m => m.name === entry.member)
 
-  const approvalLabels: Record<string, string> = {
-    once: b.canonical.allowOnce, deny: b.canonical.deny,
-    session: t.assistant.approval.allowSession, always: t.assistant.approval.alwaysAllow
-  }
+  return (
+    <div className="grid gap-1.5 rounded-md border border-(--ui-accent)/50 bg-(--ui-accent)/5 px-2.5 py-2">
+      <div className="flex items-center gap-1.5 text-xs font-medium">
+        <Codicon className="shrink-0 text-(--ui-accent)" name="shield" />
+        {b.group.wantsToRunCommand(botHandle(entry.member, member))}
+      </div>
+      {entry.command ? (
+        <code className="block overflow-x-auto rounded bg-(--ui-bg-secondary,rgba(0,0,0,0.25)) px-2 py-1 font-mono text-[0.7rem] whitespace-pre-wrap break-all">
+          {entry.command}
+        </code>
+      ) : null}
+      {entry.question ? <div className="text-xs whitespace-pre-wrap">{entry.question}</div> : null}
+      {GroupApprovalNotice ? <GroupApprovalNotice /> : null}
+    </div>
+  )
+}
 
+function GroupQuestionCard({ entry, members }: { entry: Extract<GroupRoomPrompt, { kind: 'clarify' }>; members: GroupMember[] }) {
+  const b = useBots()
   const { group } = entry
-  const isApproval = entry.kind === 'approval'
   const member = members.find(m => groupMemberKey(m) === entry.memberKey) || members.find(m => m.name === entry.member)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const [sending, setSending] = useState(false)
 
-  const questions: GroupClarifyQuestion[] = isApproval
-    ? [
-        {
-          qid: 'approval',
-          question: entry.question,
-          // JOYBOT: brief 275, slice 2. Once or deny only: main's relay passes no other answer to `approval.respond`
-          // (electron/socket-door.ts), so a session or permanent allow is not drawn (the Owner's ruling on decision 19).
-          choices: entry.choices.filter(choice => choice === 'once' || choice === 'deny'),
-          multiSelect: false
-        }
-      ]
-    : entry.questions.map(q => ({
-        qid: q.qid,
-        question: typeof q.question === 'string' ? q.question : '',
-        choices: Array.isArray(q.choices) ? q.choices.filter(c => typeof c === 'string' && c) : [],
-        multiSelect: Boolean(q.multi_select)
-      }))
+  const questions: GroupClarifyQuestion[] = entry.questions.map(q => ({
+    qid: q.qid,
+    question: typeof q.question === 'string' ? q.question : '',
+    choices: Array.isArray(q.choices) ? q.choices.filter(c => typeof c === 'string' && c) : [],
+    multiSelect: Boolean(q.multi_select)
+  }))
 
   const answerFor = (q: GroupClarifyQuestion) => {
     const chosen = picked[q.qid] || []
@@ -438,16 +461,13 @@ export function GroupClarifyCard({ entry, members }: GroupClarifyCardProps) {
       return q.multiSelect ? JSON.stringify(chosen) : chosen[0]
     }
 
-    return isApproval ? '' : (drafts[q.qid] || '').trim()
+    return (drafts[q.qid] || '').trim()
   }
 
   const anyAnswered = questions.some(q => answerFor(q))
 
-  /** `chosen` short-circuits the staged answer: approval choices submit on
-   *  click (#91706), so the value travels with the click instead of waiting
-   *  for a re-render of `picked` and a second Respond click. */
-  const submit = async (chosen?: string) => {
-    const resolve = (q: GroupClarifyQuestion) => chosen ?? answerFor(q)
+  const submit = async () => {
+    const resolve = (q: GroupClarifyQuestion) => answerFor(q)
 
     if (!member || sending || !questions.some(q => resolve(q))) {
       return
@@ -456,25 +476,19 @@ export function GroupClarifyCard({ entry, members }: GroupClarifyCardProps) {
     setSending(true)
 
     try {
-      if (isApproval) {
-        await answerGroupClarify(entry, member, resolve(questions[0]))
-      } else {
-        const answers: Record<string, null | string> = {}
+      const answers: Record<string, null | string> = {}
 
-        for (const q of questions) {
-          answers[q.qid] = resolve(q) || null
-        }
-
-        await answerGroupClarify(entry, member, answers)
+      for (const q of questions) {
+        answers[q.qid] = resolve(q) || null
       }
 
+      await answerGroupClarify(entry, member, answers)
+
       // Echo the exchange into the room log so the thread reads complete.
-      const summary = isApproval
-        ? `${resolve(questions[0])} — ${entry.command || entry.question || b.group.commandApproval}`
-        : questions
-            .filter(q => resolve(q))
-            .map(q => (questions.length > 1 ? `${q.question}: ${resolve(q)}` : resolve(q)))
-            .join('\n')
+      const summary = questions
+        .filter(q => resolve(q))
+        .map(q => (questions.length > 1 ? `${q.question}: ${resolve(q)}` : resolve(q)))
+        .join('\n')
 
       appendGroupChatEntry(
         group,
@@ -498,16 +512,9 @@ export function GroupClarifyCard({ entry, members }: GroupClarifyCardProps) {
   return (
     <div className="grid gap-1.5 rounded-md border border-(--ui-accent)/50 bg-(--ui-accent)/5 px-2.5 py-2">
       <div className="flex items-center gap-1.5 text-xs font-medium">
-        <Codicon className="shrink-0 text-(--ui-accent)" name={isApproval ? 'shield' : 'question'} />
-        {isApproval
-          ? b.group.wantsToRunCommand(botHandle(entry.member, member))
-          : b.group.asks(botHandle(entry.member, member))}
+        <Codicon className="shrink-0 text-(--ui-accent)" name="question" />
+        {b.group.asks(botHandle(entry.member, member))}
       </div>
-      {isApproval && entry.command ? (
-        <code className="block overflow-x-auto rounded bg-(--ui-bg-secondary,rgba(0,0,0,0.25)) px-2 py-1 font-mono text-[0.7rem] whitespace-pre-wrap break-all">
-          {entry.command}
-        </code>
-      ) : null}
       {questions.map(q => (
         <div className="grid gap-1" key={`q:${q.qid}`}>
           {q.question ? <div className="text-xs whitespace-pre-wrap">{q.question}</div> : null}
@@ -518,26 +525,10 @@ export function GroupClarifyCard({ entry, members }: GroupClarifyCardProps) {
 
                 return (
                   <Button
-                    className={cn(
-                      'h-6 px-2 text-[0.7rem]',
-                      isApproval && choice === 'deny' && !chosen && 'text-destructive'
-                    )}
+                    className="h-6 px-2 text-[0.7rem]"
                     disabled={sending || !member}
                     key={`choice:${q.qid}:${choice}`}
                     onClick={() => {
-                      // Approvals are a closed choice set: the click IS the
-                      // answer (#91706). Staging it behind a footer button
-                      // left users with a highlighted choice and no way to
-                      // send it when the footer was clipped or covered.
-                      if (isApproval) {
-                        setPicked({
-                          [q.qid]: [choice]
-                        })
-                        void submit(choice)
-
-                        return
-                      }
-
                       setDrafts(prev => ({
                         ...prev,
                         [q.qid]: ''
@@ -562,15 +553,13 @@ export function GroupClarifyCard({ entry, members }: GroupClarifyCardProps) {
                     size="sm"
                     variant={chosen ? 'default' : 'secondary'}
                   >
-                    {isApproval ? approvalLabels[choice] || choice : choice}
+                    {choice}
                   </Button>
                 )
               })}
             </div>
           ) : null}
-          {/* Approvals are a closed choice set — no free-text input. */}
-          {isApproval ? null : (
-            <Input
+          <Input
               aria-label={b.group.answerTo(entry.member)}
               className="h-7 text-xs"
               key={`input:${q.qid}`}
@@ -599,17 +588,13 @@ export function GroupClarifyCard({ entry, members }: GroupClarifyCardProps) {
               placeholder={q.choices.length ? b.group.ownAnswerPlaceholder : b.group.answerPlaceholder}
               value={drafts[q.qid] || ''}
             />
-          )}
         </div>
       ))}
-      {/* Approval choices submit on click; only clarify answers need a footer. */}
-      {isApproval ? null : (
-        <div className="flex justify-end">
-          <Button disabled={sending || !anyAnswered || !member} onClick={() => void submit()} size="sm">
-            {sending ? b.group.sending : b.group.answer}
-          </Button>
-        </div>
-      )}
+      <div className="flex justify-end">
+        <Button disabled={sending || !anyAnswered || !member} onClick={() => void submit()} size="sm">
+          {sending ? b.group.sending : b.group.answer}
+        </Button>
+      </div>
     </div>
   )
 }

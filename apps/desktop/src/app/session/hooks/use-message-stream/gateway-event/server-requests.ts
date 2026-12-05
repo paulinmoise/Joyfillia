@@ -415,17 +415,9 @@ const approval: Handler = ctx => {
   markNeedsInput(ctx)
 
   if (!request.replayed) {
+    // JOYBOT: brief 282, slice 5d. No Approve or Reject: a card is answered only in Joyfillia's own window, which main
+    // draws (drawing JF-31). A click opens the conversation, whose card offers "Show the question".
     dispatchNativeNotification({
-      actions: [
-        {
-          id: str(p.request_id) ? `approve:${str(p.request_id)}` : 'approve',
-          text: translateNow('notifications.native.approveAction')
-        },
-        {
-          id: str(p.request_id) ? `reject:${str(p.request_id)}` : 'reject',
-          text: translateNow('notifications.native.rejectAction')
-        }
-      ],
       body: command || description,
       kind: 'approval',
       sessionId: sessionId || null,

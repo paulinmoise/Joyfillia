@@ -3,33 +3,18 @@
 import { useAuiState } from '@assistant-ui/react'
 import { useStore } from '@nanostores/react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { createContext, type FC, useCallback, useContext, useMemo, useRef, useState } from 'react'
+import { createContext, type FC, useContext, useMemo } from 'react'
 
 import { useSessionView } from '@/app/chat/session-view'
 import { SCAFFOLD_LABEL_CLASS, ScaffoldRow } from '@/components/chat/scaffold-row'
-import { Button } from '@/components/ui/button'
 import { CardStack, type CardStackAction } from '@/components/ui/card-stack'
 import { Codicon } from '@/components/ui/codicon'
 import { useI18n } from '@/i18n'
-import { triggerHaptic } from '@/lib/haptics'
-import { Loader2 } from '@/lib/icons'
-import { releaseApprovalKey } from '@/lib/keybinds/approval-keys'
 import { cn } from '@/lib/utils'
-// JOYBOT: JoyBot's card marks, from one small module of the plugin with no imports (brief 140).
-import { isJoybotCard } from '@/plugins/joybot/cardMarks'
-// JOYBOT: the words on the card for a send are kept with JoyBot's own wording.
-import { t as joybot } from '@/plugins/joybot/i18n'
-import { $gateway } from '@/store/gateway'
-import { reconnectAction } from '@/store/gateway-reconnect'
-import { notifyError } from '@/store/notifications'
-import {
-  answerApproval,
-  type ApprovalRequest,
-  clearApprovalRequest,
-  replayPendingApproval,
-  sessionApprovalRequests,
-  sessionApprovalStackSize
-} from '@/store/prompts'
+// JOYBOT: brief 282, slice 5b. A card is answered only in Joyfillia's own window, which main draws (drawing JF-31); the
+// card here says so and brings that window forward, with JoyBot's own words and nothing that answers.
+import { AskedInOwnWindow } from '@/plugins/joybot/ui/AskedInOwnWindow'
+import { type ApprovalRequest, sessionApprovalRequests, sessionApprovalStackSize } from '@/store/prompts'
 import { $showToolActivity } from '@/store/tool-activity'
 import { setToolDisclosureOpen } from '@/store/tool-view'
 
@@ -37,8 +22,6 @@ import { isApprovalActivity } from './approval-activity'
 import { toolEntryDisclosureId } from './fallback-model/targets'
 import { isToolCallPart, summarizeToolRun } from './run-summary'
 
-// JOYBOT: brief 275, slice 2. Once or deny only: main's relay passes no other answer to a card.
-type ApprovalChoice = 'once' | 'deny'
 export const ApprovalPlacementContext = createContext<'inline' | 'floating'>('inline')
 
 // One transcript-owned host for the session. Execution rows never mount,
@@ -162,27 +145,6 @@ function ApprovalActivity({ floating, visible }: { floating: boolean; visible: b
   )
 }
 
-async function sendApproval(request: ApprovalRequest, choice: ApprovalChoice) {
-  const gateway = $gateway.get()
-
-  if (!gateway) {
-    throw new Error('Gateway disconnected')
-  }
-
-  if (
-    !sessionApprovalRequests(request.sessionId)
-      .get()
-      .some(item => item.requestId === request.requestId)
-  ) {
-    return
-  }
-
-  await answerApproval(gateway, request, choice)
-  triggerHaptic(choice === 'deny' ? 'cancel' : 'submit')
-  clearApprovalRequest(request.sessionId, request.requestId)
-  void replayPendingApproval(gateway, request.sessionId).catch(() => undefined)
-}
-
 export function ApprovalQueue({
   requests,
   total,
@@ -192,25 +154,15 @@ export function ApprovalQueue({
   total: number
   floating?: boolean
 }) {
-  const { t } = useI18n()
-
+  // JOYBOT: brief 282, slice 5b. No swipe: a left swipe answered deny. A card leaves when the engine settles it.
   return (
     <CardStack
       getKey={request => request.requestId ?? 'legacy'}
       items={requests}
-      onSwipe={(request, _side, action) => {
-        void action
-          .depart(() => sendApproval(request, 'deny'))
-          .catch(error => {
-            releaseApprovalKey()
-            notifyError(error, t.assistant.approval.sendFailed)
-          })
-      }}
       surfaceClassName={cn(
         'rounded-xl border bg-(--ui-chat-surface-background)',
         floating ? 'border-(--stroke-nous) shadow-nous' : 'border-(--ui-stroke-secondary)'
       )}
-      swipeDirections={['left']}
     >
       {(request, action) => (
         <ApprovalCard
@@ -234,51 +186,10 @@ interface ApprovalCardProps {
 const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }) => {
   const { t } = useI18n()
   const copy = t.assistant.approval
-  const gateway = useStore($gateway)
-  const [submitting, setSubmitting] = useState<ApprovalChoice | null>(null)
-  const submittingRef = useRef(false)
-
   const present = stack.active
-  const busy = submitting !== null || !present || stack.busy
-  // Answering with the pointer moves focus onto the card, and the card then
-  // unmounts, which parks focus on <body> — where type-to-focus routes the next
-  // keystrokes into the chat composer. For a computer_use flow the agent may
-  // have just aimed its input at another pane (terminal, preview), so the
-  // approval hands focus back to whatever held it before the press (#113839).
-  const focusOrigin = useRef<HTMLElement | null>(null)
-  const cardRef = useRef<HTMLElement | null>(null)
-
-  const rememberFocusOrigin = useCallback(() => {
-    const active = document.activeElement
-
-    if (active instanceof HTMLElement && active !== document.body && !cardRef.current?.contains(active)) {
-      focusOrigin.current = active
-    }
-  }, [])
-
-  const restoreFocusOrigin = useCallback(() => {
-    const origin = focusOrigin.current
-    const active = document.activeElement
-
-    focusOrigin.current = null
-
-    // Only when the answer itself is what stranded focus — never steal from a
-    // surface the user moved to while the reply was in flight.
-    if (origin?.isConnected && (!active || active === document.body || cardRef.current?.contains(active))) {
-      origin.focus({ preventScroll: true })
-    }
-  }, [])
-
-  // JOYBOT: a send outside the Company, a change outside a Workspace's folder, a plugin's action and an
-  // Agent's publish get one answer each, yes or no. The engine marks such a request with one of its
-  // first lines (joybot-engine/addon/joybot/outside.py, CARD_MARKS; the plugin's cardMarks.ts holds the
-  // same, so a new kind is added in one place on each side) and raises it through the plugin gate,
-  // whose command is always the synthetic `<tool> (...)`.
-  const joybotSend = /^<[^>]+> \(/.test(request.command.trim()) && isJoybotCard(request.description.trimStart())
-
-  // JOYBOT: brief 275, slice 2. Every card is answered once or rejected: main's relay passes no other answer
-  // (electron/socket-door.ts, `approval.respond` and ANSWERS_BY_KIND), so "Allow this session" and "Always allow…"
-  // are not drawn (the Owner's ruling on decision 19: a control that would only be refused does not stay on screen).
+  // JOYBOT: brief 282, slice 5b. No answer is drawn here: main's relay refuses every answer to a card from this window
+  // (electron/socket-door.ts), and a control that would only be refused does not stay on screen (the Owner's ruling on
+  // decision 19). Run and Reject, and the focus hand-back after an answer, went with brief 275's once and deny.
   const hasCommand = request.command.trim().length > 0
   // A plugin `approve` rule escalates through the same gate with a synthetic
   // display target (`<tool> (plugin approval rule)`) while the real command /
@@ -291,36 +202,6 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
 
   const details = showsDescription ? request.description.trim() : request.command.trim()
 
-  const respond = useCallback(
-    async (choice: ApprovalChoice) => {
-      const pending = sessionApprovalRequests(request.sessionId).get()
-
-      if (submittingRef.current || !pending.some(item => item.requestId === request.requestId)) {
-        return
-      }
-
-      if (!gateway) {
-        notifyError(new Error(copy.gatewayDisconnected), copy.sendFailed, { action: reconnectAction() })
-
-        return
-      }
-
-      submittingRef.current = true
-      setSubmitting(choice)
-
-      try {
-        await stack.depart(() => sendApproval(request, choice))
-        restoreFocusOrigin()
-      } catch (error) {
-        releaseApprovalKey()
-        notifyError(error, copy.sendFailed)
-        submittingRef.current = false
-        setSubmitting(null)
-      }
-    },
-    [copy.gatewayDisconnected, copy.sendFailed, gateway, request, restoreFocusOrigin, stack]
-  )
-
   return (
     <article
       aria-hidden={!present || undefined}
@@ -328,8 +209,6 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
       data-request-id={request.requestId}
       data-slot="tool-approval-card"
       inert={!present}
-      onPointerDownCapture={rememberFocusOrigin}
-      ref={cardRef}
     >
       <div className="flex items-center gap-2 px-2.5 pt-2 text-xs text-(--ui-text-secondary)">
         <Codicon name="terminal" size="0.875rem" />
@@ -345,15 +224,9 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
           {details}
         </pre>
       )}
-      <div className="flex items-center justify-end gap-1.5 px-2 pb-2 pt-1" data-slot="tool-approval-actions">
-        <Button data-approval-deny="" disabled={busy} onClick={() => void respond('deny')} size="sm" variant="text">
-          {/* JOYBOT: the Owner approves or declines a send; "Run" and "Reject" are for commands. */}
-          {submitting === 'deny' ? <Loader2 className="size-3 animate-spin" /> : joybotSend ? joybot.approvals.detail.decline : copy.reject}
-        </Button>
-        <Button data-approval-run="" disabled={busy} onClick={() => void respond('once')} size="sm">
-          {submitting === 'once' ? <Loader2 className="size-3 animate-spin" /> : joybotSend ? joybot.approvals.detail.approve : copy.run}
-          <span className="opacity-60">↵</span>
-        </Button>
+      <div className="px-2.5 pb-2 pt-1" data-slot="tool-approval-actions">
+        {/* JOYBOT: brief 282, slice 5b. Where the card is answered, and "Show the question"; it answers nothing. */}
+        <AskedInOwnWindow />
       </div>
     </article>
   )

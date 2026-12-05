@@ -22,8 +22,10 @@ export const SOCKET_DOOR: readonly SocketDoorLine[] = [
   ['cli.exec', 'plugins/joybot/hermes.tsx › refresh an Agent\'s first instructions refreshed: only that command (SOCKET_DOOR_PARAMS)', 'P'],
   ['config.get', 'plugins/joybot/chat/AsksFirst.tsx › readAsks how an Agent asks first', ''],
   ['config.set', 'plugins/joybot/chat/AsksFirst.tsx › writeAsks Asks first, and hermes.tsx a running conversation queues: only those keys (SOCKET_DOOR_PARAMS)', 'W'],
-  ['approval.pending', 'plugins/joybot/hermes.tsx › answerApproval the cards waiting', ''],
-  ['approval.respond', 'plugins/joybot/hermes.tsx › answerApproval the Owner\'s answer to a card: once or deny only (SOCKET_DOOR_PARAMS)', 'A'],
+  ['approval.pending', 'store/prompts.ts › replayPendingApproval the cards waiting, shown in the conversation', ''],
+  // JOYBOT: brief 282, slice 4. Not `approval.respond`: a card is answered only in main's own Approval window
+  // (approval-door.ts), never from the app's window, in any shape. Nor an answer to the engine's own `approval` request
+  // (ANSWERS_BY_KIND).
   ['profiles.configure', 'plugins/joybot/hermes.tsx › write an Agent\'s instructions or its look: only those (SOCKET_DOOR_PARAMS)', 'W'],
   ['profiles.create', 'plugins/joybot/hermes.tsx › create an Agent hired', 'W'],
   ['profiles.list', 'plugins/hermes-bots/canonical-chat.ts › readServerProfileRow the Agents', ''],
@@ -212,11 +214,10 @@ const PASSES_UNJUDGED: ReadonlySet<unknown> = new Set(['workspace', 'rename', 'a
 // Brief 275, step 4, part A, point 2: a file put in a message is staged in the conversation's folder
 // (gateway/session_ancillary.py attach_file), and an answer to an Agent's question lets its turn go on there. A file name
 // completed lists that folder (gateway/session_complete_path.py; the orchestrator's ruling of 30 November 2026).
-// Part B, slice 5 (the orchestrator's go of 5 December 2026): an Approval's yes lets its command run there; a no runs nothing.
+// Brief 282, slice 4: an Approval's yes no longer comes from the window (main's own door asks `mayRun` itself).
 const RUNS_IN_SESSION = (method: string, params: Record<string, unknown>) =>
   method === 'prompt.submit' || method === 'session.steer' || method === 'slash.exec' ||
   method === 'file.attach' || method === 'clarify.lock' || method === 'complete.path' ||
-  (method === 'approval.respond' && params.choice === 'once') ||
   (method === 'session.mutate' && !PASSES_UNJUDGED.has(params.operation))
 
 /** JOYBOT: brief 275, slice 3 (re-review 293, N6). The id the window gives a request: a short text or a whole number.
@@ -229,8 +230,9 @@ const isShortId = (id: unknown) =>
   id === undefined || id === null || (typeof id === 'string' && id.length <= MOST_ID_LENGTH) || (typeof id === 'number' && Number.isSafeInteger(id))
 
 /** JOYBOT: brief 275, slice 3 (review 292, point 4). Frames that never wait behind a held frame: a stop, and an answer
- *  the engine is waiting for (an Approval card's, or any answer to the engine's own request). */
-const NEVER_WAITS: ReadonlySet<null | string> = new Set([null, 'session.interrupt', 'prompt.cancel', 'approval.respond', 'clarify.lock'])
+ *  the engine is waiting for (any answer to the engine's own request, a question's answer). Brief 282, slice 4: not
+ *  `approval.respond`, which is not on the list. */
+const NEVER_WAITS: ReadonlySet<null | string> = new Set([null, 'session.interrupt', 'prompt.cancel', 'clarify.lock'])
 
 /** What the engine's reply to a frame teaches main about a conversation's folder (socket-relay.ts records it). */
 export type FolderLesson = 'branch' | 'create' | 'resume' | 'workspace'
@@ -393,21 +395,7 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
   'projects.list': fields({ profile: isText }, ['profile']),
   'projects.tree': fields({ preview_limit: isCount, profile: isText }, ['profile']),
   // /undo's note, after the rewind it asked for: never /rollback's own list, diff or restore.
-  'rollback.list': fields({ session_id: isText, undo_since: isStamp, undo_message_id: isCount, profile: isText }, ['session_id', 'undo_since']),
-  // plugins/joybot/hermes.tsx:382 and 397 answer once or deny, one card by its id; api/canonical-protocol.ts sends the
-  // engine's own shape (`prompt_id`, `execution_generation`). Never `always` or `session`, which keep a kind of command
-  // allowed from then on, and never `all`, which answers every card at once.
-  'approval.respond': fields(
-    {
-      session_id: isText,
-      request_id: isText,
-      prompt_id: isText,
-      execution_generation: value => Number.isSafeInteger(value),
-      profile: isText,
-      choice: oneOf('once', 'deny')
-    },
-    ['session_id', 'choice']
-  )
+  'rollback.list': fields({ session_id: isText, undo_since: isStamp, undo_message_id: isCount, profile: isText }, ['session_id', 'undo_since'])
 }
 
 /** A method as the engine names one: lower-case words with `.` and `_`, nothing else (no space, control sign, capital,
@@ -428,9 +416,8 @@ const LISTED = new Map(SOCKET_DOOR.map(line => [line[0], line]))
 const ENGINE_REQUEST_ID = /^srq-[0-9a-f]{12}$/
 
 /** The answers the window's cards give the engine's requests, by the kind of request (the handlers of
- *  app/session/hooks/use-message-stream/gateway-event/server-requests.ts and the stores they open): a card answered
- *  once or denied (store/prompts.ts answerApproval; never for good, for the conversation or every card at once, as
- *  approval.respond); a question answered (store/clarify.ts: the answers go by `clarify.lock`, the reply is empty); a
+ *  app/session/hooks/use-message-stream/gateway-event/server-requests.ts and the stores they open): never an Approval
+ *  card's (brief 282, slice 4); a question answered (store/clarify.ts: the answers go by `clarify.lock`, the reply is empty); a
  *  password, a key or a login typed (components/prompt-overlays.tsx); a bridge's reading as text (`answerValue`); a
  *  first-run card's picks, a name typed or a message sent instead (store/setup-beat.ts; the engine takes only the card's
  *  own ids, agent/onboarding_flow.py valid_answer); a look picked, words typed or the picker closed (store/theme-pick.ts).
@@ -454,7 +441,8 @@ const isSetupPicks = (answer: unknown) =>
   ].some(rule => rule(answer))
 
 const ANSWERS_BY_KIND: Readonly<Record<string, readonly ((result: unknown) => boolean)[]>> = {
-  approval: [fields({ choice: oneOf('once', 'deny') }, ['choice'])],
+  // JOYBOT: brief 282, slice 4: no `approval`. Its card is answered in main's own Approval window; an answer from here,
+  // or a refusal to answer (which withdraws the card, tui_gateway/server.py), is not taken.
   clarify: [fields({})],
   sudo: VALUE,
   secret: VALUE,
@@ -578,10 +566,6 @@ export function socketDoorPass(
   runs?: boolean
   /** True when it never waits behind a held frame (NEVER_WAITS). */
   urgent?: boolean
-  /** An Approval's yes, by either road, with the profile `approval.respond` names (brief 275, part B, slice 5), and the
-   *  cards it names (send-back 1 of part B, F1): every field the engine finds a card by, `request_id` and `prompt_id`.
-   *  None for the answer to the engine's own request, which is its card. */
-  yes?: { profile?: string; cards?: string[] }
   /** The profile the frame names (`profile`), which routes it to that profile's engine (send-back 1 of part B, F2). */
   profile?: string
   /** What its reply teaches main about a conversation's folder. */
@@ -612,25 +596,11 @@ export function socketDoorPass(
   const answers = method === null ? undefined : QUESTIONS_ANSWERED[method]
   const asked = answers && typeof params[answers[0]] === 'string' ? askedIn?.(params[answers[0]] as string) : undefined
 
-  // The window's yes to the engine's own `approval` request runs in the conversation that asked (part B, slice 5).
-  const answersYes = method === null && isRecord(read) && typeof read.id === 'string' && openRequest?.(read.id) === 'approval' &&
-    isRecord(read.result) && read.result.choice === 'once'
-
-  const yesIn = answersYes ? askedIn?.((read as { id: string }).id) : undefined
-
-  // Either road's yes, marked for main (the orchestrator's ruling of 5 December 2026), with the profile that routes it.
-  // Send-back 1 of part B, F1: the engine finds the card a yes is for by `request_id` (tui_gateway/methods_prompt.py
-  // approval.respond, in every live conversation when `session_id` is not one) or by `prompt_id` (gateway/session_controls.py
-  // respond). Both are handed to main, which lets the yes go only when every card it names waits in its conversation.
+  // The profile the frame names, which routes it (send-back 1 of part B, F2). Brief 282, slice 4: a window's yes to a
+  // card, by either road, is no longer marked here for main to judge: neither road is on the list (approval-door.ts).
   const profile = typeof params.profile === 'string' ? params.profile : undefined
 
-  const yes = answersYes
-    ? {}
-    : method === 'approval.respond' && params.choice === 'once'
-      ? { ...(profile === undefined ? {} : { profile }), cards: [params.request_id, params.prompt_id].filter((card): card is string => typeof card === 'string') }
-      : undefined
-
-  const session = typeof params.session_id === 'string' ? params.session_id : asked ?? yesIn
+  const session = typeof params.session_id === 'string' ? params.session_id : asked
 
   const learns: FolderLesson | undefined =
     method === 'session.create' ? 'create'
@@ -657,9 +627,8 @@ export function socketDoorPass(
           }
         : {}),
       ...(session === undefined ? {} : { session }),
-      ...((method !== null && session !== undefined && RUNS_IN_SESSION(method, params)) || yesIn !== undefined ? { runs: true } : {}),
+      ...(method !== null && session !== undefined && RUNS_IN_SESSION(method, params) ? { runs: true } : {}),
       ...(NEVER_WAITS.has(method) ? { urgent: true } : {}),
-      ...(yes ? { yes } : {}),
       ...(profile === undefined ? {} : { profile }),
       ...(learns ? { learns } : {})
     }

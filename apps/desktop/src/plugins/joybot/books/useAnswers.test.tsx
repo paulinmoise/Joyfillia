@@ -6,7 +6,8 @@ import type { ApprovalRequest } from './api'
 
 const calls = vi.hoisted(() => ({ engine: vi.fn(), hold: vi.fn() }))
 
-vi.mock('../hermes', () => ({ answerApproval: calls.engine }))
+// Brief 282, slice 5: the hook no longer reaches the engine at all; a stand-in is kept to show nothing calls it.
+vi.mock('../hermes', () => ({ answerApproval: calls.engine, host: { request: calls.engine } }))
 vi.mock('./api', async importOriginal => {
   const real = await importOriginal<typeof Api>()
 
@@ -54,14 +55,19 @@ describe('useAnswers', () => {
     expect(onAnswered).toHaveBeenCalledTimes(2)
   })
 
-  it('answers every other card in the engine, as before', async () => {
-    calls.engine.mockResolvedValue(true)
-    const { result } = renderHook(() => useAnswers(vi.fn()))
+  // Brief 282, slice 5. Replaces "answers every other card in the engine, as before": an Agent's request is answered
+  // only in Joyfillia's own window, so here a yes or a no for it sends nothing anywhere.
+  it('sends nothing for an Agent\'s request, yes or no: it is answered in Joyfillia\'s own window', async () => {
+    const onAnswered = vi.fn()
+    const { result } = renderHook(() => useAnswers(onAnswered))
 
     await act(async () => result.current.answer({ ...REQUEST, callId: 't1:history', hold: false, kind: 'email' }, 'once'))
+    await act(async () => result.current.answer({ ...REQUEST, id: '14', hold: false, kind: 'email' }, 'deny'))
 
-    expect(calls.engine).toHaveBeenCalledTimes(1)
+    expect(calls.engine).not.toHaveBeenCalled()
     expect(calls.hold).not.toHaveBeenCalled()
+    expect([result.current.isBusy('12'), result.current.isAnswered('12'), result.current.hasFailed('12')]).toEqual([false, false, false])
+    expect(onAnswered).not.toHaveBeenCalled()
   })
 
   it('shows a refused answer as failed', async () => {

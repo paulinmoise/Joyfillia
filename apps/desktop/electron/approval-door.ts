@@ -98,6 +98,8 @@ const MOST_TEXT = 64 * 1024
 const CALL_MS = 30_000
 /** How often the sessions with waiting cards are read again. */
 const POLL_MS = 2_000
+/** JOYBOT: brief 282, slice 5a. How long "Show the question" waits for main to look again before it says no card waits. */
+const LOOK_AGAIN_MS = 3_000
 /** The most Agents asked about one session before main gives up. */
 const MOST_PROFILES = 64
 /** An engine's reason as it writes one (`not_found`, `permission_denied`): the only part of an error main logs. */
@@ -868,6 +870,26 @@ export function createApprovalDoor(deps: {
         void known.ready.then(() => sweep(label, known), () => {})
       } else {
         readerFor(label)
+      }
+    },
+
+    /** Brief 282, slice 5a: "Show the question" found no card here. Every engine main already reads is read again now
+     *  (each Agent's waiting sessions, as `sweep`), and main waits for those reads, at most LOOK_AGAIN_MS. Dials no engine
+     *  main does not read already, starts none, never throws. */
+    async lookAgain(): Promise<void> {
+      if (shut) {return}
+      const until = Date.now() + LOOK_AGAIN_MS
+      const live = [...readers].filter(([, link]) => !link.closed)
+
+      if (live.length === 0) {return}
+      const sweeps = Promise.all(live.map(([label, link]) => link.ready.then(() => sweep(label, link), () => {})))
+      const left = () => Math.max(0, until - Date.now())
+
+      await Promise.race([sweeps, new Promise(resolve => setTimeout(resolve, left()))])
+
+      // The sweep starts each session's read; wait for those reads too.
+      while (!shut && Date.now() < until && [...tracked.values()].some(entry => entry.reading)) {
+        await new Promise(resolve => setTimeout(resolve, 25))
       }
     },
 

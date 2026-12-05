@@ -752,6 +752,34 @@ test('the window\'s start finding the engine makes main look for waiting cards, 
   door.close()
 })
 
+// Brief 282, slice 5a: "Show the question" in the app's window when main holds no card for it. Main reads again, at
+// once, every engine it already reads (each Agent's waiting sessions), and waits for those reads, within a limit.
+test('looking again reads every engine main reads and finds a card it had missed; it dials no engine of its own accord', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.session('s2')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c1', description: 'd' })
+  const { door, labels } = doorFor(stand)
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().waiting === 1)
+  // A card raised with no frame main saw, after main's first look.
+  stand.raise('s2', { prompt_id: 'p2', execution_generation: 1, command: 'c2', description: 'd' })
+  assert.equal(door.view().waiting, 1)
+  await door.lookAgain()
+  assert.equal(door.view().waiting, 2)
+  assert.deepEqual(labels, ['route-a'])
+  door.close()
+
+  // A door that reads no engine yet: nothing to read, nothing dialled, at once.
+  const quiet = doorFor(stand)
+  const started = Date.now()
+  await quiet.door.lookAgain()
+  assert.deepEqual([quiet.labels, quiet.door.view().current], [[], null])
+  assert.ok(Date.now() - started < 1000)
+  quiet.door.close()
+})
+
 test('main\'s connection lost: its cards are not shown; the next card frame dials again', async () => {
   const stand = await engine()
   stand.session('s1')

@@ -80,6 +80,13 @@ interface KeyInput { type?: string; key?: string; alt?: boolean; control?: boole
 /** What an IPC call from a page carries. */
 export interface DialogCaller { sender: unknown; senderFrame: { url: string } | null | undefined }
 
+/** JOYBOT: brief 282, slice 5a. One of the app's own windows (main.ts `chatWindows`), as far as "Show the question" uses it. */
+export interface AppWindow {
+  webContents: { mainFrame: unknown }
+  isMinimized(): boolean
+  restore(): void
+}
+
 /** The window's options: a fixed, sandboxed window over the app's own, not modal (the Owner can still read the
  *  Session behind it). */
 export function approvalWindowOptions(opts: { parent: BrowserWindowConstructorOptions['parent'] | null; preload: string; packaged: boolean }): BrowserWindowConstructorOptions {
@@ -132,7 +139,12 @@ interface Showing {
 }
 
 export function createApprovalWindow(deps: {
-  door: { view(): ApprovalDoorView; answer(key: string, fingerprint: string, choice: ApprovalChoice): Promise<boolean> }
+  door: {
+    view(): ApprovalDoorView
+    answer(key: string, fingerprint: string, choice: ApprovalChoice): Promise<boolean>
+    /** Slice 5a: read every engine main reads again, now (approval-door.ts). */
+    lookAgain(): Promise<void>
+  }
   /** The name of the Agent whose card it is (profiles.list, agentName.ts). */
   nameOf: (card: ApprovalCard) => Promise<string>
   /** A new window with the dialog's options and guards (main.ts). */
@@ -144,10 +156,17 @@ export function createApprovalWindow(deps: {
   /** Slice 3c: whether this run can be driven from outside (`debuggingOpen`), and whether a yes goes through anyway
    *  (`allowUnderDebugging`). */
   debugging: { open: boolean; allowAnyway: boolean }
+  /** Slice 5a: the app's own window a call came from (main.ts `chatWindows`), or null for any other sender. */
+  appWindowOf: (sender: unknown) => AppWindow | null
+  /** Slice 5: the window opened for a card; main draws the person's eye to the app (the taskbar), which may be minimised. */
+  attention: () => void
 }) {
   const now = deps.now ?? Date.now
   let window: DialogWindow | null = null
   let showing: Showing | null = null
+  /** Slice 5a: the last "Show the question" taken, for which card, and the last time main looked again for none. */
+  let lastAsk: { at: number; key: string } | null = null
+  let lastLook = -Infinity
 
   const log = (line: string) => {
     try {
@@ -323,36 +342,95 @@ export function createApprovalWindow(deps: {
     return made
   }
 
+  /** The door's waiting cards changed. */
+  function changed(view: ApprovalDoorView): void {
+    const card = view.current
+
+    if (!card) {
+      const gone = window
+
+      window = null
+      showing = null
+
+      if (gone && !gone.isDestroyed()) {gone.destroy()}
+
+      return
+    }
+
+    if (showing && showing.card.key === card.key && showing.card.fingerprint === card.fingerprint && showing.waiting === view.waiting
+      && showing.card.canAllow === card.canAllow && showing.card.refused === card.refused && window && !window.isDestroyed()) {return}
+
+    if (!window || window.isDestroyed()) {
+      window = opened()
+      load(card, view.waiting)
+      window.show()
+      window.focus()
+      log(`the window shows a card (${view.waiting} waiting)`)
+      attend()
+
+      return
+    }
+
+    load(card, view.waiting)
+  }
+
+  /** Main draws the eye to the app (slice 5, case c: the app's window may be minimised). Never in the card's way. */
+  function attend() {
+    try {
+      deps.attention()
+    } catch {
+      // The taskbar never stands in the way of a card.
+    }
+  }
+
   return {
-    /** The door's waiting cards changed. */
-    changed(view: ApprovalDoorView): void {
+    changed,
+
+    /** Slice 5a, "Show the question" in the app's window: brings this window forward with the card it shows, restoring
+     *  the app's window if it is minimised. Takes nothing from the call but who sent it: never a card, so nothing can
+     *  pick or swap the card shown. Heard only from a main frame of one of the app's own windows. With no card here,
+     *  main looks again once (at most once a second); 'none' when there is still none. For the same card, more than
+     *  once a second does nothing more; the first call for a new card is taken at once. */
+    async bringForward(caller: DialogCaller): Promise<'none' | 'refused' | 'shown'> {
+      const app = caller ? deps.appWindowOf(caller.sender) : null
+
+      if (!app || !caller.senderFrame || caller.senderFrame !== app.webContents.mainFrame || (window && caller.sender === window.webContents)) {
+        log('a call to show the question from outside the app\'s window was refused')
+
+        return 'refused'
+      }
+
+      if (!deps.door.view().current && now() - lastLook >= WAIT_MS) {
+        lastLook = now()
+        await deps.door.lookAgain().catch(() => {})
+      }
+
+      const view = deps.door.view()
       const card = view.current
 
       if (!card) {
-        const gone = window
+        log('show the question: no card waits in Joyfillia\'s own window')
 
-        window = null
-        showing = null
-
-        if (gone && !gone.isDestroyed()) {gone.destroy()}
-
-        return
+        return 'none'
       }
 
-      if (showing && showing.card.key === card.key && showing.card.fingerprint === card.fingerprint && showing.waiting === view.waiting
-        && showing.card.canAllow === card.canAllow && showing.card.refused === card.refused && window && !window.isDestroyed()) {return}
+      const open = window && !window.isDestroyed()
 
-      if (!window || window.isDestroyed()) {
-        window = opened()
-        load(card, view.waiting)
+      if (open && lastAsk?.key === card.key && now() - lastAsk.at < WAIT_MS) {return 'shown'}
+      lastAsk = { at: now(), key: card.key }
+
+      if (app.isMinimized()) {app.restore()}
+
+      if (open && window) {
         window.show()
         window.focus()
-        log(`the window shows a card (${view.waiting} waiting)`)
-
-        return
+      } else {
+        changed(view)
       }
 
-      load(card, view.waiting)
+      log('the window was brought forward (show the question)')
+
+      return 'shown'
     },
 
     /** The page asks what to show: the words and the token of this showing, or null. */

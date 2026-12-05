@@ -17,11 +17,13 @@ const books = vi.hoisted(() => ({
 
 const hermes = vi.hoisted(() => ({
   useAgents: vi.fn(),
-  answerApproval: vi.fn(),
   openAgentChat: vi.fn(),
   goTo: vi.fn(),
   missionPath: (id: number) => `/mission?id=${id}`
 }))
+
+/** Brief 282, slice 5: main's "Show the question" (electron/approval-window.ts bringForward). */
+const showQuestion = vi.hoisted(() => vi.fn())
 
 vi.mock('../books/useBooks', () => ({ useApprovals: books.useApprovals }))
 // The rule for a note's address is the real one: only the calls and the hook are stood in for.
@@ -149,8 +151,9 @@ const detail = (name: RegExp) => within(screen.getByRole('region', { name }))
 beforeEach(() => {
   vi.clearAllMocks()
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
-  hermes.answerApproval.mockResolvedValue(true)
   hermes.openAgentChat.mockResolvedValue(undefined)
+  showQuestion.mockResolvedValue('shown')
+  window.hermesDesktop = { ...(window.hermesDesktop ?? {}), showApprovalQuestion: showQuestion } as typeof window.hermesDesktop
   books.markRead.mockResolvedValue(undefined)
 })
 
@@ -182,30 +185,24 @@ describe('the Inbox', () => {
     expect(books.useInbox).toHaveBeenCalledWith(['teta'])
   })
 
-  it('approves a request as Approvals does, and it leaves Needs you at once', async () => {
+  // Brief 282, slice 5. Replaces "approves a request as Approvals does…", "declines a request as Approvals does" and
+  // "keeps a request it cannot answer here, and says so": a request is answered only in Joyfillia's own window.
+  it('a request is answered in Joyfillia\'s own window, as on Approvals: Show the question, no Approve or Decline', async () => {
     show()
 
-    fireEvent.click(detail(/wants to send this$/).getByRole('button', { name: 'Approve' }))
+    expect(detail(/wants to send this$/).getByText('Joyfillia asks you in its own window.')).toBeTruthy()
+    expect(detail(/wants to send this$/).queryByRole('button', { name: 'Approve' })).toBeNull()
+    fireEvent.click(detail(/wants to send this$/).getByRole('button', { name: 'Show the question' }))
 
-    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(MAIL, 'once'))
-    await waitFor(() => expect(list('What needs you').queryByText(MAIL.summary)).toBeNull())
-    expect(books.refreshInbox).toHaveBeenCalled()
-    expect(books.refreshApprovals).toHaveBeenCalled()
+    await waitFor(() => expect(showQuestion).toHaveBeenCalledTimes(1))
+    expect(list('What needs you').getByText(MAIL.summary)).toBeTruthy()
   })
 
-  it('declines a request as Approvals does', async () => {
+  it('keeps a request Joyfillia\'s own window does not have, and says so', async () => {
+    showQuestion.mockResolvedValue('none')
     show()
 
-    fireEvent.click(detail(/wants to send this$/).getByRole('button', { name: 'Decline' }))
-
-    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(MAIL, 'deny'))
-  })
-
-  it('keeps a request it cannot answer here, and says so', async () => {
-    hermes.answerApproval.mockResolvedValue(false)
-    show()
-
-    fireEvent.click(detail(/wants to send this$/).getByRole('button', { name: 'Approve' }))
+    fireEvent.click(detail(/wants to send this$/).getByRole('button', { name: 'Show the question' }))
 
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(list('What needs you').getByText(MAIL.summary)).toBeTruthy()
@@ -242,6 +239,7 @@ describe('the Inbox', () => {
     // The engine's lists can be a moment apart: the card is shown, but not answered blind.
     fireEvent.click(list('What needs you').getByText(MAIL.summary))
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Show the question' })).toBeNull()
   })
 
   it('says plainly when a request is no longer waiting, and does not count it', () => {
@@ -270,7 +268,8 @@ describe('the request the Owner is reading', () => {
     expect(detail(/wants to send this$/).getByText('anna@example.com')).toBeTruthy()
   })
 
-  it('does not change when a newer request arrives, and Approve answers the one shown', async () => {
+  // Brief 282, slice 5: was "…, and Approve answers the one shown"; nothing is answered here now.
+  it('does not change when a newer request arrives', async () => {
     const view = show(needing(REQUEST_ITEM), { waiting: [MAIL] })
 
     books.useInbox.mockReturnValue({ inbox: needing(NEWER_ITEM, REQUEST_ITEM), unreachable: false, refresh: books.refreshInbox })
@@ -278,10 +277,6 @@ describe('the request the Owner is reading', () => {
     view.rerender(<Inbox />)
 
     expect(detail(/wants to send this$/).getByText('anna@example.com')).toBeTruthy()
-    fireEvent.click(detail(/wants to send this$/).getByRole('button', { name: 'Approve' }))
-
-    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledTimes(1))
-    expect(hermes.answerApproval).toHaveBeenCalledWith(MAIL, 'once')
   })
 
   it('does not change when an older item arrives', () => {
@@ -294,14 +289,16 @@ describe('the request the Owner is reading', () => {
     expect(detail(/wants to send this$/).getByText('anna@example.com')).toBeTruthy()
   })
 
+  // Brief 282, slice 5: "answered" is now in Joyfillia's own window: the request leaves the engine's list.
   it('moves only when the Owner picks another, or the one shown is answered', async () => {
-    show(needing(NEWER_ITEM, REQUEST_ITEM), { waiting: [MAIL, NEWER] })
+    const view = show(needing(NEWER_ITEM, REQUEST_ITEM), { waiting: [MAIL, NEWER] })
 
     fireEvent.click(list('What needs you').getByText(NEWER.summary))
     expect(detail(/wants to send this$/).getByText('carl@example.com')).toBeTruthy()
 
-    fireEvent.click(detail(/wants to send this$/).getByRole('button', { name: 'Approve' }))
-    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(NEWER, 'once'))
+    books.useInbox.mockReturnValue({ inbox: needing(REQUEST_ITEM), unreachable: false, refresh: books.refreshInbox })
+    books.useApprovals.mockReturnValue({ waiting: [MAIL], decided: [], known: true, unreachable: false, refresh: books.refreshApprovals })
+    view.rerender(<Inbox />)
     await waitFor(() => expect(detail(/wants to send this$/).getByText('anna@example.com')).toBeTruthy())
   })
 })

@@ -109,6 +109,20 @@ describe('approval request routing', () => {
       expect.objectContaining({ kind: 'approval', title: expect.stringContaining('Fix the flaky test') })
     )
   })
+
+  // JOYBOT: brief 282, slice 5d. A card is answered only in Joyfillia's own window; before, the notification carried
+  // Approve and Reject (`approve:<id>`, `reject:<id>`), answered through `approval.respond`.
+  it('offers no Approve or Reject on the notification: a click only opens the conversation', () => {
+    deliver(
+      'approval',
+      // Another conversation than the test above: the same one would be held back as a repeat.
+      { command: 'rm -rf /', description: 'dangerous', request_id: 'r2', session_id: 'session-c' },
+      'session-b'
+    )
+
+    expect(notify).toHaveBeenCalledTimes(1)
+    expect(notify.mock.calls[0][0].actions ?? []).toEqual([])
+  })
 })
 
 describe('preview action request routing', () => {

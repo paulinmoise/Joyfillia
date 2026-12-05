@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useRef, useState } from 'react'
 
 import { faceOf, type JoyAgent } from '../agents'
-import type { ApprovalRequest } from '../books/api'
+import { type ApprovalRequest, isHistoryHold } from '../books/api'
 import { budgetReasons, dollars, historyHead, unpricedReason } from '../books/model'
 import { type Answers, useAnswers } from '../books/useAnswers'
 import { useApprovals, useSpend } from '../books/useBooks'
@@ -16,6 +16,7 @@ import { LightCard } from '../settings/Light'
 import { setPlace } from '../shell/place'
 import { noteSavedWorkspace, useAllWorkspaces } from '../shell/workspaces'
 import { useCompany } from '../staff/useCompany'
+import { AskedInOwnWindow } from '../ui/AskedInOwnWindow'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
 import { AlertBadge, CountBadge, StatusDot } from '../ui/components/Badge'
@@ -337,12 +338,19 @@ function WaitingRequest({ answers, from, request }: { answers: Answers; from: Jo
           <div className="line-clamp-2 text-small break-words text-ink-quiet">{request.summary}</div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button disabled={busy} onClick={() => answers.answer(request, 'once')}>
-            {text.needsYou.approve}
-          </Button>
-          <Button disabled={busy} onClick={() => answers.answer(request, 'deny')} variant="outline">
-            {text.needsYou.decline}
-          </Button>
+          {/* Brief 282, slice 5: an Agent's request is answered only in Joyfillia's own window; a held card is the add-on's. */}
+          {isHistoryHold(request) ? (
+            <>
+              <Button disabled={busy} onClick={() => answers.answer(request, 'once')}>
+                {text.needsYou.approve}
+              </Button>
+              <Button disabled={busy} onClick={() => answers.answer(request, 'deny')} variant="outline">
+                {text.needsYou.decline}
+              </Button>
+            </>
+          ) : (
+            <AskedInOwnWindow />
+          )}
           <button className="px-1 text-small font-bold underline decoration-1" onClick={() => goTo(APPROVALS)} type="button">
             {text.needsYou.read}
           </button>

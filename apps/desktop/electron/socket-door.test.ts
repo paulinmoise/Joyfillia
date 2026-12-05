@@ -42,8 +42,6 @@ test('the frames the beta sends are on the list', () => {
     ['config.set', { key: 'approvals.mode', value: 'manual' }],
     ['config.set', { key: 'approvals.mode', value: 'smart', profile: 'writer' }],
     ['config.set', { key: 'busy', value: 'queue', session_id: 's' }],
-    ['approval.respond', { session_id: 's', request_id: 'r', choice: 'once', profile: 'writer' }],
-    ['approval.respond', { session_id: 's', execution_generation: 2, prompt_id: 'p', choice: 'deny' }]
   ] as const) {
     assert.deepEqual(ask(method, params), { listed: true, method }, `${method} ${JSON.stringify(params)}`)
   }
@@ -98,19 +96,23 @@ test('config.set takes only the keys and values Joyfillia writes', () => {
   }
 })
 
-test('approval.respond answers once or deny, one card, never every card or for good', () => {
+// Brief 282, slice 4: the Approval window of main's own is the one sender of an answer to a card (approval-door.ts). From
+// the app's window `approval.respond` is not on the list in any shape: a yes, a no, either road's ids, any profile.
+// Replaces brief 275's "approval.respond answers once or deny, one card, never every card or for good".
+test('approval.respond is not on the list in any shape: only main\'s own Approval window answers a card', () => {
   for (const params of [
+    { session_id: 's', request_id: 'r', choice: 'once' },
+    { session_id: 's', request_id: 'r', choice: 'deny' },
+    { session_id: 's', prompt_id: 'p', execution_generation: 2, choice: 'once' },
+    { session_id: 's', prompt_id: 'p', execution_generation: 2, choice: 'deny', profile: 'writer' },
     { session_id: 's', request_id: 'r', choice: 'always' },
-    { session_id: 's', request_id: 'r', choice: 'session' },
-    { session_id: 's', request_id: 'r', choice: 'Once' },
-    { session_id: 's', choice: 'once', all: true },
-    { session_id: 's', request_id: 'r' },
-    { request_id: 'r', choice: 'once' },
-    { session_id: 's', prompt_id: 'p', execution_generation: '2', choice: 'once' },
-    { session_id: 's', prompt_id: 'p', execution_generation: 1.5, choice: 'once' }
+    { session_id: 's', choice: 'once', all: true }
   ]) {
-    assert.equal(ask('approval.respond', params).why, 'params', JSON.stringify(params))
+    assert.deepEqual(ask('approval.respond', params), { listed: false, method: 'approval.respond', why: 'not-listed' }, JSON.stringify(params))
   }
+
+  assert.equal(SOCKET_DOOR.some(([method]) => method === 'approval.respond'), false)
+  assert.equal(Object.hasOwn(SOCKET_DOOR_PARAMS, 'approval.respond'), false)
 })
 
 test('the names the record found on the second app are on the list (brief 275, slice 1), but the engine maker\'s two', () => {
@@ -196,7 +198,10 @@ const REFUSED_ON_PURPOSE: readonly [method: string, params: Record<string, unkno
   // The Owner's ruling of 30 November 2026: the hidden bots pane sent these by itself on the run; it sends them no more
   // (hermes-bots/plugin.tsx, canonical-group-registry.tsx).
   ['bot_relay.roster.sync', { roster: [] }, 'the hidden bots pane\'s relay between bots: no longer started'],
-  ['groups.list', { limit: 100, offset: 0 }, 'the hidden bots pane\'s group chats: no longer read']
+  ['groups.list', { limit: 100, offset: 0 }, 'the hidden bots pane\'s group chats: no longer read'],
+  // JOYBOT: brief 282, slice 4. A card is answered only in main's own Approval window (approval-door.ts): the window's
+  // screens show "Show the question" in its place. Still sent by the engine maker's code paths that are not shown.
+  ['approval.respond', { session_id: 's', request_id: 'r', choice: 'once', profile: 'writer' }, 'an answer to a card: only main\'s own Approval window answers one']
 ]
 
 test('no code in the window sends the engine maker\'s shared metrics, so start-up sends neither', { timeout: 120_000 }, () => {
@@ -378,43 +383,25 @@ test('a file put in a message runs in its conversation; an answer to a question 
   assert.deepEqual(engineRequestsIn(JSON.stringify(replayed)).opened, [['srq-0123456789ab', 'clarify', 't']])
 })
 
-// Brief 275, step 4, part B, slice 5 (the orchestrator's go of 5 December 2026): an Approval's yes lets its command run
-// in its conversation's folder, so it is judged like a turn. A no runs nothing: it always passes. The window's two roads:
-// `approval.respond` (it names its conversation), and the window's answer to the engine's own `approval` request (the
-// conversation that asked, kept by main's relay).
-test('an Approval\'s yes runs in its conversation, by either road; a no runs nothing', () => {
-  const respond = (choice: string) => socketDoorPass(frame('approval.respond', { session_id: 's', request_id: 'r', choice }))
-  assert.deepEqual([respond('once').answer.listed, respond('once').session, respond('once').runs, respond('once').urgent], [true, 's', true, true])
-  assert.deepEqual([respond('deny').answer.listed, respond('deny').session, respond('deny').runs], [true, 's', undefined])
+// Brief 282, slice 4. Replaces brief 275's "an Approval's yes runs in its conversation, by either road; a no runs
+// nothing": neither road is on the list any more, so nothing of an answer is marked for main to judge.
+test('no answer to a card leaves the window, by either road: approval.respond, or an answer to the engine\'s own approval request', () => {
+  for (const choice of ['once', 'deny']) {
+    const respond = socketDoorPass(frame('approval.respond', { session_id: 's', request_id: 'r', choice }))
+    assert.deepEqual([respond.answer.listed, respond.send, respond.runs, respond.urgent], [false, undefined, undefined, undefined], choice)
+  }
 
   const asked = (id: string) => (id === 'srq-0123456789ab' ? 'approval' : undefined)
   const askedIn = (id: string) => (id === 'srq-0123456789ab' ? 's' : undefined)
-  const answer = (choice: string) => JSON.stringify({ jsonrpc: '2.0', id: 'srq-0123456789ab', result: { choice } })
-  const yes = socketDoorPass(answer('once'), asked, askedIn)
-  assert.deepEqual([yes.answer.listed, yes.session, yes.runs, yes.urgent], [true, 's', true, true])
-  const no = socketDoorPass(answer('deny'), asked, askedIn)
-  assert.deepEqual([no.answer.listed, no.runs], [true, undefined])
-  // A conversation main does not know for that request: nothing to judge by (the relay's record decides, as for a turn).
-  const unknown = socketDoorPass(answer('once'), asked)
-  assert.deepEqual([unknown.answer.listed, unknown.session, unknown.runs], [true, undefined, undefined])
-  // An answer to another kind of request names no conversation of its own here: unchanged.
+
+  for (const body of [{ result: { choice: 'once' } }, { result: { choice: 'deny' } }, { result: {} }, { error: { code: -32601, message: 'cannot answer' } }]) {
+    const answered = socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id: 'srq-0123456789ab', ...body }), asked, askedIn)
+    assert.deepEqual([answered.answer, answered.send], [{ listed: false, method: null, why: 'answer' }, undefined], JSON.stringify(body))
+  }
+
+  // Another kind's answer still goes, in its own shape.
   const other = socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id: 'srq-0123456789ab', result: { value: 'x' } }), () => 'secret', askedIn)
-  assert.equal(other.runs, undefined)
-
-  // The orchestrator's ruling of 5 December 2026: a yes is marked, with the profile `approval.respond` names, so main
-  // can ask the engine itself for a conversation it keeps no record of. A no is never marked.
-  const routed = socketDoorPass(frame('approval.respond', { session_id: 's', request_id: 'r', choice: 'once', profile: 'writer' }))
-  assert.deepEqual([routed.yes, respond('once').yes, respond('deny').yes], [{ profile: 'writer', cards: ['r'] }, { cards: ['r'] }, undefined])
-  assert.deepEqual([yes.yes, no.yes, unknown.yes, other.yes], [{}, undefined, {}, undefined])
-
-  // Send-back 1 of part B, F1: every field the engine finds a card by is handed to main, so a yes naming another
-  // conversation's card is caught: `request_id` (the engine's older road) and `prompt_id` (its canonical one). A yes that
-  // names none is marked with none: main refuses it. The profile any frame names is handed over too (F2).
-  const canonical = socketDoorPass(frame('approval.respond', { session_id: 's', prompt_id: 'p', execution_generation: 2, choice: 'once' }))
-  const both = socketDoorPass(frame('approval.respond', { session_id: 's', request_id: 'r', prompt_id: 'p', choice: 'once' }))
-  const bare = socketDoorPass(frame('approval.respond', { session_id: 's', choice: 'once' }))
-  assert.deepEqual([canonical.yes, both.yes, bare.yes], [{ cards: ['p'] }, { cards: ['r', 'p'] }, { cards: [] }])
-  assert.deepEqual([routed.profile, respond('once').profile, socketDoorPass(frame('slash.exec', { session_id: 's', command: '/retry', profile: 'writer' })).profile], ['writer', undefined, 'writer'])
+  assert.equal(other.answer.listed, true)
 })
 
 // Brief 275, step 4 (the orchestrator's ruling of 30 November 2026): a file name completed in a conversation lists its
@@ -838,8 +825,6 @@ test('an answer to an engine\'s request passes only in the shapes the window\'s 
     { result: { value: 'typed' } },
     { result: { value: '' } },
     { result: { cancelled: true } },
-    { result: { choice: 'once' } },
-    { result: { choice: 'deny' } },
     { result: { said: 'Ada' } },
     { result: { wrote_instead: true } },
     { result: { picked: { theme: 'dark' } } },
@@ -859,7 +844,9 @@ test('an answer to an engine\'s request passes only in the shapes the window\'s 
   }
 
   for (const [body, id] of [
-    // A card answered for good, for the conversation, or every card at once.
+    // A card's answer, in any shape (brief 282, slice 4: only main's own Approval window answers a card).
+    [{ result: { choice: 'once' } }],
+    [{ result: { choice: 'deny' } }],
     [{ result: { choice: 'always' } }],
     [{ result: { choice: 'session' } }],
     [{ result: { choice: 'once', all: true } }],
@@ -895,7 +882,6 @@ test('with the open requests known, each kind of request takes only its own card
   const pass = (id: string, result: unknown) => socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id, result }), lookup).answer.listed
 
   for (const [id, result] of [
-    ['srq-000000000001', { choice: 'once' }], ['srq-000000000001', { choice: 'deny' }],
     ['srq-000000000002', {}],
     ['srq-000000000003', { value: 'pw' }], ['srq-000000000003', { value: '' }],
     ['srq-000000000004', { value: 'k' }],
@@ -908,6 +894,8 @@ test('with the open requests known, each kind of request takes only its own card
   }
 
   for (const [id, result] of [
+    // Brief 282, slice 4: an approval request takes no answer from the window, in any shape.
+    ['srq-000000000001', { choice: 'once' }], ['srq-000000000001', { choice: 'deny' }],
     ['srq-000000000001', { choice: 'always' }], ['srq-000000000001', { choice: 'session' }], ['srq-000000000001', { choice: 'once', all: true }],
     ['srq-000000000001', {}], ['srq-000000000001', { value: 'once' }],
     ['srq-000000000002', { answers: { q: 'yes' } }], ['srq-000000000002', { value: 'x' }],
@@ -924,6 +912,8 @@ test('with the open requests known, each kind of request takes only its own card
 
   assert.equal(socketDoorPass(JSON.stringify({ id: 'srq-000000000009', error: { code: 1, message: 'x' } }), lookup).answer.listed, false)
   assert.equal(socketDoorPass(JSON.stringify({ id: 'srq-000000000003', error: { code: 1, message: 'x' } }), lookup).answer.listed, true)
+  // Nor a refusal to answer an approval request: the engine would withdraw the card (tui_gateway/server.py on_result).
+  assert.equal(socketDoorPass(JSON.stringify({ id: 'srq-000000000001', error: { code: -32601, message: 'x' } }), lookup).answer.listed, false)
 })
 
 // Re-review 291, finding 5: the screen pane that asks for a password to install its display is hidden in Joyfillia, so

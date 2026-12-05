@@ -1,17 +1,18 @@
-// Answering what waits for the Owner, from any screen that lists it.
+// Answering what waits for the Owner, from any screen that lists it: only a card the add-on holds for a folder's hidden
+// history. Brief 282, slice 5: an Agent's request (the engine's card) is answered only in Joyfillia's own window, which
+// the app's main process draws; nothing here sends it an answer.
 import { useState } from 'react'
-
-import { answerApproval } from '../hermes'
 
 import { type ApprovalRequest, booksApi, isHistoryHold } from './api'
 
 const without = (set: Set<string>, id: string) => new Set([...set].filter(other => other !== id))
 
 export interface Answers {
-  /** Sends the Owner's yes or no. A request that takes the answer leaves the list at once. */
+  /** Sends the Owner's yes or no to a held card (the add-on's). A request that takes the answer leaves the list at
+   *  once. For any other request it does nothing (brief 282, slice 5). */
   answer: (request: ApprovalRequest, choice: 'deny' | 'once') => void
   isBusy: (id: string) => boolean
-  /** The engine did not take the answer: the Owner has to answer in the conversation. */
+  /** The add-on did not take the answer: the Owner has to answer in the conversation. */
   hasFailed: (id: string) => boolean
   /** Answered here a moment ago. The engine's own list drops it at its next refresh. */
   isAnswered: (id: string) => boolean
@@ -25,7 +26,7 @@ export function useAnswers(onAnswered: () => void): Answers {
   const answer = (request: ApprovalRequest, choice: 'deny' | 'once') => {
     const id = request.id
 
-    if (busy.has(id)) {
+    if (busy.has(id) || !isHistoryHold(request)) {
       return
     }
 
@@ -34,11 +35,7 @@ export function useAnswers(onAnswered: () => void): Answers {
 
     // A card for the folder's hidden history waits on the add-on's list: Approve keeps what was
     // put out of action, Decline removes it.
-    const sent = isHistoryHold(request)
-      ? booksApi.answerHold(request.id, choice === 'once' ? 'keep' : 'remove')
-      : answerApproval(request, choice)
-
-    sent
+    booksApi.answerHold(request.id, choice === 'once' ? 'keep' : 'remove')
       .catch(() => false)
       .then(took => {
         setBusy(now => without(now, id))

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createClientSessionState } from '@/lib/chat-runtime'
 
-import { $gateway } from './gateway'
 import { setHapticsMuted } from './haptics'
 import {
   clearPluginNotifyHandlers,
@@ -11,14 +10,12 @@ import {
   invokePluginNotifyAction,
   invokePluginNotifyActivate,
   NATIVE_NOTIFICATION_KINDS,
-  respondToApprovalAction,
   sendTestNativeNotification,
   setNativeNotifyEnabled,
   setNativeNotifyKind
 } from './native-notifications'
 import { __resetNativeNotifyBaselineForTests, markNativeNotifyBaseline } from './notify-baseline'
-import { $approvalRequest, APPROVAL_RESPOND_REQUEST_TIMEOUT_MS, clearAllPrompts, setApprovalRequest } from './prompts'
-import { markSessionGone, resetBackgroundPollingGuard } from './runtime-gone'
+import { resetBackgroundPollingGuard } from './runtime-gone'
 import { setActiveSessionId } from './session'
 import { dropSessionState, publishSessionState } from './session-states'
 
@@ -303,85 +300,15 @@ describe('sendTestNativeNotification', () => {
   })
 })
 
-describe('respondToApprovalAction', () => {
-  const request = vi.fn().mockResolvedValue({ resolved: true })
+// JOYBOT: brief 282, slice 5d. A card is answered only in Joyfillia's own window. Replaces the six tests of
+// `respondToApprovalAction` (approve via once, the exact request, reject via deny, unknown ids, no gateway, a gone
+// runtime): the notification has no Approve or Reject, and nothing here answers one. The app's window no longer listens
+// for a notification's action (app/contrib/hooks/use-desktop-integrations.test.tsx holds the old ids sending nothing).
+describe("a notification's answer to a card", () => {
+  it('has no road: nothing here answers a card from a notification', async () => {
+    const notifications = await import('./native-notifications')
 
-  beforeEach(() => {
-    clearAllPrompts()
-    request.mockClear()
-    $gateway.set({ request } as unknown as ReturnType<typeof $gateway.get>)
-  })
-
-  afterEach(() => {
-    $gateway.set(null)
-  })
-
-  it('approves via approval.respond {choice: "once"} and clears the prompt', async () => {
-    setActiveSessionId('bg')
-    setApprovalRequest({ command: 'rm -rf /', description: 'dangerous', sessionId: 'bg' })
-
-    await respondToApprovalAction('bg', 'approve')
-
-    expect(request).toHaveBeenCalledWith(
-      'approval.respond',
-      { all: false, choice: 'once', session_id: 'bg' },
-      // #55433: the respond RPC carries an explicit deadline covering the backend's approvals window.
-      APPROVAL_RESPOND_REQUEST_TIMEOUT_MS,
-      undefined
-    )
-    expect($approvalRequest.get()).toBeNull()
-  })
-
-  it('answers the exact notification request without clearing the rest of its stack', async () => {
-    setActiveSessionId('bg')
-    setApprovalRequest({ command: 'first', description: 'first', requestId: 'r1', sessionId: 'bg' })
-    setApprovalRequest({ command: 'second', description: 'second', requestId: 'r2', sessionId: 'bg' })
-    await respondToApprovalAction('bg', 'approve:r1')
-    expect(request).toHaveBeenCalledWith(
-      'approval.respond',
-      {
-        all: false,
-        choice: 'once',
-        request_id: 'r1',
-        session_id: 'bg'
-      },
-      // #55433: the respond RPC carries an explicit deadline covering the backend's approvals window.
-      APPROVAL_RESPOND_REQUEST_TIMEOUT_MS,
-      undefined
-    )
-    expect($approvalRequest.get()?.requestId).toBe('r2')
-    await respondToApprovalAction('bg', 'approve:r1')
-    expect($approvalRequest.get()?.requestId).toBe('r2')
-  })
-
-  it('rejects via approval.respond {choice: "deny"}', async () => {
-    await respondToApprovalAction('bg', 'reject')
-    expect(request).toHaveBeenCalledWith(
-      'approval.respond',
-      { all: false, choice: 'deny', session_id: 'bg' },
-      // #55433: the respond RPC carries an explicit deadline covering the backend's approvals window.
-      APPROVAL_RESPOND_REQUEST_TIMEOUT_MS,
-      undefined
-    )
-  })
-
-  it('ignores unknown action ids', async () => {
-    await respondToApprovalAction('bg', 'snooze')
-    expect(request).not.toHaveBeenCalled()
-  })
-
-  it('no-ops without a gateway', async () => {
-    $gateway.set(null)
-    await respondToApprovalAction('bg', 'approve')
-    expect(request).not.toHaveBeenCalled()
-  })
-
-  it('does not retry an approval action for a runtime already marked gone', async () => {
-    markSessionGone('bg')
-
-    await respondToApprovalAction('bg', 'approve')
-
-    expect(request).not.toHaveBeenCalled()
+    expect('respondToApprovalAction' in notifications).toBe(false)
   })
 })
 

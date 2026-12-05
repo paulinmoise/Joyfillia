@@ -1,13 +1,14 @@
 import { type ReactNode, useId, useState } from 'react'
 
 import { faceOf, type JoyAgent } from '../agents'
-import type { ApprovalRequest } from '../books/api'
+import { type ApprovalRequest, isHistoryHold } from '../books/api'
 import { agoLabel, historyHead, outcomeLabel, tagLabel } from '../books/model'
 import { type Answers, useAnswers } from '../books/useAnswers'
 import { useApprovals } from '../books/useBooks'
 import { useNow } from '../clock'
 import { openAgentChat, useAgents } from '../hermes'
 import { t } from '../i18n'
+import { AskedInOwnWindow } from '../ui/AskedInOwnWindow'
 import { cn } from '../ui/cn'
 import { CountBadge, SectionLabel, Tag } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
@@ -240,12 +241,19 @@ export function Detail({
 
       <div className="flex flex-col gap-2.5 border-t border-ink/12 pt-3.5">
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button disabled={busy} onClick={() => answers.answer(request, 'once')} size="lg">
-            {text.detail.approve}
-          </Button>
-          <Button disabled={busy} onClick={() => answers.answer(request, 'deny')} size="lg" variant="outline">
-            {text.detail.decline}
-          </Button>
+          {/* Brief 282, slice 5: an Agent's request is answered only in Joyfillia's own window; a held card is the add-on's. */}
+          {isHistoryHold(request) ? (
+            <>
+              <Button disabled={busy} onClick={() => answers.answer(request, 'once')} size="lg">
+                {text.detail.approve}
+              </Button>
+              <Button disabled={busy} onClick={() => answers.answer(request, 'deny')} size="lg" variant="outline">
+                {text.detail.decline}
+              </Button>
+            </>
+          ) : (
+            <AskedInOwnWindow size="lg" />
+          )}
           <button className="ml-auto text-right text-body font-bold underline decoration-1" onClick={openConversation} type="button">
             {text.detail.open}
           </button>

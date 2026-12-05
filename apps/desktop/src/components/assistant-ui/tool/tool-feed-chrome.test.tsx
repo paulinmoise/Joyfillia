@@ -126,7 +126,8 @@ describe('tool feed visibility policy', () => {
     expect(await screen.findByText('final answer only')).toBeTruthy()
     expect(container.querySelector('[data-slot="aui_thinking-disclosure"]')).toBeNull()
     expect(container.querySelector('[data-tool-summary]')).toBeNull()
-    expect(screen.getByRole('button', { name: /Run/ })).toBeTruthy()
+    // JOYBOT: brief 282, slice 5b. The pending card stays; it offers "Show the question" in place of Run.
+    expect(screen.getByRole('button', { name: 'Show the question' })).toBeTruthy()
     expect(container.querySelectorAll('[data-tool-row]')).toHaveLength(1)
   })
 
