@@ -605,6 +605,12 @@ export function renameSessionTo(conversationId: string, agentId: string, title: 
   return host.renameSession(conversationId, title, agentId)
 }
 
+/** Archive a stored conversation in the Agent's profile, and reject when the engine refuses: for an Agent's own chat,
+ *  the engine's own retire of its name (brief 275, part B, "New Session"). */
+export function archiveConversationIn(conversationId: string, agentId: string): Promise<void> {
+  return host.archiveSessionIn(conversationId, agentId)
+}
+
 /** Close a Session: the engine keeps it, and it leaves the list. */
 export function closeSession(conversationId: string): Promise<void> {
   return host.archiveSession(conversationId)

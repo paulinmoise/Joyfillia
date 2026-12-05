@@ -23,8 +23,8 @@ import { computed, type ReadableAtom } from 'nanostores'
 import { lazy, type ReactNode } from 'react'
 
 import { capabilityScoped, getApiRequestConnection } from '@/api/client'
-// JOYBOT: `getSession` is for `host.sessionRecord` below.
-import { getSession, mutateSessionFenced } from '@/api/sessions'
+// JOYBOT: `getSession` and `setSessionArchived` are for `host.sessionRecord` and `host.archiveSessionIn` below.
+import { getSession, mutateSessionFenced, setSessionArchived } from '@/api/sessions'
 import { PRIMARY_SESSION_VIEW } from '@/app/chat/session-view'
 import { openSession, type OpenSessionIntent } from '@/app/open-session'
 import { syncWorkspaceRoute } from '@/app/routes'
@@ -1306,6 +1306,14 @@ export const host = {
    *  here to know whether it was started in the home folder (brief 275, part B). Read only. */
   sessionRecord: async (storedSessionId: string, profile?: null | string): Promise<SessionInfo> =>
     getSession(storedSessionId, profile || undefined),
+
+  /** JOYBOT: archive one stored chat in `profile`, and reject when the engine refuses (brief 275, part B: "New Session"
+   *  in an Agent's own chat, whose archive is the engine's own retire of its name "Bot Chat"). The app's own archive
+   *  below names no profile and reports a failure itself, never to its caller. A hidden chat has no row or tile to
+   *  clean up; the caller opens the next conversation. */
+  archiveSessionIn: async (storedSessionId: string, profile: string): Promise<void> => {
+    await setSessionArchived(storedSessionId, true, profile)
+  },
 
   /** JOYBOT: archive a stored chat: the app's own archive, with its list and tile clean-up.
    *  Rejects while the app has not finished starting. */

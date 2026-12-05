@@ -1,6 +1,8 @@
 import { startAfresh } from '../afresh'
-import { openAgentChat, renameSessionTo, useAgents } from '../hermes'
+import { useHomeFolder } from '../brain/useBrain'
+import { archiveConversationIn, openAgentChat, renameSessionTo, useAgents } from '../hermes'
 import { useConversationOnScreen } from '../onScreen'
+import { $readOnlyConversation } from '../readOnly'
 import { askNewWorkspace } from '../shell/place'
 import { useAllWorkspaces } from '../shell/workspaces'
 
@@ -15,12 +17,17 @@ export function ReadOnlyBoxHere({ storedId }: { storedId: string }) {
   const { agents } = useAgents()
   const conversation = useConversationOnScreen(storedId)
   const workspaces = useAllWorkspaces()
+  const home = useHomeFolder()
 
   return (
     <ReadOnlyBox
       onNewSession={() =>
         startAfresh(conversation, {
           staff: agents,
+          // Read at the press: only the conversation the sidebar marks read only now is acted on.
+          readOnly: $readOnlyConversation.get(),
+          home,
+          archive: archiveConversationIn,
           workspaces,
           rename: renameSessionTo,
           openAgentChat,

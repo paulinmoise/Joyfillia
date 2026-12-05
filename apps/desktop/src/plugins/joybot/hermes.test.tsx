@@ -45,6 +45,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
       },
       request: vi.fn(),
       sessionRecord: vi.fn(),
+      archiveSessionIn: vi.fn(async () => {}),
       composer: { submit: vi.fn(() => true), setDraft: vi.fn(async () => true) },
       notify: vi.fn(),
       navigate: vi.fn()
@@ -949,5 +950,14 @@ describe('storedConversation', () => {
 
     record.mockResolvedValueOnce({ id: 'local-5a922a' })
     expect(await hermes.storedConversation('local-5a922a', null)).toEqual({ id: 'local-5a922a', cwd: null, profile: null })
+  })
+})
+
+// The orchestrator's ruling of 5 December 2026: "New Session" archives an Agent's own chat (the engine's own retire of
+// its name), in the Agent's profile.
+describe('archiveConversationIn', () => {
+  it("archives a stored conversation in the Agent's profile", async () => {
+    await hermes.archiveConversationIn('local-5a922a', 'frank')
+    expect(sdkHost.archiveSessionIn).toHaveBeenCalledWith('local-5a922a', 'frank')
   })
 })

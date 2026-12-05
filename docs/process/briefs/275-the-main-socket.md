@@ -1746,6 +1746,98 @@ You found it: the engine refuses to rename an Agent's standing chat. My crash te
 
 **Not run:** anything. This is a reading of the engine. Part B stays unmerged.
 
+### Step 4, part B, by hand: "New Session" archives, then renames if it can, then opens (the worker, 5 December 2026)
+
+Built as you approved. Tests first; each failed before the code.
+
+**What the press does now** (`afresh.ts`, still the one module that owns "an Agent's standing chat is replaced"):
+1. **Archive** the Agent's own chat, in the Agent's profile: the engine's own retire. Its name "Bot Chat" is freed, and it is un-hidden and archived, with its history and folder kept.
+2. **Rename** it "Earlier conversation with {name}" if it can be.
+   - The next number ("#2" to "#9") is tried only on the engine's "title taken" answer (`is already in use by session`, `hermes_state_titles.py:179`).
+   - Any other refusal stops the renaming at once.
+   - A failed rename never stops the press: the old chat is then left untitled, kept the same way.
+3. **Open** the Agent's chat. The roster no longer names a standing chat, so it is made anew in `Agents\{agent}` (step 3).
+- **Failures:**
+  - The archive fails: nothing is renamed or opened, the chat stays the Agent's, and the box says "Joyfillia could not start a new Session. Try again in a moment."
+  - The open fails after the archive: the box says the same; a press again only opens the Agent's chat.
+- A Workspace's Session is unchanged: the New Workspace dialog opens.
+
+**The `JOYBOT:` change in the app's host code** (`sdk/index.ts`): `host.archiveSessionIn(storedId, profile)`.
+- It is the app's own `setSessionArchived(id, true, profile)`, the same PATCH `/api/sessions/{id}` the app's Archive sends.
+- It names the profile and rejects when the engine refuses. The app's own `archiveSession` names no profile, and shows a failure itself without telling its caller, so the press could not have known it failed.
+- A hidden chat has no list row or tile to clean up.
+- The plugin calls it through `hermes.tsx` `archiveConversationIn`.
+
+**The press can archive no conversation but the one on screen that the read-only rule covers.** `startAfresh` checks three things before any write, and does nothing on any other:
+- the conversation is the one on screen (`onScreen.ts`, the same fact the sidebar decided from);
+- its id is the one the sidebar published as read-only (`$readOnlyConversation`, read at the moment of the press);
+- it was started in the home folder (`startedInHome`), by the folder the engine recorded for it.
+
+Only then, and only if it is an Agent's own chat (the roster names it as that Agent's), is it archived, in that Agent's profile. Two more facts limit it:
+- The box itself is drawn only for that conversation (the composer's `readOnlyBoxFor`).
+- The id archived is never typed or passed in by anyone else: it is the conversation on screen.
+
+Said plainly: the archive goes over HTTP, not the main socket, so main does not judge it. The window could already archive any conversation through the app's own Archive. This press adds no new power; it narrows its own use to one conversation.
+
+**Tests, failing first, with the store row shaped as on the app:**
+- **`joybot-engine/tests/test_standing_chat_replaced.py`** (new, 2 tests), on the engine's own store, through the same write the PATCH makes (`session.mutate` `sidebar`). The row is hidden, titled "Bot Chat", in the home folder, with history.
+  - A rename before the archive is refused ("canonical Bot Chat").
+  - The archive frees the name, un-hides and archives the chat, and keeps its folder and history.
+  - Then the rename passes.
+  - A new hidden "Bot Chat" made afterwards is the one its title finds.
+  - A title another chat holds is refused in the exact words the window retries on, and "#2" then passes.
+  - **They test the engine, not Joyfillia's code,** so they passed from the start. They are there to fail first if the engine changes. No add-on code changed, so `VERSION` is not raised.
+- **`afresh.test.ts`** (11):
+  - the order archive → rename → open, and never a rename before the archive;
+  - a numbered retry only on the engine's "title taken" words;
+  - no retry on the engine's standing-chat refusal, a network error or a 503, and the press goes on;
+  - nine titles taken: the press goes on, unrenamed;
+  - a failed archive makes nothing;
+  - a failed open, then a press again, only opens;
+  - nothing at all is done for a conversation not known, nothing marked read-only, another conversation marked, one not started in the home folder, or the home folder not known;
+  - the Workspace road; the Chief of Staff's chat.
+- **`ReadOnlyBoxHere.test.tsx`:** Frank's chat is archived in profile `frank`, renamed, then his chat opened, on the press only. When the conversation is not the one marked read-only, nothing is archived and the box says it could not start.
+- **`hermes.test.tsx`, `sdk/session-record.joybot.test.ts`:** the archive is sent in the profile named, and rejects when refused.
+- **9 mutations, all 9 caught:**
+  - the guard removed, and each of its id and home-folder halves;
+  - no archive;
+  - the archive after the rename;
+  - a retry on any refusal;
+  - a failed rename stopping the press;
+  - the box not reading the published id;
+  - the archive without its profile.
+
+**Checks (Linux sandbox, 5 December 2026):**
+- `src/plugins/joybot`, `src/app/chat/composer` and the sdk test: 3,057 of 3,058. The one failure, `account/SignIn.test.tsx` "lets a code be sent again only after 60 seconds", is a timer test under load, in a file this change does not touch. It passed alone, twice.
+- The new add-on tests: 2 of 2.
+- Typecheck: 0 errors. Eslint: clean.
+- The engine is untouched.
+- **Not run:**
+  - the add-on's whole suite: one test file is added, no add-on code changed;
+  - main's tests: main is not changed;
+  - the app.
+
+**What you should see for Frank** (his chat started in the home folder):
+1. Open his row: the bar shows "Frank" with "Started in your home folder · read only", and the box sits in place of the message box, as you saw.
+2. Press "New Session". The button greys out for a moment. Then Frank's chat opens fresh: the ordinary message box, "Tell Frank…" in it, and no note beside his name.
+3. Send a message: it goes. Its folder is `…\Joyfillia\Agents\frank`.
+4. Open his row again: the new chat, not the old one.
+5. **In the log:** a `PATCH /api/sessions/local-5a922a…` with `archived`, then one with `title`, and no 400. If the title is taken, a second `title` PATCH with "#2".
+6. **The old chat:** gone from Joyfillia's screens. In the engine's Archived list (the app's own Settings → Archived Chats, if you look) as "Earlier conversation with Frank", readable, its messages kept.
+- **If it went wrong:**
+  - "Joyfillia could not start a new Session. Try again in a moment." with nothing changed: the archive was refused. The log shows its error.
+  - The same sentence after the archive: the new chat did not open. Press again; it only opens Frank's chat.
+
+**The two questions.**
+1. **Today's problem:** yes, by the tests and the engine's own store. On the app, it is yours to walk.
+2. **The next change: easier.**
+   - The press uses the engine's own retire instead of fighting its name guard.
+   - It retries only on the one answer a retry can help.
+   - It can act on only one conversation, decided in one place.
+   - The engine's behaviour it rests on is pinned by a test that fails first if the engine changes.
+
+**Commit:** this one, on top of `e5c95e16fc`.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
