@@ -610,6 +610,72 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
   - The window's list of unseen signs is tested against the add-on's, so the two cannot drift.
   - The "shown to its end" rule is one page state that main reads at every yes.
 
+**Slice 3c, 6 December 2026, commit `d8a4a3be2d`.** Built on `main` at `fc8f52a3926` (brief 275 part B) and merged.
+
+*1. The folder judge wired.*
+- `main.ts` hands the door `mayRun: (sessionId, engineCwd) => socketRelay.mayRun(sessionId, engineCwd)` and the relay's own `folderWords`.
+- `NO_FOLDER_JUDGE_YET` is gone, from `main.ts` and from `approval-door.ts`.
+- `socketRelay` is made after the door; the door calls it only when a yes is pressed.
+
+*2. 275's note: the door answers only a card it read itself, for that same conversation.* It does. Test: "the door answers only a card it read itself, with approval.pending, for that same conversation: the window's frame only names where to read".
+- The window's frames name session `s1` with their own prompt and command, and session `s2`, where nothing waits.
+- The door's only card is the engine's, as `approval.pending` listed it on main's own connection for `s1` (`p-engine`, `rm -rf old-site`). Nothing is made for `s2`.
+- The judge is asked for `s1`, `session.resume` and `approval.respond` go to `s1`, and the engine records `p-engine` answered once.
+- Where this lives: a card is made only in `add()`, from `approval.pending`'s own list for that tracked session (`approval-door.ts`). `observe` only learns which session to read. `send` reads the card again with `session.resume` on that session and matches the prompt and the fingerprint before the judge is asked.
+- It passed when written, so it guards behaviour already there.
+
+*3. With the relay's own judge.* Test: "with the relay's own judge: a yes in a Workspace's folder is sent; one elsewhere is refused in the relay's words". It uses a real `createSocketRelay` with a stand-in folder judge.
+- A conversation whose engine folder is in a Workspace: the yes is sent.
+- One elsewhere: nothing is sent, Allow goes off, and the card carries `folderWords({ verdict: 'no' })`.
+- It passed when written.
+- The test that failed first: "main.ts hands the door the relay's folder judge and its words; the stand-in is gone".
+
+*4. No yes while the app can be driven from outside* (`approval-window.ts` `debuggingOpen`, `allowUnderDebugging`).
+- **Open** means any of:
+  - on the command line: `--remote-debugging-port`, `--remote-debugging-pipe`, `--inspect`, `--inspect-brk`, `--inspect-port` (with or without `=`);
+  - `app.commandLine.hasSwitch` for the same names;
+  - `--inspect` in `NODE_OPTIONS`;
+  - the development debugging port (`DEV_CDP.port`, `HERMES_DESKTOP_CDP_PORT` on a dev server).
+- `main.ts` works this out once, when it makes the window.
+- While open, every yes (button or Alt+A) is refused before the page is asked anything. The log says `an allow was refused: a debugging port is open`, and a fresh second starts. A no passes. No new words on screen.
+- **The variable: `JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING=1`.**
+  - Honoured only when the build is not packaged (`IS_PACKAGED` false, the same test `dev-cdp.ts` uses) and only for the value `1`.
+  - Each yes it lets through is logged: `an allow with a debugging port open (development)`.
+- Tests (all failed first):
+  - "a debugging switch, an inspector or the dev port counts as open; nothing else does";
+  - "the variable lets a yes through only in a build that is not packaged";
+  - "with a debugging port open the window allows nothing, by Alt+A or the button; \"Don't allow\" passes";
+  - "with the variable, in a build that is not packaged, a yes goes through and each one is logged";
+  - "main.ts tells the window whether a debugging port is open, and whether the variable may let a yes through".
+- Not done, as you asked: a packaged build refusing to start with the switch.
+
+*End to end on Linux* (Electron 44 under Xvfb; the real bundle, window, page, door and relay `mayRun`, with a stand-in folder judge that takes the scratch work folder; the engine on a scratch data folder raising a real `rm -rf` card for a test folder; the gate worked out as `main.ts` does; Alt+A sent as real input):
+- **No switch:** `answered allow (Alt+A)`, then `answered once`. The judge was asked with the engine's folder (`/tmp/s0/work`). The test folder was deleted.
+- **`--remote-debugging-port=9555`:** `an allow was refused: a debugging port is open`. The judge was never asked, and the test folder stayed.
+- **The same, with `JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING=1`:** `an allow with a debugging port open (development)`, then `answered once`, and the test folder was deleted.
+
+*Checks, 6 December, Linux* (after merging `main`):
+- electron, 12 files: 320 passed;
+- `--project ui src/plugins/joybot`: 2,330 passed;
+- typecheck: exit 0;
+- eslint on the 5 changed files: 0 problems;
+- the engine check printed nothing.
+
+*What you should see on Windows (3e and 3c together):*
+- Your dev run with the debugging port: every yes refused with `an allow was refused: a debugging port is open`, until you start it with `JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING=1`. Then each yes logs `an allow with a debugging port open (development)` before it is sent.
+- A yes in a conversation started from a Workspace: `the window answered allow (…)`, then `answered once`, and the command runs.
+- A yes in a conversation whose folder main refuses: `an allow was refused: the folder`, Allow off, and the relay's folder sentence on the card.
+- From 3e:
+  - a command taller than its box: Allow off and "More below…" until the box is scrolled to its end;
+  - a JoyBot card with "… (N more characters not shown)": Allow off with the too-long sentence;
+  - unseen signs (for example U+2800) boxed.
+
+*Strategic questions.*
+- **Today's problem:** a yes from the window is judged by the same folder rule as a turn. No yes leaves the window while the app can be driven from outside, unless a builder asked in a development build.
+- **Next change:** easier.
+  - The folder rule has one owner (`socketRelay.mayRun`), shared by the relay and the door.
+  - The debugging rule is two small functions in the window's module, worked out once in `main.ts`. The Owner's possible "refuse to start" would sit beside it.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
