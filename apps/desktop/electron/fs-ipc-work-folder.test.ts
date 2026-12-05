@@ -88,7 +88,7 @@ describe('the folder a conversation works in', () => {
   })
 
   // Re-review 293, N8: the refusal says when the folder holds Joyfillia's own files, and only then, so the person reads
-  // "A Workspace cannot be your whole home folder" only when it is true (work-folders.ts).
+  // "A Workspace cannot be a folder that holds Joyfillia's own files" only when it is true (work-folders.ts).
   it('says when the folder holds Joyfillia\'s own files, and only then', async () => {
     const holds = (target: string, places = { own: [data], others: [] as string[] }) =>
       refuseDataFolder(target, places.own, 'linux', { how: 'work', others: places.others }).then(

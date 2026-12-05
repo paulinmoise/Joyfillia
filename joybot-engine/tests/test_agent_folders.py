@@ -155,6 +155,31 @@ def test_a_folder_deleted_or_replaced_while_the_app_runs_is_made_and_labelled_ag
     assert len(put) == 3
 
 
+def test_the_place_of_each_agent_s_folder_is_told_also_while_the_folder_is_not_there(home, data, monkeypatch):
+    """Brief 275, step 4, part A: main finds the Agent of a conversation whose folder was deleted by its place, so the
+    add-on tells where each Agent's folder goes, by its real path, whether or not the folder is there or ready."""
+    labels(monkeypatch)
+    real_agents = Path(os.path.realpath(home)) / "Joyfillia" / "Agents"
+
+    assert folders.place("frank") == real_agents / "frank"
+    assert folders.place("con") == real_agents / "con (Agent)"
+    assert not (real_agents / "frank").exists(), "telling the place makes nothing"
+    for hostile in ("../frank", "", None, 7, "Frank", "a/b"):
+        assert folders.place(hostile) is None, hostile
+    assert folders.ensure("frank", data_folder=data) == folders.place("frank"), "the place is where it is made"
+
+
+def test_the_place_is_told_by_its_real_path_when_the_home_folder_is_reached_through_a_link(tmp_path, monkeypatch):
+    """Main compares the place with the real path it judged: a home folder reached through a link is told as it really is."""
+    real_home = tmp_path / "real-home"
+    real_home.mkdir()
+    linked = tmp_path / "linked-home"
+    linked.symlink_to(real_home, target_is_directory=True)
+    monkeypatch.setattr(folders.low, "agents_place", lambda: linked / "Joyfillia" / "Agents")
+
+    assert folders.place("frank") == Path(os.path.realpath(real_home)) / "Joyfillia" / "Agents" / "frank"
+
+
 def test_two_makes_at_once_both_take_the_one_folder(home, data, monkeypatch):
     """Review 295, finding 1: the poll and the chat's own read make the same new folder at once. The one that finds it
     already made takes it, judged like any folder found; neither answers "no folder"."""

@@ -167,7 +167,8 @@ const revisionOf = (reply: { revision?: unknown }) =>
 /** The key of a JSON-RPC id, a number and a string kept apart. */
 const idKey = (id: number | string) => `${typeof id}:${id}`
 
-export const REFUSAL = { code: -32003, message: 'Not on the list of what this app may send to its engine.' }
+/** The Owner's words (ledger, 30 November 2026, sixteen answers, 5): what a person reads when the window may not send something. */
+export const REFUSAL = { code: -32003, message: 'Joyfillia does not allow this from its window.' }
 
 /** JOYBOT: brief 275, slice 3, step 1. While main cannot read the Workspaces, a conversation cannot start: the Owner's
  *  words (ledger, 30 November 2026, answer 3). */
@@ -180,11 +181,11 @@ const FOLDER_REFUSAL = { code: -32003, message: FOLDER_REFUSED }
 /** A listed Workspace's own folder that main's refusal turns down (the orchestrator, after send-back 1). */
 const WORKSPACE_HOLDS_OWN_REFUSAL = { code: -32003, message: WORKSPACE_HOLDS_OWN }
 
-/** An Agent's own folder that main turns down (review 295, point 4): the folder sentence proposed for step 3. */
+/** An Agent's own folder that main turns down (review 295, point 4): the Owner's folder sentence (sixteen answers, 14). */
 const AGENT_FOLDER_REFUSAL = { code: -32003, message: AGENT_FOLDER_MISSING }
 
-/** JOYBOT: brief 275, step 3, slice 4. A new conversation that names no folder: words about a folder, proposed for the
- *  Owner's list (NO_FOLDER), never the list's own words. */
+/** JOYBOT: brief 275, step 3, slice 4. A new conversation that names no folder: words about a folder, the
+ *  Owner's (NO_FOLDER; sixteen answers, 16), never the list's own words. */
 const NO_FOLDER_REFUSAL = { code: -32003, message: NO_FOLDER }
 
 /** The words for a folder main does not let a conversation work in. */
@@ -257,6 +258,26 @@ function frameOf(message: unknown): Frame | null {
     : new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()
 }
 
+/** JOYBOT: brief 275, slice 3, step 1, and step 4, part A. What the relay asks of main's folders (work-folders.ts). */
+export interface RelayWorkFolders {
+  judge: (folder: string) => Promise<Judgement>
+  again: (folder: JudgedFolder) => Promise<Judgement>
+  /** An Agent's own folder that was deleted, made again by the add-on and judged afresh (work-folders.ts `remade`).
+   *  Without it, a deleted folder stays refused. */
+  remade?: (folder: string) => Promise<Judgement>
+}
+
+/** JOYBOT: brief 275, step 4, part A, send-back 1. main.ts makes its folders after the relay, so it hands them over
+ *  through this, asked for at each use. Every member is required here: an adapter written by hand in main.ts left out
+ *  `remade`, and on the real app an Agent's deleted folder was refused and never made again. */
+export function relayWorkFolders(get: () => Required<RelayWorkFolders>): Required<RelayWorkFolders> {
+  return {
+    judge: folder => get().judge(folder),
+    again: folder => get().again(folder),
+    remade: folder => get().remade(folder)
+  }
+}
+
 export function createSocketRelay(deps: {
   dial: (url: string, protocols: string[]) => EngineSocket
   log: (line: string) => void
@@ -267,7 +288,7 @@ export function createSocketRelay(deps: {
   /** JOYBOT: brief 275, slice 3, step 1. Whether a conversation may work in the folder a frame names (socket-door.ts
    *  WORK_FOLDER_PARAMS), and whether a conversation's recorded folder is still the one judged (`again`): main.ts asks
    *  work-folders.ts. Without it, no frame that names a folder passes. */
-  workFolders?: { judge: (folder: string) => Promise<Judgement>; again: (folder: JudgedFolder) => Promise<Judgement> }
+  workFolders?: RelayWorkFolders
   /** How long a check may take (CHECK_LIMIT_MS); tests shorten it. */
   checkLimitMs?: number
   /** How many conversations main keeps the folder of (MOST_RECORDED); tests lower it. */
@@ -289,6 +310,9 @@ export function createSocketRelay(deps: {
 
   const again = (folder: JudgedFolder) =>
     within(() => (deps.workFolders ? deps.workFolders.again(folder) : NO), limit, SETTING_UP, NO).then(plainJudgement)
+
+  const remade = (folder: string) =>
+    within(() => (deps.workFolders?.remade ? deps.workFolders.remade(folder) : NO), limit, SETTING_UP, NO).then(plainJudgement)
 
   // JOYBOT: brief 275, slice 3 (review 292, finding 1; re-review 293, N1 to N3). Each conversation's folder as the
   // ENGINE answered it (`info.cwd` of a create or a resume, `cwd` of a move, its parent's for a branch), judged by main
@@ -322,18 +346,21 @@ export function createSocketRelay(deps: {
   }
 
   /** What a conversation's recorded folder says now: its identity judged again, or its path judged afresh (then its
-   *  identity is kept), or no. */
-  const stillThere = (session: string, entry: { kept: Promise<Kept | null> }, kept: Kept): Promise<Judgement> => {
-    if (kept.folder) {return again(kept.folder)}
+   *  identity is kept), or no. An Agent's own folder that fails is made again by the add-on and judged afresh (brief 275,
+   *  step 4, part A: the person's turn is the click); a folder that passes then is recorded in its place. Only an Agent's
+   *  (`because: 'agent-folder'`): a Workspace's folder deleted and made again by anyone stays refused. */
+  const stillThere = async (session: string, entry: { kept: Promise<Kept | null> }, kept: Kept): Promise<Judgement> => {
+    const target = kept.folder?.real ?? kept.path
 
-    if (kept.path === null) {return Promise.resolve(NO)}
-    const path = kept.path
+    if (target === null) {return NO}
+    const now = kept.folder ? await again(kept.folder) : await judge(target)
+    const judged = now.verdict === 'no' && now.because === 'agent-folder' ? await remade(target) : now
 
-    return judge(path).then(judged => {
-      if (judged.verdict === 'yes' && recorded.get(session) === entry) {entry.kept = Promise.resolve({ path, folder: judged.folder })}
+    if (judged.verdict === 'yes' && (judged !== now || !kept.folder) && recorded.get(session) === entry) {
+      entry.kept = Promise.resolve({ path: kept.path ?? target, folder: judged.folder })
+    }
 
-      return judged
-    })
+    return judged
   }
 
   const pending = new Map<string, Pending>()
@@ -410,7 +437,7 @@ export function createSocketRelay(deps: {
     const logged = new Set<string>()
     // The engine's requests to this window still open, id → kind, learnt from the engine's own frames on this relay
     // only (brief 275, slice 2: the orchestrator's condition on answers). An answer spends its id.
-    const openRequests = new Map<string, string>()
+    const openRequests = new Map<string, { kind: string; session: string | undefined }>()
     let ended = false
     // Frames held while main checks a file or a folder, by lane: one conversation's frames keep their order behind a held
     // one; another conversation's, a stop and an answer do not wait (review 292, point 4).
@@ -529,7 +556,7 @@ export function createSocketRelay(deps: {
       }
 
       if (door) {
-        const pass = typeof frame === 'string' ? socketDoorPass(frame, id => openRequests.get(id)) : null
+        const pass = typeof frame === 'string' ? socketDoorPass(frame, id => openRequests.get(id)?.kind, id => openRequests.get(id)?.session) : null
 
         if (!pass || pass.send === undefined) {
           refuse(pass)
@@ -559,6 +586,16 @@ export function createSocketRelay(deps: {
         if (pass.urgent) {
           if (STOPS.has(pass.answer.method) && pass.session !== undefined) {
             for (const turn of lanes.get(pass.session)?.turns ?? []) {turn.dropped = true}
+          }
+
+          // An answer that acts in its conversation (`clarify.lock`) is judged like a turn, in a lane of its own, so it
+          // never waits behind a held frame (brief 275, step 4, part A).
+          const asked = pass.runs && pass.session !== undefined ? recorded.get(pass.session) : undefined
+
+          if (asked) {
+            hold(frame, pass, `\u0000now${++fresh}`, asked)
+
+            return
           }
 
           toEngine(frame)
@@ -789,14 +826,14 @@ export function createSocketRelay(deps: {
 
       for (const id of closed) {openRequests.delete(id)}
 
-      for (const [id, kind] of opened) {
+      for (const [id, kind, session] of opened) {
         if (openRequests.size >= MOST_OPEN_REQUESTS && !openRequests.has(id)) {
           logOnce('an engine request past the cap: not answerable')
 
           continue
         }
 
-        openRequests.set(id, kind)
+        openRequests.set(id, { kind, session })
       }
     }
 

@@ -12,7 +12,7 @@ import { configurePythonGatewayTicketClient, createLocalGatewayDials, createStal
 import { closeGatewayTicketBridges, createGatewayTicketResolver, ticketRuntimeFor } from './local-gateway-python'
 import { createPluginWsUrlHandler } from './plugin-ws-url'
 // JOYBOT: brief 275, slices 1 and 2. Main owns the engine's main socket and voice: the window gets a relay, never a ticket.
-import { createSocketRelay } from './socket-relay'
+import { createSocketRelay, relayWorkFolders } from './socket-relay'
 import { registerSocketRelayIpc } from './socket-relay-ipc'
 
 // JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
@@ -43,8 +43,9 @@ const socketRelay = createSocketRelay({
   observe: (label, text) => approvalDoor.observe(label, text),
   engineReadable: target => engineReadableForRelay(target),
   // JOYBOT: brief 275, slice 3, step 1. The folder a conversation would work in is judged by main (work-folders.ts), and
-  // judged again when something runs in it (review 292).
-  workFolders: { judge: folder => workFoldersForRelay().judge(folder), again: folder => workFoldersForRelay().again(folder) }
+  // judged again when something runs in it (review 292). Step 4, part A, send-back 1: handed over whole, with the
+  // remake of an Agent's deleted folder (socket-relay.ts relayWorkFolders).
+  workFolders: relayWorkFolders(workFoldersForRelay)
 })
 
 configurePythonGatewayTicketClient(createGatewayTicketResolver(
@@ -17112,9 +17113,12 @@ function engineReadableForRelay(target: string): Promise<boolean> {
 // the local engine: when main's primary connection is anything else (the window can change it, `hermes:connections:
 // set-primary`), the read fails and nothing passes. It never starts an engine (`passive`).
 const workFolders = createWorkFolders({
-  readWorkspaces: () => {
+  // JOYBOT: brief 275, step 4, part A. `makeFolder`, an Agent's id from the add-on's own answer (work-folders.ts), asks
+  // the add-on to make that Agent's deleted folder again (`make_folder`) on the person's turn; never a name the window gives.
+  readWorkspaces: (makeFolder?: string) => {
     const todayFrom = new Date(new Date().setHours(0, 0, 0, 0)).toISOString()
-    const summaryPath = `/api/plugins/joybot/summary?today_from=${encodeURIComponent(todayFrom)}&profile=default`
+    const making = makeFolder === undefined ? '' : `&make_folder=${encodeURIComponent(makeFolder)}`
+    const summaryPath = `/api/plugins/joybot/summary?today_from=${encodeURIComponent(todayFrom)}&profile=default${making}`
 
     const localEngine = () =>
       ensureBackend(null, { passive: true }).then(found => {

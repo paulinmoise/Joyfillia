@@ -129,8 +129,11 @@ _NEW_FOLDERS = "Joyfillia"
 """Where "start with an empty folder" makes one: in a folder of this name, in the Owner's own."""
 
 
-HOLDS_OWN = "A Workspace cannot be your whole home folder. Choose a folder inside it."
-"""The orchestrator's words until the Owner gives his (ledger, 30 November 2026, answer 4)."""
+HOLDS_OWN = "A Workspace cannot be a folder that holds Joyfillia's own files. Choose another folder."
+"""The Owner's words (ledger, 30 November 2026, sixteen answers, 12)."""
+
+HOLDS_AGENTS = "That folder holds the Agents' own folders. Choose another."
+"""The Owner's words for a Workspace that would be, hold or lie in the Agents' own folders (sixteen answers, 15)."""
 
 
 def _existing_folder(folder: Any) -> str:
@@ -155,7 +158,7 @@ def _existing_folder(folder: Any) -> str:
     # Nor the Agents' own folders, a folder in them or one that holds them (review 295, finding 2): a Workspace's label
     # for Low would reach every Agent's folder. own_places' rule.
     if _part("own_places").by_agents_folders(resolved):
-        raise ValueError(HOLDS_OWN)
+        raise ValueError(HOLDS_AGENTS)
     return str(resolved)
 
 
@@ -379,7 +382,10 @@ def _agents_listed(again: str | None) -> list[dict]:
     """Every Agent with its own folder; `again`, the Agent whose own chat asks, has a missing one tried again. A failure
     lists none and never stops the summary."""
     try:
-        return _part("agent_folders").listed(_root(), again=again)
+        folders = _part("agent_folders")
+        # Each row tells where the folder goes too, also when it is not there (brief 275, step 4, part A): main finds the
+        # Agent of a conversation whose folder was deleted by it, and asks for that folder on the person's next turn.
+        return [{**row, "place": str(folders.place(row["id"]))} for row in folders.listed(_root(), again=again)]
     except Exception:
         return []
 

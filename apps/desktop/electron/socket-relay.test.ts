@@ -11,7 +11,7 @@ import path from 'node:path'
 import { afterEach, test } from 'vitest'
 import { type WebSocket as EngineSocket, WebSocketServer } from 'ws'
 
-import { createSocketRelay, RELAY_PROTOCOL, type RelayMessage, type RelayPort } from './socket-relay'
+import { createSocketRelay, RELAY_PROTOCOL, type RelayMessage, type RelayPort, relayWorkFolders } from './socket-relay'
 import { AGENT_FOLDER_MISSING, createWorkFolders, type Judgement, NO_FOLDER } from './work-folders'
 
 const TICKET = 'tkt-0123456789-secret'
@@ -348,7 +348,7 @@ test('a file to attach passes only when main\'s check of its path says so, and i
   assert.deepEqual(asked, ['/w/slow.md', '/data/.env', '/w/notes.md'])
   await win.until(() => win.posted.some(m => m.t === 'message'))
   const told = win.posted.filter(m => m.t === 'message').map(m => JSON.parse(String((m as { data: unknown }).data)))
-  assert.deepEqual(told, [{ jsonrpc: '2.0', id: 3, error: { code: -32003, message: 'Not on the list of what this app may send to its engine.' } }])
+  assert.deepEqual(told, [{ jsonrpc: '2.0', id: 3, error: { code: -32003, message: 'Joyfillia does not allow this from its window.' } }])
 })
 
 test('a relay without a check of the path refuses every file to attach', async () => {
@@ -373,7 +373,7 @@ test('a relay without a check of the path refuses every file to attach', async (
 // person can act on. The frames of one conversation keep their order; another conversation's do not wait.
 const FOLDER_WORDS = "A conversation can only work in a Workspace's own folder. Start it from a Workspace, or choose another folder for that Workspace."
 const SETTING_UP_WORDS = 'Joyfillia is still setting up. Try again in a moment.'
-const HOME_WORDS = 'A Workspace cannot be your whole home folder. Choose a folder inside it.'
+const HOME_WORDS = "A Workspace cannot be a folder that holds Joyfillia's own files. Choose another folder."
 const STOPPED_WORDS = 'Stopped before it was sent.'
 const BUSY_WORDS = 'Joyfillia has too much to do at once. Wait a moment, then try again.'
 const RESTART_WORDS = 'Joyfillia has opened too many conversations since it started. Restart Joyfillia to start a new one.'
@@ -503,7 +503,7 @@ test('a check that takes too long is refused as "still setting up"; the conversa
   assert.deepEqual(sentIds(stand), [4], 'behind the refused attach, the same conversation\'s message goes next')
   assert.deepEqual(toldOf(win).map(m => [m.id, m.error.message]), [
     [1, SETTING_UP_WORDS],
-    [3, 'Not on the list of what this app may send to its engine.']
+    [3, 'Joyfillia does not allow this from its window.']
   ])
 })
 
@@ -889,6 +889,280 @@ test('on real folders: an Agent\'s own folder starts its chat; a subfolder does 
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
+})
+
+// Brief 275, step 4, part A (the orchestrator's go of 30 November 2026). Through the relay on real folders: an Agent's
+// chat whose folder was deleted goes on at the next turn (the add-on makes the folder, main judges it afresh and records
+// it), and a swap after that is refused again. A Workspace's folder deleted and made again stays refused: nothing is
+// asked of the add-on.
+test('on real folders: an Agent\'s chat whose folder was deleted goes on at the next turn; a Workspace\'s stays refused', async () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'relay-remade-')))
+
+  try {
+    const home = path.join(root, 'home')
+    const agents = path.join(home, 'Joyfillia', 'Agents')
+    const frank = path.join(agents, 'frank')
+    const w = path.join(root, 'w')
+    const asked: (string | undefined)[] = []
+
+    for (const folder of [frank, w, path.join(home, 'x')]) {fs.mkdirSync(folder, { recursive: true })}
+
+    const workFolders = createWorkFolders({
+      readWorkspaces: async (makeFolder?: string) => {
+        asked.push(makeFolder)
+
+        if (makeFolder === 'frank' && !fs.existsSync(frank)) {fs.mkdirSync(frank)}
+
+        return {
+          reachable: true,
+          workspaces: [{ id: 1, name: 'W', folder: w }],
+          agents: [{ id: 'frank', folder: fs.existsSync(frank) ? frank : null, place: frank }]
+        }
+      },
+      refuse: async () => {},
+      platform: process.platform
+    })
+
+    const remadeFor: string[] = []
+
+    const relay = createSocketRelay({
+      dial: (url, protocols) => new WebSocket(url, protocols),
+      log: () => undefined,
+      workFolders: { ...workFolders, remade: folder => { remadeFor.push(folder);
+
+ return workFolders.remade(folder) } }
+    })
+
+    const { stand, win, engineSide } = await opened(relay)
+    const reply = (id: number, result: Record<string, unknown>) => engineSide.send(JSON.stringify({ jsonrpc: '2.0', id, result }))
+
+    for (const [id, session, cwd] of [[1, 'f', frank], [2, 'w', w]] as const) {
+      win.send(create(id, cwd))
+      await until(() => stand.received.length === id)
+      reply(id, { session_id: session, stored_session_id: session, info: { cwd } })
+      await win.until(() => toldOf(win).length === id)
+    }
+
+    fs.renameSync(frank, path.join(root, 'aside-1'))
+    win.send(submit(3, 'f'))
+    await until(() => stand.received.length === 3)
+    assert.equal(sentIds(stand)[2], 3, 'the turn goes, in the folder made again')
+    assert.ok(fs.statSync(frank).isDirectory())
+    assert.deepEqual(asked.filter(Boolean), ['frank'])
+
+    // Recorded afresh: the next turn is judged against the new folder, and nothing is made again.
+    win.send(submit(30, 'f'))
+    await until(() => stand.received.length === 4)
+    assert.deepEqual([asked.filter(Boolean), remadeFor], [['frank'], [frank]])
+
+    // Recorded afresh: the new folder swapped for a junction refuses the next message, with the Agent's words.
+    fs.renameSync(frank, path.join(root, 'aside-2'))
+    fs.symlinkSync(path.join(home, 'x'), frank, 'junction')
+    win.send(submit(4, 'f'))
+    await win.until(() => toldOf(win).length === 3)
+    assert.deepEqual(toldOf(win)[2], { jsonrpc: '2.0', id: 4, error: { code: -32003, message: AGENT_FOLDER_MISSING } })
+
+    // A Workspace's folder deleted and made again: refused, nothing asked of the add-on.
+    asked.length = 0
+    fs.renameSync(w, path.join(root, 'aside-w'))
+    fs.mkdirSync(w)
+    win.send(submit(5, 'w'))
+    await win.until(() => toldOf(win).length === 4)
+    assert.deepEqual(toldOf(win)[3], { jsonrpc: '2.0', id: 5, error: { code: -32003, message: FOLDER_WORDS } })
+    assert.deepEqual(asked.filter(Boolean), [])
+    assert.deepEqual(remadeFor, [frank, frank], 'a Workspace\'s folder is never offered to be made again')
+    assert.equal(stand.received.length, 4)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+// Brief 275, step 4, part A, send-backs 1 and 2 (the orchestrator's Windows runs of 5 December 2026). main.ts hands the relay
+// its folders through relayWorkFolders, because they are made after the relay. The adapter it wrote by hand passed
+// `judge` and `again` but not `remade`, so on the real app an Agent's chat whose folder was deleted got the Workspace's
+// words and nothing was made. This test goes through the same hand-over, on a folder named like `con (Agent)`, opened
+// again from the row.
+test('through main\'s hand-over (relayWorkFolders): an Agent\'s chat opened again whose folder was deleted goes on, its folder made again', async () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'relay-handover-')))
+
+  try {
+    const con = path.join(root, 'home', 'Joyfillia', 'Agents', 'con (Agent)')
+    const asked: (string | undefined)[] = []
+    fs.mkdirSync(con, { recursive: true })
+
+    const workFolders = createWorkFolders({
+      readWorkspaces: async (makeFolder?: string) => {
+        asked.push(makeFolder)
+
+        if (makeFolder === 'con' && !fs.existsSync(con)) {fs.mkdirSync(con)}
+
+        return { reachable: true, workspaces: [], agents: [{ id: 'con', folder: fs.existsSync(con) ? con : null, place: con }] }
+      },
+      refuse: async () => {},
+      platform: process.platform
+    })
+
+    // The relay hands the engine's reply on before main has judged its folder. The folder is moved only once that
+    // judgement is done, as a person's next message comes after it: moved sooner, the resume is judged on no folder, and
+    // without part B's slice 1 such a resume is not recorded at all (send-back 2).
+    const judged: Promise<Judgement>[] = []
+
+    const relay = createSocketRelay({
+      dial: (url, protocols) => new WebSocket(url, protocols),
+      log: () => undefined,
+      workFolders: relayWorkFolders(() => ({ ...workFolders, judge: folder => { judged.push(workFolders.judge(folder));
+
+ return judged.at(-1)! } }))
+    })
+
+    const { stand, win, engineSide } = await opened(relay)
+    win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session.resume', params: { session_id: 'con' } }))
+    await until(() => stand.received.length === 1)
+    engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { session_id: 'con', stored_session_id: 'con', revision: 1, info: { cwd: con } } }))
+    await win.until(() => toldOf(win).length === 1)
+    await until(() => judged.length === 1)
+    assert.equal((await judged[0]).verdict, 'yes', 'the resume is judged on the folder there')
+
+    fs.renameSync(con, path.join(root, 'aside'))
+    win.send(submit(2, 'con'))
+    await until(() => stand.received.length === 2 || toldOf(win).length === 2)
+    assert.deepEqual(toldOf(win).slice(1), [], 'the person is told nothing: the turn goes')
+    assert.equal(sentIds(stand)[1], 2)
+    assert.ok(fs.statSync(con).isDirectory(), 'the Agent\'s folder is made again')
+    assert.deepEqual(asked.filter(Boolean), ['con'])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+// Brief 275, step 4, part A, point 2: a file put in a message and an answer to an Agent's question act in their
+// conversation's folder (the engine stages the file there, gateway/session_ancillary.py attach_file; the answer lets the
+// turn go on). Each is judged like a turn: refused in a conversation whose recorded folder fails. The answer never waits
+// behind a held frame of its conversation; it names no conversation, so its question's is used (the engine's request
+// carries it).
+test('a file put in a message, or an answer to an Agent\'s question, in a conversation whose folder fails is refused like a turn', async () => {
+  let there = true
+
+  let release: (judged: Judgement) => void = () => {}
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    engineReadable: async () => true,
+    workFolders: {
+      judge: async folder => (folder === '/w/slow' ? new Promise<Judgement>(resolve => { release = resolve }) : yes(String(folder))),
+      again: async folder => (there ? yes(folder.real) : { verdict: 'no' })
+    }
+  })
+
+  const { stand, win, engineSide } = await opened(relay)
+  const reply = (id: number, result: Record<string, unknown>) => engineSide.send(JSON.stringify({ jsonrpc: '2.0', id, result }))
+  const attach = (id: number) => JSON.stringify({ jsonrpc: '2.0', id, method: 'file.attach', params: { name: 'n', session_id: 'f', path: '/w/notes.md' } })
+  const ask = (id: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'clarify', params: { session_id: 'f', questions: [] } })
+  const lock = (id: number, request: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'clarify.lock', params: { request_id: request, question_id: 'q', answer: 'yes' } })
+
+  win.send(create(1, '/w'))
+  await until(() => stand.received.length === 1)
+  reply(1, { session_id: 'f', stored_session_id: 'f', info: { cwd: '/w' } })
+  await win.until(() => toldOf(win).length === 1)
+
+  engineSide.send(ask('srq-aaaaaaaaaaaa'))
+  await win.until(() => win.posted.some(m => m.t === 'message' && String((m as { data: unknown }).data).includes('srq-aaaaaaaaaaaa')))
+  win.send(attach(2))
+  win.send(lock(3, 'srq-aaaaaaaaaaaa'))
+  await until(() => stand.received.length === 3)
+  assert.deepEqual(sentIds(stand).slice(1).sort(), [2, 3], 'both pass while the folder is the one judged')
+
+  there = false
+  engineSide.send(ask('srq-bbbbbbbbbbbb'))
+  await win.until(() => win.posted.some(m => m.t === 'message' && String((m as { data: unknown }).data).includes('srq-bbbbbbbbbbbb')))
+  win.send(attach(4))
+  win.send(lock(5, 'srq-bbbbbbbbbbbb'))
+  await win.until(() => toldOf(win).filter(told => told.error).length === 2)
+  assert.deepEqual(toldOf(win).filter(told => told.error).map(told => [told.id, told.error.message]).sort(), [[4, FOLDER_WORDS], [5, FOLDER_WORDS]])
+  assert.equal(stand.received.length, 3)
+
+  // An answer does not wait behind a frame of its conversation still being judged.
+  there = true
+  engineSide.send(ask('srq-cccccccccccc'))
+  await win.until(() => win.posted.some(m => m.t === 'message' && String((m as { data: unknown }).data).includes('srq-cccccccccccc')))
+  win.send(move(6, 'f', '/w/slow'))
+  win.send(lock(7, 'srq-cccccccccccc'))
+  await until(() => stand.received.length === 4)
+  assert.equal(sentIds(stand)[3], 7)
+  release(yes('/w/slow'))
+  await until(() => stand.received.length === 5)
+})
+
+// Brief 275, step 4 (the orchestrator's ruling of 30 November 2026): a file name completed in a conversation whose
+// recorded folder fails is refused like a turn; in one whose folder holds, it goes.
+test('a file name completed in a conversation whose folder fails is refused like a turn', async () => {
+  let there = true
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    workFolders: { judge: async folder => yes(String(folder)), again: async folder => (there ? yes(folder.real) : { verdict: 'no' }) }
+  })
+
+  const { stand, win, engineSide } = await opened(relay)
+  const complete = (id: number) => JSON.stringify({ jsonrpc: '2.0', id, method: 'complete.path', params: { word: '@src', session_id: 'f' } })
+
+  win.send(create(1, '/w'))
+  await until(() => stand.received.length === 1)
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { session_id: 'f', stored_session_id: 'f', info: { cwd: '/w' } } }))
+  await win.until(() => toldOf(win).length === 1)
+
+  win.send(complete(2))
+  await until(() => stand.received.length === 2)
+  there = false
+  win.send(complete(3))
+  await win.until(() => toldOf(win).length === 2)
+  assert.deepEqual(toldOf(win)[1], { jsonrpc: '2.0', id: 3, error: { code: -32003, message: FOLDER_WORDS } })
+  assert.equal(stand.received.length, 2)
+})
+
+// Review 297 (F3b): a record replaced while main was making an Agent's folder again (a newer resume from another window)
+// is never overwritten by the folder that make found.
+test('a record replaced while an Agent\'s folder is being made again keeps the newer one', async () => {
+  const againAsked: string[] = []
+
+  let release: (judged: Judgement) => void = () => {}
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    workFolders: {
+      judge: async folder => yes(String(folder)),
+      again: async folder => {
+        againAsked.push(folder.real)
+
+        return folder.real === '/w' ? yes('/w') : { verdict: 'no', because: 'agent-folder' }
+      },
+      remade: () => new Promise<Judgement>(resolve => { release = resolve })
+    }
+  })
+
+  const first = await opened(relay)
+  const second = await opened(relay)
+
+  first.win.send(create(1, '/agents/frank'))
+  await until(() => first.stand.received.length === 1)
+  first.engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { session_id: 'f', stored_session_id: 'f', revision: 1, info: { cwd: '/agents/frank' } } }))
+  await first.win.until(() => toldOf(first.win).length === 1)
+
+  first.win.send(submit(2, 'f'))
+  await until(() => againAsked.length === 1)
+  second.win.send(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'session.resume', params: { session_id: 'f' } }))
+  await until(() => second.stand.received.length === 1)
+  second.engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 3, result: { session_id: 'f', stored_session_id: 'f', revision: 5, info: { cwd: '/w' } } }))
+  await second.win.until(() => toldOf(second.win).length === 1)
+
+  release(yes('/agents/frank', 9n))
+  await until(() => first.stand.received.length === 2)
+  second.win.send(submit(4, 'f'))
+  await until(() => second.stand.received.length === 2)
+  assert.equal(againAsked.at(-1), '/w', 'the newer record, judged')
 })
 
 // Review 294, finding 1: a request with no id, or `id: null`, would run in the engine and its reply could never be
