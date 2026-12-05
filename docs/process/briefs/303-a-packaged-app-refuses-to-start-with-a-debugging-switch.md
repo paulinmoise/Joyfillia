@@ -77,7 +77,24 @@ The approach is approved; then: tests that a packaged start with each switch sha
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** `debugging-door.ts` owns "is a debugging door open" (`debuggingOpen`, moved from `approval-window.ts`, widened to `--debug*`) and `refuseStartWhenDebugging`. Main asks it before `applyDesktopIdentity` and the single-instance lock (argv, slash and `_` forms, Chromium's `hasSwitch`, `NODE_OPTIONS`) and again for `desktop.electron_flags`, by planned name, before they are applied. Packaged only: `dialog.showErrorBox`, one fixed stderr line (no path, no switch), `app.exit(1)`. The Approval window reads the same rule.
+- **The box's words, awaiting the Owner's yes:** "Joyfillia cannot start" / "Joyfillia was started with a setting that would let another program control it, so it will not open. Start Joyfillia from its icon; if this message comes again, ask whoever looks after this computer."
+- **Correction 1, starts:** every in-app relaunch (`main.ts`, 8 sites; `linux-sandbox-relaunch.ts`; `bundle-swap.ts`; the NVIDIA fallback) carries the first start's argv, which already passed, plus only `--no-sandbox`, `--disable-gpu`, `--disable-gpu-compositing`, `--hermes-bundle-swap-relaunched` or `--use-angle=swiftshader`: tested to pass, and a test pins main's relaunch shapes. The updater starts the new package through `shell:AppsFolder\…` (no arguments). A protocol link: `setAsDefaultProtocolClient(protocol)` gives `"exe" "%1"`, a URL, never a switch. MSIX shortcuts and the tray add no arguments.
+- **Correction 2, `--debug*`:** Node's `--debug`, `--debug-brk`, `--debug-port` (inspector aliases). Harmless Chromium ones I know of: `--debug-devtools`, `--debug-print`, `--debug-packed-apps`: developer switches, none common on a person's launch. Not checked against Electron 44's own switch list (no source here).
+- **Correction 3, second instance:** a refused start never asks for the lock (`isPrimaryInstance = !START_REFUSED_BY_SWITCH && …`), so it sends nothing to a running Joyfillia and does not exit a second time with 0. Before the fix, it would have sent its argv; the running app's `second-instance` handler reads only a deep link and `--close-preview` and focuses a window: no switch is applied there, no port opens in it. An unpackaged second instance still does that, as today.
+- **Correction 5, the gap (for the record):** no Electron fuse is flipped. `ELECTRON_RUN_AS_NODE=1` makes the packaged exe a plain Node: our code never runs, no app opens; it is no way into a running Joyfillia. `--inspect-brk` (and `NODE_OPTIONS` if its fuse stays on) is honoured by Node before `main.ts` runs: the debugger is attached, paused, before our check. Only `EnableNodeCliInspectArguments`, `EnableNodeOptionsEnvironmentVariable` and `RunAsNode` set off close it (electron-builder's `electronFuses`; packaging config, the Owner's yes).
+- **Tests moved, same commit:** the two `debuggingOpen` tests of `approval-window.test.ts` ("a debugging switch, an inspector or the dev port counts…", "every form of a debugging switch counts…") now in `debugging-door.test.ts`, only the import changed.
+- **Commands run** (from `apps/desktop`, Node 26.12.1, pnpm 12.15.0):
+  - `pnpm run typecheck` (with `NODE_OPTIONS=--max-old-space-size=6144`: the default 2 GB heap ran out here) → exit 0.
+  - `pnpm exec eslint` on the five files → first 1 error (import order) and 4 blank-line warnings, all mine; `--fix`, then exit 0, no output.
+  - `pnpm exec vitest run --project electron electron/approval electron/dev-cdp electron/debugging-door` → `Test Files 6 passed (6)`, `Tests 144 passed (144)`.
+  - Engine check from the root → printed nothing.
+  - A mutation (config switches ignored, prefix back to `debug-port`) → 2 tests failed, as they should.
+- **Files changed:** `electron/debugging-door.ts`, `debugging-door.test.ts` (new); `approval-window.ts`, `approval-window.test.ts`, `main.ts`.
+- **Branch and commit:** `room/303-a-packaged-app-refuses-to-start-with-kejv`, `cfcea33288`.
+- **Not done:** the box, the exit before `ready` and the closed port not seen on a packaged Windows build (no Electron binary run, no Windows). `pnpm run lint` (whole app), the screens' and add-on tests not run: nothing they cover changed.
+- **Surprising:** a start refused only by the config file is refused after the lock (the data folder is resolved after it): it exits before `ready`, so no window or engine; on Linux the module's synchronous no-sandbox relaunch check still runs before the exit lands. `pnpm install` installed the repo's lefthook pre-commit hook, which needs `just`; the pinned copy under `~/.hermes/tools` was used, the hook passed.
+- **Next change:** easier: one rule, one test file, both doors read it. No debt added; the fuse gap above belongs to a new brief (orchestrator).
 
 ## Verification
 
