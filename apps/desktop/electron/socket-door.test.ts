@@ -400,6 +400,12 @@ test('an Approval\'s yes runs in its conversation, by either road; a no runs not
   // An answer to another kind of request names no conversation of its own here: unchanged.
   const other = socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id: 'srq-0123456789ab', result: { value: 'x' } }), () => 'secret', askedIn)
   assert.equal(other.runs, undefined)
+
+  // The orchestrator's ruling of 5 December 2026: a yes is marked, with the profile `approval.respond` names, so main
+  // can ask the engine itself for a conversation it keeps no record of. A no is never marked.
+  const routed = socketDoorPass(frame('approval.respond', { session_id: 's', request_id: 'r', choice: 'once', profile: 'writer' }))
+  assert.deepEqual([routed.yes, respond('once').yes, respond('deny').yes], [{ profile: 'writer' }, {}, undefined])
+  assert.deepEqual([yes.yes, no.yes, unknown.yes, other.yes], [{}, undefined, {}, undefined])
 })
 
 // Brief 275, step 4 (the orchestrator's ruling of 30 November 2026): a file name completed in a conversation lists its

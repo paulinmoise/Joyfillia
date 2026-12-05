@@ -1364,6 +1364,43 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 
 *Next:* slices 3 and 4, as approved, while you run this one.
 
+**Slice 5, after your ruling of 5 December 2026: a yes for a conversation main keeps no record of no longer passes.**
+- **What happens now** (`socket-relay.ts`): a yes from the window, by either road, for a conversation main keeps no record of is held. Meanwhile main asks the engine itself, then judges.
+  - On a connection of main's own, the Approval door's connector (`approval-door.ts` `approvalConnector` `connect`, passed in `main.ts` as `connectOwn`): `session.resume` with `omit_messages`, and the profile `approval.respond` names. That is the door's own call. The window's socket is never used.
+  - The answer's `info.cwd` goes to `mayRun`, which judges it and keeps the record. Only then does the yes go.
+  - The connection is closed after the answer, after a failure, or after the limit. A connection that opens after the limit is closed at once.
+  - **It does not go when:** there is no connection of main's own; no reply within 10 seconds (`ASK_LIMIT_MS`); the engine answers an error; the reply has no `info.cwd`; the folder fails; or the request names no conversation.
+  - **The words:** "Joyfillia is still setting up. Try again in a moment." when the engine could not be asked (nothing is recorded, so the next press asks again). The folder sentence for the rest.
+  - A no always passes, and nothing is asked for it.
+- **No new door:** `connectOwn` is a dependency main passes in. No IPC handler, endpoint or window message is added, and the window cannot reach it.
+- **The door** (`socket-door.ts`) marks a yes on either road (`yes`, with `approval.respond`'s `profile`), so the relay knows which frames to ask for. A no is never marked.
+- **Tests, failing first:**
+  - Door: added to "an Approval's yes runs in its conversation…": which frames are marked.
+  - Relay: "a yes for a conversation main keeps no record of: main asks the engine on its own connection, judges, keeps, and only then lets it go". The Inbox's case is a card of a conversation never opened in this run, by `approval.respond`, then by the answer to the engine's request. The test also covers a failing folder, no `info.cwd`, an error, a no, a request with no conversation, and a decoy reply with another id.
+  - Relay: "a yes main cannot ask about (no connection of its own, no reply in time) does not go, reads 'still setting up', and is asked again next time", with a connection that comes after the limit.
+- **Three older tests changed, and why:**
+  - "a stop, an Approval answer and another conversation's frames never wait…": its relay now has main's own connection, so its two yeses are asked about and still go before the held frame. The order of those two among themselves is no longer fixed.
+  - "what is on the list is sent as the list read it…" and "an answer passes once, to a request the engine sent…": the card's answer there is now a no. Both are about the list (how a frame is rewritten, and an answer passing once), not about a yes. A yes in them would wait for main's ask, which their relays do not have. Each says so in a comment. Nothing they assert was dropped.
+- **Mutations: 12 tried, 12 caught:**
+  - a yes with no record not asked;
+  - `omit_messages` dropped;
+  - the profile dropped;
+  - "could not ask" judged as no folder;
+  - an error read as "setting up";
+  - the connection left open after the answer;
+  - no time limit;
+  - a late connection left open;
+  - a yes with no conversation sent;
+  - another id's reply taken as the answer;
+  - the answer road's yes not marked.
+  - Two of these survived at first; I added tests for them (the request with no conversation, the decoy).
+- **Checks (Linux sandbox, 5 December 2026):**
+  - Door, relay and work-folders tests: 135 of 135.
+  - Main's tests: 4,937 passed, 15 failed, 57 skipped. The 15 are in the same 13 files as the baseline.
+  - Typecheck: 0 errors. Eslint: clean on the five changed files.
+- **Not run:** Windows; the real Inbox on the app.
+- **Your point 2** (no words when the transcript card's yes is refused): not built, as you said.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**

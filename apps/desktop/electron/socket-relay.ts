@@ -99,6 +99,11 @@ function readableBy(check: ((target: string) => Promise<boolean>) | undefined) {
  *  then it is refused, as if main could not tell. */
 const CHECK_LIMIT_MS = 3000
 
+/** JOYBOT: brief 275, part B, slice 5. How long main waits to ask the engine itself for a conversation's folder (a
+ *  connection of its own, opened, and its `session.resume` answered): longer than a check, shorter than the Approval
+ *  door's own waits (approval-door.ts CONNECT_MS, CALL_MS). Past it, the yes waiting on it does not go. */
+const ASK_LIMIT_MS = 10_000
+
 /** `work` within `limit`: `late` past it, `failed` when it throws. Never rejects. */
 function within<T>(work: () => Promise<T> | T, limit: number, late: T, failed: T): Promise<T> {
   return new Promise(resolve => {
@@ -297,6 +302,12 @@ export function createSocketRelay(deps: {
   workFolders?: RelayWorkFolders
   /** How long a check may take (CHECK_LIMIT_MS); tests shorten it. */
   checkLimitMs?: number
+  /** JOYBOT: brief 275, part B, slice 5 (the orchestrator's ruling of 5 December 2026). Main's own connection to the
+   *  engine a relay's `label` names: the Approval door's connector (approval-door.ts approvalConnector `connect`), never
+   *  the window's socket. Asked for a yes in a conversation main keeps no record of. Without it, such a yes does not go. */
+  connectOwn?: (label: string) => Promise<EngineSocket>
+  /** How long that ask may take (ASK_LIMIT_MS); tests shorten it. */
+  askLimitMs?: number
   /** How many conversations main keeps the folder of (MOST_RECORDED); tests lower it. */
   mostRecorded?: number
   /** JOYBOT: brief 282, slice 1. A read-only look at each text frame the ENGINE sends the window, with the label the
@@ -306,6 +317,7 @@ export function createSocketRelay(deps: {
 }) {
   const now = deps.now ?? Date.now
   const limit = deps.checkLimitMs ?? CHECK_LIMIT_MS
+  const askLimit = deps.askLimitMs ?? ASK_LIMIT_MS
   const mostRecorded = deps.mostRecorded ?? MOST_RECORDED
   const readable = (target: string) => within(() => readableBy(deps.engineReadable)(target), limit, false, false)
   const NO: Judgement = { verdict: 'no' }
@@ -367,6 +379,126 @@ export function createSocketRelay(deps: {
     return judged
   }
 
+  /** JOYBOT: brief 275, step 4, part B, slice 5 (the orchestrator's go of 5 December 2026). Whether something may run
+   *  now in conversation `sessionId`: what main's own Approval door (approval-door.ts, brief 282) asks before it sends a
+   *  yes. A conversation main keeps is judged by its record (`stillThere`: again, and an Agent's deleted folder made
+   *  again), whatever `engineCwd` says. One it does not keep is judged by `engineCwd`, the folder the ENGINE answered on
+   *  main's own connection (its `session.resume`'s `info.cwd`), never a folder from the window; it is then recorded as a
+   *  resume is (slice 1), older than any answer a window's relay learns, so the window's own resume replaces it. At the
+   *  cap it is judged without being kept. No folder, or one that fails: no. Each check is bounded (`within`); never
+   *  rejects. */
+  async function mayRun(sessionId: string, engineCwd: unknown): Promise<Judgement> {
+    try {
+      if (typeof sessionId !== 'string' || sessionId === '') {return NO}
+      let entry = recorded.get(sessionId)
+
+      if (!entry) {
+        const fresh = judgedAnswer(engineCwd)
+
+        if (recorded.size >= mostRecorded) {return await stillThere(sessionId, { kept: fresh }, await fresh)}
+        keep(sessionId, -1, fresh, 'older')
+        entry = recorded.get(sessionId)
+
+        if (!entry) {return NO}
+      }
+
+      const kept = await entry.kept
+
+      return kept ? await stillThere(sessionId, entry, kept) : NO
+    } catch {
+      return NO
+    }
+  }
+
+  let asks = 0
+
+  /** JOYBOT: brief 275, part B, slice 5 (the orchestrator's ruling of 5 December 2026). What the engine answers for
+   *  conversation `sessionId`, asked as main's Approval door asks (approval-door.ts `send`): on a connection of main's
+   *  own (`connectOwn`), `session.resume` with `omit_messages`, then dropped, never detached. `{ result }` when it answered
+   *  one, 'error' when it answered an error, 'unreachable' with no connection, no reply, or none within `askLimit`. Never
+   *  rejects; the connection is always closed. */
+  const engineAnswer = (label: string, sessionId: string, profile: string | undefined) =>
+    new Promise<{ result: Record<string, unknown> } | 'error' | 'unreachable'>(resolve => {
+      let socket: EngineSocket | null = null
+      let done = false
+      const id = `main-asks-${++asks}`
+
+      const finish = (answer: { result: Record<string, unknown> } | 'error' | 'unreachable') => {
+        if (done) {return}
+        done = true
+        clearTimeout(timer)
+
+        try {
+          socket?.close(1000)
+        } catch {
+          // Already closed.
+        }
+
+        resolve(answer)
+      }
+
+      const timer = setTimeout(() => finish('unreachable'), askLimit)
+
+      if (!deps.connectOwn || !label) {
+        finish('unreachable')
+
+        return
+      }
+
+      const ask = () => {
+        try {
+          socket?.send(JSON.stringify({ jsonrpc: '2.0', id, method: 'session.resume', params: { session_id: sessionId, omit_messages: true, ...(profile === undefined ? {} : { profile }) } }))
+        } catch {
+          finish('unreachable')
+        }
+      }
+
+      Promise.resolve()
+        .then(() => deps.connectOwn!(label))
+        .then(opened => {
+          // A connection that comes after the limit is closed at once.
+          if (done) {
+            try {
+              opened.close(1000)
+            } catch {
+              // Already closed.
+            }
+
+            return
+          }
+
+          socket = opened
+
+          opened.addEventListener('message', event => {
+            try {
+              const frame = typeof event?.data === 'string' ? JSON.parse(event.data) : null
+
+              if (!frame || frame.id !== id) {return}
+              finish(frame.result && typeof frame.result === 'object' && !Array.isArray(frame.result) ? { result: frame.result } : 'error')
+            } catch {
+              // A frame main cannot read is not its answer.
+            }
+          })
+          opened.addEventListener('close', () => finish('unreachable'))
+          opened.addEventListener('error', () => finish('unreachable'))
+
+          if (opened.readyState === 1) {ask()} else {opened.addEventListener('open', ask)}
+        }, () => finish('unreachable'))
+    })
+
+  /** A yes in a conversation main keeps no record of (part B, slice 5): the engine asked on main's own connection, its
+   *  folder judged by mayRun and kept. 'setting-up' when the engine could not be asked; no on an error or no folder. */
+  const askedRun = async (label: string, sessionId: string, profile: string | undefined): Promise<Judgement> => {
+    const answer = await engineAnswer(label, sessionId, profile)
+
+    if (answer === 'unreachable') {return SETTING_UP}
+
+    if (answer === 'error') {return NO}
+    const info = answer.result.info
+
+    return mayRun(sessionId, info && typeof info === 'object' ? (info as { cwd?: unknown }).cwd : undefined)
+  }
+
   const pending = new Map<string, Pending>()
   const live = new Map<number, Set<() => void>>()
 
@@ -383,36 +515,7 @@ export function createSocketRelay(deps: {
   }
 
   return {
-    /** JOYBOT: brief 275, step 4, part B, slice 5 (the orchestrator's go of 5 December 2026). Whether something may run
-     *  now in conversation `sessionId`: what main's own Approval door (approval-door.ts, brief 282) asks before it sends a
-     *  yes. A conversation main keeps is judged by its record (`stillThere`: again, and an Agent's deleted folder made
-     *  again), whatever `engineCwd` says. One it does not keep is judged by `engineCwd`, the folder the ENGINE answered on
-     *  main's own connection (its `session.resume`'s `info.cwd`), never a folder from the window; it is then recorded as a
-     *  resume is (slice 1), older than any answer a window's relay learns, so the window's own resume replaces it. At the
-     *  cap it is judged without being kept. No folder, or one that fails: no. Each check is bounded (`within`); never
-     *  rejects. */
-    async mayRun(sessionId: string, engineCwd: unknown): Promise<Judgement> {
-      try {
-        if (typeof sessionId !== 'string' || sessionId === '') {return NO}
-        let entry = recorded.get(sessionId)
-
-        if (!entry) {
-          const fresh = judgedAnswer(engineCwd)
-
-          if (recorded.size >= mostRecorded) {return await stillThere(sessionId, { kept: fresh }, await fresh)}
-          keep(sessionId, -1, fresh, 'older')
-          entry = recorded.get(sessionId)
-
-          if (!entry) {return NO}
-        }
-
-        const kept = await entry.kept
-
-        return kept ? await stillThere(sessionId, entry, kept) : NO
-      } catch {
-        return NO
-      }
-    },
+    mayRun,
 
     /** A relay for this window to the engine's socket at `path` (the main socket unless a voice stream is named), with
      *  `ticket` kept here: the address the window is handed. `label` (brief 282): which engine and profile it reaches,
@@ -469,6 +572,8 @@ export function createSocketRelay(deps: {
   function relay(entry: Pending, port: RelayPort, webContentsId: number) {
     // The main socket is judged by the list; a voice stream carries sound and passes unread.
     const door = entry.path === '/api/ws'
+    // Which engine and profile this relay reaches (brief 282): main asks that one itself for a yes it keeps no record of.
+    const label = entry.label
     const logged = new Set<string>()
     // The engine's requests to this window still open, id → kind, learnt from the engine's own frames on this relay
     // only (brief 275, slice 2: the orchestrator's condition on answers). An answer spends its id.
@@ -633,6 +738,16 @@ export function createSocketRelay(deps: {
             return
           }
 
+          // A yes in a conversation main keeps no record of (the Inbox's card of a conversation never opened in this run):
+          // main asks the engine itself, on its own connection, and judges what it answers (the orchestrator's ruling of
+          // 5 December 2026). A yes that names no conversation does not go. A no is never a `yes`: it passes below.
+          if (pass.yes) {
+            const session = pass.session
+            hold(frame, pass, `\u0000now${++fresh}`, undefined, session === undefined ? Promise.resolve(NO) : askedRun(label, session, pass.yes.profile))
+
+            return
+          }
+
           toEngine(frame)
 
           return
@@ -697,7 +812,9 @@ export function createSocketRelay(deps: {
       if (what) {awaited.set(idKey(pass.id), what)}
     }
 
-    function hold(frame: Frame, pass: ReturnType<typeof socketDoorPass>, lane: string, entry: { kept: Promise<Kept | null> } | undefined) {
+    /** `asking`: a judgement already on its way for a frame whose conversation main keeps no record of (part B, slice 5). */
+    function hold(frame: Frame, pass: ReturnType<typeof socketDoorPass>, lane: string, entry: { kept: Promise<Kept | null> } | undefined,
+      asking?: Promise<Judgement>) {
       const bytes = sizeOf(frame)
 
       if (held >= MOST_HELD || heldBytes + bytes > MOST_HELD_BYTES) {
@@ -721,7 +838,7 @@ export function createSocketRelay(deps: {
         pass.reads === undefined ? true : readable(pass.reads),
         pass.worksIn === undefined ? null : judge(pass.worksIn),
         entry === undefined || session === undefined
-          ? null
+          ? (asking ?? null)
           : entry.kept.then(kept => (kept ? stillThere(session, entry, kept) : null), () => NO)
       ])
 

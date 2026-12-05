@@ -578,6 +578,8 @@ export function socketDoorPass(
   runs?: boolean
   /** True when it never waits behind a held frame (NEVER_WAITS). */
   urgent?: boolean
+  /** An Approval's yes, by either road, with the profile `approval.respond` names (brief 275, part B, slice 5). */
+  yes?: { profile?: string }
   /** What its reply teaches main about a conversation's folder. */
   learns?: FolderLesson
 } {
@@ -607,10 +609,17 @@ export function socketDoorPass(
   const asked = answers && typeof params[answers[0]] === 'string' ? askedIn?.(params[answers[0]] as string) : undefined
 
   // The window's yes to the engine's own `approval` request runs in the conversation that asked (part B, slice 5).
-  const yesIn = method === null && isRecord(read) && typeof read.id === 'string' && openRequest?.(read.id) === 'approval' &&
+  const answersYes = method === null && isRecord(read) && typeof read.id === 'string' && openRequest?.(read.id) === 'approval' &&
     isRecord(read.result) && read.result.choice === 'once'
-    ? askedIn?.(read.id)
-    : undefined
+
+  const yesIn = answersYes ? askedIn?.((read as { id: string }).id) : undefined
+
+  // Either road's yes, marked for main (the orchestrator's ruling of 5 December 2026), with the profile that routes it.
+  const yes = answersYes
+    ? {}
+    : method === 'approval.respond' && params.choice === 'once'
+      ? (typeof params.profile === 'string' ? { profile: params.profile } : {})
+      : undefined
 
   const session = typeof params.session_id === 'string' ? params.session_id : asked ?? yesIn
 
@@ -641,6 +650,7 @@ export function socketDoorPass(
       ...(session === undefined ? {} : { session }),
       ...((method !== null && session !== undefined && RUNS_IN_SESSION(method, params)) || yesIn !== undefined ? { runs: true } : {}),
       ...(NEVER_WAITS.has(method) ? { urgent: true } : {}),
+      ...(yes ? { yes } : {}),
       ...(learns ? { learns } : {})
     }
   } catch {
