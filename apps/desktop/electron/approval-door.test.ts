@@ -1153,7 +1153,21 @@ test('the Agent a card belongs to is named from the engine\'s list of Agents, ne
 
   assert.ok(cards[0])
   assert.equal(await door.agentOf({ ...cards[0], profile: 'frank' }), 'Frank')
-  assert.equal(await door.agentOf({ ...cards[0], profile: undefined, label: approvalLabel({ profile: '' }) }), 'Default')
+  // The Chief of Staff goes by the name the app's screens give it (agentName.ts `shownName`), not "Default".
+  assert.equal(await door.agentOf({ ...cards[0], profile: undefined, label: approvalLabel({ profile: '' }) }), 'Stella')
+  assert.equal(await door.agentOf({ ...cards[0], profile: 'default' }), 'Stella')
   assert.equal(await door.agentOf({ ...cards[0], profile: 'nobody' }), 'Nobody')
+  door.close()
+})
+
+test('the Chief of Staff is "Stella" even when the list of Agents cannot be read', async () => {
+  const lines: string[] = []
+  const door = createApprovalDoor({ connect: async () => { throw new Error('no engine') }, log: line => lines.push(line), connectMs: 100, retryMs: 60_000 })
+
+  const card = { key: 'k', label: approvalLabel({ profile: '' }), sessionId: 's', promptId: 'p', command: 'c', description: 'd',
+    choices: ['once', 'deny'], cut: false, canAllow: true, fingerprint: 'f' }
+
+  assert.equal(await door.agentOf(card), 'Stella')
+  assert.equal(await door.agentOf({ ...card, profile: 'frank' }), 'Frank')
   door.close()
 })

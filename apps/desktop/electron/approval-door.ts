@@ -24,7 +24,8 @@
 
 import crypto from 'node:crypto'
 
-import { agentName, nameFromId } from '../src/plugins/joybot/agentName'
+import { agentName, nameFromId, shownName } from '../src/plugins/joybot/agentName'
+import { shell } from '../src/plugins/joybot/i18n/en/shell'
 
 import { type GatewayEndpoint, localGatewayDial } from './local-gateway'
 import { engineDial, type EngineSocket } from './socket-relay'
@@ -83,6 +84,9 @@ const MOST_REDIALS = 6
  *  after the first, and counted in `unseen` meanwhile: a card frame comes once, so dropping it at once would hide the
  *  card for good (re-review 290). */
 const MOST_READ_TRIES = 6
+/** The Chief of Staff's name, from the one place the app's words are written (the screens read it there too). */
+const CHIEF_OF_STAFF = shell.roster.chiefOfStaff.name
+
 /** The most of a card's text main keeps and shows. The engine never cuts a command (gateway/run.py
  *  `_format_exec_approval_fallback`), so a card past it says so and can only be refused. */
 const MOST_TEXT = 64 * 1024
@@ -786,7 +790,8 @@ export function createApprovalDoor(deps: {
     view,
 
     /** The name of the Agent whose card it is, from the engine's list of Agents on main's own connection
-     *  (agentName.ts): never from the window. Its id written as a name when the list cannot be read. */
+     *  (agentName.ts): never from the window. Its id written as a name when the list cannot be read. The Chief of Staff
+     *  goes by the name the app's screens give it (`shownName`, brief 282 slice 3a). */
     async agentOf(card: ApprovalCard): Promise<string> {
       const id = card.profile ?? (approvalRoute(card.label)?.profile || 'default')
       const link = readerFor(card.label)
@@ -794,14 +799,16 @@ export function createApprovalDoor(deps: {
       try {
         await link?.ready
       } catch {
-        return nameFromId(id)
+        return shownName(id, nameFromId(id), CHIEF_OF_STAFF)
       }
 
       const listed: Record<string, unknown> = link ? await call(link, 'profiles.list', {}) : own('not connected')
       const profiles = isRecord(listed.result) && Array.isArray(listed.result.profiles) ? listed.result.profiles : []
       const row = profiles.find(agent => isRecord(agent) && agent.name === id)
 
-      return isRecord(row) ? agentName({ name: id, display_name: row.display_name as string | null, ui_meta: isRecord(row.ui_meta) ? row.ui_meta : null }) : nameFromId(id)
+      const name = isRecord(row) ? agentName({ name: id, display_name: row.display_name as string | null, ui_meta: isRecord(row.ui_meta) ? row.ui_meta : null }) : nameFromId(id)
+
+      return shownName(id, name, CHIEF_OF_STAFF)
     },
 
     /** The window's own start found the engine `label` names (main.ts, at the window's dial). Main dials it now, even

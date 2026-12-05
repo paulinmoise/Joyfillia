@@ -21,3 +21,13 @@ export function nameFromId(id: string): string {
 export function agentName(row: NamedProfile): string {
   return text(record(record(row.ui_meta).joybot).name) || text(row.display_name) || nameFromId(row.name)
 }
+
+/** The Company's first Agent, its Chief of Staff (the engine's own default profile). */
+export const CHIEF_OF_STAFF_ID = 'default'
+
+/** The name a person reads for Agent `id` going by `name`: the Chief of Staff's label (`chiefOfStaff`, "Stella", from
+ *  i18n/en/shell.ts) while its name is still its id, in either spelling; any name the Owner gave, as it is. The app's
+ *  screens (agents.ts `asChiefOfStaff`) and the Approval window (approval-door.ts `agentOf`) both read it here. */
+export function shownName(id: string, name: string, chiefOfStaff: string): string {
+  return id === CHIEF_OF_STAFF_ID && (name === id || name === nameFromId(id)) ? chiefOfStaff : name
+}
