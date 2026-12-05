@@ -20,7 +20,7 @@
   // JOYBOT: and the tests' switch-off of the computer's own git settings, which a test of it imports (brief 277).
   "include": ["electron", "vitest.git-isolation.ts", "vitest.git-isolation.setup.ts", "product-identity.cjs", "product-identity.d.cts", "update-feed.cjs", "update-feed.d.cts", "../shared/src/ansi.ts", "../shared/src/data-url-read-max.ts", "../shared/src/external-url.ts", "../shared/src/file-url.ts", "../shared/src/hermes-cloud.ts", "../shared/src/desktop-plugin-files.ts", "../shared/src/translucency.ts"],
   // JOYBOT: the one rule for an Agent's name, which the Approval window reads too (brief 282, slice 2). `exclude` does not
-  // apply to `files`.
-  "files": ["src/plugins/joybot/agentName.ts"],
+  // apply to `files`. And the screens' English words, where the Chief of Staff's name is written (slice 3a); it has no imports.
+  "files": ["src/plugins/joybot/agentName.ts", "src/plugins/joybot/i18n/en/shell.ts"],
   "exclude": ["src", "electron/**/*.e2e.mts"]
 }

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import type { ApprovalCard } from './approval-door'
-import { dialogWords } from './approval-words'
+import { dialogWords, NOT_IN_FRONT } from './approval-words'
 
 const card = (over: Partial<ApprovalCard>): ApprovalCard => ({
   key: 'k', label: 'l', sessionId: 's', promptId: 'p', command: 'rm -rf old-site', description: 'delete in root path',
@@ -97,4 +97,26 @@ test('the words carry the engine\'s text as it is: markup is text, and the Agent
   assert.equal(words.command, '<b>x</b>')
   assert.equal(words.whatTitle, '<script>alert(1)</script>')
   assert.equal(words.title, '<i>Frank</i> asks to run a command')
+})
+
+test('a yes main refused for the folder says why: with Allow off in place of the window\'s own sentence, or beside an Allow left on', () => {
+  const sentence = "A conversation can only work in a Workspace's own folder."
+  const off = dialogWords(card({ canAllow: false, refused: sentence }), 'Frank', 1)
+  const on = dialogWords(card({ refused: 'Joyfillia is still setting up. Try again in a moment.' }), 'Frank', 1)
+
+  assert.equal(off.cannotAllow, sentence)
+  assert.equal(off.refusal, '')
+  assert.equal(on.cannotAllow, '')
+  assert.equal(on.refusal, 'Joyfillia is still setting up. Try again in a moment.')
+  assert.equal(dialogWords(card({}), 'Frank', 1).refusal, '')
+})
+
+test('a yes the window held back because it was not in front says so, with Allow left on (slice 3d; the Owner decides the words)', () => {
+  assert.equal(NOT_IN_FRONT, 'Nothing was allowed: this window was not in front. Read the command again, then allow it.')
+  const words = dialogWords(card({}), 'Frank', 1, NOT_IN_FRONT)
+
+  assert.equal(words.refusal, NOT_IN_FRONT)
+  assert.equal(words.cannotAllow, '')
+  // Allow off says why Allow is off; nothing else.
+  assert.equal(dialogWords(card({ canAllow: false }), 'Frank', 1, NOT_IN_FRONT).refusal, '')
 })

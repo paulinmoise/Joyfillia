@@ -38,8 +38,9 @@
           <p id="note" class="note"></p>
           <p id="cannot" class="cannot" hidden></p>
         </div>
-        <button id="deny" type="button" class="deny"></button>
-        <button id="allow" type="button" class="allow"><span id="allow-label"></span> <kbd id="allow-key"></kbd></button>
+        <!-- Brief 282, slice 3: no button is in the tab order, so no key can activate one; Escape and Alt+A are main's. -->
+        <button id="deny" type="button" class="deny" tabindex="-1"></button>
+        <button id="allow" type="button" class="allow" tabindex="-1"><span id="allow-label"></span> <kbd id="allow-key"></kbd></button>
       </footer>
     </main>
   </body>

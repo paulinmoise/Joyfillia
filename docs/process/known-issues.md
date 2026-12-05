@@ -976,13 +976,21 @@ A new chat makes the folder again on a click. An existing chat does not ask for 
 
 From version 158 the folder that holds the Agents' own folders is refused as a Workspace. One made before keeps its Low label, so a command at Low can put a link where a new Agent's folder would go: that Agent gets no folder, and nothing is labelled through the link (seen by hand on the second app with a planted link). Owner: the orchestrator. Revisit: before the beta, with a check at start-up.
 
-## The Approval window calls the Chief of Staff "Default" (5 December 2026, brief 282 slice 2)
+## The Approval window: what is open after slice 3 (5 December 2026, brief 282)
 
-The window's name for an Agent comes from `agentName.ts`, which does not know the rule that the first profile is the Chief of Staff, "Stella" until the Owner chooses (`asChiefOfStaff`, `agents.ts`). A person reads "Default asks to run a command". Also until slice 3: "Allow this once" is drawn and does nothing. Owner: brief 282's builder. Fixed in slice 3, before anything is released.
+- **Allow answers "still setting up" every time** until slice 3c wires the folder check (after brief 275 part B). A person can refuse in the window and allow only from the card in the conversation.
+- **Two allows nobody pressed** were logged once on Windows before the fix of `99b1d91616` and never explained; every road to a yes without a pointer press or main's Alt+A is closed since, and they did not come again. If one comes, the log line at that second names its kind.
+- **A window drawn at Low over ours** that takes no focus and does not cover it whole is not caught: it can show other words than the command that runs. Closing it needs a native check or a dependency (the Owner's yes).
+- **The buttons cannot be reached with Tab or a screen reader's "activate"**: Alt+A and Escape are the keyboard's roads. A cost taken for safety; the Owner may want it drawn or said in the window.
+Owner: brief 282's builder; the last two are the Owner's to decide.
 
 ## A yes refused from the transcript's own card shows no words (5 December 2026, brief 275 part B slice 5; debt)
 
 When main refuses a yes sent from the card inside a conversation (its folder fails the check), nothing runs and the engine counts a no when its wait ends, but the person reads no sentence: that card does not wait for a reply. The card is the engine app's file. Owner: the orchestrator. Revisit: its own slice after the beta's core; the Approval window (brief 282) shows the words.
+
+## A delivery to an Agent with no standing chat makes one in the home folder (5 December 2026, brief 275 part B; not ours to change)
+
+When a Loop, another Agent or a message reaches an Agent that has no standing chat, the engine makes one in the home folder (`gateway/session_bot.py`, read only). Joyfillia then shows it read only and the person presses "New Session" again. It can happen after a crash between the archive and the open, and is probably how old chats got there. Owner: the orchestrator. Revisit: with stage work on Loops; a fix needs the engine's yes or a change upstream.
 
 ## An Agent's folder gone before its chat is opened: the message passes unjudged (5 December 2026, brief 275 part A)
 

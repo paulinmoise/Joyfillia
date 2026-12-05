@@ -262,6 +262,277 @@ Tests first: a yes for a conversation whose folder fails is refused with the sen
 - **Today's problem:** solved. The Owner reads what the Agent typed, and the whole line is one press away. The Windows test failure is gone.
 - **Next change:** easier. "What the Agent typed" has one reader in main, pinned to its one writer in the add-on by a test. If `rewrite` changes its header or its coding, that test fails first, and the window falls back to the whole line rather than a wrong short one.
 
+**Slice 3, approach, 5 December 2026. No code yet.** Built on `main` at `fb22906855` (slice 2 merged).
+
+*1. Allow this once, and Alt+A. One owner: `approval-window.ts`.*
+- **The press rule stays where it is.** The window's `deny(how)` becomes `press(choice, how)`, with the same rule for both answers:
+  - nothing is answered until a full second after the page has the card and the window has the focus;
+  - blur resets the second;
+  - one answer per showing.
+- **What sends a yes:**
+  - **Alt+A**, read by main in the window's `before-input-event`: a key-down with Alt and the letter A, no Ctrl, Meta or Shift, and not a held-down repeat. Main stops the key there, so the page never sees it.
+  - **The Allow button.** It still arrives as `answer('once', token)` from the page, checked as today (own page, own frame, own address, this showing's token).
+  - Enter and Space still answer nothing.
+- **The window checks the card first.** A yes is not sent when the card shows "Joyfillia does not allow this from its window." (`canAllow` false); the door refuses it too.
+- **The log** gains `the window answered allow (button|Alt+A)`, by kind only.
+- **A small fix to slice 2's rule.** When the door could not send an answer, the window starts a fresh second. Today it stays unarmed until the next focus, so every later press says "too soon".
+- **Tests first** (fake window and clock, as in slice 2):
+  - Alt+A after the second sends `once`;
+  - Alt+A in the first second, after a blur, as a repeat, with Ctrl, or on a card that may not be allowed sends nothing;
+  - Allow from the page sends `once` after the second;
+  - a second press in the same showing sends nothing;
+  - the page never receives Alt+A.
+
+*2. The folder judged before a yes. One owner: `approval-door.ts` `send`.*
+- **Where the check sits.** For `once` only: after the card is read again on main's own connection and its fingerprint checked, and before `approval.respond`, the door runs `await deps.mayRun(card.sessionId, result.info?.cwd)`.
+  - The folder is the one the engine gave main on main's own connection, never one from a window.
+  - On "yes" the door sends. On "setting-up" or "no", or if the call throws, it sends nothing and `send` returns `folder`, with the judgement.
+  - `deny` never calls the judge.
+- **What the window shows when a yes is refused.**
+  - The door keeps the sentence on the card: a new field `refused`, from `deps.folderWords(judgement)`. It then calls `changed()`.
+  - The window opens a fresh showing: a new token and a new second. The sentence appears where "Joyfillia does not allow this from its window." appears today (`cannotAllow`).
+  - **"no":** Allow goes off for that card. "Don't allow" still works.
+  - **"setting-up":** the sentence "Joyfillia is still setting up. Try again in a moment." shows, and Allow stays on for a later try.
+  - Both sentences are the ones the relay shows, from the one `folderWords`, so the window and the relay always say the same thing.
+- **The log** gains `an allow was refused: the folder` (or `still setting up`). It never names a path.
+- **Building before 275 part B is on `main`.**
+  - `mayRun` and `folderWords` are required parts of what the door is given (the `Judgement` type is already on `main` in `work-folders.ts`).
+  - My tests give the door stand-ins for both: a yes passes; "no" and "setting-up" send nothing and show their sentence; a judge that throws sends nothing; a no is never judged; the folder the judge gets is the engine's `info.cwd` from main's connection.
+  - The `main.ts` wiring (`mayRun: (id, cwd) => socketRelay.mayRun(id, cwd)`, plus `folderWords`) lands when part B merges: a one-line change, plus a test that reads `main.ts`.
+  - If slice 3 must merge first, `main.ts` gives the door a judge that always answers "setting-up". Then no yes leaves the window until the real judge is wired: closed, never open.
+  - `approvalDoor` is created before `socketRelay` in `main.ts`, so the wiring calls the relay through a function that runs only when a yes is pressed.
+
+*3. The Chief of Staff's name. One owner: `src/plugins/joybot/agentName.ts`.*
+- **Cause.** The screens rename the Chief of Staff in `asChiefOfStaff` (`agents.ts:311`). Main's `agentOf` uses only `agentName`, so it shows "Default".
+- **Fix: one rule, one source of words.**
+  - `agentName.ts` gets `CHIEF_OF_STAFF_ID` (moved from `agents.ts`, which re-exports it) and `shownName(id, row, chiefOfStaff)`.
+  - `shownName` gives the Chief of Staff the given label when its name is still its id, or its id written as a name. Otherwise it gives `agentName`. When the list cannot be read, it gives the id written as a name, except for the Chief of Staff.
+  - `asChiefOfStaff` takes its name from `shownName`.
+  - The door's `agentOf` uses it with the label from `i18n/en/shell.ts` `roster.chiefOfStaff.name`: "Stella", the one place the word is written. That file has no imports, so main can read it as `agentName.ts` is read.
+- **Tests first:**
+  - `agentName.test.ts`: the Chief of Staff with no name is "Stella", with a name the Owner gave keeps it, and with the list unreadable is "Stella"; Frank stays "Frank";
+  - `approval-door.test.ts`: the `default` card names "Stella";
+  - the existing `asChiefOfStaff` tests unchanged and passing.
+
+*4. Kept:* "The whole command, as it runs".
+
+*Order of thin slices, each pushed and reported:* 3a the name; 3b Allow and Alt+A, with the door's stand-in judge; 3c the judge's wiring, once 275 part B is on `main`. Each gets the fast loop. 3b gets a run in Electron under Xvfb, with the real page and Alt+A sent as real input.
+
+*Threat note: who can make the window say yes.*
+- **Who can.** Only a press that reaches the window itself: a mouse click on Allow, or Alt+A typed into it, at least a second after it showed with the focus. The input comes from Windows to the window's own webContents, which main owns.
+  - A command at Low cannot send input or window messages to a window at the Owner's level (Windows' UIPI).
+  - The app's window, which a command at Low can drive (briefs 252, 275), has no road to this window. The channel answers only this window's own main frame, on its own page address.
+  - The page has no socket, no Node, and only `shown` and `answer`.
+- **A forged page** (another window, a frame, a webview, a page loaded from elsewhere):
+  - its `answer` is refused by the sender, frame and address check, and logged as a call from outside;
+  - the window cannot be navigated, open windows, attach webviews, or be given permissions (`guardDialog`);
+  - the page's CSP allows only its own script.
+- **A second window:** main makes only one. Any other webContents fails the sender check.
+- **A replayed token:**
+  - a token belongs to one showing, a random UUID made new on every load, and is known only to that page;
+  - one answer per showing;
+  - the door then checks the card's key and fingerprint and reads the card again on its own connection, so a card that changed or was answered gets nothing.
+- **A yes in the wrong folder:** judged by the same `mayRun` as a turn. "setting-up", "no" or an error sends nothing.
+- **What is left, not closed by this slice:**
+  - Anything running at the Owner's own level can press the window, as it can press the app. That is outside the guard's promise.
+  - If a command at Low can draw windows on the Owner's desktop, it might draw misleading text over this window without taking the focus. Windows does not stop drawing over another window. The window's own words stay underneath, and a window that takes the focus resets the second.
+  - On Windows I have not checked whether Low can draw such a window there. That check needs the Windows machine.
+
+*Strategic questions.*
+- **Today's problem:** the Owner can say yes where no Agent can press, and a yes is judged like a turn.
+- **Next change:** easier. The press rule stays in one module, the folder judgement in one, and the name rule in one, each used by both the screens and main. Slices 4 and 5 (the app's own cards stop answering) only remove code.
+
+**Slices 3a and 3b, 5 December 2026, commits `b18b18e55d` (3a) and `781e1fdf2e` (3b), on `main` at `fb22906855`.**
+
+*3a. The Chief of Staff's name.*
+- **One rule:** `shownName(id, name, chiefOfStaff)` in `src/plugins/joybot/agentName.ts`, with `CHIEF_OF_STAFF_ID` moved there (`agents.ts` re-exports it).
+  - The Chief of Staff gets the label while its name is still its id, in either spelling. A name the Owner gave is kept.
+  - The screens' `asChiefOfStaff` and the door's `agentOf` both use it. `agentOf` also uses it when the list of Agents cannot be read.
+- **One place for the word:** "Stella" is read from `i18n/en/shell.ts` (`roster.chiefOfStaff.name`), which the screens read too. It is listed in `tsconfig.electron.json` with a JOYBOT line; it has no imports.
+- **Tests first** (all failed before the code):
+  - `agentName.test.ts`: "gives the Chief of Staff its label while its name is still its id, in either spelling"; "keeps a name the Owner gave the Chief of Staff, and every other Agent's name";
+  - `approval-door.test.ts`: the existing naming test now expects "Stella" for `default`; new test "the Chief of Staff is \"Stella\" even when the list of Agents cannot be read";
+  - the `asChiefOfStaff` tests in `agents.test.ts` are unchanged and pass.
+
+*3b. Allow this once, Alt+A, and the folder judged before a yes.*
+- **The window** (`approval-window.ts`):
+  - `deny(how)` became `press(choice, how)`: one rule for both answers. Nothing in the first second after the card shows with the focus; blur resets it; one answer per showing.
+  - **Alt+A** is read by main in `before-input-event` and never reaches the page. It answers nothing when held down, or with Ctrl (that is AltGr), Shift or Meta.
+  - A card whose Allow is off sends no yes from the button or from Alt+A.
+  - A choice other than `once` or `deny` is refused (`a choice the window does not offer was not taken`).
+  - **The fix to the rule:** when the door did not take an answer, a fresh second starts, so the next press is heard.
+- **The door** (`approval-door.ts` `send`):
+  - For `once` only, after the card is read again and its fingerprint checked, and before `approval.respond`: `deps.mayRun(card.sessionId, result.info?.cwd)`, the folder the engine names on main's own connection.
+  - "yes" sends. "setting-up", "no" or a judge that throws sends nothing.
+  - `mayRun` and `folderWords` are required inputs. `deny` is never judged.
+- **The stand-in:** `main.ts` gives the door `NO_FOLDER_JUDGE_YET` (in `approval-door.ts`, with a JOYBOT line in `main.ts`). It answers "setting-up" to every yes, so no yes leaves the window. 3c replaces it with `socketRelay.mayRun` and `folderWords`.
+- **The refused yes, your question.**
+  - The card is the same card: the fingerprint is checked before the judge is asked. A card that changed is never judged: `send` returns `changed`, the door reads it again, and the window shows the new card from the start.
+  - A refused yes keeps the card's key and fingerprint, and adds `refused`, the sentence from `folderWords`.
+  - The window then shows that same card again from the start: a new token and a new second.
+  - **"no":** Allow goes off, and the folder sentence takes the place of "Joyfillia does not allow this from its window.".
+  - **"setting-up":** Allow stays on, and "Joyfillia is still setting up. Try again in a moment." shows in the same place (a new `refusal` field in the words).
+  - A no still passes.
+- **Log:**
+  - `the window answered allow (button|Alt+A)`;
+  - `an allow was refused: the folder`;
+  - `an allow was refused: still setting up`;
+  - never a folder.
+- **Tests first** (12 failed before the code):
+  - window: "after the first second, \"Allow this once\" and Alt+A each answer once for the card shown"; "Alt+A answers nothing in the first second, after a blur, held down, or with Ctrl, Shift or Meta, and never reaches the page"; "a card that may not be allowed: Allow and Alt+A send nothing; \"Don't allow\" still does"; "one answer per showing: a second press sends nothing while the door answers"; "when the door did not take an answer, a fresh second starts and the next press is sent"; "a yes the folder judge refused shows the same card again from the start, with the sentence: a new token, a new second";
+  - window, changed: "Enter and Space answer nothing; a choice other than once or deny is not taken". It replaced slice 2's "the allow is not taken from the page in this slice"; Enter and Space are still checked;
+  - door: "a yes is judged by the folder the engine names on main's own connection, after the card is read again, before it is sent"; "a yes the folder judge refuses is not sent: the card stays, Allow goes off, and it says why in the folder's words" (run with "no" and with a judge that throws); "a yes while Joyfillia is still setting up is not sent; Allow stays on, and a later yes the judge passes is sent"; "until the folder judge is wired, main's door sends no yes at all: \"still setting up\"; a no still passes" (it also reads `main.ts`);
+  - door, a guard that passed before the code: "a no is never judged, and a card that changed is not judged: it is read again and shown from the start";
+  - words: "a yes main refused for the folder says why …"; page: "a yes main could not send yet says why, and Allow stays on".
+- **End to end on Linux** (Electron 44 under Xvfb; the real bundle, window, preload, page and door; the engine on a scratch data folder raising a real `rm -rf` card in a test folder):
+  - The window said "Stella asks to run a command".
+  - **Alt+A sent as real input** with `main.ts`'s stand-in: `answered allow (Alt+A)`, then `an allow was refused: still setting up`. The page showed the sentence with Allow on. The folder stayed. The judge was asked with the engine's own folder (`/tmp/s0/work`), not one from a window.
+  - Then with a judge that says yes, Alt+A again: `answered once`. The engine ran the command, the test folder was gone, and the window closed.
+  - Picture (in this sandbox only): `/tmp/dlge3/out/e2e3-1.png`.
+- **Checks, 5 December, Linux:**
+  - electron, 11 files: 263 passed;
+  - `--project ui src/plugins/joybot`: 2,295 passed;
+  - typecheck: exit 0;
+  - eslint on the 13 changed files: 0 problems;
+  - the engine check printed nothing.
+- **Not run on Linux:**
+  - Windows: Alt+A with a real frame and keyboard (whether Alt opens the system menu first), AltGr, and the close box;
+  - a real mouse;
+  - the installed app.
+
+*The overlay (no code). Assume a command at Low can draw a window over ours without taking the focus: UIPI stops its input, not its drawing.*
+- **What a person could be fooled into:** a yes to a command other than the one they read. The overlay draws a harmless command ("ls notes") exactly over the command box, or a different Agent over "Who is asking". The real card is, for example, a delete in Documents. The window's layout is fixed and public, so lining it up is easy.
+  - The person's click reaches our Allow (an overlay can let clicks pass through), or they press Alt+A, which goes to our focused window.
+  - Main sends exactly the card it showed (the fingerprint), so the yes goes to the real command: the one the person did not read.
+  - The overlay cannot turn on an Allow that main turned off, and cannot answer by itself.
+- **Ways to make it harder, with what Electron gives:**
+  1. **Keep the window on top while a card waits** (`setAlwaysOnTop(true, 'screen-saver')` and `moveTop()` at each showing).
+     - Cost: a few lines. The window stays above every other app until the Owner answers; that is the drawing's intent, but it covers other work.
+     - Gain: small against an active attacker. On Windows all on-top windows share one band, and a window at Low can put itself above ours again.
+     - Worth it only together with 2.
+  2. **Refuse a press when the window is not the foreground window, or the page is hidden** (`isFocused()` and the page's `document.visibilityState` at the press). Chromium marks a page hidden when its window is fully covered.
+     - Cost: a few lines and a test. The press rule already resets on blur.
+     - Gain: catches an overlay that takes the focus or covers the whole window. It does not catch a see-through overlay that takes no focus: Chromium does not count those as covering.
+  3. **At the press, check what lies above the window** (Windows: walk the windows above ours in z-order and refuse when a visible window of another process overlaps the card).
+     - Gain: the only real detection. Click-through overlays still sit in that order.
+     - Cost: native code. Electron has no such call, so it needs a native add-on or a new dependency (the Owner's yes, Tier 3), and runs on Windows only.
+     - False refusals: the Windows magnifier, notification toasts, input-method windows and Game Bar would block a yes. Each needs an allow-list or words that say why.
+- **My view:** 2 now, as a slice of its own (cheap, and it closes the focus-taking case). Then 3 only if your Windows check shows a see-through overlay works. 1 adds little on its own.
+
+*Strategic questions.*
+- **Today's problem:** the Owner can say yes where no Agent can press. No yes leaves the window until the folder judge is wired. The window names Stella as the screens do.
+- **Next change:** easier.
+  - 3c is one line in `main.ts` (`mayRun: (id, cwd) => socketRelay.mayRun(id, cwd)`, plus `folderWords`), plus removing `NO_FOLDER_JUDGE_YET`; the door's tests already cover the real behaviour through stand-ins.
+  - The press rule, the folder judgement and the name rule each live in one module.
+
+**Slice 3d, 5 December 2026, commit `a77b589d32`: the overlay, way 2.**
+
+- **What it does** (`approval-window.ts` `press`, `inFront`):
+  - At a yes (the button or Alt+A), after the one-second rule, main checks that the Approval window is the window in front (`isFocused()`) and asks its own page for `document.visibilityState`. Chromium sets that to `hidden` when the window is fully covered or minimized.
+  - It checks the focus again after the page answers.
+  - Only a "yes" from both lets the yes go to the door. A page that does not answer counts as no.
+  - Otherwise nothing is sent. The log says `an allow was refused: the window was not in front`. The same card shows again from the start: a new token, its own second, Allow still on, and one sentence where the window's notes go.
+  - A no is never checked and never held back.
+- **The proposed sentence, for the Owner** (`approval-words.ts` `NOT_IN_FRONT`, where the window's other words are): "Nothing was allowed: this window was not in front. Read the command again, then allow it." "Read the command again" is on purpose: the sentence sends the person back to what main shows.
+- **Tests first** (3 failed before the code):
+  - `approval-window.test.ts`: "a yes from a window that is not in front, or whose page is hidden, is not sent: the card shows again from the start, with one sentence" (run three ways: another window in front before main is told, the page hidden, the page not answering); "the window asks its own page whether it is shown, and only for a yes: a no is never held back";
+  - `approval-words.test.ts`: "a yes the window held back because it was not in front says so, with Allow left on".
+- **In real Electron** (Xvfb, the real bundle, preload, page and its CSP; a stand-in door):
+  - The CSP does not block main's question, and the page answered `visible`.
+  - Alt+A in front was sent.
+  - With the page's answer made `hidden` (Xvfb does not track covered windows, so it was made so by hand), Alt+A was held back, and the page showed the sentence. Picture in this sandbox only: `/tmp/dlg3d/out/notice.png`.
+- **Checks, 5 December, Linux** (after merging `main`):
+  - electron, 11 files: 266 passed;
+  - `--project ui src/plugins/joybot`: 2,295 passed;
+  - typecheck: exit 0;
+  - eslint on the 4 changed files: 0 problems;
+  - the engine check printed nothing.
+- **Not run:** Windows. Still to check there: whether Electron's Chromium marks the page `hidden` when another window fully covers ours, and whether a window that takes the focus is seen at the press.
+- **What it does not catch, for known issues:**
+  - A window drawn over ours that takes no focus, lets clicks pass through, and does not cover the whole window (or is see-through, which Chromium does not count as covering). Over the command box, such an overlay can still make a person allow a command they did not read.
+  - Closing it needs way 3 (a native check of the windows above ours at the press): native code, the Owner's yes.
+  - The same gap exists for the app's own window today.
+- **Strategic questions.**
+  - **Today's problem:** an overlay that takes the focus or covers the window can no longer turn a press into a yes.
+  - **Next change:** easier. The check is one function (`inFront`), called only for a yes. Way 3, if it comes, goes in the same place.
+
+**Slice 3, send-back 1, 5 December 2026, commit `99b1d91616`: two allows nobody pressed.**
+
+*Could I make it happen? No.* On Linux (Electron 44 under Xvfb, the real window, preload, page and CSP, a stand-in door that answers "still setting up" as `main.ts` does), I sent each of your steps over CDP, alone and in order, with every click, pointer, key and focus event in the page recorded:
+- Alt+A (`rawKeyDown`/`keyUp` 'a' with Alt);
+- `Emulation.setDeviceMetricsOverride` 1440×900 with `Page.captureScreenshot`;
+- F24 down and up, then focusing the window;
+- Tab three times, then Space and Enter;
+- Allow given the focus by script, then Space (and its key up alone) and Enter.
+
+None reached `answer('once')`. Main swallowed Space and Enter on key down, and Chromium dropped what followed. Tab did put the focus on Allow (before this fix). I could not reproduce your two lines. The code roads are below; the new log lines name which road a phantom takes, if it comes again.
+
+*What could reach `bridge.answer('once')` before this fix (from the code):* `allow.onclick` answered for any click on Allow:
+- **a click a key makes** on a focused Allow (Enter on key down; Space on key up; `detail === 0`). Tab put Allow in the focus. Main swallows Enter and Space on key down, which held on Linux; it was not proven on Windows;
+- **a click from accessibility:** a screen reader's or UI Automation's "invoke" on the button, `detail === 0`, no pointer;
+- **a scripted click** (`element.click()`, untrusted). The page has none, but nothing refused one;
+- **a click left from a pointer press made before the page was shown again**, or a press begun elsewhere and let go on Allow. Main had no sight of any pointer.
+
+A resize (the 1440×900 override) and focus arriving produce no click in Chromium. That held on Linux.
+
+*The fix.*
+1. **The page** (`dialog.ts`): `once` is said to come from a pointer only for a trusted click with `detail > 0`, after a trusted main-button (or touch) pointer down and up on Allow with the same pointer, in this showing. Each press is spent by one click; a reload is a new page with no press. Any other click on Allow is sent as what it is (`keyboard`, `no-press`, `untrusted`) so main can log it, never as a press.
+2. **The focus:** when the window shows, the focus is on the card's text (`<main id="card" tabindex="-1">`), which no key activates. Deny and Allow have `tabindex="-1"`: Tab no longer reaches them (on the real page it now leaves the focus on the body). A mouse press on them does not move the focus (`mousedown` default prevented). Escape (no) and Alt+A (yes) are main's keys. "Show the whole command" stays reachable by Tab; it only shows text.
+3. **Main** (`approval-window.ts`), with its own sight of input (Electron's `input-event` on the window), now:
+   - records a left-button (or touch) down and up in this showing;
+   - takes the page's `once` only when the page says `pointer` and main saw such a press in the last second;
+   - spends the press with every page `once`;
+   - logs each refusal by kind: `an allow from the page was refused: keyboard`, `no-press`, `untrusted`, `unknown`, or `no press seen by main`.
+
+   The answers say how they came: `the window answered allow (button)` (a pointer) and `(Alt+A)`. A no needs no pointer. The preload passes the page's word (a short string) and nothing else.
+
+*Tests first* (7 failed before the code):
+- page (`dialog.test.ts`):
+  - "a pointer pressed and let go on Allow, then its click: \"once\", said to come from a pointer";
+  - "a click a key made (detail 0), a click with no press on Allow, or an untrusted one is never \"pointer\"";
+  - "a press from before the page was shown again does not count: a reload is a new showing";
+  - "no button can hold the focus: none is in the tab order, a press does not move the focus, and the text holds it";
+  - changed: "the buttons ask main for an answer …". A bare `click()` on Allow is now sent as `untrusted`; before, it was a plain `once`;
+- window (`approval-window.test.ts`):
+  - "an allow from the page with no press main saw, or that the page does not say a pointer made, is refused and logged by kind";
+  - "main counts only a left press, down then up, in this showing, and only for a moment after it";
+  - "\"Don't allow\" from the page needs no pointer: a no always passes";
+  - changed: the earlier tests that allow from the page now make the press first (a helper, `allow(run, token)`); what each checks is unchanged;
+  - changed: the `main.ts` wiring test now pins the IPC line with the page's word.
+
+*In real Electron* (the same harness, after the fix):
+- a scripted `click()` on Allow: `refused: untrusted`;
+- Tab: the focus stays on the body;
+- Space and Enter on Allow given the focus by script: nothing;
+- the screenshot override and F24: nothing;
+- a CDP mouse click on Allow (`mousePressed`/`mouseReleased`, as your run sends): main saw `mouseDown`/`mouseUp`, the page sent `pointer`, `answered allow (button)`;
+- Alt+A: `answered allow (Alt+A)`.
+
+*Checks, 5 December, Linux* (after merging `main`):
+- electron, 11 files: 273 passed;
+- `--project ui src/plugins/joybot`: 2,295 passed;
+- typecheck: exit 0;
+- eslint on the 6 changed files: 0 problems;
+- the engine check printed nothing.
+
+*What to capture on Windows, if a phantom comes again:* the log line at that second.
+- `refused: keyboard`: a click a key or accessibility made.
+- `refused: untrusted`: a script.
+- `refused: no-press`: a click without a pointer press on Allow (a replay).
+- `refused: no press seen by main`: the page saw a press that main did not.
+- If nothing is logged, no click reached Allow at all.
+- In each case, note what your driver did at that second (screenshot, F24, `SetForegroundWindow`) and whether any accessibility tool was running.
+
+*Not run:* Windows; a real mouse; pen (on Windows pen should come as mouse or pointer input; to check); touch (taken as `touchStart`/`touchEnd`; untested).
+
+*Cost:*
+- A screen-reader user cannot allow with the screen reader's "activate". Their road is Alt+A, which screen readers pass through. Their road to a no is Escape.
+- Keyboard users no longer Tab to the buttons; Escape and Alt+A are the keys the Owner chose.
+
+*Strategic questions.*
+- **Today's problem:** no road but a real pointer press on Allow or main's Alt+A can make a yes. Each other road is refused and named in the log.
+- **Next change:** easier. The rule for a press has one owner in main (`answer`, with `input-event`), and the page only reports what it saw.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
@@ -290,3 +561,6 @@ Tests first: a yes for a conversation whose folder fails is refused with the sen
 - **Slice 2, send-back 1 checked and merged, 5 December 2026.** The branch head `0bf29bbf2fc` merged with `main` (`44485285192`), on Windows: electron (the Approval files, the door, the relay, `launcher-line`, `visible-text`, the gateway) 205 passed, 9 skipped (the 6 that failed now pass); ui 2,516 passed, 2 failed under load (`socket-door-group-sync.test.ts`, `Vault.test.tsx`), each passes alone with the second app closed; typecheck 0; eslint 0 on 17 files; the engine untouched; the diff read for keys, packages, skipped tests.
 - **By hand on the second app, that build:** `rm -rf cake-check-282` at "Asks first" in a Session of "Evening cakes": the window shows `$ rm -rf cake-check-282` under "The command, as Default wrote it" (picture `282-win2.png`); "Show the whole command" opens the launcher's line under "The whole command, as it runs"; "Allow this once" pressed by a real mouse: `an allow from the window was not taken`, nothing ran; "Don't allow": `the window answered deny (button)`, `answered deny (0 waiting)`, the window closed, the folder unchanged.
 - **One fault, for slice 3:** the window names the Chief of Staff "Default"; the app's screens call them "Stella" (`asChiefOfStaff` in `agents.ts`). In known issues.
+- **Slice 3 (3a the name, 3b Allow and Alt+A, 3d the window in front), 5 December 2026, the orchestrator.** First run, `db28786230` merged with `main`, on Windows: electron 222 passed; ui 2,520; typecheck 0; eslint 0. By hand, the window driven over CDP and put in front with `SetForegroundWindow`: "Stella asks to run a command"; behind other windows an Allow is refused with "Nothing was allowed: this window was not in front…" (Chromium does mark the covered page hidden on Windows); in front, Allow reaches the door and the stand-in answers "still setting up"; Escape refuses. **Found:** two `the window answered allow (button)` lines that no click of mine made (15:15:57 and 15:16:00). Sent back.
+- **Send-back 1 answered (`99b1d91616`):** not reproduced by the builder; every road from the page to a yes without a pointer press closed (keyboard, script, accessibility invoke, a left-over click; main sees the press itself). My run of the branch head `320b47a991` merged with `main`, on Windows: electron 229 passed, 9 skipped; ui 2,520 of 2,520; typecheck 0; eslint 0 on 13 files; the engine untouched; the diff read. By hand on one card, in this order: the window put in front and left 6 s (nothing); a screenshot over CDP (nothing); Alt+A (`answered allow (Alt+A)`, `refused: still setting up`); 8 s idle (nothing); a click on Allow (`answered allow (button)`, `refused: still setting up`); 8 s idle (nothing); Escape (`answered deny (Escape)`, `0 waiting`). The two unpressed allows were not explained and did not come again. **Merged, 5 December 2026: no yes can leave the window yet** (`main.ts` gives the door a check that always answers "still setting up"; 3c wires the real one after brief 275 part B).
+- **Not run:** a real keyboard and mouse, AltGr, touch, a screen reader. **Owed before 3c:** a review of slices 2 and 3 by another model.
