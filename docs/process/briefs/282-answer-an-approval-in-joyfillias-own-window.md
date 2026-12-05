@@ -456,6 +456,83 @@ Tests first: a yes for a conversation whose folder fails is refused with the sen
   - **Today's problem:** an overlay that takes the focus or covers the window can no longer turn a press into a yes.
   - **Next change:** easier. The check is one function (`inFront`), called only for a yes. Way 3, if it comes, goes in the same place.
 
+**Slice 3, send-back 1, 5 December 2026, commit `99b1d91616`: two allows nobody pressed.**
+
+*Could I make it happen? No.* On Linux (Electron 44 under Xvfb, the real window, preload, page and CSP, a stand-in door that answers "still setting up" as `main.ts` does), I sent each of your steps over CDP, alone and in order, with every click, pointer, key and focus event in the page recorded:
+- Alt+A (`rawKeyDown`/`keyUp` 'a' with Alt);
+- `Emulation.setDeviceMetricsOverride` 1440×900 with `Page.captureScreenshot`;
+- F24 down and up, then focusing the window;
+- Tab three times, then Space and Enter;
+- Allow given the focus by script, then Space (and its key up alone) and Enter.
+
+None reached `answer('once')`. Main swallowed Space and Enter on key down, and Chromium dropped what followed. Tab did put the focus on Allow (before this fix). I could not reproduce your two lines. The code roads are below; the new log lines name which road a phantom takes, if it comes again.
+
+*What could reach `bridge.answer('once')` before this fix (from the code):* `allow.onclick` answered for any click on Allow:
+- **a click a key makes** on a focused Allow (Enter on key down; Space on key up; `detail === 0`). Tab put Allow in the focus. Main swallows Enter and Space on key down, which held on Linux; it was not proven on Windows;
+- **a click from accessibility:** a screen reader's or UI Automation's "invoke" on the button, `detail === 0`, no pointer;
+- **a scripted click** (`element.click()`, untrusted). The page has none, but nothing refused one;
+- **a click left from a pointer press made before the page was shown again**, or a press begun elsewhere and let go on Allow. Main had no sight of any pointer.
+
+A resize (the 1440×900 override) and focus arriving produce no click in Chromium. That held on Linux.
+
+*The fix.*
+1. **The page** (`dialog.ts`): `once` is said to come from a pointer only for a trusted click with `detail > 0`, after a trusted main-button (or touch) pointer down and up on Allow with the same pointer, in this showing. Each press is spent by one click; a reload is a new page with no press. Any other click on Allow is sent as what it is (`keyboard`, `no-press`, `untrusted`) so main can log it, never as a press.
+2. **The focus:** when the window shows, the focus is on the card's text (`<main id="card" tabindex="-1">`), which no key activates. Deny and Allow have `tabindex="-1"`: Tab no longer reaches them (on the real page it now leaves the focus on the body). A mouse press on them does not move the focus (`mousedown` default prevented). Escape (no) and Alt+A (yes) are main's keys. "Show the whole command" stays reachable by Tab; it only shows text.
+3. **Main** (`approval-window.ts`), with its own sight of input (Electron's `input-event` on the window), now:
+   - records a left-button (or touch) down and up in this showing;
+   - takes the page's `once` only when the page says `pointer` and main saw such a press in the last second;
+   - spends the press with every page `once`;
+   - logs each refusal by kind: `an allow from the page was refused: keyboard`, `no-press`, `untrusted`, `unknown`, or `no press seen by main`.
+
+   The answers say how they came: `the window answered allow (button)` (a pointer) and `(Alt+A)`. A no needs no pointer. The preload passes the page's word (a short string) and nothing else.
+
+*Tests first* (7 failed before the code):
+- page (`dialog.test.ts`):
+  - "a pointer pressed and let go on Allow, then its click: \"once\", said to come from a pointer";
+  - "a click a key made (detail 0), a click with no press on Allow, or an untrusted one is never \"pointer\"";
+  - "a press from before the page was shown again does not count: a reload is a new showing";
+  - "no button can hold the focus: none is in the tab order, a press does not move the focus, and the text holds it";
+  - changed: "the buttons ask main for an answer …". A bare `click()` on Allow is now sent as `untrusted`; before, it was a plain `once`;
+- window (`approval-window.test.ts`):
+  - "an allow from the page with no press main saw, or that the page does not say a pointer made, is refused and logged by kind";
+  - "main counts only a left press, down then up, in this showing, and only for a moment after it";
+  - "\"Don't allow\" from the page needs no pointer: a no always passes";
+  - changed: the earlier tests that allow from the page now make the press first (a helper, `allow(run, token)`); what each checks is unchanged;
+  - changed: the `main.ts` wiring test now pins the IPC line with the page's word.
+
+*In real Electron* (the same harness, after the fix):
+- a scripted `click()` on Allow: `refused: untrusted`;
+- Tab: the focus stays on the body;
+- Space and Enter on Allow given the focus by script: nothing;
+- the screenshot override and F24: nothing;
+- a CDP mouse click on Allow (`mousePressed`/`mouseReleased`, as your run sends): main saw `mouseDown`/`mouseUp`, the page sent `pointer`, `answered allow (button)`;
+- Alt+A: `answered allow (Alt+A)`.
+
+*Checks, 5 December, Linux* (after merging `main`):
+- electron, 11 files: 273 passed;
+- `--project ui src/plugins/joybot`: 2,295 passed;
+- typecheck: exit 0;
+- eslint on the 6 changed files: 0 problems;
+- the engine check printed nothing.
+
+*What to capture on Windows, if a phantom comes again:* the log line at that second.
+- `refused: keyboard`: a click a key or accessibility made.
+- `refused: untrusted`: a script.
+- `refused: no-press`: a click without a pointer press on Allow (a replay).
+- `refused: no press seen by main`: the page saw a press that main did not.
+- If nothing is logged, no click reached Allow at all.
+- In each case, note what your driver did at that second (screenshot, F24, `SetForegroundWindow`) and whether any accessibility tool was running.
+
+*Not run:* Windows; a real mouse; pen (on Windows pen should come as mouse or pointer input; to check); touch (taken as `touchStart`/`touchEnd`; untested).
+
+*Cost:*
+- A screen-reader user cannot allow with the screen reader's "activate". Their road is Alt+A, which screen readers pass through. Their road to a no is Escape.
+- Keyboard users no longer Tab to the buttons; Escape and Alt+A are the keys the Owner chose.
+
+*Strategic questions.*
+- **Today's problem:** no road but a real pointer press on Allow or main's Alt+A can make a yes. Each other road is refused and named in the log.
+- **Next change:** easier. The rule for a press has one owner in main (`answer`, with `input-event`), and the page only reports what it saw.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
