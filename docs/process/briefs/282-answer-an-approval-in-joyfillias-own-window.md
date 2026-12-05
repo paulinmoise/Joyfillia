@@ -940,6 +940,73 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
 - **Today's problem:** solved for a local engine. No yes and no no leave the app's window by any road: the list refuses both, and no screen draws a button that sends one. The one place to answer is main's dialog, which every place can bring forward. A remote engine's cards cannot be answered (accepted).
 - **Next change:** easier. Six answer handlers, the relay's yes judging and two `answerApproval`s are gone (1,695 lines out, 1,206 in, most of them tests). What is left is one owner (main's door), one small door to show it, and one notice component used in five places. Slice 6 builds only on what main reads.
 
+**Review 302's should-fix: report, 5 December 2026.** Commit `f99ceae22f` on this branch. Slice 6 not started.
+
+*Item 3 first, as it could stop the rest: `config.set approvals.mode smart` (measured; no code).*
+- **Read.** Joyfillia's guard asks through a plugin rule (`guard.py`: `"action": "approve"`). The engine takes that through `request_tool_approval` → `_run_approval_gate` → `_human_decision(_ACTION_GATE, …)`, called without `smart`, so the default `False` holds (`tools/approval.py:1155`, `:917`). The engine's own pattern cards (`check_all_command_guards`, `:1322`) and `execute_code` (`:1413`) pass `smart=approval_mode == "smart"`.
+- **Run on the scratch engine.** Current add-on (161). A stand-in guardian model that always says APPROVE. The mode was set through the window's own road (`config.set`).
+
+| Mode | Card | Card shown | Guardian asked | Command ran |
+|---|---|---|---|---|
+| manual | the engine's `rm -rf` (pattern) | yes | 0 | no |
+| manual | guard: a send outside | yes, "JoyBot: sending outside" | 0 | no |
+| smart | the engine's `rm -rf` (pattern) | **no** | 1 | **yes, the folder was deleted** |
+| smart | guard: a send outside | yes, "JoyBot: sending outside" | 0 | no |
+
+- **Answer to your question: no.** A card raised by Joyfillia's guard does not go through smart mode, so this is not a road to a yes on a guard card. I did not stop.
+- **But for your decision, it is a road to a yes without the person:** a window driven from Low can switch the mode to smart (on the list since 30 November, "Asks first: carefully or smartly"). The engine's own model may then say yes to the engine's own dangerous-command cards, and the person sees no card. Not new in 282. Closing it would need a decision: for example, the mode set only through a door of main's own, as with "Show the question", and not from the window's socket. I wrote no code for it.
+
+*Item 1: the Approval window's parent* (`approval-window.ts` `approvalWindowOptions`, `main.ts`, both with `JOYBOT:` comments).
+- My last report was wrong. It said the window opens with no parent, but main passed the app's main window; my harness had used its own parentless `open`.
+- It is now owned by no window. `approvalWindowOptions` no longer takes a parent at all, so main cannot pass one.
+- **Tests:** the options have no `parent`, keep their own taskbar button (`skipTaskbar` not set) and are not always on top. Main's `open` names no parent; this test failed first.
+- **What keeps it findable:** its own taskbar button titled "Joyfillia"; the focus when it opens and at each "Show the question"; the app's taskbar flash.
+- **Change from what was approved, listed:** the brief's constraints said "with the app's window as parent and not modal". Now it has no parent. So it no longer always sits over the app's window: clicking the app can cover it, and "Show the question" brings it back. It also no longer goes away when the app is minimised or hidden in the tray, which is the point. "Not always on top" is unchanged: the review of slice 3d set option 1 aside, and the drawing does not ask for it.
+
+*Item 2: a dialog page that fails to load or hangs* (`approval-window.ts`, `approval-words.ts`, `main.ts`).
+- **The new rule:**
+  - A page that has not shown its card within 5 s is loaded once more.
+  - So is a page that does not answer main's question at a press within 2 s. Every `executeJavaScript` now has that limit, which also closes review 301's finding 6. The press is not answered.
+  - Before loading again, main ends the page's process (`forcefullyCrashRenderer`). On real Electron, a hung page did not load again in its own process. Main loads once the process is gone, or after half a second.
+  - If it fails again: the window goes, nothing is answered, and the card still waits. Main tells the person in a message box of its own.
+  - The window does not reopen by itself for that card, which would only fail again. "Show the question" gives it one more try. A new card opens as usual.
+- **Words, the Owner's to give.** The sentence in the box: "Joyfillia could not show the question in its own window. Nothing was allowed. Try "Show the question" again." (`approval-words.ts` `PAGE_NOT_SHOWN`, marked "Proposed"). Its one button: "OK". The title is "Joyfillia". No approved sentence fit.
+- **Tests, all of which failed first:**
+  - a page that does not show its card: reloaded at 5 s in a new process, then the person is told, nothing answered; the same card is not reopened by the door; "Show the question" tries again;
+  - a page in time is never reloaded;
+  - a new card after a failed one opens;
+  - a page that hangs at an allow: no answer, reloaded at 2 s in a new process, then the person is told.
+- **On real Electron windows** (Linux, Xvfb with a window manager, the real dialog page, `approvalWindowOptions` as main uses it):
+  - The window opened with parent `none`. With the app minimised, the dialog stayed visible.
+  - A page made to hang (a script that never ends), then Alt+A: no answer. At 2 s, "the page did not answer: loading it once more". Then the page showed the card again (`rm -rf ~/a` read back from the page). Picture: `/tmp/282-r302-after-hang.png` on the sandbox.
+  - A page address that does not exist: reloaded at 5 s, then at 10 s the window went and the person was told. The same card again opened nothing.
+  - The message box itself was not shown (a stand-in `tell`).
+
+*Item 4: "Show the question", then a press within a second.*
+- When it brings forward a window that was not in front, the window's second now starts again, whether or not Electron reports the focus. Before, a window that lost the focus without the event kept its old second.
+- **Tests:**
+  - "Show the question" from behind, then Allow and Escape at once: both refused; a second later Allow is heard. This passed before the change, because the focus event already restarts the second.
+  - The window not given the focus (Windows may only flash): no press is heard until it has the focus for a second. This failed first.
+- A window already in front is not restarted, on purpose: a call every second would otherwise stop every answer.
+
+*Item 5:* `docs/engineering/the-main-socket-methods.md`. The `approval.respond` row now says it has no window caller since 282: only main's door sends it, and the window is refused in every shape. The `approval.pending` row loses Joyfillia's deleted caller. Both say they were edited by hand, not scanned again.
+
+*Checks, run today, Linux:*
+- `pnpm run typecheck`: exit 0.
+- eslint on the four files: 0 errors, 0 warnings.
+- Electron (approval, socket, api-door, local-gateway, launcher-line, visible-text, dev-cdp, notification): 357 passed, 1 skipped (skipped before).
+- Engine check: prints nothing.
+- No file under `src/` changed in this round, so the ui tests were not run again.
+
+*Open, for you:*
+- The `smart` decision (item 3).
+- The two sentences for the Owner: `PAGE_NOT_SHOWN` with "OK", and `ownWindow.notThere`.
+- On Windows: the window with the app minimised and in the tray; its taskbar button; the message box.
+
+*Strategic questions.*
+- **Today's problem:** a card can no longer vanish with the app's window, and a broken or hung page no longer leaves a card nobody can answer: one new try, then the person is told.
+- **Next change:** easier. All of the window's questions to the page go through one call with one limit (`ask`), and every failure goes through one place (`broken`). The window's owner is fixed in its options, not in main.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
