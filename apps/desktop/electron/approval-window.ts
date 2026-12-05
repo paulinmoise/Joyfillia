@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import type { BrowserWindowConstructorOptions, Session, WebContents } from 'electron'
 
 import type { ApprovalCard, ApprovalChoice, ApprovalDoorView } from './approval-door'
-import { dialogWords, type DialogWords } from './approval-words'
+import { dialogWords, type DialogWords, NOT_IN_FRONT } from './approval-words'
 
 /** The partition of the dialog's page: in memory only, its own, every permission refused. */
 export const DIALOG_PARTITION = 'approval-dialog'
@@ -19,7 +19,12 @@ const WAIT_MS = 1_000
 
 /** The parts of Electron's BrowserWindow main uses. */
 export interface DialogWindow {
-  webContents: { mainFrame: unknown; on(name: 'before-input-event', listener: (event: { preventDefault(): void }, input: KeyInput) => void): void }
+  webContents: {
+    mainFrame: unknown
+    on(name: 'before-input-event', listener: (event: { preventDefault(): void }, input: KeyInput) => void): void
+    /** Asks the window's own page a question (slice 3d: whether it is shown). */
+    executeJavaScript(code: string): Promise<unknown>
+  }
   on(name: 'blur' | 'close' | 'closed' | 'focus' | 'show', listener: (event: { preventDefault(): void }) => void): void
   loadFile(path: string): Promise<void>
   show(): void
@@ -77,7 +82,7 @@ export function guardDialog(contents: Pick<WebContents, 'on' | 'setWindowOpenHan
 }
 
 /** One showing of one card: what the page was given, and since when the window has shown it with the focus. */
-interface Showing { card: ApprovalCard; waiting: number; token: string; seen: boolean; armedAt: number }
+interface Showing { card: ApprovalCard; waiting: number; token: string; seen: boolean; armedAt: number; notice: string }
 
 export function createApprovalWindow(deps: {
   door: { view(): ApprovalDoorView; answer(key: string, fingerprint: string, choice: ApprovalChoice): Promise<boolean> }
@@ -111,8 +116,8 @@ export function createApprovalWindow(deps: {
     if (showing?.seen && window?.isFocused()) {showing.armedAt = now()}
   }
 
-  function load(card: ApprovalCard, waiting: number) {
-    showing = { card, waiting, token: crypto.randomUUID(), seen: false, armedAt: 0 }
+  function load(card: ApprovalCard, waiting: number, notice = '') {
+    showing = { card, waiting, token: crypto.randomUUID(), seen: false, armedAt: 0, notice }
     void window?.loadFile(fileURLToPath(deps.page)).catch(() => log('the page did not load'))
   }
 
@@ -144,10 +149,46 @@ export function createApprovalWindow(deps: {
       if (showing === current && current.seen && window?.isFocused()) {current.armedAt = now()}
     }
 
-    void deps.door.answer(current.card.key, current.card.fingerprint, choice).then(taken => { if (!taken) {again()} }, () => {
+    const send = () => void deps.door.answer(current.card.key, current.card.fingerprint, choice).then(taken => { if (!taken) {again()} }, () => {
       log('the answer was not sent')
       again()
     })
+
+    // A no is never held back.
+    if (choice === 'deny') {
+      send()
+
+      return
+    }
+
+    // Slice 3d: a yes only from the window in front, its page shown (not fully covered). Otherwise the same card shows
+    // again from the start, with a sentence, and its own second.
+    void inFront().then(front => {
+      if (showing !== current) {return}
+
+      if (front) {
+        send()
+
+        return
+      }
+
+      log('an allow was refused: the window was not in front')
+      load(current.card, current.waiting, NOT_IN_FRONT)
+    })
+  }
+
+  /** Whether the window is the one in front and its page is shown: Chromium marks a page hidden when its window is
+   *  fully covered. A window drawn over it that takes no focus and lets clicks through is not seen (known issues). */
+  async function inFront(): Promise<boolean> {
+    const shown = window
+
+    if (!shown || shown.isDestroyed() || !shown.isFocused()) {return false}
+
+    try {
+      return (await shown.webContents.executeJavaScript('document.visibilityState')) === 'visible' && !shown.isDestroyed() && shown.isFocused()
+    } catch {
+      return false
+    }
   }
 
   function opened(): DialogWindow {
@@ -228,7 +269,7 @@ export function createApprovalWindow(deps: {
       }
 
       const current = showing
-      const words = dialogWords(current.card, await deps.nameOf(current.card).catch(() => ''), current.waiting)
+      const words = dialogWords(current.card, await deps.nameOf(current.card).catch(() => ''), current.waiting, current.notice)
 
       if (showing !== current) {return null}
       current.seen = true

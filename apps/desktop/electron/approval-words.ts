@@ -15,6 +15,10 @@ const RUNS = 'It runs: '
  *  Any other headline ("Email to bob@…") is shown as it is written. */
 const VERBS = new Set(['Add', 'Change', 'Delete', 'Install', 'Pay', 'Publish', 'Run', 'Send', 'Sign', 'Stop'])
 
+/** Brief 282, slice 3d, proposed for the Owner: a yes the window held back because it was not the window in front, or
+ *  was fully covered, at the press. Allow stays on; the card shows again from the start. */
+export const NOT_IN_FRONT = 'Nothing was allowed: this window was not in front. Read the command again, then allow it.'
+
 export interface DialogWords {
   badge: string
   title: string
@@ -45,8 +49,9 @@ export interface DialogWords {
 
 const firstUpper = (text: string) => (/^[a-z]/.test(text) ? text[0].toUpperCase() + text.slice(1) : text)
 
-/** The words for `card` of the Agent named `agent`, with `waiting` cards in all (this one included). */
-export function dialogWords(card: ApprovalCard, agent: string, waiting: number): DialogWords {
+/** The words for `card` of the Agent named `agent`, with `waiting` cards in all (this one included), and the window's own
+ *  `notice` of a yes it held back (NOT_IN_FRONT), if any. */
+export function dialogWords(card: ApprovalCard, agent: string, waiting: number, notice = ''): DialogWords {
   let title = `${agent} asks to run a command`
   let whatTitle = firstUpper(card.description)
   let whatDetail = ''
@@ -85,7 +90,7 @@ export function dialogWords(card: ApprovalCard, agent: string, waiting: number):
     wholeLabel: 'The whole command, as it runs',
     more: more > 1 ? `${more} more are waiting` : more === 1 ? '1 more is waiting' : '',
     cannotAllow: card.canAllow ? '' : card.refused || 'Joyfillia does not allow this from its window.',
-    refusal: card.canAllow ? card.refused ?? '' : '',
+    refusal: card.canAllow ? notice || card.refused || '' : '',
     note: 'This window is Joyfillia\'s own. An Agent cannot press it.',
     deny: 'Don\'t allow',
     allow: 'Allow this once',

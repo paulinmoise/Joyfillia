@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import type { ApprovalCard } from './approval-door'
-import { dialogWords } from './approval-words'
+import { dialogWords, NOT_IN_FRONT } from './approval-words'
 
 const card = (over: Partial<ApprovalCard>): ApprovalCard => ({
   key: 'k', label: 'l', sessionId: 's', promptId: 'p', command: 'rm -rf old-site', description: 'delete in root path',
@@ -109,4 +109,14 @@ test('a yes main refused for the folder says why: with Allow off in place of the
   assert.equal(on.cannotAllow, '')
   assert.equal(on.refusal, 'Joyfillia is still setting up. Try again in a moment.')
   assert.equal(dialogWords(card({}), 'Frank', 1).refusal, '')
+})
+
+test('a yes the window held back because it was not in front says so, with Allow left on (slice 3d; the Owner decides the words)', () => {
+  assert.equal(NOT_IN_FRONT, 'Nothing was allowed: this window was not in front. Read the command again, then allow it.')
+  const words = dialogWords(card({}), 'Frank', 1, NOT_IN_FRONT)
+
+  assert.equal(words.refusal, NOT_IN_FRONT)
+  assert.equal(words.cannotAllow, '')
+  // Allow off says why Allow is off; nothing else.
+  assert.equal(dialogWords(card({ canAllow: false }), 'Frank', 1, NOT_IN_FRONT).refusal, '')
 })

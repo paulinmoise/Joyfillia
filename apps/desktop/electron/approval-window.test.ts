@@ -27,12 +27,18 @@ function fakeWindow() {
   const contentsListeners = new Map<string, Listener[]>()
   const mainFrame = { url: PAGE }
   let focused = false
+  /** What the page says of itself (`document.visibilityState`): 'hidden' when its window is fully covered. */
+  let seen: Promise<unknown> | unknown = 'visible'
 
   const window = {
     loads: 0, shows: 0, destroyed: false,
     webContents: {
       mainFrame,
-      on: (name: string, listener: Listener) => { contentsListeners.set(name, [...(contentsListeners.get(name) ?? []), listener]) }
+      on: (name: string, listener: Listener) => { contentsListeners.set(name, [...(contentsListeners.get(name) ?? []), listener]) },
+      asked: [] as string[],
+      executeJavaScript: async (code: string) => { window.webContents.asked.push(code);
+
+ return seen }
     },
     on: (name: string, listener: Listener) => { listeners.set(name, [...(listeners.get(name) ?? []), listener]) },
     loadFile: async () => { window.loads += 1 },
@@ -56,6 +62,10 @@ function fakeWindow() {
     /** The person brings the window to the front. */
     focus: () => { focused = true; emit(listeners, 'focus') },
     blur: () => { focused = false; emit(listeners, 'blur') },
+    /** Another window is in front, and Electron has not told main yet. */
+    behind: () => { focused = false },
+    /** The page reports itself so: 'visible', 'hidden', or a failure. */
+    page: (state: 'hidden' | 'visible' | Error) => { seen = state instanceof Error ? Promise.reject(state) : state },
     /** The close box; true when main kept the window open. */
     closeBox: () => emit(listeners, 'close'),
     key: (input: Record<string, unknown>) => emit(contentsListeners, 'before-input-event', { type: 'keyDown', ...input }),
@@ -430,4 +440,73 @@ test('in main.ts the door tells the window, the window\'s page is heard through 
   assert.match(abort, /approvalDialog\?\.close\(\)/)
   // Nothing else in the app speaks on the window's channels.
   assert.equal(main.match(/'approval-dialog:/g)?.length, 2)
+})
+
+// Brief 282, slice 3d: a yes is taken only from a window in front and not fully covered (the overlay, way 2).
+
+const NOT_IN_FRONT = 'Nothing was allowed: this window was not in front. Read the command again, then allow it.'
+
+test('a yes from a window that is not in front, or whose page is hidden, is not sent: the card shows again from the start, with one sentence', async () => {
+  for (const act of ['behind', 'hidden', 'failed'] as const) {
+    const run = setUp()
+
+    run.show([card('a')])
+    const first = (await run.dialog.shown(run.fake.own()))!
+
+    run.fake.focus()
+    run.tick(1_000)
+
+    if (act === 'behind') {run.fake.behind()}
+
+    if (act === 'hidden') {run.fake.page('hidden')}
+
+    if (act === 'failed') {run.fake.page(new Error('the page did not answer'))}
+    await run.dialog.answer(run.fake.own(), 'once', first.token)
+    await settle()
+    assert.deepEqual(run.answered, [], act)
+    assert.ok(run.lines.includes('[approval-window] an allow was refused: the window was not in front'), run.lines.join('\n'))
+    // The same card again: a new token, the sentence, and a fresh second.
+    assert.equal(run.fake.window.loads, 2, act)
+    run.fake.page('visible')
+    run.fake.focus()
+    const second = (await run.dialog.shown(run.fake.own()))!
+
+    assert.notEqual(second.token, first.token)
+    assert.equal(second.words.refusal, NOT_IN_FRONT)
+    assert.equal(second.words.cannotAllow, '')
+    await run.dialog.answer(run.fake.own(), 'once', second.token)
+    await settle()
+    assert.deepEqual(run.answered, [], `${act}: a fresh second`)
+    run.tick(1_000)
+    assert.equal(run.fake.key({ key: 'a', alt: true }), true)
+    await settle()
+    assert.deepEqual(run.answered, [['a', 'f-a', 'once']], act)
+  }
+})
+
+test('the window asks its own page whether it is shown, and only for a yes: a no is never held back', async () => {
+  const run = setUp()
+
+  run.show([card('a')])
+  const { token } = (await run.dialog.shown(run.fake.own()))!
+
+  run.fake.focus()
+  run.tick(1_000)
+  run.fake.page('hidden')
+  await run.dialog.answer(run.fake.own(), 'deny', token)
+  await settle()
+  assert.deepEqual(run.answered, [['a', 'f-a', 'deny']])
+  assert.deepEqual(run.fake.window.webContents.asked, [])
+
+  const yes = setUp()
+
+  yes.show([card('b')])
+  const given = (await yes.dialog.shown(yes.fake.own()))!
+
+  yes.fake.focus()
+  yes.tick(1_000)
+  await yes.dialog.answer(yes.fake.own(), 'once', given.token)
+  await settle()
+  assert.deepEqual(yes.fake.window.webContents.asked, ['document.visibilityState'])
+  assert.deepEqual(yes.answered, [['b', 'f-b', 'once']])
 })
