@@ -44,6 +44,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
         awaitingResponse: atom(false)
       },
       request: vi.fn(),
+      sessionRecord: vi.fn(),
       composer: { submit: vi.fn(() => true), setDraft: vi.fn(async () => true) },
       notify: vi.fn(),
       navigate: vi.fn()
@@ -934,5 +935,19 @@ describe('stillOn', () => {
 
     window.location.hash = '#/c-1'
     expect(hermes.stillOn('/welcome')).toBe(false)
+  })
+})
+
+// Part B by hand (5 December 2026): an Agent's own chat is hidden, never in the list of Sessions. The window reads its
+// folder from the engine's own record of it, by its stored id, in the Agent's profile.
+describe('storedConversation', () => {
+  it("reads the engine's record of one conversation: its folder and its Agent", async () => {
+    const record = sdkHost.sessionRecord as unknown as Mock
+    record.mockResolvedValueOnce({ id: 'local-5a922a', cwd: 'C:\\Users\\WD', profile: 'frank', title: 'Bot Chat', hidden: true })
+    expect(await hermes.storedConversation('local-5a922a', 'frank')).toEqual({ id: 'local-5a922a', cwd: 'C:\\Users\\WD', profile: 'frank' })
+    expect(record).toHaveBeenCalledWith('local-5a922a', 'frank')
+
+    record.mockResolvedValueOnce({ id: 'local-5a922a' })
+    expect(await hermes.storedConversation('local-5a922a', null)).toEqual({ id: 'local-5a922a', cwd: null, profile: null })
   })
 })

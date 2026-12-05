@@ -432,6 +432,26 @@ export function useOpenConversationId(): null | string {
   return useValue(host.state.focusedStoredSessionId)
 }
 
+/** The engine's own record of one stored conversation, by its id, in `profile`: its folder and its Agent. Hidden ones
+ *  too: an Agent's own chat is never in `useConversationRows` (brief 275, part B, by hand). */
+export async function storedConversation(storedId: string, profile: null | string): Promise<ConversationRow> {
+  const record = await host.sessionRecord(storedId, profile)
+
+  return { id: storedId, cwd: typeof record.cwd === 'string' ? record.cwd : null, profile: typeof record.profile === 'string' ? record.profile : null }
+}
+
+/** That record, while `wanted`: null until it is read, and when it cannot be. Read again now and then, as the list is. */
+export function useStoredConversation(storedId: null | string, profile: null | string, wanted: boolean): ConversationRow | null {
+  const query = useQuery({
+    queryKey: ['joybot', 'stored-conversation', storedId, profile],
+    queryFn: () => storedConversation(storedId as string, profile),
+    enabled: wanted && storedId !== null,
+    staleTime: 30_000
+  })
+
+  return wanted ? (query.data ?? null) : null
+}
+
 /** Every conversation the engine's app holds, each with its folder and its Agent. A Workspace's
  *  Sessions are worked out from these (see sessions.ts). */
 export function useConversationRows(): ConversationRow[] {

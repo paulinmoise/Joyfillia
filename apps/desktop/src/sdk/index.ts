@@ -23,7 +23,8 @@ import { computed, type ReadableAtom } from 'nanostores'
 import { lazy, type ReactNode } from 'react'
 
 import { capabilityScoped, getApiRequestConnection } from '@/api/client'
-import { mutateSessionFenced } from '@/api/sessions'
+// JOYBOT: `getSession` is for `host.sessionRecord` below.
+import { getSession, mutateSessionFenced } from '@/api/sessions'
 import { PRIMARY_SESSION_VIEW } from '@/app/chat/session-view'
 import { openSession, type OpenSessionIntent } from '@/app/open-session'
 import { syncWorkspaceRoute } from '@/app/routes'
@@ -1299,6 +1300,12 @@ export const host = {
 
     return kept
   },
+
+  /** JOYBOT: the engine's stored record of one chat (its folder `cwd`, its title), read by its stored id in `profile`:
+   *  hidden chats too. An Agent's own chat is hidden, so it is never in `state.sessions`, and Joyfillia reads its folder
+   *  here to know whether it was started in the home folder (brief 275, part B). Read only. */
+  sessionRecord: async (storedSessionId: string, profile?: null | string): Promise<SessionInfo> =>
+    getSession(storedSessionId, profile || undefined),
 
   /** JOYBOT: archive a stored chat: the app's own archive, with its list and tile clean-up.
    *  Rejects while the app has not finished starting. */

@@ -44,6 +44,7 @@ import { roadmap as roadmapText } from '../i18n/en/roadmap'
 import { vault as vaultText } from '../i18n/en/vault'
 import { useLoopsToday } from '../loops/client'
 import { setOpenWorkspace } from '../newConversation'
+import { useConversationOnScreen } from '../onScreen'
 import { setReadOnlyConversation } from '../readOnly'
 import { useInProgress } from '../roadmap/useRoadmap'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
@@ -211,8 +212,10 @@ export default function JoySidebar() {
   // Brief 275, part B, slice 3 (JF-32): the conversation on screen, started in the home folder, can only be read. The bar
   // says so beside its name, and the composer draws Joyfillia's box in place of its message box (readOnly.ts). A
   // conversation in any other folder keeps its message box, also when main refuses it (the orchestrator, answer 3).
+  // Where it was started is onScreen.ts's: an Agent's own chat is not in `rows` (part B, by hand).
   const home = useHomeFolder()
-  const readOnlyId = openRow && startedInHome(openRow.cwd, home) ? openRow.id : null
+  const onScreenNow = useConversationOnScreen(openId)
+  const readOnlyId = onScreenNow && startedInHome(onScreenNow.cwd, home) ? onScreenNow.id : null
 
   useEffect(() => {
     setReadOnlyConversation(readOnlyId)

@@ -26,6 +26,7 @@ const hermes = vi.hoisted(() => ({
   showToolPanel: vi.fn(),
   waitYourTurn: vi.fn(async () => false),
   useConversationRows: vi.fn((): { id: string; title?: string; profile?: string; cwd?: string }[] => []),
+  useStoredConversation: vi.fn((): null | { id: string; profile?: string; cwd?: string } => null),
   goTo: vi.fn()
 }))
 
@@ -550,6 +551,8 @@ describe('JoySidebar', () => {
 
     expect(screen.getByTestId('bar-session').textContent).toBe('Landing page | frank | Started in your home folder · read only')
     expect($readOnlyConversation.get()).toBe('s-1')
+    // In the list, so the engine's record is not read (onScreen.ts).
+    expect(hermes.useStoredConversation).toHaveBeenLastCalledWith('s-1', null, false)
   })
 
   it("marks an Agent's own chat started in the home folder beside the Agent's name", () => {
@@ -563,6 +566,38 @@ describe('JoySidebar', () => {
     expect(screen.queryByTestId('bar-session')).toBeNull()
     expect(screen.getByTestId('bar-note').textContent).toBe('Started in your home folder · read only')
     expect($readOnlyConversation.get()).toBe('c-frank')
+  })
+
+  // Part B by hand (the orchestrator, 5 December 2026): an Agent's own chat is hidden, so it is never in the list of
+  // Sessions. Its folder is the engine's own record of it, read by its stored id in the Agent's profile.
+  it("marks an Agent's own chat started in the home folder as on the app, absent from the Sessions: by the engine's record", () => {
+    brain.useHomeFolder.mockReturnValue('C:\\Users\\WD')
+    hermes.useCurrentPath.mockReturnValue('/local-5a922a')
+    hermes.useOpenConversationId.mockReturnValue('local-5a922a')
+    hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank', cwd: 'C:\\Users\\WD\\site' }])
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'local-5a922a' })], reach: 'ready' })
+    hermes.useStoredConversation.mockImplementation(((id: null | string) =>
+      id === 'local-5a922a' ? { id, profile: 'frank', cwd: 'C:\\Users\\WD' } : null) as never)
+    render(<JoySidebar />)
+
+    expect(hermes.useStoredConversation).toHaveBeenCalledWith('local-5a922a', 'frank', true)
+    expect(screen.getByTestId('bar-note').textContent).toBe('Started in your home folder · read only')
+    expect($readOnlyConversation.get()).toBe('local-5a922a')
+  })
+
+  it("keeps the message box for an Agent's own chat in its own folder, and while its record is not read yet", () => {
+    brain.useHomeFolder.mockReturnValue('C:\\Users\\WD')
+    hermes.useCurrentPath.mockReturnValue('/local-5a922a')
+    hermes.useOpenConversationId.mockReturnValue('local-5a922a')
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'local-5a922a' })], reach: 'ready' })
+    hermes.useStoredConversation.mockReturnValue({ id: 'local-5a922a', profile: 'frank', cwd: 'C:\\Users\\WD\\Joyfillia\\Agents\\frank' })
+    const { unmount } = render(<JoySidebar />)
+    expect($readOnlyConversation.get()).toBeNull()
+    unmount()
+
+    hermes.useStoredConversation.mockReturnValue(null)
+    render(<JoySidebar />)
+    expect([screen.queryByTestId('bar-note')?.textContent ?? '', $readOnlyConversation.get()]).toEqual(['', null])
   })
 
   it('keeps the message box for a conversation in any other folder, while the home folder is not known, and on a page', () => {

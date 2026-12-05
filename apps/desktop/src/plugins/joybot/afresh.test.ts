@@ -1,9 +1,15 @@
 // Brief 275, part B, slice 4 (the Owner's rulings of 30 November 2026): what "New Session" does in a conversation that
-// can only be read. An Agent's own chat is renamed "Earlier conversation with {name}", kept, and the Agent goes on in a
+// can only be read. It starts from the conversation on screen as the sidebar judged it (onScreen.ts), never from the list
+// of Sessions, which an Agent's own chat is not in (part B by hand, 5 December 2026). An Agent's own chat is renamed "Earlier conversation with {name}", kept, and the Agent goes on in a
 // new chat of its own, in its own folder. A Workspace's Session opens the New Workspace dialog. Only the press starts it.
 import { describe, expect, it, vi } from 'vitest'
 
 import { type AfreshDeps, startAfresh } from './afresh'
+
+// As the sidebar finds each on screen: an Agent's own chat by the engine's record, the others in the list.
+const FRANK_CHAT = { id: 'c-frank', profile: 'frank', cwd: 'C:\\Users\\WD' }
+const LANDING = { id: 's-landing', profile: 'teta', cwd: 'C:\\Users\\WD' }
+const OLD = { id: 'c-old', profile: 'frank', cwd: 'C:\\Users\\WD' }
 
 const staff = [
   { id: 'frank', name: 'Frank', chatSessionId: 'c-frank' },
@@ -16,11 +22,6 @@ function deps(over: Partial<AfreshDeps> = {}): AfreshDeps & { calls: string[] } 
   return {
     calls,
     staff,
-    rows: [
-      { id: 'c-frank', profile: 'frank', cwd: 'C:\\Users\\WD' },
-      { id: 's-landing', profile: 'teta', cwd: 'C:\\Users\\WD' },
-      { id: 'c-old', profile: 'frank', cwd: 'C:\\Users\\WD' }
-    ],
     workspaces: [{ folder: 'C:\\Users\\WD' }],
     rename: vi.fn(async (storedId: string, agentId: string, title: string) => {
       calls.push(`rename ${storedId} ${agentId} ${title}`)
@@ -40,21 +41,21 @@ function deps(over: Partial<AfreshDeps> = {}): AfreshDeps & { calls: string[] } 
 describe('startAfresh', () => {
   it("renames an Agent's own chat, then opens the Agent's chat, which is made anew in its own folder", async () => {
     const d = deps()
-    await startAfresh('c-frank', d)
+    await startAfresh(FRANK_CHAT, d)
 
     expect(d.calls).toEqual(['rename c-frank frank Earlier conversation with Frank', 'open frank'])
   })
 
   it('opens the New Workspace dialog for a Workspace\'s Session, and renames nothing', async () => {
     const d = deps()
-    await startAfresh('s-landing', d)
+    await startAfresh(LANDING, d)
 
     expect(d.calls).toEqual(['new workspace'])
   })
 
   it("only opens the Agent's chat for another old chat of the Agent's, or once its own chat was renamed", async () => {
     const d = deps({ workspaces: [] })
-    await startAfresh('c-old', d)
+    await startAfresh(OLD, d)
 
     expect(d.calls).toEqual(['open frank'])
   })
@@ -72,7 +73,7 @@ describe('startAfresh', () => {
       })
     })
 
-    await startAfresh('c-frank', d)
+    await startAfresh(FRANK_CHAT, d)
 
     expect(vi.mocked(d.rename).mock.calls.map(call => call[2])).toEqual([
       'Earlier conversation with Frank',
@@ -89,7 +90,7 @@ describe('startAfresh', () => {
       })
     })
 
-    await expect(startAfresh('c-frank', d)).rejects.toThrow()
+    await expect(startAfresh(FRANK_CHAT, d)).rejects.toThrow()
     expect(vi.mocked(d.rename)).toHaveBeenCalledTimes(9)
     expect(d.openAgentChat).not.toHaveBeenCalled()
   })
@@ -101,13 +102,19 @@ describe('startAfresh', () => {
       })
     })
 
-    await expect(startAfresh('c-frank', d)).rejects.toThrow()
+    await expect(startAfresh(FRANK_CHAT, d)).rejects.toThrow()
     expect(d.rename).toHaveBeenCalledTimes(1)
   })
 
-  it('does nothing for a conversation it does not know', async () => {
+  it('does nothing while the conversation on screen is not known', async () => {
     const d = deps()
-    await expect(startAfresh('nobody', d)).rejects.toThrow()
+    await expect(startAfresh(null, d)).rejects.toThrow()
     expect(d.calls).toEqual([])
+  })
+
+  it("opens the Agent's chat for a chat with no profile: the Chief of Staff's", async () => {
+    const d = deps({ workspaces: [] })
+    await startAfresh({ id: 'c-chief', cwd: 'C:\\Users\\WD' }, d)
+    expect(d.calls).toEqual(['open default'])
   })
 })

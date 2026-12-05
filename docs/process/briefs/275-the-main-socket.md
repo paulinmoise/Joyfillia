@@ -1639,6 +1639,55 @@ Main was merged first (clean). Each fix has a test that failed before it.
 
 **Commit:** this send-back's commit, on top of the merge of main.
 
+### Step 4, part B, by hand: an Agent's own chat got no box (the worker, 5 December 2026)
+
+**The cause, as you read it.** An Agent's own chat ("Bot Chat") is hidden, so the app never puts it in `host.state.sessions` (`sdk/index.ts` says so beside `openSession`). The sidebar looked for the open conversation only there, found nothing, and published nothing. My tests put the Agent's chat in that list, which the app never does.
+
+**Where the fact now lives: one owner, `plugins/joybot/onScreen.ts` `useConversationOnScreen(openId)`.** It returns the conversation on screen, with the folder it was started in, from one of two places:
+- **A listed conversation** (a Workspace's Session): its row, as before.
+- **One not in the list** (an Agent's own chat): the engine's stored record of it, read by its stored id in the Agent's profile (`hermes.tsx` `useStoredConversation`).
+  - That record is the same table the list rows come from: `sessions.cwd`, which follows the conversation's folder.
+  - It is read only for a conversation not in the list, and again after 30 s at most.
+- The read goes through a new read-only host call, `host.sessionRecord(storedId, profile)` in `sdk/index.ts`, with a `JOYBOT:` comment. It is the app's own `getSession` (`GET /api/sessions/{id}`). It adds no new route in main or the engine.
+
+**Who uses it:**
+- **The sidebar** decides read-only from it. The bar's note and the composer's box both follow from that one decision.
+- **"New Session"** (`ReadOnlyBoxHere`) starts from the same fact. `startAfresh` now takes the conversation on screen instead of looking it up in the list, which an Agent's chat would have failed. If the fact is not known yet, the press says it could not start, and nothing is made.
+
+**Tests, failing first, with the list shaped as on the app:**
+- `Sidebar.test.tsx`:
+  - Frank's chat, absent from `rows`, with its record in the home folder: marked read-only, the note shown, the composer told. The record is read in Frank's profile.
+  - Frank's chat in his own folder, or with its record not read yet: the ordinary message box.
+  - A listed Session: the record is not read.
+- `hermes.test.tsx`: the record's folder and profile are read by id.
+- `sdk/session-record.joybot.test.ts`: `host.sessionRecord` reads by id, in the profile named.
+- `afresh.test.ts` and `ReadOnlyBoxHere.test.tsx`: the conversation on screen is passed in, and the Agent's chat is not in the list.
+- 6 mutations, all 6 caught: no record fallback; no profile; the record read for a listed Session; the list ignored; the record's folder dropped; the press going on with nothing known.
+
+**Checks (Linux sandbox, 5 December 2026):**
+- `src/plugins/joybot`, `src/app/chat/composer` and the new sdk test: 3,052 of 3,052.
+- Typecheck: 0 errors. Eslint: clean on the changed files.
+- The engine is untouched.
+- Main's code is not changed, so main's tests were not rerun.
+- **Not run:**
+  - the app. Two links are not shown on it:
+    - the composer's own stored id (`$storedId`) for Frank's chat being the same id the sidebar publishes;
+    - the engine's record for `local-5a922a…` naming the home folder. It should, since main refused a message there with the folder words.
+
+**What you should see for Frank** (his row under JOYBOT STAFF; his chat started in the home folder):
+1. Open it. Within a moment, the bar shows "Frank" with "Started in your home folder · read only" beside the name.
+2. In place of the message box: the eye, "You can read this here.", "It was started in your home folder. Start a new Session to go on.", and a "New Session" button. Nothing is drawn above or below it. The transcript reads as before.
+3. Press "New Session". The button is greyed while it works. The old chat is renamed "Earlier conversation with Frank" (a number is added if that title is taken), then Frank's chat opens anew in `…\Joyfillia\Agents\frank`, with the ordinary message box and no note. A message sent there goes.
+4. Frank's row opens the new chat from then on. The old one is kept, out of sight, as ruled.
+- If "Joyfillia could not start a new Session. Try again in a moment." appears instead, the rename or the open failed. The old chat is then either unchanged, or renamed with the new chat not yet open; a press again only opens the new chat.
+- A Workspace's Session started in the home folder: the same box, with "Started in your home folder · read only" in place of "With {Agent}". "New Session" opens the New Workspace dialog.
+
+**The two questions.**
+1. **Today's problem:** yes, by the tests. On the app, it is yours to walk.
+2. **The next change: easier.** "Which conversation is on screen, and where was it started" has one owner, which knows about hidden chats. The sidebar and "New Session" both ask it, and neither depends on the list's shape any more.
+
+**Commit:** this one, on top of `c132b4f49c` and main.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
