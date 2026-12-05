@@ -57,7 +57,23 @@ The approach is approved; then: tests that a packaged start with each switch sha
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+**The owner of the rule:** a new module `apps/desktop/electron/debugging-door.ts`. It takes over `debuggingOpen` and its patterns from `approval-window.ts` (moved, not copied) and adds `startRefusal(at)`: given `packaged`, `argv`, `hasSwitch`, `env` and the names of the switches `desktop.electron_flags` is about to add, it answers `null` or the refusal. `approval-window.ts` keeps `allowUnderDebugging` and its refusal of a yes; main hands it `debuggingOpen` from the new module, so the window and the start-up read one rule.
+
+**Files:** `debugging-door.ts` and `debugging-door.test.ts` (new); `approval-window.ts` (the rule leaves it); `main.ts` (one `JOYBOT:` block and the import). Tests whose meaning moves: the two `debuggingOpen` tests in `approval-window.test.ts` (lines about 695 and 790) move to `debugging-door.test.ts` in the same commit, unchanged except the import; the main-text test at line 760 stays as is.
+
+**Slices, each test first:**
+1. Move `debuggingOpen` to the new module. Widen the prefix as review 301 asked: `--inspect*`, `--remote-debugging-*`, `--debug*` (today only `debug-port`), `_` for `-`, any case, one dash, two or `/`; the same for `NODE_OPTIONS`; `hasSwitch` also asked `debug` and `debug-brk`. The window gets stricter from the same rule.
+2. `startRefusal`: refuses only when packaged (`IS_PACKAGED`: `app.isPackaged`, or the variable that can only add); an unpackaged run is never refused, the development port included. A switch from the config file is seen by its planned name (`planLaunchSwitches` from `renderer-heap-flags.ts`, already exported, called not changed), before it is applied, by the same prefix.
+3. `main.ts`: inside the existing config block (about line 1370), before `applyLaunchSwitches`: if `startRefusal` answers, `dialog.showErrorBox` (Electron documents it as safe before `ready`; on Windows a native box), one fixed log line on stderr with no path and no argument echoed, then `app.exit(1)`. `app.exit` before `ready` ends the run before any window or the engine (the lock-loser path at `main.ts:17844` relies on the same). Nothing before that line makes a window or starts the engine (checked by reading lines 820 to 1385).
+4. Tests: each switch shape (argv, `/` form, `_` form, `NODE_OPTIONS`, a config switch) packaged → refused, unpackaged → not; a fake `showBox`/`exit` sees box then exit, nothing else; a main-text test that the refusal stands before `applyLaunchSwitches`, before the first `app.whenReady()`, `createWindow(` and `startHermes(`.
+
+**What the person sees** (for the Owner to approve the words): a native box before any window, title "Joyfillia cannot start", text: "Joyfillia was started with a setting that would let another program control it, so it will not open. Start Joyfillia from its icon; if this message comes again, ask whoever looks after this computer." Then the app closes.
+
+**`ELECTRON_RUN_AS_NODE` and the fuses:** no fuse is flipped (`electron-builder.config.cjs` and `scripts/after-pack.mjs` set none). With the variable set, the packaged program runs as plain Node: no app, no windows, our code never runs, so it opens no way into a running Joyfillia; it only gives a Node a local program already could have. More important, and outside this brief: with `EnableNodeCliInspectArguments` left on, `--inspect-brk` stops the main process *before* our check runs and a debugger can run code there. The start-up refusal closes `--remote-debugging-*` and `--inspect` without `-brk` fully; for `--inspect-brk` only the fuse closes it. I propose a follow-up brief: flip `RunAsNode`, `EnableNodeOptionsEnvironmentVariable` and `EnableNodeCliInspectArguments` off with electron-builder's own `electronFuses` option (no new dependency; packaging config, the Owner's yes).
+
+**Risks:** a harmless `--debug…` switch now stops the app (accepted by the threat note); no Electron binary or Windows here, so the box and the exit before `ready` are proven by tests and the code's own record, not seen: reported as not checked.
+
+**The check:** the brief's "Done when", run as written, plus the new test file.
 
 ## Report
 
