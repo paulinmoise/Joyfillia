@@ -1688,6 +1688,64 @@ Main was merged first (clean). Each fix has a test that failed before it.
 
 **Commit:** this one, on top of `c132b4f49c` and main.
 
+### Step 4, part B, by hand: "New Session" in an Agent's own chat, what the engine allows (the worker, 5 December 2026). No code until you answer.
+
+You found it: the engine refuses to rename an Agent's standing chat. My crash test (c) used the session store's own rename on a row that was not hidden, which is not what the app does. I read the engine only; nothing is changed.
+
+**1. What makes a standing chat, and every engine way to end or replace one.**
+- **What it is:** a conversation that is **hidden** and titled exactly **"Bot Chat"** (`hermes_state.py:1629` `CANONICAL_BOT_CHAT_TITLE`).
+  - The title is its identity: Bot Mode and every delivery find it by exact title on each open (`hermes_state_titles.py:266-279` `resolve_session_by_title`). The window's Agent row finds it the same way, through the roster's `canonical_session`.
+  - There is no flag or column of its own. Hidden is what tells it apart from a visible chat that merely has the title (`hermes_state_titles.py:119-122`).
+- **Rename:** refused for a user write while it is hidden and titled "Bot Chat": `ValueError("This is the bot's canonical Bot Chat — its name is its identity… To start fresh, create a new bot instead.")` (`hermes_state_titles.py:119-128`). Over HTTP that becomes the 400 you saw (`hermes_cli/web_server_sessions.py:315-316`).
+- **Archive retires it.** This is the engine's own "done with this chat" (`hermes_state_titles.py:211-241` `_retire_canonical_bot_chat_in_transaction`, #139779). In the same write it:
+  - clears the title "Bot Chat";
+  - un-hides the chat and archives it;
+  - leaves an ordinary archived conversation, listed under Archived. So the next open of the Agent's chat, or the next delivery, makes a fresh "Bot Chat".
+  - Every archive road runs it:
+    - the app's PATCH `/api/sessions/{id}` `{archived: true}`: `hermes_cli/web_routers/sessions.py:933-940` → `hermes_state_mutations.py:113-116` ("Desktop's Archive lands here… same retire");
+    - the socket's `session.mutate` `archive`: same file;
+    - the store's `set_session_archived`: `hermes_state_sessions.py:955-969`.
+- **Un-hide** (PATCH `{hidden: false}`, `hermes_state_sessions.py:1067-1069`): the chat stays "Bot Chat", still the standing chat, now visible. Only then does a rename pass. The engine says un-hiding "would also disable the rename guard that protects its identity" (`hermes_state_sessions.py:1053-1056`). That is a side door, not an offered way.
+- **Delete** (`DELETE /api/sessions/{id}`; `session.mutate` `delete`): the history is gone.
+- **Reset** (`session.mutate` `reset`, `hermes_state_mutation_reset.py:12-43`): a new chat in the same lineage and the **same folder** (`cwd=policy['cwd']`). It is not on the door's list either.
+- **The messaging roads**, `_displace_bot_chat` / `release_superseded_bot_chat` (`gateway/session_bot.py:248-335`): renamed "Bot Chat (telegram …)" when a chat platform lane moves on. They are for chat platforms only, and none is offered to the desktop.
+- **New standing chats** come from one of two places:
+  - The window's create with the title "Bot Chat", in the Agent's own folder since step 3 (`hermes-bots/canonical-chat.ts` `bindAgentFolder`).
+  - **The engine itself, when a delivery finds none**: cron, another Agent's message, a peer DM (`gateway/session_bot.py:338-367` `_create_bot_chat`). That one is made with **`cwd: str(Path.home())`**, the home folder.
+
+**2. What the app or the add-on may use without editing the engine, and what each leaves.**
+- **Archive (recommended).** The app already uses it: `api/sessions.ts:426` `setSessionArchived(id, true, profile)`, a PATCH. The relay passes a `session.mutate` archive for a home-folder chat too (`PASSES_UNJUDGED`). It leaves:
+  - **The old chat:** archived, untitled, visible to the engine, still in the home folder, readable by its id. The engine lists it under Archived. Joyfillia lists conversations by Workspace folder and the home folder is never a Workspace, so it is out of sight in Joyfillia, as ruled. Opened by its id, it shows the read-only box, and "New Session" there only opens the Agent's chat.
+  - **A rename afterwards is allowed** ("Earlier conversation with Frank"): it is no longer the hidden "Bot Chat". It would be a second write and optional; without it the chat is untitled and the engine may give it a title of its own later.
+  - **`Agents\frank`:** nothing until the new chat is made. The same press opens Frank's chat; the roster then names no standing chat, so the window makes one in `Agents\frank` (step 3).
+  - **A crash between the archive and the open:** Frank has no standing chat. The next open of his row makes one in `Agents\frank`. **But** if a delivery to Frank comes first (a Loop, another Agent's message, cron), the engine makes it in the home folder (`session_bot.py:367`), and Frank's chat is read-only again.
+    - The same press opens the new chat straight after the archive, so the gap is a moment, unless the app is closed or crashes in it.
+    - This is not new: it is how any Agent with no standing chat gets a home-folder one, and likely how Frank's came to be. The engine fixes that folder, so neither Joyfillia nor the add-on can change it without editing the engine. I propose it as a known issue.
+- **Un-hide, then rename:** possible, but a crash between leaves a visible "Bot Chat" in the home folder that is still Frank's standing chat, and it goes through a door the engine itself calls a guard's hole. Not recommended.
+- **Delete:** loses the history the Owner ruled kept. No.
+- **The add-on in the engine's process** could call `SessionDB.set_session_archived`. It is the same retire as the PATCH, so nothing is gained, and it would be a second road. Writing the title with SQL bypasses the engine's own rules. No.
+
+**3. Recommendation.**
+- **"New Session" in an Agent's own chat** becomes:
+  1. archive it, the engine's retire, in the Agent's profile;
+  2. rename it "Earlier conversation with {name}", best effort. A failure here does not stop the press;
+  3. open the Agent's chat, which is made anew in `Agents\{agent}`.
+- **Owner:** `plugins/joybot/afresh.ts` stays the one module that owns "an Agent's standing chat is replaced". It takes the archive as a dependency, like the rename, and so can be tested without the engine.
+- **The window's call:** a `profile` on the archive, either on `host.archiveSession`, or a new `host.archiveSessionIn(id, profile)` next to `renameSession`, each with a `JOYBOT:` comment. `setSessionArchived` already takes a profile; the app's own `archiveSession` takes none.
+- **A press again after a failure:**
+  - archive failed: nothing changed, so the press is the same again;
+  - archive done, open failed: the chat is no longer Frank's standing chat, so a press again only opens Frank's chat (the "otherwise" road already in `afresh.ts`).
+- **`renameAway`:** it retries only on the engine's "title taken" answer: the 400 whose detail holds `is already in use by session` (`hermes_state_titles.py:179`). Any other refusal stops at once and the press says it could not start. The engine gives no code for this, only the English sentence. That is fragile against a later engine, so a test pins the sentence.
+- **Proof on the real store:** this time through the app's own road (PATCH via `setSessionArchived`), on a scratch store: archive the hidden "Bot Chat", check the title is released and the old chat is readable by id, then make a new one through the create. If the engine's door refuses an archive of a hidden chat, I stop and say so.
+- **For the Owner:**
+  - The delivery gap is not ours to close without editing the engine. It reaches any Agent left without a standing chat.
+  - If even a moment's gap is unacceptable, his alternative is yours to put to him: Frank's row opens a new Session in `Agents\frank` that is not the standing chat. But then other Agents' messages and Loop deliveries keep landing in the old read-only chat, where nobody can answer. I do not recommend it.
+- **Words:** no new ones. The press's failure sentence stays.
+
+**F6, unchanged:** ten colliding titles. With the rename now best effort, they would no longer block "New Session"; the old chat would just keep no title.
+
+**Not run:** anything. This is a reading of the engine. Part B stays unmerged.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
