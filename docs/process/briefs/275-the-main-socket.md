@@ -1230,6 +1230,67 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 1. **Today's problem:** yes. The test now proves the remake on the road it names, on the tree you merge, and fails without it. The road it hid is shown above, with the slice that closes it.
 2. **The next change: easier.** A test that waits for main's judgement no longer depends on which slice is underneath it.
 
+### Step 4, part B, slices 3 to 5: the approach (the worker, 5 December 2026). No code until you answer.
+
+`main` merged at `96e58850e8` (part A and brief 296), no conflicts. On the merged tree: typecheck 0; the door, relay and work-folders tests 128 of 128; `src/plugins/joybot` 2,294 of 2,294.
+
+**Slice 3: JF-32 on screen** (tests first; nothing new is started by it).
+- **Who gets the box:** a conversation whose folder `startedInHome` (slice 2) says is the home folder. A conversation in another failing folder keeps today's message box (your answer 3). The folder is the row's `cwd`, the one the list already uses (`sessions.ts` `belongs`). Main stays the one that refuses: a wrong answer here shows the wrong box, never a wrong pass.
+- **The box in place of the message box.** The composer is the engine's, and its seams add to the box but never replace it (`app/chat/composer/contrib.ts`). So:
+  - A small module in `plugins/joybot` that imports nothing but the store library, on the pattern 296 set (`newConversation.ts`): the plugin publishes which open conversation is read-only, and binds the box.
+  - One `JOYBOT:` branch in `ChatBar` (`app/chat/composer/index.tsx`, around the input grid, `:1499` to `:1535`): when its conversation is the read-only one, draw the bound box instead of the input. Nothing else in the file changes. The engine's own tests run as they do, because nothing is bound there.
+  - The box: `plugins/joybot/chat/ReadOnlyBox.tsx`. The eye, "You can read this here.", "It was started in your home folder. Start a new Session to go on.", and the "New Session" button, as JF-32 draws them.
+- **The line under the title:** "Started in your home folder · read only", the bar's `note` (`shell/Sidebar.tsx:538`). For a Workspace's Session that is the line JF-32 draws.
+  - **To confirm while building:** the bar names no session for an Agent's own chat today (it leaves out staff chats, `Sidebar.tsx:546`). I will put the same note on the Agent's chat bar wherever it is named, and send a picture. If there is no such line, I will say so rather than draw a new one.
+- **Not built:** the preview's footer in JF-32 ("Frank is not working in this conversation."). I read it as the preview's own state, not part of this screen. Say if it should be.
+- **The other ways to send in that conversation** stay on screen and are refused by main with the folder sentence (slice 1): a message's retry or edit, a branch (it takes its parent's record), voice, a dropped file. The box hides the input, so most of them go with it.
+
+**Slice 4: what "New Session" does.**
+- **In an Agent's own chat:**
+  - The window renames the old chat "Earlier conversation with {name}" (`session.mutate` `rename`, which main passes).
+  - Then it opens the Agent's chat as the row does (`openBotCanonicalChat`). The title "Bot Chat" is free, so the chat is made in the Agent's own folder (step 3), and the row opens it from then on.
+  - Where: `plugins/joybot/hermes.tsx`, beside the code that opens an Agent's chat.
+  - **If the rename is refused** (for example a title already taken, which the engine keeps unique): nothing is made, the box stays, and the person reads a sentence. I propose "Joyfillia could not start a new Session. Try again in a moment." Your words decide.
+  - The crash tests (a), (b), (c) as agreed.
+- **In a Workspace's Session:** the existing New Workspace dialog opens (your answer 2). The sidebar binds the dialog's opening for the box, the same way, so the box never imports the sidebar. The old Workspace stays as it is.
+- **Which of the two:** an Agent's own chat is the one an Agent row names (`chatSessionId`); every other conversation is a Workspace's.
+- **Nothing happens by itself:** only the press starts it.
+
+**Slice 5: an Approval's yes, judged like a turn** (the part stopped on 30 November).
+- **The judge has one owner: the relay's record** of each conversation's folder (`socket-relay.ts` `recorded`, `stillThere`), shared by every window. After slice 1, every create, resume, move and branch the window makes is recorded there.
+- **I add one call on the relay:** `mayRun(sessionId, engineCwd): Promise<Judgement>`.
+  - If the relay has a record of that conversation, it is judged as a turn is: `again`, the remake for an Agent's folder, and the record updated.
+  - If it has none, `engineCwd` is judged and recorded the way slice 1 records a resume, then judged as above. So a conversation the window never opened in this run is judged too.
+  - Bounded by the same 3-second limit, which gives "still setting up".
+- **What brief 282's builder should call,** in `approval-door.ts` `send`, for `once` only, after the card is read again and before `approval.respond`:
+  - `mayRun(card.sessionId, result.info?.cwd)`. The `result` is the door's own `session.resume` reply on main's connection. For a conversation on this computer the engine fills `info` from the frozen folder, also with `omit_messages` (`gateway/session_controls.py:710` to `:718`).
+  - "yes": send. "setting-up": return 'setting-up'. "no": return 'folder', with `because`.
+  - "Deny" is never judged.
+  - Wired in `main.ts` as `mayRun: (id, cwd) => socketRelay.mayRun(id, cwd)`. The door is made before the relay, so this is asked at the answer, not at start.
+  - The words: I export one `folderWords(judgement)` beside the sentences, so the door's card and the relay say the same thing.
+- **The window's own two roads, in the relay:** `approval.respond` with `once` (Joyfillia's `answerApproval`), and the window's answer frame to an engine `approval` request. Each is judged like a turn. A "deny" always passes.
+- **Order:** slice 5 is mine and comes first, so 282's builder calls a door that exists. Or the reverse, if 282 is further along: the call is one line, and a stand-in until then.
+- **One question for you:** a conversation not on this computer (a messaging lane) has no `info.cwd`. After slice 1 its turns from the window are refused. With slice 5, a yes to its Approval would be refused too. Is that right for the beta?
+
+**The order, and how each is checked.**
+1. Slice 5's relay part: `mayRun` and the window's two roads. Relay and door tests, failing first; mutations; no screen.
+2. Slice 3: the box and the note. ui tests, failing first: the box only for a home-folder conversation, the input back for any other; the engine composer unchanged when nothing is bound. Pictures on the real app.
+3. Slice 4: the two "New Session" roads, with crash tests (a) and (b) in the window, and (c) on a scratch engine.
+4. Then the fast loop, the electron set against the baseline, the add-on's tests (if it changes; I expect it does not), and your Windows walk:
+   - Frank's old chat: the box; press New Session; a new chat in `Agents\frank`; the old one titled "Earlier conversation with Frank".
+   - A Workspace in the home folder: the dialog.
+   - A yes in a conversation whose folder fails: refused with the words, and nothing sent.
+- Slices 1 to 4 ship together, as ruled. Slice 5 may ship alone: it only refuses more.
+
+**Risks.**
+- The composer is the engine's file. Kept to one `JOYBOT:` branch, and brief 296 is already merged in it.
+- The record is keyed by conversation id across engines. The engine's ids are unique, so two Agents' conversations do not share one. I note it, and do not build around it.
+- Between the judge and the frame, the folder can change: the same gap a turn has, judged again at the next one.
+
+**The two questions.**
+1. **Today's problem:** an old home-folder conversation can be read, and a person has one press to go on. A yes to an Approval cannot run where a turn cannot.
+2. **The next change: easier.** The folder rule keeps one owner (the relay's record), which the door asks instead of copying. The engine's composer gets one seam, on the pattern 296 set, rather than a second way of reaching into it.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
