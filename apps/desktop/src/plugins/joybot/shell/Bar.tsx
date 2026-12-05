@@ -77,7 +77,8 @@ export interface BarSession {
 function useTitle(
   path: string,
   conversationId: null | string,
-  session: BarSession | undefined
+  session: BarSession | undefined,
+  note?: string
 ): { icon: ReactNode; name: string; note?: string } {
   const speaker = useSpeaker(conversationId)
 
@@ -139,8 +140,8 @@ function useTitle(
 
   // Anything else in the place of the work is a conversation.
   return speaker
-    ? { icon: <AgentFace id={speaker.id} size={34} />, name: speaker.name }
-    : { icon: tile(<IconHome size={17} />), name: text.session }
+    ? { icon: <AgentFace id={speaker.id} size={34} />, name: speaker.name, ...(note ? { note } : {}) }
+    : { icon: tile(<IconHome size={17} />), name: text.session, ...(note ? { note } : {}) }
 }
 
 /**
@@ -149,6 +150,7 @@ function useTitle(
  */
 export function Bar({
   conversationId,
+  note: conversationNote,
   onList,
   onSearch,
   path,
@@ -157,6 +159,8 @@ export function Bar({
   waiting
 }: {
   conversationId: null | string
+  /** A few words beside a conversation named by its Agent: an Agent's own chat that can only be read (JF-32). */
+  note?: string
   /** Given while the list is folded away: the bar then offers to bring it back. */
   onList?: () => void
   /** Opens quick actions. */
@@ -168,7 +172,7 @@ export function Bar({
   tools?: BarTools
   waiting: number
 }) {
-  const { icon, name, note } = useTitle(path, conversationId, session)
+  const { icon, name, note } = useTitle(path, conversationId, session, conversationNote)
 
   return (
     <header

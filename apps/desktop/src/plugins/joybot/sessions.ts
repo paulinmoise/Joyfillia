@@ -43,6 +43,15 @@ function spelled(folder: string): string {
   return folder.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 }
 
+/** Whether a conversation was started in the home folder itself (brief 275, step 4, part B; JF-32): it can then only be
+ *  read. Never a folder inside it or another folder, and never when either is not known. Main is the one that refuses;
+ *  this only says what to draw. */
+export function startedInHome(cwd: null | string | undefined, home: null | string | undefined): boolean {
+  const at = cwd ? spelled(cwd) : ''
+
+  return at.length > 0 && !!home && at === spelled(home)
+}
+
 /** Whether `cwd` is the folder or anywhere inside it. */
 export function inFolder(cwd: null | string | undefined, folder: null | string | undefined): boolean {
   if (!cwd || !folder) {

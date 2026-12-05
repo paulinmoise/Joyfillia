@@ -212,9 +212,11 @@ const PASSES_UNJUDGED: ReadonlySet<unknown> = new Set(['workspace', 'rename', 'a
 // Brief 275, step 4, part A, point 2: a file put in a message is staged in the conversation's folder
 // (gateway/session_ancillary.py attach_file), and an answer to an Agent's question lets its turn go on there. A file name
 // completed lists that folder (gateway/session_complete_path.py; the orchestrator's ruling of 30 November 2026).
+// Part B, slice 5 (the orchestrator's go of 5 December 2026): an Approval's yes lets its command run there; a no runs nothing.
 const RUNS_IN_SESSION = (method: string, params: Record<string, unknown>) =>
   method === 'prompt.submit' || method === 'session.steer' || method === 'slash.exec' ||
   method === 'file.attach' || method === 'clarify.lock' || method === 'complete.path' ||
+  (method === 'approval.respond' && params.choice === 'once') ||
   (method === 'session.mutate' && !PASSES_UNJUDGED.has(params.operation))
 
 /** JOYBOT: brief 275, slice 3 (re-review 293, N6). The id the window gives a request: a short text or a whole number.
@@ -576,6 +578,12 @@ export function socketDoorPass(
   runs?: boolean
   /** True when it never waits behind a held frame (NEVER_WAITS). */
   urgent?: boolean
+  /** An Approval's yes, by either road, with the profile `approval.respond` names (brief 275, part B, slice 5), and the
+   *  cards it names (send-back 1 of part B, F1): every field the engine finds a card by, `request_id` and `prompt_id`.
+   *  None for the answer to the engine's own request, which is its card. */
+  yes?: { profile?: string; cards?: string[] }
+  /** The profile the frame names (`profile`), which routes it to that profile's engine (send-back 1 of part B, F2). */
+  profile?: string
   /** What its reply teaches main about a conversation's folder. */
   learns?: FolderLesson
 } {
@@ -603,7 +611,26 @@ export function socketDoorPass(
   // An answer to one of the engine's questions names no conversation: it is the one that asked (`askedIn`).
   const answers = method === null ? undefined : QUESTIONS_ANSWERED[method]
   const asked = answers && typeof params[answers[0]] === 'string' ? askedIn?.(params[answers[0]] as string) : undefined
-  const session = typeof params.session_id === 'string' ? params.session_id : asked
+
+  // The window's yes to the engine's own `approval` request runs in the conversation that asked (part B, slice 5).
+  const answersYes = method === null && isRecord(read) && typeof read.id === 'string' && openRequest?.(read.id) === 'approval' &&
+    isRecord(read.result) && read.result.choice === 'once'
+
+  const yesIn = answersYes ? askedIn?.((read as { id: string }).id) : undefined
+
+  // Either road's yes, marked for main (the orchestrator's ruling of 5 December 2026), with the profile that routes it.
+  // Send-back 1 of part B, F1: the engine finds the card a yes is for by `request_id` (tui_gateway/methods_prompt.py
+  // approval.respond, in every live conversation when `session_id` is not one) or by `prompt_id` (gateway/session_controls.py
+  // respond). Both are handed to main, which lets the yes go only when every card it names waits in its conversation.
+  const profile = typeof params.profile === 'string' ? params.profile : undefined
+
+  const yes = answersYes
+    ? {}
+    : method === 'approval.respond' && params.choice === 'once'
+      ? { ...(profile === undefined ? {} : { profile }), cards: [params.request_id, params.prompt_id].filter((card): card is string => typeof card === 'string') }
+      : undefined
+
+  const session = typeof params.session_id === 'string' ? params.session_id : asked ?? yesIn
 
   const learns: FolderLesson | undefined =
     method === 'session.create' ? 'create'
@@ -630,8 +657,10 @@ export function socketDoorPass(
           }
         : {}),
       ...(session === undefined ? {} : { session }),
-      ...(method !== null && session !== undefined && RUNS_IN_SESSION(method, params) ? { runs: true } : {}),
+      ...((method !== null && session !== undefined && RUNS_IN_SESSION(method, params)) || yesIn !== undefined ? { runs: true } : {}),
       ...(NEVER_WAITS.has(method) ? { urgent: true } : {}),
+      ...(yes ? { yes } : {}),
+      ...(profile === undefined ? {} : { profile }),
       ...(learns ? { learns } : {})
     }
   } catch {

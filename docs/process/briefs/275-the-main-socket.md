@@ -1084,6 +1084,841 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 - **Not changed, as you ruled:** the notes on sentences 15 and 14. F4 (an answer in a conversation main does not keep passes) is part B's: slice 1 records every conversation opened again, so only a conversation never made or opened through main is left.
 - **A slip of mine:** to stop my own run of the add-on suite I used `pkill` with the full path of that run, against the rule. It matched only my own run; from then on, by number only.
 
+
+**Step 4, part B, slices 1 and 2 (30 November 2026, Opus 5.5). Not to be merged alone: they ship with slices 3 and 4.**
+
+*Slice 1, main: the judge on `session.resume`.*
+- `socket-relay.ts:776` (`learnt`): every resume now records its conversation's folder as the engine answered it (`info.cwd`), passing or not, as a create and a move already did.
+  - A conversation opened again in the home folder is kept as "a path to judge again", so everything that runs there is refused with the folder sentence: turns, `slash.exec`, `file.attach`, `complete.path`, `clarify.lock`.
+  - A reply with no folder is kept as nothing to judge, and refused: main cannot tell. The engine gives `info.cwd` whenever the conversation has its rules (`gateway/session_local.py:471`).
+  - `judgedAnswer` lost its "named" flag; it is always kept now.
+- **What still passes:**
+  - the resume itself;
+  - reading (`session.events.since`, `process.list` and the other reads);
+  - rename and archive;
+  - stops (`session.interrupt`, `prompt.cancel`).
+  - **One exception, already there since review 294:** at the cap of conversations recorded, a resume of one main does not keep is refused with the restart sentence.
+- An Agent's own folder that fails on a resumed chat still goes through part A: it is made again and judged afresh.
+- **What a person meets with slice 1 alone, which is why it does not ship alone:** an Agent whose Bot Chat sits in the home folder opens it, and a message there reads "A conversation can only work in a Workspace's own folder…". Slice 3 replaces the message box there, and slice 4 gives the way on.
+- **Test, failing first:** "a conversation opened again in a folder that fails is recorded: what runs there is refused; reading, rename, archive and a stop pass". It covers the home folder, a reply with no folder, an Agent's place made again, and a Workspace's folder.
+  - One comment changed in the old test of a conversation never recorded. Its assertion is unchanged, because a submit for a conversation never made or opened through main still passes.
+- **Mutations: 2 tried, 2 caught:** a resume of a conversation not yet kept left unrecorded; a reply with no folder taken as "not recorded".
+
+*Slice 2: which conversation is started in the home folder* (data and a pure function only; nothing drawn yet).
+- **The add-on:** `/summary` carries `home` (`plugin_api.py:427`, `_home` at `:381`), the home folder `agent_folders.home` knows, or None when it cannot be told. VERSION 161, with the pin.
+- **The window:**
+  - `brain/api.ts:124`: `Summary.home`, absent from an older add-on or when not text.
+  - `sessions.ts:49` `startedInHome(cwd, home)`: true only for the home folder itself, however it is spelled (case, slashes, a last separator). Never a folder inside it, beside it, or a conversation or home not known.
+  - Main stays the one that refuses. This only says what slice 3 draws.
+  - A conversation in another failing folder keeps its message box (your point 3).
+- **Tests, failing first:**
+  - `sessions.test.ts`: "startedInHome": "is the home folder itself, however it is spelled", and "is never a folder in it, beside it, or a conversation or home not known".
+  - `brain/api.test.ts`: "reads the home folder from the summary; none from an older add-on or one that is not text".
+  - `test_api.py`: `test_the_summary_tells_the_home_folder_and_still_answers_when_it_cannot`.
+- **Mutations: 4 tried, 4 caught:**
+  - an empty folder taken as home;
+  - a folder inside home taken as home;
+  - any `home` passed on;
+  - only one kind of error caught when the home cannot be told.
+
+*Checks here (Linux sandbox, 30 November 2026):*
+- Main's tests: 15 failed, in the same 13 files as the baseline.
+- `src/plugins/joybot`: 2,276 of 2,276.
+- Typecheck: 0 errors. Eslint clean on the eight changed files. Ruff clean.
+- `test_api`, `test_tool_lines`, `test_agent_folders`: 674 passed.
+- **The add-on's whole suite** (on these slices with review 297's fixes beneath): 13,503 passed, 508 skipped, 19 xfailed, 16 failed.
+  - 15 are the known Linux git-merge family.
+  - 1, `test_health.py::test_the_key_check_holds_when_the_engine_removal_lets_a_key_through`, passed alone 5 times of 5 (3 with these changes, 2 without), and its whole file passes (114). It counts log lines around a key it makes at random, and touches nothing changed here.
+  - The real home folder: no `Joyfillia` folder after the run.
+- The engine is untouched.
+- **Not run:** Windows, the app.
+
+*The two questions.*
+1. **Today's problem:** slice 1 closes the last road by which a conversation runs in a folder main never judged, one opened again. Slice 2 gives slice 3 the one fact it needs, without a new door.
+2. **The next change: easier.**
+   - Every conversation main sees now has a record, so "may it run here" has one answer in one place (`stillThere`).
+   - What to draw is a pure function beside the other folder rules in `sessions.ts`.
+   - Slice 3 needs only to call it.
+
+*Next:* slice 3 waits for your word that brief 296 is on `main`.
+
+### Step 4, part A, send-back 1 (the worker, 4 December 2026)
+
+**The cause of points 1 and 2: main never passed the remake to the relay.**
+- `main.ts:47` gave the relay its folders through a hand-written adapter. It passed `judge` and `again`, but not `remade`.
+- So in `stillThere`, an Agent's folder that was gone got the relay's fallback: a plain "no". That replaced the Agent-folder judgement.
+- The result was the Workspace's sentence, and nothing was made. That is exactly what Con and Junk showed.
+- My tests did not see it. They gave `createWorkFolders(...)` to the relay directly, and that object has `remade`. None went through main's adapter.
+- The other suspects are not the cause. `typedWorkFolder` only refuses a path that is not whole, not absolute, has a control character, or is `.`, `..` or `~`, so a space and brackets pass. `lstat` and `realpath.native` were never reached on the remake path: `remade` was not called.
+
+**Point 2: where Junk's refusal came from.**
+- From the same relay, by the same road as Con's.
+- The relay logs each distinct refusal line once per relay (`logRefusal`, `socket-relay.ts`, the `logged` set). Con's line was already logged, so Junk's identical line was not written again.
+- The window's trace through `settleResponse` is the window receiving that refusal.
+
+**Point 3: Frank.**
+- **Main did not make Frank's folder.** On this tree, Frank's old chat works in the home folder. That folder fails the judge, so main keeps no record of the conversation (part B slice 1 changes that, and is not in this tree). The turn passes without being judged, and `remade` is never asked.
+- **What made it, in my reading of the code (not proven on Linux):** the add-on's start. `register` → `_own_agent_folders` (`joybot-engine/addon/joybot/__init__.py:618`) → `agent_folders.listed` makes and labels every Agent's missing folder.
+  - That runs in every engine process that loads the add-on, the first time it loads, because each process starts with an empty `_tried`.
+  - A message to Frank most likely started such a load (for example, a profile's runtime discovers its plugins as it starts, `gateway/run_adapters.py:1091`).
+  - It makes every missing Agent folder, not only the one of the conversation that runs. Con's and Junk's chats had been open since the start of this run, so their processes had already loaded.
+- **Why `/summary` lists it as not there:** what `/summary` knows is kept in memory, per copy of the module (`agent_folders.py:46`, `:50`).
+  - The dashboard's copy labelled Frank's first folder at its first poll, and remembers that folder's file identity.
+  - The new folder has a new identity. Frank is already in that copy's `_tried`, so the poll does not act on it again (`listed`, `ensure`).
+  - So it says "not ready" until the app restarts, or until a person's press asks for that Agent with `make_folder`. Opening Frank's own new conversation does that (`brainApi.agentFolder`), and that labels the new folder and makes it ready. Nothing a person sees stays wrong past their own press. Only the poll's view is stale.
+- **What I need captured on Windows to confirm who made it:** one line, just before `_make(folder)` in `agent_folders.ensure`:
+  `logging.getLogger("joybot.agent_folders").warning("making %s pid=%s module=%s from=%s", name, os.getpid(), __name__, "".join(traceback.format_stack(limit=8)))`
+  Then send to Frank with `Agents\frank` moved away, and send me the line and which process's log it is in. `module=joybot_owner_api.agent_folders` means the dashboard; any other name means the engine plugin's copy.
+- **A proposed fix, not built (it needs your yes):** let the poll count a folder ready when it already carries the Low label, so the view does not depend on one copy's memory. That needs a read-only label check in `low.py` (today there is only a write). My view: leave it as debt. The person's press heals it, and the cost is one stale row in `/summary`.
+
+**One more thing to watch on Windows: the 3-second limit.**
+- A remake runs inside the relay's check limit (`CHECK_LIMIT_MS`, 3 s, `socket-relay.ts:100`). That covers a fresh `/summary` read with the make, the label (`icacls`), and the judge.
+- If that takes longer than 3 seconds on Windows, the person reads "Joyfillia is still setting up. Try again in a moment.", and the next message goes through.
+- I cannot measure it here. If you see that sentence after a folder is made again, tell me and I will propose a longer limit for the remake alone.
+
+**The fix (`socket-relay.ts`, `main.ts`):**
+- The relay's folder interface now has a name, `RelayWorkFolders`.
+- `relayWorkFolders(get)` hands main's folders to the relay. They are made after the relay, so each one is asked for when it is used. Its type requires every member (`Required<RelayWorkFolders>`), so a member left out stops the typecheck.
+- `main.ts` now uses it, with a `JOYBOT:` comment.
+- **Test, failing first:** "through main's hand-over (relayWorkFolders): an Agent's chat opened again whose folder was deleted goes on, its folder made again".
+  - It runs on real folders, with a folder named `con (Agent)`, opened again from the row as on the real app.
+  - With the helper first written like main's old adapter, it failed for the same reason as on Windows: the Workspace's sentence, nothing made.
+- **Mutation: 1 tried, 1 caught.** `remade` passed on as `judge`.
+- **The type guard, tried:** with `remade` taken out of the helper, `tsc -p tsconfig.electron.json` fails (`TS2741: Property 'remade' is missing`). Put back.
+
+**Checks here (Linux sandbox, 4 December 2026):**
+- `socket-relay`, `work-folders`, `socket-door`: 128 of 128.
+- Typecheck: 0 errors.
+- Eslint: clean on the three changed files.
+- Main's tests: 4,929 passed, 15 failed, 57 skipped. The 15 failures are in the same 13 files as the baseline.
+- **Not run:** Windows and the app. The add-on is not changed, so its suite was not run.
+
+**The two questions.**
+1. **Today's problem:** yes for points 1 and 2. The remake now reaches the relay on the real road, and that road is under test. Point 3 is explained, but not changed.
+2. **The next change: easier.** The relay's folder interface has one name and one hand-over. A member added to it later cannot be forgotten in main, because the typecheck stops it.
+
+### Step 4, part A, send-back 2 (the worker, 4 December 2026)
+
+**What failed: the test, not Windows.**
+- I put `586e192b22` on `5ffed436ee`, as you merge it. The new test fails on Linux too, with the same `ENOENT`.
+- It passed for me only on the branch, which has part B's slice 1 underneath. So the branch hid it, not Linux.
+
+**Why the test failed: a race in the test.**
+- The relay hands the engine's reply to the window before main has finished judging its folder.
+- The test moved Con's folder away as soon as the window had the reply. So the resume's judgement found no folder. Logged: `{"verdict":"no","because":"agent-folder"}`.
+- On part A alone, a resume whose folder fails is not recorded. So the message passed with no judge at all, and nothing was made. The add-on's list was read once, for that judge, and never asked to make anything.
+- On the branch, slice 1 records that resume anyway, so the message is judged and the folder made. The test passed there by that road, not the one it was written for.
+
+**Yes, a frame can pass with no folder, on part A alone.** It is the road part B's slice 1 closes, and the code still has it after these two commits.
+- I showed it with a throwaway probe on `5ffed436ee` plus both commits. Con's folder is gone before the chat is opened from the row. The resume is judged "no", so nothing is recorded. A message then goes to the engine unjudged: `sent=[1,2] told=[] folder-there=false asked=[null]`.
+- The same probe on the branch: the folder is made again and the turn goes on: `sent=[1,2] told=[] folder-there=true asked=[null,"con"]`.
+- **What a person meets on part A alone:** an Agent's folder gone before its chat is opened again (moved while the app was closed, or before opening the chat). The turn runs in a folder that does not exist, and main has not judged it. Your hand-walk moved the folder after opening, so it took the recorded road.
+- Merging part A without slice 1 leaves this open. Whether that is acceptable for the merge is your call. Slice 1 is ready, and has its own test ("a conversation opened again in a folder that fails is recorded…").
+
+**The fix (the test only):**
+- The test waits for the resume's judgement before moving the folder, as a person's next message comes after it. It asserts that judgement was "yes", so the test can only pass by the recorded road: `again`, then the remake.
+- It still goes through `relayWorkFolders`. The getter wraps `judge` only to watch it; `again` and `remade` are main's own.
+
+**Checks (Linux sandbox, 4 December 2026):**
+- On `5ffed436ee` plus both commits: `socket-relay.test.ts` 55 of 55. The new test passed 5 times out of 5.
+- On that tree, mutation: `remade` passed on as `judge`. Caught.
+- On the branch: `socket-relay.test.ts` 56 of 56.
+- Typecheck: 0 errors. Eslint: clean on the test file.
+- **Not run:** Windows, the app, main's whole test set (only one test file changed), the add-on (not changed).
+
+**The two questions.**
+1. **Today's problem:** yes. The test now proves the remake on the road it names, on the tree you merge, and fails without it. The road it hid is shown above, with the slice that closes it.
+2. **The next change: easier.** A test that waits for main's judgement no longer depends on which slice is underneath it.
+
+### Step 4, part B, slices 3 to 5: the approach (the worker, 5 December 2026). No code until you answer.
+
+`main` merged at `96e58850e8` (part A and brief 296), no conflicts. On the merged tree: typecheck 0; the door, relay and work-folders tests 128 of 128; `src/plugins/joybot` 2,294 of 2,294.
+
+**Slice 3: JF-32 on screen** (tests first; nothing new is started by it).
+- **Who gets the box:** a conversation whose folder `startedInHome` (slice 2) says is the home folder. A conversation in another failing folder keeps today's message box (your answer 3). The folder is the row's `cwd`, the one the list already uses (`sessions.ts` `belongs`). Main stays the one that refuses: a wrong answer here shows the wrong box, never a wrong pass.
+- **The box in place of the message box.** The composer is the engine's, and its seams add to the box but never replace it (`app/chat/composer/contrib.ts`). So:
+  - A small module in `plugins/joybot` that imports nothing but the store library, on the pattern 296 set (`newConversation.ts`): the plugin publishes which open conversation is read-only, and binds the box.
+  - One `JOYBOT:` branch in `ChatBar` (`app/chat/composer/index.tsx`, around the input grid, `:1499` to `:1535`): when its conversation is the read-only one, draw the bound box instead of the input. Nothing else in the file changes. The engine's own tests run as they do, because nothing is bound there.
+  - The box: `plugins/joybot/chat/ReadOnlyBox.tsx`. The eye, "You can read this here.", "It was started in your home folder. Start a new Session to go on.", and the "New Session" button, as JF-32 draws them.
+- **The line under the title:** "Started in your home folder · read only", the bar's `note` (`shell/Sidebar.tsx:538`). For a Workspace's Session that is the line JF-32 draws.
+  - **To confirm while building:** the bar names no session for an Agent's own chat today (it leaves out staff chats, `Sidebar.tsx:546`). I will put the same note on the Agent's chat bar wherever it is named, and send a picture. If there is no such line, I will say so rather than draw a new one.
+- **Not built:** the preview's footer in JF-32 ("Frank is not working in this conversation."). I read it as the preview's own state, not part of this screen. Say if it should be.
+- **The other ways to send in that conversation** stay on screen and are refused by main with the folder sentence (slice 1): a message's retry or edit, a branch (it takes its parent's record), voice, a dropped file. The box hides the input, so most of them go with it.
+
+**Slice 4: what "New Session" does.**
+- **In an Agent's own chat:**
+  - The window renames the old chat "Earlier conversation with {name}" (`session.mutate` `rename`, which main passes).
+  - Then it opens the Agent's chat as the row does (`openBotCanonicalChat`). The title "Bot Chat" is free, so the chat is made in the Agent's own folder (step 3), and the row opens it from then on.
+  - Where: `plugins/joybot/hermes.tsx`, beside the code that opens an Agent's chat.
+  - **If the rename is refused** (for example a title already taken, which the engine keeps unique): nothing is made, the box stays, and the person reads a sentence. I propose "Joyfillia could not start a new Session. Try again in a moment." Your words decide.
+  - The crash tests (a), (b), (c) as agreed.
+- **In a Workspace's Session:** the existing New Workspace dialog opens (your answer 2). The sidebar binds the dialog's opening for the box, the same way, so the box never imports the sidebar. The old Workspace stays as it is.
+- **Which of the two:** an Agent's own chat is the one an Agent row names (`chatSessionId`); every other conversation is a Workspace's.
+- **Nothing happens by itself:** only the press starts it.
+
+**Slice 5: an Approval's yes, judged like a turn** (the part stopped on 30 November).
+- **The judge has one owner: the relay's record** of each conversation's folder (`socket-relay.ts` `recorded`, `stillThere`), shared by every window. After slice 1, every create, resume, move and branch the window makes is recorded there.
+- **I add one call on the relay:** `mayRun(sessionId, engineCwd): Promise<Judgement>`.
+  - If the relay has a record of that conversation, it is judged as a turn is: `again`, the remake for an Agent's folder, and the record updated.
+  - If it has none, `engineCwd` is judged and recorded the way slice 1 records a resume, then judged as above. So a conversation the window never opened in this run is judged too.
+  - Bounded by the same 3-second limit, which gives "still setting up".
+- **What brief 282's builder should call,** in `approval-door.ts` `send`, for `once` only, after the card is read again and before `approval.respond`:
+  - `mayRun(card.sessionId, result.info?.cwd)`. The `result` is the door's own `session.resume` reply on main's connection. For a conversation on this computer the engine fills `info` from the frozen folder, also with `omit_messages` (`gateway/session_controls.py:710` to `:718`).
+  - "yes": send. "setting-up": return 'setting-up'. "no": return 'folder', with `because`.
+  - "Deny" is never judged.
+  - Wired in `main.ts` as `mayRun: (id, cwd) => socketRelay.mayRun(id, cwd)`. The door is made before the relay, so this is asked at the answer, not at start.
+  - The words: I export one `folderWords(judgement)` beside the sentences, so the door's card and the relay say the same thing.
+- **The window's own two roads, in the relay:** `approval.respond` with `once` (Joyfillia's `answerApproval`), and the window's answer frame to an engine `approval` request. Each is judged like a turn. A "deny" always passes.
+- **Order:** slice 5 is mine and comes first, so 282's builder calls a door that exists. Or the reverse, if 282 is further along: the call is one line, and a stand-in until then.
+- **One question for you:** a conversation not on this computer (a messaging lane) has no `info.cwd`. After slice 1 its turns from the window are refused. With slice 5, a yes to its Approval would be refused too. Is that right for the beta?
+
+**The order, and how each is checked.**
+1. Slice 5's relay part: `mayRun` and the window's two roads. Relay and door tests, failing first; mutations; no screen.
+2. Slice 3: the box and the note. ui tests, failing first: the box only for a home-folder conversation, the input back for any other; the engine composer unchanged when nothing is bound. Pictures on the real app.
+3. Slice 4: the two "New Session" roads, with crash tests (a) and (b) in the window, and (c) on a scratch engine.
+4. Then the fast loop, the electron set against the baseline, the add-on's tests (if it changes; I expect it does not), and your Windows walk:
+   - Frank's old chat: the box; press New Session; a new chat in `Agents\frank`; the old one titled "Earlier conversation with Frank".
+   - A Workspace in the home folder: the dialog.
+   - A yes in a conversation whose folder fails: refused with the words, and nothing sent.
+- Slices 1 to 4 ship together, as ruled. Slice 5 may ship alone: it only refuses more.
+
+**Risks.**
+- The composer is the engine's file. Kept to one `JOYBOT:` branch, and brief 296 is already merged in it.
+- The record is keyed by conversation id across engines. The engine's ids are unique, so two Agents' conversations do not share one. I note it, and do not build around it.
+- Between the judge and the frame, the folder can change: the same gap a turn has, judged again at the next one.
+
+**The two questions.**
+1. **Today's problem:** an old home-folder conversation can be read, and a person has one press to go on. A yes to an Approval cannot run where a turn cannot.
+2. **The next change: easier.** The folder rule keeps one owner (the relay's record), which the door asks instead of copying. The engine's composer gets one seam, on the pattern 296 set, rather than a second way of reaching into it.
+
+### Step 4, part B, slice 5: an Approval's yes, judged (the worker, 5 December 2026). Ships alone.
+
+**To merge it alone on `main`:** pick `a472960573` and change one call. In `mayRun`, write `judgedAnswer(engineCwd, true)` instead of `judgedAnswer(engineCwd)`.
+- On the branch, `judgedAnswer` has slice 1's form: one argument, and a failing folder is always kept. On `main` it still takes `named`, and `true` gives that same result.
+- Tried on `origin/main` with that one change: the door, relay and work-folders tests 132 of 132, and `tsc -p tsconfig.electron.json` 0 errors. Without it: the typecheck fails (`TS2554`), and the two `mayRun` tests fail.
+- The brief's Report conflicts, as before.
+
+**What it does.**
+- **The window's two roads** (`socket-door.ts`): `approval.respond` with `once`, and the window's answer `{choice: 'once'}` to the engine's own `approval` request. Each runs in its conversation now, so the relay judges it against its record, like a turn. For the answer, that conversation is the one that asked (the request's `session_id`, kept by the relay). "Deny" never runs anything: it always passes.
+- **`relay.mayRun(sessionId, engineCwd)`** (`socket-relay.ts`), for main's own Approval door:
+  - A conversation main keeps is judged by its record (`stillThere`: judged again, an Agent's deleted folder made again), whatever `engineCwd` says.
+  - One it does not keep is judged by `engineCwd`, and recorded the way a resume is (slice 1). The record's revision is -1, so the window's own resume, the engine's newer answer, replaces it.
+  - At the cap of conversations kept, it is judged without being kept.
+  - No folder, or one that fails: no. Each check is bounded by the 3-second limit ("still setting up"). It never rejects.
+- **`folderWords(judgement)`**: the sentence for a judgement, or null for a yes. One place, so the door's card and the relay say the same words.
+
+**What brief 282's builder calls**, in `approval-door.ts` `send`, for `once` only:
+- After the card is read again and its fingerprint holds, before `approval.respond`: `const judged = await deps.mayRun(card.sessionId, isRecord(result.info) ? result.info.cwd : undefined)`.
+- "yes": send. "setting-up": return 'setting-up'. "no": return 'folder'. The card's words come from `folderWords(judged)`.
+- In `main.ts`: `mayRun: (id, cwd) => socketRelay.mayRun(id, cwd)`. The door is made before the relay, but the arrow is called only at an answer.
+- `engineCwd` must be the door's own reply, never anything the window sent. The door already reads nothing else from the window.
+
+**When the door's own `session.resume` fails or times out:** the yes does not go.
+- `call` resolves with its own error on no answer in time (`CALL_MS`), on a closed or unsent socket, or with the engine's error. Then `result` is null and `send` returns that reason before anything else (`approval-door.ts:739` to `:742`). `mayRun` is never reached, and neither is `approval.respond`.
+- A reply with no `info` (a conversation not on this computer) reaches `mayRun` with `undefined`. With no record, that is no.
+- A late reply after the timeout is dropped (the call is gone from `link.calls`).
+
+**Threat note.**
+- **Who can call `mayRun`:** only main's own code. It is a method on the relay object in the main process. The window reaches the relay only through `socket-relay-ipc.ts`, which calls `open` and `closeFor`, nothing else. No new door, endpoint or IPC handler.
+- **What the door can make it record:** only a folder the engine answered on main's own connection. The window cannot name it. A record it makes is replaced by the window's own resume, and never replaces one main already keeps.
+- **What a wrong record costs:**
+  - Too strict (a good folder recorded as failing): the person's yes, and that conversation's turns, are refused with the folder sentence until the window opens the conversation again. Fails closed.
+  - Too loose: one Approval's command runs in a folder main would refuse. That needs a wrong engine answer, which is the same trust a turn already places in the engine's `info.cwd`.
+  - The record is keyed by conversation id across engines. The engine's ids are unique, so a record does not cross from one Agent to another.
+- **Time:** a check that hangs is cut at 3 seconds and reads "still setting up". The yes is not sent.
+- **Injection, path traversal, request forgery:** no path is built from the id. The folder goes to the same judge as every turn (`work-folders.ts`).
+
+**Two things for you to decide, found while building.**
+1. **A yes from the window for a conversation main does not keep passes, as a turn does.** Joyfillia's Inbox answers cards "from any screen" (`books/useAnswers.ts` → `hermes.tsx` `answerApproval`), also for conversations this window never opened in this run. The window sends no folder for them, and main never trusts one from it. To fail closed there, the relay would refuse such a yes, and the Inbox could then answer only cards of conversations opened in this run, or through the Approval window. Say which.
+2. **A refused yes by the answer road reaches the person as nothing.** The transcript's live card answers the engine's request directly (`store/prompts.ts` `respondToServerRequest`, fire and forget). The relay refuses it and sends nothing on. Its error goes back with the engine's request id, which the window's client drops as unknown (`json-rpc-channel.ts:482`).
+   - Nothing runs, so it fails closed. The engine's card waits until its own timeout, then counts as no. The card comes back on the next open of the conversation.
+   - The person reads no words, though. To show them, the card's store (an engine-app file) would have to wait for the relay's answer. Say if you want that as its own slice.
+
+**Tests, failing first.**
+- Door: "an Approval's yes runs in its conversation, by either road; a no runs nothing".
+- Relay:
+  - "an Approval's yes in a conversation whose folder fails is refused like a turn, by either road; a no always passes";
+  - "mayRun: a yes is judged by the relay's record; with none, by the engine's own folder, then recorded; with no folder, no";
+  - "mayRun: an Agent's deleted folder is made again; a slow check is 'setting up', a broken one no; at the cap nothing is kept";
+  - "folderWords: the sentence a person reads for each judgement, the relay's own".
+- **Mutations: 9 tried, 9 caught:**
+  - `approval.respond` `once` not judged;
+  - the answer's yes not judged;
+  - a no judged too, on each road (2);
+  - the record ignored for the folder given;
+  - the door's answer not kept;
+  - no cap;
+  - the door's record never replaced by the window's;
+  - the words for "setting up".
+
+**Checks (Linux sandbox, 5 December 2026):**
+- Door, relay and work-folders tests: 133 of 133.
+- Main's tests: 4,935 passed, 15 failed, 57 skipped. The 15 are in the same 13 files as the baseline.
+- Typecheck: 0 errors. Eslint: clean on the four changed files.
+- The engine is untouched.
+- **Not run:** Windows and the app. `src/plugins/joybot` and the add-on: nothing changed there.
+
+**The two questions.**
+1. **Today's problem:** yes, on the window's two roads and for the door. A yes cannot run where a turn cannot, and the door has one call to make. Two gaps are named above, for you to rule on.
+2. **The next change: easier.** One owner of "may something run in this conversation" for every caller, and one owner of the words. The door adds one call, and copies no rule.
+
+*Next:* slices 3 and 4, as approved, while you run this one.
+
+**Slice 5, after your ruling of 5 December 2026: a yes for a conversation main keeps no record of no longer passes.**
+- **What happens now** (`socket-relay.ts`): a yes from the window, by either road, for a conversation main keeps no record of is held. Meanwhile main asks the engine itself, then judges.
+  - On a connection of main's own, the Approval door's connector (`approval-door.ts` `approvalConnector` `connect`, passed in `main.ts` as `connectOwn`): `session.resume` with `omit_messages`, and the profile `approval.respond` names. That is the door's own call. The window's socket is never used.
+  - The answer's `info.cwd` goes to `mayRun`, which judges it and keeps the record. Only then does the yes go.
+  - The connection is closed after the answer, after a failure, or after the limit. A connection that opens after the limit is closed at once.
+  - **It does not go when:** there is no connection of main's own; no reply within 10 seconds (`ASK_LIMIT_MS`); the engine answers an error; the reply has no `info.cwd`; the folder fails; or the request names no conversation.
+  - **The words:** "Joyfillia is still setting up. Try again in a moment." when the engine could not be asked (nothing is recorded, so the next press asks again). The folder sentence for the rest.
+  - A no always passes, and nothing is asked for it.
+- **No new door:** `connectOwn` is a dependency main passes in. No IPC handler, endpoint or window message is added, and the window cannot reach it.
+- **The door** (`socket-door.ts`) marks a yes on either road (`yes`, with `approval.respond`'s `profile`), so the relay knows which frames to ask for. A no is never marked.
+- **Tests, failing first:**
+  - Door: added to "an Approval's yes runs in its conversation…": which frames are marked.
+  - Relay: "a yes for a conversation main keeps no record of: main asks the engine on its own connection, judges, keeps, and only then lets it go". The Inbox's case is a card of a conversation never opened in this run, by `approval.respond`, then by the answer to the engine's request. The test also covers a failing folder, no `info.cwd`, an error, a no, a request with no conversation, and a decoy reply with another id.
+  - Relay: "a yes main cannot ask about (no connection of its own, no reply in time) does not go, reads 'still setting up', and is asked again next time", with a connection that comes after the limit.
+- **Three older tests changed, and why:**
+  - "a stop, an Approval answer and another conversation's frames never wait…": its relay now has main's own connection, so its two yeses are asked about and still go before the held frame. The order of those two among themselves is no longer fixed.
+  - "what is on the list is sent as the list read it…" and "an answer passes once, to a request the engine sent…": the card's answer there is now a no. Both are about the list (how a frame is rewritten, and an answer passing once), not about a yes. A yes in them would wait for main's ask, which their relays do not have. Each says so in a comment. Nothing they assert was dropped.
+- **Mutations: 12 tried, 12 caught:**
+  - a yes with no record not asked;
+  - `omit_messages` dropped;
+  - the profile dropped;
+  - "could not ask" judged as no folder;
+  - an error read as "setting up";
+  - the connection left open after the answer;
+  - no time limit;
+  - a late connection left open;
+  - a yes with no conversation sent;
+  - another id's reply taken as the answer;
+  - the answer road's yes not marked.
+  - Two of these survived at first; I added tests for them (the request with no conversation, the decoy).
+- **Checks (Linux sandbox, 5 December 2026):**
+  - Door, relay and work-folders tests: 135 of 135.
+  - Main's tests: 4,937 passed, 15 failed, 57 skipped. The 15 are in the same 13 files as the baseline.
+  - Typecheck: 0 errors. Eslint: clean on the five changed files.
+- **Not run:** Windows; the real Inbox on the app.
+- **Your point 2** (no words when the transcript card's yes is refused): not built, as you said.
+
+### Step 4, part B, slices 3 and 4: JF-32 on screen, and "New Session" (the worker, 5 December 2026). All of part B is on the branch.
+
+**Slice 3: the box and the note** (drawing JF-32).
+- **Who decides:** the sidebar, from the open conversation's row (its stored `cwd`, the one the list uses) and the home folder the add-on tells (`/summary` `home`, slice 2).
+  - New `useHomeFolder()` (`brain/useBrain.ts`) reads the same query as `useWorkspaces`, so nothing new is asked of the add-on.
+  - `startedInHome` (slice 2) decides. A conversation in any other folder keeps its message box (your answer 3).
+  - The sidebar publishes the stored id of the read-only conversation on screen, or null.
+- **Not the composer's `cwd`:** it mixes the engine's `info.cwd` with the folder the window picked for a new chat. The row is the engine's own record.
+- **The seam** (`plugins/joybot/readOnly.ts`, the pattern of 296's `newConversation.ts`): an atom with that stored id, `bindReadOnlyBox` from `register`, and `readOnlyBoxFor`. It imports only the store library and React's types.
+- **The composer** (`app/chat/composer/index.tsx`, one `JOYBOT:` change in `ChatBar`):
+  - When its own conversation's stored id (the session view's `$storedId`) is the one published and a box is bound, it draws the box instead of the input row (menu, input, controls).
+  - It also leaves out what is contributed above and below, so the box stands alone as JF-32 draws it. That hides the "How much this Agent asks" chip and the copy, team and job cards, which act on a conversation that can run.
+  - With nothing bound (the engine's own tests), the composer is as it was. The block inside the new condition is re-indented, nothing else changed. Prettier is not run on the file: the engine's committed file does not pass it either.
+- **The box** (`chat/ReadOnlyBox.tsx`): the eye (a new `IconEye` in the plugin's icons), "You can read this here.", "It was started in your home folder. Start a new Session to go on.", and "New Session", as JF-32 draws them. The words are in `i18n/en/shell.ts` `readOnly`.
+- **The note in the bar:** "Started in your home folder · read only".
+  - For a Workspace's Session it replaces "With {Agent}" in the line JF-32 draws.
+  - For an Agent's own chat, the bar already has that place: the same `note` beside the name that other pages use, empty there until now. `Bar` takes a `note` for a conversation named by its Agent. No new line is drawn.
+- **Not built:** the preview's bottom line, as you said.
+
+**Slice 4: what "New Session" does** (`afresh.ts`, `chat/ReadOnlyBoxHere.tsx`).
+- **In an Agent's own chat** (the one an Agent's row opens, `chatSessionId`):
+  - The chat is renamed "Earlier conversation with {name}" (`renameSessionTo`, the engine's own rename; HTTP, not the relay, and it runs nothing).
+  - Then the Agent's chat is opened (`openAgentChat`). The title "Bot Chat" is free now, so it is made anew in the Agent's own folder (step 3), and the row opens it from then on.
+- **In a Workspace's Session** (a Workspace's folder holds it): the New Workspace dialog opens. The box asks through `shell/place.ts` `askNewWorkspace`; the sidebar, which draws that dialog, listens. The old Workspace stays as it is.
+- **Otherwise** (another old chat of the Agent's, or its own chat once renamed): the Agent's chat is opened. So a press again after a failed open only opens.
+- The Agent's own chat is checked first: a Workspace whose folder is the home folder would also hold the Agent's chat.
+- **Only the press starts it.** The button is disabled while it runs. On failure the box says "Joyfillia could not start a new Session. Try again in a moment." (in `shell.ts` `readOnly.failed`, proposed to the Owner) and can be pressed again.
+- **Two equal titles, what the engine does** (read before choosing):
+  - Titles are unique across every conversation, archived and hidden ones included (`hermes_state_schema.py:137`, `idx_sessions_title_unique`).
+  - A rename to a title another conversation holds is refused: `ValueError("Title '…' is already in use by session …")`, `hermes_state_titles.py:179`.
+  - It frees a title by itself only for a compressed ancestor of the same conversation, an empty abandoned chat, or a retired "Bot Chat".
+  - Renaming a conversation to the title it already has is no conflict.
+  - The engine numbers its own repeats "my session #2", "#3" (`next_title_in_lineage`).
+- **So:** a refused rename takes the next number, as the engine would: "Earlier conversation with Frank", then "… #2", up to "#9". Then the press says it could not start, and nothing is made.
+  - The window gets no reason it can rely on for a refused rename, so any refusal moves on to the next number. If the engine cannot be reached, that is nine quick failures, then the sentence.
+
+**The crash tests.**
+- (a) and (b), in the window (`afresh.test.ts`):
+  - the new chat does not open after the rename: the press says so, and a press again only opens;
+  - every rename refused: nothing is opened, and the old chat stays the Agent's.
+- (c) on the engine's own store, a scratch file in `/tmp` (`hermes_state.SessionDB`, a script of mine, not committed):
+  - "Bot Chat" renamed "Earlier conversation with Frank", the store closed and opened again (the restart), "Bot Chat" looked up: none, so one is made;
+  - then exactly one "Bot Chat" exists, and the old one is readable by its id under its new title;
+  - a second "Bot Chat" is refused, and so is the same earlier title for another conversation; "#2" is taken.
+  - **Not run:** the whole engine and the app, so not the window's create in `Agents\frank`. A turn refused in the old chat is slice 1's tested road.
+
+**Tests, failing first:**
+- `readOnly.test.ts` (2);
+- `app/chat/composer/read-only.joybot.test.tsx` (3): the box in place of the input for that conversation only; nothing contributed above or below it; unchanged when nothing is bound;
+- `chat/ReadOnlyBox.test.tsx` (3), `chat/ReadOnlyBoxHere.test.tsx` (2), `afresh.test.ts` (7);
+- `shell/Sidebar.test.tsx` (4 new): marks a Session started in the home folder; an Agent's own chat; keeps the message box for any other folder, a home not known, and a page; opens the New Workspace dialog when asked;
+- `shell/Bar.test.tsx` (1 new).
+
+**Mutations: 15 tried, 14 caught, 1 equivalent and removed.**
+- Caught: the box for any conversation; the composer ignoring it; the slots kept beside it; any folder read-only; nothing published; the Agent's note dropped; the dialog not asked; no rename; the Agent's chat not checked first; no numbering; a failed rename going on to open; a failure not said; the Workspace not asked for; the button not disabled while it runs.
+- Equivalent: a second "once at a time" guard beside the disabled button. Removed; the disabled button is the one guard, and its mutation is caught.
+
+**Checks (Linux sandbox, 5 December 2026):**
+- `src/plugins/joybot` and `src/app/chat/composer`: 3,045 of 3,045.
+- Typecheck: 0 errors. Eslint: clean on the 19 changed files.
+- The engine is untouched.
+- Main's tests and the add-on are not changed by slices 3 and 4. Main's tests were last run with slice 5: 15 failures, in the baseline's 13 files.
+- **Not run:**
+  - the app, so no picture: the box, the note and both "New Session" roads are for your Windows walk;
+  - the full screen tests (`test:ui`, 40 minutes);
+  - the add-on's suite since slice 2.
+
+**The two questions, for part B as a whole.**
+1. **Today's problem:** yes.
+   - Every conversation main sees has a record (slice 1).
+   - What runs in a failing folder is refused, an Approval's yes included, by every road (slice 5).
+   - A home-folder conversation says why it is read-only and gives one press to go on (slices 3 and 4).
+2. **The next change: easier.**
+   - "May something run here" has one owner, the relay's record, and every caller asks it.
+   - The read-only rule is one pure function (`startedInHome`), one published id, and one seam into the engine's composer.
+   - "New Session" is one pure function with its dependencies passed in.
+
+**Commits:** slice 5 `a472960573` and `afeea84b90`; slices 3 and 4, with this Report, in the one commit on top of them.
+
+### Step 4, part B, send-back 1: review 298 (the worker, 5 December 2026)
+
+Main was merged first (`ef6d18e0d5`, clean). Each fix has a test that failed before it.
+
+**F1. A yes goes only for a card that waits in the conversation it names.**
+- **Every field the engine reads to find a card** (read only):
+  - The older road (`tui_gateway/methods_prompt.py:1332-1346`, `1519-1546`; `tools/approval.py:144-178`):
+    - `session_id`: a live conversation. If it is not live, the engine looks for `request_id` in **every** live conversation (the hole), then reads `session_id` as a stored id.
+    - `request_id`: that card, in the conversation found.
+    - `all`: every card.
+    - None of these: the oldest card in the conversation.
+  - The canonical road (`gateway/session_controls.py:968-972`, `gateway/session_pending_controls.py:66-100`):
+    - exactly `session_id`, `execution_generation`, `prompt_id` and `choice`;
+    - `prompt_id` is looked up in that conversation's own list only;
+    - `execution_generation` only checks the card is not stale. It never picks a card.
+  - On both roads, `profile` sends the frame to that profile's engine (`session_controls.py:312-326`).
+  - The window's client turns Joyfillia's `{session_id, request_id}` into the canonical shape before sending (`api/canonical-protocol.ts` `preparePromptResponse`). So on the canonical road the engine already keeps a card to its own conversation. The hole is on the older road. It is closed in main for both.
+- **How each field is covered:**
+  - `session_id`: judged as before, by the record, or by asking the engine when there is none.
+  - `request_id` and `prompt_id`: the door hands both to main (`yes.cards`). Main asks the engine on its own connection: `session.resume`, then `approval.pending` for the conversation the engine answered, in the yes's profile. The yes goes only when every card it names is in that list.
+  - Neither named: refused. So the engine's "oldest card" pick is never reached by a yes.
+  - `all`: refused by the door's list, as before.
+  - `profile`: the ask uses the same profile, so the list comes from the engine the yes goes to.
+  - `execution_generation`: it picks no card.
+- **Words:** a yes for a card that is not there reads "Joyfillia does not allow this from its window." (the existing `REFUSAL`). No new words.
+- **A no always passes,** whatever card it names.
+- **No list kept:** main asks at each yes instead of learning cards from what passes on the window's socket. That means no cache to go stale and nothing new to parse. It costs one round trip on a connection of main's own per yes, which only a person's press starts. If the engine lists no cards (an error, or no list), no card waits there.
+- **The answer to the engine's own `approval` request** is not changed. Its id is the card, kept per relay and per conversation (`openRequests`). It still asks only for the folder when there is no record.
+
+**F2. Nothing runs unjudged.**
+- **No record:** anything that runs in a conversation main has no record of (a turn, steer, slash command, file, `complete.path`, `clarify.lock`, a run-type `session.mutate`) is now asked like a yes. Main asks on its own connection, judges, records, then lets it through or refuses it. If main cannot ask (no connection, no label, no reply in 10 s), the person reads "still setting up".
+- **Behind a resume:** a frame sent right behind the window's own `session.resume` of that conversation waits for that resume's answer (by the engine, or a refusal by main). It is then judged by the record that answer makes; with none, it is asked.
+  - Only a resume. A move does not hold back the conversation's answers (review 292, point 4, kept; that test is unchanged).
+- **The known issue "An Agent's folder gone before its chat is opened":** this closes its two remaining roads. A turn with no record, and a turn sent behind its own resume, are now judged, and an Agent's deleted folder is made again (`mayRun` → `stillThere` → `remade`). Slice 1 had closed the reopened chat. It can be closed when part B merges.
+
+**F3. Many held frames at once.**
+- **One ask per question.** Asks with the same relay label, conversation, profile and kind share one promise; the others wait on it.
+- **At most 4 conversations asked at once,** across all of main (`MOST_ASKS`). Past that, the frame is refused with "Joyfillia has too much to do at once. Wait a moment, then try again." It is never queued, and the relay is not closed.
+- **The cap on held frames is now counted in two parts:**
+  - Frames waiting on a judgement of their conversation have their own count. At 64 frames, or 16 MB, they are refused in words, and the relay stays open. A frame refused at that cap asks the engine nothing: its judgement starts only once it is held.
+  - Frames waiting on a file or folder check still close the relay at their cap, as before.
+- **The review's probe** (70 yeses for 70 unknown conversations) is now a test: 4 connections, 67 refused in words, the relay open, the rest sent once the engine answers.
+
+**F4.** `mayRun('', …)` at the cap of records: no. The guard matters only there. Without it, the folder given would be judged with no record. The test is in the existing cap test.
+
+**F6, for known issues** (left, as you said): `afresh.ts` tries ten titles, "…" and "#2" to "#9". If a driven window renames ten chats to those titles first, New Session in an Agent's home-folder chat says it could not start, and the chat stays read-only. Only a driven window can do this, and nothing runs.
+
+**Tests changed, and why** (none weakened; each now meets the new rule):
+- `socket-relay.test.ts`: 12 older tests failed, most because they sent turns in conversations main never recorded, which F2 now asks the engine about. 11 were changed. The 12th ("a file put in a message…") passed again unchanged once the wait was limited to a resume.
+  - Tests about something else now record their conversations first with `mayRun`, as the Approval door does. Their own judge is used. These are the file to attach, the named folder, the check that takes too long, the stop/cancel drop, and the observer.
+  - "A conversation main never recorded passes as before" now says the opposite: with no connection of main's own, it is refused as "still setting up".
+  - "Stop, Approval answer…": conversation b's turn now waits for its ask, so the stops go first. The respond names its card `r`.
+  - The two yes tests: the stand-in engine also answers `approval.pending`. The record test now checks that a recorded conversation's yes is judged by the record, even when the engine names another folder.
+  - The cap-of-records test answers its resume before the turn behind it (F2).
+  - The caps test holds folder checks (`config.get project`) instead of files to attach. Files to attach run in their conversation and now come under F3's cap, which refuses in words.
+- `socket-door.test.ts`: the yes now carries its `cards`, and any frame carries its `profile`.
+
+**Mutations: 19 tried, 19 caught.**
+- F1: the card check removed; "every" turned into "some"; a yes with no card let through; a recorded conversation's yes not asked about its cards; `approval.pending` asked by the requested id instead of the engine's; the door dropping `request_id`, and dropping `prompt_id`.
+- F2: a turn with no record passed; an urgent `runs` frame with no record passed; no wait behind a resume; the resume's wait never set; the wait not released when the engine answers.
+- F3: no sharing; no cap on asks; the byte cap closing the relay; the judgement started before the cap check, so a refused frame would still use one of the 4 asks; the judgement never started.
+- F4: the empty-id guard.
+- The first try left one alive (the id asked for cards). A test for an engine that answers with its own id now catches it.
+
+**Checks (Linux sandbox, 5 December 2026):**
+- Door, relay and work-folders tests: 139 of 139.
+- All of main's tests: 15 failures in 13 files, the baseline's own. Run before the last change (the judgement started only once held). That change touches only the relay, whose tests were run again after it.
+- Typecheck: 0 errors. Eslint on the four changed files: clean.
+- The engine is untouched.
+- The window's code is not changed, so its tests were not rerun.
+- **Not run:**
+  - the app and the real engine, so not F1 on the older road, F2's pipelined frame on a real engine, or how long the extra round trip per yes feels;
+  - Windows;
+  - the add-on's suite.
+
+**For brief 282 (the Approval door):** `mayRun` is unchanged and still judges only the folder. Main's door should send a yes with a card it got from its own `approval.pending` for the same conversation, on the same connection, as the relay now checks.
+
+**The two questions.**
+1. **Today's problem:** yes. A yes cannot name another conversation's card. Nothing runs in a conversation main has not judged, including right behind a resume. A burst of asks is refused in words and never drops the person's connection.
+2. **The next change: easier.**
+   - "May this run" is one function per relay (`judgeRun`), with one shared, capped way to ask the engine (`askShared`).
+   - The older tests' unspoken rule that a conversation main never saw passes unjudged is gone. A test now records its conversation first, and says so.
+
+**Commit:** this send-back's commit, on top of the merge of main.
+
+### Step 4, part B, send-back 2: review 299 (the worker, 5 December 2026)
+
+Main was merged first (clean). Each fix has a test that failed before it.
+
+**S1. The fifth conversation waits for a free ask.**
+- Past 4 asks at once, a frame now waits for a free one instead of being refused.
+- Freed asks go to waiting frames in the order they came.
+- **The wait is bounded:**
+  - by the caps on held frames that already exist (64 frames or 16 MB per relay, refused in words);
+  - by `ASK_LIMIT_MS` (10 s) from when the frame starts to wait. Then it reads "Joyfillia has too much to do at once. Wait a moment, then try again." It is never queued beyond that, and the relay is never closed.
+- **The review's probe** is now a test: six Inbox yeses in six conversations with a slow engine. All six go, none is refused, and no more than 4 are asked at once.
+- **With an engine that never answers** (twelve yeses):
+  - 4 asks give up at the limit ("still setting up");
+  - 4 frames that waited take their places and give up too;
+  - the last 4 are refused at their own limit, unasked.
+- **Most frames now wait:** the 70-yes test now holds all 64 frames under the cap (11 past it refused in words). They all go once the engine answers, never more than 4 asked at once, as main counts them.
+- **The longest a frame can wait** is two limits (20 s): its wait for a free ask, then its own ask.
+
+**S2. A card that came after the list.**
+- On a card miss, main asks once more, once only, then judges.
+- No order needs keeping for this. An ask leaves the table of asks in flight as soon as it is answered, before anyone waiting on it reads the answer. So the second ask always starts after the yes arrived, and lists every card that waited then. A bookkeeping version showed this: its guard was an equivalent mutation, so it was removed.
+- **Still missing:** the yes reads words of its own, proposed to you: "This request is no longer waiting. Open its conversation to see where it stands." (`CARD_GONE`, `socket-relay.ts`). Another conversation's card reads the same: from that conversation, it does not wait.
+- **A yes naming no card** keeps the general refusal "Joyfillia does not allow this from its window." The window's own client never sends one.
+- **Test:** the first list is taken with `card-1` and held back. `card-2` then appears, and its yes joins the ask in flight. Both go, after two lists. A card that never waits is asked twice, then read the new words.
+
+**N1.** The F2 test's turn now names profile `writer`, and the test checks the ask carries it. The mutation that drops the profile is caught.
+
+**N2.** The wait behind an unanswered resume ends at `ASK_LIMIT_MS`. What runs in that conversation is then refused as "Joyfillia is still setting up. Try again in a moment." (the existing words, proposed for this). Nothing is asked, because the engine owes that answer. A no still passes.
+
+**N3 to N5:** no change, as you said.
+
+**Tests changed:**
+- **F1 test:**
+  - a wrong card now reads `CARD_GONE`;
+  - a yes with no card keeps the general refusal;
+  - the burst's misses add one shared second ask.
+- **F3 70-yes test:**
+  - frames under the cap now wait and go, not refused;
+  - "at most four at once" is counted on main's side (opened and not yet closed by main). The engine's side lags behind closes.
+- **The stand-in engine** now takes the content of a reply when the frame arrives, and the gate then in place holds it. This is how the S2 test takes a list before a card exists. Older tests use fixed answers, so they are unchanged by it.
+
+**Mutations: 15 tried. 13 caught; 2 survived and were equivalent, so their code was removed (S2's order guard, and "join an ask of any age").** Caught:
+- N1: the profile dropped from a turn's ask.
+- S1:
+  - busy at the cap;
+  - no wake when an ask frees;
+  - no deadline on the wait;
+  - asks not counted down.
+- S2:
+  - no second ask;
+  - a third ask;
+  - the general words for a missing card;
+  - the card words for a yes naming no card.
+- Joining an ask in flight removed (tried once before and once after the simplification).
+- N2: no limit on the wait behind a resume.
+
+**Checks (Linux sandbox, 5 December 2026):**
+- Door, relay and work-folders tests: 142 of 142. The relay file 3 more times, and the timing tests 5 more times: all passed.
+- All of main's tests: 15 failures in 13 files, the baseline's own. Run after the last change.
+- Typecheck: 0 errors. Eslint: clean. The engine is untouched.
+- **Not run:**
+  - the app and the real engine;
+  - Windows, where the timing tests should be watched once;
+  - the add-on's suite.
+
+**The two questions.**
+1. **Today's problem:** yes.
+   - A quick run through the Inbox no longer refuses the fifth card.
+   - A real card that came late goes, and a card that is gone says so in its own words.
+   - Nothing waits forever behind a resume.
+2. **The next change: easier.** All waiting for the engine has one limit (`ASK_LIMIT_MS`) in one place, `askShared` and `judgeRun`. The retry is one line, with no order to keep.
+
+**Commit:** this send-back's commit, on top of the merge of main.
+
+### Step 4, part B, by hand: an Agent's own chat got no box (the worker, 5 December 2026)
+
+**The cause, as you read it.** An Agent's own chat ("Bot Chat") is hidden, so the app never puts it in `host.state.sessions` (`sdk/index.ts` says so beside `openSession`). The sidebar looked for the open conversation only there, found nothing, and published nothing. My tests put the Agent's chat in that list, which the app never does.
+
+**Where the fact now lives: one owner, `plugins/joybot/onScreen.ts` `useConversationOnScreen(openId)`.** It returns the conversation on screen, with the folder it was started in, from one of two places:
+- **A listed conversation** (a Workspace's Session): its row, as before.
+- **One not in the list** (an Agent's own chat): the engine's stored record of it, read by its stored id in the Agent's profile (`hermes.tsx` `useStoredConversation`).
+  - That record is the same table the list rows come from: `sessions.cwd`, which follows the conversation's folder.
+  - It is read only for a conversation not in the list, and again after 30 s at most.
+- The read goes through a new read-only host call, `host.sessionRecord(storedId, profile)` in `sdk/index.ts`, with a `JOYBOT:` comment. It is the app's own `getSession` (`GET /api/sessions/{id}`). It adds no new route in main or the engine.
+
+**Who uses it:**
+- **The sidebar** decides read-only from it. The bar's note and the composer's box both follow from that one decision.
+- **"New Session"** (`ReadOnlyBoxHere`) starts from the same fact. `startAfresh` now takes the conversation on screen instead of looking it up in the list, which an Agent's chat would have failed. If the fact is not known yet, the press says it could not start, and nothing is made.
+
+**Tests, failing first, with the list shaped as on the app:**
+- `Sidebar.test.tsx`:
+  - Frank's chat, absent from `rows`, with its record in the home folder: marked read-only, the note shown, the composer told. The record is read in Frank's profile.
+  - Frank's chat in his own folder, or with its record not read yet: the ordinary message box.
+  - A listed Session: the record is not read.
+- `hermes.test.tsx`: the record's folder and profile are read by id.
+- `sdk/session-record.joybot.test.ts`: `host.sessionRecord` reads by id, in the profile named.
+- `afresh.test.ts` and `ReadOnlyBoxHere.test.tsx`: the conversation on screen is passed in, and the Agent's chat is not in the list.
+- 6 mutations, all 6 caught: no record fallback; no profile; the record read for a listed Session; the list ignored; the record's folder dropped; the press going on with nothing known.
+
+**Checks (Linux sandbox, 5 December 2026):**
+- `src/plugins/joybot`, `src/app/chat/composer` and the new sdk test: 3,052 of 3,052.
+- Typecheck: 0 errors. Eslint: clean on the changed files.
+- The engine is untouched.
+- Main's code is not changed, so main's tests were not rerun.
+- **Not run:**
+  - the app. Two links are not shown on it:
+    - the composer's own stored id (`$storedId`) for Frank's chat being the same id the sidebar publishes;
+    - the engine's record for `local-5a922a…` naming the home folder. It should, since main refused a message there with the folder words.
+
+**What you should see for Frank** (his row under JOYBOT STAFF; his chat started in the home folder):
+1. Open it. Within a moment, the bar shows "Frank" with "Started in your home folder · read only" beside the name.
+2. In place of the message box: the eye, "You can read this here.", "It was started in your home folder. Start a new Session to go on.", and a "New Session" button. Nothing is drawn above or below it. The transcript reads as before.
+3. Press "New Session". The button is greyed while it works. The old chat is renamed "Earlier conversation with Frank" (a number is added if that title is taken), then Frank's chat opens anew in `…\Joyfillia\Agents\frank`, with the ordinary message box and no note. A message sent there goes.
+4. Frank's row opens the new chat from then on. The old one is kept, out of sight, as ruled.
+- If "Joyfillia could not start a new Session. Try again in a moment." appears instead, the rename or the open failed. The old chat is then either unchanged, or renamed with the new chat not yet open; a press again only opens the new chat.
+- A Workspace's Session started in the home folder: the same box, with "Started in your home folder · read only" in place of "With {Agent}". "New Session" opens the New Workspace dialog.
+
+**The two questions.**
+1. **Today's problem:** yes, by the tests. On the app, it is yours to walk.
+2. **The next change: easier.** "Which conversation is on screen, and where was it started" has one owner, which knows about hidden chats. The sidebar and "New Session" both ask it, and neither depends on the list's shape any more.
+
+**Commit:** this one, on top of `c132b4f49c` and main.
+
+### Step 4, part B, by hand: "New Session" in an Agent's own chat, what the engine allows (the worker, 5 December 2026). No code until you answer.
+
+You found it: the engine refuses to rename an Agent's standing chat. My crash test (c) used the session store's own rename on a row that was not hidden, which is not what the app does. I read the engine only; nothing is changed.
+
+**1. What makes a standing chat, and every engine way to end or replace one.**
+- **What it is:** a conversation that is **hidden** and titled exactly **"Bot Chat"** (`hermes_state.py:1629` `CANONICAL_BOT_CHAT_TITLE`).
+  - The title is its identity: Bot Mode and every delivery find it by exact title on each open (`hermes_state_titles.py:266-279` `resolve_session_by_title`). The window's Agent row finds it the same way, through the roster's `canonical_session`.
+  - There is no flag or column of its own. Hidden is what tells it apart from a visible chat that merely has the title (`hermes_state_titles.py:119-122`).
+- **Rename:** refused for a user write while it is hidden and titled "Bot Chat": `ValueError("This is the bot's canonical Bot Chat — its name is its identity… To start fresh, create a new bot instead.")` (`hermes_state_titles.py:119-128`). Over HTTP that becomes the 400 you saw (`hermes_cli/web_server_sessions.py:315-316`).
+- **Archive retires it.** This is the engine's own "done with this chat" (`hermes_state_titles.py:211-241` `_retire_canonical_bot_chat_in_transaction`, #139779). In the same write it:
+  - clears the title "Bot Chat";
+  - un-hides the chat and archives it;
+  - leaves an ordinary archived conversation, listed under Archived. So the next open of the Agent's chat, or the next delivery, makes a fresh "Bot Chat".
+  - Every archive road runs it:
+    - the app's PATCH `/api/sessions/{id}` `{archived: true}`: `hermes_cli/web_routers/sessions.py:933-940` → `hermes_state_mutations.py:113-116` ("Desktop's Archive lands here… same retire");
+    - the socket's `session.mutate` `archive`: same file;
+    - the store's `set_session_archived`: `hermes_state_sessions.py:955-969`.
+- **Un-hide** (PATCH `{hidden: false}`, `hermes_state_sessions.py:1067-1069`): the chat stays "Bot Chat", still the standing chat, now visible. Only then does a rename pass. The engine says un-hiding "would also disable the rename guard that protects its identity" (`hermes_state_sessions.py:1053-1056`). That is a side door, not an offered way.
+- **Delete** (`DELETE /api/sessions/{id}`; `session.mutate` `delete`): the history is gone.
+- **Reset** (`session.mutate` `reset`, `hermes_state_mutation_reset.py:12-43`): a new chat in the same lineage and the **same folder** (`cwd=policy['cwd']`). It is not on the door's list either.
+- **The messaging roads**, `_displace_bot_chat` / `release_superseded_bot_chat` (`gateway/session_bot.py:248-335`): renamed "Bot Chat (telegram …)" when a chat platform lane moves on. They are for chat platforms only, and none is offered to the desktop.
+- **New standing chats** come from one of two places:
+  - The window's create with the title "Bot Chat", in the Agent's own folder since step 3 (`hermes-bots/canonical-chat.ts` `bindAgentFolder`).
+  - **The engine itself, when a delivery finds none**: cron, another Agent's message, a peer DM (`gateway/session_bot.py:338-367` `_create_bot_chat`). That one is made with **`cwd: str(Path.home())`**, the home folder.
+
+**2. What the app or the add-on may use without editing the engine, and what each leaves.**
+- **Archive (recommended).** The app already uses it: `api/sessions.ts:426` `setSessionArchived(id, true, profile)`, a PATCH. The relay passes a `session.mutate` archive for a home-folder chat too (`PASSES_UNJUDGED`). It leaves:
+  - **The old chat:** archived, untitled, visible to the engine, still in the home folder, readable by its id. The engine lists it under Archived. Joyfillia lists conversations by Workspace folder and the home folder is never a Workspace, so it is out of sight in Joyfillia, as ruled. Opened by its id, it shows the read-only box, and "New Session" there only opens the Agent's chat.
+  - **A rename afterwards is allowed** ("Earlier conversation with Frank"): it is no longer the hidden "Bot Chat". It would be a second write and optional; without it the chat is untitled and the engine may give it a title of its own later.
+  - **`Agents\frank`:** nothing until the new chat is made. The same press opens Frank's chat; the roster then names no standing chat, so the window makes one in `Agents\frank` (step 3).
+  - **A crash between the archive and the open:** Frank has no standing chat. The next open of his row makes one in `Agents\frank`. **But** if a delivery to Frank comes first (a Loop, another Agent's message, cron), the engine makes it in the home folder (`session_bot.py:367`), and Frank's chat is read-only again.
+    - The same press opens the new chat straight after the archive, so the gap is a moment, unless the app is closed or crashes in it.
+    - This is not new: it is how any Agent with no standing chat gets a home-folder one, and likely how Frank's came to be. The engine fixes that folder, so neither Joyfillia nor the add-on can change it without editing the engine. I propose it as a known issue.
+- **Un-hide, then rename:** possible, but a crash between leaves a visible "Bot Chat" in the home folder that is still Frank's standing chat, and it goes through a door the engine itself calls a guard's hole. Not recommended.
+- **Delete:** loses the history the Owner ruled kept. No.
+- **The add-on in the engine's process** could call `SessionDB.set_session_archived`. It is the same retire as the PATCH, so nothing is gained, and it would be a second road. Writing the title with SQL bypasses the engine's own rules. No.
+
+**3. Recommendation.**
+- **"New Session" in an Agent's own chat** becomes:
+  1. archive it, the engine's retire, in the Agent's profile;
+  2. rename it "Earlier conversation with {name}", best effort. A failure here does not stop the press;
+  3. open the Agent's chat, which is made anew in `Agents\{agent}`.
+- **Owner:** `plugins/joybot/afresh.ts` stays the one module that owns "an Agent's standing chat is replaced". It takes the archive as a dependency, like the rename, and so can be tested without the engine.
+- **The window's call:** a `profile` on the archive, either on `host.archiveSession`, or a new `host.archiveSessionIn(id, profile)` next to `renameSession`, each with a `JOYBOT:` comment. `setSessionArchived` already takes a profile; the app's own `archiveSession` takes none.
+- **A press again after a failure:**
+  - archive failed: nothing changed, so the press is the same again;
+  - archive done, open failed: the chat is no longer Frank's standing chat, so a press again only opens Frank's chat (the "otherwise" road already in `afresh.ts`).
+- **`renameAway`:** it retries only on the engine's "title taken" answer: the 400 whose detail holds `is already in use by session` (`hermes_state_titles.py:179`). Any other refusal stops at once and the press says it could not start. The engine gives no code for this, only the English sentence. That is fragile against a later engine, so a test pins the sentence.
+- **Proof on the real store:** this time through the app's own road (PATCH via `setSessionArchived`), on a scratch store: archive the hidden "Bot Chat", check the title is released and the old chat is readable by id, then make a new one through the create. If the engine's door refuses an archive of a hidden chat, I stop and say so.
+- **For the Owner:**
+  - The delivery gap is not ours to close without editing the engine. It reaches any Agent left without a standing chat.
+  - If even a moment's gap is unacceptable, his alternative is yours to put to him: Frank's row opens a new Session in `Agents\frank` that is not the standing chat. But then other Agents' messages and Loop deliveries keep landing in the old read-only chat, where nobody can answer. I do not recommend it.
+- **Words:** no new ones. The press's failure sentence stays.
+
+**F6, unchanged:** ten colliding titles. With the rename now best effort, they would no longer block "New Session"; the old chat would just keep no title.
+
+**Not run:** anything. This is a reading of the engine. Part B stays unmerged.
+
+### Step 4, part B, by hand: "New Session" archives, then renames if it can, then opens (the worker, 5 December 2026)
+
+Built as you approved. Tests first; each failed before the code.
+
+**What the press does now** (`afresh.ts`, still the one module that owns "an Agent's standing chat is replaced"):
+1. **Archive** the Agent's own chat, in the Agent's profile: the engine's own retire. Its name "Bot Chat" is freed, and it is un-hidden and archived, with its history and folder kept.
+2. **Rename** it "Earlier conversation with {name}" if it can be.
+   - The next number ("#2" to "#9") is tried only on the engine's "title taken" answer (`is already in use by session`, `hermes_state_titles.py:179`).
+   - Any other refusal stops the renaming at once.
+   - A failed rename never stops the press: the old chat is then left untitled, kept the same way.
+3. **Open** the Agent's chat. The roster no longer names a standing chat, so it is made anew in `Agents\{agent}` (step 3).
+- **Failures:**
+  - The archive fails: nothing is renamed or opened, the chat stays the Agent's, and the box says "Joyfillia could not start a new Session. Try again in a moment."
+  - The open fails after the archive: the box says the same; a press again only opens the Agent's chat.
+- A Workspace's Session is unchanged: the New Workspace dialog opens.
+
+**The `JOYBOT:` change in the app's host code** (`sdk/index.ts`): `host.archiveSessionIn(storedId, profile)`.
+- It is the app's own `setSessionArchived(id, true, profile)`, the same PATCH `/api/sessions/{id}` the app's Archive sends.
+- It names the profile and rejects when the engine refuses. The app's own `archiveSession` names no profile, and shows a failure itself without telling its caller, so the press could not have known it failed.
+- A hidden chat has no list row or tile to clean up.
+- The plugin calls it through `hermes.tsx` `archiveConversationIn`.
+
+**The press can archive no conversation but the one on screen that the read-only rule covers.** `startAfresh` checks three things before any write, and does nothing on any other:
+- the conversation is the one on screen (`onScreen.ts`, the same fact the sidebar decided from);
+- its id is the one the sidebar published as read-only (`$readOnlyConversation`, read at the moment of the press);
+- it was started in the home folder (`startedInHome`), by the folder the engine recorded for it.
+
+Only then, and only if it is an Agent's own chat (the roster names it as that Agent's), is it archived, in that Agent's profile. Two more facts limit it:
+- The box itself is drawn only for that conversation (the composer's `readOnlyBoxFor`).
+- The id archived is never typed or passed in by anyone else: it is the conversation on screen.
+
+Said plainly: the archive goes over HTTP, not the main socket, so main does not judge it. The window could already archive any conversation through the app's own Archive. This press adds no new power; it narrows its own use to one conversation.
+
+**Tests, failing first, with the store row shaped as on the app:**
+- **`joybot-engine/tests/test_standing_chat_replaced.py`** (new, 2 tests), on the engine's own store, through the same write the PATCH makes (`session.mutate` `sidebar`). The row is hidden, titled "Bot Chat", in the home folder, with history.
+  - A rename before the archive is refused ("canonical Bot Chat").
+  - The archive frees the name, un-hides and archives the chat, and keeps its folder and history.
+  - Then the rename passes.
+  - A new hidden "Bot Chat" made afterwards is the one its title finds.
+  - A title another chat holds is refused in the exact words the window retries on, and "#2" then passes.
+  - **They test the engine, not Joyfillia's code,** so they passed from the start. They are there to fail first if the engine changes. No add-on code changed, so `VERSION` is not raised.
+- **`afresh.test.ts`** (11):
+  - the order archive → rename → open, and never a rename before the archive;
+  - a numbered retry only on the engine's "title taken" words;
+  - no retry on the engine's standing-chat refusal, a network error or a 503, and the press goes on;
+  - nine titles taken: the press goes on, unrenamed;
+  - a failed archive makes nothing;
+  - a failed open, then a press again, only opens;
+  - nothing at all is done for a conversation not known, nothing marked read-only, another conversation marked, one not started in the home folder, or the home folder not known;
+  - the Workspace road; the Chief of Staff's chat.
+- **`ReadOnlyBoxHere.test.tsx`:** Frank's chat is archived in profile `frank`, renamed, then his chat opened, on the press only. When the conversation is not the one marked read-only, nothing is archived and the box says it could not start.
+- **`hermes.test.tsx`, `sdk/session-record.joybot.test.ts`:** the archive is sent in the profile named, and rejects when refused.
+- **9 mutations, all 9 caught:**
+  - the guard removed, and each of its id and home-folder halves;
+  - no archive;
+  - the archive after the rename;
+  - a retry on any refusal;
+  - a failed rename stopping the press;
+  - the box not reading the published id;
+  - the archive without its profile.
+
+**Checks (Linux sandbox, 5 December 2026):**
+- `src/plugins/joybot`, `src/app/chat/composer` and the sdk test: 3,057 of 3,058. The one failure, `account/SignIn.test.tsx` "lets a code be sent again only after 60 seconds", is a timer test under load, in a file this change does not touch. It passed alone, twice.
+- The new add-on tests: 2 of 2.
+- Typecheck: 0 errors. Eslint: clean.
+- The engine is untouched.
+- **Not run:**
+  - the add-on's whole suite: one test file is added, no add-on code changed;
+  - main's tests: main is not changed;
+  - the app.
+
+**What you should see for Frank** (his chat started in the home folder):
+1. Open his row: the bar shows "Frank" with "Started in your home folder · read only", and the box sits in place of the message box, as you saw.
+2. Press "New Session". The button greys out for a moment. Then Frank's chat opens fresh: the ordinary message box, "Tell Frank…" in it, and no note beside his name.
+3. Send a message: it goes. Its folder is `…\Joyfillia\Agents\frank`.
+4. Open his row again: the new chat, not the old one.
+5. **In the log:** a `PATCH /api/sessions/local-5a922a…` with `archived`, then one with `title`, and no 400. If the title is taken, a second `title` PATCH with "#2".
+6. **The old chat:** gone from Joyfillia's screens. In the engine's Archived list (the app's own Settings → Archived Chats, if you look) as "Earlier conversation with Frank", readable, its messages kept.
+- **If it went wrong:**
+  - "Joyfillia could not start a new Session. Try again in a moment." with nothing changed: the archive was refused. The log shows its error.
+  - The same sentence after the archive: the new chat did not open. Press again; it only opens Frank's chat.
+
+**The two questions.**
+1. **Today's problem:** yes, by the tests and the engine's own store. On the app, it is yours to walk.
+2. **The next change: easier.**
+   - The press uses the engine's own retire instead of fighting its name guard.
+   - It retries only on the one answer a retry can help.
+   - It can act on only one conversation, decided in one place.
+   - The engine's behaviour it rests on is pinned by a test that fails first if the engine changes.
+
+**Commit:** this one, on top of `e5c95e16fc`.
+
+### Step 4, part B, by hand: the window stayed on the old chat (the worker, 5 December 2026)
+
+**Which it was: the open, not the route.** Nothing takes the window back to the old chat. The open after the archive opened nothing, and the press failed. You saw no error because the box had already gone.
+
+**1. Why the open failed.**
+- `openAgentChat('frank')` hands Hermes Frank's roster row, read before the archive. That row still names the old chat as his (`canonical_session.id = local-5a922a…`).
+- Hermes (`canonical-chat.ts` `findExistingCanonicalChat`) first looks for a "Bot Chat" by name. The archive freed the name, so it finds none.
+- Because the row still names a chat, Hermes then asks the engine about that id by `session.info` before it makes a new one.
+- Main refuses `session.info`: it has not been on the socket's list since the Owner's ruling of 30 November ("each stays only if seen"). That is the `refused session.info (not on the list)` line in your log.
+- On any refusal Hermes fails closed ("Could not confirm frank's Bot Chat registry"): it makes nothing and opens nothing. That is its guard against making a second chat while the engine restarts (#98383).
+- The rejection reached the box, but the box was gone (point 2), so its sentence never showed.
+- Your later press on Frank's row worked because by then the roster had been read again and named no chat. Hermes never asked.
+
+**2. Why the box went, and why the engine's box stood there.**
+- Once archived, the old chat is no longer Frank's in the roster. `onScreen.ts` then asked for its record with no profile, under a new key.
+- With no profile, the record was read in the active profile. The chat is in Frank's, so it was not found.
+- So the chat was "not known", `$readOnlyConversation` went to null, and the engine's own box came back. Main still refused what came from it (`refused complete.path … no longer the one main judged`).
+
+**The fix, three small changes, tests first (each failed before the code):**
+1. **The open is told which chat the press just archived** (`afresh.ts` passes it; `hermes.tsx` `openAgentChat(agentId, retired)`).
+   - When the roster row still points at that chat (its `id` or its lineage tip `resolved_id`), the row goes to Hermes without that pointer. Hermes then finds no "Bot Chat" and makes Frank's new one in `Agents\frank`.
+   - Why this is safe: the archive is the engine's own answer about that chat, the same answer Hermes' question would have got ("archived" means it is free to make a new one, #139779).
+   - A pointer to any other chat is kept, so Hermes' guard still works there.
+2. **The record is kept per stored id** (`hermes.tsx` `useStoredConversation`: the key no longer holds the profile).
+   - When the roster stops naming the chat as Frank's, the record already read stays. The box stays through the press, and if the open fails, its sentence shows.
+3. **With no profile named, the record is read where the app knows the chat is** (`sdk/index.ts` `host.sessionRecord`, `JOYBOT:` comment).
+   - The source is the app's own `knownSessionOwner`: the chat's list row, else the owner the app noted when it opened the hidden chat in Frank's profile (`openSession` keeps that note; it survives a restart).
+   - This is the same owner lookup the app uses before its own record reads.
+
+**The old chat, opened by its id: the box, never a message box.**
+- It is no longer hidden and no longer Frank's. It is found by its record, read in Frank's profile (change 3). Its folder is the home folder, so the sidebar marks it read only and the box stands in place of the message box.
+- Its "New Session" then only opens Frank's chat: it is no longer his own chat, so nothing is archived again.
+- **Limit, said plainly:** the app keeps its owner notes for the last 256 chats it opened. If the old chat has dropped out of them and is in no list, its record cannot be read and the box cannot show. Main still refuses what would run there; only the box is missing. Not tested on the app.
+
+**What the old chat is titled now.**
+- **By the code and the engine's store:** "Earlier conversation with Frank". The rename runs after the archive, and the engine accepts that (pinned by `test_standing_chat_replaced.py`). Your log had no 400.
+- The bar's "Session" with the house icon is the sidebar's word for a conversation that is no Agent's own. It is not the title.
+- **Not seen by me:** I cannot read your store. To check it, look at the `PATCH /api/sessions/local-5a922a…` with `title` in the log (200), or find the chat in the app's Archived list.
+- On your next walk with a new old chat the title will be "Earlier conversation with Frank #2", since the first one holds the name.
+
+**Tests:**
+- `hermes.test.tsx`, shaped as on the app: the roster still names `local-5a922a` as Frank's when the press runs.
+  - The open goes to Hermes without that pointer.
+  - It is kept when it names another chat. The tip is matched as well as the id.
+  - The record is kept, and read once, when the profile it is asked in goes from `frank` to none. This one uses the real query library.
+- `afresh.test.ts`: the open is told the archived id.
+- `ReadOnlyBoxHere.test.tsx`: its expectation now includes the archived id. That is the new call, not a weaker check.
+- `sdk/session-record.joybot.test.ts`: with no profile, the record is read in the owner the app noted (`frank`), and in the active profile when none is known. This replaces my earlier "the active profile when none is", which was the bug.
+- **Mutations, 6 of 6 caught:** the tip match dropped; the `retired` condition dropped; the pointer never stripped; the profile back in the record's key; the archived id not passed; the owner lookup dropped.
+
+**Checks (Linux sandbox, 5 December 2026):**
+- `src/plugins/joybot`, `src/sdk` and `canonical-chat-registry.test.ts`: 2,442 of 2,442 (198 files). This includes the box's test after its update.
+- Typecheck: 0 errors. Eslint: clean on the 7 files changed.
+- The engine is untouched.
+- **Not run:** main's tests (main is not changed), the add-on's suite (no add-on code changed), and the app.
+
+**Found on the way: yours and the Owner's, not changed.** Hermes' `session.info` question can never succeed now, so it fails closed every time a roster row names a chat that the name lookup does not find.
+- Our press no longer meets it.
+- Another road could: an Agent's row pressed in the moment between any archive of its chat and the roster's next read. The open fails with an error, and the next press works.
+- Two ways to close it, for the Owner:
+  - (a) put `session.info` back on the socket's list: it is now "seen", read only, by id;
+  - (b) leave it, since the window passes on the next press.
+- I recommend (a) only if it is seen again on the app.
+
+**What you should see for Frank** (a chat of his started in the home folder, which is now his own chat again):
+1. Open his row: "Started in your home folder · read only", and the box.
+2. Press "New Session": the button greys for a moment. **The window moves** to Frank's new chat (a new `#/local-…` hash): the ordinary message box, "Tell Frank what you need…", and no note.
+3. In the log: the `archived` PATCH, then the `title` PATCH, both without 400. Then a `session.create`, and **no** `refused session.info`.
+4. A message there runs in `Agents\frank`.
+5. Open the old chat by its id (`#/local-5a922a…`, or from the Archived list): the box, not a message box. "New Session" there only opens Frank's chat.
+- **If the open still fails**, the box now stays and says "Joyfillia could not start a new Session. Try again in a moment." The log then shows why.
+
+**The two questions.**
+1. **Today's problem:** yes, by tests shaped as on the app. The walk is yours.
+2. **The next change: easier.**
+   - "Which chat was just retired" is passed once, from the one module that retires it.
+   - The record of a chat has one key, its id.
+   - "Which profile holds a chat" is answered by the app's own owner lookup, not guessed by Joyfillia.
+
+**Commit:** this one, on top of the merge of `main` into `1f1fa91a86`.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
@@ -1178,3 +2013,7 @@ On `dc77c7de0b` merged with `main` (tree `1a60da62a75`, VERSION 158).
 - **Send-back 1 answered (`586e192b22`), checked 5 December:** main had not handed the relay its `remade`; now it hands the folder checks over whole. Picked on `5ffed436ee` with no part B, on Windows: ui 2,498; typecheck 0; eslint 0; add-on 1,280; electron 281 passed, 1 failed (the new test). **By hand on the second app, it works:** Con's folder moved away, a message sent: the folder made again and the command ran in it; a junction planted at the place: the Agent's sentence, the target empty; a Workspace's folder swapped for an empty one: the Workspace's sentence, nothing made. Not walked: the `clarify` swap. The folders put back.
 - **Send-back 2 answered (`489320d1cc`, the test only):** a race in the test. Found with it and true on part A alone: when an Agent's folder is gone before its chat is opened again, the resume is not recorded and a message passes unjudged, with nothing made. Open before part A too; closed by part B's slice 1. Not run by me yet.
 - **Part A merged alone, 5 December 2026.** `5ffed436ee` merged with `main` (`b01c7b9f9dd`) plus the code of `586e192b22` and `489320d1cc` (three files in `apps/desktop/electron`), VERSION 160, no part B. My run on Windows: electron step files 282 passed, 10 skipped; ui (`src/api`, the plugin) 2,516 passed in 223 files; typecheck 0 (a first try died out of memory, the second alone gave 0); eslint 0 on 8 files; add-on files 1,280 passed, 15 skipped; the engine untouched; the diff read for keys, packages and skipped tests. By hand: the earlier entries above (Con, the junction, the swapped Workspace folder). Not walked: the `clarify` swap. Open on `main` until part B: known issues, "An Agent's folder gone before its chat is opened".
+- **Part B (slices 1 to 5), 5 December 2026, the orchestrator.** Reviews by another model: 298 blocked on a yes named by its card (F1), with F2 and F3; fixed in `707ac4648c`; 299 passed the fix with S1 and S2, fixed in `c132b4f49c`. By hand on the second app, four walks: (1) no box for an Agent's own chat (the sidebar read a list that never holds it), fixed in `af534e6772`; (2) the box right, "New Session" refused: the engine will not rename a standing chat, rebuilt on the engine's archive (`1f1fa91a86`, ledger); (3) archived, but the window stayed on the old chat, fixed in `7ff97815b9`; (4) passes.
+- **The last run, `7ff97815b9` merged with `main` (`0eafa3948fc`), VERSION 161, on Windows:** relay, door and work-folders 142 of 142, three runs; the other electron step files 211 passed, 10 skipped; ui (`src/api`, the plugin, the composer, `src/sdk`) 3,383 passed, 2 failed in `use-composer-submit.send-then-close.test.tsx`, which passes 7 of 7 alone (it times out under load on `main` too); typecheck 0; eslint 0 on 33 files; add-on (`test_standing_chat_replaced`, `test_api`, `test_agent_folders`) 162 passed, the whole add-on 1,281 on `707ac4648c`; the engine untouched; the diff read for keys, packages, skipped tests.
+- **By hand on that build:** the Chief of Staff's old chat (started in the home folder): "Started in your home folder · read only" beside the name and the box of JF-32 (picture `275b-box.png` for Frank). "New Session": the window moves to a fresh chat, the ordinary message box, no note, no refusal in the log; `mkdir fresh-chat-stella` ran in `Agents\default`, as `mkdir fresh-chat-1` did in `Agentsrank` for Frank. The retired chat opened by its id shows the box and no message box; its "New Session" opens the Agent's new chat. A yes on the card in a conversation ("Run" on a recursive delete in a Session of "Bakery site", on `c132b4f49c`): granted, exit 0.
+- **Not run by hand:** a yes naming another conversation's card (the relay's tests and both reviews' probes cover it); a Workspace Session started in the home folder (none in the test data); six Inbox yeses at once; the `clarify` swap. **Merged, 5 December 2026.**

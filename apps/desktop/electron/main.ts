@@ -50,7 +50,10 @@ const socketRelay = createSocketRelay({
   // JOYBOT: brief 275, slice 3, step 1. The folder a conversation would work in is judged by main (work-folders.ts), and
   // judged again when something runs in it (review 292). Step 4, part A, send-back 1: handed over whole, with the
   // remake of an Agent's deleted folder (socket-relay.ts relayWorkFolders).
-  workFolders: relayWorkFolders(workFoldersForRelay)
+  workFolders: relayWorkFolders(workFoldersForRelay),
+  // JOYBOT: brief 275, part B, slice 5 (the orchestrator's ruling of 5 December 2026). A yes for a conversation main keeps
+  // no record of: main asks the engine itself, on the Approval door's own connection, never the window's socket.
+  connectOwn: label => approvalEngines.connect(label)
 })
 
 configurePythonGatewayTicketClient(createGatewayTicketResolver(

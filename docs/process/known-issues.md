@@ -992,9 +992,13 @@ When main refuses a yes sent from the card inside a conversation (its folder fai
 
 When a Loop, another Agent or a message reaches an Agent that has no standing chat, the engine makes one in the home folder (`gateway/session_bot.py`, read only). Joyfillia then shows it read only and the person presses "New Session" again. It can happen after a crash between the archive and the open, and is probably how old chats got there. Owner: the orchestrator. Revisit: with stage work on Loops; a fix needs the engine's yes or a change upstream.
 
-## An Agent's folder gone before its chat is opened: the message passes unjudged (5 December 2026, brief 275 part A)
+## Small things left by brief 275 part B (5 December 2026)
 
-When an Agent's own folder is deleted before its chat is opened again, main does not record the reopened conversation, so the next message is not judged against a folder and nothing is made again; the turn runs wherever the engine puts it. It was so before part A too. With the chat already open, part A makes the folder again and judges afresh. Owner: brief 275's builder. Closed by part B slice 1 (every conversation opened again is recorded), which merges only with slices 3 and 4.
+- Ten conversations titled "Earlier conversation with X" to "… #9" stop the rename of an old chat; the press goes on without the name (the chat is archived untitled).
+- The engine app's `session.info` is refused by main (off the list since 30 November): pressing an Agent's row in the moment between an archive and the staff list's next refresh fails once; the next press works. Put it on the list only if a person meets it.
+- The app keeps owner notes for the last 256 chats it opened; a retired chat older than that, opened by its id, may show no box. Main still refuses what is sent there.
+- A frame can wait up to 20 seconds when more than 4 conversations are being asked about at once, then is refused in words.
+Owner: the orchestrator. Revisit: after the beta's core.
 
 ## An Agent's earlier home-folder chat cannot be found after New Session (30 November 2026, brief 275 step 4, decided; debt)
 

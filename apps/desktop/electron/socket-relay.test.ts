@@ -11,7 +11,7 @@ import path from 'node:path'
 import { afterEach, test } from 'vitest'
 import { type WebSocket as EngineSocket, WebSocketServer } from 'ws'
 
-import { createSocketRelay, RELAY_PROTOCOL, type RelayMessage, type RelayPort, relayWorkFolders } from './socket-relay'
+import { createSocketRelay, engineDial, folderWords, RELAY_PROTOCOL, type RelayMessage, type RelayPort, relayWorkFolders } from './socket-relay'
 import { AGENT_FOLDER_MISSING, createWorkFolders, type Judgement, NO_FOLDER } from './work-folders'
 
 const TICKET = 'tkt-0123456789-secret'
@@ -325,7 +325,8 @@ test('a file to attach passes only when main\'s check of its path says so, and i
       asked.push(target)
 
       return target === '/w/slow.md' ? new Promise<boolean>(resolve => { release = resolve }) : target === '/w/notes.md'
-    }
+    },
+    workFolders: PASSING
   })
 
   const win = windowPort()
@@ -334,6 +335,7 @@ test('a file to attach passes only when main\'s check of its path says so, and i
   relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
   await stand.next()
   await win.until(() => win.posted.some(m => m.t === 'open'))
+  await known(relay, '/w', 's')
   win.send(attach(1, '/w/slow.md'))
   win.send(ping(2))
   win.send(attach(3, '/data/.env'))
@@ -376,10 +378,20 @@ const SETTING_UP_WORDS = 'Joyfillia is still setting up. Try again in a moment.'
 const HOME_WORDS = "A Workspace cannot be a folder that holds Joyfillia's own files. Choose another folder."
 const STOPPED_WORDS = 'Stopped before it was sent.'
 const BUSY_WORDS = 'Joyfillia has too much to do at once. Wait a moment, then try again.'
+const CARD_GONE_WORDS = 'This request is no longer waiting. Open its conversation to see where it stands.'
 const RESTART_WORDS = 'Joyfillia has opened too many conversations since it started. Restart Joyfillia to start a new one.'
 const NO_FOLDER_WORDS = "A new conversation needs a folder to work in. Start it from a Workspace, or open an Agent's own conversation."
 
 const yes = (real: string, ino = 7n): Judgement => ({ verdict: 'yes', folder: { real, dev: 1n, ino } })
+
+/** Main's folders, every folder a Workspace's own. */
+const PASSING = { judge: async (folder: string) => yes(String(folder)), again: async (folder: { real: string }) => yes(folder.real) }
+
+/** Send-back 1 of part B, F2: what runs in a conversation main keeps no record of is asked of the engine first. A test
+ *  about something else records its conversations first, as main's Approval door does (`mayRun`), at `folder`. */
+async function known(relay: ReturnType<typeof createSocketRelay>, folder: string, ...sessions: string[]) {
+  for (const session of sessions) {assert.equal((await relay.mayRun(session, folder)).verdict, 'yes', `${session} recorded`)}
+}
 
 const create = (id: number, cwd?: string) =>
   JSON.stringify({ jsonrpc: '2.0', id, method: 'session.create', params: { request_id: `r${id}`, source: 'gui', ...(cwd === undefined ? {} : { cwd }) } })
@@ -399,6 +411,74 @@ async function opened(relay: ReturnType<typeof createSocketRelay>) {
   const stand = await engine()
   const win = windowPort()
   relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
+  const engineSide = await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+
+  return { stand, win, engineSide }
+}
+
+// Part B, slice 5: an engine main reaches on a connection of its own (the Approval door's connector), answering each
+// `session.resume` with what `answer` gives for its conversation (null: no reply). Send-back 1 of part B: `approval.pending`
+// too (F1), by default listing the card 'r'; and each reply waits for `gate`, when there is one (F3). What a reply says
+// is taken when the frame arrives, and the gate then in place holds it (send-back 2, S2: a list taken before a card).
+interface Own {
+  stand: Engine
+  labels: string[]
+  asked: Record<string, unknown>[]
+  answer: (session: string, method: string) => Record<string, unknown> | null
+  gate?: Promise<void>
+}
+
+const CARD_R = { result: { approvals: [{ request_id: 'r', command: 'ls' }] } }
+
+async function ownEngine(answer: Own['answer']): Promise<Own> {
+  const stand = await engine()
+  const own: Own = { stand, labels: [], asked: [], answer }
+
+  void (async () => {
+    for (;;) {
+      const socket = await stand.next()
+
+      socket.on('message', data => {
+        const frame = JSON.parse(data.toString())
+        own.asked.push(frame)
+
+        const result = own.answer(frame.params?.session_id, frame.method)
+
+        void Promise.resolve(own.gate).then(() => {
+          if (result) {
+            // First a reply that is not main's, naming a folder that passes and the card 'r': main reads only the answer
+            // to its own id.
+            socket.send(JSON.stringify({ jsonrpc: '2.0', id: `${frame.id}-not`, result: { session_id: 'x', info: { cwd: '/w/decoy' }, approvals: [{ request_id: 'r' }] } }))
+            socket.send(JSON.stringify({ jsonrpc: '2.0', id: frame.id, ...result }))
+          }
+        })
+      })
+    }
+  })()
+
+  return own
+}
+
+/** A relay whose main asks `own` on a connection of its own, and judges every folder under /w as a Workspace's. */
+const askingRelay = (own: Own, more: Partial<Parameters<typeof createSocketRelay>[0]> = {}) =>
+  createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    connectOwn: async label => {
+      own.labels.push(label)
+      const { url, protocols } = engineDial(own.stand.base, 'own-ticket')
+
+      return new WebSocket(url, protocols) as never
+    },
+    workFolders: { judge: async folder => (String(folder).startsWith('/w') ? yes(String(folder)) : { verdict: 'no' }), again: async folder => yes(folder.real) },
+    ...more
+  })
+
+async function openedAs(relay: ReturnType<typeof createSocketRelay>, label: string) {
+  const stand = await engine()
+  const win = windowPort()
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, label)), 7, win.port)
   const engineSide = await stand.next()
   await win.until(() => win.posted.some(m => m.t === 'open'))
 
@@ -434,6 +514,8 @@ test('a named folder passes only when main\'s judge says so; the engine gets the
   const { stand, win } = await opened(relay)
   const project = (id: number, cwd: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'config.get', params: { key: 'project', cwd } })
   const complete = (id: number, cwd: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'complete.path', params: { word: '@s', cwd, session_id: 's9' } })
+  await known(relay, '/w-alias', 's9')
+  asked.length = 0
 
   win.send(create(1, '/w/slow'))
   win.send(ping(2))
@@ -488,11 +570,13 @@ test('a check that takes too long is refused as "still setting up"; the conversa
     dial: (url, protocols) => new WebSocket(url, protocols),
     log: () => undefined,
     checkLimitMs: 100,
-    workFolders: { judge: () => new Promise(() => {}), again: () => new Promise(() => {}) },
+    // The folder named by the create is checked too long; conversation s, recorded before, is not (F2).
+    workFolders: { judge: folder => (folder === '/w' ? new Promise(() => {}) : PASSING.judge(folder)), again: PASSING.again },
     engineReadable: () => new Promise(() => {})
   })
 
   const { stand, win } = await opened(relay)
+  await known(relay, '/w/s', 's')
   const attach = JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'file.attach', params: { name: 'n', session_id: 's', path: '/w/notes.md' } })
 
   win.send(create(1, '/w'))
@@ -509,14 +593,22 @@ test('a check that takes too long is refused as "still setting up"; the conversa
 
 test('a stop, an Approval answer and another conversation\'s frames never wait behind a held frame; the held conversation keeps its order', async () => {
   let release: (readable: boolean) => void = () => {}
+  // Part B, slice 5: a yes in a conversation main keeps no record of is judged on what main asks the engine itself.
+  const own = await ownEngine((session, method) => (method === 'approval.pending' ? CARD_R : { result: { session_id: session, info: { cwd: '/w' } } }))
 
   const relay = createSocketRelay({
     dial: (url, protocols) => new WebSocket(url, protocols),
     log: () => undefined,
-    engineReadable: () => new Promise(resolve => { release = resolve })
+    engineReadable: () => new Promise(resolve => { release = resolve }),
+    connectOwn: async () => {
+      const { url, protocols } = engineDial(own.stand.base, 'own-ticket')
+
+      return new WebSocket(url, protocols) as never
+    },
+    workFolders: { judge: async folder => yes(String(folder)), again: async folder => yes(folder.real) }
   })
 
-  const { stand, win, engineSide } = await opened(relay)
+  const { stand, win, engineSide } = await openedAs(relay, 'local:writer')
   engineSide.send(request('srq-0123456789ab', 'approval'))
   await win.until(() => toldOf(win).length === 1)
 
@@ -525,11 +617,14 @@ test('a stop, an Approval answer and another conversation\'s frames never wait b
   win.send(submit(3, 'b'))
   win.send(JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'session.interrupt', params: { session_id: 'a' } }))
   win.send(JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'prompt.cancel', params: { session_id: 'a' } }))
-  win.send(JSON.stringify({ jsonrpc: '2.0', id: 6, method: 'approval.respond', params: { session_id: 'a', choice: 'once' } }))
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 6, method: 'approval.respond', params: { session_id: 'a', request_id: 'r', choice: 'once' } }))
   win.send(answer('srq-0123456789ab', { choice: 'once' }))
   await until(() => stand.received.length === 5)
   await new Promise(resolve => setTimeout(resolve, 50))
-  assert.deepEqual(sentIds(stand), [3, 4, 5, 6, 'srq-0123456789ab'], 'conversation a\'s message waits behind its attach; nothing else does')
+  // The stops go at once. Conversation b's message and the two yeses go once main has asked the engine (send-back 1 of
+  // part B, F2): in any order, and before the held attach.
+  assert.deepEqual([sentIds(stand).slice(0, 2), sentIds(stand).slice(2).map(String).sort()], [[4, 5], ['3', '6', 'srq-0123456789ab']],
+    'conversation a\'s message waits behind its attach; nothing else does')
 
   release(true)
   await until(() => stand.received.length === 6)
@@ -548,10 +643,12 @@ test('a stop or a cancel drops the held turns of its conversation, and nothing e
     const relay = createSocketRelay({
       dial: (url, protocols) => new WebSocket(url, protocols),
       log: () => undefined,
-      engineReadable: () => new Promise(resolve => { releases.push(resolve) })
+      engineReadable: () => new Promise(resolve => { releases.push(resolve) }),
+      workFolders: PASSING
     })
 
     const { stand, win } = await opened(relay)
+    await known(relay, '/w', 'a', 'b')
 
     const attach = (id: number, session: string) =>
       JSON.stringify({ jsonrpc: '2.0', id, method: 'file.attach', params: { name: 'n', session_id: session, path: '/w/notes.md' } })
@@ -686,9 +783,12 @@ test('a conversation\'s folder is judged again before each turn, against the fol
   await told(14)
   assert.deepEqual(toldOf(win)[13], { jsonrpc: '2.0', id: 19, error: { code: -32003, message: FOLDER_WORDS } })
 
-  // A conversation main never recorded (a resume in a folder no judge passes: step 4) passes as before.
+  // A conversation main never recorded (neither made nor opened again through main since it started) is asked of the
+  // engine first (send-back 1 of part B, F2): with no connection of main's own, it does not go.
   win.send(submit(13, 'unknown'))
-  await until(() => stand.received.length === 14)
+  await told(15)
+  assert.deepEqual(toldOf(win)[14], { jsonrpc: '2.0', id: 13, error: { code: -32003, message: SETTING_UP_WORDS } })
+  assert.equal(stand.received.length, 13)
 })
 
 // Re-review 293's two probes, on real folders and main's real judge (junctions on Windows, symbolic links elsewhere).
@@ -1094,6 +1194,665 @@ test('a file put in a message, or an answer to an Agent\'s question, in a conver
   await until(() => stand.received.length === 5)
 })
 
+// Brief 275, step 4, part B, slice 5 (the orchestrator's go of 5 December 2026). An Approval's yes lets its command run
+// in its conversation's folder: from the window, by `approval.respond` or by its answer to the engine's own `approval`
+// request, it is judged like a turn against main's record. A no runs nothing and always passes.
+test('an Approval\'s yes in a conversation whose folder fails is refused like a turn, by either road; a no always passes', async () => {
+  let there = true
+  // Send-back 1 of part B, F1: main asks the engine which cards wait in the conversation; card 'r' does.
+  const own = await ownEngine((session, method) => (method === 'approval.pending' ? CARD_R : { result: { session_id: session, info: { cwd: '/w' } } }))
+
+  const relay = askingRelay(own, {
+    workFolders: { judge: async folder => yes(String(folder)), again: async folder => (there ? yes(folder.real) : { verdict: 'no' }) }
+  })
+
+  const { stand, win, engineSide } = await openedAs(relay, 'local:writer')
+
+  const respond = (id: number, choice: string) =>
+    JSON.stringify({ jsonrpc: '2.0', id, method: 'approval.respond', params: { session_id: 'f', request_id: 'r', choice } })
+
+  const ask = (id: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'approval', params: { session_id: 'f', command: 'ls' } })
+  const answer = (id: string, choice: string) => JSON.stringify({ jsonrpc: '2.0', id, result: { choice } })
+
+  const asked = async (id: string) => {
+    engineSide.send(ask(id))
+    await win.until(() => win.posted.some(m => m.t === 'message' && String((m as { data: unknown }).data).includes(id)))
+  }
+
+  const sent = () => stand.received.map(frame => JSON.parse(String(frame)))
+
+  win.send(create(1, '/w'))
+  await until(() => stand.received.length === 1)
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { session_id: 'f', stored_session_id: 'f', info: { cwd: '/w' } } }))
+  await win.until(() => toldOf(win).length === 1)
+
+  await asked('srq-aaaaaaaaaaaa')
+  win.send(respond(2, 'once'))
+  win.send(answer('srq-aaaaaaaaaaaa', 'once'))
+  await until(() => stand.received.length === 3)
+
+  there = false
+  await asked('srq-bbbbbbbbbbbb')
+  await asked('srq-cccccccccccc')
+  win.send(respond(3, 'once'))
+  win.send(answer('srq-bbbbbbbbbbbb', 'once'))
+  await win.until(() => toldOf(win).some(told => told.id === 3))
+  assert.deepEqual(toldOf(win).find(told => told.id === 3), { jsonrpc: '2.0', id: 3, error: { code: -32003, message: FOLDER_WORDS } })
+
+  win.send(respond(4, 'deny'))
+  win.send(answer('srq-cccccccccccc', 'deny'))
+  await until(() => stand.received.length === 5)
+  assert.deepEqual(sent().slice(3).map(frame => frame.id).sort(), [4, 'srq-cccccccccccc'], 'each no goes')
+  assert.equal(sent().filter(frame => frame.id === 3 || frame.id === 'srq-bbbbbbbbbbbb').length, 0, 'neither yes reaches the engine')
+})
+
+// Part B, slice 5: what main's own Approval door (approval-door.ts, brief 282) asks before it sends a yes. One owner, the
+// relay's record: a conversation main keeps is judged by it, whatever folder is given; one it does not keep is judged by
+// the folder the engine's own reply names, and recorded so; with no folder, no. A cwd from the window is never asked for.
+test('mayRun: a yes is judged by the relay\'s record; with none, by the engine\'s own folder, then recorded; with no folder, no', async () => {
+  const judged: string[] = []
+  const againFor: string[] = []
+  let there = true
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    workFolders: {
+      judge: async folder => {
+        judged.push(String(folder))
+
+        return String(folder).startsWith('/w') ? yes(String(folder)) : { verdict: 'no' }
+      },
+      again: async folder => {
+        againFor.push(folder.real)
+
+        return there ? yes(folder.real) : { verdict: 'no' }
+      }
+    }
+  })
+
+  const { stand, win, engineSide } = await opened(relay)
+  const reply = (id: number, result: Record<string, unknown>) => engineSide.send(JSON.stringify({ jsonrpc: '2.0', id, result }))
+
+  win.send(create(1, '/w'))
+  await until(() => stand.received.length === 1)
+  reply(1, { session_id: 'f', stored_session_id: 'f', info: { cwd: '/w' } })
+  await win.until(() => toldOf(win).length === 1)
+
+  // A conversation main keeps: judged by its record, never by the folder given.
+  judged.length = 0
+  assert.equal((await relay.mayRun('f', '/elsewhere')).verdict, 'yes')
+  assert.deepEqual([judged, againFor.at(-1)], [[], '/w'])
+  there = false
+  assert.deepEqual(await relay.mayRun('f', '/w'), { verdict: 'no' })
+  there = true
+
+  // One main does not keep: the engine's folder judged, and recorded, so the next ask and the window's turns use it.
+  assert.equal((await relay.mayRun('g', '/w/g')).verdict, 'yes')
+  assert.deepEqual(judged, ['/w/g'])
+  assert.equal((await relay.mayRun('g', '/nowhere')).verdict, 'yes', 'the record decides, not the folder given')
+  assert.deepEqual([judged, againFor.at(-1)], [['/w/g'], '/w/g'])
+  there = false
+  win.send(submit(2, 'g'))
+  await win.until(() => toldOf(win).length === 2)
+  assert.deepEqual(toldOf(win)[1], { jsonrpc: '2.0', id: 2, error: { code: -32003, message: FOLDER_WORDS } })
+  there = true
+
+  // No folder in the engine's reply (a conversation not on this computer), or one that fails: no, and recorded so.
+  assert.deepEqual(await relay.mayRun('h', undefined), { verdict: 'no' })
+  assert.deepEqual(await relay.mayRun('h', '/w/h'), { verdict: 'no' }, 'a later folder given does not replace the record')
+  assert.deepEqual(await relay.mayRun('k', '/outside'), { verdict: 'no' })
+  assert.deepEqual(await relay.mayRun('m', 42), { verdict: 'no' })
+  assert.deepEqual(await relay.mayRun('', '/w'), { verdict: 'no' })
+  assert.deepEqual(await relay.mayRun(7 as unknown as string, '/w'), { verdict: 'no' })
+
+  // The window's own resume, the engine's newer answer, replaces what the door recorded.
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'session.resume', params: { session_id: 'h' } }))
+  await until(() => stand.received.length === 2)
+  reply(3, { session_id: 'h', stored_session_id: 'h', revision: 1, info: { cwd: '/w/h' } })
+  await win.until(() => toldOf(win).length === 3)
+  assert.equal((await relay.mayRun('h', undefined)).verdict, 'yes')
+})
+
+// Part B, slice 5: an Agent's own folder deleted is made again for a yes, as for a turn (part A); a check that hangs
+// gives "still setting up" within the limit, one that throws gives no, and mayRun never rejects. At the cap of
+// conversations kept, one main does not keep is judged without being kept.
+test('mayRun: an Agent\'s deleted folder is made again; a slow check is "setting up", a broken one no; at the cap nothing is kept', async () => {
+  const remadeFor: string[] = []
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    checkLimitMs: 100,
+    mostRecorded: 1,
+    workFolders: {
+      judge: async folder => {
+        if (folder === '/slow') {return new Promise<Judgement>(() => {})}
+
+        if (folder === '/broken') {throw new Error('the add-on could not be read')}
+
+        return folder === '/agents/frank' ? { verdict: 'no', because: 'agent-folder' } : yes(String(folder))
+      },
+      again: async folder => yes(folder.real),
+      remade: async folder => {
+        remadeFor.push(folder)
+
+        return yes(folder, 9n)
+      }
+    }
+  })
+
+  assert.deepEqual(await relay.mayRun('slow', '/slow'), { verdict: 'setting-up' })
+  assert.deepEqual(await relay.mayRun('broken', '/broken'), { verdict: 'no' })
+  // 'slow' is kept, as a resume whose folder fails is (slice 1): the cap of one is reached, so 'broken' was judged without
+  // being kept, and so is 'frank': asked twice, its folder is made again twice, never taken from a record.
+  assert.equal((await relay.mayRun('frank', '/agents/frank')).verdict, 'yes')
+  assert.equal((await relay.mayRun('frank', '/agents/frank')).verdict, 'yes')
+  assert.deepEqual(remadeFor, ['/agents/frank', '/agents/frank'])
+
+  // Review 298, F4: at the cap a conversation is judged by the folder given, without a record; one named by no id is
+  // still no, whatever that folder.
+  assert.deepEqual(await relay.mayRun('', '/w/x'), { verdict: 'no' })
+})
+
+// The orchestrator's ruling of 5 December 2026 (part B, slice 5): a yes from the window for a conversation main keeps no
+// record of does what main's Approval door does. Main asks the engine on its own connection (the door's connector, never
+// the window's socket) for that conversation's folder (`session.resume`, `omit_messages`), judges it with mayRun, keeps
+// the record, and only then lets the yes through. No reply, no `info.cwd`, a failing folder or an error: it does not go.
+// A no always passes. The Inbox's case: a card of a conversation never opened in this run.
+test('a yes for a conversation main keeps no record of: main asks the engine on its own connection, judges, keeps, and only then lets it go', async () => {
+  const cwds: Record<string, unknown> = { inbox: '/w/inbox', out: '/outside', bg: '/w/bg' }
+
+  const own = await ownEngine((session, method) =>
+    session === 'gone' ? { error: { code: 4004, message: 'not found', data: { reason: 'not_found' } } }
+      : method === 'approval.pending' ? CARD_R
+        : session === 'far' ? { result: { session_id: 'far', info: { desktop_protocol: 1 } } }
+          : { result: { session_id: session, info: { cwd: cwds[session] } } })
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    connectOwn: async label => {
+      own.labels.push(label)
+      const { url, protocols } = engineDial(own.stand.base, 'own-ticket')
+
+      return new WebSocket(url, protocols) as never
+    },
+    workFolders: { judge: async folder => (String(folder).startsWith('/w') ? yes(String(folder)) : { verdict: 'no' }), again: async folder => yes(folder.real) }
+  })
+
+  const { stand, win, engineSide } = await openedAs(relay, 'local:writer')
+
+  const respond = (id: number, session: string, choice: string) =>
+    JSON.stringify({ jsonrpc: '2.0', id, method: 'approval.respond', params: { session_id: session, request_id: 'r', choice, profile: 'writer' } })
+
+  const refusedWith = async (id: number) => {
+    await win.until(() => toldOf(win).some(told => told.id === id))
+
+    return toldOf(win).find(told => told.id === id)?.error?.message
+  }
+
+  // The Inbox: a card of a conversation this window never opened. Asked on main's own connection, judged, then sent.
+  win.send(respond(1, 'inbox', 'once'))
+  await until(() => stand.received.length === 1)
+  assert.equal(JSON.parse(String(stand.received[0])).id, 1)
+  assert.deepEqual(own.labels, ['local:writer'], 'main\'s own connection, for the relay\'s engine')
+  // Then which cards wait there (send-back 1 of part B, F1), for the conversation the engine answered, in its profile.
+  assert.deepEqual(own.asked.map(frame => [frame.method, frame.params]), [
+    ['session.resume', { session_id: 'inbox', omit_messages: true, profile: 'writer' }],
+    ['approval.pending', { session_id: 'inbox', profile: 'writer' }]
+  ])
+  await until(() => own.stand.closes.length === 1)
+
+  // Kept: the next yes is judged by the record, whatever the engine answers of its folder now; the engine is asked again
+  // only which cards wait there.
+  cwds.inbox = '/outside'
+  win.send(respond(2, 'inbox', 'once'))
+  await until(() => stand.received.length === 2)
+  assert.deepEqual(own.asked.slice(2).map(frame => frame.method), ['session.resume', 'approval.pending'])
+
+  // A failing folder, no folder in the engine's reply, an error: refused, never sent.
+  win.send(respond(3, 'out', 'once'))
+  assert.equal(await refusedWith(3), FOLDER_WORDS)
+  win.send(respond(4, 'far', 'once'))
+  assert.equal(await refusedWith(4), FOLDER_WORDS)
+  win.send(respond(5, 'gone', 'once'))
+  assert.equal(await refusedWith(5), FOLDER_WORDS)
+
+  // A no always passes, and nothing is asked for it.
+  const askedBefore = own.asked.length
+  win.send(respond(6, 'never', 'deny'))
+  await until(() => stand.received.length === 3)
+  assert.deepEqual([JSON.parse(String(stand.received[2])).id, own.asked.length], [6, askedBefore])
+
+  // The other road: the window's answer to the engine's own `approval` request, for a conversation main keeps no record of.
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 'srq-bbbbbbbbbbbb', method: 'approval', params: { session_id: 'bg', command: 'ls' } }))
+  await win.until(() => win.posted.some(m => m.t === 'message' && String((m as { data: unknown }).data).includes('srq-bbbbbbbbbbbb')))
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 'srq-bbbbbbbbbbbb', result: { choice: 'once' } }))
+  await until(() => stand.received.length === 4)
+  assert.equal(JSON.parse(String(stand.received[3])).id, 'srq-bbbbbbbbbbbb')
+  assert.deepEqual(own.asked.at(-1)?.params, { session_id: 'bg', omit_messages: true })
+  assert.equal(stand.received.filter(frame => [3, 4, 5].includes(JSON.parse(String(frame)).id)).length, 0)
+
+  // A yes to a request that names no conversation: nothing to judge by, and nothing asked. It does not go.
+  const askedSoFar = own.asked.length
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 'srq-cccccccccccc', method: 'approval', params: { command: 'ls' } }))
+  await win.until(() => win.posted.some(m => m.t === 'message' && String((m as { data: unknown }).data).includes('srq-cccccccccccc')))
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 'srq-cccccccccccc', result: { choice: 'once' } }))
+  win.send(ping(7))
+  await until(() => stand.received.some(frame => JSON.parse(String(frame)).id === 7))
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual([stand.received.filter(frame => JSON.parse(String(frame)).id === 'srq-cccccccccccc').length, own.asked.length], [0, askedSoFar])
+})
+
+test('a yes main cannot ask about (no connection of its own, no reply in time) does not go, reads "still setting up", and is asked again next time', async () => {
+  const own = await ownEngine(() => null)
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    askLimitMs: 150,
+    connectOwn: async label => {
+      own.labels.push(label)
+      const { url, protocols } = engineDial(own.stand.base, 'own-ticket')
+
+      return new WebSocket(url, protocols) as never
+    },
+    workFolders: { judge: async folder => yes(String(folder)), again: async folder => yes(folder.real) }
+  })
+
+  const { stand, win } = await openedAs(relay, 'local:writer')
+  const respond = (id: number) => JSON.stringify({ jsonrpc: '2.0', id, method: 'approval.respond', params: { session_id: 'quiet', request_id: 'r', choice: 'once' } })
+
+  win.send(respond(1))
+  await win.until(() => toldOf(win).some(told => told.id === 1))
+  assert.equal(toldOf(win).find(told => told.id === 1)?.error?.message, 'Joyfillia is still setting up. Try again in a moment.')
+  await until(() => own.stand.closes.length === 1)
+  win.send(respond(2))
+  await win.until(() => toldOf(win).some(told => told.id === 2))
+  assert.equal(own.asked.length, 2, 'nothing was recorded: asked again')
+
+  // A connection of main's that opens only after the limit is closed at once, never left open.
+  const slow = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    askLimitMs: 50,
+    connectOwn: async () => {
+      await new Promise(resolve => setTimeout(resolve, 200))
+      const { url, protocols } = engineDial(own.stand.base, 'own-ticket')
+
+      return new WebSocket(url, protocols) as never
+    },
+    workFolders: { judge: async folder => yes(String(folder)), again: async folder => yes(folder.real) }
+  })
+
+  const late = await openedAs(slow, 'local:writer')
+  late.win.send(respond(5))
+  await late.win.until(() => toldOf(late.win).some(told => told.id === 5))
+  // Closed while it was still connecting, it never reaches the engine; left open, it would.
+  await new Promise(resolve => setTimeout(resolve, 600))
+  assert.deepEqual([own.stand.sockets.length, own.stand.closes.length, own.asked.length], [2, 2, 2], 'no connection is left open, and nothing more is asked')
+
+  // A relay with no label, or a main with no connection of its own: nothing to ask, nothing sent.
+  const bare = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    workFolders: { judge: async folder => yes(String(folder)), again: async folder => yes(folder.real) }
+  })
+
+  const second = await openedAs(bare, 'local:writer')
+  second.win.send(respond(3))
+  await second.win.until(() => toldOf(second.win).some(told => told.id === 3))
+  assert.equal(toldOf(second.win).find(told => told.id === 3)?.error?.message, 'Joyfillia is still setting up. Try again in a moment.')
+  assert.equal(stand.received.length + second.stand.received.length, 0)
+})
+
+// Send-back 1 of part B, F1 (review 298). The engine finds the card a yes is for by `request_id` (tui_gateway/
+// methods_prompt.py approval.respond: in the conversation `session_id` names, or in every live one when that is not live)
+// or by `prompt_id` (gateway/session_controls.py respond, in the conversation's own list). A yes judged by `session_id`
+// alone could name a conversation whose folder passes and the card of one whose folder fails. Main asks the engine on its
+// own connection which cards wait in the conversation the yes names (`approval.pending`), and lets it go only when every
+// card it names is one of them. A yes naming none does not go. A no always passes.
+test('a yes goes only for cards that wait in the conversation it names, as the engine lists them on main\'s own connection; a no always passes', async () => {
+  const waiting: Record<string, string[]> = { a: ['card-a'], b: ['card-b'] }
+
+  const own = await ownEngine((session, method) =>
+    method === 'approval.pending'
+      ? { result: { approvals: (waiting[session] ?? []).map(id => ({ request_id: id, command: 'ls' })) } }
+      : { result: { session_id: session, info: { cwd: session === 'b' ? '/home/x' : `/w/${session}` } } })
+
+  const relay = askingRelay(own)
+  const { stand, win, engineSide } = await openedAs(relay, 'local:writer')
+  const reply = (id: number, result: Record<string, unknown>) => engineSide.send(JSON.stringify({ jsonrpc: '2.0', id, result }))
+
+  // The review's probe: A recorded at /w/a, B recorded at the home folder, a card waiting in each.
+  win.send(create(1, '/w/a'))
+  await until(() => stand.received.length === 1)
+  reply(1, { session_id: 'a', stored_session_id: 'a', info: { cwd: '/w/a' } })
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'session.resume', params: { session_id: 'b' } }))
+  await until(() => stand.received.length === 2)
+  reply(2, { session_id: 'b', stored_session_id: 'b', info: { cwd: '/home/x' } })
+  await win.until(() => toldOf(win).length === 2)
+
+  const respond = (id: number, params: Record<string, unknown>) =>
+    JSON.stringify({ jsonrpc: '2.0', id, method: 'approval.respond', params: { session_id: 'a', choice: 'once', ...params } })
+
+  const toldTo = async (id: number) => {
+    await win.until(() => toldOf(win).some(told => told.id === id))
+
+    return toldOf(win).find(told => told.id === id)?.error?.message
+  }
+
+  win.send(respond(3, { request_id: 'card-b' }))
+  win.send(respond(4, { prompt_id: 'card-b', execution_generation: 1 }))
+  win.send(respond(5, { request_id: 'card-a', prompt_id: 'card-b' }))
+  win.send(respond(6, {}))
+  win.send(respond(7, { request_id: 'card-a' }))
+  win.send(respond(8, { request_id: 'card-b', choice: 'deny' }))
+  win.send(respond(9, { session_id: 'b', request_id: 'card-b' }))
+
+  // Another conversation's card reads that it no longer waits (send-back 2, S2: its own words); a yes naming no card,
+  // which the window's own client never sends, reads the general refusal.
+  for (const id of [3, 4, 5]) {assert.equal(await toldTo(id), CARD_GONE_WORDS, `yes ${id}`)}
+  assert.equal(await toldTo(6), 'Joyfillia does not allow this from its window.')
+  assert.equal(await toldTo(9), FOLDER_WORDS)
+  await until(() => stand.received.length === 4)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual(sentIds(stand).slice(2).sort(), [7, 8], 'only the yes for its own card, and the no')
+
+  // Asked on main's own connection, for the conversation the yes names, by the id the engine answered; the yeses of one
+  // conversation sent together are one ask (F3); a yes that names no card asks nothing.
+  assert.deepEqual(own.asked.filter(frame => frame.method === 'approval.pending').map(frame => frame.params).sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))),
+    [{ session_id: 'a' }, { session_id: 'a' }, { session_id: 'b' }])
+  // The burst's misses asked once more, together, once (send-back 2, S2).
+  assert.deepEqual(own.asked.filter(frame => frame.method === 'session.resume').length, 3)
+
+  // A card main learnt nothing of before: asked again, and it goes once the engine lists it there.
+  waiting.a = ['card-a', 'card-a2']
+  win.send(respond(10, { prompt_id: 'card-a2', execution_generation: 1 }))
+  await until(() => sentIds(stand).includes(10))
+
+  // The engine lists no cards (an error, or no list): no card waits there.
+  own.answer = (session, method) => (method === 'approval.pending' ? { error: { code: 4004, message: 'not_found' } } : { result: { session_id: session, info: { cwd: '/w/a' } } })
+  win.send(respond(11, { request_id: 'card-a' }))
+  assert.equal(await toldTo(11), CARD_GONE_WORDS)
+  own.answer = (session, method) => (method === 'approval.pending' ? { result: {} } : { result: { session_id: session, info: { cwd: '/w/a' } } })
+  win.send(respond(12, { request_id: 'card-a' }))
+  assert.equal(await toldTo(12), CARD_GONE_WORDS)
+  assert.equal(stand.received.filter(frame => [3, 4, 5, 6, 9, 11, 12].includes(JSON.parse(String(frame)).id)).length, 0)
+
+  // The engine answers the resume with the id it holds the conversation by: the cards are asked for by that id.
+  own.answer = (session, method) =>
+    method === 'approval.pending'
+      ? { result: { approvals: session === 'live-s' ? [{ request_id: 'card-s' }] : [] } }
+      : { result: { session_id: 'live-s', info: { cwd: '/w/s' } } }
+
+  win.send(respond(13, { session_id: 'stored-s', request_id: 'card-s' }))
+  await until(() => sentIds(stand).includes(13))
+  assert.deepEqual(own.asked.at(-1)?.params, { session_id: 'live-s' })
+})
+
+// Send-back 1 of part B, F2 (review 298). What runs in a conversation main keeps no record of is asked of the engine on
+// main's own connection, judged and kept before it goes, as a yes is; and what is sent right behind the window's own
+// resume of a conversation waits for that resume's answer, and is judged by the record it makes.
+test('a turn in a conversation main keeps no record of is asked of the engine, judged and kept first; a frame behind its own resume waits for that resume', async () => {
+  const own = await ownEngine(session => ({ result: { session_id: session, info: { cwd: session.startsWith('h') ? '/home/x' : `/w/${session}` } } }))
+  const relay = askingRelay(own)
+  const { stand, win, engineSide } = await openedAs(relay, 'local:writer')
+  const reply = (id: number, result: Record<string, unknown>) => engineSide.send(JSON.stringify({ jsonrpc: '2.0', id, result }))
+  const resume = (id: number, session: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'session.resume', params: { session_id: session } })
+
+  const toldTo = async (id: number) => {
+    await win.until(() => toldOf(win).some(told => told.id === id))
+
+    return toldOf(win).find(told => told.id === id)?.error?.message
+  }
+
+  // A turn in a conversation never opened: asked, judged, kept, in the profile the turn names (send-back 2, N1: an
+  // Agent's turn carries its profile, and the engine finds the conversation only there); the next turn uses the record.
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'prompt.submit', params: { session_id: 'n', text: 'hi', submission_id: 'x1', profile: 'writer' } }))
+  await until(() => sentIds(stand).includes(1))
+  assert.deepEqual(own.asked.map(frame => [frame.method, frame.params]), [['session.resume', { session_id: 'n', omit_messages: true, profile: 'writer' }]])
+  win.send(submit(2, 'n'))
+  await until(() => sentIds(stand).includes(2))
+  assert.equal(own.asked.length, 1)
+
+  // One whose folder is the home: refused, never sent.
+  win.send(submit(3, 'home-1'))
+  assert.equal(await toldTo(3), FOLDER_WORDS)
+
+  // The review's probe: a resume and, at once, a turn. The turn waits for the resume's answer, and is judged by it.
+  win.send(resume(4, 'r'))
+  win.send(submit(5, 'r'))
+  await until(() => sentIds(stand).includes(4))
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(sentIds(stand).includes(5), false, 'it waits for the resume\'s answer')
+  reply(4, { session_id: 'r', stored_session_id: 'r', info: { cwd: '/home/r' } })
+  assert.equal(await toldTo(5), FOLDER_WORDS)
+
+  win.send(resume(6, 'p'))
+  win.send(submit(7, 'p'))
+  await until(() => sentIds(stand).includes(6))
+  reply(6, { session_id: 'p', stored_session_id: 'p', info: { cwd: '/w/p' } })
+  await until(() => sentIds(stand).includes(7))
+  assert.equal(own.asked.filter(frame => ['r', 'p'].includes((frame.params as { session_id: string }).session_id)).length, 0, 'judged by the resume\'s record, nothing asked')
+
+  // A resume the engine answers with an error: nothing recorded, so the turn behind it is asked of the engine.
+  win.send(resume(8, 'q'))
+  win.send(submit(9, 'q'))
+  await until(() => sentIds(stand).includes(8))
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 8, error: { code: 4004, message: 'not_found' } }))
+  await until(() => sentIds(stand).includes(9))
+  assert.deepEqual(own.asked.at(-1)?.params, { session_id: 'q', omit_messages: true })
+  assert.equal(stand.received.filter(frame => [3, 5].includes(JSON.parse(String(frame)).id)).length, 0)
+
+  // A main with no connection of its own: a turn in a conversation it keeps no record of does not go.
+  const bare = createSocketRelay({ dial: (url, protocols) => new WebSocket(url, protocols), log: () => undefined, workFolders: { judge: async folder => yes(String(folder)), again: async folder => yes(folder.real) } })
+  const second = await openedAs(bare, 'local:writer')
+  second.win.send(submit(1, 'z'))
+  await second.win.until(() => toldOf(second.win).some(told => told.id === 1))
+  assert.equal(toldOf(second.win)[0].error?.message, SETTING_UP_WORDS)
+  assert.equal(second.stand.received.length, 0)
+})
+
+// Send-back 1 of part B, F3 (review 298). Many frames waiting on asks at once: one ask per conversation (the others wait
+// on it), at most four conversations asked about at once across main. Send-back 2, S1 (review 299): past four, a frame
+// waits for a free ask, within the cap of frames held; past that cap it is refused with words. The relay is never closed
+// for it: 70 yeses for 70 conversations once closed the person's whole connection.
+test('many frames waiting on asks: one ask per conversation, four conversations at once, the others wait; past the cap refused in words; the relay stays open', async () => {
+  let open: () => void = () => {}
+  const own = await ownEngine((session, method) => (method === 'approval.pending' ? CARD_R : { result: { session_id: session, info: { cwd: `/w/${session}` } } }))
+  own.gate = new Promise(resolve => { open = resolve })
+  // Main's connections of its own still open, as main sees them: opened, and not yet closed by main.
+  let openNow = 0
+  let most = 0
+
+  const relay = askingRelay(own, {
+    connectOwn: async () => {
+      openNow++
+      most = Math.max(most, openNow)
+      const { url, protocols } = engineDial(own.stand.base, 'own-ticket')
+      const socket = new WebSocket(url, protocols)
+      const close = socket.close.bind(socket)
+      let closed = false
+
+      socket.close = (...args: Parameters<WebSocket['close']>) => {
+        if (!closed) {openNow--}
+        closed = true
+        close(...args)
+      }
+
+      return socket as never
+    }
+  })
+
+  const { stand, win } = await openedAs(relay, 'local:writer')
+  const respond = (id: number, session: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'approval.respond', params: { session_id: session, request_id: 'r', choice: 'once' } })
+
+  for (let id = 1; id <= 5; id++) {win.send(submit(id, 'one'))}
+
+  for (let id = 6; id <= 75; id++) {win.send(respond(id, `c${id}`))}
+
+  // 75 frames: 64 held, the 11 past the cap refused in words.
+  await win.until(() => toldOf(win).length === 11)
+  assert.equal(win.isClosed(), false, 'the relay stays open')
+  assert.deepEqual(toldOf(win).map(told => [told.id, told.error?.message]), Array.from({ length: 11 }, (_, n) => [65 + n, BUSY_WORDS]))
+  await until(() => own.stand.sockets.length === 4)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(own.stand.sockets.length, 4, 'four conversations asked about at once, the five turns of one by one ask')
+
+  // Opened: every held frame goes, four asks at a time.
+  open()
+  await until(() => stand.received.length === 64, 20_000)
+  assert.deepEqual(sentIds(stand).sort((x, y) => x - y), Array.from({ length: 64 }, (_, n) => n + 1))
+  assert.ok(most <= 4, `at most four asks at once (${most})`)
+
+  // Once the asks are answered, more may be asked.
+  win.send(respond(76, 'c76'))
+  await until(() => sentIds(stand).includes(76))
+  await until(() => own.stand.closes.length === 61)
+}, 30_000)
+
+// Send-back 2, S1 (review 299). Six Inbox yeses in six conversations, the engine slow: the fifth and sixth wait for a free
+// ask and go; none is refused. A frame that waits longer than main asks (ASK_LIMIT_MS) for a free one is refused in words.
+test('the fifth conversation asked about at once waits for a free ask, and goes; one that waits too long is refused in words', async () => {
+  let open: () => void = () => {}
+  const own = await ownEngine((session, method) => (method === 'approval.pending' ? CARD_R : { result: { session_id: session, info: { cwd: `/w/${session}` } } }))
+  own.gate = new Promise(resolve => { open = resolve })
+  const relay = askingRelay(own)
+  const { stand, win } = await openedAs(relay, 'local:writer')
+  const respond = (id: number, session: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'approval.respond', params: { session_id: session, request_id: 'r', choice: 'once' } })
+
+  for (let id = 1; id <= 6; id++) {win.send(respond(id, `inbox-${id}`))}
+  await until(() => own.stand.sockets.length === 4)
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.deepEqual([own.stand.sockets.length, toldOf(win).length], [4, 0], 'two wait, none is refused')
+  open()
+  await until(() => stand.received.length === 6)
+  assert.deepEqual(sentIds(stand).sort((x, y) => x - y), [1, 2, 3, 4, 5, 6])
+  assert.equal(toldOf(win).length, 0)
+
+  // An engine that never answers, and twelve yeses: four asks give up at the limit ("still setting up") and free their
+  // place for four that waited, which give up too. The four left waiting are refused at their limit, in words, unasked.
+  const quiet = await ownEngine(() => null)
+  const slow = askingRelay(quiet, { askLimitMs: 300 })
+  const second = await openedAs(slow, 'local:writer')
+
+  for (let id = 1; id <= 12; id++) {second.win.send(respond(id, `inbox-${id}`))}
+  await second.win.until(() => toldOf(second.win).length === 12, 5000)
+  const words = toldOf(second.win).map(m => m.error?.message)
+  assert.deepEqual([words.filter(said => said === SETTING_UP_WORDS).length, words.filter(said => said === BUSY_WORDS).length], [8, 4])
+  assert.equal(quiet.stand.sockets.length, 8)
+  assert.equal(second.stand.received.length, 0)
+})
+
+// Send-back 2, S2 (review 299). A yes that joins an ask already in flight is judged by a list the engine took before its
+// card existed. On a miss, main asks once more, once only; the card then found goes. A card still missing is refused in
+// words of its own.
+test('a yes whose card is missing from a list taken before it asks once more, and goes; still missing, it reads its own words', async () => {
+  const waiting = ['card-1']
+
+  let release: () => void = () => {}
+  let first = true
+
+  const own = await ownEngine((session, method) => {
+    if (method !== 'approval.pending') {return { result: { session_id: session, info: { cwd: `/w/${session}` } } }}
+
+    if (first) {
+      // The first list is taken now, and held back: the card that comes next is not in it.
+      first = false
+      own.gate = new Promise(resolve => { release = resolve })
+    }
+
+    return { result: { approvals: waiting.map(id => ({ request_id: id })) } }
+  })
+
+  const relay = askingRelay(own)
+  const { stand, win } = await openedAs(relay, 'local:writer')
+  const respond = (id: number, card: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'approval.respond', params: { session_id: 'a', request_id: card, choice: 'once' } })
+  const listed = () => own.asked.filter(frame => frame.method === 'approval.pending').length
+
+  win.send(respond(1, 'card-1'))
+  await until(() => listed() === 1)
+  waiting.push('card-2')
+  win.send(respond(2, 'card-2'))
+  await new Promise(resolve => setTimeout(resolve, 50))
+  own.gate = undefined
+  release()
+  await until(() => stand.received.length === 2)
+  assert.deepEqual(sentIds(stand).sort(), [1, 2])
+  assert.equal(listed(), 2, 'asked once more, for the card the first list missed')
+
+  // A card that never waits there: asked once more, once only, then refused with its own words.
+  win.send(respond(3, 'card-9'))
+  await win.until(() => toldOf(win).some(told => told.id === 3))
+  assert.equal(toldOf(win).find(told => told.id === 3)?.error?.message, CARD_GONE_WORDS)
+  assert.equal(listed(), 4)
+  assert.equal(stand.received.length, 2)
+})
+
+// Send-back 2, N2 (review 299). The wait behind a resume the engine never answers has a limit (ASK_LIMIT_MS): then what
+// runs in that conversation is refused in words; a no still passes.
+test('what waits behind a resume the engine never answers is refused in words at the limit; a no passes', async () => {
+  const own = await ownEngine(session => ({ result: { session_id: session, info: { cwd: `/w/${session}` } } }))
+  const relay = askingRelay(own, { askLimitMs: 200 })
+  const { stand, win } = await openedAs(relay, 'local:writer')
+
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session.resume', params: { session_id: 'r' } }))
+  win.send(submit(2, 'r'))
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'approval.respond', params: { session_id: 'r', request_id: 'r', choice: 'deny' } }))
+  await win.until(() => toldOf(win).some(told => told.id === 2), 3000)
+  assert.equal(toldOf(win).find(told => told.id === 2)?.error?.message, SETTING_UP_WORDS)
+  assert.deepEqual(sentIds(stand).sort(), [1, 3])
+  assert.equal(own.asked.length, 0, 'nothing asked: the resume is the engine\'s to answer')
+})
+
+// Send-back 1 of part B, F3: frames held for a judgement of their conversation are counted apart from those held for a
+// file or a folder; at their cap they are refused in words, never the relay closed.
+test('at the cap of frames waiting on a judgement of their conversation, one more is refused in words; the relay stays open', async () => {
+  let open: () => void = () => {}
+  const own = await ownEngine(session => ({ result: { session_id: session, info: { cwd: `/w/${session}` } } }))
+  own.gate = new Promise(resolve => { open = resolve })
+  const relay = askingRelay(own)
+  const { stand, win } = await openedAs(relay, 'local:writer')
+
+  for (let id = 1; id <= 65; id++) {win.send(submit(id, 'one'))}
+
+  await win.until(() => toldOf(win).length === 1)
+  assert.deepEqual(toldOf(win)[0], { jsonrpc: '2.0', id: 65, error: { code: -32003, message: BUSY_WORDS } })
+  assert.equal(win.isClosed(), false)
+  // Refused at the cap, another conversation's turn asks the engine nothing.
+  win.send(submit(100, 'three'))
+  await win.until(() => toldOf(win).length === 2)
+  assert.equal(toldOf(win)[1].id, 100)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(own.stand.sockets.length, 1, 'one ask, for conversation one')
+  open()
+  await until(() => stand.received.length === 64)
+
+  // And by bytes: three messages of 7 MB pass the 16 MB main holds; the third is refused in words.
+  const big = (id: number) => JSON.stringify({ jsonrpc: '2.0', id, method: 'prompt.submit', params: { session_id: 'two', text: 'x'.repeat(7 * 1024 * 1024), submission_id: `x${id}` } })
+
+  let reopen: () => void = () => {}
+  own.gate = new Promise(resolve => { reopen = resolve })
+  win.send(big(66))
+  win.send(big(67))
+  win.send(big(68))
+  await win.until(() => toldOf(win).length === 3, 5000)
+  assert.deepEqual(toldOf(win)[2], { jsonrpc: '2.0', id: 68, error: { code: -32003, message: BUSY_WORDS } })
+  assert.equal(win.isClosed(), false)
+  reopen()
+  await until(() => stand.received.length === 66, 5000)
+})
+
+test('folderWords: the sentence a person reads for each judgement, the relay\'s own', () => {
+  assert.equal(folderWords(yes('/w')), null)
+  assert.equal(folderWords({ verdict: 'setting-up' }), 'Joyfillia is still setting up. Try again in a moment.')
+  assert.equal(folderWords({ verdict: 'no' }), FOLDER_WORDS)
+  assert.equal(folderWords({ verdict: 'no', because: 'agent-folder' }), AGENT_FOLDER_MISSING)
+  assert.equal(folderWords({ verdict: 'no', because: 'workspace-holds-own' }), "A Workspace cannot be a folder that holds Joyfillia's own files. Choose another folder.")
+})
+
 // Brief 275, step 4 (the orchestrator's ruling of 30 November 2026): a file name completed in a conversation whose
 // recorded folder fails is refused like a turn; in one whose folder holds, it goes.
 test('a file name completed in a conversation whose folder fails is refused like a turn', async () => {
@@ -1163,6 +1922,72 @@ test('a record replaced while an Agent\'s folder is being made again keeps the n
   second.win.send(submit(4, 'f'))
   await until(() => second.stand.received.length === 2)
   assert.equal(againAsked.at(-1), '/w', 'the newer record, judged')
+})
+
+// Brief 275, step 4, part B, slice 1 (the orchestrator's go of 30 November 2026): a conversation opened again whose folder
+// fails (one started in the home folder before Joyfillia judged folders) is recorded with that folder, so everything
+// that runs there is refused with the folder's words; reading it, renaming it, archiving it and stopping it pass, and
+// the resume itself is never refused. A reply with no folder is refused too: main cannot tell. An Agent's own folder
+// still goes through `remade` (part A).
+test('a conversation opened again in a folder that fails is recorded: what runs there is refused; reading, rename, archive and a stop pass', async () => {
+  const remadeFor: string[] = []
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    engineReadable: async () => true,
+    workFolders: {
+      judge: async folder => (folder === '/w' ? yes(folder) : folder === '/agents/frank' ? { verdict: 'no', because: 'agent-folder' } : { verdict: 'no' }),
+      again: async folder => yes(folder.real),
+      remade: async folder => {
+        remadeFor.push(folder)
+
+        return yes(folder, 9n)
+      }
+    }
+  })
+
+  const { stand, win, engineSide } = await opened(relay)
+  const reply = (id: number, result: Record<string, unknown>) => engineSide.send(JSON.stringify({ jsonrpc: '2.0', id, result }))
+  const send = (id: number, method: string, params: Record<string, unknown>) => win.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
+  const errors = () => toldOf(win).filter(told => told.error).map(told => [told.id, told.error.message])
+
+  const reopened = [['home', { cwd: '/home/x' }], ['bare', {}], ['frank', { cwd: '/agents/frank' }], ['fine', { cwd: '/w' }]] as const
+
+  for (const [index, [session, info]] of reopened.entries()) {
+    send(index + 1, 'session.resume', { session_id: session })
+    await until(() => stand.received.length === index + 1)
+    reply(index + 1, { session_id: session, stored_session_id: session, revision: 1, info })
+  }
+
+  await win.until(() => toldOf(win).length === 4)
+  assert.deepEqual(errors(), [], 'the resume itself is never refused')
+
+  send(10, 'prompt.submit', { session_id: 'home', text: 'hi', submission_id: 'x10' })
+  send(11, 'file.attach', { name: 'n', session_id: 'home', path: '/home/x/notes.md' })
+  send(12, 'complete.path', { word: '@src', session_id: 'home' })
+  send(13, 'slash.exec', { session_id: 'home', command: '/compress' })
+  send(14, 'prompt.submit', { session_id: 'bare', text: 'hi', submission_id: 'x14' })
+  await win.until(() => errors().length === 5)
+  assert.deepEqual(errors().sort(), [[10, FOLDER_WORDS], [11, FOLDER_WORDS], [12, FOLDER_WORDS], [13, FOLDER_WORDS], [14, FOLDER_WORDS]])
+  assert.equal(stand.received.length, 4)
+
+  const mutate = (id: number, operation: string, payload: Record<string, unknown>) =>
+    send(id, 'session.mutate', { session_id: 'home', request_id: `m${id}`, expected_revision: 1, operation, payload })
+
+  mutate(20, 'rename', { title: 'Earlier conversation with Frank' })
+  mutate(21, 'archive', { archived: true })
+  send(22, 'session.events.since', { session_id: 'home', after: 0 })
+  send(23, 'session.interrupt', { session_id: 'home' })
+  send(24, 'process.list', { session_id: 'home' })
+  await until(() => stand.received.length === 9)
+  assert.deepEqual(sentIds(stand).slice(4).sort(), [20, 21, 22, 23, 24])
+
+  // An Agent's own folder: made again and judged afresh (part A), then its turn goes; a Workspace's folder goes as before.
+  send(30, 'prompt.submit', { session_id: 'frank', text: 'hi', submission_id: 'x30' })
+  send(31, 'prompt.submit', { session_id: 'fine', text: 'hi', submission_id: 'x31' })
+  await until(() => stand.received.length === 11)
+  assert.deepEqual(remadeFor, ['/agents/frank'])
 })
 
 // Review 294, finding 1: a request with no id, or `id: null`, would run in the engine and its reply could never be
@@ -1286,16 +2111,19 @@ test('at the cap of conversations recorded, a frame that needs a new record is r
   assert.deepEqual(toldOf(win).slice(2).map(m => [m.id, m.error.message]), [[3, RESTART_WORDS], [4, RESTART_WORDS]])
   win.send(resume(5, 'a'))
   await until(() => stand.received.length === 3)
-  win.send(create(9))
+  // Its answer: a turn behind it waits for it (send-back 1 of part B, F2).
+  reply(5, { session_id: 'a', stored_session_id: 'a', revision: 1, info: { cwd: '/w/a' } })
   await win.until(() => toldOf(win).length === 5)
-  assert.deepEqual(toldOf(win)[4], { jsonrpc: '2.0', id: 9, error: { code: -32003, message: NO_FOLDER_WORDS } })
+  win.send(create(9))
+  await win.until(() => toldOf(win).length === 6)
+  assert.deepEqual(toldOf(win)[5], { jsonrpc: '2.0', id: 9, error: { code: -32003, message: NO_FOLDER_WORDS } })
   assert.equal(stand.received.length, 3, 'never sent')
 
   // The first conversation recorded is still judged: its swapped folder refuses its next message.
   stillThere = false
   win.send(submit(6, 'a'))
-  await win.until(() => toldOf(win).length === 6)
-  assert.equal(toldOf(win)[5].error.message, FOLDER_WORDS)
+  await win.until(() => toldOf(win).length === 7)
+  assert.equal(toldOf(win)[6].error.message, FOLDER_WORDS)
   assert.equal(stand.received.length, 3)
 })
 
@@ -1306,11 +2134,14 @@ test('the caps on held frames, held bytes, awaited replies, requests in flight a
     dial: (url, protocols) => new WebSocket(url, protocols),
     log: () => undefined,
     engineReadable: () => new Promise(() => {}),
+    workFolders: { judge: () => new Promise(() => {}), again: () => new Promise(() => {}) },
     checkLimitMs: 60_000
   })
 
+  // A folder's project read waits for main's judge of the folder. Frames held for a judgement of their conversation are
+  // counted apart, and refused in words at their cap (send-back 1 of part B, F3; its own test).
   const attach = (id: number, size = 0) =>
-    JSON.stringify({ jsonrpc: '2.0', id, method: 'file.attach', params: { name: 'x'.repeat(size), session_id: `s${id}`, path: '/w/notes.md' } })
+    JSON.stringify({ jsonrpc: '2.0', id, method: 'config.get', params: { key: 'project', cwd: `/w/${'x'.repeat(size)}` } })
 
   // 64 held frames stay open; the 65th closes the relay.
   {
@@ -1375,19 +2206,20 @@ test('what is on the list is sent as the list read it, never as the text the win
   relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7)), 7, win.port)
   const engineSide = await stand.next()
   await win.until(() => win.posted.some(m => m.t === 'open'))
-  // The engine asks a card of the window, so its answer below has an open request to answer.
+  // The engine asks a card of the window, so its answer below has an open request to answer. A no: a yes in a
+  // conversation main keeps no record of waits for main to ask the engine itself (part B, slice 5, tested on its own).
   engineSide.send(request('srq-0123456789ab', 'approval'))
   await win.until(() => win.posted.some(m => m.t === 'message'))
   win.send(' \n{"jsonrpc":"2.0","id":1,"method":"gateway.ping"}\r\n')
   win.send('{"jsonrpc":"2.0","id":2,"method":"shell.exec","method":"gateway.ping"}')
   win.send('{"jsonrpc":"2.0","id":3,"method":"gateway.p\\u0069ng"}')
-  win.send('{"jsonrpc":"2.0","id":"srq-0123456789ab","result":{"choice":"once"}}')
+  win.send('{"jsonrpc":"2.0","id":"srq-0123456789ab","result":{"choice":"deny"}}')
   await until(() => stand.received.length === 4)
   assert.deepEqual(stand.received, [
     '{"jsonrpc":"2.0","id":1,"method":"gateway.ping"}',
     '{"jsonrpc":"2.0","id":2,"method":"gateway.ping"}',
     '{"jsonrpc":"2.0","id":3,"method":"gateway.ping"}',
-    '{"jsonrpc":"2.0","id":"srq-0123456789ab","result":{"choice":"once"}}'
+    '{"jsonrpc":"2.0","id":"srq-0123456789ab","result":{"choice":"deny"}}'
   ])
 })
 
@@ -1417,9 +2249,11 @@ test('an answer passes once, to a request the engine sent on this relay and stil
   await win.until(() => win.posted.filter(m => m.t === 'message').length === 5)
   await other.until(() => other.posted.some(m => m.t === 'message'))
 
+  // The card's answers here are noes: a yes in a conversation main keeps no record of waits for main to ask the engine
+  // itself (part B, slice 5, tested on its own). What passes once, and to which request, is the same for both.
   const sent = [
-    answer('srq-aaaaaaaaaaaa', { choice: 'once' }), // passes
-    answer('srq-aaaaaaaaaaaa', { choice: 'once' }), // answered already
+    answer('srq-aaaaaaaaaaaa', { choice: 'deny' }), // passes
+    answer('srq-aaaaaaaaaaaa', { choice: 'deny' }), // answered already
     answer('srq-bbbbbbbbbbbb', { choice: 'once' }), // a card's answer to a sudo request
     answer('srq-bbbbbbbbbbbb', { value: 'pw' }), // passes
     answer('srq-cccccccccccc', { value: 'k' }), // cancelled by the engine
@@ -1434,7 +2268,7 @@ test('an answer passes once, to a request the engine sent on this relay and stil
 
   for (const text of sent) {win.send(text)}
   await until(() => stand.received.includes(ping(9)))
-  assert.deepEqual(stand.received, [answer('srq-aaaaaaaaaaaa', { choice: 'once' }), answer('srq-bbbbbbbbbbbb', { value: 'pw' }), answer('srq-dddddddddddd', {}), ping(9)])
+  assert.deepEqual(stand.received, [answer('srq-aaaaaaaaaaaa', { choice: 'deny' }), answer('srq-bbbbbbbbbbbb', { value: 'pw' }), answer('srq-dddddddddddd', {}), ping(9)])
 
   // On its own relay the other request is answered once.
   other.send(answer('srq-eeeeeeeeeeee', { choice: 'deny' }))
@@ -1873,12 +2707,13 @@ test('a relay logs a bounded number of refusals, and only names shaped like a me
 test('the engine\'s text frames are shown to the observer with the relay\'s label; the window\'s frames never are', async () => {
   const stand = await engine()
   const seen: [string, string][] = []
-  const relay = createSocketRelay({ dial: (url, protocols) => new WebSocket(url, protocols), log: () => {}, observe: (label, text) => seen.push([label, text]) })
+  const relay = createSocketRelay({ dial: (url, protocols) => new WebSocket(url, protocols), log: () => {}, observe: (label, text) => seen.push([label, text]), workFolders: PASSING })
   const win = windowPort()
 
   relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, 'route-a')), 7, win.port)
   const engineSide = await stand.next()
   await win.until(() => win.posted.some(m => m.t === 'open'))
+  await known(relay, '/w', 'forged')
 
   // A frame the list passes (slice 2 refuses an unlisted one before it is sent), carrying the same look-alike card.
   win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'prompt.submit',

@@ -119,6 +119,9 @@ export type Summary =
       /** Agent id to the last time it loaded the Brain, for Agents running that version. */
       connected: Record<string, string>
       problem: BrainProblem | null
+      /** The Owner's home folder, as the add-on knows it (brief 275, step 4, part B): a conversation started there can
+       *  only be read (JF-32). Absent from an add-on older than version 161, or when it could not be told. */
+      home?: string
     }
   | { reachable: false }
 
@@ -172,6 +175,7 @@ type WireSummary =
       workspaces: WireWorkspace[]
       connected: Record<string, string>
       problem: BrainProblem | null
+      home?: unknown
     }
   | { reachable: false }
 
@@ -362,7 +366,8 @@ export const brainApi = {
       newToday: wire.new_today,
       workspaces: wire.workspaces.map(toWorkspace),
       connected: wire.connected,
-      problem: wire.problem
+      problem: wire.problem,
+      ...(typeof wire.home === 'string' && wire.home.length > 0 ? { home: wire.home } : {})
     }
   },
 

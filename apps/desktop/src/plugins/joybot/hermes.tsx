@@ -231,13 +231,20 @@ export function bindNewConversation(): void {
   })
 }
 
-/** Opens one Agent's standing conversation and gives its id. Null when it would not open. */
-async function openConversation(agentId: string): Promise<{ openedId: string } | null> {
+/** Opens one Agent's standing conversation and gives its id. Null when it would not open. `retired`: the Agent's chat
+ *  "New Session" has just archived (afresh.ts). */
+async function openConversation(agentId: string, retired?: string): Promise<{ openedId: string } | null> {
   // Hermes guards against starting a second conversation while the engine is
   // restarting by looking at the roster row, so hand it the row, not just the name.
   const row = localRows(cachedUnionRoster()?.profiles).find(candidate => candidate.name === agentId)
+  // The roster read before the archive can still name the archived chat as the Agent's (its `canonical_session`). Hermes
+  // then finds no "Bot Chat" by name and asks the engine about that pointer by `session.info`, which main refuses (not on
+  // the socket's list since the Owner's ruling of 30 November 2026), so it opens nothing (the walk of 5 December 2026).
+  // The archive is the engine's own answer about that chat, the one Hermes' question would have had: it is gone.
+  const pointer = row?.canonical_session
+  const stale = Boolean(retired) && (pointer?.id === retired || pointer?.resolved_id === retired)
 
-  return openBotCanonicalChat(row ?? agentId)
+  return openBotCanonicalChat(row && stale ? { ...row, canonical_session: null } : (row ?? agentId))
 }
 
 /** The computer's own "choose a folder" window. Null when the Owner closes it without choosing. */
@@ -248,9 +255,10 @@ export async function chooseFolder(title: string): Promise<null | string> {
   return chosen[0] || null
 }
 
-/** Finds or creates the Agent's one standing conversation and shows it. Rejects when it does not open. */
-export async function openAgentChat(agentId: string): Promise<void> {
-  if (!(await openConversation(agentId))) {
+/** Finds or creates the Agent's one standing conversation and shows it. Rejects when it does not open. `retired`: the
+ *  Agent's chat that "New Session" has just archived, so never the one to open. */
+export async function openAgentChat(agentId: string, retired?: string): Promise<void> {
+  if (!(await openConversation(agentId, retired))) {
     throw new Error(`the conversation with ${agentId} did not open`)
   }
 }
@@ -432,6 +440,29 @@ export function useOpenConversationId(): null | string {
   return useValue(host.state.focusedStoredSessionId)
 }
 
+/** The engine's own record of one stored conversation, by its id, in `profile`: its folder and its Agent. Hidden ones
+ *  too: an Agent's own chat is never in `useConversationRows` (brief 275, part B, by hand). */
+export async function storedConversation(storedId: string, profile: null | string): Promise<ConversationRow> {
+  const record = await host.sessionRecord(storedId, profile)
+
+  return { id: storedId, cwd: typeof record.cwd === 'string' ? record.cwd : null, profile: typeof record.profile === 'string' ? record.profile : null }
+}
+
+/** That record, while `wanted`: null until it is read, and when it cannot be. Read again now and then, as the list is.
+ *  One per stored id: the profile it is asked in changes when the roster stops naming the chat as an Agent's (after
+ *  "New Session" archived it), and a new key would leave it unknown, and the read-only box gone, while it is read again
+ *  (the walk of 5 December 2026). With no profile, the app reads it where it knows the chat is (`host.sessionRecord`). */
+export function useStoredConversation(storedId: null | string, profile: null | string, wanted: boolean): ConversationRow | null {
+  const query = useQuery({
+    queryKey: ['joybot', 'stored-conversation', storedId],
+    queryFn: () => storedConversation(storedId as string, profile),
+    enabled: wanted && storedId !== null,
+    staleTime: 30_000
+  })
+
+  return wanted ? (query.data ?? null) : null
+}
+
 /** Every conversation the engine's app holds, each with its folder and its Agent. A Workspace's
  *  Sessions are worked out from these (see sessions.ts). */
 export function useConversationRows(): ConversationRow[] {
@@ -583,6 +614,12 @@ export async function sendPicture(panel: HTMLElement): Promise<boolean> {
 /** Give a Session another name. Resolves with the name the engine kept. */
 export function renameSessionTo(conversationId: string, agentId: string, title: string): Promise<string> {
   return host.renameSession(conversationId, title, agentId)
+}
+
+/** Archive a stored conversation in the Agent's profile, and reject when the engine refuses: for an Agent's own chat,
+ *  the engine's own retire of its name (brief 275, part B, "New Session"). */
+export function archiveConversationIn(conversationId: string, agentId: string): Promise<void> {
+  return host.archiveSessionIn(conversationId, agentId)
 }
 
 /** Close a Session: the engine keeps it, and it leaves the list. */

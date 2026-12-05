@@ -23,7 +23,8 @@ import { computed, type ReadableAtom } from 'nanostores'
 import { lazy, type ReactNode } from 'react'
 
 import { capabilityScoped, getApiRequestConnection } from '@/api/client'
-import { mutateSessionFenced } from '@/api/sessions'
+// JOYBOT: `getSession` and `setSessionArchived` are for `host.sessionRecord` and `host.archiveSessionIn` below.
+import { getSession, mutateSessionFenced, setSessionArchived } from '@/api/sessions'
 import { PRIMARY_SESSION_VIEW } from '@/app/chat/session-view'
 import { openSession, type OpenSessionIntent } from '@/app/open-session'
 import { syncWorkspaceRoute } from '@/app/routes'
@@ -106,7 +107,10 @@ import {
   $sessions,
   applySessionTitle,
   getSessionOwnerHints,
+  // JOYBOT: `knownSessionOwner` and `ownerLookupSessionRows` are for `host.sessionRecord`.
+  knownSessionOwner,
   markComposerSelectionManual,
+  ownerLookupSessionRows,
   rememberedSessionProfile,
   requestSessionResume,
   sessionMatchesStoredId,
@@ -117,6 +121,8 @@ import {
   setSessions
 } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
+// JOYBOT: for `host.sessionRecord`.
+import { profileScopeForSessionOwner } from '@/store/session-request-router'
 import {
   $focusedRuntimeId,
   $focusedSessionState,
@@ -1298,6 +1304,25 @@ export const host = {
     applyRenamedSessionTitle(storedSessionId, kept || null)
 
     return kept
+  },
+
+  /** JOYBOT: the engine's stored record of one chat (its folder `cwd`, its title), read by its stored id in `profile`:
+   *  hidden chats too. An Agent's own chat is hidden, so it is never in `state.sessions`, and Joyfillia reads its folder
+   *  here to know whether it was started in the home folder (brief 275, part B). Read only. */
+  sessionRecord: async (storedSessionId: string, profile?: null | string): Promise<SessionInfo> =>
+    // With no profile named, where the app knows the chat is: its row, else the owner `openSession` noted for a hidden
+    // chat it opened (an Agent's chat once archived is no longer named its own, and is not in the active profile).
+    getSession(
+      storedSessionId,
+      profile || profileScopeForSessionOwner(knownSessionOwner(ownerLookupSessionRows(), storedSessionId))
+    ),
+
+  /** JOYBOT: archive one stored chat in `profile`, and reject when the engine refuses (brief 275, part B: "New Session"
+   *  in an Agent's own chat, whose archive is the engine's own retire of its name "Bot Chat"). The app's own archive
+   *  below names no profile and reports a failure itself, never to its caller. A hidden chat has no row or tile to
+   *  clean up; the caller opens the next conversation. */
+  archiveSessionIn: async (storedSessionId: string, profile: string): Promise<void> => {
+    await setSessionArchived(storedSessionId, true, profile)
   },
 
   /** JOYBOT: archive a stored chat: the app's own archive, with its list and tile clean-up.

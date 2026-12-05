@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { closedIn, type ConversationRow, copyOf, inFolder, inOwnersOrder, moved, sessionsIn, workspaceOfFolder } from './sessions'
+import { closedIn, type ConversationRow, copyOf, inFolder, inOwnersOrder, moved, sessionsIn, startedInHome, workspaceOfFolder } from './sessions'
 
 const CAKES = 'D:\\Work\\Kigali Cakes'
 const row = (id: string, over: Partial<ConversationRow> = {}): ConversationRow => ({ id, cwd: CAKES, profile: 'frank', title: id, last_active: 100, ...over })
@@ -162,5 +162,35 @@ describe('copyOf (brief 040)', () => {
     expect(copyOf(`${CAKES}\\site\\.worktrees\\session-0123abcd`, CAKES)).toBeNull()
     expect(copyOf('D:\\Work\\Other\\.worktrees\\session-0123abcd', CAKES)).toBeNull()
     expect(copyOf(null, CAKES)).toBeNull()
+  })
+})
+
+// Brief 275, step 4, part B, slice 2 (the orchestrator's go of 30 November 2026): a conversation started in the home
+// folder itself can only be read (JF-32). Only the home folder: a conversation in another folder that main refuses keeps
+// its message box, and a send reads main's sentence. Main is the one that refuses; this only says what to draw.
+describe('startedInHome', () => {
+  const home = 'C:\\Users\\Moses'
+
+  it('is the home folder itself, however it is spelled', () => {
+    for (const cwd of [home, 'C:\\Users\\Moses\\', 'c:/users/moses', 'C:/Users/Moses/']) {
+      expect(startedInHome(cwd, home), cwd).toBe(true)
+    }
+  })
+
+  it('is never a folder in it, beside it, or a conversation or home not known', () => {
+    for (const [cwd, at] of [
+      ['C:\\Users\\Moses\\Bakery', home],
+      ['C:\\Users\\Moses\\Joyfillia\\Agents\\frank', home],
+      ['C:\\Users\\Moses-old', home],
+      ['C:\\Users', home],
+      ['', home],
+      [null, home],
+      [undefined, home],
+      [home, undefined],
+      [home, ''],
+      ['/', '/']
+    ] as const) {
+      expect(startedInHome(cwd, at), `${cwd} in ${at}`).toBe(false)
+    }
   })
 })
