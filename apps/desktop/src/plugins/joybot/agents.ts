@@ -1,6 +1,6 @@
 // Turns what the engine knows about a profile into what JoyBot shows as an
 // Agent. Pure functions only: no engine calls, no clock, no React.
-import { agentName, nameFromId } from './agentName'
+import { agentName, CHIEF_OF_STAFF_ID, shownName } from './agentName'
 import { t } from './i18n'
 import type { Look } from './looks'
 import { MASCOT_NAMES, type MascotName } from './ui/mascots/names'
@@ -46,7 +46,7 @@ export interface JoyAgent {
 }
 
 /** The engine's first profile, which JoyBot presents as the Chief of Staff. */
-export const CHIEF_OF_STAFF_ID = 'default'
+export { CHIEF_OF_STAFF_ID }
 
 /** Where the roster plugin keeps a profile's title and folder. */
 const ROSTER_KEY = 'hermes-bots'
@@ -311,7 +311,7 @@ export function groupByWorkspace(agents: JoyAgent[]): { workspace: string | null
 export function asChiefOfStaff(agent: JoyAgent, labels: { name: string; role: string }): JoyAgent {
   return {
     ...agent,
-    name: [agent.id, nameFromId(agent.id)].includes(agent.name) ? labels.name : agent.name,
+    name: shownName(agent.id, agent.name, labels.name),
     role: agent.role || labels.role,
     workspace: null
   }

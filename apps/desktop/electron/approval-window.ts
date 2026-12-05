@@ -10,16 +10,27 @@ import { fileURLToPath } from 'node:url'
 import type { BrowserWindowConstructorOptions, Session, WebContents } from 'electron'
 
 import type { ApprovalCard, ApprovalChoice, ApprovalDoorView } from './approval-door'
-import { dialogWords, type DialogWords } from './approval-words'
+import { dialogWords, type DialogWords, NOT_IN_FRONT } from './approval-words'
 
 /** The partition of the dialog's page: in memory only, its own, every permission refused. */
 export const DIALOG_PARTITION = 'approval-dialog'
 /** Nothing is answered sooner than this after the window shows a card and has the focus. */
 const WAIT_MS = 1_000
+/** How long after a pointer press main still takes the page's "once" for it (send-back 1 of slice 3). */
+const PRESS_MS = 1_000
+/** What the page says of a click on Allow (dialog.ts): only 'pointer' is a press. */
+const CLICK_KINDS: ReadonlySet<unknown> = new Set(['pointer', 'keyboard', 'no-press', 'untrusted'])
 
 /** The parts of Electron's BrowserWindow main uses. */
 export interface DialogWindow {
-  webContents: { mainFrame: unknown; on(name: 'before-input-event', listener: (event: { preventDefault(): void }, input: KeyInput) => void): void }
+  webContents: {
+    mainFrame: unknown
+    on(name: 'before-input-event', listener: (event: { preventDefault(): void }, input: KeyInput) => void): void
+    /** Every input Electron sends the page (slice 3, send-back 1: main's own sight of a pointer press). */
+    on(name: 'input-event', listener: (event: unknown, input: { type?: string; button?: string }) => void): void
+    /** Asks the window's own page a question (slice 3d: whether it is shown). */
+    executeJavaScript(code: string): Promise<unknown>
+  }
   on(name: 'blur' | 'close' | 'closed' | 'focus' | 'show', listener: (event: { preventDefault(): void }) => void): void
   loadFile(path: string): Promise<void>
   show(): void
@@ -29,7 +40,7 @@ export interface DialogWindow {
   isDestroyed(): boolean
 }
 
-interface KeyInput { type?: string; key?: string; alt?: boolean; control?: boolean; meta?: boolean; shift?: boolean }
+interface KeyInput { type?: string; key?: string; alt?: boolean; control?: boolean; meta?: boolean; shift?: boolean; isAutoRepeat?: boolean }
 
 /** What an IPC call from a page carries. */
 export interface DialogCaller { sender: unknown; senderFrame: { url: string } | null | undefined }
@@ -77,7 +88,13 @@ export function guardDialog(contents: Pick<WebContents, 'on' | 'setWindowOpenHan
 }
 
 /** One showing of one card: what the page was given, and since when the window has shown it with the focus. */
-interface Showing { card: ApprovalCard; waiting: number; token: string; seen: boolean; armedAt: number }
+interface Showing {
+  card: ApprovalCard; waiting: number; token: string; seen: boolean; armedAt: number; notice: string
+  /** A pointer is down on the window (left button, or a touch), as Electron told main. */
+  down: boolean
+  /** When it was let go after going down in this showing; 0 for none, or once the page's "once" spent it. */
+  pressedAt: number
+}
 
 export function createApprovalWindow(deps: {
   door: { view(): ApprovalDoorView; answer(key: string, fingerprint: string, choice: ApprovalChoice): Promise<boolean> }
@@ -111,15 +128,23 @@ export function createApprovalWindow(deps: {
     if (showing?.seen && window?.isFocused()) {showing.armedAt = now()}
   }
 
-  function load(card: ApprovalCard, waiting: number) {
-    showing = { card, waiting, token: crypto.randomUUID(), seen: false, armedAt: 0 }
+  function load(card: ApprovalCard, waiting: number, notice = '') {
+    showing = { card, waiting, token: crypto.randomUUID(), seen: false, armedAt: 0, notice, down: false, pressedAt: 0 }
     void window?.loadFile(fileURLToPath(deps.page)).catch(() => log('the page did not load'))
   }
 
-  function deny(how: string) {
+  /** A press for `choice` on the card shown. The same rule for both answers (the Owner's answers 1 and 3, 30 November
+   *  2026): nothing in the first second after the window shows the card with the focus; one answer per showing. */
+  function press(choice: ApprovalChoice, how: string) {
     const current = showing
 
     if (!current) {return}
+
+    if (choice === 'once' && !current.card.canAllow) {
+      log('an allow from the window was not taken')
+
+      return
+    }
 
     if (!current.armedAt || now() - current.armedAt < WAIT_MS) {
       log('a press came too soon: nothing was answered')
@@ -127,10 +152,55 @@ export function createApprovalWindow(deps: {
       return
     }
 
-    // One answer per showing: a second press waits for the next card.
+    // One answer per showing: a second press waits for the door, or for the next card.
     current.armedAt = 0
-    log(`the window answered deny (${how})`)
-    void deps.door.answer(current.card.key, current.card.fingerprint, 'deny').catch(() => log('the answer was not sent'))
+    log(`the window answered ${choice === 'once' ? 'allow' : 'deny'} (${how})`)
+
+    // When the door did not take it, the card stays: a fresh second starts, so the next press is heard.
+    const again = () => {
+      if (showing === current && current.seen && window?.isFocused()) {current.armedAt = now()}
+    }
+
+    const send = () => void deps.door.answer(current.card.key, current.card.fingerprint, choice).then(taken => { if (!taken) {again()} }, () => {
+      log('the answer was not sent')
+      again()
+    })
+
+    // A no is never held back.
+    if (choice === 'deny') {
+      send()
+
+      return
+    }
+
+    // Slice 3d: a yes only from the window in front, its page shown (not fully covered). Otherwise the same card shows
+    // again from the start, with a sentence, and its own second.
+    void inFront().then(front => {
+      if (showing !== current) {return}
+
+      if (front) {
+        send()
+
+        return
+      }
+
+      log('an allow was refused: the window was not in front')
+      load(current.card, current.waiting, NOT_IN_FRONT)
+    })
+  }
+
+  /** Whether the window is the one in front and its page is shown: Chromium marks a page hidden when its window is
+   *  fully covered. A window drawn over it that takes no focus and lets clicks through is not seen (known issues). */
+  async function inFront(): Promise<boolean> {
+    const shown = window
+
+    if (!shown || shown.isDestroyed() || !shown.isFocused()) {return false}
+
+    try {
+      return (await shown.webContents.executeJavaScript('document.visibilityState')) === 'visible' && !shown.isDestroyed() && shown.isFocused()
+    } catch {
+      return false
+    }
   }
 
   function opened(): DialogWindow {
@@ -142,7 +212,7 @@ export function createApprovalWindow(deps: {
     // Only main closes the window, when no card is left. The close box means "Don't allow".
     made.on('close', event => {
       event.preventDefault()
-      deny('close box')
+      press('deny', 'close box')
     })
     made.on('closed', () => {
       if (window === made) {
@@ -150,12 +220,29 @@ export function createApprovalWindow(deps: {
         showing = null
       }
     })
+    // Main's own sight of a press: a left button (or a touch) down and up on this window, in this showing. A click the
+    // page sees with no such press (a key, a replay, focus) is not one.
+    made.webContents.on('input-event', (_event, input) => {
+      if (!showing || !input) {return}
+
+      if (input.type === 'mouseDown' || input.type === 'touchStart') {
+        showing.down = input.type === 'touchStart' || input.button === 'left'
+      } else if (input.type === 'mouseUp' || input.type === 'touchEnd') {
+        if (showing.down && (input.type === 'touchEnd' || input.button === 'left')) {showing.pressedAt = now()}
+        showing.down = false
+      }
+    })
     made.webContents.on('before-input-event', (event, input) => {
       if (input?.type !== 'keyDown') {return}
 
       if (input.key === 'Escape') {
         event.preventDefault()
-        deny('Escape')
+        press('deny', 'Escape')
+      } else if (input.alt && typeof input.key === 'string' && input.key.toLowerCase() === 'a') {
+        // Alt+A, read by main, never by the page. Held down, or with Ctrl (AltGr), Shift or Meta, it answers nothing.
+        event.preventDefault()
+
+        if (!input.isAutoRepeat && !input.control && !input.shift && !input.meta) {press('once', 'Alt+A')}
       } else if (input.key === 'Enter' || input.key === ' ' || input.key === 'NumpadEnter' || input.key === 'Spacebar') {
         // Enter and Space answer nothing: a key aimed at the composer as the window appears must not land here.
         event.preventDefault()
@@ -182,7 +269,7 @@ export function createApprovalWindow(deps: {
       }
 
       if (showing && showing.card.key === card.key && showing.card.fingerprint === card.fingerprint && showing.waiting === view.waiting
-        && showing.card.canAllow === card.canAllow && window && !window.isDestroyed()) {return}
+        && showing.card.canAllow === card.canAllow && showing.card.refused === card.refused && window && !window.isDestroyed()) {return}
 
       if (!window || window.isDestroyed()) {
         window = opened()
@@ -206,7 +293,7 @@ export function createApprovalWindow(deps: {
       }
 
       const current = showing
-      const words = dialogWords(current.card, await deps.nameOf(current.card).catch(() => ''), current.waiting)
+      const words = dialogWords(current.card, await deps.nameOf(current.card).catch(() => ''), current.waiting, current.notice)
 
       if (showing !== current) {return null}
       current.seen = true
@@ -215,21 +302,43 @@ export function createApprovalWindow(deps: {
       return { token: current.token, words }
     },
 
-    /** The page asks for an answer to what it shows. */
-    async answer(caller: DialogCaller, choice: unknown, token: unknown): Promise<void> {
+    /** The page asks for an answer to what it shows; for "once", `how` is what the page saw of the click (dialog.ts). */
+    async answer(caller: DialogCaller, choice: unknown, token: unknown, how?: unknown): Promise<void> {
       if (!ownPage(caller) || !showing || token !== showing.token) {
         log('a call from outside the window was refused')
 
         return
       }
 
-      if (choice !== 'deny') {
-        log('an allow from the window was not taken')
+      if (choice !== 'deny' && choice !== 'once') {
+        log('a choice the window does not offer was not taken')
 
         return
       }
 
-      deny('button')
+      if (choice === 'once') {
+        // Send-back 1 of slice 3: a yes from the page only for a click a pointer made (the page's word, dialog.ts) on a
+        // press main itself saw, just before. Every "once" spends the press. The keyboard's road to a yes is Alt+A.
+        const current = showing
+        const pressed = current.pressedAt > 0 && now() - current.pressedAt <= PRESS_MS
+        const kind = CLICK_KINDS.has(how) ? (how as string) : 'unknown'
+
+        current.pressedAt = 0
+
+        if (kind !== 'pointer') {
+          log(`an allow from the page was refused: ${kind}`)
+
+          return
+        }
+
+        if (!pressed) {
+          log('an allow from the page was refused: no press seen by main')
+
+          return
+        }
+      }
+
+      press(choice, 'button')
     },
 
     /** The app quits: the window goes, nothing is answered. */
