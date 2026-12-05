@@ -84,6 +84,19 @@ describe('brainApi', () => {
     })
   })
 
+  // Brief 275, step 4, part B, slice 2: the home folder, so a conversation started there can be told (JF-32).
+  it('reads the home folder from the summary; none from an older add-on or one that is not text', async () => {
+    const wire = { reachable: true, version: 161, company: 0, workspace: 0, new_today: 0, workspaces: [], connected: {}, problem: null }
+
+    rest.mockResolvedValue({ ...wire, home: 'C:\\Users\\moses' })
+    expect(await brainApi.summary('2026-11-15T15:00:00Z')).toMatchObject({ home: 'C:\\Users\\moses' })
+
+    for (const home of [undefined, null, '', 7]) {
+      rest.mockResolvedValue({ ...wire, home })
+      expect(Object.hasOwn(await brainApi.summary('2026-11-15T15:00:00Z'), 'home')).toBe(false)
+    }
+  })
+
   it('reports an unreachable Brain as { reachable: false }', async () => {
     rest.mockResolvedValue({ reachable: false })
 

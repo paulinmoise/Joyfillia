@@ -12,8 +12,10 @@ import { bindAppsEngine } from './apps/client'
 import { bindBrainApi, call } from './brain/api'
 import { AsksFirst } from './chat/AsksFirst'
 import { OnACopy } from './chat/OnACopy'
+import { ReadOnlyBoxHere } from './chat/ReadOnlyBoxHere'
 import { bindAgentFolders, bindNewConversation } from './hermes'
 import { Shelf } from './plugins/Shelf'
+import { bindReadOnlyBox } from './readOnly'
 import { AiAccounts } from './screens/AiAccounts'
 import { Brain } from './screens/Brain'
 import { ConnectedApps } from './screens/ConnectedApps'
@@ -72,6 +74,9 @@ const plugin: HermesPlugin = {
     bindAgentFolders()
     // Brief 296, item 4: a new conversation that would have no folder opens the Chief of Staff's chat.
     bindNewConversation()
+    // Brief 275, part B (drawing JF-32): a conversation started in the home folder gets this box in place of its
+    // message box, with "New Session" (readOnly.ts).
+    bindReadOnlyBox(ReadOnlyBoxHere)
     // An Agent's key goes to Hermes's own key store, through Hermes's own bridge.
     bindKeysApi(request => window.hermesDesktop.api(request))
     // Stage 5, phase 10b: an app's connector goes into each allowed Agent's settings through the engine's own routes.

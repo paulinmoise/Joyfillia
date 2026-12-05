@@ -222,6 +222,18 @@ export const shell = {
     readyIn: (agent: string, workspace: string) => `${agent} is ready in the ${workspace} folder`,
     with: (agent: string) => `With ${agent}`
   },
+  /** A conversation started in the home folder: it can only be read (drawing JF-32; brief 275, part B). */
+  readOnly: {
+    /** Beside the conversation's name in the bar. */
+    note: 'Started in your home folder · read only',
+    title: 'You can read this here.',
+    body: 'It was started in your home folder. Start a new Session to go on.',
+    newSession: 'New Session',
+    /** Proposed to the Owner (the orchestrator, 5 December 2026): a "New Session" that could not start. */
+    failed: 'Joyfillia could not start a new Session. Try again in a moment.',
+    /** An Agent's old chat, kept under this title once its new one starts (the Owner's ruling of 30 November 2026). */
+    earlier: (agent: string) => `Earlier conversation with ${agent}`
+  },
   /** How much an Agent asks before it runs a command: the chip under the message box. */
   asks: {
     title: 'How much this Agent asks',

@@ -10,6 +10,7 @@ import {
   useRef
 } from 'react'
 
+import { useSessionView } from '@/app/chat/session-view'
 import { useTourMarker } from '@/app/chat/tour-marker'
 import type { GatewayRequester } from '@/app/contrib/types'
 import { useHudComposerDrag } from '@/app/hud/composer-drag'
@@ -27,6 +28,7 @@ import { triggerHaptic } from '@/lib/haptics'
 import { $touchPointer } from '@/lib/touch-interaction'
 import { useStoreSelector, useStoresSelector } from '@/lib/use-session-slice'
 import { cn } from '@/lib/utils'
+import { $readOnlyConversation, readOnlyBoxFor } from '@/plugins/joybot/readOnly'
 import { sessionCompacting } from '@/store/compaction'
 import { draftRetry } from '@/store/composer-draft-retry'
 import { browseBackward, browseForward, deriveUserHistory, isBrowsingHistory } from '@/store/composer-input-history'
@@ -192,6 +194,12 @@ export function ChatBar({
   // prompt owns its own dismissal (Skip, Reject, dialog close).
   const awaitingInput = useStore(scope.$awaitingInput)
   const blockingPrompt = useStore(useMemo(() => sessionBlockingPrompt(sessionId ?? null), [sessionId]))
+  // JOYBOT: brief 275, part B, slice 3 (drawing JF-32). A conversation started in the home folder can only be read (main
+  // refuses what would run there): Joyfillia's box stands in place of the input, with the way to go on. Asked by this
+  // conversation's stored id (plugins/joybot/readOnly.ts); with nothing bound, no box and the composer as it was.
+  const readOnlyId = useStore($readOnlyConversation)
+  const storedId = useStore(useSessionView().$storedId)
+  const ReadOnlyBox = readOnlyBoxFor(storedId, readOnlyId)
   const activeQueueSessionKey = useComposerQueueScopeKey(queueSessionKey, sessionId, freshDraftKey)
   const statusDrawer = useStatusDrawer(activeQueueSessionKey)
   const { codingDrawerId, collapsed: statusDrawerCollapsed, statusDrawerId, toggle: toggleStatusDrawer } = statusDrawer
@@ -1496,7 +1504,8 @@ export function ChatBar({
                   {/* Contribution seams: banners above, a row below, inline
                     additions beside the "+" menu and before the controls.
                     All four render nothing until something contributes. */}
-                  <ContribSlot area={COMPOSER_AREAS.top} />
+                  {/* JOYBOT: brief 275, part B, slice 3 (JF-32): the box alone, nothing added above or below it. */}
+                  {!ReadOnlyBox && <ContribSlot area={COMPOSER_AREAS.top} />}
                   <RestoredDraftNotice
                     freshDraft={activeQueueSessionKey === null}
                     onUndone={clearDraft}
@@ -1506,23 +1515,28 @@ export function ChatBar({
                   <VoicePlaybackActivity />
                   {queueEdit && editingQueuedPrompt && <QueuedEditBanner onExit={exitQueuedEdit} />}
                   {attachments.length > 0 && <AttachmentList attachments={attachments} onRemove={onRemoveAttachment} />}
-                  <div className={cn('grid w-full', controlRowGridClass(singleColumn, stacked))}>
-                    <div className="flex translate-y-[3px] items-start gap-(--composer-control-gap) self-start [grid-area:menu]">
-                      {contextMenu}
-                      <ContribSlot area={COMPOSER_AREAS.leading} />
+                  {/* JOYBOT: brief 275, part B, slice 3 (JF-32): the box in place of the input and its controls. */}
+                  {ReadOnlyBox ? (
+                    <ReadOnlyBox storedId={storedId ?? ''} />
+                  ) : (
+                    <div className={cn('grid w-full', controlRowGridClass(singleColumn, stacked))}>
+                      <div className="flex translate-y-[3px] items-start gap-(--composer-control-gap) self-start [grid-area:menu]">
+                        {contextMenu}
+                        <ContribSlot area={COMPOSER_AREAS.leading} />
+                      </div>
+                      <div className="min-w-0 [grid-area:input]">{input}</div>
+                      {/* `justify-end` packs contributed actions and the send cluster
+                        together on the right. The cluster must not carry its own
+                        `ml-auto`: in the stacked layout the auto margin absorbs the
+                        row's free space and pins a contributed action to the row
+                        start, detached from the cluster (#116332). */}
+                      <div className="flex min-w-0 items-center justify-end gap-(--composer-control-gap) [grid-area:controls]">
+                        <ContribSlot area={COMPOSER_AREAS.actions} />
+                        {controls}
+                      </div>
                     </div>
-                    <div className="min-w-0 [grid-area:input]">{input}</div>
-                    {/* `justify-end` packs contributed actions and the send cluster
-                      together on the right. The cluster must not carry its own
-                      `ml-auto`: in the stacked layout the auto margin absorbs the
-                      row's free space and pins a contributed action to the row
-                      start, detached from the cluster (#116332). */}
-                    <div className="flex min-w-0 items-center justify-end gap-(--composer-control-gap) [grid-area:controls]">
-                      <ContribSlot area={COMPOSER_AREAS.actions} />
-                      {controls}
-                    </div>
-                  </div>
-                  <ContribSlot area={COMPOSER_AREAS.bottom} />
+                  )}
+                  {!ReadOnlyBox && <ContribSlot area={COMPOSER_AREAS.bottom} />}
                 </div>
               </div>
             </div>

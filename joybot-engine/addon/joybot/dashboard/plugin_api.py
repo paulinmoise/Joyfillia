@@ -378,6 +378,13 @@ def health() -> dict:
     return {"ok": True, "version": _version()}
 
 
+def _home() -> str | None:
+    try:
+        return str(_part("agent_folders").home())
+    except Exception:
+        return None
+
+
 def _agents_listed(again: str | None) -> list[dict]:
     """Every Agent with its own folder; `again`, the Agent whose own chat asks, has a missing one tried again. A failure
     lists none and never stops the summary."""
@@ -415,6 +422,9 @@ def summary(
             # made. Made here at most once per Agent per run, for a profile the engine lists (`agent_folders.listed`);
             # tried again only for `make_folder`, the Agent whose own chat asks (a click), never on the poll.
             "agents": _agents_listed(make_folder),
+            # Brief 275, step 4, part B: the Owner's home folder, so the window can tell a conversation started there
+            # (it can only be read, JF-32). None when it cannot be told.
+            "home": _home(),
             # Only Agents running this version of the add-on: one that loaded the Brain last week
             # and has since been left on an old or broken copy is not connected.
             "connected": {agent: at for agent, at in store.seen().items() if agent in current},

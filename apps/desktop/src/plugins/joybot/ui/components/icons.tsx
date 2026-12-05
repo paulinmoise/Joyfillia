@@ -233,6 +233,16 @@ export function IconLock(props: IconProps) {
   )
 }
 
+/** Read only: an eye (drawing JF-32). */
+export function IconEye(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" />
+      <circle cx="12" cy="12" r="2.75" />
+    </Svg>
+  )
+}
+
 /** Settings: three sliders. */
 export function IconPencil(props: IconProps) {
   return (

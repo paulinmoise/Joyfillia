@@ -26,10 +26,12 @@ const hermes = vi.hoisted(() => ({
   showToolPanel: vi.fn(),
   waitYourTurn: vi.fn(async () => false),
   useConversationRows: vi.fn((): { id: string; title?: string; profile?: string; cwd?: string }[] => []),
+  useStoredConversation: vi.fn((): null | { id: string; profile?: string; cwd?: string } => null),
   goTo: vi.fn()
 }))
 
 const brain = vi.hoisted(() => ({
+  useHomeFolder: vi.fn((): null | string => null),
   useWorkspaces: vi.fn(
     (): { id: number; name: string; memberIds: string[]; readerIds: string[]; memoryCount: number; folder?: null | string; tint?: null | string }[] => []
   )
@@ -107,6 +109,7 @@ vi.mock('./Sessions', () => ({
 vi.mock('./Bar', () => ({
   Bar: ({
     conversationId,
+    note,
     onList,
     onSearch,
     path,
@@ -115,6 +118,7 @@ vi.mock('./Bar', () => ({
     waiting
   }: {
     conversationId: null | string
+    note?: string
     onList?: () => void
     onSearch?: () => void
     path: string
@@ -139,6 +143,7 @@ vi.mock('./Bar', () => ({
         bar: search
       </button>
       {session && <div data-testid="bar-session">{`${session.title} | ${session.agentId} | ${session.note}`}</div>}
+      {note && <div data-testid="bar-note">{note}</div>}
       {onList && (
         <button onClick={onList} type="button">
           bar: list
@@ -192,8 +197,9 @@ vi.mock('../books/reminders', () => ({ useApprovalReminders: books.useApprovalRe
 
 import { setDraftSession } from '../draft'
 import { bindChiefChat, startNewConversation } from '../newConversation'
+import { $readOnlyConversation, setReadOnlyConversation } from '../readOnly'
 
-import { setPlace, showPlace } from './place'
+import { askNewWorkspace, setPlace, showPlace } from './place'
 import JoySidebar from './Sidebar'
 import { forgetSavedWorkspaces } from './workspaces'
 
@@ -237,6 +243,8 @@ beforeEach(() => {
   setDraftSession(null)
   hermes.openAgentChat.mockResolvedValue(undefined)
   brain.useWorkspaces.mockReturnValue(REGISTER)
+  brain.useHomeFolder.mockReturnValue(null)
+  setReadOnlyConversation(null)
   staffNames.useCompany.mockReturnValue(null)
   books.useSpend.mockReturnValue({ spend: null, unreachable: false, refresh: () => {} })
   setup.useSetupDone.mockReturnValue(true)
@@ -462,6 +470,15 @@ describe('JoySidebar', () => {
     expect(screen.getByText('Frank')).toBeTruthy()
   })
 
+  // Brief 275, part B, slice 4: "New Session" in a Workspace's Session started in the home folder opens this dialog.
+  it('opens the New Workspace dialog when asked from elsewhere, and only then', () => {
+    render(<JoySidebar />)
+
+    expect(screen.queryByTestId('workspace-dialog')).toBeNull()
+    act(() => askNewWorkspace())
+    expect(screen.getByTestId('workspace-dialog').textContent).toContain('new workspace')
+  })
+
   it('makes a new Workspace from the rail, shows it at once and goes to it', () => {
     render(<JoySidebar />)
 
@@ -521,6 +538,88 @@ describe('JoySidebar', () => {
     render(<JoySidebar />)
 
     expect(screen.getByTestId('bar-session').textContent).toBe('Landing page | frank | With Frank')
+  })
+
+  // Brief 275, part B, slice 3 (JF-32): a conversation started in the home folder can only be read. The bar says so
+  // beside its name, and the composer is told which conversation gets the box in place of its message box.
+  it('marks a Session started in the home folder as one to read: the bar says so, and the composer is told', () => {
+    brain.useHomeFolder.mockReturnValue('C:\\Users\\WD')
+    hermes.useCurrentPath.mockReturnValue('/s-1')
+    hermes.useOpenConversationId.mockReturnValue('s-1')
+    hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank', cwd: 'C:\\Users\\WD\\' }])
+    render(<JoySidebar />)
+
+    expect(screen.getByTestId('bar-session').textContent).toBe('Landing page | frank | Started in your home folder · read only')
+    expect($readOnlyConversation.get()).toBe('s-1')
+    // In the list, so the engine's record is not read (onScreen.ts).
+    expect(hermes.useStoredConversation).toHaveBeenLastCalledWith('s-1', null, false)
+  })
+
+  it("marks an Agent's own chat started in the home folder beside the Agent's name", () => {
+    brain.useHomeFolder.mockReturnValue('C:\\Users\\WD')
+    hermes.useCurrentPath.mockReturnValue('/c-frank')
+    hermes.useOpenConversationId.mockReturnValue('c-frank')
+    hermes.useConversationRows.mockReturnValue([{ id: 'c-frank', title: 'Bot Chat', profile: 'frank', cwd: 'c:/users/wd' }])
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'c-frank' })], reach: 'ready' })
+    render(<JoySidebar />)
+
+    expect(screen.queryByTestId('bar-session')).toBeNull()
+    expect(screen.getByTestId('bar-note').textContent).toBe('Started in your home folder · read only')
+    expect($readOnlyConversation.get()).toBe('c-frank')
+  })
+
+  // Part B by hand (the orchestrator, 5 December 2026): an Agent's own chat is hidden, so it is never in the list of
+  // Sessions. Its folder is the engine's own record of it, read by its stored id in the Agent's profile.
+  it("marks an Agent's own chat started in the home folder as on the app, absent from the Sessions: by the engine's record", () => {
+    brain.useHomeFolder.mockReturnValue('C:\\Users\\WD')
+    hermes.useCurrentPath.mockReturnValue('/local-5a922a')
+    hermes.useOpenConversationId.mockReturnValue('local-5a922a')
+    hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank', cwd: 'C:\\Users\\WD\\site' }])
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'local-5a922a' })], reach: 'ready' })
+    hermes.useStoredConversation.mockImplementation(((id: null | string) =>
+      id === 'local-5a922a' ? { id, profile: 'frank', cwd: 'C:\\Users\\WD' } : null) as never)
+    render(<JoySidebar />)
+
+    expect(hermes.useStoredConversation).toHaveBeenCalledWith('local-5a922a', 'frank', true)
+    expect(screen.getByTestId('bar-note').textContent).toBe('Started in your home folder · read only')
+    expect($readOnlyConversation.get()).toBe('local-5a922a')
+  })
+
+  it("keeps the message box for an Agent's own chat in its own folder, and while its record is not read yet", () => {
+    brain.useHomeFolder.mockReturnValue('C:\\Users\\WD')
+    hermes.useCurrentPath.mockReturnValue('/local-5a922a')
+    hermes.useOpenConversationId.mockReturnValue('local-5a922a')
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'local-5a922a' })], reach: 'ready' })
+    hermes.useStoredConversation.mockReturnValue({ id: 'local-5a922a', profile: 'frank', cwd: 'C:\\Users\\WD\\Joyfillia\\Agents\\frank' })
+    const { unmount } = render(<JoySidebar />)
+    expect($readOnlyConversation.get()).toBeNull()
+    unmount()
+
+    hermes.useStoredConversation.mockReturnValue(null)
+    render(<JoySidebar />)
+    expect([screen.queryByTestId('bar-note')?.textContent ?? '', $readOnlyConversation.get()]).toEqual(['', null])
+  })
+
+  it('keeps the message box for a conversation in any other folder, while the home folder is not known, and on a page', () => {
+    hermes.useCurrentPath.mockReturnValue('/s-1')
+    hermes.useOpenConversationId.mockReturnValue('s-1')
+    hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank', cwd: 'C:\\Users\\WD' }])
+    const { unmount } = render(<JoySidebar />)
+    expect([screen.getByTestId('bar-session').textContent, $readOnlyConversation.get()]).toEqual(['Landing page | frank | With Frank', null])
+    unmount()
+
+    brain.useHomeFolder.mockReturnValue('C:\\Users\\WD')
+    hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank', cwd: 'C:\\Users\\WD\\site' }])
+    const second = render(<JoySidebar />)
+    expect([screen.getByTestId('bar-session').textContent, $readOnlyConversation.get()]).toEqual(['Landing page | frank | With Frank', null])
+    second.unmount()
+
+    hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank', cwd: 'C:\\Users\\WD' }])
+    const third = render(<JoySidebar />)
+    expect($readOnlyConversation.get()).toBe('s-1')
+    act(() => hermes.useCurrentPath.mockReturnValue('/home'))
+    third.rerender(<JoySidebar />)
+    expect([screen.queryByTestId('bar-note'), $readOnlyConversation.get()]).toEqual([null, null])
   })
 
   it("leaves an Agent's standing conversation to be named by the Agent", () => {

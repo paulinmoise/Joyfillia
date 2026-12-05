@@ -7,6 +7,7 @@ import { dollars, spentLabel } from '../books/model'
 import { useApprovalReminders } from '../books/reminders'
 import { useApprovals, useSpend } from '../books/useBooks'
 import type { Workspace } from '../brain/api'
+import { useHomeFolder } from '../brain/useBrain'
 import { onTerminalAsked } from '../chat/thread'
 import { setOwnerName, setSessionSpeakers } from '../conversations'
 import { setDraftSession, useDraftSession } from '../draft'
@@ -43,10 +44,12 @@ import { roadmap as roadmapText } from '../i18n/en/roadmap'
 import { vault as vaultText } from '../i18n/en/vault'
 import { useLoopsToday } from '../loops/client'
 import { setOpenWorkspace } from '../newConversation'
+import { useConversationOnScreen } from '../onScreen'
+import { setReadOnlyConversation } from '../readOnly'
 import { useInProgress } from '../roadmap/useRoadmap'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { NewWorkspaceDialog } from '../screens/NewWorkspaceDialog'
-import { sessionsIn, waitingPlaces, workspaceOfFolder } from '../sessions'
+import { sessionsIn, startedInHome, waitingPlaces, workspaceOfFolder } from '../sessions'
 import { useSetupDone } from '../setup/useSetup'
 import { useCompany } from '../staff/useCompany'
 import { teamOfSession, useTeams } from '../team/useTeams'
@@ -78,7 +81,7 @@ import { fileName } from '../work'
 
 import { Bar, type BarSession, type BarTools, type PreviewSize } from './Bar'
 import { useNarrow } from './narrow'
-import { onAskedToShow, type Place, setPlace, showPlace, usePlace } from './place'
+import { onAskedNewWorkspace, onAskedToShow, type Place, setPlace, showPlace, usePlace } from './place'
 import { type QuickAction, QuickActions } from './QuickActions'
 import { Sessions } from './Sessions'
 import { type Tool, ToolPanel } from './ToolPanel'
@@ -123,6 +126,9 @@ export default function JoySidebar() {
   const workspaces = useAllWorkspaces()
   // 'new' while a Workspace is being made; a Workspace while it is being given its folder.
   const [making, setMaking] = useState<'new' | null | Workspace>(null)
+
+  // "New Session" in a Workspace's Session that can only be read asks for a new Workspace (brief 275, part B, slice 4).
+  useEffect(() => onAskedNewWorkspace(() => setMaking('new')), [])
   const company = useCompany()
   const { spend } = useSpend()
   const chosen = usePlace()
@@ -203,6 +209,17 @@ export default function JoySidebar() {
   const draft = useDraftSession()
   const nameOf = (agentId: string) => staff.find(agent => agent.id === agentId)?.name ?? agentId
   const openRow = openId ? rows.find(row => row.id === openId) : undefined
+  // Brief 275, part B, slice 3 (JF-32): the conversation on screen, started in the home folder, can only be read. The bar
+  // says so beside its name, and the composer draws Joyfillia's box in place of its message box (readOnly.ts). A
+  // conversation in any other folder keeps its message box, also when main refuses it (the orchestrator, answer 3).
+  // Where it was started is onScreen.ts's: an Agent's own chat is not in `rows` (part B, by hand).
+  const home = useHomeFolder()
+  const onScreenNow = useConversationOnScreen(openId)
+  const readOnlyId = onScreenNow && startedInHome(onScreenNow.cwd, home) ? onScreenNow.id : null
+
+  useEffect(() => {
+    setReadOnlyConversation(readOnlyId)
+  }, [readOnlyId])
 
   // The conversation screen is told who speaks in each Session, and what the Owner is called,
   // to start every line with a face and a name.
@@ -547,7 +564,7 @@ export default function JoySidebar() {
             // As the list names it: a Session with no title yet goes by its first words.
             title: (openRow.title ?? '').trim() || (openRow.preview ?? '').trim() || text.sessions.untitled,
             agentId: (openRow.profile ?? '').trim() || 'default',
-            note: text.sessions.with(nameOf((openRow.profile ?? '').trim() || 'default'))
+            note: readOnlyId ? text.readOnly.note : text.sessions.with(nameOf((openRow.profile ?? '').trim() || 'default'))
           }
         : undefined
 
@@ -629,6 +646,7 @@ export default function JoySidebar() {
       {/* Drawn from here because this side is on screen whichever page is open; it is fixed to the window. */}
       <Bar
         conversationId={openId}
+        note={readOnlyId && standingHere ? text.readOnly.note : undefined}
         onList={narrow ? () => setListOpen(open => !open) : undefined}
         onSearch={() => setQuick(true)}
         path={path}

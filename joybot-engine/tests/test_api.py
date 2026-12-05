@@ -98,6 +98,22 @@ def test_the_summary_lists_every_agent_with_its_own_folder_and_none_when_it_cann
     assert (agents / "default").is_dir() and (agents / "con (Agent)").is_dir()
 
 
+def test_the_summary_tells_the_home_folder_and_still_answers_when_it_cannot(client, monkeypatch):
+    """Brief 275, step 4, part B, slice 2: the window tells a conversation started in the home folder itself (JF-32) by
+    the home folder the add-on knows (`agent_folders.home`). When it cannot be told, the summary says None."""
+    folders = api._part("agent_folders")
+
+    body = client.get("/summary", params={"today_from": TODAY_FROM}).json()
+    assert body["home"] == str(folders.home())
+
+    def broken():
+        raise RuntimeError("no home")
+
+    monkeypatch.setattr(folders, "home", broken)
+    body = client.get("/summary", params={"today_from": TODAY_FROM}).json()
+    assert body["reachable"] is True and body["home"] is None
+
+
 def test_the_summary_tries_a_missing_folder_again_only_for_the_agent_whose_chat_asks(client, root, monkeypatch):
     """The poll (no `make_folder`) never tries a failed folder again; the chat's own read names its Agent."""
     folders = api._part("agent_folders")
