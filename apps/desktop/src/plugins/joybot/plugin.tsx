@@ -13,7 +13,7 @@ import { bindBrainApi, call } from './brain/api'
 import { AsksFirst } from './chat/AsksFirst'
 import { OnACopy } from './chat/OnACopy'
 import { ReadOnlyBoxHere } from './chat/ReadOnlyBoxHere'
-import { bindAgentFolders, bindNewConversation } from './hermes'
+import { bindAgentFolders, bindGroupApprovals, bindNewConversation } from './hermes'
 import { Shelf } from './plugins/Shelf'
 import { bindReadOnlyBox } from './readOnly'
 import { AiAccounts } from './screens/AiAccounts'
@@ -74,6 +74,8 @@ const plugin: HermesPlugin = {
     bindAgentFolders()
     // Brief 296, item 4: a new conversation that would have no folder opens the Chief of Staff's chat.
     bindNewConversation()
+    // Brief 282, slice 5b: a room's approval card says it is answered in Joyfillia's own window, with "Show the question".
+    bindGroupApprovals()
     // Brief 275, part B (drawing JF-32): a conversation started in the home folder gets this box in place of its
     // message box, with "New Session" (readOnly.ts).
     bindReadOnlyBox(ReadOnlyBoxHere)

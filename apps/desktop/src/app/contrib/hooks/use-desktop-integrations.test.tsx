@@ -175,6 +175,46 @@ describe('useDesktopIntegrations', () => {
     )
   }
 
+  // JOYBOT: brief 282, slice 5d. A card is answered only in Joyfillia's own window. A notification's old Approve and
+  // Reject ids (`approve`, `approve:<id>`, `reject`, `reject:<id>`), if main ever sent one back, answer nothing.
+  it("answers no card from a notification's action, whatever its id", async () => {
+    const listeners: ((payload: { actionId: string; sessionId?: string }) => void)[] = []
+    const request = vi.fn().mockResolvedValue({ resolved: true })
+    const { $gateway } = await import('@/store/gateway')
+    const { clearAllPrompts, sessionApprovalRequests, setApprovalRequest } = await import('@/store/prompts')
+
+    desktopWindow.hermesDesktop = {
+      ...desktopWindow.hermesDesktop,
+      onNotificationAction: vi.fn(callback => {
+        listeners.push(callback)
+
+        return () => {}
+      })
+    } as unknown as Window['hermesDesktop']
+    $gateway.set({ request } as unknown as ReturnType<typeof $gateway.get>)
+    setApprovalRequest({ command: 'rm -rf /', description: 'dangerous', requestId: 'r1', sessionId: 'bg' })
+
+    try {
+      render()
+
+      for (const listener of listeners) {
+        for (const actionId of ['approve', 'approve:r1', 'reject', 'reject:r1']) {
+          listener({ actionId, sessionId: 'bg' })
+        }
+      }
+
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(request).not.toHaveBeenCalled()
+      expect(sessionApprovalRequests('bg').get().map(item => item.requestId)).toEqual(['r1'])
+    } finally {
+      $gateway.set(null)
+      clearAllPrompts()
+    }
+  })
+
   describe('profile-ready gate', () => {
     it('does NOT restore before profileReady is true', () => {
       // Set remembered state, but profileReady=false.

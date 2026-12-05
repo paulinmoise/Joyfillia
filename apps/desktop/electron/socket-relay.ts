@@ -110,16 +110,10 @@ const ASK_LIMIT_MS = 10_000
  *  with words. The relay is never closed for it. */
 const MOST_ASKS = 4
 
-/** Proposed to the Owner (send-back 2 of part B, S2): what a yes reads when the card it answers no longer waits in its
- *  conversation, asked twice of the engine (answered meanwhile, or ended). */
-export const CARD_GONE = 'This request is no longer waiting. Open its conversation to see where it stands.'
-const CARD_GONE_REFUSAL = { code: -32003, message: CARD_GONE }
-
-/** What a frame that runs something in its conversation is judged: a judgement of its folder, or main's own refusals.
- *  'busy': main asks about as many conversations as it may at once (F3). 'card': a yes names a card that does not wait
- *  in its conversation (F1; words of its own, send-back 2, S2). 'unnamed': a yes names no card, which the window's own
- *  client never sends. */
-type Ruled = Judgement | { verdict: 'busy' } | { verdict: 'card' } | { verdict: 'unnamed' }
+/** What a frame that runs something in its conversation is judged: a judgement of its folder, or main's own refusal.
+ *  'busy': main asks about as many conversations as it may at once (F3). JOYBOT: brief 282, slice 4: no verdicts for a
+ *  window's yes any more ('card', 'unnamed', and CARD_GONE's words): the window answers no card. */
+type Ruled = Judgement | { verdict: 'busy' }
 
 /** `work` within `limit`: `late` past it, `failed` when it throws. Never rejects. */
 function within<T>(work: () => Promise<T> | T, limit: number, late: T, failed: T): Promise<T> {
@@ -429,23 +423,20 @@ export function createSocketRelay(deps: {
 
   let asks = 0
 
-  type Asked = { result: Record<string, unknown>; cards: string[] } | 'error' | 'unreachable'
+  type Asked = { result: Record<string, unknown> } | 'error' | 'unreachable'
 
   /** JOYBOT: brief 275, part B, slice 5 (the orchestrator's ruling of 5 December 2026). What the engine answers for
    *  conversation `sessionId`, asked as main's Approval door asks (approval-door.ts `send`): on a connection of main's
-   *  own (`connectOwn`), `session.resume` with `omit_messages`, then dropped, never detached. With `cards` (send-back 1
-   *  of part B, F1), then `approval.pending` for the conversation the engine answered: the cards waiting there, by the id
-   *  the engine finds each by (gateway/session_ancillary.py lists `request_id`, which is the canonical `prompt_id`).
-   *  `{ result, cards }` when it answered (no list of cards: none), 'error' when the resume was answered with an error,
+   *  own (`connectOwn`), `session.resume` with `omit_messages`, then dropped, never detached. (Brief 282, slice 4: no
+   *  longer the cards waiting there too, which only a window's yes needed.)
+   *  `{ result }` when it answered, 'error' when the resume was answered with an error,
    *  'unreachable' with no connection, no reply, or none within `askLimit`. Never rejects; the connection
    *  is always closed. */
-  const engineAnswer = (label: string, sessionId: string, profile: string | undefined, cards: boolean) =>
+  const engineAnswer = (label: string, sessionId: string, profile: string | undefined) =>
     new Promise<Asked>(resolve => {
       let socket: EngineSocket | null = null
       let done = false
       const id = `main-asks-${++asks}`
-      const listId = `${id}-cards`
-      let resumed: null | Record<string, unknown> = null
       const routed = profile === undefined ? {} : { profile }
 
       const finish = (answer: Asked) => {
@@ -501,33 +492,10 @@ export function createSocketRelay(deps: {
             try {
               const frame = typeof event?.data === 'string' ? JSON.parse(event.data) : null
 
-              if (!frame || (frame.id !== id && (frame.id !== listId || !resumed))) {return}
+              if (!frame || frame.id !== id) {return}
               const result = record(frame.result)
 
-              // No list of cards (the conversation has none live): no card waits there.
-              if (!result) {
-                finish(frame.id === listId && resumed ? { result: resumed, cards: [] } : 'error')
-
-                return
-              }
-
-              if (frame.id === id && cards) {
-                resumed = result
-                const answered = typeof result.session_id === 'string' && result.session_id !== '' ? result.session_id : sessionId
-                ask({ id: listId, method: 'approval.pending', params: { session_id: answered, ...routed } })
-
-                return
-              }
-
-              if (frame.id === id) {
-                finish({ result, cards: [] })
-
-                return
-              }
-
-              const listed = Array.isArray(result.approvals) ? result.approvals : null
-
-              finish({ result: resumed ?? result, cards: (listed ?? []).map(card => record(card)?.request_id).filter((card): card is string => typeof card === 'string' && card !== '') })
+              finish(result ? { result } : 'error')
             } catch {
               // A frame main cannot read is not its answer.
             }
@@ -545,7 +513,6 @@ export function createSocketRelay(deps: {
   let running = 0
   const freed: (() => void)[] = []
   const BUSY_RULED: Ruled = { verdict: 'busy' }
-  const CARD_RULED: Ruled = { verdict: 'card' }
 
   /** True when an ask is free before `until`; false at `until`. */
   const freeBy = (until: number) =>
@@ -567,8 +534,8 @@ export function createSocketRelay(deps: {
 
   /** The ask in flight for the same question, or a new one (F3). At MOST_ASKS, wait for a free ask for ASK_LIMIT_MS
    *  (S1); 'busy' then. An ask leaves `asking` as it is answered, before anyone waiting on it reads the answer. */
-  const askShared = async (label: string, sessionId: string, profile: string | undefined, cards: boolean): Promise<'busy' | Asked> => {
-    const key = JSON.stringify([label, sessionId, profile ?? null, cards])
+  const askShared = async (label: string, sessionId: string, profile: string | undefined): Promise<'busy' | Asked> => {
+    const key = JSON.stringify([label, sessionId, profile ?? null])
     const until = Date.now() + askLimit
 
     for (;;) {
@@ -582,7 +549,7 @@ export function createSocketRelay(deps: {
     }
 
     running++
-    const answer = engineAnswer(label, sessionId, profile, cards)
+    const answer = engineAnswer(label, sessionId, profile)
     asking.set(key, answer)
     void answer.then(() => {
       running--
@@ -594,25 +561,16 @@ export function createSocketRelay(deps: {
   }
 
   /** Something that runs in a conversation, asked of the engine on main's own connection (part B, slice 5; send-back 1,
-   *  F2): its folder judged by mayRun and kept, so the record decides when there is one. With `cards` (F1), a yes: it
-   *  goes only when every card it names waits in that conversation, as the engine lists them. 'setting-up' when the
-   *  engine could not be asked; no on an error or no folder; 'busy' when main asks about too many at once. */
-  const askedRun = async (label: string, sessionId: string, profile: string | undefined, cards?: readonly string[]): Promise<Ruled> => {
-    if (cards !== undefined && cards.length === 0) {return { verdict: 'unnamed' }}
-    let answer = await askShared(label, sessionId, profile, cards !== undefined)
-    const missing = (listed: Asked) => typeof listed === 'object' && cards !== undefined && !cards.every(card => listed.cards.includes(card))
-
-    // A card the list missed may have come after it was taken (S2): asked once more, once only. The ask it joined has
-    // left `asking` by now, so this one was started after this frame arrived, and lists every card that waited then.
-    if (answer !== 'busy' && missing(answer)) {answer = await askShared(label, sessionId, profile, true)}
+   *  F2): its folder judged by mayRun and kept, so the record decides when there is one. 'setting-up' when the engine
+   *  could not be asked; no on an error or no folder; 'busy' when main asks about too many at once. */
+  const askedRun = async (label: string, sessionId: string, profile: string | undefined): Promise<Ruled> => {
+    const answer = await askShared(label, sessionId, profile)
 
     if (answer === 'busy') {return BUSY_RULED}
 
     if (answer === 'unreachable') {return SETTING_UP}
 
     if (answer === 'error') {return NO}
-
-    if (missing(answer)) {return CARD_RULED}
     const info = answer.result.info
 
     return mayRun(sessionId, info && typeof info === 'object' ? (info as { cwd?: unknown }).cwd : undefined)
@@ -856,13 +814,11 @@ export function createSocketRelay(deps: {
             for (const turn of lanes.get(pass.session)?.turns ?? []) {turn.dropped = true}
           }
 
-          // An answer that acts in its conversation (`clarify.lock`), and an Approval's yes, are judged like a turn, in a
-          // lane of their own, so they never wait behind a held frame (brief 275, step 4, part A; part B, slice 5). A yes
-          // that names no conversation does not go. A no is never a `yes`: it passes below.
-          if (pass.yes || (pass.runs && pass.session !== undefined)) {
+          // An answer that acts in its conversation (`clarify.lock`) is judged like a turn, in a lane of its own, so it
+          // never waits behind a held frame (brief 275, step 4, part A). Brief 282, slice 4: no Approval's yes comes here.
+          if (pass.runs && pass.session !== undefined) {
             const session = pass.session
-            const cards = pass.yes?.cards
-            hold(frame, pass, `\u0000now${++fresh}`, () => (session === undefined ? Promise.resolve(NO) : judgeRun(session, pass.yes?.profile ?? pass.profile, cards)))
+            hold(frame, pass, `\u0000now${++fresh}`, () => judgeRun(session, pass.profile))
 
             return
           }
@@ -912,10 +868,10 @@ export function createSocketRelay(deps: {
       })
     }
 
-    /** Whether what runs in `session` may go (send-back 1 of part B, F2; F1 for a yes's `cards`): once this relay's
-     *  resumes of it are answered, by main's record when it keeps one; with none, or for a yes's cards, asked
-     *  of the engine on main's own connection (`askedRun`), judged and kept. Never rejects. */
-    async function judgeRun(session: string, profile: string | undefined, cards?: readonly string[]): Promise<Ruled> {
+    /** Whether what runs in `session` may go (send-back 1 of part B, F2): once this relay's resumes of it are answered,
+     *  by main's record when it keeps one; with none, asked of the engine on main's own connection (`askedRun`), judged
+     *  and kept. Never rejects. */
+    async function judgeRun(session: string, profile: string | undefined): Promise<Ruled> {
       try {
         // The engine owes the resume's answer; past ASK_LIMIT_MS, what waits on it is refused (send-back 2, N2).
         const resumed = resuming.get(session)
@@ -923,7 +879,7 @@ export function createSocketRelay(deps: {
         if (resumed && !(await within(() => resumed.then(() => true), askLimit, false, false))) {return SETTING_UP}
         const entry = recorded.get(session)
 
-        if (cards !== undefined || !entry) {return await askedRun(label, session, profile, cards)}
+        if (!entry) {return await askedRun(label, session, profile)}
         const kept = await entry.kept
 
         return kept ? await stillThere(session, entry, kept) : NO
@@ -1039,13 +995,9 @@ export function createSocketRelay(deps: {
             : still && still.verdict !== 'yes'
               ? still.verdict === 'busy'
                 ? { why: 'too many conversations asked about at once', error: BUSY }
-                : still.verdict === 'card'
-                  ? { why: 'a yes for no card waiting in its conversation', error: CARD_GONE_REFUSAL }
-                  : still.verdict === 'unnamed'
-                    ? { why: 'a yes that names no card', error: REFUSAL }
-                  : still.verdict === 'setting-up'
-                    ? { why: 'main could not read the Workspaces yet', error: STILL_SETTING_UP_REFUSAL }
-                    : { why: 'its conversation\'s folder is no longer the one main judged', error: folderRefusal(still) }
+                : still.verdict === 'setting-up'
+                  ? { why: 'main could not read the Workspaces yet', error: STILL_SETTING_UP_REFUSAL }
+                  : { why: 'its conversation\'s folder is no longer the one main judged', error: folderRefusal(still) }
               : null
 
         if (!refused) {

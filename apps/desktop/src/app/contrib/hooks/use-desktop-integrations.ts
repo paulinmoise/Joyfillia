@@ -20,8 +20,7 @@ import { startMcpHealthChecker, stopMcpHealthChecker } from '@/store/mcp-health'
 import {
   clearPluginNotifyHandlers,
   invokePluginNotifyAction,
-  invokePluginNotifyActivate,
-  respondToApprovalAction
+  invokePluginNotifyActivate
 } from '@/store/native-notifications'
 import { requestPluginCatalogInstallFromDeepLink } from '@/store/plugin-catalog-install'
 import { openPluginInstallRequest } from '@/store/plugin-install-request'
@@ -368,13 +367,8 @@ export function useDesktopIntegrations({
     return () => unsubscribe?.()
   }, [locationPathname, navigate, runtimeIdByStoredSessionId])
 
-  useEffect(() => {
-    const unsubscribe = window.hermesDesktop?.onNotificationAction?.(({ actionId, sessionId }) => {
-      void respondToApprovalAction(sessionId ?? null, actionId)
-    })
-
-    return () => unsubscribe?.()
-  }, [])
+  // JOYBOT: brief 282, slice 5d. No notification action answers a card: an Approval's notification has no Approve or
+  // Reject, and a card is answered only in Joyfillia's own window. The listener that answered them is gone.
 
   // Plugin OS notification body/action → optional callback + navigate. Activation
   // is user-driven (click), so this is offer-not-hijack. Paths share the

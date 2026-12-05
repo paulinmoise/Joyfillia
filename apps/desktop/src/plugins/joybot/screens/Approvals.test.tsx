@@ -6,17 +6,26 @@ import type { ApprovalRequest } from '../books/api'
 
 const NOW = new Date('2026-11-16T10:00:00Z').getTime()
 
-const books = vi.hoisted(() => ({ useApprovals: vi.fn(), refresh: vi.fn() }))
+const books = vi.hoisted(() => ({ useApprovals: vi.fn(), refresh: vi.fn(), answerHold: vi.fn() }))
 
 const hermes = vi.hoisted(() => ({
   useAgents: vi.fn(),
-  answerApproval: vi.fn(),
   openAgentChat: vi.fn()
 }))
 
+/** Brief 282, slice 5: main's "Show the question" (electron/approval-window.ts bringForward). */
+const showQuestion = vi.hoisted(() => vi.fn())
+
 vi.mock('../books/useBooks', () => ({ useApprovals: books.useApprovals }))
 vi.mock('../hermes', () => hermes)
+vi.mock('../books/api', async importOriginal => {
+  const real = await importOriginal<typeof BooksApi>()
+
+  return { ...real, booksApi: { ...real.booksApi, answerHold: books.answerHold } }
+})
 vi.mock('../clock', () => ({ useNow: () => NOW }))
+
+import type * as BooksApi from '../books/api'
 
 import { Approvals } from './Approvals'
 
@@ -77,8 +86,10 @@ const detail = () => within(screen.getByRole('region', { name: /wants to send th
 beforeEach(() => {
   vi.clearAllMocks()
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
-  hermes.answerApproval.mockResolvedValue(true)
   hermes.openAgentChat.mockResolvedValue(undefined)
+  books.answerHold.mockResolvedValue(true)
+  showQuestion.mockResolvedValue('shown')
+  window.hermesDesktop = { ...(window.hermesDesktop ?? {}), showApprovalQuestion: showQuestion } as typeof window.hermesDesktop
 })
 
 afterEach(cleanup)
@@ -119,45 +130,32 @@ describe('Approvals', () => {
     expect(detail().queryByText('Subject')).toBeNull()
   })
 
-  it('approves a request and takes it off the list', async () => {
+  // Brief 282, slice 5. Replaces "approves a request and takes it off the list", "declines a request…", "cannot be
+  // answered twice…" and "says so … when the answer does not take": an Agent's request is answered only in Joyfillia's
+  // own window (the Owner's ruling of 30 November 2026), so the screen says where, and answers nothing.
+  it('an Agent\'s request is answered in Joyfillia\'s own window: the screen says so, with Show the question, and no Approve or Decline', async () => {
     show()
 
-    fireEvent.click(detail().getByRole('button', { name: 'Approve' }))
+    expect(detail().getByText('Joyfillia asks you in its own window.')).toBeTruthy()
+    expect(detail().queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(detail().queryByRole('button', { name: 'Decline' })).toBeNull()
 
-    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(MAIL, 'once'))
-    await waitFor(() => expect(waitingList().getAllByRole('button')).toHaveLength(1))
-    expect(books.refresh).toHaveBeenCalled()
-    expect(detail().getByRole('heading', { name: 'Teta wants to send this' })).toBeTruthy()
-  })
+    fireEvent.click(detail().getByRole('button', { name: 'Show the question' }))
 
-  it('declines a request and takes it off the list', async () => {
-    show()
-
-    fireEvent.click(detail().getByRole('button', { name: 'Decline' }))
-
-    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(MAIL, 'deny'))
-    await waitFor(() => expect(waitingList().getAllByRole('button')).toHaveLength(1))
-  })
-
-  it('cannot be answered twice while the first answer is on its way', () => {
-    hermes.answerApproval.mockReturnValue(new Promise(() => {}))
-    show()
-
-    fireEvent.click(detail().getByRole('button', { name: 'Approve' }))
-
-    expect((detail().getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((detail().getByRole('button', { name: 'Decline' }) as HTMLButtonElement).disabled).toBe(true)
-  })
-
-  it('says so and offers the conversation when the answer does not take', async () => {
-    hermes.answerApproval.mockResolvedValue(false)
-    show()
-
-    fireEvent.click(detail().getByRole('button', { name: 'Approve' }))
-
-    expect(await detail().findByText("That didn't work. Open the conversation to answer there.")).toBeTruthy()
+    await waitFor(() => expect(showQuestion).toHaveBeenCalledTimes(1))
+    expect(showQuestion.mock.calls[0]).toEqual([])
+    expect(books.answerHold).not.toHaveBeenCalled()
     expect(waitingList().getAllByRole('button')).toHaveLength(2)
-    expect((detail().getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('says so when Joyfillia\'s own window does not have the question, and keeps the request', async () => {
+    showQuestion.mockResolvedValue('none')
+    show()
+
+    fireEvent.click(detail().getByRole('button', { name: 'Show the question' }))
+
+    expect(await detail().findByText("Joyfillia's own window does not have this question. It may have been answered already; if not, try again in a moment.")).toBeTruthy()
+    expect(waitingList().getAllByRole('button')).toHaveLength(2)
   })
 
   it("opens the Agent's conversation on request", async () => {
@@ -317,6 +315,32 @@ describe('Approvals: cards about a folder hidden history', () => {
     expect(screen.getByRole('heading', { name: 'Frank wants to change this' })).toBeTruthy()
     expect(waitingList().getByText('Outside the folder')).toBeTruthy()
   })
+
+  // Brief 282, slice 5: a held card is the add-on's, not the engine's: it keeps Approve and Decline here (the add-on's
+  // road, brief 282's "what stays open"). These carry the old send tests' points: once while an answer is on its way,
+  // and said so when it does not take.
+  it('a held card keeps Approve and Decline, answered by the add-on, and once while the first answer is on its way', async () => {
+    books.answerHold.mockReturnValue(new Promise(() => {}))
+    show({ waiting: [HELD] })
+
+    expect(screen.queryByRole('button', { name: 'Show the question' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+
+    expect(books.answerHold).toHaveBeenCalledWith('f3', 'keep')
+    expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Decline' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('says so and offers the conversation when a held card\'s answer does not take', async () => {
+    books.answerHold.mockResolvedValue(false)
+    show({ waiting: [HELD] })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }))
+
+    expect(await screen.findByText("That didn't work. Open the conversation to answer there.")).toBeTruthy()
+    expect(books.answerHold).toHaveBeenCalledWith('f3', 'remove')
+    expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(false)
+  })
 })
 
 describe('Approvals: spending, deleting, installing and a first saved login', () => {
@@ -347,11 +371,13 @@ describe('Approvals: spending, deleting, installing and a first saved login', ()
     expect(within(cards[3]).getByText('Saved login')).toBeTruthy()
   })
 
-  it('is answered the same way as a send', async () => {
+  // Brief 282, slice 5: was "is answered the same way as a send", by Approve here.
+  it('is answered in Joyfillia\'s own window, the same way as a send', async () => {
     show({ waiting: [FOUR[2]] })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show the question' }))
 
-    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(FOUR[2], 'once'))
+    await waitFor(() => expect(showQuestion).toHaveBeenCalledTimes(1))
   })
 })

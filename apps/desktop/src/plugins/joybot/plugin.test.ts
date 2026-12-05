@@ -4,12 +4,23 @@ import plugin from './plugin'
 import type * as CommentsModule from './shell/Comments'
 
 const comments = vi.hoisted(() => ({ stop: vi.fn(), started: 0 }))
-const bound = vi.hoisted(() => ({ agentFolder: null as ((agentId: string) => Promise<null | string>) | null }))
+
+const bound = vi.hoisted(() => ({
+  agentFolder: null as ((agentId: string) => Promise<null | string>) | null,
+  groupApprovalNotice: undefined as unknown
+}))
 
 vi.mock('../hermes-bots/canonical-chat', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   bindAgentFolder: (next: (agentId: string) => Promise<null | string>) => {
     bound.agentFolder = next
+  }
+}))
+
+vi.mock('../hermes-bots/group-chat-parts', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  bindGroupApprovalNotice: (next: unknown) => {
+    bound.groupApprovalNotice = next
   }
 }))
 
@@ -114,5 +125,14 @@ describe('Loops (stage 5, 12b)', () => {
 
     expect(await bound.agentFolder?.('frank')).toBe('/home/a/Joyfillia/Agents/frank')
     expect(await bound.agentFolder?.('shema')).toBeNull()
+  })
+
+  // Brief 282, slice 5b: a room's approval card shows the same notice as every other place, from the plugin's register.
+  it("hands a room's approval card the notice that sends the Owner to Joyfillia's own window", async () => {
+    const { AskedInOwnWindow } = await import('./ui/AskedInOwnWindow')
+
+    plugin.register({ register: () => () => {}, registerMany: () => () => {}, onDispose: vi.fn(), rest: vi.fn() } as never)
+
+    expect(bound.groupApprovalNotice).toBe(AskedInOwnWindow)
   })
 })

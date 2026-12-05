@@ -18,6 +18,9 @@ const VERBS = new Set(['Add', 'Change', 'Delete', 'Install', 'Pay', 'Publish', '
 /** Brief 282, slice 3d, proposed for the Owner: a yes the window held back because it was not the window in front, or
  *  was fully covered, at the press. Allow stays on; the card shows again from the start. */
 export const NOT_IN_FRONT = 'Nothing was allowed: this window was not in front. Read the command again, then allow it.'
+/** Review 302, finding 2: the window could not show the card, after loading it once more. Main says so in a box of its
+ *  own. Proposed, the Owner's to give. */
+export const PAGE_NOT_SHOWN = 'Joyfillia could not show the question in its own window. Nothing was allowed. Try "Show the question" again.'
 
 export interface DialogWords {
   badge: string

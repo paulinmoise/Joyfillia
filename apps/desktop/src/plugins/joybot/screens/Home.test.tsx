@@ -10,12 +10,13 @@ const hermes = vi.hoisted(() => ({
   openAgentChat: vi.fn(),
   openHireAgent: vi.fn(),
   sendToChiefOfStaff: vi.fn(),
-  answerApproval: vi.fn(),
   goTo: vi.fn(),
   missionPath: (id: number) => `/mission?id=${id}`
 }))
 
-const books = vi.hoisted(() => ({ useApprovals: vi.fn(), useSpend: vi.fn(), refresh: vi.fn() }))
+const books = vi.hoisted(() => ({ useApprovals: vi.fn(), useSpend: vi.fn(), refresh: vi.fn(), answerHold: vi.fn() }))
+/** Brief 282, slice 5: main's "Show the question" (electron/approval-window.ts bringForward). */
+const showQuestion = vi.hoisted(() => vi.fn())
 const missionsHook = vi.hoisted(() => ({ useMissions: vi.fn(), refresh: vi.fn() }))
 
 const register = vi.hoisted(() => ({
@@ -27,6 +28,11 @@ const place = vi.hoisted(() => ({ setPlace: vi.fn(), showPlace: vi.fn() }))
 
 vi.mock('../hermes', () => hermes)
 vi.mock('../books/useBooks', () => books)
+vi.mock('../books/api', async importOriginal => {
+  const real = await importOriginal<typeof BooksApi>()
+
+  return { ...real, booksApi: { ...real.booksApi, answerHold: books.answerHold } }
+})
 vi.mock('../missions/useMissions', () => missionsHook)
 vi.mock('../brain/useBrain', () => register)
 vi.mock('../staff/useCompany', () => names)
@@ -49,6 +55,8 @@ vi.mock('./NewMissionDialog', () => ({
     </div>
   )
 }))
+
+import type * as BooksApi from '../books/api'
 
 import { Home } from './Home'
 
@@ -143,7 +151,9 @@ beforeEach(() => {
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
   hermes.openAgentChat.mockResolvedValue(undefined)
   hermes.sendToChiefOfStaff.mockResolvedValue(undefined)
-  hermes.answerApproval.mockResolvedValue(true)
+  books.answerHold.mockResolvedValue(true)
+  showQuestion.mockResolvedValue('shown')
+  window.hermesDesktop = { ...(window.hermesDesktop ?? {}), showApprovalQuestion: showQuestion } as typeof window.hermesDesktop
   requests([])
   spent(null)
   listed([])
@@ -421,7 +431,7 @@ describe('Home', () => {
     expect(screen.getByText('Web request to httpbin.org')).toBeTruthy()
     expect(screen.getByText('Teta wants to send this')).toBeTruthy()
     expect(screen.getByText('Frank wants to send this')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: 'Approve' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Show the question' })).toHaveLength(2)
   })
 
   it('does not list an Agent twice for the request already shown', () => {
@@ -440,36 +450,30 @@ describe('Home', () => {
     expect(screen.getByText('Two things need you. Everything else is moving.')).toBeTruthy()
   })
 
-  it('approves a request from the card and takes it off', async () => {
-    const waiting = request({ callId: 't1' })
-    requests([waiting])
-    render(<Home />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
-
-    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(waiting, 'once'))
-    await waitFor(() => expect(screen.queryByText('Email to anna@example.com: Quote for 40 boxes')).toBeNull())
-    expect(books.refresh).toHaveBeenCalled()
-  })
-
-  it('declines a request from the card', async () => {
-    const waiting = request({ callId: 't1' })
-    requests([waiting])
-    render(<Home />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Decline' }))
-
-    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(waiting, 'deny'))
-  })
-
-  it('sends the Owner to the Approvals screen to read a request in full, or when an answer does not take', async () => {
-    hermes.answerApproval.mockResolvedValue(false)
+  // Brief 282, slice 5. Replaces "approves a request from the card and takes it off", "declines a request from the
+  // card" and "sends the Owner to the Approvals screen … when an answer does not take": an Agent's request is answered
+  // only in Joyfillia's own window. The card says so; reading it in full is still one press away.
+  it('a request on Home is answered in Joyfillia\'s own window: Show the question, no Approve or Decline', async () => {
     requests([request({ callId: 't1' })])
     render(<Home />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    expect(screen.getByText('Joyfillia asks you in its own window.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show the question' }))
 
-    expect(await screen.findByText("That didn't work. Open the conversation to answer there.")).toBeTruthy()
+    await waitFor(() => expect(showQuestion).toHaveBeenCalledTimes(1))
+    expect(screen.getByText('Email to anna@example.com: Quote for 40 boxes')).toBeTruthy()
+  })
+
+  it('sends the Owner to the Approvals screen to read a request in full, and says when Joyfillia\'s own window does not have it', async () => {
+    showQuestion.mockResolvedValue('none')
+    requests([request({ callId: 't1' })])
+    render(<Home />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show the question' }))
+
+    expect(await screen.findByText("Joyfillia's own window does not have this question. It may have been answered already; if not, try again in a moment.")).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Read it first' }))
 
@@ -486,20 +490,22 @@ describe('Home', () => {
     expect(screen.getByRole('button', { name: 'Change Budgets' })).toBeTruthy()
   })
 
-  it('lists two requests whose tool calls share an id, and answers the one that was pressed', async () => {
-    hermes.answerApproval.mockResolvedValue(true)
-    const first = request({ id: '1', callId: 'call_0', summary: 'Web request to a.example', kind: 'web' })
-    const second = request({ id: '2', callId: 'call_0', sessionId: 's2', agentId: 'frank', summary: 'Web request to b.example', kind: 'web' })
+  // Brief 282, slice 5: was about two engine requests sharing a tool call's id; only held cards are answered here now,
+  // and the point is the same: the one pressed, by its own number, is the one answered.
+  it('lists two held cards whose tool calls share an id, and answers the one that was pressed', async () => {
+    const first = request({ id: '1', callId: 'call_0', hold: true, kind: 'folder', summary: 'Something appeared in a.example\'s hidden history' })
+    const second = request({ id: '2', callId: 'call_0', hold: true, kind: 'folder', sessionId: 's2', agentId: 'frank', summary: 'Something appeared in b.example\'s hidden history' })
     requests([first, second])
     render(<Home />)
 
-    expect(screen.getByText('Web request to a.example')).toBeTruthy()
+    expect(screen.getByText("Something appeared in a.example's hidden history")).toBeTruthy()
     fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[1])
 
-    await waitFor(() => expect(screen.queryByText('Web request to b.example')).toBeNull())
-    expect(hermes.answerApproval).toHaveBeenCalledWith(second, 'once')
-    expect(screen.getByText('Web request to a.example')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByText("Something appeared in b.example's hidden history")).toBeNull())
+    expect(books.answerHold).toHaveBeenCalledWith('2', 'keep')
+    expect(screen.getByText("Something appeared in a.example's hidden history")).toBeTruthy()
   })
+
 
   it('sends what the Owner types to the Chief of Staff', async () => {
     render(<Home />)

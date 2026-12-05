@@ -1984,9 +1984,10 @@ localBackendLifecycle.signal.addEventListener('abort', () => {
 approvalDialog = createApprovalWindow({
   door: approvalDoor,
   nameOf: card => approvalDoor.agentOf(card),
+  // JOYBOT: review 302, finding 1. Owned by no window (approvalWindowOptions): it stays in sight, with its own taskbar
+  // button, when the app is minimised or hidden in the tray.
   open: () => {
-    const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
-    const dialog = new BrowserWindow(approvalWindowOptions({ parent, preload: path.join(APP_ROOT, 'dist', 'approval-preload.js'), packaged: app.isPackaged }))
+    const dialog = new BrowserWindow(approvalWindowOptions({ preload: path.join(APP_ROOT, 'dist', 'approval-preload.js'), packaged: app.isPackaged }))
 
     dialog.removeMenu()
     guardDialog(dialog.webContents, session.fromPartition(DIALOG_PARTITION))
@@ -2002,10 +2003,28 @@ approvalDialog = createApprovalWindow({
   debugging: {
     open: debuggingOpen({ argv: process.argv, hasSwitch: name => app.commandLine.hasSwitch(name), env: process.env, devPort: DEV_CDP.port }),
     allowAnyway: allowUnderDebugging({ packaged: IS_PACKAGED, env: process.env })
+  },
+  // JOYBOT: brief 282, slice 5. "Show the question" is heard only from a window that shows a conversation (`chatWindows`:
+  // the main, session and instance windows), and a card's window flashes the app's taskbar button when the app is not in
+  // front (it may be minimised, with the Approval window hidden along with it).
+  appWindowOf: sender => [...chatWindows].find(chat => !chat.isDestroyed() && chat.webContents === sender) ?? null,
+  // JOYBOT: review 302, finding 2. The window could not show a card, even after loading it again: main says so in a box
+  // of its own. Nothing is answered.
+  tell: sentence => { void dialog.showMessageBox({ type: 'warning', title: 'Joyfillia', message: sentence, buttons: ['OK'], noLink: true }).catch(() => {}) },
+  attention: () => {
+    const shell = mainWindow
+
+    if (shell && !shell.isDestroyed() && !shell.isFocused()) {
+      shell.flashFrame(true)
+      shell.once('focus', () => { if (!shell.isDestroyed()) {shell.flashFrame(false)} })
+    }
   }
 })
 ipcMain.handle('approval-dialog:shown', event => approvalDialog?.shown(event) ?? null)
 ipcMain.on('approval-dialog:answer', (event, choice, token, how) => { void approvalDialog?.answer(event, choice, token, how) })
+// JOYBOT: brief 282, slice 5a. "Show the question" in the app's window: main brings its own Approval window forward. Only
+// the call's sender is passed on, never what it carries (approval-window.ts `bringForward`).
+ipcMain.handle('approval-window:show', event => approvalDialog?.bringForward(event) ?? 'none')
 
 const remoteLiveness = new RemoteLivenessTracker()
 

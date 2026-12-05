@@ -128,8 +128,9 @@
   margin-bottom: 16px;
 }
 
-/* A request waiting for the Owner: a bright card with a pill to say yes and a
-   pill to say no. The card stays solid, because cards stack behind it. */
+/* A request waiting for the Owner: a bright card that says it is answered in
+   Joyfillia's own window (brief 282). The card stays solid, because cards stack
+   behind it. */
 :root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='card-stack-surface'] {
   border-color: rgb(255 255 255);
   border-radius: var(--radius-row);
@@ -139,19 +140,6 @@
 :root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='tool-approval-actions'] {
   gap: 0.5rem;
   padding: 0.25rem 0.75rem 0.75rem;
-}
-
-:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='tool-approval-actions'] [data-slot='button'] {
-  height: 2rem;
-  padding-inline: 1rem;
-  border-radius: 999px;
-  font-size: 0.8125rem;
-  font-weight: 700;
-}
-
-:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='tool-approval-actions'] [data-approval-deny] {
-  border: 1.5px solid var(--color-ink);
-  color: var(--color-ink);
 }
 
 /* The empty page's wordmark, in JoyBot's heading face. */

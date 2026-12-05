@@ -72,6 +72,14 @@ export const approvals = {
     failed: "That didn't work. Open the conversation to answer there.",
     openFailed: "Couldn't open this conversation"
   },
+  /** Brief 282, slice 5: a card is answered in Joyfillia's own window, never on a screen of the app's window. The
+   *  first two are the Owner's (ledger, 30 November 2026, answer 2). */
+  ownWindow: {
+    asks: 'Joyfillia asks you in its own window.',
+    show: 'Show the question',
+    /** Proposed, the Owner's to give (brief 282, correction 3a): main holds no card for the one shown here. */
+    notThere: "Joyfillia's own window does not have this question. It may have been answered already; if not, try again in a moment."
+  },
   states: {
     loading: 'Looking for requests…',
     unreachable: "Can't reach your Agents' requests. Trying again…",

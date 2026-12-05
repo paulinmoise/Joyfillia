@@ -47,6 +47,8 @@ declare global {
       // JOYBOT: brief 275, slice 1. Opens the relay address getGatewayWsUrl handed out; main answers with a port posted
       // to the page (src/api/gateway-relay-socket.ts). The main socket's ticket never reaches the window.
       openGatewayRelay?: (nonce: string) => void
+      // JOYBOT: brief 282, slice 5a. "Show the question": main brings its own Approval window forward; it takes nothing.
+      showApprovalQuestion?: () => Promise<'none' | 'refused' | 'shown'>
       // Registry-scoped fresh WS URL (same result contract as getGatewayWsUrl).
       getGatewayWsUrlFor?: (payload: {
         connectionId?: null | string

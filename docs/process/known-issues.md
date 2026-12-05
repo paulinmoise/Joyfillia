@@ -982,7 +982,10 @@ The chip under the message box sets the engine's `approvals.mode` from the app's
 
 ## The Approval window: what is open after Allow was made real (5 December 2026, brief 282)
 
-- **The app's own window can still answer yes** from the card in a conversation and from the Inbox, judged like a turn (brief 275 part B). A command at Low that drives the app's window can use that road. Closing it is brief 282's next slices.
+- **Only Joyfillia's own Approval window answers a card** since slices 4 and 5 (5 December). Left from the app's window: history holds, `groups.approve`, `clarify.respond`, and the level chip (its own entry above).
+- **An engine on another computer:** its cards cannot be answered in Joyfillia (main reads only the local engine). Accepted for the local-only beta.
+- **The notice was not seen by hand on Home, Approvals and in a group chat**; the tests hold it. Two engine end-to-end specs (`e2e/core/interactive-prompts.spec.ts`, `webapp-gateway-attach.spec.ts`) still press the old buttons; they are in none of our checks.
+- **18 tests of the engine's remote-connection files fail on Windows on `main`** (`active-route-config-writes`, `connections-new-chat-route`, `connections-route-scope`, `profile-rail-fresh-chat-owner`, `ambient-local-owner`): a dial that fails. Not in the baseline list; not looked into.
 - **Two allows nobody pressed** were logged once on Windows before the fix of `99b1d91616` and never explained; every road to a yes without a pointer press or main's Alt+A is closed since, and they did not come again. If one comes, the log line at that second names its kind.
 - **A window drawn at Low over ours** that takes no focus and does not cover it whole is not caught: it can show other words than the command that runs. Closing it needs a native check or a dependency (the Owner's yes).
 - **The buttons cannot be reached with Tab or a screen reader's "activate"**: Alt+A and Escape are the keyboard's roads.

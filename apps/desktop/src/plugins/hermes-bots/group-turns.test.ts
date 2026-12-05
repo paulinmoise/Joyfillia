@@ -760,7 +760,9 @@ describe('clarify and approvals (#90694)', () => {
     expect(turns.groupHasPendingClarify(chat.$groupClarify.get(), 'Core')).toBe(false)
     chat.appendGroupChatEntry('Core', { kind: 'member', name: 'research' }, '@user please review')
     turns.syncGroupClarify('Core', member, 't1', { pending_approval: APPROVAL })
-    await turns.answerGroupClarify(Object.values(chat.$groupClarify.get())[0], member, 'deny')
+    // JOYBOT: brief 282, slice 5b. An approval is answered in Joyfillia's own window, not from the room: it leaves when
+    // the member's snapshot no longer carries it. Before, the room's own deny cleared it here.
+    turns.syncGroupClarify('Core', member, 't1', {})
     expect(Object.values(chat.$groupClarify.get())).toHaveLength(0)
     expect(chat.$groupNeedsYou.get().Core).toBe(true)
   })
@@ -1141,18 +1143,19 @@ describe('clarify and approvals (#90694)', () => {
     expect(Object.values(chat.$groupClarify.get())[0]).toMatchObject({ choices: ['once', 'deny'] })
   })
 
-  it('routes approvals through approval.respond with the session and choice', async () => {
+  // JOYBOT: brief 282, slice 5b. Replaces "routes approvals through approval.respond with the session and choice": a
+  // card is answered only in Joyfillia's own window (main's door), never from a room. The card stays until the member's
+  // snapshot no longer carries it.
+  it.each(['once', 'deny'])('sends no answer to an approval from the room: %s reaches nobody', async choice => {
     const room = await loadRoom()
     const member: GroupMember = { name: 'research', title: '' }
 
     room.turns.syncGroupClarify('Core', member, 't1', { pending_approval: APPROVAL, session_id: 'rt-research-1' })
-    await room.turns.answerGroupClarify(Object.values(room.chat.$groupClarify.get())[0], member, 'once')
+    await room.turns.answerGroupClarify(Object.values(room.chat.$groupClarify.get())[0], member, choice)
 
-    expect(room.gateway.rpcFor('approval.respond').map(call => call.params)).toEqual([
-      { choice: 'once', request_id: 'req-approval-1', session_id: 'rt-research-1' }
-    ])
+    expect(room.gateway.rpcFor('approval.respond')).toHaveLength(0)
     expect(room.gateway.rpcFor('request.answer')).toHaveLength(0)
-    expect(Object.keys(room.chat.$groupClarify.get())).toHaveLength(0)
+    expect(Object.keys(room.chat.$groupClarify.get())).toHaveLength(1)
   })
 
   it('lets clarify outrank approval when a snapshot carries both', async () => {

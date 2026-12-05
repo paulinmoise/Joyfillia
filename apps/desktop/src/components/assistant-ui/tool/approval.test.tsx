@@ -1,5 +1,5 @@
 import { AssistantRuntimeProvider, type ThreadMessage, useExternalStoreRuntime } from '@assistant-ui/react'
-import { act, cleanup, fireEvent, render as renderUi, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as renderUi, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -8,7 +8,6 @@ import { handleApprovalKey, releaseApprovalKey } from '@/lib/keybinds/approval-k
 import { $gateway } from '@/store/gateway'
 import {
   $approvalRequest,
-  APPROVAL_RESPOND_REQUEST_TIMEOUT_MS,
   clearAllPrompts,
   sessionApprovalRequests,
   setApprovalRequest
@@ -51,6 +50,14 @@ function liveApproval(id = 'srq-approval') {
   return respond
 }
 
+/** The main preload's door to Joyfillia's own window (electron/approval-window.ts bringForward). */
+function withBridge() {
+  const showApprovalQuestion = vi.fn(async () => 'shown' as const)
+  window.hermesDesktop = { ...(window.hermesDesktop ?? {}), showApprovalQuestion } as typeof window.hermesDesktop
+
+  return showApprovalQuestion
+}
+
 function mockGateway() {
   const request = vi.fn().mockResolvedValue({ resolved: true })
   $gateway.set({ request } as unknown as HermesGateway)
@@ -69,6 +76,7 @@ afterEach(() => {
   resetServerRequestsForTests()
   $activeSessionId.set(null)
   $gateway.set(null)
+  delete (window.hermesDesktop as { showApprovalQuestion?: unknown } | undefined)?.showApprovalQuestion
 })
 
 describe('PendingApprovalStack', () => {
@@ -80,12 +88,16 @@ describe('PendingApprovalStack', () => {
     expect(handleApprovalKey(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }))).toBe(false)
   })
 
-  it('renders run/reject controls for a pending terminal command', () => {
+  // JOYBOT: brief 282, slice 5b. A card is answered only in Joyfillia's own window, which main draws (drawing JF-31):
+  // here the card says so and brings that window forward. Before, it offered Run and Reject.
+  it("says the card is answered in Joyfillia's own window and offers Show the question, never Run or Reject", () => {
     setRequest('chmod -R 777 /tmp/x')
-    render(<PendingApprovalStack />)
+    const { container } = render(<PendingApprovalStack />)
 
-    expect(screen.getByRole('button', { name: /Run/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Reject/ })).toBeTruthy()
+    expect(screen.getByText('Joyfillia asks you in its own window.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Show the question' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Run|Reject|Approve|Decline|Allow/ })).toBeNull()
+    expect(container.querySelector('[data-approval-run], [data-approval-deny]')).toBeNull()
   })
 
   it('renders the description instead of a synthetic plugin-rule placeholder', () => {
@@ -128,132 +140,39 @@ describe('PendingApprovalStack', () => {
     expect(screen.getByText('Approve config change: allow SSH tunnel')).toBeTruthy()
   })
 
-  it('answers the live approval request with {choice: "once"} and clears the request on Run', async () => {
+  // JOYBOT: brief 282, slice 5b. Replaces "answers the live approval request with once / deny", "hands focus back…",
+  // "leaves focus alone…" and "falls back to the approval.respond RPC…": the card answers nothing now, by either road.
+  it('Show the question asks main to show its own window, with nothing in the call, and answers nothing', async () => {
     const request = mockGateway()
     const respond = liveApproval()
+    const show = withBridge()
     setRequest('rm -rf /tmp/x', undefined, { requestId: 'apr-1', serverRequestId: 'srq-approval' })
     render(<PendingApprovalStack />)
 
-    fireEvent.click(screen.getByRole('button', { name: /Run/ }))
-
-    await waitFor(() => {
-      expect(respond).toHaveBeenCalledWith({ choice: 'once' })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show the question' }))
     })
-    expect(hasOpenServerRequest('srq-approval')).toBe(false)
-    expect(request).not.toHaveBeenCalledWith('approval.respond', expect.anything())
-    expect($approvalRequest.get()).toBeNull()
+
+    expect(show).toHaveBeenCalledTimes(1)
+    expect(show.mock.calls[0]).toEqual([])
+    expect(respond).not.toHaveBeenCalled()
+    expect(hasOpenServerRequest('srq-approval')).toBe(true)
+    expect(request).not.toHaveBeenCalled()
+    expect($approvalRequest.get()?.requestId).toBe('apr-1')
   })
 
-  it('hands focus back to the surface the user was in before clicking Run', async () => {
+  it('a left swipe answers nothing: the card cannot be swiped away', () => {
     mockGateway()
-    liveApproval()
-    setRequest('computer_use type', undefined, { requestId: 'apr-1', serverRequestId: 'srq-approval' })
-
-    // The agent's preceding computer_use click left focus in the terminal pane.
-    const terminal = document.createElement('textarea')
-    const pane = document.createElement('div')
-    pane.dataset.terminal = ''
-    pane.append(terminal)
-    document.body.append(pane)
-    terminal.focus()
-
-    try {
-      render(<PendingApprovalStack />)
-      const run = screen.getByRole('button', { name: /Run/ })
-
-      // Chromium moves focus onto the pressed button before `click` fires.
-      fireEvent.pointerDown(run)
-      run.focus()
-      fireEvent.click(run)
-
-      await waitFor(() => {
-        expect(hasOpenServerRequest('srq-approval')).toBe(false)
-      })
-      await waitFor(() => {
-        expect(document.activeElement).toBe(terminal)
-      })
-    } finally {
-      pane.remove()
-    }
-  })
-
-  it('leaves focus alone when the user moved on before the approval settled', async () => {
-    mockGateway()
-    liveApproval()
-    setRequest('computer_use type', undefined, { requestId: 'apr-1', serverRequestId: 'srq-approval' })
-
-    const terminal = document.createElement('textarea')
-    const elsewhere = document.createElement('input')
-    document.body.append(terminal, elsewhere)
-    terminal.focus()
-
-    try {
-      render(<PendingApprovalStack />)
-      const run = screen.getByRole('button', { name: /Run/ })
-
-      fireEvent.pointerDown(run)
-      run.focus()
-      fireEvent.click(run)
-      elsewhere.focus()
-
-      await waitFor(() => {
-        expect(hasOpenServerRequest('srq-approval')).toBe(false)
-      })
-      await act(async () => {
-        await Promise.resolve()
-      })
-      expect(document.activeElement).toBe(elsewhere)
-    } finally {
-      terminal.remove()
-      elsewhere.remove()
-    }
-  })
-
-  it('falls back to the approval.respond RPC when no live server request is registered', async () => {
-    // A prompt restored from `approval.pending` (no socket carried the frame):
-    // the queue-level RPC is the only way to answer it.
-    const request = mockGateway()
     setRequest('rm -rf /tmp/x', undefined, { requestId: 'apr-1' })
-    render(<PendingApprovalStack />)
+    const { container } = render(<PendingApprovalStack />)
 
-    fireEvent.click(screen.getByRole('button', { name: /Run/ }))
-
-    await waitFor(() => {
-      expect(request).toHaveBeenCalledWith(
-        'approval.respond',
-        {
-          all: false,
-          choice: 'once',
-          request_id: 'apr-1',
-          session_id: 'sess-1'
-        },
-        // #55433: the respond RPC carries an explicit deadline covering the backend's approvals window.
-        APPROVAL_RESPOND_REQUEST_TIMEOUT_MS,
-        undefined
-      )
-    })
-    expect($approvalRequest.get()).toBeNull()
-  })
-
-  it('answers the live approval request with {choice: "deny"} on Reject', async () => {
-    const request = mockGateway()
-    const respond = liveApproval()
-    setRequest('rm -rf /tmp/x', undefined, { requestId: 'apr-1', serverRequestId: 'srq-approval' })
-    render(<PendingApprovalStack />)
-
-    fireEvent.click(screen.getByRole('button', { name: /Reject/ }))
-
-    await waitFor(() => {
-      expect(respond).toHaveBeenCalledWith({ choice: 'deny' })
-    })
-    expect(hasOpenServerRequest('srq-approval')).toBe(false)
-    expect(request).not.toHaveBeenCalledWith('approval.respond', expect.anything())
-    expect($approvalRequest.get()).toBeNull()
+    expect(container.querySelector('[data-slot="tool-approval-card"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="tool-approval-stack"] .cursor-grab')).toBeNull()
   })
 
   // JOYBOT: brief 275, slice 2. Main's relay passes a card's answer once or deny only (socket-door.ts); a choice it would
   // refuse is not drawn (the Owner's ruling on decision 19). Before, the options menu offered "Always allow" and
-  // "Allow this session".
+  // "Allow this session". Brief 282, slice 5b: no answer at all is drawn now, only Show the question.
   it.each([
     ['by default', undefined],
     ['when the backend allows a permanent allow', true],
@@ -262,141 +181,81 @@ describe('PendingApprovalStack', () => {
     setRequest('chmod -R 777 /tmp/x', allowPermanent, { choices: ['once', 'session', 'always', 'deny'] })
     render(<PendingApprovalStack />)
 
-    expect(screen.getByRole('button', { name: /Run/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Reject/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Show the question' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Run|Reject/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /More approval options/ })).toBeNull()
     expect(screen.queryByText(/Allow this session/)).toBeNull()
     expect(screen.queryByText(/Always allow/)).toBeNull()
   })
 
-  it('renders only Once and Deny for a Smart DENY owner override', () => {
+  it('offers no answer for a Smart DENY owner override either', () => {
     setRequest('rm -rf /tmp/x', true, { smartDenied: true })
     render(<PendingApprovalStack />)
 
-    expect(screen.getByRole('button', { name: /Run/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Reject/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Show the question' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Run|Reject/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /More approval options/ })).toBeNull()
     expect(screen.queryByText(/Allow this session/)).toBeNull()
     expect(screen.queryByText(/Always allow/)).toBeNull()
   })
 
-  it('renders only choices explicitly supplied by the gateway event', () => {
+  it('offers no answer even for the choices the gateway event supplies', () => {
     setRequest('rm -rf /tmp/x', true, { choices: ['once', 'deny'] })
     render(<PendingApprovalStack />)
 
-    expect(screen.getByRole('button', { name: /Run/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Reject/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Show the question' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Run|Reject/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /More approval options/ })).toBeNull()
   })
 
-  it('keeps a failed request in front and releases held Enter until the user retries', async () => {
+  // JOYBOT: brief 282, slice 5b. Replaces "keeps a failed request in front and releases held Enter…", "drains exact
+  // cards with held Enter…" and "answers only the front live server request on each held Enter event": Enter and
+  // Escape found the card's Run and Reject (lib/keybinds/approval-keys.ts); with none drawn they answer nothing.
+  it('Enter, held Enter and Escape answer no card, by either road, and leave the draft alone', async () => {
     const rpc = mockGateway()
-    rpc.mockRejectedValueOnce(new Error('Disconnected'))
-    setRequest('first')
-    render(<PendingApprovalStack />)
-    act(() => {
-      handleApprovalKey(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }))
-    })
-    await waitFor(() => expect((screen.getByRole('button', { name: /Run/ }) as HTMLButtonElement).disabled).toBe(false))
-    act(() => {
-      handleApprovalKey(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true }))
-    })
-    expect(rpc).toHaveBeenCalledTimes(1)
-    expect($approvalRequest.get()?.command).toBe('first')
-    fireEvent.click(screen.getByRole('button', { name: /Run/ }))
-    await waitFor(() => expect($approvalRequest.get()).toBeNull())
-  })
-
-  it('drains exact cards with held Enter without answering a draft or background session', async () => {
-    const rpc = mockGateway()
+    const responses = ['a', 'b'].map(id => ({ id, respond: liveApproval(`srq-${id}`) }))
     $activeSessionId.set('sess-1')
 
-    for (const id of ['a', 'b', 'c']) {
-      setApprovalRequest({ command: id, description: id, requestId: id, sessionId: 'sess-1' })
+    for (const { id } of responses) {
+      setApprovalRequest({ command: id, description: id, requestId: id, serverRequestId: `srq-${id}`, sessionId: 'sess-1' })
     }
 
-    setApprovalRequest({ command: 'background', description: 'background', requestId: 'other', sessionId: 'sess-2' })
+    setApprovalRequest({ command: 'c', description: 'c', requestId: 'c', sessionId: 'sess-1' })
     render(
       <>
         <PendingApprovalStack />
         <input aria-label="Draft" />
       </>
     )
-    expect(screen.getAllByRole('button', { name: /Run/ })).toHaveLength(1)
-    expect(document.querySelectorAll('[data-slot="card-stack-edge"]')).toHaveLength(1)
     const draft = screen.getByRole('textbox')
     fireEvent.change(draft, { target: { value: 'keep this' } })
-    const typing = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
     draft.addEventListener('keydown', event => handleApprovalKey(event as KeyboardEvent))
-    fireEvent(draft, typing)
-    expect(rpc).not.toHaveBeenCalled()
+    fireEvent(draft, new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
 
-    for (const [index, id] of ['a', 'b', 'c'].entries()) {
-      act(() => {
-        handleApprovalKey(new KeyboardEvent('keydown', { key: 'Enter', repeat: index > 0, cancelable: true }))
-      })
-      await waitFor(() =>
-        expect(rpc).toHaveBeenCalledWith(
-          'approval.respond',
-          {
-            all: false,
-            choice: 'once',
-            request_id: id,
-            session_id: 'sess-1'
-          },
-          // #55433: the respond RPC carries an explicit deadline covering the backend's approvals window.
-          APPROVAL_RESPOND_REQUEST_TIMEOUT_MS,
-          undefined
-        )
-      )
-      await waitFor(() => expect(screen.queryAllByRole('button', { name: /Run/ })).toHaveLength(index === 2 ? 0 : 1))
+    act(() => {
+      handleApprovalKey(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }))
+      handleApprovalKey(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true }))
+      handleApprovalKey(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true }))
+    })
+    releaseApprovalKey()
+    act(() => {
+      handleApprovalKey(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    for (const { id, respond } of responses) {
+      expect(respond).not.toHaveBeenCalled()
+      expect(hasOpenServerRequest(`srq-${id}`)).toBe(true)
     }
 
-    releaseApprovalKey()
-    expect(rpc.mock.calls.filter(([method]) => method === 'approval.respond')).toHaveLength(3)
+    expect(rpc).not.toHaveBeenCalled()
     expect(
-      sessionApprovalRequests('sess-2')
+      sessionApprovalRequests('sess-1')
         .get()
         .map(request => request.requestId)
-    ).toEqual(['other'])
+    ).toEqual(['a', 'b', 'c'])
     expect((draft as HTMLInputElement).value).toBe('keep this')
-  })
-
-  it('answers only the front live server request on each held Enter event', async () => {
-    const rpc = mockGateway()
-    const responses = ['a', 'b', 'c'].map(id => ({ id, respond: liveApproval(`srq-${id}`) }))
-    $activeSessionId.set('sess-1')
-
-    for (const { id } of responses) {
-      setApprovalRequest({
-        command: id,
-        description: id,
-        requestId: id,
-        serverRequestId: `srq-${id}`,
-        sessionId: 'sess-1'
-      })
-    }
-
-    render(<PendingApprovalStack />)
-
-    for (const [index, { id, respond }] of responses.entries()) {
-      act(() => {
-        handleApprovalKey(new KeyboardEvent('keydown', { key: 'Enter', repeat: index > 0, cancelable: true }))
-      })
-      await waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith({ choice: 'once' }))
-      expect(hasOpenServerRequest(`srq-${id}`)).toBe(false)
-
-      for (const next of responses.slice(index + 1)) {
-        expect(next.respond).not.toHaveBeenCalled()
-        expect(hasOpenServerRequest(`srq-${next.id}`)).toBe(true)
-      }
-
-      await waitFor(() =>
-        expect(screen.queryAllByRole('button', { name: /Run/ })).toHaveLength(index === responses.length - 1 ? 0 : 1)
-      )
-    }
-
-    expect(rpc).not.toHaveBeenCalledWith('approval.respond', expect.anything())
-    expect($approvalRequest.get()).toBeNull()
   })
 })

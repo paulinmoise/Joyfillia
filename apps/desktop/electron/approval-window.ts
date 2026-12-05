@@ -10,12 +10,16 @@ import { fileURLToPath } from 'node:url'
 import type { BrowserWindowConstructorOptions, Session, WebContents } from 'electron'
 
 import type { ApprovalCard, ApprovalChoice, ApprovalDoorView } from './approval-door'
-import { dialogWords, type DialogWords, NOT_IN_FRONT } from './approval-words'
+import { dialogWords, type DialogWords, NOT_IN_FRONT, PAGE_NOT_SHOWN } from './approval-words'
 
 /** The partition of the dialog's page: in memory only, its own, every permission refused. */
 export const DIALOG_PARTITION = 'approval-dialog'
 /** Nothing is answered sooner than this after the window shows a card and has the focus. */
 const WAIT_MS = 1_000
+/** Review 302, finding 2: how long the page may take to show its card, and to answer main's question at a press. */
+const LOAD_MS = 5_000
+const ASK_MS = 2_000
+const GONE_MS = 500
 /** The variable that lets a yes through while a debugging port is open, honoured only in a build that is not packaged:
  *  for the builders' hand checks, which drive the window over the development debugging port (slice 3c). */
 export const DEBUG_ALLOW_VARIABLE = 'JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING'
@@ -53,6 +57,8 @@ export function allowUnderDebugging(at: { packaged: boolean; env: Record<string,
 export const ALLOW_ON = "document.getElementById('allow')?.disabled === false"
 /** How long after a pointer press main still takes the page's "once" for it (send-back 1 of slice 3). */
 const PRESS_MS = 1_000
+/** What `ask` gives when the page did not answer in time. */
+const LATE = Symbol('late')
 /** What the page says of a click on Allow (dialog.ts): only 'pointer' is a press. */
 const CLICK_KINDS: ReadonlySet<unknown> = new Set(['pointer', 'keyboard', 'no-press', 'untrusted'])
 
@@ -65,6 +71,9 @@ export interface DialogWindow {
     on(name: 'input-event', listener: (event: unknown, input: { type?: string; button?: string }) => void): void
     /** Asks the window's own page a question (slice 3d: whether it is shown). */
     executeJavaScript(code: string): Promise<unknown>
+    /** Review 302, finding 2: ends the page's process, so a hung page can be loaded again in a new one. */
+    forcefullyCrashRenderer(): void
+    once(name: 'render-process-gone', listener: () => void): void
   }
   on(name: 'blur' | 'close' | 'closed' | 'focus' | 'show', listener: (event: { preventDefault(): void }) => void): void
   loadFile(path: string): Promise<void>
@@ -80,11 +89,20 @@ interface KeyInput { type?: string; key?: string; alt?: boolean; control?: boole
 /** What an IPC call from a page carries. */
 export interface DialogCaller { sender: unknown; senderFrame: { url: string } | null | undefined }
 
+/** JOYBOT: brief 282, slice 5a. One of the app's own windows (main.ts `chatWindows`), as far as "Show the question" uses it. */
+export interface AppWindow {
+  webContents: { mainFrame: unknown }
+  isMinimized(): boolean
+  restore(): void
+}
+
 /** The window's options: a fixed, sandboxed window over the app's own, not modal (the Owner can still read the
  *  Session behind it). */
-export function approvalWindowOptions(opts: { parent: BrowserWindowConstructorOptions['parent'] | null; preload: string; packaged: boolean }): BrowserWindowConstructorOptions {
+/** JOYBOT: review 302, finding 1. Owned by no window: an owned window goes with its owner when the app is minimised or
+ *  hidden in the tray (Windows), and the card must stay in sight on its own. It has its own taskbar button; it is not
+ *  always on top. Before, the app's main window was its parent. */
+export function approvalWindowOptions(opts: { preload: string; packaged: boolean }): BrowserWindowConstructorOptions {
   return {
-    ...(opts.parent ? { parent: opts.parent } : {}),
     modal: false,
     width: 640,
     height: 720,
@@ -129,10 +147,17 @@ interface Showing {
   down: boolean
   /** When it was let go after going down in this showing; 0 for none, or once the page's "once" spent it. */
   pressedAt: number
+  /** Review 302, finding 2: its page failed; the showing is over, and nothing more is done for it. */
+  over?: boolean
 }
 
 export function createApprovalWindow(deps: {
-  door: { view(): ApprovalDoorView; answer(key: string, fingerprint: string, choice: ApprovalChoice): Promise<boolean> }
+  door: {
+    view(): ApprovalDoorView
+    answer(key: string, fingerprint: string, choice: ApprovalChoice): Promise<boolean>
+    /** Slice 5a: read every engine main reads again, now (approval-door.ts). */
+    lookAgain(): Promise<void>
+  }
   /** The name of the Agent whose card it is (profiles.list, agentName.ts). */
   nameOf: (card: ApprovalCard) => Promise<string>
   /** A new window with the dialog's options and guards (main.ts). */
@@ -144,10 +169,34 @@ export function createApprovalWindow(deps: {
   /** Slice 3c: whether this run can be driven from outside (`debuggingOpen`), and whether a yes goes through anyway
    *  (`allowUnderDebugging`). */
   debugging: { open: boolean; allowAnyway: boolean }
+  /** Slice 5a: the app's own window a call came from (main.ts `chatWindows`), or null for any other sender. */
+  appWindowOf: (sender: unknown) => AppWindow | null
+  /** Slice 5: the window opened for a card; main draws the person's eye to the app (the taskbar), which may be minimised. */
+  attention: () => void
+  /** Review 302, finding 2: main's timer (a test's own clock); returns the call that stops it. */
+  timer?: (ms: number, run: () => void) => () => void
+  /** Review 302, finding 2: main tells the person, in a box of its own, that the window could not show the card. */
+  tell: (sentence: string) => void
 }) {
   const now = deps.now ?? Date.now
+
+  const timer = deps.timer ?? ((ms: number, run: () => void) => {
+    const id = setTimeout(run, ms)
+
+    return () => clearTimeout(id)
+  })
+
   let window: DialogWindow | null = null
   let showing: Showing | null = null
+  /** Slice 5a: the last "Show the question" taken, for which card, and the last time main looked again for none. */
+  let lastAsk: { at: number; key: string } | null = null
+  let lastLook = -Infinity
+  /** Review 302, finding 2: the card whose page was loaded once more; the card whose page failed after that, which is
+   *  opened again only when the person asks ("Show the question"); the timer waiting for the page. */
+  let reloaded: string | null = null
+  let failed: string | null = null
+
+  let stopWatch = () => {}
 
   const log = (line: string) => {
     try {
@@ -167,8 +216,85 @@ export function createApprovalWindow(deps: {
   }
 
   function load(card: ApprovalCard, waiting: number, notice = '') {
-    showing = { card, waiting, token: crypto.randomUUID(), seen: false, armedAt: 0, notice, down: false, pressedAt: 0 }
+    const current: Showing = { card, waiting, token: crypto.randomUUID(), seen: false, armedAt: 0, notice, down: false, pressedAt: 0 }
+
+    showing = current
+    stopWatch()
+    stopWatch = timer(LOAD_MS, () => { if (showing === current && !current.seen) {broken('the page did not show the card')} })
     void window?.loadFile(fileURLToPath(deps.page)).catch(() => log('the page did not load'))
+  }
+
+  /** Review 302, finding 2. The page did not show its card, or stopped answering: there is no other place to answer, so
+   *  it is loaded once more; after that the window goes, the card still waits (nothing is answered), and main tells the
+   *  person. The window opens for that card again only when the person asks. */
+  function broken(what: string) {
+    const current = showing
+
+    if (!current) {return}
+    current.over = true
+
+    if (reloaded !== current.card.key) {
+      reloaded = current.card.key
+      log(`${what}: loading it once more`)
+
+      // A hung page does not load again in its own process (measured on Electron): its process is ended, and the page
+      // is loaded once it is gone (a load started before that is cut off), or after half a second at the latest.
+      const contents = window?.webContents
+      let started = false
+
+      const again = () => {
+        if (started || showing !== current) {return}
+        started = true
+        load(current.card, current.waiting, current.notice)
+      }
+
+      try {
+        contents?.once('render-process-gone', again)
+        contents?.forcefullyCrashRenderer()
+      } catch {
+        // A page already gone loads in a new process anyway.
+      }
+
+      timer(GONE_MS, again)
+
+      return
+    }
+
+    log(`${what} after loading it again: the person was told`)
+    failed = current.card.key
+    stopWatch()
+    const gone = window
+
+    window = null
+    showing = null
+
+    if (gone && !gone.isDestroyed()) {gone.destroy()}
+
+    try {
+      deps.tell(PAGE_NOT_SHOWN)
+    } catch {
+      // Telling never stands in the way of a card.
+    }
+  }
+
+  /** Asks the page a question, and gives up after ASK_MS: a page that does not answer is loaded once more. */
+  async function ask(code: string): Promise<unknown> {
+    const shown = window
+    const current = showing
+
+    let stop = () => {}
+
+    const late = new Promise<typeof LATE>(resolve => { stop = timer(ASK_MS, () => resolve(LATE)) })
+
+    try {
+      const answer = await Promise.race([shown?.webContents.executeJavaScript(code), late])
+
+      if (answer === LATE && showing === current && window === shown) {broken('the page did not answer')}
+
+      return answer
+    } finally {
+      stop()
+    }
   }
 
   /** A press for `choice` on the card shown. The same rule for both answers (the Owner's answers 1 and 3, 30 November
@@ -226,7 +352,7 @@ export function createApprovalWindow(deps: {
     // Slice 3d: a yes only from the window in front, its page shown (not fully covered). Otherwise the same card shows
     // again from the start, with a sentence, and its own second.
     void inFront().then(front => {
-      if (showing !== current) {return}
+      if (showing !== current || current.over) {return}
 
       if (!front) {
         log('an allow was refused: the window was not in front')
@@ -236,7 +362,7 @@ export function createApprovalWindow(deps: {
       }
 
       void allowOn().then(on => {
-        if (showing !== current) {return}
+        if (showing !== current || current.over) {return}
 
         if (on) {
           send()
@@ -254,7 +380,7 @@ export function createApprovalWindow(deps: {
   /** Whether the page's Allow is on (ALLOW_ON); a page that does not answer says no. */
   async function allowOn(): Promise<boolean> {
     try {
-      return (await window?.webContents.executeJavaScript(ALLOW_ON)) === true
+      return (await ask(ALLOW_ON)) === true
     } catch {
       return false
     }
@@ -268,7 +394,7 @@ export function createApprovalWindow(deps: {
     if (!shown || shown.isDestroyed() || !shown.isFocused()) {return false}
 
     try {
-      return (await shown.webContents.executeJavaScript('document.visibilityState')) === 'visible' && !shown.isDestroyed() && shown.isFocused()
+      return (await ask('document.visibilityState')) === 'visible' && !shown.isDestroyed() && shown.isFocused()
     } catch {
       return false
     }
@@ -323,36 +449,115 @@ export function createApprovalWindow(deps: {
     return made
   }
 
+  /** The door's waiting cards changed. */
+  function changed(view: ApprovalDoorView): void {
+    const card = view.current
+
+    if (!card) {
+      const gone = window
+
+      stopWatch()
+      window = null
+      showing = null
+      failed = null
+
+      if (gone && !gone.isDestroyed()) {gone.destroy()}
+
+      return
+    }
+
+    if (showing && showing.card.key === card.key && showing.card.fingerprint === card.fingerprint && showing.waiting === view.waiting
+      && showing.card.canAllow === card.canAllow && showing.card.refused === card.refused && window && !window.isDestroyed()) {return}
+
+    if (!window || window.isDestroyed()) {
+      // Review 302, finding 2: a card whose page failed twice opens again only when the person asks for it.
+      if (failed === card.key) {return}
+      window = opened()
+      load(card, view.waiting)
+      window.show()
+      window.focus()
+      log(`the window shows a card (${view.waiting} waiting)`)
+      attend()
+
+      return
+    }
+
+    load(card, view.waiting)
+  }
+
+  /** Main draws the eye to the app (slice 5, case c: the app's window may be minimised). Never in the card's way. */
+  function attend() {
+    try {
+      deps.attention()
+    } catch {
+      // The taskbar never stands in the way of a card.
+    }
+  }
+
   return {
-    /** The door's waiting cards changed. */
-    changed(view: ApprovalDoorView): void {
+    changed,
+
+    /** Slice 5a, "Show the question" in the app's window: brings this window forward with the card it shows, restoring
+     *  the app's window if it is minimised. Takes nothing from the call but who sent it: never a card, so nothing can
+     *  pick or swap the card shown. Heard only from a main frame of one of the app's own windows. With no card here,
+     *  main looks again once (at most once a second); 'none' when there is still none. For the same card, more than
+     *  once a second does nothing more; the first call for a new card is taken at once. */
+    async bringForward(caller: DialogCaller): Promise<'none' | 'refused' | 'shown'> {
+      const app = caller ? deps.appWindowOf(caller.sender) : null
+
+      if (!app || !caller.senderFrame || caller.senderFrame !== app.webContents.mainFrame || (window && caller.sender === window.webContents)) {
+        log('a call to show the question from outside the app\'s window was refused')
+
+        return 'refused'
+      }
+
+      if (!deps.door.view().current && now() - lastLook >= WAIT_MS) {
+        lastLook = now()
+        await deps.door.lookAgain().catch(() => {})
+      }
+
+      const view = deps.door.view()
       const card = view.current
 
       if (!card) {
-        const gone = window
+        log('show the question: no card waits in Joyfillia\'s own window')
 
-        window = null
-        showing = null
-
-        if (gone && !gone.isDestroyed()) {gone.destroy()}
-
-        return
+        return 'none'
       }
 
-      if (showing && showing.card.key === card.key && showing.card.fingerprint === card.fingerprint && showing.waiting === view.waiting
-        && showing.card.canAllow === card.canAllow && showing.card.refused === card.refused && window && !window.isDestroyed()) {return}
+      const open = window && !window.isDestroyed()
 
-      if (!window || window.isDestroyed()) {
-        window = opened()
-        load(card, view.waiting)
+      if (open && lastAsk?.key === card.key && now() - lastAsk.at < WAIT_MS) {return 'shown'}
+      lastAsk = { at: now(), key: card.key }
+
+      if (app.isMinimized()) {app.restore()}
+
+      if (open && window) {
+        // Review 302, item 4: a window that was not in front starts its second again when it comes forward, whether or
+        // not Electron says it got the focus. One already in front is not restarted: a call every second would stop
+        // every answer.
+        const wasInFront = window.isFocused()
+
         window.show()
         window.focus()
-        log(`the window shows a card (${view.waiting} waiting)`)
 
-        return
+        if (!wasInFront && showing) {
+          showing.armedAt = 0
+          arm()
+        }
+      } else {
+        // The person asks: a card whose page failed gets one more try, with one more reload.
+        if (failed === card.key) {
+          failed = null
+          reloaded = null
+        }
+
+        changed(view)
       }
 
-      load(card, view.waiting)
+      log('the window was brought forward (show the question)')
+
+      return 'shown'
     },
 
     /** The page asks what to show: the words and the token of this showing, or null. */
@@ -416,6 +621,7 @@ export function createApprovalWindow(deps: {
     close(): void {
       const gone = window
 
+      stopWatch()
       window = null
       showing = null
 

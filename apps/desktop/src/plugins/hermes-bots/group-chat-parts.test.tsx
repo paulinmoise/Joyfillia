@@ -211,10 +211,11 @@ describe('keyboard (#89884)', () => {
   })
 })
 
-// #91706: a command approval in a room could be SELECTED but never sent — the
-// footer "Respond" button sat off-screen or under an overflowing code block.
-// Approvals are a closed choice set, so the click itself is the answer.
-describe('approval card (#91706)', () => {
+// JOYBOT: brief 282, slice 5b. A command approval in a room is answered only in Joyfillia's own window, which main draws
+// (drawing JF-31). The card shows who asks and what, and in place of the choices the notice Joyfillia's plugin binds
+// ("Joyfillia asks you in its own window." and "Show the question"). Replaces "submits the clicked choice at once, with
+// no second Respond click" (#91706) and brief 275's "offers only Allow once and Deny, whatever choices the engine sends".
+describe('approval card', () => {
   const entry = {
     at: 1,
     choices: ['once', 'session', 'always', 'deny'],
@@ -224,41 +225,48 @@ describe('approval card (#91706)', () => {
     member: 'alpha',
     memberKey: 'alpha',
     multiSelect: false,
-    question: '',
+    question: 'Clean the scratch folder',
     requestId: 'req-1',
     sessionId: 'sid-1',
     thread: 't1'
   }
 
-  it('submits the clicked choice at once, with no second Respond click', async () => {
+  async function load() {
     const answer = vi.fn(async () => undefined)
     vi.doMock('./group-turns', () => ({ answerGroupClarify: answer }))
     vi.doMock('./group-chat', () => ({ appendGroupChatEntry: vi.fn() }))
-    const { GroupClarifyCard } = await import('./group-chat-parts')
+    const parts = await import('./group-chat-parts')
 
-    render(<GroupClarifyCard entry={entry} members={MEMBERS} />)
+    return { answer, parts }
+  }
 
-    expect(screen.queryByRole('button', { name: 'Respond' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
-    // A second click while the first is in flight must not double-submit.
-    fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
-
-    await vi.waitFor(() => expect(answer).toHaveBeenCalledTimes(1))
-    expect(answer).toHaveBeenCalledWith(entry, MEMBERS[0], 'once')
+  afterEach(async () => {
+    const { bindGroupApprovalNotice } = await import('./group-chat-parts')
+    bindGroupApprovalNotice(null)
   })
 
-  // JOYBOT: brief 275, slice 2. Main's relay passes `approval.respond` once or deny only; a choice it would refuse is
-  // not drawn (the Owner's ruling on decision 19).
-  it('offers only Allow once and Deny, whatever choices the engine sends', async () => {
-    vi.doMock('./group-turns', () => ({ answerGroupClarify: vi.fn(async () => undefined) }))
-    vi.doMock('./group-chat', () => ({ appendGroupChatEntry: vi.fn() }))
-    const { GroupClarifyCard } = await import('./group-chat-parts')
+  it('shows who asks and what, the bound notice, and no choice that answers', async () => {
+    const { answer, parts } = await load()
+    parts.bindGroupApprovalNotice(() => <button type="button">Show the question</button>)
 
-    render(<GroupClarifyCard entry={entry} members={MEMBERS} />)
+    render(<parts.GroupClarifyCard entry={entry} members={MEMBERS} />)
 
-    expect(screen.getByRole('button', { name: 'Allow once' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Deny' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Allow this session' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /Always allow/ })).toBeNull()
+    expect(screen.getByText('rm -rf /tmp/scratch')).toBeTruthy()
+    expect(screen.getByText('Clean the scratch folder')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Show the question' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Allow|Deny|Respond/ })).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show the question' }))
+    expect(answer).not.toHaveBeenCalled()
+  })
+
+  it('offers no choice either when no notice is bound, as in this plugin alone', async () => {
+    const { answer, parts } = await load()
+
+    render(<parts.GroupClarifyCard entry={entry} members={MEMBERS} />)
+
+    expect(screen.getByText('rm -rf /tmp/scratch')).toBeTruthy()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(answer).not.toHaveBeenCalled()
   })
 })

@@ -532,7 +532,9 @@ describe('flat tool list approval surfacing', () => {
       <GroupHarness message={{ ...message, content: [{ type: 'text', text: 'Waiting for approval.' }] }} />
     )
 
-    const run = await screen.findByRole('button', { name: /Run/ })
+    // JOYBOT: brief 282, slice 5b. The card offers "Show the question" in place of Run and Reject; it stays in the same
+    // host as before.
+    const run = await screen.findByRole('button', { name: 'Show the question' })
     const host = run.closest('[data-approval-stack]')
     expect(host).not.toBeNull()
     expect(host?.parentElement?.getAttribute('data-slot')).toBe('aui_thread-content')
@@ -542,9 +544,9 @@ describe('flat tool list approval surfacing', () => {
 
     await waitFor(() => {
       expect(container.querySelector('[data-approval-stack]')).toBe(host)
-      expect(screen.getByRole('button', { name: /Run/ })).toBe(run)
+      expect(screen.getByRole('button', { name: 'Show the question' })).toBe(run)
       expect(run.closest('[hidden], [inert]')).toBeNull()
-      expect(screen.getByRole('button', { name: /Reject/ })).toBeTruthy()
+      expect(screen.getByText('Joyfillia asks you in its own window.')).toBeTruthy()
     })
   })
 

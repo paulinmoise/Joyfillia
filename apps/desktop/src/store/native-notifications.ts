@@ -5,17 +5,8 @@ import { type HermesOpenTarget, resolveHermesOpenPath } from '@/lib/hermes-open-
 import { persistString, storedString } from '@/lib/storage'
 
 import { recordFeatureToggle } from './desktop-metrics'
-import { $gateway } from './gateway'
 import { $hapticsMuted } from './haptics'
 import { withinNativeNotifyBaseline } from './notify-baseline'
-import {
-  answerApproval,
-  clearApprovalRequest,
-  replayPendingApproval,
-  sessionApprovalRequest,
-  sessionApprovalRequests
-} from './prompts'
-import { isSessionGone, isSessionGoneForBackgroundPolling, markSessionGone } from './runtime-gone'
 import { $activeSessionId, ownerLookupSessionRows, sessionMatchesStoredId } from './session'
 import { storedSessionIdForRuntimeId } from './session-states'
 
@@ -385,47 +376,8 @@ export function dispatchPluginNativeNotification(pluginId: string, input: Plugin
   }
 }
 
-// Resolve a pending approval from a notification button, mirroring the in-app
-// Run/Reject bar. Keyed by session id — a background approval has no local guard.
-export async function respondToApprovalAction(sessionId: null | string, actionId: string): Promise<void> {
-  const [action, ...idParts] = actionId.split(':')
-  const requestId = idParts.length ? idParts.join(':') : sessionApprovalRequest(sessionId).get()?.requestId
-  const choice = action === 'approve' ? 'once' : action === 'reject' ? 'deny' : null
-
-  if (!choice) {
-    return
-  }
-
-  if (sessionId && isSessionGone(sessionId)) {
-    return
-  }
-
-  const gateway = $gateway.get()
-
-  if (!gateway) {
-    return
-  }
-
-  try {
-    const parked = sessionApprovalRequests(sessionId)
-      .get()
-      .find(request => request.requestId === requestId)
-
-    await answerApproval(gateway, parked ?? { sessionId, requestId }, choice)
-
-    if (requestId || sessionApprovalRequest(sessionId).get()?.requestId === undefined) {
-      clearApprovalRequest(sessionId, requestId)
-    }
-
-    void replayPendingApproval(gateway, sessionId).catch(() => undefined)
-  } catch (error) {
-    if (sessionId && isSessionGoneForBackgroundPolling(error)) {
-      markSessionGone(sessionId)
-    }
-
-    // Leave the prompt parked so the user can still resolve it in-app.
-  }
-}
+// JOYBOT: brief 282, slice 5d. `respondToApprovalAction` is gone: an Approval's notification has no Approve or Reject,
+// and a card is answered only in Joyfillia's own window, which main draws (drawing JF-31).
 
 // Settings "send test" — bypasses gating. Returns whether the OS accepted it so
 // the panel can flag a silent permission failure instead of looking dead.

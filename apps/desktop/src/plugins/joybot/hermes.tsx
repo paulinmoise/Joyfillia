@@ -8,13 +8,13 @@ import { useLocation } from 'react-router'
 
 import { bindAgentFolder, openBotCanonicalChat } from '../hermes-bots/canonical-chat'
 import { cachedUnionRoster, useRoster } from '../hermes-bots/data'
+import { bindGroupApprovalNotice } from '../hermes-bots/group-chat-parts'
 import { BotsPane } from '../hermes-bots/roster-pane'
 
 import { asChiefOfStaff, assignFaces, CHIEF_OF_STAFF_ID, type JoyAgent, lookFrom, ownRecord, setFaces, toAgent } from './agents'
 import { brainApi, type WorkspaceFile } from './brain/api'
 import { startOfToday } from './brain/model'
 import { noteAttach } from './brain/useBrain'
-import { isJoybotCard } from './cardMarks'
 import { type MessagesSource, setMessagesSource } from './chat/thread'
 import { useNow } from './clock'
 import { setSpeakers } from './conversations'
@@ -34,6 +34,7 @@ import { keysApi } from './settings/keys'
 import { staffApi } from './staff/api'
 import { type IdentityDeps, tellAgent, tellEveryAgent as tellEach, type Told } from './staff/identity'
 import { startSession } from './startSession'
+import { AskedInOwnWindow } from './ui/AskedInOwnWindow'
 import { type AgentCommand, agentCommands, changedFiles } from './work'
 
 export type { Reach } from './reach'
@@ -217,6 +218,12 @@ export function bindAgentFolders(): void {
   bindAgentFolder(agentId => brainApi.agentFolder(agentId))
 }
 
+/** Brief 282, slice 5b: a room's approval card shows the same notice as every other place: it is answered in
+ *  Joyfillia's own window, with "Show the question". Called once, from the plugin's `register`. */
+export function bindGroupApprovals(): void {
+  bindGroupApprovalNotice(AskedInOwnWindow)
+}
+
 /** Brief 296, item 4: a new conversation starts in the Workspace the list shows, or on Home opens the Chief of
  *  Staff's chat (newConversation.ts). Called once, from the plugin's `register`. The words for a chat that will not open are the
  *  roster's own. */
@@ -374,65 +381,6 @@ export function useMissionId(): null | number {
   const typed = new URLSearchParams(useLocation().search).get('id') ?? ''
 
   return /^[1-9]\d*$/.test(typed) ? Number(typed) : null
-}
-
-/** How long an answer may take to reach the engine: Hermes's own wait for the same call. */
-const ANSWER_TIMEOUT_MS = 300_000
-
-interface PendingPrompt {
-  request_id: string
-  description?: string
-}
-
-/** The last line of the engine's card names the request it is for (`REQUEST_LINE` in
- *  joybot-engine/addon/joybot/outside.py). Hermes lists a waiting card by its text alone. */
-const REQUEST_LINE = 'Request '
-
-/** The question in that conversation that belongs to `request`, found by the request's own
- *  number on the card's last line. Never by its wording, and never "the only one waiting":
- *  another send's card would then be answered with a yes meant for this one. The engine writes
- *  that line after everything an Agent wrote, so only the last line counts. Hermes's own
- *  questions (a dangerous command) wait in the same place and are never answered from here. */
-function promptFor(request: { id: string }, pending: PendingPrompt[]): PendingPrompt | undefined {
-  return pending.find(prompt => {
-    const card = prompt.description ?? ''
-
-    return (
-      isJoybotCard(card) &&
-      card.trimEnd().split('\n').at(-1) === REQUEST_LINE + request.id
-    )
-  })
-}
-
-/** Gives the Owner's yes ('once') or no ('deny') to a request an Agent is waiting on, from any
- *  screen. Resolves false when the engine took no answer: the request was answered or lost
- *  meanwhile, or this window never saw it arrive. The conversation is then the place to answer. */
-export async function answerApproval(
-  request: { agentId: string; id: string; sessionId: string },
-  choice: 'deny' | 'once'
-): Promise<boolean> {
-  // Hermes reads a missing profile as the first Agent.
-  const profile = request.agentId === CHIEF_OF_STAFF_ID ? undefined : request.agentId
-  const where = { session_id: request.sessionId, profile }
-
-  try {
-    const pending = await host.request<{ approvals?: PendingPrompt[] }>('approval.pending', where)
-    const prompt = promptFor(request, pending.approvals ?? [])
-
-    if (!prompt) {
-      return false
-    }
-
-    const answer = await host.request<{ status?: string }>(
-      'approval.respond',
-      { session_id: request.sessionId, request_id: prompt.request_id, choice, profile },
-      ANSWER_TIMEOUT_MS
-    )
-
-    return answer?.status === 'resolved'
-  } catch {
-    return false
-  }
 }
 
 /** The stored id of the conversation on screen, or null. */

@@ -129,9 +129,9 @@ Besides the methods: a frame that answers a request the engine sent to the windo
 | Method | Road | Handler | Window callers | Kind |
 |---|---|---|---|---|
 | `a2a.forward` | owner | `gateway/session_controls.py:390` | none | O |
-| `approval.pending` | owner | `gateway/session_ancillary.py:201` | E:3 J:1 (`plugins/joybot/hermes.tsx:389`) |  |
+| `approval.pending` | owner | `gateway/session_ancillary.py:201` | E:3 (`store/prompts.ts` `replayPendingApproval`). Brief 282, 5 December 2026: Joyfillia's own caller is gone with its answer to a card; this row is edited by hand, not scanned again |  |
 | `approval.received` | owner | `gateway/session_ancillary.py:201` | E:2 (`app/session/hooks/use-message-stream/gateway-event/server-requests.ts:409`) |  |
-| `approval.respond` | owner | `gateway/session_controls.py:968` | B:1 E:4 J:1 S:1 (`plugins/joybot/hermes.tsx:397`) | A |
+| `approval.respond` | owner | `gateway/session_controls.py:968` | none since brief 282 (5 December 2026; edited by hand, not scanned again). Only main's own door sends it, on its own connection, for a card main read itself and shows in its Approval window (`electron/approval-door.ts`). From the window it is refused in every shape (`electron/socket-door.ts`); before, 275 let once and deny through | A |
 | `bot_relay.cancel` | owner | `gateway/session_controls.py:434` | none | O |
 | `bot_relay.deliver` | owner | `gateway/session_controls.py:426` | B:1 E:1 S:1 (`sdk/index.ts:1571`) | O |
 | `bot_relay.outbox.drain` | owner | `gateway/session_controls.py:418` | B:1 (`plugins/hermes-bots/relay.ts:585`) | O |
