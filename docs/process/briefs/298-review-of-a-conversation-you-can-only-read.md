@@ -61,4 +61,52 @@ Wrong one way, a person cannot write in a conversation that is in order, or cann
 
 ## Report
 
+**Review of `origin/main...36d71bc2c3` (Sonnet 5.5, high, cloud Linux, 5 December 2026). Verdict: block, on F1 only.** Part B is otherwise well built; F1 is a small fix. Main does the refusing; the window's box is only what a person sees (point 5). "May this conversation run here" has one owner in the relay's record, except for F1 and F2.
+
+**Ran:** door, relay and work-folders tests 135 of 135. `tsc -p tsconfig.electron.json` 0 errors. `eslint` on five changed files clean. `src/plugins/joybot` and `src/app/chat/composer` 3,045 of 3,045. **Not run:** the add-on's tests (this machine has Python 3.11 and no pytest; `test_api.py` needs 3.12); Windows; the real app and engine. No dependency, secret, debug code, skipped or deleted test in the diff.
+
+**Mutations: 13 tried, 12 caught, 1 survived** (F4). Caught: `approval.respond` left out of `RUNS_IN_SESSION`; the ask for a yes switched off; the answer road's yes unmarked; a resume never replacing a record; the door's record outranking the window's; "could not ask" read as no; no 10 s timer; `approval.respond` made to wait; `startedInHome` as "starts with"; 1 title try; the box for any conversation; the sidebar marking any conversation.
+
+**F1. Blocks, certain at the relay (run), likely at the engine (read).** `socket-door.ts:400-409` (fields), `:612-626`; `socket-relay.ts:744-749`. A yes is judged by `session_id` alone, but the engine can answer by another field. `approval.respond` also carries `request_id` (`hermes.tsx:419` sends it). When `session_id` is not a live id, the engine looks the card up by `request_id` in every live session (`tui_gateway/methods_prompt.py:1332-1346` and `1519-1546`). A window names a conversation main judges as fine (its stored id, or a closed one's old id, both recorded) and the `request_id` of a card waiting in a conversation whose folder was swapped or is the home. Probe: A recorded at `/w/a`, B recorded at `/home/x`. A yes for B is refused with the folder words. `{session_id:'sA', request_id:'cardB', choice:'once'}` reaches the engine unchanged (`engine got: approval.respond id 11`). That is the threat note's case: a card allowed in a folder main did not judge. The engine's canonical road scopes a prompt to its session (`session_pending_controls.py:66-70`), so it is safe only if `/api/ws` uses that one; Joyfillia's own caller sends the other shape, so assume not. Fix: the relay learns `request_id → session_id` from the engine's `approval.pending` replies and approval events (the way it learns `openRequests`), and refuses a yes whose `request_id` or `prompt_id` is unknown or belongs to another conversation. Add the test.
+
+**F2. Should fix, likely (needs the real engine for the second case).** `socket-relay.ts:759-768`. A frame that runs something in a conversation main keeps no record of passes unjudged: `prompt.submit`, `session.steer`, `slash.exec`, `file.attach`, `complete.path`, `branch`. The yes now asks the engine; a turn does not. Also nothing holds a conversation's frames behind its own `session.resume`: the record exists only when the reply arrives. Probe: `prompt.submit` for an id never seen, then `session.resume` of B and, at once, `prompt.submit` for B: all three reach the engine (`[[1,"prompt.submit"],[2,"session.resume"],[3,"prompt.submit"]]`). The engine's ids are stored ids (`session_controls.py:729`), so frame 3 may run in B's folder, the home, before main knows it. The builder's test keeps this on purpose (`socket-relay.test.ts:738`). It was F4 of review 297, and "Rejected: letting an unrecorded conversation's yes pass" is the ruling's own reason. Fix: hold any `runs` frame with no record through the same `asking` path (`askedRun`), and keep a lane per conversation while its resume or create is awaited.
+
+**F3. Should fix, certain (run).** `socket-relay.ts:744-749, 820`. Each held yes opens its own connection and `session.resume` on the engine; nothing joins two asks for one conversation or caps them across windows. Probe: 70 yeses for 70 unknown conversations opened 65 connections at once, then closed the relay with 1008 "too many frames waiting on a check", and the person's whole chat connection drops. An Inbox answered in a burst or a driven window does this. Fix: one pending ask per conversation id (share the promise), a cap of about 4 own connections for the process, and the 64-frame cap counted apart from asks.
+
+**F4. Note, certain (run).** `socket-relay.ts:392`. The survivor: the `sessionId === ''` guard in `mayRun`. Harmless (a resume of '' is an engine error) but untested; add one line to the `mayRun` test.
+
+**F5. Note, read.** `socket-door.ts:281-283, 368`: `config.set approvals.mode smart` passes for any conversation, home included. The engine then approves low-risk commands with no card, so no yes is judged. The person's own "asks first" setting, ruled earlier, and not per conversation. Say so in the ledger or accept it.
+
+**F6. Note, read.** `afresh.ts` tries ten titles ("…", "#2" to "#9"), then says it could not start. A driven window can rename ten chats to those titles (`rename` passes the door). The home chat then stays read only. Needs a driven window; nothing runs.
+
+**F7. Note, read.** `mayRun` and `folderWords` have no caller in the app (`grep`: only tests); brief 282 slice 3 must call them and needs its own test that the door asks before `approval.respond`.
+
+**Point 1, every road of a yes.**
+- `approval.respond` `once`: judged by the record; with none, asked. `always`, `session`, `all` and any other field are refused by `fields` (`:400`). F1 is the one gap.
+- The answer to the engine's own request: judged against the conversation that asked (`openRequests`, kept per relay). An answer carries no `params` (`isListedAnswer` allows only `jsonrpc`, `id`, `result`), so no `session_id` can ride on it. No conversation named: not sent (tested).
+- A batch is refused. A resend finds its id spent. A frame with no `session_id` is refused (required).
+- A no is exact: only `choice === 'deny'` is unmarked, and the rewritten text is what the engine reads (`send: JSON.stringify(read)`), so a duplicate key cannot dress a yes as a no.
+- A refused yes spends its request id, so the person cannot then deny it (the card waits out its timeout). Known (the builder's point 2).
+
+**Point 2, `mayRun` and the ask.**
+- Who calls: only main's code, nobody yet (F7). The folder comes from the engine's reply on main's own connection; the window supplies only `session_id` and `profile`, which it can already send to its own resume. A record made this way allows what a resume would (turns, answers); the window can get nothing recorded that its own resume would not. Revision -1 is replaced by any real answer (mutation 5 caught).
+- 10 s: tested with a shortened limit; a late reply is dropped (`done`), a late connection closed.
+- Many yeses: F3.
+- The engine answering for another conversation: `askedRun` records under the asked id and does not check `result.session_id`. The engine's resume echoes the id (`session_controls.py:729`), so only a wrong engine could mislead; the same trust as a turn's `info.cwd`.
+
+**Point 4, the three older tests.** I read before and after.
+- "never waits": the order of the last two frames is no longer fixed; the first three still go first. The property (nothing waits behind a held frame) is kept.
+- The two "frame" tests: `once` became `deny`. Nothing about the list's rewrite or "an answer passes once" was lost (the spent id is the same for any choice; mutation 3 catches a yes unmarked).
+- A yes on those paths is now asserted by the door test "an Approval's yes runs in its conversation…" and by the relay tests at `:1308` (both roads, a decoy reply, no conversation) and "a yes main cannot ask about". The answered-once rule is not asserted for a yes in particular; it does not depend on the choice.
+
+**Point 5, read only is drawn, not enforced.** With the box hidden, main still refuses every frame that runs something in a recorded failing folder (turn, steer, slash, file, `complete.path`, rewind, compress, branch, and a yes). It does not for a conversation with no record (F2). What still passes for a home conversation: reading and resume, a no, an interrupt, `process.kill`, a rename, an archive, `config.set`, `rollback.list`. Right for all; a rename and an archive run nothing. A move to a Workspace's folder passes the judge as a folder and makes the chat usable there: by design, and it needs a person's click in the engine's own picker.
+
+**Point 6, New Session.** Between the rename and the open, the old chat is "Earlier conversation with X" and no "Bot Chat" exists; the next open of the Agent's row makes one in the Agent's own folder (the builder's engine-store test, not rerun). The new chat is made through the create the door refuses without a folder (`no-folder`), so never in the home. A press needs the button; a driven window can click it as it can anything. F6 for the collision.
+
+**Point 7, `home`.** It is the home path to the window that already runs on this computer; nothing logs it. A missing or wrong `home` draws no box: the message box stays, and main still refuses with words, which fails safe. Wrong the other way needs `home` to name a working folder, which `agents_place().parent.parent` cannot (it is above `Joyfillia/Agents`). A path spelt differently from the engine's (8.3 names, a junction) is not read-only on screen: not run, Windows.
+
+**Point 8, tests.** 13 mutations, one survivor (F4). The three changed tests: point 4.
+
+**Could not check:** Windows, the real app and engine (F1's engine road, F2's pipelined frame), the add-on's tests.
+
 ## Verification
