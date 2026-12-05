@@ -47,6 +47,18 @@ describe('the bar over the work', () => {
     expect(screen.getByTestId('face').textContent).toBe('frank')
   })
 
+  // Brief 275, part B, slice 3 (JF-32): an Agent's own chat that can only be read says so beside the Agent's name.
+  it("puts the words it is given beside an Agent's standing conversation, and none without them", () => {
+    const { unmount } = render(<Bar conversationId="c-frank" note="Started in your home folder · read only" path="/c-frank" waiting={0} />)
+
+    expect(screen.getByRole('heading', { name: 'Frank' })).toBeTruthy()
+    expect(screen.getByText('Started in your home folder · read only')).toBeTruthy()
+    unmount()
+
+    render(<Bar conversationId="c-frank" path="/c-frank" waiting={0} />)
+    expect(screen.queryByText('Started in your home folder · read only')).toBeNull()
+  })
+
   it("calls a conversation that is nobody's standing one a Session", () => {
     render(<Bar conversationId="c-other" path="/c-other" waiting={0} />)
 

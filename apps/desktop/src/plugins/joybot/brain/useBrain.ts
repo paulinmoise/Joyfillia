@@ -43,6 +43,12 @@ export function useSummary(): { summary: null | Reachable; unreachable: boolean;
   return { summary, unreachable, refresh: () => void refetch() }
 }
 
+/** The home folder the add-on tells (brief 275, part B, slice 2), or null while it is not known. The same read as the
+ *  rest of the summary: no new question of the add-on. */
+export function useHomeFolder(): null | string {
+  return useSummaryState().summary?.home ?? null
+}
+
 /** The Workspace register, for anything that groups Agents. Empty until known. */
 export function useWorkspaces(): Workspace[] {
   return useSummaryState().summary?.workspaces ?? NONE

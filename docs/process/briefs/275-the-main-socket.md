@@ -1401,6 +1401,85 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 - **Not run:** Windows; the real Inbox on the app.
 - **Your point 2** (no words when the transcript card's yes is refused): not built, as you said.
 
+### Step 4, part B, slices 3 and 4: JF-32 on screen, and "New Session" (the worker, 5 December 2026). All of part B is on the branch.
+
+**Slice 3: the box and the note** (drawing JF-32).
+- **Who decides:** the sidebar, from the open conversation's row (its stored `cwd`, the one the list uses) and the home folder the add-on tells (`/summary` `home`, slice 2).
+  - New `useHomeFolder()` (`brain/useBrain.ts`) reads the same query as `useWorkspaces`, so nothing new is asked of the add-on.
+  - `startedInHome` (slice 2) decides. A conversation in any other folder keeps its message box (your answer 3).
+  - The sidebar publishes the stored id of the read-only conversation on screen, or null.
+- **Not the composer's `cwd`:** it mixes the engine's `info.cwd` with the folder the window picked for a new chat. The row is the engine's own record.
+- **The seam** (`plugins/joybot/readOnly.ts`, the pattern of 296's `newConversation.ts`): an atom with that stored id, `bindReadOnlyBox` from `register`, and `readOnlyBoxFor`. It imports only the store library and React's types.
+- **The composer** (`app/chat/composer/index.tsx`, one `JOYBOT:` change in `ChatBar`):
+  - When its own conversation's stored id (the session view's `$storedId`) is the one published and a box is bound, it draws the box instead of the input row (menu, input, controls).
+  - It also leaves out what is contributed above and below, so the box stands alone as JF-32 draws it. That hides the "How much this Agent asks" chip and the copy, team and job cards, which act on a conversation that can run.
+  - With nothing bound (the engine's own tests), the composer is as it was. The block inside the new condition is re-indented, nothing else changed. Prettier is not run on the file: the engine's committed file does not pass it either.
+- **The box** (`chat/ReadOnlyBox.tsx`): the eye (a new `IconEye` in the plugin's icons), "You can read this here.", "It was started in your home folder. Start a new Session to go on.", and "New Session", as JF-32 draws them. The words are in `i18n/en/shell.ts` `readOnly`.
+- **The note in the bar:** "Started in your home folder · read only".
+  - For a Workspace's Session it replaces "With {Agent}" in the line JF-32 draws.
+  - For an Agent's own chat, the bar already has that place: the same `note` beside the name that other pages use, empty there until now. `Bar` takes a `note` for a conversation named by its Agent. No new line is drawn.
+- **Not built:** the preview's bottom line, as you said.
+
+**Slice 4: what "New Session" does** (`afresh.ts`, `chat/ReadOnlyBoxHere.tsx`).
+- **In an Agent's own chat** (the one an Agent's row opens, `chatSessionId`):
+  - The chat is renamed "Earlier conversation with {name}" (`renameSessionTo`, the engine's own rename; HTTP, not the relay, and it runs nothing).
+  - Then the Agent's chat is opened (`openAgentChat`). The title "Bot Chat" is free now, so it is made anew in the Agent's own folder (step 3), and the row opens it from then on.
+- **In a Workspace's Session** (a Workspace's folder holds it): the New Workspace dialog opens. The box asks through `shell/place.ts` `askNewWorkspace`; the sidebar, which draws that dialog, listens. The old Workspace stays as it is.
+- **Otherwise** (another old chat of the Agent's, or its own chat once renamed): the Agent's chat is opened. So a press again after a failed open only opens.
+- The Agent's own chat is checked first: a Workspace whose folder is the home folder would also hold the Agent's chat.
+- **Only the press starts it.** The button is disabled while it runs. On failure the box says "Joyfillia could not start a new Session. Try again in a moment." (in `shell.ts` `readOnly.failed`, proposed to the Owner) and can be pressed again.
+- **Two equal titles, what the engine does** (read before choosing):
+  - Titles are unique across every conversation, archived and hidden ones included (`hermes_state_schema.py:137`, `idx_sessions_title_unique`).
+  - A rename to a title another conversation holds is refused: `ValueError("Title '…' is already in use by session …")`, `hermes_state_titles.py:179`.
+  - It frees a title by itself only for a compressed ancestor of the same conversation, an empty abandoned chat, or a retired "Bot Chat".
+  - Renaming a conversation to the title it already has is no conflict.
+  - The engine numbers its own repeats "my session #2", "#3" (`next_title_in_lineage`).
+- **So:** a refused rename takes the next number, as the engine would: "Earlier conversation with Frank", then "… #2", up to "#9". Then the press says it could not start, and nothing is made.
+  - The window gets no reason it can rely on for a refused rename, so any refusal moves on to the next number. If the engine cannot be reached, that is nine quick failures, then the sentence.
+
+**The crash tests.**
+- (a) and (b), in the window (`afresh.test.ts`):
+  - the new chat does not open after the rename: the press says so, and a press again only opens;
+  - every rename refused: nothing is opened, and the old chat stays the Agent's.
+- (c) on the engine's own store, a scratch file in `/tmp` (`hermes_state.SessionDB`, a script of mine, not committed):
+  - "Bot Chat" renamed "Earlier conversation with Frank", the store closed and opened again (the restart), "Bot Chat" looked up: none, so one is made;
+  - then exactly one "Bot Chat" exists, and the old one is readable by its id under its new title;
+  - a second "Bot Chat" is refused, and so is the same earlier title for another conversation; "#2" is taken.
+  - **Not run:** the whole engine and the app, so not the window's create in `Agents\frank`. A turn refused in the old chat is slice 1's tested road.
+
+**Tests, failing first:**
+- `readOnly.test.ts` (2);
+- `app/chat/composer/read-only.joybot.test.tsx` (3): the box in place of the input for that conversation only; nothing contributed above or below it; unchanged when nothing is bound;
+- `chat/ReadOnlyBox.test.tsx` (3), `chat/ReadOnlyBoxHere.test.tsx` (2), `afresh.test.ts` (7);
+- `shell/Sidebar.test.tsx` (4 new): marks a Session started in the home folder; an Agent's own chat; keeps the message box for any other folder, a home not known, and a page; opens the New Workspace dialog when asked;
+- `shell/Bar.test.tsx` (1 new).
+
+**Mutations: 15 tried, 14 caught, 1 equivalent and removed.**
+- Caught: the box for any conversation; the composer ignoring it; the slots kept beside it; any folder read-only; nothing published; the Agent's note dropped; the dialog not asked; no rename; the Agent's chat not checked first; no numbering; a failed rename going on to open; a failure not said; the Workspace not asked for; the button not disabled while it runs.
+- Equivalent: a second "once at a time" guard beside the disabled button. Removed; the disabled button is the one guard, and its mutation is caught.
+
+**Checks (Linux sandbox, 5 December 2026):**
+- `src/plugins/joybot` and `src/app/chat/composer`: 3,045 of 3,045.
+- Typecheck: 0 errors. Eslint: clean on the 19 changed files.
+- The engine is untouched.
+- Main's tests and the add-on are not changed by slices 3 and 4. Main's tests were last run with slice 5: 15 failures, in the baseline's 13 files.
+- **Not run:**
+  - the app, so no picture: the box, the note and both "New Session" roads are for your Windows walk;
+  - the full screen tests (`test:ui`, 40 minutes);
+  - the add-on's suite since slice 2.
+
+**The two questions, for part B as a whole.**
+1. **Today's problem:** yes.
+   - Every conversation main sees has a record (slice 1).
+   - What runs in a failing folder is refused, an Approval's yes included, by every road (slice 5).
+   - A home-folder conversation says why it is read-only and gives one press to go on (slices 3 and 4).
+2. **The next change: easier.**
+   - "May something run here" has one owner, the relay's record, and every caller asks it.
+   - The read-only rule is one pure function (`startedInHome`), one published id, and one seam into the engine's composer.
+   - "New Session" is one pure function with its dependencies passed in.
+
+**Commits:** slice 5 `a472960573` and `afeea84b90`; slices 3 and 4, with this Report, in the one commit on top of them.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**
