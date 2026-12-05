@@ -16,6 +16,30 @@ import { dialogWords, type DialogWords, NOT_IN_FRONT } from './approval-words'
 export const DIALOG_PARTITION = 'approval-dialog'
 /** Nothing is answered sooner than this after the window shows a card and has the focus. */
 const WAIT_MS = 1_000
+/** The variable that lets a yes through while a debugging port is open, honoured only in a build that is not packaged:
+ *  for the builders' hand checks, which drive the window over the development debugging port (slice 3c). */
+export const DEBUG_ALLOW_VARIABLE = 'JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING'
+
+/** A switch that opens a way to drive the app from outside: Chromium's debugging port or pipe, or Node's inspector. */
+const DEBUG_ARGUMENT = /^--(?:remote-debugging-(?:port|pipe)|inspect(?:-brk|-port)?)(?:=|$)/
+const DEBUG_IN_NODE_OPTIONS = /(?:^|\s)--inspect(?:-brk|-port)?(?:=|\s|$)/
+
+/** Whether this run of the app can be driven from outside (slice 3c): a debugging switch on its command line or in
+ *  NODE_OPTIONS, or the development debugging port (dev-cdp.ts). Anything that reaches it could press the window. */
+export function debuggingOpen(at: {
+  argv: readonly string[]; hasSwitch: (name: string) => boolean; env: Record<string, string | undefined>; devPort: null | number
+}): boolean {
+  return at.devPort !== null
+    || ['remote-debugging-port', 'remote-debugging-pipe', 'inspect', 'inspect-brk'].some(name => at.hasSwitch(name))
+    || at.argv.slice(1).some(arg => DEBUG_ARGUMENT.test(arg))
+    || DEBUG_IN_NODE_OPTIONS.test(at.env.NODE_OPTIONS ?? '')
+}
+
+/** Whether a yes may go through while debugging is open: only with DEBUG_ALLOW_VARIABLE=1, and never packaged. */
+export function allowUnderDebugging(at: { packaged: boolean; env: Record<string, string | undefined> }): boolean {
+  return !at.packaged && at.env[DEBUG_ALLOW_VARIABLE] === '1'
+}
+
 /** What main asks the page at a yes (slice 3e): whether its Allow is on, which it is only once the command was shown
  *  to its end (dialog.ts). The page is main's own; this is the rule's one reading for both roads, the button and Alt+A. */
 export const ALLOW_ON = "document.getElementById('allow')?.disabled === false"
@@ -109,6 +133,9 @@ export function createApprovalWindow(deps: {
   page: string
   log: (line: string) => void
   now?: () => number
+  /** Slice 3c: whether this run can be driven from outside (`debuggingOpen`), and whether a yes goes through anyway
+   *  (`allowUnderDebugging`). */
+  debugging: { open: boolean; allowAnyway: boolean }
 }) {
   const now = deps.now ?? Date.now
   let window: DialogWindow | null = null
@@ -174,6 +201,18 @@ export function createApprovalWindow(deps: {
       send()
 
       return
+    }
+
+    // While the app can be driven from outside, a yes is not the person's for sure: none, unless a builder asked.
+    if (deps.debugging.open) {
+      if (!deps.debugging.allowAnyway) {
+        log('an allow was refused: a debugging port is open')
+        again()
+
+        return
+      }
+
+      log('an allow with a debugging port open (development)')
     }
 
     // Slice 3d: a yes only from the window in front, its page shown (not fully covered). Otherwise the same card shows

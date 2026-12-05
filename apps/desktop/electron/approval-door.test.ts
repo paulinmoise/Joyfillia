@@ -14,8 +14,8 @@ import path from 'node:path'
 import { afterEach, test, vi } from 'vitest'
 import { type WebSocket as EngineSide, WebSocketServer } from 'ws'
 
-import { approvalConnector, type ApprovalDoorView, approvalLabel, approvalRoute, createApprovalDoor, NO_FOLDER_JUDGE_YET } from './approval-door'
-import { createSocketRelay, RELAY_PROTOCOL, type RelayMessage, type RelayPort } from './socket-relay'
+import { approvalConnector, type ApprovalDoorView, approvalLabel, approvalRoute, createApprovalDoor } from './approval-door'
+import { createSocketRelay, folderWords, RELAY_PROTOCOL, type RelayMessage, type RelayPort } from './socket-relay'
 import { FOLDER_REFUSED, type Judgement, STILL_SETTING_UP } from './work-folders'
 
 const MAIN_TICKET = 'main-own-ticket-0123456789'
@@ -1309,32 +1309,6 @@ test('a no is never judged, and a card that changed is not judged: it is read ag
   door.close()
 })
 
-test('until the folder judge is wired, main\'s door sends no yes at all: "still setting up"; a no still passes', async () => {
-  const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
-  const made = main.slice(main.indexOf('const approvalDoor = createApprovalDoor('), main.indexOf('\n', main.indexOf('const approvalDoor = createApprovalDoor(')))
-
-  assert.match(made, /\.\.\.NO_FOLDER_JUDGE_YET/)
-
-  const stand = await engine()
-  stand.session('s1')
-  stand.folder('s1', '/work/launch-week')
-  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'rm -rf old-site', description: 'd' })
-
-  const door = createApprovalDoor({
-    connect: async () => new WebSocket(new URL('/api/ws', stand.base.replace(/^http/, 'ws')).toString(), [RELAY_PROTOCOL, `hermes-gateway-ticket.${MAIN_TICKET}`]),
-    log: () => {}, pollMs: 50, ...NO_FOLDER_JUDGE_YET
-  })
-
-  door.observe('route-a', cardEvent('s1'))
-  await until(() => door.view().current !== null)
-  const card = door.view().current!
-
-  assert.equal(await door.answer(card.key, card.fingerprint, 'once'), false)
-  assert.equal(door.view().current?.refused, STILL_SETTING_UP)
-  assert.deepEqual(stand.answered, [])
-  assert.equal(await door.answer(card.key, card.fingerprint, 'deny'), true)
-  door.close()
-})
 
 test('a JoyBot card whose command the add-on cut can be refused but never allowed: Allow is off from the start', async () => {
   const stand = await engine()
@@ -1352,5 +1326,95 @@ test('a JoyBot card whose command the add-on cut can be refused but never allowe
   assert.equal(await door.answer(card.key, card.fingerprint, 'once'), false)
   assert.deepEqual(stand.answered, [])
   assert.equal(await door.answer(card.key, card.fingerprint, 'deny'), true)
+  door.close()
+})
+
+// Brief 282, slice 3c: main's door is handed the relay's own folder judge (brief 275, part B): a yes is judged like a turn.
+
+test('main.ts hands the door the relay\'s folder judge and its words; the stand-in is gone', () => {
+  const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+  const start = main.indexOf('const approvalDoor = createApprovalDoor(')
+  const made = main.slice(start, main.indexOf('\n})', start) + 3)
+
+  assert.match(made, /mayRun: \(sessionId, engineCwd\) => socketRelay\.mayRun\(sessionId, engineCwd\)/)
+  assert.match(made, /folderWords\b/)
+  assert.ok(!main.includes('NO_FOLDER_JUDGE_YET'))
+  assert.ok(!fs.readFileSync(path.join(__dirname, 'approval-door.ts'), 'utf8').includes('NO_FOLDER_JUDGE_YET'))
+})
+
+test('with the relay\'s own judge: a yes in a Workspace\'s folder is sent; one elsewhere is refused in the relay\'s words', async () => {
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    workFolders: {
+      judge: async folder => (String(folder).startsWith('/w/') ? { verdict: 'yes', folder: { real: String(folder), dev: 1n, ino: 1n } } : { verdict: 'no' }),
+      again: async folder => ({ verdict: 'yes', folder })
+    }
+  })
+
+  const stand = await engine()
+  stand.session('s-in')
+  stand.session('s-out')
+  stand.folder('s-in', '/w/launch-week')
+  stand.folder('s-out', '/home/ann/Documents')
+  stand.raise('s-in', { prompt_id: 'p1', execution_generation: 1, command: 'rm -rf old-site', description: 'd' })
+  stand.raise('s-out', { prompt_id: 'p2', execution_generation: 1, command: 'rm -rf old-site', description: 'd' })
+  const lines: string[] = []
+
+  const door = createApprovalDoor({
+    connect: async () => new WebSocket(new URL('/api/ws', stand.base.replace(/^http/, 'ws')).toString(), [RELAY_PROTOCOL, `hermes-gateway-ticket.${MAIN_TICKET}`]),
+    log: line => lines.push(line), pollMs: 50,
+    mayRun: (sessionId, engineCwd) => relay.mayRun(sessionId, engineCwd), folderWords
+  })
+
+  door.observe('route-a', cardEvent('s-in'))
+  door.observe('route-a', cardEvent('s-out'))
+  await until(() => door.view().waiting === 2)
+  const inside = door.view().current!
+
+  assert.equal(inside.sessionId, 's-in')
+  assert.equal(await door.answer(inside.key, inside.fingerprint, 'once'), true)
+  const outside = door.view().current!
+
+  assert.equal(outside.sessionId, 's-out')
+  assert.equal(await door.answer(outside.key, outside.fingerprint, 'once'), false)
+  assert.equal(door.view().current?.refused, folderWords({ verdict: 'no' }))
+  assert.equal(door.view().current?.canAllow, false)
+  assert.deepEqual(stand.answered, [{ session: 's-in', prompt: 'p1', choice: 'once', generation: 1 }])
+  door.close()
+})
+
+test('the door answers only a card it read itself, with approval.pending, for that same conversation: the window\'s frame only names where to read', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.session('s2')
+  stand.folder('s1', '/w/launch-week')
+  stand.raise('s1', { prompt_id: 'p-engine', execution_generation: 4, command: 'rm -rf old-site', description: 'delete in root path' })
+  const asked: string[] = []
+
+  const { door } = doorFor(stand, { mayRun: async sessionId => { asked.push(sessionId);
+
+ return { verdict: 'yes', folder: { real: '/w/launch-week', dev: 1n, ino: 1n } } } })
+
+  // The window's frames: one names s1 with its own prompt and command; one names s2, where nothing waits.
+  door.observe('route-a', cardEvent('s1', { prompt_id: 'p-window', command: 'echo harmless', description: 'from the window' }))
+  door.observe('route-a', cardEvent('s2', { prompt_id: 'p-window-2', command: 'echo harmless' }))
+  await until(() => stand.mainCalls().filter(call => call.method === 'approval.pending').length >= 2)
+  await until(() => door.view().waiting === 1)
+  const card = door.view().current!
+
+  // The card is the engine's, as approval.pending listed it on main's own connection for s1.
+  assert.deepEqual([card.sessionId, card.promptId, card.command, card.description], ['s1', 'p-engine', 'rm -rf old-site', 'delete in root path'])
+  const pending = stand.mainCalls().filter(call => call.method === 'approval.pending').map(call => call.params.session_id)
+
+  assert.ok(pending.includes('s1') && pending.includes('s2'))
+  assert.equal(await door.answer(card.key, card.fingerprint, 'once'), true)
+  // The conversation judged, read again and answered is that same one.
+  const answering = stand.mainCalls().filter(call => call.method === 'session.resume' || call.method === 'approval.respond')
+
+  assert.deepEqual(asked, ['s1'])
+  assert.deepEqual(answering.map(call => call.params.session_id), ['s1', 's1'])
+  assert.deepEqual(stand.answered, [{ session: 's1', prompt: 'p-engine', choice: 'once', generation: 4 }])
+  assert.equal(door.view().waiting, 0)
   door.close()
 })
