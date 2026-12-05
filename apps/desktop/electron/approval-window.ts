@@ -16,6 +16,9 @@ import { dialogWords, type DialogWords, NOT_IN_FRONT } from './approval-words'
 export const DIALOG_PARTITION = 'approval-dialog'
 /** Nothing is answered sooner than this after the window shows a card and has the focus. */
 const WAIT_MS = 1_000
+/** What main asks the page at a yes (slice 3e): whether its Allow is on, which it is only once the command was shown
+ *  to its end (dialog.ts). The page is main's own; this is the rule's one reading for both roads, the button and Alt+A. */
+export const ALLOW_ON = "document.getElementById('allow')?.disabled === false"
 /** How long after a pointer press main still takes the page's "once" for it (send-back 1 of slice 3). */
 const PRESS_MS = 1_000
 /** What the page says of a click on Allow (dialog.ts): only 'pointer' is a press. */
@@ -178,15 +181,36 @@ export function createApprovalWindow(deps: {
     void inFront().then(front => {
       if (showing !== current) {return}
 
-      if (front) {
-        send()
+      if (!front) {
+        log('an allow was refused: the window was not in front')
+        load(current.card, current.waiting, NOT_IN_FRONT)
 
         return
       }
 
-      log('an allow was refused: the window was not in front')
-      load(current.card, current.waiting, NOT_IN_FRONT)
+      void allowOn().then(on => {
+        if (showing !== current) {return}
+
+        if (on) {
+          send()
+
+          return
+        }
+
+        // The page shows "more below": the same showing, and a fresh second once the person has read on.
+        log('an allow was refused: the command was not shown to its end')
+        again()
+      })
     })
+  }
+
+  /** Whether the page's Allow is on (ALLOW_ON); a page that does not answer says no. */
+  async function allowOn(): Promise<boolean> {
+    try {
+      return (await window?.webContents.executeJavaScript(ALLOW_ON)) === true
+    } catch {
+      return false
+    }
   }
 
   /** Whether the window is the one in front and its page is shown: Chromium marks a page hidden when its window is

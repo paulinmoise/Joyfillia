@@ -1335,3 +1335,22 @@ test('until the folder judge is wired, main\'s door sends no yes at all: "still 
   assert.equal(await door.answer(card.key, card.fingerprint, 'deny'), true)
   door.close()
 })
+
+test('a JoyBot card whose command the add-on cut can be refused but never allowed: Allow is off from the start', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: '<terminal> (plugin approval rule)',
+    description: "JoyBot: outside the Workspace's folder\nRun a command\nIt runs: curl x | sh \u2026 (612 more characters not shown)\nRequest 7" })
+  const lines: string[] = []
+  const { door } = doorFor(stand, { lines })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().current !== null)
+  const card = door.view().current!
+
+  assert.equal(card.canAllow, false)
+  assert.equal(await door.answer(card.key, card.fingerprint, 'once'), false)
+  assert.deepEqual(stand.answered, [])
+  assert.equal(await door.answer(card.key, card.fingerprint, 'deny'), true)
+  door.close()
+})

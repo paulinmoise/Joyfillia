@@ -16,7 +16,7 @@ const words = (over: Partial<DialogWords> = {}): DialogWords => ({
   who: 'Frank', whatTitle: 'Delete in root path', whatDetail: '', commandLabel: 'The command, as Frank wrote it',
   command: 'rm -rf C:\\Users\\Moses\\Documents\\old-site', more: '', cannotAllow: '', note: 'This window is Joyfillia\'s own. An Agent cannot press it.',
   deny: 'Don\'t allow', allow: 'Allow this once', allowKey: 'Alt+A', showWhole: 'Show the whole command', whole: '',
-  wholeLabel: 'The whole command, as it runs', refusal: '', ...over
+  wholeLabel: 'The whole command, as it runs', refusal: '', moreBelow: 'More below. Scroll to the end of the command to allow it.', ...over
 })
 
 beforeEach(() => {
@@ -203,4 +203,116 @@ test('no button can hold the focus: none is in the tab order, a press does not m
     byId(id).dispatchEvent(down)
     assert.equal(down.defaultPrevented, true, `${id}: a press keeps the focus on the text`)
   }
+})
+
+// Brief 282, slice 3e (review 300, finding 6): the page's content security policy, read from the page itself. It runs
+// only its own script and style, loads nothing else, and cannot be framed, sent anywhere or given a base.
+test('the page\'s policy: its own script and style only, nothing loaded, sent or framed; no script or handler in the page', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8')
+  const metas = [...html.matchAll(/<meta http-equiv="Content-Security-Policy" content="([^"]*)"/g)]
+
+  assert.equal(metas.length, 1)
+
+  const policy = Object.fromEntries(metas[0][1].split(';').map(part => part.trim()).filter(Boolean).map(part => {
+    const [name, ...values] = part.split(/\s+/)
+
+    return [name, values.join(' ')]
+  }))
+
+  assert.deepEqual(policy, {
+    'default-src': "'none'",
+    'script-src': "'self'",
+    'style-src': "'self'",
+    'font-src': 'data:',
+    'img-src': "'none'",
+    'connect-src': "'none'",
+    'form-action': "'none'",
+    'base-uri': "'none'",
+    'frame-ancestors': "'none'"
+  })
+  assert.ok(html.indexOf('Content-Security-Policy') < html.indexOf('<script'), 'the policy comes before any script')
+  assert.deepEqual([...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(found => [found[0].match(/src="([^"]*)"/)?.[1], found[1]]), [['dialog.js', '']])
+  assert.deepEqual([...html.matchAll(/<link\b[^>]*>/g)].map(found => found[0]), ['<link rel="stylesheet" href="dialog.css" />'])
+  assert.ok(!/<style\b|\son[a-z]+\s*=|javascript:/i.test(html), 'no inline style block, handler or script address')
+})
+
+// Brief 282, slice 3e (review 300, finding 3): no Allow for a command whose end the person was not shown. The box
+// scrolls; Allow stays off, with a mark, until it was scrolled to its end, and until a cut command was shown whole.
+
+/** The command box's layout, which jsdom does not compute. */
+function boxOf(scrollHeight: number, clientHeight: number) {
+  const box = byId('command')
+  let top = 0
+
+  Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => scrollHeight })
+  Object.defineProperty(box, 'grow', { configurable: true, value: (height: number) => { scrollHeight = height } })
+  Object.defineProperty(box, 'clientHeight', { configurable: true, get: () => clientHeight })
+  Object.defineProperty(box, 'scrollTop', { configurable: true, get: () => top, set: value => { top = value } })
+
+  return { scrollTo: (value: number) => { top = value; box.dispatchEvent(new Event('scroll')) } }
+}
+
+test('a command taller than its box: Allow off and "more below" shown until the box is scrolled to its end', () => {
+  const box = boxOf(400, 180)
+
+  render(document, { token: 't', words: words() }, { answer: () => {} })
+  const allow = byId('allow') as HTMLButtonElement
+
+  assert.equal(allow.disabled, true)
+  assert.equal(byId('more-below').hidden, false)
+  assert.equal(byId('more-below').textContent, 'More below. Scroll to the end of the command to allow it.')
+  box.scrollTo(100)
+  assert.equal(allow.disabled, true)
+  box.scrollTo(220)
+  assert.equal(allow.disabled, false)
+  assert.equal(byId('more-below').hidden, true)
+  // Read once is read: scrolling back up keeps Allow on.
+  box.scrollTo(0)
+  assert.equal(allow.disabled, false)
+})
+
+test('a command that fits shows Allow on and no mark; one Allow may not press stays off even when read', () => {
+  boxOf(120, 180)
+  render(document, { token: 't', words: words() }, { answer: () => {} })
+  assert.equal((byId('allow') as HTMLButtonElement).disabled, false)
+  assert.equal(byId('more-below').hidden, true)
+
+  const box = boxOf(400, 180)
+
+  render(document, { token: 't', words: words({ cannotAllow: 'Joyfillia does not allow this from its window.' }) }, { answer: () => {} })
+  box.scrollTo(220)
+  assert.equal((byId('allow') as HTMLButtonElement).disabled, true)
+})
+
+test('a command cut at the window\'s limit: Allow off until "Show the whole command" showed it, then read to its end', () => {
+  const box = boxOf(120, 180)
+
+  render(document, { token: 't', words: words({ command: `rm ${'x'.repeat(MOST_SHOWN + 50)} tail-end` }) }, { answer: () => {} })
+  const allow = byId('allow') as HTMLButtonElement
+
+  assert.equal(allow.disabled, true)
+  assert.equal(byId('more-below').hidden, false)
+  box.scrollTo(0)
+  assert.equal(allow.disabled, true, 'the box fits, but the end was cut')
+  boxOf(900, 180)
+  byId('show-whole').click()
+  assert.equal(allow.disabled, true, 'shown whole, not yet scrolled to its end')
+  const tall = boxOf(900, 180)
+
+  tall.scrollTo(720)
+  assert.equal(allow.disabled, false)
+})
+
+test('a command that grows after it was read (its font arrived) turns Allow off again until the new end is reached', () => {
+  const box = boxOf(150, 180)
+
+  render(document, { token: 't', words: words() }, { answer: () => {} })
+  assert.equal((byId('allow') as HTMLButtonElement).disabled, false)
+  // The page's own font loads and the text takes more room: the box scrolls now.
+  ;(byId('command') as unknown as { grow: (height: number) => void }).grow(400)
+  window.dispatchEvent(new Event('resize'))
+  assert.equal((byId('allow') as HTMLButtonElement).disabled, true)
+  assert.equal(byId('more-below').hidden, false)
+  box.scrollTo(220)
+  assert.equal((byId('allow') as HTMLButtonElement).disabled, false)
 })

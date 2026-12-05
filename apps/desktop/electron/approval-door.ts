@@ -27,6 +27,7 @@ import crypto from 'node:crypto'
 import { agentName, nameFromId, shownName } from '../src/plugins/joybot/agentName'
 import { shell } from '../src/plugins/joybot/i18n/en/shell'
 
+import { cutOnCard } from './approval-words'
 import { type GatewayEndpoint, localGatewayDial } from './local-gateway'
 import { engineDial, type EngineSocket } from './socket-relay'
 import { FOLDER_REFUSED, type Judgement, STILL_SETTING_UP } from './work-folders'
@@ -304,7 +305,8 @@ export function createApprovalDoor(deps: {
       description: description.slice(0, MOST_TEXT),
       choices,
       cut,
-      canAllow: !cut && choices.includes('once'),
+      // A command the add-on cut on its card is never allowed from the window: the rest is shown nowhere (slice 3e).
+      canAllow: !cut && choices.includes('once') && !cutOnCard({ description }),
       fingerprint: fingerprintOf(entry.sessionId, entry.profile, promptId, command, description, choices)
     })
     log(`a card waits (${cards.length} waiting)`)

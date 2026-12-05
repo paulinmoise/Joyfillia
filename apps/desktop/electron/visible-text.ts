@@ -8,18 +8,16 @@ export const MOST_SHOWN = 2000
 /** A run of plain text, or one sign shown as its mark. */
 export type Piece = { text: string } | { sign: string }
 
-/** Control signs (C0, DEL, C1), direction signs, zero-width signs, look-alike spaces, line and paragraph separators,
- *  the soft hyphen and the invisible tag signs. Tab and new line have marks of their own. */
-const HIDDEN: readonly [number, number][] = [
-  [0x0000, 0x0008], [0x000B, 0x001F], [0x007F, 0x00A0], [0x00AD, 0x00AD], [0x061C, 0x061C], [0x2000, 0x200F], [0x2028, 0x202F],
-  [0x205F, 0x2069], [0x3000, 0x3000], [0xFEFF, 0xFEFF], [0xE0000, 0xE007F]
-]
+/** Every sign shown as its code (review 300, finding 1): at least the add-on's own list (joybot-engine/addon/joybot/shown.py
+ *  `_unseen`, its test reads that list): Unicode's control, format, surrogate, private-use and unassigned classes, line and
+ *  paragraph separators and Default_Ignorable_Code_Point; and more: every space but the plain one (look-alike spaces).
+ *  Tab and new line have marks of their own. */
+const SHOWN_AS_CODE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}\p{Default_Ignorable_Code_Point}]/u
+/** shown.py's FILLERS: signs that show nothing which no class names (the blank braille pattern, joiners, blank
+ *  hieroglyphs, the Khitan filler, the musical null notehead). */
+const FILLERS: ReadonlySet<number> = new Set([0x2800, 0x2D7F, 0x1107F, 0x113D0, 0x11A47, 0x11A99, 0x11F42, 0x13441, 0x13442, 0x16FE4, 0x1D159])
 
-const hidden = (sign: string) => {
-  const code = sign.codePointAt(0) ?? 0
-
-  return HIDDEN.some(([from, to]) => code >= from && code <= to)
-}
+const hidden = (sign: string) => sign !== ' ' && (SHOWN_AS_CODE.test(sign) || FILLERS.has(sign.codePointAt(0) ?? 0))
 
 const markOf = (sign: string) => (sign === '\t' ? '⇥' : sign === '\n' ? '↵'
   : `U+${(sign.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`)

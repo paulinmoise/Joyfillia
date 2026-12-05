@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { test } from 'vitest'
 
 import type { ApprovalCard, ApprovalDoorView } from './approval-door'
-import { approvalWindowOptions, createApprovalWindow, type DialogWindow, guardDialog } from './approval-window'
+import { ALLOW_ON, approvalWindowOptions, createApprovalWindow, type DialogWindow, guardDialog } from './approval-window'
 
 // An absolute file address on this system: on Windows a drive letter, elsewhere a root. The code's own check is unchanged.
 const PAGE = pathToFileURL(path.join(os.tmpdir(), 'approval-dialog', 'index.html')).toString()
@@ -29,6 +29,8 @@ function fakeWindow() {
   let focused = false
   /** What the page says of itself (`document.visibilityState`): 'hidden' when its window is fully covered. */
   let seen: Promise<unknown> | unknown = 'visible'
+  /** Whether the page's Allow is on (slice 3e: off until the command was shown to its end). */
+  let allowOn = true
 
   const window = {
     loads: 0, shows: 0, destroyed: false,
@@ -38,7 +40,7 @@ function fakeWindow() {
       asked: [] as string[],
       executeJavaScript: async (code: string) => { window.webContents.asked.push(code);
 
- return seen }
+ return code === ALLOW_ON ? allowOn : seen }
     },
     on: (name: string, listener: Listener) => { listeners.set(name, [...(listeners.get(name) ?? []), listener]) },
     loadFile: async () => { window.loads += 1 },
@@ -66,6 +68,8 @@ function fakeWindow() {
     behind: () => { focused = false },
     /** The page reports itself so: 'visible', 'hidden', or a failure. */
     page: (state: 'hidden' | 'visible' | Error) => { seen = state instanceof Error ? Promise.reject(state) : state },
+    /** The page's Allow, on or off. */
+    allowOn: (on: boolean) => { allowOn = on },
     /** The close box; true when main kept the window open. */
     closeBox: () => emit(listeners, 'close'),
     key: (input: Record<string, unknown>) => emit(contentsListeners, 'before-input-event', { type: 'keyDown', ...input }),
@@ -521,7 +525,7 @@ test('the window asks its own page whether it is shown, and only for a yes: a no
   yes.tick(1_000)
   await allow(yes, given.token)
   await settle()
-  assert.deepEqual(yes.fake.window.webContents.asked, ['document.visibilityState'])
+  assert.deepEqual(yes.fake.window.webContents.asked, ['document.visibilityState', ALLOW_ON])
   assert.deepEqual(yes.answered, [['b', 'f-b', 'once']])
 })
 
@@ -595,4 +599,31 @@ test('"Don\'t allow" from the page needs no pointer: a no always passes', async 
   run.tick(1_000)
   await run.dialog.answer(run.fake.own(), 'deny', token)
   assert.deepEqual(run.answered, [['a', 'f-a', 'deny']])
+})
+
+// Brief 282, slice 3e (review 300, finding 3): the page keeps Allow off until the command was shown to its end; main
+// asks the page at a yes, so Alt+A obeys the same rule.
+
+test('a yes while the page\'s Allow is off (the command not yet shown to its end) is not sent; a fresh second, then it is', async () => {
+  const run = setUp()
+
+  run.show([card('a')])
+  const { token } = (await run.dialog.shown(run.fake.own()))!
+
+  assert.equal(ALLOW_ON, "document.getElementById('allow')?.disabled === false")
+  run.fake.focus()
+  run.tick(1_000)
+  run.fake.allowOn(false)
+  assert.equal(run.fake.key({ key: 'a', alt: true }), true)
+  await settle()
+  await allow(run, token)
+  await settle()
+  assert.deepEqual(run.answered, [])
+  assert.ok(run.lines.includes('[approval-window] an allow was refused: the command was not shown to its end'), run.lines.join('\n'))
+  assert.equal(run.fake.window.loads, 1, 'the same showing: no reload')
+  run.fake.allowOn(true)
+  run.tick(1_000)
+  run.fake.key({ key: 'a', alt: true })
+  await settle()
+  assert.deepEqual(run.answered, [['a', 'f-a', 'once']])
 })

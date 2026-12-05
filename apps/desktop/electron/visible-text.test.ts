@@ -1,6 +1,8 @@
 // JOYBOT: brief 282, slice 2. What the Approval window shows of a command: every sign that hides or turns text is
 // shown, and the text is cut only with a flag that says so.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 
 import { test } from 'vitest'
 
@@ -42,4 +44,51 @@ test('a text past the limit is cut whole signs only, and says it was cut', () =>
   assert.ok(!/[\uD800-\uDBFF]$/.test(cut.text))
   assert.deepEqual(showable('short'), { text: 'short', cut: false })
   assert.equal(showable('x'.repeat(MOST_SHOWN)).cut, false)
+})
+
+// Brief 282, slice 3e (review 300, finding 1): the window marks at least every sign the add-on marks on its own cards
+// (joybot-engine/addon/joybot/shown.py `_unseen`), read from the add-on itself, so the two lists cannot drift apart.
+
+/** shown.py's three lists, as it writes them. */
+function addOnLists() {
+  const source = fs.readFileSync(path.join(__dirname, '../../../joybot-engine/addon/joybot/shown.py'), 'utf8')
+
+  const block = (name: string) => {
+    const found = new RegExp(`^${name} = ([\\s\\S]*?)\\n"""`, 'm').exec(source)
+
+    assert.ok(found, `shown.py names ${name}`)
+
+    return found[1]
+  }
+
+  const classes = [...block('UNSEEN').matchAll(/"([A-Z][a-z])"/g)].map(found => found[1])
+  const ranges = [...block('DEFAULT_IGNORABLE').matchAll(/\((0x[0-9A-F]+), (0x[0-9A-F]+)\)/g)].map(found => [Number(found[1]), Number(found[2])])
+  const fillers = [...block('FILLERS').matchAll(/0x[0-9A-F]+/g)].map(found => Number(found[0]))
+
+  return { classes, ranges, fillers }
+}
+
+test('every sign the add-on marks on its cards, the window marks too', () => {
+  const { classes, ranges, fillers } = addOnLists()
+
+  assert.deepEqual(classes.sort(), ['Cc', 'Cf', 'Cn', 'Co', 'Cs', 'Zl', 'Zp'])
+  assert.ok(ranges.length >= 11 && fillers.length >= 11, 'the lists were read')
+  const inClass = new RegExp(`^[${classes.map(name => `\\p{gc=${name}}`).join('')}]$`, 'u')
+  const missed: string[] = []
+
+  for (let code = 0; code <= 0x10FFFF; code += 1) {
+    const sign = String.fromCodePoint(code)
+    const addOn = inClass.test(sign) || fillers.includes(code) || ranges.some(([from, to]) => code >= from && code <= to)
+
+    if (addOn && !('sign' in (visiblePieces(sign)[0] ?? {}))) {missed.push(code.toString(16))}
+  }
+
+  assert.deepEqual(missed.slice(0, 20), [], `${missed.length} signs the add-on marks are shown as nothing`)
+})
+
+test('the blank braille pattern, the Hangul fillers and the variation selectors show as boxed codes', () => {
+  assert.equal(shown('ls\u2800x\u3164y\u115Fz\uFFA0w\uFE0Fv\u{E0100}u\u034Ft\u180Es\u1680r'),
+    'ls[U+2800]x[U+3164]y[U+115F]z[U+FFA0]w[U+FE0F]v[U+E0100]u[U+034F]t[U+180E]s[U+1680]r')
+  // A plain space is a plain space.
+  assert.equal(shown('rm -rf a'), 'rm -rf a')
 })

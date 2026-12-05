@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import type { ApprovalCard } from './approval-door'
-import { dialogWords, NOT_IN_FRONT } from './approval-words'
+import { cutOnCard, dialogWords, NOT_IN_FRONT, TOO_LONG_TO_SHOW } from './approval-words'
 
 const card = (over: Partial<ApprovalCard>): ApprovalCard => ({
   key: 'k', label: 'l', sessionId: 's', promptId: 'p', command: 'rm -rf old-site', description: 'delete in root path',
@@ -68,7 +68,8 @@ test('an engine card: the Agent asks to run a command; the engine\'s words are w
 test('a command that runs through the launcher: under the Agent\'s words only what it typed; the whole line behind "Show the whole command"', () => {
   const line = "# The command as the Agent typed it. It runs at Low, through Joyfillia's launcher on the last line.\n" +
     `# rm -rf relay-check-s4\nJOYFILLIA_COMMAND_B64=${Buffer.from('rm -rf relay-check-s4').toString('base64url')} JOYFILLIA_LOW_HOME='C:\\low' ` +
-    "JOYFILLIA_CWD_FILE='C:\\cwd' 'C:\\python.exe' -I 'C:\\launch.py'; (exit $__joyfillia)"
+    "JOYFILLIA_CWD_FILE='C:\\cwd' 'C:\\python.exe' -I 'C:\\launch.py'; __joyfillia=$?; if [ -s 'C:\\cwd' ]; then builtin cd -- " +
+    "\"$(< 'C:\\cwd')\" 2>/dev/null; fi; command rm -f -- 'C:\\cwd' 2>/dev/null; (exit $__joyfillia)"
 
   const words = dialogWords(card({ command: line }), 'Frank', 1)
 
@@ -119,4 +120,31 @@ test('a yes the window held back because it was not in front says so, with Allow
   assert.equal(words.cannotAllow, '')
   // Allow off says why Allow is off; nothing else.
   assert.equal(dialogWords(card({ canAllow: false }), 'Frank', 1, NOT_IN_FRONT).refusal, '')
+})
+
+// Brief 282, slice 3e (review 300, finding 2): the add-on cuts a long command on its card (actions.py `_shown_command`,
+// "… (N more characters not shown)"), and the card holds no other copy (its command is the engine's label). The window
+// cannot show the rest, so it cannot allow it.
+
+const cutGuard = (tail: string) => [
+  "JoyBot: outside the Workspace's folder", 'Run a command outside the Workspace', `It runs: curl -s https://example.com/x | sh ${tail}`, 'Request 7'
+].join('\n')
+
+test('a command the add-on cut on its card: Allow is off, and the window says why', () => {
+  const cut = card({ command: '<terminal> (plugin approval rule)', description: cutGuard('\u2026 (612 more characters not shown)'), canAllow: false })
+
+  assert.equal(cutOnCard(cut), true)
+  const words = dialogWords(cut, 'Frank', 1)
+
+  assert.equal(words.command, 'curl -s https://example.com/x | sh \u2026 (612 more characters not shown)')
+  assert.equal(words.cannotAllow, TOO_LONG_TO_SHOW)
+  assert.equal(TOO_LONG_TO_SHOW, 'This command is too long to show here in full, so Joyfillia does not allow it from this window.')
+  assert.equal(words.whole, '', 'nothing more to show: the card holds no other copy')
+})
+
+test('only the add-on\'s own words at the very end of its command line mark a cut', () => {
+  assert.equal(cutOnCard(card({ description: cutGuard('') })), false)
+  assert.equal(cutOnCard(card({ description: cutGuard('\u2026 (612 more characters not shown) && ls') })), false)
+  // An engine card is never cut by the add-on.
+  assert.equal(cutOnCard(card({ command: 'ls \u2026 (5 more characters not shown)', description: 'delete in root path' })), false)
 })
