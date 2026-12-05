@@ -378,6 +378,30 @@ test('a file put in a message runs in its conversation; an answer to a question 
   assert.deepEqual(engineRequestsIn(JSON.stringify(replayed)).opened, [['srq-0123456789ab', 'clarify', 't']])
 })
 
+// Brief 275, step 4, part B, slice 5 (the orchestrator's go of 5 December 2026): an Approval's yes lets its command run
+// in its conversation's folder, so it is judged like a turn. A no runs nothing: it always passes. The window's two roads:
+// `approval.respond` (it names its conversation), and the window's answer to the engine's own `approval` request (the
+// conversation that asked, kept by main's relay).
+test('an Approval\'s yes runs in its conversation, by either road; a no runs nothing', () => {
+  const respond = (choice: string) => socketDoorPass(frame('approval.respond', { session_id: 's', request_id: 'r', choice }))
+  assert.deepEqual([respond('once').answer.listed, respond('once').session, respond('once').runs, respond('once').urgent], [true, 's', true, true])
+  assert.deepEqual([respond('deny').answer.listed, respond('deny').session, respond('deny').runs], [true, 's', undefined])
+
+  const asked = (id: string) => (id === 'srq-0123456789ab' ? 'approval' : undefined)
+  const askedIn = (id: string) => (id === 'srq-0123456789ab' ? 's' : undefined)
+  const answer = (choice: string) => JSON.stringify({ jsonrpc: '2.0', id: 'srq-0123456789ab', result: { choice } })
+  const yes = socketDoorPass(answer('once'), asked, askedIn)
+  assert.deepEqual([yes.answer.listed, yes.session, yes.runs, yes.urgent], [true, 's', true, true])
+  const no = socketDoorPass(answer('deny'), asked, askedIn)
+  assert.deepEqual([no.answer.listed, no.runs], [true, undefined])
+  // A conversation main does not know for that request: nothing to judge by (the relay's record decides, as for a turn).
+  const unknown = socketDoorPass(answer('once'), asked)
+  assert.deepEqual([unknown.answer.listed, unknown.session, unknown.runs], [true, undefined, undefined])
+  // An answer to another kind of request names no conversation of its own here: unchanged.
+  const other = socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id: 'srq-0123456789ab', result: { value: 'x' } }), () => 'secret', askedIn)
+  assert.equal(other.runs, undefined)
+})
+
 // Brief 275, step 4 (the orchestrator's ruling of 30 November 2026): a file name completed in a conversation lists its
 // folder (gateway/session_complete_path.py, rooted in the conversation's own folder), so it is judged like a turn. With
 // no conversation the engine lists nothing, and nothing is judged.

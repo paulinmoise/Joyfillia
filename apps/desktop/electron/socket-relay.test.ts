@@ -11,7 +11,7 @@ import path from 'node:path'
 import { afterEach, test } from 'vitest'
 import { type WebSocket as EngineSocket, WebSocketServer } from 'ws'
 
-import { createSocketRelay, RELAY_PROTOCOL, type RelayMessage, type RelayPort, relayWorkFolders } from './socket-relay'
+import { createSocketRelay, folderWords, RELAY_PROTOCOL, type RelayMessage, type RelayPort, relayWorkFolders } from './socket-relay'
 import { AGENT_FOLDER_MISSING, createWorkFolders, type Judgement, NO_FOLDER } from './work-folders'
 
 const TICKET = 'tkt-0123456789-secret'
@@ -1092,6 +1092,171 @@ test('a file put in a message, or an answer to an Agent\'s question, in a conver
   assert.equal(sentIds(stand)[3], 7)
   release(yes('/w/slow'))
   await until(() => stand.received.length === 5)
+})
+
+// Brief 275, step 4, part B, slice 5 (the orchestrator's go of 5 December 2026). An Approval's yes lets its command run
+// in its conversation's folder: from the window, by `approval.respond` or by its answer to the engine's own `approval`
+// request, it is judged like a turn against main's record. A no runs nothing and always passes.
+test('an Approval\'s yes in a conversation whose folder fails is refused like a turn, by either road; a no always passes', async () => {
+  let there = true
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    workFolders: { judge: async folder => yes(String(folder)), again: async folder => (there ? yes(folder.real) : { verdict: 'no' }) }
+  })
+
+  const { stand, win, engineSide } = await opened(relay)
+
+  const respond = (id: number, choice: string) =>
+    JSON.stringify({ jsonrpc: '2.0', id, method: 'approval.respond', params: { session_id: 'f', request_id: 'r', choice } })
+
+  const ask = (id: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'approval', params: { session_id: 'f', command: 'ls' } })
+  const answer = (id: string, choice: string) => JSON.stringify({ jsonrpc: '2.0', id, result: { choice } })
+
+  const asked = async (id: string) => {
+    engineSide.send(ask(id))
+    await win.until(() => win.posted.some(m => m.t === 'message' && String((m as { data: unknown }).data).includes(id)))
+  }
+
+  const sent = () => stand.received.map(frame => JSON.parse(String(frame)))
+
+  win.send(create(1, '/w'))
+  await until(() => stand.received.length === 1)
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { session_id: 'f', stored_session_id: 'f', info: { cwd: '/w' } } }))
+  await win.until(() => toldOf(win).length === 1)
+
+  await asked('srq-aaaaaaaaaaaa')
+  win.send(respond(2, 'once'))
+  win.send(answer('srq-aaaaaaaaaaaa', 'once'))
+  await until(() => stand.received.length === 3)
+
+  there = false
+  await asked('srq-bbbbbbbbbbbb')
+  await asked('srq-cccccccccccc')
+  win.send(respond(3, 'once'))
+  win.send(answer('srq-bbbbbbbbbbbb', 'once'))
+  await win.until(() => toldOf(win).some(told => told.id === 3))
+  assert.deepEqual(toldOf(win).find(told => told.id === 3), { jsonrpc: '2.0', id: 3, error: { code: -32003, message: FOLDER_WORDS } })
+
+  win.send(respond(4, 'deny'))
+  win.send(answer('srq-cccccccccccc', 'deny'))
+  await until(() => stand.received.length === 5)
+  assert.deepEqual(sent().slice(3).map(frame => frame.id).sort(), [4, 'srq-cccccccccccc'], 'each no goes')
+  assert.equal(sent().filter(frame => frame.id === 3 || frame.id === 'srq-bbbbbbbbbbbb').length, 0, 'neither yes reaches the engine')
+})
+
+// Part B, slice 5: what main's own Approval door (approval-door.ts, brief 282) asks before it sends a yes. One owner, the
+// relay's record: a conversation main keeps is judged by it, whatever folder is given; one it does not keep is judged by
+// the folder the engine's own reply names, and recorded so; with no folder, no. A cwd from the window is never asked for.
+test('mayRun: a yes is judged by the relay\'s record; with none, by the engine\'s own folder, then recorded; with no folder, no', async () => {
+  const judged: string[] = []
+  const againFor: string[] = []
+  let there = true
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    workFolders: {
+      judge: async folder => {
+        judged.push(String(folder))
+
+        return String(folder).startsWith('/w') ? yes(String(folder)) : { verdict: 'no' }
+      },
+      again: async folder => {
+        againFor.push(folder.real)
+
+        return there ? yes(folder.real) : { verdict: 'no' }
+      }
+    }
+  })
+
+  const { stand, win, engineSide } = await opened(relay)
+  const reply = (id: number, result: Record<string, unknown>) => engineSide.send(JSON.stringify({ jsonrpc: '2.0', id, result }))
+
+  win.send(create(1, '/w'))
+  await until(() => stand.received.length === 1)
+  reply(1, { session_id: 'f', stored_session_id: 'f', info: { cwd: '/w' } })
+  await win.until(() => toldOf(win).length === 1)
+
+  // A conversation main keeps: judged by its record, never by the folder given.
+  judged.length = 0
+  assert.equal((await relay.mayRun('f', '/elsewhere')).verdict, 'yes')
+  assert.deepEqual([judged, againFor.at(-1)], [[], '/w'])
+  there = false
+  assert.deepEqual(await relay.mayRun('f', '/w'), { verdict: 'no' })
+  there = true
+
+  // One main does not keep: the engine's folder judged, and recorded, so the next ask and the window's turns use it.
+  assert.equal((await relay.mayRun('g', '/w/g')).verdict, 'yes')
+  assert.deepEqual(judged, ['/w/g'])
+  assert.equal((await relay.mayRun('g', '/nowhere')).verdict, 'yes', 'the record decides, not the folder given')
+  assert.deepEqual([judged, againFor.at(-1)], [['/w/g'], '/w/g'])
+  there = false
+  win.send(submit(2, 'g'))
+  await win.until(() => toldOf(win).length === 2)
+  assert.deepEqual(toldOf(win)[1], { jsonrpc: '2.0', id: 2, error: { code: -32003, message: FOLDER_WORDS } })
+  there = true
+
+  // No folder in the engine's reply (a conversation not on this computer), or one that fails: no, and recorded so.
+  assert.deepEqual(await relay.mayRun('h', undefined), { verdict: 'no' })
+  assert.deepEqual(await relay.mayRun('h', '/w/h'), { verdict: 'no' }, 'a later folder given does not replace the record')
+  assert.deepEqual(await relay.mayRun('k', '/outside'), { verdict: 'no' })
+  assert.deepEqual(await relay.mayRun('m', 42), { verdict: 'no' })
+  assert.deepEqual(await relay.mayRun('', '/w'), { verdict: 'no' })
+  assert.deepEqual(await relay.mayRun(7 as unknown as string, '/w'), { verdict: 'no' })
+
+  // The window's own resume, the engine's newer answer, replaces what the door recorded.
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'session.resume', params: { session_id: 'h' } }))
+  await until(() => stand.received.length === 2)
+  reply(3, { session_id: 'h', stored_session_id: 'h', revision: 1, info: { cwd: '/w/h' } })
+  await win.until(() => toldOf(win).length === 3)
+  assert.equal((await relay.mayRun('h', undefined)).verdict, 'yes')
+})
+
+// Part B, slice 5: an Agent's own folder deleted is made again for a yes, as for a turn (part A); a check that hangs
+// gives "still setting up" within the limit, one that throws gives no, and mayRun never rejects. At the cap of
+// conversations kept, one main does not keep is judged without being kept.
+test('mayRun: an Agent\'s deleted folder is made again; a slow check is "setting up", a broken one no; at the cap nothing is kept', async () => {
+  const remadeFor: string[] = []
+
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    checkLimitMs: 100,
+    mostRecorded: 1,
+    workFolders: {
+      judge: async folder => {
+        if (folder === '/slow') {return new Promise<Judgement>(() => {})}
+
+        if (folder === '/broken') {throw new Error('the add-on could not be read')}
+
+        return folder === '/agents/frank' ? { verdict: 'no', because: 'agent-folder' } : yes(String(folder))
+      },
+      again: async folder => yes(folder.real),
+      remade: async folder => {
+        remadeFor.push(folder)
+
+        return yes(folder, 9n)
+      }
+    }
+  })
+
+  assert.deepEqual(await relay.mayRun('slow', '/slow'), { verdict: 'setting-up' })
+  assert.deepEqual(await relay.mayRun('broken', '/broken'), { verdict: 'no' })
+  // 'slow' is kept, as a resume whose folder fails is (slice 1): the cap of one is reached, so 'broken' was judged without
+  // being kept, and so is 'frank': asked twice, its folder is made again twice, never taken from a record.
+  assert.equal((await relay.mayRun('frank', '/agents/frank')).verdict, 'yes')
+  assert.equal((await relay.mayRun('frank', '/agents/frank')).verdict, 'yes')
+  assert.deepEqual(remadeFor, ['/agents/frank', '/agents/frank'])
+})
+
+test('folderWords: the sentence a person reads for each judgement, the relay\'s own', () => {
+  assert.equal(folderWords(yes('/w')), null)
+  assert.equal(folderWords({ verdict: 'setting-up' }), 'Joyfillia is still setting up. Try again in a moment.')
+  assert.equal(folderWords({ verdict: 'no' }), FOLDER_WORDS)
+  assert.equal(folderWords({ verdict: 'no', because: 'agent-folder' }), AGENT_FOLDER_MISSING)
+  assert.equal(folderWords({ verdict: 'no', because: 'workspace-holds-own' }), "A Workspace cannot be a folder that holds Joyfillia's own files. Choose another folder.")
 })
 
 // Brief 275, step 4 (the orchestrator's ruling of 30 November 2026): a file name completed in a conversation whose

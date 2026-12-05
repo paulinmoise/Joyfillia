@@ -1291,6 +1291,74 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 1. **Today's problem:** an old home-folder conversation can be read, and a person has one press to go on. A yes to an Approval cannot run where a turn cannot.
 2. **The next change: easier.** The folder rule keeps one owner (the relay's record), which the door asks instead of copying. The engine's composer gets one seam, on the pattern 296 set, rather than a second way of reaching into it.
 
+### Step 4, part B, slice 5: an Approval's yes, judged (the worker, 5 December 2026). Ships alone.
+
+**What it does.**
+- **The window's two roads** (`socket-door.ts`): `approval.respond` with `once`, and the window's answer `{choice: 'once'}` to the engine's own `approval` request. Each runs in its conversation now, so the relay judges it against its record, like a turn. For the answer, that conversation is the one that asked (the request's `session_id`, kept by the relay). "Deny" never runs anything: it always passes.
+- **`relay.mayRun(sessionId, engineCwd)`** (`socket-relay.ts`), for main's own Approval door:
+  - A conversation main keeps is judged by its record (`stillThere`: judged again, an Agent's deleted folder made again), whatever `engineCwd` says.
+  - One it does not keep is judged by `engineCwd`, and recorded the way a resume is (slice 1). The record's revision is -1, so the window's own resume, the engine's newer answer, replaces it.
+  - At the cap of conversations kept, it is judged without being kept.
+  - No folder, or one that fails: no. Each check is bounded by the 3-second limit ("still setting up"). It never rejects.
+- **`folderWords(judgement)`**: the sentence for a judgement, or null for a yes. One place, so the door's card and the relay say the same words.
+
+**What brief 282's builder calls**, in `approval-door.ts` `send`, for `once` only:
+- After the card is read again and its fingerprint holds, before `approval.respond`: `const judged = await deps.mayRun(card.sessionId, isRecord(result.info) ? result.info.cwd : undefined)`.
+- "yes": send. "setting-up": return 'setting-up'. "no": return 'folder'. The card's words come from `folderWords(judged)`.
+- In `main.ts`: `mayRun: (id, cwd) => socketRelay.mayRun(id, cwd)`. The door is made before the relay, but the arrow is called only at an answer.
+- `engineCwd` must be the door's own reply, never anything the window sent. The door already reads nothing else from the window.
+
+**When the door's own `session.resume` fails or times out:** the yes does not go.
+- `call` resolves with its own error on no answer in time (`CALL_MS`), on a closed or unsent socket, or with the engine's error. Then `result` is null and `send` returns that reason before anything else (`approval-door.ts:739` to `:742`). `mayRun` is never reached, and neither is `approval.respond`.
+- A reply with no `info` (a conversation not on this computer) reaches `mayRun` with `undefined`. With no record, that is no.
+- A late reply after the timeout is dropped (the call is gone from `link.calls`).
+
+**Threat note.**
+- **Who can call `mayRun`:** only main's own code. It is a method on the relay object in the main process. The window reaches the relay only through `socket-relay-ipc.ts`, which calls `open` and `closeFor`, nothing else. No new door, endpoint or IPC handler.
+- **What the door can make it record:** only a folder the engine answered on main's own connection. The window cannot name it. A record it makes is replaced by the window's own resume, and never replaces one main already keeps.
+- **What a wrong record costs:**
+  - Too strict (a good folder recorded as failing): the person's yes, and that conversation's turns, are refused with the folder sentence until the window opens the conversation again. Fails closed.
+  - Too loose: one Approval's command runs in a folder main would refuse. That needs a wrong engine answer, which is the same trust a turn already places in the engine's `info.cwd`.
+  - The record is keyed by conversation id across engines. The engine's ids are unique, so a record does not cross from one Agent to another.
+- **Time:** a check that hangs is cut at 3 seconds and reads "still setting up". The yes is not sent.
+- **Injection, path traversal, request forgery:** no path is built from the id. The folder goes to the same judge as every turn (`work-folders.ts`).
+
+**Two things for you to decide, found while building.**
+1. **A yes from the window for a conversation main does not keep passes, as a turn does.** Joyfillia's Inbox answers cards "from any screen" (`books/useAnswers.ts` → `hermes.tsx` `answerApproval`), also for conversations this window never opened in this run. The window sends no folder for them, and main never trusts one from it. To fail closed there, the relay would refuse such a yes, and the Inbox could then answer only cards of conversations opened in this run, or through the Approval window. Say which.
+2. **A refused yes by the answer road reaches the person as nothing.** The transcript's live card answers the engine's request directly (`store/prompts.ts` `respondToServerRequest`, fire and forget). The relay refuses it and sends nothing on. Its error goes back with the engine's request id, which the window's client drops as unknown (`json-rpc-channel.ts:482`).
+   - Nothing runs, so it fails closed. The engine's card waits until its own timeout, then counts as no. The card comes back on the next open of the conversation.
+   - The person reads no words, though. To show them, the card's store (an engine-app file) would have to wait for the relay's answer. Say if you want that as its own slice.
+
+**Tests, failing first.**
+- Door: "an Approval's yes runs in its conversation, by either road; a no runs nothing".
+- Relay:
+  - "an Approval's yes in a conversation whose folder fails is refused like a turn, by either road; a no always passes";
+  - "mayRun: a yes is judged by the relay's record; with none, by the engine's own folder, then recorded; with no folder, no";
+  - "mayRun: an Agent's deleted folder is made again; a slow check is 'setting up', a broken one no; at the cap nothing is kept";
+  - "folderWords: the sentence a person reads for each judgement, the relay's own".
+- **Mutations: 9 tried, 9 caught:**
+  - `approval.respond` `once` not judged;
+  - the answer's yes not judged;
+  - a no judged too, on each road (2);
+  - the record ignored for the folder given;
+  - the door's answer not kept;
+  - no cap;
+  - the door's record never replaced by the window's;
+  - the words for "setting up".
+
+**Checks (Linux sandbox, 5 December 2026):**
+- Door, relay and work-folders tests: 133 of 133.
+- Main's tests: 4,935 passed, 15 failed, 57 skipped. The 15 are in the same 13 files as the baseline.
+- Typecheck: 0 errors. Eslint: clean on the four changed files.
+- The engine is untouched.
+- **Not run:** Windows and the app. `src/plugins/joybot` and the add-on: nothing changed there.
+
+**The two questions.**
+1. **Today's problem:** yes, on the window's two roads and for the door. A yes cannot run where a turn cannot, and the door has one call to make. Two gaps are named above, for you to rule on.
+2. **The next change: easier.** One owner of "may something run in this conversation" for every caller, and one owner of the words. The door adds one call, and copies no rule.
+
+*Next:* slices 3 and 4, as approved, while you run this one.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**

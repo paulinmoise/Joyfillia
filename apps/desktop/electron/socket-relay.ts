@@ -195,6 +195,12 @@ function folderRefusal(judged: Judgement) {
   return because === 'workspace-holds-own' ? WORKSPACE_HOLDS_OWN_REFUSAL : because === 'agent-folder' ? AGENT_FOLDER_REFUSAL : FOLDER_REFUSAL
 }
 
+/** JOYBOT: brief 275, step 4, part B, slice 5. The sentence a person reads for a judgement, or null for a yes: one place,
+ *  so main's Approval door (approval-door.ts, brief 282) and the relay say the same thing. */
+export function folderWords(judged: Judgement): null | string {
+  return judged.verdict === 'yes' ? null : judged.verdict === 'setting-up' ? STILL_SETTING_UP : folderRefusal(judged).message
+}
+
 /** A frame the list cannot read: the window's own client never sends one, so the relay is closed. */
 const UNREADABLE: ReadonlySet<SocketDoorAnswer['why']> = new Set(['not-json', 'not-an-object', 'batch', 'spelling', 'id'])
 
@@ -377,6 +383,37 @@ export function createSocketRelay(deps: {
   }
 
   return {
+    /** JOYBOT: brief 275, step 4, part B, slice 5 (the orchestrator's go of 5 December 2026). Whether something may run
+     *  now in conversation `sessionId`: what main's own Approval door (approval-door.ts, brief 282) asks before it sends a
+     *  yes. A conversation main keeps is judged by its record (`stillThere`: again, and an Agent's deleted folder made
+     *  again), whatever `engineCwd` says. One it does not keep is judged by `engineCwd`, the folder the ENGINE answered on
+     *  main's own connection (its `session.resume`'s `info.cwd`), never a folder from the window; it is then recorded as a
+     *  resume is (slice 1), older than any answer a window's relay learns, so the window's own resume replaces it. At the
+     *  cap it is judged without being kept. No folder, or one that fails: no. Each check is bounded (`within`); never
+     *  rejects. */
+    async mayRun(sessionId: string, engineCwd: unknown): Promise<Judgement> {
+      try {
+        if (typeof sessionId !== 'string' || sessionId === '') {return NO}
+        let entry = recorded.get(sessionId)
+
+        if (!entry) {
+          const fresh = judgedAnswer(engineCwd)
+
+          if (recorded.size >= mostRecorded) {return await stillThere(sessionId, { kept: fresh }, await fresh)}
+          keep(sessionId, -1, fresh, 'older')
+          entry = recorded.get(sessionId)
+
+          if (!entry) {return NO}
+        }
+
+        const kept = await entry.kept
+
+        return kept ? await stillThere(sessionId, entry, kept) : NO
+      } catch {
+        return NO
+      }
+    },
+
     /** A relay for this window to the engine's socket at `path` (the main socket unless a voice stream is named), with
      *  `ticket` kept here: the address the window is handed. `label` (brief 282): which engine and profile it reaches,
      *  for `observe`; '' is not observed. */

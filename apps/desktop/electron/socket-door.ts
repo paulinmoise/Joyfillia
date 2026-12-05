@@ -212,9 +212,11 @@ const PASSES_UNJUDGED: ReadonlySet<unknown> = new Set(['workspace', 'rename', 'a
 // Brief 275, step 4, part A, point 2: a file put in a message is staged in the conversation's folder
 // (gateway/session_ancillary.py attach_file), and an answer to an Agent's question lets its turn go on there. A file name
 // completed lists that folder (gateway/session_complete_path.py; the orchestrator's ruling of 30 November 2026).
+// Part B, slice 5 (the orchestrator's go of 5 December 2026): an Approval's yes lets its command run there; a no runs nothing.
 const RUNS_IN_SESSION = (method: string, params: Record<string, unknown>) =>
   method === 'prompt.submit' || method === 'session.steer' || method === 'slash.exec' ||
   method === 'file.attach' || method === 'clarify.lock' || method === 'complete.path' ||
+  (method === 'approval.respond' && params.choice === 'once') ||
   (method === 'session.mutate' && !PASSES_UNJUDGED.has(params.operation))
 
 /** JOYBOT: brief 275, slice 3 (re-review 293, N6). The id the window gives a request: a short text or a whole number.
@@ -603,7 +605,14 @@ export function socketDoorPass(
   // An answer to one of the engine's questions names no conversation: it is the one that asked (`askedIn`).
   const answers = method === null ? undefined : QUESTIONS_ANSWERED[method]
   const asked = answers && typeof params[answers[0]] === 'string' ? askedIn?.(params[answers[0]] as string) : undefined
-  const session = typeof params.session_id === 'string' ? params.session_id : asked
+
+  // The window's yes to the engine's own `approval` request runs in the conversation that asked (part B, slice 5).
+  const yesIn = method === null && isRecord(read) && typeof read.id === 'string' && openRequest?.(read.id) === 'approval' &&
+    isRecord(read.result) && read.result.choice === 'once'
+    ? askedIn?.(read.id)
+    : undefined
+
+  const session = typeof params.session_id === 'string' ? params.session_id : asked ?? yesIn
 
   const learns: FolderLesson | undefined =
     method === 'session.create' ? 'create'
@@ -630,7 +639,7 @@ export function socketDoorPass(
           }
         : {}),
       ...(session === undefined ? {} : { session }),
-      ...(method !== null && session !== undefined && RUNS_IN_SESSION(method, params) ? { runs: true } : {}),
+      ...((method !== null && session !== undefined && RUNS_IN_SESSION(method, params)) || yesIn !== undefined ? { runs: true } : {}),
       ...(NEVER_WAITS.has(method) ? { urgent: true } : {}),
       ...(learns ? { learns } : {})
     }
