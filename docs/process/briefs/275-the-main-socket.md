@@ -1293,6 +1293,11 @@ Refused: everything else, `shell.exec` first (no caller in the window at all, by
 
 ### Step 4, part B, slice 5: an Approval's yes, judged (the worker, 5 December 2026). Ships alone.
 
+**To merge it alone on `main`:** pick `a472960573` and change one call. In `mayRun`, write `judgedAnswer(engineCwd, true)` instead of `judgedAnswer(engineCwd)`.
+- On the branch, `judgedAnswer` has slice 1's form: one argument, and a failing folder is always kept. On `main` it still takes `named`, and `true` gives that same result.
+- Tried on `origin/main` with that one change: the door, relay and work-folders tests 132 of 132, and `tsc -p tsconfig.electron.json` 0 errors. Without it: the typecheck fails (`TS2554`), and the two `mayRun` tests fail.
+- The brief's Report conflicts, as before.
+
 **What it does.**
 - **The window's two roads** (`socket-door.ts`): `approval.respond` with `once`, and the window's answer `{choice: 'once'}` to the engine's own `approval` request. Each runs in its conversation now, so the relay judges it against its record, like a turn. For the answer, that conversation is the one that asked (the request's `session_id`, kept by the relay). "Deny" never runs anything: it always passes.
 - **`relay.mayRun(sessionId, engineCwd)`** (`socket-relay.ts`), for main's own Approval door:
