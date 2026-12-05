@@ -2,7 +2,7 @@ import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
 // JOYBOT: brief 282, slice 1. Which Approval cards wait, and the only sender of their answer: one module in main.
 import { approvalConnector, type ApprovalEngine, approvalLabel, createApprovalDoor } from './approval-door'
-import { allowUnderDebugging, approvalWindowOptions, createApprovalWindow, debuggingOpen, DIALOG_PARTITION, guardDialog } from './approval-window'
+import { allowUnderDebugging, approvalWindowOptions, createApprovalWindow, DIALOG_PARTITION, guardDialog } from './approval-window'
 // JOYBOT: brief 254, the door's key between the app and its local engine (door-key.ts).
 import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, sendWithDoorHeader, withDoorKey } from './door-key'
 // JOYBOT: brief 223, the engine's gateway clients start in an empty folder of their own (engine-client-folder.ts).
@@ -286,6 +286,8 @@ import { liveWindowState, overlayWindowState } from './connection-window-state'
 import { describeCrashReason, installCrashForensics } from './crash-forensics'
 import { adoptServedDashboardToken } from './dashboard-token'
 import { resolveDesktopHermesHome, resolveDesktopUserData } from './data-paths'
+// JOYBOT: brief 303. Whether a debugging door is open: the start-up and the Approval window ask one rule.
+import { debuggingOpen, refuseStartWhenDebugging } from './debugging-door'
 // JOYBOT: the link scheme is Joyfillia's (stage 7, 7a); deep-link-protocol.ts reads it from identity.cjs.
 import { deepLinkProtocol, deepLinkSchemes, registerDeepLinkProtocol as registerDeepLinkProtocolWith } from './deep-link-protocol'
 import { loadOrCreateInstallationId, sshOwnershipId } from './desktop-installation'
@@ -626,7 +628,7 @@ import {
 } from './remote-ws-headers'
 import { enableRendererAccessibility } from './renderer-accessibility'
 import { missingRendererAssets, presentRendererIndexes } from './renderer-bundle'
-import { applyLaunchSwitches, readDesktopLaunchConfig } from './renderer-heap-flags'
+import { applyLaunchSwitches, planLaunchSwitches, readDesktopLaunchConfig } from './renderer-heap-flags'
 import { loadRendererLoadErrorPage } from './renderer-load-error-page'
 import { attachRendererConsoleCapture, formatRendererBoundaryReport } from './renderer-log'
 import { fetchRosterSourceData } from './roster-source-fetch'
@@ -816,6 +818,17 @@ import { isPackagedInstallPath as isPackagedInstallPathUnderRoots } from './work
 import { readWslWindowsClipboardImage } from './wsl-clipboard-image'
 import { resolvePickerDefaultPath, setActiveGatewayProfile, setWslBridgeProfileState } from './wsl-path-bridge'
 
+// JOYBOT: brief 303. A packaged Joyfillia started with a debugging switch (on its command line or in NODE_OPTIONS) does
+// not start: a native box, then app.exit, which ends the run before `ready` (see the lock loser below). It stands before
+// the single-instance lock, so such a start never hands its arguments to a running Joyfillia, and before any window or
+// the engine. The switches of the config file are judged where they are read, below.
+const START_EXIT = { showBox: (title, text) => dialog.showErrorBox(title, text), log: line => console.error(line), exit: code => app.exit(code) } satisfies Parameters<typeof refuseStartWhenDebugging>[1]
+
+const START_REFUSED_BY_SWITCH = refuseStartWhenDebugging({
+  packaged: app.isPackaged || Boolean(process.env.HERMES_DESKTOP_IS_PACKAGED), argv: process.argv,
+  hasSwitch: name => app.commandLine.hasSwitch(name), env: process.env, configSwitches: []
+}, START_EXIT)
+
 const IDENTITY_APP_NAME: string | null = applyDesktopIdentity(app)
 const USER_DATA_OVERRIDE: string | undefined = process.env.HERMES_DESKTOP_USER_DATA_DIR
 
@@ -848,10 +861,12 @@ function acquireSingleInstanceLock(): boolean {
   return false
 }
 
-const isPrimaryInstance: boolean = acquireSingleInstanceLock()
+// JOYBOT: brief 303. JS runs on for a moment after app.exit: a refused start never asks for the lock, so it hands
+// nothing to a running Joyfillia, and stays as inert as a lock loser.
+const isPrimaryInstance: boolean = !START_REFUSED_BY_SWITCH && acquireSingleInstanceLock()
 const relauncher = createAppRelauncher(app)
 
-if (!isPrimaryInstance) {
+if (!isPrimaryInstance && !START_REFUSED_BY_SWITCH) {
   console.error('[hermes] another Hermes Desktop instance holds the single-instance lock; exiting')
   app.exit(0)
 }
@@ -1371,6 +1386,16 @@ let desktopSshPathOverride = ''
   }
 
   const desktopLaunchConfig = readDesktopLaunchConfig(desktopLaunchYaml)
+
+  // JOYBOT: brief 303. A debugging switch the config file's `desktop.electron_flags` would add refuses a packaged start
+  // too, judged by name before it is applied.
+  if (!START_REFUSED_BY_SWITCH) {
+    refuseStartWhenDebugging({
+      packaged: IS_PACKAGED, argv: process.argv, hasSwitch: name => app.commandLine.hasSwitch(name), env: process.env,
+      configSwitches: planLaunchSwitches(desktopLaunchConfig, process.argv.slice(1)).map(planned => planned.name)
+    }, START_EXIT)
+  }
+
   desktopSshPathOverride = desktopLaunchConfig.sshPath || ''
 
   // `desktop.renderer_accessibility: false` must reach packaged launches too,
@@ -17849,7 +17874,8 @@ if (!isPrimaryInstance) {
   // reapOrphans() SIGTERMs the running instance's live backend (#87295).
   // app.exit() terminates immediately, before `ready`, so a second launch
   // routes into the running window and never touches backend machinery.
-  app.exit(0)
+  // JOYBOT: brief 303. A start refused for a debugging switch has already exited with its own code.
+  if (!START_REFUSED_BY_SWITCH) {app.exit(0)}
 } else {
   // Cold-start --profile must win over the stored preference before
   // startHermes() reads active-profile.json. Only the instance that will
