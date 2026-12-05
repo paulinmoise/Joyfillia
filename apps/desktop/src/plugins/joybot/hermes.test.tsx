@@ -1,10 +1,13 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, renderHook } from '@testing-library/react'
+import { type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 
 // What the engine and Hermes's own parts answer, set per test.
 const world = vi.hoisted(() => ({
   roster: { data: { profiles: [] as Record<string, unknown>[] }, isError: false, isPending: false },
   live: { data: [] as { session_key: string; status: string }[] | undefined, isError: false },
+  realQuery: false,
   open: null as unknown as Mock<(...args: unknown[]) => Promise<null | { openedId: string; registryId: string }>>,
   soulFor: null as unknown as Mock<(name: string, role: string) => Promise<string>>,
   workspaces: [] as { id: number; memberIds: string[] }[],
@@ -29,11 +32,13 @@ const world = vi.hoisted(() => ({
 vi.mock('@hermes/plugin-sdk', async () => {
   const { atom } = await import('nanostores')
   const { useStore } = await import('@nanostores/react')
+  const tanstack = await import('@tanstack/react-query')
 
   return {
     atom,
     useValue: useStore,
-    useQuery: () => world.live,
+    // The real one where a test reads through it (useStoredConversation); the running-conversations query elsewhere.
+    useQuery: (options: Parameters<typeof tanstack.useQuery>[0]) => (world.realQuery ? tanstack.useQuery(options) : world.live),
     host: {
       state: {
         gateway: atom('open'),
@@ -125,6 +130,7 @@ beforeEach(() => {
   vi.setSystemTime(START)
   world.roster = { data: { profiles: [] }, isError: false, isPending: false }
   world.live = { data: [], isError: false }
+  world.realQuery = false
   world.open = vi.fn(async () => ({ openedId: 'c-1', registryId: 'c-1' }))
   world.attachAgents = vi.fn(async () => ({ attached: [], unchanged: [], failed: [] }))
   world.noteAttach = vi.fn()
@@ -264,6 +270,38 @@ describe('openAgentChat', () => {
     await hermes.openAgentChat('frank')
 
     expect(world.open).toHaveBeenCalledWith(row)
+  })
+
+  // The walk of 5 December 2026 ("New Session" left the window on the old chat). "New Session" has just archived
+  // Frank's chat, but the roster read before the archive still names it as his (canonical_session). With that pointer,
+  // Hermes finds no "Bot Chat" by name and asks the engine about the pointer by `session.info`, which main refuses (not
+  // on the list since 30 November): it then fails closed and opens nothing. The archive is the engine's own answer.
+  it("opens a new chat, not the one just archived, while the roster still names that one as the Agent's", async () => {
+    world.roster.data = {
+      profiles: [
+        { name: 'frank', canonical_session: { id: 'local-5a922a', resolved_id: 'local-5a922a' }, display_name: 'Frank' },
+        { name: 'teta', canonical_session: { id: 'c-teta' } }
+      ]
+    }
+
+    await hermes.openAgentChat('frank', 'local-5a922a')
+
+    expect(world.open).toHaveBeenCalledWith({ name: 'frank', canonical_session: null, display_name: 'Frank' })
+  })
+
+  it("keeps the roster's pointer when it names another chat than the one archived", async () => {
+    const row = { name: 'frank', canonical_session: { id: 'c-new' } }
+    world.roster.data = { profiles: [row] }
+
+    await hermes.openAgentChat('frank', 'local-5a922a')
+    expect(world.open).toHaveBeenLastCalledWith(row)
+
+    // By the lineage tip too: the Agent's chat on screen is the tip (engine.ts `chatSessionId`).
+    const tip = { name: 'frank', canonical_session: { id: 'c-root', resolved_id: 'local-5a922a' } }
+    world.roster.data = { profiles: [tip] }
+
+    await hermes.openAgentChat('frank', 'local-5a922a')
+    expect(world.open).toHaveBeenLastCalledWith({ name: 'frank', canonical_session: null })
   })
 
   it('fails when the conversation does not open', async () => {
@@ -950,6 +988,32 @@ describe('storedConversation', () => {
 
     record.mockResolvedValueOnce({ id: 'local-5a922a' })
     expect(await hermes.storedConversation('local-5a922a', null)).toEqual({ id: 'local-5a922a', cwd: null, profile: null })
+  })
+})
+
+// The walk of 5 December 2026: once archived, Frank's old chat is no longer his in the roster, so the profile it is read
+// in changes from 'frank' to none. Read again under a new key, it would be unknown for a moment, the sidebar would drop
+// the read-only box, and the engine's message box would stand in a chat main refuses. The record is one per stored id.
+describe('useStoredConversation', () => {
+  it("keeps one conversation's record when the profile it is asked in changes, and reads it once", async () => {
+    const record = sdkHost.sessionRecord as unknown as Mock
+    record.mockReset()
+    record.mockResolvedValue({ id: 'local-5a922a', cwd: 'C:\\Users\\WD', profile: 'frank' })
+    vi.useRealTimers()
+    world.realQuery = true
+    const client = new QueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+
+    const { result, rerender } = renderHook(
+      ({ profile }: { profile: null | string }) => hermes.useStoredConversation('local-5a922a', profile, true),
+      { initialProps: { profile: 'frank' as null | string }, wrapper }
+    )
+
+    await vi.waitFor(() => expect(result.current).toEqual({ id: 'local-5a922a', cwd: 'C:\\Users\\WD', profile: 'frank' }))
+    rerender({ profile: null })
+    expect(result.current).toEqual({ id: 'local-5a922a', cwd: 'C:\\Users\\WD', profile: 'frank' })
+    expect(record).toHaveBeenCalledTimes(1)
+    client.clear()
   })
 })
 

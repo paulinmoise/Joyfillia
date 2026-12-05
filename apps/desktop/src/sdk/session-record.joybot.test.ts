@@ -14,13 +14,26 @@ vi.mock('@/api/sessions', async importOriginal => ({
 }))
 
 import { host } from '@/sdk'
+import { _resetSessionOwnerHintsForTests, setSessionOwnerHint } from '@/store/session'
 
 describe('host.sessionRecord', () => {
-  it("reads one stored chat's record by its id, in the profile named; the active profile when none is", async () => {
+  it("reads one stored chat's record by its id, in the profile named", async () => {
     expect(await host.sessionRecord('local-5a922a', 'frank')).toEqual({ id: 'local-5a922a', cwd: 'C:\\Users\\WD', hidden: true })
     expect(api.getSession).toHaveBeenLastCalledWith('local-5a922a', 'frank')
+  })
+
+  // The walk of 5 December 2026: Frank's archived chat is no longer his in the roster, so Joyfillia names no profile.
+  // Read in the active profile, it is not found (it is in Frank's), and the sidebar could not judge it read only. The
+  // app's own record of who owns a chat it opened (the owner hint `openSession` keeps for a hidden chat) names Frank.
+  it("reads it in the profile the app knows owns it when none is named, and in the active one when none is known", async () => {
+    _resetSessionOwnerHintsForTests()
+    setSessionOwnerHint('local-5a922a', { connectionId: 'local', mode: 'local', profile: 'frank' })
     await host.sessionRecord('local-5a922a', null)
-    expect(api.getSession).toHaveBeenLastCalledWith('local-5a922a', undefined)
+    expect(api.getSession).toHaveBeenLastCalledWith('local-5a922a', expect.objectContaining({ profile: 'frank' }))
+
+    await host.sessionRecord('local-other', null)
+    expect(api.getSession).toHaveBeenLastCalledWith('local-other', undefined)
+    _resetSessionOwnerHintsForTests()
   })
 })
 

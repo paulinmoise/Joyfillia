@@ -38,7 +38,7 @@ describe('ReadOnlyBoxHere', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'New Session' })))
     expect(hermes.archiveConversationIn).toHaveBeenCalledWith('c-frank', 'frank')
     expect(hermes.renameSessionTo).toHaveBeenCalledWith('c-frank', 'frank', 'Earlier conversation with Frank')
-    expect(hermes.openAgentChat).toHaveBeenCalledWith('frank')
+    expect(hermes.openAgentChat).toHaveBeenCalledWith('frank', 'c-frank')
     expect(place.askNewWorkspace).not.toHaveBeenCalled()
   })
 

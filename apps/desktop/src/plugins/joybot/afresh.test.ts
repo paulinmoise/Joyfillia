@@ -59,6 +59,15 @@ describe('startAfresh', () => {
     expect(d.calls).toEqual(['archive c-frank frank', 'rename c-frank frank Earlier conversation with Frank', 'open frank'])
   })
 
+  // The walk of 5 December 2026: the window stayed on the old chat. The roster still named the archived chat as Frank's
+  // when the press opened his chat; the open is told which chat the press just retired.
+  it("opens the Agent's chat told which chat the press just archived, so the roster's old pointer is not trusted", async () => {
+    const d = deps()
+    await startAfresh(FRANK_CHAT, d)
+
+    expect(d.openAgentChat).toHaveBeenCalledWith('frank', 'c-frank')
+  })
+
   it("never renames an Agent's chat before it is archived: the engine refuses that, whatever the title", async () => {
     const order: string[] = []
 

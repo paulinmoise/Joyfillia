@@ -9,7 +9,8 @@
 //      refuses any rename of it before that (hermes_state_titles.py:119-128).
 //   2. renamed "Earlier conversation with {name}" if it can be. A failed rename never stops the press: untitled, it is
 //      kept the same, out of sight, readable by its id.
-//   3. the Agent's chat is opened, and so made anew in the Agent's own folder (step 3, canonical-chat.ts).
+//   3. the Agent's chat is opened, and so made anew in the Agent's own folder (step 3, canonical-chat.ts), told which
+//      chat was just archived: the roster can still name it as the Agent's until it is read again (hermes.tsx).
 //   When the new one does not open, the old one is already archived and no longer the Agent's: a press again only opens
 //   the Agent's chat. A delivery to the Agent before then makes the engine mint one in the home folder (known issue).
 // - A Workspace's Session: the New Workspace dialog opens; the old Workspace stays as it is.
@@ -35,7 +36,8 @@ export interface AfreshDeps {
   home: null | string
   archive: (storedId: string, agentId: string) => Promise<void>
   rename: (storedId: string, agentId: string, title: string) => Promise<string>
-  openAgentChat: (agentId: string) => Promise<void>
+  /** `retired`: the Agent's chat just archived here, never the one to open. */
+  openAgentChat: (agentId: string, retired?: string) => Promise<void>
   newWorkspace: () => void
 }
 
@@ -51,7 +53,7 @@ export async function startAfresh(conversation: ConversationRow | null, deps: Af
   if (own) {
     await deps.archive(conversation.id, own.id)
     await renameAway(conversation.id, own.id, t.shell.readOnly.earlier(own.name), deps)
-    await deps.openAgentChat(own.id)
+    await deps.openAgentChat(own.id, conversation.id)
 
     return
   }

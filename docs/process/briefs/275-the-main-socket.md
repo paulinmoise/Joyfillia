@@ -1838,6 +1838,87 @@ Said plainly: the archive goes over HTTP, not the main socket, so main does not 
 
 **Commit:** this one, on top of `e5c95e16fc`.
 
+### Step 4, part B, by hand: the window stayed on the old chat (the worker, 5 December 2026)
+
+**Which it was: the open, not the route.** Nothing takes the window back to the old chat. The open after the archive opened nothing, and the press failed. You saw no error because the box had already gone.
+
+**1. Why the open failed.**
+- `openAgentChat('frank')` hands Hermes Frank's roster row, read before the archive. That row still names the old chat as his (`canonical_session.id = local-5a922a…`).
+- Hermes (`canonical-chat.ts` `findExistingCanonicalChat`) first looks for a "Bot Chat" by name. The archive freed the name, so it finds none.
+- Because the row still names a chat, Hermes then asks the engine about that id by `session.info` before it makes a new one.
+- Main refuses `session.info`: it has not been on the socket's list since the Owner's ruling of 30 November ("each stays only if seen"). That is the `refused session.info (not on the list)` line in your log.
+- On any refusal Hermes fails closed ("Could not confirm frank's Bot Chat registry"): it makes nothing and opens nothing. That is its guard against making a second chat while the engine restarts (#98383).
+- The rejection reached the box, but the box was gone (point 2), so its sentence never showed.
+- Your later press on Frank's row worked because by then the roster had been read again and named no chat. Hermes never asked.
+
+**2. Why the box went, and why the engine's box stood there.**
+- Once archived, the old chat is no longer Frank's in the roster. `onScreen.ts` then asked for its record with no profile, under a new key.
+- With no profile, the record was read in the active profile. The chat is in Frank's, so it was not found.
+- So the chat was "not known", `$readOnlyConversation` went to null, and the engine's own box came back. Main still refused what came from it (`refused complete.path … no longer the one main judged`).
+
+**The fix, three small changes, tests first (each failed before the code):**
+1. **The open is told which chat the press just archived** (`afresh.ts` passes it; `hermes.tsx` `openAgentChat(agentId, retired)`).
+   - When the roster row still points at that chat (its `id` or its lineage tip `resolved_id`), the row goes to Hermes without that pointer. Hermes then finds no "Bot Chat" and makes Frank's new one in `Agents\frank`.
+   - Why this is safe: the archive is the engine's own answer about that chat, the same answer Hermes' question would have got ("archived" means it is free to make a new one, #139779).
+   - A pointer to any other chat is kept, so Hermes' guard still works there.
+2. **The record is kept per stored id** (`hermes.tsx` `useStoredConversation`: the key no longer holds the profile).
+   - When the roster stops naming the chat as Frank's, the record already read stays. The box stays through the press, and if the open fails, its sentence shows.
+3. **With no profile named, the record is read where the app knows the chat is** (`sdk/index.ts` `host.sessionRecord`, `JOYBOT:` comment).
+   - The source is the app's own `knownSessionOwner`: the chat's list row, else the owner the app noted when it opened the hidden chat in Frank's profile (`openSession` keeps that note; it survives a restart).
+   - This is the same owner lookup the app uses before its own record reads.
+
+**The old chat, opened by its id: the box, never a message box.**
+- It is no longer hidden and no longer Frank's. It is found by its record, read in Frank's profile (change 3). Its folder is the home folder, so the sidebar marks it read only and the box stands in place of the message box.
+- Its "New Session" then only opens Frank's chat: it is no longer his own chat, so nothing is archived again.
+- **Limit, said plainly:** the app keeps its owner notes for the last 256 chats it opened. If the old chat has dropped out of them and is in no list, its record cannot be read and the box cannot show. Main still refuses what would run there; only the box is missing. Not tested on the app.
+
+**What the old chat is titled now.**
+- **By the code and the engine's store:** "Earlier conversation with Frank". The rename runs after the archive, and the engine accepts that (pinned by `test_standing_chat_replaced.py`). Your log had no 400.
+- The bar's "Session" with the house icon is the sidebar's word for a conversation that is no Agent's own. It is not the title.
+- **Not seen by me:** I cannot read your store. To check it, look at the `PATCH /api/sessions/local-5a922a…` with `title` in the log (200), or find the chat in the app's Archived list.
+- On your next walk with a new old chat the title will be "Earlier conversation with Frank #2", since the first one holds the name.
+
+**Tests:**
+- `hermes.test.tsx`, shaped as on the app: the roster still names `local-5a922a` as Frank's when the press runs.
+  - The open goes to Hermes without that pointer.
+  - It is kept when it names another chat. The tip is matched as well as the id.
+  - The record is kept, and read once, when the profile it is asked in goes from `frank` to none. This one uses the real query library.
+- `afresh.test.ts`: the open is told the archived id.
+- `ReadOnlyBoxHere.test.tsx`: its expectation now includes the archived id. That is the new call, not a weaker check.
+- `sdk/session-record.joybot.test.ts`: with no profile, the record is read in the owner the app noted (`frank`), and in the active profile when none is known. This replaces my earlier "the active profile when none is", which was the bug.
+- **Mutations, 6 of 6 caught:** the tip match dropped; the `retired` condition dropped; the pointer never stripped; the profile back in the record's key; the archived id not passed; the owner lookup dropped.
+
+**Checks (Linux sandbox, 5 December 2026):**
+- `src/plugins/joybot`, `src/sdk` and `canonical-chat-registry.test.ts`: 2,442 of 2,442 (198 files). This includes the box's test after its update.
+- Typecheck: 0 errors. Eslint: clean on the 7 files changed.
+- The engine is untouched.
+- **Not run:** main's tests (main is not changed), the add-on's suite (no add-on code changed), and the app.
+
+**Found on the way: yours and the Owner's, not changed.** Hermes' `session.info` question can never succeed now, so it fails closed every time a roster row names a chat that the name lookup does not find.
+- Our press no longer meets it.
+- Another road could: an Agent's row pressed in the moment between any archive of its chat and the roster's next read. The open fails with an error, and the next press works.
+- Two ways to close it, for the Owner:
+  - (a) put `session.info` back on the socket's list: it is now "seen", read only, by id;
+  - (b) leave it, since the window passes on the next press.
+- I recommend (a) only if it is seen again on the app.
+
+**What you should see for Frank** (a chat of his started in the home folder, which is now his own chat again):
+1. Open his row: "Started in your home folder · read only", and the box.
+2. Press "New Session": the button greys for a moment. **The window moves** to Frank's new chat (a new `#/local-…` hash): the ordinary message box, "Tell Frank what you need…", and no note.
+3. In the log: the `archived` PATCH, then the `title` PATCH, both without 400. Then a `session.create`, and **no** `refused session.info`.
+4. A message there runs in `Agents\frank`.
+5. Open the old chat by its id (`#/local-5a922a…`, or from the Archived list): the box, not a message box. "New Session" there only opens Frank's chat.
+- **If the open still fails**, the box now stays and says "Joyfillia could not start a new Session. Try again in a moment." The log then shows why.
+
+**The two questions.**
+1. **Today's problem:** yes, by tests shaped as on the app. The walk is yours.
+2. **The next change: easier.**
+   - "Which chat was just retired" is passed once, from the one module that retires it.
+   - The record of a chat has one key, its id.
+   - "Which profile holds a chat" is answered by the app's own owner lookup, not guessed by Joyfillia.
+
+**Commit:** this one, on top of the merge of `main` into `1f1fa91a86`.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**

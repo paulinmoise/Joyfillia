@@ -107,7 +107,10 @@ import {
   $sessions,
   applySessionTitle,
   getSessionOwnerHints,
+  // JOYBOT: `knownSessionOwner` and `ownerLookupSessionRows` are for `host.sessionRecord`.
+  knownSessionOwner,
   markComposerSelectionManual,
+  ownerLookupSessionRows,
   rememberedSessionProfile,
   requestSessionResume,
   sessionMatchesStoredId,
@@ -118,6 +121,8 @@ import {
   setSessions
 } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
+// JOYBOT: for `host.sessionRecord`.
+import { profileScopeForSessionOwner } from '@/store/session-request-router'
 import {
   $focusedRuntimeId,
   $focusedSessionState,
@@ -1305,7 +1310,12 @@ export const host = {
    *  hidden chats too. An Agent's own chat is hidden, so it is never in `state.sessions`, and Joyfillia reads its folder
    *  here to know whether it was started in the home folder (brief 275, part B). Read only. */
   sessionRecord: async (storedSessionId: string, profile?: null | string): Promise<SessionInfo> =>
-    getSession(storedSessionId, profile || undefined),
+    // With no profile named, where the app knows the chat is: its row, else the owner `openSession` noted for a hidden
+    // chat it opened (an Agent's chat once archived is no longer named its own, and is not in the active profile).
+    getSession(
+      storedSessionId,
+      profile || profileScopeForSessionOwner(knownSessionOwner(ownerLookupSessionRows(), storedSessionId))
+    ),
 
   /** JOYBOT: archive one stored chat in `profile`, and reject when the engine refuses (brief 275, part B: "New Session"
    *  in an Agent's own chat, whose archive is the engine's own retire of its name "Bot Chat"). The app's own archive
