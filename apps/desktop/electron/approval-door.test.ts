@@ -1063,7 +1063,8 @@ test('the window\'s start finding the engine again cuts a redial\'s wait short',
   const stand = await engine()
   stand.session('s1')
   stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
-  const { door } = doorFor(stand, { retryMs: 60_000 })
+  const lines: string[] = []
+  const { door } = doorFor(stand, { lines, retryMs: 60_000 })
 
   door.observe('route-a', cardEvent('s1'))
   await until(() => door.view().current !== null)
@@ -1072,6 +1073,8 @@ test('the window\'s start finding the engine again cuts a redial\'s wait short',
   await until(() => door.view().reconnecting)
   door.engineReady('route-a')
   await until(() => door.view().current !== null && !door.view().reconnecting, 3_000)
+  // The engine answered again: the log says so, as it does after a redial (the orchestrator's real-app run).
+  assert.equal(lines.filter(line => line === '[approval-door] the engine is back').length, 1, lines.join('\n'))
   door.close()
 })
 
@@ -1127,7 +1130,30 @@ test('in main.ts the door dials only what the window\'s start found, and stops w
   assert.doesNotMatch(wiring, /ensureBackend|ensureRegistryBackend|startHermes|joinPrimaryBoot/)
   // Both of the window's dials tell the door what their start found.
   assert.equal(main.match(/\.then\(found => approvalEngineFound\(/g)?.length, 2)
+
   // The fence the window's start obeys: the lifecycle's signal aborts when the quit begins.
-  assert.match(main, /localBackendLifecycle\.signal\.addEventListener\('abort', \(\) => approvalDoor\.close\(\)/)
+  const abort = main.slice(main.indexOf("localBackendLifecycle.signal.addEventListener('abort'"),
+    main.indexOf('{ once: true })', main.indexOf("localBackendLifecycle.signal.addEventListener('abort'")))
+
+  assert.match(abort, /approvalDoor\.close\(\)/)
   assert.match(willQuit, /approvalDoor\.close\(\)/)
+})
+
+test('the Agent a card belongs to is named from the engine\'s list of Agents, never from the window', async () => {
+  const stand = await engine()
+  stand.session('s-frank', 'frank')
+  stand.session('s-own')
+  stand.raise('s-frank', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  stand.raise('s-own', { prompt_id: 'p2', execution_generation: 1, command: 'c', description: 'd' })
+  const { door } = doorFor(stand)
+
+  door.observe('route-a', cardEvent('s-frank', { agent: 'Mallory' }))
+  await until(() => door.view().waiting === 2)
+  const cards = [door.view().current]
+
+  assert.ok(cards[0])
+  assert.equal(await door.agentOf({ ...cards[0], profile: 'frank' }), 'Frank')
+  assert.equal(await door.agentOf({ ...cards[0], profile: undefined, label: approvalLabel({ profile: '' }) }), 'Default')
+  assert.equal(await door.agentOf({ ...cards[0], profile: 'nobody' }), 'Nobody')
+  door.close()
 })

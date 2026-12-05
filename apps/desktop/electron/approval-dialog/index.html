@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- JOYBOT: brief 282, slice 2. The Approval window's page (drawing JF-31): its own script and style, nothing else. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src data:; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" />
+    <title>Joyfillia</title>
+    <link rel="stylesheet" href="dialog.css" />
+    <script defer src="dialog.js"></script>
+  </head>
+  <body>
+    <main id="card" class="card" tabindex="-1" aria-labelledby="title" hidden>
+      <p class="badge"><span class="badge-mark" aria-hidden="true">!</span><span id="badge"></span></p>
+      <h1 id="title"></h1>
+      <p id="plain" class="plain"></p>
+
+      <h2 class="label">Who is asking</h2>
+      <section class="who">
+        <span id="initial" class="avatar" aria-hidden="true"></span>
+        <strong id="who"></strong>
+      </section>
+
+      <h2 class="label">What will happen</h2>
+      <section class="what">
+        <strong id="what-title"></strong>
+        <p id="what-detail" class="detail"></p>
+        <div id="command-box" class="command-box">
+          <p id="command-label" class="command-label"></p>
+          <pre id="command" class="command"></pre>
+          <button id="show-whole" type="button" class="link" hidden></button>
+        </div>
+      </section>
+
+      <p id="more" class="more"></p>
+
+      <footer>
+        <div class="notes">
+          <p id="note" class="note"></p>
+          <p id="cannot" class="cannot" hidden></p>
+        </div>
+        <button id="deny" type="button" class="deny"></button>
+        <button id="allow" type="button" class="allow"><span id="allow-label"></span> <kbd id="allow-key"></kbd></button>
+      </footer>
+    </main>
+  </body>
+</html>

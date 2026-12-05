@@ -24,6 +24,8 @@
 
 import crypto from 'node:crypto'
 
+import { agentName, nameFromId } from '../src/plugins/joybot/agentName'
+
 import { type GatewayEndpoint, localGatewayDial } from './local-gateway'
 import { engineDial, type EngineSocket } from './socket-relay'
 
@@ -783,11 +785,33 @@ export function createApprovalDoor(deps: {
 
     view,
 
+    /** The name of the Agent whose card it is, from the engine's list of Agents on main's own connection
+     *  (agentName.ts): never from the window. Its id written as a name when the list cannot be read. */
+    async agentOf(card: ApprovalCard): Promise<string> {
+      const id = card.profile ?? (approvalRoute(card.label)?.profile || 'default')
+      const link = readerFor(card.label)
+
+      try {
+        await link?.ready
+      } catch {
+        return nameFromId(id)
+      }
+
+      const listed: Record<string, unknown> = link ? await call(link, 'profiles.list', {}) : own('not connected')
+      const profiles = isRecord(listed.result) && Array.isArray(listed.result.profiles) ? listed.result.profiles : []
+      const row = profiles.find(agent => isRecord(agent) && agent.name === id)
+
+      return isRecord(row) ? agentName({ name: id, display_name: row.display_name as string | null, ui_meta: isRecord(row.ui_meta) ? row.ui_meta : null }) : nameFromId(id)
+    },
+
     /** The window's own start found the engine `label` names (main.ts, at the window's dial). Main dials it now, even
      *  in the middle of a redial's wait, and lists its waiting sessions. Main never starts an engine itself. */
     engineReady(label: string): void {
       if (shut || !label) {return}
-      const wasWaiting = retry.delete(label)
+      // A redial's wait ends now; its record stays until the engine answers, so the reconnect still says so.
+      const wait = retry.get(label)
+
+      if (wait) {wait.notBefore = 0}
       const known = readers.get(label)
 
       if (known && !known.closed) {
@@ -795,8 +819,6 @@ export function createApprovalDoor(deps: {
       } else {
         readerFor(label)
       }
-
-      if (wasWaiting) {changed()}
     },
 
     /** Sends `choice` for the one card `key` names, if it still waits with the same `fingerprint`. True when the engine

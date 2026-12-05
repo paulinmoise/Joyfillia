@@ -976,6 +976,14 @@ A new chat makes the folder again on a click. An existing chat does not ask for 
 
 From version 158 the folder that holds the Agents' own folders is refused as a Workspace. One made before keeps its Low label, so a command at Low can put a link where a new Agent's folder would go: that Agent gets no folder, and nothing is labelled through the link (seen by hand on the second app with a planted link). Owner: the orchestrator. Revisit: before the beta, with a check at start-up.
 
+## The Approval window calls the Chief of Staff "Default" (5 December 2026, brief 282 slice 2)
+
+The window's name for an Agent comes from `agentName.ts`, which does not know the rule that the first profile is the Chief of Staff, "Stella" until the Owner chooses (`asChiefOfStaff`, `agents.ts`). A person reads "Default asks to run a command". Also until slice 3: "Allow this once" is drawn and does nothing. Owner: brief 282's builder. Fixed in slice 3, before anything is released.
+
+## A yes refused from the transcript's own card shows no words (5 December 2026, brief 275 part B slice 5; debt)
+
+When main refuses a yes sent from the card inside a conversation (its folder fails the check), nothing runs and the engine counts a no when its wait ends, but the person reads no sentence: that card does not wait for a reply. The card is the engine app's file. Owner: the orchestrator. Revisit: its own slice after the beta's core; the Approval window (brief 282) shows the words.
+
 ## An Agent's folder gone before its chat is opened: the message passes unjudged (5 December 2026, brief 275 part A)
 
 When an Agent's own folder is deleted before its chat is opened again, main does not record the reopened conversation, so the next message is not judged against a folder and nothing is made again; the turn runs wherever the engine puts it. It was so before part A too. With the chat already open, part A makes the folder again and judges afresh. Owner: brief 275's builder. Closed by part B slice 1 (every conversation opened again is recorded), which merges only with slices 3 and 4.
