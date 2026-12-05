@@ -976,13 +976,16 @@ A new chat makes the folder again on a click. An existing chat does not ask for 
 
 From version 158 the folder that holds the Agents' own folders is refused as a Workspace. One made before keeps its Low label, so a command at Low can put a link where a new Agent's folder would go: that Agent gets no folder, and nothing is labelled through the link (seen by hand on the second app with a planted link). Owner: the orchestrator. Revisit: before the beta, with a check at start-up.
 
-## The Approval window: what is open after slice 3 (5 December 2026, brief 282)
+## The Approval window: what is open after Allow was made real (5 December 2026, brief 282)
 
-- **Allow answers "still setting up" every time** until slice 3c wires the folder check (after brief 275 part B). A person can refuse in the window and allow only from the card in the conversation.
+- **The app's own window can still answer yes** from the card in a conversation and from the Inbox, judged like a turn (brief 275 part B). A command at Low that drives the app's window can use that road. Closing it is brief 282's next slices.
 - **Two allows nobody pressed** were logged once on Windows before the fix of `99b1d91616` and never explained; every road to a yes without a pointer press or main's Alt+A is closed since, and they did not come again. If one comes, the log line at that second names its kind.
 - **A window drawn at Low over ours** that takes no focus and does not cover it whole is not caught: it can show other words than the command that runs. Closing it needs a native check or a dependency (the Owner's yes).
-- **The buttons cannot be reached with Tab or a screen reader's "activate"**: Alt+A and Escape are the keyboard's roads. A cost taken for safety; the Owner may want it drawn or said in the window.
-Owner: brief 282's builder; the last two are the Owner's to decide.
+- **The buttons cannot be reached with Tab or a screen reader's "activate"**: Alt+A and Escape are the keyboard's roads.
+- **A debugging switch:** the window refuses every yes while one is present; a packaged build does not yet refuse to start with it (the Owner's answer owed).
+- **A command the add-on cut, or longer than the window's limit,** cannot be allowed in this window. Until the app's own window stops answering, it can be allowed there.
+- Reaching the end of the command box counts as read, also when the middle was skipped. The launcher line's short form pins the line's shape, not its paths (the add-on's guard keeps an Agent from typing such a line).
+Owner: brief 282's builder; the third to the sixth are the Owner's to decide.
 
 ## A yes refused from the transcript's own card shows no words (5 December 2026, brief 275 part B slice 5; debt)
 

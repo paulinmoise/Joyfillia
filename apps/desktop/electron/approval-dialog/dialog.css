@@ -8,6 +8,7 @@
 html, body {
   margin: 0;
   height: 100%;
+  overflow: hidden;
   background: var(--color-canvas);
   color: var(--color-ink);
   font-family: 'Figtree Variable', 'Figtree', system-ui, sans-serif;
@@ -21,12 +22,16 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  min-height: 100%;
-  padding: 28px 30px 24px;
+  height: 100%;
+  padding: 28px 30px 0;
   background: linear-gradient(180deg, #faf8f4 0%, #f3f0ea 100%);
   outline: none;
   overflow-y: auto;
 }
+
+/* Review 301, finding 1: the card is the window's one scroller, so the footer sticks to its bottom edge; nothing in it
+   is squeezed to fit. */
+.card > * { flex-shrink: 0; }
 
 .badge {
   display: inline-flex;
@@ -117,6 +122,9 @@ h1 {
   overflow-y: auto;
 }
 
+/* Brief 282, slice 3e: the command goes on below; Allow is off until it was scrolled to its end. */
+.more-below { margin: 4px 0 0; color: var(--color-ink); font-weight: 600; font-size: var(--text-body); }
+
 .command::before { content: '$ '; color: var(--color-on-ink-muted); }
 
 .sign {
@@ -146,12 +154,12 @@ h1 {
 /* The buttons stay in sight however long the card: the text scrolls above them. */
 footer {
   position: sticky;
-  bottom: -24px;
+  bottom: 0;
   display: flex;
   align-items: center;
   gap: 12px;
   align-self: stretch;
-  margin: auto -30px -24px;
+  margin: auto -30px 0;
   padding: 14px 30px 20px;
   background: #f3f0ea;
   border-top: 1px solid var(--color-line);

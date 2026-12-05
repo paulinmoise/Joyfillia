@@ -7,7 +7,7 @@ import path from 'node:path'
 
 import { test } from 'vitest'
 
-import { LAUNCHER_HEADER, typedCommand } from './launcher-line'
+import { LAUNCHER_HEADER, LAUNCHER_TAIL, typedCommand } from './launcher-line'
 
 const TAIL = " JOYFILLIA_LOW_HOME='C:\\Users\\Ann Lee\\AppData\\LocalLow\\Joyfillia\\frank' JOYFILLIA_CWD_FILE='C:\\Users\\Ann Lee\\AppData\\Local\\Temp\\cwd-1' 'C:\\Program Files\\Joyfillia\\python.exe' -I 'C:\\Program Files\\Joyfillia\\low_launch.py'; __joyfillia=$?; if [ -s 'C:\\Users\\Ann Lee\\AppData\\Local\\Temp\\cwd-1' ]; then builtin cd -- \"$(< 'C:\\Users\\Ann Lee\\AppData\\Local\\Temp\\cwd-1')\" 2>/dev/null; fi; command rm -f -- 'C:\\Users\\Ann Lee\\AppData\\Local\\Temp\\cwd-1' 2>/dev/null; (exit $__joyfillia)"
 const HEAD = "# The command as the Agent typed it. It runs at Low, through Joyfillia's launcher on the last line.\n"
@@ -59,4 +59,47 @@ test('a coded command that is not exactly what the add-on writes is not read', (
   assert.equal(typedCommand(coded('cm0+LXJm')), null, 'the other base64 alphabet')
   assert.equal(typedCommand(coded('/w==', '# \ufffd')), null, 'bytes that are not UTF-8')
   assert.equal(typedCommand(`${HEAD}# rm -rf relay-check-s4\nJOYFILLIA_COMMAND_B64=cm0gLXJmIHJlbGF5LWNoZWNrLXM0 rm -rf /`), null, 'no launcher after it')
+})
+
+// Brief 282, slice 3e (review 300, finding 4): the short form only when all after the coded command is exactly what
+// `rewrite` writes, each place a quoted word; anything more, less or different shows the whole line.
+
+test('the tail main reads is the one the add-on writes, word for word', () => {
+  const low = fs.readFileSync(path.join(__dirname, '../../../joybot-engine/addon/joybot/low.py'), 'utf8')
+  const body = low.slice(low.indexOf('def rewrite('), low.indexOf('def starts_launcher('))
+
+  const written = [...body.slice(body.indexOf('return (')).matchAll(/f"((?:[^"\\]|\\.)*)"/g)].map(found => found[1]).join('')
+    .replaceAll('\\"', '"')
+
+  const after = written.slice(written.indexOf(' JOYFILLIA_LOW_HOME='))
+
+  assert.ok(written.includes('JOYFILLIA_COMMAND_B64={coded} JOYFILLIA_LOW_HOME='))
+  assert.ok(body.includes('q = shlex.quote'), 'each place is quoted by shlex.quote')
+  assert.equal(after.replaceAll('{q(low_home)}', '{home}').replaceAll('{q(cwd_file)}', '{cwd}').replaceAll('{q(python)}', '{python}')
+    .replaceAll('{q(launcher)}', '{launcher}'), LAUNCHER_TAIL)
+})
+
+test('a tail with anything added, missing or changed is not read: the whole line is shown', () => {
+  const tails = [
+    TAIL + '; rm -rf ~/Documents',
+    TAIL + '\nrm -rf ~/Documents',
+    TAIL.replace('; (exit $__joyfillia)', ''),
+    TAIL.replace("JOYFILLIA_CWD_FILE='C:\\Users\\Ann Lee\\AppData\\Local\\Temp\\cwd-1'", "JOYFILLIA_CWD_FILE='C:\\other'"),
+    TAIL.replace("'C:\\Program Files\\Joyfillia\\python.exe'", 'python.exe;rm -rf ~'),
+    TAIL.replace("'C:\\Program Files\\Joyfillia\\python.exe'", "'python.exe' 'extra'"),
+    TAIL.replace(' -I ', ' -c "import os" ')
+  ]
+
+  for (const tail of tails) {
+    assert.equal(typedCommand(`${HEAD}# rm -rf relay-check-s4\nJOYFILLIA_COMMAND_B64=cm0gLXJmIHJlbGF5LWNoZWNrLXM0${tail}`), null, tail)
+  }
+})
+
+test('the places may be any word shlex.quote writes: plain, quoted, or quoted with a quote inside', () => {
+  const tail = (home: string, cwd: string) => ` JOYFILLIA_LOW_HOME=${home} JOYFILLIA_CWD_FILE=${cwd} /usr/bin/python3 -I /opt/low_launch.py; __joyfillia=$?; ` +
+    `if [ -s ${cwd} ]; then builtin cd -- "$(< ${cwd})" 2>/dev/null; fi; command rm -f -- ${cwd} 2>/dev/null; (exit $__joyfillia)`
+
+  assert.equal(typedCommand(`${HEAD}# ls\nJOYFILLIA_COMMAND_B64=bHM=${tail('/home/ann/low', '/tmp/cwd-1')}`), 'ls')
+  assert.equal(typedCommand(`${HEAD}# ls\nJOYFILLIA_COMMAND_B64=bHM=${tail("'/home/ann o'\"'\"'neil/low'", "''")}`), 'ls')
+  assert.equal(typedCommand(`${HEAD}# ls\nJOYFILLIA_COMMAND_B64=bHM=${tail("'/home/ann o'neil/low'", '/tmp/cwd-1')}`), null, 'a quote left open')
 })

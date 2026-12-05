@@ -27,6 +27,7 @@ import crypto from 'node:crypto'
 import { agentName, nameFromId, shownName } from '../src/plugins/joybot/agentName'
 import { shell } from '../src/plugins/joybot/i18n/en/shell'
 
+import { cutOnCard } from './approval-words'
 import { type GatewayEndpoint, localGatewayDial } from './local-gateway'
 import { engineDial, type EngineSocket } from './socket-relay'
 import { FOLDER_REFUSED, type Judgement, STILL_SETTING_UP } from './work-folders'
@@ -181,14 +182,6 @@ interface Tracked {
 const failure = (mine: string) => Object.assign(new Error(mine), { mine })
 const failureOf = (error: unknown) => (error instanceof Error && typeof (error as { mine?: unknown }).mine === 'string' ? (error as Error & { mine: string }).mine : 'failed')
 
-/** Brief 282, slice 3: the folder judge main hands the door until socket-relay.ts `mayRun` and `folderWords` (brief 275,
- *  part B) are on main. Every yes is "still setting up", so none leaves the window; a no is never judged. Removed when
- *  the real judge is wired (slice 3c). */
-export const NO_FOLDER_JUDGE_YET = {
-  mayRun: async (): Promise<Judgement> => ({ verdict: 'setting-up' }),
-  folderWords: (judged: Judgement): null | string => (judged.verdict === 'yes' ? null : STILL_SETTING_UP)
-}
-
 export function createApprovalDoor(deps: {
   /** A connection of main's to the engine and profile `label` names, dialled with a ticket main minted for it. */
   connect: (label: string) => Promise<EngineSocket>
@@ -304,7 +297,8 @@ export function createApprovalDoor(deps: {
       description: description.slice(0, MOST_TEXT),
       choices,
       cut,
-      canAllow: !cut && choices.includes('once'),
+      // A command the add-on cut on its card is never allowed from the window: the rest is shown nowhere (slice 3e).
+      canAllow: !cut && choices.includes('once') && !cutOnCard({ description }),
       fingerprint: fingerprintOf(entry.sessionId, entry.profile, promptId, command, description, choices)
     })
     log(`a card waits (${cards.length} waiting)`)

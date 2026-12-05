@@ -533,6 +533,209 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
 - **Today's problem:** no road but a real pointer press on Allow or main's Alt+A can make a yes. Each other road is refused and named in the log.
 - **Next change:** easier. The rule for a press has one owner in main (`answer`, with `input-event`), and the page only reports what it saw.
 
+**Slice 3e, 5 December 2026, commit `deeb44bbfd`: review 300's should-fix.** Built on `main` at `b74cc9222a`. Every item had a test that failed first; item 5 is a test of today's page, shown to fail by loosening the policy for one run.
+
+*1. Invisible signs* (`visible-text.ts`).
+- The window's list is now Unicode's classes `Cc Cf Cs Co Cn Zl Zp`, `Default_Ignorable_Code_Point`, `shown.py`'s `FILLERS`, and every space but the plain one (`Zs`; the add-on does not mark look-alike spaces, the window does).
+- Tests:
+  - "every sign the add-on marks on its cards, the window marks too" reads `UNSEEN`, `DEFAULT_IGNORABLE` and `FILLERS` from `shown.py` and checks all 1,114,112 code points. Before the fix: 954,543 not marked;
+  - "the blank braille pattern, the Hangul fillers and the variation selectors show as boxed codes".
+- **Cost:** an emoji's own variation selector (U+FE0F) and joiner now show as codes in a command. The add-on lets those through inside an emoji; the window marks more, never less.
+
+*2. A cut command* (`approval-words.ts`, `approval-door.ts`).
+- For a JoyBot card, the engine's `command` field holds only its label, `<terminal> (plugin approval rule)` (`tools/approval.py:1265`). The command is in the add-on's text alone, cut there at 540 signs with "… (N more characters not shown)" (`actions.py:175-182`). So "Show the whole command" cannot give the rest.
+- When the card's last `It runs:` line ends with exactly those words, the door turns Allow off for that card (`cutOnCard`, one reading of a guard card shared by the words and the door). The window says why.
+- **Proposed sentence, for the Owner** (`TOO_LONG_TO_SHOW`): "This command is too long to show here in full, so Joyfillia does not allow it from this window."
+- Tests: "a command the add-on cut on its card: Allow is off, and the window says why"; "only the add-on's own words at the very end of its command line mark a cut"; door: "a JoyBot card whose command the add-on cut can be refused but never allowed: Allow is off from the start".
+- **Open:** where the Owner says yes to such a command once the app's window no longer can (slices 4 and 5) is a product question.
+
+*3. A hidden tail* (`dialog.ts`, `approval-window.ts`).
+- **I chose: Allow stays off until the box was scrolled to its end, with a visible mark under the box.** It is the simpler of the two: a box that grows to a limit still needs this rule past the limit.
+- A command cut at the window's 2,000 signs also keeps Allow off until "Show the whole command" showed it, and then until that was scrolled to its end.
+- Read once stays read, but only at the height it was read. **The real page showed why:** at first draw the command fit; when the page's font loaded, the box grew past its 180 px and Allow was still on. Now the page checks again when the fonts load, on resize, and on scroll.
+- **Main enforces it on both roads.** At a yes (the button or Alt+A), main asks the page whether its Allow is on (`ALLOW_ON`, after the in-front check). If it is off, nothing is sent; the log says `an allow was refused: the command was not shown to its end`; a fresh second starts.
+- **Proposed mark, for the Owner** (`moreBelow`): "More below. Scroll to the end of the command to allow it."
+- The footer now sticks at the window's edge (`bottom: 0`, was `-24px`). With the mark, the page can be taller than the window, and the footer was cut.
+- Tests:
+  - page: "a command taller than its box: Allow off and \"more below\" shown until the box is scrolled to its end"; "a command that fits shows Allow on and no mark; one Allow may not press stays off even when read"; "a command cut at the window's limit: Allow off until \"Show the whole command\" showed it, then read to its end"; "a command that grows after it was read (its font arrived) turns Allow off again until the new end is reached";
+  - window: "a yes while the page's Allow is off (the command not yet shown to its end) is not sent; a fresh second, then it is".
+- **In real Electron** (Xvfb, real page, a 32-line command): Alt+A before scrolling was refused with the mark showing. After a mouse wheel to the end, Allow was on and Alt+A answered. Pictures in this sandbox only: `/tmp/dlg3e/out/tall-1.png`, `tall-2.png`.
+
+*4. The launcher line's tail* (`launcher-line.ts`).
+- `LAUNCHER_TAIL` is the text `rewrite` writes after the coded command. Each place (`home`, `cwd`, `python`, `launcher`) is one word as `shlex.quote` writes it: bare safe signs, or single-quoted with `'"'"'` for a quote. Every `{cwd}` is the same word.
+- Anything added, missing or changed means the whole line is shown.
+- Tests:
+  - "the tail main reads is the one the add-on writes, word for word" rebuilds the tail from `low.py`'s own f-strings;
+  - "a tail with anything added, missing or changed is not read: the whole line is shown" (seven tails);
+  - "the places may be any word shlex.quote writes: plain, quoted, or quoted with a quote inside".
+- The real `rewrite` lines in the existing tests still read.
+- The words test's own launcher line had a made-up short tail; it now has the full one.
+
+*5. The page's policy* (`dialog.test.ts`).
+- "the page's policy: its own script and style only, nothing loaded, sent or framed; no script or handler in the page" reads the meta tag and checks: every directive, exactly; that the policy comes before the script; one script, `dialog.js`, empty; one stylesheet; no `<style>`, no `on…=`, no `javascript:`.
+- It failed when I added `'unsafe-inline'` for one run, and passed once the page was restored.
+
+*6. The debugging port: answers, no code.*
+- **Where it is read:** `HERMES_DESKTOP_CDP_PORT` is read only in `electron/dev-cdp.ts` `resolveDevCdpPort`, called at `main.ts:956`. The switch is added at `main.ts:959`.
+- **Does a packaged build open it from that variable? No.**
+  - Packaged is checked first (`app.isPackaged`, or `HERMES_DESKTOP_IS_PACKAGED`), and closes the port whatever the environment says.
+  - It also needs a dev server.
+- **But Chromium's own switch on the command line opens it anyway.**
+  - I started an Electron 44 app that never asks for a port, with `--remote-debugging-port=9444` on its command line. `http://127.0.0.1:9444/json/version` answered, and the app saw `app.commandLine.hasSwitch('remote-debugging-port')` as true.
+  - Not shown on a packaged build: none is built here.
+  - This repo's build config sets no Electron fuses. As far as I know, no fuse covers this switch; the inspect fuse covers `--inspect`.
+  - Who could pass it: whoever starts the program. A Low process starting it would start it at Low. When the app is already running, a second start's switches are not used (one instance).
+- **What a refusal would take (small, one module):**
+  - At start, main notes `debuggable = app.commandLine.hasSwitch('remote-debugging-port') || app.commandLine.hasSwitch('remote-debugging-pipe') || DEV_CDP.port !== null`.
+  - It hands that to `createApprovalWindow`. `press('once')` refuses with a log line and a sentence (the Owner's words). A no still passes.
+  - Stronger, for a packaged build: refuse to start, or start again without the switch, when it is present. Nothing legitimate passes it to the packaged app.
+- **How you would still check by hand in development:**
+  - (a) An opt-in honoured only when not packaged (the same gate as `dev-cdp.ts`), for example `HERMES_DESKTOP_APPROVAL_UNDER_CDP=1`. It is logged at start and on every yes ("an allow with a debugging port open (development)").
+  - (b) Or keep the refusal always, and check yeses with a harness that drives the real window from main (`webContents.sendInputEvent`, as my runs do). The debugging port is then used only to watch, never to press.
+  - My view: (a) for your hand checks, plus the packaged refusal.
+
+*Checks, 5 December, Linux:*
+- electron, 12 files (`dev-cdp` added): 298 passed;
+- `--project ui src/plugins/joybot`: 2,295 passed;
+- typecheck: exit 0;
+- eslint on the 12 changed code and test files: 0 problems;
+- the engine check printed nothing.
+
+*Not run:* Windows; a real card the add-on cut; a packaged build with the switch.
+
+*Strategic questions.*
+- **Today's problem:** the person cannot allow a command whose end, or hidden signs, they were not shown. The short launcher form appears only for the exact line `rewrite` makes.
+- **Next change:** easier.
+  - The guard card is read in one place for the words and the door.
+  - The window's list of unseen signs is tested against the add-on's, so the two cannot drift.
+  - The "shown to its end" rule is one page state that main reads at every yes.
+
+**Slice 3c, 5 December 2026, commit `d8a4a3be2d`.** Built on `main` at `fc8f52a3926` (brief 275 part B) and merged.
+
+*1. The folder judge wired.*
+- `main.ts` hands the door `mayRun: (sessionId, engineCwd) => socketRelay.mayRun(sessionId, engineCwd)` and the relay's own `folderWords`.
+- `NO_FOLDER_JUDGE_YET` is gone, from `main.ts` and from `approval-door.ts`.
+- `socketRelay` is made after the door; the door calls it only when a yes is pressed.
+
+*2. 275's note: the door answers only a card it read itself, for that same conversation.* It does. Test: "the door answers only a card it read itself, with approval.pending, for that same conversation: the window's frame only names where to read".
+- The window's frames name session `s1` with their own prompt and command, and session `s2`, where nothing waits.
+- The door's only card is the engine's, as `approval.pending` listed it on main's own connection for `s1` (`p-engine`, `rm -rf old-site`). Nothing is made for `s2`.
+- The judge is asked for `s1`, `session.resume` and `approval.respond` go to `s1`, and the engine records `p-engine` answered once.
+- Where this lives: a card is made only in `add()`, from `approval.pending`'s own list for that tracked session (`approval-door.ts`). `observe` only learns which session to read. `send` reads the card again with `session.resume` on that session and matches the prompt and the fingerprint before the judge is asked.
+- It passed when written, so it guards behaviour already there.
+
+*3. With the relay's own judge.* Test: "with the relay's own judge: a yes in a Workspace's folder is sent; one elsewhere is refused in the relay's words". It uses a real `createSocketRelay` with a stand-in folder judge.
+- A conversation whose engine folder is in a Workspace: the yes is sent.
+- One elsewhere: nothing is sent, Allow goes off, and the card carries `folderWords({ verdict: 'no' })`.
+- It passed when written.
+- The test that failed first: "main.ts hands the door the relay's folder judge and its words; the stand-in is gone".
+
+*4. No yes while the app can be driven from outside* (`approval-window.ts` `debuggingOpen`, `allowUnderDebugging`).
+- **Open** means any of:
+  - on the command line: `--remote-debugging-port`, `--remote-debugging-pipe`, `--inspect`, `--inspect-brk`, `--inspect-port` (with or without `=`);
+  - `app.commandLine.hasSwitch` for the same names;
+  - `--inspect` in `NODE_OPTIONS`;
+  - the development debugging port (`DEV_CDP.port`, `HERMES_DESKTOP_CDP_PORT` on a dev server).
+- `main.ts` works this out once, when it makes the window.
+- While open, every yes (button or Alt+A) is refused before the page is asked anything. The log says `an allow was refused: a debugging port is open`, and a fresh second starts. A no passes. No new words on screen.
+- **The variable: `JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING=1`.**
+  - Honoured only when the build is not packaged (`IS_PACKAGED` false, the same test `dev-cdp.ts` uses) and only for the value `1`.
+  - Each yes it lets through is logged: `an allow with a debugging port open (development)`.
+- Tests (all failed first):
+  - "a debugging switch, an inspector or the dev port counts as open; nothing else does";
+  - "the variable lets a yes through only in a build that is not packaged";
+  - "with a debugging port open the window allows nothing, by Alt+A or the button; \"Don't allow\" passes";
+  - "with the variable, in a build that is not packaged, a yes goes through and each one is logged";
+  - "main.ts tells the window whether a debugging port is open, and whether the variable may let a yes through".
+- Not done, as you asked: a packaged build refusing to start with the switch.
+
+*End to end on Linux* (Electron 44 under Xvfb; the real bundle, window, page, door and relay `mayRun`, with a stand-in folder judge that takes the scratch work folder; the engine on a scratch data folder raising a real `rm -rf` card for a test folder; the gate worked out as `main.ts` does; Alt+A sent as real input):
+- **No switch:** `answered allow (Alt+A)`, then `answered once`. The judge was asked with the engine's folder (`/tmp/s0/work`). The test folder was deleted.
+- **`--remote-debugging-port=9555`:** `an allow was refused: a debugging port is open`. The judge was never asked, and the test folder stayed.
+- **The same, with `JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING=1`:** `an allow with a debugging port open (development)`, then `answered once`, and the test folder was deleted.
+
+*Checks, 5 December, Linux* (after merging `main`):
+- electron, 12 files: 320 passed;
+- `--project ui src/plugins/joybot`: 2,330 passed;
+- typecheck: exit 0;
+- eslint on the 5 changed files: 0 problems;
+- the engine check printed nothing.
+
+*What you should see on Windows (3e and 3c together):*
+- Your dev run with the debugging port: every yes refused with `an allow was refused: a debugging port is open`, until you start it with `JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING=1`. Then each yes logs `an allow with a debugging port open (development)` before it is sent.
+- A yes in a conversation started from a Workspace: `the window answered allow (…)`, then `answered once`, and the command runs.
+- A yes in a conversation whose folder main refuses: `an allow was refused: the folder`, Allow off, and the relay's folder sentence on the card.
+- From 3e:
+  - a command taller than its box: Allow off and "More below…" until the box is scrolled to its end;
+  - a JoyBot card with "… (N more characters not shown)": Allow off with the too-long sentence;
+  - unseen signs (for example U+2800) boxed.
+
+*Strategic questions.*
+- **Today's problem:** a yes from the window is judged by the same folder rule as a turn. No yes leaves the window while the app can be driven from outside, unless a builder asked in a development build.
+- **Next change:** easier.
+  - The folder rule has one owner (`socketRelay.mayRun`), shared by the relay and the door.
+  - The debugging rule is two small functions in the window's module, worked out once in `main.ts`. The Owner's possible "refuse to start" would sit beside it.
+
+**Review 301's should-fix, 5 December 2026, commit `83b957ced0`.** Built on the branch with `main` merged (`4fcf488d9b`). Each item had a test that failed first.
+
+*1. The command box below the window's edge.*
+- **The cause** (as review 301 said): the card was taller than the window, and the page, not the card, scrolled. So the sticky footer had nothing to stick to, and Allow read only the box's own scroll.
+- **The layout** (`dialog.css`):
+  - the card is the window's one scroller (`height: 100%`, `overflow-y: auto`; `html, body` do not scroll);
+  - nothing inside it shrinks to fit;
+  - the footer sticks to the window's bottom edge, with no padding or margin under it.
+- **The rule** (`dialog.ts` `update`): Allow is on only while the box is read to its end *and* wholly in view, between the card's top and the footer's top.
+  - It is re-checked on the card's scroll and on its resize, so it is not latched: scroll the box away and Allow goes off again.
+  - "More below" moved into the footer, so it is always in view while Allow is off.
+- **Main's question at a yes covers it:** `ALLOW_ON` reads the page's `allow.disabled`, which now includes "in view". Alt+A with the box out of view is refused (`an allow was refused: the command was not shown to its end`).
+- **Tests:**
+  - "a command box below the fold, under the footer, or above the top: Allow off and the mark shown, until it is wholly in view";
+  - "the card is the window's one scroller and the footer sticks to its bottom edge".
+- **On the real page** (Electron 44 under Xvfb; the real bundle and window module; a guard card listing 30 files, 640×720):
+  - **Shown:** the box's top at 625, under the footer (573 to 693, the window's edge). Allow off, "More below" in the footer.
+  - **Alt+A:** refused; nothing reached the door.
+  - **After wheeling the card down:** the box at 527, the footer at 610. Allow on, the mark gone; Alt+A answered `once`.
+  - Pictures, in this sandbox only: `/tmp/282-r301-below-fold.png` and `/tmp/282-r301-in-view.png`.
+- **Can the box be too tall to fit above the footer?** No. The box is capped at 180 px, and the window is 640×720 and cannot be resized.
+
+*2. Debugging switches matched by their start, not by full names* (`approval-window.ts`).
+- **Command line:** any argument that starts with `remote-debugging`, `inspect` or `debug-port`, in any case, with dashes or underscores, after `--`, `-` or `/`.
+- **`NODE_OPTIONS`:** the same names after `-` or `--`.
+- **`hasSwitch`:** asks every known name in both spellings: `remote-debugging-port`, `-pipe`, `-address`, `-targets`, `inspect`, `inspect-brk`, `inspect-port`, `inspect-wait`, `inspect-publish-uid`, `inspect-brk-node` and `debug-port`.
+- **Test:** "every form of a debugging switch counts, by its start: dashes or underscores, one dash or a slash, any case". It includes `--inspect-wait=9229`, `--inspect_brk`, `/remote-debugging-port=9222` and `--remote_debugging_port`, plus ordinary switches that must stay closed.
+
+*3. The cut words with spaces or line ends after them* (`approval-words.ts` `guardParts`).
+- Trailing spaces and line ends are dropped from each line and from the card's end before reading, so the "N more characters not shown" line and `Request N` are still found.
+- **Test:** "the add-on's cut words are read with spaces or line ends after them, or after the request line". It covers a space, a no-break space and `\r` after the marker, and `\n`, `\r\n`, ` \n` and `\n\n` after the card. The command is still found each time.
+
+*4. A combining mark standing on nothing is boxed* (`visible-text.ts`), as in `shown.py` `visible()`.
+- This applies at the start of a text, after a space, after a quote, or after a sign already shown as its code. On a letter it stays part of the letter.
+- **Test:** "a combining mark that stands on nothing is shown as its code; on a letter it stays" (`̀ls` and `rm ̸-rf` now boxed).
+- **Your question: no, the list test cannot catch a new rule in `visible()`.** It reads only the add-on's lists (classes, ranges, fillers).
+  - **Added:** a pin, the sha256 of `shown.py` from `_unseen` to the end of `visible()` (the helpers included). Any change to that code fails "shown.py's visible() and its helpers are the ones the window follows…", until someone checks `visible-text.ts` and pins the new digest.
+  - **One rule is stricter here on purpose:** `shown.py` lets a joiner or a selector through inside an emoji; the window boxes it everywhere. The same test asserts this.
+
+*Also:*
+- My 3e and 3c reports said 6 December; corrected to 5 December.
+- My first real-page runs hung after Alt+A. The cause was my harness, not the app: it left out `debugging`, and the error box that followed froze main under Xvfb. The real `main.ts` passes it, and TypeScript requires it.
+
+*Checks, 5 December, Linux:*
+- electron, 11 files (door, window, page, words, launcher line, signs, relay, its door, api door, gateway, dev port): 324 passed;
+- `--project ui src/plugins/joybot`: 2,330 passed;
+- typecheck: exit 0;
+- eslint on the 7 changed code and test files: 0 problems;
+- the commit hook passed;
+- the engine check printed nothing.
+
+*Not run:* Windows; zoom; a real card long enough to push the box below the fold (the add-on cuts the body at 600 signs; mine was written to be long).
+
+*Strategic questions.*
+- **Today's problem:** a yes needs the command box on screen and read to its end. Every debugging switch counts, whatever its form. The cut words survive stray spaces. Signs the add-on boxes are boxed here too.
+- **Next change:** easier.
+  - The "seen" rule is still one page state that main asks at every yes.
+  - The debugging names are one pattern used by all three checks.
+  - A change to the add-on's sign rules now fails a test instead of drifting silently.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
@@ -564,3 +767,7 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
 - **Slice 3 (3a the name, 3b Allow and Alt+A, 3d the window in front), 5 December 2026, the orchestrator.** First run, `db28786230` merged with `main`, on Windows: electron 222 passed; ui 2,520; typecheck 0; eslint 0. By hand, the window driven over CDP and put in front with `SetForegroundWindow`: "Stella asks to run a command"; behind other windows an Allow is refused with "Nothing was allowed: this window was not in front…" (Chromium does mark the covered page hidden on Windows); in front, Allow reaches the door and the stand-in answers "still setting up"; Escape refuses. **Found:** two `the window answered allow (button)` lines that no click of mine made (15:15:57 and 15:16:00). Sent back.
 - **Send-back 1 answered (`99b1d91616`):** not reproduced by the builder; every road from the page to a yes without a pointer press closed (keyboard, script, accessibility invoke, a left-over click; main sees the press itself). My run of the branch head `320b47a991` merged with `main`, on Windows: electron 229 passed, 9 skipped; ui 2,520 of 2,520; typecheck 0; eslint 0 on 13 files; the engine untouched; the diff read. By hand on one card, in this order: the window put in front and left 6 s (nothing); a screenshot over CDP (nothing); Alt+A (`answered allow (Alt+A)`, `refused: still setting up`); 8 s idle (nothing); a click on Allow (`answered allow (button)`, `refused: still setting up`); 8 s idle (nothing); Escape (`answered deny (Escape)`, `0 waiting`). The two unpressed allows were not explained and did not come again. **Merged, 5 December 2026: no yes can leave the window yet** (`main.ts` gives the door a check that always answers "still setting up"; 3c wires the real one after brief 275 part B).
 - **Not run:** a real keyboard and mouse, AltGr, touch, a screen reader. **Owed before 3c:** a review of slices 2 and 3 by another model.
+- **Slices 3e and 3c (Allow made real), 5 December 2026, the orchestrator.** Reviews by another model: 300 (the window; pass with should-fix, answered by 3e) and 301 (3e and 3c; pass with should-fix, answered in `69f907826c`). My run of `69f907826c` merged with `main` (`388b78cd227`), on Windows: electron (the Approval files, the door, the relay, `launcher-line`, `visible-text`, the gateway) 271 passed, 9 skipped; ui 2,555 of 2,555; typecheck 0; eslint 0 on 13 files; the engine untouched; the diff read for keys, packages, skipped tests.
+- **By hand on the second app** (the window driven over the development debugging port, so with `JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING=1`; every yes logged `an allow with a debugging port open (development)`): a click on Allow: `answered once`, the folder `allow-check-3` deleted (on `7c8cdc1c8c` also by Alt+A, `allow-check-2`); a 70-name command: Allow off with "More below. Scroll to the end of the command to allow it.", Alt+A `refused: the command was not shown to its end`; on the last build Allow comes on only when the card is scrolled so the box is whole in view and the box is read to its end; the Workspace's folder swapped while the card waited: `an allow was refused: the folder`, with "A conversation can only work in a Workspace's own folder…" on the card; without the variable: a click and Alt+A both `refused: a debugging port is open`, Escape still refuses. Pictures `282-final.png`, `282-final-long2.png`.
+- **Not run:** a real keyboard and mouse, AltGr, touch, zoom, a screen reader; a card the add-on cut; a packaged build. **Merged, 5 December 2026.** The app's own window can still send a yes through the relay (judged like a turn): closing that road is this brief's next slices.
+- **My rig, not the product:** the second app started straight from the test script fails with "no folder the engine could be started in safely" (three times); started on its own it comes up.

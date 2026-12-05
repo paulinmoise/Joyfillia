@@ -1,6 +1,9 @@
 // JOYBOT: brief 282, slice 2. What the Approval window shows of a command: every sign that hides or turns text is
 // shown, and the text is cut only with a flag that says so.
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 
 import { test } from 'vitest'
 
@@ -42,4 +45,82 @@ test('a text past the limit is cut whole signs only, and says it was cut', () =>
   assert.ok(!/[\uD800-\uDBFF]$/.test(cut.text))
   assert.deepEqual(showable('short'), { text: 'short', cut: false })
   assert.equal(showable('x'.repeat(MOST_SHOWN)).cut, false)
+})
+
+// Brief 282, slice 3e (review 300, finding 1): the window marks at least every sign the add-on marks on its own cards
+// (joybot-engine/addon/joybot/shown.py `_unseen`), read from the add-on itself, so the two lists cannot drift apart.
+
+/** shown.py's three lists, as it writes them. */
+function addOnLists() {
+  const source = fs.readFileSync(path.join(__dirname, '../../../joybot-engine/addon/joybot/shown.py'), 'utf8')
+
+  const block = (name: string) => {
+    const found = new RegExp(`^${name} = ([\\s\\S]*?)\\n"""`, 'm').exec(source)
+
+    assert.ok(found, `shown.py names ${name}`)
+
+    return found[1]
+  }
+
+  const classes = [...block('UNSEEN').matchAll(/"([A-Z][a-z])"/g)].map(found => found[1])
+  const ranges = [...block('DEFAULT_IGNORABLE').matchAll(/\((0x[0-9A-F]+), (0x[0-9A-F]+)\)/g)].map(found => [Number(found[1]), Number(found[2])])
+  const fillers = [...block('FILLERS').matchAll(/0x[0-9A-F]+/g)].map(found => Number(found[0]))
+
+  return { classes, ranges, fillers }
+}
+
+test('every sign the add-on marks on its cards, the window marks too', () => {
+  const { classes, ranges, fillers } = addOnLists()
+
+  assert.deepEqual(classes.sort(), ['Cc', 'Cf', 'Cn', 'Co', 'Cs', 'Zl', 'Zp'])
+  assert.ok(ranges.length >= 11 && fillers.length >= 11, 'the lists were read')
+  const inClass = new RegExp(`^[${classes.map(name => `\\p{gc=${name}}`).join('')}]$`, 'u')
+  const missed: string[] = []
+
+  for (let code = 0; code <= 0x10FFFF; code += 1) {
+    const sign = String.fromCodePoint(code)
+    const addOn = inClass.test(sign) || fillers.includes(code) || ranges.some(([from, to]) => code >= from && code <= to)
+
+    if (addOn && !('sign' in (visiblePieces(sign)[0] ?? {}))) {missed.push(code.toString(16))}
+  }
+
+  assert.deepEqual(missed.slice(0, 20), [], `${missed.length} signs the add-on marks are shown as nothing`)
+})
+
+test('the blank braille pattern, the Hangul fillers and the variation selectors show as boxed codes', () => {
+  assert.equal(shown('ls\u2800x\u3164y\u115Fz\uFFA0w\uFE0Fv\u{E0100}u\u034Ft\u180Es\u1680r'),
+    'ls[U+2800]x[U+3164]y[U+115F]z[U+FFA0]w[U+FE0F]v[U+E0100]u[U+034F]t[U+180E]s[U+1680]r')
+  // A plain space is a plain space.
+  assert.equal(shown('rm -rf a'), 'rm -rf a')
+})
+
+// Review 301, finding 5: shown.py's own rule in `visible()`: a combining mark that stands on nothing (at the start, after
+// a space, a quote, or a sign shown as its code) is shown as its code. On a letter it is part of the letter.
+
+test('a combining mark that stands on nothing is shown as its code; on a letter it stays', () => {
+  assert.equal(shown('\u0300ls'), '[U+0300]ls')
+  assert.equal(shown('rm \u0338-rf x'), 'rm [U+0338]-rf x')
+  assert.equal(shown('echo "\u0301x"'), 'echo "[U+0301]x"')
+  assert.equal(shown('a\u200B\u0301'), 'a[U+200B][U+0301]')
+  assert.equal(shown('a\t\u0301'), 'a[\u21e5][U+0301]')
+  assert.equal(shown('\u0301\u0302'), '[U+0301][U+0302]')
+  // On a letter, one mark or more, the letter is what is seen.
+  assert.equal(shown('caf\u00e9 cafe\u0301 e\u0301\u0302'), 'caf\u00e9 cafe\u0301 e\u0301\u0302')
+})
+
+/** The digest of shown.py's rules, `_unseen` to the end of `visible()`, as the window follows them (5 December 2026). */
+const VISIBLE_PIN = '8d6077d4aa1285721b031f9380cc01f1ef30be9edc3b074ace8ee2830c190ef5'
+
+test('shown.py\'s visible() and its helpers are the ones the window follows: a change fails here until the window is checked', () => {
+  // The list test above reads the add-on's lists, so a sign added to a list is caught. A new rule inside visible() or
+  // the helpers it calls (_unseen, _pictograph, _part_of_an_emoji) is not a list: this pin fails on any change to that
+  // code, so whoever changes it checks visible-text.ts.
+  const source = fs.readFileSync(path.join(__dirname, '../../../joybot-engine/addon/joybot/shown.py'), 'utf8')
+  const body = source.slice(source.indexOf('def _unseen('), source.indexOf('def shows_as_is('))
+  const pinned = crypto.createHash('sha256').update(body.replace(/\r\n/g, '\n')).digest('hex')
+
+  assert.equal(pinned, VISIBLE_PIN, 'shown.py visible() changed: make visible-text.ts follow it, then pin the new digest')
+  // Followed means "boxes at least as much". One rule is stricter here on purpose: shown.py lets a joiner or a selector
+  // inside an emoji through (_part_of_an_emoji); the window boxes it anywhere.
+  assert.equal(shown('\u{1F468}\u200D\u{1F469} \u2764\uFE0F'), '\u{1F468}[U+200D]\u{1F469} \u2764[U+FE0F]')
 })

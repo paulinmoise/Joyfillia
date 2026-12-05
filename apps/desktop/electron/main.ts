@@ -1,8 +1,8 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
 // JOYBOT: brief 282, slice 1. Which Approval cards wait, and the only sender of their answer: one module in main.
-import { approvalConnector, type ApprovalEngine, approvalLabel, createApprovalDoor, NO_FOLDER_JUDGE_YET } from './approval-door'
-import { approvalWindowOptions, createApprovalWindow, DIALOG_PARTITION, guardDialog } from './approval-window'
+import { approvalConnector, type ApprovalEngine, approvalLabel, createApprovalDoor } from './approval-door'
+import { allowUnderDebugging, approvalWindowOptions, createApprovalWindow, debuggingOpen, DIALOG_PARTITION, guardDialog } from './approval-window'
 // JOYBOT: brief 254, the door's key between the app and its local engine (door-key.ts).
 import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, sendWithDoorHeader, withDoorKey } from './door-key'
 // JOYBOT: brief 223, the engine's gateway clients start in an empty folder of their own (engine-client-folder.ts).
@@ -13,7 +13,7 @@ import { configurePythonGatewayTicketClient, createLocalGatewayDials, createStal
 import { closeGatewayTicketBridges, createGatewayTicketResolver, ticketRuntimeFor } from './local-gateway-python'
 import { createPluginWsUrlHandler } from './plugin-ws-url'
 // JOYBOT: brief 275, slices 1 and 2. Main owns the engine's main socket and voice: the window gets a relay, never a ticket.
-import { createSocketRelay, relayWorkFolders } from './socket-relay'
+import { createSocketRelay, folderWords, relayWorkFolders } from './socket-relay'
 import { registerSocketRelayIpc } from './socket-relay-ipc'
 
 // JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
@@ -26,9 +26,17 @@ const localGatewayDials = createLocalGatewayDials()
 const approvalEngines = approvalConnector({ launchHome: () => HERMES_HOME })
 // Brief 282, slice 2: the Approval window shows what the door holds (created below, once the app's window exists).
 let approvalDialog: ReturnType<typeof createApprovalWindow> | null = null
-// JOYBOT: brief 282, slice 3. A yes is judged like a turn: until brief 275 part B's `socketRelay.mayRun` is on main, the
-// door's judge answers "still setting up" to every yes, so no yes leaves the Approval window (approval-door.ts).
-const approvalDoor = createApprovalDoor({ connect: approvalEngines.connect, log: line => rememberLog(line), onChange: view => approvalDialog?.changed(view), ...NO_FOLDER_JUDGE_YET })
+
+// JOYBOT: brief 282, slice 3c. A yes is judged like a turn (ledger, 30 November 2026): by the relay's own folder judge
+// (brief 275, part B, socket-relay.ts `mayRun`), in the relay's words. `socketRelay` is made below; it is asked only
+// when a yes is pressed.
+const approvalDoor = createApprovalDoor({
+  connect: approvalEngines.connect,
+  log: line => rememberLog(line),
+  onChange: view => approvalDialog?.changed(view),
+  mayRun: (sessionId, engineCwd) => socketRelay.mayRun(sessionId, engineCwd),
+  folderWords
+})
 
 /** The window's own start found `found` for the relay labelled `label`: the approval door may dial it, now. */
 function approvalEngineFound<T extends ApprovalEngine>(label: string, found: T): T {
@@ -1988,7 +1996,13 @@ approvalDialog = createApprovalWindow({
     return dialog
   },
   page: pathToFileURL(path.join(APP_ROOT, 'dist', 'approval-dialog', 'index.html')).toString(),
-  log: line => rememberLog(line)
+  log: line => rememberLog(line),
+  // JOYBOT: brief 282, slice 3c. A run that can be driven from outside (a debugging switch or port) allows nothing from
+  // the window; JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING=1 lets a yes through when not packaged, each one logged.
+  debugging: {
+    open: debuggingOpen({ argv: process.argv, hasSwitch: name => app.commandLine.hasSwitch(name), env: process.env, devPort: DEV_CDP.port }),
+    allowAnyway: allowUnderDebugging({ packaged: IS_PACKAGED, env: process.env })
+  }
 })
 ipcMain.handle('approval-dialog:shown', event => approvalDialog?.shown(event) ?? null)
 ipcMain.on('approval-dialog:answer', (event, choice, token, how) => { void approvalDialog?.answer(event, choice, token, how) })

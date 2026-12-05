@@ -40,11 +40,39 @@ export interface DialogWords {
   cannotAllow: string
   /** Why the last yes was not sent while Allow stays on ("still setting up"), or empty (brief 282, slice 3). */
   refusal: string
+  /** The mark under a command not yet shown to its end; Allow is off until it is (slice 3e, proposed for the Owner). */
+  moreBelow: string
   note: string
   deny: string
   allow: string
   allowKey: string
   showWhole: string
+}
+
+/** The add-on's words at the end of a command it cut on its card (actions.py `_shown_command`). */
+const CUT_BY_ADD_ON = / \u2026 \(\d+ more characters not shown\)$/
+
+/** Brief 282, slice 3e, proposed for the Owner: why Allow is off for a command the add-on cut on its card. */
+export const TOO_LONG_TO_SHOW = 'This command is too long to show here in full, so Joyfillia does not allow it from this window.'
+
+/** A JoyBot card's parts: its headline, what will happen, and the command (its last "It runs:" line), or null when
+ *  the card is not one of the guard's. The one reading, for these words and for the door's Allow. */
+function guardParts(description: string): null | { headline: string; detail: string; command: string } {
+  if (!JOYBOT_MARK.test(description)) {return null}
+  // Spaces and line ends after a line, or after the card's last line, are not part of it (review 301, finding 4).
+  const lines = description.trimEnd().split('\n').slice(1).map(line => line.trimEnd())
+
+  if (lines.length && REQUEST_LINE.test(lines[lines.length - 1])) {lines.pop()}
+  const command = lines.length > 1 && lines[lines.length - 1].startsWith(RUNS) ? (lines.pop() ?? '').slice(RUNS.length) : ''
+  const headline = lines.shift() ?? ''
+
+  return { headline, detail: lines.join('\n'), command }
+}
+
+/** Whether the add-on cut the command on this card: the window cannot show the rest, so it cannot allow it (review
+ *  300, finding 2). The door turns Allow off for such a card (approval-door.ts `add`). */
+export function cutOnCard(card: Pick<ApprovalCard, 'description'>): boolean {
+  return CUT_BY_ADD_ON.test(guardParts(card.description)?.command ?? '')
 }
 
 const firstUpper = (text: string) => (/^[a-z]/.test(text) ? text[0].toUpperCase() + text.slice(1) : text)
@@ -61,18 +89,17 @@ export function dialogWords(card: ApprovalCard, agent: string, waiting: number, 
   let command = typed || card.command
   let whole = typed ? card.command : ''
 
-  if (JOYBOT_MARK.test(card.description)) {
-    const lines = card.description.split('\n').slice(1)
+  const guard = guardParts(card.description)
 
-    if (lines.length && REQUEST_LINE.test(lines[lines.length - 1])) {lines.pop()}
-    whole = ''
-    command = lines.length > 1 && lines[lines.length - 1].startsWith(RUNS) ? (lines.pop() ?? '').slice(RUNS.length) : ''
-    const headline = lines.shift() ?? ''
+  if (guard) {
+    const { headline } = guard
     const verb = headline.split(' ', 1)[0]
 
+    whole = ''
+    command = guard.command
     title = VERBS.has(verb) ? `${agent} asks to ${headline[0].toLowerCase()}${headline.slice(1)}` : headline
     whatTitle = headline
-    whatDetail = lines.join('\n')
+    whatDetail = guard.detail
   }
 
   const more = waiting - 1
@@ -89,8 +116,9 @@ export function dialogWords(card: ApprovalCard, agent: string, waiting: number, 
     whole,
     wholeLabel: 'The whole command, as it runs',
     more: more > 1 ? `${more} more are waiting` : more === 1 ? '1 more is waiting' : '',
-    cannotAllow: card.canAllow ? '' : card.refused || 'Joyfillia does not allow this from its window.',
+    cannotAllow: card.canAllow ? '' : card.refused || (cutOnCard(card) ? TOO_LONG_TO_SHOW : 'Joyfillia does not allow this from its window.'),
     refusal: card.canAllow ? notice || card.refused || '' : '',
+    moreBelow: 'More below. Scroll to the end of the command to allow it.',
     note: 'This window is Joyfillia\'s own. An Agent cannot press it.',
     deny: 'Don\'t allow',
     allow: 'Allow this once',

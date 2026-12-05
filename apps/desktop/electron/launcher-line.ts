@@ -11,8 +11,32 @@
 /** The first line `rewrite` writes (pinned against low.py by the tests). */
 export const LAUNCHER_HEADER = "# The command as the Agent typed it. It runs at Low, through Joyfillia's launcher on the last line."
 
-/** The last line: the coded command first, then the launcher's own folders. */
-const LAST_LINE = /\nJOYFILLIA_COMMAND_B64=([A-Za-z0-9_-]*={0,2}) JOYFILLIA_LOW_HOME=[^\n]*$/
+/** All `rewrite` writes after the coded command, each place named (pinned against low.py by the tests; review 300,
+ *  finding 4). Each place is one word as Python's `shlex.quote` writes it; `{cwd}` is the same word each time. */
+export const LAUNCHER_TAIL = ' JOYFILLIA_LOW_HOME={home} JOYFILLIA_CWD_FILE={cwd} {python} -I {launcher}; __joyfillia=$?; ' +
+  'if [ -s {cwd} ]; then builtin cd -- "$(< {cwd})" 2>/dev/null; fi; command rm -f -- {cwd} 2>/dev/null; (exit $__joyfillia)'
+
+/** One word as `shlex.quote` writes it: only its safe signs, bare; or in single quotes, a quote inside written '"'"'. */
+const QUOTED_WORD = `(?:[A-Za-z0-9_@%+=:,./-]+|'[^'\\n]*'(?:"'"'[^'\\n]*')*)`
+
+/** The tail as a pattern: its text as it is, each place one quoted word, every {cwd} after the first the same word. */
+function tailPattern(): string {
+  let cwdSeen = false
+
+  return LAUNCHER_TAIL.split(/(\{(?:home|cwd|python|launcher)\})/).map((part, at) => {
+    if (at % 2 === 0) {return part.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}
+
+    if (part !== '{cwd}') {return QUOTED_WORD}
+
+    if (cwdSeen) {return '\\k<cwd>'}
+    cwdSeen = true
+
+    return `(?<cwd>${QUOTED_WORD})`
+  }).join('')
+}
+
+/** The last line: the coded command, then exactly the tail, nothing more. */
+const LAST_LINE = new RegExp(`\\nJOYFILLIA_COMMAND_B64=([A-Za-z0-9_-]*={0,2})${tailPattern()}$`)
 
 /** The line ends Python's `str.splitlines()` knows, as code points. */
 const LINE_ENDS = new Set([0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029])
