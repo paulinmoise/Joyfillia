@@ -342,6 +342,89 @@ Tests first: a yes for a conversation whose folder fails is refused with the sen
 - **Today's problem:** the Owner can say yes where no Agent can press, and a yes is judged like a turn.
 - **Next change:** easier. The press rule stays in one module, the folder judgement in one, and the name rule in one, each used by both the screens and main. Slices 4 and 5 (the app's own cards stop answering) only remove code.
 
+**Slices 3a and 3b, 5 December 2026, commits `b18b18e55d` (3a) and `781e1fdf2e` (3b), on `main` at `fb22906855`.**
+
+*3a. The Chief of Staff's name.*
+- **One rule:** `shownName(id, name, chiefOfStaff)` in `src/plugins/joybot/agentName.ts`, with `CHIEF_OF_STAFF_ID` moved there (`agents.ts` re-exports it).
+  - The Chief of Staff gets the label while its name is still its id, in either spelling. A name the Owner gave is kept.
+  - The screens' `asChiefOfStaff` and the door's `agentOf` both use it. `agentOf` also uses it when the list of Agents cannot be read.
+- **One place for the word:** "Stella" is read from `i18n/en/shell.ts` (`roster.chiefOfStaff.name`), which the screens read too. It is listed in `tsconfig.electron.json` with a JOYBOT line; it has no imports.
+- **Tests first** (all failed before the code):
+  - `agentName.test.ts`: "gives the Chief of Staff its label while its name is still its id, in either spelling"; "keeps a name the Owner gave the Chief of Staff, and every other Agent's name";
+  - `approval-door.test.ts`: the existing naming test now expects "Stella" for `default`; new test "the Chief of Staff is \"Stella\" even when the list of Agents cannot be read";
+  - the `asChiefOfStaff` tests in `agents.test.ts` are unchanged and pass.
+
+*3b. Allow this once, Alt+A, and the folder judged before a yes.*
+- **The window** (`approval-window.ts`):
+  - `deny(how)` became `press(choice, how)`: one rule for both answers. Nothing in the first second after the card shows with the focus; blur resets it; one answer per showing.
+  - **Alt+A** is read by main in `before-input-event` and never reaches the page. It answers nothing when held down, or with Ctrl (that is AltGr), Shift or Meta.
+  - A card whose Allow is off sends no yes from the button or from Alt+A.
+  - A choice other than `once` or `deny` is refused (`a choice the window does not offer was not taken`).
+  - **The fix to the rule:** when the door did not take an answer, a fresh second starts, so the next press is heard.
+- **The door** (`approval-door.ts` `send`):
+  - For `once` only, after the card is read again and its fingerprint checked, and before `approval.respond`: `deps.mayRun(card.sessionId, result.info?.cwd)`, the folder the engine names on main's own connection.
+  - "yes" sends. "setting-up", "no" or a judge that throws sends nothing.
+  - `mayRun` and `folderWords` are required inputs. `deny` is never judged.
+- **The stand-in:** `main.ts` gives the door `NO_FOLDER_JUDGE_YET` (in `approval-door.ts`, with a JOYBOT line in `main.ts`). It answers "setting-up" to every yes, so no yes leaves the window. 3c replaces it with `socketRelay.mayRun` and `folderWords`.
+- **The refused yes, your question.**
+  - The card is the same card: the fingerprint is checked before the judge is asked. A card that changed is never judged: `send` returns `changed`, the door reads it again, and the window shows the new card from the start.
+  - A refused yes keeps the card's key and fingerprint, and adds `refused`, the sentence from `folderWords`.
+  - The window then shows that same card again from the start: a new token and a new second.
+  - **"no":** Allow goes off, and the folder sentence takes the place of "Joyfillia does not allow this from its window.".
+  - **"setting-up":** Allow stays on, and "Joyfillia is still setting up. Try again in a moment." shows in the same place (a new `refusal` field in the words).
+  - A no still passes.
+- **Log:**
+  - `the window answered allow (button|Alt+A)`;
+  - `an allow was refused: the folder`;
+  - `an allow was refused: still setting up`;
+  - never a folder.
+- **Tests first** (12 failed before the code):
+  - window: "after the first second, \"Allow this once\" and Alt+A each answer once for the card shown"; "Alt+A answers nothing in the first second, after a blur, held down, or with Ctrl, Shift or Meta, and never reaches the page"; "a card that may not be allowed: Allow and Alt+A send nothing; \"Don't allow\" still does"; "one answer per showing: a second press sends nothing while the door answers"; "when the door did not take an answer, a fresh second starts and the next press is sent"; "a yes the folder judge refused shows the same card again from the start, with the sentence: a new token, a new second";
+  - window, changed: "Enter and Space answer nothing; a choice other than once or deny is not taken". It replaced slice 2's "the allow is not taken from the page in this slice"; Enter and Space are still checked;
+  - door: "a yes is judged by the folder the engine names on main's own connection, after the card is read again, before it is sent"; "a yes the folder judge refuses is not sent: the card stays, Allow goes off, and it says why in the folder's words" (run with "no" and with a judge that throws); "a yes while Joyfillia is still setting up is not sent; Allow stays on, and a later yes the judge passes is sent"; "until the folder judge is wired, main's door sends no yes at all: \"still setting up\"; a no still passes" (it also reads `main.ts`);
+  - door, a guard that passed before the code: "a no is never judged, and a card that changed is not judged: it is read again and shown from the start";
+  - words: "a yes main refused for the folder says why …"; page: "a yes main could not send yet says why, and Allow stays on".
+- **End to end on Linux** (Electron 44 under Xvfb; the real bundle, window, preload, page and door; the engine on a scratch data folder raising a real `rm -rf` card in a test folder):
+  - The window said "Stella asks to run a command".
+  - **Alt+A sent as real input** with `main.ts`'s stand-in: `answered allow (Alt+A)`, then `an allow was refused: still setting up`. The page showed the sentence with Allow on. The folder stayed. The judge was asked with the engine's own folder (`/tmp/s0/work`), not one from a window.
+  - Then with a judge that says yes, Alt+A again: `answered once`. The engine ran the command, the test folder was gone, and the window closed.
+  - Picture (in this sandbox only): `/tmp/dlge3/out/e2e3-1.png`.
+- **Checks, 5 December, Linux:**
+  - electron, 11 files: 263 passed;
+  - `--project ui src/plugins/joybot`: 2,295 passed;
+  - typecheck: exit 0;
+  - eslint on the 13 changed files: 0 problems;
+  - the engine check printed nothing.
+- **Not run on Linux:**
+  - Windows: Alt+A with a real frame and keyboard (whether Alt opens the system menu first), AltGr, and the close box;
+  - a real mouse;
+  - the installed app.
+
+*The overlay (no code). Assume a command at Low can draw a window over ours without taking the focus: UIPI stops its input, not its drawing.*
+- **What a person could be fooled into:** a yes to a command other than the one they read. The overlay draws a harmless command ("ls notes") exactly over the command box, or a different Agent over "Who is asking". The real card is, for example, a delete in Documents. The window's layout is fixed and public, so lining it up is easy.
+  - The person's click reaches our Allow (an overlay can let clicks pass through), or they press Alt+A, which goes to our focused window.
+  - Main sends exactly the card it showed (the fingerprint), so the yes goes to the real command: the one the person did not read.
+  - The overlay cannot turn on an Allow that main turned off, and cannot answer by itself.
+- **Ways to make it harder, with what Electron gives:**
+  1. **Keep the window on top while a card waits** (`setAlwaysOnTop(true, 'screen-saver')` and `moveTop()` at each showing).
+     - Cost: a few lines. The window stays above every other app until the Owner answers; that is the drawing's intent, but it covers other work.
+     - Gain: small against an active attacker. On Windows all on-top windows share one band, and a window at Low can put itself above ours again.
+     - Worth it only together with 2.
+  2. **Refuse a press when the window is not the foreground window, or the page is hidden** (`isFocused()` and the page's `document.visibilityState` at the press). Chromium marks a page hidden when its window is fully covered.
+     - Cost: a few lines and a test. The press rule already resets on blur.
+     - Gain: catches an overlay that takes the focus or covers the whole window. It does not catch a see-through overlay that takes no focus: Chromium does not count those as covering.
+  3. **At the press, check what lies above the window** (Windows: walk the windows above ours in z-order and refuse when a visible window of another process overlaps the card).
+     - Gain: the only real detection. Click-through overlays still sit in that order.
+     - Cost: native code. Electron has no such call, so it needs a native add-on or a new dependency (the Owner's yes, Tier 3), and runs on Windows only.
+     - False refusals: the Windows magnifier, notification toasts, input-method windows and Game Bar would block a yes. Each needs an allow-list or words that say why.
+- **My view:** 2 now, as a slice of its own (cheap, and it closes the focus-taking case). Then 3 only if your Windows check shows a see-through overlay works. 1 adds little on its own.
+
+*Strategic questions.*
+- **Today's problem:** the Owner can say yes where no Agent can press. No yes leaves the window until the folder judge is wired. The window names Stella as the screens do.
+- **Next change:** easier.
+  - 3c is one line in `main.ts` (`mayRun: (id, cwd) => socketRelay.mayRun(id, cwd)`, plus `folderWords`), plus removing `NO_FOLDER_JUDGE_YET`; the door's tests already cover the real behaviour through stand-ins.
+  - The press rule, the folder judgement and the name rule each live in one module.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
