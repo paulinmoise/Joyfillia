@@ -1988,7 +1988,7 @@ approvalDialog = createApprovalWindow({
   log: line => rememberLog(line)
 })
 ipcMain.handle('approval-dialog:shown', event => approvalDialog?.shown(event) ?? null)
-ipcMain.on('approval-dialog:answer', (event, choice, token) => { void approvalDialog?.answer(event, choice, token) })
+ipcMain.on('approval-dialog:answer', (event, choice, token, how) => { void approvalDialog?.answer(event, choice, token, how) })
 
 const remoteLiveness = new RemoteLivenessTracker()
 

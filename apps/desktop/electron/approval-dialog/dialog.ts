@@ -6,7 +6,9 @@ import type { DialogWords } from '../approval-words'
 import { showable, visiblePieces } from '../visible-text'
 
 export interface Given { token: string; words: DialogWords }
-export interface Bridge { answer: (choice: 'deny' | 'once', token: string) => void }
+/** What the page saw of a click on Allow: 'pointer' is the only press (send-back 1 of slice 3); main refuses the rest. */
+export type ClickKind = 'keyboard' | 'no-press' | 'pointer' | 'untrusted'
+export interface Bridge { answer: (choice: 'deny' | 'once', token: string, how?: ClickKind) => void }
 
 /** Puts `text` in `node` as text: plain runs as text nodes, each hidden sign as a boxed mark. */
 function fill(node: HTMLElement, text: string) {
@@ -23,8 +25,9 @@ function fill(node: HTMLElement, text: string) {
   }))
 }
 
-/** Shows `given` in `doc`; nothing to press when main gives nothing. */
-export function render(doc: Document, given: Given | null, bridge: Bridge): void {
+/** Shows `given` in `doc`; nothing to press when main gives nothing. `trusted`: whether a person made an event (the
+ *  browser's own `isTrusted`; the tests stand in for it). */
+export function render(doc: Document, given: Given | null, bridge: Bridge, trusted: (event: Event) => boolean = event => event.isTrusted): void {
   const byId = (id: string) => doc.getElementById(id) as HTMLElement
   const card = byId('card')
 
@@ -76,9 +79,31 @@ export function render(doc: Document, given: Given | null, bridge: Bridge): void
   allow.disabled = !!words.cannotAllow
   byId('deny').onclick = () => bridge.answer('deny', token)
 
-  allow.onclick = () => {
-    if (!allow.disabled) {bridge.answer('once', token)}
-  }
+  // Send-back 1 of slice 3: "once" only for a click a pointer made on Allow in this showing: a trusted press of the main
+  // button (or a touch), down and up on Allow, then its click with `detail > 0`. A key, a replay or a script is not one;
+  // such a click is sent named for what it is, and main refuses it. The keyboard's road to a yes is main's Alt+A.
+  let downId: null | number = null
+  let pressed = false
+  const pointerId = (event: Event) => (event as PointerEvent).pointerId
+
+  allow.addEventListener('pointerdown', event => {
+    downId = trusted(event) && (event as PointerEvent).button === 0 ? pointerId(event) : null
+    pressed = false
+  })
+  allow.addEventListener('pointerup', event => {
+    pressed = trusted(event) && downId !== null && (event as PointerEvent).button === 0 && pointerId(event) === downId
+    downId = null
+  })
+  allow.addEventListener('click', event => {
+    if (allow.disabled) {return}
+    const kind: ClickKind = !trusted(event) ? 'untrusted' : event.detail === 0 ? 'keyboard' : pressed ? 'pointer' : 'no-press'
+
+    pressed = false
+    bridge.answer('once', token, kind)
+  })
+
+  // A press never moves the focus to a button: the text keeps it, and no key can activate a button.
+  for (const button of [byId('deny'), allow]) {button.addEventListener('mousedown', event => event.preventDefault())}
 
   card.hidden = false
   // Focus starts on the text, never on a button.

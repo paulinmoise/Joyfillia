@@ -16,12 +16,18 @@ import { dialogWords, type DialogWords, NOT_IN_FRONT } from './approval-words'
 export const DIALOG_PARTITION = 'approval-dialog'
 /** Nothing is answered sooner than this after the window shows a card and has the focus. */
 const WAIT_MS = 1_000
+/** How long after a pointer press main still takes the page's "once" for it (send-back 1 of slice 3). */
+const PRESS_MS = 1_000
+/** What the page says of a click on Allow (dialog.ts): only 'pointer' is a press. */
+const CLICK_KINDS: ReadonlySet<unknown> = new Set(['pointer', 'keyboard', 'no-press', 'untrusted'])
 
 /** The parts of Electron's BrowserWindow main uses. */
 export interface DialogWindow {
   webContents: {
     mainFrame: unknown
     on(name: 'before-input-event', listener: (event: { preventDefault(): void }, input: KeyInput) => void): void
+    /** Every input Electron sends the page (slice 3, send-back 1: main's own sight of a pointer press). */
+    on(name: 'input-event', listener: (event: unknown, input: { type?: string; button?: string }) => void): void
     /** Asks the window's own page a question (slice 3d: whether it is shown). */
     executeJavaScript(code: string): Promise<unknown>
   }
@@ -82,7 +88,13 @@ export function guardDialog(contents: Pick<WebContents, 'on' | 'setWindowOpenHan
 }
 
 /** One showing of one card: what the page was given, and since when the window has shown it with the focus. */
-interface Showing { card: ApprovalCard; waiting: number; token: string; seen: boolean; armedAt: number; notice: string }
+interface Showing {
+  card: ApprovalCard; waiting: number; token: string; seen: boolean; armedAt: number; notice: string
+  /** A pointer is down on the window (left button, or a touch), as Electron told main. */
+  down: boolean
+  /** When it was let go after going down in this showing; 0 for none, or once the page's "once" spent it. */
+  pressedAt: number
+}
 
 export function createApprovalWindow(deps: {
   door: { view(): ApprovalDoorView; answer(key: string, fingerprint: string, choice: ApprovalChoice): Promise<boolean> }
@@ -117,7 +129,7 @@ export function createApprovalWindow(deps: {
   }
 
   function load(card: ApprovalCard, waiting: number, notice = '') {
-    showing = { card, waiting, token: crypto.randomUUID(), seen: false, armedAt: 0, notice }
+    showing = { card, waiting, token: crypto.randomUUID(), seen: false, armedAt: 0, notice, down: false, pressedAt: 0 }
     void window?.loadFile(fileURLToPath(deps.page)).catch(() => log('the page did not load'))
   }
 
@@ -208,6 +220,18 @@ export function createApprovalWindow(deps: {
         showing = null
       }
     })
+    // Main's own sight of a press: a left button (or a touch) down and up on this window, in this showing. A click the
+    // page sees with no such press (a key, a replay, focus) is not one.
+    made.webContents.on('input-event', (_event, input) => {
+      if (!showing || !input) {return}
+
+      if (input.type === 'mouseDown' || input.type === 'touchStart') {
+        showing.down = input.type === 'touchStart' || input.button === 'left'
+      } else if (input.type === 'mouseUp' || input.type === 'touchEnd') {
+        if (showing.down && (input.type === 'touchEnd' || input.button === 'left')) {showing.pressedAt = now()}
+        showing.down = false
+      }
+    })
     made.webContents.on('before-input-event', (event, input) => {
       if (input?.type !== 'keyDown') {return}
 
@@ -278,8 +302,8 @@ export function createApprovalWindow(deps: {
       return { token: current.token, words }
     },
 
-    /** The page asks for an answer to what it shows. */
-    async answer(caller: DialogCaller, choice: unknown, token: unknown): Promise<void> {
+    /** The page asks for an answer to what it shows; for "once", `how` is what the page saw of the click (dialog.ts). */
+    async answer(caller: DialogCaller, choice: unknown, token: unknown, how?: unknown): Promise<void> {
       if (!ownPage(caller) || !showing || token !== showing.token) {
         log('a call from outside the window was refused')
 
@@ -290,6 +314,28 @@ export function createApprovalWindow(deps: {
         log('a choice the window does not offer was not taken')
 
         return
+      }
+
+      if (choice === 'once') {
+        // Send-back 1 of slice 3: a yes from the page only for a click a pointer made (the page's word, dialog.ts) on a
+        // press main itself saw, just before. Every "once" spends the press. The keyboard's road to a yes is Alt+A.
+        const current = showing
+        const pressed = current.pressedAt > 0 && now() - current.pressedAt <= PRESS_MS
+        const kind = CLICK_KINDS.has(how) ? (how as string) : 'unknown'
+
+        current.pressedAt = 0
+
+        if (kind !== 'pointer') {
+          log(`an allow from the page was refused: ${kind}`)
+
+          return
+        }
+
+        if (!pressed) {
+          log('an allow from the page was refused: no press seen by main')
+
+          return
+        }
       }
 
       press(choice, 'button')

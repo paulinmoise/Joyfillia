@@ -88,8 +88,9 @@ test('the buttons ask main for an answer with this showing\'s token; focus start
   assert.equal(document.activeElement, byId('card'))
   assert.equal(byId('more').textContent, '2 more are waiting')
   byId('deny').click()
+  // A click no pointer made is sent as what it is, and main refuses it (slice 3, send-back 1).
   byId('allow').click()
-  assert.deepEqual(sent, [['deny', 'tok-1'], ['once', 'tok-1']])
+  assert.deepEqual(sent, [['deny', 'tok-1'], ['once', 'tok-1', 'untrusted']])
 })
 
 test('a card that may not be allowed says so, and its Allow cannot be pressed', () => {
@@ -113,4 +114,93 @@ test('a yes main could not send yet says why, and Allow stays on', () => {
   assert.equal(byId('cannot').textContent, 'Joyfillia is still setting up. Try again in a moment.')
   assert.equal(byId('cannot').hidden, false)
   assert.equal((byId('allow') as HTMLButtonElement).disabled, false)
+})
+
+// Brief 282, slice 3, send-back 1: two allows nobody pressed. The page answers "once" only for a click a pointer made on
+// Allow in this showing: trusted, `detail > 0`, a pointer down and up on the button. Anything else goes to main named
+// for what it is, and main refuses it; the keyboard's only road to a yes is main's Alt+A.
+
+const pointer = (target: HTMLElement, type: 'pointerdown' | 'pointerup', id = 1, button = 0) => {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, button })
+
+  Object.defineProperty(event, 'pointerId', { value: id })
+  target.dispatchEvent(event)
+}
+
+const click = (target: HTMLElement, detail: number) => target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }))
+
+/** The page as a browser runs it, where a person's acts are trusted events (jsdom's are not). */
+const asTrusted = (sent: unknown[][], over: Partial<DialogWords> = {}) =>
+  render(document, { token: 'tok', words: words(over) }, { answer: (...args) => { sent.push(args) } }, () => true)
+
+test('a pointer pressed and let go on Allow, then its click: "once", said to come from a pointer', () => {
+  const sent: unknown[][] = []
+
+  asTrusted(sent)
+  pointer(byId('allow'), 'pointerdown')
+  pointer(byId('allow'), 'pointerup')
+  click(byId('allow'), 1)
+  assert.deepEqual(sent, [['once', 'tok', 'pointer']])
+  // That press is spent: a second click without a new press is not one.
+  click(byId('allow'), 1)
+  assert.deepEqual(sent.at(-1), ['once', 'tok', 'no-press'])
+})
+
+test('a click a key made (detail 0), a click with no press on Allow, or an untrusted one is never "pointer"', () => {
+  const sent: unknown[][] = []
+
+  asTrusted(sent)
+  // The keyboard: Space or Enter on a focused button clicks with detail 0.
+  click(byId('allow'), 0)
+  // Pressed elsewhere, let go on Allow; or pressed on Allow, let go elsewhere; or another pointer let go.
+  pointer(byId('deny'), 'pointerdown')
+  pointer(byId('allow'), 'pointerup')
+  click(byId('allow'), 1)
+  pointer(byId('allow'), 'pointerdown')
+  pointer(byId('card'), 'pointerup')
+  click(byId('allow'), 1)
+  pointer(byId('allow'), 'pointerdown', 1)
+  pointer(byId('allow'), 'pointerup', 2)
+  click(byId('allow'), 1)
+  // Not the main button.
+  pointer(byId('allow'), 'pointerdown', 1, 2)
+  pointer(byId('allow'), 'pointerup', 1, 2)
+  click(byId('allow'), 1)
+  assert.deepEqual(sent.map(args => args[2]), ['keyboard', 'no-press', 'no-press', 'no-press', 'no-press'])
+
+  const untrusted: unknown[][] = []
+
+  render(document, { token: 'tok', words: words() }, { answer: (...args) => { untrusted.push(args) } }, () => false)
+  pointer(byId('allow'), 'pointerdown')
+  pointer(byId('allow'), 'pointerup')
+  click(byId('allow'), 1)
+  assert.deepEqual(untrusted, [['once', 'tok', 'untrusted']])
+})
+
+test('a press from before the page was shown again does not count: a reload is a new showing', () => {
+  const sent: unknown[][] = []
+
+  asTrusted(sent)
+  pointer(byId('allow'), 'pointerdown')
+  pointer(byId('allow'), 'pointerup')
+  // main shows the card again (a new token): the page is loaded anew.
+  document.documentElement.innerHTML = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace(/^[\s\S]*?<html[^>]*>/i, '').replace(/<\/html>[\s\S]*$/i, '')
+  asTrusted(sent)
+  click(byId('allow'), 1)
+  assert.deepEqual(sent, [['once', 'tok', 'no-press']])
+})
+
+test('no button can hold the focus: none is in the tab order, a press does not move the focus, and the text holds it', () => {
+  const sent: unknown[][] = []
+
+  asTrusted(sent)
+  assert.equal(document.activeElement, byId('card'))
+
+  for (const id of ['deny', 'allow']) {
+    assert.equal(byId(id).tabIndex, -1, id)
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })
+
+    byId(id).dispatchEvent(down)
+    assert.equal(down.defaultPrevented, true, `${id}: a press keeps the focus on the text`)
+  }
 })
