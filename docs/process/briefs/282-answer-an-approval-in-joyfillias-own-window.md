@@ -262,6 +262,86 @@ Tests first: a yes for a conversation whose folder fails is refused with the sen
 - **Today's problem:** solved. The Owner reads what the Agent typed, and the whole line is one press away. The Windows test failure is gone.
 - **Next change:** easier. "What the Agent typed" has one reader in main, pinned to its one writer in the add-on by a test. If `rewrite` changes its header or its coding, that test fails first, and the window falls back to the whole line rather than a wrong short one.
 
+**Slice 3, approach, 5 December 2026. No code yet.** Built on `main` at `fb22906855` (slice 2 merged).
+
+*1. Allow this once, and Alt+A. One owner: `approval-window.ts`.*
+- **The press rule stays where it is.** The window's `deny(how)` becomes `press(choice, how)`, with the same rule for both answers:
+  - nothing is answered until a full second after the page has the card and the window has the focus;
+  - blur resets the second;
+  - one answer per showing.
+- **What sends a yes:**
+  - **Alt+A**, read by main in the window's `before-input-event`: a key-down with Alt and the letter A, no Ctrl, Meta or Shift, and not a held-down repeat. Main stops the key there, so the page never sees it.
+  - **The Allow button.** It still arrives as `answer('once', token)` from the page, checked as today (own page, own frame, own address, this showing's token).
+  - Enter and Space still answer nothing.
+- **The window checks the card first.** A yes is not sent when the card shows "Joyfillia does not allow this from its window." (`canAllow` false); the door refuses it too.
+- **The log** gains `the window answered allow (button|Alt+A)`, by kind only.
+- **A small fix to slice 2's rule.** When the door could not send an answer, the window starts a fresh second. Today it stays unarmed until the next focus, so every later press says "too soon".
+- **Tests first** (fake window and clock, as in slice 2):
+  - Alt+A after the second sends `once`;
+  - Alt+A in the first second, after a blur, as a repeat, with Ctrl, or on a card that may not be allowed sends nothing;
+  - Allow from the page sends `once` after the second;
+  - a second press in the same showing sends nothing;
+  - the page never receives Alt+A.
+
+*2. The folder judged before a yes. One owner: `approval-door.ts` `send`.*
+- **Where the check sits.** For `once` only: after the card is read again on main's own connection and its fingerprint checked, and before `approval.respond`, the door runs `await deps.mayRun(card.sessionId, result.info?.cwd)`.
+  - The folder is the one the engine gave main on main's own connection, never one from a window.
+  - On "yes" the door sends. On "setting-up" or "no", or if the call throws, it sends nothing and `send` returns `folder`, with the judgement.
+  - `deny` never calls the judge.
+- **What the window shows when a yes is refused.**
+  - The door keeps the sentence on the card: a new field `refused`, from `deps.folderWords(judgement)`. It then calls `changed()`.
+  - The window opens a fresh showing: a new token and a new second. The sentence appears where "Joyfillia does not allow this from its window." appears today (`cannotAllow`).
+  - **"no":** Allow goes off for that card. "Don't allow" still works.
+  - **"setting-up":** the sentence "Joyfillia is still setting up. Try again in a moment." shows, and Allow stays on for a later try.
+  - Both sentences are the ones the relay shows, from the one `folderWords`, so the window and the relay always say the same thing.
+- **The log** gains `an allow was refused: the folder` (or `still setting up`). It never names a path.
+- **Building before 275 part B is on `main`.**
+  - `mayRun` and `folderWords` are required parts of what the door is given (the `Judgement` type is already on `main` in `work-folders.ts`).
+  - My tests give the door stand-ins for both: a yes passes; "no" and "setting-up" send nothing and show their sentence; a judge that throws sends nothing; a no is never judged; the folder the judge gets is the engine's `info.cwd` from main's connection.
+  - The `main.ts` wiring (`mayRun: (id, cwd) => socketRelay.mayRun(id, cwd)`, plus `folderWords`) lands when part B merges: a one-line change, plus a test that reads `main.ts`.
+  - If slice 3 must merge first, `main.ts` gives the door a judge that always answers "setting-up". Then no yes leaves the window until the real judge is wired: closed, never open.
+  - `approvalDoor` is created before `socketRelay` in `main.ts`, so the wiring calls the relay through a function that runs only when a yes is pressed.
+
+*3. The Chief of Staff's name. One owner: `src/plugins/joybot/agentName.ts`.*
+- **Cause.** The screens rename the Chief of Staff in `asChiefOfStaff` (`agents.ts:311`). Main's `agentOf` uses only `agentName`, so it shows "Default".
+- **Fix: one rule, one source of words.**
+  - `agentName.ts` gets `CHIEF_OF_STAFF_ID` (moved from `agents.ts`, which re-exports it) and `shownName(id, row, chiefOfStaff)`.
+  - `shownName` gives the Chief of Staff the given label when its name is still its id, or its id written as a name. Otherwise it gives `agentName`. When the list cannot be read, it gives the id written as a name, except for the Chief of Staff.
+  - `asChiefOfStaff` takes its name from `shownName`.
+  - The door's `agentOf` uses it with the label from `i18n/en/shell.ts` `roster.chiefOfStaff.name`: "Stella", the one place the word is written. That file has no imports, so main can read it as `agentName.ts` is read.
+- **Tests first:**
+  - `agentName.test.ts`: the Chief of Staff with no name is "Stella", with a name the Owner gave keeps it, and with the list unreadable is "Stella"; Frank stays "Frank";
+  - `approval-door.test.ts`: the `default` card names "Stella";
+  - the existing `asChiefOfStaff` tests unchanged and passing.
+
+*4. Kept:* "The whole command, as it runs".
+
+*Order of thin slices, each pushed and reported:* 3a the name; 3b Allow and Alt+A, with the door's stand-in judge; 3c the judge's wiring, once 275 part B is on `main`. Each gets the fast loop. 3b gets a run in Electron under Xvfb, with the real page and Alt+A sent as real input.
+
+*Threat note: who can make the window say yes.*
+- **Who can.** Only a press that reaches the window itself: a mouse click on Allow, or Alt+A typed into it, at least a second after it showed with the focus. The input comes from Windows to the window's own webContents, which main owns.
+  - A command at Low cannot send input or window messages to a window at the Owner's level (Windows' UIPI).
+  - The app's window, which a command at Low can drive (briefs 252, 275), has no road to this window. The channel answers only this window's own main frame, on its own page address.
+  - The page has no socket, no Node, and only `shown` and `answer`.
+- **A forged page** (another window, a frame, a webview, a page loaded from elsewhere):
+  - its `answer` is refused by the sender, frame and address check, and logged as a call from outside;
+  - the window cannot be navigated, open windows, attach webviews, or be given permissions (`guardDialog`);
+  - the page's CSP allows only its own script.
+- **A second window:** main makes only one. Any other webContents fails the sender check.
+- **A replayed token:**
+  - a token belongs to one showing, a random UUID made new on every load, and is known only to that page;
+  - one answer per showing;
+  - the door then checks the card's key and fingerprint and reads the card again on its own connection, so a card that changed or was answered gets nothing.
+- **A yes in the wrong folder:** judged by the same `mayRun` as a turn. "setting-up", "no" or an error sends nothing.
+- **What is left, not closed by this slice:**
+  - Anything running at the Owner's own level can press the window, as it can press the app. That is outside the guard's promise.
+  - If a command at Low can draw windows on the Owner's desktop, it might draw misleading text over this window without taking the focus. Windows does not stop drawing over another window. The window's own words stay underneath, and a window that takes the focus resets the second.
+  - On Windows I have not checked whether Low can draw such a window there. That check needs the Windows machine.
+
+*Strategic questions.*
+- **Today's problem:** the Owner can say yes where no Agent can press, and a yes is judged like a turn.
+- **Next change:** easier. The press rule stays in one module, the folder judgement in one, and the name rule in one, each used by both the screens and main. Slices 4 and 5 (the app's own cards stop answering) only remove code.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
