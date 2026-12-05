@@ -736,6 +736,97 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
   - The debugging names are one pattern used by all three checks.
   - A change to the add-on's sign rules now fails a test instead of drifting silently.
 
+**What is left of 282: approach, 5 December 2026. No code yet.** Read on `main` at `7d33d19cda` (merged into this branch, a fast-forward). Tier 3, turn-based.
+
+*Where the rule lives.* Main's door (`approval-door.ts`) is already the one sender of a yes that works. What is left takes every other road away from the app's window, and leaves that window showing only the state. The lock is the window's own list (`socket-door.ts`). The screens change so nobody presses a button that can no longer work.
+
+*Every place the app's window answers a card today* (read):
+- **The conversation's card:** `components/assistant-ui/tool/approval.tsx:349-356` (Run, Reject).
+- **Home's waiting list:** `screens/Home.tsx:340`.
+- **Approvals:** `screens/Approvals.tsx:243`, whose `Detail` the Inbox also shows. Both use `books/useAnswers.ts`, which calls `answerApproval` in `hermes.tsx:410`.
+- **A notification's Approve and Reject:** made in `use-message-stream/gateway-event/server-requests.ts:419`, sent by `store/native-notifications.ts:390`.
+- **A group chat's question:** `plugins/hermes-bots/group-chat-parts.tsx:421`, sent by `group-turns.ts:837`.
+- **The answer frame to the engine's own `approval` request:** `store/prompts.ts` `answerApproval` → `respondToServerRequest`.
+- **All of them reach the engine through two lines of 275's list:** `approval.respond` (`socket-door.ts:26`, `:400`) and an answer to an open `approval` request (`answersYes`, `:615`).
+- `/approve` and `/yolo` (slice 0, finding 5) are already off 275's list.
+
+*Slices, in order.* Each is test first and checked on the second app. 4 and 5 merge together: 5 alone leaves the lock open, and 4 alone leaves buttons that fail.
+
+**4a. Measure, no product code** (scratch engine, as in slice 0). When the engine raises a card as an `approval` request to the window, does main's own `approval.respond` settle it, end that request (`request.cancel`) and let the turn go on? If not, the turn waits until the engine's own timeout. Then 4 stops, and I report before refusing that road.
+
+**4. The window refused** (`socket-door.ts`, `socket-relay.ts`).
+- The `approval.respond` line goes from the list, `once` and `deny` alike.
+- The window's answer to an open `approval` request is refused.
+- The window's-yes code that only served those two goes: `answersYes`, `yes`, and the relay's judging of a window's yes. `mayRun` stays, and the door asks it.
+- **Why the no goes too:**
+  - one owner;
+  - a no from Low would be harmless but confusing (it would end the Owner's dialog);
+  - nothing on screen sends one any more.
+- **Tests:**
+  - from the window, `approval.respond` `once` and `deny`, and an answer frame to an `approval` request, never reach the stand-in engine;
+  - the window is told `REFUSAL` ("Joyfillia does not allow this from its window.");
+  - main's own answer still settles the card;
+  - 275's tests of the window's yes are replaced by these refusals, each named in the report. None is skipped.
+- **Second app:** from the window's console, `approval.respond` `once` is refused and the card still waits. Allow in the dialog runs it.
+
+**5. The app's window shows the state** (each file outside the plugin gets a `JOYBOT:` comment).
+- **5a. One new door, "Show the question":**
+  - `ipcMain.handle('approval-window:show')` in main.ts, exposed by the main preload. It takes no argument.
+  - It is heard only from the app's own main window and frame, like the window's other calls.
+  - If a card waits, main shows, restores and focuses its own window. It never names, reorders or picks a card: one that could would let Low swap the card under the cursor.
+  - At most once a second. The focus starts the 1 s rule, as today.
+  - **Tests:**
+    - with no card, nothing opens;
+    - with a card, the window is focused and the same card stays;
+    - another sender is refused;
+    - a second call within 1 s does nothing.
+- **5b. The conversation's card:** Run and Reject give way to "Joyfillia asks you in its own window." and a button "Show the question". The card still shows what is asked. The group chat's approval question gets the same; its other questions are untouched.
+- **5c. Home, Approvals, Inbox:** an engine card gets the same line and button in place of Approve and Decline. `hermes.tsx` `answerApproval` is deleted. A history hold keeps its buttons: the add-on's road, not this job (it stays open).
+- **5d. The notification:** no Approve or Reject on an Approval's notification. A click opens the conversation, as today, and calls "Show the question".
+- **Tests:** each place shows the line and the button for an engine card and has no Run, Approve or Allow; the button calls the bridge.
+- **Second app:** a card shown in each place; "Show the question" brings the dialog forward; Allow there runs the command, and every place clears on `approval.settled`.
+
+**6. The two JF-31 gaps**, after 4 and 5. Both come only from what main reads itself, never from the window.
+- **6a. The mascot.**
+  - A build step (`approval-dialog-build`) draws each mascot's `SMALL` art to a static SVG in the dialog's folder with `react-dom/server`, already in the app: no new dependency.
+  - `faceOf` and `mascotFor` move to a pure module both sides import, as `agentName.ts` did.
+  - Main sends only a name from the fixed list (`names.ts`), read from `profiles.list`. The page shows `mascots/<name>.svg` or, for a name not on the list, the initial.
+  - The page's policy goes from `img-src 'none'` to `img-src 'self'`. The policy test changes with it, and says why. An SVG shown as an image runs no script.
+- **6b. "Working in {Workspace}, on {conversation}".**
+  - The title comes from `session.active_list`, which the door's sweep already reads.
+  - The Workspace is the one whose folder holds the conversation's folder as main recorded it (`work-folders.ts` reads `/summary`, which carries `name` and `folder`). That is better than "the Agent's first Workspace": it is where the command runs.
+  - Both are data: signs boxed, one line, cut at 60 signs with "…".
+- **Tests:**
+  - names and words come from main's reads only;
+  - a title with a direction sign is boxed;
+  - an unknown mascot shows the initial;
+  - an image from anywhere else is refused by the policy.
+
+*Words.* Every word in 4 and 5 is already approved (ledger, 30 November 2026, answers 2 and 5).
+- **For the Owner, 6b only** (the drawing has one case: "Working in Launch week, on the pricing page"):
+  1. A conversation in an Agent's own folder, or the Chief of Staff's own chat: "Working in its own folder, on {conversation}".
+  2. No title yet: "Working in {Workspace}".
+  3. Neither known: no line.
+
+*Risks.*
+- **4a may fail:** then the turn waits on the engine's timeout and the approach changes. I would stop and report.
+- **A remote engine has no relay,** so the door never sees its cards. With the buttons gone, a remote engine's card cannot be answered in Joyfillia at all. Your call: accept, or keep the old buttons for a remote engine only. I recommend accepting: the beta runs a local engine.
+- **A group member reached through another source** (`requestForBot`): to check in 4a that every one goes through the relay. One that does not keeps a window road open.
+- **Removing the window-yes code in the relay** touches 275's tested area. The door's own `mayRun` tests stay as the guard.
+- **"Show the question" is a new door.** Its worst use from Low is bringing the dialog forward; the 1 s rule covers a press landing as it appears.
+
+*Still open after 6* (as before): history holds, `groups.approve`, `clarify.respond` and `connection.respond` from the window; a click-through window drawn by Low; any program at Medium; a screen reader's "activate".
+
+*What the orchestrator measures on Windows:*
+- from the window, every answer is refused and the card still waits;
+- "Show the question" from each place, with the app minimised or behind another program (Windows' foreground rule may only flash the taskbar);
+- a notification's click;
+- the mascot and the line on the dialog against JF-31.
+
+*Strategic questions.*
+- **Today's problem:** after 4 and 5, no yes and no no reach the engine from the app's window; only main's dialog answers. 6 closes the drawing's two gaps.
+- **Next change:** easier. One sender, one window, one small "show" door. Six button handlers and the window's yes judging in the relay are removed, not added to.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
