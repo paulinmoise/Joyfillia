@@ -827,6 +827,119 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
 - **Today's problem:** after 4 and 5, no yes and no no reach the engine from the app's window; only main's dialog answers. 6 closes the drawing's two gaps.
 - **Next change:** easier. One sender, one window, one small "show" door. Six button handlers and the window's yes judging in the relay are removed, not added to.
 
+**Slices 4a, 4 and 5: report, 5 December 2026.** Commit `bafc14d0e9` on this branch. Tier 3, turn-based. Stopped before 6, as asked.
+
+*4a. Measured on the scratch engine, no product code.* Three cards: the first Agent with once, Frank with once, the first Agent with deny.
+- Each card reached the window as an event (`approval.request`). The engine's own `approval` request never reached the window on the app's road: zero in all three.
+- Main read the card with `session.resume` and answered with `approval.respond` on its own connection. The engine said `resolved` each time.
+- Each time: one `approval.settled`, the turn finished, and the window's `approval.pending` then listed nothing.
+- Once ran the command (the test folder was gone). Deny did not (the folder stayed).
+- Every local connection, group members included, goes through main's relay (`hermes:gateway:ws-url-for` → `socketRelay.reserve`). A remote engine goes direct.
+- So 4a settled 4. No stop was needed.
+
+*Remote engine (correction 1), for known issues.* A remote engine has no relay. Main's door never sees its cards. With the buttons gone, a remote engine's card cannot be answered in Joyfillia at all. Accepted: the beta runs a local engine. No old road was kept for it.
+
+*4. The window refused* (`socket-door.ts`, `socket-relay.ts`, both with `JOYBOT:` comments).
+- `approval.respond` is off the list in every shape, once and deny alike. It is in the refused-on-purpose table.
+- An answer frame to an open `approval` request is refused: the `approval` kind is gone from `ANSWERS_BY_KIND`.
+- The window is told "Joyfillia does not allow this from its window." Main asks the engine nothing.
+- Removed from the relay: the window's-yes code (`answersYes`, `yes`, `CARD_GONE`, the card checks, `askShared`'s cards). `judgeRun` and `mayRun` stay: a turn is still judged, and the door still asks `mayRun` before a yes.
+
+*5. The app's window shows the state.*
+- **5a. "Show the question"** (`approval-window.ts` `bringForward`; `main.ts` `approval-window:show`; the main preload's `showApprovalQuestion`; `global.d.ts`):
+  - It takes no argument. A test sends one and it is ignored.
+  - It is heard only from a main frame of the app's own windows (`chatWindows`). It is refused from the dialog's own page, a subframe, another sender, or a call with no frame.
+  - It never names or picks a card: main shows its own current one.
+  - The rate limit is once a second for the same card. A new card is shown at once, so the first press after a new card is never swallowed (tested).
+  - When main holds no card, it looks again once (`lookAgain`: one read of each engine main already reads, 3 s at most; it dials nothing new), then answers `none`.
+  - It restores a minimised app window. The dialog opening by itself also flashes the app on the taskbar (`flashFrame`, stopped on focus).
+- **5b. The card in a conversation** (`tool/approval.tsx`): Run, Reject and the left swipe are gone. The card shows what is asked, then "Joyfillia asks you in its own window." and "Show the question". Enter and Escape find no button and answer nothing (tested). In a room, the approval card shows who asks and what, and the same notice; clarify questions are untouched. The bots pane may not import Joyfillia's files (the plugin fence in `eslint.config.mjs`), so Joyfillia's plugin hands the notice in at `register` (`bindGroupApprovalNotice`), the same way it already hands in the Agent's folder. No lint rule was loosened.
+- **5c. Home, Approvals, the Inbox:** an Agent's request shows the same line and button. A history hold keeps Approve and Decline, answered by the add-on (its road, out of this job). The plugin's `answerApproval` is deleted. **Changed from my approach:** the store's `answerApproval` is deleted too, not left without callers. A ready answer to a card, with nothing calling it, invites the next change to wire it back.
+- **5d. The notification:** an Approval's notification has no Approve or Reject. Nothing in the app's window listens for a notification's action any more (`respondToApprovalAction` and its listener are gone). Tests: the notification carries no actions, and the old ids `approve`, `approve:<id>`, `reject` and `reject:<id>`, if main sent them back, send nothing and leave the card. Main's notification code is untouched: it only carries ids back to the window, and on Linux the body is `default`, a click. **Changed from my approach:** the click does not call "Show the question". It opens the conversation, whose card offers it. The dialog has already opened by itself when the card came.
+
+*Correction 3: nobody is left with a card they cannot answer.*
+- **(a) The app shows a card that main does not hold.** Main looks again first. If it still has none, the person reads, under the button: "Joyfillia's own window does not have this question. It may have been answered already; if not, try again in a moment." **This sentence is new and is the Owner's to give.** No approved sentence fit. It is in `i18n/en/approvals.ts` (`ownWindow.notThere`), marked "Proposed". A refused call and a missing bridge show the same sentence.
+- **(b) The close box while a second card waits.** The close box answers "Don't allow" for the card shown. The window then shows the next card (a test pinned this; it passed when written, as it guards what was there). If the window is gone and a card still waits, "Show the question" opens it again with that card (tested).
+- **(c) The app's main window minimised.** The dialog does not depend on it: it opens with no parent. "Show the question" restores the app's window.
+- **On real Electron windows** (Linux, Xvfb with a window manager), with the real dialog page and real IPC from an app window, the stand-in door shown by name:
+  - (a): `none`, after one look again;
+  - a card arrives: the dialog opens and has focus, and the app was flashed;
+  - (b): the close box answered deny, and the second card opened in the dialog (picture `/tmp/282-slice5-second-card.png` on the sandbox: "Frank asks to run a command", `rm -rf ~/Pictures`);
+  - the dialog destroyed with card two waiting, then two presses at once: both `shown`, one bring-forward logged, and the dialog is back;
+  - (c): the app window minimised (`isMinimized` true), a press: `shown`, the app is restored and the dialog has focus;
+  - the dialog's own page has no `hermesDesktop` bridge.
+  - **Not shown here:** the whole app; Windows' foreground rule; the taskbar flash on a real taskbar; a notification's click. These are for your Windows run.
+
+*Tests of 275 (and older) that were replaced: old meaning → new.* Each was replaced in this same commit. None skipped.
+- `socket-door.test.ts`:
+  - "approval.respond answers once or deny, one card…" → "approval.respond is not on the list in any shape…".
+  - "an Approval's yes runs in its conversation, by either road; a no runs nothing" → "no answer to a card leaves the window, by either road…".
+  - Changed in place: the shapes test and the by-kind test now expect once, deny and an error answer to be refused; the beta-sends list lost its two `approval.respond` lines.
+- `socket-relay.test.ts`:
+  - "a stop, an Approval answer and another conversation's frames never wait" → "a stop, an answer to the engine's own request…", using a `secret` request.
+  - "an Approval's yes in a conversation whose folder fails is refused like a turn…; a no always passes" → "from the window, no answer to a card reaches the engine by either road, yes or no; the window is told so and main asks nothing".
+  - "a yes for a conversation main keeps no record of…" → "a turn for…".
+  - "a yes main cannot ask about…" → "a turn main cannot ask about…".
+  - "a yes goes only for cards that wait in the conversation it names…" and "a yes whose card is missing from a list taken before it asks once more…" → deleted, with the window's yes they tested. What they guarded now lives in the door: `send` re-reads the card with `session.resume` and checks its fingerprint (door test "the door answers only a card it read itself…"), plus the new refusal test above.
+  - "…at the limit; a no passes" → "…; an answer the engine waits for passes".
+  - Changed in place: four tests now use a turn or a `secret` request in place of an approval.
+- `approval.test.tsx` (the conversation's card):
+  - "renders run/reject controls" → "says the card is answered in Joyfillia's own window and offers Show the question, never Run or Reject".
+  - "answers … once … on Run", "answers … deny on Reject", "falls back to the approval.respond RPC…", "hands focus back…" and "leaves focus alone…" → "Show the question asks main to show its own window, with nothing in the call, and answers nothing", and "a left swipe answers nothing". The focus hand-back served an answer pressed here. A card now leaves only when the engine settles it.
+  - "renders only Once and Deny for a Smart DENY owner override" → "offers no answer for a Smart DENY owner override either".
+  - "renders only choices explicitly supplied…" → "offers no answer even for the choices the gateway event supplies".
+  - "keeps a failed request in front and releases held Enter…", "drains exact cards with held Enter…" and "answers only the front live server request on each held Enter event" → "Enter, held Enter and Escape answer no card, by either road, and leave the draft alone".
+  - The three "offers neither Always allow nor Allow this session" cases now expect Show the question.
+- `approval.joybot.test.tsx`:
+  - "offers only Approve and Decline" (a send, a folder change, a plugin's action, a publish) → "sends the Owner to Joyfillia's own window" for each.
+  - "offers Run and Reject…" (the engine's own, another add-on, a quoted marker) → "does the same for…".
+  - "answers once/deny when the Owner presses the matching button" → "answers nothing when the Owner presses Show the question, by either road".
+- `approval.joybot-words.test.tsx`: "the card's two words for a send" (Approve, Decline) → "the card's words" (the line and the button).
+- `tool-feed-chrome.test.tsx` and `tool-group.test.tsx`: the card stays visible and in the same place; they now find Show the question, not Run and Reject.
+- `group-chat-parts.test.tsx`: "submits the clicked choice at once" (#91706) and "offers only Allow once and Deny" → "shows who asks and what, the bound notice, and no choice that answers", and "offers no choice either when no notice is bound".
+- `group-turns.test.ts`:
+  - "routes approvals through approval.respond with the session and choice" → "sends no answer to an approval from the room", once and deny.
+  - "keeps pending prompts independent from mention attention…": the approval now leaves when the snapshot drops it, not on a deny from the room.
+- `native-notifications.test.ts`: the six tests of `respondToApprovalAction` (once, the exact request, deny, unknown ids, no gateway, a gone runtime) → "nothing here answers a card from a notification". `use-desktop-integrations.test.tsx` adds that the old ids send nothing.
+- `prompts.test.ts`: the four tests of the store's `answerApproval` (#55433's deadline, its retry, no retry, the live request answered without an RPC) → "nothing in the store answers a card".
+- `hermes.test.tsx` (the plugin): the 14 tests of `answerApproval` (finding the card by its request number on the last line, the full wait, the first Agent's empty profile, the engine's own questions left alone, …) → "has no road of its own to the engine". Main's door now reads and checks the card itself.
+- `useAnswers.test.tsx`: "answers every other card in the engine, as before" → "sends nothing for an Agent's request, yes or no".
+- Approvals, Home and Inbox tests: answered as listed in my earlier slices' notes (Approve/Decline → Show the question; "when an answer does not take" → "when Joyfillia's own window does not have it"; held cards keep Approve and Decline).
+
+*Tests written after the code, or green when written.*
+- `AskedInOwnWindow.test.tsx` was written after the component. I broke the code on purpose (`notThere` only on `refused`), and a test failed.
+- Close box (b) and the held-card tests passed when written: they guard what was there.
+- Every other new test failed first, for the reason named.
+
+*The window's record of a run.* `socket-door.window-sends.json` is the record of 30 November's run of every path. I took `approval.respond` out of it **by hand**, with a dated note in its "what" line. Nothing in the window sends it now, and the scan test requires every recorded name to have a sender. A new recorded run would replace the note.
+
+*Checks, run in this session, 5 December 2026, Linux sandbox.*
+- Engine check: prints nothing.
+- `pnpm run typecheck`: exit 0.
+- eslint on all 45 changed files: 0 errors. 5 warnings, all in old lines of `use-desktop-integrations.test.tsx`.
+- Electron (approval, socket, api-door, local-gateway, launcher-line, visible-text, dev-cdp, notification): 25 files, 351 passed, 1 skipped (skipped before).
+- `--project ui src/plugins/joybot`: 189 files, 2,319 passed.
+- ui over `components/assistant-ui/tool`, `components/assistant-ui/thread`, `lib/keybinds`, `store`, `app/contrib/hooks`, `use-message-stream`, `plugins/hermes-bots`: 5,012 passed, 2 skipped, 8 failed. The 8 are in `active-route-config-writes`, `connections-new-chat-route` and `connections-route-scope`. They fail the same way on an untouched copy of this branch's head (`bbcb2a23ca`), here: a dial to a remote gateway that the sandbox refuses. Not from this change, and not in the baseline list. Worth a line in known issues if Windows passes them.
+- The full `test:ui` run was not run (it closes a phase; for your run).
+
+*Open, for you.*
+- **The Owner's sentence** for case (a), above.
+- **Two engine end-to-end specs** still click the old buttons: `e2e/core/interactive-prompts.spec.ts` (approval once and deny) and `e2e/core/webapp-gateway-attach.spec.ts`. They are in no Joyfillia check and were never in the baseline. I did not rewrite them blind: they now need to answer in the Approval window. A brief of their own if you want them.
+- **The methods table** in `docs/engineering/the-main-socket-methods.md` (the `approval.respond` row, about line 134) still describes 275's once/deny. It is your record to update.
+- **Leftovers that do nothing:** the engine's `notifications.native.approveAction`/`rejectAction` words (every locale) and the bots pane's `allowOnce`/`deny` labels are no longer shown. I left the engine's other locales alone.
+- **Still open after 6, as before:** history holds, `groups.approve`, `clarify.respond` and `connection.respond` from the window; a click-through window drawn by Low; any program at Medium; a screen reader's "activate".
+
+*What to measure on Windows.*
+- From the app's console, `approval.respond` once and deny: refused, and the card still waits. Allow in the dialog runs it.
+- "Show the question" from the card in a conversation, Home, Approvals, the Inbox and a room, with the app behind another program and minimised. Windows' foreground rule may only flash the taskbar.
+- The close box with two cards waiting.
+- A notification's click: it opens the conversation, it answers nothing, and it has no buttons.
+- Case (a) on the real app: a card shown in the app after main has dropped it.
+
+*Strategic questions.*
+- **Today's problem:** solved for a local engine. No yes and no no leave the app's window by any road: the list refuses both, and no screen draws a button that sends one. The one place to answer is main's dialog, which every place can bring forward. A remote engine's cards cannot be answered (accepted).
+- **Next change:** easier. Six answer handlers, the relay's yes judging and two `answerApproval`s are gone (1,695 lines out, 1,206 in, most of them tests). What is left is one owner (main's door), one small door to show it, and one notice component used in five places. Slice 6 builds only on what main reads.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
