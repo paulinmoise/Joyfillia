@@ -1565,6 +1565,80 @@ Main was merged first (`ef6d18e0d5`, clean). Each fix has a test that failed bef
 
 **Commit:** this send-back's commit, on top of the merge of main.
 
+### Step 4, part B, send-back 2: review 299 (the worker, 5 December 2026)
+
+Main was merged first (clean). Each fix has a test that failed before it.
+
+**S1. The fifth conversation waits for a free ask.**
+- Past 4 asks at once, a frame now waits for a free one instead of being refused.
+- Freed asks go to waiting frames in the order they came.
+- **The wait is bounded:**
+  - by the caps on held frames that already exist (64 frames or 16 MB per relay, refused in words);
+  - by `ASK_LIMIT_MS` (10 s) from when the frame starts to wait. Then it reads "Joyfillia has too much to do at once. Wait a moment, then try again." It is never queued beyond that, and the relay is never closed.
+- **The review's probe** is now a test: six Inbox yeses in six conversations with a slow engine. All six go, none is refused, and no more than 4 are asked at once.
+- **With an engine that never answers** (twelve yeses):
+  - 4 asks give up at the limit ("still setting up");
+  - 4 frames that waited take their places and give up too;
+  - the last 4 are refused at their own limit, unasked.
+- **Most frames now wait:** the 70-yes test now holds all 64 frames under the cap (11 past it refused in words). They all go once the engine answers, never more than 4 asked at once, as main counts them.
+- **The longest a frame can wait** is two limits (20 s): its wait for a free ask, then its own ask.
+
+**S2. A card that came after the list.**
+- On a card miss, main asks once more, once only, then judges.
+- No order needs keeping for this. An ask leaves the table of asks in flight as soon as it is answered, before anyone waiting on it reads the answer. So the second ask always starts after the yes arrived, and lists every card that waited then. A bookkeeping version showed this: its guard was an equivalent mutation, so it was removed.
+- **Still missing:** the yes reads words of its own, proposed to you: "This request is no longer waiting. Open its conversation to see where it stands." (`CARD_GONE`, `socket-relay.ts`). Another conversation's card reads the same: from that conversation, it does not wait.
+- **A yes naming no card** keeps the general refusal "Joyfillia does not allow this from its window." The window's own client never sends one.
+- **Test:** the first list is taken with `card-1` and held back. `card-2` then appears, and its yes joins the ask in flight. Both go, after two lists. A card that never waits is asked twice, then read the new words.
+
+**N1.** The F2 test's turn now names profile `writer`, and the test checks the ask carries it. The mutation that drops the profile is caught.
+
+**N2.** The wait behind an unanswered resume ends at `ASK_LIMIT_MS`. What runs in that conversation is then refused as "Joyfillia is still setting up. Try again in a moment." (the existing words, proposed for this). Nothing is asked, because the engine owes that answer. A no still passes.
+
+**N3 to N5:** no change, as you said.
+
+**Tests changed:**
+- **F1 test:**
+  - a wrong card now reads `CARD_GONE`;
+  - a yes with no card keeps the general refusal;
+  - the burst's misses add one shared second ask.
+- **F3 70-yes test:**
+  - frames under the cap now wait and go, not refused;
+  - "at most four at once" is counted on main's side (opened and not yet closed by main). The engine's side lags behind closes.
+- **The stand-in engine** now takes the content of a reply when the frame arrives, and the gate then in place holds it. This is how the S2 test takes a list before a card exists. Older tests use fixed answers, so they are unchanged by it.
+
+**Mutations: 15 tried. 13 caught; 2 survived and were equivalent, so their code was removed (S2's order guard, and "join an ask of any age").** Caught:
+- N1: the profile dropped from a turn's ask.
+- S1:
+  - busy at the cap;
+  - no wake when an ask frees;
+  - no deadline on the wait;
+  - asks not counted down.
+- S2:
+  - no second ask;
+  - a third ask;
+  - the general words for a missing card;
+  - the card words for a yes naming no card.
+- Joining an ask in flight removed (tried once before and once after the simplification).
+- N2: no limit on the wait behind a resume.
+
+**Checks (Linux sandbox, 5 December 2026):**
+- Door, relay and work-folders tests: 142 of 142. The relay file 3 more times, and the timing tests 5 more times: all passed.
+- All of main's tests: 15 failures in 13 files, the baseline's own. Run after the last change.
+- Typecheck: 0 errors. Eslint: clean. The engine is untouched.
+- **Not run:**
+  - the app and the real engine;
+  - Windows, where the timing tests should be watched once;
+  - the add-on's suite.
+
+**The two questions.**
+1. **Today's problem:** yes.
+   - A quick run through the Inbox no longer refuses the fifth card.
+   - A real card that came late goes, and a card that is gone says so in its own words.
+   - Nothing waits forever behind a resume.
+2. **The next change: easier.** All waiting for the engine has one limit (`ASK_LIMIT_MS`) in one place, `askShared` and `judgeRun`. The retry is one line, with no order to keep.
+
+**Commit:** this send-back's commit, on top of the merge of main.
+
 ## Verification
 
 **Slice 0, 30 November 2026, the orchestrator, on the Owner's computer, head `b8ba1dfd37`.**

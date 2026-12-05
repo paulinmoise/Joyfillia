@@ -105,14 +105,21 @@ const CHECK_LIMIT_MS = 3000
 const ASK_LIMIT_MS = 10_000
 
 /** JOYBOT: send-back 1 of part B, F3 (review 298). Conversations main asks the engine about at once, on connections of
- *  its own, across every relay: one more is refused with words, never queued and never the relay closed. Asks about one
- *  conversation are one ask: the others wait on it. */
+ *  its own, across every relay. Asks about one conversation are one ask: the others wait on it. Send-back 2, S1 (review
+ *  299): one more waits for a free ask, within the caps on held frames, for ASK_LIMIT_MS at most; then it is refused
+ *  with words. The relay is never closed for it. */
 const MOST_ASKS = 4
 
+/** Proposed to the Owner (send-back 2 of part B, S2): what a yes reads when the card it answers no longer waits in its
+ *  conversation, asked twice of the engine (answered meanwhile, or ended). */
+export const CARD_GONE = 'This request is no longer waiting. Open its conversation to see where it stands.'
+const CARD_GONE_REFUSAL = { code: -32003, message: CARD_GONE }
+
 /** What a frame that runs something in its conversation is judged: a judgement of its folder, or main's own refusals.
- *  'busy': main asks about as many conversations as it may at once (F3). 'card': a yes names no card that waits in its
- *  conversation (F1). */
-type Ruled = Judgement | { verdict: 'busy' } | { verdict: 'card' }
+ *  'busy': main asks about as many conversations as it may at once (F3). 'card': a yes names a card that does not wait
+ *  in its conversation (F1; words of its own, send-back 2, S2). 'unnamed': a yes names no card, which the window's own
+ *  client never sends. */
+type Ruled = Judgement | { verdict: 'busy' } | { verdict: 'card' } | { verdict: 'unnamed' }
 
 /** `work` within `limit`: `late` past it, `failed` when it throws. Never rejects. */
 function within<T>(work: () => Promise<T> | T, limit: number, late: T, failed: T): Promise<T> {
@@ -533,23 +540,57 @@ export function createSocketRelay(deps: {
     })
 
   // The asks on main's own connections now, by what is asked (F3): one per conversation, profile and kind, shared.
+  // `running` counts them: at most MOST_ASKS. `freed` wakes, in turn, what waits for one.
   const asking = new Map<string, Promise<Asked>>()
+  let running = 0
+  const freed: (() => void)[] = []
   const BUSY_RULED: Ruled = { verdict: 'busy' }
   const CARD_RULED: Ruled = { verdict: 'card' }
 
-  /** The ask in flight for the same question, or a new one; 'busy' at MOST_ASKS (F3). */
-  const askShared = (label: string, sessionId: string, profile: string | undefined, cards: boolean): Promise<'busy' | Asked> => {
+  /** True when an ask is free before `until`; false at `until`. */
+  const freeBy = (until: number) =>
+    new Promise<boolean>(resolve => {
+      const wake = () => {
+        clearTimeout(timer)
+        resolve(true)
+      }
+
+      const timer = setTimeout(() => {
+        const at = freed.indexOf(wake)
+
+        if (at >= 0) {freed.splice(at, 1)}
+        resolve(false)
+      }, Math.max(0, until - Date.now()))
+
+      freed.push(wake)
+    })
+
+  /** The ask in flight for the same question, or a new one (F3). At MOST_ASKS, wait for a free ask for ASK_LIMIT_MS
+   *  (S1); 'busy' then. An ask leaves `asking` as it is answered, before anyone waiting on it reads the answer. */
+  const askShared = async (label: string, sessionId: string, profile: string | undefined, cards: boolean): Promise<'busy' | Asked> => {
     const key = JSON.stringify([label, sessionId, profile ?? null, cards])
-    const now = asking.get(key)
+    const until = Date.now() + askLimit
 
-    if (now) {return now}
+    for (;;) {
+      const now = asking.get(key)
 
-    if (asking.size >= MOST_ASKS) {return Promise.resolve('busy')}
-    const fresh = engineAnswer(label, sessionId, profile, cards)
-    asking.set(key, fresh)
-    void fresh.then(() => asking.delete(key))
+      if (now) {return now}
 
-    return fresh
+      if (running < MOST_ASKS) {break}
+
+      if (!(await freeBy(until))) {return 'busy'}
+    }
+
+    running++
+    const answer = engineAnswer(label, sessionId, profile, cards)
+    asking.set(key, answer)
+    void answer.then(() => {
+      running--
+      asking.delete(key)
+      freed.shift()?.()
+    })
+
+    return answer
   }
 
   /** Something that runs in a conversation, asked of the engine on main's own connection (part B, slice 5; send-back 1,
@@ -557,7 +598,13 @@ export function createSocketRelay(deps: {
    *  goes only when every card it names waits in that conversation, as the engine lists them. 'setting-up' when the
    *  engine could not be asked; no on an error or no folder; 'busy' when main asks about too many at once. */
   const askedRun = async (label: string, sessionId: string, profile: string | undefined, cards?: readonly string[]): Promise<Ruled> => {
-    const answer = await askShared(label, sessionId, profile, cards !== undefined)
+    if (cards !== undefined && cards.length === 0) {return { verdict: 'unnamed' }}
+    let answer = await askShared(label, sessionId, profile, cards !== undefined)
+    const missing = (listed: Asked) => typeof listed === 'object' && cards !== undefined && !cards.every(card => listed.cards.includes(card))
+
+    // A card the list missed may have come after it was taken (S2): asked once more, once only. The ask it joined has
+    // left `asking` by now, so this one was started after this frame arrived, and lists every card that waited then.
+    if (answer !== 'busy' && missing(answer)) {answer = await askShared(label, sessionId, profile, true)}
 
     if (answer === 'busy') {return BUSY_RULED}
 
@@ -565,7 +612,7 @@ export function createSocketRelay(deps: {
 
     if (answer === 'error') {return NO}
 
-    if (cards !== undefined && (cards.length === 0 || !cards.every(card => answer.cards.includes(card)))) {return CARD_RULED}
+    if (missing(answer)) {return CARD_RULED}
     const info = answer.result.info
 
     return mayRun(sessionId, info && typeof info === 'object' ? (info as { cwd?: unknown }).cwd : undefined)
@@ -870,7 +917,10 @@ export function createSocketRelay(deps: {
      *  of the engine on main's own connection (`askedRun`), judged and kept. Never rejects. */
     async function judgeRun(session: string, profile: string | undefined, cards?: readonly string[]): Promise<Ruled> {
       try {
-        await resuming.get(session)
+        // The engine owes the resume's answer; past ASK_LIMIT_MS, what waits on it is refused (send-back 2, N2).
+        const resumed = resuming.get(session)
+
+        if (resumed && !(await within(() => resumed.then(() => true), askLimit, false, false))) {return SETTING_UP}
         const entry = recorded.get(session)
 
         if (cards !== undefined || !entry) {return await askedRun(label, session, profile, cards)}
@@ -990,7 +1040,9 @@ export function createSocketRelay(deps: {
               ? still.verdict === 'busy'
                 ? { why: 'too many conversations asked about at once', error: BUSY }
                 : still.verdict === 'card'
-                  ? { why: 'a yes for no card waiting in its conversation', error: REFUSAL }
+                  ? { why: 'a yes for no card waiting in its conversation', error: CARD_GONE_REFUSAL }
+                  : still.verdict === 'unnamed'
+                    ? { why: 'a yes that names no card', error: REFUSAL }
                   : still.verdict === 'setting-up'
                     ? { why: 'main could not read the Workspaces yet', error: STILL_SETTING_UP_REFUSAL }
                     : { why: 'its conversation\'s folder is no longer the one main judged', error: folderRefusal(still) }

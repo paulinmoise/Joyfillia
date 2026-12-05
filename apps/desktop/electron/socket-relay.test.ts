@@ -378,6 +378,7 @@ const SETTING_UP_WORDS = 'Joyfillia is still setting up. Try again in a moment.'
 const HOME_WORDS = "A Workspace cannot be a folder that holds Joyfillia's own files. Choose another folder."
 const STOPPED_WORDS = 'Stopped before it was sent.'
 const BUSY_WORDS = 'Joyfillia has too much to do at once. Wait a moment, then try again.'
+const CARD_GONE_WORDS = 'This request is no longer waiting. Open its conversation to see where it stands.'
 const RESTART_WORDS = 'Joyfillia has opened too many conversations since it started. Restart Joyfillia to start a new one.'
 const NO_FOLDER_WORDS = "A new conversation needs a folder to work in. Start it from a Workspace, or open an Agent's own conversation."
 
@@ -418,7 +419,8 @@ async function opened(relay: ReturnType<typeof createSocketRelay>) {
 
 // Part B, slice 5: an engine main reaches on a connection of its own (the Approval door's connector), answering each
 // `session.resume` with what `answer` gives for its conversation (null: no reply). Send-back 1 of part B: `approval.pending`
-// too (F1), by default listing the card 'r'; and each reply waits for `gate`, when there is one (F3).
+// too (F1), by default listing the card 'r'; and each reply waits for `gate`, when there is one (F3). What a reply says
+// is taken when the frame arrives, and the gate then in place holds it (send-back 2, S2: a list taken before a card).
 interface Own {
   stand: Engine
   labels: string[]
@@ -441,9 +443,9 @@ async function ownEngine(answer: Own['answer']): Promise<Own> {
         const frame = JSON.parse(data.toString())
         own.asked.push(frame)
 
-        void Promise.resolve(own.gate).then(() => {
-          const result = own.answer(frame.params?.session_id, frame.method)
+        const result = own.answer(frame.params?.session_id, frame.method)
 
+        void Promise.resolve(own.gate).then(() => {
           if (result) {
             // First a reply that is not main's, naming a folder that passes and the card 'r': main reads only the answer
             // to its own id.
@@ -1549,7 +1551,10 @@ test('a yes goes only for cards that wait in the conversation it names, as the e
   win.send(respond(8, { request_id: 'card-b', choice: 'deny' }))
   win.send(respond(9, { session_id: 'b', request_id: 'card-b' }))
 
-  for (const id of [3, 4, 5, 6]) {assert.equal(await toldTo(id), 'Joyfillia does not allow this from its window.', `yes ${id}`)}
+  // Another conversation's card reads that it no longer waits (send-back 2, S2: its own words); a yes naming no card,
+  // which the window's own client never sends, reads the general refusal.
+  for (const id of [3, 4, 5]) {assert.equal(await toldTo(id), CARD_GONE_WORDS, `yes ${id}`)}
+  assert.equal(await toldTo(6), 'Joyfillia does not allow this from its window.')
   assert.equal(await toldTo(9), FOLDER_WORDS)
   await until(() => stand.received.length === 4)
   await new Promise(resolve => setTimeout(resolve, 50))
@@ -1558,8 +1563,9 @@ test('a yes goes only for cards that wait in the conversation it names, as the e
   // Asked on main's own connection, for the conversation the yes names, by the id the engine answered; the yeses of one
   // conversation sent together are one ask (F3); a yes that names no card asks nothing.
   assert.deepEqual(own.asked.filter(frame => frame.method === 'approval.pending').map(frame => frame.params).sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))),
-    [{ session_id: 'a' }, { session_id: 'b' }])
-  assert.deepEqual(own.asked.filter(frame => frame.method === 'session.resume').length, 2)
+    [{ session_id: 'a' }, { session_id: 'a' }, { session_id: 'b' }])
+  // The burst's misses asked once more, together, once (send-back 2, S2).
+  assert.deepEqual(own.asked.filter(frame => frame.method === 'session.resume').length, 3)
 
   // A card main learnt nothing of before: asked again, and it goes once the engine lists it there.
   waiting.a = ['card-a', 'card-a2']
@@ -1569,10 +1575,10 @@ test('a yes goes only for cards that wait in the conversation it names, as the e
   // The engine lists no cards (an error, or no list): no card waits there.
   own.answer = (session, method) => (method === 'approval.pending' ? { error: { code: 4004, message: 'not_found' } } : { result: { session_id: session, info: { cwd: '/w/a' } } })
   win.send(respond(11, { request_id: 'card-a' }))
-  assert.equal(await toldTo(11), 'Joyfillia does not allow this from its window.')
+  assert.equal(await toldTo(11), CARD_GONE_WORDS)
   own.answer = (session, method) => (method === 'approval.pending' ? { result: {} } : { result: { session_id: session, info: { cwd: '/w/a' } } })
   win.send(respond(12, { request_id: 'card-a' }))
-  assert.equal(await toldTo(12), 'Joyfillia does not allow this from its window.')
+  assert.equal(await toldTo(12), CARD_GONE_WORDS)
   assert.equal(stand.received.filter(frame => [3, 4, 5, 6, 9, 11, 12].includes(JSON.parse(String(frame)).id)).length, 0)
 
   // The engine answers the resume with the id it holds the conversation by: the cards are asked for by that id.
@@ -1602,10 +1608,11 @@ test('a turn in a conversation main keeps no record of is asked of the engine, j
     return toldOf(win).find(told => told.id === id)?.error?.message
   }
 
-  // A turn in a conversation never opened: asked, judged, kept; the next turn uses the record.
-  win.send(submit(1, 'n'))
+  // A turn in a conversation never opened: asked, judged, kept, in the profile the turn names (send-back 2, N1: an
+  // Agent's turn carries its profile, and the engine finds the conversation only there); the next turn uses the record.
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'prompt.submit', params: { session_id: 'n', text: 'hi', submission_id: 'x1', profile: 'writer' } }))
   await until(() => sentIds(stand).includes(1))
-  assert.deepEqual(own.asked.map(frame => [frame.method, frame.params]), [['session.resume', { session_id: 'n', omit_messages: true }]])
+  assert.deepEqual(own.asked.map(frame => [frame.method, frame.params]), [['session.resume', { session_id: 'n', omit_messages: true, profile: 'writer' }]])
   win.send(submit(2, 'n'))
   await until(() => sentIds(stand).includes(2))
   assert.equal(own.asked.length, 1)
@@ -1649,13 +1656,36 @@ test('a turn in a conversation main keeps no record of is asked of the engine, j
 })
 
 // Send-back 1 of part B, F3 (review 298). Many frames waiting on asks at once: one ask per conversation (the others wait
-// on it), at most four conversations asked about at once across main, and past that the frame is refused with words.
-// The relay is never closed for it: 70 yeses for 70 conversations once closed the person's whole connection.
-test('many frames waiting on asks: one ask per conversation, four conversations at once, more refused in words; the relay stays open', async () => {
+// on it), at most four conversations asked about at once across main. Send-back 2, S1 (review 299): past four, a frame
+// waits for a free ask, within the cap of frames held; past that cap it is refused with words. The relay is never closed
+// for it: 70 yeses for 70 conversations once closed the person's whole connection.
+test('many frames waiting on asks: one ask per conversation, four conversations at once, the others wait; past the cap refused in words; the relay stays open', async () => {
   let open: () => void = () => {}
   const own = await ownEngine((session, method) => (method === 'approval.pending' ? CARD_R : { result: { session_id: session, info: { cwd: `/w/${session}` } } }))
   own.gate = new Promise(resolve => { open = resolve })
-  const relay = askingRelay(own)
+  // Main's connections of its own still open, as main sees them: opened, and not yet closed by main.
+  let openNow = 0
+  let most = 0
+
+  const relay = askingRelay(own, {
+    connectOwn: async () => {
+      openNow++
+      most = Math.max(most, openNow)
+      const { url, protocols } = engineDial(own.stand.base, 'own-ticket')
+      const socket = new WebSocket(url, protocols)
+      const close = socket.close.bind(socket)
+      let closed = false
+
+      socket.close = (...args: Parameters<WebSocket['close']>) => {
+        if (!closed) {openNow--}
+        closed = true
+        close(...args)
+      }
+
+      return socket as never
+    }
+  })
+
   const { stand, win } = await openedAs(relay, 'local:writer')
   const respond = (id: number, session: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'approval.respond', params: { session_id: session, request_id: 'r', choice: 'once' } })
 
@@ -1663,21 +1693,118 @@ test('many frames waiting on asks: one ask per conversation, four conversations 
 
   for (let id = 6; id <= 75; id++) {win.send(respond(id, `c${id}`))}
 
-  await win.until(() => toldOf(win).length === 67)
+  // 75 frames: 64 held, the 11 past the cap refused in words.
+  await win.until(() => toldOf(win).length === 11)
   assert.equal(win.isClosed(), false, 'the relay stays open')
-  assert.ok(toldOf(win).every(told => told.error?.message === BUSY_WORDS))
+  assert.deepEqual(toldOf(win).map(told => [told.id, told.error?.message]), Array.from({ length: 11 }, (_, n) => [65 + n, BUSY_WORDS]))
   await until(() => own.stand.sockets.length === 4)
   await new Promise(resolve => setTimeout(resolve, 50))
   assert.equal(own.stand.sockets.length, 4, 'four conversations asked about at once, the five turns of one by one ask')
 
+  // Opened: every held frame goes, four asks at a time.
   open()
-  await until(() => stand.received.length === 8)
-  assert.deepEqual(sentIds(stand).sort((x, y) => x - y), [1, 2, 3, 4, 5, 6, 7, 8])
+  await until(() => stand.received.length === 64, 20_000)
+  assert.deepEqual(sentIds(stand).sort((x, y) => x - y), Array.from({ length: 64 }, (_, n) => n + 1))
+  assert.ok(most <= 4, `at most four asks at once (${most})`)
 
   // Once the asks are answered, more may be asked.
   win.send(respond(76, 'c76'))
   await until(() => sentIds(stand).includes(76))
-  await until(() => own.stand.closes.length === 5)
+  await until(() => own.stand.closes.length === 61)
+}, 30_000)
+
+// Send-back 2, S1 (review 299). Six Inbox yeses in six conversations, the engine slow: the fifth and sixth wait for a free
+// ask and go; none is refused. A frame that waits longer than main asks (ASK_LIMIT_MS) for a free one is refused in words.
+test('the fifth conversation asked about at once waits for a free ask, and goes; one that waits too long is refused in words', async () => {
+  let open: () => void = () => {}
+  const own = await ownEngine((session, method) => (method === 'approval.pending' ? CARD_R : { result: { session_id: session, info: { cwd: `/w/${session}` } } }))
+  own.gate = new Promise(resolve => { open = resolve })
+  const relay = askingRelay(own)
+  const { stand, win } = await openedAs(relay, 'local:writer')
+  const respond = (id: number, session: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'approval.respond', params: { session_id: session, request_id: 'r', choice: 'once' } })
+
+  for (let id = 1; id <= 6; id++) {win.send(respond(id, `inbox-${id}`))}
+  await until(() => own.stand.sockets.length === 4)
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.deepEqual([own.stand.sockets.length, toldOf(win).length], [4, 0], 'two wait, none is refused')
+  open()
+  await until(() => stand.received.length === 6)
+  assert.deepEqual(sentIds(stand).sort((x, y) => x - y), [1, 2, 3, 4, 5, 6])
+  assert.equal(toldOf(win).length, 0)
+
+  // An engine that never answers, and twelve yeses: four asks give up at the limit ("still setting up") and free their
+  // place for four that waited, which give up too. The four left waiting are refused at their limit, in words, unasked.
+  const quiet = await ownEngine(() => null)
+  const slow = askingRelay(quiet, { askLimitMs: 300 })
+  const second = await openedAs(slow, 'local:writer')
+
+  for (let id = 1; id <= 12; id++) {second.win.send(respond(id, `inbox-${id}`))}
+  await second.win.until(() => toldOf(second.win).length === 12, 5000)
+  const words = toldOf(second.win).map(m => m.error?.message)
+  assert.deepEqual([words.filter(said => said === SETTING_UP_WORDS).length, words.filter(said => said === BUSY_WORDS).length], [8, 4])
+  assert.equal(quiet.stand.sockets.length, 8)
+  assert.equal(second.stand.received.length, 0)
+})
+
+// Send-back 2, S2 (review 299). A yes that joins an ask already in flight is judged by a list the engine took before its
+// card existed. On a miss, main asks once more, once only; the card then found goes. A card still missing is refused in
+// words of its own.
+test('a yes whose card is missing from a list taken before it asks once more, and goes; still missing, it reads its own words', async () => {
+  const waiting = ['card-1']
+
+  let release: () => void = () => {}
+  let first = true
+
+  const own = await ownEngine((session, method) => {
+    if (method !== 'approval.pending') {return { result: { session_id: session, info: { cwd: `/w/${session}` } } }}
+
+    if (first) {
+      // The first list is taken now, and held back: the card that comes next is not in it.
+      first = false
+      own.gate = new Promise(resolve => { release = resolve })
+    }
+
+    return { result: { approvals: waiting.map(id => ({ request_id: id })) } }
+  })
+
+  const relay = askingRelay(own)
+  const { stand, win } = await openedAs(relay, 'local:writer')
+  const respond = (id: number, card: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'approval.respond', params: { session_id: 'a', request_id: card, choice: 'once' } })
+  const listed = () => own.asked.filter(frame => frame.method === 'approval.pending').length
+
+  win.send(respond(1, 'card-1'))
+  await until(() => listed() === 1)
+  waiting.push('card-2')
+  win.send(respond(2, 'card-2'))
+  await new Promise(resolve => setTimeout(resolve, 50))
+  own.gate = undefined
+  release()
+  await until(() => stand.received.length === 2)
+  assert.deepEqual(sentIds(stand).sort(), [1, 2])
+  assert.equal(listed(), 2, 'asked once more, for the card the first list missed')
+
+  // A card that never waits there: asked once more, once only, then refused with its own words.
+  win.send(respond(3, 'card-9'))
+  await win.until(() => toldOf(win).some(told => told.id === 3))
+  assert.equal(toldOf(win).find(told => told.id === 3)?.error?.message, CARD_GONE_WORDS)
+  assert.equal(listed(), 4)
+  assert.equal(stand.received.length, 2)
+})
+
+// Send-back 2, N2 (review 299). The wait behind a resume the engine never answers has a limit (ASK_LIMIT_MS): then what
+// runs in that conversation is refused in words; a no still passes.
+test('what waits behind a resume the engine never answers is refused in words at the limit; a no passes', async () => {
+  const own = await ownEngine(session => ({ result: { session_id: session, info: { cwd: `/w/${session}` } } }))
+  const relay = askingRelay(own, { askLimitMs: 200 })
+  const { stand, win } = await openedAs(relay, 'local:writer')
+
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session.resume', params: { session_id: 'r' } }))
+  win.send(submit(2, 'r'))
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'approval.respond', params: { session_id: 'r', request_id: 'r', choice: 'deny' } }))
+  await win.until(() => toldOf(win).some(told => told.id === 2), 3000)
+  assert.equal(toldOf(win).find(told => told.id === 2)?.error?.message, SETTING_UP_WORDS)
+  assert.deepEqual(sentIds(stand).sort(), [1, 3])
+  assert.equal(own.asked.length, 0, 'nothing asked: the resume is the engine\'s to answer')
 })
 
 // Send-back 1 of part B, F3: frames held for a judgement of their conversation are counted apart from those held for a
