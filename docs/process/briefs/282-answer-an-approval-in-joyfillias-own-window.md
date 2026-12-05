@@ -425,6 +425,37 @@ Tests first: a yes for a conversation whose folder fails is refused with the sen
   - 3c is one line in `main.ts` (`mayRun: (id, cwd) => socketRelay.mayRun(id, cwd)`, plus `folderWords`), plus removing `NO_FOLDER_JUDGE_YET`; the door's tests already cover the real behaviour through stand-ins.
   - The press rule, the folder judgement and the name rule each live in one module.
 
+**Slice 3d, 5 December 2026, commit `a77b589d32`: the overlay, way 2.**
+
+- **What it does** (`approval-window.ts` `press`, `inFront`):
+  - At a yes (the button or Alt+A), after the one-second rule, main checks that the Approval window is the window in front (`isFocused()`) and asks its own page for `document.visibilityState`. Chromium sets that to `hidden` when the window is fully covered or minimized.
+  - It checks the focus again after the page answers.
+  - Only a "yes" from both lets the yes go to the door. A page that does not answer counts as no.
+  - Otherwise nothing is sent. The log says `an allow was refused: the window was not in front`. The same card shows again from the start: a new token, its own second, Allow still on, and one sentence where the window's notes go.
+  - A no is never checked and never held back.
+- **The proposed sentence, for the Owner** (`approval-words.ts` `NOT_IN_FRONT`, where the window's other words are): "Nothing was allowed: this window was not in front. Read the command again, then allow it." "Read the command again" is on purpose: the sentence sends the person back to what main shows.
+- **Tests first** (3 failed before the code):
+  - `approval-window.test.ts`: "a yes from a window that is not in front, or whose page is hidden, is not sent: the card shows again from the start, with one sentence" (run three ways: another window in front before main is told, the page hidden, the page not answering); "the window asks its own page whether it is shown, and only for a yes: a no is never held back";
+  - `approval-words.test.ts`: "a yes the window held back because it was not in front says so, with Allow left on".
+- **In real Electron** (Xvfb, the real bundle, preload, page and its CSP; a stand-in door):
+  - The CSP does not block main's question, and the page answered `visible`.
+  - Alt+A in front was sent.
+  - With the page's answer made `hidden` (Xvfb does not track covered windows, so it was made so by hand), Alt+A was held back, and the page showed the sentence. Picture in this sandbox only: `/tmp/dlg3d/out/notice.png`.
+- **Checks, 5 December, Linux** (after merging `main`):
+  - electron, 11 files: 266 passed;
+  - `--project ui src/plugins/joybot`: 2,295 passed;
+  - typecheck: exit 0;
+  - eslint on the 4 changed files: 0 problems;
+  - the engine check printed nothing.
+- **Not run:** Windows. Still to check there: whether Electron's Chromium marks the page `hidden` when another window fully covers ours, and whether a window that takes the focus is seen at the press.
+- **What it does not catch, for known issues:**
+  - A window drawn over ours that takes no focus, lets clicks pass through, and does not cover the whole window (or is see-through, which Chromium does not count as covering). Over the command box, such an overlay can still make a person allow a command they did not read.
+  - Closing it needs way 3 (a native check of the windows above ours at the press): native code, the Owner's yes.
+  - The same gap exists for the app's own window today.
+- **Strategic questions.**
+  - **Today's problem:** an overlay that takes the focus or covers the window can no longer turn a press into a yes.
+  - **Next change:** easier. The check is one function (`inFront`), called only for a yes. Way 3, if it comes, goes in the same place.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
