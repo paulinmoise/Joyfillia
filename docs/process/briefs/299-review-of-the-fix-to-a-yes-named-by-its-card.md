@@ -57,4 +57,36 @@ Wrong one way, a person cannot allow anything or cannot write. Wrong the other w
 
 ## Report
 
+**Review of `36d71bc2c3..707ac4648c` (Sonnet 5.5, high, cloud Linux, 5 December 2026). Verdict: pass with should-fix.** F1, F2, F3 and F4 are closed. The fix opened no way to a card in another conversation. Two should-fix, both about a person's ordinary use. Nothing needs the engine changed.
+
+**Ran:** relay, door and work-folders tests 139 of 139; `tsc -p tsconfig.electron.json` 0 errors; 18 probes and 20 mutations of my own (a scratch copy of the test file, deleted; nothing of mine in the diff). Node here is 24 (repo wants 26): installed with engine-strict off.
+
+**S1. Should fix, certain (run).** `socket-relay.ts:547`. The fifth conversation asked about at once is refused (`busy`), not held. Probe: six Inbox yeses in six conversations, engine 60 ms slow: ids 1-4 sent, 5 and 6 told "too much to do at once". A cold resume is slower, so the overlap is likelier than 60 ms. Brief point 4's "Inbox answering five cards quickly". Fix: hold the frame for a free slot (bounded by `ASK_LIMIT_MS` and the 64-frame cap), refuse only at those.
+
+**S2. Should fix, certain (run).** `socket-relay.ts:542-545`. A yes joins an ask already in flight for its conversation, so it is judged by a card list taken before its card existed. Probe: list taken with `card-1`, `card-2` appears, yes for `card-2` at 220 ms: refused with "does not allow this from its window" (wrong words; the card is real), engine asked once. Fails closed; the person clicks again. Fix: on a card miss from a shared ask, ask once fresh; and give that refusal its own words.
+
+**N1. Note, certain (run).** `socket-relay.ts:836`. Mutation: a turn's ask without `profile` (`judgeRun(session, undefined)`) passes all 119 tests. Agents' turns carry `profile` (`socket-door.ts:293,341,373`); asked without it the engine looks in the default profile and answers not found, so the turn is refused (read; not run on the engine). Add `profile: 'writer'` to the turn in the F2 test and assert the ask's params.
+
+**N2. Note, certain (run).** `socket-relay.ts:873`. The wait behind a resume has no timer. Resume never answered: a yes and a turn for that conversation were neither sent nor refused after 4 s; a no passed. Ends with the relay, counts against 64. The engine owes the reply; accept, or cap it at `ASK_LIMIT_MS`.
+
+**N3. Note, likely (read).** `socket-door.ts:630`. A yes naming only `prompt_id`: on the sidecar road `approval.respond` ignores it, `request_id` is None, and `resolve_gateway_approval` pops the OLDEST card of that conversation (`methods_prompt.py:1332-1346`, `tools/approval.py:158-167`). Same conversation, folder judged: not a way across. Fix: a `prompt_id` yes also requires `execution_generation` (the canonical road takes only that exact set, `session_controls.py:969`).
+
+**N4. Note, unsure.** `socket-relay.ts` the record is keyed by conversation id alone. A frame naming profile P2 records that id's folder from P2. Wrong only when one stored id exists in two profiles (`session_registry.py:686-689` says it can). Older than this fix; not tried.
+
+**N5. Note.** Survivor: the `card !== ''` filter on the engine's list (harmless; ids are `uuid4().hex`, `approval_gateway_wait.py:33`).
+
+**Point 1, every field.** The door closes the set to `session_id`, `request_id`, `prompt_id`, `execution_generation` (integer), `profile`, `choice` (`once` or `deny`). `all` and anything else is refused. 15 probes at the relay, all as wanted: another conversation's `request_id` or `prompt_id`; two cards that disagree; a key written twice (JSON.parse takes the last, main sends the text it read, so the engine sees the same); a `\u` escape; a list, an object, a number, `''`, a trailing space, `ONCE`, `session_id` as a list. No card named: refused (nothing falls to the engine's oldest-card pop). The card must be in the list of the conversation the engine answered the resume for. `/approve` is not on `SLASH_COMMANDS`. The answer to the engine's own request is judged by the conversation that asked, as before.
+
+**Point 2, between check and send.** A card added after the list cannot be answered: the engine resolves the named `request_id` only. A card answered meanwhile: the engine resolves 0. Two cards under one id: ids are `uuid4().hex`, so no. The record is re-judged (`again`) at every yes (`mayRun`), so a swapped folder is caught. The other way (S2) is the cost.
+
+**Point 3, profile.** The window can name any profile string; main asks only on the relay's own engine (`label`), as the window's own resume already can. A profile without that conversation: engine error, the yes does not go. Another engine cannot be reached. Left: N4.
+
+**Point 4 and 5.** Held frames: no forever except N2. Frames that never needed asking take no slot (a recorded turn asks nothing; tested). Older tests, before and after: "unknown passes" became "setting up" (F2, as meant); the 64-frame close test moved to `config.get` so it still proves the close, the new test the refusal; the never-waits order and the yeses' `request_id 'r'` changed with the rule. Nothing proved was lost.
+
+**Point 6, mutations.** 20 tried; 17 caught, 3 survive: N1, N5, and one of mine that was not a real loosening. Caught: `every`→`some`, no empty-cards guard, door drops either id, ask with the named id, record skips the card ask, no wait for resume, no release on reply, no cap, asks not shared, cap closes the relay, yes profile dropped, unrecorded turn unasked, empty-id guard.
+
+**Could not check:** the real engine and which road `/api/ws` uses for this app (both read); the hosted-room road; Windows; eslint; the add-on's tests.
+
 ## Verification
+
+- **5 December 2026, the orchestrator:** the Report read (taken with `git show`, the branch not merged). Pass with should-fix: F1 to F4 closed. S1, S2, N1 and N2 sent to brief 275's builder as part B's send-back 2. N3 to N5 noted, no change asked.
