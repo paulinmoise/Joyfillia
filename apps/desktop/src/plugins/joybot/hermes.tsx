@@ -25,6 +25,7 @@ import { refusalBefore } from './licence/useLicence'
 import { type Look, noteSavedLook, syncLooks, useLooks } from './looks'
 import { decideMission as decide, type Done, type MissionDeps, startMission as start } from './missions/actions'
 import { type Mission, missionsApi } from './missions/api'
+import { bindChiefChat } from './newConversation'
 import { plansApi } from './plans/api'
 import { type Reach, resolveReach } from './reach'
 import { createSender } from './send'
@@ -32,6 +33,7 @@ import { type ConversationRow } from './sessions'
 import { keysApi } from './settings/keys'
 import { staffApi } from './staff/api'
 import { type IdentityDeps, tellAgent, tellEveryAgent as tellEach, type Told } from './staff/identity'
+import { startSession } from './startSession'
 import { type AgentCommand, agentCommands, changedFiles } from './work'
 
 export type { Reach } from './reach'
@@ -213,6 +215,20 @@ export async function saveAgentLook(agentId: string, look: Required<Look> & { ro
  *  (`brainApi.agentFolder`). Called once, from the plugin's `register`. */
 export function bindAgentFolders(): void {
   bindAgentFolder(agentId => brainApi.agentFolder(agentId))
+}
+
+/** Brief 296, item 4: a new conversation starts in the Workspace the list shows, or on Home opens the Chief of
+ *  Staff's chat (newConversation.ts). Called once, from the plugin's `register`. The words for a chat that will not open are the
+ *  roster's own. */
+export function bindNewConversation(): void {
+  bindChiefChat({
+    open: () =>
+      openAgentChat(CHIEF_OF_STAFF_ID).catch(() => {
+        host.notify({ kind: 'error', message: t.shell.roster.openFailed })
+      }),
+    send: text => sendToChiefOfStaff(text),
+    startIn: (folder, agentId, words) => void startSession(agentId, folder, words)
+  })
 }
 
 /** Opens one Agent's standing conversation and gives its id. Null when it would not open. */

@@ -30,6 +30,7 @@ import { composerFocusKeysAllowed, isComposerFocusSoftCombo, typeToFocusChar } f
 import { markKeybindHandled } from '@/lib/keybinds/handled-keys'
 import { registerBuiltinActionRunner } from '@/lib/keybinds/plugin-actions'
 import { stepReasoningEffort, writeSessionReasoningEffort } from '@/lib/reasoning-step'
+import { startNewConversation } from '@/plugins/joybot/newConversation'
 import { openWorktreeDialog } from '@/store/coding-status'
 import { $commandPaletteOpen, openCommandPalettePage, toggleCommandPalette } from '@/store/command-palette'
 import { recordAction, recordDislike } from '@/store/desktop-metrics'
@@ -320,9 +321,13 @@ export function useKeybinds(deps: KeybindRuntimeDeps): void {
       // Match the sidebar New Session button. A plain keyboard new chat should
       // target the current live profile, not a stale per-profile quick-create
       // selection from a prior action.
-      setWorkspaceScope('sessions')
       $newChatProfile.set(null)
-      deps.startFreshSession()
+      // JOYBOT: brief 296, item 4. With no folder to start in (Home) the key opens the Chief of Staff's chat; in a
+      // Workspace it starts the engine's new session there, as before (plugins/joybot/newConversation.ts).
+      startNewConversation(() => {
+        setWorkspaceScope('sessions')
+        deps.startFreshSession()
+      })
       window.dispatchEvent(new CustomEvent('hermes:new-session-shortcut'))
     },
     'session.newTab': () => deps.openNewSessionTab(),

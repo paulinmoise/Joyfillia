@@ -976,9 +976,9 @@ A new chat makes the folder again on a click. An existing chat does not ask for 
 
 From version 158 the folder that holds the Agents' own folders is refused as a Workspace. One made before keeps its Low label, so a command at Low can put a link where a new Agent's folder would go: that Agent gets no folder, and nothing is labelled through the link (seen by hand on the second app with a planted link). Owner: the orchestrator. Revisit: before the beta, with a check at start-up.
 
-## Ctrl+N on Home opens a screen that can only be refused (30 November 2026, brief 275 slice 4, seen on the second app)
+## An Agent's folder gone before its chat is opened: the message passes unjudged (5 December 2026, brief 275 part A)
 
-Ctrl+N with no Workspace open shows the engine's own new-conversation screen (the big word JOYBOT, the engine's words under it). Before slice 4 a message there started a conversation in the home folder; now main refuses it and the person reads the sentence about needing a folder. Nothing is lost and nothing runs, but it is a dead end on a screen that was never drawn. Owner: the orchestrator. Next: the Owner's answer to question 16 of 30 November (the key does nothing on Home, or it opens the Chief of Staff's chat).
+When an Agent's own folder is deleted before its chat is opened again, main does not record the reopened conversation, so the next message is not judged against a folder and nothing is made again; the turn runs wherever the engine puts it. It was so before part A too. With the chat already open, part A makes the folder again and judges afresh. Owner: brief 275's builder. Closed by part B slice 1 (every conversation opened again is recorded), which merges only with slices 3 and 4.
 
 ## An Agent's earlier home-folder chat cannot be found after New Session (30 November 2026, brief 275 step 4, decided; debt)
 

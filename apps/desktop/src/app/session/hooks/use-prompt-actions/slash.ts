@@ -24,6 +24,7 @@ import { isMissingRpcMethod } from '@/lib/gateway-rpc'
 import { type GuardedModelSwitchResult, surfaceModelSwitchConfirm } from '@/lib/guarded-model-switch'
 import { applyReasoningSlashResult, reasoningSlashParams } from '@/lib/reasoning-slash'
 import { setSessionYolo } from '@/lib/yolo-session'
+import { startNewConversation } from '@/plugins/joybot/newConversation'
 import { openCommandPalettePage } from '@/store/command-palette'
 import { markCompressDeferred } from '@/store/compaction'
 import { $composerAttachments, setComposerDraft } from '@/store/composer'
@@ -650,7 +651,9 @@ export function useSlashCommand(deps: SlashCommandDeps) {
         ...desktopReadCommandHandlers<SlashActionCtx>({ requestGateway, updateSessionState, withSlashOutput }),
         new: async () => {
           prepareDefaultNewSession()
-          startFreshSessionDraft()
+          // JOYBOT: brief 296, item 4. No folder to start in (Home): the Chief of Staff's chat instead
+          // (plugins/joybot/newConversation.ts).
+          startNewConversation(() => startFreshSessionDraft())
         },
         branch: async () => {
           await branchCurrentSession()

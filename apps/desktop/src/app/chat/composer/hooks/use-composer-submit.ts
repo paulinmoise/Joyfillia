@@ -3,7 +3,7 @@ import { type RefObject, useLayoutEffect, useRef } from 'react'
 
 import { usePaneVisible } from '@/components/pane-shell/pane-visibility'
 import { translateNow, useI18n } from '@/i18n'
-import { isSlashCommandText } from '@/lib/chat-runtime'
+import { isSlashCommandText, stripAttachmentRefs } from '@/lib/chat-runtime'
 import { isSideTaskSlashCommand } from '@/lib/desktop-slash-commands'
 import { triggerHaptic } from '@/lib/haptics'
 import { isTouchInteraction } from '@/lib/touch-interaction'
@@ -74,6 +74,9 @@ interface UseComposerSubmitArgs {
   sessionId: string | null | undefined
   setComposerText: (value: string) => void
   stashAt: (scope: string | null, text?: string, attachments?: ComposerAttachment[]) => void
+  /** JOYBOT: brief 296, item 3. What the box answers to a slash command typed by hand that is not offered, or null
+   *  when the text may go. The message box passes `slashNotOfferedAnswer`; absent = no command is refused here. */
+  refuseSlash?: (text: string) => null | string
   /** Restored-send identity (see use-composer-draft); absent = every send is a new message. */
   rememberDraftRetry?: (scope: string | null, retry: ComposerDraftRetry) => void
   takeDraftRetry?: (text: string, attachments: ComposerAttachment[]) => ComposerDraftRetry | undefined
@@ -114,6 +117,7 @@ export function useComposerSubmit({
   sessionId,
   setComposerText,
   stashAt,
+  refuseSlash,
   rememberDraftRetry,
   takeDraftRetry
 }: UseComposerSubmitArgs) {
@@ -472,6 +476,23 @@ export function useComposerSubmit({
     return true
   }
 
+  // JOYBOT: brief 296, item 3. A slash command Joyfillia does not offer, typed by hand, is answered here: one note
+  // (re-shown, never stacked), the words stay, nothing is sent and no conversation is made. Main still refuses the
+  // command if anything else sends it; this only decides what the person reads. Asked only when the message box
+  // gives `refuseSlash`, so the engine's own tests of this hook run as they did.
+  const refusedNotOffered = (text: string): boolean => {
+    const answer = refuseSlash && isSlashCommandText(text) ? refuseSlash(stripAttachmentRefs(text)) : null
+
+    if (!answer) {
+      return false
+    }
+
+    notify({ id: 'slash-not-offered', kind: 'info', message: answer })
+    focusInput()
+
+    return true
+  }
+
   const submitDraft = () => {
     if (disabled) {
       return
@@ -504,7 +525,7 @@ export function useComposerSubmit({
     const text = pathifyRefs(draftRef.current)
     const payloadPresent = text.trim().length > 0 || attachments.length > 0
 
-    if (refusedDuringSetup(text)) {
+    if (refusedDuringSetup(text) || refusedNotOffered(text)) {
       return
     }
 
@@ -629,7 +650,7 @@ export function useComposerSubmit({
   }
 
   const queueDraft = () => {
-    if (disabled || !busy || refusedDuringSetup(draftRef.current)) {
+    if (disabled || !busy || refusedDuringSetup(draftRef.current) || refusedNotOffered(draftRef.current)) {
       return
     }
 
