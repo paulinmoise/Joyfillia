@@ -533,7 +533,7 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
 - **Today's problem:** no road but a real pointer press on Allow or main's Alt+A can make a yes. Each other road is refused and named in the log.
 - **Next change:** easier. The rule for a press has one owner in main (`answer`, with `input-event`), and the page only reports what it saw.
 
-**Slice 3e, 6 December 2026, commit `deeb44bbfd`: review 300's should-fix.** Built on `main` at `b74cc9222a`. Every item had a test that failed first; item 5 is a test of today's page, shown to fail by loosening the policy for one run.
+**Slice 3e, 5 December 2026, commit `deeb44bbfd`: review 300's should-fix.** Built on `main` at `b74cc9222a`. Every item had a test that failed first; item 5 is a test of today's page, shown to fail by loosening the policy for one run.
 
 *1. Invisible signs* (`visible-text.ts`).
 - The window's list is now Unicode's classes `Cc Cf Cs Co Cn Zl Zp`, `Default_Ignorable_Code_Point`, `shown.py`'s `FILLERS`, and every space but the plain one (`Zs`; the add-on does not mark look-alike spaces, the window does).
@@ -594,7 +594,7 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
   - (b) Or keep the refusal always, and check yeses with a harness that drives the real window from main (`webContents.sendInputEvent`, as my runs do). The debugging port is then used only to watch, never to press.
   - My view: (a) for your hand checks, plus the packaged refusal.
 
-*Checks, 6 December, Linux:*
+*Checks, 5 December, Linux:*
 - electron, 12 files (`dev-cdp` added): 298 passed;
 - `--project ui src/plugins/joybot`: 2,295 passed;
 - typecheck: exit 0;
@@ -610,7 +610,7 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
   - The window's list of unseen signs is tested against the add-on's, so the two cannot drift.
   - The "shown to its end" rule is one page state that main reads at every yes.
 
-**Slice 3c, 6 December 2026, commit `d8a4a3be2d`.** Built on `main` at `fc8f52a3926` (brief 275 part B) and merged.
+**Slice 3c, 5 December 2026, commit `d8a4a3be2d`.** Built on `main` at `fc8f52a3926` (brief 275 part B) and merged.
 
 *1. The folder judge wired.*
 - `main.ts` hands the door `mayRun: (sessionId, engineCwd) => socketRelay.mayRun(sessionId, engineCwd)` and the relay's own `folderWords`.
@@ -654,7 +654,7 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
 - **`--remote-debugging-port=9555`:** `an allow was refused: a debugging port is open`. The judge was never asked, and the test folder stayed.
 - **The same, with `JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING=1`:** `an allow with a debugging port open (development)`, then `answered once`, and the test folder was deleted.
 
-*Checks, 6 December, Linux* (after merging `main`):
+*Checks, 5 December, Linux* (after merging `main`):
 - electron, 12 files: 320 passed;
 - `--project ui src/plugins/joybot`: 2,330 passed;
 - typecheck: exit 0;
@@ -675,6 +675,66 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
 - **Next change:** easier.
   - The folder rule has one owner (`socketRelay.mayRun`), shared by the relay and the door.
   - The debugging rule is two small functions in the window's module, worked out once in `main.ts`. The Owner's possible "refuse to start" would sit beside it.
+
+**Review 301's should-fix, 5 December 2026, commit `83b957ced0`.** Built on the branch with `main` merged (`4fcf488d9b`). Each item had a test that failed first.
+
+*1. The command box below the window's edge.*
+- **The cause** (as review 301 said): the card was taller than the window, and the page, not the card, scrolled. So the sticky footer had nothing to stick to, and Allow read only the box's own scroll.
+- **The layout** (`dialog.css`):
+  - the card is the window's one scroller (`height: 100%`, `overflow-y: auto`; `html, body` do not scroll);
+  - nothing inside it shrinks to fit;
+  - the footer sticks to the window's bottom edge, with no padding or margin under it.
+- **The rule** (`dialog.ts` `update`): Allow is on only while the box is read to its end *and* wholly in view, between the card's top and the footer's top.
+  - It is re-checked on the card's scroll and on its resize, so it is not latched: scroll the box away and Allow goes off again.
+  - "More below" moved into the footer, so it is always in view while Allow is off.
+- **Main's question at a yes covers it:** `ALLOW_ON` reads the page's `allow.disabled`, which now includes "in view". Alt+A with the box out of view is refused (`an allow was refused: the command was not shown to its end`).
+- **Tests:**
+  - "a command box below the fold, under the footer, or above the top: Allow off and the mark shown, until it is wholly in view";
+  - "the card is the window's one scroller and the footer sticks to its bottom edge".
+- **On the real page** (Electron 44 under Xvfb; the real bundle and window module; a guard card listing 30 files, 640×720):
+  - **Shown:** the box's top at 625, under the footer (573 to 693, the window's edge). Allow off, "More below" in the footer.
+  - **Alt+A:** refused; nothing reached the door.
+  - **After wheeling the card down:** the box at 527, the footer at 610. Allow on, the mark gone; Alt+A answered `once`.
+  - Pictures, in this sandbox only: `/tmp/282-r301-below-fold.png` and `/tmp/282-r301-in-view.png`.
+- **Can the box be too tall to fit above the footer?** No. The box is capped at 180 px, and the window is 640×720 and cannot be resized.
+
+*2. Debugging switches matched by their start, not by full names* (`approval-window.ts`).
+- **Command line:** any argument that starts with `remote-debugging`, `inspect` or `debug-port`, in any case, with dashes or underscores, after `--`, `-` or `/`.
+- **`NODE_OPTIONS`:** the same names after `-` or `--`.
+- **`hasSwitch`:** asks every known name in both spellings: `remote-debugging-port`, `-pipe`, `-address`, `-targets`, `inspect`, `inspect-brk`, `inspect-port`, `inspect-wait`, `inspect-publish-uid`, `inspect-brk-node` and `debug-port`.
+- **Test:** "every form of a debugging switch counts, by its start: dashes or underscores, one dash or a slash, any case". It includes `--inspect-wait=9229`, `--inspect_brk`, `/remote-debugging-port=9222` and `--remote_debugging_port`, plus ordinary switches that must stay closed.
+
+*3. The cut words with spaces or line ends after them* (`approval-words.ts` `guardParts`).
+- Trailing spaces and line ends are dropped from each line and from the card's end before reading, so the "N more characters not shown" line and `Request N` are still found.
+- **Test:** "the add-on's cut words are read with spaces or line ends after them, or after the request line". It covers a space, a no-break space and `\r` after the marker, and `\n`, `\r\n`, ` \n` and `\n\n` after the card. The command is still found each time.
+
+*4. A combining mark standing on nothing is boxed* (`visible-text.ts`), as in `shown.py` `visible()`.
+- This applies at the start of a text, after a space, after a quote, or after a sign already shown as its code. On a letter it stays part of the letter.
+- **Test:** "a combining mark that stands on nothing is shown as its code; on a letter it stays" (`̀ls` and `rm ̸-rf` now boxed).
+- **Your question: no, the list test cannot catch a new rule in `visible()`.** It reads only the add-on's lists (classes, ranges, fillers).
+  - **Added:** a pin, the sha256 of `shown.py` from `_unseen` to the end of `visible()` (the helpers included). Any change to that code fails "shown.py's visible() and its helpers are the ones the window follows…", until someone checks `visible-text.ts` and pins the new digest.
+  - **One rule is stricter here on purpose:** `shown.py` lets a joiner or a selector through inside an emoji; the window boxes it everywhere. The same test asserts this.
+
+*Also:*
+- My 3e and 3c reports said 6 December; corrected to 5 December.
+- My first real-page runs hung after Alt+A. The cause was my harness, not the app: it left out `debugging`, and the error box that followed froze main under Xvfb. The real `main.ts` passes it, and TypeScript requires it.
+
+*Checks, 5 December, Linux:*
+- electron, 11 files (door, window, page, words, launcher line, signs, relay, its door, api door, gateway, dev port): 324 passed;
+- `--project ui src/plugins/joybot`: 2,330 passed;
+- typecheck: exit 0;
+- eslint on the 7 changed code and test files: 0 problems;
+- the commit hook passed;
+- the engine check printed nothing.
+
+*Not run:* Windows; zoom; a real card long enough to push the box below the fold (the add-on cuts the body at 600 signs; mine was written to be long).
+
+*Strategic questions.*
+- **Today's problem:** a yes needs the command box on screen and read to its end. Every debugging switch counts, whatever its form. The cut words survive stray spaces. Signs the add-on boxes are boxed here too.
+- **Next change:** easier.
+  - The "seen" rule is still one page state that main asks at every yes.
+  - The debugging names are one pattern used by all three checks.
+  - A change to the add-on's sign rules now fails a test instead of drifting silently.
 
 ## Verification
 
