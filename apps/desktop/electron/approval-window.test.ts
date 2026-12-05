@@ -71,13 +71,15 @@ function setUp(cards: ApprovalCard[] = [card('a')]) {
   let clock = 10_000
   let opened = 0
   let view: ApprovalDoorView = { current: cards[0] ?? null, waiting: cards.length, unseen: 0, reconnecting: false }
+  /** What the door answers: whether the engine took the answer. */
+  let taken = true
 
   const dialog = createApprovalWindow({
     door: {
       view: () => view,
       answer: async (key, fingerprint, choice) => { answered.push([key, fingerprint, choice]);
 
- return true }
+ return taken }
     },
     nameOf: async () => 'Frank',
     open: () => { opened += 1;
@@ -91,6 +93,7 @@ function setUp(cards: ApprovalCard[] = [card('a')]) {
   return {
     fake, dialog, answered, lines,
     opened: () => opened,
+    notTaken: () => { taken = false },
     tick: (ms: number) => { clock += ms },
     show: (next: ApprovalCard[]) => {
       view = { current: next[0] ?? null, waiting: next.length, unseen: 0, reconnecting: false }
@@ -168,7 +171,7 @@ test('after the first second, "Don\'t allow", Escape and the close box each answ
   }
 })
 
-test('Enter and Space answer nothing; the allow is not taken from the page in this slice', async () => {
+test('Enter and Space answer nothing; a choice other than once or deny is not taken', async () => {
   const run = setUp()
 
   run.show([card('a')])
@@ -178,10 +181,137 @@ test('Enter and Space answer nothing; the allow is not taken from the page in th
   run.tick(2_000)
 
   for (const key of ['Enter', ' ', 'NumpadEnter']) {assert.equal(run.fake.key({ key }), true, key)}
-  await run.dialog.answer(run.fake.own(), 'once', token)
   await run.dialog.answer(run.fake.own(), 'always', token)
+  await run.dialog.answer(run.fake.own(), 'session', token)
+  assert.deepEqual(run.answered, [])
+  assert.ok(run.lines.includes('[approval-window] a choice the window does not offer was not taken'), run.lines.join('\n'))
+})
+
+// Brief 282, slice 3: "Allow this once", and Alt+A, a key main sees (the Owner's answers 1 and 3, 30 November 2026).
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+
+test('after the first second, "Allow this once" and Alt+A each answer once for the card shown', async () => {
+  for (const act of ['button', 'Alt+a', 'Alt+A'] as const) {
+    const run = setUp()
+
+    run.show([card('a')])
+    const { token } = (await run.dialog.shown(run.fake.own()))!
+
+    run.fake.focus()
+    run.tick(1_000)
+
+    if (act === 'button') {await run.dialog.answer(run.fake.own(), 'once', token)} else {
+      // Main keeps the key from the page.
+      assert.equal(run.fake.key({ key: act.slice(-1), alt: true }), true)
+    }
+
+    await settle()
+    assert.deepEqual(run.answered, [['a', 'f-a', 'once']], act)
+    assert.ok(run.lines.includes(`[approval-window] the window answered allow (${act === 'button' ? 'button' : 'Alt+A'})`), run.lines.join('\n'))
+  }
+})
+
+test('Alt+A answers nothing in the first second, after a blur, held down, or with Ctrl, Shift or Meta, and never reaches the page', async () => {
+  const run = setUp()
+
+  run.show([card('a')])
+  await run.dialog.shown(run.fake.own())
+  run.fake.focus()
+  run.tick(999)
+  assert.equal(run.fake.key({ key: 'a', alt: true }), true)
+  run.tick(1_000)
+  run.fake.blur()
+  run.fake.focus()
+  assert.equal(run.fake.key({ key: 'a', alt: true }), true)
+  run.tick(1_000)
+
+  for (const input of [{ isAutoRepeat: true }, { control: true }, { shift: true }, { meta: true }]) {
+    run.fake.key({ key: 'a', alt: true, ...input })
+  }
+
+  // The letter alone, or Alt with another letter, is the page's own.
+  assert.equal(run.fake.key({ key: 'a' }), false)
+  assert.equal(run.fake.key({ key: 'b', alt: true }), false)
+  await settle()
+  assert.deepEqual(run.answered, [])
+})
+
+test('a card that may not be allowed: Allow and Alt+A send nothing; "Don\'t allow" still does', async () => {
+  const run = setUp([card('a', { canAllow: false })])
+
+  run.show([card('a', { canAllow: false })])
+  const { token, words } = (await run.dialog.shown(run.fake.own()))!
+
+  assert.equal(words.cannotAllow, 'Joyfillia does not allow this from its window.')
+  run.fake.focus()
+  run.tick(1_000)
+  await run.dialog.answer(run.fake.own(), 'once', token)
+  assert.equal(run.fake.key({ key: 'a', alt: true }), true)
+  await settle()
   assert.deepEqual(run.answered, [])
   assert.ok(run.lines.includes('[approval-window] an allow from the window was not taken'), run.lines.join('\n'))
+  await run.dialog.answer(run.fake.own(), 'deny', token)
+  assert.deepEqual(run.answered, [['a', 'f-a', 'deny']])
+})
+
+test('one answer per showing: a second press sends nothing while the door answers', async () => {
+  const run = setUp()
+
+  run.show([card('a')])
+  const { token } = (await run.dialog.shown(run.fake.own()))!
+
+  run.fake.focus()
+  run.tick(1_000)
+  await run.dialog.answer(run.fake.own(), 'once', token)
+  run.fake.key({ key: 'a', alt: true })
+  await run.dialog.answer(run.fake.own(), 'deny', token)
+  await settle()
+  assert.deepEqual(run.answered, [['a', 'f-a', 'once']])
+})
+
+test('when the door did not take an answer, a fresh second starts and the next press is sent', async () => {
+  const run = setUp()
+
+  run.notTaken()
+  run.show([card('a')])
+  const { token } = (await run.dialog.shown(run.fake.own()))!
+
+  run.fake.focus()
+  run.tick(1_000)
+  await run.dialog.answer(run.fake.own(), 'once', token)
+  await settle()
+  await run.dialog.answer(run.fake.own(), 'once', token)
+  assert.equal(run.answered.length, 1)
+  run.tick(1_000)
+  await run.dialog.answer(run.fake.own(), 'deny', token)
+  await settle()
+  assert.deepEqual(run.answered, [['a', 'f-a', 'once'], ['a', 'f-a', 'deny']])
+})
+
+test('a yes the folder judge refused shows the same card again from the start, with the sentence: a new token, a new second', async () => {
+  const run = setUp()
+
+  run.show([card('a')])
+  const first = (await run.dialog.shown(run.fake.own()))!
+
+  run.fake.focus()
+  run.tick(1_000)
+  await run.dialog.answer(run.fake.own(), 'once', first.token)
+  await settle()
+  const refused = card('a', { canAllow: false, refused: 'A conversation can only work in a Workspace\'s own folder.' })
+
+  run.show([refused])
+  assert.equal(run.fake.window.loads, 2)
+  const second = (await run.dialog.shown(run.fake.own()))!
+
+  assert.notEqual(second.token, first.token)
+  assert.equal(second.words.cannotAllow, 'A conversation can only work in a Workspace\'s own folder.')
+  await run.dialog.answer(run.fake.own(), 'deny', second.token)
+  assert.deepEqual(run.answered, [['a', 'f-a', 'once']])
+  run.tick(1_000)
+  await run.dialog.answer(run.fake.own(), 'deny', second.token)
+  assert.deepEqual(run.answered, [['a', 'f-a', 'once'], ['a', 'f-a', 'deny']])
 })
 
 test('only the dialog\'s own page, in its main frame, at its own address, with the token of what it shows, is heard', async () => {

@@ -29,6 +29,7 @@ import { shell } from '../src/plugins/joybot/i18n/en/shell'
 
 import { type GatewayEndpoint, localGatewayDial } from './local-gateway'
 import { engineDial, type EngineSocket } from './socket-relay'
+import { FOLDER_REFUSED, type Judgement, STILL_SETTING_UP } from './work-folders'
 
 export type ApprovalChoice = 'deny' | 'once'
 
@@ -54,6 +55,9 @@ export interface ApprovalCard {
   /** A digest of all of what the "yes" agrees to, the text past what is shown included (checked again when the answer
    *  is sent): what is shown is what is answered. */
   fingerprint: string
+  /** Why main did not send a yes for this card (brief 282, slice 3): the folder judge's sentence. With `canAllow` false
+   *  the folder was refused; with it still true, Joyfillia was still setting up and a later yes is judged again. */
+  refused?: string
 }
 
 export interface ApprovalDoorView {
@@ -177,6 +181,14 @@ interface Tracked {
 const failure = (mine: string) => Object.assign(new Error(mine), { mine })
 const failureOf = (error: unknown) => (error instanceof Error && typeof (error as { mine?: unknown }).mine === 'string' ? (error as Error & { mine: string }).mine : 'failed')
 
+/** Brief 282, slice 3: the folder judge main hands the door until socket-relay.ts `mayRun` and `folderWords` (brief 275,
+ *  part B) are on main. Every yes is "still setting up", so none leaves the window; a no is never judged. Removed when
+ *  the real judge is wired (slice 3c). */
+export const NO_FOLDER_JUDGE_YET = {
+  mayRun: async (): Promise<Judgement> => ({ verdict: 'setting-up' }),
+  folderWords: (judged: Judgement): null | string => (judged.verdict === 'yes' ? null : STILL_SETTING_UP)
+}
+
 export function createApprovalDoor(deps: {
   /** A connection of main's to the engine and profile `label` names, dialled with a ticket main minted for it. */
   connect: (label: string) => Promise<EngineSocket>
@@ -193,6 +205,13 @@ export function createApprovalDoor(deps: {
   retryMs?: number
   /** Smaller limits (tests). */
   limits?: { cards?: number; sessions?: number }
+  /** Brief 282, slice 3 (ledger, 30 November 2026: a yes is judged like a turn). Whether something may run now in
+   *  conversation `sessionId`, whose folder is `engineCwd` as the engine named it on main's own connection: socket-relay.ts
+   *  `mayRun` (brief 275, part B). Asked before every yes; a no is never judged. */
+  mayRun: (sessionId: string, engineCwd: unknown) => Promise<Judgement>
+  /** The sentence a person reads for a judgement that is not a yes: socket-relay.ts `folderWords`, so the window and the
+   *  relay say the same thing. */
+  folderWords: (judged: Judgement) => null | string
 }) {
   const mostCards = deps.limits?.cards ?? MOST_CARDS
   const mostSessions = deps.limits?.sessions ?? MOST_SESSIONS
@@ -729,10 +748,33 @@ export function createApprovalDoor(deps: {
     return REPLY_HEAD.exec(head)?.[1] ?? null
   }
 
+  /** The folder judge's answer for a yes; a judge that fails says no. */
+  async function judgedYes(sessionId: string, engineCwd: unknown): Promise<Judgement> {
+    try {
+      return await deps.mayRun(sessionId, engineCwd)
+    } catch {
+      return { verdict: 'no' }
+    }
+  }
+
+  /** The sentence for a refused yes, from the one `folderWords`; the plain sentences if it gives none. */
+  function refusalWords(judged: Judgement): string {
+    let words: null | string = null
+
+    try {
+      words = deps.folderWords(judged)
+    } catch {
+      // The plain sentence below.
+    }
+
+    return words || (judged.verdict === 'setting-up' ? STILL_SETTING_UP : FOLDER_REFUSED)
+  }
+
   /** Attaches on a connection of the answer's own, reads the card again there, sends `choice`, and drops the
    *  connection: 'resolved', 'gone' (the card no longer waits), 'changed', 'edit' (an allow for a card that carries
-   *  an edit), or why it failed. */
-  async function send(card: ApprovalCard, choice: ApprovalChoice): Promise<string> {
+   *  an edit), or why it failed. A yes is first judged by the folder the engine names for the conversation, on this same
+   *  connection, never by a folder from a window: `{ refused }` when the judge does not say yes. */
+  async function send(card: ApprovalCard, choice: ApprovalChoice): Promise<string | { refused: Judgement }> {
     const link = dial(card.label)
 
     try {
@@ -760,6 +802,13 @@ export function createApprovalDoor(deps: {
         choice === 'once' ? prompt.edit : null)
 
       if (now !== card.fingerprint || !choices.includes(choice) || !Number.isSafeInteger(prompt.execution_generation)) {return 'changed'}
+
+      // The same card, read again (its fingerprint): only now is its folder judged, like a turn's. A no is never judged.
+      if (choice === 'once') {
+        const judged = await judgedYes(card.sessionId, isRecord(result.info) ? result.info.cwd : undefined)
+
+        if (judged.verdict !== 'yes') {return { refused: judged }}
+      }
 
       const reply = await call(link, 'approval.respond',
         at(card.sessionId, card.profile, { execution_generation: prompt.execution_generation, prompt_id: card.promptId, choice }))
@@ -867,6 +916,21 @@ export function createApprovalDoor(deps: {
 
       try {
         const outcome = await send(card, choice)
+
+        if (typeof outcome === 'object') {
+          // Nothing was sent. The same card stays, with the sentence; a refused folder turns its Allow off.
+          const later = outcome.refused.verdict === 'setting-up'
+
+          log(later ? 'an allow was refused: still setting up' : 'an allow was refused: the folder')
+          const index = cards.findIndex(waiting => waiting.key === key)
+
+          if (index >= 0) {
+            cards[index] = { ...cards[index], refused: refusalWords(outcome.refused), canAllow: later && cards[index].canAllow }
+            changed()
+          }
+
+          return false
+        }
 
         if (outcome === 'resolved') {
           drop(waiting => waiting.key === key, `answered ${choice}`)

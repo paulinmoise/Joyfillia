@@ -1,7 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
 // JOYBOT: brief 282, slice 1. Which Approval cards wait, and the only sender of their answer: one module in main.
-import { approvalConnector, type ApprovalEngine, approvalLabel, createApprovalDoor } from './approval-door'
+import { approvalConnector, type ApprovalEngine, approvalLabel, createApprovalDoor, NO_FOLDER_JUDGE_YET } from './approval-door'
 import { approvalWindowOptions, createApprovalWindow, DIALOG_PARTITION, guardDialog } from './approval-window'
 // JOYBOT: brief 254, the door's key between the app and its local engine (door-key.ts).
 import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, sendWithDoorHeader, withDoorKey } from './door-key'
@@ -26,7 +26,9 @@ const localGatewayDials = createLocalGatewayDials()
 const approvalEngines = approvalConnector({ launchHome: () => HERMES_HOME })
 // Brief 282, slice 2: the Approval window shows what the door holds (created below, once the app's window exists).
 let approvalDialog: ReturnType<typeof createApprovalWindow> | null = null
-const approvalDoor = createApprovalDoor({ connect: approvalEngines.connect, log: line => rememberLog(line), onChange: view => approvalDialog?.changed(view) })
+// JOYBOT: brief 282, slice 3. A yes is judged like a turn: until brief 275 part B's `socketRelay.mayRun` is on main, the
+// door's judge answers "still setting up" to every yes, so no yes leaves the Approval window (approval-door.ts).
+const approvalDoor = createApprovalDoor({ connect: approvalEngines.connect, log: line => rememberLog(line), onChange: view => approvalDialog?.changed(view), ...NO_FOLDER_JUDGE_YET })
 
 /** The window's own start found `found` for the relay labelled `label`: the approval door may dial it, now. */
 function approvalEngineFound<T extends ApprovalEngine>(label: string, found: T): T {

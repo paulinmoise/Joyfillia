@@ -14,8 +14,9 @@ import path from 'node:path'
 import { afterEach, test, vi } from 'vitest'
 import { type WebSocket as EngineSide, WebSocketServer } from 'ws'
 
-import { approvalConnector, type ApprovalDoorView, approvalLabel, approvalRoute, createApprovalDoor } from './approval-door'
+import { approvalConnector, type ApprovalDoorView, approvalLabel, approvalRoute, createApprovalDoor, NO_FOLDER_JUDGE_YET } from './approval-door'
 import { createSocketRelay, RELAY_PROTOCOL, type RelayMessage, type RelayPort } from './socket-relay'
+import { FOLDER_REFUSED, type Judgement, STILL_SETTING_UP } from './work-folders'
 
 const MAIN_TICKET = 'main-own-ticket-0123456789'
 const WINDOW_TICKET = 'window-relay-ticket-9876543210'
@@ -27,6 +28,13 @@ afterEach(async () => {
     server.close(resolve)
   })))
 })
+
+/** A folder judge that says yes, and the sentences a refusal is read in: what main.ts hands the door (brief 282, slice 3;
+ *  socket-relay.ts `mayRun` and `folderWords` once brief 275 part B is on main). */
+const YES = {
+  mayRun: async (): Promise<Judgement> => ({ verdict: 'yes', folder: { real: '/work', dev: 1n, ino: 1n } }),
+  folderWords: (judged: Judgement) => (judged.verdict === 'yes' ? null : judged.verdict === 'setting-up' ? STILL_SETTING_UP : FOLDER_REFUSED)
+}
 
 interface Prompt {
   kind: 'approval'
@@ -56,6 +64,7 @@ async function engine() {
   const sockets: EngineSide[] = []
   const dropped: number[] = []
   const mute = new Set<string>()
+  const folders = new Map<string, string>()
   let subscriptions = 0
 
   const event = (socket: EngineSide, sessionId: string, type: string, payload: unknown) =>
@@ -114,6 +123,7 @@ async function engine() {
         viewers.set(params.session_id, (viewers.get(params.session_id) ?? new Map()).set(subscription, socket))
 
         return reply({ session_id: params.session_id, subscription_id: subscription, prompts: sessions.get(params.session_id),
+          ...(folders.has(params.session_id) ? { info: { cwd: folders.get(params.session_id) } } : {}),
           ...(params.omit_messages === true ? {} : { messages: [{ role: 'user', content: 'the whole transcript' }] }) })
       }
 
@@ -176,6 +186,10 @@ async function engine() {
     rewrite(sessionId: string, promptId: string, change: Partial<Prompt>) {
       sessions.set(sessionId, (sessions.get(sessionId) ?? []).map(p => (p.prompt_id === promptId ? { ...p, ...change } : p)))
     },
+    /** The folder the engine names for the session in its `session.resume` (`info.cwd`). */
+    folder(sessionId: string, cwd: string) {
+      folders.set(sessionId, cwd)
+    },
     viewersOf: (sessionId: string) => viewers.get(sessionId)?.size ?? 0,
     /** Main's own calls: not the window's relay. */
     mainCalls: () => calls.filter(call => call.protocols.includes(MAIN_TICKET))
@@ -187,6 +201,7 @@ type Engine = Awaited<ReturnType<typeof engine>>
 /** A door whose connections are dialled to `stand` with main's own ticket, as main.ts does. */
 function doorFor(stand: Engine, options: {
   lines?: string[]; views?: ApprovalDoorView[]; callMs?: number; pollMs?: number; retryMs?: number; limits?: { cards?: number; sessions?: number }
+  mayRun?: (sessionId: string, engineCwd: unknown) => Promise<Judgement>
 } = {}) {
   const labels: string[] = []
   const lines = options.lines ?? []
@@ -203,7 +218,9 @@ function doorFor(stand: Engine, options: {
     callMs: options.callMs,
     pollMs: options.pollMs ?? 50,
     retryMs: options.retryMs,
-    limits: options.limits
+    limits: options.limits,
+    mayRun: options.mayRun ?? YES.mayRun,
+    folderWords: YES.folderWords
   })
 
   return { door, labels, lines, views }
@@ -841,14 +858,14 @@ test('a connection that does not open in time is closed and logged as such', asy
   const lines: string[] = []
   let closed = 0
   const silent = { binaryType: 'arraybuffer', protocol: '', readyState: 0, send: () => {}, close: () => { closed += 1 }, addEventListener: () => {} }
-  const door = createApprovalDoor({ connect: async () => silent, log: line => lines.push(line), connectMs: 100, retryMs: 60_000 })
+  const door = createApprovalDoor({ connect: async () => silent, log: line => lines.push(line), connectMs: 100, retryMs: 60_000, ...YES })
 
   door.observe('route-a', cardEvent('s1'))
   await until(() => lines.length > 0)
   assert.ok(lines.includes('[approval-door] could not reach the engine: no answer in time'), lines.join('\n'))
   assert.ok(closed >= 1)
 
-  const never = createApprovalDoor({ connect: () => new Promise(() => {}), log: line => lines.push(line), connectMs: 100, retryMs: 60_000 })
+  const never = createApprovalDoor({ connect: () => new Promise(() => {}), log: line => lines.push(line), connectMs: 100, retryMs: 60_000, ...YES })
   lines.length = 0
   never.observe('route-a', cardEvent('s1'))
   await until(() => lines.length > 0)
@@ -859,7 +876,7 @@ test('a connection that does not open in time is closed and logged as such', asy
 
 test('a connection that cannot be made adds nothing and is logged by its outcome only', async () => {
   const lines: string[] = []
-  const door = createApprovalDoor({ connect: async () => { throw new Error(`no engine at ws://127.0.0.1:1/?ticket=${MAIN_TICKET}`) }, log: line => lines.push(line) })
+  const door = createApprovalDoor({ connect: async () => { throw new Error(`no engine at ws://127.0.0.1:1/?ticket=${MAIN_TICKET}`) }, log: line => lines.push(line), ...YES })
 
   door.observe('route-a', cardEvent('s1'))
   await until(() => lines.length > 0)
@@ -1038,7 +1055,7 @@ test('main\'s connector dials only an engine the window\'s start found, with a t
   await assert.rejects(engines.connect('not a label'))
 
   engines.running(label, { baseUrl: stand.base, gatewayEndpoint: endpoint })
-  const door = createApprovalDoor({ connect: engines.connect, log: () => {}, pollMs: 50, retryMs: 10 })
+  const door = createApprovalDoor({ connect: engines.connect, log: () => {}, pollMs: 50, retryMs: 10, ...YES })
 
   door.observe(label, cardEvent('s1'))
   await until(() => door.view().current !== null)
@@ -1162,12 +1179,159 @@ test('the Agent a card belongs to is named from the engine\'s list of Agents, ne
 
 test('the Chief of Staff is "Stella" even when the list of Agents cannot be read', async () => {
   const lines: string[] = []
-  const door = createApprovalDoor({ connect: async () => { throw new Error('no engine') }, log: line => lines.push(line), connectMs: 100, retryMs: 60_000 })
+  const door = createApprovalDoor({ connect: async () => { throw new Error('no engine') }, log: line => lines.push(line), connectMs: 100, retryMs: 60_000, ...YES })
 
   const card = { key: 'k', label: approvalLabel({ profile: '' }), sessionId: 's', promptId: 'p', command: 'c', description: 'd',
     choices: ['once', 'deny'], cut: false, canAllow: true, fingerprint: 'f' }
 
   assert.equal(await door.agentOf(card), 'Stella')
   assert.equal(await door.agentOf({ ...card, profile: 'frank' }), 'Frank')
+  door.close()
+})
+
+// Brief 282, slice 3: a yes is judged like a turn (ledger, 30 November 2026); a no always passes.
+
+/** A judge that answers `verdict` and keeps what it was asked, with how many calls main had made by then. */
+function judge(stand: Engine, verdict: Judgement | Error) {
+  const asked: { sessionId: string; cwd: unknown; callsBefore: string[] }[] = []
+
+  return {
+    asked,
+    mayRun: async (sessionId: string, cwd: unknown): Promise<Judgement> => {
+      asked.push({ sessionId, cwd, callsBefore: stand.mainCalls().map(call => call.method) })
+
+      if (verdict instanceof Error) {throw verdict}
+
+      return verdict
+    }
+  }
+}
+
+test('a yes is judged by the folder the engine names on main\'s own connection, after the card is read again, before it is sent', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.folder('s1', '/work/launch-week')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'rm -rf old-site', description: 'd' })
+  const judged = judge(stand, { verdict: 'yes', folder: { real: '/work/launch-week', dev: 1n, ino: 2n } })
+  const { door } = doorFor(stand, { mayRun: judged.mayRun })
+
+  door.observe('route-a', cardEvent('s1', { cwd: '/from/the/window' }))
+  await until(() => door.view().current !== null)
+  const card = door.view().current!
+
+  assert.equal(await door.answer(card.key, card.fingerprint, 'once'), true)
+  assert.equal(judged.asked.length, 1)
+  assert.equal(judged.asked[0].sessionId, 's1')
+  assert.equal(judged.asked[0].cwd, '/work/launch-week')
+  assert.equal(judged.asked[0].callsBefore.at(-1), 'session.resume')
+  assert.ok(!judged.asked[0].callsBefore.includes('approval.respond'))
+  assert.deepEqual(stand.answered, [{ session: 's1', prompt: 'p1', choice: 'once', generation: 1 }])
+  door.close()
+})
+
+test('a yes the folder judge refuses is not sent: the card stays, Allow goes off, and it says why in the folder\'s words', async () => {
+  for (const verdict of [{ verdict: 'no' } as Judgement, new Error('the judge broke')]) {
+    const stand = await engine()
+    stand.session('s1')
+    stand.folder('s1', '/elsewhere/secret-project')
+    stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'rm -rf old-site', description: 'd' })
+    const lines: string[] = []
+    const views: ApprovalDoorView[] = []
+    const { door } = doorFor(stand, { mayRun: judge(stand, verdict).mayRun, lines, views })
+
+    door.observe('route-a', cardEvent('s1'))
+    await until(() => door.view().current !== null)
+    const card = door.view().current!
+
+    assert.equal(await door.answer(card.key, card.fingerprint, 'once'), false)
+    assert.deepEqual(stand.answered, [])
+    assert.ok(!stand.mainCalls().some(call => call.method === 'approval.respond'))
+    const after = door.view().current!
+
+    // The same card (its key and fingerprint), now with the sentence, and Allow off.
+    assert.equal(after.key, card.key)
+    assert.equal(after.fingerprint, card.fingerprint)
+    assert.equal(after.canAllow, false)
+    assert.equal(after.refused, FOLDER_REFUSED)
+    assert.equal(views.at(-1)?.current?.refused, FOLDER_REFUSED)
+    assert.ok(lines.includes('[approval-door] an allow was refused: the folder'), lines.join('\n'))
+    assert.ok(!lines.join('\n').includes('secret-project'))
+    // A no still passes.
+    assert.equal(await door.answer(card.key, card.fingerprint, 'deny'), true)
+    assert.deepEqual(stand.answered, [{ session: 's1', prompt: 'p1', choice: 'deny', generation: 1 }])
+    door.close()
+  }
+})
+
+test('a yes while Joyfillia is still setting up is not sent; Allow stays on, and a later yes the judge passes is sent', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.folder('s1', '/work/launch-week')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'rm -rf old-site', description: 'd' })
+  const lines: string[] = []
+  let verdict: Judgement = { verdict: 'setting-up' }
+  const { door } = doorFor(stand, { mayRun: async () => verdict, lines })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().current !== null)
+  const card = door.view().current!
+
+  assert.equal(await door.answer(card.key, card.fingerprint, 'once'), false)
+  assert.deepEqual(stand.answered, [])
+  assert.equal(door.view().current?.canAllow, true)
+  assert.equal(door.view().current?.refused, STILL_SETTING_UP)
+  assert.ok(lines.includes('[approval-door] an allow was refused: still setting up'), lines.join('\n'))
+
+  verdict = { verdict: 'yes', folder: { real: '/work/launch-week', dev: 1n, ino: 2n } }
+  assert.equal(await door.answer(card.key, card.fingerprint, 'once'), true)
+  assert.deepEqual(stand.answered, [{ session: 's1', prompt: 'p1', choice: 'once', generation: 1 }])
+  door.close()
+})
+
+test('a no is never judged, and a card that changed is not judged: it is read again and shown from the start', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'rm -rf old-site', description: 'd' })
+  stand.raise('s1', { prompt_id: 'p2', execution_generation: 1, command: 'ls', description: 'd' })
+  const judged = judge(stand, { verdict: 'no' })
+  const { door } = doorFor(stand, { mayRun: judged.mayRun })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().waiting === 2)
+  const first = door.view().current!
+
+  assert.equal(await door.answer(first.key, first.fingerprint, 'deny'), true)
+  const second = door.view().current!
+
+  stand.rewrite('s1', second.promptId, { command: 'rm -rf everything' })
+  assert.equal(await door.answer(second.key, second.fingerprint, 'once'), false)
+  assert.equal(judged.asked.length, 0)
+  door.close()
+})
+
+test('until the folder judge is wired, main\'s door sends no yes at all: "still setting up"; a no still passes', async () => {
+  const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+  const made = main.slice(main.indexOf('const approvalDoor = createApprovalDoor('), main.indexOf('\n', main.indexOf('const approvalDoor = createApprovalDoor(')))
+
+  assert.match(made, /\.\.\.NO_FOLDER_JUDGE_YET/)
+
+  const stand = await engine()
+  stand.session('s1')
+  stand.folder('s1', '/work/launch-week')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'rm -rf old-site', description: 'd' })
+
+  const door = createApprovalDoor({
+    connect: async () => new WebSocket(new URL('/api/ws', stand.base.replace(/^http/, 'ws')).toString(), [RELAY_PROTOCOL, `hermes-gateway-ticket.${MAIN_TICKET}`]),
+    log: () => {}, pollMs: 50, ...NO_FOLDER_JUDGE_YET
+  })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().current !== null)
+  const card = door.view().current!
+
+  assert.equal(await door.answer(card.key, card.fingerprint, 'once'), false)
+  assert.equal(door.view().current?.refused, STILL_SETTING_UP)
+  assert.deepEqual(stand.answered, [])
+  assert.equal(await door.answer(card.key, card.fingerprint, 'deny'), true)
   door.close()
 })

@@ -34,6 +34,8 @@ export interface DialogWords {
   more: string
   /** Why Allow cannot be pressed, or empty. */
   cannotAllow: string
+  /** Why the last yes was not sent while Allow stays on ("still setting up"), or empty (brief 282, slice 3). */
+  refusal: string
   note: string
   deny: string
   allow: string
@@ -82,7 +84,8 @@ export function dialogWords(card: ApprovalCard, agent: string, waiting: number):
     whole,
     wholeLabel: 'The whole command, as it runs',
     more: more > 1 ? `${more} more are waiting` : more === 1 ? '1 more is waiting' : '',
-    cannotAllow: card.canAllow ? '' : 'Joyfillia does not allow this from its window.',
+    cannotAllow: card.canAllow ? '' : card.refused || 'Joyfillia does not allow this from its window.',
+    refusal: card.canAllow ? card.refused ?? '' : '',
     note: 'This window is Joyfillia\'s own. An Agent cannot press it.',
     deny: 'Don\'t allow',
     allow: 'Allow this once',

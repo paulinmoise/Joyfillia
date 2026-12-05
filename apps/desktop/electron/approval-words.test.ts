@@ -98,3 +98,15 @@ test('the words carry the engine\'s text as it is: markup is text, and the Agent
   assert.equal(words.whatTitle, '<script>alert(1)</script>')
   assert.equal(words.title, '<i>Frank</i> asks to run a command')
 })
+
+test('a yes main refused for the folder says why: with Allow off in place of the window\'s own sentence, or beside an Allow left on', () => {
+  const sentence = "A conversation can only work in a Workspace's own folder."
+  const off = dialogWords(card({ canAllow: false, refused: sentence }), 'Frank', 1)
+  const on = dialogWords(card({ refused: 'Joyfillia is still setting up. Try again in a moment.' }), 'Frank', 1)
+
+  assert.equal(off.cannotAllow, sentence)
+  assert.equal(off.refusal, '')
+  assert.equal(on.cannotAllow, '')
+  assert.equal(on.refusal, 'Joyfillia is still setting up. Try again in a moment.')
+  assert.equal(dialogWords(card({}), 'Frank', 1).refusal, '')
+})

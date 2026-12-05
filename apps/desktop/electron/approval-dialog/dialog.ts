@@ -66,7 +66,8 @@ export function render(doc: Document, given: Given | null, bridge: Bridge): void
 
   say('more', words.more)
   say('note', words.note)
-  say('cannot', words.cannotAllow)
+  // Why Allow is off, or why the last yes was not sent while it stays on.
+  say('cannot', words.cannotAllow || words.refusal)
   byId('deny').textContent = words.deny
   byId('allow-label').textContent = words.allow
   byId('allow-key').textContent = words.allowKey

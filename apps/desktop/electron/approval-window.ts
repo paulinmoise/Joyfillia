@@ -29,7 +29,7 @@ export interface DialogWindow {
   isDestroyed(): boolean
 }
 
-interface KeyInput { type?: string; key?: string; alt?: boolean; control?: boolean; meta?: boolean; shift?: boolean }
+interface KeyInput { type?: string; key?: string; alt?: boolean; control?: boolean; meta?: boolean; shift?: boolean; isAutoRepeat?: boolean }
 
 /** What an IPC call from a page carries. */
 export interface DialogCaller { sender: unknown; senderFrame: { url: string } | null | undefined }
@@ -116,10 +116,18 @@ export function createApprovalWindow(deps: {
     void window?.loadFile(fileURLToPath(deps.page)).catch(() => log('the page did not load'))
   }
 
-  function deny(how: string) {
+  /** A press for `choice` on the card shown. The same rule for both answers (the Owner's answers 1 and 3, 30 November
+   *  2026): nothing in the first second after the window shows the card with the focus; one answer per showing. */
+  function press(choice: ApprovalChoice, how: string) {
     const current = showing
 
     if (!current) {return}
+
+    if (choice === 'once' && !current.card.canAllow) {
+      log('an allow from the window was not taken')
+
+      return
+    }
 
     if (!current.armedAt || now() - current.armedAt < WAIT_MS) {
       log('a press came too soon: nothing was answered')
@@ -127,10 +135,19 @@ export function createApprovalWindow(deps: {
       return
     }
 
-    // One answer per showing: a second press waits for the next card.
+    // One answer per showing: a second press waits for the door, or for the next card.
     current.armedAt = 0
-    log(`the window answered deny (${how})`)
-    void deps.door.answer(current.card.key, current.card.fingerprint, 'deny').catch(() => log('the answer was not sent'))
+    log(`the window answered ${choice === 'once' ? 'allow' : 'deny'} (${how})`)
+
+    // When the door did not take it, the card stays: a fresh second starts, so the next press is heard.
+    const again = () => {
+      if (showing === current && current.seen && window?.isFocused()) {current.armedAt = now()}
+    }
+
+    void deps.door.answer(current.card.key, current.card.fingerprint, choice).then(taken => { if (!taken) {again()} }, () => {
+      log('the answer was not sent')
+      again()
+    })
   }
 
   function opened(): DialogWindow {
@@ -142,7 +159,7 @@ export function createApprovalWindow(deps: {
     // Only main closes the window, when no card is left. The close box means "Don't allow".
     made.on('close', event => {
       event.preventDefault()
-      deny('close box')
+      press('deny', 'close box')
     })
     made.on('closed', () => {
       if (window === made) {
@@ -155,7 +172,12 @@ export function createApprovalWindow(deps: {
 
       if (input.key === 'Escape') {
         event.preventDefault()
-        deny('Escape')
+        press('deny', 'Escape')
+      } else if (input.alt && typeof input.key === 'string' && input.key.toLowerCase() === 'a') {
+        // Alt+A, read by main, never by the page. Held down, or with Ctrl (AltGr), Shift or Meta, it answers nothing.
+        event.preventDefault()
+
+        if (!input.isAutoRepeat && !input.control && !input.shift && !input.meta) {press('once', 'Alt+A')}
       } else if (input.key === 'Enter' || input.key === ' ' || input.key === 'NumpadEnter' || input.key === 'Spacebar') {
         // Enter and Space answer nothing: a key aimed at the composer as the window appears must not land here.
         event.preventDefault()
@@ -182,7 +204,7 @@ export function createApprovalWindow(deps: {
       }
 
       if (showing && showing.card.key === card.key && showing.card.fingerprint === card.fingerprint && showing.waiting === view.waiting
-        && showing.card.canAllow === card.canAllow && window && !window.isDestroyed()) {return}
+        && showing.card.canAllow === card.canAllow && showing.card.refused === card.refused && window && !window.isDestroyed()) {return}
 
       if (!window || window.isDestroyed()) {
         window = opened()
@@ -223,13 +245,13 @@ export function createApprovalWindow(deps: {
         return
       }
 
-      if (choice !== 'deny') {
-        log('an allow from the window was not taken')
+      if (choice !== 'deny' && choice !== 'once') {
+        log('a choice the window does not offer was not taken')
 
         return
       }
 
-      deny('button')
+      press(choice, 'button')
     },
 
     /** The app quits: the window goes, nothing is answered. */

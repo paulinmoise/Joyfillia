@@ -16,7 +16,7 @@ const words = (over: Partial<DialogWords> = {}): DialogWords => ({
   who: 'Frank', whatTitle: 'Delete in root path', whatDetail: '', commandLabel: 'The command, as Frank wrote it',
   command: 'rm -rf C:\\Users\\Moses\\Documents\\old-site', more: '', cannotAllow: '', note: 'This window is Joyfillia\'s own. An Agent cannot press it.',
   deny: 'Don\'t allow', allow: 'Allow this once', allowKey: 'Alt+A', showWhole: 'Show the whole command', whole: '',
-  wholeLabel: 'The whole command, as it runs', ...over
+  wholeLabel: 'The whole command, as it runs', refusal: '', ...over
 })
 
 beforeEach(() => {
@@ -106,4 +106,11 @@ test('a card that may not be allowed says so, and its Allow cannot be pressed', 
 test('no card to show: the page shows nothing to press', () => {
   render(document, null, { answer: () => {} })
   assert.equal(byId('card').hidden, true)
+})
+
+test('a yes main could not send yet says why, and Allow stays on', () => {
+  render(document, { token: 't', words: words({ refusal: 'Joyfillia is still setting up. Try again in a moment.' }) }, { answer: () => {} })
+  assert.equal(byId('cannot').textContent, 'Joyfillia is still setting up. Try again in a moment.')
+  assert.equal(byId('cannot').hidden, false)
+  assert.equal((byId('allow') as HTMLButtonElement).disabled, false)
 })
