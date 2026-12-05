@@ -312,6 +312,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 296 | [The Owner's answers of 30 November, in the window](briefs/296-the-owners-answers-of-30-november-in-the-window.md) | Sonnet 5.5, high | cloud | thr_qv2vgjpabr | merged | 5 December 2026: send-back 1 fixed (`0b259c53b0`); on Windows its tests pass, typecheck 0, eslint 0 errors, the failing ui tests are `main`'s 18 plus a flake under load that passes alone; all four by hand on the second app (Ctrl+N inside a Workspace starts a Session there); diff read |
 | 297 | [Review of a deleted Agent folder made again (275 step 3 slice 4, step 4 part A)](briefs/297-review-of-a-deleted-agent-folder-made-again.md) | Sonnet 5.5, high | cloud | thr_ubz29342q8 | reported and read, 30 November: **pass with should-fix** (the remake has no limit; it fires for a swapped folder, not only a deleted one); sent to 275's builder |
 | 298 | [Review of a conversation you can only read, and a yes judged like a message (275 step 4 part B)](briefs/298-review-of-a-conversation-you-can-only-read.md) | Sonnet 5.5, high | cloud | thr_wqemymiu77 | reported and read, 5 December: **block** on F1 (a yes named by the card's own id skips the folder check); F2 (a turn in an unrecorded conversation passes), F3 (many yeses at once close the relay) should-fix. Sent back to 275's builder |
+| 299 | [Review of the fix to a yes named by its card (275 part B, send-back 1)](briefs/299-review-of-the-fix-to-a-yes-named-by-its-card.md) | Sonnet 5.5, high | cloud | | started, 5 December |
 
 ## Scheduled jobs
 
