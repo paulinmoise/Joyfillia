@@ -533,6 +533,83 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
 - **Today's problem:** no road but a real pointer press on Allow or main's Alt+A can make a yes. Each other road is refused and named in the log.
 - **Next change:** easier. The rule for a press has one owner in main (`answer`, with `input-event`), and the page only reports what it saw.
 
+**Slice 3e, 6 December 2026, commit `deeb44bbfd`: review 300's should-fix.** Built on `main` at `b74cc9222a`. Every item had a test that failed first; item 5 is a test of today's page, shown to fail by loosening the policy for one run.
+
+*1. Invisible signs* (`visible-text.ts`).
+- The window's list is now Unicode's classes `Cc Cf Cs Co Cn Zl Zp`, `Default_Ignorable_Code_Point`, `shown.py`'s `FILLERS`, and every space but the plain one (`Zs`; the add-on does not mark look-alike spaces, the window does).
+- Tests:
+  - "every sign the add-on marks on its cards, the window marks too" reads `UNSEEN`, `DEFAULT_IGNORABLE` and `FILLERS` from `shown.py` and checks all 1,114,112 code points. Before the fix: 954,543 not marked;
+  - "the blank braille pattern, the Hangul fillers and the variation selectors show as boxed codes".
+- **Cost:** an emoji's own variation selector (U+FE0F) and joiner now show as codes in a command. The add-on lets those through inside an emoji; the window marks more, never less.
+
+*2. A cut command* (`approval-words.ts`, `approval-door.ts`).
+- For a JoyBot card, the engine's `command` field holds only its label, `<terminal> (plugin approval rule)` (`tools/approval.py:1265`). The command is in the add-on's text alone, cut there at 540 signs with "… (N more characters not shown)" (`actions.py:175-182`). So "Show the whole command" cannot give the rest.
+- When the card's last `It runs:` line ends with exactly those words, the door turns Allow off for that card (`cutOnCard`, one reading of a guard card shared by the words and the door). The window says why.
+- **Proposed sentence, for the Owner** (`TOO_LONG_TO_SHOW`): "This command is too long to show here in full, so Joyfillia does not allow it from this window."
+- Tests: "a command the add-on cut on its card: Allow is off, and the window says why"; "only the add-on's own words at the very end of its command line mark a cut"; door: "a JoyBot card whose command the add-on cut can be refused but never allowed: Allow is off from the start".
+- **Open:** where the Owner says yes to such a command once the app's window no longer can (slices 4 and 5) is a product question.
+
+*3. A hidden tail* (`dialog.ts`, `approval-window.ts`).
+- **I chose: Allow stays off until the box was scrolled to its end, with a visible mark under the box.** It is the simpler of the two: a box that grows to a limit still needs this rule past the limit.
+- A command cut at the window's 2,000 signs also keeps Allow off until "Show the whole command" showed it, and then until that was scrolled to its end.
+- Read once stays read, but only at the height it was read. **The real page showed why:** at first draw the command fit; when the page's font loaded, the box grew past its 180 px and Allow was still on. Now the page checks again when the fonts load, on resize, and on scroll.
+- **Main enforces it on both roads.** At a yes (the button or Alt+A), main asks the page whether its Allow is on (`ALLOW_ON`, after the in-front check). If it is off, nothing is sent; the log says `an allow was refused: the command was not shown to its end`; a fresh second starts.
+- **Proposed mark, for the Owner** (`moreBelow`): "More below. Scroll to the end of the command to allow it."
+- The footer now sticks at the window's edge (`bottom: 0`, was `-24px`). With the mark, the page can be taller than the window, and the footer was cut.
+- Tests:
+  - page: "a command taller than its box: Allow off and \"more below\" shown until the box is scrolled to its end"; "a command that fits shows Allow on and no mark; one Allow may not press stays off even when read"; "a command cut at the window's limit: Allow off until \"Show the whole command\" showed it, then read to its end"; "a command that grows after it was read (its font arrived) turns Allow off again until the new end is reached";
+  - window: "a yes while the page's Allow is off (the command not yet shown to its end) is not sent; a fresh second, then it is".
+- **In real Electron** (Xvfb, real page, a 32-line command): Alt+A before scrolling was refused with the mark showing. After a mouse wheel to the end, Allow was on and Alt+A answered. Pictures in this sandbox only: `/tmp/dlg3e/out/tall-1.png`, `tall-2.png`.
+
+*4. The launcher line's tail* (`launcher-line.ts`).
+- `LAUNCHER_TAIL` is the text `rewrite` writes after the coded command. Each place (`home`, `cwd`, `python`, `launcher`) is one word as `shlex.quote` writes it: bare safe signs, or single-quoted with `'"'"'` for a quote. Every `{cwd}` is the same word.
+- Anything added, missing or changed means the whole line is shown.
+- Tests:
+  - "the tail main reads is the one the add-on writes, word for word" rebuilds the tail from `low.py`'s own f-strings;
+  - "a tail with anything added, missing or changed is not read: the whole line is shown" (seven tails);
+  - "the places may be any word shlex.quote writes: plain, quoted, or quoted with a quote inside".
+- The real `rewrite` lines in the existing tests still read.
+- The words test's own launcher line had a made-up short tail; it now has the full one.
+
+*5. The page's policy* (`dialog.test.ts`).
+- "the page's policy: its own script and style only, nothing loaded, sent or framed; no script or handler in the page" reads the meta tag and checks: every directive, exactly; that the policy comes before the script; one script, `dialog.js`, empty; one stylesheet; no `<style>`, no `on…=`, no `javascript:`.
+- It failed when I added `'unsafe-inline'` for one run, and passed once the page was restored.
+
+*6. The debugging port: answers, no code.*
+- **Where it is read:** `HERMES_DESKTOP_CDP_PORT` is read only in `electron/dev-cdp.ts` `resolveDevCdpPort`, called at `main.ts:956`. The switch is added at `main.ts:959`.
+- **Does a packaged build open it from that variable? No.**
+  - Packaged is checked first (`app.isPackaged`, or `HERMES_DESKTOP_IS_PACKAGED`), and closes the port whatever the environment says.
+  - It also needs a dev server.
+- **But Chromium's own switch on the command line opens it anyway.**
+  - I started an Electron 44 app that never asks for a port, with `--remote-debugging-port=9444` on its command line. `http://127.0.0.1:9444/json/version` answered, and the app saw `app.commandLine.hasSwitch('remote-debugging-port')` as true.
+  - Not shown on a packaged build: none is built here.
+  - This repo's build config sets no Electron fuses. As far as I know, no fuse covers this switch; the inspect fuse covers `--inspect`.
+  - Who could pass it: whoever starts the program. A Low process starting it would start it at Low. When the app is already running, a second start's switches are not used (one instance).
+- **What a refusal would take (small, one module):**
+  - At start, main notes `debuggable = app.commandLine.hasSwitch('remote-debugging-port') || app.commandLine.hasSwitch('remote-debugging-pipe') || DEV_CDP.port !== null`.
+  - It hands that to `createApprovalWindow`. `press('once')` refuses with a log line and a sentence (the Owner's words). A no still passes.
+  - Stronger, for a packaged build: refuse to start, or start again without the switch, when it is present. Nothing legitimate passes it to the packaged app.
+- **How you would still check by hand in development:**
+  - (a) An opt-in honoured only when not packaged (the same gate as `dev-cdp.ts`), for example `HERMES_DESKTOP_APPROVAL_UNDER_CDP=1`. It is logged at start and on every yes ("an allow with a debugging port open (development)").
+  - (b) Or keep the refusal always, and check yeses with a harness that drives the real window from main (`webContents.sendInputEvent`, as my runs do). The debugging port is then used only to watch, never to press.
+  - My view: (a) for your hand checks, plus the packaged refusal.
+
+*Checks, 6 December, Linux:*
+- electron, 12 files (`dev-cdp` added): 298 passed;
+- `--project ui src/plugins/joybot`: 2,295 passed;
+- typecheck: exit 0;
+- eslint on the 12 changed code and test files: 0 problems;
+- the engine check printed nothing.
+
+*Not run:* Windows; a real card the add-on cut; a packaged build with the switch.
+
+*Strategic questions.*
+- **Today's problem:** the person cannot allow a command whose end, or hidden signs, they were not shown. The short launcher form appears only for the exact line `rewrite` makes.
+- **Next change:** easier.
+  - The guard card is read in one place for the words and the door.
+  - The window's list of unseen signs is tested against the add-on's, so the two cannot drift.
+  - The "shown to its end" rule is one page state that main reads at every yes.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
