@@ -278,10 +278,12 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
         argv[4] === '--json'
       )
     })(),
-  // plugins/joybot/chat/AsksFirst.tsx:63 and 70 ask first, carefully or smartly, never "off"; hermes.tsx:600 makes a
-  // running conversation queue. Never `yolo` (approve everything) or another key.
+  // plugins/joybot/chat/AsksFirst.tsx writeAsks asks first carefully; hermes.tsx:600 makes a running conversation queue.
+  // Never `yolo` (approve everything), "off" or another key. JOYBOT: brief 304, slice 1: nor "smart" (Changes freely),
+  // which loosens (asking-level.ts): main writes it after a yes in its own window (setting-door.ts). The value is
+  // asking-level.ts `WINDOW_MAY_WRITE.engine`, written here because this module imports nothing (a test holds the two).
   'config.set': params =>
-    fields({ key: oneOf('approvals.mode'), value: oneOf('manual', 'smart'), profile: isText }, ['key', 'value'])(params) ||
+    fields({ key: oneOf('approvals.mode'), value: oneOf('manual'), profile: isText }, ['key', 'value'])(params) ||
     fields({ key: oneOf('busy'), value: oneOf('queue'), session_id: isText }, ['key', 'value', 'session_id'])(params),
   // store/agent-plugins.ts:167 lists the engine's plugins, for one Agent or the first; Settings sends it by itself. Never
   // install, toggle, update, inspect, a setting or anything else this method does (it git-clones and starts code).

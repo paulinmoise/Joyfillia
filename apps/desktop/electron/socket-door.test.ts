@@ -40,7 +40,7 @@ test('the frames the beta sends are on the list', () => {
     ['profiles.list', null],
     ['cli.exec', { argv: ['-p', 'chief-of-staff', 'sessions', 'refresh-prompts', '--json'] }],
     ['config.set', { key: 'approvals.mode', value: 'manual' }],
-    ['config.set', { key: 'approvals.mode', value: 'smart', profile: 'writer' }],
+    ['config.set', { key: 'approvals.mode', value: 'manual', profile: 'writer' }],
     ['config.set', { key: 'busy', value: 'queue', session_id: 's' }],
   ] as const) {
     assert.deepEqual(ask(method, params), { listed: true, method }, `${method} ${JSON.stringify(params)}`)
@@ -82,6 +82,9 @@ test('cli.exec carries only the command Joyfillia sends', () => {
 test('config.set takes only the keys and values Joyfillia writes', () => {
   for (const params of [
     { key: 'approvals.mode', value: 'off' },
+    // Brief 304, slice 1: "Changes freely" is never taken from the window; main writes it after a yes in its own window.
+    { key: 'approvals.mode', value: 'smart' },
+    { key: 'approvals.mode', value: 'smart', profile: 'writer' },
     { key: 'approvals.mode', value: 'MANUAL' },
     { key: 'approvals.mode', value: 'manual', session_id: 's' },
     { key: 'yolo', value: 'on', session_id: 's' },
