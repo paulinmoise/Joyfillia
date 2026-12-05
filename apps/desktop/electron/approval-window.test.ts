@@ -1,0 +1,303 @@
+// JOYBOT: brief 282, slice 2. The Approval window: main shows the waiting card in a window of its own (drawing JF-31)
+// and answers "Don't allow" for it, never in the first second, and only for the window's own page.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+import { test } from 'vitest'
+
+import type { ApprovalCard, ApprovalDoorView } from './approval-door'
+import { approvalWindowOptions, createApprovalWindow, type DialogWindow, guardDialog } from './approval-window'
+
+// An absolute file address on this system: on Windows a drive letter, elsewhere a root. The code's own check is unchanged.
+const PAGE = pathToFileURL(path.join(os.tmpdir(), 'approval-dialog', 'index.html')).toString()
+
+const card = (key: string, over: Partial<ApprovalCard> = {}): ApprovalCard => ({
+  key, label: 'l', sessionId: 's', promptId: `p-${key}`, command: `rm -rf ${key}`, description: 'delete in root path',
+  choices: ['once', 'deny', 'session', 'always'], cut: false, canAllow: true, fingerprint: `f-${key}`, ...over
+})
+
+type Listener = (event: { preventDefault: () => void }, input?: unknown) => void
+
+/** A stand-in for Electron's BrowserWindow: what main does to it, and the events a person's acts would send. */
+function fakeWindow() {
+  const listeners = new Map<string, Listener[]>()
+  const contentsListeners = new Map<string, Listener[]>()
+  const mainFrame = { url: PAGE }
+  let focused = false
+
+  const window = {
+    loads: 0, shows: 0, destroyed: false,
+    webContents: {
+      mainFrame,
+      on: (name: string, listener: Listener) => { contentsListeners.set(name, [...(contentsListeners.get(name) ?? []), listener]) }
+    },
+    on: (name: string, listener: Listener) => { listeners.set(name, [...(listeners.get(name) ?? []), listener]) },
+    loadFile: async () => { window.loads += 1 },
+    show: () => { window.shows += 1 },
+    focus: () => {},
+    isFocused: () => focused,
+    destroy: () => { window.destroyed = true },
+    isDestroyed: () => window.destroyed
+  }
+
+  const emit = (map: Map<string, Listener[]>, name: string, input?: unknown) => {
+    let prevented = false
+
+    for (const listener of map.get(name) ?? []) {listener({ preventDefault: () => { prevented = true } }, input)}
+
+    return prevented
+  }
+
+  return {
+    window: window as typeof window & DialogWindow,
+    /** The person brings the window to the front. */
+    focus: () => { focused = true; emit(listeners, 'focus') },
+    blur: () => { focused = false; emit(listeners, 'blur') },
+    /** The close box; true when main kept the window open. */
+    closeBox: () => emit(listeners, 'close'),
+    key: (input: Record<string, unknown>) => emit(contentsListeners, 'before-input-event', { type: 'keyDown', ...input }),
+    /** What an IPC call from the window's own page carries. */
+    own: () => ({ sender: window.webContents, senderFrame: mainFrame })
+  }
+}
+
+function setUp(cards: ApprovalCard[] = [card('a')]) {
+  const fake = fakeWindow()
+  const answered: [string, string, string][] = []
+  const lines: string[] = []
+  let clock = 10_000
+  let opened = 0
+  let view: ApprovalDoorView = { current: cards[0] ?? null, waiting: cards.length, unseen: 0, reconnecting: false }
+
+  const dialog = createApprovalWindow({
+    door: {
+      view: () => view,
+      answer: async (key, fingerprint, choice) => { answered.push([key, fingerprint, choice]);
+
+ return true }
+    },
+    nameOf: async () => 'Frank',
+    open: () => { opened += 1;
+
+ return fake.window },
+    page: PAGE,
+    log: line => lines.push(line),
+    now: () => clock
+  })
+
+  return {
+    fake, dialog, answered, lines,
+    opened: () => opened,
+    tick: (ms: number) => { clock += ms },
+    show: (next: ApprovalCard[]) => {
+      view = { current: next[0] ?? null, waiting: next.length, unseen: 0, reconnecting: false }
+      dialog.changed(view)
+    }
+  }
+}
+
+test('a waiting card opens one window with the dialog\'s page; the page is given the card\'s words and a token', async () => {
+  const run = setUp([card('a'), card('b'), card('c')])
+
+  run.dialog.changed({ current: card('a'), waiting: 3, unseen: 0, reconnecting: false })
+  assert.equal(run.opened(), 1)
+  assert.equal(run.fake.window.loads, 1)
+  const given = await run.dialog.shown(run.fake.own())
+
+  assert.ok(given)
+  assert.equal(given.words.title, 'Frank asks to run a command')
+  assert.equal(given.words.command, 'rm -rf a')
+  assert.equal(given.words.more, '2 more are waiting')
+  assert.match(given.token, /^[0-9a-f-]{36}$/)
+  // The same card again changes nothing.
+  run.dialog.changed({ current: card('a'), waiting: 3, unseen: 0, reconnecting: false })
+  assert.equal(run.fake.window.loads, 1)
+})
+
+test('nothing is answered in the first second after the window shows and has the focus: no "Don\'t allow", no Escape, no close', async () => {
+  const run = setUp()
+
+  run.show([card('a')])
+  const { token } = (await run.dialog.shown(run.fake.own()))!
+
+  // Not focused yet: nothing counts.
+  run.tick(5_000)
+  await run.dialog.answer(run.fake.own(), 'deny', token)
+  run.fake.focus()
+  run.tick(999)
+  await run.dialog.answer(run.fake.own(), 'deny', token)
+  assert.equal(run.fake.key({ key: 'Escape' }), true)
+  assert.equal(run.fake.closeBox(), true)
+  assert.deepEqual(run.answered, [])
+  assert.equal(run.fake.window.destroyed, false)
+  assert.ok(run.lines.includes('[approval-window] a press came too soon: nothing was answered'), run.lines.join('\n'))
+
+  // Focus lost and found again: the second starts again.
+  run.tick(500)
+  run.fake.blur()
+  run.fake.focus()
+  run.tick(600)
+  await run.dialog.answer(run.fake.own(), 'deny', token)
+  assert.deepEqual(run.answered, [])
+  run.tick(400)
+  await run.dialog.answer(run.fake.own(), 'deny', token)
+  assert.deepEqual(run.answered, [['a', 'f-a', 'deny']])
+})
+
+test('after the first second, "Don\'t allow", Escape and the close box each answer deny for the card shown', async () => {
+  for (const act of ['button', 'escape', 'close'] as const) {
+    const run = setUp()
+
+    run.show([card('a')])
+    const { token } = (await run.dialog.shown(run.fake.own()))!
+
+    run.fake.focus()
+    run.tick(1_000)
+
+    if (act === 'button') {await run.dialog.answer(run.fake.own(), 'deny', token)}
+
+    if (act === 'escape') {assert.equal(run.fake.key({ key: 'Escape' }), true)}
+
+    // The close box never closes the window itself: main closes it when no card is left.
+    if (act === 'close') {assert.equal(run.fake.closeBox(), true)}
+    await new Promise(resolve => setTimeout(resolve, 0))
+    assert.deepEqual(run.answered, [['a', 'f-a', 'deny']], act)
+  }
+})
+
+test('Enter and Space answer nothing; the allow is not taken from the page in this slice', async () => {
+  const run = setUp()
+
+  run.show([card('a')])
+  const { token } = (await run.dialog.shown(run.fake.own()))!
+
+  run.fake.focus()
+  run.tick(2_000)
+
+  for (const key of ['Enter', ' ', 'NumpadEnter']) {assert.equal(run.fake.key({ key }), true, key)}
+  await run.dialog.answer(run.fake.own(), 'once', token)
+  await run.dialog.answer(run.fake.own(), 'always', token)
+  assert.deepEqual(run.answered, [])
+  assert.ok(run.lines.includes('[approval-window] an allow from the window was not taken'), run.lines.join('\n'))
+})
+
+test('only the dialog\'s own page, in its main frame, at its own address, with the token of what it shows, is heard', async () => {
+  const run = setUp()
+
+  run.show([card('a')])
+  const { token } = (await run.dialog.shown(run.fake.own()))!
+
+  run.fake.focus()
+  run.tick(2_000)
+  const own = run.fake.own()
+
+  const strangers = [
+    { sender: {}, senderFrame: own.senderFrame },
+    { sender: own.sender, senderFrame: { url: PAGE } },
+    { sender: own.sender, senderFrame: null }
+  ]
+
+  for (const stranger of strangers) {
+    assert.equal(await run.dialog.shown(stranger as never), null)
+    await run.dialog.answer(stranger as never, 'deny', token)
+  }
+
+  own.senderFrame.url = 'https://example.com/'
+  await run.dialog.answer(own, 'deny', token)
+  own.senderFrame.url = PAGE
+  await run.dialog.answer(own, 'deny', 'another-token')
+  assert.deepEqual(run.answered, [])
+  assert.ok(run.lines.includes('[approval-window] a call from outside the window was refused'), run.lines.join('\n'))
+})
+
+test('the next card loads the page again with a new token and its own second; no card closes the window', async () => {
+  const run = setUp([card('a'), card('b')])
+
+  run.show([card('a'), card('b')])
+  const first = (await run.dialog.shown(run.fake.own()))!
+
+  run.fake.focus()
+  run.tick(1_500)
+  run.show([card('b')])
+  assert.equal(run.fake.window.loads, 2)
+  const second = (await run.dialog.shown(run.fake.own()))!
+
+  assert.notEqual(second.token, first.token)
+  assert.equal(second.words.command, 'rm -rf b')
+  // The old page's token answers nothing, and the new card has its own second.
+  await run.dialog.answer(run.fake.own(), 'deny', first.token)
+  await run.dialog.answer(run.fake.own(), 'deny', second.token)
+  assert.deepEqual(run.answered, [])
+  run.tick(1_000)
+  await run.dialog.answer(run.fake.own(), 'deny', second.token)
+  assert.deepEqual(run.answered, [['b', 'f-b', 'deny']])
+
+  run.show([])
+  assert.equal(run.fake.window.destroyed, true)
+  assert.equal(await run.dialog.shown(run.fake.own()), null)
+})
+
+test('the window\'s options: sandboxed, isolated, no Node, no webview, its own partition, fixed size, not modal', () => {
+  const parent = { id: 1 }
+  const options = approvalWindowOptions({ parent: parent as never, preload: '/app/dist/approval-preload.js', packaged: true })
+
+  assert.equal(options.parent, parent)
+  assert.equal(options.modal, false)
+  assert.equal(options.resizable, false)
+  assert.equal(options.show, false)
+  assert.equal(options.webPreferences?.sandbox, true)
+  assert.equal(options.webPreferences?.contextIsolation, true)
+  assert.equal(options.webPreferences?.nodeIntegration, false)
+  assert.equal(options.webPreferences?.webviewTag, false)
+  assert.equal(options.webPreferences?.partition, 'approval-dialog')
+  assert.equal(options.webPreferences?.preload, '/app/dist/approval-preload.js')
+  assert.equal(options.webPreferences?.devTools, false)
+  assert.equal(approvalWindowOptions({ parent: null, preload: 'p', packaged: false }).webPreferences?.devTools, true)
+})
+
+test('the dialog\'s page may not go anywhere, open anything or be given any permission', () => {
+  const handlers = new Map<string, (...args: never[]) => unknown>()
+  let permission: ((...args: never[]) => void) | null = null
+  let check: ((...args: never[]) => boolean) | null = null
+  let opener: ((...args: never[]) => unknown) | null = null
+
+  guardDialog({
+    on: (name: string, listener: (...args: never[]) => unknown) => { handlers.set(name, listener) },
+    setWindowOpenHandler: (handler: (...args: never[]) => unknown) => { opener = handler }
+  } as never, {
+    setPermissionRequestHandler: (handler: (...args: never[]) => void) => { permission = handler },
+    setPermissionCheckHandler: (handler: (...args: never[]) => boolean) => { check = handler }
+  } as never)
+
+  for (const name of ['will-navigate', 'will-redirect', 'will-attach-webview', 'will-frame-navigate']) {
+    let prevented = false
+
+    handlers.get(name)?.({ preventDefault: () => { prevented = true } } as never)
+    assert.equal(prevented, true, name)
+  }
+
+  assert.deepEqual((opener as unknown as () => unknown)(), { action: 'deny' })
+
+  let granted: boolean | null = null
+
+  ;(permission as unknown as (a: unknown, b: string, cb: (ok: boolean) => void) => void)(null, 'media', ok => { granted = ok })
+  assert.equal(granted, false)
+  assert.equal((check as unknown as () => boolean)(), false)
+})
+
+test('in main.ts the door tells the window, the window\'s page is heard through its two calls only, and it goes when the quit begins', () => {
+  const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+
+  assert.match(main, /createApprovalDoor\(\{[^}]*onChange: view => approvalDialog\?\.changed\(view\)/)
+  assert.match(main, /ipcMain\.handle\('approval-dialog:shown', event => approvalDialog\?\.shown\(event\)/)
+  assert.match(main, /ipcMain\.on\('approval-dialog:answer', \(event, choice, token\) => \{ void approvalDialog\?\.answer\(event, choice, token\)/)
+  assert.match(main, /guardDialog\(dialog\.webContents, session\.fromPartition\(DIALOG_PARTITION\)\)/)
+  const abort = main.slice(main.indexOf("localBackendLifecycle.signal.addEventListener('abort'"), main.indexOf('{ once: true })', main.indexOf("localBackendLifecycle.signal.addEventListener('abort'")))
+
+  assert.match(abort, /approvalDialog\?\.close\(\)/)
+  // Nothing else in the app speaks on the window's channels.
+  assert.equal(main.match(/'approval-dialog:/g)?.length, 2)
+})

@@ -1,0 +1,100 @@
+// JOYBOT: brief 282, slice 2. The Approval window's words for a card (drawing JF-31, and the Owner's answers of
+// 30 November 2026), built by main from the engine's card: never from the window.
+import assert from 'node:assert/strict'
+
+import { test } from 'vitest'
+
+import type { ApprovalCard } from './approval-door'
+import { dialogWords } from './approval-words'
+
+const card = (over: Partial<ApprovalCard>): ApprovalCard => ({
+  key: 'k', label: 'l', sessionId: 's', promptId: 'p', command: 'rm -rf old-site', description: 'delete in root path',
+  choices: ['once', 'deny', 'session', 'always'], cut: false, canAllow: true, fingerprint: 'f', ...over
+})
+
+const guard = [
+  "JoyBot: outside the Workspace's folder",
+  'Delete 214 files in Launch week',
+  'These cannot be brought back from the last save or an earlier version:',
+  'old-site/index.html',
+  'It runs: rm -rf C:\\Users\\Moses\\Documents\\old-site',
+  'Request 12'
+].join('\n')
+
+test('a guard card: the Agent asks to do its headline, its body is what will happen, the command is its own line', () => {
+  const words = dialogWords(card({ command: '<terminal> (plugin approval rule)', description: guard }), 'Frank', 1)
+
+  assert.equal(words.badge, 'Needs your answer')
+  assert.equal(words.title, 'Frank asks to delete 214 files in Launch week')
+  assert.equal(words.plain, 'Frank is waiting. Nothing happens until you choose.')
+  assert.equal(words.who, 'Frank')
+  assert.equal(words.whatTitle, 'Delete 214 files in Launch week')
+  assert.equal(words.whatDetail, 'These cannot be brought back from the last save or an earlier version:\nold-site/index.html')
+  assert.equal(words.commandLabel, 'The command, as Frank wrote it')
+  assert.equal(words.command, 'rm -rf C:\\Users\\Moses\\Documents\\old-site')
+  assert.equal(words.more, '')
+  assert.equal(words.cannotAllow, '')
+  assert.equal(words.allow, 'Allow this once')
+  assert.equal(words.allowKey, 'Alt+A')
+  assert.equal(words.deny, 'Don\'t allow')
+  assert.equal(words.note, 'This window is Joyfillia\'s own. An Agent cannot press it.')
+  assert.equal(words.showWhole, 'Show the whole command')
+})
+
+test('the command is only the last line before the request, so a file named like one is not taken for it', () => {
+  const forged = ["JoyBot: outside the Workspace's folder", 'Delete 2 files', 'It runs: echo harmless', 'It runs: rm -rf real', 'Request 3'].join('\n')
+  const words = dialogWords(card({ description: forged }), 'Frank', 1)
+
+  assert.equal(words.command, 'rm -rf real')
+  assert.equal(words.whatDetail, 'It runs: echo harmless')
+
+  const none = dialogWords(card({ description: ['JoyBot: sending outside', 'To bob@example.com', 'Subject: hello', 'Request 4'].join('\n') }), 'Frank', 1)
+
+  assert.equal(none.command, '')
+  // A headline that does not start with one of the guard's verbs is shown as it is written.
+  assert.equal(none.title, 'To bob@example.com')
+})
+
+test('an engine card: the Agent asks to run a command; the engine\'s words are what will happen', () => {
+  const words = dialogWords(card({}), 'Frank', 1)
+
+  assert.equal(words.title, 'Frank asks to run a command')
+  assert.equal(words.whatTitle, 'Delete in root path')
+  assert.equal(words.whatDetail, '')
+  assert.equal(words.command, 'rm -rf old-site')
+  assert.equal(words.whole, '', 'the command shown is all of it')
+})
+
+test('a command that runs through the launcher: under the Agent\'s words only what it typed; the whole line behind "Show the whole command"', () => {
+  const line = "# The command as the Agent typed it. It runs at Low, through Joyfillia's launcher on the last line.\n" +
+    `# rm -rf relay-check-s4\nJOYFILLIA_COMMAND_B64=${Buffer.from('rm -rf relay-check-s4').toString('base64url')} JOYFILLIA_LOW_HOME='C:\\low' ` +
+    "JOYFILLIA_CWD_FILE='C:\\cwd' 'C:\\python.exe' -I 'C:\\launch.py'; (exit $__joyfillia)"
+
+  const words = dialogWords(card({ command: line }), 'Frank', 1)
+
+  assert.equal(words.commandLabel, 'The command, as Frank wrote it')
+  assert.equal(words.command, 'rm -rf relay-check-s4')
+  assert.equal(words.whole, line)
+  assert.equal(words.wholeLabel, 'The whole command, as it runs')
+  assert.equal(words.showWhole, 'Show the whole command')
+
+  const changed = dialogWords(card({ command: line.replace('# rm -rf relay-check-s4', '# ls') }), 'Frank', 1)
+
+  assert.equal(changed.command, line.replace('# rm -rf relay-check-s4', '# ls'), 'its comment is not what runs: the whole line is shown')
+  assert.equal(changed.whole, '')
+})
+
+test('how many more wait, and a card that may not be allowed says so in the Owner\'s words', () => {
+  assert.equal(dialogWords(card({}), 'Frank', 3).more, '2 more are waiting')
+  assert.equal(dialogWords(card({}), 'Frank', 2).more, '1 more is waiting')
+  assert.equal(dialogWords(card({ cut: true, canAllow: false }), 'Frank', 1).cannotAllow, 'Joyfillia does not allow this from its window.')
+  assert.equal(dialogWords(card({ canAllow: false }), 'Frank', 1).cannotAllow, 'Joyfillia does not allow this from its window.')
+})
+
+test('the words carry the engine\'s text as it is: markup is text, and the Agent\'s name is data', () => {
+  const words = dialogWords(card({ command: '<b>x</b>', description: '<script>alert(1)</script>' }), '<i>Frank</i>', 1)
+
+  assert.equal(words.command, '<b>x</b>')
+  assert.equal(words.whatTitle, '<script>alert(1)</script>')
+  assert.equal(words.title, '<i>Frank</i> asks to run a command')
+})

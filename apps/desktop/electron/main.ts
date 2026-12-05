@@ -2,6 +2,7 @@ import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
 // JOYBOT: brief 282, slice 1. Which Approval cards wait, and the only sender of their answer: one module in main.
 import { approvalConnector, type ApprovalEngine, approvalLabel, createApprovalDoor } from './approval-door'
+import { approvalWindowOptions, createApprovalWindow, DIALOG_PARTITION, guardDialog } from './approval-window'
 // JOYBOT: brief 254, the door's key between the app and its local engine (door-key.ts).
 import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, sendWithDoorHeader, withDoorKey } from './door-key'
 // JOYBOT: brief 223, the engine's gateway clients start in an empty folder of their own (engine-client-folder.ts).
@@ -23,7 +24,9 @@ const localGatewayDials = createLocalGatewayDials()
 // an engine. It dials only what the window's own start found (approvalEngineFound, at the window's two dials), and stops
 // when the quit begins (localBackendLifecycle's signal, below).
 const approvalEngines = approvalConnector({ launchHome: () => HERMES_HOME })
-const approvalDoor = createApprovalDoor({ connect: approvalEngines.connect, log: line => rememberLog(line) })
+// Brief 282, slice 2: the Approval window shows what the door holds (created below, once the app's window exists).
+let approvalDialog: ReturnType<typeof createApprovalWindow> | null = null
+const approvalDoor = createApprovalDoor({ connect: approvalEngines.connect, log: line => rememberLog(line), onChange: view => approvalDialog?.changed(view) })
 
 /** The window's own start found `found` for the relay labelled `label`: the approval door may dial it, now. */
 function approvalEngineFound<T extends ApprovalEngine>(label: string, found: T): T {
@@ -1961,7 +1964,32 @@ const localBackendLifecycle = createLocalBackendLifecycle<ChildProcess>({
 
 // JOYBOT: brief 282, re-review 290. The approval door stops reading, redialling and answering when the quit begins: the
 // same fence the window's start obeys (it aborts before the quit's teardown; will-quit comes after it).
-localBackendLifecycle.signal.addEventListener('abort', () => approvalDoor.close(), { once: true })
+localBackendLifecycle.signal.addEventListener('abort', () => {
+  approvalDoor.close()
+  approvalDialog?.close()
+}, { once: true })
+
+// JOYBOT: brief 282, slice 2. The Approval window (approval-window.ts, drawing JF-31): a window of main's own over the
+// app's, its page in dist/approval-dialog/. Its page is heard only through these two calls, and main checks each.
+approvalDialog = createApprovalWindow({
+  door: approvalDoor,
+  nameOf: card => approvalDoor.agentOf(card),
+  open: () => {
+    const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+    const dialog = new BrowserWindow(approvalWindowOptions({ parent, preload: path.join(APP_ROOT, 'dist', 'approval-preload.js'), packaged: app.isPackaged }))
+
+    dialog.removeMenu()
+    guardDialog(dialog.webContents, session.fromPartition(DIALOG_PARTITION))
+
+    if (app.isPackaged) {dialog.webContents.on('devtools-opened', () => dialog.webContents.closeDevTools())}
+
+    return dialog
+  },
+  page: pathToFileURL(path.join(APP_ROOT, 'dist', 'approval-dialog', 'index.html')).toString(),
+  log: line => rememberLog(line)
+})
+ipcMain.handle('approval-dialog:shown', event => approvalDialog?.shown(event) ?? null)
+ipcMain.on('approval-dialog:answer', (event, choice, token) => { void approvalDialog?.answer(event, choice, token) })
 
 const remoteLiveness = new RemoteLivenessTracker()
 
@@ -16636,6 +16664,7 @@ app.on('before-quit', () => {
 app.on('will-quit', () => {
   engineClientFolder.remove() // JOYBOT: brief 223
   approvalDoor.close() // JOYBOT: brief 282: main's own connections to the engine end with the app
+  approvalDialog?.close() // JOYBOT: brief 282, slice 2: and its window, answering nothing
   closeGatewayTicketBridges()
   killTimedGitChildren()
   sshIsolatedKeepalives.stopAll()
