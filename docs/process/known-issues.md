@@ -976,6 +976,10 @@ A new chat makes the folder again on a click. An existing chat does not ask for 
 
 From version 158 the folder that holds the Agents' own folders is refused as a Workspace. One made before keeps its Low label, so a command at Low can put a link where a new Agent's folder would go: that Agent gets no folder, and nothing is labelled through the link (seen by hand on the second app with a planted link). Owner: the orchestrator. Revisit: before the beta, with a check at start-up.
 
+## "Changes freely" can be switched on from the app's window (5 December 2026, brief 282, review 302)
+
+The chip under the message box sets the engine's `approvals.mode` from the app's window (`chat/AsksFirst.tsx`; the window's list in `socket-door.ts`). In "Changes freely" the engine's own model answers the engine's own cards (a recursive delete, measured on a scratch engine: no card shown, the folder deleted). A card raised by Joyfillia's guard (a send outside, a command that leaves the folder) is still shown. So a command at Low that drives the app's window can switch the chip and then have its next risky command allowed without a person. Not new in brief 282: the setting has been on the list since 30 November. Rejected for now: taking the chip away (the Owner approved it). To close it: a change to a freer level is confirmed in Joyfillia's own window, like an Approval. Owner: the orchestrator; the Owner's answer owed (the day's page, 5 December).
+
 ## The Approval window: what is open after Allow was made real (5 December 2026, brief 282)
 
 - **The app's own window can still answer yes** from the card in a conversation and from the Inbox, judged like a turn (brief 275 part B). A command at Low that drives the app's window can use that road. Closing it is brief 282's next slices.
