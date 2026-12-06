@@ -129,3 +129,12 @@ The approach is approved; then: the config sets the three fuses off; a check rea
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
+
+7 December 2026, the orchestrator, on Windows 11, the branch's head `337f61a20f` merged on `main`.
+
+- `pnpm run pack`: exit 0, with the read-back inside it. `node electron-fuses.cjs release\win-unpacked\Joyfillia.exe`: `runAsNode`, `enableNodeOptionsEnvironmentVariable`, `enableNodeCliInspectArguments` all off, exit 0.
+- On that package, scratch data only: `ELECTRON_RUN_AS_NODE=1 -e "console.log(1)"` printed no 1 and started the app as the app; `--inspect-brk=9241` and `--inspect=9243` gave the refusal box, no listening port, no "Debugger listening"; `NODE_OPTIONS=--inspect=9242` opened no port and the app started; `process._debugProcess(pid)` threw and 9229 stayed closed; an ordinary start reached "gateway is ready" and listed its Agents.
+- Review 309 by another model: pass with should-fix. Its finding 1 (a terminal's kill forks) fixed by the builder; seen on the real app (development build): `ping -t` left running in a terminal was gone 4 s after the terminal was disposed, no error in the log. I read `pty-kill.ts`: one fixed program from System32, fixed arguments, a pid that is checked to be a whole number, no shell.
+- Tests on Windows: `pty-kill`, the terminal files, `electron-fuses`, `run-electron-builder`, `debugging-door`: 60 passed, 1 failed. The one is the engine's own "validate-only admits real prepared inputs" and fails the same way on `main` (run the same day: "Missing Windows tool selection"). typecheck exit 0; eslint exit 0; the engine check prints nothing; no dependency or lock-file change.
+- Not run: a terminal closed in the packaged build itself (it has no debugging port to drive); a Mac build; an update relaunch; an installed (not unpacked) build.
+- Merged as `37c97e9562`.
