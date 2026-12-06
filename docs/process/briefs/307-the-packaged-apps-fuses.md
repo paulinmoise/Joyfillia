@@ -95,35 +95,29 @@ The approach is approved; then: the config sets the three fuses off; a check rea
 
 ## Report
 
-- **Built:** `electron-fuses.cjs` owns the three fuses (`runAsNode`, `enableNodeOptionsEnvironmentVariable`, `enableNodeCliInspectArguments`, by wire index) and reads them back from a program: sentinel, version 1, one byte each. Anything but `0` fails: on, removed, absent, unreadable, no wire, another version; every wire of a universal Mac binary. `electron-builder.config.cjs` sets `electronFuses: electronFusesConfig()`. `run-electron-builder.mjs`, after a strict build exits 0, reads the target's own folder (`win-unpacked`, `linux-arm64-unpacked`, `mac-arm64`…, under `-c.directories.output=` or the config's) and returns 1 with `[fuses] <program>: <fuse> is on` when one is on or no program is found. Every other fuse is left as Electron ships it.
-- **Tests:** new `scripts/electron-fuses.test.mjs` (8 tests) and one new test in `run-electron-builder.test.mjs` (the call: off → 0, one on → 1, no program → 1, a failed build keeps its code). I saw each fail first: the module missing, the config without `electronFuses`, and the call returning 0 with a fuse on. Two of my own test wires had the wrong index; I fixed the tests, not the code. No existing test changed.
-- **Commands** (from `apps/desktop`, Node 26.12.1, pnpm 12.15.0):
-  - `pnpm run typecheck` → exit 0. The first run failed in `tests-js/` (`zod`, `js-yaml`): I had installed only the desktop filter. A full `pnpm install --frozen-lockfile` fixed it; no lock change.
-  - `eslint` on the 5 changed files → exit 0, no output.
-  - `vitest run --project electron scripts/electron-fuses scripts/run-electron-builder scripts/after-pack scripts/after-extract scripts/before-pack scripts/prepared-packaging` → `Test Files 7 passed | 1 skipped (8)`, `Tests 34 passed | 2 skipped (36)`. Before `scripts/build/electron-runtime.mjs --source .` downloaded the Electron binary, `prepared-packaging` failed with "Electron binary is missing"; that was the sandbox, not the change.
+**Round 1** (`920708e1a8`; full report in `b8f3f7119c`): `electronFuses` turns the three fuses off, `electron-fuses.cjs` reads them back, and every strict package build fails when one is on. A Linux pack showed the three off and all four tries closed. Checked on Windows by the orchestrator, 7 December.
+
+**Send-back 1** (`50d7b7bb0a`, on the same branch, after merging `origin/main`):
+- **Finding 1, a closed Windows terminal.** New `electron/pty-kill.ts` owns how a pty ends. On Windows, while the shell still runs, it calls `taskkill /PID <shell pid> /T /F`: `%SystemRoot%\System32\taskkill.exe` (refused unless that is an absolute drive path), fixed arguments, no shell, hidden window, 5 s timeout. Exit 128 ("not found") is not an error; any other failure is logged. Then it replaces node-pty's `_agent._getConsoleProcessList` with an empty list, so node-pty's own `kill()` never forks, and closes the pty. Once node-pty has reported the exit, the tree kill is skipped: node-pty closed the shell's handle (`conpty.cc:105`), so the pid may already name another process. All four kill sites in `terminal-ipc.ts` (dispose, SSH teardown, shutdown through dispose, after exit) go through it, each with a `JOYBOT:` comment.
+- **Why not `useConptyDll: true`:** in node-pty 1.1.0 its kill only closes the console (`windowsPtyAgent.js`, the DLL branch). It kills no process list, so it would not stop the children either, and it changes the console host of every terminal. I did not check the packaged files for the DLL because I did not choose it. By reading, `stage-native-deps.mjs:333` copies `prebuilds/<platform-arch>/conpty/`.
+- **Shortcut, named:** the agent is reached through node-pty's private `_agent._getConsoleProcessList`. `pty-kill.test.ts` runs node-pty's real `WindowsPtyAgent.prototype.kill`, so a node-pty that renames it fails a test. If it is missing at run time, a log line says so. Revisit on a node-pty upgrade (owner: whoever upgrades it).
+- **Tests, each seen failing first** (the module missing; the Windows dispose order): `pty-kill.test.ts` (8). One test is a control: node-pty's real kill with Electron's throwing `fork` forks once and leaves an unhandled rejection. Another fails if a kill calls `fork`: none, no rejection, and `tree 4242` before `pty closed`. The others: an exited shell gets no tree kill; a failed taskkill is logged and the pty still closes; a missing agent hook is logged; nothing changes outside Windows; the fixed program and arguments; exit 128. In `terminal-pty-dispose.test.ts` one new test covers the wiring on Windows (dispose: tree then close; after exit: no tree). The two existing tests there are unchanged; `startSession` takes `isWindows`, default `false`.
+- **Finding 4:** `electronFusesConfig()` is now built from `Object.keys(REQUIRED_OFF)`. This is a refactor, so no new failing test; the existing literal tests still pin both.
+- **Commands** (from `apps/desktop`, tools active):
+  - `pnpm run typecheck` → exit 0 (the first run gave one TS2345 in `pty-kill.ts`, fixed).
+  - eslint on the 5 changed files → exit 0 (the first run flagged an `import()` type, fixed).
+  - `vitest run --project electron electron/pty-kill electron/terminal scripts/electron-fuses scripts/run-electron-builder scripts/after-pack scripts/after-extract scripts/before-pack scripts/prepared-packaging` → `Test Files 15 passed | 1 skipped (16)`, `Tests 65 passed | 2 skipped (67)`.
   - The engine check → nothing.
-- **Seen on a real Linux pack** (`CIRCLE_NODE_TOTAL=2 pnpm run pack` → exit 0; the log shows `executing @electron/fuses electronPath=release/linux-unpacked/Joyfillia`, then the new check passing). The scratch `HOME`/`HERMES_HOME` was emptied after:
-  - `node electron-fuses.cjs release/linux-unpacked/Joyfillia` → the three `off`, exit 0. The development Electron in `node_modules` → the three `on`, exit 1. So dev is unchanged, and the check catches an open one.
-  - `ELECTRON_RUN_AS_NODE=1 Joyfillia -e …`: the app starts (its install-stamp line) and runs no script. The dev Electron printed `RAN-AS-NODE 24.22.0`.
-  - `--inspect-brk=9241`: no "Debugger listening", port closed, and 303's box text on stderr. Dev: listening, port open.
-  - `NODE_OPTIONS=--inspect=9242`: no "Debugger listening", port closed. **Surprising:** 303's refusal did not fire; the app went on to start. Electron with the fuse off appears to hide `NODE_OPTIONS` from `process.env`. I have not checked that in Electron's source. The door is shut either way. Dev: listening.
-  - `kill -USR1` on the running packaged app (Xvfb, running 12 s): no inspector on 9229, and the process ended (the signal's default action). Dev control app: inspector opened on 9229. A same-user program could already end the app, so this adds nothing.
-- **Not seen:** Windows and Mac; `process._debugProcess` on Windows; the engine started from the packaged app (no `agent-payload` in a plain `pack`); the updater's real relaunch. By reading, none of them runs Electron as Node (see Approach).
-- **Windows, for the orchestrator** (from `apps/desktop`, tools active, on this branch):
-  1. `pnpm run pack`. The build itself now fails if a fuse is on.
-  2. `node electron-fuses.cjs release\win-unpacked\<exe>.exe` → three `off`, exit 0.
-  3. `$env:ELECTRON_RUN_AS_NODE=1; & .\release\win-unpacked\<exe>.exe -e "console.log(1)"` → the app (or its box), no `1`. Then `Remove-Item Env:ELECTRON_RUN_AS_NODE`.
-  4. `& …\<exe>.exe --inspect-brk=9241` → the box, no "Debugger listening", and `Test-NetConnection 127.0.0.1 -Port 9241` false.
-  5. `$env:NODE_OPTIONS='--inspect=9242'; & …\<exe>.exe` → no listener on 9242. Then `Remove-Item Env:NODE_OPTIONS`.
-  6. With the app running: `node -e "process._debugProcess(<pid>)"` → record whether 9229 opens.
-  7. An ordinary start from the icon, and an update relaunch if one is at hand.
-- **Other fuses, for a later brief (nothing built):**
-  - `enableEmbeddedAsarIntegrityValidation` + `onlyLoadAppFromAsar`: stop code being swapped on disk. `asar.unpack` holds `dist/**`, so the asar must be repacked first.
-  - `enableCookieEncryption`: one-way; needs a check that sign-in survives.
-  - `grantFileProtocolExtraPrivileges: false`: after checking that no window loads `file://`.
-- **Files:** `electron-fuses.cjs` (new), `scripts/electron-fuses.test.mjs` (new), `electron-builder.config.cjs`, `scripts/run-electron-builder.mjs`, `scripts/run-electron-builder.test.mjs`. Each change outside the plugin carries a `JOYBOT:` comment.
-- **Commits:** `920708e1a8` (build), on `room/307-the-packaged-app-s-fuses-are-turned-vja3`.
-- **Next change:** easier. The fuse list is stated once, the packager and the check read the same list, and every package build reads it back. No debt added. The `known-issues.md` entry on a debugging switch is the orchestrator's to update.
+  - The commit hook (`just eslint`) passed with the tools active.
+- **Not run:** Windows. The kill was not seen on a real console; a Linux sandbox cannot.
+- **Windows steps** (on this branch: `pnpm run pack`, then start `release\win-unpacked\<exe>.exe`):
+  1. Open a terminal tab and run `node -e "setInterval(()=>{},1e3)"` (or `ping -t 127.0.0.1`).
+  2. In PowerShell outside the app, note the pid: `Get-CimInstance Win32_Process -Filter "Name='node.exe' OR Name='PING.EXE'" | Select ProcessId,ParentProcessId,CommandLine`.
+  3. Close the tab, then run the same command again: the process is gone.
+  4. Check that the app's log has no "runAsNode fuse is disabled" and no "could not end the shell's processes".
+  5. Repeat with the app closed instead of the tab, then with `exit` typed in the shell (the shell ends on its own; no tree kill, no error).
+  6. Control: the same on `main`'s package should leave the process running.
+- **Next change:** easier. One module decides how a terminal ends, and a test fails if a kill forks or node-pty's hook moves. Debt: the private hook above.
 
 ## Verification
 
