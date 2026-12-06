@@ -23,6 +23,7 @@ function world(start: Record<string, AgentAsking> = { frank: at('manual') }, opt
   const newAgentWrites: string[] = []
   const lines: string[] = []
   const views: SettingDoorView[] = []
+  const waits: number[] = []
   let failOn: null | AskingChange['kind'] = null
   let failRead = false
 
@@ -50,7 +51,11 @@ function world(start: Record<string, AgentAsking> = { frank: at('manual') }, opt
     },
     log: line => lines.push(line),
     onChange: view => views.push(view),
-    now: () => clock
+    now: () => clock,
+    wait: async ms => {
+      waits.push(ms)
+      clock += ms
+    }
   })
 
   return {
@@ -60,6 +65,7 @@ function world(start: Record<string, AgentAsking> = { frank: at('manual') }, opt
     lines,
     views,
     levels,
+    waits,
     tick: (ms = 1_000) => { clock += ms },
     failOn: (kind: AskingChange['kind']) => { failOn = kind },
     failRead: () => { failRead = true }
@@ -227,23 +233,21 @@ test('one question per Agent: the same ask again waits on the first, another one
   assert.equal(w.writes.length, 1)
 })
 
-test('at most one new question a second, and eight waiting; the oldest is shown and never swapped', async () => {
+// Replaces "at most one new question a second, and eight waiting…" (a question within the second was refused): it now
+// waits for its second, so nothing a person asked for fails for the limit (the orchestrator's decision 2).
+test('a new question waits for its second after the last one, never refused for it; eight wait at most; the oldest is shown', async () => {
   const agents = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`a${index}`, at('manual')]))
   const w = world(agents)
+  const answers: Promise<unknown>[] = []
 
-  void w.door.ask(fromApp, { kind: 'level', agentId: 'a0', to: 'smart' })
-  await settle()
-  assert.equal(await w.door.ask(fromApp, { kind: 'level', agentId: 'a1', to: 'smart' }), 'refused')
-
-  for (let index = 1; index < 10; index += 1) {
-    w.tick()
-    const asked = w.door.ask(fromApp, { kind: 'level', agentId: `a${index}`, to: 'smart' })
-
+  for (let index = 0; index < 10; index += 1) {
+    answers.push(w.door.ask(fromApp, { kind: 'level', agentId: `a${index}`, to: 'smart' }))
     await settle()
-
-    if (index >= 8) {assert.equal(await asked, 'refused')}
   }
 
+  assert.equal(await answers[8], 'refused')
+  assert.equal(await answers[9], 'refused')
+  assert.deepEqual(w.waits, [1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000])
   assert.equal(w.door.view().waiting, 8)
   assert.equal(w.door.view().current?.agentId, 'a0')
 })
@@ -451,4 +455,141 @@ test('main writes each change itself: the engine\'s setting on its own connectio
     { method: 'PUT', path: '/api/plugins/joybot/plans/new-agents?profile=default', body: { on: 'plan' } }
   ])
   assert.equal(await w.asking.readNewAgents(), 'key')
+})
+
+const NEW = at('manual')
+
+test('an Agent the engine just created, while new Agents start on the plan, goes on the plan with no second question', async () => {
+  const w = world({ frank: NEW }, { newAgents: 'plan' })
+
+  w.door.hired('frank')
+  w.tick(60_000)
+  assert.equal(await w.door.ask(fromApp, { kind: 'thinks', agentId: 'frank' }), 'changed')
+  assert.deepEqual(w.writes, [['frank', { kind: 'thinks', to: 'plan' }]])
+  assert.equal(w.views.length, 0)
+})
+
+test('the hire is used once: the same Agent onto the plan again is asked', async () => {
+  const w = world({ frank: NEW }, { newAgents: 'plan' })
+
+  w.door.hired('frank')
+  await w.door.ask(fromApp, { kind: 'thinks', agentId: 'frank' })
+  w.levels.set('frank', NEW)
+  void w.door.ask(fromApp, { kind: 'thinks', agentId: 'frank' })
+  await settle()
+  assert.equal(w.door.view().current?.kind, 'thinks')
+})
+
+test('anything else onto the plan asks: an old Agent, new Agents on a key, a hire long ago, an Agent no longer at its start', async () => {
+  for (const [start, newAgents, hire, after] of [
+    [NEW, 'plan', false, 0],
+    [NEW, 'key', true, 0],
+    [NEW, 'plan', true, 11 * 60_000],
+    [at('smart'), 'plan', true, 0]
+  ] as const) {
+    const w = world({ frank: start }, { newAgents })
+
+    if (hire) {w.door.hired('frank')}
+    w.tick(after)
+    void w.door.ask(fromApp, { kind: 'thinks', agentId: 'frank' })
+    await settle()
+    assert.equal(w.door.view().current?.kind, 'thinks', JSON.stringify({ start, newAgents, hire, after }))
+    assert.deepEqual(w.writes, [])
+  }
+})
+
+test('a hire of another Agent, or a name the engine would not have made, makes no Agent new', async () => {
+  const w = world({ frank: NEW }, { newAgents: 'plan' })
+
+  w.door.hired('mia')
+  w.door.hired('Frank')
+  w.door.hired('../frank')
+  void w.door.ask(fromApp, { kind: 'thinks', agentId: 'frank' })
+  await settle()
+  assert.equal(w.door.view().current?.kind, 'thinks')
+})
+
+const team = (lead: string, agentIds: string[]) => ({ kind: 'team', lead, agentIds })
+
+test('a team start asks one question for all the workers that would go past their lead, and writes them at a yes', async () => {
+  const w = world({ boss: at('manual'), w1: at('manual'), w2: at('smart') })
+  const answer = w.door.ask(fromApp, team('boss', ['w1', 'w2']))
+
+  await settle()
+  const shown = w.door.view().current
+
+  assert.equal(w.door.view().waiting, 1)
+  assert.equal(shown?.kind, 'team')
+  assert.equal(shown?.agentId, 'boss')
+  assert.deepEqual(shown?.agentIds, ['w1', 'w2'])
+  assert.deepEqual(w.writes, [])
+  await w.door.answer(shown?.key as string, 'once')
+  assert.equal(await answer, 'changed')
+  assert.deepEqual(w.writes, [['w1', { kind: 'thinks', to: 'plan' }], ['w2', { kind: 'thinks', to: 'plan' }]])
+})
+
+test('a worker that only takes what its lead already has goes on the plan with no question', async () => {
+  const w = world({ boss: at('manual', false, true), w1: at('manual'), w2: at('smart', true) })
+
+  assert.equal(await w.door.ask(fromApp, team('boss', ['w1', 'w2'])), 'changed')
+  assert.deepEqual(w.writes, [['w1', { kind: 'thinks', to: 'plan' }], ['w2', { kind: 'thinks', to: 'plan' }]])
+  assert.equal(w.views.length, 0)
+})
+
+test('a lead that reads only gives its workers nothing: they are asked; a worker that reads only is written at once', async () => {
+  const w = world({ boss: at('manual', true, true), w1: at('manual'), w2: at('manual', true) })
+  const answer = w.door.ask(fromApp, team('boss', ['w1', 'w2']))
+
+  await settle()
+  assert.deepEqual(w.writes, [['w2', { kind: 'thinks', to: 'plan' }]])
+  assert.deepEqual(w.door.view().current?.agentIds, ['w1'])
+  await w.door.answer(w.door.view().current?.key as string, 'deny')
+  assert.equal(await answer, 'kept')
+  assert.deepEqual(w.writes, [['w2', { kind: 'thinks', to: 'plan' }]])
+})
+
+test('a team\'s yes writes nothing when any worker it named moved since the question was shown', async () => {
+  const w = world({ boss: at('manual'), w1: at('manual'), w2: at('manual') })
+  const answer = w.door.ask(fromApp, team('boss', ['w1', 'w2']))
+
+  await settle()
+  w.levels.set('w2', at('manual', true))
+  await w.door.answer(w.door.view().current?.key as string, 'once')
+  assert.equal(await answer, 'kept')
+  assert.deepEqual(w.writes, [])
+})
+
+test('a team start is refused when it names its lead, an Agent twice, nobody, too many, or one named another way', async () => {
+  const w = world({ boss: at('manual'), w1: at('manual') })
+
+  for (const request of [
+    team('boss', ['boss']),
+    team('boss', ['w1', 'w1']),
+    team('boss', []),
+    team('boss', Array.from({ length: 17 }, (_, index) => `w${index}`)),
+    team('boss', ['W1']),
+    team('Boss', ['w1']),
+    { kind: 'team', lead: 'boss', agentIds: ['w1'], more: true },
+    { kind: 'team', lead: 'boss', agentIds: 'w1' }
+  ]) {
+    assert.equal(await w.door.ask(fromApp, request), 'refused', JSON.stringify(request))
+  }
+})
+
+test('a worker with a question of its own waiting is not asked about again in a team start', async () => {
+  const w = world({ boss: at('manual'), w1: at('manual') })
+
+  void w.door.ask(fromApp, { kind: 'level', agentId: 'w1', to: 'smart' })
+  await settle()
+  assert.equal(await w.door.ask(fromApp, team('boss', ['w1'])), 'refused')
+  assert.equal(w.door.view().waiting, 1)
+})
+
+test('a lead that changes freely on a key gives its workers no more: onto the plan is past it, and asked', async () => {
+  const w = world({ boss: at('smart'), w1: at('manual') })
+
+  void w.door.ask(fromApp, team('boss', ['w1']))
+  await settle()
+  assert.deepEqual(w.door.view().current?.agentIds, ['w1'])
+  assert.deepEqual(w.writes, [])
 })

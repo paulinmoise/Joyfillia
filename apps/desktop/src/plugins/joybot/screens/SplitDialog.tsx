@@ -95,6 +95,8 @@ export function SplitDialog({
   const [folder, setFolder] = useState<Folder>('unknown')
   const [adding, setAdding] = useState(false)
   const [starting, setStarting] = useState(false)
+  // JOYBOT: brief 304, slice 4. Main waits for an answer in Joyfillia's own window before workers go on the plan.
+  const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState<null | string>(null)
   // Free's own sentence when it has no room for this many workers.
   const [limit, setLimit] = useState<null | string>(null)
@@ -156,10 +158,26 @@ export function SplitDialog({
         return
       }
 
-      // How an Agent thinks is its own setting: only what the Owner changed here is written.
-      for (const row of rows) {
-        if (row.on && kept[row.agent] && row.on !== kept[row.agent]) {
-          await plansApi.setThinks(row.agent, row.on)
+      // How an Agent thinks is its own setting: only what the Owner changed here is written. Back on a key is written
+      // here; onto the plan is one ask of main for the whole start (brief 304, slice 4): main puts on the plan with no
+      // question a worker that only takes what its lead has, and asks once for the rest.
+      const changed = rows.filter(row => row.on && kept[row.agent] && row.on !== kept[row.agent])
+
+      for (const row of changed.filter(row => row.on === 'key')) {
+        await plansApi.setThinks(row.agent, 'key')
+      }
+
+      const toPlan = changed.filter(row => row.on === 'plan').map(row => row.agent)
+
+      if (toPlan.length) {
+        setWaiting(true)
+        const answer = await plansApi.putTeamOnPlan(boss.id, toPlan).finally(() => setWaiting(false))
+
+        // The person said no: nothing is started, and the rows stay as chosen.
+        if (answer === 'kept') {
+          setStarting(false)
+
+          return
         }
       }
 
@@ -332,6 +350,11 @@ export function SplitDialog({
         )}
       </Notes>
 
+      {waiting && (
+        <p className="text-small font-semibold text-ink-soft" role="status">
+          {t.shell.asks.waiting}
+        </p>
+      )}
       {error && (
         <p className="text-small font-semibold text-stop-ink" role="alert">
           {error}

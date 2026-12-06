@@ -371,22 +371,23 @@ describe('the chip for how the Agent thinks', () => {
   })
 
   // Brief 304, slice 4. Replaces "puts the Agent on the plan and shows it at once" (written from the window): on the plan
-  // an Agent is asked nothing inside its folder, so main asks the person first, and the chip moves once it is changed.
+  // an Agent is asked nothing inside its folder, so main asks the person first (through plans/api.ts, the one place that
+  // sends "plan" to main), and the chip moves once it is changed.
   it('asks main to put the Agent on the plan, and shows it once it is changed', async () => {
-    const give = mainAnswers()
+    let give: (answer: string) => void = () => {}
 
+    world.setThinks.mockImplementation(() => new Promise(resolve => { give = resolve }))
     thinking('key')
     await open('On a key')
     fireEvent.click(screen.getByRole('menuitemradio', { name: /On your plan/ }))
 
-    expect(world.loosen).toHaveBeenCalledWith({ kind: 'thinks', agentId: 'frank' })
-    expect(world.setThinks).not.toHaveBeenCalled()
+    expect(world.setThinks).toHaveBeenCalledWith('frank', 'plan')
     expect(screen.getByRole('button', { name: 'On a key' })).toBeTruthy()
     expect(screen.getByRole('status')).toBeTruthy()
     give('changed')
 
     expect(await screen.findByRole('button', { name: 'On your plan' })).toBeTruthy()
-    expect(world.setThinks).not.toHaveBeenCalled()
+    expect(world.loosen).not.toHaveBeenCalled()
   })
 
   it('goes back and says so when the change is not taken', async () => {

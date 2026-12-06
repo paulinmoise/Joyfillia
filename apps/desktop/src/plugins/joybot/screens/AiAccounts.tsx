@@ -57,15 +57,16 @@ export function AiAccounts() {
   const [busy, setBusy] = useState(false)
 
   /** Runs one change, then reads the page again. What the engine said is shown as it is. */
-  const change = (work: () => Promise<void>, done?: string) => {
+  const change = (work: () => Promise<unknown>, done?: string, waiting?: string) => {
     if (busy) {
       return
     }
 
     setBusy(true)
-    setProblem(null)
+    setProblem(waiting ?? null)
     work()
-      .then(() => setProblem(done ?? null))
+      // JOYBOT: brief 304, slice 4. 'kept': the person said no in Joyfillia's own window; nothing changed, nothing to say.
+      .then(answer => setProblem(answer === 'kept' ? null : (done ?? null)))
       .catch((error: unknown) => setProblem(saidWhy(error) ?? text.failed))
       .then(() => refresh(true))
       .finally(() => setBusy(false))
@@ -106,7 +107,8 @@ export function AiAccounts() {
   )
 }
 
-type Change = (work: () => Promise<void>, done?: string) => void
+/** JOYBOT: brief 304, slice 4. `waiting`: the line shown while main waits for an answer in Joyfillia's own window. */
+type Change = (work: () => Promise<unknown>, done?: string, waiting?: string) => void
 
 /** One plan: its letter, its name and state, a line on how it is reached, and its switch. */
 function Row({
@@ -255,7 +257,11 @@ function StartsCard({ busy, change, plans }: { busy: boolean; change: Change; pl
         <select
           className="glass-field h-11 rounded-field px-3.5 text-body-lg font-bold outline-none focus-visible:border-ink disabled:opacity-60"
           disabled={busy}
-          onChange={event => change(() => plansApi.setNewAgents(event.target.value as ThinksOn))}
+          onChange={event => {
+            const on = event.target.value as ThinksOn
+
+            change(() => plansApi.setNewAgents(on), undefined, on === 'plan' ? t.shell.asks.waiting : undefined)
+          }}
           value={plans.newAgents}
         >
           <option disabled={!planUsable} value="plan">

@@ -1,17 +1,24 @@
-// JOYBOT: brief 304, slice 2. The one place that keeps a freer level of "Asks first" waiting for a person, and the only
-// writer of a freer value (the Owner's ruling of 6 December 2026, item 8). A command at Low can drive the app's window,
-// so the window's doors take only the values that never loosen (asking-level.ts); for a freer one the window asks main
-// here (`ask`, the bridge's `askToLoosen`). Main:
+// JOYBOT: brief 304, slices 2 and 4. The one place that keeps a freer level of "Asks first" waiting for a person, and the
+// only writer of a freer value (the Owner's ruling of 6 December 2026, item 8). A command at Low can drive the app's
+// window, so the window's doors take only the values that never loosen (asking-level.ts); for a freer one the window asks
+// main here (`ask`, the bridge's `askToLoosen`). The principle (the orchestrator, 6 December 2026): nothing moves to
+// asking less without a question a person answered in main's window, or a default a person already confirmed that covers
+// it. Main:
 //
-// - hears it only from a main frame of one of the app's own windows, and takes from it only which Agent and which level,
-//   never the level the Agent is at now: main reads that itself (`read`), on its own connection to the engine and its own
+// - hears it only from a main frame of one of the app's own windows, and takes from it only which Agents and which level,
+//   never the level an Agent is at now: main reads that itself (`read`), on its own connection to the engine and its own
 //   calls to the add-on (`engineAsking`);
 // - asks nothing when the change does not loosen: it writes it at once (some careful changes, an Agent that reads only
 //   onto the plan, are not the window's to write either), or answers 'not-needed' when there is nothing to write;
-// - otherwise keeps a question, one per Agent, at most MOST_WAITING, at most one new one a second, shown in its own
-//   Approval window with the same press rules as a card (slice 3), and answered only from there (`answer`);
-// - at a yes, reads the level again and writes nothing if it moved since the question was shown; otherwise it writes
-//   careful-first: the engine's setting and where the Agent thinks, then read only taken back last, so a failure
+// - asks nothing for an Agent the engine created on main's relay a moment ago (`hired`, socket-relay.ts), still at the
+//   level a new Agent starts with, put on the plan while "new Agents on the plan" is the confirmed default;
+// - asks one question for a team start, for the workers that would go past their lead; a worker that only takes what its
+//   lead already has is written with no question;
+// - otherwise keeps a question, one per Agent, at most MOST_WAITING, each new one a second after the last (it waits for
+//   its second, it is never refused for it), shown in its own Approval window with the same press rules as a card
+//   (slice 3), and answered only from there (`answer`);
+// - at a yes, reads the levels again and writes nothing if one moved since the question was shown; otherwise it writes
+//   careful-first: the engine's setting and where an Agent thinks, then read only taken back last, so a failure
 //   half-way leaves the Agent reading only.
 //
 // The log says what happened by kind and count only: never an Agent.
@@ -22,24 +29,28 @@ import { type AgentAsking, applied, type AskingChange, freedom } from './asking-
 import type { EngineSocket } from './socket-relay'
 
 /** What the app's window may ask: an Agent's level ('works' is the plan's "Works in its folder": read only taken back,
- *  the engine's setting left as it is), an Agent onto the plan, or new Agents on the plan. */
+ *  the engine's setting left as it is), an Agent onto the plan, new Agents on the plan, or a team's workers onto the plan
+ *  as its lead starts it (screens/SplitDialog.tsx). */
 export type SettingAsk =
   | { kind: 'level'; agentId: string; to: 'manual' | 'smart' | 'works' }
   | { kind: 'new-agents' }
+  | { kind: 'team'; lead: string; agentIds: string[] }
   | { kind: 'thinks'; agentId: string }
 
-/** 'changed': main wrote it (after a yes, when it loosens). 'kept': no, or the level moved, or the app quit.
- *  'not-needed': the Agent is already there. 'refused': not heard (sender, request, limits). 'failed': main could not
- *  read or write it. */
+/** 'changed': main wrote it (after a yes, when it loosens). 'kept': no, or a level moved, or the app quit.
+ *  'not-needed': already there. 'refused': not heard (sender, request, limits). 'failed': main could not read or write
+ *  it. */
 export type SettingAnswer = 'changed' | 'failed' | 'kept' | 'not-needed' | 'refused'
 
-/** A question as main keeps it. `from` and `to` are the Agent's level now and after; null for new Agents. */
+/** A question as main keeps it. `agentId`: the Agent (a team's lead); null for new Agents. `from` and `to`: its level
+ *  now and after, for one Agent. `agentIds`: a team's workers the question is about. */
 export interface SettingQuestion {
   key: string
   kind: SettingAsk['kind']
   agentId: null | string
   from: AgentAsking | null
   to: AgentAsking | null
+  agentIds?: string[]
 }
 
 export interface SettingDoorView { current: SettingQuestion | null; waiting: number }
@@ -49,15 +60,22 @@ const AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/
 const MOST_WAITING = 8
 const MOST_READING = 4
 const QUESTION_GAP_MS = 1_000
+/** The most workers one team start names. */
+const MOST_TEAM = 16
+/** How long after the engine created an Agent main still takes it as new, and how many such Agents it keeps. A hire's
+ *  steps after the engine's (hire.ts: its key, record, Brain, Workspace) take seconds. */
+const HIRED_MS = 10 * 60_000
+const MOST_HIRED = 32
+/** The level a new Agent starts at: the engine's careful setting, reading not only, on a key. */
+const NEW_AGENT: AgentAsking = { engine: 'manual', readsOnly: false, onPlan: false }
+const ONTO_PLAN: AskingChange = { kind: 'thinks', to: 'plan' }
 
 /** One of the app's own windows, as far as the door checks a caller against it. */
 interface AppWindow { webContents: { mainFrame: unknown } }
 
-/** What an IPC call from a page carries. */
-export interface SettingCaller { sender: unknown; senderFrame: unknown }
-
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const exactly = (record: Record<string, unknown>, names: readonly string[]) => Object.keys(record).length === names.length && names.every(name => Object.hasOwn(record, name))
+const isAgentId = (value: unknown): value is string => typeof value === 'string' && AGENT_ID.test(value)
 
 /** The ask as main reads it, or null. Only these shapes; nothing more in them. */
 function readAsk(request: unknown): SettingAsk | null {
@@ -65,7 +83,19 @@ function readAsk(request: unknown): SettingAsk | null {
 
   if (request.kind === 'new-agents') {return exactly(request, ['kind']) ? { kind: 'new-agents' } : null}
 
-  if (typeof request.agentId !== 'string' || !AGENT_ID.test(request.agentId)) {return null}
+  if (request.kind === 'team') {
+    const { lead, agentIds } = request
+
+    if (!exactly(request, ['kind', 'lead', 'agentIds']) || !isAgentId(lead) || !Array.isArray(agentIds)) {return null}
+
+    if (agentIds.length < 1 || agentIds.length > MOST_TEAM || !agentIds.every(isAgentId)) {return null}
+
+    if (new Set(agentIds).size !== agentIds.length || agentIds.includes(lead)) {return null}
+
+    return { kind: 'team', lead, agentIds: [...agentIds] }
+  }
+
+  if (!isAgentId(request.agentId)) {return null}
 
   if (request.kind === 'thinks') {return exactly(request, ['kind', 'agentId']) ? { kind: 'thinks', agentId: request.agentId } : null}
 
@@ -76,21 +106,43 @@ function readAsk(request: unknown): SettingAsk | null {
   return null
 }
 
-/** The writes an ask makes, in the order main sends them: careful-first, read only taken back last. */
-function changesOf(ask: Exclude<SettingAsk, { kind: 'new-agents' }>): AskingChange[] {
-  if (ask.kind === 'thinks') {return [{ kind: 'thinks', to: 'plan' }]}
+/** The writes an ask makes for one Agent, in the order main sends them: careful-first, read only taken back last. */
+function changesOf(ask: Extract<SettingAsk, { agentId: string }>): AskingChange[] {
+  if (ask.kind === 'thinks') {return [ONTO_PLAN]}
 
   if (ask.to === 'works') {return [{ kind: 'reads-only', to: false }]}
 
   return [{ kind: 'engine', to: ask.to }, { kind: 'reads-only', to: false }]
 }
 
+/** Who an ask is about: one ask at a time each ('' for new Agents). */
+const whoOf = (ask: SettingAsk): string[] => (ask.kind === 'new-agents' ? [''] : ask.kind === 'team' ? ask.agentIds : [ask.agentId])
+
 const same = (one: AgentAsking, two: AgentAsking) => one.engine === two.engine && one.readsOnly === two.readsOnly && one.onPlan === two.onPlan
+
+/** One Agent's writes, from the level main read before the question. */
+interface Target { agentId: string; from: AgentAsking; changes: AskingChange[] }
+
+/** `from` with each of `changes` that changes something, and the Agent after them. */
+function plan(agentId: string, from: AgentAsking, changes: AskingChange[]): { target: Target; to: AgentAsking } {
+  const kept: AskingChange[] = []
+  let to = from
+
+  for (const change of changes) {
+    const next = applied(to, change)
+
+    // A write that changes nothing is not sent.
+    if (!same(next, to)) {kept.push(change)}
+    to = next
+  }
+
+  return { target: { agentId, from, changes: kept }, to }
+}
 
 interface Waiting {
   question: SettingQuestion
-  ask: SettingAsk
-  changes: AskingChange[]
+  /** The writes of a yes; none for new Agents. */
+  targets: Target[]
   done: (answer: SettingAnswer) => void
 }
 
@@ -108,11 +160,16 @@ export function createSettingDoor(deps: {
   /** Called whenever the waiting questions change (slice 3: the Approval window). */
   onChange?: (view: SettingDoorView) => void
   now?: () => number
+  /** Waits `ms` (tests: their own clock). */
+  wait?: (ms: number) => Promise<void>
 }) {
   const now = deps.now ?? Date.now
+  const wait = deps.wait ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)))
   const waiting: Waiting[] = []
   /** Asks being read or waiting, by Agent ('' for new Agents): one at a time each. */
   const asking = new Map<string, { ask: SettingAsk; answer: Promise<SettingAnswer> }>()
+  /** Agents the engine created on main's relay, and when (`hired`). */
+  const hires = new Map<string, number>()
   let reading = 0
   let lastQuestion = -Infinity
   let shut = false
@@ -142,36 +199,121 @@ export function createSettingDoor(deps: {
     return !!app && !!caller.senderFrame && caller.senderFrame === app.webContents.mainFrame
   }
 
-  /** Reads the level, and keeps a question when the ask loosens it; writes it at once when it does not. */
+  /** Whether `agentId` was created by the engine on main's relay within HIRED_MS; spent when it is. */
+  const takeHire = (agentId: string): boolean => {
+    const at = hires.get(agentId)
+
+    hires.delete(agentId)
+
+    return at !== undefined && now() - at <= HIRED_MS
+  }
+
+  /** Each target's writes in order; the first failure stops the rest. A level that moved since `from` writes nothing. */
+  async function write(targets: Target[]): Promise<SettingAnswer> {
+    try {
+      const levels = await Promise.all(targets.map(target => deps.read(target.agentId)))
+
+      if (targets.some((target, index) => !same(levels[index], target.from))) {
+        log('a level moved since the question was shown: nothing was written')
+
+        return 'kept'
+      }
+
+      for (const target of targets) {
+        for (const change of target.changes) {
+          await deps.write(target.agentId, change)
+        }
+      }
+
+      return 'changed'
+    } catch {
+      log('a level could not be written: what was not written stays careful')
+
+      return 'failed'
+    }
+  }
+
+  /** Keeps `question` until it is answered, a second after the last question at the earliest. */
+  async function keep(question: SettingQuestion, targets: Target[]): Promise<SettingAnswer> {
+    if (waiting.length >= MOST_WAITING) {
+      log('a question was refused: too many waiting')
+
+      return 'refused'
+    }
+
+    const slot = Math.max(now(), lastQuestion + QUESTION_GAP_MS)
+
+    lastQuestion = slot
+
+    if (slot > now()) {await wait(slot - now())}
+
+    if (shut) {return 'kept'}
+
+    if (waiting.length >= MOST_WAITING) {
+      log('a question was refused: too many waiting')
+
+      return 'refused'
+    }
+
+    return new Promise<SettingAnswer>(done => {
+      waiting.push({ question, targets, done })
+      log(`a question waits (${waiting.length} waiting)`)
+      changed()
+    })
+  }
+
+  /** Reads the levels, and keeps a question for what loosens past what a person confirmed; writes the rest at once. */
   async function judge(ask: SettingAsk): Promise<SettingAnswer> {
+    const key = crypto.randomUUID()
     let question: SettingQuestion
-    const changes: AskingChange[] = []
+    let asked: Target[] = []
 
     reading += 1
 
     try {
       if (ask.kind === 'new-agents') {
         if ((await deps.readNewAgents()) === 'plan') {return 'not-needed'}
-        question = { key: crypto.randomUUID(), kind: 'new-agents', agentId: null, from: null, to: null }
-      } else {
-        const from = await deps.read(ask.agentId)
-        let to = from
+        question = { key, kind: 'new-agents', agentId: null, from: null, to: null }
+      } else if (ask.kind === 'team') {
+        const [lead, ...workers] = await Promise.all([ask.lead, ...ask.agentIds].map(deps.read))
+        const now: Target[] = []
 
-        for (const change of changesOf(ask)) {
-          const next = applied(to, change)
+        for (const [index, from] of workers.entries()) {
+          const { target, to } = plan(ask.agentIds[index], from, [ONTO_PLAN])
 
-          // A write that changes nothing is not sent.
-          if (!same(next, to)) {changes.push(change)}
-          to = next
+          if (!target.changes.length) {continue}
+          // No further than it is, or than its lead already is: a worker that only takes what its lead has.
+          ;(freedom(to) <= Math.max(freedom(from), freedom(lead)) ? now : asked).push(target)
         }
 
-        if (!changes.length) {return 'not-needed'}
-        question = { key: crypto.randomUUID(), kind: ask.kind, agentId: ask.agentId, from, to }
+        if (now.length) {
+          log(`${now.length} of a team's workers were written without a question`)
+          const written = await write(now)
+
+          if (written !== 'changed' || !asked.length) {return written}
+        }
+
+        if (!asked.length) {return 'not-needed'}
+        question = { key, kind: 'team', agentId: ask.lead, from: null, to: null, agentIds: asked.map(target => target.agentId) }
+      } else {
+        const from = await deps.read(ask.agentId)
+        const { target, to } = plan(ask.agentId, from, changesOf(ask))
+
+        if (!target.changes.length) {return 'not-needed'}
+        asked = [target]
+        question = { key, kind: ask.kind, agentId: ask.agentId, from, to }
 
         if (freedom(to) <= freedom(from)) {
           log('a change that does not loosen was written without a question')
 
-          return await write({ question, ask, changes, done: () => {} })
+          return await write(asked)
+        }
+
+        // A new Agent onto the plan while that is the default a person confirmed for new Agents: no second question.
+        if (ask.kind === 'thinks' && same(from, NEW_AGENT) && takeHire(ask.agentId) && (await deps.readNewAgents()) === 'plan') {
+          log('a new Agent was put on the plan by the confirmed default for new Agents')
+
+          return await write(asked)
         }
       }
     } catch {
@@ -182,53 +324,7 @@ export function createSettingDoor(deps: {
       reading -= 1
     }
 
-    if (shut) {return 'kept'}
-
-    if (waiting.length >= MOST_WAITING || now() - lastQuestion < QUESTION_GAP_MS) {
-      log('a question was refused: too many, or too soon')
-
-      return 'refused'
-    }
-
-    lastQuestion = now()
-
-    return new Promise<SettingAnswer>(done => {
-      waiting.push({ question, ask, changes, done })
-      log(`a question waits (${waiting.length} waiting)`)
-      changed()
-    })
-  }
-
-  /** Writes a yes: read again, nothing if it moved, then each write in order; the first failure stops the rest. */
-  async function write(entry: Waiting): Promise<SettingAnswer> {
-    const { ask, question } = entry
-
-    try {
-      if (ask.kind === 'new-agents') {
-        if ((await deps.readNewAgents()) === 'plan') {return 'kept'}
-        await deps.writeNewAgents('plan')
-
-        return 'changed'
-      }
-
-      const now = await deps.read(ask.agentId)
-
-      if (!question.from || !same(now, question.from)) {
-        log('the level moved since the question was shown: nothing was written')
-
-        return 'kept'
-      }
-
-      for (const change of entry.changes) {
-        await deps.write(ask.agentId, change)
-      }
-
-      return 'changed'
-    } catch {
-      log('a freer level could not be written: what was not written stays careful')
-
-      return 'failed'
-    }
+    return keep(question, asked)
   }
 
   return {
@@ -251,13 +347,18 @@ export function createSettingDoor(deps: {
         return Promise.resolve('refused')
       }
 
-      const who = ask.kind === 'new-agents' ? '' : ask.agentId
-      const already = asking.get(who)
+      const who = whoOf(ask)
+      const already = who.map(name => asking.get(name)).filter(entry => entry !== undefined)
 
-      if (already) {
-        // The same ask again waits on the first; another ask for the same Agent waits its turn in the app's window.
-        if (JSON.stringify(already.ask) === JSON.stringify(ask)) {return already.answer}
-        log('a second ask for the same Agent was refused')
+      if (already.length) {
+        // The same ask again waits on the first; another ask about the same Agent waits its turn in the app's window.
+        const first = already[0]
+
+        if (already.length === who.length && already.every(entry => entry === first) && JSON.stringify(first.ask) === JSON.stringify(ask)) {
+          return first.answer
+        }
+
+        log('a second ask about the same Agent was refused')
 
         return Promise.resolve('refused')
       }
@@ -268,11 +369,24 @@ export function createSettingDoor(deps: {
         return Promise.resolve('refused')
       }
 
-      const answer = judge(ask).finally(() => { asking.delete(who) })
+      const answer = judge(ask).finally(() => {
+        for (const name of who) {asking.delete(name)}
+      })
 
-      asking.set(who, { ask, answer })
+      const entry = { ask, answer }
+
+      for (const name of who) {asking.set(name, entry)}
 
       return answer
+    },
+
+    /** The engine created the Agent `name` on main's relay (socket-relay.ts `hired`, from the local engine only). */
+    hired(name: string): void {
+      if (!isAgentId(name)) {return}
+      hires.delete(name)
+      hires.set(name, now())
+
+      while (hires.size > MOST_HIRED) {hires.delete(hires.keys().next().value as string)}
     },
 
     /** The person's answer from main's own window, after its press rules (approval-window.ts): 'once' or 'deny' for
@@ -292,7 +406,9 @@ export function createSettingDoor(deps: {
         return true
       }
 
-      void write(entry).then(result => {
+      const writing = entry.question.kind === 'new-agents' ? writeNewAgents() : write(entry.targets)
+
+      void writing.then(result => {
         log(`a question was answered: ${result} (${waiting.length} waiting)`)
         entry.done(result)
       })
@@ -306,6 +422,20 @@ export function createSettingDoor(deps: {
 
       for (const entry of waiting.splice(0)) {entry.done('kept')}
       changed()
+    }
+  }
+
+  /** New Agents on the plan, at a yes: nothing if they already are. */
+  async function writeNewAgents(): Promise<SettingAnswer> {
+    try {
+      if ((await deps.readNewAgents()) === 'plan') {return 'kept'}
+      await deps.writeNewAgents('plan')
+
+      return 'changed'
+    } catch {
+      log('new Agents could not be put on the plan')
+
+      return 'failed'
     }
   }
 }

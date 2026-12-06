@@ -1,7 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
 // JOYBOT: brief 282, slice 1. Which Approval cards wait, and the only sender of their answer: one module in main.
-import { approvalConnector, type ApprovalEngine, approvalLabel, createApprovalDoor } from './approval-door'
+import { approvalConnector, type ApprovalEngine, approvalLabel, approvalRoute, createApprovalDoor } from './approval-door'
 import { allowUnderDebugging, approvalWindowOptions, createApprovalWindow, debuggingOpen, DIALOG_PARTITION, guardDialog } from './approval-window'
 // JOYBOT: brief 254, the door's key between the app and its local engine (door-key.ts).
 import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, sendWithDoorHeader, withDoorKey } from './door-key'
@@ -63,7 +63,15 @@ const socketRelay = createSocketRelay({
   workFolders: relayWorkFolders(workFoldersForRelay),
   // JOYBOT: brief 275, part B, slice 5 (the orchestrator's ruling of 5 December 2026). A yes for a conversation main keeps
   // no record of: main asks the engine itself, on the Approval door's own connection, never the window's socket.
-  connectOwn: label => approvalEngines.connect(label)
+  connectOwn: label => approvalEngines.connect(label),
+  // JOYBOT: brief 304, slice 4. The engine created an Agent on this relay: a new Agent the setting door may put on the plan
+  // by the confirmed default for new Agents. Only from the local engine (a label with no connection): a name an engine on
+  // another computer made is not one of this computer's Agents.
+  hired: (label, name) => {
+    const route = approvalRoute(label)
+
+    if (route && route.connectionId === undefined) {settingDoor.hired(name)}
+  }
 })
 
 configurePythonGatewayTicketClient(createGatewayTicketResolver(

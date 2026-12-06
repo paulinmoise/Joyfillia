@@ -572,6 +572,9 @@ export function socketDoorPass(
   profile?: string
   /** What its reply teaches main about a conversation's folder. */
   learns?: FolderLesson
+  /** JOYBOT: brief 304, slice 4. The Agent a hire (`profiles.create`) asks the engine to create: main's relay hears from
+   *  the engine's own answer whether it did (socket-relay.ts `hired`). */
+  hires?: string
 } {
   const { answer, read } = judged(frame, openRequest)
 
@@ -632,7 +635,8 @@ export function socketDoorPass(
       ...(method !== null && session !== undefined && RUNS_IN_SESSION(method, params) ? { runs: true } : {}),
       ...(NEVER_WAITS.has(method) ? { urgent: true } : {}),
       ...(profile === undefined ? {} : { profile }),
-      ...(learns ? { learns } : {})
+      ...(learns ? { learns } : {}),
+      ...(method === 'profiles.create' && typeof params.name === 'string' ? { hires: params.name } : {})
     }
   } catch {
     return { answer: { listed: false, method: answer.method, why: 'not-json' }, id }

@@ -7,6 +7,7 @@ import { startOfToday } from '../brain/model'
 import { useSpeaker } from '../conversations'
 import { type DraftSession, useDraftSession } from '../draft'
 import { t } from '../i18n'
+import { askToLoosen, type LoosenAnswer } from '../loosen'
 import { plansApi, type ThinksOn } from '../plans/api'
 import { startSession } from '../startSession'
 import { cn } from '../ui/cn'
@@ -69,27 +70,6 @@ export async function writeAsks(agentId: string, mode: Exclude<AsksMode, 'smart'
 
 /** From the most careful. On the plan "Works in its folder" stands for every level but read only. */
 const FREEDOM: Record<AsksMode, number> = { reads: 0, manual: 1, smart: 2 }
-
-/** What the window asks main for (electron/setting-door.ts): an Agent's level ('works': the plan's "Works in its
- *  folder", read only taken back and nothing else), or an Agent onto the plan. */
-export type LoosenAsk = { kind: 'level'; agentId: string; to: 'manual' | 'smart' | 'works' } | { kind: 'thinks'; agentId: string }
-export type LoosenAnswer = 'changed' | 'failed' | 'kept' | 'not-needed' | 'refused'
-
-/** JOYBOT: brief 304, slice 2 (the Owner's ruling of 6 December 2026, item 8). A freer level is confirmed in Joyfillia's
- *  own window: main reads the Agent's level itself, asks the person there, and writes it. Resolves with its answer. */
-export async function askToLoosen(request: LoosenAsk): Promise<LoosenAnswer> {
-  const bridge = typeof window === 'undefined' ? undefined : window.hermesDesktop?.askToLoosen
-
-  if (!bridge) {
-    return 'failed'
-  }
-
-  try {
-    return await bridge(request)
-  } catch {
-    return 'failed'
-  }
-}
 
 /** How hard the Agent thinks before it answers, as the Owner is offered it. */
 export type ThinksLevel = 'high' | 'low' | 'medium'
@@ -327,7 +307,10 @@ export function AsksFirst() {
       if (!waiting) {
         const before = how
 
-        setAsked({ agentId, answer: askToLoosen({ kind: 'thinks', agentId }), after: () => setHow({ ...before, on: 'plan' }) })
+        // plans/api.ts is the one place that sends "plan" to main.
+        const answer = plansApi.setThinks(agentId, 'plan').catch((): LoosenAnswer => 'failed')
+
+        setAsked({ agentId, answer, after: () => setHow({ ...before, on: 'plan' }) })
       }
 
       return

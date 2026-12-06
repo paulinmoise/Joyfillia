@@ -1445,3 +1445,13 @@ test('a completed file name stays inside the folder: no absolute path, home or w
     assert.deepEqual(ask('complete.path', { word, cwd: '/w' }), { listed: false, method: 'complete.path', why: 'params' }, JSON.stringify(word))
   }
 })
+
+// JOYBOT: brief 304, slice 4. A hire's frame names the Agent whose creation main's relay waits to hear from the engine;
+// no other frame does.
+test('a hire names the Agent its answer would create, and nothing else names one', () => {
+  const hire = socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'profiles.create', params: { name: 'frank', description: 'Bakes', soul: 'You bake.', no_alias: true } }))
+
+  assert.equal(hire.hires, 'frank')
+  assert.equal(socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'profiles.list' })).hires, undefined)
+  assert.equal(socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'profiles.create', params: { name: 'Frank Two' } })).hires, undefined)
+})
