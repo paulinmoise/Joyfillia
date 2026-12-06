@@ -4,6 +4,9 @@
 // path or answer reaches the log. Off by default; a packaged build ignores the switch (`terminalMeasureEnabled`).
 
 import { type PressSource, type SeenPresses, watchPresses } from './real-press'
+import { CSI, DCS, OSC, unfinishedTail, writeShape } from './terminal-typing'
+
+export { writeShape }
 
 /** The switch: `1` turns the measure on in an unpackaged build. */
 export const TERMINAL_MEASURE_ENV = 'JOYFILLIA_TERMINAL_MEASURE'
@@ -12,8 +15,6 @@ export const TERMINAL_MEASURE_ENV = 'JOYFILLIA_TERMINAL_MEASURE'
 const KEY_MS = 1_000
 /** Lines one session may log before it stops logging. */
 const LINES_PER_SESSION = 300
-/** The longest unfinished escape sequence kept from one output chunk for the next. */
-const TAIL_MAX = 256
 
 const PREFIX = '[terminal-measure]'
 
@@ -43,62 +44,6 @@ export interface TerminalMeasure {
   write(sessionId: string, windowId: number, data: string): void
   output(sessionId: string, data: string): void
   ended(sessionId: string): void
-}
-
-// CSI: ESC [ <private> <params> <intermediates> <final>.
-// eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC and C0 bytes on purpose
-const CSI = /^\x1b\[([<=>?]?)([0-9;:]*)([ -/]*)([@-~])/
-// eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC and C0 bytes on purpose
-const OSC = /^\x1b\](\d*)(?:;([^\x07\x1b]*))?(?:\x07|\x1b\\)/
-// eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC and C0 bytes on purpose
-const DCS = /^\x1bP([^\x1b]*)\x1b\\/
-// eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC and C0 bytes on purpose
-const SS3 = /^\x1bO([ -~])/
-
-/** The shape of a write: its tokens with digits as `n` and text as `text`, then its length. Never its content. */
-export function writeShape(data: string): string {
-  const tokens: string[] = []
-  let rest = data
-
-  const push = (token: string) => {
-    if (tokens.at(-1) !== token) {
-      tokens.push(token)
-    }
-  }
-
-  while (rest) {
-    let match: null | RegExpExecArray
-
-    if ((match = CSI.exec(rest))) {
-      push(`csi ${match[1]}${match[2].replace(/\d+/g, 'n')}${match[3]}${match[4]}`)
-    } else if ((match = OSC.exec(rest))) {
-      push(`osc ${match[1] || '?'}`)
-    } else if ((match = DCS.exec(rest))) {
-      push('dcs')
-    } else if ((match = SS3.exec(rest))) {
-      // The SS3 final is a key's name (A for up, P for F1): not content.
-      push(`ss3 ${match[1]}`)
-    } else if (rest[0] === '\x1b' && rest.length > 1 && rest[1] >= ' ' && rest[1] !== '\x7f') {
-      // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC and C0 bytes on purpose
-      match = /^\x1b[\s\S]/u.exec(rest)!
-      push('esc+printable')
-    // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC and C0 bytes on purpose
-    } else if (/^[\x00-\x1f\x7f]/.test(rest)) {
-      // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC and C0 bytes on purpose
-      match = /^[\x00-\x1f\x7f]/.exec(rest)!
-      push(`c0 0x${rest.charCodeAt(0).toString(16).padStart(2, '0')}`)
-    } else {
-      // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC and C0 bytes on purpose
-      match = /^[^\x00-\x1f\x7f]+/.exec(rest)!
-      push('text')
-    }
-
-    rest = rest.slice(match[0].length)
-  }
-
-  const shown = tokens.length > 8 ? [...tokens.slice(0, 8), '…'] : tokens
-
-  return `${shown.join(' + ')}, ${data.length} chars`
 }
 
 /** Modes whose turning on or off decides what the terminal may write with no key (mouse, focus, paste, keys). */
@@ -190,24 +135,6 @@ export function shellAsked(text: string): string[] {
   return asked
 }
 
-/** The end of a chunk that may be the start of a sequence the next chunk finishes. */
-function unfinishedTail(text: string): string {
-  const at = text.lastIndexOf('\x1b')
-
-  if (at < 0) {
-    return ''
-  }
-
-  const rest = text.slice(at)
-
-  if (rest.length > TAIL_MAX || CSI.test(rest) || OSC.test(rest) || DCS.test(rest) || SS3.test(rest)) {
-    return ''
-  }
-
-  // ESC with one plain character after it is complete (ESC 7, ESC =): only a lone ESC, or ESC [ ] P O still open, waits.
-  // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC and C0 bytes on purpose
-  return rest.length === 1 || /^\x1b[[\]PO]/.test(rest) ? rest : ''
-}
 
 interface Session {
   label: string

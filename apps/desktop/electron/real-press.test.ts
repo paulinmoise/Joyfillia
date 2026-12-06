@@ -96,3 +96,60 @@ test('a window is watched once, and keeps when main last saw a key, a mouse and 
 
   assert.deepEqual([seen.lastKeyAt(), seen.lastMouseAt(), seen.pointer.pressedAt], [1_000, 1_200, 1_300])
 })
+
+test('main keeps the keys it saw for a second, with their facts, and marks the key after a dead key', () => {
+  let clock = 5_000
+  const contents = makeContents()
+  const seen = watchPresses(contents, () => clock)
+
+  contents.fire('before-input-event', { type: 'keyDown', key: 'Dead', code: 'BracketLeft' })
+  clock += 10
+  contents.fire('before-input-event', { type: 'keyDown', key: 'é', code: 'KeyE' })
+  clock += 10
+  contents.fire('before-input-event', { type: 'keyDown', key: 'a', code: 'KeyA', control: true, isAutoRepeat: true })
+
+  assert.deepEqual(
+    seen.keys().map(key => [key.key, key.afterDead, key.control, key.isAutoRepeat, key.at]),
+    [['Dead', false, false, false, 5_000], ['é', true, false, false, 5_010], ['a', false, true, true, 5_020]]
+  )
+
+  clock = 6_015
+  assert.deepEqual(seen.keys().map(key => key.key), ['a'])
+})
+
+test('a spent key and every key before it are gone', () => {
+  const contents = makeContents()
+  const seen = watchPresses(contents, () => 1_000)
+
+  for (const key of ['a', 'b', 'c']) {contents.fire('before-input-event', { type: 'keyDown', key })}
+
+  seen.spend(seen.keys()[1])
+  assert.deepEqual(seen.keys().map(key => key.key), ['c'])
+})
+
+test('main keeps at most 64 keys', () => {
+  const contents = makeContents()
+  const seen = watchPresses(contents, () => 1_000)
+
+  for (let i = 0; i < 100; i += 1) {contents.fire('before-input-event', { type: 'keyDown', key: 'x' })}
+
+  assert.equal(seen.keys().length, 64)
+})
+
+test('any pointer input counts as the pointer being there, a move included', () => {
+  let clock = 1_000
+  const contents = makeContents()
+  const seen = watchPresses(contents, () => clock)
+
+  contents.fire('input-event', { type: 'mouseMove' })
+  assert.deepEqual([seen.lastPointerAt(), seen.lastMouseAt()], [1_000, 0])
+  clock = 2_000
+  contents.fire('input-event', { type: 'keyDown' })
+  assert.equal(seen.lastPointerAt(), 1_000)
+})
+
+test('a window with no input events to listen to sees nothing, and fails closed', () => {
+  const seen = watchPresses({} as never, () => 1_000)
+
+  assert.deepEqual([seen.keys(), seen.lastKeyAt(), seen.lastMouseAt(), seen.lastPointerAt()], [[], 0, 0, 0])
+})

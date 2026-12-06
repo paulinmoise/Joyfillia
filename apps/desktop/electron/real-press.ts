@@ -15,7 +15,27 @@ export interface SeenInput {
   shift?: boolean
   meta?: boolean
   isAutoRepeat?: boolean
+  isComposing?: boolean
 }
+
+/** A key main saw go down: its facts, when, and whether the key just before it was a dead key (´ then e makes é). */
+export interface SeenKey {
+  key: string
+  code: string
+  alt: boolean
+  control: boolean
+  shift: boolean
+  meta: boolean
+  isAutoRepeat: boolean
+  isComposing: boolean
+  afterDead: boolean
+  at: number
+}
+
+/** How long a key main saw may still be spent. */
+export const KEY_MS = 1_000
+/** The most keys kept per window: a held key repeats about 30 times a second. */
+const KEYS_KEPT = 64
 
 /** A pointer that went down on a window, and when main last saw it let go after that (0 for none, or once spent). */
 export interface PointerState {
@@ -55,8 +75,14 @@ export interface PressSource {
 export interface SeenPresses {
   /** When main last saw a key go down (0 for never). */
   lastKeyAt(): number
+  /** The keys of the last second not yet spent, oldest first. */
+  keys(): SeenKey[]
+  /** Spends a key and every key before it: a key is used once, and never out of order. */
+  spend(key: SeenKey): void
   /** When main last saw a button, a touch or the wheel (0 for never). */
   lastMouseAt(): number
+  /** When main last saw the pointer at all, a move included (0 for never): only for a mouse program's own reports. */
+  lastPointerAt(): number
   /** The last pointer press; its user may spend it by setting `pressedAt` to 0. */
   pointer: PointerState
 }
@@ -73,18 +99,62 @@ export function watchPresses(contents: PressSource, now: () => number = Date.now
 
   let keyAt = 0
   let mouseAt = 0
+  let pointerAt = 0
+  let lastWasDead = false
+  let kept: SeenKey[] = []
+
+  const fresh = () => {
+    const from = now() - KEY_MS
+
+    kept = kept.filter(key => key.at >= from)
+
+    return kept
+  }
 
   const seen: SeenPresses = {
     lastKeyAt: () => keyAt,
+    keys: () => [...fresh()],
+    spend: key => {
+      const at = kept.indexOf(key)
+
+      if (at >= 0) {
+        kept = kept.slice(at + 1)
+      }
+    },
     lastMouseAt: () => mouseAt,
+    lastPointerAt: () => pointerAt,
     pointer: { down: false, pressedAt: 0 }
   }
 
   watched.set(contents, seen)
+
+  // A side with nothing to listen on (a test's stand-in) sees no key and no press: everything that needs one is refused.
+  if (typeof contents?.on !== 'function') {
+    return seen
+  }
+
   contents.on('before-input-event', (_event, input) => {
-    if (isKeyDown(input)) {
-      keyAt = now()
+    if (!isKeyDown(input)) {
+      return
     }
+
+    keyAt = now()
+    kept = [
+      ...fresh(),
+      {
+        key: String(input.key ?? ''),
+        code: String(input.code ?? ''),
+        alt: !!input.alt,
+        control: !!input.control,
+        shift: !!input.shift,
+        meta: !!input.meta,
+        isAutoRepeat: !!input.isAutoRepeat,
+        isComposing: !!input.isComposing,
+        afterDead: lastWasDead,
+        at: keyAt
+      }
+    ].slice(-KEYS_KEPT)
+    lastWasDead = input.key === 'Dead'
   })
   contents.on('input-event', (_event, input) => {
     if (!input) {
@@ -93,6 +163,10 @@ export function watchPresses(contents: PressSource, now: () => number = Date.now
 
     if (isMouseActivity(input)) {
       mouseAt = now()
+    }
+
+    if (/^(mouse|touch)/.test(String(input.type ?? ''))) {
+      pointerAt = now()
     }
 
     pointerStep(seen.pointer, input, now())

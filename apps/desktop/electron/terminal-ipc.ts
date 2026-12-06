@@ -12,6 +12,7 @@ import nodePty from 'node-pty'
 
 import { resolveTerminalConnection, resolveTerminalConnectionForSender } from './connection-apply'
 import { killPty, taskkillTree } from './pty-kill'
+import { type SeenPresses, watchPresses } from './real-press'
 import { ensureSpawnHelperExecutable } from './spawn-helper-perms'
 import { buildInteractiveSshArgs } from './ssh-connection'
 import {
@@ -22,6 +23,7 @@ import {
 } from './terminal-gateway-target'
 import type { TerminalMeasure } from './terminal-measure'
 import { createTerminalOutputGate } from './terminal-output-gate'
+import { createRefusalLog, createTypingJudge, type TypingJudge } from './terminal-typing'
 import { applyWindowsMsysBashEnvDefaults } from './windows-msys-bash-env'
 import { buildWindowsInteractiveCommand } from './windows-remote-lifecycle'
 
@@ -77,6 +79,9 @@ export function registerTerminalIpc({
   measure = null
 }: TerminalIpcDeps): TerminalIpcApi {
   const terminalSessions = new Map()
+  // JOYBOT: brief 308 slice 2. Every refusal of a write, by kind and length only; terminals are numbered, never named.
+  const refusals = createRefusalLog({ log: rememberLog })
+  let terminalsMade = 0
 
   // JOYBOT: brief 307, review 309 finding 1. Every pty is ended here: on Windows the running shell's whole tree is
   // killed by pid and node-pty never forks (a packaged app has the RunAsNode fuse off). See pty-kill.ts.
@@ -272,6 +277,7 @@ export function registerTerminalIpc({
 
     terminalSessions.delete(id)
     measure?.ended(id)
+    refusals.ended(sessionInfo.label)
     endPty(sessionInfo)
 
     return true
@@ -418,10 +424,22 @@ export function registerTerminalIpc({
       sendExit: payload => send('exit', payload)
     })
 
-    const sessionInfo: { pty: typeof ptyProcess; shellExited?: boolean; [key: string]: unknown } = {
+    const sessionInfo: {
+      pty: typeof ptyProcess
+      shellExited?: boolean
+      typing: TypingJudge
+      seen: SeenPresses
+      label: string
+      [key: string]: unknown
+    } = {
       outputGate,
       pty: ptyProcess,
       webContentsId: event.sender.id,
+      // JOYBOT: brief 308 slice 2. Main's own sight of the keys and pointer on the window that owns the session, and
+      // the judge that reads the shell's questions and modes from its output (terminal-typing.ts).
+      typing: createTypingJudge(),
+      seen: watchPresses(event.sender),
+      label: String((terminalsMade += 1)),
       ...(remote ? { sshScope: sshTarget.scope, remoteCwd: String(payload?.cwd || '') } : {})
     }
 
@@ -435,6 +453,7 @@ export function registerTerminalIpc({
 
     ptyProcess.onData(data => {
       measure?.output(id, data)
+      sessionInfo.typing.output(data)
       outputGate.data(data)
     })
     ptyProcess.onExit(({ exitCode, signal }) => {
@@ -482,8 +501,21 @@ export function registerTerminalIpc({
       return false
     }
 
-    measure?.write(String(id), event.sender.id, String(data || ''))
-    sessionInfo.pty.write(String(data || ''))
+    const text = String(data || '')
+
+    measure?.write(String(id), event.sender.id, text)
+
+    // JOYBOT: brief 308 slice 2 (the Owner's yes of 7 December): the page's write reaches the Owner's shell only when
+    // main judges it typing of a person on this window, or the terminal's own answer to the shell (terminal-typing.ts).
+    const verdict = sessionInfo.typing.take(text, sessionInfo.seen)
+
+    if (!verdict.taken) {
+      refusals.refused(sessionInfo.label, text, verdict)
+
+      return false
+    }
+
+    sessionInfo.pty.write(text)
 
     return true
   })
