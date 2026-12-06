@@ -57,7 +57,41 @@ The approach is approved; then: the config sets the three fuses off; a check rea
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+**Who relies on the three fuses being on: nothing in the shipped app.** Searched `apps/desktop` (`electron/`, `scripts/`, config), the root `scripts/`, the engine and the add-on for `ELECTRON_RUN_AS_NODE`, `fork(`, `utilityProcess`, `process.execPath`, `NODE_OPTIONS`, `--inspect`:
+
+- `RunAsNode`: no runtime user. Every `process.execPath` start runs the app as the app: the relaunch (`app-relaunch.ts`, `relaunch-target.ts`, `linux-sandbox-relaunch.ts`), the updater's hand-off (`updater/checkout.ts:604,735`: `-RelaunchExe` for the PowerShell waiter, `channel-native.ts:119`), the WSLg launcher (`wslg-launch-process.ts:45`, same argv, no `ELECTRON_RUN_AS_NODE`). There is no `fork` and no `utilityProcess`. The engine starts as Python; `HERMES_NODE` is a separate bundled Node, not Electron. The MSIX command-line aliases are Python launchers in `agent-payload/bin` (`before-build.mjs:168`). `hermes_cli/main_desktop_apparmor.py:73` only strips the variable. The one user is a build-time script, `scripts/probe-prepared-native.mjs:60`. It runs the raw Electron from the prepared zip, never the packaged copy. Fuses are flipped only on the packaged copy, so it is unchanged.
+- `EnableNodeOptionsEnvironmentVariable`: the packaged app sets no `NODE_OPTIONS` for itself. The ones in `run-electron-builder.mjs` and `scripts/build/web.mjs` are for the build's own Node.
+- `EnableNodeCliInspectArguments`: only the updater's relaunch filter (`updater-process.ts:475`) mentions `--inspect`, to drop it.
+- Development run: `pnpm run dev` uses `node_modules/electron`. The packager flips fuses only in `appOutDir` (its copy, `platformPackager.js:375`), so dev is unchanged.
+
+**The packager has it.** `app-builder-lib@27.0.0-alpha.6` (the installed pin, with `@electron/fuses@2.1.3` in the lock) reads `electronFuses` (`dist/configuration.d.ts:428`). It flips them after `afterPack` and before signing (`platformPackager.js:308-318`). So the order is: `afterExtract` stamp, `afterPack` sanitising and batch signing, fuses, the exe's own signature. Windows uses `win.executableName` for the exe (`appInfo.js:50`). No new package and no lock change.
+
+**The change (files):**
+1. `apps/desktop/electron-builder.config.cjs`: `electronFuses: { runAsNode: false, enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false }`, with a `JOYBOT:` comment (brief 307, ledger item 2). Every other fuse is left unset, so Electron's default stays.
+2. `apps/desktop/electron-fuses.cjs` (new, CommonJS beside `product-identity.cjs` and `update-feed.cjs` so the `.cjs` config can `require` it) is the one place that states the fuses that must be off. It reads the fuse wire from a built program: it finds the sentinel `dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX`, then reads the version byte, the length and one state byte per fuse (`0` off, `1` on, `r` removed). It reports by name and fails when a required one is on, absent or unreadable, or when the sentinel is missing or appears twice with different states. As a command: `node electron-fuses.cjs <exe or .app>`. The config imports the list from it, so the config and the check cannot drift. It is about 40 lines and uses no `@electron/fuses`, which is not our dependency.
+3. `apps/desktop/scripts/electron-fuses.test.mjs` (new, beside the other packaging tests), test first. It uses synthetic binaries: all three off passes; each one on fails and names it; a missing sentinel, a short wire and a removed fuse fail. It also checks that the config's `electronFuses` sets exactly the three to `false`.
+
+**Order of slices:** (a) reader and tests, each seen failing; (b) the config plus its test; (c) the real binary: a Linux `pnpm run pack` (`--dir`) here if the sandbox can build it, then the reader on `release/linux-unpacked/<exe>`, plus `ELECTRON_RUN_AS_NODE=1`, `NODE_OPTIONS=--inspect`, `--inspect-brk` and `kill -USR1` against it. If the full build is too heavy here, I say so and the Windows run below is the first real reading.
+
+**Windows, for the orchestrator** (from `apps/desktop`, tools active): `pnpm run pack`. Then `node electron-fuses.cjs release\win-unpacked\<win executable>.exe`, which prints each fuse and exits 0. Then, by hand, on that exe:
+- `$env:ELECTRON_RUN_AS_NODE=1; & .\<exe> -e "console.log(1)"` starts the app, not Node.
+- `--inspect=9229` and `--inspect-brk` print no "Debugger listening", and port 9229 does not answer.
+- `$env:NODE_OPTIONS='--inspect'` gives the same.
+
+`process._debugProcess(<pid>)` from another Node is not proven closed by these fuses: try it and record it.
+
+**Other fuses I would also set (not now; each needs its own yes and a test on Windows and Mac):**
+- `enableEmbeddedAsarIntegrityValidation` + `onlyLoadAppFromAsar`: this blocks swapping the app's code on disk. But `asar.unpack` includes `dist/**`, so the main code sits outside the asar and integrity would not cover it. That needs repacking first. Highest value, highest risk.
+- `enableCookieEncryption`: this is one-way. It would need a check that sign-in state survives.
+- `grantFileProtocolExtraPrivileges: false`: only after checking that no window loads `file://`.
+
+**Risks:**
+- A fuse that never flipped would fail silently. The read-back check closes that.
+- On Mac, the universal build skips fuses per slice (`macPackager.js:153`). We build per arch, but the check runs on whatever binary it is given.
+- Electron's docs say `EnableNodeCliInspectArguments` off also stops SIGUSR1. Slice (c) tests that on Linux.
+- The updater's relaunch passes no switch, as reviewed in 303.
+
+**Check:** the "Done when" list, plus `pnpm exec vitest run` on the two new test files and `after-pack*`/`after-extract*`.
 
 ## Report
 
