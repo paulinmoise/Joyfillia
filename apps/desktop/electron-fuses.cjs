@@ -19,7 +19,7 @@ const REQUIRED_OFF = Object.freeze({ runAsNode: 0, enableNodeOptionsEnvironmentV
 
 /** The packager's `electronFuses`: the required ones off, every other fuse left as Electron ships it. */
 function electronFusesConfig() {
-  return { runAsNode: false, enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false }
+  return /** @type {Record<keyof typeof REQUIRED_OFF, false>} */ (Object.fromEntries(Object.keys(REQUIRED_OFF).map(name => [name, false])))
 }
 
 /**

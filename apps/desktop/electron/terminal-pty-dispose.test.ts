@@ -17,7 +17,14 @@ vi.mock('electron', () => ({
   }
 }))
 vi.mock('node-pty', () => ({ default: { spawn: (...args: unknown[]) => spawnMock.fn(...args) } }))
+// JOYBOT: brief 307. The real kill helper runs; only the taskkill it would start is a spy.
+const taskkill = vi.hoisted(() => ({ fn: vi.fn() }))
+vi.mock('./pty-kill', async original => ({
+  ...(await original<typeof PtyKill>()),
+  taskkillTree: (pid: number) => taskkill.fn(pid)
+}))
 
+import type * as PtyKill from './pty-kill'
 import { registerTerminalIpc } from './terminal-ipc'
 
 interface FakePty {
@@ -59,9 +66,9 @@ function makeSender(id: number) {
   }
 }
 
-async function startSession() {
+async function startSession(isWindows = false) {
   registerTerminalIpc({
-    isWindows: false,
+    isWindows,
     findOnPath: () => null,
     rememberLog: () => {},
     activeSshTerminalTarget: () => null,
@@ -136,4 +143,25 @@ test('explicit dispose kills the PTY and drops the session', async () => {
 
   assert.equal(write({}, session.id, 'echo hi'), false)
   assert.equal(dispose({ sender }, session.id), false)
+})
+
+// JOYBOT: brief 307, review 309 finding 1. On Windows a closed tab ends what its shell started (taskkill /T by
+// the shell's pid) before the pty closes; a shell that already exited is not tree-killed (its pid is free again).
+test('on Windows, dispose kills the running shell tree first; an exited shell is only closed', async () => {
+  taskkill.fn.mockReset()
+  const { fake, sender, session } = await startSession(true)
+  const order: string[] = []
+  taskkill.fn.mockImplementation((pid: number) => order.push(`tree ${pid}`))
+  fake.pty.kill.mockImplementation(() => order.push('pty closed'))
+
+  const dispose = handles.map.get('hermes:terminal:dispose') as (event: unknown, id: string) => boolean
+
+  assert.equal(dispose({ sender }, session.id), true)
+  assert.deepEqual(order, ['tree 4242', 'pty closed'])
+
+  taskkill.fn.mockReset()
+  const second = await startSession(true)
+  fireExit(second.fake, { exitCode: 0, signal: null })
+  assert.equal(taskkill.fn.mock.calls.length, 0)
+  assert.equal(second.fake.pty.kill.mock.calls.length >= 1, true)
 })
