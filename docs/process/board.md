@@ -318,7 +318,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 302 | [Review of the app's window no longer answering an Approval (282 slices 4 and 5)](briefs/302-review-of-the-apps-window-no-longer-answering.md) | Sonnet 5.5, high | cloud | thr_kdgzps72n3 | reported and read, 5 December: **pass with should-fix**; no road from the app's window to a yes; two ways a person could be left unable to answer (the window's parent, a hung page) sent to 282 |
 | 303 | [A packaged app refuses to start with a debugging switch](briefs/303-a-packaged-app-refuses-to-start-with-a-debugging-switch.md) | Opus 5.5, medium | cloud | thr_ggbz7hkejv | reported 6 December (`46c91d95ca`): review 305 and my Windows run owed |
 | 304 | [A freer level of "Asks first" is confirmed in Joyfillia's own window](briefs/304-a-freer-level-is-confirmed-in-joyfillias-own-window.md) | Opus 5.5, high | cloud | thr_wiz2id5cb8 | approach approved 6 December; building slices 1, 2 and 4's doors; slice 3 (the window) waits for the Owner's yes to the drawing (JF-33 proposal, the day's page) |
-| 305 | [Review of a packaged app refusing to start with a debugging switch (brief 303)](briefs/305-review-of-a-packaged-app-refusing-to-start.md) | Sonnet 5.5, high | cloud | (starting) | building: started 6 December |
+| 305 | [Review of a packaged app refusing to start with a debugging switch (brief 303)](briefs/305-review-of-a-packaged-app-refusing-to-start.md) | Sonnet 5.5, high | cloud | thr_mbb32q4w9d | reported and read, 6 December: **pass with should-fix**; three holes sent to 303 (quoted `NODE_OPTIONS`; a config-file refusal that can end in `--no-sandbox`; an inspector opened by a signal) |
 
 ## Scheduled jobs
 
