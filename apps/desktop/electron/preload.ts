@@ -29,11 +29,12 @@ const uiPreferencesSnapshot = ipcRenderer.sendSync('hermes:ui-preferences:snapsh
 
 import { unwrapExpectedNotFound } from './api-expected-404'
 // JOYBOT: brief 275, slice 2. The preload's part of main's relay.
-import { forwardRelayPorts } from './relay-port-forward'
+import { forwardRelayPortsToPage } from './relay-port-forward'
 
 // JOYBOT: brief 275, slices 1 and 2. Main answers `openGatewayRelay` with a port to the engine (socket-relay.ts); a port
-// cannot cross the bridge, so it is posted to this window's own page (relay-port-forward.ts, tested there).
-forwardRelayPorts(ipcRenderer, window)
+// cannot cross the bridge, so it is posted to this window's own page (relay-port-forward.ts, tested there). Brief 308,
+// send-back 1, point 7: only when there is a page, so a preload loaded with none does not throw as it loads.
+forwardRelayPortsToPage(ipcRenderer, globalThis)
 
 contextBridge.exposeInMainWorld('hermesDesktop', {
   glassSupported: translucencySupport?.glass === true,

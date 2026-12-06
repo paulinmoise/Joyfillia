@@ -5,7 +5,7 @@ import path from 'node:path'
 
 import { test } from 'vitest'
 
-import { forwardRelayPorts, RELAY_PAGE_MESSAGE, RELAY_PORT_CHANNEL } from './relay-port-forward'
+import { forwardRelayPorts, forwardRelayPortsToPage, RELAY_PAGE_MESSAGE, RELAY_PORT_CHANNEL } from './relay-port-forward'
 
 function setUp() {
   const listeners: Record<string, (event: { ports?: readonly unknown[] }, message: unknown) => void> = {}
@@ -43,7 +43,24 @@ test('the preload forwards with this module, to its own window, and the page lis
   const preload = fs.readFileSync(path.join(__dirname, 'preload.ts'), 'utf8')
   const page = fs.readFileSync(path.join(__dirname, '../src/api/gateway-relay-socket.ts'), 'utf8')
 
-  assert.match(preload, /^forwardRelayPorts\(ipcRenderer, window\)$/m)
+  assert.match(preload, /^forwardRelayPortsToPage\(ipcRenderer, globalThis\)$/m)
   assert.doesNotMatch(preload, /hermes:gateway:relay-port/)
   assert.ok(page.includes(`'${RELAY_PAGE_MESSAGE}'`))
+})
+
+// Brief 308, send-back 1, point 7: the preload read `window` as it loaded, and a preload loaded with no page (five of
+// the engine's own preload tests) threw "window is not defined". It forwards only when there is a page.
+test('with a page, the preload forwards to that page', () => {
+  const listeners: string[] = []
+  const page = { postMessage: () => undefined }
+
+  assert.equal(forwardRelayPortsToPage({ on: channel => void listeners.push(channel) }, { window: page }), true)
+  assert.deepEqual(listeners, [RELAY_PORT_CHANNEL])
+})
+
+test('with no page, the preload loads, forwards nothing and throws nothing', () => {
+  const listeners: string[] = []
+
+  assert.equal(forwardRelayPortsToPage({ on: channel => void listeners.push(channel) }, {}), false)
+  assert.deepEqual(listeners, [])
 })
