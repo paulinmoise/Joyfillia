@@ -1993,7 +1993,8 @@ approvalDialog = createApprovalWindow({
     const dialog = new BrowserWindow(approvalWindowOptions({ preload: path.join(APP_ROOT, 'dist', 'approval-preload.js'), packaged: app.isPackaged }))
 
     dialog.removeMenu()
-    guardDialog(dialog.webContents, session.fromPartition(DIALOG_PARTITION))
+    // JOYBOT: brief 282, slice 6. Its session loads only the files of the page's own folder (approval-window.ts).
+    guardDialog(dialog.webContents, session.fromPartition(DIALOG_PARTITION), path.join(APP_ROOT, 'dist', 'approval-dialog'))
 
     if (app.isPackaged) {dialog.webContents.on('devtools-opened', () => dialog.webContents.closeDevTools())}
 

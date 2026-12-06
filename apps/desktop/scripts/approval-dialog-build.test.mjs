@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { build } from 'esbuild'
 import { test } from 'vitest'
 
-import { drawMascots, themeVariables } from './approval-dialog-build.mjs'
+import { bundleApprovalDialog, drawMascots, themeVariables } from './approval-dialog-build.mjs'
 
 test('the theme block of the tokens becomes plain variables on :root', () => {
   const css = '@import "x";\n@theme {\n  /* a note */\n  --color-ink: #17141f;\n  --text-body: 14px;\n  --font-display: \'Outfit Variable\', system-ui;\n}\n.other { --not-mine: 1px; }\n'
@@ -45,6 +45,39 @@ test('the eight mascots are drawn to still SVG files in the page\'s folder, with
       assert.ok(!/<script|<foreignObject|<image|<use\b|<a\b|<style|\son[a-z]+\s*=|href|javascript:|@import/i.test(svg), name)
       assert.deepEqual([...svg.matchAll(/url\(([^)]*)\)/g)].filter(found => !found[1].startsWith('#')), [], name)
     }
+  } finally {
+    rmSync(out, { recursive: true, force: true })
+  }
+})
+
+// Brief 282, slice 6 (the request filter): what the page legitimately loads, pinned. Its window's session cancels every
+// request outside the page's folder (approval-window.ts `guardDialog`); this is the list inside it. The fonts are inside
+// the style as data, which no request carries; the page's script names no address but its mascots.
+test('the page loads only its own files: index.html, dialog.css, dialog.js and mascots/<name>.svg', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'dialog-'))
+  const desktop = join(import.meta.dirname, '..')
+
+  try {
+    await bundleApprovalDialog({ build, desktop, out, common: { absWorkingDir: desktop, bundle: true, platform: 'node', format: 'cjs', external: ['electron'], logLevel: 'error' } })
+    const folder = join(out, 'approval-dialog')
+    const names = ['stella', 'frank', 'shema', 'teta', 'ganza', 'mutoni', 'kagabo', 'helper']
+
+    assert.deepEqual(readdirSync(folder, { recursive: true }).map(name => name.split('\\').join('/')).sort(),
+      ['dialog.css', 'dialog.js', 'index.html', 'mascots', ...names.map(name => `mascots/${name}.svg`)].sort())
+
+    const html = readFileSync(join(folder, 'index.html'), 'utf8')
+
+    assert.deepEqual([...html.matchAll(/\s(?:src|href)="([^"]*)"/g)].map(found => found[1]).sort(), ['dialog.css', 'dialog.js'])
+    const css = readFileSync(join(folder, 'dialog.css'), 'utf8')
+    const urls = [...css.matchAll(/url\(\s*["']?([^"')]*)/g)].map(found => found[1])
+
+    assert.ok(urls.length > 0)
+    assert.deepEqual(urls.filter(address => !address.startsWith('data:font/')), [], 'every font is inside the style')
+    assert.ok(!/@import/.test(css))
+    const script = readFileSync(join(folder, 'dialog.js'), 'utf8')
+
+    // The one address the script makes: `mascots/<name>.svg` (dialog.ts), and no scheme of any kind.
+    assert.deepEqual([...script.matchAll(/[a-z]+:\/\/|`mascots\//g)].map(found => found[0]), ['`mascots/'])
   } finally {
     rmSync(out, { recursive: true, force: true })
   }

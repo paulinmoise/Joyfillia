@@ -5,6 +5,8 @@
 // allow is not taken from the window yet: the press rule that takes it is slice 3. Its words: approval-words.ts.
 
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import type { BrowserWindowConstructorOptions, Session, WebContents } from 'electron'
@@ -127,9 +129,58 @@ export function approvalWindowOptions(opts: { preload: string; packaged: boolean
   }
 }
 
-/** The dialog's page goes nowhere, opens nothing and is given no permission. */
-export function guardDialog(contents: Pick<WebContents, 'on' | 'setWindowOpenHandler'>, session: Pick<Session, 'setPermissionCheckHandler' | 'setPermissionRequestHandler'>): void {
+/** A name Windows reads as a device, whatever follows its dot ("con", "nul.svg", "com1"). */
+const DEVICE_NAME = /^(aux|con|nul|prn|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(\..*)?$/i
+
+/** Brief 282, slice 6 (the orchestrator's decision of 6 December 2026). Whether `address` is a `file:` address of a file
+ *  inside `folder`, the dialog's own: what the window's session lets its page load. On a `file:` page Chromium counts
+ *  every `file:` address as 'self', so the page's policy alone does not keep it to its folder. Judged as text first, as
+ *  the system reads it: no host (a share), no `//` form, no escaped slash or backslash, on Windows a drive path with
+ *  no other colon (a stream) and no device name, inside the folder once `..` is resolved (case as Windows reads it).
+ *  Only then is the disk asked, for both real paths, so a link inside the folder that leads out is refused too. Any
+ *  doubt is a no; never rejects. */
+export async function insideDialogFolder(address: unknown, folder: string, options: {
+  platform?: NodeJS.Platform
+  realpath?: (target: string) => Promise<string>
+} = {}): Promise<boolean> {
+  const windows = (options.platform ?? process.platform) === 'win32'
+  const paths = windows ? path.win32 : path.posix
+  const realpath = options.realpath ?? (target => fs.promises.realpath(target))
+
+  const within = (base: string, target: string) => {
+    const relative = paths.relative(base, target)
+
+    return relative !== '' && !relative.startsWith('..') && !paths.isAbsolute(relative)
+  }
+
+  try {
+    if (typeof address !== 'string') {return false}
+    const url = new URL(address)
+
+    if (url.protocol !== 'file:' || url.host !== '' || url.pathname.startsWith('//') || /%(2f|5c)/i.test(url.pathname)) {return false}
+    const target = paths.resolve(fileURLToPath(url, { windows }))
+    const base = paths.resolve(folder)
+
+    if (windows && (!/^[a-z]:\\/i.test(target) || target.slice(2).includes(':') || target.split('\\').some(part => DEVICE_NAME.test(part)))) {return false}
+
+    if (!within(base, target)) {return false}
+    const [realBase, realTarget] = await Promise.all([realpath(base), realpath(target)])
+
+    return within(realBase, realTarget)
+  } catch {
+    return false
+  }
+}
+
+/** The dialog's page goes nowhere, opens nothing, is given no permission, and loads only the files of its own folder
+ *  (`folder`, the one its page is in: slice 6, `insideDialogFolder`). Everything else its session asks for is cancelled:
+ *  another folder, a share, the web, a socket, a blob. */
+export function guardDialog(contents: Pick<WebContents, 'on' | 'setWindowOpenHandler'>, session: Pick<Session, 'setPermissionCheckHandler' | 'setPermissionRequestHandler' | 'webRequest'>, folder: string): void {
   const stop = (event: { preventDefault(): void }) => event.preventDefault()
+
+  session.webRequest.onBeforeRequest((details, callback) => {
+    void insideDialogFolder(details.url, folder).then(inside => callback({ cancel: !inside }), () => callback({ cancel: true }))
+  })
 
   for (const name of ['will-navigate', 'will-redirect', 'will-attach-webview', 'will-frame-navigate'] as const) {
     contents.on(name as 'will-navigate', stop as never)
