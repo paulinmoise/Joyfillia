@@ -18,7 +18,8 @@ import { Card, type CreditPrice, creditsApi, creditsLine } from './AccountCard'
 
 const text = t.accounts.agents
 
-type Change = (work: () => Promise<void>, done?: string) => void
+/** JOYBOT: brief 304, slice 4. `waiting`: the line shown while main waits for an answer in Joyfillia's own window. */
+type Change = (work: () => Promise<unknown>, done?: string, waiting?: string) => void
 
 /** How each Agent thinks: on the plan or on a key, and with which model. Changed here for any Agent. */
 export function AgentsCard({
@@ -73,7 +74,9 @@ export function AgentsCard({
                   { id: 'key', label: text.key }
                 ]}
                 label={text.choose(agent.name)}
-                onChange={on => on !== how.on && !busy && change(() => plansApi.setThinks(agent.id, on), text.next(agent.name))}
+                onChange={on =>
+                  on !== how.on && !busy && change(() => plansApi.setThinks(agent.id, on), text.next(agent.name), on === 'plan' ? t.shell.asks.waiting : undefined)
+                }
                 value={how.on}
               />
             </li>

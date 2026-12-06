@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const world = vi.hoisted(() => ({ request: vi.fn(), call: vi.fn(), think: vi.fn(), plans: vi.fn(), setThinks: vi.fn(), navigate: vi.fn() }))
+const world = vi.hoisted(() => ({ request: vi.fn(), call: vi.fn(), think: vi.fn(), plans: vi.fn(), setThinks: vi.fn(), navigate: vi.fn(), loosen: vi.fn() }))
 
 vi.mock('@hermes/plugin-sdk', async () => {
   const { atom } = await import('nanostores')
@@ -23,6 +23,7 @@ import { host } from '@hermes/plugin-sdk'
 
 import { setSessionSpeakers, setSpeakers } from '../conversations'
 import { setDraftSession } from '../draft'
+import { NotLoosened } from '../loosen'
 
 import { AsksFirst, readAsks, thinksLevel, writeAsks } from './AsksFirst'
 
@@ -43,8 +44,18 @@ const thinking = (on: 'key' | 'plan', usable = true) =>
     agents: { frank: { on, model: on === 'plan' ? 'gpt-5.5' : 'z-ai/glm-5.3-flash', provider: 'x' } }
   })
 
+/** Main's answer to a freer choice (electron/setting-door.ts), given when the test says. */
+const mainAnswers = () => {
+  let give: (answer: string) => void = () => {}
+
+  world.loosen.mockImplementation(() => new Promise(resolve => { give = resolve }))
+
+  return (answer: string) => give(answer)
+}
+
 beforeEach(() => {
   answers('manual')
+  ;(window as unknown as { hermesDesktop?: unknown }).hermesDesktop = { askToLoosen: world.loosen }
   // Not known, until a test says: the chip for it is then left out.
   world.plans.mockRejectedValue(new Error('not asked'))
   world.setThinks.mockResolvedValue(undefined)
@@ -61,6 +72,7 @@ afterEach(() => {
   setSpeakers({})
   setSessionSpeakers({})
   setDraftSession(null)
+  delete (window as unknown as { hermesDesktop?: unknown }).hermesDesktop
 })
 
 describe('reading and writing how much an Agent asks', () => {
@@ -75,10 +87,16 @@ describe('reading and writing how much an Agent asks', () => {
     expect(world.request).toHaveBeenLastCalledWith('config.get', { key: 'approvals.mode' })
   })
 
-  it('reads anything it does not know as the careful setting', async () => {
-    for (const value of ['manual', 'off', '', undefined, 42]) {
+  // Brief 304, send-back 1 (review 310, finding 3). Replaces "reads anything it does not know as the careful setting":
+  // the engine's "off", or anything it does not know, asks less than "Changes freely", so it is never shown as "Asks
+  // first". With no word of its own, it shows as the freest one the chip has.
+  it('reads only "manual", exactly, as Asks first; anything else as Changes freely, never Asks first', async () => {
+    answers('manual')
+    expect(await readAsks('frank')).toBe('manual')
+
+    for (const value of ['smart', 'off', 'Manual', 'MANUAL', '', undefined, 42]) {
       answers(value)
-      expect(await readAsks('frank')).toBe('manual')
+      expect(await readAsks('frank')).toBe('smart')
     }
   })
 
@@ -95,11 +113,14 @@ describe('reading and writing how much an Agent asks', () => {
     expect(await readAsks('frank')).toBe('smart')
   })
 
-  it('writes a setting for commands to the engine, and takes read only back', async () => {
-    await writeAsks('frank', 'smart')
+  // Brief 304, slice 2. Replaces "writes a setting for commands to the engine, and takes read only back" (writeAsks wrote
+  // "smart" and took read only back): only the careful level is written from the window, and read only never taken back.
+  it('writes only the careful setting for commands, and never takes read only back', async () => {
+    await writeAsks('frank', 'manual')
 
-    expect(world.call).toHaveBeenCalledWith('/agents/frank/reads-only', { method: 'PUT', body: { reads_only: false } })
-    expect(world.request).toHaveBeenLastCalledWith('config.set', { key: 'approvals.mode', value: 'smart', profile: 'frank' })
+    expect(world.request).toHaveBeenCalledTimes(1)
+    expect(world.request).toHaveBeenLastCalledWith('config.set', { key: 'approvals.mode', value: 'manual', profile: 'frank' })
+    expect(world.call).not.toHaveBeenCalled()
   })
 
   it('writes read only to the Brain, with the careful setting for commands under it', async () => {
@@ -167,17 +188,93 @@ describe('the chips under the message box', () => {
     expect(item.textContent).not.toContain('every command')
   })
 
-  it('change the setting, show it at once and close the menu', async () => {
+  // Brief 304, slice 3 (the ledger, 7 December 2026, item 4): the hint says what the level does. Was "It asks you only
+  // before a command that looks risky", which left out that its model, not the person, judges those commands.
+  it('"Changes freely" says what it does: it asks before it sends something or works outside its folder; its model judges the rest', async () => {
+    focused.set('c-frank')
+    render(<AsksFirst />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
+
+    const item = screen.getByRole('menuitemradio', { name: /Changes freely/ })
+
+    expect(item.textContent).toContain('It asks you before it sends something or works outside its folder. Other commands that look risky are judged by its model, without you.')
+  })
+
+  // Brief 304, slice 2. Replaces "change the setting, show it at once and close the menu" (Changes freely written from the
+  // window and shown at once): a freer level is asked of main, and shown only once main says it changed.
+  it('ask main for a freer level, keep the level shown until it is answered in Joyfillia\'s window, then show it', async () => {
+    const give = mainAnswers()
+
     focused.set('c-frank')
     render(<AsksFirst />)
     fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Changes freely/ }))
 
-    expect(screen.getByRole('button', { name: 'Changes freely' })).toBeTruthy()
     expect(screen.queryByRole('menu')).toBeNull()
-    await waitFor(() =>
-      expect(world.request).toHaveBeenCalledWith('config.set', { key: 'approvals.mode', value: 'smart', profile: 'frank' })
-    )
+    expect(world.loosen).toHaveBeenCalledWith({ kind: 'level', agentId: 'frank', to: 'smart' })
+    expect(screen.getByRole('button', { name: 'Asks first' })).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe("Answer in Joyfillia's window to change this.")
+    expect(world.request).not.toHaveBeenCalledWith('config.set', expect.anything())
+
+    answers('smart')
+    give('changed')
+
+    expect(await screen.findByRole('button', { name: 'Changes freely' })).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(world.request).not.toHaveBeenCalledWith('config.set', expect.anything())
+  })
+
+  it('keep the level and say nothing more when the person does not change it', async () => {
+    const give = mainAnswers()
+
+    focused.set('c-frank')
+    render(<AsksFirst />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Changes freely/ }))
+    give('kept')
+
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+    expect(screen.getByRole('button', { name: 'Asks first' })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  // Brief 304, send-back 1 (review 310, finding 4): before, a yes whose level moved meanwhile was 'kept', and the chip
+  // said nothing after "Change it".
+  it('says so when the level was changed somewhere else while the person answered', async () => {
+    const give = mainAnswers()
+
+    focused.set('c-frank')
+    render(<AsksFirst />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Changes freely/ }))
+    give('moved')
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Nothing was changed: the level was changed somewhere else while you were answering. Choose again.'))
+    expect(screen.getByRole('button', { name: 'Asks first' })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('ask main to take read only back, and write a more careful level itself', async () => {
+    mainAnswers()
+    answers('smart', true)
+    focused.set('c-frank')
+    render(<AsksFirst />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reads only' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Asks first/ }))
+
+    expect(world.loosen).toHaveBeenCalledWith({ kind: 'level', agentId: 'frank', to: 'manual' })
+    cleanup()
+    vi.clearAllMocks()
+
+    answers('smart')
+    render(<AsksFirst />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Changes freely' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Asks first/ }))
+
+    expect(screen.getByRole('button', { name: 'Asks first' })).toBeTruthy()
+    await waitFor(() => expect(world.request).toHaveBeenCalledWith('config.set', { key: 'approvals.mode', value: 'manual', profile: 'frank' }))
+    expect(world.loosen).not.toHaveBeenCalled()
+    expect(world.call).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'PUT' }))
   })
 
   it('set an Agent to read only', async () => {
@@ -190,14 +287,27 @@ describe('the chips under the message box', () => {
     await waitFor(() => expect(world.call).toHaveBeenCalledWith('/agents/frank/reads-only', { method: 'PUT', body: { reads_only: true } }))
   })
 
+  // Brief 304, slice 2. Replaces "go back and say so when the change is not taken" with Changes freely written from the
+  // window: the same for a careful change the window writes, and for a freer one main could not make.
   it('go back and say so when the change is not taken', async () => {
     world.request.mockImplementation(async (method: string) => {
       if (method === 'config.get') {
-        return { value: 'manual' }
+        return { value: 'smart' }
       }
 
       throw new Error('no')
     })
+    focused.set('c-frank')
+    render(<AsksFirst />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Changes freely' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Asks first/ }))
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("That didn't save. Try again."))
+    expect(screen.getByRole('button', { name: 'Changes freely' })).toBeTruthy()
+  })
+
+  it('say so when main could not make a freer level, or the app has no main to ask', async () => {
+    world.loosen.mockResolvedValue('failed')
     focused.set('c-frank')
     render(<AsksFirst />)
     fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
@@ -205,6 +315,15 @@ describe('the chips under the message box', () => {
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("That didn't save. Try again."))
     expect(screen.getByRole('button', { name: 'Asks first' })).toBeTruthy()
+    cleanup()
+
+    delete (window as unknown as { hermesDesktop?: unknown }).hermesDesktop
+    render(<AsksFirst />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Changes freely/ }))
+
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
+    expect(world.request).not.toHaveBeenCalledWith('config.set', expect.anything())
   })
 
   it('write nothing when the setting that is already on is chosen', async () => {
@@ -286,13 +405,34 @@ describe('the chip for how the Agent thinks', () => {
     expect(screen.getByRole('menu').textContent).toContain('A change takes effect with its next Session.')
   })
 
-  it('puts the Agent on the plan and shows it at once', async () => {
+  // Brief 304, slice 4. Replaces "puts the Agent on the plan and shows it at once" (written from the window): on the plan
+  // an Agent is asked nothing inside its folder, so main asks the person first (through plans/api.ts, the one place that
+  // sends "plan" to main), and the chip moves once it is changed.
+  it('asks main to put the Agent on the plan, and shows it once it is changed', async () => {
+    let give: (answer: string) => void = () => {}
+
+    world.setThinks.mockImplementation(() => new Promise(resolve => { give = resolve }))
     thinking('key')
     await open('On a key')
     fireEvent.click(screen.getByRole('menuitemradio', { name: /On your plan/ }))
 
     expect(world.setThinks).toHaveBeenCalledWith('frank', 'plan')
+    expect(screen.getByRole('button', { name: 'On a key' })).toBeTruthy()
+    expect(screen.getByRole('status')).toBeTruthy()
+    give('changed')
+
     expect(await screen.findByRole('button', { name: 'On your plan' })).toBeTruthy()
+    expect(world.loosen).not.toHaveBeenCalled()
+  })
+
+  it('says so when the Agent\'s level was changed somewhere else while the person answered about the plan', async () => {
+    world.setThinks.mockRejectedValue(new NotLoosened('moved'))
+    thinking('key')
+    await open('On a key')
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /On your plan/ }))
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('the level was changed somewhere else'))
+    expect(screen.getByRole('button', { name: 'On a key' })).toBeTruthy()
   })
 
   it('goes back and says so when the change is not taken', async () => {
@@ -335,6 +475,33 @@ describe('how much an Agent on the plan may do', () => {
 
     expect(screen.getAllByRole('menuitemradio').map(item => item.textContent?.split('It ')[0])).toEqual(['Works in its folder', 'Reads only'])
     expect(screen.getByRole('menu').textContent).toContain('you are not asked before a change inside the folder')
+  })
+
+  // Brief 304, slice 2: before, choosing it wrote "smart" for the engine, which the Agent kept back on a key.
+  it('asks main to take read only back for "Works in its folder", and never writes the engine\'s setting', async () => {
+    mainAnswers()
+    thinking('plan')
+    answers('manual', true)
+    focused.set('c-frank')
+    render(<AsksFirst />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reads only' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Works in its folder/ }))
+
+    expect(world.loosen).toHaveBeenCalledWith({ kind: 'level', agentId: 'frank', to: 'works' })
+    expect(world.request).not.toHaveBeenCalledWith('config.set', expect.anything())
+  })
+
+  it('writes nothing for "Works in its folder" when the Agent already works in its folder', async () => {
+    thinking('plan')
+    focused.set('c-frank')
+    render(<AsksFirst />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Works in its folder' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Works in its folder/ }))
+
+    expect(world.loosen).not.toHaveBeenCalled()
+    expect(world.request).not.toHaveBeenCalledWith('config.set', expect.anything())
   })
 
   it('sets the Agent to read only through the same door as for any Agent', async () => {

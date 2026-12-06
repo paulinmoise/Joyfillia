@@ -1,6 +1,7 @@
 // Calls to the AI accounts part of JoyBot's web API (joybot-engine/addon/joybot/dashboard/plugin_api.py):
 // the vendors' programs on this computer, and which Agent thinks on a plan and which on a key.
 import { call, withQuery } from '../brain/api'
+import { askToLoosen, type LoosenAnswer, loosened } from '../loosen'
 
 /** One vendor's program as it is on this computer. */
 export interface Program {
@@ -151,12 +152,33 @@ export const plansApi = {
     await call(`/plans/${program}/off`, { method: 'PUT', body: { off } })
   },
 
-  /** Takes effect with the Agent's next Session. */
-  async setThinks(agentId: string, on: ThinksOn): Promise<void> {
+  /** Takes effect with the Agent's next Session. JOYBOT: brief 304, slice 4. On the plan an Agent is asked nothing inside
+   *  its folder: "plan" is asked of main (loosen.ts), which may ask the person first; "key" is written here. Resolves
+   *  with main's answer ('kept': the person said no); rejects when nothing could be changed, or a level moved
+   *  meanwhile (`NotLoosened`, with main's answer). */
+  async setThinks(agentId: string, on: ThinksOn): Promise<LoosenAnswer> {
+    if (on === 'plan') {
+      return loosened(askToLoosen({ kind: 'thinks', agentId }))
+    }
+
     await call(`/agents/${encodeURIComponent(agentId)}/thinks`, { method: 'PUT', body: { on } })
+
+    return 'changed'
   },
 
-  async setNewAgents(on: ThinksOn): Promise<void> {
+  /** JOYBOT: brief 304, slice 4. New Agents on the plan is asked of main, as an Agent onto the plan is. */
+  async setNewAgents(on: ThinksOn): Promise<LoosenAnswer> {
+    if (on === 'plan') {
+      return loosened(askToLoosen({ kind: 'new-agents' }))
+    }
+
     await call('/plans/new-agents', { method: 'PUT', body: { on } })
+
+    return 'changed'
+  },
+
+  /** JOYBOT: brief 304, slice 4. A team's workers onto the plan as its lead starts it: one ask, one question at most. */
+  async putTeamOnPlan(lead: string, agentIds: string[]): Promise<LoosenAnswer> {
+    return loosened(askToLoosen({ kind: 'team', lead, agentIds }))
   }
 }

@@ -14,8 +14,9 @@
       <h1 id="title"></h1>
       <p id="plain" class="plain"></p>
 
-      <h2 class="label">Who is asking</h2>
-      <section class="who">
+      <!-- Brief 304, slice 3: the labels are main's words ("Which Agent" for a setting question, JF-33). -->
+      <h2 id="who-label" class="label"></h2>
+      <section id="who-section" class="who">
         <!-- Slice 6a: the mascot is the page's own drawing (mascots/<name>.svg); the initial when there is none. -->
         <img id="mascot" class="mascot" alt="" hidden />
         <span id="initial" class="avatar" aria-hidden="true"></span>
@@ -25,7 +26,7 @@
         </div>
       </section>
 
-      <h2 class="label">What will happen</h2>
+      <h2 id="what-label" class="label"></h2>
       <section class="what">
         <strong id="what-title"></strong>
         <p id="what-detail" class="detail"></p>

@@ -278,10 +278,12 @@ export const SOCKET_DOOR_PARAMS: Readonly<Record<string, (params: unknown) => bo
         argv[4] === '--json'
       )
     })(),
-  // plugins/joybot/chat/AsksFirst.tsx:63 and 70 ask first, carefully or smartly, never "off"; hermes.tsx:600 makes a
-  // running conversation queue. Never `yolo` (approve everything) or another key.
+  // plugins/joybot/chat/AsksFirst.tsx writeAsks asks first carefully; hermes.tsx:600 makes a running conversation queue.
+  // Never `yolo` (approve everything), "off" or another key. JOYBOT: brief 304, slice 1: nor "smart" (Changes freely),
+  // which loosens (asking-level.ts): main writes it after a yes in its own window (setting-door.ts). The value is
+  // asking-level.ts `WINDOW_MAY_WRITE.engine`, written here because this module imports nothing (a test holds the two).
   'config.set': params =>
-    fields({ key: oneOf('approvals.mode'), value: oneOf('manual', 'smart'), profile: isText }, ['key', 'value'])(params) ||
+    fields({ key: oneOf('approvals.mode'), value: oneOf('manual'), profile: isText }, ['key', 'value'])(params) ||
     fields({ key: oneOf('busy'), value: oneOf('queue'), session_id: isText }, ['key', 'value', 'session_id'])(params),
   // store/agent-plugins.ts:167 lists the engine's plugins, for one Agent or the first; Settings sends it by itself. Never
   // install, toggle, update, inspect, a setting or anything else this method does (it git-clones and starts code).
@@ -570,6 +572,9 @@ export function socketDoorPass(
   profile?: string
   /** What its reply teaches main about a conversation's folder. */
   learns?: FolderLesson
+  /** JOYBOT: brief 304, slice 4. The Agent a hire (`profiles.create`) asks the engine to create: main's relay hears from
+   *  the engine's own answer whether it did (socket-relay.ts `hired`). */
+  hires?: string
 } {
   const { answer, read } = judged(frame, openRequest)
 
@@ -630,7 +635,8 @@ export function socketDoorPass(
       ...(method !== null && session !== undefined && RUNS_IN_SESSION(method, params) ? { runs: true } : {}),
       ...(NEVER_WAITS.has(method) ? { urgent: true } : {}),
       ...(profile === undefined ? {} : { profile }),
-      ...(learns ? { learns } : {})
+      ...(learns ? { learns } : {}),
+      ...(method === 'profiles.create' && typeof params.name === 'string' ? { hires: params.name } : {})
     }
   } catch {
     return { answer: { listed: false, method: answer.method, why: 'not-json' }, id }

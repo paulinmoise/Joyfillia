@@ -84,6 +84,41 @@ test("brief 268's doors and the others that undo Low are not on the list, named 
   }
 })
 
+// Brief 304, slice 1 (and slice 4's two doors): the add-on's routes that change how an Agent asks take from the window
+// only a value that never loosens (asking-level.ts). Main writes the freer ones after a yes in its own window.
+test('the add-on takes from the window only the changes to asking that never loosen', () => {
+  for (const [requestPath, body] of [
+    ['/api/plugins/joybot/agents/frank/reads-only?profile=default', { reads_only: true }],
+    ['/api/plugins/joybot/agents/frank/thinks?profile=default', { on: 'key' }],
+    ['/api/plugins/joybot/plans/new-agents?profile=default', { on: 'key' }]
+  ] as const) {
+    assert.equal(ask('PUT', requestPath, body).listed, true, `${requestPath} ${JSON.stringify(body)}`)
+  }
+
+  for (const [requestPath, body] of [
+    ['/api/plugins/joybot/agents/frank/reads-only?profile=default', { reads_only: false }],
+    ['/api/plugins/joybot/agents/default/reads-only', { reads_only: false }],
+    ['/api/plugins/joybot/agents/frank/reads-only', { reads_only: 'false' }],
+    ['/api/plugins/joybot/agents/frank/reads-only', { reads_only: true, extra: 1 }],
+    ['/api/plugins/joybot/agents/frank/reads-only', {}],
+    ['/api/plugins/joybot/agents/frank/reads-only', undefined],
+    ['/api/plugins/joybot/agents/frank/thinks?profile=default', { on: 'plan' }],
+    ['/api/plugins/joybot/agents/frank/thinks', { on: 'PLAN' }],
+    ['/api/plugins/joybot/plans/new-agents?profile=default', { on: 'plan' }],
+    ['/api/plugins/joybot/plans/new-agents', []]
+  ] as const) {
+    const answer = ask('put', requestPath, body)
+
+    assert.equal(answer.listed, false, `${requestPath} ${JSON.stringify(body)}`)
+    assert.equal(answer.why, 'body')
+  }
+
+  // Bytes in place of the body are not read by the door, so they are refused on these routes.
+  assert.equal(apiDoorAnswer({ method: 'PUT', path: '/api/plugins/joybot/agents/frank/reads-only', body: { reads_only: true }, upload: {} }).listed, false)
+  // Reading them is free.
+  assert.equal(ask('GET', '/api/plugins/joybot/agents/frank/reads-only?profile=default').listed, true)
+})
+
 test('the route is the one the server runs: the first in its order with the path and the method', () => {
   // `/api/sessions/empty` is declared for DELETE only, so a GET of it is the session called "empty".
   assert.deepEqual(ask('GET', '/api/sessions/empty'), { listed: true, method: 'GET', route: '/api/sessions/{session_id}' })

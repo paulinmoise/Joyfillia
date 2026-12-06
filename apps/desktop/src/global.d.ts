@@ -49,6 +49,8 @@ declare global {
       openGatewayRelay?: (nonce: string) => void
       // JOYBOT: brief 282, slice 5a. "Show the question": main brings its own Approval window forward; it takes nothing.
       showApprovalQuestion?: () => Promise<'none' | 'refused' | 'shown'>
+      // JOYBOT: brief 304, slice 2. A freer level of "Asks first" is asked of main, which asks the person in its own window.
+      askToLoosen?: (request: unknown) => Promise<'changed' | 'failed' | 'kept' | 'moved' | 'not-needed' | 'refused'>
       // Registry-scoped fresh WS URL (same result contract as getGatewayWsUrl).
       getGatewayWsUrlFor?: (payload: {
         connectionId?: null | string

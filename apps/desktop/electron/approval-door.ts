@@ -28,7 +28,7 @@ import { agentName, nameFromId, shownName } from '../src/plugins/joybot/agentNam
 import { faceInList } from '../src/plugins/joybot/faces'
 import { shell } from '../src/plugins/joybot/i18n/en/shell'
 
-import { cutOnCard, type Place, type Who } from './approval-words'
+import { cutOnCard, type Named, type Place, type Who } from './approval-words'
 import { type GatewayEndpoint, localGatewayDial } from './local-gateway'
 import { engineDial, type EngineSocket } from './socket-relay'
 import { FOLDER_REFUSED, type Judgement, STILL_SETTING_UP } from './work-folders'
@@ -119,6 +119,21 @@ const CARD_TYPE = /(?<!\\)"type"\s*:\s*"approval\.(?:request|settled)"/
 const SESSION_FIELD = /(?<!\\)"session_id"\s*:\s*"([^"\\]{1,256})"/
 const REPLY_HEAD = /^\{\s*"jsonrpc"\s*:\s*"2\.0"\s*,\s*"id"\s*:\s*(?:"[^"\\]{0,256}"|-?\d{1,20})\s*,\s*"result"\s*:\s*\{\s*"session_id"\s*:\s*"([^"\\]{1,256})"/
 const OPEN = 1
+
+/** The Agents `ids` as the app shows them, from the engine's list of Agents (`profiles.list`): each one's name
+ *  (agentName.ts; the Chief of Staff by the name the screens give it, `shownName`) and the face it wears (faces.ts). An
+ *  Agent the list does not hold: its id written as a name. Who asks in a card (`whoOf`) and the Agents a setting
+ *  question names (setting-door.ts `names`, brief 304) are read by this one rule. */
+export function namesIn(ids: string[], profiles: unknown): Named[] {
+  const rows = Array.isArray(profiles) ? profiles : []
+
+  return ids.map(id => {
+    const row = rows.find(agent => isRecord(agent) && agent.name === id)
+    const name = isRecord(row) ? agentName({ name: id, display_name: row.display_name as string | null, ui_meta: isRecord(row.ui_meta) ? row.ui_meta : null }) : nameFromId(id)
+
+    return { name: shownName(id, name, CHIEF_OF_STAFF), mascot: faceInList(id, rows) }
+  })
+}
 
 /** Which engine and profile a relay reaches: the app's own engine for `profile`, or a saved connection's. */
 export interface ApprovalRoute { connectionId?: string; profile: string }
@@ -861,14 +876,12 @@ export function createApprovalDoor(deps: {
     ])
 
     if (!isRecord(listed.result) || !Array.isArray(listed.result.profiles)) {return unlisted()}
-    const profiles = listed.result.profiles
-    const row = profiles.find(agent => isRecord(agent) && agent.name === id)
-    const name = isRecord(row) ? agentName({ name: id, display_name: row.display_name as string | null, ui_meta: isRecord(row.ui_meta) ? row.ui_meta : null }) : nameFromId(id)
+    const [{ name, mascot }] = namesIn([id], listed.result.profiles)
     const sessions = isRecord(live.result) && Array.isArray(live.result.sessions) ? live.result.sessions : []
     const session = sessions.find(each => isRecord(each) && each.id === card.sessionId)
     const title = isRecord(session) && typeof session.title === 'string' ? session.title : ''
 
-    return { name: shownName(id, name, CHIEF_OF_STAFF), mascot: faceInList(id, profiles), place: await place, conversation: title }
+    return { name, mascot, place: await place, conversation: title }
   }
 
   return {

@@ -14,7 +14,7 @@ import path from 'node:path'
 import { afterEach, test, vi } from 'vitest'
 import { type WebSocket as EngineSide, WebSocketServer } from 'ws'
 
-import { approvalConnector, type ApprovalDoorView, approvalLabel, approvalRoute, createApprovalDoor } from './approval-door'
+import { approvalConnector, type ApprovalDoorView, approvalLabel, approvalRoute, createApprovalDoor, namesIn } from './approval-door'
 import type { Place } from './approval-words'
 import { createSocketRelay, folderWords, RELAY_PROTOCOL, type RelayMessage, type RelayPort } from './socket-relay'
 import { FOLDER_REFUSED, type Judgement, STILL_SETTING_UP } from './work-folders'
@@ -1586,4 +1586,16 @@ test('the door answers only a card it read itself, with approval.pending, for th
   assert.deepEqual(stand.answered, [{ session: 's1', prompt: 'p-engine', choice: 'once', generation: 4 }])
   assert.equal(door.view().waiting, 0)
   door.close()
+})
+
+// JOYBOT: brief 304, slice 3 and send-back 1. The Agents a setting question names, by the same rule as who asks in a
+// card: from the engine's list, read by main (setting-door.ts `names`).
+test('the Agents a setting question names: from the engine\'s list, in order, with their faces; an Agent it does not hold by its id', () => {
+  const profiles = [{ name: 'default' }, { name: 'frank', display_name: 'Frank', ui_meta: { joybot: { mascot: 'teta' } } }]
+
+  assert.deepEqual(namesIn(['frank', 'default', 'nobody'], profiles).map(each => each.name), ['Frank', 'Stella', 'Nobody'])
+  assert.equal(namesIn(['frank'], profiles)[0].mascot, 'teta')
+  assert.equal(namesIn(['default'], profiles)[0].mascot, 'stella')
+  assert.deepEqual(namesIn([], profiles), [])
+  assert.equal(namesIn(['default'], 'not a list')[0].name, 'Stella')
 })

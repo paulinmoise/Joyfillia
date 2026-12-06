@@ -5,7 +5,9 @@
 import { MASCOT_NAMES } from '../src/plugins/joybot/ui/mascots/names'
 
 import type { ApprovalCard } from './approval-door'
+import { type AgentAsking, freedom } from './asking-level'
 import { typedCommand } from './launcher-line'
+import type { SettingQuestion } from './setting-door'
 
 /** The first lines JoyBot's guard puts on its cards (src/plugins/joybot/cardMarks.ts, the add-on's `CARD_MARKS`). */
 const JOYBOT_MARK = /^JoyBot: /
@@ -66,7 +68,11 @@ export interface DialogWords {
   badge: string
   title: string
   plain: string
-  /** Who is asking: the Agent's name. */
+  /** The label over who: "Who is asking" for a card, "Which Agent" for a setting (brief 304, slice 3). */
+  whoLabel: string
+  /** The label over what: "What will happen" for a card, "What will change" for a setting. */
+  whatLabel: string
+  /** Who is asking: the Agent's name; empty for a question about no one Agent, and the page hides the section. */
   who: string
   /** The mascot it wears: a name on the fixed list (names.ts), shown as the page's own `mascots/<name>.svg`; or empty,
    *  and the page shows the name's first letter. */
@@ -123,6 +129,8 @@ export function cutOnCard(card: Pick<ApprovalCard, 'description'>): boolean {
   return CUT_BY_ADD_ON.test(guardParts(card.description)?.command ?? '')
 }
 
+const NOTE = 'This window is Joyfillia\'s own. An Agent cannot press it.'
+
 const firstUpper = (text: string) => (/^[a-z]/.test(text) ? text[0].toUpperCase() + text.slice(1) : text)
 
 /** The words for `card` of the Agent `asking` (or only its name), with `waiting` cards in all (this one included), and the
@@ -158,6 +166,8 @@ export function dialogWords(card: ApprovalCard, asking: string | Who, waiting: n
     badge: 'Needs your answer',
     title,
     plain: `${agent} is waiting. Nothing happens until you choose.`,
+    whoLabel: 'Who is asking',
+    whatLabel: 'What will happen',
     who: agent,
     mascot: (MASCOT_NAMES as readonly string[]).includes(who.mascot) ? who.mascot : '',
     working: workingLine(who),
@@ -171,10 +181,128 @@ export function dialogWords(card: ApprovalCard, asking: string | Who, waiting: n
     cannotAllow: card.canAllow ? '' : card.refused || (cutOnCard(card) ? TOO_LONG_TO_SHOW : 'Joyfillia does not allow this from its window.'),
     refusal: card.canAllow ? notice || card.refused || '' : '',
     moreBelow: 'More below. Scroll to the end of the command to allow it.',
-    note: 'This window is Joyfillia\'s own. An Agent cannot press it.',
+    note: NOTE,
     deny: 'Don\'t allow',
     allow: 'Allow this once',
     allowKey: 'Alt+A',
     showWhole: 'Show the whole command'
   }
+}
+
+// JOYBOT: brief 304, slice 3. A setting question's words: drawing JF-33 and its words, approved by the Owner on 7 December
+// 2026 (the ledger, item 3). The question is main's own (setting-door.ts); the names are main's reads, data, cut at
+// LONGEST signs.
+
+/** Brief 304, slice 3, proposed for the Owner: a yes the window held back because it was not in front (NOT_IN_FRONT's
+ *  twin), starting with the ledger's "Nothing was changed". */
+export const NOT_CHANGED_NOT_IN_FRONT = 'Nothing was changed: this window was not in front. Read the question again, then change it.'
+/** The window could not show a setting question after loading it once more: the question is dropped, its level kept. */
+export const SETTING_NOT_SHOWN = 'Joyfillia could not show the question in its own window. Nothing was changed.'
+
+/** An Agent named in a question, from main's reads: its name, and the mascot it wears ('' for none). */
+export interface Named { name: string; mascot: string }
+
+/** The chip's words for each level, from the most careful (asking-level.ts `freedom`). */
+const LEVELS = ['Reads only', 'Asks first', 'Changes freely', 'Works in its folder']
+const ON_PLAN_THEY = 'On your plan they change files and run commands in the Workspace\'s folder without asking you. They cannot send anything.'
+
+/** What the Agent `agent` will do at the level it goes to. */
+const goesTo = (agent: string, to: AgentAsking): string => [
+  '',
+  `${agent} will be able to change files and run commands. It asks you before a command that looks risky or that leaves its folder.`,
+  `${agent} will ask you before it sends something or works outside its folder. Other commands that look risky are judged by its model, without you.`,
+  `${agent} will change files and run commands in its Workspace's folder without asking you. It cannot send anything.`
+][freedom(to)] ?? ''
+
+/** The chip's word for a level; an engine that asks nothing has none of its own and is named as the chip names it. */
+const levelWord = (asking: AgentAsking) => LEVELS[freedom(asking) > 3 ? 2 : freedom(asking)] ?? ''
+
+const CHANGES_FREELY = 'will ask you before it sends something or works outside its folder. Other commands that look risky are judged by its model, without you.'
+
+/** Brief 304, send-back 2 (review 311): what will change when one Agent goes from `from` to `to`, naming each part that
+ *  loosens (asking-level.ts `looser`): read only taken back and the plan by the chip's levels, the engine's setting by
+ *  its own when the chip's levels do not say it. The two sentences marked "proposed" are the Owner's to change. */
+function levelChange(agent: string, from: AgentAsking, to: AgentAsking): [string, string] {
+  const engineRises = from.engine === 'manual' && to.engine === 'smart'
+  let title: string
+  let detail: string
+
+  if (!from.onPlan && to.onPlan && to.readsOnly) {
+    // Proposed: onto the plan while it still reads only.
+    title = fromTo('On a key', 'On your plan')
+    detail = `${agent} still reads only. Once it may change files, on your plan it changes them and runs commands in its Workspace's folder without asking you. It cannot send anything.`
+  } else if (levelWord(from) !== levelWord(to)) {
+    title = fromTo(levelWord(from), levelWord(to))
+    detail = goesTo(agent, to)
+  } else {
+    // Only the engine's setting rises, under the plan or read only: named by the engine's own levels.
+    title = fromTo('Asks first', 'Changes freely')
+    detail = `${agent} ${CHANGES_FREELY}`
+  }
+
+  if (engineRises && !detail.includes(CHANGES_FREELY)) {
+    // Proposed: the engine's setting rises under the level the chip names.
+    const when = to.onPlan ? 'off your plan, ' : to.readsOnly ? 'once it no longer reads only, ' : ''
+
+    detail = `${detail} Its own setting also goes from \u201cAsks first\u201d to \u201cChanges freely\u201d: ${when}${agent} ${CHANGES_FREELY}`
+  }
+
+  return [title, detail]
+}
+
+/** "Ann", "Ann and Bo", "Ann, Bo and Cleo". */
+const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '')
+
+const fromTo = (from: string, to: string) => `From \u201c${from}\u201d to \u201c${to}\u201d`
+
+/** The words for the setting `question`, naming `names` (the Agent for one Agent; a team's workers in `agentIds`' order;
+ *  none for new Agents), with `waiting` questions and cards in all and the window's own `notice`. */
+export function settingWords(question: SettingQuestion, names: Named[], waiting: number, notice = ''): DialogWords {
+  const more = waiting - 1
+  const one = question.kind === 'level' || question.kind === 'thinks'
+  const agent = one ? cut(names[0]?.name ?? '') : ''
+  let title = 'Start new Agents on your plan?'
+  let whatTitle = fromTo('On a key', 'On your plan')
+  let whatDetail = ON_PLAN_THEY
+
+  if (one && question.from && question.to) {
+    title = `Let ${agent} change things more freely?`
+    ;[whatTitle, whatDetail] = levelChange(agent, question.from, question.to)
+  } else if (question.kind === 'team') {
+    title = `Let ${listed(names.map(named => cut(named.name)))} work on your plan for this team?`
+  }
+
+  return {
+    badge: 'Needs your answer',
+    title,
+    plain: 'You chose this in Joyfillia. Nothing changes until you answer here.',
+    whoLabel: 'Which Agent',
+    whatLabel: 'What will change',
+    who: agent,
+    mascot: one && (MASCOT_NAMES as readonly string[]).includes(names[0]?.mascot ?? '') ? names[0].mascot : '',
+    working: agent ? `In all of ${agent}'s conversations` : '',
+    whatTitle,
+    whatDetail,
+    commandLabel: '',
+    command: '',
+    whole: '',
+    wholeLabel: '',
+    more: more > 1 ? `${more} more are waiting` : more === 1 ? '1 more is waiting' : '',
+    cannotAllow: '',
+    refusal: notice,
+    moreBelow: '',
+    note: NOTE,
+    deny: 'Don\'t change',
+    allow: 'Change it',
+    allowKey: '',
+    showWhole: ''
+  }
+}
+
+/** Send-back 1 (review 310, finding 1), proposed for the Owner: a team's yes whose writes failed half-way, in main's own
+ *  box. `changed`: the workers now on the plan; `unchanged`: those whose level was not changed. */
+export function partlyChangedWords(changed: Named[], unchanged: Named[]): string {
+  const names = (named: Named[]) => listed(named.map(each => cut(each.name)))
+
+  return `Joyfillia could not put the whole team on your plan. On your plan now: ${names(changed)}. Not changed: ${names(unchanged)}.`
 }

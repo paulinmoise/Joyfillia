@@ -13,7 +13,7 @@ import { render } from './dialog'
 
 const words = (over: Partial<DialogWords> = {}): DialogWords => ({
   badge: 'Needs your answer', title: 'Frank asks to run a command', plain: 'Frank is waiting. Nothing happens until you choose.',
-  who: 'Frank', mascot: '', working: '', whatTitle: 'Delete in root path', whatDetail: '', commandLabel: 'The command, as Frank wrote it',
+  whoLabel: 'Who is asking', whatLabel: 'What will happen', who: 'Frank', mascot: '', working: '', whatTitle: 'Delete in root path', whatDetail: '', commandLabel: 'The command, as Frank wrote it',
   command: 'rm -rf C:\\Users\\Moses\\Documents\\old-site', more: '', cannotAllow: '', note: 'This window is Joyfillia\'s own. An Agent cannot press it.',
   deny: 'Don\'t allow', allow: 'Allow this once', allowKey: 'Alt+A', showWhole: 'Show the whole command', whole: '',
   wholeLabel: 'The whole command, as it runs', refusal: '', moreBelow: 'More below. Scroll to the end of the command to allow it.', ...over
@@ -421,4 +421,34 @@ test('the card is the window\'s one scroller and the footer sticks to its bottom
   // Nothing under the footer: the card has no bottom padding and the footer no bottom margin, so it ends at the edge.
   assert.match(rule('.card'), /padding: \d+px \d+px 0;/)
   assert.match(rule('footer'), /margin: auto -\d+px 0;/)
+})
+
+// JOYBOT: brief 304, slice 3. A setting question (drawing JF-33): the section labels are main's words; a question about no
+// one Agent (a team, new Agents) has no "Which Agent" section; "Change it" carries no key mark; there is no command.
+test('a setting question: its own section labels, no command box, no key mark, and Allow on with nothing to read', () => {
+  const sent: unknown[][] = []
+
+  render(document, { token: 't', words: words({ whoLabel: 'Which Agent', whatLabel: 'What will change', working: 'In all of Frank\'s conversations',
+    whatTitle: 'From \u201cAsks first\u201d to \u201cChanges freely\u201d', command: '', commandLabel: '', moreBelow: '', deny: 'Don\'t change', allow: 'Change it', allowKey: '' }) },
+  { answer: (...args) => { sent.push(args) } })
+
+  assert.equal(byId('who-label').textContent, 'Which Agent')
+  assert.equal(byId('what-label').textContent, 'What will change')
+  assert.equal(byId('who-section').hidden, false)
+  assert.equal(byId('command-box').hidden, true)
+  assert.equal(byId('allow-key').hidden, true)
+  assert.equal(byId('allow-label').textContent, 'Change it')
+  assert.equal((byId('allow') as HTMLButtonElement).disabled, false)
+  assert.equal(byId('more-below').hidden, true)
+})
+
+test('a question about no one Agent shows no "Which Agent" section; a card always shows who is asking', () => {
+  render(document, { token: 't', words: words({ who: '', whoLabel: 'Which Agent', command: '' }) }, { answer: () => {} })
+  assert.equal(byId('who-label').hidden, true)
+  assert.equal(byId('who-section').hidden, true)
+  render(document, { token: 't', words: words() }, { answer: () => {} })
+  assert.equal(byId('who-label').textContent, 'Who is asking')
+  assert.equal(byId('who-label').hidden, false)
+  assert.equal(byId('who-section').hidden, false)
+  assert.equal(byId('allow-key').hidden, false)
 })

@@ -40,7 +40,7 @@ test('the frames the beta sends are on the list', () => {
     ['profiles.list', null],
     ['cli.exec', { argv: ['-p', 'chief-of-staff', 'sessions', 'refresh-prompts', '--json'] }],
     ['config.set', { key: 'approvals.mode', value: 'manual' }],
-    ['config.set', { key: 'approvals.mode', value: 'smart', profile: 'writer' }],
+    ['config.set', { key: 'approvals.mode', value: 'manual', profile: 'writer' }],
     ['config.set', { key: 'busy', value: 'queue', session_id: 's' }],
   ] as const) {
     assert.deepEqual(ask(method, params), { listed: true, method }, `${method} ${JSON.stringify(params)}`)
@@ -82,6 +82,9 @@ test('cli.exec carries only the command Joyfillia sends', () => {
 test('config.set takes only the keys and values Joyfillia writes', () => {
   for (const params of [
     { key: 'approvals.mode', value: 'off' },
+    // Brief 304, slice 1: "Changes freely" is never taken from the window; main writes it after a yes in its own window.
+    { key: 'approvals.mode', value: 'smart' },
+    { key: 'approvals.mode', value: 'smart', profile: 'writer' },
     { key: 'approvals.mode', value: 'MANUAL' },
     { key: 'approvals.mode', value: 'manual', session_id: 's' },
     { key: 'yolo', value: 'on', session_id: 's' },
@@ -1441,4 +1444,14 @@ test('a completed file name stays inside the folder: no absolute path, home or w
   ]) {
     assert.deepEqual(ask('complete.path', { word, cwd: '/w' }), { listed: false, method: 'complete.path', why: 'params' }, JSON.stringify(word))
   }
+})
+
+// JOYBOT: brief 304, slice 4. A hire's frame names the Agent whose creation main's relay waits to hear from the engine;
+// no other frame does.
+test('a hire names the Agent its answer would create, and nothing else names one', () => {
+  const hire = socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'profiles.create', params: { name: 'frank', description: 'Bakes', soul: 'You bake.', no_alias: true } }))
+
+  assert.equal(hire.hires, 'frank')
+  assert.equal(socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'profiles.list' })).hires, undefined)
+  assert.equal(socketDoorPass(JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'profiles.create', params: { name: 'Frank Two' } })).hires, undefined)
 })
