@@ -58,4 +58,30 @@ Wrong one way, a command at Low moves an Agent to asking less through the app's 
 
 ## Report
 
+7 December 2026, Sonnet 5.5, high. Read `06f2083653` (change `9af389e7a4..`) with all of `setting-door.ts` and `asking-level.ts`; changed no code. **Verdict: pass with should-fix.** Both blocked roads are shut; the new rule opened no road to asking less with no yes.
+
+**Review 310's findings**
+- **1 closed.** Probe on the real door (stand-in engine): team `{lead a on plan, [b Asks first, c Changes freely]}` gave 1 question naming b and c, nothing written; yes wrote both; no gave `kept`, nothing written; c failing second gave `failed` and `partlyChanged([b],[c])`. Variants: lead also a worker, worker twice, empty, team of one that is the lead, a stray key: all `refused`. A worker already on the plan (also read only) is left out, all-on-plan gives `not-needed`. A page's "lead" is stored and never read or shown (`approval-window.ts:215` names workers only).
+- **2 closed.** `level smart` on {manual, plan} is a question; the table below. 4 closed: `moved` is its own answer, the chip says it, `loosened()` rejects so a team does not start. 6 closed for a window that cannot open (`approval-window.ts` `giveUp`, test fails without it); not for the wear-down below.
+- **3 closed.** Main (`setting-door.ts` read), the chip (`AsksFirst.tsx:59`) and the words read anything but exactly `manual`/`smart` as freest. The engine itself returns only manual/smart/off (`agent_factory._load_approval_mode` maps the rest to manual), so "other" is `off`. From `off`: manual/smart written at once (tightens), asking to keep `off` is refused. No tightening is refused. The chip shows `off` as "Changes freely"; clicking that is a no-op (`next === shown`), so nobody is told a question was asked when none was.
+
+**Table** (probe: 12 states x 4 asks, then checked the written result against `looser`; e=engine m/s/o, R=reads only, P=plan). 48 of 48 pairs right: asked exactly when a part loosens, nothing loosening written at once.
+- m--: smart ask, plan ask; manual/works none. m-P: smart ask. s--, s-P: manual written at once; plan ask (s--). Smart/works none.
+- mR-, mRP, sR-, sRP: every ask but a no-op is a question (one part tightens, another loosens: asked).
+- o--, o-P: manual or smart written at once; works none; plan refused (o--). oR-, oRP: manual/smart ask; works/plan refused (engine would stay `off`).
+
+**New findings**
+1. **Should fix, likely.** `approval-words.ts:233`: the engine rise is named only when both levels have the same freedom. {manual, reads only, plan} to level smart reads "From Reads only to Works in its folder"; the engine's manual to smart is not said (run). Fix: also name it when to.engine ranks above from.engine.
+2. **Note, certain.** `setting-door.ts` `ask`: no back-off after `kept` or `moved`. A driven page can re-ask every second, each time bringing the window forward, to wear a person down. Never unasked: each ask is judged afresh and `drop`/`moved` set no state. Fix: refuse the same ask for 60 s after a no.
+3. **Note, certain.** A team's yes writes one worker after another (`write`): a crash of main between two leaves the first on the plan and says nothing (a failure says who). A single `level smart` from reads only writes the engine, then read only; a failure between leaves the engine at smart under read only (still reads only) and the chip says "didn't save".
+4. **Note.** One `off` worker refuses the whole team start with the generic failure line; the chip hint for `off` ("judged by its model") is not true of `off`.
+
+**Point 5.** Labels are main's own (`approvalLabel`, local, no connection id); tried: the Agent's, `''`, `default`; the window never sends one. `profile` is always the validated id (not for `default`, where the launch profile is the Agent). The page chooses only an id that passes `^[a-z0-9][a-z0-9_-]{0,63}$`; names are the engine's, per id. The engine honours `profile` on any connection (`server.py` `_profile_scoped`). A wrong label cannot reach another engine; I did not prove the fallback dials the same engine on Windows.
+
+**Tests.** Electron, 8 files (`asking-level`, `setting-door`, `api-door`, `socket-door`, `approval-window`, `approval-words`, `approval-door`, `socket-relay`): 346 passed. UI `AsksFirst`, `plans`, `SplitDialog`: 68 passed. 20 rules loosened one at a time (looser's 3 parts; other read as manual, in main and in the chip; the `off` refusal, team and single; moved check; moved to kept; no `partlyChanged`; lead among workers; duplicates; third label; no drop on open failure; team written with no question; no-op writes kept; plan written at once; chip moved line; `loosened` not rejecting moved; hidden words): each failed a test, 20 of 20. Replaced tests are stricter, none deleted: the lead and read-only free-pass tests fixed the bug; `kept` for moved now `moved`; "anything but smart is manual" now "freer than both".
+
+**Not checked.** Windows, the real engine and window, the packaged build, the full suite, typecheck and lint (not needed to read the change); the add-on's route list (cleared in 310). Installed with `--ignore-scripts` on Node 24.22 (repo wants 26).
+
 ## Verification
+
+7 December 2026, the orchestrator. Read the Report from the reviewer's branch (`git diff --stat main...` showed this file only; not merged). Verdict: pass with should-fix. The should-fix (words that hide the engine's rise for an Agent that reads only on the plan) sent to brief 304's builder as send-back 2 of 2. The three notes written in known issues. My own run of the same head on Windows and the real app is in brief 304's Verification.
