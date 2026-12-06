@@ -7,11 +7,12 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { app, ipcMain } from 'electron'
+import { app, clipboard, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import nodePty from 'node-pty'
 
 import { resolveTerminalConnection, resolveTerminalConnectionForSender } from './connection-apply'
 import { killPty, taskkillTree } from './pty-kill'
+import { type SeenPresses, watchPresses } from './real-press'
 import { ensureSpawnHelperExecutable } from './spawn-helper-perms'
 import { buildInteractiveSshArgs } from './ssh-connection'
 import {
@@ -20,7 +21,9 @@ import {
   type TerminalGatewayOwner,
   type TerminalGatewayTarget
 } from './terminal-gateway-target'
+import type { TerminalMeasure } from './terminal-measure'
 import { createTerminalOutputGate } from './terminal-output-gate'
+import { createRefusalLog, createTypingJudge, isPasteKey, preparePaste, type TypingJudge } from './terminal-typing'
 import { applyWindowsMsysBashEnvDefaults } from './windows-msys-bash-env'
 import { buildWindowsInteractiveCommand } from './windows-remote-lifecycle'
 
@@ -38,6 +41,13 @@ export interface TerminalIpcDeps {
    *  tabs that recorded none. */
   gatewayTarget: (owner: TerminalGatewayOwner) => TerminalGatewayTarget
   ensureGatewayBackend: (owner: TerminalGatewayOwner) => Promise<unknown>
+  /** JOYBOT: brief 308 slice 0, the development-only measure (terminal-measure.ts); null when it is off. */
+  measure?: null | TerminalMeasure
+  /** JOYBOT: brief 308 slice 3. The clipboard's text, read by main itself for a paste (a test's own stand-in). */
+  readClipboardText?: () => Promise<string> | string
+  /** JOYBOT: brief 308 slice 4. Whether this call comes from a window that shows a conversation (main.ts decides); the
+   *  pet, the HUD and the wake indicator load the same bridge and may not start the Owner's shell. */
+  mayStartTerminal: (event: IpcMainInvokeEvent) => boolean
 }
 
 export interface TerminalIpcApi {
@@ -70,9 +80,15 @@ export function registerTerminalIpc({
   ensureBackend,
   getSshConnectionState,
   gatewayTarget,
-  ensureGatewayBackend
+  ensureGatewayBackend,
+  measure = null,
+  readClipboardText = () => clipboard.readText(),
+  mayStartTerminal
 }: TerminalIpcDeps): TerminalIpcApi {
   const terminalSessions = new Map()
+  // JOYBOT: brief 308 slice 2. Every refusal of a write, by kind and length only; terminals are numbered, never named.
+  const refusals = createRefusalLog({ log: rememberLog })
+  let terminalsMade = 0
 
   // JOYBOT: brief 307, review 309 finding 1. Every pty is ended here: on Windows the running shell's whole tree is
   // killed by pid and node-pty never forks (a packaged app has the RunAsNode fuse off). See pty-kill.ts.
@@ -267,6 +283,8 @@ export function registerTerminalIpc({
     }
 
     terminalSessions.delete(id)
+    measure?.ended(id)
+    refusals.ended(sessionInfo.label)
     endPty(sessionInfo)
 
     return true
@@ -365,6 +383,24 @@ export function registerTerminalIpc({
   }
 
   ipcMain.handle('hermes:terminal:start', async (event, payload = {}) => {
+    // JOYBOT: brief 308 slice 4. Only a window that shows a conversation starts a shell; nothing is spawned otherwise.
+    if (!mayStartTerminal(event)) {
+      rememberLog('[terminal-typing] a terminal start was refused: not a window that shows a conversation')
+
+      throw new Error('This window cannot open a terminal')
+    }
+
+    // JOYBOT: brief 308, review 312 F3 narrowed by review 313 N2. The page names the folder, and a remote shell gets it
+    // inside a quoted string. A control character in it (a line end above all) is refused before it is used, local or
+    // remote. The quote signs PowerShell reads (U+2018 to U+201B, as in "Maria’s files") are not refused: `psLiteral`
+    // doubles them for a remote Windows shell, and the remote POSIX command quotes with '\''.
+    // eslint-disable-next-line no-control-regex -- the point is to find control characters
+    if (/[\x00-\x1f\x7f-\x9f]/.test(String(payload?.cwd ?? ''))) {
+      rememberLog('[terminal-typing] a terminal start was refused: its folder holds a control character')
+
+      throw new Error('This folder cannot be opened in a terminal')
+    }
+
     ensureNodePtySpawnHelper()
 
     const id = crypto.randomUUID()
@@ -413,16 +449,38 @@ export function registerTerminalIpc({
       sendExit: payload => send('exit', payload)
     })
 
-    const sessionInfo: { pty: typeof ptyProcess; shellExited?: boolean; [key: string]: unknown } = {
+    const sessionInfo: {
+      pty: typeof ptyProcess
+      shellExited?: boolean
+      typing: TypingJudge
+      seen: SeenPresses
+      label: string
+      [key: string]: unknown
+    } = {
       outputGate,
       pty: ptyProcess,
       webContentsId: event.sender.id,
+      // JOYBOT: brief 308 slice 2. Main's own sight of the keys and pointer on the window that owns the session, and
+      // the judge that reads the shell's questions and modes from its output (terminal-typing.ts).
+      typing: createTypingJudge(),
+      seen: watchPresses(event.sender),
+      label: String((terminalsMade += 1)),
       ...(remote ? { sshScope: sshTarget.scope, remoteCwd: String(payload?.cwd || '') } : {})
     }
 
     terminalSessions.set(id, sessionInfo)
 
-    ptyProcess.onData(data => outputGate.data(data))
+    // JOYBOT: brief 308 slice 0. The measure watches the window that owns the session, and reads what the shell asks.
+    if (measure) {
+      measure.watch(event.sender)
+      measure.started(id, event.sender.id, remote ? 'ssh' : name)
+    }
+
+    ptyProcess.onData(data => {
+      measure?.output(id, data)
+      sessionInfo.typing.output(data)
+      outputGate.data(data)
+    })
     ptyProcess.onExit(({ exitCode, signal }) => {
       sessionInfo.shellExited = true
       outputGate.exit({ code: exitCode, signal: signal == null ? null : String(signal) })
@@ -468,9 +526,65 @@ export function registerTerminalIpc({
       return false
     }
 
-    sessionInfo.pty.write(String(data || ''))
+    const text = String(data || '')
+
+    measure?.write(String(id), event.sender.id, text)
+
+    // JOYBOT: brief 308 slice 2 (the Owner's yes of 7 December): the page's write reaches the Owner's shell only when
+    // main judges it typing of a person on this window, or the terminal's own answer to the shell (terminal-typing.ts).
+    const verdict = sessionInfo.typing.take(text, sessionInfo.seen)
+
+    if (!verdict.taken) {
+      refusals.refused(sessionInfo.label, text, verdict)
+
+      return false
+    }
+
+    sessionInfo.pty.write(text)
 
     return true
+  })
+
+  // JOYBOT: brief 308 slice 3. Paste goes through main: for a paste key main saw on the window that owns the session,
+  // main reads the clipboard itself and writes it with every control character removed (terminal-typing.ts
+  // `preparePaste`): nothing pasted runs before the person presses Enter. The page never hands main the text.
+  ipcMain.handle('hermes:terminal:paste', async (event, id) => {
+    const sessionInfo = sessionFor(event, id)
+
+    if (!sessionInfo) {
+      return { pasted: false, cut: false, refused: true }
+    }
+
+    const key = sessionInfo.seen.keys().find(isPasteKey)
+
+    if (!key) {
+      refusals.refusedPaste(sessionInfo.label, 'no paste key in the last second')
+
+      return { pasted: false, cut: false, refused: true }
+    }
+
+    // Spent before the clipboard is read, so a second paste call for the same key finds none.
+    sessionInfo.seen.spend(key)
+
+    let raw = ''
+
+    try {
+      raw = String((await readClipboardText()) ?? '')
+    } catch {
+      // The clipboard could not be read: nothing is pasted.
+    }
+
+    // One line, always (review 312, F2): bracketed paste is never trusted to make main send more.
+    const prepared = preparePaste(raw)
+
+    if (!prepared.text || terminalSessions.get(String(id || '')) !== sessionInfo) {
+      return { pasted: false, cut: prepared.cut, refused: false }
+    }
+
+    sessionInfo.pty.write(prepared.text)
+    refusals.pasted(sessionInfo.label, prepared.text.length, prepared.lines, prepared.cut)
+
+    return { pasted: true, cut: prepared.cut, refused: false }
   })
 
   ipcMain.handle('hermes:terminal:resize', (event, id, size = {}) => {

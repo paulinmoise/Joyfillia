@@ -68,6 +68,8 @@ function makeSender(id: number) {
 
 async function startSession(isWindows = false) {
   registerTerminalIpc({
+    // Brief 308 slice 4: a window that shows a conversation (main.ts decides which).
+    mayStartTerminal: () => true,
     isWindows,
     findOnPath: () => null,
     rememberLog: () => {},

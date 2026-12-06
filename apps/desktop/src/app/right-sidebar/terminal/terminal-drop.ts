@@ -223,6 +223,9 @@ interface TerminalDropOptions {
   getSessionId: () => string | null
   getShellName: () => string
   markActivity: () => void
+  /** JOYBOT: brief 308 slice 3. Where main judges the terminal, a drop types nothing (main cannot see a drop) and this
+   *  says so instead. Absent (the browser-hosted Desktop): the paths are typed as before. */
+  refuse?: () => void
   term: Terminal
 }
 
@@ -233,7 +236,7 @@ interface TerminalDropOptions {
 // them without acting on them. Returns the listener teardown.
 export function bindTerminalDrop(
   host: HTMLElement,
-  { getSessionId, getShellName, markActivity, term }: TerminalDropOptions
+  { getSessionId, getShellName, markActivity, refuse, term }: TerminalDropOptions
 ): () => void {
   const onDragOver = (e: DragEvent) => {
     if (!e.dataTransfer || !transferHasDropCandidates(e.dataTransfer)) {
@@ -254,6 +257,13 @@ export function bindTerminalDrop(
 
     e.preventDefault()
     e.stopPropagation()
+
+    if (refuse) {
+      refuse()
+
+      return
+    }
+
     const entries = collectDroppedEntries(e.dataTransfer)
 
     if (!entries.length) {

@@ -1,0 +1,254 @@
+// JOYBOT: brief 308, slice 0. A development-only measure of the Owner's terminal, taken before main judges its writes:
+// every write the terminal's page sends with no key main saw on that window in the second before it, and every query
+// or mode the shell sends. It logs by kind and length only: digits become `n`, text becomes `text`, so no command,
+// path or answer reaches the log. Off by default; a packaged build ignores the switch (`terminalMeasureEnabled`).
+
+import { KEY_MS, type PressSource, type SeenPresses, watchPresses } from './real-press'
+import { CSI, DCS, OSC, unfinishedTail, writeShape } from './terminal-typing'
+
+export { writeShape }
+
+/** The switch: `1` turns the measure on in an unpackaged build. */
+export const TERMINAL_MEASURE_ENV = 'JOYFILLIA_TERMINAL_MEASURE'
+
+/** Lines one session may log before it stops logging. */
+const LINES_PER_SESSION = 300
+
+const PREFIX = '[terminal-measure]'
+
+export function terminalMeasureEnabled({
+  env,
+  isPackaged
+}: {
+  env: Record<string, string | undefined>
+  isPackaged: boolean
+}): boolean {
+  // Packaged wins over everything, as in dev-cdp.ts: no environment can turn this on in a shipped build.
+  if (isPackaged) {
+    return false
+  }
+
+  return (env[TERMINAL_MEASURE_ENV] ?? '').trim() === '1'
+}
+
+/** What main uses of a window: its id and the two input events Electron gives main (read by real-press.ts, slice 1). */
+export interface MeasuredWindow extends PressSource {
+  id: number
+}
+
+export interface TerminalMeasure {
+  watch(window: MeasuredWindow): void
+  started(sessionId: string, windowId: number, shell: string): void
+  write(sessionId: string, windowId: number, data: string): void
+  output(sessionId: string, data: string): void
+  ended(sessionId: string): void
+}
+
+/** Modes whose turning on or off decides what the terminal may write with no key (mouse, focus, paste, keys). */
+const MODES = new Set(['1', '9', '66', '1000', '1002', '1003', '1004', '1005', '1006', '1015', '1016', '2004'])
+
+function csiAsked(privateMark: string, params: string, intermediates: string, final: string): null | string {
+  const shape = `csi ${privateMark}${params}${intermediates}${final}`
+
+  if (intermediates === '$' && final === 'p') {
+    return `mode query (csi ${privateMark}${params.replace(/\d+/g, 'n')}$p)`
+  }
+
+  if (intermediates) {
+    return null
+  }
+
+  if (!privateMark && final === 'n' && /^[56]$/.test(params)) {
+    return `${params === '6' ? 'cursor position' : 'status'} (${shape})`
+  }
+
+  if (privateMark === '?' && final === 'n' && params === '6') {
+    return `cursor position (${shape})`
+  }
+
+  if (final === 'c' && /^0?$/.test(params)) {
+    if (!privateMark) {
+      return `device attributes (${shape})`
+    }
+
+    if (privateMark === '>') {
+      return `secondary device attributes (${shape})`
+    }
+
+    if (privateMark === '=') {
+      return `tertiary device attributes (${shape})`
+    }
+  }
+
+  if (privateMark === '>' && final === 'q') {
+    return `terminal version (${shape})`
+  }
+
+  if (!privateMark && final === 't' && /^(1[13-9]|2[01])$/.test(params)) {
+    return `window report (${shape})`
+  }
+
+  if (privateMark === '?' && final === 'u' && !params) {
+    return `keyboard protocol query (${shape})`
+  }
+
+  if (privateMark === '?' && (final === 'h' || final === 'l')) {
+    const on = final === 'h' ? 'on' : 'off'
+    const named = params.split(';').filter(mode => MODES.has(mode))
+
+    return named.length ? named.map(mode => `mode ?${mode} ${on}`).join(', ') : null
+  }
+
+  return null
+}
+
+/** What the shell asked the terminal, or switched, in this text. Plain output, colours and cursor moves are not named. */
+export function shellAsked(text: string): string[] {
+  const asked: string[] = []
+
+  for (let at = text.indexOf('\x1b'); at >= 0; at = text.indexOf('\x1b', at + 1)) {
+    const rest = text.slice(at)
+    let match: null | RegExpExecArray
+
+    if ((match = CSI.exec(rest))) {
+      const named = csiAsked(match[1], match[2], match[3], match[4])
+
+      if (named) {
+        asked.push(...named.split(', '))
+      }
+    } else if ((match = OSC.exec(rest))) {
+      // A colour query ends in `?`: OSC 4;n;? (the palette), 10, 11, 12 and the like.
+      if ((match[2] ?? '').split(';').at(-1) === '?') {
+        asked.push(`colour query (osc ${match[1]})`)
+      }
+    } else if ((match = DCS.exec(rest))) {
+      if (match[1].startsWith('$q')) {
+        asked.push('setting query (dcs $q)')
+      } else if (match[1].startsWith('+q')) {
+        asked.push('termcap query (dcs +q)')
+      }
+    }
+  }
+
+  return asked
+}
+
+
+interface Session {
+  label: string
+  windowId: number
+  startedAt: number
+  tail: string
+  lines: number
+  stopped: boolean
+  keyed: number
+  unkeyed: number
+}
+
+export function createTerminalMeasure({
+  log,
+  now = Date.now
+}: {
+  log: (line: string) => void
+  now?: () => number
+}): TerminalMeasure {
+  const windows = new Map<number, SeenPresses>()
+  const sessions = new Map<string, Session>()
+  let made = 0
+
+  const say = (session: Session, text: string) => {
+    if (session.stopped) {
+      return
+    }
+
+    if (session.lines >= LINES_PER_SESSION) {
+      session.stopped = true
+      log(`${PREFIX} ${session.label} stops logging: ${LINES_PER_SESSION} lines`)
+
+      return
+    }
+
+    session.lines += 1
+    log(`${PREFIX} ${session.label} +${now() - session.startedAt} ms: ${text}`)
+  }
+
+  return {
+    watch(window) {
+      // The same sight of keys and mouse the terminal's judge will read (real-press.ts): one listener per window.
+      windows.set(window.id, watchPresses(window, now))
+    },
+
+    started(sessionId, windowId, shell) {
+      made += 1
+
+      const session: Session = {
+        label: `T${made}`,
+        windowId,
+        startedAt: now(),
+        tail: '',
+        lines: 0,
+        stopped: false,
+        keyed: 0,
+        unkeyed: 0
+      }
+
+      sessions.set(sessionId, session)
+      log(`${PREFIX} ${session.label} started (${shell})`)
+    },
+
+    write(sessionId, windowId, data) {
+      const session = sessions.get(sessionId)
+
+      if (!session) {
+        return
+      }
+
+      const at = now()
+      const seen = windows.get(windowId)
+      const key = seen?.lastKeyAt() ?? 0
+
+      if (key > 0 && at - key <= KEY_MS) {
+        session.keyed += 1
+
+        return
+      }
+
+      session.unkeyed += 1
+
+      const mouse = seen?.lastMouseAt() ?? 0
+      const keyNote = key === 0 ? 'no key yet' : `last key ${at - key} ms before`
+      const mouseNote = mouse > 0 && at - mouse <= KEY_MS ? 'a mouse in the last second' : 'no mouse in the last second'
+
+      say(session, `a write with no key before it: ${writeShape(data)} (${keyNote}, ${mouseNote})`)
+    },
+
+    output(sessionId, data) {
+      const session = sessions.get(sessionId)
+
+      if (!session) {
+        return
+      }
+
+      const text = session.tail + data
+
+      session.tail = unfinishedTail(text)
+
+      const complete = session.tail ? text.slice(0, text.length - session.tail.length) : text
+
+      for (const asked of shellAsked(complete)) {
+        say(session, `the shell asked: ${asked}`)
+      }
+    },
+
+    ended(sessionId) {
+      const session = sessions.get(sessionId)
+
+      if (!session) {
+        return
+      }
+
+      sessions.delete(sessionId)
+      log(`${PREFIX} ${session.label} ended: ${session.keyed} writes after a key, ${session.unkeyed} with no key before it`)
+    }
+  }
+}

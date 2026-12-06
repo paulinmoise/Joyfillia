@@ -685,6 +685,7 @@ import { registerStreamWorkClock } from './stream-work-clock'
 import { installSystemCaTrust } from './system-ca'
 import { terminalGatewayTarget } from './terminal-gateway-target'
 import { registerTerminalIpc } from './terminal-ipc'
+import { createTerminalMeasure, TERMINAL_MEASURE_ENV, terminalMeasureEnabled } from './terminal-measure'
 import { applyTitleBarOverlay, isHexColor, nativeOverlayWidth, titleBarOverlayOptions } from './titlebar-overlay-width'
 import {
   applyWindowsBackdrop,
@@ -17312,6 +17313,16 @@ registerGitIpc({
 registerMcpOauthCallbackIpc()
 
 // Embedded terminal PTY host (hermes:terminal:*) — see terminal-ipc.ts.
+// JOYBOT: brief 308 slice 0. A development-only measure of the terminal's writes and the shell's queries, by kind and
+// length only; a packaged build ignores the switch.
+const terminalMeasure = terminalMeasureEnabled({ env: process.env, isPackaged: IS_PACKAGED })
+  ? createTerminalMeasure({ log: rememberLog })
+  : null
+
+if (terminalMeasure) {
+  rememberLog(`[terminal-measure] on (${TERMINAL_MEASURE_ENV}=1, an unpackaged build)`)
+}
+
 const terminalIpc = registerTerminalIpc({
   isWindows: IS_WINDOWS,
   findOnPath,
@@ -17324,7 +17335,13 @@ const terminalIpc = registerTerminalIpc({
   ensureGatewayBackend: owner =>
     backendDialClaims.run(backendScopeKey(owner.connectionId, owner.profile), () =>
       ensureRegistryBackend(owner.connectionId, owner.profile)
-    )
+    ),
+  measure: terminalMeasure,
+  // JOYBOT: brief 308 slice 4. The Owner's shell starts only from a window that shows a conversation (the main, session
+  // and instance windows), from its main frame: not the pet, the HUD or the wake indicator, which load the same bridge.
+  mayStartTerminal: event =>
+    event.senderFrame === event.sender.mainFrame &&
+    [...chatWindows].some(chat => !chat.isDestroyed() && chat.webContents === event.sender)
 })
 
 const disposeTerminalSession = terminalIpc.disposeTerminalSession

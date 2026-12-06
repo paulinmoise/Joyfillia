@@ -29,11 +29,12 @@ const uiPreferencesSnapshot = ipcRenderer.sendSync('hermes:ui-preferences:snapsh
 
 import { unwrapExpectedNotFound } from './api-expected-404'
 // JOYBOT: brief 275, slice 2. The preload's part of main's relay.
-import { forwardRelayPorts } from './relay-port-forward'
+import { forwardRelayPortsToPage } from './relay-port-forward'
 
 // JOYBOT: brief 275, slices 1 and 2. Main answers `openGatewayRelay` with a port to the engine (socket-relay.ts); a port
-// cannot cross the bridge, so it is posted to this window's own page (relay-port-forward.ts, tested there).
-forwardRelayPorts(ipcRenderer, window)
+// cannot cross the bridge, so it is posted to this window's own page (relay-port-forward.ts, tested there). Brief 308,
+// send-back 1, point 7: only when there is a page, so a preload loaded with none does not throw as it loads.
+forwardRelayPortsToPage(ipcRenderer, globalThis)
 
 contextBridge.exposeInMainWorld('hermesDesktop', {
   glassSupported: translucencySupport?.glass === true,
@@ -592,6 +593,8 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
     resize: (id, size) => ipcRenderer.invoke('hermes:terminal:resize', id, size),
     start: options => ipcRenderer.invoke('hermes:terminal:start', options),
     write: (id, data) => ipcRenderer.invoke('hermes:terminal:write', id, data),
+    // JOYBOT: brief 308 slice 3. Paste names only the session: main reads the clipboard itself, for a paste key it saw.
+    paste: id => ipcRenderer.invoke('hermes:terminal:paste', id),
     onData: (id, callback) => {
       const channel = `hermes:terminal:${id}:data`
       const listener = (_event, payload) => callback(payload)

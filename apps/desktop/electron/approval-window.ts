@@ -18,6 +18,7 @@ import type { BrowserWindowConstructorOptions, Session, WebContents } from 'elec
 
 import type { ApprovalCard, ApprovalChoice, ApprovalDoorView } from './approval-door'
 import { dialogWords, type DialogWords, type Named, NOT_CHANGED_NOT_IN_FRONT, NOT_IN_FRONT, PAGE_NOT_SHOWN, SETTING_NOT_SHOWN, settingWords, type Who } from './approval-words'
+import { pointerStep } from './real-press'
 import type { SettingDoorView, SettingQuestion } from './setting-door'
 
 /** The partition of the dialog's page: in memory only, its own, every permission refused. */
@@ -547,12 +548,9 @@ export function createApprovalWindow(deps: {
     made.webContents.on('input-event', (_event, input) => {
       if (!showing || !input) {return}
 
-      if (input.type === 'mouseDown' || input.type === 'touchStart') {
-        showing.down = input.type === 'touchStart' || input.button === 'left'
-      } else if (input.type === 'mouseUp' || input.type === 'touchEnd') {
-        if (showing.down && (input.type === 'touchEnd' || input.button === 'left')) {showing.pressedAt = now()}
-        showing.down = false
-      }
+      // JOYBOT: brief 308, slice 1. The reading of a press is real-press.ts's, shared with the Owner's terminal; the press
+      // stays this showing's own, as before.
+      pointerStep(showing, input, now())
     })
     made.webContents.on('before-input-event', (event, input) => {
       if (input?.type !== 'keyDown') {return}

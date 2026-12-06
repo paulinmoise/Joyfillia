@@ -20,3 +20,20 @@ export function forwardRelayPorts(
     page.postMessage({ type: RELAY_PAGE_MESSAGE, nonce }, '*', [...(event.ports ?? [])])
   })
 }
+
+/** Brief 308, send-back 1, point 7. Forwards only when the preload has a page: a preload loaded with none (a test's
+ *  stand-in) forwards nothing instead of throwing as it loads. The real window always has one, so it behaves as before. */
+export function forwardRelayPortsToPage(
+  ipc: Parameters<typeof forwardRelayPorts>[0],
+  scope: { window?: unknown }
+): boolean {
+  const page = scope.window as Parameters<typeof forwardRelayPorts>[1] | undefined
+
+  if (typeof page?.postMessage !== 'function') {
+    return false
+  }
+
+  forwardRelayPorts(ipc, page)
+
+  return true
+}
