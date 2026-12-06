@@ -13,6 +13,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const feedContract = require('./update-feed.cjs')
+// JOYBOT: brief 307. The fuses a packaged Joyfillia ships off, stated once and read back after each package build.
+const { electronFusesConfig } = require('./electron-fuses.cjs')
 const { createMacSigner } = require('./scripts/mac-sign.mjs')
 
 const {
@@ -149,6 +151,10 @@ module.exports = {
       to: 'icon.ico'
     }
   ],
+  // JOYBOT: brief 307 (ledger, 7 December 2026, item 2). RunAsNode, NODE_OPTIONS and the --inspect switches off in
+  // the packaged program, so no debugger opens before main.ts's refusal (brief 303). The packager flips them on its
+  // own copy after afterPack and before signing; a development run's Electron is untouched.
+  electronFuses: electronFusesConfig(),
   asar: {
     unpack: ['**/*.node', '**/prebuilds/**', 'dist/**']
   },
