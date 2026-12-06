@@ -106,29 +106,34 @@ The write spends that key and every older one, so nothing is reordered. *Dead ke
 
 ## Report
 
-**Slices 0 to 4, 6 and 7 December 2026, Opus 5.5.** Commits: slice 0 `4c6288c86a`, slice 1 `4131f10253`, the `ended` test `c8f7532d20`, slice 2 `69c4729bb2`, slice 3 `044a69bd4a`, slice 4 `d8908f712d`, tightening `c0424f6624`. `main` merged at `544a4a5a56` (`869008603e`).
-- **What main does now.** `real-press.ts` is main's one reading of a press. The Approval window's pointer press moved there word for word. It keeps each window's keyDowns for 1 s. `terminal-typing.ts` judges every `write`. It takes: the bytes xterm.js 6 writes for a key main saw on the owning window (each key once, in order); one reply per question the shell asked, in that reply's shape; `ESC[I`/`ESC[O` only while `?1004` is on; mouse reports only with a mouse mode on and the pointer seen in the last second; wheel arrows only on the alternate screen. Everything else is refused (fail closed: Git Bash's other questions get no reply). Paste goes through `terminal:paste`. On Ctrl+V, Ctrl+Shift+V or Shift+Insert seen by main, main reads the clipboard itself and removes control characters. It writes only the first line, or every line as a bracketed paste the shell asked for, and nothing runs before Enter. Right-click Paste and a drop show a note. `start` is taken only from `chatWindows`, from the main frame.
-- **The log.** `[terminal-typing] #N: a write was refused: <kind>, <n> chars (<reason>)` gives the reason (`no key in the last second`, or `K keys seen, none matching (last: <key kind>)`, a table miss). It also logs `a paste was refused: …`, `pasted N chars (…)`, `a terminal start was refused: …` and `#N ended: R writes refused, K of them with a key seen`. At most 20 lines per terminal in 10 s, then a count; never content.
-- **Clashes with 304 and 307:** `approval-window.ts`: kept 304's imports and added `pointerStep`. `terminal-ipc.ts`: kept 307's `endPty` with `measure?.ended(id)` before it. W1 finding 5 is very likely this same clash resolved toward 307, which drops the line. `terminal-ipc-measure.test.ts` now reads the real log by dispose and by exit; removing the line fails its 3 tests.
-- **Tests replaced and touched:** `terminal-ipc-write.test.ts` "types into a session the asking window started" became "…only for a key main saw on that window" (slice 2 commit). `mayStartTerminal: () => true` was added to the setup of `terminal-gateway-owner`, `-ipc-window`, `-ipc-write` and `terminal-pty-dispose` tests; their checks are unchanged. Every other test is untouched: the drop, clipboard and session tests keep their meaning on the browser-hosted path, which has no `terminal.paste`.
-- **Tests first.** `real-press` (5 new), `terminal-typing` (33), `terminal-ipc-paste` (6), `terminal-ipc-start` (3) and `terminal-paste` (9) each failed first, except `terminal-typing`: I ran it only after its module existed. Instead I broke four of its rules on purpose (no spend, a reply not spent, focus with no mode, input-method text), and each broke tests.
-- **Checks, last run:**
-  - Electron `terminal*`, `real-press`, `pty-kill`, `approval*` and `setting-door`: 301 passed.
-  - Screens: `src/app/right-sidebar/terminal`, `context-menu` and `settings`, 867 passed; `src/plugins/joybot`, 2342 passed.
-  - `pnpm run lint`: 0 errors, and the same 418 warnings as before, none mine.
-  - `pnpm run typecheck`: only the 19 e2e errors in `tests/` seen in slice 0. **Commits `69c4729bb2` and `044a69bd4a` alone did not typecheck** (a `Verdict` narrowing; Electron 44's `clipboard.readText()` returns a Promise). Fixed in `d8908f712d`.
-  - The engine check printed nothing.
-  - Not mine: 5 `preload-*` tests fail with "window is not defined" here with or without my one-line preload change.
-- **Open after this:**
-  - A page holding code can forward keys typed elsewhere in the same window (slice 5, not in this brief).
-  - An input method's key can carry up to 32 printable characters; a dead key's next key, 2. Neither can include Enter.
-  - A colour or cursor reply can be sent once per question that appears in the output.
-  - Bare Ctrl+V stays the shell's ^V, as the engine app has it: pwsh pastes on it by itself, with no cleaning by main. cmd does nothing. So the proposed note "To paste here, press Ctrl+V." is wrong in cmd; "Ctrl+Shift+V" may be the Owner's better word.
-  - The provider disconnect's command is refused, but its words still say "Running … in the terminal".
-  - A note is drawn on the screen only, and a shell's redraw may overwrite it.
-  - The Edit menu's Paste has no key, so it is refused with the note.
-- **From slice 0:** the right-click menu is drawn in the page (`app-context-menu.tsx:191`). The provider screen can be reached from Joyfillia (`/settings?tab=providers`, then "accounts"). Debugging-port keys never reach main (W1).
-- **Today's problem:** solved for a script in the window. It can no longer type a command or paste text of its own; checked by tests, not yet on Windows. **Next change: easier.** One module judges, one reads presses, and the refusal log names every miss.
+**Send-back 1 of review 312, Opus 5.5.** Commits: preload `063eaa5bf0`, the fixes `06748a96c6`. The report on slices 0 to 4 is in `91d3c461b0`.
+- **F1:** a mouse report is taken only in the SGR form (`ESC[<` 1–3 digits `;` 1–5 `;` 1–5 `M|m`), only while the shell turned on 1006 or 1016 and a mouse mode, and with the pointer seen in the last second. X10, UTF-8 and URXVT are refused.
+- **F2:** a paste is always the first line, cleaned, with no line end, in every shell. `?2004h` no longer makes main send more. The note says when lines were dropped.
+- **F4:** paste cleaning also drops U+2028/2029/0085, the bidi marks, the zero-width signs and `[200~`/`[201~` as text (looped). Input-method text with these signs is refused too. A write over 4,096 chars is refused before it is judged; a paste over 65,536 is cut.
+- **F3:** `start` refuses a `cwd` with U+2018 to U+201B or a control character, local or remote, before it is used (a `JOYBOT:` comment, and a test).
+- **F5 and smaller notes:** every log line is bounded (each reason ≤120 chars, each key name ≤24, the write shape read from 512 chars). The wheel gives one write per wheel turn main saw. A change of screen drops unspent arrows.
+- **Point 7:** `preload.ts` calls `forwardRelayPortsToPage(ipcRenderer, globalThis)`, which forwards only when a page exists. The real app behaves as before. 2 new tests. The five `preload-*` tests load again, and the engine's tests are unchanged.
+- **Probes run again** (vitest, a throw-away test file, removed):
+  - F1, `?1000h`, mouse move, then `ESC[Mech ESC[Mo PESC[MWNEESC[MD` → `{"taken":false,"reason":"no key in the last second"}`.
+  - F2, `?2004h`, Ctrl+Shift+V, clipboard `echo one\r\nrm -rf ~/x\r\n` → answer `{"pasted":true,"cut":true}`. Bytes to the shell: `[["echo one"]]`. Log: `#1: pasted 8 chars (the first of 2 lines)`.
+- **The reviewer's 14 loosenings, each made on purpose: failing tests.**
+  - Reply rules taking any text: cursor 2, status 1, DA1 2, DA2 1, mode 1, window 1, keyboard 1, colour 1 (and the setting reply, 2).
+  - Question cap 16→1000: 1. Lifetime 10 s→1000 s: 1. Wheel 100→1000: 1. Dead key 2→1000: 1. Enter by `endsWith`: 2. No `once('destroyed')`: 1.
+- **This send-back's own rules, loosened the same way:**
+  - X10 back: 1. No 1006 needed: 1. Bracketed paste back: 4.
+  - Only C0/C1 cleaned: 2. Paste markers kept: 3.
+  - Wheel not spent: 1. Arrows kept on screen change: 1.
+  - No write cap: 1. Reason not clipped: 1. Key text printed: 1. Any folder taken: 11.
+- **Tests replaced (all ours):** my wheel, paste-cleaning, several-lines and X10 tests now pin the new rules. `terminal-ipc-paste`'s bracketed test became "still only the first line". The text match in `relay-port-forward.test.ts` (brief 275) now names `forwardRelayPortsToPage`.
+- **Left as they are:** voice typing and the emoji panel stay refused, with no note. F9 (a git prompt at the Owner's level) is for known issues; that is the orchestrator's. For the Owner, not mine: the note's "Ctrl+V" against "Ctrl+Shift+V"; the words of the provider disconnect.
+- **Checks, this run, Linux:**
+  - Electron `terminal*`, `real-press`, `approval*`, `relay-port-forward` and the three preload families: 282 passed.
+  - Screens: `right-sidebar/terminal` and `src/plugins/joybot`: 2527 passed.
+  - eslint on the changed files: clean.
+  - typecheck: only the 19 known errors in `tests-js/` and `tests/`.
+  - The engine check printed nothing. The add-on's pytest was not run (no Python changed).
+- **The one command** (from `apps/desktop`): `pnpm exec vitest run --project electron --project ui electron/terminal electron/real-press electron/relay-port-forward electron/preload electron/desktop-profile-preload electron/preview-guest-preload src/app/right-sidebar/terminal`. 304 passed.
+- **Today's problem:** a page can no longer type through a mouse report or a bracketed paste. Checked by tests and probes, not yet on Windows. **Next change: easier.** Every rule now has a test that breaks when it is loosened.
 - *Surprising:* none.
 
 ## Verification
