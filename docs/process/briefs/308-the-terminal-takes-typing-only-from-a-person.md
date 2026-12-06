@@ -106,34 +106,33 @@ The write spends that key and every older one, so nothing is reordered. *Dead ke
 
 ## Report
 
-**Send-back 1 of review 312, Opus 5.5.** Commits: preload `063eaa5bf0`, the fixes `06748a96c6`. The report on slices 0 to 4 is in `91d3c461b0`.
-- **F1:** a mouse report is taken only in the SGR form (`ESC[<` 1–3 digits `;` 1–5 `;` 1–5 `M|m`), only while the shell turned on 1006 or 1016 and a mouse mode, and with the pointer seen in the last second. X10, UTF-8 and URXVT are refused.
-- **F2:** a paste is always the first line, cleaned, with no line end, in every shell. `?2004h` no longer makes main send more. The note says when lines were dropped.
-- **F4:** paste cleaning also drops U+2028/2029/0085, the bidi marks, the zero-width signs and `[200~`/`[201~` as text (looped). Input-method text with these signs is refused too. A write over 4,096 chars is refused before it is judged; a paste over 65,536 is cut.
-- **F3:** `start` refuses a `cwd` with U+2018 to U+201B or a control character, local or remote, before it is used (a `JOYBOT:` comment, and a test).
-- **F5 and smaller notes:** every log line is bounded (each reason ≤120 chars, each key name ≤24, the write shape read from 512 chars). The wheel gives one write per wheel turn main saw. A change of screen drops unspent arrows.
-- **Point 7:** `preload.ts` calls `forwardRelayPortsToPage(ipcRenderer, globalThis)`, which forwards only when a page exists. The real app behaves as before. 2 new tests. The five `preload-*` tests load again, and the engine's tests are unchanged.
-- **Probes run again** (vitest, a throw-away test file, removed):
-  - F1, `?1000h`, mouse move, then `ESC[Mech ESC[Mo PESC[MWNEESC[MD` → `{"taken":false,"reason":"no key in the last second"}`.
-  - F2, `?2004h`, Ctrl+Shift+V, clipboard `echo one\r\nrm -rf ~/x\r\n` → answer `{"pasted":true,"cut":true}`. Bytes to the shell: `[["echo one"]]`. Log: `#1: pasted 8 chars (the first of 2 lines)`.
-- **The reviewer's 14 loosenings, each made on purpose: failing tests.**
-  - Reply rules taking any text: cursor 2, status 1, DA1 2, DA2 1, mode 1, window 1, keyboard 1, colour 1 (and the setting reply, 2).
-  - Question cap 16→1000: 1. Lifetime 10 s→1000 s: 1. Wheel 100→1000: 1. Dead key 2→1000: 1. Enter by `endsWith`: 2. No `once('destroyed')`: 1.
-- **This send-back's own rules, loosened the same way:**
-  - X10 back: 1. No 1006 needed: 1. Bracketed paste back: 4.
-  - Only C0/C1 cleaned: 2. Paste markers kept: 3.
-  - Wheel not spent: 1. Arrows kept on screen change: 1.
-  - No write cap: 1. Reason not clipped: 1. Key text printed: 1. Any folder taken: 11.
-- **Tests replaced (all ours):** my wheel, paste-cleaning, several-lines and X10 tests now pin the new rules. `terminal-ipc-paste`'s bracketed test became "still only the first line". The text match in `relay-port-forward.test.ts` (brief 275) now names `forwardRelayPortsToPage`.
-- **Left as they are:** voice typing and the emoji panel stay refused, with no note. F9 (a git prompt at the Owner's level) is for known issues; that is the orchestrator's. For the Owner, not mine: the note's "Ctrl+V" against "Ctrl+Shift+V"; the words of the provider disconnect.
+**Send-back 2 of review 313, Opus 5.5.** Commit `1edf28e1e3`. The report on send-back 1 is in `372b0ed796`.
+- **1. `terminal-ownership` timeout: not caused by this brief; nothing fixed.** Send-back 1 changed no file under `src/`: `git diff 91d3c461b0 372b0ed796 -- apps/desktop/src` is empty, and the test imports only `src/` stores. Here it passes, and its first test takes 4.1 s. Of that, 4.0 s is `loadStores()`, which loads the store modules fresh after `vi.resetModules()`; the test's own steps take 56 ms. With `main`'s `src/` files put back, `loadStores()` takes 4.0 to 4.2 s, the same as my head. A Windows machine 3 to 4 times slower crosses the 15 s `testTimeout` on that cold load. Likely a cold transform cache. Rerun it once on Windows; if it fails again on `main` too, it belongs in known issues.
+- **N1:** the paste is the first line with something in it, cut to 65,536 before cleaning. The cleaning reads each sign once and drops a marker as its `~` arrives, nested ones included. The loop is gone. Tested on 1 MB of nested markers plus 1 MB of line ends: 59 ms here, limit 250 ms. The old code took 124 s on the same test.
+- **N2:** a local or remote folder with U+2018 to U+201B opens ("Maria’s files"). Control characters, DEL included, are refused everywhere.
+  - `psLiteral` doubles all five quote signs (a `JOYBOT:` comment). A test models PowerShell's tokenizer and checks that each sign gives one literal holding the folder, and that `buildWindowsInteractiveCommand` keeps `’;calc;’` inside. A second test runs real PowerShell, only where it exists (skipped here; it runs on Windows).
+  - Remote POSIX: `cd '<folder with ' as '\''>' 2>/dev/null; exec "$SHELL" -l`. A test runs it in `sh` with `cd` stubbed: `it's here'; touch …; '` comes back as one word.
+- **N3:** leading blank lines are skipped. Blank means only spaces, hidden signs or markers. The note shows only when a later line had something in it, or the line was cut. `lines` counts lines with something in them.
+- **N4: the reviewer's 17 loosenings.** The Report names 16; 13 are pinned, each now failing 1 test when loosened:
+  - setting final, setting digits;
+  - no mouse mode needed, 64 reports raised to 6,400, 65 reports accepted;
+  - wheel older than 1 s, wheel arrows A to Z, a move counted as a wheel turn;
+  - focus taking `ESC[Z`, cursor digits ×1000, DA1 length ×100, `WRITE_MAX` ×1000, DEL in a folder.
+  - The setting reply is now only one of the six replies xterm.js 6 sends (`InputHandler.ts:3427-3433`). My own older test of `0;1m` became `0m`.
+  - **Left, 3:** the `isComposing` path needs a key main saw, so it is not a no-key path. The log's shape read and token clip only shape the log line, and the 120-sign reason clip (pinned in send-back 1) bounds it.
+  - This send-back's own rules, each loosened on purpose: blank first line pasted (3 tests fail), note for blank lines (4), not cut before cleaning (1), one nesting level only (5), `psLiteral` doubling only `'` (2), local quote folder refused again (2).
+- **6. The note** "Only the first line was pasted…" is drawn inside the terminal: `showTypingNote` (`typing-notes.ts:21`) calls `term.write` with a dim line, and the terminal uses WebGL, so it is pixels, not page text. It is not a notice. It shows at most once per 10 s per kind and terminal, and stays until it scrolls off or the shell redraws over it.
+  - **Not checked:** ConPTY repaints from its own buffer, which does not hold the note, so on Windows it may be overwritten at once. A screenshot right after the paste would settle it.
+- **N5, still passing the cleaning (none makes a line end):** U+00AD, U+034F, U+061C, U+115F, U+1160, U+17B4, U+17B5, U+180E, U+2061 to U+2064, U+3164, U+FFA0, the variation selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF) and the tag signs (U+E0000 to U+E007F). A cut at 65,536 can split a surrogate pair.
 - **Checks, this run, Linux:**
-  - Electron `terminal*`, `real-press`, `approval*`, `relay-port-forward` and the three preload families: 282 passed.
-  - Screens: `right-sidebar/terminal` and `src/plugins/joybot`: 2527 passed.
-  - eslint on the changed files: clean.
+  - The one command below: 514 passed, 4 skipped (mine is the PowerShell test; 3 are the engine's Windows-only tests).
+  - `src/plugins/joybot`: 2342 passed.
+  - eslint on the 6 files: clean.
   - typecheck: only the 19 known errors in `tests-js/` and `tests/`.
-  - The engine check printed nothing. The add-on's pytest was not run (no Python changed).
-- **The one command** (from `apps/desktop`): `pnpm exec vitest run --project electron --project ui electron/terminal electron/real-press electron/relay-port-forward electron/preload electron/desktop-profile-preload electron/preview-guest-preload src/app/right-sidebar/terminal`. 304 passed.
-- **Today's problem:** a page can no longer type through a mouse report or a bracketed paste. Checked by tests and probes, not yet on Windows. **Next change: easier.** Every rule now has a test that breaks when it is loosened.
+  - The engine check printed nothing.
+  - Not mine: `managed-ssh-update.test.ts` expects "Remote Hermes updated"; it fails the same way without my change (the rename).
+- **The one command** (from `apps/desktop`): `pnpm exec vitest run --project electron --project ui electron/terminal electron/real-press electron/relay-port-forward electron/preload electron/desktop-profile-preload electron/preview-guest-preload electron/ps-literal-quotes electron/windows-remote-lifecycle electron/approval src/app/right-sidebar/terminal`
+- **Today's problem:** a large clipboard no longer freezes main, and a person's folder with ’ opens. **Next change: easier.** Each rule on what reaches the shell with no key now has a test that breaks when it is loosened, and the remote quoting is fixed in `psLiteral` itself, the one place that owns it.
 - *Surprising:* none.
 
 ## Verification
