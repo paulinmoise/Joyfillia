@@ -154,7 +154,8 @@ export const plansApi = {
 
   /** Takes effect with the Agent's next Session. JOYBOT: brief 304, slice 4. On the plan an Agent is asked nothing inside
    *  its folder: "plan" is asked of main (loosen.ts), which may ask the person first; "key" is written here. Resolves
-   *  with main's answer ('kept': the person said no); rejects when nothing could be changed. */
+   *  with main's answer ('kept': the person said no); rejects when nothing could be changed, or a level moved
+   *  meanwhile (`NotLoosened`, with main's answer). */
   async setThinks(agentId: string, on: ThinksOn): Promise<LoosenAnswer> {
     if (on === 'plan') {
       return loosened(askToLoosen({ kind: 'thinks', agentId }))

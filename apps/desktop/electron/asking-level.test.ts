@@ -4,10 +4,10 @@ import assert from 'node:assert/strict'
 
 import { test } from 'vitest'
 
-import { type AgentAsking, applied, type AskingChange, freedom, loosens, WINDOW_MAY_WRITE, windowMayWrite } from './asking-level'
+import { type AgentAsking, applied, type AskingChange, freedom, loosens, looser, WINDOW_MAY_WRITE, windowMayWrite } from './asking-level'
 import { socketDoorAnswer } from './socket-door'
 
-const EVERY_LEVEL: AgentAsking[] = (['manual', 'smart'] as const).flatMap(engine =>
+const EVERY_LEVEL: AgentAsking[] = (['manual', 'smart', 'other'] as const).flatMap(engine =>
   [false, true].flatMap(readsOnly => [false, true].map(onPlan => ({ engine, readsOnly, onPlan }))))
 
 const EVERY_CHANGE: AskingChange[] = [
@@ -19,7 +19,7 @@ const EVERY_CHANGE: AskingChange[] = [
   { kind: 'thinks', to: 'plan' }
 ]
 
-const at = (engine: 'manual' | 'smart', readsOnly = false, onPlan = false): AgentAsking => ({ engine, readsOnly, onPlan })
+const at = (engine: AgentAsking['engine'], readsOnly = false, onPlan = false): AgentAsking => ({ engine, readsOnly, onPlan })
 
 test('from the most careful: reads only, asks first, changes freely, on the plan', () => {
   assert.deepEqual(
@@ -41,10 +41,29 @@ test('a more careful change, or one that leaves the Agent where it is, does not 
   assert.equal(loosens(at('smart'), { kind: 'engine', to: 'manual' }), false)
   assert.equal(loosens(at('manual'), { kind: 'reads-only', to: true }), false)
   assert.equal(loosens(at('manual', false, true), { kind: 'thinks', to: 'key' }), false)
-  // While it reads only, the engine's setting and where it thinks change nothing it may do now.
-  assert.equal(loosens(at('manual', true), { kind: 'engine', to: 'smart' }), false)
-  assert.equal(loosens(at('manual', true), { kind: 'thinks', to: 'plan' }), false)
   assert.equal(loosens(at('smart'), { kind: 'engine', to: 'smart' }), false)
+})
+
+// JOYBOT: brief 304, send-back 1 (review 310, finding 2). Replaces "while it reads only, the engine's setting and where
+// it thinks change nothing it may do now" (a rise hidden under read only or the plan did not loosen): the whole state is
+// compared, part by part, so a part hidden now cannot come out later through a careful change the window may write.
+test('a rise of any part loosens, whatever hides it now: the engine\'s setting on the plan or under read only, the plan under read only', () => {
+  assert.equal(loosens(at('manual', false, true), { kind: 'engine', to: 'smart' }), true)
+  assert.equal(loosens(at('manual', true), { kind: 'engine', to: 'smart' }), true)
+  assert.equal(loosens(at('manual', true, true), { kind: 'engine', to: 'smart' }), true)
+  assert.equal(loosens(at('manual', true), { kind: 'thinks', to: 'plan' }), true)
+  // One part tighter and another freer is still freer.
+  assert.equal(looser(at('smart', true), at('manual', false)), true)
+  assert.equal(looser(at('smart', false, true), at('manual', false, false)), false)
+})
+
+// Review 310, finding 3: the engine's "off", or any value main does not know, asks the least of all.
+test('an engine value other than manual or smart counts as freer than "Changes freely"; leaving it for either tightens', () => {
+  assert.equal(looser(at('smart'), at('other')), true)
+  assert.equal(looser(at('manual', true, true), at('other', true, true)), true)
+  assert.equal(loosens(at('other'), { kind: 'engine', to: 'smart' }), false)
+  assert.equal(loosens(at('other'), { kind: 'engine', to: 'manual' }), false)
+  assert.ok(freedom(at('other')) > freedom(at('smart')))
 })
 
 test('what the window may write never loosens, from any level', () => {

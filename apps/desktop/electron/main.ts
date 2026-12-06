@@ -3,6 +3,7 @@ import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 // JOYBOT: brief 282, slice 1. Which Approval cards wait, and the only sender of their answer: one module in main.
 import { approvalConnector, type ApprovalEngine, approvalLabel, approvalRoute, createApprovalDoor } from './approval-door'
 import { allowUnderDebugging, approvalWindowOptions, createApprovalWindow, DIALOG_PARTITION, guardDialog } from './approval-window'
+import { partlyChangedWords } from './approval-words'
 // JOYBOT: brief 254, the door's key between the app and its local engine (door-key.ts).
 import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, sendWithDoorHeader, withDoorKey } from './door-key'
 // JOYBOT: brief 223, the engine's gateway clients start in an empty folder of their own (engine-client-folder.ts).
@@ -2013,6 +2014,11 @@ localBackendLifecycle.signal.addEventListener('abort', () => {
   settingDoor.close() // JOYBOT: brief 304, slice 2: a question still waiting keeps its level
 }, { once: true })
 
+/** JOYBOT: review 302, finding 2, and brief 304. Main tells the person something in a box of its own, with "OK". */
+function tellInBox(sentence: string): void {
+  void dialog.showMessageBox({ type: 'warning', title: 'Joyfillia', message: sentence, buttons: ['OK'], noLink: true }).catch(() => {})
+}
+
 // JOYBOT: brief 282, slice 2. The Approval window (approval-window.ts, drawing JF-31): a window of main's own over the
 // app's, its page in dist/approval-dialog/. Its page is heard only through these two calls, and main checks each.
 approvalDialog = createApprovalWindow({
@@ -2046,11 +2052,11 @@ approvalDialog = createApprovalWindow({
   appWindowOf: sender => [...chatWindows].find(chat => !chat.isDestroyed() && chat.webContents === sender) ?? null,
   // JOYBOT: review 302, finding 2. The window could not show a card, even after loading it again: main says so in a box
   // of its own. Nothing is answered.
-  tell: sentence => { void dialog.showMessageBox({ type: 'warning', title: 'Joyfillia', message: sentence, buttons: ['OK'], noLink: true }).catch(() => {}) },
+  tell: sentence => tellInBox(sentence),
   // JOYBOT: brief 304, slice 3 (drawing JF-33). Main's questions about a freer level, in the same window with the same
   // press rules; the Agents they name from main's own reads. `settingDoor` is made below; these run only once it is.
   settings: { view: () => settingDoor.view(), answer: (key, choice) => settingDoor.answer(key, choice), drop: key => settingDoor.drop(key) },
-  namesOf: ids => approvalDoor.namesOf(ids),
+  namesOf: ids => settingAsking.names(ids),
   attention: () => {
     const shell = mainWindow
 
@@ -2071,27 +2077,41 @@ ipcMain.handle('approval-window:show', event => approvalDialog?.bringForward(eve
 // engine's setting on a connection of main's own, to the engine the window's start found for that Agent or the first
 // one; read only and the plan by main's own calls to the engine's server, which the window's api door does not stand in
 // front of. Slice 3: the question is shown in the Approval window (approval-window.ts) and answered only from there.
+// JOYBOT: brief 304, send-back 1, item 6. The engine for an Agent, else any engine the window's start found for this
+// install: the first Agent's has two labels (no name, or 'default'); main may have dialled only one (before, a question's
+// names were read on the nameless one only, and Stella showed as a letter).
+const settingAsking = engineAsking({
+  connect: async agentId => {
+    let last: unknown = new Error('no engine running')
+
+    for (const profile of [agentId, '', 'default']) {
+      try {
+        return await approvalEngines.connect(approvalLabel({ profile }))
+      } catch (error) {
+        last = error
+      }
+    }
+
+    throw last
+  },
+  rest: request => handleHermesApiRequest(request),
+  todayFrom: () => {
+    const midnight = new Date()
+
+    midnight.setHours(0, 0, 0, 0)
+
+    return midnight.toISOString()
+  }
+})
+
 const settingDoor = createSettingDoor({
   appWindowOf: sender => [...chatWindows].find(chat => !chat.isDestroyed() && chat.webContents === sender) ?? null,
-  ...engineAsking({
-    connect: async agentId => {
-      try {
-        return await approvalEngines.connect(approvalLabel({ profile: agentId }))
-      } catch {
-        return approvalEngines.connect(approvalLabel({ profile: '' }))
-      }
-    },
-    rest: request => handleHermesApiRequest(request),
-    todayFrom: () => {
-      const midnight = new Date()
-
-      midnight.setHours(0, 0, 0, 0)
-
-      return midnight.toISOString()
-    }
-  }),
+  ...settingAsking,
   log: line => rememberLog(line),
-  onChange: view => approvalDialog?.settingsChanged(view)
+  onChange: view => approvalDialog?.settingsChanged(view),
+  // JOYBOT: brief 304, send-back 1 (review 310, finding 1). A team's write that failed half-way: who is on the plan now
+  // and who is not, in main's own box (the app's screens say only that it failed).
+  partlyChanged: (changed, unchanged) => { void settingAsking.names([...changed, ...unchanged]).catch(() => [...changed, ...unchanged].map(id => ({ name: id, mascot: '' }))).then(named => tellInBox(partlyChangedWords(named.slice(0, changed.length), named.slice(changed.length)))) }
 })
 
 ipcMain.handle('asking:loosen', (event, request) => settingDoor.ask(event, request))

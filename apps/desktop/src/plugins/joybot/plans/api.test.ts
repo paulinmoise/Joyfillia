@@ -45,6 +45,14 @@ describe('onto the plan, through main', () => {
     await expect(plansApi.putTeamOnPlan('boss', ['w1'])).rejects.toThrow()
   })
 
+  // Brief 304, send-back 1 (review 310, finding 4): a yes whose level moved meanwhile changed nothing.
+  it('rejects when a level moved while the person answered, naming it so', async () => {
+    world.loosen.mockResolvedValue('moved')
+
+    await expect(plansApi.setThinks('frank', 'plan')).rejects.toMatchObject({ answer: 'moved' })
+    await expect(plansApi.putTeamOnPlan('boss', ['w1'])).rejects.toMatchObject({ answer: 'moved' })
+  })
+
   it('writes back on a key itself, as before', async () => {
     expect(await plansApi.setThinks('frank', 'key')).toBe('changed')
     expect(await plansApi.setNewAgents('key')).toBe('changed')

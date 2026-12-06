@@ -8,7 +8,7 @@ import { test } from 'vitest'
 import type { AgentAsking, AskingChange } from './asking-level'
 import { askEngineOnce, createSettingDoor, engineAsking, type SettingDoorView } from './setting-door'
 
-const at = (engine: 'manual' | 'smart', readsOnly = false, onPlan = false): AgentAsking => ({ engine, readsOnly, onPlan })
+const at = (engine: AgentAsking['engine'], readsOnly = false, onPlan = false): AgentAsking => ({ engine, readsOnly, onPlan })
 
 const APP_FRAME = { url: 'app://joyfillia/index.html' }
 const APP_WINDOW = { webContents: { mainFrame: APP_FRAME } }
@@ -25,7 +25,9 @@ function world(start: Record<string, AgentAsking> = { frank: at('manual') }, opt
   const views: SettingDoorView[] = []
   const waits: number[] = []
   let failOn: null | AskingChange['kind'] = null
+  let failFor: null | string = null
   let failRead = false
+  const partly: [string[], string[]][] = []
 
   const door = createSettingDoor({
     appWindowOf: sender => (sender === APP_SENDER ? APP_WINDOW : null),
@@ -38,7 +40,7 @@ function world(start: Record<string, AgentAsking> = { frank: at('manual') }, opt
       return { ...level }
     },
     write: async (agentId, change) => {
-      if (failOn === change.kind) {throw new Error('not written')}
+      if (failOn === change.kind || failFor === agentId) {throw new Error('not written')}
       writes.push([agentId, change])
       const level = levels.get(agentId) as AgentAsking
 
@@ -51,6 +53,7 @@ function world(start: Record<string, AgentAsking> = { frank: at('manual') }, opt
     },
     log: line => lines.push(line),
     onChange: view => views.push(view),
+    partlyChanged: (changed, unchanged) => { partly.push([changed, unchanged]) },
     now: () => clock,
     wait: async ms => {
       waits.push(ms)
@@ -68,6 +71,8 @@ function world(start: Record<string, AgentAsking> = { frank: at('manual') }, opt
     waits,
     tick: (ms = 1_000) => { clock += ms },
     failOn: (kind: AskingChange['kind']) => { failOn = kind },
+    failFor: (agentId: string) => { failFor = agentId },
+    partly,
     failRead: () => { failRead = true }
   }
 }
@@ -119,14 +124,15 @@ test('a no, Escape or the close box keeps the level and writes nothing', async (
   assert.deepEqual(w.writes, [])
 })
 
-test('a level that moved since the question was shown is not written: the person said yes to another one', async () => {
+// Review 310, finding 4: was answered 'kept', and the chip said nothing after "Change it".
+test('a level that moved since the question was shown is not written, and the answer says so: moved', async () => {
   const w = world()
   const answer = w.door.ask(fromApp, { kind: 'level', agentId: 'frank', to: 'smart' })
 
   await settle()
   w.levels.set('frank', at('manual', true))
   assert.equal(await w.door.answer(w.door.view().current?.key as string, 'once'), true)
-  assert.equal(await answer, 'kept')
+  assert.equal(await answer, 'moved')
   assert.deepEqual(w.writes, [])
 })
 
@@ -289,7 +295,10 @@ test('the app quits: every question waiting keeps its level', async () => {
   assert.equal(await w.door.ask(fromApp, { kind: 'level', agentId: 'frank', to: 'smart' }), 'refused')
 })
 
-test('slice 4: an Agent onto the plan is a question when it does not read only; it writes where it thinks', async () => {
+// Send-back 1 (review 310, finding 2: the whole level, part by part). Replaces "an Agent onto the plan is a question when it
+// does not read only": an Agent that reads only was put on the plan by main with no question; the plan is a part of its
+// level of its own, which comes out when read only is taken back.
+test('slice 4: an Agent onto the plan is a question, also one that reads only; it writes where it thinks', async () => {
   const w = world({ frank: at('manual'), mia: at('manual', true) })
   const answer = w.door.ask(fromApp, { kind: 'thinks', agentId: 'frank' })
 
@@ -298,10 +307,11 @@ test('slice 4: an Agent onto the plan is a question when it does not read only; 
   await w.door.answer(w.door.view().current?.key as string, 'once')
   assert.equal(await answer, 'changed')
   assert.deepEqual(w.writes, [['frank', { kind: 'thinks', to: 'plan' }]])
-  // An Agent that reads only keeps reading only on the plan: no question, and main writes it (the window may not).
-  assert.equal(await w.door.ask(fromApp, { kind: 'thinks', agentId: 'mia' }), 'changed')
-  assert.deepEqual(w.writes.at(-1), ['mia', { kind: 'thinks', to: 'plan' }])
-  assert.equal(w.door.view().current, null)
+  w.tick()
+  void w.door.ask(fromApp, { kind: 'thinks', agentId: 'mia' })
+  await settle()
+  assert.deepEqual(w.door.view().current?.to, at('manual', true, true))
+  assert.equal(w.writes.length, 1)
 })
 
 test('slice 4: new Agents on the plan is a question; once they are, it is not asked again', async () => {
@@ -386,7 +396,7 @@ test('an engine that refuses, answers late or never opens is a failure, and the 
 })
 
 /** Main's own reads and writes, against stand-ins for the engine's socket and its server. */
-function engineWorld(answers: { mode?: unknown; readsOnly?: unknown; plans?: unknown } = {}) {
+function engineWorld(answers: { mode?: unknown; readsOnly?: unknown; plans?: unknown; profiles?: unknown } = {}) {
   const frames: { method: string; params: unknown }[] = []
   const calls: { method: string; path: string; body?: unknown }[] = []
   const profiles: string[] = []
@@ -398,7 +408,9 @@ function engineWorld(answers: { mode?: unknown; readsOnly?: unknown; plans?: unk
       return engineSocket(frame => {
         frames.push({ method: frame.method, params: frame.params })
 
-        return { jsonrpc: '2.0', id: frame.id, result: frame.method === 'config.get' ? { value: answers.mode ?? 'manual' } : { key: 'approvals.mode' } }
+        if (frame.method === 'profiles.list') {return { jsonrpc: '2.0', id: frame.id, result: { profiles: answers.profiles ?? [] } }}
+
+        return { jsonrpc: '2.0', id: frame.id, result: frame.method === 'config.get' ? ('mode' in answers ? { value: answers.mode } : { value: 'manual' }) : { key: 'approvals.mode' } }
       }).socket
     },
     rest: async request => {
@@ -428,11 +440,29 @@ test('main reads an Agent\'s level itself: the engine\'s setting on its own conn
   ])
 })
 
-test('the first Agent is not named to the engine; anything but "smart" is read as the careful setting', async () => {
-  const w = engineWorld({ mode: 'off' })
+// Review 310, finding 3. Replaces "anything but 'smart' is read as the careful setting" ('off' was read as Asks first).
+test('the first Agent is not named to the engine; anything but "manual" or "smart", exactly, is read as freer than both', async () => {
+  const w = engineWorld({ mode: 'manual' })
 
   assert.deepEqual(await w.asking.read('default'), { engine: 'manual', readsOnly: false, onPlan: false })
   assert.deepEqual(w.frames, [{ method: 'config.get', params: { key: 'approvals.mode' } }])
+
+  for (const mode of ['off', 'SMART', 'Manual', ' manual', '', null, undefined, 0, false, {}]) {
+    assert.equal((await engineWorld({ mode }).asking.read('frank')).engine, 'other', JSON.stringify(mode))
+  }
+
+  assert.equal((await engineWorld({ mode: 'smart' }).asking.read('frank')).engine, 'smart')
+})
+
+// JOYBOT: brief 304, send-back 1, item 6. The names a question shows are read on the same connection as the levels
+// (before, on a connection to the first engine only, which main may not have dialled: the letter for Stella).
+test('the Agents a question names: read from the engine\'s list on main\'s own connection, with their faces', async () => {
+  const w = engineWorld({ profiles: [{ name: 'default' }, { name: 'frank', display_name: 'Frank', ui_meta: { joybot: { mascot: 'teta' } } }] })
+
+  assert.deepEqual(await w.asking.names(['default', 'frank']), [{ name: 'Stella', mascot: 'stella' }, { name: 'Frank', mascot: 'teta' }])
+  assert.deepEqual(w.frames, [{ method: 'profiles.list', params: {} }])
+  assert.deepEqual(w.profiles, ['default'])
+  assert.deepEqual(await w.asking.names([]), [])
 })
 
 test('an answer of another shape is a failure, never read as a level', async () => {
@@ -528,24 +558,55 @@ test('a team start asks one question for all the workers that would go past thei
   assert.deepEqual(w.writes, [['w1', { kind: 'thinks', to: 'plan' }], ['w2', { kind: 'thinks', to: 'plan' }]])
 })
 
-test('a worker that only takes what its lead already has goes on the plan with no question', async () => {
-  const w = world({ boss: at('manual', false, true), w1: at('manual'), w2: at('smart', true) })
+// Review 310, finding 1 (block). Replaces "a worker that only takes what its lead already has goes on the plan with no
+// question", which fixed as wanted a free pass past a lead the page names: any Agent on the plan put every other on it.
+test('the lead a page names gives no free pass: every worker going onto the plan is in the one question; nothing is written before the yes', async () => {
+  const w = world({ boss: at('manual', false, true), w1: at('manual'), w2: at('smart'), w3: at('manual', false, true) })
+  const answer = w.door.ask(fromApp, team('boss', ['w1', 'w2', 'w3']))
 
-  assert.equal(await w.door.ask(fromApp, team('boss', ['w1', 'w2'])), 'changed')
-  assert.deepEqual(w.writes, [['w1', { kind: 'thinks', to: 'plan' }], ['w2', { kind: 'thinks', to: 'plan' }]])
-  assert.equal(w.views.length, 0)
+  await settle()
+  assert.deepEqual(w.door.view().current?.agentIds, ['w1', 'w2'])
+  assert.deepEqual(w.writes, [])
+  await w.door.answer(w.door.view().current?.key as string, 'deny')
+  assert.equal(await answer, 'kept')
+  assert.deepEqual(w.writes, [], 'a no leaves nobody moved')
 })
 
-test('a lead that reads only gives its workers nothing: they are asked; a worker that reads only is written at once', async () => {
-  const w = world({ boss: at('manual', true, true), w1: at('manual'), w2: at('manual', true) })
+// Replaces "a lead that reads only gives its workers nothing: they are asked; a worker that reads only is written at
+// once": a worker that reads only goes onto the plan only with a yes too (the plan is a part of its level of its own).
+test('a worker that reads only is in the question too; a worker already on the plan is left out', async () => {
+  const w = world({ boss: at('manual', true, true), w1: at('manual'), w2: at('manual', true), w3: at('smart', true, true) })
+
+  void w.door.ask(fromApp, team('boss', ['w1', 'w2', 'w3']))
+  await settle()
+  assert.deepEqual(w.door.view().current?.agentIds, ['w1', 'w2'])
+  assert.deepEqual(w.writes, [])
+  // While that ask waits, each Agent it named is in it, w3 too: one ask per Agent at a time.
+  assert.equal(await w.door.ask(fromApp, team('boss', ['w3'])), 'refused')
+  assert.equal(await world({ boss: at('manual'), w3: at('smart', true, true) }).door.ask(fromApp, team('boss', ['w3'])), 'not-needed')
+})
+
+test('a team\'s write that fails half-way: the answer is a failure, and main is told who was changed and who was not', async () => {
+  const w = world({ boss: at('manual'), w1: at('manual'), w2: at('manual'), w3: at('manual') })
+  const answer = w.door.ask(fromApp, team('boss', ['w1', 'w2', 'w3']))
+
+  await settle()
+  w.failFor('w2')
+  await w.door.answer(w.door.view().current?.key as string, 'once')
+  assert.equal(await answer, 'failed')
+  assert.deepEqual(w.writes, [['w1', { kind: 'thinks', to: 'plan' }]])
+  assert.deepEqual(w.partly, [[['w1'], ['w2', 'w3']]])
+})
+
+test('a team\'s write that fails at its first worker changed nobody, and says nothing more', async () => {
+  const w = world({ boss: at('manual'), w1: at('manual'), w2: at('manual') })
   const answer = w.door.ask(fromApp, team('boss', ['w1', 'w2']))
 
   await settle()
-  assert.deepEqual(w.writes, [['w2', { kind: 'thinks', to: 'plan' }]])
-  assert.deepEqual(w.door.view().current?.agentIds, ['w1'])
-  await w.door.answer(w.door.view().current?.key as string, 'deny')
-  assert.equal(await answer, 'kept')
-  assert.deepEqual(w.writes, [['w2', { kind: 'thinks', to: 'plan' }]])
+  w.failFor('w1')
+  await w.door.answer(w.door.view().current?.key as string, 'once')
+  assert.equal(await answer, 'failed')
+  assert.deepEqual(w.partly, [])
 })
 
 test('a team\'s yes writes nothing when any worker it named moved since the question was shown', async () => {
@@ -555,7 +616,7 @@ test('a team\'s yes writes nothing when any worker it named moved since the ques
   await settle()
   w.levels.set('w2', at('manual', true))
   await w.door.answer(w.door.view().current?.key as string, 'once')
-  assert.equal(await answer, 'kept')
+  assert.equal(await answer, 'moved')
   assert.deepEqual(w.writes, [])
 })
 
@@ -617,4 +678,35 @@ test('a question the window could not show is dropped: it keeps its level, the n
   assert.ok(w.lines.includes('[setting-door] a question was dropped: kept (1 waiting)'), w.lines.join('\n'))
   w.door.close()
   assert.equal(await two, 'kept')
+})
+
+// Review 310, finding 2 (block). The plan hid the engine's setting: "Changes freely" was written with no question for an
+// Agent on the plan, which the window could then put back on a key.
+test('a rise of the engine\'s setting for an Agent on the plan is a question, and is written only at a yes', async () => {
+  const w = world({ frank: at('manual', false, true) })
+  const answer = w.door.ask(fromApp, { kind: 'level', agentId: 'frank', to: 'smart' })
+
+  await settle()
+  assert.equal(w.door.view().waiting, 1)
+  assert.deepEqual(w.door.view().current?.to, at('smart', false, true))
+  assert.deepEqual(w.writes, [])
+  await w.door.answer(w.door.view().current?.key as string, 'once')
+  assert.equal(await answer, 'changed')
+  assert.deepEqual(w.writes, [['frank', { kind: 'engine', to: 'smart' }]])
+})
+
+// Review 310, finding 3. An engine that asks the least of all: leaving it for manual or smart tightens and is written at
+// once; an ask that would leave it as it is, or reach it, is refused; nothing shows it as "Asks first".
+test('an Agent whose engine is "off": manual or smart is written at once; an ask that keeps it is refused', async () => {
+  const w = world({ frank: at('other'), mia: at('other'), zoe: at('other', true, true), boss: at('manual'), w1: at('other') })
+
+  assert.equal(await w.door.ask(fromApp, { kind: 'level', agentId: 'frank', to: 'manual' }), 'changed')
+  assert.equal(await w.door.ask(fromApp, { kind: 'level', agentId: 'mia', to: 'smart' }), 'changed')
+  assert.deepEqual(w.writes, [['frank', { kind: 'engine', to: 'manual' }], ['mia', { kind: 'engine', to: 'smart' }]])
+  w.levels.set('frank', at('other'))
+  assert.equal(await w.door.ask(fromApp, { kind: 'thinks', agentId: 'frank' }), 'refused')
+  assert.equal(await w.door.ask(fromApp, { kind: 'level', agentId: 'zoe', to: 'works' }), 'refused')
+  assert.equal(await w.door.ask(fromApp, team('boss', ['w1'])), 'refused')
+  assert.equal(w.door.view().waiting, 0)
+  assert.equal(w.writes.length, 2)
 })

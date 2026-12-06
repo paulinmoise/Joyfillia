@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import type { ApprovalCard } from './approval-door'
-import { cutOnCard, dialogWords, NOT_CHANGED_NOT_IN_FRONT, NOT_IN_FRONT, SETTING_NOT_SHOWN, settingWords, TOO_LONG_TO_SHOW, type Who } from './approval-words'
+import { cutOnCard, dialogWords, NOT_CHANGED_NOT_IN_FRONT, NOT_IN_FRONT, partlyChangedWords, SETTING_NOT_SHOWN, settingWords, TOO_LONG_TO_SHOW, type Who } from './approval-words'
 import type { AgentAsking } from './asking-level'
 import type { SettingQuestion } from './setting-door'
 
@@ -317,4 +317,23 @@ test('how many more wait, and a yes held back, with "Nothing was changed"', () =
   assert.ok(NOT_CHANGED_NOT_IN_FRONT.startsWith('Nothing was changed'))
   assert.ok(SETTING_NOT_SHOWN.includes('Nothing was changed'))
   assert.equal(held.cannotAllow, '')
+})
+
+// Send-back 1 (review 310, finding 2): on the plan the chip names one level, so a rise of the engine's setting under it is
+// named by the engine's own levels: what the Agent will do once it is back on a key.
+test('a rise of the engine\'s setting for an Agent on the plan is named by the engine\'s levels, not "Works in its folder" twice', () => {
+  const words = settingWords(question({ from: level('manual', false, true), to: level('smart', false, true) }), frank, 1)
+
+  assert.equal(words.whatTitle, 'From \u201cAsks first\u201d to \u201cChanges freely\u201d')
+  assert.ok(words.whatDetail.startsWith('Frank will ask you before it sends something or works outside its folder.'))
+})
+
+// Send-back 1 (review 310, finding 1): a team's write that failed half-way says who was changed and who was not. Words
+// proposed for the Owner.
+test('a team put partly on the plan: who is on it now and who is not, names cut at 60', () => {
+  const named = (...names: string[]) => names.map(name => ({ name, mascot: '' }))
+
+  assert.equal(partlyChangedWords(named('Ann'), named('Bo', 'Cleo')),
+    'Joyfillia could not put the whole team on your plan. On your plan now: Ann. Not changed: Bo and Cleo.')
+  assert.ok(partlyChangedWords(named('N'.repeat(70)), named('Bo')).includes(`On your plan now: ${'N'.repeat(60)}\u2026. Not changed: Bo.`))
 })

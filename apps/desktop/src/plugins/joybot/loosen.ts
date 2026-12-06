@@ -10,9 +10,17 @@ export type LoosenAsk =
   | { kind: 'team'; lead: string; agentIds: string[] }
   | { kind: 'thinks'; agentId: string }
 
-/** 'changed': main wrote it. 'kept': the person said no, or a level moved. 'not-needed': already so. 'refused' and
- *  'failed': nothing was changed. */
-export type LoosenAnswer = 'changed' | 'failed' | 'kept' | 'not-needed' | 'refused'
+/** 'changed': main wrote it. 'kept': the person said no, or the question was dropped. 'moved': a yes, but the level was
+ *  changed somewhere else meanwhile, so nothing was written (brief 304, send-back 1). 'not-needed': already so.
+ *  'refused' and 'failed': nothing was changed. */
+export type LoosenAnswer = 'changed' | 'failed' | 'kept' | 'moved' | 'not-needed' | 'refused'
+
+/** What `loosened` rejects with: main's answer, so a screen can say which. */
+export class NotLoosened extends Error {
+  constructor(readonly answer: LoosenAnswer) {
+    super('Joyfillia could not make that change.')
+  }
+}
 
 /** Asks main; resolves with its answer once the person answered, or at once when no question was needed. Never rejects:
  *  an app with no main to ask (the web build) gets 'failed'. */
@@ -30,12 +38,13 @@ export async function askToLoosen(request: LoosenAsk): Promise<LoosenAnswer> {
   }
 }
 
-/** For the callers that run a change and show its failure: 'failed' and 'refused' reject, the rest resolve. */
+/** For the callers that run a change and show its failure: 'failed', 'refused' and 'moved' reject (`NotLoosened`), so no
+ *  caller goes on as if it changed; the rest resolve. */
 export async function loosened(answer: Promise<LoosenAnswer>): Promise<LoosenAnswer> {
   const said = await answer
 
-  if (said === 'failed' || said === 'refused') {
-    throw new Error('Joyfillia could not make that change.')
+  if (said === 'failed' || said === 'refused' || said === 'moved') {
+    throw new NotLoosened(said)
   }
 
   return said

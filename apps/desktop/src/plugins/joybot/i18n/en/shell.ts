@@ -255,7 +255,10 @@ export const shell = {
     failed: "That didn't save. Try again.",
     /** Brief 304: a freer level waits for an answer in Joyfillia's own window (the Owner's words with drawing JF-33,
      *  7 December 2026). */
-    waiting: "Answer in Joyfillia's window to change this."
+    waiting: "Answer in Joyfillia's window to change this.",
+    /** Brief 304, send-back 1: a yes in Joyfillia's own window, but the level was changed somewhere else meanwhile, so
+     *  nothing was written. The orchestrator's words, the Owner's to change. */
+    moved: 'Nothing was changed: the level was changed somewhere else while you were answering. Choose again.'
   },
   /** How hard the Agent thinks before it answers. */
   thinks: {

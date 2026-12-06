@@ -23,6 +23,7 @@ import { host } from '@hermes/plugin-sdk'
 
 import { setSessionSpeakers, setSpeakers } from '../conversations'
 import { setDraftSession } from '../draft'
+import { NotLoosened } from '../loosen'
 
 import { AsksFirst, readAsks, thinksLevel, writeAsks } from './AsksFirst'
 
@@ -86,10 +87,16 @@ describe('reading and writing how much an Agent asks', () => {
     expect(world.request).toHaveBeenLastCalledWith('config.get', { key: 'approvals.mode' })
   })
 
-  it('reads anything it does not know as the careful setting', async () => {
-    for (const value of ['manual', 'off', '', undefined, 42]) {
+  // Brief 304, send-back 1 (review 310, finding 3). Replaces "reads anything it does not know as the careful setting":
+  // the engine's "off", or anything it does not know, asks less than "Changes freely", so it is never shown as "Asks
+  // first". With no word of its own, it shows as the freest one the chip has.
+  it('reads only "manual", exactly, as Asks first; anything else as Changes freely, never Asks first', async () => {
+    answers('manual')
+    expect(await readAsks('frank')).toBe('manual')
+
+    for (const value of ['smart', 'off', 'Manual', 'MANUAL', '', undefined, 42]) {
       answers(value)
-      expect(await readAsks('frank')).toBe('manual')
+      expect(await readAsks('frank')).toBe('smart')
     }
   })
 
@@ -227,6 +234,22 @@ describe('the chips under the message box', () => {
     give('kept')
 
     await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+    expect(screen.getByRole('button', { name: 'Asks first' })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  // Brief 304, send-back 1 (review 310, finding 4): before, a yes whose level moved meanwhile was 'kept', and the chip
+  // said nothing after "Change it".
+  it('says so when the level was changed somewhere else while the person answered', async () => {
+    const give = mainAnswers()
+
+    focused.set('c-frank')
+    render(<AsksFirst />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Changes freely/ }))
+    give('moved')
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Nothing was changed: the level was changed somewhere else while you were answering. Choose again.'))
     expect(screen.getByRole('button', { name: 'Asks first' })).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -400,6 +423,16 @@ describe('the chip for how the Agent thinks', () => {
 
     expect(await screen.findByRole('button', { name: 'On your plan' })).toBeTruthy()
     expect(world.loosen).not.toHaveBeenCalled()
+  })
+
+  it('says so when the Agent\'s level was changed somewhere else while the person answered about the plan', async () => {
+    world.setThinks.mockRejectedValue(new NotLoosened('moved'))
+    thinking('key')
+    await open('On a key')
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /On your plan/ }))
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('the level was changed somewhere else'))
+    expect(screen.getByRole('button', { name: 'On a key' })).toBeTruthy()
   })
 
   it('goes back and says so when the change is not taken', async () => {

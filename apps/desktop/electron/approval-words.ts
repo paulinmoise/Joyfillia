@@ -207,12 +207,12 @@ const LEVELS = ['Reads only', 'Asks first', 'Changes freely', 'Works in its fold
 const ON_PLAN_THEY = 'On your plan they change files and run commands in the Workspace\'s folder without asking you. They cannot send anything.'
 
 /** What the Agent `agent` will do at the level it goes to. */
-const goesTo = (agent: string, to: AgentAsking) => [
+const goesTo = (agent: string, to: AgentAsking): string => [
   '',
   `${agent} will be able to change files and run commands. It asks you before a command that looks risky or that leaves its folder.`,
   `${agent} will ask you before it sends something or works outside its folder. Other commands that look risky are judged by its model, without you.`,
   `${agent} will change files and run commands in its Workspace's folder without asking you. It cannot send anything.`
-][freedom(to)]
+][freedom(to)] ?? ''
 
 /** "Ann", "Ann and Bo", "Ann, Bo and Cleo". */
 const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '')
@@ -230,9 +230,15 @@ export function settingWords(question: SettingQuestion, names: Named[], waiting:
   let whatDetail = ON_PLAN_THEY
 
   if (one && question.from && question.to) {
+    // On the plan the chip names one level: a rise of the engine's setting under it is named by the engine's own levels,
+    // what the Agent does once back on a key (send-back 1, review 310, finding 2).
+    const hidden = freedom(question.from) === freedom(question.to)
+    const shown = (asking: AgentAsking) => (hidden ? { ...asking, readsOnly: false, onPlan: false } : asking)
+    const [from, to] = [shown(question.from), shown(question.to)]
+
     title = `Let ${agent} change things more freely?`
-    whatTitle = fromTo(LEVELS[freedom(question.from)], LEVELS[freedom(question.to)])
-    whatDetail = goesTo(agent, question.to)
+    whatTitle = fromTo(LEVELS[freedom(from)] ?? '', LEVELS[freedom(to)] ?? '')
+    whatDetail = goesTo(agent, to)
   } else if (question.kind === 'team') {
     title = `Let ${listed(names.map(named => cut(named.name)))} work on your plan for this team?`
   }
@@ -262,4 +268,12 @@ export function settingWords(question: SettingQuestion, names: Named[], waiting:
     allowKey: '',
     showWhole: ''
   }
+}
+
+/** Send-back 1 (review 310, finding 1), proposed for the Owner: a team's yes whose writes failed half-way, in main's own
+ *  box. `changed`: the workers now on the plan; `unchanged`: those whose level was not changed. */
+export function partlyChangedWords(changed: Named[], unchanged: Named[]): string {
+  const names = (named: Named[]) => listed(named.map(each => cut(each.name)))
+
+  return `Joyfillia could not put the whole team on your plan. On your plan now: ${names(changed)}. Not changed: ${names(unchanged)}.`
 }

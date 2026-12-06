@@ -120,6 +120,21 @@ const SESSION_FIELD = /(?<!\\)"session_id"\s*:\s*"([^"\\]{1,256})"/
 const REPLY_HEAD = /^\{\s*"jsonrpc"\s*:\s*"2\.0"\s*,\s*"id"\s*:\s*(?:"[^"\\]{0,256}"|-?\d{1,20})\s*,\s*"result"\s*:\s*\{\s*"session_id"\s*:\s*"([^"\\]{1,256})"/
 const OPEN = 1
 
+/** The Agents `ids` as the app shows them, from the engine's list of Agents (`profiles.list`): each one's name
+ *  (agentName.ts; the Chief of Staff by the name the screens give it, `shownName`) and the face it wears (faces.ts). An
+ *  Agent the list does not hold: its id written as a name. Who asks in a card (`whoOf`) and the Agents a setting
+ *  question names (setting-door.ts `names`, brief 304) are read by this one rule. */
+export function namesIn(ids: string[], profiles: unknown): Named[] {
+  const rows = Array.isArray(profiles) ? profiles : []
+
+  return ids.map(id => {
+    const row = rows.find(agent => isRecord(agent) && agent.name === id)
+    const name = isRecord(row) ? agentName({ name: id, display_name: row.display_name as string | null, ui_meta: isRecord(row.ui_meta) ? row.ui_meta : null }) : nameFromId(id)
+
+    return { name: shownName(id, name, CHIEF_OF_STAFF), mascot: faceInList(id, rows) }
+  })
+}
+
 /** Which engine and profile a relay reaches: the app's own engine for `profile`, or a saved connection's. */
 export interface ApprovalRoute { connectionId?: string; profile: string }
 
@@ -835,25 +850,6 @@ export function createApprovalDoor(deps: {
     }
   }
 
-  /** The Agents `ids` (`namesOf`), as main reads them; `alone` when the list of Agents cannot be read. */
-  async function readNames(ids: string[], alone: Named[]): Promise<Named[]> {
-    const link = readerFor(approvalLabel({ profile: '' }))
-
-    if (!link) {return alone}
-    await link.ready
-    const listed = await call(link, 'profiles.list', {})
-
-    if (!isRecord(listed.result) || !Array.isArray(listed.result.profiles)) {return alone}
-    const profiles = listed.result.profiles
-
-    return ids.map(id => {
-      const row = profiles.find(agent => isRecord(agent) && agent.name === id)
-      const name = isRecord(row) ? agentName({ name: id, display_name: row.display_name as string | null, ui_meta: isRecord(row.ui_meta) ? row.ui_meta : null }) : nameFromId(id)
-
-      return { name: shownName(id, name, CHIEF_OF_STAFF), mascot: faceInList(id, profiles) }
-    })
-  }
-
   /** Who asks in `card` (`whoOf`), as main reads it; `alone` when the list of Agents cannot be read. */
   async function readWho(card: ApprovalCard, id: string, alone: Who): Promise<Who> {
     const link = readerFor(card.label)
@@ -880,14 +876,12 @@ export function createApprovalDoor(deps: {
     ])
 
     if (!isRecord(listed.result) || !Array.isArray(listed.result.profiles)) {return unlisted()}
-    const profiles = listed.result.profiles
-    const row = profiles.find(agent => isRecord(agent) && agent.name === id)
-    const name = isRecord(row) ? agentName({ name: id, display_name: row.display_name as string | null, ui_meta: isRecord(row.ui_meta) ? row.ui_meta : null }) : nameFromId(id)
+    const [{ name, mascot }] = namesIn([id], listed.result.profiles)
     const sessions = isRecord(live.result) && Array.isArray(live.result.sessions) ? live.result.sessions : []
     const session = sessions.find(each => isRecord(each) && each.id === card.sessionId)
     const title = isRecord(session) && typeof session.title === 'string' ? session.title : ''
 
-    return { name: shownName(id, name, CHIEF_OF_STAFF), mascot: faceInList(id, profiles), place: await place, conversation: title }
+    return { name, mascot, place: await place, conversation: title }
   }
 
   return {
@@ -922,22 +916,6 @@ export function createApprovalDoor(deps: {
       })
 
       return Promise.race([readWho(card, id, alone).catch(() => alone), limit]).finally(() => clearTimeout(late))
-    },
-
-    /** JOYBOT: brief 304, slice 3. The Agents `ids` a setting question names (approval-window.ts), in order: each one's
-     *  name and face from the engine's list of Agents on main's own connection to the local engine, as `whoOf` reads them.
-     *  Within WHO_MS; past it, or when the list cannot be read, each id written as a name and no face. Never throws. */
-    async namesOf(ids: string[]): Promise<Named[]> {
-      const alone = ids.map(id => ({ name: shownName(id, nameFromId(id), CHIEF_OF_STAFF), mascot: '' }))
-
-      if (!ids.length) {return []}
-      let late: ReturnType<typeof setTimeout> | undefined
-
-      const limit = new Promise<Named[]>(resolve => {
-        late = setTimeout(() => resolve(alone), deps.whoMs ?? WHO_MS)
-      })
-
-      return Promise.race([readNames(ids, alone).catch(() => alone), limit]).finally(() => clearTimeout(late))
     },
 
     /** The window's own start found the engine `label` names (main.ts, at the window's dial). Main dials it now, even

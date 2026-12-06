@@ -6,9 +6,13 @@
 // api-door.ts (the add-on's routes). Nothing here may import Node: the window's doors import it.
 
 /** How an Agent asks first, as the engine and the add-on keep it. `engine` is the engine's `approvals.mode` ('smart' is
- *  "Changes freely": the engine's own model answers the engine's own cards); `readsOnly` is JoyBot's guard refusing all
- *  that does not read; `onPlan` is an Agent thinking on the Owner's plan, whose program asks nothing inside its folder. */
-export interface AgentAsking { engine: 'manual' | 'smart'; readsOnly: boolean; onPlan: boolean }
+ *  "Changes freely": the engine's own model answers the engine's own cards; 'other' is "off", or any value main does
+ *  not know, which asks the least of all: review 310, finding 3); `readsOnly` is JoyBot's guard refusing all that does
+ *  not read; `onPlan` is an Agent thinking on the Owner's plan, whose program asks nothing inside its folder. */
+export interface AgentAsking { engine: 'manual' | 'other' | 'smart'; readsOnly: boolean; onPlan: boolean }
+
+/** The engine's settings, from the one that asks most. */
+const ENGINE_ORDER: Record<AgentAsking['engine'], number> = { manual: 0, smart: 1, other: 2 }
 
 /** One write that changes how an Agent asks: the engine's setting, the add-on's read only, or where it thinks. */
 export type AskingChange =
@@ -25,14 +29,22 @@ export const WINDOW_MAY_WRITE = {
   newAgents: ['key']
 } as const
 
-/** How free an Agent is, from the most careful: reads only; asks first; changes freely; on the plan, which asks nothing
- *  inside its folder (it cannot send anything, but nothing in its folder is asked about). */
+/** How free an Agent looks, from the most careful, as the chip names it: reads only; asks first; changes freely; on the
+ *  plan, which asks nothing inside its folder (it cannot send anything); an engine that is 'other', freest. For the words
+ *  only: whether a change loosens is `looser`, part by part (review 310, finding 2). */
 export function freedom(asking: AgentAsking): number {
   if (asking.readsOnly) {return 0}
 
   if (asking.onPlan) {return 3}
 
-  return asking.engine === 'smart' ? 2 : 1
+  return asking.engine === 'other' ? 4 : asking.engine === 'smart' ? 2 : 1
+}
+
+/** Whether `to` asks less than `from` in any one part: the engine's setting rises, read only is taken back, or the
+ *  Agent goes onto the plan. Each part on its own, so a part hidden now (the engine's setting under the plan or read
+ *  only) cannot come out later through a careful change the window may write (back on a key: review 310, finding 2). */
+export function looser(from: AgentAsking, to: AgentAsking): boolean {
+  return ENGINE_ORDER[to.engine] > ENGINE_ORDER[from.engine] || (from.readsOnly && !to.readsOnly) || (!from.onPlan && to.onPlan)
 }
 
 /** The Agent after `change`. */
@@ -46,7 +58,7 @@ export function applied(asking: AgentAsking, change: AskingChange): AgentAsking 
 
 /** Whether `change` makes an Agent at `asking` ask less. */
 export function loosens(asking: AgentAsking, change: AskingChange): boolean {
-  return freedom(applied(asking, change)) > freedom(asking)
+  return looser(asking, applied(asking, change))
 }
 
 /** Whether the app's window may write `change` itself: only a value that never loosens, from any level. */

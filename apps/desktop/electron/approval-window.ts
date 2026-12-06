@@ -368,18 +368,31 @@ export function createApprovalWindow(deps: {
 
     if (gone && !gone.isDestroyed()) {gone.destroy()}
 
+    if (setting) {
+      giveUp(setting)
+
+      return
+    }
+
     try {
-      deps.tell(setting ? SETTING_NOT_SHOWN : PAGE_NOT_SHOWN)
+      deps.tell(PAGE_NOT_SHOWN)
     } catch {
       // Telling never stands in the way of a card.
     }
+  }
 
-    if (setting) {
-      try {
-        deps.settings?.drop(setting.key)
-      } catch {
-        // The door keeps it; the window does not show it again until it changes.
-      }
+  /** A setting the window cannot show: the person is told, and the door drops it (its level is kept). */
+  function giveUp(setting: SettingQuestion) {
+    try {
+      deps.tell(SETTING_NOT_SHOWN)
+    } catch {
+      // Telling never stands in the way of a question.
+    }
+
+    try {
+      deps.settings?.drop(setting.key)
+    } catch {
+      // The door keeps it; the window does not show it again until it changes.
     }
   }
 
@@ -592,7 +605,19 @@ export function createApprovalWindow(deps: {
     if (!open) {
       // Review 302, finding 2: a card whose page failed twice opens again only when the person asks for it.
       if (failed === keyOf(question)) {return}
-      window = opened()
+
+      try {
+        window = opened()
+      } catch (error) {
+        if (question.kind === 'card') {throw error}
+        // Send-back 1 (review 310, finding 6): a setting with no window to show it is dropped at once, as after two
+        // failed pages, so its Agent is not held until the app quits. A card waits, as before.
+        log('the window could not be opened')
+        giveUp(question.setting)
+
+        return
+      }
+
       load(question, waiting)
       window.show()
       window.focus()

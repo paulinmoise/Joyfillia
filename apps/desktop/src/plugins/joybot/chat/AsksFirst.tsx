@@ -7,7 +7,7 @@ import { startOfToday } from '../brain/model'
 import { useSpeaker } from '../conversations'
 import { type DraftSession, useDraftSession } from '../draft'
 import { t } from '../i18n'
-import { askToLoosen, type LoosenAnswer } from '../loosen'
+import { askToLoosen, type LoosenAnswer, NotLoosened } from '../loosen'
 import { plansApi, type ThinksOn } from '../plans/api'
 import { startSession } from '../startSession'
 import { cn } from '../ui/cn'
@@ -54,8 +54,9 @@ export async function readAsks(agentId: string): Promise<AsksMode> {
     return 'reads'
   }
 
-  // Anything but "freely" is asked first: an unknown answer is read as the careful one.
-  return String(answer?.value ?? '').toLowerCase() === 'smart' ? 'smart' : 'manual'
+  // JOYBOT: brief 304, send-back 1 (review 310, finding 3). Only "manual", exactly, is "Asks first". The engine's "off",
+  // or anything it does not know, asks less than "Changes freely": with no word of its own, it shows as the freest one.
+  return answer?.value === 'manual' ? 'manual' : 'smart'
 }
 
 /** A more careful level, written from here: "Asks first", or read only given last, so a failure half-way leaves the
@@ -180,6 +181,8 @@ export function AsksFirst() {
   const agentId = agent?.id
   const [mode, setMode] = useState<AsksMode | null>(null)
   const [failed, setFailed] = useState(false)
+  // Brief 304, send-back 1: a yes in Joyfillia's window, but the level was changed somewhere else meanwhile.
+  const [moved, setMoved] = useState(false)
   // A freer choice waiting for an answer in Joyfillia's own window, and what to show once it is changed.
   const [asked, setAsked] = useState<null | { agentId: string; answer: Promise<LoosenAnswer>; after: () => void }>(null)
   const waiting = asked !== null
@@ -194,6 +197,7 @@ export function AsksFirst() {
 
     setMode(null)
     setFailed(false)
+    setMoved(false)
     setAsked(null)
     setHow(null)
 
@@ -245,6 +249,8 @@ export function AsksFirst() {
         if (read) {
           setMode(read)
         }
+      } else if (current && answer === 'moved') {
+        setMoved(true)
       } else if (current && answer !== 'kept') {
         setFailed(true)
       }
@@ -270,6 +276,7 @@ export function AsksFirst() {
     const shown: AsksMode = onPlan && before !== 'reads' ? 'smart' : before
 
     setFailed(false)
+    setMoved(false)
 
     if (next === shown || waiting) {
       return
@@ -290,6 +297,7 @@ export function AsksFirst() {
 
   const thinkOn = (next: ThinksOn) => {
     setFailed(false)
+    setMoved(false)
 
     if (!how || next === how.on) {
       return
@@ -308,7 +316,7 @@ export function AsksFirst() {
         const before = how
 
         // plans/api.ts is the one place that sends "plan" to main.
-        const answer = plansApi.setThinks(agentId, 'plan').catch((): LoosenAnswer => 'failed')
+        const answer = plansApi.setThinks(agentId, 'plan').catch((error: unknown): LoosenAnswer => (error instanceof NotLoosened ? error.answer : 'failed'))
 
         setAsked({ agentId, answer, after: () => setHow({ ...before, on: 'plan' }) })
       }
@@ -327,6 +335,7 @@ export function AsksFirst() {
 
   const think = (next: ThinksLevel) => {
     setFailed(false)
+    setMoved(false)
 
     if (next !== level) {
       host.thinking.set(next).catch(() => setFailed(true))
@@ -367,6 +376,11 @@ export function AsksFirst() {
       {waiting && (
         <span className="text-small font-semibold text-ink-soft" role="status">
           {text.waiting}
+        </span>
+      )}
+      {moved && (
+        <span className="text-small font-semibold text-ink-soft" role="status">
+          {text.moved}
         </span>
       )}
       {failed && (

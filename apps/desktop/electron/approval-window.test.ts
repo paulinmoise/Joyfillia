@@ -127,6 +127,8 @@ function setUp(cards: ApprovalCard[] = [card('a')], debugging: { open: () => boo
   let settingView: SettingDoorView = { current: questions[0] ?? null, waiting: questions.length }
   const changes: [string, string][] = []
   const dropped: string[] = []
+  /** Send-back 1 (review 310, finding 6): a window that cannot be opened at all. */
+  let openFails = false
 
   const dialog = createApprovalWindow({
     settings: {
@@ -150,9 +152,12 @@ function setUp(cards: ApprovalCard[] = [card('a')], debugging: { open: () => boo
     },
     // Slice 6: who is asking, from the door's reads (was `nameOf`, the name only).
     whoOf: async () => ({ name: 'Frank', mascot: 'frank', place: { workspace: 'Launch week' }, conversation: 'the pricing page' }),
-    open: () => { opened += 1;
+    open: () => {
+      if (openFails) {throw new Error('no window')}
+      opened += 1
 
- return fake.window },
+      return fake.window
+    },
     page: PAGE,
     log: line => lines.push(line),
     now: () => clock,
@@ -191,6 +196,7 @@ function setUp(cards: ApprovalCard[] = [card('a')], debugging: { open: () => boo
       dialog.changed(view)
     },
     changes, dropped,
+    failOpen: () => { openFails = true },
     /** The setting door's waiting questions are now `next`. */
     ask: (next: SettingQuestion[]) => {
       settingView = { current: next[0] ?? null, waiting: next.length }
@@ -973,7 +979,9 @@ test('main.ts opens the Approval window owned by no window, and tells the person
 
   assert.match(made, /new BrowserWindow\(approvalWindowOptions\(\{ preload: path\.join\(APP_ROOT, 'dist', 'approval-preload\.js'\), packaged: app\.isPackaged \}\)\)/)
   assert.doesNotMatch(made, /parent/)
-  assert.match(made, /tell: sentence => \{ void dialog\.showMessageBox\(\{ type: 'warning', title: 'Joyfillia', message: sentence, buttons: \['OK'\], noLink: true \}\)\.catch\(\(\) => \{\}\) \}/)
+  // Send-back 1 of brief 304: the box is main's one `tellInBox`, also for a team put partly on the plan.
+  assert.match(made, /tell: sentence => tellInBox\(sentence\)/)
+  assert.match(main, /function tellInBox\(sentence: string\): void \{\n {2}void dialog\.showMessageBox\(\{ type: 'warning', title: 'Joyfillia', message: sentence, buttons: \['OK'\], noLink: true \}\)\.catch\(\(\) => \{\}\)\n\}/)
 })
 
 // Brief 282, slice 5: the app's window answers no card. In its place "Show the question" (the Owner's words of 30 November
@@ -1436,5 +1444,30 @@ test('in main.ts the setting door tells the window, and the window answers it an
 
   assert.match(main, /onChange: view => approvalDialog\?\.settingsChanged\(view\)/)
   assert.match(main, /settings: \{ view: \(\) => settingDoor\.view\(\), answer: \(key, choice\) => settingDoor\.answer\(key, choice\), drop: key => settingDoor\.drop\(key\) \}/)
-  assert.match(main, /namesOf: ids => approvalDoor\.namesOf\(ids\)/)
+  // Send-back 1, item 6: the names on the same connection as the levels (before: the first engine's, maybe never dialled).
+  assert.match(main, /namesOf: ids => settingAsking\.names\(ids\)/)
+  // Review 310, finding 1: a team's write that failed half-way is told in main's own box, naming who changed and who not.
+  assert.match(main, /partlyChanged: \(changed, unchanged\) => \{ void settingAsking\.names\(\[\.\.\.changed, \.\.\.unchanged\]\)/)
+  assert.match(main, /tellInBox\(partlyChangedWords\(/)
+  // An Agent's engine, else any engine main dialled for this install: the first Agent's, by either label.
+  assert.match(main, /for \(const profile of \[agentId, '', 'default'\]\)/)
+})
+
+// Send-back 1 (review 310, finding 6): a window that cannot be opened at all held the question until the app quit, and
+// every ask about that Agent was refused meanwhile.
+test('a setting question whose window cannot be opened is dropped at once, with the same box; a card is not', async () => {
+  const run = setUp([], undefined, [question('q')])
+
+  run.failOpen()
+  run.ask([question('q')])
+  assert.deepEqual(run.dropped, ['q'])
+  assert.deepEqual(run.told, ['Joyfillia could not show the question in its own window. Nothing was changed.'])
+  assert.deepEqual(run.changes, [])
+  assert.ok(run.lines.includes('[approval-window] the window could not be opened'), run.lines.join('\n'))
+
+  const cards = setUp([card('a')])
+
+  cards.failOpen()
+  assert.throws(() => cards.show([card('a')]))
+  assert.deepEqual(cards.dropped, [])
 })

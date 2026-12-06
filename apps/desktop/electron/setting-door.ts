@@ -8,24 +8,27 @@
 // - hears it only from a main frame of one of the app's own windows, and takes from it only which Agents and which level,
 //   never the level an Agent is at now: main reads that itself (`read`), on its own connection to the engine and its own
 //   calls to the add-on (`engineAsking`);
-// - asks nothing when the change does not loosen: it writes it at once (some careful changes, an Agent that reads only
-//   onto the plan, are not the window's to write either), or answers 'not-needed' when there is nothing to write;
+// - asks nothing when the change does not loosen in any part (asking-level.ts `looser`: the engine's setting, read only
+//   and the plan each on its own): it writes it at once, or answers 'not-needed' when there is nothing to write; refuses
+//   an ask that would leave an Agent's engine at a value that asks less than "Changes freely" ('other', such as "off");
 // - asks nothing for an Agent the engine created on main's relay a moment ago (`hired`, socket-relay.ts), still at the
 //   level a new Agent starts with, put on the plan while "new Agents on the plan" is the confirmed default;
-// - asks one question for a team start, for the workers that would go past their lead; a worker that only takes what its
-//   lead already has is written with no question;
+// - asks one question for a team start, naming every worker that would go onto the plan, and writes nothing before the
+//   yes: the lead is the page's word, so it gives no free pass (review 310, finding 1);
 // - otherwise keeps a question, one per Agent, at most MOST_WAITING, each new one a second after the last (it waits for
 //   its second, it is never refused for it), shown in its own Approval window with the same press rules as a card
 //   (slice 3), and answered only from there (`answer`), or dropped when that window cannot show it (`drop`);
-// - at a yes, reads the levels again and writes nothing if one moved since the question was shown; otherwise it writes
-//   careful-first: the engine's setting and where an Agent thinks, then read only taken back last, so a failure
-//   half-way leaves the Agent reading only.
+// - at a yes, reads the levels again and writes nothing if one moved since the question was shown ('moved'); otherwise
+//   it writes careful-first: the engine's setting and where an Agent thinks, then read only taken back last, so a
+//   failure half-way leaves the Agent reading only; a team's failure half-way tells main who was changed and who not.
 //
 // The log says what happened by kind and count only: never an Agent.
 
 import crypto from 'node:crypto'
 
-import { type AgentAsking, applied, type AskingChange, freedom } from './asking-level'
+import { namesIn } from './approval-door'
+import type { Named } from './approval-words'
+import { type AgentAsking, applied, type AskingChange, looser } from './asking-level'
 import type { EngineSocket } from './socket-relay'
 
 /** What the app's window may ask: an Agent's level ('works' is the plan's "Works in its folder": read only taken back,
@@ -37,10 +40,11 @@ export type SettingAsk =
   | { kind: 'team'; lead: string; agentIds: string[] }
   | { kind: 'thinks'; agentId: string }
 
-/** 'changed': main wrote it (after a yes, when it loosens). 'kept': no, or a level moved, or the app quit.
- *  'not-needed': already there. 'refused': not heard (sender, request, limits). 'failed': main could not read or write
+/** 'changed': main wrote it (after a yes, when it loosens). 'kept': no, the question was dropped, or the app quit.
+ *  'moved': a yes, but a level moved since the question was shown, so nothing was written. 'not-needed': already there.
+ *  'refused': not heard (sender, request, limits, an engine that asks nothing). 'failed': main could not read or write
  *  it. */
-export type SettingAnswer = 'changed' | 'failed' | 'kept' | 'not-needed' | 'refused'
+export type SettingAnswer = 'changed' | 'failed' | 'kept' | 'moved' | 'not-needed' | 'refused'
 
 /** A question as main keeps it. `agentId`: the Agent (a team's lead); null for new Agents. `from` and `to`: its level
  *  now and after, for one Agent. `agentIds`: a team's workers the question is about. */
@@ -58,6 +62,8 @@ export interface SettingDoorView { current: SettingQuestion | null; waiting: num
 /** An Agent's id as the engine names a profile. */
 const AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/
 const MOST_WAITING = 8
+/** How long the names of a question may take: the window shows nothing until it has them (approval-window.ts LOAD_MS). */
+const NAMES_MS = 1_500
 const MOST_READING = 4
 const QUESTION_GAP_MS = 1_000
 /** The most workers one team start names. */
@@ -159,6 +165,8 @@ export function createSettingDoor(deps: {
   log: (line: string) => void
   /** Called whenever the waiting questions change (slice 3: the Approval window). */
   onChange?: (view: SettingDoorView) => void
+  /** A team's write failed half-way: the workers now on the plan, and those not (main tells the person: main.ts). */
+  partlyChanged?: (changed: string[], unchanged: string[]) => void
   now?: () => number
   /** Waits `ms` (tests: their own clock). */
   wait?: (ms: number) => Promise<void>
@@ -208,29 +216,50 @@ export function createSettingDoor(deps: {
     return at !== undefined && now() - at <= HIRED_MS
   }
 
-  /** Each target's writes in order; the first failure stops the rest. A level that moved since `from` writes nothing. */
+  /** Each target's writes in order; the first failure stops the rest. A level that moved since `from` writes nothing.
+   *  A team's failure half-way names who was changed and who not (`partlyChanged`). */
   async function write(targets: Target[]): Promise<SettingAnswer> {
+    let levels: AgentAsking[]
+
     try {
-      const levels = await Promise.all(targets.map(target => deps.read(target.agentId)))
-
-      if (targets.some((target, index) => !same(levels[index], target.from))) {
-        log('a level moved since the question was shown: nothing was written')
-
-        return 'kept'
-      }
-
-      for (const target of targets) {
-        for (const change of target.changes) {
-          await deps.write(target.agentId, change)
-        }
-      }
-
-      return 'changed'
+      levels = await Promise.all(targets.map(target => deps.read(target.agentId)))
     } catch {
-      log('a level could not be written: what was not written stays careful')
+      log('a level could not be read again: nothing was written')
 
       return 'failed'
     }
+
+    if (targets.some((target, index) => !same(levels[index], target.from))) {
+      log('a level moved since the question was shown: nothing was written')
+
+      return 'moved'
+    }
+
+    const changed: string[] = []
+
+    for (const [index, target] of targets.entries()) {
+      try {
+        for (const change of target.changes) {
+          await deps.write(target.agentId, change)
+        }
+      } catch {
+        log(`a level could not be written: what was not written stays careful (${changed.length} of ${targets.length} changed)`)
+
+        if (changed.length) {
+          try {
+            deps.partlyChanged?.(changed, targets.slice(index).map(each => each.agentId))
+          } catch {
+            // Telling never stands in the way of the answer.
+          }
+        }
+
+        return 'failed'
+      }
+
+      changed.push(target.agentId)
+    }
+
+    return 'changed'
   }
 
   /** Keeps `question` until it is answered, a second after the last question at the earliest. */
@@ -275,22 +304,21 @@ export function createSettingDoor(deps: {
         if ((await deps.readNewAgents()) === 'plan') {return 'not-needed'}
         question = { key, kind: 'new-agents', agentId: null, from: null, to: null }
       } else if (ask.kind === 'team') {
-        const [lead, ...workers] = await Promise.all([ask.lead, ...ask.agentIds].map(deps.read))
-        const now: Target[] = []
+        // The lead is the page's word: it is not read, and gives no worker a free pass (review 310, finding 1).
+        const workers = await Promise.all(ask.agentIds.map(deps.read))
 
         for (const [index, from] of workers.entries()) {
           const { target, to } = plan(ask.agentIds[index], from, [ONTO_PLAN])
 
           if (!target.changes.length) {continue}
-          // No further than it is, or than its lead already is: a worker that only takes what its lead has.
-          ;(freedom(to) <= Math.max(freedom(from), freedom(lead)) ? now : asked).push(target)
-        }
 
-        if (now.length) {
-          log(`${now.length} of a team's workers were written without a question`)
-          const written = await write(now)
+          if (to.engine === 'other') {
+            log('an ask was refused: an Agent\'s engine asks nothing')
 
-          if (written !== 'changed' || !asked.length) {return written}
+            return 'refused'
+          }
+
+          asked.push(target)
         }
 
         if (!asked.length) {return 'not-needed'}
@@ -303,10 +331,18 @@ export function createSettingDoor(deps: {
         asked = [target]
         question = { key, kind: ask.kind, agentId: ask.agentId, from, to }
 
-        if (freedom(to) <= freedom(from)) {
+        if (!looser(from, to)) {
           log('a change that does not loosen was written without a question')
 
           return await write(asked)
+        }
+
+        // An engine that asks less than "Changes freely" ("off", or a value main does not know) is never asked about:
+        // only leaving it, which tightens, is taken (review 310, finding 3).
+        if (to.engine === 'other') {
+          log('an ask was refused: an Agent\'s engine asks nothing')
+
+          return 'refused'
         }
 
         // A new Agent onto the plan while that is the default a person confirmed for new Agents: no second question.
@@ -541,9 +577,10 @@ export function engineAsking(deps: {
       if (!isRecord(reads) || typeof reads.reads_only !== 'boolean') {throw new Error('not read only')}
       const thinking = known.agents[agentId]
 
-      // Anything but "freely" is read as the careful one, as the chip reads it (AsksFirst.tsx readAsks).
+      // Only the engine's own two words, exactly; anything else ("off", unknown, missing) asks less than both (review 310,
+      // finding 3), as the chip reads it (AsksFirst.tsx readAsks).
       return {
-        engine: String(engine.value ?? '').toLowerCase() === 'smart' ? 'smart' : 'manual',
+        engine: engine.value === 'manual' ? 'manual' : engine.value === 'smart' ? 'smart' : 'other',
         readsOnly: reads.reads_only,
         onPlan: isRecord(thinking) && thinking.on === 'plan'
       }
@@ -561,6 +598,25 @@ export function engineAsking(deps: {
         : await deps.rest({ method: 'PUT', path: agentPath(agentId, 'thinks'), body: { on: change.to } })
 
       if (!isRecord(answer)) {throw new Error('not written')}
+    },
+
+    /** The Agents `ids` a question names, from the engine's list on the same connection as the levels (the first one's),
+     *  within NAMES_MS in all: their names and faces as the app shows them (approval-door.ts `namesIn`). */
+    async names(ids: string[]): Promise<Named[]> {
+      if (!ids.length) {return []}
+      let late: ReturnType<typeof setTimeout> | undefined
+
+      const limit = new Promise<never>((_resolve, reject) => {
+        late = setTimeout(() => reject(new Error('no answer in time')), NAMES_MS)
+      })
+
+      try {
+        const listed = await Promise.race([askEngineOnce(() => deps.connect(ids[0]), 'profiles.list', {}, NAMES_MS), limit])
+
+        return namesIn(ids, listed.profiles)
+      } finally {
+        clearTimeout(late)
+      }
     },
 
     async readNewAgents(): Promise<'key' | 'plan'> {
