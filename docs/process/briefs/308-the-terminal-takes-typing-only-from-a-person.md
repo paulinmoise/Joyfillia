@@ -123,6 +123,15 @@ The write spends that key and every older one, so nothing is reordered. *Dead ke
 - **Today's problem:** not yet; slice 0 only measures. **Next change: easier.** Slice 2's output tracker can start from `shellAsked`, and the log tells the reply table what to hold.
 - *Surprising:* none.
 
+**Slice 1, `real-press.ts`: 7 December 2026, code commit `4131f10253`** (`main` at `64f03cac4e` merged; 304 not on `main` yet). Correction to slice 0: W1 showed that the debugging port's keys do **not** reach main as keys.
+- `electron/real-press.ts` holds `pointerStep` (the Approval window's press rule, moved word for word), `isKeyDown`, `isMouseActivity`, and `watchPresses` (one listener of each kind per window). In `approval-window.ts`, only the body of the `input-event` listener changed (4+/6-); the press stays the showing's own. The measure now reads `watchPresses` instead of its own listeners.
+- Tests first: `real-press.test.ts` (7) failed with no module, then passed. The Approval tests were unchanged: before and after, `approval-window`, `-words` and `-door` passed 116 of 116. With `pointerStep` broken on purpose, 9 Approval tests failed.
+- Checks: `real-press`, `terminal-measure`, `terminal-ipc*` and `approval-*` passed 145 in 9 files. Lint: 0 errors, none of the 418 warnings is mine. Typecheck: the same 19 e2e errors in `tests/` as in slice 0, none in my files. The engine check printed nothing.
+- W1 finding 3, for slice 2: the page may write exactly `ESC [ I` and `ESC [ O`, and only while main has seen the shell turn `?1004` on and not off. Three fixed bytes cannot type a command. Stripping `?1004` from the output would change what ConPTY asked for.
+- Finding 4: an absolute path with spaces is taken (`terminal-ipc.ts:144`: it exists, so it gets bash's spec). If the path were missing, the fallback would be pwsh, not cmd. Likely the cmd run's app was still open: the app holds one instance, so a second `pnpm run dev` hands off to it. Quit every Joyfillia window first.
+- Finding 5: not reproduced. `dispose` calls `ended` (`terminal-ipc.ts:267`), and `terminal-ipc-measure.test.ts` checks it. Still to learn: whether that `dispose(id)` returned `true`, and whether the app quit within ~0.1 s (the log flushes every 120 ms).
+- Today's problem: not yet; nothing is refused. Next change: easier. Slice 2 reads `watchPresses` for keys, and its tests inject keys at that point (W1 finding 1).
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
