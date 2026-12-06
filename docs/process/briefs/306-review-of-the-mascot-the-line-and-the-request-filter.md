@@ -57,7 +57,29 @@ Wrong one way, the Approval window shows nothing and no command can be allowed. 
 
 ## Report
 
-(The reviewer writes this.)
+**Verdict: pass with should-fix.** Reviewed `09437d68d8` (`origin/main...`). Nothing found that lets the page load, show or send anything not its own. Two things can leave a person without the window (1, 2). Paths are under `apps/desktop/electron/`.
+
+**Findings**
+1. **Should fix, likely.** `approval-door.ts:852-885` (`whoOf`). Only the place waits 1.5 s. `link.ready`, `profiles.list` and the new `session.active_list` can each take up to `CALL_MS` (30 s), and the card is not sent until `whoOf` returns. The window gives the page `LOAD_MS` (5 s), then reloads it, then shows `PAGE_NOT_SHOWN` and there is no other place to answer. Slice 6 adds a second engine call to this wait. Fix: race the whole `whoOf` (or just the title call) against `PLACE_MS` and fall back to name only. Settle it with a test where `session.active_list` never answers.
+2. **Should fix, unsure (not measured).** `approval-window.ts:167`. In a packaged build the folder is inside `app.asar`, and the filter uses `fs.promises.realpath`. If that throws there, every request is cancelled and the dialog never loads, so no command can be allowed, ever. It fails safe but is total. The report says it was not run packaged, and I could not either. Fix: before release, run the packaged build once on Windows and check the mascot and the answer. Also `164` refuses an app folder on a share (`\\server\…`): no window at all.
+3. **Note (tests).** I loosened ten rules of the filter. Six fail a test. Four pass: no-host check, `//` check, `%2f/%5c` check, `protocol` check, and the `cancel: true` on a throw. Other layers cover the first four (`fileURLToPath` throws, the drive test), so they hold, but none is pinned alone. The throw branch can't be reached, as `insideDialogFolder` never rejects. Of nine slice-6 loosenings (mascot list in words and in page, cut at 60, trim, no line without place, three policy edits, title from the frame) all fail a test except one: the production 1.5 s `PLACE_MS` (`approval-door.ts:102`, tests pass their own `placeMs`). Fix: one test on the default.
+4. **Note.** `approval-window.ts:182`: if `callback` throws in the first handler, the second does not catch it (unhandled rejection). `133`: `DEVICE_NAME` lacks `conin$`, `conout$`, `clock$`. Neither matters unless someone can write the folder.
+5. **Note, unsure.** The line is unquoted, so a title or Workspace name may contain ", on " or "Stella asks to…". Hidden signs are boxed and each name is cut at 60, and the real name stays above. A strong right-to-left letter can still reorder neighbours; `#working` has no `unicode-bidi: isolate`. Low risk; quoting the title would settle it.
+6. **Note.** `work-folders.ts:202`: a folder in two Workspaces (or one listed twice) shows the first in the list; untested. `dialog.ts:58`: if a listed mascot fails to load, the avatar is blank and the initial is hidden; the dialog still answers.
+
+**1. The filter.** I read every shape you named. `..` (plain, `%2e`, `.%2e`), `%2f/%5c`, mixed slashes, share, `file://host/`, `\\?\`, devices, a stream (`:`), another drive, case and a link out are each refused by text first or by the real path after. Trailing dot or space and 8.3 names: they either stay inside the same file or fail safe. The check is async and Electron waits for its answer, so nothing passes early; an error cancels. `data:`, `blob:`, a socket and a service worker are stopped by the policy (`default-src 'none'`, `connect-src 'none'`), and the page has no favicon, prefetch or preconnect. Time of check against use: the swap needs a write in `dist/approval-dialog`; whoever can write there can replace `dialog.js` itself, so the filter adds nothing against it. At Low, Windows refuses writes to folders of a higher level, which covers a dev checkout and a per-user install. I could not run this on Windows. One edge: JS case folding differs from NTFS (Kelvin sign), only useful with write access.
+
+**2. The SVGs.** I built them and counted the tags: `svg g defs radialGradient stop circle ellipse path rect`; no `href`, `style`, script, event attribute or link; the only address is `xmlns`. Names come from the keys of `SMALL`; no Agent text, name or card reaches an SVG or its file name. The list is fixed on both sides (`approval-words.ts`, `dialog.ts`); a name not on it shows the initial (both loosenings fail a test). As an `<img>` an SVG runs no script and loads nothing.
+
+**3. The line.** Nothing comes from the window. The folder is the engine's own create/resume reply (`socket-relay.ts:1067-1083`) judged by main; the title is from main's `session.active_list`; the name is from `profiles.list`. Hidden signs and direction marks are boxed in the page; each name is cut at 60 in main. The 1.5 s limit gives no line, never another place; each lookup is for its own session id. Two Workspaces: first wins (6).
+
+**4. The policy and the page.** `default-src 'none'; script-src 'self'; style-src 'self'; font-src data:; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`. `object`, `frame`, `media`, `worker`, `manifest` fall to `'none'`. `frame-ancestors` is ignored in a meta tag (harmless). The three `'self'` and the fonts' `data:` are the only ways in; `'self'` means any `file:` path, held by the filter alone. No `innerHTML`, `insertAdjacent`, `setAttribute` or `eval` in `dialog.ts`; text goes in as text nodes.
+
+**5. Nobody stuck.** See 1 and 2. If the filter refuses the page's own file, the person sees the message box `PAGE_NOT_SHOWN`; the card waits; the dialog cannot answer.
+
+**6. Ran:** electron project, 7 files (approval-window, approval-door, approval-words, work-folders, socket-relay, dialog, build script): 227 passed. Mutations were applied and reverted in a scratch worktree.
+
+**Not checked:** Windows, a packaged build, a real Electron run, DevTools in dev, whether an Agent can set its own `ui_meta` face or a conversation title. Node here was 24 (the repo wants 26; install with engine-strict off).
 
 ## Verification
 
