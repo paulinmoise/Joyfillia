@@ -13,8 +13,10 @@ const PROTOCOL_VERSION = 1
 const READY_RE = /^HERMES_(?:BACKEND|DASHBOARD)_READY port=(\d+)/gm
 const READY_POLL_INTERVAL_MS = 750
 
+// JOYBOT: brief 308, review 313 N2. PowerShell reads U+2018 to U+201B as single quotes too: each is doubled like ',
+// so a folder named "Maria’s files" stays inside the literal instead of ending it.
 function psLiteral(value) {
-  return `'${String(value).replace(/'/g, "''")}'`
+  return `'${String(value).replace(/['\u2018-\u201b]/g, sign => sign + sign)}'`
 }
 
 function encodedPowerShell(script) {

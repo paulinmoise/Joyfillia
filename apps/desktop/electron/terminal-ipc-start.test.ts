@@ -67,21 +67,32 @@ test('main.ts lets only a conversation window, from its main frame, start the te
   )
 })
 
-// Review 312, F3: PowerShell reads U+2018 to U+201B as quotes, and `psLiteral` (windows-remote-lifecycle.ts) doubles
-// only `'`, so `x’;calc;’` would end the string and run on the Owner's remote host. Such a folder never gets used.
-test('a folder holding a quote PowerShell reads, or a control character, is refused before it is used', async () => {
-  for (const cwd of ['C:\\x’;calc;’', 'C:\\x‘', 'C:\\x‚', 'C:\\x‛', 'C:\\x\ny', 'C:\\x\x1b', 'C:\\x\x85']) {
+// Review 312, F3, narrowed by review 313, N2: a folder holding a control character is refused before it is used, local
+// or remote. A quote sign PowerShell reads (U+2018 to U+201B) is common in a Windows folder ("Maria’s files"): it opens,
+// and `psLiteral` doubles it for the remote Windows shell (ps-literal-quotes.test.ts).
+const startWith = (cwd: string) =>
+  (handles.map.get('hermes:terminal:start') as (event: unknown, payload: unknown) => Promise<{ id: string }>)({ sender: chat }, { cwd })
+
+test('a folder holding a control character is refused before it is used', async () => {
+  for (const cwd of ['C:\\x\ny', 'C:\\x\ry', 'C:\\x\x1b', 'C:\\x\x00', 'C:\\x\x7f', 'C:\\x\x85', 'C:\\x\x9b']) {
     spawnMock.fn.mockClear()
-    await assert.rejects(
-      (handles.map.get('hermes:terminal:start') as (event: unknown, payload: unknown) => Promise<unknown>)({ sender: chat }, { cwd }),
-      /cannot be opened in a terminal/,
-      JSON.stringify(cwd)
-    )
+    await assert.rejects(startWith(cwd), /cannot be opened in a terminal/, JSON.stringify(cwd))
     assert.equal(spawnMock.fn.mock.calls.length, 0, JSON.stringify(cwd))
   }
 
-  assert.match(lines.at(-1) ?? '', /a terminal start was refused: its folder holds a sign PowerShell reads as a quote, or a control character/)
-  assert.doesNotMatch(lines.join('\n'), /calc/)
+  assert.match(lines.at(-1) ?? '', /a terminal start was refused: its folder holds a control character/)
+})
+
+test('a folder whose name holds a quote sign opens: "Maria’s files" and the other three', async () => {
+  for (const cwd of ['/tmp/Maria’s files', '/tmp/x‘', '/tmp/x‚', '/tmp/x‛', "/tmp/it's"]) {
+    spawnMock.fn.mockClear()
+    spawnMock.fn.mockReturnValueOnce({ kill: vi.fn(), onData: vi.fn(), onExit: vi.fn(), pid: 1, resize: vi.fn(), write: vi.fn() })
+
+    const { id } = await startWith(cwd)
+
+    assert.ok(id, cwd)
+    assert.equal(spawnMock.fn.mock.calls.length, 1, cwd)
+  }
 })
 
 // Review 312, F5: the window's end ends its shells (`once('destroyed')`, terminal-ipc.ts).

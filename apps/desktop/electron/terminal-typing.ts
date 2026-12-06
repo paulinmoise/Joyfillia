@@ -352,9 +352,10 @@ const REPLIES: Record<Question, RegExp> = {
   keyboard: /^\x1b\[\?\d{1,3}u$/,
   // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC on purpose
   colour: /^\x1b\]\d{1,3}(;\d{1,3})?;rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}(\x07|\x1b\\)$/i,
-  // Digits, then the setting's own final (`0;1m`, `2 q`, `1;24r`): never text a shell would put on its line.
+  // Only the six replies xterm.js 6 sends (InputHandler.ts, DECRQSS), each with its own final byte (review 313, N4):
+  // `0"q`/`1"q`, `61;1"p`, `top;bottom r`, `0m`, `N q`, and `0$r` for any other setting.
   // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC on purpose
-  setting: /^\x1bP[01]\$r[\d;:]{0,32}[ "]?[@-~]?\x1b\\$/
+  setting: /^\x1bP(?:0\$r|1\$r(?:[01]"q|61;1"p|\d{1,5};\d{1,5}r|0m|\d q))\x1b\\$/
 }
 
 /** A question waits this long for its reply, and at most this many of a kind wait. */
@@ -596,43 +597,70 @@ export function isPasteKey(key: SeenKey): boolean {
 /** The most one paste writes. */
 export const PASTE_MAX = 65_536
 
+ 
+const LINE_END = /\r\n?|\n/g
+// A sign that is neither a space nor hidden: a line holding one has something in it.
+const CONTENT = new RegExp(`[^\\s${HIDDEN.source.slice(1, -1)}]`)
+const PASTE_MARKERS = /\[20[01]~/g
+
+/** One line, cleaned in one pass over its signs: every control character and hidden sign goes (`HIDDEN`; a tab becomes
+ *  a space), and each paste marker as text (`[200~`, `[201~`) as soon as its last sign arrives, so a nested one
+ *  (`[20[201~0~`) goes too, with no second pass (review 313, N1). */
+function cleanLine(line: string): string {
+  const out: string[] = []
+
+  for (const sign of line) {
+    if (sign === '\t') {
+      out.push(' ')
+    } else if (!HIDDEN.test(sign)) {
+      out.push(sign)
+
+      const n = out.length
+
+      if (sign === '~' && n >= 5 && out[n - 5] === '[' && out[n - 4] === '2' && out[n - 3] === '0' && (out[n - 2] === '0' || out[n - 2] === '1')) {
+        out.length = n - 5
+      }
+    }
+  }
+
+  return out.join('')
+}
+
 /** What main writes for the clipboard's text: always one line (review 312, F2, and the orchestrator's ruling of
- *  7 December 2026: "bracketed paste on" is never trusted for anything that adds a line end). Every control character
- *  and hidden sign goes (`HIDDEN`; a tab becomes a space), and the paste markers as text, so nothing pasted presses
- *  Enter, starts an escape sequence or shows other text than it holds. `cut` when there were more lines; a copied
- *  line's own last break is not a second line. */
+ *  7 December 2026: "bracketed paste on" is never trusted for anything that adds a line end). The paste is the first
+ *  line with something in it (review 313, N3), cut to `PASTE_MAX` before it is cleaned (N1), so nothing pasted
+ *  presses Enter, starts an escape sequence or shows other text than it holds. `cut` when a later line had something
+ *  in it, or the line was longer; `lines` counts the lines with something in them. */
 export function preparePaste(raw: string): { text: string; cut: boolean; lines: number } {
-  let clean = String(raw ?? '')
-    .replace(/\r\n?/g, '\n')
-    .replace(/\t/g, ' ')
-    .split('\n')
-    .map(line => line.replace(new RegExp(HIDDEN.source, 'g'), ''))
-    .join('\n')
+  const all = String(raw ?? '')
+  const ends = new RegExp(LINE_END.source, 'g')
+  let text = ''
+  let cut = false
+  let lines = 0
 
-  // Removing one marker can join the halves of another (`[20[200~0~`): until none is left.
-  while (/\[20[01]~/.test(clean)) {
-    clean = clean.replace(/\[20[01]~/g, '')
+  for (let start = 0; ; ) {
+    const match = ends.exec(all)
+    const end = match ? match.index : all.length
+
+    if (!lines) {
+      const line = cleanLine(all.slice(start, Math.min(end, start + PASTE_MAX)))
+
+      if (line.trim()) {
+        text = line
+        lines = 1
+        cut = end - start > PASTE_MAX
+      }
+    } else if (CONTENT.test(all.slice(start, end).replace(PASTE_MARKERS, ''))) {
+      lines += 1
+      cut = true
+    }
+
+    if (!match) {
+      return { text, cut, lines }
+    }
+
+    start = ends.lastIndex
   }
-
-  const all = clean.split('\n')
-
-  while (all.length && all.at(-1) === '') {
-    all.pop()
-  }
-
-  if (!all.length) {
-    return { text: '', cut: false, lines: 0 }
-  }
-
-  let text = all[0]
-  let cut = all.length > 1
-
-  if (text.length > PASTE_MAX) {
-    text = text.slice(0, PASTE_MAX)
-    cut = true
-  }
-
-  return { text, cut, lines: all.length }
 }
 
 // --- The log --------------------------------------------------------------------------------------------------------

@@ -390,13 +390,13 @@ export function registerTerminalIpc({
       throw new Error('This window cannot open a terminal')
     }
 
-    // JOYBOT: brief 308, review 312 F3. The page names the folder, and a remote Windows shell gets it inside a
-    // PowerShell string (`psLiteral`, windows-remote-lifecycle.ts, doubles only '). PowerShell also reads U+2018 to
-    // U+201B as quotes, so such a folder could end the string and run a command no one typed. A folder holding one, or a
-    // control character, is refused before it is used, local or remote.
+    // JOYBOT: brief 308, review 312 F3 narrowed by review 313 N2. The page names the folder, and a remote shell gets it
+    // inside a quoted string. A control character in it (a line end above all) is refused before it is used, local or
+    // remote. The quote signs PowerShell reads (U+2018 to U+201B, as in "Maria’s files") are not refused: `psLiteral`
+    // doubles them for a remote Windows shell, and the remote POSIX command quotes with '\''.
     // eslint-disable-next-line no-control-regex -- the point is to find control characters
-    if (/[\u2018-\u201b\x00-\x1f\x7f-\x9f]/.test(String(payload?.cwd ?? ''))) {
-      rememberLog('[terminal-typing] a terminal start was refused: its folder holds a sign PowerShell reads as a quote, or a control character')
+    if (/[\x00-\x1f\x7f-\x9f]/.test(String(payload?.cwd ?? ''))) {
+      rememberLog('[terminal-typing] a terminal start was refused: its folder holds a control character')
 
       throw new Error('This folder cannot be opened in a terminal')
     }

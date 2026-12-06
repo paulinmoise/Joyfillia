@@ -407,7 +407,7 @@ test('a setting reply carries only digits and its final, never text for the prom
 
   t.judge.output('\x1bP$qm\x1b\\\x1bP$qm\x1b\\\x1bP$q q\x1b\\')
   assert.equal(taken(t.take('\x1bP1$rrm -rf ~\x1b\\')), false)
-  assert.equal(taken(t.take('\x1bP1$r0;1m\x1b\\')), true)
+  assert.equal(taken(t.take('\x1bP1$r0m\x1b\\')), true)
   assert.equal(taken(t.take('\x1bP1$r2 q\x1b\\')), true)
 })
 
@@ -558,4 +558,130 @@ test('a key the table does not name is logged as "other key", never by its text'
   assert.equal(keyKind(probe('hunter2!')), 'other key')
   assert.equal(keyKind(probe('ArrowUp', { control: true })), 'Ctrl+ArrowUp')
   assert.equal(keyKind(probe('é')), 'printable')
+})
+
+// --- Send-back 2: review 313 ---------------------------------------------------------------------------------------
+
+// Review 313, N1: cleaning was quadratic on nested markers (160 KB took 2.9 s, main frozen). The paste is cut to its
+// first line and to 64 KiB before it is cleaned, and the cleaning reads each sign once.
+test('a 1 MB clipboard of nested paste markers is prepared in well under a second', () => {
+  const nested = '[20'.repeat(200_000) + '0~'.repeat(200_000)
+  const manyLines = '\n'.repeat(1_000_000) + 'echo hi'
+  const started = performance.now()
+  const one = preparePaste(nested)
+  const two = preparePaste(manyLines)
+  const took = performance.now() - started
+
+  assert.ok(took < 250, `took ${Math.round(took)} ms`)
+  assert.equal(one.text.length <= 65_536, true)
+  assert.equal(one.cut, true)
+  assert.deepEqual(two, { text: 'echo hi', cut: false, lines: 1 })
+})
+
+test('nested markers within the first line all go, in the one pass', () => {
+  assert.deepEqual(preparePaste('a[20[201~1~b'), { text: 'ab', cut: false, lines: 1 })
+  assert.deepEqual(preparePaste(`x${'[20'.repeat(1_000)}${'0~'.repeat(1_000)}y`), { text: 'xy', cut: false, lines: 1 })
+})
+
+// Review 313, N3: a clipboard whose first line is blank pasted nothing and showed the note.
+test('leading blank lines are skipped: the paste is the first line with something in it', () => {
+  assert.deepEqual(preparePaste('\necho hi'), { text: 'echo hi', cut: false, lines: 1 })
+  assert.deepEqual(preparePaste('\r\n   \r\n​\t\n\x1b[200~\necho hi\n'), { text: 'echo hi', cut: false, lines: 1 })
+  assert.deepEqual(preparePaste('\n\necho hi\n\nls\n'), { text: 'echo hi', cut: true, lines: 2 })
+  assert.deepEqual(preparePaste('echo hi\n  \n​\n'), { text: 'echo hi', cut: false, lines: 1 }, 'no note for blank lines after')
+  assert.deepEqual(preparePaste('\n \n'), { text: '', cut: false, lines: 0 })
+})
+
+// Review 313, N4: every bound on what reaches the shell with no key is pinned here.
+test('the setting reply is one of the six xterm.js 6 sends, with its own final byte (InputHandler.ts, DECRQSS)', () => {
+  const sent = ['\x1bP1$r0"q\x1b\\', '\x1bP1$r61;1"p\x1b\\', '\x1bP1$r1;24r\x1b\\', '\x1bP1$r0m\x1b\\', '\x1bP1$r2 q\x1b\\', '\x1bP0$r\x1b\\']
+
+  const never = [
+    '\x1bP1$r0~\x1b\\', '\x1bP1$r0x\x1b\\', '\x1bP1$r0mm\x1b\\', '\x1bP1$r0;1m\x1b\\', '\x1bP0$r0m\x1b\\', '\x1bP1$r\x1b\\',
+    '\x1bP1$r123456;1r\x1b\\', '\x1bP1$r1;1;1r\x1b\\', '\x1bP1$r22 q\x1b\\', '\x1bP1$r0 q q\x1b\\', '\x1bP1$r2"q\x1b\\'
+  ]
+
+  for (const reply of sent) {
+    const t = setup()
+
+    t.judge.output('\x1bP$qm\x1b\\')
+    assert.equal(taken(t.take(reply)), true, JSON.stringify(reply))
+  }
+
+  for (const reply of never) {
+    const t = setup()
+
+    t.judge.output('\x1bP$qm\x1b\\')
+    assert.equal(taken(t.take(reply)), false, JSON.stringify(reply))
+  }
+})
+
+test('a cursor reply has at most 5 digits a number; a DA1 reply at most 32 signs', () => {
+  const cases: [string, string, boolean][] = [
+    ['\x1b[6n', '\x1b[12345;1R', true],
+    ['\x1b[6n', '\x1b[123456;1R', false],
+    ['\x1b[6n', '\x1b[1;123456R', false],
+    ['\x1b[c', `\x1b[?${'1;'.repeat(15)}12c`, true],
+    ['\x1b[c', `\x1b[?${'1;'.repeat(16)}1c`, false]
+  ]
+
+  for (const [asked, reply, ok] of cases) {
+    const t = setup()
+
+    t.judge.output(asked)
+    assert.equal(taken(t.take(reply)), ok, JSON.stringify(reply))
+  }
+})
+
+test('SGR mode alone is not a mouse mode: with no ?9, ?1000, ?1002 or ?1003 no report goes', () => {
+  const t = setup()
+
+  t.mouse('mouseDown', { button: 'left' })
+  t.judge.output('\x1b[?1006h')
+  assert.equal(taken(t.take('\x1b[<0;12;5M')), false)
+  t.judge.output('\x1b[?1002h')
+  assert.equal(taken(t.take('\x1b[<0;12;5M')), true)
+})
+
+test('at most 64 mouse reports in one write', () => {
+  const t = setup()
+
+  t.mouse('mouseDown', { button: 'left' })
+  t.judge.output('\x1b[?1003h\x1b[?1006h')
+  assert.equal(taken(t.take('\x1b[<35;1;1M'.repeat(64))), true)
+  assert.equal(taken(t.take('\x1b[<35;1;1M'.repeat(65))), false)
+})
+
+test('wheel arrows: up and down only, from a wheel turn of the last second, never from a move', () => {
+  const t = setup()
+
+  t.judge.output('\x1b[?1049h')
+  t.mouse('mouseMove')
+  assert.equal(taken(t.take('\x1b[A')), false, 'a move is not a wheel turn')
+  t.advance(20)
+  t.mouse('mouseWheel')
+  assert.equal(taken(t.take('\x1b[C')), false)
+  assert.equal(taken(t.take('\x1bOD')), false)
+  assert.equal(taken(t.take('\x1b[Z')), false)
+  t.advance(1_001)
+  assert.equal(taken(t.take('\x1b[A')), false, 'the turn is older than a second')
+})
+
+test('focus reporting takes only ESC [ I and ESC [ O', () => {
+  const t = setup()
+
+  t.judge.output('\x1b[?1004h')
+
+  for (const other of ['\x1b[Z', '\x1b[J', '\x1b[i', '\x1b[0I']) {
+    assert.equal(taken(t.take(other)), false, JSON.stringify(other))
+  }
+})
+
+test('a write longer than 4,096 signs is refused before it is judged', () => {
+  const t = setup()
+
+  t.judge.output('\x1b[?1049h')
+  t.mouse('mouseWheel')
+  assert.deepEqual(t.take('x'.repeat(4_097)), { taken: false, keySeen: false, reason: 'longer than 4096 chars' })
+  assert.equal(WRITE_MAX, 4_096)
 })
