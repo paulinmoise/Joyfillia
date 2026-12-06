@@ -384,3 +384,28 @@ test('an empty clipboard pastes nothing; a huge one is cut at 64 KiB', () => {
   assert.equal(big.text.length, 65_536)
   assert.equal(big.cut, true)
 })
+
+test('a setting reply carries only digits and its final, never text for the prompt line', () => {
+  const t = setup()
+
+  t.judge.output('\x1bP$qm\x1b\\\x1bP$qm\x1b\\\x1bP$q q\x1b\\')
+  assert.equal(taken(t.take('\x1bP1$rrm -rf ~\x1b\\')), false)
+  assert.equal(taken(t.take('\x1bP1$r0;1m\x1b\\')), true)
+  assert.equal(taken(t.take('\x1bP1$r2 q\x1b\\')), true)
+})
+
+test('a version question gets no reply: xterm.js 6 sends none, so any is refused', () => {
+  const t = setup()
+
+  t.judge.output('\x1b[>0q')
+  assert.equal(taken(t.take('\x1bP>|xterm.js(6.0.0)\x1b\\')), false)
+})
+
+test('an X10 mouse report carries only the bytes xterm.js encodes (32 to 255)', () => {
+  const t = setup()
+
+  t.mouse('mouseDown', { button: 'left' })
+  t.judge.output('\x1b[?1000h')
+  assert.equal(taken(t.take('\x1b[M !!')), true)
+  assert.equal(taken(t.take('\x1b[M日本語')), false)
+})

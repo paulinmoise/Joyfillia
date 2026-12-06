@@ -309,7 +309,7 @@ export function keyKind(key: SeenKey): string {
 
 // --- What the shell asked and switched ----------------------------------------------------------------------------
 
-type Question = 'cursor' | 'status' | 'da1' | 'da2' | 'mode' | 'window' | 'keyboard' | 'colour' | 'setting' | 'version'
+type Question = 'cursor' | 'status' | 'da1' | 'da2' | 'mode' | 'window' | 'keyboard' | 'colour' | 'setting'
 
 /** The reply each question takes, whole. */
 const REPLIES: Record<Question, RegExp> = {
@@ -329,10 +329,9 @@ const REPLIES: Record<Question, RegExp> = {
   keyboard: /^\x1b\[\?\d{1,3}u$/,
   // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC on purpose
   colour: /^\x1b\]\d{1,3}(;\d{1,3})?;rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}(\x07|\x1b\\)$/i,
+  // Digits, then the setting's own final (`0;1m`, `2 q`, `1;24r`): never text a shell would put on its line.
   // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC on purpose
-  setting: /^\x1bP[01]\$r[\x20-\x7e]{0,64}\x1b\\$/,
-  // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC on purpose
-  version: /^\x1bP>\|[\x20-\x7e]{0,64}\x1b\\$/
+  setting: /^\x1bP[01]\$r[\d;:]{0,32}[ "]?[@-~]?\x1b\\$/
 }
 
 /** A question waits this long for its reply, and at most this many of a kind wait. */
@@ -363,10 +362,6 @@ function questionOf(privateMark: string, params: string, intermediates: string, 
     return !privateMark ? 'da1' : privateMark === '>' ? 'da2' : null
   }
 
-  if (final === 'q' && privateMark === '>') {
-    return 'version'
-  }
-
   if (final === 't' && !privateMark && /^(1[13-9]|2[01])$/.test(params)) {
     return 'window'
   }
@@ -379,7 +374,7 @@ function questionOf(privateMark: string, params: string, intermediates: string, 
 }
 
 // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC on purpose
-const MOUSE_REPORT = /^(?:\x1b\[<\d{1,5};\d{1,5};\d{1,5}[Mm]|\x1b\[M[\x20-\u{10ffff}]{3})/u
+const MOUSE_REPORT = /^(?:\x1b\[<\d{1,5};\d{1,5};\d{1,5}[Mm]|\x1b\[M[\x20-\xff]{3})/
 // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC on purpose
 const WHEEL_ARROWS = /^(?:\x1b\[[AB]|\x1bO[AB]){1,100}$/
 

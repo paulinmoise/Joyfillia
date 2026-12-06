@@ -3,7 +3,7 @@
 // or mode the shell sends. It logs by kind and length only: digits become `n`, text becomes `text`, so no command,
 // path or answer reaches the log. Off by default; a packaged build ignores the switch (`terminalMeasureEnabled`).
 
-import { type PressSource, type SeenPresses, watchPresses } from './real-press'
+import { KEY_MS, type PressSource, type SeenPresses, watchPresses } from './real-press'
 import { CSI, DCS, OSC, unfinishedTail, writeShape } from './terminal-typing'
 
 export { writeShape }
@@ -11,8 +11,6 @@ export { writeShape }
 /** The switch: `1` turns the measure on in an unpackaged build. */
 export const TERMINAL_MEASURE_ENV = 'JOYFILLIA_TERMINAL_MEASURE'
 
-/** How long a key main saw still counts as "before" a write. */
-const KEY_MS = 1_000
 /** Lines one session may log before it stops logging. */
 const LINES_PER_SESSION = 300
 
