@@ -19,6 +19,7 @@ import {
   type TerminalGatewayOwner,
   type TerminalGatewayTarget
 } from './terminal-gateway-target'
+import type { TerminalMeasure } from './terminal-measure'
 import { createTerminalOutputGate } from './terminal-output-gate'
 import { applyWindowsMsysBashEnvDefaults } from './windows-msys-bash-env'
 import { buildWindowsInteractiveCommand } from './windows-remote-lifecycle'
@@ -37,6 +38,8 @@ export interface TerminalIpcDeps {
    *  tabs that recorded none. */
   gatewayTarget: (owner: TerminalGatewayOwner) => TerminalGatewayTarget
   ensureGatewayBackend: (owner: TerminalGatewayOwner) => Promise<unknown>
+  /** JOYBOT: brief 308 slice 0, the development-only measure (terminal-measure.ts); null when it is off. */
+  measure?: null | TerminalMeasure
 }
 
 export interface TerminalIpcApi {
@@ -69,7 +72,8 @@ export function registerTerminalIpc({
   ensureBackend,
   getSshConnectionState,
   gatewayTarget,
-  ensureGatewayBackend
+  ensureGatewayBackend,
+  measure = null
 }: TerminalIpcDeps): TerminalIpcApi {
   const terminalSessions = new Map()
 
@@ -260,6 +264,7 @@ export function registerTerminalIpc({
     }
 
     terminalSessions.delete(id)
+    measure?.ended(id)
 
     try {
       sessionInfo.pty.kill()
@@ -422,7 +427,16 @@ export function registerTerminalIpc({
       ...(remote ? { sshScope: sshTarget.scope, remoteCwd: String(payload?.cwd || '') } : {})
     })
 
-    ptyProcess.onData(data => outputGate.data(data))
+    // JOYBOT: brief 308 slice 0. The measure watches the window that owns the session, and reads what the shell asks.
+    if (measure) {
+      measure.watch(event.sender)
+      measure.started(id, event.sender.id, remote ? 'ssh' : name)
+    }
+
+    ptyProcess.onData(data => {
+      measure?.output(id, data)
+      outputGate.data(data)
+    })
     ptyProcess.onExit(({ exitCode, signal }) => {
       outputGate.exit({ code: exitCode, signal: signal == null ? null : String(signal) })
 
@@ -471,6 +485,7 @@ export function registerTerminalIpc({
       return false
     }
 
+    measure?.write(String(id), event.sender.id, String(data || ''))
     sessionInfo.pty.write(String(data || ''))
 
     return true
