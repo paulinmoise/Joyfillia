@@ -49,6 +49,8 @@ const ask = (channel: string, sender: Sender, ...args: unknown[]) =>
   )
 
 registerTerminalIpc({
+  // Brief 308 slice 4: a window that shows a conversation (main.ts decides which).
+  mayStartTerminal: () => true,
   isWindows: false,
   findOnPath: () => null,
   rememberLog: () => {},

@@ -17336,7 +17336,12 @@ const terminalIpc = registerTerminalIpc({
     backendDialClaims.run(backendScopeKey(owner.connectionId, owner.profile), () =>
       ensureRegistryBackend(owner.connectionId, owner.profile)
     ),
-  measure: terminalMeasure
+  measure: terminalMeasure,
+  // JOYBOT: brief 308 slice 4. The Owner's shell starts only from a window that shows a conversation (the main, session
+  // and instance windows), from its main frame: not the pet, the HUD or the wake indicator, which load the same bridge.
+  mayStartTerminal: event =>
+    event.senderFrame === event.sender.mainFrame &&
+    [...chatWindows].some(chat => !chat.isDestroyed() && chat.webContents === event.sender)
 })
 
 const disposeTerminalSession = terminalIpc.disposeTerminalSession

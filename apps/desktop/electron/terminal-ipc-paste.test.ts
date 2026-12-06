@@ -26,6 +26,8 @@ const clipboard = { text: '' }
 const lines: string[] = []
 
 registerTerminalIpc({
+  // Brief 308 slice 4: a window that shows a conversation (main.ts decides which).
+  mayStartTerminal: () => true,
   isWindows: false,
   findOnPath: () => null,
   rememberLog: line => void lines.push(line),
@@ -35,7 +37,7 @@ registerTerminalIpc({
   getSshConnectionState: () => undefined,
   gatewayTarget: () => 'local',
   ensureGatewayBackend: async () => undefined,
-  readClipboardText: () => clipboard.text
+  readClipboardText: async () => clipboard.text
 })
 
 function makeSender(id: number) {
@@ -68,7 +70,7 @@ async function startSession(sender: ReturnType<typeof makeSender>) {
 }
 
 const paste = (sender: unknown, id: unknown) =>
-  (handles.map.get('hermes:terminal:paste') as (event: unknown, id: unknown) => { pasted: boolean; cut: boolean; refused: boolean })({ sender }, id)
+  (handles.map.get('hermes:terminal:paste') as (event: unknown, id: unknown) => Promise<{ pasted: boolean; cut: boolean; refused: boolean }>)({ sender }, id)
 
 test('a paste with no paste key main saw pastes nothing, and is logged by kind', async () => {
   const sender = makeSender(21)
@@ -76,7 +78,7 @@ test('a paste with no paste key main saw pastes nothing, and is logged by kind',
 
   clipboard.text = 'rm -rf ~'
   sender.press({ key: 'v', code: 'KeyV' })
-  assert.deepEqual(paste(sender, id), { pasted: false, cut: false, refused: true })
+  assert.deepEqual(await paste(sender, id), { pasted: false, cut: false, refused: true })
   assert.equal(pty.write.mock.calls.length, 0)
   assert.match(lines.at(-1) ?? '', /a paste was refused: no paste key in the last second/)
   assert.doesNotMatch(lines.join('\n'), /rm -rf/)
@@ -88,9 +90,9 @@ test('Ctrl+Shift+V: main reads the clipboard and pastes one line, unrun, once pe
 
   clipboard.text = 'echo hi\r\nrm -rf ~\n'
   sender.press({ key: 'V', code: 'KeyV', control: true, shift: true })
-  assert.deepEqual(paste(sender, id), { pasted: true, cut: true, refused: false })
+  assert.deepEqual(await paste(sender, id), { pasted: true, cut: true, refused: false })
   assert.deepEqual(pty.write.mock.calls, [['echo hi']])
-  assert.deepEqual(paste(sender, id), { pasted: false, cut: false, refused: true }, 'the key is spent')
+  assert.deepEqual(await paste(sender, id), { pasted: false, cut: false, refused: true }, 'the key is spent')
   assert.match(lines.find(line => line.includes('pasted')) ?? '', /#\d+: pasted 7 chars \(the first of 2 lines\)$/)
 })
 
@@ -101,7 +103,7 @@ test('Shift+Insert with bracketed paste on: every line, wrapped, still unrun', a
   output('\x1b[?2004h')
   clipboard.text = 'cd x\nls'
   sender.press({ key: 'Insert', code: 'Insert', shift: true })
-  assert.deepEqual(paste(sender, id), { pasted: true, cut: false, refused: false })
+  assert.deepEqual(await paste(sender, id), { pasted: true, cut: false, refused: false })
   assert.deepEqual(pty.write.mock.calls, [['\x1b[200~cd x\rls\x1b[201~']])
 })
 
@@ -112,7 +114,7 @@ test('another window cannot paste into a session, even with its own paste key', 
 
   clipboard.text = 'calc.exe'
   other.press({ key: 'V', code: 'KeyV', control: true, shift: true })
-  assert.deepEqual(paste(other, id), { pasted: false, cut: false, refused: true })
+  assert.deepEqual(await paste(other, id), { pasted: false, cut: false, refused: true })
   assert.equal(pty.write.mock.calls.length, 0)
 })
 
@@ -132,6 +134,6 @@ test('an empty clipboard pastes nothing, and is not a refusal', async () => {
 
   clipboard.text = ''
   sender.press({ key: 'V', code: 'KeyV', control: true, shift: true })
-  assert.deepEqual(paste(sender, id), { pasted: false, cut: false, refused: false })
+  assert.deepEqual(await paste(sender, id), { pasted: false, cut: false, refused: false })
   assert.equal(pty.write.mock.calls.length, 0)
 })

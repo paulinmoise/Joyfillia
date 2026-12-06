@@ -7,7 +7,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { app, clipboard, ipcMain } from 'electron'
+import { app, clipboard, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import nodePty from 'node-pty'
 
 import { resolveTerminalConnection, resolveTerminalConnectionForSender } from './connection-apply'
@@ -44,7 +44,10 @@ export interface TerminalIpcDeps {
   /** JOYBOT: brief 308 slice 0, the development-only measure (terminal-measure.ts); null when it is off. */
   measure?: null | TerminalMeasure
   /** JOYBOT: brief 308 slice 3. The clipboard's text, read by main itself for a paste (a test's own stand-in). */
-  readClipboardText?: () => string
+  readClipboardText?: () => Promise<string> | string
+  /** JOYBOT: brief 308 slice 4. Whether this call comes from a window that shows a conversation (main.ts decides); the
+   *  pet, the HUD and the wake indicator load the same bridge and may not start the Owner's shell. */
+  mayStartTerminal: (event: IpcMainInvokeEvent) => boolean
 }
 
 export interface TerminalIpcApi {
@@ -79,7 +82,8 @@ export function registerTerminalIpc({
   gatewayTarget,
   ensureGatewayBackend,
   measure = null,
-  readClipboardText = () => clipboard.readText()
+  readClipboardText = () => clipboard.readText(),
+  mayStartTerminal
 }: TerminalIpcDeps): TerminalIpcApi {
   const terminalSessions = new Map()
   // JOYBOT: brief 308 slice 2. Every refusal of a write, by kind and length only; terminals are numbered, never named.
@@ -379,6 +383,13 @@ export function registerTerminalIpc({
   }
 
   ipcMain.handle('hermes:terminal:start', async (event, payload = {}) => {
+    // JOYBOT: brief 308 slice 4. Only a window that shows a conversation starts a shell; nothing is spawned otherwise.
+    if (!mayStartTerminal(event)) {
+      rememberLog('[terminal-typing] a terminal start was refused: not a window that shows a conversation')
+
+      throw new Error('This window cannot open a terminal')
+    }
+
     ensureNodePtySpawnHelper()
 
     const id = crypto.randomUUID()
@@ -526,7 +537,7 @@ export function registerTerminalIpc({
   // JOYBOT: brief 308 slice 3. Paste goes through main: for a paste key main saw on the window that owns the session,
   // main reads the clipboard itself and writes it with every control character removed (terminal-typing.ts
   // `preparePaste`): nothing pasted runs before the person presses Enter. The page never hands main the text.
-  ipcMain.handle('hermes:terminal:paste', (event, id) => {
+  ipcMain.handle('hermes:terminal:paste', async (event, id) => {
     const sessionInfo = sessionFor(event, id)
 
     if (!sessionInfo) {
@@ -541,12 +552,21 @@ export function registerTerminalIpc({
       return { pasted: false, cut: false, refused: true }
     }
 
+    // Spent before the clipboard is read, so a second paste call for the same key finds none.
     sessionInfo.seen.spend(key)
 
-    const bracketed = sessionInfo.typing.bracketedPaste()
-    const prepared = preparePaste(readClipboardText(), bracketed)
+    let raw = ''
 
-    if (!prepared.text) {
+    try {
+      raw = String((await readClipboardText()) ?? '')
+    } catch {
+      // The clipboard could not be read: nothing is pasted.
+    }
+
+    const bracketed = sessionInfo.typing.bracketedPaste()
+    const prepared = preparePaste(raw, bracketed)
+
+    if (!prepared.text || terminalSessions.get(String(id || '')) !== sessionInfo) {
       return { pasted: false, cut: prepared.cut, refused: false }
     }
 

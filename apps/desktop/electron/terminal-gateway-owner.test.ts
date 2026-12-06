@@ -76,6 +76,8 @@ function register(windowTarget: unknown) {
   const pool = new Map([['conn:nas::default', nasTunnel]])
 
   const api = registerTerminalIpc({
+    // Brief 308 slice 4: a window that shows a conversation (main.ts decides which).
+    mayStartTerminal: () => true,
     activeSshTerminalTarget: () => windowTarget,
     ensureBackend: async () => undefined,
     ensureGatewayBackend: async () => undefined,

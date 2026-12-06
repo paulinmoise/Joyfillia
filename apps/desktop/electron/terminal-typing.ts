@@ -623,7 +623,7 @@ export function createRefusalLog({ log, now = Date.now }: { log: (line: string) 
 
   return {
     refused(label: string, data: string, verdict: Verdict) {
-      if (verdict.taken) {
+      if (!('reason' in verdict)) {
         return
       }
 
