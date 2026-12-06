@@ -3,6 +3,8 @@
 // or mode the shell sends. It logs by kind and length only: digits become `n`, text becomes `text`, so no command,
 // path or answer reaches the log. Off by default; a packaged build ignores the switch (`terminalMeasureEnabled`).
 
+import { type PressSource, type SeenPresses, watchPresses } from './real-press'
+
 /** The switch: `1` turns the measure on in an unpackaged build. */
 export const TERMINAL_MEASURE_ENV = 'JOYFILLIA_TERMINAL_MEASURE'
 
@@ -30,10 +32,9 @@ export function terminalMeasureEnabled({
   return (env[TERMINAL_MEASURE_ENV] ?? '').trim() === '1'
 }
 
-/** What main uses of a window: its id and the two input events Electron gives main. */
-export interface MeasuredWindow {
+/** What main uses of a window: its id and the two input events Electron gives main (read by real-press.ts, slice 1). */
+export interface MeasuredWindow extends PressSource {
   id: number
-  on(name: 'before-input-event' | 'input-event', listener: (event: unknown, input: { type?: string }) => void): unknown
 }
 
 export interface TerminalMeasure {
@@ -226,9 +227,7 @@ export function createTerminalMeasure({
   log: (line: string) => void
   now?: () => number
 }): TerminalMeasure {
-  const watched = new WeakSet<object>()
-  const lastKey = new Map<number, number>()
-  const lastMouse = new Map<number, number>()
+  const windows = new Map<number, SeenPresses>()
   const sessions = new Map<string, Session>()
   let made = 0
 
@@ -250,21 +249,8 @@ export function createTerminalMeasure({
 
   return {
     watch(window) {
-      if (watched.has(window)) {
-        return
-      }
-
-      watched.add(window)
-      window.on('before-input-event', (_event, input) => {
-        if (input?.type === 'keyDown') {
-          lastKey.set(window.id, now())
-        }
-      })
-      window.on('input-event', (_event, input) => {
-        if (input?.type === 'mouseDown' || input?.type === 'mouseWheel' || input?.type === 'touchStart') {
-          lastMouse.set(window.id, now())
-        }
-      })
+      // The same sight of keys and mouse the terminal's judge will read (real-press.ts): one listener per window.
+      windows.set(window.id, watchPresses(window, now))
     },
 
     started(sessionId, windowId, shell) {
@@ -293,9 +279,10 @@ export function createTerminalMeasure({
       }
 
       const at = now()
-      const key = lastKey.get(windowId)
+      const seen = windows.get(windowId)
+      const key = seen?.lastKeyAt() ?? 0
 
-      if (key !== undefined && at - key <= KEY_MS) {
+      if (key > 0 && at - key <= KEY_MS) {
         session.keyed += 1
 
         return
@@ -303,9 +290,9 @@ export function createTerminalMeasure({
 
       session.unkeyed += 1
 
-      const mouse = lastMouse.get(windowId)
-      const keyNote = key === undefined ? 'no key yet' : `last key ${at - key} ms before`
-      const mouseNote = mouse !== undefined && at - mouse <= KEY_MS ? 'a mouse in the last second' : 'no mouse in the last second'
+      const mouse = seen?.lastMouseAt() ?? 0
+      const keyNote = key === 0 ? 'no key yet' : `last key ${at - key} ms before`
+      const mouseNote = mouse > 0 && at - mouse <= KEY_MS ? 'a mouse in the last second' : 'no mouse in the last second'
 
       say(session, `a write with no key before it: ${writeShape(data)} (${keyNote}, ${mouseNote})`)
     },
