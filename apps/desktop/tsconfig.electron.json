@@ -21,6 +21,7 @@
   "include": ["electron", "vitest.git-isolation.ts", "vitest.git-isolation.setup.ts", "product-identity.cjs", "product-identity.d.cts", "update-feed.cjs", "update-feed.d.cts", "../shared/src/ansi.ts", "../shared/src/data-url-read-max.ts", "../shared/src/external-url.ts", "../shared/src/file-url.ts", "../shared/src/hermes-cloud.ts", "../shared/src/desktop-plugin-files.ts", "../shared/src/translucency.ts"],
   // JOYBOT: the one rule for an Agent's name, which the Approval window reads too (brief 282, slice 2). `exclude` does not
   // apply to `files`. And the screens' English words, where the Chief of Staff's name is written (slice 3a); it has no imports.
-  "files": ["src/plugins/joybot/agentName.ts", "src/plugins/joybot/i18n/en/shell.ts"],
+  // And the one rule for an Agent's face, with the mascots' names, which the window shows too (slice 6a); no other imports.
+  "files": ["src/plugins/joybot/agentName.ts", "src/plugins/joybot/i18n/en/shell.ts", "src/plugins/joybot/faces.ts", "src/plugins/joybot/ui/mascots/names.ts"],
   "exclude": ["src", "electron/**/*.e2e.mts"]
 }

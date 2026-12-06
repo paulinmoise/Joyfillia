@@ -15,6 +15,7 @@ import { afterEach, test, vi } from 'vitest'
 import { type WebSocket as EngineSide, WebSocketServer } from 'ws'
 
 import { approvalConnector, type ApprovalDoorView, approvalLabel, approvalRoute, createApprovalDoor } from './approval-door'
+import type { Place } from './approval-words'
 import { createSocketRelay, folderWords, RELAY_PROTOCOL, type RelayMessage, type RelayPort } from './socket-relay'
 import { FOLDER_REFUSED, type Judgement, STILL_SETTING_UP } from './work-folders'
 
@@ -33,7 +34,9 @@ afterEach(async () => {
  *  socket-relay.ts `mayRun` and `folderWords` once brief 275 part B is on main). */
 const YES = {
   mayRun: async (): Promise<Judgement> => ({ verdict: 'yes', folder: { real: '/work', dev: 1n, ino: 1n } }),
-  folderWords: (judged: Judgement) => (judged.verdict === 'yes' ? null : judged.verdict === 'setting-up' ? STILL_SETTING_UP : FOLDER_REFUSED)
+  folderWords: (judged: Judgement) => (judged.verdict === 'yes' ? null : judged.verdict === 'setting-up' ? STILL_SETTING_UP : FOLDER_REFUSED),
+  /** Where a conversation works, for the window's line (brief 282, slice 6b): main.ts asks the relay's record. */
+  placeOf: async (): Promise<null | Place> => null
 }
 
 interface Prompt {
@@ -65,6 +68,8 @@ async function engine() {
   const dropped: number[] = []
   const mute = new Set<string>()
   const folders = new Map<string, string>()
+  const titles = new Map<string, unknown>()
+  const metas = new Map<string, unknown>()
   let subscriptions = 0
 
   const event = (socket: EngineSide, sessionId: string, type: string, payload: unknown) =>
@@ -94,14 +99,16 @@ async function engine() {
       const fail = (reason: string) => socket.send(JSON.stringify({ jsonrpc: '2.0', id: frame.id, error: { code: 4001, message: reason, data: { reason } } }))
       const named = typeof params.profile === 'string' && params.profile ? params.profile : 'default'
 
-      if (frame.method === 'profiles.list') {return reply({ profiles: profileList.map(name => ({ name, path: `/home/${name}` })) })}
+      if (frame.method === 'profiles.list') {
+        return reply({ profiles: profileList.map(name => ({ name, path: `/home/${name}`, ...(metas.has(name) ? { ui_meta: metas.get(name) } : {}) })) })
+      }
 
       if (frame.method === 'session.active_list') {
         // The live sessions of one Agent, with a turn that waits on a question marked so (gateway/session_active_list.py).
         if (named !== 'default' && !profileList.includes(named)) {return fail('unknown_profile')}
 
         return reply({ sessions: [...sessions].filter(([id]) => profiles.get(id) === named)
-          .map(([id, waiting]) => ({ id, session_key: id, title: '', status: waiting.length ? 'waiting' : 'idle' })) })
+          .map(([id, waiting]) => ({ id, session_key: id, title: titles.has(id) ? titles.get(id) : '', status: waiting.length ? 'waiting' : 'idle' })) })
       }
 
       if (['session.resume', 'session.detach', 'approval.respond', 'approval.pending'].includes(frame.method)) {
@@ -190,6 +197,14 @@ async function engine() {
     folder(sessionId: string, cwd: string) {
       folders.set(sessionId, cwd)
     },
+    /** The conversation's title in `session.active_list` (brief 282, slice 6b). */
+    title(sessionId: string, title: unknown) {
+      titles.set(sessionId, title)
+    },
+    /** An Agent's `ui_meta` in `profiles.list`: the add-on's `joybot.mascot` is the face the Owner chose. */
+    meta(profile: string, uiMeta: unknown) {
+      metas.set(profile, uiMeta)
+    },
     viewersOf: (sessionId: string) => viewers.get(sessionId)?.size ?? 0,
     /** Main's own calls: not the window's relay. */
     mainCalls: () => calls.filter(call => call.protocols.includes(MAIN_TICKET))
@@ -202,6 +217,7 @@ type Engine = Awaited<ReturnType<typeof engine>>
 function doorFor(stand: Engine, options: {
   lines?: string[]; views?: ApprovalDoorView[]; callMs?: number; pollMs?: number; retryMs?: number; limits?: { cards?: number; sessions?: number }
   mayRun?: (sessionId: string, engineCwd: unknown) => Promise<Judgement>
+  placeOf?: (sessionId: string) => Promise<null | Place>; placeMs?: number; whoMs?: number
 } = {}) {
   const labels: string[] = []
   const lines = options.lines ?? []
@@ -220,7 +236,10 @@ function doorFor(stand: Engine, options: {
     retryMs: options.retryMs,
     limits: options.limits,
     mayRun: options.mayRun ?? YES.mayRun,
-    folderWords: YES.folderWords
+    folderWords: YES.folderWords,
+    placeOf: options.placeOf ?? YES.placeOf,
+    placeMs: options.placeMs,
+    whoMs: options.whoMs
   })
 
   return { door, labels, lines, views }
@@ -1184,6 +1203,9 @@ test('in main.ts the door dials only what the window\'s start found, and stops w
   assert.match(willQuit, /approvalDoor\.close\(\)/)
 })
 
+// Brief 282, slice 6 (was `agentOf`, the name only): who is asking, from main's own reads. The name and the mascot from
+// the engine's list of Agents, the conversation's title from its list of live sessions, the place from main's record of
+// the conversation's folder (`placeOf`). Nothing from the window's frames or the card's text.
 test('the Agent a card belongs to is named from the engine\'s list of Agents, never from the window', async () => {
   const stand = await engine()
   stand.session('s-frank', 'frank')
@@ -1197,11 +1219,126 @@ test('the Agent a card belongs to is named from the engine\'s list of Agents, ne
   const cards = [door.view().current]
 
   assert.ok(cards[0])
-  assert.equal(await door.agentOf({ ...cards[0], profile: 'frank' }), 'Frank')
+  assert.equal((await door.whoOf({ ...cards[0], profile: 'frank' })).name, 'Frank')
   // The Chief of Staff goes by the name the app's screens give it (agentName.ts `shownName`), not "Default".
-  assert.equal(await door.agentOf({ ...cards[0], profile: undefined, label: approvalLabel({ profile: '' }) }), 'Stella')
-  assert.equal(await door.agentOf({ ...cards[0], profile: 'default' }), 'Stella')
-  assert.equal(await door.agentOf({ ...cards[0], profile: 'nobody' }), 'Nobody')
+  assert.equal((await door.whoOf({ ...cards[0], profile: undefined, label: approvalLabel({ profile: '' }) })).name, 'Stella')
+  assert.equal((await door.whoOf({ ...cards[0], profile: 'default' })).name, 'Stella')
+  assert.equal((await door.whoOf({ ...cards[0], profile: 'nobody' })).name, 'Nobody')
+  door.close()
+})
+
+test('who is asking: the mascot the Owner chose, the conversation\'s title and its place, from main\'s reads only', async () => {
+  const stand = await engine()
+  stand.session('s-frank', 'frank')
+  stand.session('s-zoe', 'zoe')
+  stand.session('s-own')
+  stand.title('s-frank', 'the pricing page')
+  stand.title('s-zoe', { not: 'text' })
+  stand.meta('frank', { joybot: { mascot: 'teta' } })
+  stand.raise('s-frank', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const asked: string[] = []
+
+  const { door } = doorFor(stand, { placeOf: async sessionId => {
+    asked.push(sessionId)
+
+    return sessionId === 's-frank' ? { workspace: 'Launch week' } : sessionId === 's-own' ? { own: true } : null
+  } })
+
+  // The window's frame names another Agent, title and folder: none of it is read.
+  door.observe('route-a', cardEvent('s-frank', { agent: 'Mallory', title: 'forged', cwd: '/forged', mascot: 'helper' }))
+  await until(() => door.view().waiting === 1)
+  const card = door.view().current
+
+  assert.ok(card)
+  assert.deepEqual(await door.whoOf(card), { name: 'Frank', mascot: 'teta', place: { workspace: 'Launch week' }, conversation: 'the pricing page' })
+  assert.deepEqual(await door.whoOf({ ...card, sessionId: 's-own', profile: undefined }), { name: 'Stella', mascot: 'stella', place: { own: true }, conversation: '' })
+  // A title that is not text is none; an Agent with no face saved wears its own default, never a face another wears.
+  const zoe = await door.whoOf({ ...card, sessionId: 's-zoe', profile: 'zoe' })
+
+  assert.deepEqual([zoe.conversation, zoe.place], ['', null])
+  assert.notEqual(zoe.mascot, 'teta')
+  assert.deepEqual(asked, ['s-frank', 's-own', 's-zoe'])
+  door.close()
+})
+
+// Slice 6b: the place is read from main's record and the add-on's list, which can be slow (its read waits up to 5 s); the
+// window counts a page that shows nothing for LOAD_MS as broken. So a slow place is no place, in a bounded time.
+test('who is asking does not wait for a slow place: no line rather than a late card', async () => {
+  const stand = await engine()
+  stand.session('s1')
+  stand.raise('s1', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const { door } = doorFor(stand, { placeOf: () => new Promise(() => {}), placeMs: 50 })
+
+  door.observe('route-a', cardEvent('s1'))
+  await until(() => door.view().waiting === 1)
+  const started = Date.now()
+
+  assert.equal((await door.whoOf(door.view().current!)).place, null)
+  assert.ok(Date.now() - started < 2000)
+  door.close()
+})
+
+// Review 306, finding 1: the card is not given to the page until `whoOf` answers, and the window counts a page that shows
+// nothing for LOAD_MS (5 s) as broken. So the whole of `whoOf` is limited: past it, the Agent's name alone (the page
+// shows its initial), never a face, a place or a title read late. Each read hangs in turn.
+const NAME_ALONE = { name: 'Frank', mascot: '', place: null, conversation: '' }
+
+test('who is asking, past its limit: the name alone, whichever read hangs', async () => {
+  for (const hangs of ['profiles.list', 'session.active_list']) {
+    const stand = await engine()
+    stand.session('s-frank', 'frank')
+    stand.meta('frank', { joybot: { mascot: 'teta' } })
+    stand.raise('s-frank', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+    const { door } = doorFor(stand, { whoMs: 100, placeOf: async () => ({ workspace: 'Launch week' }) })
+
+    door.observe('route-a', cardEvent('s-frank'))
+    await until(() => door.view().waiting === 1)
+    stand.mute.add(hangs)
+    const started = Date.now()
+
+    assert.deepEqual(await door.whoOf(door.view().current!), NAME_ALONE, hangs)
+    assert.ok(Date.now() - started < 1000, hangs)
+    door.close()
+  }
+
+  // The connection itself never opens.
+  const never = createApprovalDoor({ connect: () => new Promise(() => {}), log: () => {}, connectMs: 60_000, retryMs: 60_000, ...YES,
+    placeOf: async () => ({ workspace: 'Launch week' }), whoMs: 100 })
+
+  const card = { key: 'k', label: approvalLabel({ profile: '' }), sessionId: 's', promptId: 'p', command: 'c', description: 'd',
+    choices: ['once', 'deny'], cut: false, canAllow: true, fingerprint: 'f', profile: 'frank' }
+
+  const started = Date.now()
+
+  assert.deepEqual(await never.whoOf(card), NAME_ALONE)
+  assert.ok(Date.now() - started < 1000)
+  never.close()
+})
+
+test('who is asking, with the limits main runs with: well inside the window\'s 5 s; a slow place costs only the place', async () => {
+  const stand = await engine()
+  stand.session('s-frank', 'frank')
+  stand.title('s-frank', 'the pricing page')
+  stand.meta('frank', { joybot: { mascot: 'teta' } })
+  stand.raise('s-frank', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const { door } = doorFor(stand, { placeOf: () => new Promise(() => {}) })
+
+  door.observe('route-a', cardEvent('s-frank'))
+  await until(() => door.view().waiting === 1)
+  const card = door.view().current!
+  let started = Date.now()
+
+  // The place hangs: it alone is dropped, before the whole limit.
+  assert.deepEqual(await door.whoOf(card), { name: 'Frank', mascot: 'teta', place: null, conversation: 'the pricing page' })
+  assert.ok(Date.now() - started < 1500, `${Date.now() - started} ms`)
+
+  // The engine's list of live sessions hangs: the name alone, at the whole limit (1.5 s), never near 5 s.
+  stand.mute.add('session.active_list')
+  started = Date.now()
+  assert.deepEqual(await door.whoOf(card), NAME_ALONE)
+  const took = Date.now() - started
+
+  assert.ok(took >= 1400 && took < 2500, `${took} ms`)
   door.close()
 })
 
@@ -1212,8 +1349,10 @@ test('the Chief of Staff is "Stella" even when the list of Agents cannot be read
   const card = { key: 'k', label: approvalLabel({ profile: '' }), sessionId: 's', promptId: 'p', command: 'c', description: 'd',
     choices: ['once', 'deny'], cut: false, canAllow: true, fingerprint: 'f' }
 
-  assert.equal(await door.agentOf(card), 'Stella')
-  assert.equal(await door.agentOf({ ...card, profile: 'frank' }), 'Frank')
+  assert.equal((await door.whoOf(card)).name, 'Stella')
+  assert.equal((await door.whoOf({ ...card, profile: 'frank' })).name, 'Frank')
+  // Slice 6: no face is guessed when the list cannot be read (the page shows the initial), and no title.
+  assert.deepEqual(await door.whoOf({ ...card, profile: 'frank' }), { name: 'Frank', mascot: '', place: null, conversation: '' })
   door.close()
 })
 
@@ -1366,6 +1505,8 @@ test('main.ts hands the door the relay\'s folder judge and its words; the stand-
 
   assert.match(made, /mayRun: \(sessionId, engineCwd\) => socketRelay\.mayRun\(sessionId, engineCwd\)/)
   assert.match(made, /folderWords\b/)
+  // Slice 6b: where a conversation works, from the relay's record and the add-on's Workspaces, never the window.
+  assert.match(made, /placeOf: sessionId => socketRelay\.keptFolder\(sessionId\)\.then\(real => \(real === null \? null : workFolders\.placeOf\(real\)\)\)/)
   assert.ok(!main.includes('NO_FOLDER_JUDGE_YET'))
   assert.ok(!fs.readFileSync(path.join(__dirname, 'approval-door.ts'), 'utf8').includes('NO_FOLDER_JUDGE_YET'))
 })
@@ -1392,7 +1533,7 @@ test('with the relay\'s own judge: a yes in a Workspace\'s folder is sent; one e
   const door = createApprovalDoor({
     connect: async () => new WebSocket(new URL('/api/ws', stand.base.replace(/^http/, 'ws')).toString(), [RELAY_PROTOCOL, `hermes-gateway-ticket.${MAIN_TICKET}`]),
     log: line => lines.push(line), pollMs: 50,
-    mayRun: (sessionId, engineCwd) => relay.mayRun(sessionId, engineCwd), folderWords
+    mayRun: (sessionId, engineCwd) => relay.mayRun(sessionId, engineCwd), folderWords, placeOf: YES.placeOf
   })
 
   door.observe('route-a', cardEvent('s-in'))

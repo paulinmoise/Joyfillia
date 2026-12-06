@@ -13,7 +13,7 @@ import { render } from './dialog'
 
 const words = (over: Partial<DialogWords> = {}): DialogWords => ({
   badge: 'Needs your answer', title: 'Frank asks to run a command', plain: 'Frank is waiting. Nothing happens until you choose.',
-  who: 'Frank', whatTitle: 'Delete in root path', whatDetail: '', commandLabel: 'The command, as Frank wrote it',
+  who: 'Frank', mascot: '', working: '', whatTitle: 'Delete in root path', whatDetail: '', commandLabel: 'The command, as Frank wrote it',
   command: 'rm -rf C:\\Users\\Moses\\Documents\\old-site', more: '', cannotAllow: '', note: 'This window is Joyfillia\'s own. An Agent cannot press it.',
   deny: 'Don\'t allow', allow: 'Allow this once', allowKey: 'Alt+A', showWhole: 'Show the whole command', whole: '',
   wholeLabel: 'The whole command, as it runs', refusal: '', moreBelow: 'More below. Scroll to the end of the command to allow it.', ...over
@@ -33,7 +33,9 @@ test('the page shows main\'s words, each as text: markup in a card is shown, nev
   render(document, { token: 't', words: words({ title: '<img src=x onerror="window.ran=1">', command: '<b>bold</b>' }) }, { answer: (...args) => { sent.push(args) } })
 
   assert.equal(byId('title').textContent, '<img src=x onerror="window.ran=1">')
-  assert.equal(document.querySelectorAll('img, b').length, 0)
+  // Slice 6a: the page's one image is its own mascot slot, empty here; the card's markup made none.
+  assert.equal(document.querySelectorAll('img:not(#mascot), b').length, 0)
+  assert.equal((document.getElementById('mascot') as HTMLImageElement).hasAttribute('src'), false)
   assert.equal(byId('command').textContent, '<b>bold</b>')
   assert.equal(byId('badge').textContent, 'Needs your answer')
   assert.equal(byId('who').textContent, 'Frank')
@@ -54,6 +56,58 @@ test('signs that hide or turn text are shown as boxed codes', () => {
   assert.deepEqual(signs, ['U+202E', '⇥'])
   assert.equal(byId('command').textContent, 'echo U+202Etxt.exe⇥x')
   assert.deepEqual([...byId('who').querySelectorAll('.sign')].map(sign => sign.textContent), ['U+200B'])
+})
+
+// Brief 282, slice 6a: the Agent's mascot is the page's own drawing (built to mascots/<name>.svg), named by main from the
+// fixed list; any other name, or none, shows the initial. The page checks the list too: it never builds a path from text.
+test('the mascot is the page\'s own drawing for a name on the list; any other shows the initial', () => {
+  const mascot = () => document.getElementById('mascot') as HTMLImageElement
+
+  render(document, { token: 't', words: words({ mascot: 'frank' }) }, { answer: () => {} })
+  assert.equal(mascot().getAttribute('src'), 'mascots/frank.svg')
+  assert.equal(mascot().hidden, false)
+  assert.equal(mascot().alt, '')
+  assert.equal(byId('initial').hidden, true)
+
+  for (const name of ['', 'Frank', '../frank', 'frank.svg', 'https://example.com/x.svg', 'javascript:x']) {
+    render(document, { token: 't', words: words({ mascot: name }) }, { answer: () => {} })
+    assert.equal(mascot().hasAttribute('src'), false, name)
+    assert.equal(mascot().hidden, true, name)
+    assert.equal(byId('initial').hidden, false, name)
+    assert.equal(byId('initial').textContent, 'F', name)
+  }
+})
+
+// Review 306, finding 6: a listed mascot that does not load (its file gone, or cancelled) shows the initial, not a blank.
+test('a mascot that fails to load shows the initial instead', () => {
+  const mascot = () => document.getElementById('mascot') as HTMLImageElement
+
+  render(document, { token: 't', words: words({ mascot: 'frank' }) }, { answer: () => {} })
+  assert.equal(byId('initial').hidden, true)
+  mascot().dispatchEvent(new Event('error'))
+  assert.equal(mascot().hidden, true)
+  assert.equal(byId('initial').hidden, false)
+  assert.equal(byId('initial').textContent, 'F')
+
+  // The next card's drawing is shown again, and a late failure of an earlier drawing does not hide it.
+  render(document, { token: 't2', words: words({ mascot: 'teta', who: 'Teta' }) }, { answer: () => {} })
+  assert.equal(mascot().hidden, false)
+  assert.equal(byId('initial').hidden, true)
+  mascot().setAttribute('src', 'mascots/frank.svg')
+  mascot().dispatchEvent(new Event('error'))
+  assert.equal(byId('initial').hidden, true, 'not the drawing this card asked for')
+})
+
+// Brief 282, slice 6b: the line under the name is main's words, shown as text with every hidden sign boxed.
+test('the line under the Agent\'s name: text, signs boxed; no line when main gives none', () => {
+  render(document, { token: 't', words: words({ working: 'Working in Launch week, on the \u202Eegap gnicirp' }) }, { answer: () => {} })
+  assert.equal(byId('working').hidden, false)
+  assert.equal(byId('working').textContent, 'Working in Launch week, on the U+202Eegap gnicirp')
+  assert.deepEqual([...byId('working').querySelectorAll('.sign')].map(sign => sign.textContent), ['U+202E'])
+
+  render(document, { token: 't', words: words({ working: '' }) }, { answer: () => {} })
+  assert.equal(byId('working').hidden, true)
+  assert.equal(byId('working').textContent, '')
 })
 
 test('a long command is cut with a way to see all of it in the window', () => {
@@ -207,7 +261,12 @@ test('no button can hold the focus: none is in the tab order, a press does not m
 
 // Brief 282, slice 3e (review 300, finding 6): the page's content security policy, read from the page itself. It runs
 // only its own script and style, loads nothing else, and cannot be framed, sent anywhere or given a base.
-test('the page\'s policy: its own script and style only, nothing loaded, sent or framed; no script or handler in the page', () => {
+// Slice 6a (the Owner's yes of 6 December 2026): images from the page's own origin, for the mascots built in its folder
+// (approval-dialog-build.mjs `drawMascots`); was `img-src 'none'`. An SVG shown as an image runs no script and loads
+// nothing. Measured in Electron (brief 282, slice 6 report): data: and http: images are refused; on a page loaded from
+// file:, Chromium counts every file: address as 'self', as it does for the script and style. Only the page's own script
+// sets an image, from the fixed list of names.
+test('the page\'s policy: its own script, style and images only, nothing else loaded, sent or framed; no script or handler in the page', () => {
   const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8')
   const metas = [...html.matchAll(/<meta http-equiv="Content-Security-Policy" content="([^"]*)"/g)]
 
@@ -224,7 +283,7 @@ test('the page\'s policy: its own script and style only, nothing loaded, sent or
     'script-src': "'self'",
     'style-src': "'self'",
     'font-src': 'data:',
-    'img-src': "'none'",
+    'img-src': "'self'",
     'connect-src': "'none'",
     'form-action': "'none'",
     'base-uri': "'none'",

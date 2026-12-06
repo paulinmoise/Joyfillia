@@ -1007,6 +1007,169 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
 - **Today's problem:** a card can no longer vanish with the app's window, and a broken or hung page no longer leaves a card nobody can answer: one new try, then the person is told.
 - **Next change:** easier. All of the window's questions to the page go through one call with one limit (`ask`), and every failure goes through one place (`broken`). The window's owner is fixed in its options, not in main.
 
+**Slice 6: report, 6 December 2026.** Commit `abb48bfc31` on this branch, with `main` merged first (a fast-forward to `b343a665dd`). Tier 3, turn-based. Built on the Owner's yes of 6 December (ledger, items 6, 9 and 10).
+
+*6a, the mascot.*
+- `src/plugins/joybot/faces.ts` (new): the face rule moved out of `agents.ts` unchanged (`isMascot`, `mascotFor`, `assignFaces`), so main can read it, as it reads `agentName.ts`. Its only imports are `agentName` and the mascot names. `agents.ts` imports it and still exports `assignFaces` and `mascotFor`. One new function, `faceInList(id, profiles)`: the face from `profiles.list` (`ui_meta.joybot.mascot`, no two alike).
+- `scripts/approval-dialog-build.mjs` `drawMascots`: draws each mascot's `SMALL` art to `approval-dialog/mascots/<name>.svg` with the app's own `react-dom/server`. Called by `bundleApprovalDialog`. No new dependency.
+- The page: `<img id="mascot">` next to the initial. `dialog.ts` sets `mascots/<name>.svg` only for a name on the fixed list; any other name, or none, shows the initial. `approval-words.ts` checks the list too.
+- **The policy: `img-src 'none'` became `img-src 'self'`.** This needs its own review.
+
+*6b, "Working in …".*
+- `approval-words.ts` `workingLine`: the four forms the Owner gave. Each name is cut at 60 signs with "…". The page shows the line as text, every hidden sign boxed, on one line (CSS ellipsis past the width).
+- Where the words come from, all on main's side:
+  - the title: `session.active_list` on main's own connection, the row whose `id` is the card's session;
+  - the place: the folder the relay recorded and judged for that conversation (new `socket-relay.ts` `keptFolder`), matched against the add-on's Workspaces (new `work-folders.ts` `placeOf`; a copy in `.worktrees` counts as its Workspace; an Agent's own folder gives "its own folder").
+- The door's `agentOf` became `whoOf` (name, face, title, place). The window's `nameOf` became `whoOf`. `main.ts` wires `placeOf` with a `JOYBOT:` comment.
+- **The place waits at most 1.5 s** (`PLACE_MS`), then there is no line. I found this while reading the diff: the add-on's list alone may take 5 s, and the window counts a page that shows nothing for 5 s (`LOAD_MS`) as broken. A test covers it.
+- `tsconfig.electron.json` lists `faces.ts` and `names.ts`, as it lists `agentName.ts` (`JOYBOT:` comment).
+- `PAGE_NOT_SHOWN`'s comment now says the Owner approved it. The plugin's `ownWindow.notThere` still says "Proposed": that file is outside this slice's scope, so I left it.
+
+*Tests changed (none deleted):*
+- `approval-door.test.ts`, "the Agent a card belongs to is named …": `agentOf(card)` → `(await whoOf(card)).name`. Same meaning.
+- `approval-door.test.ts`, "the Chief of Staff is "Stella" even when the list … cannot be read": the same through `whoOf`. Added: no face and no line when the list cannot be read.
+- `approval-window.test.ts`, the set-up: `nameOf: 'Frank'` → `whoOf` with a whole Who. The first window test now also checks `mascot` and `working`.
+- `dialog.test.ts`, "markup in a card is shown, never run": `img, b` counted 0 in the page → `img:not(#mascot), b` counts 0, and the mascot slot has no `src`. The page now has one image of its own.
+- `dialog.test.ts`, the policy test: `img-src` `'none'` → `'self'`, with the reason and the measurement below in its comment.
+- The door's stand-in engine now gives titles and `ui_meta`. `YES` has `placeOf: null`.
+
+*New tests (each failed first):*
+- faces: the module's imports; one rule shared with `agents.ts`; `faceInList`; `isMascot` refuses `Frank`, `../frank`, `frank.svg`.
+- words: the four forms, plus no line for a title with no place or for an own folder with no title; the cut at 60 (an emoji counts as one sign); a mascot only from the list.
+- page: the drawing for a listed name, the initial for every other; the line boxes U+202E; no line when main gives none.
+- build: eight files, each `<svg xmlns=…>`, with no script, foreignObject, image, use, a, style, `on…=`, href, javascript: or @import, and every `url(` pointing inside the file.
+- door: name, face, title and place come from main's reads, never the window's frame (the frame names "Mallory", a title, a cwd and a mascot); a title that is not text gives none; a slow place gives no place within the limit.
+- relay `keptFolder`; work-folders `placeOf` (Workspace, copy, own folder, other folder, unreadable list, a name that is not text).
+- The 1.5 s test was written in the same step as its code, so I did not see it fail first.
+- The first run of the words tests ran in the background and its output was lost. They passed on the next run, after the code was in.
+
+*Checks, run today on Linux:*
+- Typecheck: exit 0.
+- eslint on the 19 changed files: no output.
+- The electron tests (approval-words, approval-door, approval-window, dialog, work-folders, socket-relay, socket-door, the build script): 275 passed. The door's file alone again after the limit: 55 passed.
+- `--project ui src/plugins/joybot`: 190 files, 2324 passed.
+- Engine check: prints nothing.
+- The commit hook's lint passed.
+
+*Run in real Electron* (Xvfb, the real page built by `bundleApprovalDialog`, `approvalWindowOptions` and `guardDialog`, a stand-in `whoOf`). Pictures: `/tmp/slice6-frank.png`, `/tmp/slice6-initial.png`, `/tmp/slice6-long.png` in the cloud sandbox.
+- Frank, mascot `frank`: the drawing loaded; "Working in Launch week, on the pricing page"; one line. It matches JF-31.
+- Zed, mascot `nobody`: no `src`, the initial "Z"; "Working in its own folder, on notes".
+- Teta, with a 70-sign Workspace name and a title holding U+202E: the name is cut with "…", the sign is boxed, and the line stays one line.
+- **Images tried from the page itself:**
+  - a `data:` SVG: refused (a policy violation, `img-src`);
+  - an `http://127.0.0.1` SVG: refused;
+  - `mascots/stella.svg`: loaded;
+  - `file:///tmp/…/elsewhere.svg`, outside the page's folder: **loaded**.
+
+*Finding for the policy review: on a `file:` page, `'self'` is every `file:` address.* Chromium counts every `file:` address as the page's own. So `img-src 'self'` lets the page load an image from any local path. On Windows that may include a network share (`file://server/…`), which can leak the person's sign-in hash. I could not measure that here.
+- Today nothing can reach it. Only the page's own script sets an image, from the fixed list of names, and every card text goes in as text, never markup.
+- It is not new to this slice: `script-src 'self'` and `style-src 'self'` already have the same breadth.
+- My approach said "an image from anywhere else is refused by the policy". That is true for every place except other `file:` paths.
+- **Proposed fix (not built: it is outside this slice's scope, and brief 303 touches `approval-window.ts`):** in `guardDialog`, a request filter on the dialog's own session (`webRequest.onBeforeRequest`) that cancels every address outside the page's folder. That covers script, style and image at once.
+
+*Choices for you to check:*
+- A title with no known place shows no line. The Owner's forms do not cover it.
+- With the list of Agents unreadable, no face is guessed: the initial is shown.
+- The face in the window comes from `ui_meta` in `profiles.list`. The app's screens also use a recent look kept only in the app (`hermes.tsx`, `looks[name].mascot`), so a face chosen a moment ago may not be in the window yet. Main cannot read that look.
+- A conversation main never recorded has no place, so no line. Examples: one opened in no window, or one opened before the app started. Main reads its folder only on a yes (`mayRun`), and the line is drawn before that.
+
+*Strategic questions.*
+- **Today's problem:** the window now shows who asks the way the app does (the same face, from the same rule) and where they work, from main's reads only. It closes the two JF-31 gaps.
+- **Next change:** easier. The face rule has one owner (`faces.ts`) for both sides. Where a conversation works has one reader (`keptFolder` and `placeOf`). The page's images are built, not hand-copied, so a new mascot reaches the window with no change here. Harder in one way: the dialog's `'self'` policy should get the request filter above before the page loads anything more.
+
+**Slice 6, the request filter: report, 6 December 2026.** Commit `0f343abbe2`, built on the branch after `main` was merged (`90fff10a45`). Built on the orchestrator's decision of 6 December on the `file:` finding.
+
+*What changed.*
+- `approval-window.ts`, inside `guardDialog`: the window's own session (`webRequest.onBeforeRequest`) cancels every request except a `file:` address inside the page's folder. The check is the new `insideDialogFolder(address, folder)`, next to the guard. It never rejects; any doubt is a no.
+  1. As text, before the disk is touched, so a share is never reached: `file:` only; no host (`file://server/…`); no `//` form; no escaped `/` or `\` (`%2F`, `%5C`); `..` and `%2e%2e` resolved. On Windows also: a drive path only, no second colon (a stream), no device name (`con`, `nul.svg`, `com1`), case as Windows reads it. The path must be inside the folder, not the folder itself.
+  2. Only then both real paths, so a link inside the folder that leads out is refused. A file that is not there is refused.
+- `guardDialog` takes the folder as a third argument. The one caller in `main.ts` passes `path.join(APP_ROOT, 'dist', 'approval-dialog')`, the folder `page` is in (`JOYBOT:` comment). Nothing else in `main.ts` changed.
+- `approvals.ts` (plugin i18n): `ownWindow.notThere` now says the Owner approved it (ledger, item 9). Only that line.
+
+*What the page legitimately loads, pinned* (`approval-dialog-build.test.mjs`, the page built in full by `bundleApprovalDialog`):
+- the built folder holds exactly `index.html`, `dialog.css`, `dialog.js`, `mascots/` and the eight `mascots/<name>.svg`;
+- `index.html` names only `dialog.css` and `dialog.js`;
+- every `url(` in `dialog.css` is a `data:font/` (the fonts are inside the style), with no `@import`;
+- `dialog.js` makes one address, `` `mascots/ ``, and names no scheme.
+- The real run below saw the same: `index.html`, `dialog.js`, `dialog.css`, and the mascots shown. The fonts made no request.
+
+*Tests (each failed first: 4 failed before the code, 44 passed after):*
+- New, this system: the page's four kinds of file load. Refused: an image, a script and a style from a folder beside it; a file above it; `..` plain, in a sub-folder, `%2e%2e` and `%2E%2E`; `..%2F` and `..%5C`; a link to a file outside; a junction to a folder outside; four share shapes; the folder itself, with and without `/`; a missing file; `https`, `http`, `ws`, `data:`, `blob:`, `devtools:`, `about:blank`, text that is no address, and nothing.
+- New, Windows rules on every machine (a stand-in for the disk): a mascot and `c:/PROGRAM FILES/…/Dialog.JS` pass. Refused: another drive, a folder named like the page's (`approval-dialog-other`), `..`, `%2e%2e`, `..%5C`, a share by host, `////`, `%5C%5C`, `localhost` to another place, `\\?\` escaped, a stream, `con`. **The disk was asked for none of those.** A link out, as the disk reports it, is refused by its real path.
+- New: the guard hands each request to the filter and cancels on doubt (a URL that is not text).
+- Changed: "the dialog's page may not go anywhere, open anything or be given any permission" now passes the folder and a stand-in `webRequest`. Its assertions are the same: navigation, a new window and every permission are still refused.
+- Changed: the `main.ts` wiring test's `guardDialog(…)` pattern now includes the folder. Added: `page` is `index.html` in that same folder.
+
+*Real Electron* (Xvfb, the real page built by `bundleApprovalDialog`, the real `guardDialog` on the dialog's partition, every request logged as it was answered). The log is in `/tmp/slice6-filter-run.txt` in the cloud sandbox; the picture is `/tmp/slice6-filter-frank.png`.
+
+| From the page | Before the filter | Now |
+|---|---|---|
+| `data:` image | refused (policy) | refused (policy) |
+| `http://127.0.0.1` image | refused | refused |
+| `mascots/stella.svg` | loaded | loaded |
+| `file:` image from another folder | **loaded** | **refused** (request cancelled) |
+
+Also refused now:
+- a script from another folder (refused, never ran) and a style from another folder;
+- `../../../` and `%2e%2e/…` out of the page (Chromium resolved both before the filter; the filter cancelled them);
+- `file://server/share/x.svg` and `file:////server/share/x.svg`.
+
+As before, a navigation to another file stays refused (the page stayed on `index.html`), and `window.open` is refused. A `fetch` of the page's own `dialog.css` is refused by the policy (`connect-src 'none'`): the filter never saw it.
+
+The three cards (Frank, the initial "Z", the long line) show as in the first slice 6 run. The fonts and the mascot still load.
+
+*Not measured here, for your Windows run:*
+- A real `\\server\share` address. Here it is cancelled by its text before the disk is read, so no network call is made.
+- **A packaged build.** There the folder is `…\resources\app.asar\dist\approval-dialog`; `dist/**` is unpacked (`electron-builder.config.cjs`). The filter compares the real paths of the folder and of the file with Electron's own `fs.promises.realpath`, which knows asar. I could not run it on a packaged build here. If that real path fails, the page does not load: the window then says `PAGE_NOT_SHOWN` and nothing is allowed. That fails safe, but it would be visible.
+
+*Checks, run today on Linux:*
+- Typecheck: exit 0.
+- eslint on the five changed files: no output.
+- approval-window, approval-door, the page and the build script: 124 passed.
+- The commit hook's lint passed.
+- Engine check: prints nothing.
+- The plugin's screen tests were not run again: its one change is a comment, and its i18n folder has no tests of its own. The typecheck covered it.
+
+*Strategic questions.*
+- **Today's problem:** the page can load only its own files, whatever its policy says about `file:`. The breadth of `'self'` on a `file:` page is closed for images, scripts and styles at once.
+- **Next change:** easier. The rule has one owner (`insideDialogFolder`), tested on both systems' path rules. The list of what the page loads is pinned, so a new file the page needs fails a test until it is named.
+
+**Slice 6, review 306's should-fix: report, 6 December 2026.** Commit `c75758ebe8`, then `main` merged (`16b1ccc3a3`; only records came in). Each item had a test that failed first.
+
+*1. A slow engine read no longer costs the card* (`approval-door.ts`).
+- `whoOf` is now limited as a whole: `WHO_MS`, 1.5 s, raced against the reads (now `readWho`). Past it, the Agent's name alone (`nameFromId`, `shownName`): no face (the page shows the initial), no place, no title. Nothing read late is ever shown.
+- The place keeps a limit of its own inside: `PLACE_MS`, now 1 s. A slow place costs only the line, not the face.
+- Tests:
+  - each read hanging in turn, with a short limit: `profiles.list`, `session.active_list`, and a connection that never opens. Each gives the name alone in under 1 s, even though `placeOf` answered at once.
+  - with the default limits: the place hanging gives the face and the title, no place, in under 1.5 s. Then `session.active_list` hanging gives the name alone in 1.4 to 2.5 s, well inside the window's 5 s.
+- When the name alone is shown, it is the id written as a name. An Agent the Owner renamed shows as its id until the engine answers in time. It is the same as when the list cannot be read.
+
+*2. The rules that survived a loosening are now pinned, each alone* (`approval-window.ts`).
+- The address's text rules are one function, `refusedAsText`, which `insideDialogFolder` calls first. Each rule returns its own reason, and a test checks each reason: `not a file address`, `a host`, `the // form`, `an escaped slash`.
+- `guardDialog` takes its check as an argument (`insideDialogFolder` by default; `main.ts` unchanged). A test gives it a check that throws, for the page's own file, which the real check allows: the request is cancelled.
+- The same chain no longer leaves a throwing callback unhandled (finding 4). A test listens for unhandled rejections.
+- **I removed each of the five rules in turn**, the four text rules and the cancel-on-throw: each removal failed one test (44 of 45 passing). Restored after.
+
+*3. The smaller notes.*
+- **Device names:** `conin$`, `conout$` and `clock$` are added. The name is read on its part before the first dot with the spaces after it dropped, as Windows does. The Windows test now refuses 16 more names (`CON`, `prn.svg`, `com¹.js`, `CONIN$.svg`, `clock$`, `nul .svg`, `con.`, `aux .x.y`, …) without reading the disk.
+- **A mascot that fails to load** shows the initial (`dialog.ts`, the image's `error`). Only for this card's own drawing: a late failure of an earlier card's drawing changes nothing (tested). On real Electron, with `teta.svg` removed from the built page, the filter cancelled the request and the card showed "T". The filter's rows were as before. Picture: `/tmp/slice6-mascot-missing.png` in the cloud sandbox.
+- **The unquoted title: nothing changed.** "Working in {Workspace}, on {conversation}" is the Owner's sentence; quote marks would change his words, so that is his to give (one line in `workingLine`). What holds today:
+  - the line is its own element under the name, and the name comes from `profiles.list`;
+  - each name in the line is cut at 60 characters, and hidden characters are boxed;
+  - a title that reads ", on …" or "Stella asks …" can only make that one line read oddly. The card's title, the name and the command are separate elements, filled by main.
+- **A right-to-left name: nothing changed.** Every explicit direction mark (U+202A–E, U+2066–9, U+200E–F) is boxed, so it cannot act. What is left is the ordinary reordering a strong right-to-left letter does to its neighbours. That stays inside `#working`, a block of its own, and cannot reach the name, the title or the command.
+  - Isolating each name inside the line would need the words to carry the names apart from the sentence: a change to `approval-words.ts` and the page. I can build it if you want; I judged it not needed.
+- Not changed:
+  - a folder listed in two Workspaces shows the first in the list (finding 6);
+  - an app folder on a share gets no window (finding 2: it fails safe);
+  - the packaged run is yours (finding 2).
+
+*Checks, run today on Linux, before the merge of `main` (only records came in):*
+- Typecheck: exit 0. eslint on the six changed files: no output. The commit hook's lint passed.
+- Electron tests (approval-words, approval-door, approval-window, the page, work-folders, socket-relay, socket-door, debugging-door, the build script): 298 passed.
+- Engine check: prints nothing.
+- Nothing under `src/` changed since the last screen-test run (2324 passed after the merge of 303), so it was not run again.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
@@ -1045,3 +1208,6 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
 - **Slices 4a, 4 and 5 (only Joyfillia's own window answers), 5 December 2026, the orchestrator.** Review 302 by another model: pass with should-fix (no road from the app's window to a yes), answered in `f99ceae22f`. My run of `4d0f2eed3e` merged with `main` (`ba732872e9b`), on Windows: electron (the Approval files, the door, the relay, `visible-text`, `launcher-line`, the gateway, `work-folders`) 309 passed, 9 skipped; ui over `src/api`, `src/plugins`, `src/components/assistant-ui`, `src/store`, `src/app/contrib`, `src/app/session/hooks`, `src/lib/keybinds`: 9,192 passed, 18 failed in 5 files of the engine's remote-connection tests; the same 18 fail on `main` (`3a90b5f722d`) run alone, so not from this change; typecheck 0; eslint 0 errors on 44 files; the engine untouched; the diff read for keys, packages, skipped or deleted tests.
 - **By hand on the second app, that build:** a recursive delete in a Session of "Evening cakes" raised a card. The conversation's card shows "Joyfillia asks you in its own window." and one button, "Show the question"; no Run or Reject. From the app's window, `approval.respond` with the card's real id, `once` and `deny`: both answered "Joyfillia does not allow this from its window." (`refused approval.respond (not on the list)`), the card still waiting. "Show the question": `the window was brought forward`. The app's window minimised: the Approval window stays on screen (it has no owner window); "Show the question" restores the app and the Approval window is in front. Allow by a click: `answered once`, the folder deleted, the app's card gone. A second card refused with Escape. Picture `282-s5-card.png`.
 - **Not seen:** the notice on Home, Approvals and in a group chat (with a card waiting, Home and the Inbox showed no answer button at all; the Inbox showed "Stella is waiting for you." with "Open conversation"); the close box with two cards; a notification's click; the message box after a page that fails twice; a card the app shows and main does not hold; the tray. **Merged, 5 December 2026.** Slice 6 waits for the Owner's sentences.
+- **Slice 6 (the mascot, "Working in …", the request filter), 6 December 2026, the orchestrator.** Sent back once (a `file:` page counts every `file:` address as its own: main now cancels every request of the window's session outside the page's folder). Review 306 by another model: pass with should-fix, answered in `9e8ee870007`. My run of that head merged with `main` (`a7d17bec86e`), on Windows: electron (the Approval files, the door, the relay, `visible-text`, `launcher-line`, the gateway, `work-folders`, `debugging-door`) 339 passed, 9 skipped; ui `src/api`, `src/plugins/joybot` 2,549 of 2,549; typecheck 0; eslint 0 on 17 files; the engine untouched; the diff read for keys, packages, skipped tests (`tsconfig.electron.json` gains two files of the plugin, no rule loosened).
+- **By hand on the second app:** a recursive delete in a Session of "Evening cakes": the window shows Stella's mascot (`mascots/stella.svg`) and "Working in Evening cakes, on Build tiny cake shop website" (picture `docs/process/daily/2026-12-06-282-slice6.png`). From the window's page, on the build before the last fix: `mascots/frank.svg` loaded; an image by `file:` from another folder, by `..`, by `%2f`-escaped `..`, by a share-shaped address, a `data:` image and a web address were each refused. On the last build: Allow by a click, `answered once`, the folder deleted.
+- **Not run:** a real packaged build (the filter reads real paths inside the app's archive: if that fails there, the window does not load and nothing can be allowed); a slow engine read on the real app; an unknown mascot; a long or right-to-left name. **Merged, 6 December 2026. Brief 282 is done.**

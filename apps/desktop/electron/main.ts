@@ -35,7 +35,10 @@ const approvalDoor = createApprovalDoor({
   log: line => rememberLog(line),
   onChange: view => approvalDialog?.changed(view),
   mayRun: (sessionId, engineCwd) => socketRelay.mayRun(sessionId, engineCwd),
-  folderWords
+  folderWords,
+  // JOYBOT: brief 282, slice 6b. The window's "Working in …" line: the folder the relay recorded and judged for the
+  // conversation, named by the add-on's Workspaces. Read only; nothing from the window.
+  placeOf: sessionId => socketRelay.keptFolder(sessionId).then(real => (real === null ? null : workFolders.placeOf(real)))
 })
 
 /** The window's own start found `found` for the relay labelled `label`: the approval door may dial it, now. */
@@ -2003,14 +2006,15 @@ localBackendLifecycle.signal.addEventListener('abort', () => {
 // app's, its page in dist/approval-dialog/. Its page is heard only through these two calls, and main checks each.
 approvalDialog = createApprovalWindow({
   door: approvalDoor,
-  nameOf: card => approvalDoor.agentOf(card),
+  whoOf: card => approvalDoor.whoOf(card),
   // JOYBOT: review 302, finding 1. Owned by no window (approvalWindowOptions): it stays in sight, with its own taskbar
   // button, when the app is minimised or hidden in the tray.
   open: () => {
     const dialog = new BrowserWindow(approvalWindowOptions({ preload: path.join(APP_ROOT, 'dist', 'approval-preload.js'), packaged: app.isPackaged }))
 
     dialog.removeMenu()
-    guardDialog(dialog.webContents, session.fromPartition(DIALOG_PARTITION))
+    // JOYBOT: brief 282, slice 6. Its session loads only the files of the page's own folder (approval-window.ts).
+    guardDialog(dialog.webContents, session.fromPartition(DIALOG_PARTITION), path.join(APP_ROOT, 'dist', 'approval-dialog'))
 
     if (app.isPackaged) {dialog.webContents.on('devtools-opened', () => dialog.webContents.closeDevTools())}
 

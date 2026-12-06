@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { test } from 'vitest'
 
 import type { ApprovalCard, ApprovalDoorView } from './approval-door'
-import { ALLOW_ON, allowUnderDebugging, approvalWindowOptions, createApprovalWindow, DEBUG_ALLOW_VARIABLE, type DialogWindow, guardDialog } from './approval-window'
+import { ALLOW_ON, allowUnderDebugging, approvalWindowOptions, createApprovalWindow, DEBUG_ALLOW_VARIABLE, type DialogWindow, guardDialog, insideDialogFolder, refusedAsText } from './approval-window'
 
 // An absolute file address on this system: on Windows a drive letter, elsewhere a root. The code's own check is unchanged.
 const PAGE = pathToFileURL(path.join(os.tmpdir(), 'approval-dialog', 'index.html')).toString()
@@ -134,7 +134,8 @@ function setUp(cards: ApprovalCard[] = [card('a')], debugging: { open: () => boo
         if (foundOnLook) {view = { current: foundOnLook[0] ?? null, waiting: foundOnLook.length, unseen: 0, reconnecting: false }}
       }
     },
-    nameOf: async () => 'Frank',
+    // Slice 6: who is asking, from the door's reads (was `nameOf`, the name only).
+    whoOf: async () => ({ name: 'Frank', mascot: 'frank', place: { workspace: 'Launch week' }, conversation: 'the pricing page' }),
     open: () => { opened += 1;
 
  return fake.window },
@@ -196,6 +197,9 @@ test('a waiting card opens one window with the dialog\'s page; the page is given
   assert.equal(given.words.title, 'Frank asks to run a command')
   assert.equal(given.words.command, 'rm -rf a')
   assert.equal(given.words.more, '2 more are waiting')
+  // Slice 6: the face and the line under the name come from the door's reads (approval-door.ts `whoOf`).
+  assert.equal(given.words.mascot, 'frank')
+  assert.equal(given.words.working, 'Working in Launch week, on the pricing page')
   assert.match(given.token, /^[0-9a-f-]{36}$/)
   // The same card again changes nothing.
   run.dialog.changed({ current: card('a'), waiting: 3, unseen: 0, reconnecting: false })
@@ -488,8 +492,9 @@ test('the dialog\'s page may not go anywhere, open anything or be given any perm
     setWindowOpenHandler: (handler: (...args: never[]) => unknown) => { opener = handler }
   } as never, {
     setPermissionRequestHandler: (handler: (...args: never[]) => void) => { permission = handler },
-    setPermissionCheckHandler: (handler: (...args: never[]) => boolean) => { check = handler }
-  } as never)
+    setPermissionCheckHandler: (handler: (...args: never[]) => boolean) => { check = handler },
+    webRequest: { onBeforeRequest: () => {} }
+  } as never, os.tmpdir())
 
   for (const name of ['will-navigate', 'will-redirect', 'will-attach-webview', 'will-frame-navigate']) {
     let prevented = false
@@ -507,13 +512,178 @@ test('the dialog\'s page may not go anywhere, open anything or be given any perm
   assert.equal((check as unknown as () => boolean)(), false)
 })
 
+// Slice 6 (the orchestrator's decision on the `file:` finding, 6 December 2026). On a page loaded from `file:`, Chromium
+// counts every `file:` address as 'self': the policy alone let the page load an image from any folder. So the window's
+// own session cancels every request but a `file:` address inside the page's folder: the path judged as text first (no
+// share, no other drive, no `..` out, case and %-escapes as the system reads them), then by its real path (no link out).
+
+/** A scratch copy of the page's folder: what the page loads (see the test below), a folder beside it, and a link out. */
+function dialogFolder() {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dialog-folder-')))
+  const folder = path.join(root, 'approval-dialog')
+  const beside = path.join(root, 'approval-dialog-other')
+
+  fs.mkdirSync(path.join(folder, 'mascots'), { recursive: true })
+  fs.mkdirSync(beside)
+
+  for (const name of ['index.html', 'dialog.js', 'dialog.css', 'mascots/frank.svg']) {fs.writeFileSync(path.join(folder, name), 'x')}
+
+  for (const name of ['x.svg', 'x.js', 'x.css']) {fs.writeFileSync(path.join(beside, name), 'x')}
+  fs.writeFileSync(path.join(root, 'outside.svg'), 'x')
+  fs.symlinkSync(path.join(root, 'outside.svg'), path.join(folder, 'mascots', 'link.svg'))
+  fs.symlinkSync(beside, path.join(folder, 'linked'), 'junction')
+
+  return { root, folder, beside, url: (target: string) => pathToFileURL(target).toString(), done: () => fs.rmSync(root, { recursive: true, force: true }) }
+}
+
+test('the page\'s requests: its own files and mascots load; an image, script or style from anywhere else is cancelled', async () => {
+  const { root, folder, beside, url, done } = dialogFolder()
+
+  try {
+    for (const name of ['index.html', 'dialog.js', 'dialog.css', 'mascots/frank.svg']) {
+      assert.equal(await insideDialogFolder(url(path.join(folder, name)), folder), true, name)
+    }
+
+    const refused = [
+      // Another folder: an image, a script and a style; one whose name starts like the page's folder.
+      url(path.join(beside, 'x.svg')), url(path.join(beside, 'x.js')), url(path.join(beside, 'x.css')), url(path.join(root, 'outside.svg')),
+      // Out through `..`, written plainly and %-escaped.
+      `${url(folder)}/../outside.svg`, `${url(folder)}/mascots/../../outside.svg`, `${url(folder)}/%2e%2e/outside.svg`, `${url(folder)}/%2E%2E/approval-dialog-other/x.js`,
+      `${url(folder)}/..%2Foutside.svg`, `${url(folder)}/..%5Coutside.svg`,
+      // A link inside the folder that leads out of it.
+      url(path.join(folder, 'mascots', 'link.svg')), url(path.join(folder, 'linked', 'x.js')),
+      // Share-shaped addresses.
+      'file://server/share/x.svg', 'file:////server/share/x.svg', 'file:///%5C%5Cserver%5Cshare%5Cx.svg', 'file:///\\\\server\\share\\x.svg',
+      // The folder itself, a file that is not there, and every other kind of address.
+      url(folder), `${url(folder)}/`, url(path.join(folder, 'missing.js')),
+      'https://example.com/x.svg', 'http://127.0.0.1:1/x.js', 'ws://127.0.0.1:1/', 'data:image/svg+xml,<svg/>', 'blob:file:///0000', 'devtools://devtools/x', 'about:blank', 'not a url', ''
+    ]
+
+    for (const address of refused) {assert.equal(await insideDialogFolder(address, folder), false, address)}
+  } finally {
+    done()
+  }
+})
+
+test('the Windows forms: drive and case as Windows reads them; a share, another drive or a name like the folder\'s is refused before the disk is read', async () => {
+  const folder = 'C:\\Program Files\\Joyfillia\\resources\\app.asar\\dist\\approval-dialog'
+  const read: string[] = []
+
+  const realpath = async (target: string) => {
+    read.push(target)
+
+    return target
+  }
+
+  const inside = (address: string) => insideDialogFolder(address, folder, { platform: 'win32', realpath })
+  const base = 'file:///C:/Program%20Files/Joyfillia/resources/app.asar/dist/approval-dialog'
+
+  assert.equal(await inside(`${base}/mascots/frank.svg`), true)
+  assert.equal(await inside(`${base.replace('C:/Program%20Files', 'c:/PROGRAM%20FILES')}/Dialog.JS`), true)
+  read.length = 0
+
+  for (const address of [
+    'file:///D:/approval-dialog/dialog.js', `${base}-other/x.svg`, `${base}/../x.svg`, `${base}/%2e%2e/x.svg`, `${base}/..%5Cx.svg`,
+    'file://server/share/approval-dialog/x.svg', 'file:////server/share/x.svg', 'file:///%5C%5Cserver%5Cshare%5Cx.svg', 'file://localhost/C:/x.svg',
+    'file:///%5C%5C%3F%5CC:%5Cx.svg', `${base}/x.svg:stream`, `${base}/con`,
+    // Review 306, finding 4: every name Windows reads as a device, with an extension, a space or a dot after it.
+    ...['CON', 'prn.svg', 'aux.js', 'NUL.css', 'com1', 'COM9.svg', 'com\u00b9.js', 'lpt3', 'lpt\u00b2.svg', 'conin$', 'CONIN$.svg', 'conout$.js', 'clock$', 'nul .svg', 'con.', 'aux .x.y']
+      .map(name => `${base}/mascots/${encodeURIComponent(name)}`)
+  ]) {
+    assert.equal(await inside(address), false, address)
+  }
+
+  assert.deepEqual(read, [], 'nothing refused by its text reached the disk')
+  // A link out, as the disk reports it: refused by the real path.
+  assert.equal(await insideDialogFolder(`${base}/mascots/link.svg`, folder, { platform: 'win32', realpath: async target => (target.endsWith('link.svg') ? 'C:\\Users\\x\\outside.svg' : target) }), false)
+})
+
+// Review 306, finding 3: each rule read from the address's text, pinned alone. Several layers refuse these addresses
+// (`fileURLToPath` throws, the drive test), so a test of the whole would still pass with one rule gone; the reason would
+// not. The order is the order checked.
+test('each rule of the address\'s text refuses by itself, with its own reason', () => {
+  assert.equal(refusedAsText('https://example.com/x.svg'), 'not a file address')
+  assert.equal(refusedAsText('blob:file:///a/x'), 'not a file address')
+  assert.equal(refusedAsText('file://server/share/x.svg'), 'a host')
+  assert.equal(refusedAsText('file:////server/share/x.svg'), 'the // form')
+  assert.equal(refusedAsText('file:///\\\\server\\share\\x.svg'), 'the // form')
+  assert.equal(refusedAsText('file:///a/..%2Fx.svg'), 'an escaped slash')
+  assert.equal(refusedAsText('file:///a/..%2fx.svg'), 'an escaped slash')
+  assert.equal(refusedAsText('file:///a/..%5Cx.svg'), 'an escaped slash')
+  assert.equal(refusedAsText('not a url'), 'not an address')
+  assert.equal(refusedAsText('file:///a/approval-dialog/mascots/frank.svg'), null)
+  assert.equal(refusedAsText('file://localhost/a/x.svg'), null, 'the URL reader drops "localhost": the path is judged next')
+})
+
+test('the guard cancels when its check fails, and a callback that throws is not left unhandled', async () => {
+  let filter: ((details: { url: string }, callback: (answer: { cancel: boolean }) => void) => void) | null = null
+  const session = { setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, webRequest: { onBeforeRequest: (listener: typeof filter) => { filter = listener } } }
+
+  const { folder, url, done } = dialogFolder()
+  // The page's own file, which the folder check lets through: here the check itself fails, and the request goes.
+  const own = url(path.join(folder, 'index.html'))
+
+  try {
+    assert.equal(await insideDialogFolder(own, folder), true)
+    guardDialog({ on: () => {}, setWindowOpenHandler: () => {} } as never, session as never, folder, async () => { throw new Error('the disk said no') })
+    assert.deepEqual(await new Promise<{ cancel: boolean }>(resolve => filter!({ url: own }, resolve)), { cancel: true })
+  } finally {
+    done()
+  }
+
+  const unhandled: unknown[] = []
+  const note = (reason: unknown) => unhandled.push(reason)
+
+  process.on('unhandledRejection', note)
+
+  try {
+    guardDialog({ on: () => {}, setWindowOpenHandler: () => {} } as never, session as never, os.tmpdir(), async () => true)
+    let calls = 0
+
+    filter!({ url: 'file:///x' }, () => {
+      calls += 1
+      throw new Error('the request was already gone')
+    })
+    await new Promise(resolve => setTimeout(resolve, 50))
+    assert.equal(calls, 1)
+    assert.deepEqual(unhandled, [])
+  } finally {
+    process.off('unhandledRejection', note)
+  }
+})
+
+test('the guard hands every request of the window\'s session to the filter, and cancels on any doubt', async () => {
+  const { folder, beside, url, done } = dialogFolder()
+  let filter: ((details: { url: string }, callback: (answer: { cancel: boolean }) => void) => void) | null = null
+
+  try {
+    guardDialog({ on: () => {}, setWindowOpenHandler: () => {} } as never, {
+      setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {},
+      webRequest: { onBeforeRequest: (listener: typeof filter) => { filter = listener } }
+    } as never, folder)
+
+    const ask = (address: string) => new Promise<boolean>(resolve => filter!({ url: address }, answer => resolve(answer.cancel)))
+
+    assert.ok(filter)
+    assert.equal(await ask(url(path.join(folder, 'index.html'))), false)
+    assert.equal(await ask(url(path.join(folder, 'mascots', 'frank.svg'))), false)
+    assert.equal(await ask(url(path.join(beside, 'x.svg'))), true)
+    assert.equal(await ask('https://example.com/'), true)
+    assert.equal(await ask(42 as never), true)
+  } finally {
+    done()
+  }
+})
+
 test('in main.ts the door tells the window, the window\'s page is heard through its two calls only, and it goes when the quit begins', () => {
   const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
 
   assert.match(main, /createApprovalDoor\(\{[^}]*onChange: view => approvalDialog\?\.changed\(view\)/)
   assert.match(main, /ipcMain\.handle\('approval-dialog:shown', event => approvalDialog\?\.shown\(event\)/)
   assert.match(main, /ipcMain\.on\('approval-dialog:answer', \(event, choice, token, how\) => \{ void approvalDialog\?\.answer\(event, choice, token, how\)/)
-  assert.match(main, /guardDialog\(dialog\.webContents, session\.fromPartition\(DIALOG_PARTITION\)\)/)
+  // Slice 6, the request filter: the guard is given the page's own folder, the one `page` is in.
+  assert.match(main, /guardDialog\(dialog\.webContents, session\.fromPartition\(DIALOG_PARTITION\), path\.join\(APP_ROOT, 'dist', 'approval-dialog'\)\)/)
+  assert.match(main, /page: pathToFileURL\(path\.join\(APP_ROOT, 'dist', 'approval-dialog', 'index\.html'\)\)\.toString\(\)/)
   const abort = main.slice(main.indexOf("localBackendLifecycle.signal.addEventListener('abort'"), main.indexOf('{ once: true })', main.indexOf("localBackendLifecycle.signal.addEventListener('abort'")))
 
   assert.match(abort, /approvalDialog\?\.close\(\)/)

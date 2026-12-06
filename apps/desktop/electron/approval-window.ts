@@ -5,12 +5,14 @@
 // allow is not taken from the window yet: the press rule that takes it is slice 3. Its words: approval-words.ts.
 
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import type { BrowserWindowConstructorOptions, Session, WebContents } from 'electron'
 
 import type { ApprovalCard, ApprovalChoice, ApprovalDoorView } from './approval-door'
-import { dialogWords, type DialogWords, NOT_IN_FRONT, PAGE_NOT_SHOWN } from './approval-words'
+import { dialogWords, type DialogWords, NOT_IN_FRONT, PAGE_NOT_SHOWN, type Who } from './approval-words'
 
 /** The partition of the dialog's page: in memory only, its own, every permission refused. */
 export const DIALOG_PARTITION = 'approval-dialog'
@@ -106,9 +108,86 @@ export function approvalWindowOptions(opts: { preload: string; packaged: boolean
   }
 }
 
-/** The dialog's page goes nowhere, opens nothing and is given no permission. */
-export function guardDialog(contents: Pick<WebContents, 'on' | 'setWindowOpenHandler'>, session: Pick<Session, 'setPermissionCheckHandler' | 'setPermissionRequestHandler'>): void {
+/** A name Windows reads as a device (review 306, finding 4: with `conin$`, `conout$` and `clock$`), read on the part
+ *  before its first dot with the spaces after it dropped, as Windows does ("con", "nul.svg", "aux .js", "com¹"). */
+const DEVICE_NAME = /^(aux|con|nul|prn|conin\$|conout\$|clock\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i
+
+const isDevice = (part: string) => DEVICE_NAME.test(part.split('.', 1)[0].trimEnd())
+
+/** Review 306, finding 3: why `address` is refused by its text alone, before any path is read, or null. Each rule is
+ *  pinned alone in a test: a file address, with no host (a share), not in the `//` form (a share on Windows), with no
+ *  escaped slash or backslash (a way out once decoded). */
+export function refusedAsText(address: string): null | string {
+  let url: URL
+
+  try {
+    url = new URL(address)
+  } catch {
+    return 'not an address'
+  }
+
+  if (url.protocol !== 'file:') {return 'not a file address'}
+
+  if (url.host !== '') {return 'a host'}
+
+  if (url.pathname.startsWith('//')) {return 'the // form'}
+
+  return /%(2f|5c)/i.test(url.pathname) ? 'an escaped slash' : null
+}
+
+/** Brief 282, slice 6 (the orchestrator's decision of 6 December 2026). Whether `address` is a `file:` address of a file
+ *  inside `folder`, the dialog's own: what the window's session lets its page load. On a `file:` page Chromium counts
+ *  every `file:` address as 'self', so the page's policy alone does not keep it to its folder. Judged as text first, as
+ *  the system reads it: no host (a share), no `//` form, no escaped slash or backslash, on Windows a drive path with
+ *  no other colon (a stream) and no device name, inside the folder once `..` is resolved (case as Windows reads it).
+ *  Only then is the disk asked, for both real paths, so a link inside the folder that leads out is refused too. Any
+ *  doubt is a no; never rejects. */
+export async function insideDialogFolder(address: unknown, folder: string, options: {
+  platform?: NodeJS.Platform
+  realpath?: (target: string) => Promise<string>
+} = {}): Promise<boolean> {
+  const windows = (options.platform ?? process.platform) === 'win32'
+  const paths = windows ? path.win32 : path.posix
+  const realpath = options.realpath ?? (target => fs.promises.realpath(target))
+
+  const within = (base: string, target: string) => {
+    const relative = paths.relative(base, target)
+
+    return relative !== '' && !relative.startsWith('..') && !paths.isAbsolute(relative)
+  }
+
+  try {
+    if (typeof address !== 'string' || refusedAsText(address) !== null) {return false}
+    const target = paths.resolve(fileURLToPath(new URL(address), { windows }))
+    const base = paths.resolve(folder)
+
+    if (windows && (!/^[a-z]:\\/i.test(target) || target.slice(2).includes(':') || target.split('\\').some(isDevice))) {return false}
+
+    if (!within(base, target)) {return false}
+    const [realBase, realTarget] = await Promise.all([realpath(base), realpath(target)])
+
+    return within(realBase, realTarget)
+  } catch {
+    return false
+  }
+}
+
+/** The dialog's page goes nowhere, opens nothing, is given no permission, and loads only the files of its own folder
+ *  (`folder`, the one its page is in: slice 6, `insideDialogFolder`). Everything else its session asks for is cancelled:
+ *  another folder, a share, the web, a socket, a blob. */
+export function guardDialog(contents: Pick<WebContents, 'on' | 'setWindowOpenHandler'>, session: Pick<Session, 'setPermissionCheckHandler' | 'setPermissionRequestHandler' | 'webRequest'>, folder: string,
+  inside: (address: unknown, folder: string) => Promise<boolean> = insideDialogFolder): void {
   const stop = (event: { preventDefault(): void }) => event.preventDefault()
+
+  // A check that fails cancels (review 306, finding 3). The callback is called once; if it throws (the request is gone),
+  // nothing more is owed (finding 4).
+  session.webRequest.onBeforeRequest((details, callback) => {
+    void Promise.resolve()
+      .then(() => inside(details.url, folder))
+      .then(found => found === true, () => false)
+      .then(found => callback({ cancel: !found }))
+      .catch(() => {})
+  })
 
   for (const name of ['will-navigate', 'will-redirect', 'will-attach-webview', 'will-frame-navigate'] as const) {
     contents.on(name as 'will-navigate', stop as never)
@@ -137,8 +216,8 @@ export function createApprovalWindow(deps: {
     /** Slice 5a: read every engine main reads again, now (approval-door.ts). */
     lookAgain(): Promise<void>
   }
-  /** The name of the Agent whose card it is (profiles.list, agentName.ts). */
-  nameOf: (card: ApprovalCard) => Promise<string>
+  /** Who asks in the card: name, face, conversation and place, from main's reads (approval-door.ts `whoOf`; slice 6). */
+  whoOf: (card: ApprovalCard) => Promise<Who>
   /** A new window with the dialog's options and guards (main.ts). */
   open: () => DialogWindow
   /** The page's address: the only page heard. */
@@ -548,7 +627,7 @@ export function createApprovalWindow(deps: {
       }
 
       const current = showing
-      const words = dialogWords(current.card, await deps.nameOf(current.card).catch(() => ''), current.waiting, current.notice)
+      const words = dialogWords(current.card, await deps.whoOf(current.card).catch(() => ''), current.waiting, current.notice)
 
       if (showing !== current) {return null}
       current.seen = true

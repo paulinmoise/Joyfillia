@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import type { ApprovalCard } from './approval-door'
-import { cutOnCard, dialogWords, NOT_IN_FRONT, TOO_LONG_TO_SHOW } from './approval-words'
+import { cutOnCard, dialogWords, NOT_IN_FRONT, TOO_LONG_TO_SHOW, type Who } from './approval-words'
 
 const card = (over: Partial<ApprovalCard>): ApprovalCard => ({
   key: 'k', label: 'l', sessionId: 's', promptId: 'p', command: 'rm -rf old-site', description: 'delete in root path',
@@ -162,4 +162,39 @@ test('the add-on\'s cut words are read with spaces or line ends after them, or a
     assert.equal(cutOnCard(card({ description })), true, JSON.stringify(end))
     assert.equal(dialogWords(card({ description, canAllow: false }), 'Frank', 1).command.startsWith('curl -s'), true, 'the command is still found')
   }
+})
+
+// Brief 282, slice 6 (the Owner's yes of 6 December 2026, item 6): who is asking, from main's own reads only. The
+// mascot is a name on the fixed list or nothing; the line under the name is one of the four approved forms.
+const who = (over: Partial<Who> = {}): Who => ({ name: 'Frank', mascot: 'frank', place: { workspace: 'Launch week' }, conversation: 'the pricing page', ...over })
+
+test('the line under the Agent\'s name: the Workspace and the conversation, an Agent\'s own folder, or nothing', () => {
+  assert.equal(dialogWords(card({}), who(), 1).working, 'Working in Launch week, on the pricing page')
+  assert.equal(dialogWords(card({}), who({ place: { own: true } }), 1).working, 'Working in its own folder, on the pricing page')
+  assert.equal(dialogWords(card({}), who({ conversation: '' }), 1).working, 'Working in Launch week')
+  assert.equal(dialogWords(card({}), who({ place: null, conversation: '' }), 1).working, '')
+  // Not among the approved forms: no line rather than words the Owner did not give.
+  assert.equal(dialogWords(card({}), who({ place: null }), 1).working, '')
+  assert.equal(dialogWords(card({}), who({ place: { own: true }, conversation: '' }), 1).working, '')
+  assert.equal(dialogWords(card({}), 'Frank', 1).working, '')
+})
+
+test('a Workspace\'s name and a conversation\'s title are cut at 60 signs, with "\u2026"', () => {
+  const long = 'a'.repeat(59) + '\u{1F600}' + 'tail'
+  const words = dialogWords(card({}), who({ place: { workspace: long }, conversation: '  ' + 'b'.repeat(61) + ' ' }), 1)
+
+  assert.equal(words.working, `Working in ${'a'.repeat(59)}\u{1F600}\u2026, on ${'b'.repeat(60)}\u2026`)
+  assert.equal(dialogWords(card({}), who({ conversation: 'c'.repeat(60) }), 1).working, `Working in Launch week, on ${'c'.repeat(60)}`)
+  assert.equal(dialogWords(card({}), who({ conversation: '   ' }), 1).working, 'Working in Launch week')
+})
+
+test('the mascot is a name from the fixed list, or none: the page then shows the initial', () => {
+  assert.equal(dialogWords(card({}), who(), 1).mascot, 'frank')
+
+  for (const mascot of ['Frank', '../frank', 'frank.svg', 'https://example.com/x', '']) {
+    assert.equal(dialogWords(card({}), who({ mascot }), 1).mascot, '', mascot)
+  }
+
+  assert.equal(dialogWords(card({}), 'Frank', 1).mascot, '')
+  assert.equal(dialogWords(card({}), who(), 1).who, 'Frank')
 })

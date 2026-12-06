@@ -77,7 +77,7 @@ export const approvals = {
   ownWindow: {
     asks: 'Joyfillia asks you in its own window.',
     show: 'Show the question',
-    /** Proposed, the Owner's to give (brief 282, correction 3a): main holds no card for the one shown here. */
+    /** Brief 282, correction 3a: main holds no card for the one shown here. The Owner's words of 6 December 2026 (the ledger, item 9). */
     notThere: "Joyfillia's own window does not have this question. It may have been answered already; if not, try again in a moment."
   },
   states: {

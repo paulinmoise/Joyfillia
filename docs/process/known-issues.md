@@ -986,6 +986,8 @@ The chip under the message box sets the engine's `approvals.mode` from the app's
 
 ## The Approval window: what is open after Allow was made real (5 December 2026, brief 282)
 
+- **A real packaged build has never shown the Approval window** (6 December, review 306). Main cancels every request of the window's page outside its own folder and reads real paths to do it; in a packaged build that folder is inside the app's archive. If the read fails there, the window does not load, the person gets the "could not show the question" box and nothing can be allowed. To do before any release: one packaged build on Windows, one Approval answered. Owner: the orchestrator.
+- When the engine is slow to say who asks (over 1.5 s), the card shows the Agent's id as its name with its initial, and no "Working in …" line. A conversation main never recorded has no line. A face changed a moment ago may show late.
 - **Only Joyfillia's own Approval window answers a card** since slices 4 and 5 (5 December). Left from the app's window: history holds, `groups.approve`, `clarify.respond`, and the level chip (its own entry above).
 - **An engine on another computer:** its cards cannot be answered in Joyfillia (main reads only the local engine). Accepted for the local-only beta.
 - **The notice was not seen by hand on Home, Approvals and in a group chat**; the tests hold it. Two engine end-to-end specs (`e2e/core/interactive-prompts.spec.ts`, `webapp-gateway-attach.spec.ts`) still press the old buttons; they are in none of our checks.
