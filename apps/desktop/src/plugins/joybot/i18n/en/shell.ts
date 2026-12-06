@@ -251,7 +251,10 @@ export const shell = {
       reads: { label: 'Reads only', hint: 'It reads and answers. It changes no file and sends nothing.' }
     },
     planNote: 'On your plan the Agent is held by the plan’s own program: nothing is sent, and you are not asked before a change inside the folder. A change here takes effect with its next Session.',
-    failed: "That didn't save. Try again."
+    failed: "That didn't save. Try again.",
+    /** Brief 304, proposed for the Owner (with the window's drawing): a freer level waits for an answer in Joyfillia's
+     *  own window. */
+    waiting: "Answer in Joyfillia's window to change this."
   },
   /** How hard the Agent thinks before it answers. */
   thinks: {

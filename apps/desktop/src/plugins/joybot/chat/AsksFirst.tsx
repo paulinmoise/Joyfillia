@@ -57,17 +57,38 @@ export async function readAsks(agentId: string): Promise<AsksMode> {
   return String(answer?.value ?? '').toLowerCase() === 'smart' ? 'smart' : 'manual'
 }
 
-export async function writeAsks(agentId: string, mode: AsksMode): Promise<void> {
-  // Read only is taken back first and given last, so a failure half-way leaves the careful one.
-  if (mode === 'reads') {
-    await host.request('config.set', scoped(agentId, { key: 'approvals.mode', value: 'manual' }))
-    await call(readsOnlyPath(agentId), { method: 'PUT', body: { reads_only: true } })
+/** A more careful level, written from here: "Asks first", or read only given last, so a failure half-way leaves the
+ *  careful one. JOYBOT: brief 304, slice 2: a freer level is never written from here (`askToLoosen`). */
+export async function writeAsks(agentId: string, mode: Exclude<AsksMode, 'smart'>): Promise<void> {
+  await host.request('config.set', scoped(agentId, { key: 'approvals.mode', value: 'manual' }))
 
-    return
+  if (mode === 'reads') {
+    await call(readsOnlyPath(agentId), { method: 'PUT', body: { reads_only: true } })
+  }
+}
+
+/** From the most careful. On the plan "Works in its folder" stands for every level but read only. */
+const FREEDOM: Record<AsksMode, number> = { reads: 0, manual: 1, smart: 2 }
+
+/** What the window asks main for (electron/setting-door.ts): an Agent's level ('works': the plan's "Works in its
+ *  folder", read only taken back and nothing else), or an Agent onto the plan. */
+export type LoosenAsk = { kind: 'level'; agentId: string; to: 'manual' | 'smart' | 'works' } | { kind: 'thinks'; agentId: string }
+export type LoosenAnswer = 'changed' | 'failed' | 'kept' | 'not-needed' | 'refused'
+
+/** JOYBOT: brief 304, slice 2 (the Owner's ruling of 6 December 2026, item 8). A freer level is confirmed in Joyfillia's
+ *  own window: main reads the Agent's level itself, asks the person there, and writes it. Resolves with its answer. */
+export async function askToLoosen(request: LoosenAsk): Promise<LoosenAnswer> {
+  const bridge = typeof window === 'undefined' ? undefined : window.hermesDesktop?.askToLoosen
+
+  if (!bridge) {
+    return 'failed'
   }
 
-  await call(readsOnlyPath(agentId), { method: 'PUT', body: { reads_only: false } })
-  await host.request('config.set', scoped(agentId, { key: 'approvals.mode', value: mode }))
+  try {
+    return await bridge(request)
+  } catch {
+    return 'failed'
+  }
 }
 
 /** How hard the Agent thinks before it answers, as the Owner is offered it. */
@@ -179,6 +200,9 @@ export function AsksFirst() {
   const agentId = agent?.id
   const [mode, setMode] = useState<AsksMode | null>(null)
   const [failed, setFailed] = useState(false)
+  // A freer choice waiting for an answer in Joyfillia's own window, and what to show once it is changed.
+  const [asked, setAsked] = useState<null | { agentId: string; answer: Promise<LoosenAnswer>; after: () => void }>(null)
+  const waiting = asked !== null
   const level = thinksLevel(useValue(host.thinking.level))
   // Whether the Agent thinks on the plan or on a key, and whether the plan can be used right now.
   const [how, setHow] = useState<null | { model: string; on: ThinksOn; usable: boolean }>(null)
@@ -190,6 +214,7 @@ export function AsksFirst() {
 
     setMode(null)
     setFailed(false)
+    setAsked(null)
     setHow(null)
 
     if (agentId) {
@@ -218,24 +243,69 @@ export function AsksFirst() {
     }
   }, [agentId])
 
+  // Main's answer to a freer choice: the level read again when it changed, the failure said otherwise. Not shown once
+  // the chips are for another Agent.
+  useEffect(() => {
+    if (!asked) {
+      return
+    }
+
+    let current = true
+
+    void asked.answer.then(async answer => {
+      if (answer === 'changed' || answer === 'not-needed') {
+        const read = await readAsks(asked.agentId).catch(() => null)
+
+        if (!current) {
+          return
+        }
+
+        asked.after()
+
+        if (read) {
+          setMode(read)
+        }
+      } else if (current && answer !== 'kept') {
+        setFailed(true)
+      }
+
+      if (current) {
+        setAsked(null)
+      }
+    })
+
+    return () => {
+      current = false
+    }
+  }, [asked])
+
   if (!agentId || !mode) {
     return null
   }
 
   const choose = (next: AsksMode) => {
     const before = mode
+    const onPlan = how?.on === 'plan'
+    // On the plan the chip shows two levels: read only, or "Works in its folder" for every other.
+    const shown: AsksMode = onPlan && before !== 'reads' ? 'smart' : before
 
     setFailed(false)
 
-    if (next === before) {
+    if (next === shown || waiting) {
       return
     }
 
-    setMode(next)
-    writeAsks(agentId, next).catch(() => {
-      setMode(before)
-      setFailed(true)
-    })
+    if (next === 'reads' || (next === 'manual' && FREEDOM[next] < FREEDOM[shown])) {
+      setMode(next)
+      writeAsks(agentId, next).catch(() => {
+        setMode(before)
+        setFailed(true)
+      })
+
+      return
+    }
+
+    setAsked({ agentId, answer: askToLoosen({ kind: 'level', agentId, to: onPlan ? 'works' : next }), after: () => undefined })
   }
 
   const thinkOn = (next: ThinksOn) => {
@@ -248,6 +318,17 @@ export function AsksFirst() {
     if (next === 'plan' && !how.usable) {
       // The plan is signed in to on its own page.
       host.navigate(AI_ACCOUNTS)
+
+      return
+    }
+
+    // JOYBOT: brief 304, slice 4. Onto the plan an Agent is asked nothing inside its folder: main asks the person first.
+    if (next === 'plan') {
+      if (!waiting) {
+        const before = how
+
+        setAsked({ agentId, answer: askToLoosen({ kind: 'thinks', agentId }), after: () => setHow({ ...before, on: 'plan' }) })
+      }
 
       return
     }
@@ -300,6 +381,11 @@ export function AsksFirst() {
         />
       )}
       {draft && !conversationId && <CopyChip draft={draft} />}
+      {waiting && (
+        <span className="text-small font-semibold text-ink-soft" role="status">
+          {text.waiting}
+        </span>
+      )}
       {failed && (
         <span className="text-small font-semibold text-stop-ink" role="alert">
           {text.failed}

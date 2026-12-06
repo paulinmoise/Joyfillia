@@ -12,6 +12,8 @@ import type { GatewayEndpoint } from './local-gateway'
 import { configurePythonGatewayTicketClient, createLocalGatewayDials, createStaleGatewayRestarter, ensureLocalGateway, gatewayOwnerProfile, localGatewayDial, nativeGatewayHttpHeaders, redialLocalGateway, runGatewayEnsure, runGatewayOwnerRestart } from './local-gateway'
 import { closeGatewayTicketBridges, createGatewayTicketResolver, ticketRuntimeFor } from './local-gateway-python'
 import { createPluginWsUrlHandler } from './plugin-ws-url'
+// JOYBOT: brief 304, slice 2. A freer level of "Asks first" is asked of main, never written from the app's window.
+import { createSettingDoor, engineAsking } from './setting-door'
 // JOYBOT: brief 275, slices 1 and 2. Main owns the engine's main socket and voice: the window gets a relay, never a ticket.
 import { createSocketRelay, folderWords, relayWorkFolders } from './socket-relay'
 import { registerSocketRelayIpc } from './socket-relay-ipc'
@@ -1977,6 +1979,7 @@ const localBackendLifecycle = createLocalBackendLifecycle<ChildProcess>({
 localBackendLifecycle.signal.addEventListener('abort', () => {
   approvalDoor.close()
   approvalDialog?.close()
+  settingDoor.close() // JOYBOT: brief 304, slice 2: a question still waiting keeps its level
 }, { once: true })
 
 // JOYBOT: brief 282, slice 2. The Approval window (approval-window.ts, drawing JF-31): a window of main's own over the
@@ -2025,6 +2028,35 @@ ipcMain.on('approval-dialog:answer', (event, choice, token, how) => { void appro
 // JOYBOT: brief 282, slice 5a. "Show the question" in the app's window: main brings its own Approval window forward. Only
 // the call's sender is passed on, never what it carries (approval-window.ts `bringForward`).
 ipcMain.handle('approval-window:show', event => approvalDialog?.bringForward(event) ?? 'none')
+
+// JOYBOT: brief 304, slice 2 (the Owner's ruling of 6 December 2026, item 8). A freer level of "Asks first" is asked of
+// main (setting-door.ts): heard only from a main frame of the app's own windows, read and written by main itself. The
+// engine's setting on a connection of main's own, to the engine the window's start found for that Agent or the first
+// one; read only and the plan by main's own calls to the engine's server, which the window's api door does not stand in
+// front of. Slice 3 shows the question in the Approval window; until then it waits, and nothing is written.
+const settingDoor = createSettingDoor({
+  appWindowOf: sender => [...chatWindows].find(chat => !chat.isDestroyed() && chat.webContents === sender) ?? null,
+  ...engineAsking({
+    connect: async agentId => {
+      try {
+        return await approvalEngines.connect(approvalLabel({ profile: agentId }))
+      } catch {
+        return approvalEngines.connect(approvalLabel({ profile: '' }))
+      }
+    },
+    rest: request => handleHermesApiRequest(request),
+    todayFrom: () => {
+      const midnight = new Date()
+
+      midnight.setHours(0, 0, 0, 0)
+
+      return midnight.toISOString()
+    }
+  }),
+  log: line => rememberLog(line)
+})
+
+ipcMain.handle('asking:loosen', (event, request) => settingDoor.ask(event, request))
 
 const remoteLiveness = new RemoteLivenessTracker()
 
@@ -16700,6 +16732,7 @@ app.on('will-quit', () => {
   engineClientFolder.remove() // JOYBOT: brief 223
   approvalDoor.close() // JOYBOT: brief 282: main's own connections to the engine end with the app
   approvalDialog?.close() // JOYBOT: brief 282, slice 2: and its window, answering nothing
+  settingDoor.close() // JOYBOT: brief 304, slice 2: a question still waiting keeps its level
   closeGatewayTicketBridges()
   killTimedGitChildren()
   sshIsolatedKeepalives.stopAll()
