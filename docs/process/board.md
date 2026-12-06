@@ -324,7 +324,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 308 | [The terminal in the app's window takes typing only from a person](briefs/308-the-terminal-takes-typing-only-from-a-person.md) | Opus 5.5, high | cloud | thr_kkasnjr4gi | slice 0 (a measuring switch) run by me on Windows 7 December: pwsh, Windows PowerShell and cmd send only focus reporting; keys sent over the debugging port are not seen by main as key presses; Git Bash not measured. Results sent. Slice 1 reported (one shared rule for what counts as a press); slice 2 next |
 | 309 | [Review of the packaged app's fuses being turned off (brief 307)](briefs/309-review-of-the-packaged-apps-fuses.md) | Sonnet 5.5, high | cloud | thr_k83eiwqwk8 | reported and read, 7 December: **pass with should-fix**; one Windows break sent to 307; two changes nobody asked for in known issues |
 | 310 | [Review of a freer level being confirmed in Joyfillia's own window (brief 304)](briefs/310-review-of-a-freer-level-confirmed-in-the-window.md) | Sonnet 5.5, high | cloud | thr_npjjin4ui5 | reported and read, 7 December: **block**; two roads to asking less with no yes, sent to 304 |
-| 311 | [Second review of a freer level: the fix after review 310 (brief 304)](briefs/311-second-review-of-a-freer-level-the-fix.md) | Sonnet 5.5, high | cloud | (thread id follows) | reviewing |
+| 311 | [Second review of a freer level: the fix after review 310 (brief 304)](briefs/311-second-review-of-a-freer-level-the-fix.md) | Sonnet 5.5, high | cloud | thr_nz6ehiiv7q | reviewing |
 
 ## Scheduled jobs
 
