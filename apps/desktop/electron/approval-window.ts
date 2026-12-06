@@ -108,8 +108,32 @@ export function approvalWindowOptions(opts: { preload: string; packaged: boolean
   }
 }
 
-/** A name Windows reads as a device, whatever follows its dot ("con", "nul.svg", "com1"). */
-const DEVICE_NAME = /^(aux|con|nul|prn|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(\..*)?$/i
+/** A name Windows reads as a device (review 306, finding 4: with `conin$`, `conout$` and `clock$`), read on the part
+ *  before its first dot with the spaces after it dropped, as Windows does ("con", "nul.svg", "aux .js", "com¹"). */
+const DEVICE_NAME = /^(aux|con|nul|prn|conin\$|conout\$|clock\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i
+
+const isDevice = (part: string) => DEVICE_NAME.test(part.split('.', 1)[0].trimEnd())
+
+/** Review 306, finding 3: why `address` is refused by its text alone, before any path is read, or null. Each rule is
+ *  pinned alone in a test: a file address, with no host (a share), not in the `//` form (a share on Windows), with no
+ *  escaped slash or backslash (a way out once decoded). */
+export function refusedAsText(address: string): null | string {
+  let url: URL
+
+  try {
+    url = new URL(address)
+  } catch {
+    return 'not an address'
+  }
+
+  if (url.protocol !== 'file:') {return 'not a file address'}
+
+  if (url.host !== '') {return 'a host'}
+
+  if (url.pathname.startsWith('//')) {return 'the // form'}
+
+  return /%(2f|5c)/i.test(url.pathname) ? 'an escaped slash' : null
+}
 
 /** Brief 282, slice 6 (the orchestrator's decision of 6 December 2026). Whether `address` is a `file:` address of a file
  *  inside `folder`, the dialog's own: what the window's session lets its page load. On a `file:` page Chromium counts
@@ -133,14 +157,11 @@ export async function insideDialogFolder(address: unknown, folder: string, optio
   }
 
   try {
-    if (typeof address !== 'string') {return false}
-    const url = new URL(address)
-
-    if (url.protocol !== 'file:' || url.host !== '' || url.pathname.startsWith('//') || /%(2f|5c)/i.test(url.pathname)) {return false}
-    const target = paths.resolve(fileURLToPath(url, { windows }))
+    if (typeof address !== 'string' || refusedAsText(address) !== null) {return false}
+    const target = paths.resolve(fileURLToPath(new URL(address), { windows }))
     const base = paths.resolve(folder)
 
-    if (windows && (!/^[a-z]:\\/i.test(target) || target.slice(2).includes(':') || target.split('\\').some(part => DEVICE_NAME.test(part)))) {return false}
+    if (windows && (!/^[a-z]:\\/i.test(target) || target.slice(2).includes(':') || target.split('\\').some(isDevice))) {return false}
 
     if (!within(base, target)) {return false}
     const [realBase, realTarget] = await Promise.all([realpath(base), realpath(target)])
@@ -154,11 +175,18 @@ export async function insideDialogFolder(address: unknown, folder: string, optio
 /** The dialog's page goes nowhere, opens nothing, is given no permission, and loads only the files of its own folder
  *  (`folder`, the one its page is in: slice 6, `insideDialogFolder`). Everything else its session asks for is cancelled:
  *  another folder, a share, the web, a socket, a blob. */
-export function guardDialog(contents: Pick<WebContents, 'on' | 'setWindowOpenHandler'>, session: Pick<Session, 'setPermissionCheckHandler' | 'setPermissionRequestHandler' | 'webRequest'>, folder: string): void {
+export function guardDialog(contents: Pick<WebContents, 'on' | 'setWindowOpenHandler'>, session: Pick<Session, 'setPermissionCheckHandler' | 'setPermissionRequestHandler' | 'webRequest'>, folder: string,
+  inside: (address: unknown, folder: string) => Promise<boolean> = insideDialogFolder): void {
   const stop = (event: { preventDefault(): void }) => event.preventDefault()
 
+  // A check that fails cancels (review 306, finding 3). The callback is called once; if it throws (the request is gone),
+  // nothing more is owed (finding 4).
   session.webRequest.onBeforeRequest((details, callback) => {
-    void insideDialogFolder(details.url, folder).then(inside => callback({ cancel: !inside }), () => callback({ cancel: true }))
+    void Promise.resolve()
+      .then(() => inside(details.url, folder))
+      .then(found => found === true, () => false)
+      .then(found => callback({ cancel: !found }))
+      .catch(() => {})
   })
 
   for (const name of ['will-navigate', 'will-redirect', 'will-attach-webview', 'will-frame-navigate'] as const) {

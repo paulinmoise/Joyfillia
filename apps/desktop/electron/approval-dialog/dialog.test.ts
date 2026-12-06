@@ -78,6 +78,26 @@ test('the mascot is the page\'s own drawing for a name on the list; any other sh
   }
 })
 
+// Review 306, finding 6: a listed mascot that does not load (its file gone, or cancelled) shows the initial, not a blank.
+test('a mascot that fails to load shows the initial instead', () => {
+  const mascot = () => document.getElementById('mascot') as HTMLImageElement
+
+  render(document, { token: 't', words: words({ mascot: 'frank' }) }, { answer: () => {} })
+  assert.equal(byId('initial').hidden, true)
+  mascot().dispatchEvent(new Event('error'))
+  assert.equal(mascot().hidden, true)
+  assert.equal(byId('initial').hidden, false)
+  assert.equal(byId('initial').textContent, 'F')
+
+  // The next card's drawing is shown again, and a late failure of an earlier drawing does not hide it.
+  render(document, { token: 't2', words: words({ mascot: 'teta', who: 'Teta' }) }, { answer: () => {} })
+  assert.equal(mascot().hidden, false)
+  assert.equal(byId('initial').hidden, true)
+  mascot().setAttribute('src', 'mascots/frank.svg')
+  mascot().dispatchEvent(new Event('error'))
+  assert.equal(byId('initial').hidden, true, 'not the drawing this card asked for')
+})
+
 // Brief 282, slice 6b: the line under the name is main's words, shown as text with every hidden sign boxed.
 test('the line under the Agent\'s name: text, signs boxed; no line when main gives none', () => {
   render(document, { token: 't', words: words({ working: 'Working in Launch week, on the \u202Eegap gnicirp' }) }, { answer: () => {} })

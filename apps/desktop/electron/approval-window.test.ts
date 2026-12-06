@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { test } from 'vitest'
 
 import type { ApprovalCard, ApprovalDoorView } from './approval-door'
-import { ALLOW_ON, allowUnderDebugging, approvalWindowOptions, createApprovalWindow, DEBUG_ALLOW_VARIABLE, type DialogWindow, guardDialog, insideDialogFolder } from './approval-window'
+import { ALLOW_ON, allowUnderDebugging, approvalWindowOptions, createApprovalWindow, DEBUG_ALLOW_VARIABLE, type DialogWindow, guardDialog, insideDialogFolder, refusedAsText } from './approval-window'
 
 // An absolute file address on this system: on Windows a drive letter, elsewhere a root. The code's own check is unchanged.
 const PAGE = pathToFileURL(path.join(os.tmpdir(), 'approval-dialog', 'index.html')).toString()
@@ -585,7 +585,10 @@ test('the Windows forms: drive and case as Windows reads them; a share, another 
   for (const address of [
     'file:///D:/approval-dialog/dialog.js', `${base}-other/x.svg`, `${base}/../x.svg`, `${base}/%2e%2e/x.svg`, `${base}/..%5Cx.svg`,
     'file://server/share/approval-dialog/x.svg', 'file:////server/share/x.svg', 'file:///%5C%5Cserver%5Cshare%5Cx.svg', 'file://localhost/C:/x.svg',
-    'file:///%5C%5C%3F%5CC:%5Cx.svg', `${base}/x.svg:stream`, `${base}/con`
+    'file:///%5C%5C%3F%5CC:%5Cx.svg', `${base}/x.svg:stream`, `${base}/con`,
+    // Review 306, finding 4: every name Windows reads as a device, with an extension, a space or a dot after it.
+    ...['CON', 'prn.svg', 'aux.js', 'NUL.css', 'com1', 'COM9.svg', 'com\u00b9.js', 'lpt3', 'lpt\u00b2.svg', 'conin$', 'CONIN$.svg', 'conout$.js', 'clock$', 'nul .svg', 'con.', 'aux .x.y']
+      .map(name => `${base}/mascots/${encodeURIComponent(name)}`)
   ]) {
     assert.equal(await inside(address), false, address)
   }
@@ -593,6 +596,60 @@ test('the Windows forms: drive and case as Windows reads them; a share, another 
   assert.deepEqual(read, [], 'nothing refused by its text reached the disk')
   // A link out, as the disk reports it: refused by the real path.
   assert.equal(await insideDialogFolder(`${base}/mascots/link.svg`, folder, { platform: 'win32', realpath: async target => (target.endsWith('link.svg') ? 'C:\\Users\\x\\outside.svg' : target) }), false)
+})
+
+// Review 306, finding 3: each rule read from the address's text, pinned alone. Several layers refuse these addresses
+// (`fileURLToPath` throws, the drive test), so a test of the whole would still pass with one rule gone; the reason would
+// not. The order is the order checked.
+test('each rule of the address\'s text refuses by itself, with its own reason', () => {
+  assert.equal(refusedAsText('https://example.com/x.svg'), 'not a file address')
+  assert.equal(refusedAsText('blob:file:///a/x'), 'not a file address')
+  assert.equal(refusedAsText('file://server/share/x.svg'), 'a host')
+  assert.equal(refusedAsText('file:////server/share/x.svg'), 'the // form')
+  assert.equal(refusedAsText('file:///\\\\server\\share\\x.svg'), 'the // form')
+  assert.equal(refusedAsText('file:///a/..%2Fx.svg'), 'an escaped slash')
+  assert.equal(refusedAsText('file:///a/..%2fx.svg'), 'an escaped slash')
+  assert.equal(refusedAsText('file:///a/..%5Cx.svg'), 'an escaped slash')
+  assert.equal(refusedAsText('not a url'), 'not an address')
+  assert.equal(refusedAsText('file:///a/approval-dialog/mascots/frank.svg'), null)
+  assert.equal(refusedAsText('file://localhost/a/x.svg'), null, 'the URL reader drops "localhost": the path is judged next')
+})
+
+test('the guard cancels when its check fails, and a callback that throws is not left unhandled', async () => {
+  let filter: ((details: { url: string }, callback: (answer: { cancel: boolean }) => void) => void) | null = null
+  const session = { setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, webRequest: { onBeforeRequest: (listener: typeof filter) => { filter = listener } } }
+
+  const { folder, url, done } = dialogFolder()
+  // The page's own file, which the folder check lets through: here the check itself fails, and the request goes.
+  const own = url(path.join(folder, 'index.html'))
+
+  try {
+    assert.equal(await insideDialogFolder(own, folder), true)
+    guardDialog({ on: () => {}, setWindowOpenHandler: () => {} } as never, session as never, folder, async () => { throw new Error('the disk said no') })
+    assert.deepEqual(await new Promise<{ cancel: boolean }>(resolve => filter!({ url: own }, resolve)), { cancel: true })
+  } finally {
+    done()
+  }
+
+  const unhandled: unknown[] = []
+  const note = (reason: unknown) => unhandled.push(reason)
+
+  process.on('unhandledRejection', note)
+
+  try {
+    guardDialog({ on: () => {}, setWindowOpenHandler: () => {} } as never, session as never, os.tmpdir(), async () => true)
+    let calls = 0
+
+    filter!({ url: 'file:///x' }, () => {
+      calls += 1
+      throw new Error('the request was already gone')
+    })
+    await new Promise(resolve => setTimeout(resolve, 50))
+    assert.equal(calls, 1)
+    assert.deepEqual(unhandled, [])
+  } finally {
+    process.off('unhandledRejection', note)
+  }
 })
 
 test('the guard hands every request of the window\'s session to the filter, and cancels on any doubt', async () => {

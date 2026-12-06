@@ -54,7 +54,16 @@ export function render(doc: Document, given: Given | null, bridge: Bridge, trust
   const mascot = byId('mascot') as HTMLImageElement
   const drawn = (MASCOT_NAMES as readonly string[]).includes(words.mascot)
 
-  if (drawn) {mascot.src = `mascots/${words.mascot}.svg`} else {mascot.removeAttribute('src')}
+  const wanted = `mascots/${words.mascot}.svg`
+
+  // Review 306, finding 6: a drawing that does not load shows the initial, not a blank; only this card's drawing.
+  mascot.onerror = () => {
+    if (mascot.getAttribute('src') !== wanted) {return}
+    mascot.hidden = true
+    byId('initial').hidden = false
+  }
+
+  if (drawn) {mascot.src = wanted} else {mascot.removeAttribute('src')}
   mascot.hidden = !drawn
   byId('initial').hidden = drawn
   byId('initial').textContent = [...words.who.trim()][0]?.toUpperCase() ?? ''

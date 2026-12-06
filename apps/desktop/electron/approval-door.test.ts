@@ -217,7 +217,7 @@ type Engine = Awaited<ReturnType<typeof engine>>
 function doorFor(stand: Engine, options: {
   lines?: string[]; views?: ApprovalDoorView[]; callMs?: number; pollMs?: number; retryMs?: number; limits?: { cards?: number; sessions?: number }
   mayRun?: (sessionId: string, engineCwd: unknown) => Promise<Judgement>
-  placeOf?: (sessionId: string) => Promise<null | Place>; placeMs?: number
+  placeOf?: (sessionId: string) => Promise<null | Place>; placeMs?: number; whoMs?: number
 } = {}) {
   const labels: string[] = []
   const lines = options.lines ?? []
@@ -238,7 +238,8 @@ function doorFor(stand: Engine, options: {
     mayRun: options.mayRun ?? YES.mayRun,
     folderWords: YES.folderWords,
     placeOf: options.placeOf ?? YES.placeOf,
-    placeMs: options.placeMs
+    placeMs: options.placeMs,
+    whoMs: options.whoMs
   })
 
   return { door, labels, lines, views }
@@ -1274,6 +1275,70 @@ test('who is asking does not wait for a slow place: no line rather than a late c
 
   assert.equal((await door.whoOf(door.view().current!)).place, null)
   assert.ok(Date.now() - started < 2000)
+  door.close()
+})
+
+// Review 306, finding 1: the card is not given to the page until `whoOf` answers, and the window counts a page that shows
+// nothing for LOAD_MS (5 s) as broken. So the whole of `whoOf` is limited: past it, the Agent's name alone (the page
+// shows its initial), never a face, a place or a title read late. Each read hangs in turn.
+const NAME_ALONE = { name: 'Frank', mascot: '', place: null, conversation: '' }
+
+test('who is asking, past its limit: the name alone, whichever read hangs', async () => {
+  for (const hangs of ['profiles.list', 'session.active_list']) {
+    const stand = await engine()
+    stand.session('s-frank', 'frank')
+    stand.meta('frank', { joybot: { mascot: 'teta' } })
+    stand.raise('s-frank', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+    const { door } = doorFor(stand, { whoMs: 100, placeOf: async () => ({ workspace: 'Launch week' }) })
+
+    door.observe('route-a', cardEvent('s-frank'))
+    await until(() => door.view().waiting === 1)
+    stand.mute.add(hangs)
+    const started = Date.now()
+
+    assert.deepEqual(await door.whoOf(door.view().current!), NAME_ALONE, hangs)
+    assert.ok(Date.now() - started < 1000, hangs)
+    door.close()
+  }
+
+  // The connection itself never opens.
+  const never = createApprovalDoor({ connect: () => new Promise(() => {}), log: () => {}, connectMs: 60_000, retryMs: 60_000, ...YES,
+    placeOf: async () => ({ workspace: 'Launch week' }), whoMs: 100 })
+
+  const card = { key: 'k', label: approvalLabel({ profile: '' }), sessionId: 's', promptId: 'p', command: 'c', description: 'd',
+    choices: ['once', 'deny'], cut: false, canAllow: true, fingerprint: 'f', profile: 'frank' }
+
+  const started = Date.now()
+
+  assert.deepEqual(await never.whoOf(card), NAME_ALONE)
+  assert.ok(Date.now() - started < 1000)
+  never.close()
+})
+
+test('who is asking, with the limits main runs with: well inside the window\'s 5 s; a slow place costs only the place', async () => {
+  const stand = await engine()
+  stand.session('s-frank', 'frank')
+  stand.title('s-frank', 'the pricing page')
+  stand.meta('frank', { joybot: { mascot: 'teta' } })
+  stand.raise('s-frank', { prompt_id: 'p1', execution_generation: 1, command: 'c', description: 'd' })
+  const { door } = doorFor(stand, { placeOf: () => new Promise(() => {}) })
+
+  door.observe('route-a', cardEvent('s-frank'))
+  await until(() => door.view().waiting === 1)
+  const card = door.view().current!
+  let started = Date.now()
+
+  // The place hangs: it alone is dropped, before the whole limit.
+  assert.deepEqual(await door.whoOf(card), { name: 'Frank', mascot: 'teta', place: null, conversation: 'the pricing page' })
+  assert.ok(Date.now() - started < 1500, `${Date.now() - started} ms`)
+
+  // The engine's list of live sessions hangs: the name alone, at the whole limit (1.5 s), never near 5 s.
+  stand.mute.add('session.active_list')
+  started = Date.now()
+  assert.deepEqual(await door.whoOf(card), NAME_ALONE)
+  const took = Date.now() - started
+
+  assert.ok(took >= 1400 && took < 2500, `${took} ms`)
   door.close()
 })
 
