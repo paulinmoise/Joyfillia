@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 
 import { test, vi } from 'vitest'
 
-import type { TerminalMeasure } from './terminal-measure'
+import { createTerminalMeasure, type TerminalMeasure } from './terminal-measure'
 
 const handles = vi.hoisted(() => ({ map: new Map<string, (...args: never[]) => unknown>() }))
 const spawnMock = vi.hoisted(() => ({ fn: vi.fn() }))
@@ -22,13 +22,47 @@ vi.mock('node-pty', () => ({ default: { spawn: (...args: unknown[]) => spawnMock
 import { registerTerminalIpc } from './terminal-ipc'
 
 const calls: unknown[][] = []
+/** What the real measure logged: W1 (7 December) found no `ended` line after a dispose; these tests read the log. */
+const lines: string[] = []
+const real = createTerminalMeasure({ log: line => lines.push(line) })
 
 const measure: TerminalMeasure = {
-  watch: window => void calls.push(['watch', window.id]),
-  started: (id, windowId, shell) => void calls.push(['started', id, windowId, shell]),
-  write: (id, windowId, data) => void calls.push(['write', id, windowId, data]),
-  output: (id, data) => void calls.push(['output', id, data]),
-  ended: id => void calls.push(['ended', id])
+  watch: window => {
+    calls.push(['watch', window.id])
+    real.watch(window)
+  },
+  started: (id, windowId, shell) => {
+    calls.push(['started', id, windowId, shell])
+    real.started(id, windowId, shell)
+  },
+  write: (id, windowId, data) => {
+    calls.push(['write', id, windowId, data])
+    real.write(id, windowId, data)
+  },
+  output: (id, data) => {
+    calls.push(['output', id, data])
+    real.output(id, data)
+  },
+  ended: id => {
+    calls.push(['ended', id])
+    real.ended(id)
+  }
+}
+
+function makePty() {
+  const pty = {
+    exit: (_payload: { exitCode: number; signal?: number }) => {},
+    kill: vi.fn(),
+    onData: (_fn: (data: string) => void) => {},
+    onExit(fn: (payload: { exitCode: number; signal?: number }) => void) {
+      pty.exit = fn
+    },
+    pid: 1,
+    resize: vi.fn(),
+    write: vi.fn()
+  }
+
+  return pty
 }
 
 registerTerminalIpc({
@@ -71,4 +105,36 @@ test('a session is measured from start to end, and its writes still reach the sh
     ['write', id, 5, '\x1b[1;1R'],
     ['ended', id]
   ])
+})
+
+test('the real measure writes the end of a session closed by its window', async () => {
+  lines.length = 0
+
+  const sender = { id: 11, isDestroyed: () => false, on: vi.fn(), once: vi.fn(), send: vi.fn() }
+
+  spawnMock.fn.mockReturnValueOnce(makePty())
+
+  const start = handles.map.get('hermes:terminal:start') as (event: unknown, payload: unknown) => Promise<{ id: string }>
+  const dispose = handles.map.get('hermes:terminal:dispose') as (event: unknown, id: unknown) => boolean
+  const { id } = await start({ sender }, {})
+
+  assert.equal(dispose({ sender }, id), true)
+  assert.match(lines.at(-1) ?? '', /^\[terminal-measure\] T\d+ ended: 0 writes after a key, 0 with no key before it$/)
+})
+
+test('the real measure writes the end of a session whose shell exited', async () => {
+  lines.length = 0
+
+  const pty = makePty()
+  const sender = { id: 12, isDestroyed: () => false, on: vi.fn(), once: vi.fn(), send: vi.fn() }
+
+  spawnMock.fn.mockReturnValueOnce(pty)
+
+  const start = handles.map.get('hermes:terminal:start') as (event: unknown, payload: unknown) => Promise<{ id: string }>
+  const attach = handles.map.get('hermes:terminal:attach') as (event: unknown, id: unknown) => boolean
+  const { id } = await start({ sender }, {})
+
+  assert.equal(attach({ sender }, id), true)
+  pty.exit({ exitCode: 0 })
+  assert.match(lines.at(-1) ?? '', /^\[terminal-measure\] T\d+ ended: /)
 })
