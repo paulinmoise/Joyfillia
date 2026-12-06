@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { test } from 'vitest'
 
 import type { ApprovalCard, ApprovalDoorView } from './approval-door'
-import { ALLOW_ON, allowUnderDebugging, approvalWindowOptions, createApprovalWindow, DEBUG_ALLOW_VARIABLE, debuggingOpen, type DialogWindow, guardDialog, insideDialogFolder } from './approval-window'
+import { ALLOW_ON, allowUnderDebugging, approvalWindowOptions, createApprovalWindow, DEBUG_ALLOW_VARIABLE, type DialogWindow, guardDialog, insideDialogFolder } from './approval-window'
 
 // An absolute file address on this system: on Windows a drive letter, elsewhere a root. The code's own check is unchanged.
 const PAGE = pathToFileURL(path.join(os.tmpdir(), 'approval-dialog', 'index.html')).toString()
@@ -104,7 +104,7 @@ function fakeAppWindow() {
   return { app, caller: () => ({ sender: app.webContents, senderFrame: mainFrame }), subframe: () => ({ sender: app.webContents, senderFrame: { url: 'https://example.test/' } }) }
 }
 
-function setUp(cards: ApprovalCard[] = [card('a')], debugging = { open: false, allowAnyway: false }) {
+function setUp(cards: ApprovalCard[] = [card('a')], debugging: { open: () => boolean; allowAnyway: boolean } = { open: () => false, allowAnyway: false }) {
   const fake = fakeWindow()
   const appWindow = fakeAppWindow()
   const answered: [string, string, string][] = []
@@ -806,23 +806,6 @@ test('a yes while the page\'s Allow is off (the command not yet shown to its end
 // reaches it can drive the window, so the window allows nothing; a no passes. In a build that is not packaged, one
 // variable lets a yes through for the builders' hand checks, and every such yes is logged.
 
-test('a debugging switch, an inspector or the dev port counts as open; nothing else does', () => {
-  const closed = { argv: ['Joyfillia.exe', '--lang=en'], hasSwitch: () => false, env: {}, devPort: null }
-
-  assert.equal(debuggingOpen(closed), false)
-
-  for (const arg of ['--remote-debugging-port=9222', '--remote-debugging-pipe', '--inspect', '--inspect=9229', '--inspect-brk', '--inspect-brk=0', '--inspect-port=9230']) {
-    assert.equal(debuggingOpen({ ...closed, argv: ['Joyfillia.exe', arg] }), true, arg)
-  }
-
-  assert.equal(debuggingOpen({ ...closed, hasSwitch: name => name === 'remote-debugging-port' }), true)
-  assert.equal(debuggingOpen({ ...closed, hasSwitch: name => name === 'remote-debugging-pipe' }), true)
-  assert.equal(debuggingOpen({ ...closed, env: { NODE_OPTIONS: '--max-old-space-size=4096 --inspect' } }), true)
-  assert.equal(debuggingOpen({ ...closed, devPort: 9222 }), true)
-  // A file named like a switch, after the program, is not one.
-  assert.equal(debuggingOpen({ ...closed, argv: ['Joyfillia.exe', 'C:\\notes\\--inspect.txt'] }), false)
-})
-
 test('the variable lets a yes through only in a build that is not packaged', () => {
   assert.equal(DEBUG_ALLOW_VARIABLE, 'JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING')
   assert.equal(allowUnderDebugging({ packaged: false, env: { JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING: '1' } }), true)
@@ -832,7 +815,7 @@ test('the variable lets a yes through only in a build that is not packaged', () 
 })
 
 test('with a debugging port open the window allows nothing, by Alt+A or the button; "Don\'t allow" passes', async () => {
-  const run = setUp([card('a')], { open: true, allowAnyway: false })
+  const run = setUp([card('a')], { open: () => true, allowAnyway: false })
 
   run.show([card('a')])
   const { token } = (await run.dialog.shown(run.fake.own()))!
@@ -853,7 +836,7 @@ test('with a debugging port open the window allows nothing, by Alt+A or the butt
 })
 
 test('with the variable, in a build that is not packaged, a yes goes through and each one is logged', async () => {
-  const run = setUp([card('a')], { open: true, allowAnyway: true })
+  const run = setUp([card('a')], { open: () => true, allowAnyway: true })
 
   run.show([card('a')])
   await run.dialog.shown(run.fake.own())
@@ -865,12 +848,28 @@ test('with the variable, in a build that is not packaged, a yes goes through and
   assert.ok(run.lines.includes('[approval-window] an allow with a debugging port open (development)'), run.lines.join('\n'))
 })
 
+// Review 305, finding 3: an inspector opened after start (a signal) closes the window's yes from that moment.
+test('the window asks at each yes whether debugging is open now', async () => {
+  let open = false
+  const run = setUp([card('a'), card('b')], { open: () => open, allowAnyway: false })
+
+  run.show([card('a'), card('b')])
+  await run.dialog.shown(run.fake.own())
+  run.fake.focus()
+  run.tick(1_000)
+  open = true
+  run.fake.key({ key: 'a', alt: true })
+  await settle()
+  assert.deepEqual(run.answered, [])
+  assert.ok(run.lines.includes('[approval-window] an allow was refused: a debugging port is open'), run.lines.join('\n'))
+})
+
 test('main.ts tells the window whether a debugging port is open, and whether the variable may let a yes through', () => {
   const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
   const start = main.indexOf('approvalDialog = createApprovalWindow(')
   const made = main.slice(start, main.indexOf('\n})', start))
 
-  assert.match(made, /debugging: \{\s*open: debuggingOpen\(\{ argv: process\.argv, hasSwitch: name => app\.commandLine\.hasSwitch\(name\), env: process\.env, devPort: DEV_CDP\.port \}\),\s*allowAnyway: allowUnderDebugging\(\{ packaged: IS_PACKAGED, env: process\.env \}\)\s*\}/)
+  assert.match(made, /debugging: \{\s*open: \(\) => debuggingOpenIn\(\{ app, process, inspector, devPort: DEV_CDP\.port \}\),\s*allowAnyway: allowUnderDebugging\(\{ packaged: IS_PACKAGED, env: process\.env \}\)\s*\}/)
 })
 
 // Brief 282, slice 5a: the one door "Show the question" knocks on. Main hands it only the call itself (who sent it),
@@ -899,28 +898,6 @@ test('main.ts opens the Approval window owned by no window, and tells the person
   assert.doesNotMatch(made, /parent/)
   assert.match(made, /tell: sentence => \{ void dialog\.showMessageBox\(\{ type: 'warning', title: 'Joyfillia', message: sentence, buttons: \['OK'\], noLink: true \}\)\.catch\(\(\) => \{\}\) \}/)
 })
-
-test('every form of a debugging switch counts, by its start: dashes or underscores, one dash or a slash, any case', () => {
-  const closed = { argv: ['Joyfillia.exe'], hasSwitch: () => false, env: {}, devPort: null }
-
-  const forms = ['--inspect-wait', '--inspect-wait=9229', '--inspect_brk', '--inspect-publish-uid=http', '--INSPECT', '-inspect',
-    '--debug-port=9229', '--debug_port=1', '--remote-debugging-address=0.0.0.0', '--remote_debugging_port=9222', '/remote-debugging-port=9222',
-    '-remote-debugging-pipe']
-
-  for (const arg of forms) {assert.equal(debuggingOpen({ ...closed, argv: ['Joyfillia.exe', arg] }), true, arg)}
-
-  for (const options of ['--inspect-wait', '--inspect_brk=0', '--max-old-space-size=4096 --debug-port=9229', '-inspect']) {
-    assert.equal(debuggingOpen({ ...closed, env: { NODE_OPTIONS: options } }), true, options)
-  }
-
-  for (const name of ['inspect-wait', 'inspect-port', 'inspect-publish-uid', 'inspect_brk', 'debug-port', 'remote-debugging-address']) {
-    assert.equal(debuggingOpen({ ...closed, hasSwitch: asked => asked === name }), true, name)
-  }
-
-  assert.equal(debuggingOpen({ ...closed, argv: ['Joyfillia.exe', '--lang=en', '--enable-logging', 'joyfillia://open'] }), false)
-  assert.equal(debuggingOpen({ ...closed, env: { NODE_OPTIONS: '--max-old-space-size=4096' } }), false)
-})
-
 
 // Brief 282, slice 5: the app's window answers no card. In its place "Show the question" (the Owner's words of 30 November
 // 2026) asks main to bring its own Approval window forward. One call, no argument, heard only from a main frame of one of

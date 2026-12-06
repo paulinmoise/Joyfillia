@@ -2,7 +2,7 @@ import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
 // JOYBOT: brief 282, slice 1. Which Approval cards wait, and the only sender of their answer: one module in main.
 import { approvalConnector, type ApprovalEngine, approvalLabel, createApprovalDoor } from './approval-door'
-import { allowUnderDebugging, approvalWindowOptions, createApprovalWindow, debuggingOpen, DIALOG_PARTITION, guardDialog } from './approval-window'
+import { allowUnderDebugging, approvalWindowOptions, createApprovalWindow, DIALOG_PARTITION, guardDialog } from './approval-window'
 // JOYBOT: brief 254, the door's key between the app and its local engine (door-key.ts).
 import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, sendWithDoorHeader, withDoorKey } from './door-key'
 // JOYBOT: brief 223, the engine's gateway clients start in an empty folder of their own (engine-client-folder.ts).
@@ -73,6 +73,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
+// JOYBOT: brief 303. Whether Node's inspector is open now, also when a signal opened it after start (debugging-door.ts).
+import inspector from 'node:inspector'
 import os from 'node:os'
 import path from 'node:path'
 import tls from 'node:tls'
@@ -289,6 +291,8 @@ import { liveWindowState, overlayWindowState } from './connection-window-state'
 import { describeCrashReason, installCrashForensics } from './crash-forensics'
 import { adoptServedDashboardToken } from './dashboard-token'
 import { resolveDesktopHermesHome, resolveDesktopUserData } from './data-paths'
+// JOYBOT: brief 303. Whether a debugging door is open: the start-up and the Approval window ask one rule.
+import { debuggingOpenIn, refuseStartWhenDebugging } from './debugging-door'
 // JOYBOT: the link scheme is Joyfillia's (stage 7, 7a); deep-link-protocol.ts reads it from identity.cjs.
 import { deepLinkProtocol, deepLinkSchemes, registerDeepLinkProtocol as registerDeepLinkProtocolWith } from './deep-link-protocol'
 import { loadOrCreateInstallationId, sshOwnershipId } from './desktop-installation'
@@ -629,7 +633,7 @@ import {
 } from './remote-ws-headers'
 import { enableRendererAccessibility } from './renderer-accessibility'
 import { missingRendererAssets, presentRendererIndexes } from './renderer-bundle'
-import { applyLaunchSwitches, readDesktopLaunchConfig } from './renderer-heap-flags'
+import { applyLaunchSwitches, planLaunchSwitches, readDesktopLaunchConfig } from './renderer-heap-flags'
 import { loadRendererLoadErrorPage } from './renderer-load-error-page'
 import { attachRendererConsoleCapture, formatRendererBoundaryReport } from './renderer-log'
 import { fetchRosterSourceData } from './roster-source-fetch'
@@ -819,6 +823,33 @@ import { isPackagedInstallPath as isPackagedInstallPathUnderRoots } from './work
 import { readWslWindowsClipboardImage } from './wsl-clipboard-image'
 import { resolvePickerDefaultPath, setActiveGatewayProfile, setWslBridgeProfileState } from './wsl-path-bridge'
 
+// JOYBOT: brief 303. A packaged Joyfillia started with a debugging switch (on its command line, in NODE_OPTIONS, or added
+// by the config file's `desktop.electron_flags`) does not start: a native box, then app.exit, which stops the process at
+// once (review 305 saw it on Electron 44.9.3). It is judged once, here: before the single-instance lock, so such a start
+// hands nothing to a running Joyfillia; before the sandbox and GPU ladders, so a refusal is never counted as a failed
+// boot (review 305, finding 2); before any window or the engine. The data folder and its config are read here for it;
+// the switches themselves are applied below, where they always were.
+const HERMES_HOME: string = resolveDesktopHermesHome({
+  home: app.getPath('home'),
+  directoryExists,
+  readWindowsHome: (): string | null => readWindowsUserEnvVar('HERMES_HOME')
+})
+
+const DESKTOP_LAUNCH_CONFIG = readDesktopLaunchConfig((() => {
+  try {
+    return fs.readFileSync(path.join(HERMES_HOME, 'config.yaml'), 'utf8')
+  } catch {
+    return '' // first run: no config yet → Chromium defaults
+  }
+})())
+
+const START_REFUSED_BY_SWITCH = refuseStartWhenDebugging({
+  app, process, inspector,
+  configSwitches: planLaunchSwitches(DESKTOP_LAUNCH_CONFIG, process.argv.slice(1)).map(planned => planned.name)
+}, {
+  showBox: (title, text) => dialog.showErrorBox(title, text), log: line => console.error(line), exit: code => app.exit(code)
+})
+
 const IDENTITY_APP_NAME: string | null = applyDesktopIdentity(app)
 const USER_DATA_OVERRIDE: string | undefined = process.env.HERMES_DESKTOP_USER_DATA_DIR
 
@@ -851,10 +882,12 @@ function acquireSingleInstanceLock(): boolean {
   return false
 }
 
-const isPrimaryInstance: boolean = acquireSingleInstanceLock()
+// JOYBOT: brief 303. app.exit stops the process at once; should it not, a refused start still never asks for the lock,
+// so it hands nothing to a running Joyfillia, and stays as inert as a lock loser.
+const isPrimaryInstance: boolean = !START_REFUSED_BY_SWITCH && acquireSingleInstanceLock()
 const relauncher = createAppRelauncher(app)
 
-if (!isPrimaryInstance) {
+if (!isPrimaryInstance && !START_REFUSED_BY_SWITCH) {
   console.error('[hermes] another Hermes Desktop instance holds the single-instance lock; exiting')
   app.exit(0)
 }
@@ -1348,11 +1381,7 @@ if (INSTALL_STAMP) {
 
 const DESKTOP_PROFILE_CONFIG_PATH: string = path.join(app.getPath('userData'), 'active-profile.json')
 
-const HERMES_HOME: string = resolveDesktopHermesHome({
-  home: app.getPath('home'),
-  directoryExists,
-  readWindowsHome: (): string | null => readWindowsUserEnvVar('HERMES_HOME')
-})
+// JOYBOT: brief 303. HERMES_HOME and the config below are read before the start-up's debugging check, near the top.
 
 // #77311: `desktop.electron_flags` and the renderer heap ceiling
 // (`desktop.renderer_max_old_space_mb`) used to reach Chromium only through
@@ -1365,27 +1394,18 @@ const HERMES_HOME: string = resolveDesktopHermesHome({
 let desktopSshPathOverride = ''
 
 {
-  let desktopLaunchYaml: string = ''
-
-  try {
-    desktopLaunchYaml = fs.readFileSync(path.join(HERMES_HOME, 'config.yaml'), 'utf8')
-  } catch {
-    void 0 // first run: no config yet → Chromium defaults
-  }
-
-  const desktopLaunchConfig = readDesktopLaunchConfig(desktopLaunchYaml)
-  desktopSshPathOverride = desktopLaunchConfig.sshPath || ''
+  desktopSshPathOverride = DESKTOP_LAUNCH_CONFIG.sshPath || ''
 
   // `desktop.renderer_accessibility: false` must reach packaged launches too,
   // not only the `hermes desktop` launcher's env bridge (#118271).
   if (
-    desktopLaunchConfig.rendererAccessibility === false &&
+    DESKTOP_LAUNCH_CONFIG.rendererAccessibility === false &&
     process.env.HERMES_DESKTOP_RENDERER_ACCESSIBILITY === undefined
   ) {
     process.env.HERMES_DESKTOP_RENDERER_ACCESSIBILITY = '0'
   }
 
-  applyLaunchSwitches(app.commandLine, desktopLaunchConfig, process.argv.slice(1))
+  applyLaunchSwitches(app.commandLine, DESKTOP_LAUNCH_CONFIG, process.argv.slice(1))
 }
 
 // Linux: a runtime `--no-sandbox` kills renderers on /dev/shm (linux-sandbox-relaunch.ts).
@@ -2002,10 +2022,11 @@ approvalDialog = createApprovalWindow({
   },
   page: pathToFileURL(path.join(APP_ROOT, 'dist', 'approval-dialog', 'index.html')).toString(),
   log: line => rememberLog(line),
-  // JOYBOT: brief 282, slice 3c. A run that can be driven from outside (a debugging switch or port) allows nothing from
+  // JOYBOT: brief 282, slice 3c, and brief 303: asked at each yes. A run that can be driven from outside (a debugging
+  // switch or port, or an inspector opened since start) allows nothing from
   // the window; JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING=1 lets a yes through when not packaged, each one logged.
   debugging: {
-    open: debuggingOpen({ argv: process.argv, hasSwitch: name => app.commandLine.hasSwitch(name), env: process.env, devPort: DEV_CDP.port }),
+    open: () => debuggingOpenIn({ app, process, inspector, devPort: DEV_CDP.port }),
     allowAnyway: allowUnderDebugging({ packaged: IS_PACKAGED, env: process.env })
   },
   // JOYBOT: brief 282, slice 5. "Show the question" is heard only from a window that shows a conversation (`chatWindows`:
@@ -17853,7 +17874,8 @@ if (!isPrimaryInstance) {
   // reapOrphans() SIGTERMs the running instance's live backend (#87295).
   // app.exit() terminates immediately, before `ready`, so a second launch
   // routes into the running window and never touches backend machinery.
-  app.exit(0)
+  // JOYBOT: brief 303. A start refused for a debugging switch has already exited with its own code.
+  if (!START_REFUSED_BY_SWITCH) {app.exit(0)}
 } else {
   // Cold-start --profile must win over the stored preference before
   // startHermes() reads active-profile.json. Only the instance that will
