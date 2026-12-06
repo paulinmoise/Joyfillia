@@ -106,7 +106,7 @@ The write spends that key and every older one, so nothing is reordered. *Dead ke
 
 ## Report
 
-**Slice 0, the measuring switch: 6 December 2026, Opus 5.5, code commit `d79bc032ea`** (`main` merged at `972d88b0fd`). No judging code.
+**Slice 0, the measuring switch: 6 December 2026, Opus 5.5, code commit `4c6288c86a`** (`main` at `972d88b0fd` merged). No judging code.
 - **Built:** `electron/terminal-measure.ts`. Under `JOYFILLIA_TERMINAL_MEASURE=1`, an unpackaged build logs two things to `desktop.log` as `[terminal-measure]` lines. (a) Each write from the terminal's page with no keyDown that main saw on that window in the second before it. (b) Each query the shell sends (cursor position, device attributes, colour, version, window and mode queries, DECRQSS) and each switch of the modes in question (?1, ?9, ?66, ?1000–1016, ?2004). Each line gives the kind and the length only: digits become `n` and text becomes `text`. Sessions are labelled T1, T2…, never by id. 300 lines per session at most; the end of a session counts writes with and without a key. `IS_PACKAGED`, which includes `HERMES_DESKTOP_IS_PACKAGED`, wins over the switch. `terminal-ipc.ts` and `main.ts` feed it (`JOYBOT:` comments). Nothing is refused.
 - **Tests first:** `terminal-measure.test.ts` (12) and `terminal-ipc-measure.test.ts` (1). Seen failing with no module, then with main not wired (the wiring test). Three expected lengths were my miscounts; I corrected them to the real lengths.
 - **Checks:**
