@@ -16,6 +16,17 @@ import { KEY_MS, type SeenKey, type SeenPresses } from './real-press'
 
 /** The longest unfinished escape sequence kept from one output chunk for the next. */
 const TAIL_MAX = 256
+/** Review 312, F8: the longest write main judges; longer is refused before it is read (typing is a few bytes). */
+export const WRITE_MAX = 4_096
+/** How much of a write its log shape reads, and how long one token of it may be. */
+const SHAPE_READ = 512
+const TOKEN_MAX = 24
+
+/** Review 312, F4: signs that can break a line, reorder what is shown, or hide: line and paragraph separators, NEL
+ *  (U+0085, also C1), bidi embeddings, overrides and isolates, the bidi marks, and the zero-width signs. With C0, DEL
+ *  and C1 they never reach the shell from an input method, a dead key or a paste. */
+// eslint-disable-next-line no-control-regex -- the point is to find control characters
+const HIDDEN = /[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\u200e\u200f\u200b-\u200d\u2060\ufeff]/
 
 // CSI: ESC [ <private> <params> <intermediates> <final>.
 // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC and C0 bytes on purpose
@@ -30,9 +41,12 @@ export const SS3 = /^\x1bO([ -~])/
 /** The shape of a write: its tokens with digits as `n` and text as `text`, then its length. Never its content. */
 export function writeShape(data: string): string {
   const tokens: string[] = []
-  let rest = data
+  // Review 312, F8: only a bounded prefix is read, and each token is clipped, so a line stays short and cheap.
+  let rest = data.slice(0, SHAPE_READ)
 
-  const push = (token: string) => {
+  const push = (raw: string) => {
+    const token = raw.length > TOKEN_MAX ? `${raw.slice(0, TOKEN_MAX)}…` : raw
+
     if (tokens.at(-1) !== token) {
       tokens.push(token)
     }
@@ -277,8 +291,7 @@ export function keyWrites(key: SeenKey): string[] {
 
 /** Printable text: no C0 or C1 control character, no DEL. */
 function isPrintable(text: string): boolean {
-  // eslint-disable-next-line no-control-regex -- the point is to find control characters
-  return text.length > 0 && !/[\x00-\x1f\x7f-\x9f]/.test(text)
+  return text.length > 0 && !HIDDEN.test(text)
 }
 
 /** The most an input method may write for one key it took. */
@@ -298,9 +311,19 @@ function fits(data: string, key: SeenKey): boolean {
   return key.afterDead && isCharacter(key.key) && isPrintable(data) && [...data].length <= 2
 }
 
+/** Key names the log may print (review 312, F8: any other multi-character `key` is not printed: it could be text). */
+const NAMED_KEYS =
+  /^(Enter|Backspace|Tab|Escape|Insert|Delete|PageUp|PageDown|Home|End|Arrow(Up|Down|Left|Right)|F([1-9]|1\d|2[0-4])|Shift|Control|Alt|AltGraph|Meta|CapsLock|NumLock|ScrollLock|ContextMenu|Pause|PrintScreen|Unidentified)$/
+
 /** What a key is, for the log: its name, or "printable" with its modifiers; never the character. */
 export function keyKind(key: SeenKey): string {
-  const named = key.key === 'Process' ? 'input method' : key.key === 'Dead' ? 'dead key' : isCharacter(key.key) ? 'printable' : key.key
+  const named =
+    key.key === 'Process' ? 'input method'
+    : key.key === 'Dead' ? 'dead key'
+    : isCharacter(key.key) ? 'printable'
+    : NAMED_KEYS.test(key.key) ? key.key
+    : 'other key'
+
   const modifiers = [key.control && 'Ctrl', key.alt && 'Alt', key.shift && 'Shift', key.meta && 'Meta'].filter(Boolean)
   const numpad = key.code.startsWith('Numpad') ? ' (numpad)' : ''
 
@@ -373,8 +396,10 @@ function questionOf(privateMark: string, params: string, intermediates: string, 
   return null
 }
 
+// Review 312, F1: only the SGR form, digits only and bounded. The X10 form (`ESC [ M` and 3 free bytes), and the UTF-8
+// and URXVT forms, are refused: a program that speaks only those gets no mouse.
 // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC on purpose
-const MOUSE_REPORT = /^(?:\x1b\[<\d{1,5};\d{1,5};\d{1,5}[Mm]|\x1b\[M[\x20-\xff]{3})/
+const MOUSE_REPORT = /^\x1b\[<\d{1,3};\d{1,5};\d{1,5}[Mm]/
 // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC on purpose
 const WHEEL_ARROWS = /^(?:\x1b\[[AB]|\x1bO[AB]){1,100}$/
 
@@ -403,14 +428,14 @@ export interface TypingJudge {
   output(data: string): void
   /** Whether the page's write may reach the shell. Spends the key or question it uses. */
   take(data: string, seen: SeenPresses): Verdict
-  /** Whether the shell asked for bracketed paste (slice 3). */
-  bracketedPaste(): boolean
 }
 
 export function createTypingJudge({ now = Date.now }: { now?: () => number } = {}): TypingJudge {
   const modes = new Set<string>()
   let asked: { question: Question; at: number }[] = []
   let tail = ''
+  /** The wheel turn whose arrows were taken, or that a change of screen dropped (review 312, F6). */
+  let wheelSpent = 0
 
   const fresh = () => {
     const from = now() - QUESTION_MS
@@ -440,6 +465,12 @@ export function createTypingJudge({ now = Date.now }: { now?: () => number } = {
         const [, privateMark, params, intermediates, final] = match
 
         if (privateMark === '?' && !intermediates && (final === 'h' || final === 'l')) {
+          // A change of screen drops wheel arrows not yet taken: they were meant for the screen that went.
+          // (Main's clock counts milliseconds: a turn in the change's own millisecond counts as after it.)
+          if (params.split(';').some(mode => ALT_SCREEN_MODES.has(mode))) {
+            wheelSpent = Math.max(wheelSpent, now() - 1)
+          }
+
           for (const mode of params.split(';')) {
             if (final === 'h') {
               modes.add(mode)
@@ -487,6 +518,10 @@ export function createTypingJudge({ now = Date.now }: { now?: () => number } = {
     },
 
     take(data, seen) {
+      if (data.length > WRITE_MAX) {
+        return { taken: false, keySeen: false, reason: `longer than ${WRITE_MAX} chars` }
+      }
+
       const at = now()
       const keys = seen.keys()
 
@@ -511,13 +546,24 @@ export function createTypingJudge({ now = Date.now }: { now?: () => number } = {
       const pointer = seen.lastPointerAt()
       const pointerHere = pointer > 0 && at - pointer <= KEY_MS
 
-      if (pointerHere && [...MOUSE_MODES].some(mode => modes.has(mode)) && isMouseReports(data)) {
+      // The SGR form is what xterm.js sends with ?1006 (or ?1016, in pixels): without it, no mouse report is taken.
+      const sgr = modes.has('1006') || modes.has('1016')
+
+      if (pointerHere && sgr && [...MOUSE_MODES].some(mode => modes.has(mode)) && isMouseReports(data)) {
         return { taken: true, as: 'a mouse report' }
       }
 
-      const wheel = seen.lastMouseAt()
+      // One write of arrows per wheel turn main saw, on the alternate screen only.
+      const wheel = seen.lastWheelAt()
 
-      if (wheel > 0 && at - wheel <= KEY_MS && [...ALT_SCREEN_MODES].some(mode => modes.has(mode)) && WHEEL_ARROWS.test(data)) {
+      if (
+        wheel > wheelSpent &&
+        at - wheel <= KEY_MS &&
+        [...ALT_SCREEN_MODES].some(mode => modes.has(mode)) &&
+        WHEEL_ARROWS.test(data)
+      ) {
+        wheelSpent = wheel
+
         return { taken: true, as: 'arrows from the wheel' }
       }
 
@@ -530,9 +576,7 @@ export function createTypingJudge({ now = Date.now }: { now?: () => number } = {
         keySeen: true,
         reason: `${keys.length} key${keys.length === 1 ? '' : 's'} seen, none matching (last: ${keyKind(keys.at(-1)!)})`
       }
-    },
-
-    bracketedPaste: () => modes.has('2004')
+    }
   }
 }
 
@@ -552,12 +596,24 @@ export function isPasteKey(key: SeenKey): boolean {
 /** The most one paste writes. */
 export const PASTE_MAX = 65_536
 
-/** What main writes for the clipboard's text. Every control character goes (a tab becomes a space), so nothing pasted
- *  presses Enter or starts an escape sequence. Several lines go in whole only as a bracketed paste the shell asked for;
- *  otherwise only the first line, and `cut` says so. A copied line's own last break is not a second line. */
-export function preparePaste(raw: string, bracketed: boolean): { text: string; cut: boolean; lines: number } {
-  // eslint-disable-next-line no-control-regex -- the point is to remove control characters
-  const clean = String(raw ?? '').replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '')
+/** What main writes for the clipboard's text: always one line (review 312, F2, and the orchestrator's ruling of
+ *  7 December 2026: "bracketed paste on" is never trusted for anything that adds a line end). Every control character
+ *  and hidden sign goes (`HIDDEN`; a tab becomes a space), and the paste markers as text, so nothing pasted presses
+ *  Enter, starts an escape sequence or shows other text than it holds. `cut` when there were more lines; a copied
+ *  line's own last break is not a second line. */
+export function preparePaste(raw: string): { text: string; cut: boolean; lines: number } {
+  let clean = String(raw ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\t/g, ' ')
+    .split('\n')
+    .map(line => line.replace(new RegExp(HIDDEN.source, 'g'), ''))
+    .join('\n')
+
+  // Removing one marker can join the halves of another (`[20[200~0~`): until none is left.
+  while (/\[20[01]~/.test(clean)) {
+    clean = clean.replace(/\[20[01]~/g, '')
+  }
+
   const all = clean.split('\n')
 
   while (all.length && all.at(-1) === '') {
@@ -568,21 +624,25 @@ export function preparePaste(raw: string, bracketed: boolean): { text: string; c
     return { text: '', cut: false, lines: 0 }
   }
 
-  let text = bracketed ? clean.replace(/\n/g, '\r') : all[0]
-  let cut = !bracketed && all.length > 1
+  let text = all[0]
+  let cut = all.length > 1
 
   if (text.length > PASTE_MAX) {
     text = text.slice(0, PASTE_MAX)
     cut = true
   }
 
-  return { text: bracketed && text ? `${ESC}[200~${text}${ESC}[201~` : text, cut, lines: all.length }
+  return { text, cut, lines: all.length }
 }
 
 // --- The log --------------------------------------------------------------------------------------------------------
 
 const LOG_LINES = 20
 const LOG_WINDOW_MS = 10_000
+/** Review 312, F8: no reason in a log line is longer than this. */
+const REASON_MAX = 120
+
+const clip = (text: string) => (text.length > REASON_MAX ? `${text.slice(0, REASON_MAX)}…` : text)
 
 /** Each refusal, by kind and length only, at most 20 lines per terminal in 10 seconds; and a count at the end. */
 export function createRefusalLog({ log, now = Date.now }: { log: (line: string) => void; now?: () => number }) {
@@ -622,17 +682,17 @@ export function createRefusalLog({ log, now = Date.now }: { log: (line: string) 
         return
       }
 
-      refusal(label, verdict.keySeen, left => `a write was refused: ${writeShape(data)} (${verdict.reason}${left})`)
+      refusal(label, verdict.keySeen, left => `a write was refused: ${writeShape(data)} (${clip(verdict.reason)}${left})`)
     },
 
     /** A paste main did not take: why, never what the clipboard held. */
     refusedPaste(label: string, reason: string) {
-      refusal(label, false, left => `a paste was refused: ${reason}${left}`)
+      refusal(label, false, left => `a paste was refused: ${clip(reason)}${left}`)
     },
 
     /** A paste main wrote: its length and how many lines, never its text. */
-    pasted(label: string, chars: number, lines: number, cut: boolean, bracketed: boolean) {
-      const how = cut ? `the first of ${lines} lines` : bracketed ? `${lines} line${lines === 1 ? '' : 's'}, bracketed` : 'one line'
+    pasted(label: string, chars: number, lines: number, cut: boolean) {
+      const how = cut ? `the first of ${lines} lines` : 'one line'
 
       log(`[terminal-typing] #${label}: pasted ${chars} chars (${how})`)
     },

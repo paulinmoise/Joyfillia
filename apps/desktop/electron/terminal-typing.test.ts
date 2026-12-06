@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import { watchPresses } from './real-press'
-import { createRefusalLog, createTypingJudge, isPasteKey, keyWrites, preparePaste, type Verdict } from './terminal-typing'
+import { createRefusalLog, createTypingJudge, isPasteKey, keyKind, keyWrites, preparePaste, type Verdict, WRITE_MAX, writeShape } from './terminal-typing'
 
 type Listener = (event: unknown, input: Record<string, unknown>) => void
 
@@ -290,7 +290,6 @@ test('mouse reports only with a mouse mode on and the pointer just seen; never t
   t.judge.output('\x1b[?1000h\x1b[?1006h')
   assert.equal(taken(t.take('\x1b[<0;12;5M')), true)
   assert.equal(taken(t.take('\x1b[<0;12;5m\x1b[<64;3;3M')), true)
-  assert.equal(taken(t.take('\x1b[M !!')), true)
   assert.equal(taken(t.take('ls\r')), false, 'a mouse never lets text through')
   t.advance(1_500)
   assert.equal(taken(t.take('\x1b[<0;12;5M')), false, 'no pointer in the last second')
@@ -303,8 +302,11 @@ test('the wheel on a full-screen program with no mouse mode gives arrows, and on
   assert.equal(taken(t.take('\x1b[A\x1b[A\x1b[A')), false, 'not on the alternate screen')
   t.judge.output('\x1b[?1049h')
   assert.equal(taken(t.take('\x1b[A\x1b[A\x1b[A')), true)
-  assert.equal(taken(t.take('\x1bOB\x1bOB')), true)
+  assert.equal(taken(t.take('\x1bOB\x1bOB')), false, 'one write per wheel event main saw (review 312, F6)')
+  t.advance(20)
+  t.mouse('mouseWheel')
   assert.equal(taken(t.take('\x1b[A\r')), false)
+  assert.equal(taken(t.take('\x1bOB\x1bOB')), true)
   t.judge.output('\x1b[?1049l')
   assert.equal(taken(t.take('\x1b[A')), false)
 })
@@ -362,24 +364,39 @@ test('the paste keys main takes: Ctrl+V, Ctrl+Shift+V, Shift+Insert and Cmd+V; n
 })
 
 test('one line is pasted as it is; nothing in it can press Enter or start an escape sequence', () => {
-  assert.deepEqual(preparePaste('echo hi', false), { text: 'echo hi', cut: false, lines: 1 })
-  assert.deepEqual(preparePaste('a\x1b[201~b\x03c\x7fd\x9be', false), { text: 'a[201~bcde', cut: false, lines: 1 })
-  assert.deepEqual(preparePaste('a\tb', false), { text: 'a b', cut: false, lines: 1 })
-  assert.deepEqual(preparePaste('echo hi\n', false), { text: 'echo hi', cut: false, lines: 1 }, 'a copied line ends in a break')
-  assert.deepEqual(preparePaste('echo hi\r\n\r\n', false), { text: 'echo hi', cut: false, lines: 1 })
+  assert.deepEqual(preparePaste('echo hi'), { text: 'echo hi', cut: false, lines: 1 })
+  assert.deepEqual(preparePaste('a\x1b[201~b\x03c\x7fd\x9be'), { text: 'abcde', cut: false, lines: 1 })
+  assert.deepEqual(preparePaste('a\tb'), { text: 'a b', cut: false, lines: 1 })
+  assert.deepEqual(preparePaste('echo hi\n'), { text: 'echo hi', cut: false, lines: 1 }, 'a copied line ends in a break')
+  assert.deepEqual(preparePaste('echo hi\r\n\r\n'), { text: 'echo hi', cut: false, lines: 1 })
 })
 
-test('several lines: only the first, unless the shell asked for bracketed paste', () => {
-  assert.deepEqual(preparePaste('cd x\r\nrm -rf ~\n', false), { text: 'cd x', cut: true, lines: 2 })
-  assert.deepEqual(preparePaste('cd x\r\nls\n', true), { text: '\x1b[200~cd x\rls\r\x1b[201~', cut: false, lines: 2 })
-  assert.deepEqual(preparePaste('a\x1b[201~\rrm\n', true), { text: '\x1b[200~a[201~\rrm\r\x1b[201~', cut: false, lines: 2 })
+// Review 312, F2, and the orchestrator's ruling of 7 December: a paste is always one line, in every shell; "bracketed
+// paste on" is never trusted for anything that adds a line end.
+test('several lines: only the first, in every shell, and never a line end', () => {
+  assert.deepEqual(preparePaste('cd x\r\nrm -rf ~\n'), { text: 'cd x', cut: true, lines: 2 })
+  assert.deepEqual(preparePaste('cd x\rrm -rf ~'), { text: 'cd x', cut: true, lines: 2 })
+  assert.deepEqual(preparePaste('\x1b[200~cd x\nls\x1b[201~'), { text: 'cd x', cut: true, lines: 2 })
+  assert.equal(preparePaste.length, 1, 'no bracketed-paste switch to trust')
+})
+
+// Review 312, F4: what a clipboard can hold to show one command and run another, or to break a line, goes.
+test('paste removes line and paragraph separators, NEL, bidi marks, zero-width signs and paste markers as text', () => {
+  const hidden = ['\u2028', '\u2029', '\u0085', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2066', '\u2067', '\u2068', '\u2069', '\u200e', '\u200f', '\u200b', '\u200c', '\u200d', '\u2060', '\ufeff']
+
+  for (const sign of hidden) {
+    assert.deepEqual(preparePaste(`ls${sign}x`), { text: 'lsx', cut: false, lines: 1 }, `U+${sign.charCodeAt(0).toString(16)}`)
+  }
+
+  assert.deepEqual(preparePaste('a[200~b[201~c'), { text: 'abc', cut: false, lines: 1 })
+  assert.deepEqual(preparePaste('a\u2028rm -rf ~'), { text: 'arm -rf ~', cut: false, lines: 1 }, 'never a second line either')
 })
 
 test('an empty clipboard pastes nothing; a huge one is cut at 64 KiB', () => {
-  assert.deepEqual(preparePaste('', false), { text: '', cut: false, lines: 0 })
-  assert.deepEqual(preparePaste('\x1b\x07', false), { text: '', cut: false, lines: 0 })
+  assert.deepEqual(preparePaste(''), { text: '', cut: false, lines: 0 })
+  assert.deepEqual(preparePaste('\x1b\x07'), { text: '', cut: false, lines: 0 })
 
-  const big = preparePaste('x'.repeat(70_000), false)
+  const big = preparePaste('x'.repeat(70_000))
 
   assert.equal(big.text.length, 65_536)
   assert.equal(big.cut, true)
@@ -401,11 +418,144 @@ test('a version question gets no reply: xterm.js 6 sends none, so any is refused
   assert.equal(taken(t.take('\x1bP>|xterm.js(6.0.0)\x1b\\')), false)
 })
 
-test('an X10 mouse report carries only the bytes xterm.js encodes (32 to 255)', () => {
+// Review 312, F1: the X10 form carries free bytes; a script put `echo PWNED` on a real readline line with it.
+test('the reviewer\'s F1 probe: X10 mouse reports are refused, whatever the mode and the pointer', () => {
+  const t = setup()
+
+  t.judge.output('\x1b[?1000h')
+  t.mouse('mouseMove')
+  assert.equal(taken(t.take('\x1b[Mech \x1b[Mo P\x1b[MWNE\x1b[MD')), false)
+  t.judge.output('\x1b[?1006h')
+  t.mouse('mouseDown', { button: 'left' })
+  assert.equal(taken(t.take('\x1b[M !!')), false)
+  assert.equal(taken(t.take('\x1b[<0;12;5M')), true, 'the SGR form, digits only, still goes')
+})
+
+test('an SGR mouse report needs SGR mode itself, and bounded digits', () => {
   const t = setup()
 
   t.mouse('mouseDown', { button: 'left' })
   t.judge.output('\x1b[?1000h')
-  assert.equal(taken(t.take('\x1b[M !!')), true)
-  assert.equal(taken(t.take('\x1b[M日本語')), false)
+  assert.equal(taken(t.take('\x1b[<0;12;5M')), false, 'no ?1006: xterm.js would not send this form')
+  t.judge.output('\x1b[?1006h')
+  assert.equal(taken(t.take('\x1b[<0;12;5M')), true)
+  assert.equal(taken(t.take('\x1b[<0;123456;5M')), false)
+  assert.equal(taken(t.take('\x1b[<1234;1;5M')), false)
+  assert.equal(taken(t.take('\x1b[<0;1;5Mx')), false)
+})
+
+// Review 312, F5: each reply shape is pinned, so a rule that takes "any text" fails here.
+test('each reply shape refuses a look-alike that carries text', () => {
+  const cases: [string, string, string[]][] = [
+    ['cursor', '\x1b[6n', ['\x1b[3;xR', 'whoami', '\x1b[3;1;5R']],
+    ['status', '\x1b[5n', ['\x1b[1n', 'whoami', '\x1b[0nx']],
+    ['da1', '\x1b[c', ['\x1b[?1;xc', 'whoami', '\x1b[1;2c']],
+    ['da2', '\x1b[>c', ['\x1b[>0;x;0c', 'whoami', '\x1b[?0c']],
+    ['mode', '\x1b[?2004$p', ['\x1b[?2004;x$y', 'whoami', '\x1b[?2004;12$y']],
+    ['window', '\x1b[18t', ['\x1b[8;x;80t', 'whoami', '\x1b[8;24;80;1t']],
+    ['keyboard', '\x1b[?u', ['\x1b[?xu', 'whoami', '\x1b[?1234u']],
+    ['colour', '\x1b]11;?\x07', ['\x1b]11;rgb:zz/00/00\x07', 'whoami', '\x1b]11;rgb:00/00/00\x07x']],
+    ['setting', '\x1bP$qm\x1b\\', ['\x1bP1$rx;m\x1b\\', 'whoami', '\x1bP2$r0m\x1b\\']]
+  ]
+
+  for (const [name, asked, lookAlikes] of cases) {
+    const t = setup()
+
+    t.judge.output(asked)
+
+    for (const lookAlike of lookAlikes) {
+      assert.equal(taken(t.take(lookAlike)), false, `${name}: ${JSON.stringify(lookAlike)}`)
+    }
+  }
+})
+
+test('at most 16 questions of a kind wait for replies', () => {
+  const t = setup()
+
+  t.judge.output('\x1b[6n'.repeat(20))
+
+  let replies = 0
+
+  for (let i = 0; i < 20; i += 1) {
+    replies += taken(t.take('\x1b[1;1R')) ? 1 : 0
+  }
+
+  assert.equal(replies, 16)
+})
+
+test('a question waits 10 seconds for its reply, no longer', () => {
+  const t = setup()
+
+  t.judge.output('\x1b[6n\x1b[6n')
+  t.advance(10_000)
+  assert.equal(taken(t.take('\x1b[1;1R')), true)
+  t.advance(1)
+  assert.equal(taken(t.take('\x1b[1;1R')), false)
+})
+
+test('one wheel gives at most 100 arrows in one write', () => {
+  const t = setup()
+
+  t.judge.output('\x1b[?1049h')
+  t.mouse('mouseWheel')
+  assert.equal(taken(t.take('\x1b[A'.repeat(101))), false)
+  assert.equal(taken(t.take('\x1b[A'.repeat(100))), true)
+})
+
+test('wheel arrows not spent when the screen changes are dropped', () => {
+  const t = setup()
+
+  t.judge.output('\x1b[?1049h')
+  t.mouse('mouseWheel')
+  t.advance(10)
+  t.judge.output('\x1b[?1049l\x1b[?1049h')
+  assert.equal(taken(t.take('\x1b[A')), false)
+})
+
+test('a dead key\'s next key writes at most two characters', () => {
+  const t = setup()
+
+  t.key('Dead', { code: 'Quote' })
+  t.key('x', { code: 'KeyX' })
+  assert.equal(taken(t.take('´xy')), false)
+  assert.equal(taken(t.take('´x')), true)
+})
+
+test('Enter releases only its own byte, never a longer write that ends in it', () => {
+  const t = setup()
+
+  t.key('Enter', { code: 'Enter' })
+  assert.equal(taken(t.take('whoami\r')), false)
+  assert.equal(taken(t.take('\n')), false)
+  assert.equal(taken(t.take('\r')), true)
+})
+
+test('an input method never lets a line or paragraph separator, or a hidden sign, through', () => {
+  for (const sign of ['\u2028', '\u2029', '\u0085', '\u202e', '\u200b', '\ufeff']) {
+    const t = setup()
+
+    t.key('Process', { code: 'KeyA' })
+    assert.equal(taken(t.take(`ls${sign}`)), false, `U+${sign.charCodeAt(0).toString(16)}`)
+  }
+})
+
+// Review 312, F8: a page cannot stall main or flood the log.
+test('a write longer than 4096 characters is refused before it is judged, and its log line stays short', () => {
+  const t = setup()
+
+  t.key('Process', { code: 'KeyA' })
+  assert.deepEqual(t.take('a'.repeat(WRITE_MAX + 1)), { taken: false, keySeen: false, reason: `longer than ${WRITE_MAX} chars` })
+
+  const lines: string[] = []
+  const refusals = createRefusalLog({ log: line => lines.push(line), now: () => 0 })
+
+  refusals.refused('1', `\x1b[${'1;'.repeat(100_000)}${'!'.repeat(100_000)}m`, { taken: false, keySeen: false, reason: 'x'.repeat(10_000) })
+  assert.ok(lines[0]!.length <= 400, `${lines[0]!.length} chars`)
+  assert.ok(writeShape('\x1b]' + '9'.repeat(100_000) + ';x\x07').length <= 200)
+})
+
+test('a key the table does not name is logged as "other key", never by its text', () => {
+  assert.equal(keyKind(probe('hunter2!')), 'other key')
+  assert.equal(keyKind(probe('ArrowUp', { control: true })), 'Ctrl+ArrowUp')
+  assert.equal(keyKind(probe('é')), 'printable')
 })

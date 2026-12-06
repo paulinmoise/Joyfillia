@@ -96,15 +96,16 @@ test('Ctrl+Shift+V: main reads the clipboard and pastes one line, unrun, once pe
   assert.match(lines.find(line => line.includes('pasted')) ?? '', /#\d+: pasted 7 chars \(the first of 2 lines\)$/)
 })
 
-test('Shift+Insert with bracketed paste on: every line, wrapped, still unrun', async () => {
+// Review 312, F2: a shell that printed `?2004h` once (or a file `cat` printed it) never gets more than one line.
+test('Shift+Insert with bracketed paste on: still only the first line, never a line end', async () => {
   const sender = makeSender(23)
   const { id, pty, output } = await startSession(sender)
 
   output('\x1b[?2004h')
   clipboard.text = 'cd x\nls'
   sender.press({ key: 'Insert', code: 'Insert', shift: true })
-  assert.deepEqual(await paste(sender, id), { pasted: true, cut: false, refused: false })
-  assert.deepEqual(pty.write.mock.calls, [['\x1b[200~cd x\rls\x1b[201~']])
+  assert.deepEqual(await paste(sender, id), { pasted: true, cut: true, refused: false })
+  assert.deepEqual(pty.write.mock.calls, [['cd x']])
 })
 
 test('another window cannot paste into a session, even with its own paste key', async () => {

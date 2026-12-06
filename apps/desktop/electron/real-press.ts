@@ -83,6 +83,8 @@ export interface SeenPresses {
   lastMouseAt(): number
   /** When main last saw the pointer at all, a move included (0 for never): only for a mouse program's own reports. */
   lastPointerAt(): number
+  /** When main last saw the wheel turn (0 for never): each turn lets a full-screen program's arrows through once. */
+  lastWheelAt(): number
   /** The last pointer press; its user may spend it by setting `pressedAt` to 0. */
   pointer: PointerState
 }
@@ -100,6 +102,7 @@ export function watchPresses(contents: PressSource, now: () => number = Date.now
   let keyAt = 0
   let mouseAt = 0
   let pointerAt = 0
+  let wheelAt = 0
   let lastWasDead = false
   let kept: SeenKey[] = []
 
@@ -123,6 +126,7 @@ export function watchPresses(contents: PressSource, now: () => number = Date.now
     },
     lastMouseAt: () => mouseAt,
     lastPointerAt: () => pointerAt,
+    lastWheelAt: () => wheelAt,
     pointer: { down: false, pressedAt: 0 }
   }
 
@@ -167,6 +171,10 @@ export function watchPresses(contents: PressSource, now: () => number = Date.now
 
     if (/^(mouse|touch)/.test(String(input.type ?? ''))) {
       pointerAt = now()
+    }
+
+    if (input.type === 'mouseWheel') {
+      wheelAt = now()
     }
 
     pointerStep(seen.pointer, input, now())

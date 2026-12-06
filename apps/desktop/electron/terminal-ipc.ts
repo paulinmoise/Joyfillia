@@ -390,6 +390,17 @@ export function registerTerminalIpc({
       throw new Error('This window cannot open a terminal')
     }
 
+    // JOYBOT: brief 308, review 312 F3. The page names the folder, and a remote Windows shell gets it inside a
+    // PowerShell string (`psLiteral`, windows-remote-lifecycle.ts, doubles only '). PowerShell also reads U+2018 to
+    // U+201B as quotes, so such a folder could end the string and run a command no one typed. A folder holding one, or a
+    // control character, is refused before it is used, local or remote.
+    // eslint-disable-next-line no-control-regex -- the point is to find control characters
+    if (/[\u2018-\u201b\x00-\x1f\x7f-\x9f]/.test(String(payload?.cwd ?? ''))) {
+      rememberLog('[terminal-typing] a terminal start was refused: its folder holds a sign PowerShell reads as a quote, or a control character')
+
+      throw new Error('This folder cannot be opened in a terminal')
+    }
+
     ensureNodePtySpawnHelper()
 
     const id = crypto.randomUUID()
@@ -563,15 +574,15 @@ export function registerTerminalIpc({
       // The clipboard could not be read: nothing is pasted.
     }
 
-    const bracketed = sessionInfo.typing.bracketedPaste()
-    const prepared = preparePaste(raw, bracketed)
+    // One line, always (review 312, F2): bracketed paste is never trusted to make main send more.
+    const prepared = preparePaste(raw)
 
     if (!prepared.text || terminalSessions.get(String(id || '')) !== sessionInfo) {
       return { pasted: false, cut: prepared.cut, refused: false }
     }
 
     sessionInfo.pty.write(prepared.text)
-    refusals.pasted(sessionInfo.label, prepared.text.length, prepared.lines, prepared.cut, bracketed)
+    refusals.pasted(sessionInfo.label, prepared.text.length, prepared.lines, prepared.cut)
 
     return { pasted: true, cut: prepared.cut, refused: false }
   })
