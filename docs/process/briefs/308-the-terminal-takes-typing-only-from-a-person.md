@@ -106,7 +106,22 @@ The write spends that key and every older one, so nothing is reordered. *Dead ke
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Slice 0, the measuring switch: 6 December 2026, Opus 5.5, code commit `d79bc032ea`** (`main` merged at `972d88b0fd`). No judging code.
+- **Built:** `electron/terminal-measure.ts`. Under `JOYFILLIA_TERMINAL_MEASURE=1`, an unpackaged build logs two things to `desktop.log` as `[terminal-measure]` lines. (a) Each write from the terminal's page with no keyDown that main saw on that window in the second before it. (b) Each query the shell sends (cursor position, device attributes, colour, version, window and mode queries, DECRQSS) and each switch of the modes in question (?1, ?9, ?66, ?1000–1016, ?2004). Each line gives the kind and the length only: digits become `n` and text becomes `text`. Sessions are labelled T1, T2…, never by id. 300 lines per session at most; the end of a session counts writes with and without a key. `IS_PACKAGED`, which includes `HERMES_DESKTOP_IS_PACKAGED`, wins over the switch. `terminal-ipc.ts` and `main.ts` feed it (`JOYBOT:` comments). Nothing is refused.
+- **Tests first:** `terminal-measure.test.ts` (12) and `terminal-ipc-measure.test.ts` (1). Seen failing with no module, then with main not wired (the wiring test). Three expected lengths were my miscounts; I corrected them to the real lengths.
+- **Checks:**
+  - `vitest --project electron` on `terminal-measure`, `terminal-ipc*` and `approval-window`: 6 files, 67 passed.
+  - `tsc -p tsconfig.electron.json`: exit 0. `pnpm run typecheck` exit 2: `tsc -p .` and the electron config pass; 19 errors come from `tsconfig.e2e.json`, all in `tests/` and `tests-js/` (implicit `any`), none in my files. Not compared with `main`. Only the app's packages are installed here.
+  - `pnpm run lint`: exit 0, 0 errors; none of the 418 warnings is in my files. Nine regexes match ESC and C0 bytes on purpose. Each has a per-line `no-control-regex` exception with its reason, as in `socket-door.ts`.
+  - The engine check printed nothing. The pre-commit hook is not installed in this sandbox, so it did not run; it would run the same eslint, which I ran by hand.
+- **Decision 2, the right-click Paste:** the terminal's right-click menu is drawn in the page (`app-context-menu.tsx:191-198`, a `DropdownMenu`), so it is refused. Main builds a native Edit menu (`main.ts`, `role: 'paste'`), but Windows hides it (`autoHideMenuBar`). Its Paste is Chromium's `webContents.paste()` with no callback in main. If wanted, slice 3 can replace that role with a `click` that goes through main's paste door.
+- **Decision 4, the provider disconnect:** it can be reached. Joyfillia links to `/settings?tab=providers&pview=keys` (`setup/Welcome.tsx:30`, `screens/NewMissionDialog.tsx:16`, `screens/AccountKeys.tsx:19`). That page's nav has "accounts", where a CLI-managed provider shows the button. The command comes from the engine (`provider.disconnect_command`), not from a person. Once it is refused, the person: (1) presses Disconnect; (2) confirms "Disconnect {X}? This runs "{command}" in the terminal to clear the credential."; (3) is taken back to the conversation with the notice "Running {X} disconnect in the terminal…"; (4) sees nothing run. Those words are wrong after the refusal, so this is for the Owner.
+- **Decision 3, W2 over the debugging port:** `Input.dispatchKeyEvent` reaches main as real, so it covers what does not depend on Windows' own layout:
+  - Covered: US keys, held keys (`autoRepeat`), modifiers, Ctrl+symbol, Alt+digit, Shift+Tab, the numpad, F-keys with modifiers. Mouse rows are covered through `Input.dispatchMouseEvent`.
+  - It only plays back the `key` and `text` it is given, so Spanish dead keys and AltGr as Windows makes them, Japanese MS-IME, Win+H voice typing, the On-Screen Keyboard and Narrator stay **not run**.
+  - Closer, with no new dependency: a SendInput script at Medium, with scan codes and the Spanish layout or MS-IME active, goes through Windows' own translation and covers dead keys, AltGr and the IME. Voice typing, the On-Screen Keyboard and Narrator stay not run.
+- **Today's problem:** not yet; slice 0 only measures. **Next change: easier.** Slice 2's output tracker can start from `shellAsked`, and the log tells the reply table what to hold.
+- *Surprising:* none.
 
 ## Verification
 
