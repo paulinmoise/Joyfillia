@@ -982,6 +982,8 @@ The app's window can open and write the Owner's own terminal (`hermes:terminal:s
 
 ## "Changes freely" can be switched on from the app's window (5 December 2026, brief 282, review 302)
 
+**Closed 7 December 2026 by brief 304** (merged `2e4cbc82f2`): the app's window can only tighten; a freer level is asked in Joyfillia's own window. What stays is in "A freer level confirmed in Joyfillia's own window: what stays" below and in the terminal's entry (brief 308).
+
 The chip under the message box sets the engine's `approvals.mode` from the app's window (`chat/AsksFirst.tsx`; the window's list in `socket-door.ts`). In "Changes freely" the engine's own model answers the engine's own cards (a recursive delete, measured on a scratch engine: no card shown, the folder deleted). A card raised by Joyfillia's guard (a send outside, a command that leaves the folder) is still shown. So a command at Low that drives the app's window can switch the chip and then have its next risky command allowed without a person. Not new in brief 282: the setting has been on the list since 30 November. Rejected for now: taking the chip away (the Owner approved it). To close it: a change to a freer level is confirmed in Joyfillia's own window, like an Approval. Owner: brief 304 (the drawing approved 7 December; being built).
 
 ## The Approval window: what is open after Allow was made real (5 December 2026, brief 282)
