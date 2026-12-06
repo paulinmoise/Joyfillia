@@ -1007,6 +1007,76 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
 - **Today's problem:** a card can no longer vanish with the app's window, and a broken or hung page no longer leaves a card nobody can answer: one new try, then the person is told.
 - **Next change:** easier. All of the window's questions to the page go through one call with one limit (`ask`), and every failure goes through one place (`broken`). The window's owner is fixed in its options, not in main.
 
+**Slice 6: report, 6 December 2026.** Commit `abb48bfc31` on this branch, with `main` merged first (a fast-forward to `b343a665dd`). Tier 3, turn-based. Built on the Owner's yes of 6 December (ledger, items 6, 9 and 10).
+
+*6a, the mascot.*
+- `src/plugins/joybot/faces.ts` (new): the face rule moved out of `agents.ts` unchanged (`isMascot`, `mascotFor`, `assignFaces`), so main can read it, as it reads `agentName.ts`. Its only imports are `agentName` and the mascot names. `agents.ts` imports it and still exports `assignFaces` and `mascotFor`. One new function, `faceInList(id, profiles)`: the face from `profiles.list` (`ui_meta.joybot.mascot`, no two alike).
+- `scripts/approval-dialog-build.mjs` `drawMascots`: draws each mascot's `SMALL` art to `approval-dialog/mascots/<name>.svg` with the app's own `react-dom/server`. Called by `bundleApprovalDialog`. No new dependency.
+- The page: `<img id="mascot">` next to the initial. `dialog.ts` sets `mascots/<name>.svg` only for a name on the fixed list; any other name, or none, shows the initial. `approval-words.ts` checks the list too.
+- **The policy: `img-src 'none'` became `img-src 'self'`.** This needs its own review.
+
+*6b, "Working in …".*
+- `approval-words.ts` `workingLine`: the four forms the Owner gave. Each name is cut at 60 signs with "…". The page shows the line as text, every hidden sign boxed, on one line (CSS ellipsis past the width).
+- Where the words come from, all on main's side:
+  - the title: `session.active_list` on main's own connection, the row whose `id` is the card's session;
+  - the place: the folder the relay recorded and judged for that conversation (new `socket-relay.ts` `keptFolder`), matched against the add-on's Workspaces (new `work-folders.ts` `placeOf`; a copy in `.worktrees` counts as its Workspace; an Agent's own folder gives "its own folder").
+- The door's `agentOf` became `whoOf` (name, face, title, place). The window's `nameOf` became `whoOf`. `main.ts` wires `placeOf` with a `JOYBOT:` comment.
+- **The place waits at most 1.5 s** (`PLACE_MS`), then there is no line. I found this while reading the diff: the add-on's list alone may take 5 s, and the window counts a page that shows nothing for 5 s (`LOAD_MS`) as broken. A test covers it.
+- `tsconfig.electron.json` lists `faces.ts` and `names.ts`, as it lists `agentName.ts` (`JOYBOT:` comment).
+- `PAGE_NOT_SHOWN`'s comment now says the Owner approved it. The plugin's `ownWindow.notThere` still says "Proposed": that file is outside this slice's scope, so I left it.
+
+*Tests changed (none deleted):*
+- `approval-door.test.ts`, "the Agent a card belongs to is named …": `agentOf(card)` → `(await whoOf(card)).name`. Same meaning.
+- `approval-door.test.ts`, "the Chief of Staff is "Stella" even when the list … cannot be read": the same through `whoOf`. Added: no face and no line when the list cannot be read.
+- `approval-window.test.ts`, the set-up: `nameOf: 'Frank'` → `whoOf` with a whole Who. The first window test now also checks `mascot` and `working`.
+- `dialog.test.ts`, "markup in a card is shown, never run": `img, b` counted 0 in the page → `img:not(#mascot), b` counts 0, and the mascot slot has no `src`. The page now has one image of its own.
+- `dialog.test.ts`, the policy test: `img-src` `'none'` → `'self'`, with the reason and the measurement below in its comment.
+- The door's stand-in engine now gives titles and `ui_meta`. `YES` has `placeOf: null`.
+
+*New tests (each failed first):*
+- faces: the module's imports; one rule shared with `agents.ts`; `faceInList`; `isMascot` refuses `Frank`, `../frank`, `frank.svg`.
+- words: the four forms, plus no line for a title with no place or for an own folder with no title; the cut at 60 (an emoji counts as one sign); a mascot only from the list.
+- page: the drawing for a listed name, the initial for every other; the line boxes U+202E; no line when main gives none.
+- build: eight files, each `<svg xmlns=…>`, with no script, foreignObject, image, use, a, style, `on…=`, href, javascript: or @import, and every `url(` pointing inside the file.
+- door: name, face, title and place come from main's reads, never the window's frame (the frame names "Mallory", a title, a cwd and a mascot); a title that is not text gives none; a slow place gives no place within the limit.
+- relay `keptFolder`; work-folders `placeOf` (Workspace, copy, own folder, other folder, unreadable list, a name that is not text).
+- The 1.5 s test was written in the same step as its code, so I did not see it fail first.
+- The first run of the words tests ran in the background and its output was lost. They passed on the next run, after the code was in.
+
+*Checks, run today on Linux:*
+- Typecheck: exit 0.
+- eslint on the 19 changed files: no output.
+- The electron tests (approval-words, approval-door, approval-window, dialog, work-folders, socket-relay, socket-door, the build script): 275 passed. The door's file alone again after the limit: 55 passed.
+- `--project ui src/plugins/joybot`: 190 files, 2324 passed.
+- Engine check: prints nothing.
+- The commit hook's lint passed.
+
+*Run in real Electron* (Xvfb, the real page built by `bundleApprovalDialog`, `approvalWindowOptions` and `guardDialog`, a stand-in `whoOf`). Pictures: `/tmp/slice6-frank.png`, `/tmp/slice6-initial.png`, `/tmp/slice6-long.png` in the cloud sandbox.
+- Frank, mascot `frank`: the drawing loaded; "Working in Launch week, on the pricing page"; one line. It matches JF-31.
+- Zed, mascot `nobody`: no `src`, the initial "Z"; "Working in its own folder, on notes".
+- Teta, with a 70-sign Workspace name and a title holding U+202E: the name is cut with "…", the sign is boxed, and the line stays one line.
+- **Images tried from the page itself:**
+  - a `data:` SVG: refused (a policy violation, `img-src`);
+  - an `http://127.0.0.1` SVG: refused;
+  - `mascots/stella.svg`: loaded;
+  - `file:///tmp/…/elsewhere.svg`, outside the page's folder: **loaded**.
+
+*Finding for the policy review: on a `file:` page, `'self'` is every `file:` address.* Chromium counts every `file:` address as the page's own. So `img-src 'self'` lets the page load an image from any local path. On Windows that may include a network share (`file://server/…`), which can leak the person's sign-in hash. I could not measure that here.
+- Today nothing can reach it. Only the page's own script sets an image, from the fixed list of names, and every card text goes in as text, never markup.
+- It is not new to this slice: `script-src 'self'` and `style-src 'self'` already have the same breadth.
+- My approach said "an image from anywhere else is refused by the policy". That is true for every place except other `file:` paths.
+- **Proposed fix (not built: it is outside this slice's scope, and brief 303 touches `approval-window.ts`):** in `guardDialog`, a request filter on the dialog's own session (`webRequest.onBeforeRequest`) that cancels every address outside the page's folder. That covers script, style and image at once.
+
+*Choices for you to check:*
+- A title with no known place shows no line. The Owner's forms do not cover it.
+- With the list of Agents unreadable, no face is guessed: the initial is shown.
+- The face in the window comes from `ui_meta` in `profiles.list`. The app's screens also use a recent look kept only in the app (`hermes.tsx`, `looks[name].mascot`), so a face chosen a moment ago may not be in the window yet. Main cannot read that look.
+- A conversation main never recorded has no place, so no line. Examples: one opened in no window, or one opened before the app started. Main reads its folder only on a yes (`mayRun`), and the line is drawn before that.
+
+*Strategic questions.*
+- **Today's problem:** the window now shows who asks the way the app does (the same face, from the same rule) and where they work, from main's reads only. It closes the two JF-31 gaps.
+- **Next change:** easier. The face rule has one owner (`faces.ts`) for both sides. Where a conversation works has one reader (`keptFolder` and `placeOf`). The page's images are built, not hand-copied, so a new mascot reaches the window with no change here. Harder in one way: the dialog's `'self'` policy should get the request filter above before the page loads anything more.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
