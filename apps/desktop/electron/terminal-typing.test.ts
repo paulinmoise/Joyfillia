@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import { watchPresses } from './real-press'
-import { createRefusalLog, createTypingJudge, keyWrites, type Verdict } from './terminal-typing'
+import { createRefusalLog, createTypingJudge, isPasteKey, keyWrites, preparePaste, type Verdict } from './terminal-typing'
 
 type Listener = (event: unknown, input: Record<string, unknown>) => void
 
@@ -350,3 +350,37 @@ test('the refusal log holds at 20 lines in 10 seconds per terminal, then says ho
 function probe(key: string, more: Record<string, unknown> = {}) {
   return { key, code: '', alt: false, control: false, shift: false, meta: false, isAutoRepeat: false, isComposing: false, afterDead: false, at: 0, ...more }
 }
+
+test('the paste keys main takes: Ctrl+V, Ctrl+Shift+V, Shift+Insert and Cmd+V; nothing else', () => {
+  assert.equal(isPasteKey(probe('v', { code: 'KeyV', control: true })), true)
+  assert.equal(isPasteKey(probe('V', { code: 'KeyV', control: true, shift: true })), true)
+  assert.equal(isPasteKey(probe('Insert', { code: 'Insert', shift: true })), true)
+  assert.equal(isPasteKey(probe('v', { code: 'KeyV', meta: true })), true)
+  assert.equal(isPasteKey(probe('v', { code: 'KeyV' })), false)
+  assert.equal(isPasteKey(probe('v', { code: 'KeyV', control: true, alt: true })), false, 'AltGr+V is a character')
+  assert.equal(isPasteKey(probe('Insert', { code: 'Insert' })), false)
+})
+
+test('one line is pasted as it is; nothing in it can press Enter or start an escape sequence', () => {
+  assert.deepEqual(preparePaste('echo hi', false), { text: 'echo hi', cut: false, lines: 1 })
+  assert.deepEqual(preparePaste('a\x1b[201~b\x03c\x7fd\x9be', false), { text: 'a[201~bcde', cut: false, lines: 1 })
+  assert.deepEqual(preparePaste('a\tb', false), { text: 'a b', cut: false, lines: 1 })
+  assert.deepEqual(preparePaste('echo hi\n', false), { text: 'echo hi', cut: false, lines: 1 }, 'a copied line ends in a break')
+  assert.deepEqual(preparePaste('echo hi\r\n\r\n', false), { text: 'echo hi', cut: false, lines: 1 })
+})
+
+test('several lines: only the first, unless the shell asked for bracketed paste', () => {
+  assert.deepEqual(preparePaste('cd x\r\nrm -rf ~\n', false), { text: 'cd x', cut: true, lines: 2 })
+  assert.deepEqual(preparePaste('cd x\r\nls\n', true), { text: '\x1b[200~cd x\rls\r\x1b[201~', cut: false, lines: 2 })
+  assert.deepEqual(preparePaste('a\x1b[201~\rrm\n', true), { text: '\x1b[200~a[201~\rrm\r\x1b[201~', cut: false, lines: 2 })
+})
+
+test('an empty clipboard pastes nothing; a huge one is cut at 64 KiB', () => {
+  assert.deepEqual(preparePaste('', false), { text: '', cut: false, lines: 0 })
+  assert.deepEqual(preparePaste('\x1b\x07', false), { text: '', cut: false, lines: 0 })
+
+  const big = preparePaste('x'.repeat(70_000), false)
+
+  assert.equal(big.text.length, 65_536)
+  assert.equal(big.cut, true)
+})

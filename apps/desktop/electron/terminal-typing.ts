@@ -541,6 +541,49 @@ export function createTypingJudge({ now = Date.now }: { now?: () => number } = {
   }
 }
 
+// --- Paste (slice 3) ----------------------------------------------------------------------------------------------
+
+/** The keys that paste: Ctrl+V, Ctrl+Shift+V, Shift+Insert, and Cmd+V on a Mac. AltGr+V (Ctrl+Alt) is a character. */
+export function isPasteKey(key: SeenKey): boolean {
+  const v = key.code === 'KeyV' || key.key === 'v' || key.key === 'V'
+
+  return (
+    (key.control && !key.alt && !key.meta && v) ||
+    (key.meta && !key.control && !key.alt && v) ||
+    (key.key === 'Insert' && key.shift && !key.control && !key.alt && !key.meta)
+  )
+}
+
+/** The most one paste writes. */
+export const PASTE_MAX = 65_536
+
+/** What main writes for the clipboard's text. Every control character goes (a tab becomes a space), so nothing pasted
+ *  presses Enter or starts an escape sequence. Several lines go in whole only as a bracketed paste the shell asked for;
+ *  otherwise only the first line, and `cut` says so. A copied line's own last break is not a second line. */
+export function preparePaste(raw: string, bracketed: boolean): { text: string; cut: boolean; lines: number } {
+  // eslint-disable-next-line no-control-regex -- the point is to remove control characters
+  const clean = String(raw ?? '').replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '')
+  const all = clean.split('\n')
+
+  while (all.length && all.at(-1) === '') {
+    all.pop()
+  }
+
+  if (!all.length) {
+    return { text: '', cut: false, lines: 0 }
+  }
+
+  let text = bracketed ? clean.replace(/\n/g, '\r') : all[0]
+  let cut = !bracketed && all.length > 1
+
+  if (text.length > PASTE_MAX) {
+    text = text.slice(0, PASTE_MAX)
+    cut = true
+  }
+
+  return { text: bracketed && text ? `${ESC}[200~${text}${ESC}[201~` : text, cut, lines: all.length }
+}
+
 // --- The log --------------------------------------------------------------------------------------------------------
 
 const LOG_LINES = 20
@@ -550,36 +593,53 @@ const LOG_WINDOW_MS = 10_000
 export function createRefusalLog({ log, now = Date.now }: { log: (line: string) => void; now?: () => number }) {
   const terminals = new Map<string, { since: number; lines: number; left: number; refused: number; withKey: number }>()
 
+  /** One refusal: counted, and logged unless this terminal already logged 20 lines in the last 10 seconds. */
+  const refusal = (label: string, keySeen: boolean, line: (left: string) => string) => {
+    const at = now()
+    const terminal = terminals.get(label) ?? { since: at, lines: 0, left: 0, refused: 0, withKey: 0 }
+
+    terminals.set(label, terminal)
+    terminal.refused += 1
+    terminal.withKey += keySeen ? 1 : 0
+
+    if (at - terminal.since > LOG_WINDOW_MS) {
+      terminal.since = at
+      terminal.lines = 0
+    }
+
+    if (terminal.lines >= LOG_LINES) {
+      terminal.left += 1
+
+      return
+    }
+
+    terminal.lines += 1
+
+    const left = terminal.left ? `; ${terminal.left} more not logged` : ''
+
+    terminal.left = 0
+    log(`[terminal-typing] #${label}: ${line(left)}`)
+  }
+
   return {
     refused(label: string, data: string, verdict: Verdict) {
       if (verdict.taken) {
         return
       }
 
-      const at = now()
-      const terminal = terminals.get(label) ?? { since: at, lines: 0, left: 0, refused: 0, withKey: 0 }
+      refusal(label, verdict.keySeen, left => `a write was refused: ${writeShape(data)} (${verdict.reason}${left})`)
+    },
 
-      terminals.set(label, terminal)
-      terminal.refused += 1
-      terminal.withKey += verdict.keySeen ? 1 : 0
+    /** A paste main did not take: why, never what the clipboard held. */
+    refusedPaste(label: string, reason: string) {
+      refusal(label, false, left => `a paste was refused: ${reason}${left}`)
+    },
 
-      if (at - terminal.since > LOG_WINDOW_MS) {
-        terminal.since = at
-        terminal.lines = 0
-      }
+    /** A paste main wrote: its length and how many lines, never its text. */
+    pasted(label: string, chars: number, lines: number, cut: boolean, bracketed: boolean) {
+      const how = cut ? `the first of ${lines} lines` : bracketed ? `${lines} line${lines === 1 ? '' : 's'}, bracketed` : 'one line'
 
-      if (terminal.lines >= LOG_LINES) {
-        terminal.left += 1
-
-        return
-      }
-
-      terminal.lines += 1
-
-      const left = terminal.left ? `; ${terminal.left} more not logged` : ''
-
-      terminal.left = 0
-      log(`[terminal-typing] #${label}: a write was refused: ${writeShape(data)} (${verdict.reason}${left})`)
+      log(`[terminal-typing] #${label}: pasted ${chars} chars (${how})`)
     },
 
     ended(label: string) {

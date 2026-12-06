@@ -33,6 +33,7 @@ import { bindTerminalActivity, bindTerminalClipboard } from './terminal-input-bi
 import { createSessionAttemptController } from './terminal-session-attempt'
 import type { TerminalStatus } from './terminal-session-attempt'
 import { redrawAllTerminals, registerWebglRefresh } from './terminals'
+import { showTypingNote } from './typing-notes'
 import { useTerminalFontController } from './use-terminal-font'
 
 // ⌘/Ctrl+L is a global shortcut, so a text selection in the file preview pane
@@ -327,6 +328,8 @@ export function useTerminalSession({
         getSessionId: () => sessionIdRef.current,
         getShellName: () => shellNameRef.current,
         markActivity,
+        // JOYBOT: brief 308 slice 3. Main judges this terminal's writes (it has a paste door): a drop types nothing.
+        refuse: terminalApi.paste ? () => showTypingNote(term, 'dropOff') : undefined,
         term
       })
     )
@@ -401,7 +404,14 @@ export function useTerminalSession({
 
     cleanup.push(() => selectionDisposable.dispose())
 
-    cleanup.push(bindTerminalClipboard(term, host, markActivity, session.input, () => Boolean(sessionIdRef.current)))
+    // JOYBOT: brief 308 slice 3. Paste goes through main, which reads the clipboard itself for a paste key it saw.
+    const pasteFromMain = terminalApi.paste
+      ? () => (sessionIdRef.current ? terminalApi.paste!(sessionIdRef.current) : Promise.resolve(null))
+      : undefined
+
+    cleanup.push(
+      bindTerminalClipboard(term, host, markActivity, session.input, () => Boolean(sessionIdRef.current), pasteFromMain)
+    )
 
     // Open + fit + start only once webfonts settle. Fitting with fallback metrics
     // picks the wrong row count, the shell boots at that size, then the real font

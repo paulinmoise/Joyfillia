@@ -658,6 +658,10 @@ declare global {
           resumeOnly?: boolean
         }) => Promise<HermesTerminalSession>
         write: (id: string, data: string) => Promise<boolean>
+        /** JOYBOT: brief 308 slice 3. Main pastes the clipboard for a paste key it saw (Ctrl+V, Ctrl+Shift+V, Shift+Insert);
+         *  `cut` when only the first of several lines went in; `refused` when main saw no paste key. Absent where no main
+         *  judges (the browser-hosted Desktop). */
+        paste?: (id: string) => Promise<{ pasted: boolean; cut: boolean; refused: boolean }>
       }
       reachPreviewUrl?: (url: string) => Promise<string>
       // Real-profile sign-ins for the in-app browser: main reads them from the backend host's real-profile

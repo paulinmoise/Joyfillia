@@ -7,7 +7,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { app, ipcMain } from 'electron'
+import { app, clipboard, ipcMain } from 'electron'
 import nodePty from 'node-pty'
 
 import { resolveTerminalConnection, resolveTerminalConnectionForSender } from './connection-apply'
@@ -23,7 +23,7 @@ import {
 } from './terminal-gateway-target'
 import type { TerminalMeasure } from './terminal-measure'
 import { createTerminalOutputGate } from './terminal-output-gate'
-import { createRefusalLog, createTypingJudge, type TypingJudge } from './terminal-typing'
+import { createRefusalLog, createTypingJudge, isPasteKey, preparePaste, type TypingJudge } from './terminal-typing'
 import { applyWindowsMsysBashEnvDefaults } from './windows-msys-bash-env'
 import { buildWindowsInteractiveCommand } from './windows-remote-lifecycle'
 
@@ -43,6 +43,8 @@ export interface TerminalIpcDeps {
   ensureGatewayBackend: (owner: TerminalGatewayOwner) => Promise<unknown>
   /** JOYBOT: brief 308 slice 0, the development-only measure (terminal-measure.ts); null when it is off. */
   measure?: null | TerminalMeasure
+  /** JOYBOT: brief 308 slice 3. The clipboard's text, read by main itself for a paste (a test's own stand-in). */
+  readClipboardText?: () => string
 }
 
 export interface TerminalIpcApi {
@@ -76,7 +78,8 @@ export function registerTerminalIpc({
   getSshConnectionState,
   gatewayTarget,
   ensureGatewayBackend,
-  measure = null
+  measure = null,
+  readClipboardText = () => clipboard.readText()
 }: TerminalIpcDeps): TerminalIpcApi {
   const terminalSessions = new Map()
   // JOYBOT: brief 308 slice 2. Every refusal of a write, by kind and length only; terminals are numbered, never named.
@@ -518,6 +521,39 @@ export function registerTerminalIpc({
     sessionInfo.pty.write(text)
 
     return true
+  })
+
+  // JOYBOT: brief 308 slice 3. Paste goes through main: for a paste key main saw on the window that owns the session,
+  // main reads the clipboard itself and writes it with every control character removed (terminal-typing.ts
+  // `preparePaste`): nothing pasted runs before the person presses Enter. The page never hands main the text.
+  ipcMain.handle('hermes:terminal:paste', (event, id) => {
+    const sessionInfo = sessionFor(event, id)
+
+    if (!sessionInfo) {
+      return { pasted: false, cut: false, refused: true }
+    }
+
+    const key = sessionInfo.seen.keys().find(isPasteKey)
+
+    if (!key) {
+      refusals.refusedPaste(sessionInfo.label, 'no paste key in the last second')
+
+      return { pasted: false, cut: false, refused: true }
+    }
+
+    sessionInfo.seen.spend(key)
+
+    const bracketed = sessionInfo.typing.bracketedPaste()
+    const prepared = preparePaste(readClipboardText(), bracketed)
+
+    if (!prepared.text) {
+      return { pasted: false, cut: prepared.cut, refused: false }
+    }
+
+    sessionInfo.pty.write(prepared.text)
+    refusals.pasted(sessionInfo.label, prepared.text.length, prepared.lines, prepared.cut, bracketed)
+
+    return { pasted: true, cut: prepared.cut, refused: false }
   })
 
   ipcMain.handle('hermes:terminal:resize', (event, id, size = {}) => {

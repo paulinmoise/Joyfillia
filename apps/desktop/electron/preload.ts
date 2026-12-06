@@ -592,6 +592,8 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
     resize: (id, size) => ipcRenderer.invoke('hermes:terminal:resize', id, size),
     start: options => ipcRenderer.invoke('hermes:terminal:start', options),
     write: (id, data) => ipcRenderer.invoke('hermes:terminal:write', id, data),
+    // JOYBOT: brief 308 slice 3. Paste names only the session: main reads the clipboard itself, for a paste key it saw.
+    paste: id => ipcRenderer.invoke('hermes:terminal:paste', id),
     onData: (id, callback) => {
       const channel = `hermes:terminal:${id}:data`
       const listener = (_event, payload) => callback(payload)
