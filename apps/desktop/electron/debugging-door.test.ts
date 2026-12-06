@@ -7,13 +7,13 @@ import path from 'node:path'
 import { test } from 'vitest'
 
 import { BUNDLE_SWAP_RELAUNCH_FLAG } from './bundle-swap'
-import { debuggingOpen, refuseStartWhenDebugging, START_REFUSED } from './debugging-door'
+import { debuggingOpen, debuggingOpenIn, refuseStartWhenDebugging, START_REFUSED } from './debugging-door'
 import { buildNoSandboxRelaunchArgs } from './windows-sandbox-fallback'
 import { buildDisableGpuRelaunchArgs } from './windows-stack-cookie-fallback'
 
 // Brief 282, slice 3c (review 300, the orchestrator's item 6), moved here from approval-window.test.ts by brief 303.
 test('a debugging switch, an inspector or the dev port counts as open; nothing else does', () => {
-  const closed = { argv: ['Joyfillia.exe', '--lang=en'], hasSwitch: () => false, env: {}, devPort: null }
+  const closed = { argv: ['Joyfillia.exe', '--lang=en'], hasSwitch: () => false, env: {}, devPort: null, inspectorUrl: undefined }
 
   assert.equal(debuggingOpen(closed), false)
 
@@ -31,7 +31,7 @@ test('a debugging switch, an inspector or the dev port counts as open; nothing e
 
 
 test('every form of a debugging switch counts, by its start: dashes or underscores, one dash or a slash, any case', () => {
-  const closed = { argv: ['Joyfillia.exe'], hasSwitch: () => false, env: {}, devPort: null }
+  const closed = { argv: ['Joyfillia.exe'], hasSwitch: () => false, env: {}, devPort: null, inspectorUrl: undefined }
 
   const forms = ['--inspect-wait', '--inspect-wait=9229', '--inspect_brk', '--inspect-publish-uid=http', '--INSPECT', '-inspect',
     '--debug-port=9229', '--debug_port=1', '--remote-debugging-address=0.0.0.0', '--remote_debugging_port=9222', '/remote-debugging-port=9222',
@@ -54,7 +54,7 @@ test('every form of a debugging switch counts, by its start: dashes or underscor
 
 // Brief 303 and review 301, point 3: `--debug…` by its start, like `--inspect…` and `--remote-debugging-…`.
 test('a switch that starts with debug counts, in argv, in NODE_OPTIONS and asked of Chromium', () => {
-  const closed = { argv: ['Joyfillia.exe'], hasSwitch: () => false, env: {}, devPort: null }
+  const closed = { argv: ['Joyfillia.exe'], hasSwitch: () => false, env: {}, devPort: null, inspectorUrl: undefined }
 
   for (const arg of ['--debug', '--debug-brk', '--debug-brk=9229', '--DEBUG_PORT=1', '-debug', '/debug-port=9229']) {
     assert.equal(debuggingOpen({ ...closed, argv: ['Joyfillia.exe', arg] }), true, arg)
@@ -73,15 +73,21 @@ test('a switch that starts with debug counts, in argv, in NODE_OPTIONS and asked
   assert.equal(debuggingOpen({ ...closed, env: { NODE_OPTIONS: '--trace-debug=1' } }), false)
 })
 
-/** One start of the app: what it was given, and what the start-up did. */
-function start(over: { packaged?: boolean; argv?: string[]; switches?: string[]; env?: Record<string, string>; config?: string[] }) {
+/** One start of the app: what it was given, and what the start-up did. Main hands the rule Electron's `app`, Node's
+ *  `process` and `inspector` whole (review 305, finding 6); these are their stand-ins. */
+function start(over: {
+  packaged?: boolean; stamped?: boolean; argv?: string[]; switches?: string[]; env?: Record<string, string>; config?: string[]
+  inspectorUrl?: string
+}) {
   const acts: string[] = []
 
   const refused = refuseStartWhenDebugging({
-    packaged: over.packaged ?? true,
-    argv: ['C:\\Program Files\\Joyfillia\\Joyfillia.exe', ...(over.argv ?? [])],
-    hasSwitch: name => (over.switches ?? []).includes(name),
-    env: over.env ?? {},
+    app: { isPackaged: over.packaged ?? true, commandLine: { hasSwitch: name => (over.switches ?? []).includes(name) } },
+    process: {
+      argv: ['C:\\Program Files\\Joyfillia\\Joyfillia.exe', ...(over.argv ?? [])],
+      env: { ...over.env, ...(over.stamped ? { HERMES_DESKTOP_IS_PACKAGED: '1' } : {}) }
+    },
+    inspector: { url: () => over.inspectorUrl },
     configSwitches: over.config ?? []
   }, {
     showBox: (title, text) => acts.push(`box: ${title} | ${text}`),
@@ -104,7 +110,12 @@ const SHAPES: { name: string; given: Parameters<typeof start>[0] }[] = [
   { name: 'NODE_OPTIONS', given: { env: { NODE_OPTIONS: '--max-old-space-size=4096 --inspect' } } },
   { name: 'desktop.electron_flags in the config file', given: { config: ['remote-debugging-port'] } },
   { name: 'desktop.electron_flags, with _', given: { config: ['inspect_port'] } },
-  { name: 'desktop.electron_flags, a debug switch', given: { config: ['debug'] } }
+  { name: 'desktop.electron_flags, a debug switch', given: { config: ['debug'] } },
+  // Review 305, finding 1: Node strips quotes and backslashes from NODE_OPTIONS.
+  { name: 'NODE_OPTIONS, a quote inside the name', given: { env: { NODE_OPTIONS: '--insp"ect"=0' } } },
+  { name: 'NODE_OPTIONS, the whole switch quoted', given: { env: { NODE_OPTIONS: '"--inspect=0"' } } },
+  { name: 'NODE_OPTIONS, single quotes and a backslash', given: { env: { NODE_OPTIONS: "--max-old-space-size=1 '--remote\\_debugging_port=1'" } } },
+  { name: 'an inspector already open', given: { inspectorUrl: 'ws://127.0.0.1:9229/x' } }
 ]
 
 test('a packaged start with any debugging switch shows the box, then exits, and does nothing else', () => {
@@ -127,6 +138,37 @@ test('an unpackaged start with the same switches starts as today', () => {
     assert.equal(run.refused, false, shape.name)
     assert.deepEqual(run.acts, [], shape.name)
   }
+})
+
+test('a start the bundle stamps as packaged is judged as packaged', () => {
+  assert.equal(start({ packaged: false, stamped: true, argv: ['--inspect'] }).refused, true)
+})
+
+// Review 305, finding 4: a path is not a switch. On Windows a switch written with `/` has no further `/` or `\` in its
+// name (before any `=`); a value may hold one.
+test('a path that begins like a switch is not one; the slash form with a value still is', () => {
+  const closed = { argv: ['Joyfillia.exe'], hasSwitch: () => false, env: {}, devPort: null, inspectorUrl: undefined }
+
+  for (const arg of ['/inspections/a.pdf', '/debug/x', '/remote-debugging\\x', 'C:\\inspect\\a']) {
+    assert.equal(debuggingOpen({ ...closed, argv: ['Joyfillia.exe', arg] }), false, arg)
+  }
+
+  for (const arg of ['/inspect', '/inspect=C:\\a\\b', '/remote-debugging-port=9222', '--inspect=127.0.0.1:9229/x']) {
+    assert.equal(debuggingOpen({ ...closed, argv: ['Joyfillia.exe', arg] }), true, arg)
+  }
+})
+
+// Review 305, finding 3: an inspector opened after start (a signal) is seen whenever the rule is asked.
+test('an inspector open now counts, asked again each time', () => {
+  let url: string | undefined
+  const app = { commandLine: { hasSwitch: () => false } }
+  const at = { app, process: { argv: ['Joyfillia.exe'], env: {} }, inspector: { url: () => url }, devPort: null }
+
+  assert.equal(debuggingOpenIn(at), false)
+  url = 'ws://127.0.0.1:9229/abc'
+  assert.equal(debuggingOpenIn(at), true)
+  assert.equal(debuggingOpenIn({ ...at, process: { argv: ['Joyfillia.exe'], env: { NODE_OPTIONS: '"--inspect"' } }, inspector: { url: () => undefined } }), true)
+  assert.equal(debuggingOpenIn({ ...at, inspector: { url: () => undefined }, devPort: 9222 }), true)
 })
 
 test('a packaged start with no debugging switch starts', () => {
@@ -178,34 +220,36 @@ test('main.ts relaunches only with the arguments the test above checks', () => {
   }
 })
 
-test('main.ts refuses before the single-instance lock, before any window or the engine, and before the config\'s switches', () => {
-  const first = main.indexOf('refuseStartWhenDebugging(')
-  const second = main.indexOf('refuseStartWhenDebugging(', first + 1)
+test('main.ts judges every switch once, config file included, before the lock, the sandbox ladder, any window or the engine', () => {
+  const at = main.indexOf('const START_REFUSED_BY_SWITCH = refuseStartWhenDebugging(')
   const lock = main.indexOf('const isPrimaryInstance: boolean = !START_REFUSED_BY_SWITCH && acquireSingleInstanceLock()')
 
-  assert.ok(first > 0 && lock > 0 && first < lock, 'the first check stands before the lock')
+  assert.ok(at > 0 && lock > at, 'the check stands before the lock')
+  assert.equal(main.split('refuseStartWhenDebugging(').length - 1, 1, 'one check')
 
-  for (const later of ['app.whenReady()', 'createWindow()', 'startHermes(', 'new BrowserWindow(', 'app.on(']) {
-    const at = main.indexOf(later)
-
-    assert.ok(at > first, later)
+  // Review 305, finding 2: a refused start writes no sandbox or GPU marker and runs no repair.
+  for (const later of ['writeSandboxMarker(', 'clearLinuxGpuBootMarker(', 'app.whenReady()', 'createWindow()', 'startHermes(',
+    'new BrowserWindow(', 'app.on(', 'applyLaunchSwitches(app.commandLine', 'appendSwitch(']) {
+    assert.ok(main.indexOf(later) > at, later)
   }
 
-  const applied = main.indexOf('applyLaunchSwitches(app.commandLine')
-
-  assert.ok(second > lock && second < applied, 'the config\'s switches are judged before they are applied')
-  assert.ok(main.slice(second, applied).includes('planLaunchSwitches(desktopLaunchConfig, process.argv.slice(1)).map(planned => planned.name)'))
-  // A refused start never asks for the lock (the Owner's correction 3), and does not exit a second time with 0.
+  // Review 305, finding 6: Electron's app and Node's process and inspector are handed whole, the config's switches by name.
+  assert.match(main, /const START_REFUSED_BY_SWITCH = refuseStartWhenDebugging\(\{\s*app, process, inspector,\s*configSwitches: planLaunchSwitches\(DESKTOP_LAUNCH_CONFIG, process\.argv\.slice\(1\)\)\.map\(planned => planned\.name\)\s*\}, \{/)
+  assert.match(main, /const DESKTOP_LAUNCH_CONFIG = readDesktopLaunchConfig\(/)
+  assert.ok(main.indexOf('const DESKTOP_LAUNCH_CONFIG = readDesktopLaunchConfig(') < at)
+  assert.ok(main.indexOf('const HERMES_HOME: string = resolveDesktopHermesHome(') < at)
+  assert.match(main, /applyLaunchSwitches\(app\.commandLine, DESKTOP_LAUNCH_CONFIG, process\.argv\.slice\(1\)\)/)
+  // A refused start never asks for the lock, and is not exited a second time with 0.
   assert.match(main, /if \(!isPrimaryInstance && !START_REFUSED_BY_SWITCH\) \{/)
   assert.match(main, /if \(!START_REFUSED_BY_SWITCH\) \{app\.exit\(0\)\}/)
-  assert.equal(main.indexOf('acquireSingleInstanceLock()', main.indexOf('function acquireSingleInstanceLock') + 40), lock + 'const isPrimaryInstance: boolean = !START_REFUSED_BY_SWITCH && '.length)
-  assert.match(main, /packaged: app\.isPackaged \|\| Boolean\(process\.env\.HERMES_DESKTOP_IS_PACKAGED\)/)
 })
 
-test('main.ts makes the box and the exit of Electron, and the Approval window reads the same rule', () => {
+test('main.ts makes the box and the exit of Electron, and the Approval window asks the same rule at each yes', () => {
   assert.match(main, /showBox: \(title, text\) => dialog\.showErrorBox\(title, text\)/)
   assert.match(main, /exit: code => app\.exit\(code\)/)
-  assert.match(main, /import \{ debuggingOpen, refuseStartWhenDebugging \} from '\.\/debugging-door'/)
+  assert.match(main, /import \{ debuggingOpenIn, refuseStartWhenDebugging \} from '\.\/debugging-door'/)
+  assert.match(main, /^import inspector from 'node:inspector'$/m)
+  assert.match(main, /open: \(\) => debuggingOpenIn\(\{ app, process, inspector, devPort: DEV_CDP\.port \}\)/)
 
   const approval = fs.readFileSync(path.join(__dirname, 'approval-window.ts'), 'utf8')
 

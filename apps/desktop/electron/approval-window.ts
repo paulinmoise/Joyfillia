@@ -145,9 +145,9 @@ export function createApprovalWindow(deps: {
   page: string
   log: (line: string) => void
   now?: () => number
-  /** Slice 3c: whether this run can be driven from outside (`debuggingOpen`), and whether a yes goes through anyway
-   *  (`allowUnderDebugging`). */
-  debugging: { open: boolean; allowAnyway: boolean }
+  /** Slice 3c: whether this run can be driven from outside (debugging-door.ts, asked at each yes so an inspector a signal
+   *  opened after start is seen: brief 303), and whether a yes goes through anyway (`allowUnderDebugging`). */
+  debugging: { open: () => boolean; allowAnyway: boolean }
   /** Slice 5a: the app's own window a call came from (main.ts `chatWindows`), or null for any other sender. */
   appWindowOf: (sender: unknown) => AppWindow | null
   /** Slice 5: the window opened for a card; main draws the person's eye to the app (the taskbar), which may be minimised. */
@@ -317,7 +317,7 @@ export function createApprovalWindow(deps: {
     }
 
     // While the app can be driven from outside, a yes is not the person's for sure: none, unless a builder asked.
-    if (deps.debugging.open) {
+    if (deps.debugging.open()) {
       if (!deps.debugging.allowAnyway) {
         log('an allow was refused: a debugging port is open')
         again()

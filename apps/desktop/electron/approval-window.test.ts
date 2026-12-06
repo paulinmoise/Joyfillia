@@ -104,7 +104,7 @@ function fakeAppWindow() {
   return { app, caller: () => ({ sender: app.webContents, senderFrame: mainFrame }), subframe: () => ({ sender: app.webContents, senderFrame: { url: 'https://example.test/' } }) }
 }
 
-function setUp(cards: ApprovalCard[] = [card('a')], debugging = { open: false, allowAnyway: false }) {
+function setUp(cards: ApprovalCard[] = [card('a')], debugging: { open: () => boolean; allowAnyway: boolean } = { open: () => false, allowAnyway: false }) {
   const fake = fakeWindow()
   const appWindow = fakeAppWindow()
   const answered: [string, string, string][] = []
@@ -702,7 +702,7 @@ test('the variable lets a yes through only in a build that is not packaged', () 
 })
 
 test('with a debugging port open the window allows nothing, by Alt+A or the button; "Don\'t allow" passes', async () => {
-  const run = setUp([card('a')], { open: true, allowAnyway: false })
+  const run = setUp([card('a')], { open: () => true, allowAnyway: false })
 
   run.show([card('a')])
   const { token } = (await run.dialog.shown(run.fake.own()))!
@@ -723,7 +723,7 @@ test('with a debugging port open the window allows nothing, by Alt+A or the butt
 })
 
 test('with the variable, in a build that is not packaged, a yes goes through and each one is logged', async () => {
-  const run = setUp([card('a')], { open: true, allowAnyway: true })
+  const run = setUp([card('a')], { open: () => true, allowAnyway: true })
 
   run.show([card('a')])
   await run.dialog.shown(run.fake.own())
@@ -735,12 +735,28 @@ test('with the variable, in a build that is not packaged, a yes goes through and
   assert.ok(run.lines.includes('[approval-window] an allow with a debugging port open (development)'), run.lines.join('\n'))
 })
 
+// Review 305, finding 3: an inspector opened after start (a signal) closes the window's yes from that moment.
+test('the window asks at each yes whether debugging is open now', async () => {
+  let open = false
+  const run = setUp([card('a'), card('b')], { open: () => open, allowAnyway: false })
+
+  run.show([card('a'), card('b')])
+  await run.dialog.shown(run.fake.own())
+  run.fake.focus()
+  run.tick(1_000)
+  open = true
+  run.fake.key({ key: 'a', alt: true })
+  await settle()
+  assert.deepEqual(run.answered, [])
+  assert.ok(run.lines.includes('[approval-window] an allow was refused: a debugging port is open'), run.lines.join('\n'))
+})
+
 test('main.ts tells the window whether a debugging port is open, and whether the variable may let a yes through', () => {
   const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
   const start = main.indexOf('approvalDialog = createApprovalWindow(')
   const made = main.slice(start, main.indexOf('\n})', start))
 
-  assert.match(made, /debugging: \{\s*open: debuggingOpen\(\{ argv: process\.argv, hasSwitch: name => app\.commandLine\.hasSwitch\(name\), env: process\.env, devPort: DEV_CDP\.port \}\),\s*allowAnyway: allowUnderDebugging\(\{ packaged: IS_PACKAGED, env: process\.env \}\)\s*\}/)
+  assert.match(made, /debugging: \{\s*open: \(\) => debuggingOpenIn\(\{ app, process, inspector, devPort: DEV_CDP\.port \}\),\s*allowAnyway: allowUnderDebugging\(\{ packaged: IS_PACKAGED, env: process\.env \}\)\s*\}/)
 })
 
 // Brief 282, slice 5a: the one door "Show the question" knocks on. Main hands it only the call itself (who sent it),
