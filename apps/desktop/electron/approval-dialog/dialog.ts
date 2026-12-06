@@ -2,6 +2,7 @@
 // words as text only (every hidden sign shown, visible-text.ts), and asks main for an answer (`answer`). It decides
 // nothing: main checks every answer (approval-window.ts).
 
+import { MASCOT_NAMES } from '../../src/plugins/joybot/ui/mascots/names'
 import type { DialogWords } from '../approval-words'
 import { showable, visiblePieces } from '../visible-text'
 
@@ -48,6 +49,23 @@ export function render(doc: Document, given: Given | null, bridge: Bridge, trust
   say('title', words.title)
   say('plain', words.plain)
   say('who', words.who)
+  say('working', words.working)
+  // Slice 6a: the page's own drawing, only for a name on the fixed list (main checks it too); never a path from text.
+  const mascot = byId('mascot') as HTMLImageElement
+  const drawn = (MASCOT_NAMES as readonly string[]).includes(words.mascot)
+
+  const wanted = `mascots/${words.mascot}.svg`
+
+  // Review 306, finding 6: a drawing that does not load shows the initial, not a blank; only this card's drawing.
+  mascot.onerror = () => {
+    if (mascot.getAttribute('src') !== wanted) {return}
+    mascot.hidden = true
+    byId('initial').hidden = false
+  }
+
+  if (drawn) {mascot.src = wanted} else {mascot.removeAttribute('src')}
+  mascot.hidden = !drawn
+  byId('initial').hidden = drawn
   byId('initial').textContent = [...words.who.trim()][0]?.toUpperCase() ?? ''
   say('what-title', words.whatTitle)
   say('what-detail', words.whatDetail)

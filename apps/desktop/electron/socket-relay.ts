@@ -598,6 +598,17 @@ export function createSocketRelay(deps: {
   return {
     mayRun,
 
+    /** JOYBOT: brief 282, slice 6b. The folder main recorded and judged for conversation `sessionId` (its real path), or
+     *  null when main keeps none that passed: where the Approval window's line says the conversation works
+     *  (work-folders.ts `placeOf`). Read only; never judges, never records, never rejects. */
+    async keptFolder(sessionId: string): Promise<null | string> {
+      try {
+        return (await recorded.get(sessionId)?.kept)?.folder?.real ?? null
+      } catch {
+        return null
+      }
+    },
+
     /** A relay for this window to the engine's socket at `path` (the main socket unless a voice stream is named), with
      *  `ticket` kept here: the address the window is handed. `label` (brief 282): which engine and profile it reaches,
      *  for `observe`; '' is not observed. */

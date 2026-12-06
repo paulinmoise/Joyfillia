@@ -91,6 +91,19 @@ h1 {
   font-weight: 700;
 }
 
+.mascot { flex: none; width: 36px; height: 38px; }
+
+.who-text { min-width: 0; }
+
+/* Slice 6b: the line under the name stays one line; main cuts each name in it at 60 signs. */
+.working {
+  margin: 2px 0 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--color-ink-quiet);
+}
+
 .who strong, .what strong { font-size: var(--text-strong); overflow-wrap: anywhere; }
 
 .detail {

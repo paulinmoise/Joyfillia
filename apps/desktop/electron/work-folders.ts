@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import type { Place } from './approval-words'
+
 // JOYBOT: brief 275, slice 3, step 1 (the orchestrator's yes of 30 November 2026, on the Owner's four answers in the
 // ledger). Which folder a conversation may work in is decided here, in main, whoever proposes it: a frame of the
 // window's main socket that names one (socket-door.ts WORK_FOLDER_PARAMS) waits for this judge (socket-relay.ts).
@@ -107,7 +109,8 @@ interface WorkFoldersDeps {
 /** The folders the add-on lists for a conversation. Each Agent's own folder (`agents`, agent_folders.py) passes only as
  *  itself, never a copy (brief 275, slice 3, step 3). */
 interface Listed {
-  workspaces: string[]
+  /** Each Workspace's folder and its name (brief 282, slice 6b: the Approval window's line names the Workspace). */
+  workspaces: { folder: string; name: string }[]
   agents: string[]
   /** Where each Agent's own folder goes (`place`, agent_folders.place), also while it is gone or not ready: main finds
    *  the Agent of a conversation whose folder was deleted by it (brief 275, step 4, part A). */
@@ -122,6 +125,14 @@ const foldersOf = (rows: unknown[]) =>
 /** An Agent's id as the engine names a profile (agent_folders.py `_ID`, and `default`): the only name main asks the
  *  add-on to make a folder for. */
 const AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/
+
+const workspacesOf = (rows: unknown[]) =>
+  rows.flatMap(row => {
+    const folder = folderOf(row)
+    const name = row && typeof row === 'object' ? (row as { name?: unknown }).name : null
+
+    return typeof folder === 'string' && folder.length > 0 ? [{ folder, name: typeof name === 'string' ? name : '' }] : []
+  })
 
 const placesOf = (rows: unknown[]) =>
   rows.flatMap(row => {
@@ -144,7 +155,7 @@ function foldersIn(answer: unknown): Listed | null {
   }
 
   return {
-    workspaces: foldersOf(workspaces),
+    workspaces: workspacesOf(workspaces),
     agents: Array.isArray(agents) ? foldersOf(agents) : [],
     places: Array.isArray(agents) ? placesOf(agents) : []
   }
@@ -181,22 +192,22 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
     return folders
   }
 
-  /** Whether `real` is a Workspace's own folder or one of its copies, or an Agent's own folder, by real path; null when
-   *  it is none of them. An Agent's folder counts only when its listed path is its own real path: `Agents` turned into a
-   *  junction after the add-on listed it leads nowhere (brief 275, slice 3, step 3). */
-  async function isWorkspaceOrCopy(real: string, listed: Listed): Promise<'agent' | 'copy' | 'workspace' | null> {
+  /** Whether `real` is a Workspace's own folder or one of its copies (with that Workspace's name), or an Agent's own
+   *  folder, by real path; null when it is none of them. An Agent's folder counts only when its listed path is its own
+   *  real path: `Agents` turned into a junction after the add-on listed it leads nowhere (brief 275, slice 3, step 3). */
+  async function whose(real: string, listed: Listed): Promise<null | { kind: 'agent' } | { kind: 'copy' | 'workspace'; name: string }> {
     const parent = path.dirname(real)
     const copyOf = same(path.basename(parent), COPIES) && COPY_NAME.test(path.basename(real)) ? path.dirname(parent) : null
 
-    for (const folder of listed.workspaces) {
+    for (const { folder, name } of listed.workspaces) {
       const workspace = await realOrNull(folder)
 
       if (workspace && same(real, workspace)) {
-        return 'workspace'
+        return { kind: 'workspace', name }
       }
 
       if (workspace && copyOf !== null && same(copyOf, workspace)) {
-        return 'copy'
+        return { kind: 'copy', name }
       }
     }
 
@@ -204,12 +215,14 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
       const own = await realOrNull(folder)
 
       if (own && same(real, own) && same(own, path.resolve(folder))) {
-        return 'agent'
+        return { kind: 'agent' }
       }
     }
 
     return null
   }
+
+  const isWorkspaceOrCopy = async (real: string, listed: Listed) => (await whose(real, listed))?.kind ?? null
 
   /** The Agent whose own folder `folder` is, by its path, as the add-on lists it (its folder, or its place while the
    *  folder is gone), or null. */
@@ -294,6 +307,15 @@ export function createWorkFolders({ readWorkspaces, refuse, platform = process.p
 
   return {
     judge,
+    /** JOYBOT: brief 282, slice 6b. Where a conversation works, for the Approval window's line under the Agent's name:
+     *  the Workspace whose folder `real` is, or holds as a copy, by its name; an Agent's own folder; or null. `real` is
+     *  the folder main recorded and judged for the conversation (socket-relay.ts `keptFolder`), never the window's. */
+    async placeOf(real: string): Promise<null | Place> {
+      const folders = await workspaceFolders()
+      const found = folders ? await whose(real, folders) : null
+
+      return !found ? null : found.kind === 'agent' ? { own: true } : { workspace: found.name }
+    },
     /** JOYBOT: brief 275, step 4, part A. An Agent's own folder that was deleted, made again: the add-on is asked to
      *  make it (`make_folder`, only for the Agent whose place `folder` is), then it is judged afresh, as a new chat's
      *  folder is. Called by main's relay when a conversation's recorded folder fails on the person's turn. Never for a
