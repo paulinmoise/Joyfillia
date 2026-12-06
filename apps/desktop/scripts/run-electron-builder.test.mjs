@@ -103,3 +103,40 @@ test('source builds hand every child the builder heap without rewriting inherite
   assert.ok(builderNodeOptions(quoted).startsWith(quoted))
   assert.match(builderNodeOptions('--max-old-space-size=16384 --max-old-space-size=4096'), heap)
 })
+
+// JOYBOT: brief 307. A package build whose program still has a fuse of electron-fuses.cjs on fails here.
+test('a strict build fails when the built program still has a required fuse on', async () => {
+  const source = path.resolve(import.meta.dirname, '../../..')
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-fuses-'))
+  try {
+    const electron = path.join(out, 'electron.zip')
+    fs.writeFileSync(electron, 'fixture archive')
+    const toolsets = { sevenZip: path.join(out, 'sevenZip'), icons: path.join(out, 'icons') }
+    for (const dir of Object.values(toolsets)) fs.mkdirSync(dir)
+    const manifest = await publishPackagingInputs({ source, out, target: `${process.platform}-${process.arch}`, formats: ['dir'], electron, toolsets })
+    const nativeDeps = path.join(out, 'native')
+    fs.mkdirSync(path.join(nativeDeps, 'node-pty'), { recursive: true })
+    fs.writeFileSync(path.join(nativeDeps, 'node-pty/package.json'), '{}')
+    recordNativeInputs({ source, out: nativeDeps, platform: process.platform, arch: process.arch })
+    const release = path.join(out, 'release')
+    const key = { win32: 'win', linux: 'linux', darwin: 'mac' }[process.platform]
+    const folder = path.join(release, `${key}${process.arch === 'x64' ? '' : `-${process.arch}`}${key === 'mac' ? '' : '-unpacked'}`)
+    const program = key === 'win' ? path.join(folder, 'Joyfillia.exe') : key === 'mac'
+      ? path.join(folder, 'Joyfillia.app/Contents/Frameworks/Electron Framework.framework/Electron Framework')
+      : path.join(folder, 'joyfillia')
+    const build = wire => () => {
+      fs.mkdirSync(path.dirname(program), { recursive: true })
+      fs.writeFileSync(program, Buffer.concat([Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX'), Buffer.from([1, 9]), Buffer.from(wire)]))
+      return { status: 0 }
+    }
+    const args = ['--prepared', manifest, '--native-deps', nativeDeps, '--dir', `-c.directories.output=${release}`]
+    assert.equal(runElectronBuilder([...args], { spawn: build('010001001') }), 0)
+    assert.equal(runElectronBuilder([...args], { spawn: build('110001001') }), 1)
+    assert.equal(runElectronBuilder([...args], { spawn: build('011101001') }), 1)
+    fs.rmSync(release, { recursive: true, force: true })
+    assert.equal(runElectronBuilder([...args], { spawn: () => ({ status: 0 }) }), 1)
+    assert.equal(runElectronBuilder([...args], { spawn: () => ({ status: 3 }) }), 3)
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true })
+  }
+})
