@@ -134,7 +134,8 @@ function setUp(cards: ApprovalCard[] = [card('a')], debugging = { open: false, a
         if (foundOnLook) {view = { current: foundOnLook[0] ?? null, waiting: foundOnLook.length, unseen: 0, reconnecting: false }}
       }
     },
-    nameOf: async () => 'Frank',
+    // Slice 6: who is asking, from the door's reads (was `nameOf`, the name only).
+    whoOf: async () => ({ name: 'Frank', mascot: 'frank', place: { workspace: 'Launch week' }, conversation: 'the pricing page' }),
     open: () => { opened += 1;
 
  return fake.window },
@@ -196,6 +197,9 @@ test('a waiting card opens one window with the dialog\'s page; the page is given
   assert.equal(given.words.title, 'Frank asks to run a command')
   assert.equal(given.words.command, 'rm -rf a')
   assert.equal(given.words.more, '2 more are waiting')
+  // Slice 6: the face and the line under the name come from the door's reads (approval-door.ts `whoOf`).
+  assert.equal(given.words.mascot, 'frank')
+  assert.equal(given.words.working, 'Working in Launch week, on the pricing page')
   assert.match(given.token, /^[0-9a-f-]{36}$/)
   // The same card again changes nothing.
   run.dialog.changed({ current: card('a'), waiting: 3, unseen: 0, reconnecting: false })

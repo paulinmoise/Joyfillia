@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <!-- JOYBOT: brief 282, slice 2. The Approval window's page (drawing JF-31): its own script and style, nothing else. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src data:; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src data:; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" />
     <title>Joyfillia</title>
     <link rel="stylesheet" href="dialog.css" />
     <script defer src="dialog.js"></script>
@@ -16,8 +16,13 @@
 
       <h2 class="label">Who is asking</h2>
       <section class="who">
+        <!-- Slice 6a: the mascot is the page's own drawing (mascots/<name>.svg); the initial when there is none. -->
+        <img id="mascot" class="mascot" alt="" hidden />
         <span id="initial" class="avatar" aria-hidden="true"></span>
-        <strong id="who"></strong>
+        <div class="who-text">
+          <strong id="who"></strong>
+          <p id="working" class="working"></p>
+        </div>
       </section>
 
       <h2 class="label">What will happen</h2>

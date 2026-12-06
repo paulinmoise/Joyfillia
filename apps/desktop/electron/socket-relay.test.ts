@@ -1290,6 +1290,31 @@ test('mayRun: a yes is judged by the relay\'s record; with none, by the engine\'
   assert.equal((await relay.mayRun('h', undefined)).verdict, 'yes')
 })
 
+// Brief 282, slice 6b: the Approval window's line names where a conversation works, from the folder main recorded and
+// judged for it: never one a window or a card gives. A conversation not recorded, or recorded with no folder that passed,
+// has none.
+test('keptFolder: the folder main recorded and judged for a conversation, or null', async () => {
+  const relay = createSocketRelay({
+    dial: (url, protocols) => new WebSocket(url, protocols),
+    log: () => undefined,
+    workFolders: { judge: async folder => (String(folder).startsWith('/w') ? yes(`${String(folder)}-real`) : { verdict: 'no' }), again: async folder => yes(folder.real) }
+  })
+
+  const { stand, win, engineSide } = await opened(relay)
+
+  win.send(create(1, '/w'))
+  await until(() => stand.received.length === 1)
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { session_id: 'f', stored_session_id: 'f', info: { cwd: '/w' } } }))
+  await win.until(() => toldOf(win).length === 1)
+
+  assert.equal(await relay.keptFolder('f'), '/w-real')
+  assert.equal(await relay.keptFolder('nobody'), null)
+  assert.equal(await relay.keptFolder(''), null)
+  // Recorded with a folder that does not pass: none.
+  assert.deepEqual(await relay.mayRun('k', '/outside'), { verdict: 'no' })
+  assert.equal(await relay.keptFolder('k'), null)
+})
+
 // Part B, slice 5: an Agent's own folder deleted is made again for a yes, as for a turn (part A); a check that hangs
 // gives "still setting up" within the limit, one that throws gives no, and mayRun never rejects. At the cap of
 // conversations kept, one main does not keep is judged without being kept.

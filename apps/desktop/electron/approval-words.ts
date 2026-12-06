@@ -2,6 +2,8 @@
 // on 30 November 2026 (the ledger's "sixteen answers", 2 and 5). Built by main from the engine's card, the Agent's name
 // and the count; the window only shows them, each as text.
 
+import { MASCOT_NAMES } from '../src/plugins/joybot/ui/mascots/names'
+
 import type { ApprovalCard } from './approval-door'
 import { typedCommand } from './launcher-line'
 
@@ -19,8 +21,46 @@ const VERBS = new Set(['Add', 'Change', 'Delete', 'Install', 'Pay', 'Publish', '
  *  was fully covered, at the press. Allow stays on; the card shows again from the start. */
 export const NOT_IN_FRONT = 'Nothing was allowed: this window was not in front. Read the command again, then allow it.'
 /** Review 302, finding 2: the window could not show the card, after loading it once more. Main says so in a box of its
- *  own. Proposed, the Owner's to give. */
+ *  own, with the button "OK". The Owner's words of 6 December 2026 (the ledger, item 9). */
 export const PAGE_NOT_SHOWN = 'Joyfillia could not show the question in its own window. Nothing was allowed. Try "Show the question" again.'
+
+/** Where the conversation's folder is, as main read it (work-folders.ts `placeOf`): a Workspace, by its name, or one
+ *  of the Agents' own folders. */
+export type Place = { workspace: string } | { own: true }
+
+/** Who is asking, from main's own reads (approval-door.ts `whoOf`): the Agent's name, the mascot it wears, where it
+ *  works and the conversation's title ('' when it has none). Never from the window. */
+export interface Who {
+  name: string
+  mascot: string
+  place: null | Place
+  conversation: string
+}
+
+/** Brief 282, slice 6: a name or a title is cut at this many signs, with "…", so the line stays one line. */
+const LONGEST = 60
+
+const cut = (text: string) => {
+  const signs = [...text.trim()]
+
+  return signs.length > LONGEST ? `${signs.slice(0, LONGEST).join('')}\u2026` : signs.join('')
+}
+
+/** The line under the Agent's name, in the forms the Owner gave on 6 December 2026 (the ledger, item 6); no line for
+ *  anything else, a title with no place among them. */
+export function workingLine({ place, conversation }: Pick<Who, 'conversation' | 'place'>): string {
+  const title = cut(conversation)
+
+  if (place && 'workspace' in place) {
+    const workspace = cut(place.workspace)
+
+    if (!workspace) {return ''}
+
+    return title ? `Working in ${workspace}, on ${title}` : `Working in ${workspace}`
+  }
+
+  return place && 'own' in place && title ? `Working in its own folder, on ${title}` : ''
+}
 
 export interface DialogWords {
   badge: string
@@ -28,6 +68,11 @@ export interface DialogWords {
   plain: string
   /** Who is asking: the Agent's name. */
   who: string
+  /** The mascot it wears: a name on the fixed list (names.ts), shown as the page's own `mascots/<name>.svg`; or empty,
+   *  and the page shows the name's first letter. */
+  mascot: string
+  /** "Working in Launch week, on the pricing page" (workingLine), or empty. */
+  working: string
   whatTitle: string
   whatDetail: string
   commandLabel: string
@@ -80,9 +125,11 @@ export function cutOnCard(card: Pick<ApprovalCard, 'description'>): boolean {
 
 const firstUpper = (text: string) => (/^[a-z]/.test(text) ? text[0].toUpperCase() + text.slice(1) : text)
 
-/** The words for `card` of the Agent named `agent`, with `waiting` cards in all (this one included), and the window's own
- *  `notice` of a yes it held back (NOT_IN_FRONT), if any. */
-export function dialogWords(card: ApprovalCard, agent: string, waiting: number, notice = ''): DialogWords {
+/** The words for `card` of the Agent `asking` (or only its name), with `waiting` cards in all (this one included), and the
+ *  window's own `notice` of a yes it held back (NOT_IN_FRONT), if any. */
+export function dialogWords(card: ApprovalCard, asking: string | Who, waiting: number, notice = ''): DialogWords {
+  const who: Who = typeof asking === 'string' ? { name: asking, mascot: '', place: null, conversation: '' } : asking
+  const agent = who.name
   let title = `${agent} asks to run a command`
   let whatTitle = firstUpper(card.description)
   let whatDetail = ''
@@ -112,6 +159,8 @@ export function dialogWords(card: ApprovalCard, agent: string, waiting: number, 
     title,
     plain: `${agent} is waiting. Nothing happens until you choose.`,
     who: agent,
+    mascot: (MASCOT_NAMES as readonly string[]).includes(who.mascot) ? who.mascot : '',
+    working: workingLine(who),
     whatTitle,
     whatDetail,
     commandLabel: `The command, as ${agent} wrote it`,

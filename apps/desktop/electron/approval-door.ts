@@ -25,9 +25,10 @@
 import crypto from 'node:crypto'
 
 import { agentName, nameFromId, shownName } from '../src/plugins/joybot/agentName'
+import { faceInList } from '../src/plugins/joybot/faces'
 import { shell } from '../src/plugins/joybot/i18n/en/shell'
 
-import { cutOnCard } from './approval-words'
+import { cutOnCard, type Place, type Who } from './approval-words'
 import { type GatewayEndpoint, localGatewayDial } from './local-gateway'
 import { engineDial, type EngineSocket } from './socket-relay'
 import { FOLDER_REFUSED, type Judgement, STILL_SETTING_UP } from './work-folders'
@@ -96,6 +97,9 @@ const CHIEF_OF_STAFF = shell.roster.chiefOfStaff.name
  *  `_format_exec_approval_fallback`), so a card past it says so and can only be refused. */
 const MOST_TEXT = 64 * 1024
 const CALL_MS = 30_000
+/** Brief 282, slice 6b: how long the window's card waits for where its conversation works; then it shows no line. Well
+ *  under the window's LOAD_MS (approval-window.ts), as the add-on's list alone may take 5 s to read. */
+const PLACE_MS = 1_500
 /** How often the sessions with waiting cards are read again. */
 const POLL_MS = 2_000
 /** JOYBOT: brief 282, slice 5a. How long "Show the question" waits for main to look again before it says no card waits. */
@@ -207,6 +211,12 @@ export function createApprovalDoor(deps: {
   /** The sentence a person reads for a judgement that is not a yes: socket-relay.ts `folderWords`, so the window and the
    *  relay say the same thing. */
   folderWords: (judged: Judgement) => null | string
+  /** Brief 282, slice 6b. Where conversation `sessionId` works, for the window's line under the Agent's name: main.ts
+   *  reads the relay's record of its folder (socket-relay.ts `keptFolder`) against the add-on's Workspaces
+   *  (work-folders.ts `placeOf`). Null when main keeps none. */
+  placeOf: (sessionId: string) => Promise<null | Place>
+  /** How long `placeOf` may take (tests). */
+  placeMs?: number
 }) {
   const mostCards = deps.limits?.cards ?? MOST_CARDS
   const mostSessions = deps.limits?.sessions ?? MOST_SESSIONS
@@ -834,26 +844,45 @@ export function createApprovalDoor(deps: {
 
     view,
 
-    /** The name of the Agent whose card it is, from the engine's list of Agents on main's own connection
-     *  (agentName.ts): never from the window. Its id written as a name when the list cannot be read. The Chief of Staff
-     *  goes by the name the app's screens give it (`shownName`, brief 282 slice 3a). */
-    async agentOf(card: ApprovalCard): Promise<string> {
+    /** Who asks in `card`, from main's own reads, never the window's (brief 282, slice 6; was `agentOf`, the name
+     *  only). The name and the face from the engine's list of Agents (agentName.ts, faces.ts): its id written as a name,
+     *  and no face, when the list cannot be read. The Chief of Staff goes by the name the app's screens give it
+     *  (`shownName`, slice 3a). The conversation's title from the Agent's live sessions (`session.active_list`); where
+     *  it works from main's record of its folder (`placeOf`). Never throws. */
+    async whoOf(card: ApprovalCard): Promise<Who> {
       const id = card.profile ?? (approvalRoute(card.label)?.profile || 'default')
       const link = readerFor(card.label)
 
+      const place = new Promise<null | Place>(resolve => {
+        const late = setTimeout(() => resolve(null), deps.placeMs ?? PLACE_MS)
+
+        deps.placeOf(card.sessionId).then(resolve, () => resolve(null)).finally(() => clearTimeout(late))
+      })
+
+      const unlisted = async (): Promise<Who> => ({ name: shownName(id, nameFromId(id), CHIEF_OF_STAFF), mascot: '', place: await place, conversation: '' })
+
+      if (!link) {return unlisted()}
+
       try {
-        await link?.ready
+        await link.ready
       } catch {
-        return shownName(id, nameFromId(id), CHIEF_OF_STAFF)
+        return unlisted()
       }
 
-      const listed: Record<string, unknown> = link ? await call(link, 'profiles.list', {}) : own('not connected')
-      const profiles = isRecord(listed.result) && Array.isArray(listed.result.profiles) ? listed.result.profiles : []
+      const [listed, live] = await Promise.all([
+        call(link, 'profiles.list', {}),
+        call(link, 'session.active_list', card.profile === undefined ? {} : { profile: card.profile })
+      ])
+
+      if (!isRecord(listed.result) || !Array.isArray(listed.result.profiles)) {return unlisted()}
+      const profiles = listed.result.profiles
       const row = profiles.find(agent => isRecord(agent) && agent.name === id)
-
       const name = isRecord(row) ? agentName({ name: id, display_name: row.display_name as string | null, ui_meta: isRecord(row.ui_meta) ? row.ui_meta : null }) : nameFromId(id)
+      const sessions = isRecord(live.result) && Array.isArray(live.result.sessions) ? live.result.sessions : []
+      const session = sessions.find(each => isRecord(each) && each.id === card.sessionId)
+      const title = isRecord(session) && typeof session.title === 'string' ? session.title : ''
 
-      return shownName(id, name, CHIEF_OF_STAFF)
+      return { name: shownName(id, name, CHIEF_OF_STAFF), mascot: faceInList(id, profiles), place: await place, conversation: title }
     },
 
     /** The window's own start found the engine `label` names (main.ts, at the window's dial). Main dials it now, even

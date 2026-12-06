@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import type { BrowserWindowConstructorOptions, Session, WebContents } from 'electron'
 
 import type { ApprovalCard, ApprovalChoice, ApprovalDoorView } from './approval-door'
-import { dialogWords, type DialogWords, NOT_IN_FRONT, PAGE_NOT_SHOWN } from './approval-words'
+import { dialogWords, type DialogWords, NOT_IN_FRONT, PAGE_NOT_SHOWN, type Who } from './approval-words'
 
 /** The partition of the dialog's page: in memory only, its own, every permission refused. */
 export const DIALOG_PARTITION = 'approval-dialog'
@@ -158,8 +158,8 @@ export function createApprovalWindow(deps: {
     /** Slice 5a: read every engine main reads again, now (approval-door.ts). */
     lookAgain(): Promise<void>
   }
-  /** The name of the Agent whose card it is (profiles.list, agentName.ts). */
-  nameOf: (card: ApprovalCard) => Promise<string>
+  /** Who asks in the card: name, face, conversation and place, from main's reads (approval-door.ts `whoOf`; slice 6). */
+  whoOf: (card: ApprovalCard) => Promise<Who>
   /** A new window with the dialog's options and guards (main.ts). */
   open: () => DialogWindow
   /** The page's address: the only page heard. */
@@ -569,7 +569,7 @@ export function createApprovalWindow(deps: {
       }
 
       const current = showing
-      const words = dialogWords(current.card, await deps.nameOf(current.card).catch(() => ''), current.waiting, current.notice)
+      const words = dialogWords(current.card, await deps.whoOf(current.card).catch(() => ''), current.waiting, current.notice)
 
       if (showing !== current) {return null}
       current.seen = true

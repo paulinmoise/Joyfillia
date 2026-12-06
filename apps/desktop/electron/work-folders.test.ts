@@ -627,3 +627,34 @@ test('nothing is asked for an Agent listed with no place, nor for another spelli
   assert.deepEqual(await posix.remade('/home/x/Joyfillia/Agents/Frank'), { verdict: 'no' })
   assert.deepEqual(asked.filter(made => made !== undefined), [])
 })
+
+// Brief 282, slice 6b (the Owner's yes of 6 December 2026, item 6): where a conversation works, for the Approval window's
+// line under the Agent's name. Read from the add-on's list on main's side, by the folder main recorded and judged.
+test('the place of a judged folder: its Workspace by name (a copy too), an Agent\'s own folder, or none', async () => {
+  const { root, w, copy, sub, other } = scratch()
+  const frank = path.join(root, 'Agents', 'frank')
+
+  fs.mkdirSync(frank, { recursive: true })
+
+  const folders = createWorkFolders({
+    readWorkspaces: async () => ({ ...summary(other, w), agents: [{ id: 'frank', folder: frank, place: frank }] }),
+    refuse: async () => {},
+    platform: process.platform
+  })
+
+  assert.deepEqual(await folders.placeOf(w), { workspace: 'W1' })
+  assert.deepEqual(await folders.placeOf(copy), { workspace: 'W1' })
+  assert.deepEqual(await folders.placeOf(other), { workspace: 'W0' })
+  assert.deepEqual(await folders.placeOf(frank), { own: true })
+  assert.equal(await folders.placeOf(sub), null)
+  assert.equal(await folders.placeOf(root), null)
+
+  const unread = createWorkFolders({ readWorkspaces: async () => { throw new Error('no add-on') }, refuse: async () => {}, platform: process.platform })
+
+  assert.equal(await unread.placeOf(w), null)
+
+  // A Workspace row with no name or a name that is not text gives a Workspace with no name: the window shows no line.
+  const nameless = createWorkFolders({ readWorkspaces: async () => ({ reachable: true, workspaces: [{ id: 1, folder: w, name: 5 }] }), refuse: async () => {}, platform: process.platform })
+
+  assert.deepEqual(await nameless.placeOf(w), { workspace: '' })
+})
