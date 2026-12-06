@@ -1134,6 +1134,42 @@ The three cards (Frank, the initial "Z", the long line) show as in the first sli
 - **Today's problem:** the page can load only its own files, whatever its policy says about `file:`. The breadth of `'self'` on a `file:` page is closed for images, scripts and styles at once.
 - **Next change:** easier. The rule has one owner (`insideDialogFolder`), tested on both systems' path rules. The list of what the page loads is pinned, so a new file the page needs fails a test until it is named.
 
+**Slice 6, review 306's should-fix: report, 6 December 2026.** Commit `c75758ebe8`, then `main` merged (`16b1ccc3a3`; only records came in). Each item had a test that failed first.
+
+*1. A slow engine read no longer costs the card* (`approval-door.ts`).
+- `whoOf` is now limited as a whole: `WHO_MS`, 1.5 s, raced against the reads (now `readWho`). Past it, the Agent's name alone (`nameFromId`, `shownName`): no face (the page shows the initial), no place, no title. Nothing read late is ever shown.
+- The place keeps a limit of its own inside: `PLACE_MS`, now 1 s. A slow place costs only the line, not the face.
+- Tests:
+  - each read hanging in turn, with a short limit: `profiles.list`, `session.active_list`, and a connection that never opens. Each gives the name alone in under 1 s, even though `placeOf` answered at once.
+  - with the default limits: the place hanging gives the face and the title, no place, in under 1.5 s. Then `session.active_list` hanging gives the name alone in 1.4 to 2.5 s, well inside the window's 5 s.
+- When the name alone is shown, it is the id written as a name. An Agent the Owner renamed shows as its id until the engine answers in time. It is the same as when the list cannot be read.
+
+*2. The rules that survived a loosening are now pinned, each alone* (`approval-window.ts`).
+- The address's text rules are one function, `refusedAsText`, which `insideDialogFolder` calls first. Each rule returns its own reason, and a test checks each reason: `not a file address`, `a host`, `the // form`, `an escaped slash`.
+- `guardDialog` takes its check as an argument (`insideDialogFolder` by default; `main.ts` unchanged). A test gives it a check that throws, for the page's own file, which the real check allows: the request is cancelled.
+- The same chain no longer leaves a throwing callback unhandled (finding 4). A test listens for unhandled rejections.
+- **I removed each of the five rules in turn**, the four text rules and the cancel-on-throw: each removal failed one test (44 of 45 passing). Restored after.
+
+*3. The smaller notes.*
+- **Device names:** `conin$`, `conout$` and `clock$` are added. The name is read on its part before the first dot with the spaces after it dropped, as Windows does. The Windows test now refuses 16 more names (`CON`, `prn.svg`, `com¹.js`, `CONIN$.svg`, `clock$`, `nul .svg`, `con.`, `aux .x.y`, …) without reading the disk.
+- **A mascot that fails to load** shows the initial (`dialog.ts`, the image's `error`). Only for this card's own drawing: a late failure of an earlier card's drawing changes nothing (tested). On real Electron, with `teta.svg` removed from the built page, the filter cancelled the request and the card showed "T". The filter's rows were as before. Picture: `/tmp/slice6-mascot-missing.png` in the cloud sandbox.
+- **The unquoted title: nothing changed.** "Working in {Workspace}, on {conversation}" is the Owner's sentence; quote marks would change his words, so that is his to give (one line in `workingLine`). What holds today:
+  - the line is its own element under the name, and the name comes from `profiles.list`;
+  - each name in the line is cut at 60 characters, and hidden characters are boxed;
+  - a title that reads ", on …" or "Stella asks …" can only make that one line read oddly. The card's title, the name and the command are separate elements, filled by main.
+- **A right-to-left name: nothing changed.** Every explicit direction mark (U+202A–E, U+2066–9, U+200E–F) is boxed, so it cannot act. What is left is the ordinary reordering a strong right-to-left letter does to its neighbours. That stays inside `#working`, a block of its own, and cannot reach the name, the title or the command.
+  - Isolating each name inside the line would need the words to carry the names apart from the sentence: a change to `approval-words.ts` and the page. I can build it if you want; I judged it not needed.
+- Not changed:
+  - a folder listed in two Workspaces shows the first in the list (finding 6);
+  - an app folder on a share gets no window (finding 2: it fails safe);
+  - the packaged run is yours (finding 2).
+
+*Checks, run today on Linux, before the merge of `main` (only records came in):*
+- Typecheck: exit 0. eslint on the six changed files: no output. The commit hook's lint passed.
+- Electron tests (approval-words, approval-door, approval-window, the page, work-folders, socket-relay, socket-door, debugging-door, the build script): 298 passed.
+- Engine check: prints nothing.
+- Nothing under `src/` changed since the last screen-test run (2324 passed after the merge of 303), so it was not run again.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
