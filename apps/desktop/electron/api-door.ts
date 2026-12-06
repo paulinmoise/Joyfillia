@@ -1,4 +1,5 @@
 import { ENGINE_ROUTES } from './api-door-routes'
+import { WINDOW_MAY_WRITE } from './asking-level'
 import { PLACE_BLOCKED } from './fs-ipc'
 
 // JOYBOT: brief 269. The one place that says what the app's window may ask the engine's server through its `api` door
@@ -261,6 +262,28 @@ export const API_DOOR_BODIES: Readonly<Record<string, (body: unknown) => boolean
   'DELETE /api/mcp/oauth/flows/{flow_id}': nothing
 }
 
+/** JOYBOT: brief 304, slices 1 and 4. The add-on's routes that change how an Agent asks first: from the window, only a
+ *  value that never loosens (asking-level.ts `WINDOW_MAY_WRITE`), with the one field its caller sends. A freer value is
+ *  written by main after a yes in its own window (setting-door.ts). Matched on the path as the server reads it. */
+const ADD_ON_ASKING: readonly { route: RegExp; body: (body: unknown) => boolean }[] = [
+  // plugins/joybot/chat/AsksFirst.tsx writeAsks: read only, given.
+  { route: /^\/api\/plugins\/joybot\/agents\/[^/]+\/reads-only$/, body: fields({ reads_only: value => (WINDOW_MAY_WRITE.readsOnly as readonly unknown[]).includes(value) }, ['reads_only']) },
+  // plugins/joybot/plans/api.ts setThinks: back on a key.
+  { route: /^\/api\/plugins\/joybot\/agents\/[^/]+\/thinks$/, body: fields({ on: value => (WINDOW_MAY_WRITE.thinks as readonly unknown[]).includes(value) }, ['on']) },
+  // plugins/joybot/plans/api.ts setNewAgents: new Agents on a key.
+  { route: /^\/api\/plugins\/joybot\/plans\/new-agents$/, body: fields({ on: value => (WINDOW_MAY_WRITE.newAgents as readonly unknown[]).includes(value) }, ['on']) }
+]
+
+/** Whether a change of the window's to one of the add-on's routes about asking is refused: any method but a read, with
+ *  a body that is not a careful value, or with bytes in place of a body (the door does not read those). */
+function addOnAskingRefused(method: string, decoded: string, asked: { body?: unknown; upload?: unknown }): boolean {
+  const rule = ADD_ON_ASKING.find(entry => entry.route.test(decoded))
+
+  if (!rule || method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {return false}
+
+  return asked.upload !== undefined || !rule.body(asked.body)
+}
+
 /** A Hugging Face repo as the browse screen sends it: owner/name in letters, digits, `-`, `_` and `.`, no `..`. */
 const HF_REPO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/
 
@@ -286,7 +309,7 @@ export function apiDoorAnswer(request: unknown): ApiDoorAnswer {
 }
 
 function answerOf(request: unknown): ApiDoorAnswer {
-  const asked = (request && typeof request === 'object' ? request : {}) as { method?: unknown; path?: unknown; body?: unknown }
+  const asked = (request && typeof request === 'object' ? request : {}) as { method?: unknown; path?: unknown; body?: unknown; upload?: unknown }
   const rawMethod = asked.method === undefined || asked.method === null || asked.method === '' ? 'GET' : asked.method
   const method = typeof rawMethod === 'string' ? rawMethod.toUpperCase() : ''
 
@@ -305,6 +328,10 @@ function answerOf(request: unknown): ApiDoorAnswer {
   }
 
   if (decoded.startsWith(API_DOOR_PLUGIN) && decoded.length > API_DOOR_PLUGIN.length) {
+    if (addOnAskingRefused(method, decoded, asked)) {
+      return { listed: false, method, route: `${API_DOOR_PLUGIN}…`, why: 'body' }
+    }
+
     return { listed: true, method, route: `${API_DOOR_PLUGIN}…` }
   }
 

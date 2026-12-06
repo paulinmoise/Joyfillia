@@ -48,6 +48,10 @@ export function render(doc: Document, given: Given | null, bridge: Bridge, trust
   say('badge', words.badge)
   say('title', words.title)
   say('plain', words.plain)
+  // Brief 304, slice 3: the section labels are main's; a question about no one Agent has no "Which Agent" section.
+  say('who-label', words.who ? words.whoLabel : '')
+  byId('who-section').hidden = !words.who
+  say('what-label', words.whatLabel)
   say('who', words.who)
   say('working', words.working)
   // Slice 6a: the page's own drawing, only for a name on the fixed list (main checks it too); never a path from text.
@@ -139,6 +143,7 @@ export function render(doc: Document, given: Given | null, bridge: Bridge, trust
   byId('deny').textContent = words.deny
   byId('allow-label').textContent = words.allow
   byId('allow-key').textContent = words.allowKey
+  byId('allow-key').hidden = !words.allowKey
   update()
   byId('deny').onclick = () => bridge.answer('deny', token)
 

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JoyAgent } from '../agents'
 import type { Proposal } from '../team/proposal'
 
-const plans = vi.hoisted(() => ({ plansApi: { plans: vi.fn(), setThinks: vi.fn() } }))
+const plans = vi.hoisted(() => ({ plansApi: { plans: vi.fn(), setThinks: vi.fn(), putTeamOnPlan: vi.fn() } }))
 const history = vi.hoisted(() => ({ historyApi: { changes: vi.fn() } }))
 const team = vi.hoisted(() => ({ teamApi: { start: vi.fn() } }))
 
@@ -120,7 +120,10 @@ describe('SplitDialog', () => {
     expect(screen.getByText('Left out, not Members of Bakery: Zola.')).toBeTruthy()
   })
 
+  // Brief 304, slice 4. Replaces the same test with `setThinks(shema, plan)` per worker: onto the plan is now one ask of
+  // main for the whole start, which asks the person once at most.
   it('starts the workers exactly as the Owner left them, and sets only the programs he changed', async () => {
+    plans.plansApi.putTeamOnPlan.mockResolvedValue('changed')
     show()
     await waitFor(() => expect(select('Frank', 'How Frank thinks').value).toBe('plan'))
 
@@ -132,7 +135,8 @@ describe('SplitDialog', () => {
     fireEvent.click(startButton())
 
     await waitFor(() => expect(team.teamApi.start).toHaveBeenCalledTimes(1))
-    expect(plans.plansApi.setThinks.mock.calls).toEqual([['shema', 'plan']])
+    expect(plans.plansApi.setThinks).not.toHaveBeenCalled()
+    expect(plans.plansApi.putTeamOnPlan.mock.calls).toEqual([['default', ['shema']]])
     expect(team.teamApi.start).toHaveBeenCalledWith({
       workspaceId: 3,
       sessionId: 'boss-1',
@@ -144,6 +148,38 @@ describe('SplitDialog', () => {
       ]
     })
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith(9))
+  })
+
+  it('says it waits for an answer in Joyfillia\'s window, and starts nothing when the person keeps the workers off the plan', async () => {
+    let give: (answer: string) => void = () => {}
+
+    plans.plansApi.putTeamOnPlan.mockImplementation(() => new Promise(resolve => { give = resolve }))
+    show()
+    await waitFor(() => expect(select('Frank', 'How Frank thinks').value).toBe('plan'))
+    fireEvent.change(within(row('Frank')).getByRole('textbox'), { target: { value: 'The price list' } })
+    fireEvent.change(select('Shema', 'How Shema thinks'), { target: { value: 'plan' } })
+    fireEvent.click(within(row('Teta')).getByRole('button', { name: 'Take Teta off' }))
+    fireEvent.click(startButton())
+
+    expect((await screen.findByRole('status')).textContent).toBe("Answer in Joyfillia's window to change this.")
+    give('kept')
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+    expect(team.teamApi.start).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(startButton().disabled).toBe(false)
+  })
+
+  it('says so and starts nothing when main could not put the workers on the plan', async () => {
+    plans.plansApi.putTeamOnPlan.mockRejectedValue(new Error('Joyfillia could not make that change.'))
+    show()
+    await waitFor(() => expect(select('Frank', 'How Frank thinks').value).toBe('plan'))
+    fireEvent.change(within(row('Frank')).getByRole('textbox'), { target: { value: 'The price list' } })
+    fireEvent.change(select('Shema', 'How Shema thinks'), { target: { value: 'plan' } })
+    fireEvent.click(within(row('Teta')).getByRole('button', { name: 'Take Teta off' }))
+    fireEvent.click(startButton())
+
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(team.teamApi.start).not.toHaveBeenCalled()
   })
 
   it('adds a Member who is not yet a worker, never the Boss', async () => {

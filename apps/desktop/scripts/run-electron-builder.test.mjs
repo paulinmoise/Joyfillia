@@ -103,3 +103,46 @@ test('source builds hand every child the builder heap without rewriting inherite
   assert.ok(builderNodeOptions(quoted).startsWith(quoted))
   assert.match(builderNodeOptions('--max-old-space-size=16384 --max-old-space-size=4096'), heap)
 })
+
+// JOYBOT: brief 307. A package build whose program still has a fuse of electron-fuses.cjs on fails here.
+// Every target on every host: `--win`, `--linux` and `--mac` choose what the strict build admits and which folder
+// is read back, so the Windows admission (its tool selection) runs on Linux and Mac too, and the others on Windows.
+for (const [flag, platform, key] of [['--win', 'win32', 'win'], ['--linux', 'linux', 'linux'], ['--mac', 'darwin', 'mac']]) {
+  test(`a strict ${platform} build fails when the built program still has a required fuse on`, async () => {
+    const source = path.resolve(import.meta.dirname, '../../..')
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-fuses-'))
+    try {
+      const electron = path.join(out, 'electron.zip')
+      fs.writeFileSync(electron, 'fixture archive')
+      // What readPackagingInputs asks of a Windows target: the signing kit (`winCodeSign`) and a prepared .NET.
+      const toolsets = { sevenZip: path.join(out, 'sevenZip'), icons: path.join(out, 'icons'), winCodeSign: path.join(out, 'winCodeSign') }
+      const windows = { dotnetRoot: path.join(out, 'dotnet') }
+      for (const dir of [...Object.values(toolsets), windows.dotnetRoot]) fs.mkdirSync(dir)
+      const target = `${platform}-${process.arch}`
+      const manifest = await publishPackagingInputs({ source, out, target, formats: ['dir'], electron, toolsets, windows })
+      const nativeDeps = path.join(out, 'native')
+      fs.mkdirSync(path.join(nativeDeps, 'node-pty'), { recursive: true })
+      fs.writeFileSync(path.join(nativeDeps, 'node-pty/package.json'), '{}')
+      recordNativeInputs({ source, out: nativeDeps, platform, arch: process.arch })
+      const release = path.join(out, 'release')
+      const folder = path.join(release, `${key}${process.arch === 'x64' ? '' : `-${process.arch}`}${key === 'mac' ? '' : '-unpacked'}`)
+      const program = key === 'win' ? path.join(folder, 'Joyfillia.exe') : key === 'mac'
+        ? path.join(folder, 'Joyfillia.app/Contents/Frameworks/Electron Framework.framework/Electron Framework')
+        : path.join(folder, 'joyfillia')
+      const build = wire => () => {
+        fs.mkdirSync(path.dirname(program), { recursive: true })
+        fs.writeFileSync(program, Buffer.concat([Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX'), Buffer.from([1, 9]), Buffer.from(wire)]))
+        return { status: 0 }
+      }
+      const args = ['--prepared', manifest, '--native-deps', nativeDeps, flag, '--dir', `-c.directories.output=${release}`]
+      assert.equal(runElectronBuilder([...args], { spawn: build('010001001') }), 0)
+      assert.equal(runElectronBuilder([...args], { spawn: build('110001001') }), 1)
+      assert.equal(runElectronBuilder([...args], { spawn: build('011101001') }), 1)
+      fs.rmSync(release, { recursive: true, force: true })
+      assert.equal(runElectronBuilder([...args], { spawn: () => ({ status: 0 }) }), 1)
+      assert.equal(runElectronBuilder([...args], { spawn: () => ({ status: 3 }) }), 3)
+    } finally {
+      fs.rmSync(out, { recursive: true, force: true })
+    }
+  })
+}

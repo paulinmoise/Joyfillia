@@ -2611,3 +2611,53 @@ test('an observer that throws changes nothing the window receives; a relay witho
   assert.equal(calls, 2)
   assert.ok(!labelled.isClosed())
 })
+
+// JOYBOT: brief 304, slice 4 (the orchestrator's decision 2). Main learns that an Agent is new only from the engine's own
+// answer to a hire on its relay: the engine creates a name only when no Agent has it (tui_gateway/methods_profiles.py,
+// FileExistsError), so a window cannot make an old Agent look new. Never from the window's frame alone.
+test('main hears of a new Agent only when the engine answers that it created it, with the relay\'s label', async () => {
+  const stand = await engine()
+  const hired: [string, string][] = []
+  const relay = createSocketRelay({ dial: (url, protocols) => new WebSocket(url, protocols), log: () => {}, hired: (label, name) => hired.push([label, name]) })
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, 'route-a')), 7, win.port)
+  const engineSide = await stand.next()
+
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+
+  const create = (id: number, name: string) =>
+    win.send(JSON.stringify({ jsonrpc: '2.0', id, method: 'profiles.create', params: { name, description: 'Bakes', soul: 'You bake.', no_alias: true } }))
+
+  create(1, 'frank')
+  create(2, 'mia')
+  create(3, 'olga')
+  create(4, 'pia')
+  await until(() => stand.received.length === 4)
+  // The engine refuses an Agent that exists; an answer naming another Agent, or not ok, teaches nothing.
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: 4062, message: 'exists' } }))
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 2, result: { ok: true, name: 'default' } }))
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 3, result: { ok: false, name: 'olga' } }))
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 4, result: { ok: true, name: 'pia' } }))
+  // A reply to no hire, and a hire's id answered twice, teach nothing more.
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 9, result: { ok: true, name: 'zed' } }))
+  engineSide.send(JSON.stringify({ jsonrpc: '2.0', id: 4, result: { ok: true, name: 'pia' } }))
+  await win.until(() => win.posted.filter(m => m.t === 'message').length === 6)
+
+  assert.deepEqual(hired, [['route-a', 'pia']])
+})
+
+test('a frame of the window\'s that only looks like a hire\'s answer teaches nothing', async () => {
+  const stand = await engine()
+  const hired: string[] = []
+  const relay = createSocketRelay({ dial: (url, protocols) => new WebSocket(url, protocols), log: () => {}, hired: (_label, name) => hired.push(name) })
+  const win = windowPort()
+
+  relay.open(nonceOf(relay.reserve(stand.base, TICKET, 7, 'route-a')), 7, win.port)
+  await stand.next()
+  await win.until(() => win.posted.some(m => m.t === 'open'))
+  win.send(JSON.stringify({ jsonrpc: '2.0', id: 5, result: { ok: true, name: 'frank' } }))
+  await new Promise(resolve => setTimeout(resolve, 50))
+
+  assert.deepEqual(hired, [])
+})

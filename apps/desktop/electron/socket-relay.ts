@@ -325,6 +325,10 @@ export function createSocketRelay(deps: {
    *  relay was reserved with (approval-door.ts learns there that a card may wait). Never the window's frames, never
    *  bytes; it cannot change what the window receives, and its failure is ignored. */
   observe?: (label: string, text: string) => void
+  /** JOYBOT: brief 304, slice 4. The engine answered a hire on this relay (`profiles.create`) that it created the Agent
+   *  `name`: only from the engine's reply to that request, never from a frame the window sent. The engine creates a name
+   *  only when no Agent has it, so an old Agent never looks new (setting-door.ts `hired`). */
+  hired?: (label: string, name: string) => void
 }) {
   const now = deps.now ?? Date.now
   const limit = deps.checkLimitMs ?? CHECK_LIMIT_MS
@@ -688,6 +692,7 @@ export function createSocketRelay(deps: {
     type Awaited =
       | { kind: 'branch'; parent: string }
       | { kind: 'create' }
+      | { kind: 'hire'; name: string }
       | { kind: 'resume' }
       | { kind: 'workspace' }
     const awaited = new Map<string, Awaited>()
@@ -928,6 +933,8 @@ export function createSocketRelay(deps: {
     /** Remembers a request whose reply teaches main a conversation's folder (`learnt`). Only the request's kind: what is
      *  recorded is the engine's answer. */
     function expect(pass: ReturnType<typeof socketDoorPass>) {
+      if (pass.id !== null && pass.hires !== undefined) {awaited.set(idKey(pass.id), { kind: 'hire', name: pass.hires })}
+
       if (pass.id === null || !pass.learns) {return}
 
       const what: Awaited | null =
@@ -1061,6 +1068,20 @@ export function createSocketRelay(deps: {
       awaited.delete(idKey(id))
 
       if (!result || typeof result !== 'object') {return}
+
+      if (what.kind === 'hire') {
+        const made = result as { ok?: unknown; name?: unknown }
+
+        if (made.ok === true && made.name === what.name && label && deps.hired) {
+          try {
+            deps.hired(label, what.name)
+          } catch {
+            // Hearing of a hire never stands in the way of the window's frames.
+          }
+        }
+
+        return
+      }
 
       const reply = result as {
         branched_session_id?: unknown

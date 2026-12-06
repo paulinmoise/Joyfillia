@@ -11,6 +11,7 @@ import { app, ipcMain } from 'electron'
 import nodePty from 'node-pty'
 
 import { resolveTerminalConnection, resolveTerminalConnectionForSender } from './connection-apply'
+import { killPty, taskkillTree } from './pty-kill'
 import { ensureSpawnHelperExecutable } from './spawn-helper-perms'
 import { buildInteractiveSshArgs } from './ssh-connection'
 import {
@@ -76,6 +77,12 @@ export function registerTerminalIpc({
   measure = null
 }: TerminalIpcDeps): TerminalIpcApi {
   const terminalSessions = new Map()
+
+  // JOYBOT: brief 307, review 309 finding 1. Every pty is ended here: on Windows the running shell's whole tree is
+  // killed by pid and node-pty never forks (a packaged app has the RunAsNode fuse off). See pty-kill.ts.
+  function endPty(info: { pty: { kill: () => void; pid: number }; shellExited?: boolean }) {
+    killPty(info.pty, { shellRunning: !info.shellExited }, { isWindows, killTree: pid => taskkillTree(pid), log: rememberLog })
+  }
 
   function isExecutableFile(filePath) {
     if (!filePath || !path.isAbsolute(filePath)) {
@@ -265,12 +272,7 @@ export function registerTerminalIpc({
 
     terminalSessions.delete(id)
     measure?.ended(id)
-
-    try {
-      sessionInfo.pty.kill()
-    } catch {
-      // Process may already be gone.
-    }
+    endPty(sessionInfo)
 
     return true
   }
@@ -291,11 +293,7 @@ export function registerTerminalIpc({
       // the late attach still delivers `disconnected` and arms Enter; only the
       // shell stops now.
       if (terminalSessions.has(id)) {
-        try {
-          info.pty.kill()
-        } catch {
-          // Already gone.
-        }
+        endPty(info)
       }
     }
   }
@@ -420,12 +418,14 @@ export function registerTerminalIpc({
       sendExit: payload => send('exit', payload)
     })
 
-    terminalSessions.set(id, {
+    const sessionInfo: { pty: typeof ptyProcess; shellExited?: boolean; [key: string]: unknown } = {
       outputGate,
       pty: ptyProcess,
       webContentsId: event.sender.id,
       ...(remote ? { sshScope: sshTarget.scope, remoteCwd: String(payload?.cwd || '') } : {})
-    })
+    }
+
+    terminalSessions.set(id, sessionInfo)
 
     // JOYBOT: brief 308 slice 0. The measure watches the window that owns the session, and reads what the shell asks.
     if (measure) {
@@ -438,6 +438,7 @@ export function registerTerminalIpc({
       outputGate.data(data)
     })
     ptyProcess.onExit(({ exitCode, signal }) => {
+      sessionInfo.shellExited = true
       outputGate.exit({ code: exitCode, signal: signal == null ? null : String(signal) })
 
       // The child is gone but node-pty keeps the /dev/ptmx master fd open
@@ -445,11 +446,7 @@ export function registerTerminalIpc({
       // close (or the renderer to attach), or repeated `exit`s exhaust macOS
       // PTYs (#128942). The map entry stays until the gate flushes the
       // buffered exit, so a late attach still receives it.
-      try {
-        ptyProcess.kill()
-      } catch {
-        // Already reaped.
-      }
+      endPty(sessionInfo)
     })
     event.sender.once('destroyed', () => disposeTerminalSession(id))
 

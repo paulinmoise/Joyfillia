@@ -7,6 +7,7 @@ import { startOfToday } from '../brain/model'
 import { useSpeaker } from '../conversations'
 import { type DraftSession, useDraftSession } from '../draft'
 import { t } from '../i18n'
+import { askToLoosen, type LoosenAnswer, NotLoosened } from '../loosen'
 import { plansApi, type ThinksOn } from '../plans/api'
 import { startSession } from '../startSession'
 import { cn } from '../ui/cn'
@@ -53,22 +54,23 @@ export async function readAsks(agentId: string): Promise<AsksMode> {
     return 'reads'
   }
 
-  // Anything but "freely" is asked first: an unknown answer is read as the careful one.
-  return String(answer?.value ?? '').toLowerCase() === 'smart' ? 'smart' : 'manual'
+  // JOYBOT: brief 304, send-back 1 (review 310, finding 3). Only "manual", exactly, is "Asks first". The engine's "off",
+  // or anything it does not know, asks less than "Changes freely": with no word of its own, it shows as the freest one.
+  return answer?.value === 'manual' ? 'manual' : 'smart'
 }
 
-export async function writeAsks(agentId: string, mode: AsksMode): Promise<void> {
-  // Read only is taken back first and given last, so a failure half-way leaves the careful one.
+/** A more careful level, written from here: "Asks first", or read only given last, so a failure half-way leaves the
+ *  careful one. JOYBOT: brief 304, slice 2: a freer level is never written from here (`askToLoosen`). */
+export async function writeAsks(agentId: string, mode: Exclude<AsksMode, 'smart'>): Promise<void> {
+  await host.request('config.set', scoped(agentId, { key: 'approvals.mode', value: 'manual' }))
+
   if (mode === 'reads') {
-    await host.request('config.set', scoped(agentId, { key: 'approvals.mode', value: 'manual' }))
     await call(readsOnlyPath(agentId), { method: 'PUT', body: { reads_only: true } })
-
-    return
   }
-
-  await call(readsOnlyPath(agentId), { method: 'PUT', body: { reads_only: false } })
-  await host.request('config.set', scoped(agentId, { key: 'approvals.mode', value: mode }))
 }
+
+/** From the most careful. On the plan "Works in its folder" stands for every level but read only. */
+const FREEDOM: Record<AsksMode, number> = { reads: 0, manual: 1, smart: 2 }
 
 /** How hard the Agent thinks before it answers, as the Owner is offered it. */
 export type ThinksLevel = 'high' | 'low' | 'medium'
@@ -179,6 +181,11 @@ export function AsksFirst() {
   const agentId = agent?.id
   const [mode, setMode] = useState<AsksMode | null>(null)
   const [failed, setFailed] = useState(false)
+  // Brief 304, send-back 1: a yes in Joyfillia's window, but the level was changed somewhere else meanwhile.
+  const [moved, setMoved] = useState(false)
+  // A freer choice waiting for an answer in Joyfillia's own window, and what to show once it is changed.
+  const [asked, setAsked] = useState<null | { agentId: string; answer: Promise<LoosenAnswer>; after: () => void }>(null)
+  const waiting = asked !== null
   const level = thinksLevel(useValue(host.thinking.level))
   // Whether the Agent thinks on the plan or on a key, and whether the plan can be used right now.
   const [how, setHow] = useState<null | { model: string; on: ThinksOn; usable: boolean }>(null)
@@ -190,6 +197,8 @@ export function AsksFirst() {
 
     setMode(null)
     setFailed(false)
+    setMoved(false)
+    setAsked(null)
     setHow(null)
 
     if (agentId) {
@@ -218,28 +227,77 @@ export function AsksFirst() {
     }
   }, [agentId])
 
+  // Main's answer to a freer choice: the level read again when it changed, the failure said otherwise. Not shown once
+  // the chips are for another Agent.
+  useEffect(() => {
+    if (!asked) {
+      return
+    }
+
+    let current = true
+
+    void asked.answer.then(async answer => {
+      if (answer === 'changed' || answer === 'not-needed') {
+        const read = await readAsks(asked.agentId).catch(() => null)
+
+        if (!current) {
+          return
+        }
+
+        asked.after()
+
+        if (read) {
+          setMode(read)
+        }
+      } else if (current && answer === 'moved') {
+        setMoved(true)
+      } else if (current && answer !== 'kept') {
+        setFailed(true)
+      }
+
+      if (current) {
+        setAsked(null)
+      }
+    })
+
+    return () => {
+      current = false
+    }
+  }, [asked])
+
   if (!agentId || !mode) {
     return null
   }
 
   const choose = (next: AsksMode) => {
     const before = mode
+    const onPlan = how?.on === 'plan'
+    // On the plan the chip shows two levels: read only, or "Works in its folder" for every other.
+    const shown: AsksMode = onPlan && before !== 'reads' ? 'smart' : before
 
     setFailed(false)
+    setMoved(false)
 
-    if (next === before) {
+    if (next === shown || waiting) {
       return
     }
 
-    setMode(next)
-    writeAsks(agentId, next).catch(() => {
-      setMode(before)
-      setFailed(true)
-    })
+    if (next === 'reads' || (next === 'manual' && FREEDOM[next] < FREEDOM[shown])) {
+      setMode(next)
+      writeAsks(agentId, next).catch(() => {
+        setMode(before)
+        setFailed(true)
+      })
+
+      return
+    }
+
+    setAsked({ agentId, answer: askToLoosen({ kind: 'level', agentId, to: onPlan ? 'works' : next }), after: () => undefined })
   }
 
   const thinkOn = (next: ThinksOn) => {
     setFailed(false)
+    setMoved(false)
 
     if (!how || next === how.on) {
       return
@@ -248,6 +306,20 @@ export function AsksFirst() {
     if (next === 'plan' && !how.usable) {
       // The plan is signed in to on its own page.
       host.navigate(AI_ACCOUNTS)
+
+      return
+    }
+
+    // JOYBOT: brief 304, slice 4. Onto the plan an Agent is asked nothing inside its folder: main asks the person first.
+    if (next === 'plan') {
+      if (!waiting) {
+        const before = how
+
+        // plans/api.ts is the one place that sends "plan" to main.
+        const answer = plansApi.setThinks(agentId, 'plan').catch((error: unknown): LoosenAnswer => (error instanceof NotLoosened ? error.answer : 'failed'))
+
+        setAsked({ agentId, answer, after: () => setHow({ ...before, on: 'plan' }) })
+      }
 
       return
     }
@@ -263,6 +335,7 @@ export function AsksFirst() {
 
   const think = (next: ThinksLevel) => {
     setFailed(false)
+    setMoved(false)
 
     if (next !== level) {
       host.thinking.set(next).catch(() => setFailed(true))
@@ -300,6 +373,16 @@ export function AsksFirst() {
         />
       )}
       {draft && !conversationId && <CopyChip draft={draft} />}
+      {waiting && (
+        <span className="text-small font-semibold text-ink-soft" role="status">
+          {text.waiting}
+        </span>
+      )}
+      {moved && (
+        <span className="text-small font-semibold text-ink-soft" role="status">
+          {text.moved}
+        </span>
+      )}
       {failed && (
         <span className="text-small font-semibold text-stop-ink" role="alert">
           {text.failed}

@@ -5,7 +5,9 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import type { ApprovalCard } from './approval-door'
-import { cutOnCard, dialogWords, NOT_IN_FRONT, TOO_LONG_TO_SHOW, type Who } from './approval-words'
+import { cutOnCard, dialogWords, NOT_CHANGED_NOT_IN_FRONT, NOT_IN_FRONT, partlyChangedWords, SETTING_NOT_SHOWN, settingWords, TOO_LONG_TO_SHOW, type Who } from './approval-words'
+import { type AgentAsking, looser } from './asking-level'
+import type { SettingQuestion } from './setting-door'
 
 const card = (over: Partial<ApprovalCard>): ApprovalCard => ({
   key: 'k', label: 'l', sessionId: 's', promptId: 'p', command: 'rm -rf old-site', description: 'delete in root path',
@@ -197,4 +199,183 @@ test('the mascot is a name from the fixed list, or none: the page then shows the
 
   assert.equal(dialogWords(card({}), 'Frank', 1).mascot, '')
   assert.equal(dialogWords(card({}), who(), 1).who, 'Frank')
+})
+
+// JOYBOT: brief 304, slice 3. A setting question's words: drawing JF-33 and its words, approved by the Owner on 7 December
+// 2026 (the ledger, item 3).
+const level = (engine: AgentAsking['engine'], readsOnly = false, onPlan = false): AgentAsking => ({ engine, readsOnly, onPlan })
+
+const question = (over: Partial<SettingQuestion>): SettingQuestion => ({
+  key: 'q', kind: 'level', agentId: 'frank', from: level('manual'), to: level('smart'), ...over
+})
+
+const frank = [{ name: 'Frank', mascot: 'frank' }]
+
+test('to "Changes freely": JF-33\'s words, the Agent\'s face and name, and "Don\'t change" and "Change it" with no key shown', () => {
+  const words = settingWords(question({}), frank, 1)
+
+  assert.equal(words.badge, 'Needs your answer')
+  assert.equal(words.title, 'Let Frank change things more freely?')
+  assert.equal(words.plain, 'You chose this in Joyfillia. Nothing changes until you answer here.')
+  assert.equal(words.whoLabel, 'Which Agent')
+  assert.equal(words.who, 'Frank')
+  assert.equal(words.mascot, 'frank')
+  assert.equal(words.working, 'In all of Frank\'s conversations')
+  assert.equal(words.whatLabel, 'What will change')
+  assert.equal(words.whatTitle, 'From \u201cAsks first\u201d to \u201cChanges freely\u201d')
+  assert.equal(words.whatDetail, 'Frank will ask you before it sends something or works outside its folder. Other commands that look risky are judged by its model, without you.')
+  assert.equal(words.command, '')
+  assert.equal(words.whole, '')
+  assert.equal(words.more, '')
+  assert.equal(words.cannotAllow, '')
+  assert.equal(words.refusal, '')
+  assert.equal(words.note, 'This window is Joyfillia\'s own. An Agent cannot press it.')
+  assert.equal(words.deny, 'Don\'t change')
+  assert.equal(words.allow, 'Change it')
+  assert.equal(words.allowKey, '')
+})
+
+test('a card keeps its own section labels', () => {
+  const words = dialogWords(card({}), 'Frank', 1)
+
+  assert.equal(words.whoLabel, 'Who is asking')
+  assert.equal(words.whatLabel, 'What will happen')
+})
+
+test('each level a question can be about, in the chip\'s words, with the line for where it goes', () => {
+  const from = (asking: AgentAsking, to: AgentAsking, kind: SettingQuestion['kind'] = 'level') => {
+    const words = settingWords(question({ kind, from: asking, to }), frank, 1)
+
+    return [words.whatTitle, words.whatDetail]
+  }
+
+  assert.deepEqual(from(level('manual', true), level('manual')), [
+    'From \u201cReads only\u201d to \u201cAsks first\u201d',
+    'Frank will be able to change files and run commands. It asks you before a command that looks risky or that leaves its folder.'
+  ])
+  assert.deepEqual(from(level('manual', true), level('smart')), [
+    'From \u201cReads only\u201d to \u201cChanges freely\u201d',
+    'Frank will ask you before it sends something or works outside its folder. Other commands that look risky are judged by its model, without you.'
+  ])
+  const onPlan = 'Frank will change files and run commands in its Workspace\'s folder without asking you. It cannot send anything.'
+
+  // On the plan, from reads only to "Works in its folder"; and an Agent onto the plan.
+  assert.deepEqual(from(level('manual', true, true), level('manual', false, true)), ['From \u201cReads only\u201d to \u201cWorks in its folder\u201d', onPlan])
+  assert.deepEqual(from(level('smart'), level('smart', false, true), 'thinks'), ['From \u201cChanges freely\u201d to \u201cWorks in its folder\u201d', onPlan])
+  // Every such question asks to change things more freely.
+  assert.equal(settingWords(question({ kind: 'thinks', to: level('manual', false, true) }), frank, 1).title, 'Let Frank change things more freely?')
+})
+
+test('new Agents on the plan: its own title, no Agent named, and where they think now and after', () => {
+  const words = settingWords(question({ kind: 'new-agents', agentId: null, from: null, to: null }), [], 1)
+
+  assert.equal(words.title, 'Start new Agents on your plan?')
+  assert.equal(words.plain, 'You chose this in Joyfillia. Nothing changes until you answer here.')
+  assert.equal(words.who, '')
+  assert.equal(words.mascot, '')
+  assert.equal(words.working, '')
+  assert.equal(words.whatTitle, 'From \u201cOn a key\u201d to \u201cOn your plan\u201d')
+  assert.equal(words.whatDetail, 'On your plan they change files and run commands in the Workspace\'s folder without asking you. They cannot send anything.')
+})
+
+test('a team start: one question naming the workers that would go past their lead, with the team\'s line', () => {
+  const team = (names: string[]) => settingWords(question({ kind: 'team', agentId: 'lead', from: null, to: null, agentIds: names.map(name => name.toLowerCase()) }),
+    names.map(name => ({ name, mascot: 'frank' })), 1)
+
+  assert.equal(team(['Ann']).title, 'Let Ann work on your plan for this team?')
+  assert.equal(team(['Ann', 'Bo']).title, 'Let Ann and Bo work on your plan for this team?')
+  const three = team(['Ann', 'Bo', 'Cleo'])
+
+  assert.equal(three.title, 'Let Ann, Bo and Cleo work on your plan for this team?')
+  assert.equal(three.who, '')
+  assert.equal(three.mascot, '')
+  assert.equal(three.whatTitle, 'From \u201cOn a key\u201d to \u201cOn your plan\u201d')
+  assert.equal(three.whatDetail, 'On your plan they change files and run commands in the Workspace\'s folder without asking you. They cannot send anything.')
+})
+
+test('names are data: cut at 60 signs with "\u2026", markup kept as text, a mascot off the list dropped', () => {
+  const long = 'N'.repeat(70)
+  const cutName = `${'N'.repeat(60)}\u2026`
+  const words = settingWords(question({}), [{ name: long, mascot: '../x' }], 1)
+
+  assert.equal(words.who, cutName)
+  assert.equal(words.title, `Let ${cutName} change things more freely?`)
+  assert.equal(words.working, `In all of ${cutName}'s conversations`)
+  assert.ok(words.whatDetail.startsWith(`${cutName} will ask you`))
+  assert.equal(words.mascot, '')
+  assert.equal(settingWords(question({}), [{ name: '<b>x</b>', mascot: '' }], 1).who, '<b>x</b>')
+  const team = settingWords(question({ kind: 'team', from: null, to: null, agentIds: ['a', 'b'] }), [{ name: long, mascot: '' }, { name: 'Bo', mascot: '' }], 1)
+
+  assert.equal(team.title, `Let ${cutName} and Bo work on your plan for this team?`)
+})
+
+test('how many more wait, and a yes held back, with "Nothing was changed"', () => {
+  assert.equal(settingWords(question({}), frank, 3).more, '2 more are waiting')
+  const held = settingWords(question({}), frank, 1, NOT_CHANGED_NOT_IN_FRONT)
+
+  assert.equal(held.refusal, NOT_CHANGED_NOT_IN_FRONT)
+  assert.ok(NOT_CHANGED_NOT_IN_FRONT.startsWith('Nothing was changed'))
+  assert.ok(SETTING_NOT_SHOWN.includes('Nothing was changed'))
+  assert.equal(held.cannotAllow, '')
+})
+
+// Send-back 1 (review 310, finding 2): on the plan the chip names one level, so a rise of the engine's setting under it is
+// named by the engine's own levels: what the Agent will do once it is back on a key.
+test('a rise of the engine\'s setting for an Agent on the plan is named by the engine\'s levels, not "Works in its folder" twice', () => {
+  const words = settingWords(question({ from: level('manual', false, true), to: level('smart', false, true) }), frank, 1)
+
+  assert.equal(words.whatTitle, 'From \u201cAsks first\u201d to \u201cChanges freely\u201d')
+  assert.ok(words.whatDetail.startsWith('Frank will ask you before it sends something or works outside its folder.'))
+})
+
+// Send-back 1 (review 310, finding 1): a team's write that failed half-way says who was changed and who was not. Words
+// proposed for the Owner.
+test('a team put partly on the plan: who is on it now and who is not, names cut at 60', () => {
+  const named = (...names: string[]) => names.map(name => ({ name, mascot: '' }))
+
+  assert.equal(partlyChangedWords(named('Ann'), named('Bo', 'Cleo')),
+    'Joyfillia could not put the whole team on your plan. On your plan now: Ann. Not changed: Bo and Cleo.')
+  assert.ok(partlyChangedWords(named('N'.repeat(70)), named('Bo')).includes(`On your plan now: ${'N'.repeat(60)}\u2026. Not changed: Bo.`))
+})
+
+// Brief 304, send-back 2 (review 311, should-fix): a yes changes every part that loosens, so the words name each one. Before,
+// an Agent on the plan that read only, to "Changes freely", read "From Reads only to Works in its folder" while the
+// engine's setting also went from manual to smart, unsaid. Over every pair `looser` asks about (an engine that asks
+// nothing is refused, never asked).
+test('over every pair a question can be about, the words name each part that loosens, and never one level to itself', () => {
+  const states = (['manual', 'smart', 'other'] as const).flatMap(engine =>
+    [false, true].flatMap(readsOnly => [false, true].map(onPlan => level(engine, readsOnly, onPlan))))
+
+  let pairs = 0
+
+  for (const from of states) {
+    for (const to of states.filter(each => each.engine !== 'other' && looser(from, each))) {
+      const words = settingWords(question({ from, to }), frank, 1)
+      const said = `${words.whatTitle} ${words.whatDetail}`
+      const pair = `${JSON.stringify(from)} to ${JSON.stringify(to)}: ${said}`
+
+      pairs += 1
+      assert.doesNotMatch(words.whatTitle, /From \u201c(.*)\u201d to \u201c\1\u201d/, pair)
+      assert.doesNotMatch(words.whatTitle, /\u201c\u201d/, pair)
+
+      if (to.engine === 'smart' && from.engine === 'manual') {
+        assert.match(said, /\u201cChanges freely\u201d/, `engine: ${pair}`)
+        assert.match(said, /Other commands that look risky are judged by its model, without you\./, `engine: ${pair}`)
+      }
+
+      if (from.readsOnly && !to.readsOnly) {assert.match(words.whatTitle, /^From \u201cReads only\u201d/, `read only: ${pair}`)}
+
+      if (!from.onPlan && to.onPlan) {assert.match(said, /\u201c(Works in its folder|On your plan)\u201d/, `plan: ${pair}`)}
+    }
+  }
+
+  assert.ok(pairs > 30, String(pairs))
+})
+
+test('the review\'s case: on the plan and reading only, to "Changes freely", says the folder and the engine\'s setting', () => {
+  const words = settingWords(question({ from: level('manual', true, true), to: level('smart', false, true) }), frank, 1)
+
+  assert.equal(words.whatTitle, 'From \u201cReads only\u201d to \u201cWorks in its folder\u201d')
+  assert.equal(words.whatDetail, 'Frank will change files and run commands in its Workspace\'s folder without asking you. It cannot send anything. '
+    + 'Its own setting also goes from \u201cAsks first\u201d to \u201cChanges freely\u201d: off your plan, Frank will ask you before it sends something or works outside its folder. Other commands that look risky are judged by its model, without you.')
 })

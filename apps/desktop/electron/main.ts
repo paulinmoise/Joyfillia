@@ -1,8 +1,9 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
 // JOYBOT: brief 282, slice 1. Which Approval cards wait, and the only sender of their answer: one module in main.
-import { approvalConnector, type ApprovalEngine, approvalLabel, createApprovalDoor } from './approval-door'
+import { approvalConnector, type ApprovalEngine, approvalLabel, approvalRoute, createApprovalDoor } from './approval-door'
 import { allowUnderDebugging, approvalWindowOptions, createApprovalWindow, DIALOG_PARTITION, guardDialog } from './approval-window'
+import { partlyChangedWords } from './approval-words'
 // JOYBOT: brief 254, the door's key between the app and its local engine (door-key.ts).
 import { configureDoorKeys, doorRefusalId, readDoorKeyWithHelper, sendWithDoorHeader, withDoorKey } from './door-key'
 // JOYBOT: brief 223, the engine's gateway clients start in an empty folder of their own (engine-client-folder.ts).
@@ -12,6 +13,8 @@ import type { GatewayEndpoint } from './local-gateway'
 import { configurePythonGatewayTicketClient, createLocalGatewayDials, createStaleGatewayRestarter, ensureLocalGateway, gatewayOwnerProfile, localGatewayDial, nativeGatewayHttpHeaders, redialLocalGateway, runGatewayEnsure, runGatewayOwnerRestart } from './local-gateway'
 import { closeGatewayTicketBridges, createGatewayTicketResolver, ticketRuntimeFor } from './local-gateway-python'
 import { createPluginWsUrlHandler } from './plugin-ws-url'
+// JOYBOT: brief 304, slice 2. A freer level of "Asks first" is asked of main, never written from the app's window.
+import { createSettingDoor, engineAsking } from './setting-door'
 // JOYBOT: brief 275, slices 1 and 2. Main owns the engine's main socket and voice: the window gets a relay, never a ticket.
 import { createSocketRelay, folderWords, relayWorkFolders } from './socket-relay'
 import { registerSocketRelayIpc } from './socket-relay-ipc'
@@ -64,7 +67,15 @@ const socketRelay = createSocketRelay({
   workFolders: relayWorkFolders(workFoldersForRelay),
   // JOYBOT: brief 275, part B, slice 5 (the orchestrator's ruling of 5 December 2026). A yes for a conversation main keeps
   // no record of: main asks the engine itself, on the Approval door's own connection, never the window's socket.
-  connectOwn: label => approvalEngines.connect(label)
+  connectOwn: label => approvalEngines.connect(label),
+  // JOYBOT: brief 304, slice 4. The engine created an Agent on this relay: a new Agent the setting door may put on the plan
+  // by the confirmed default for new Agents. Only from the local engine (a label with no connection): a name an engine on
+  // another computer made is not one of this computer's Agents.
+  hired: (label, name) => {
+    const route = approvalRoute(label)
+
+    if (route && route.connectionId === undefined) {settingDoor.hired(name)}
+  }
 })
 
 configurePythonGatewayTicketClient(createGatewayTicketResolver(
@@ -2001,7 +2012,13 @@ const localBackendLifecycle = createLocalBackendLifecycle<ChildProcess>({
 localBackendLifecycle.signal.addEventListener('abort', () => {
   approvalDoor.close()
   approvalDialog?.close()
+  settingDoor.close() // JOYBOT: brief 304, slice 2: a question still waiting keeps its level
 }, { once: true })
+
+/** JOYBOT: review 302, finding 2, and brief 304. Main tells the person something in a box of its own, with "OK". */
+function tellInBox(sentence: string): void {
+  void dialog.showMessageBox({ type: 'warning', title: 'Joyfillia', message: sentence, buttons: ['OK'], noLink: true }).catch(() => {})
+}
 
 // JOYBOT: brief 282, slice 2. The Approval window (approval-window.ts, drawing JF-31): a window of main's own over the
 // app's, its page in dist/approval-dialog/. Its page is heard only through these two calls, and main checks each.
@@ -2036,7 +2053,11 @@ approvalDialog = createApprovalWindow({
   appWindowOf: sender => [...chatWindows].find(chat => !chat.isDestroyed() && chat.webContents === sender) ?? null,
   // JOYBOT: review 302, finding 2. The window could not show a card, even after loading it again: main says so in a box
   // of its own. Nothing is answered.
-  tell: sentence => { void dialog.showMessageBox({ type: 'warning', title: 'Joyfillia', message: sentence, buttons: ['OK'], noLink: true }).catch(() => {}) },
+  tell: sentence => tellInBox(sentence),
+  // JOYBOT: brief 304, slice 3 (drawing JF-33). Main's questions about a freer level, in the same window with the same
+  // press rules; the Agents they name from main's own reads. `settingDoor` is made below; these run only once it is.
+  settings: { view: () => settingDoor.view(), answer: (key, choice) => settingDoor.answer(key, choice), drop: key => settingDoor.drop(key) },
+  namesOf: ids => settingAsking.names(ids),
   attention: () => {
     const shell = mainWindow
 
@@ -2051,6 +2072,50 @@ ipcMain.on('approval-dialog:answer', (event, choice, token, how) => { void appro
 // JOYBOT: brief 282, slice 5a. "Show the question" in the app's window: main brings its own Approval window forward. Only
 // the call's sender is passed on, never what it carries (approval-window.ts `bringForward`).
 ipcMain.handle('approval-window:show', event => approvalDialog?.bringForward(event) ?? 'none')
+
+// JOYBOT: brief 304, slice 2 (the Owner's ruling of 6 December 2026, item 8). A freer level of "Asks first" is asked of
+// main (setting-door.ts): heard only from a main frame of the app's own windows, read and written by main itself. The
+// engine's setting on a connection of main's own, to the engine the window's start found for that Agent or the first
+// one; read only and the plan by main's own calls to the engine's server, which the window's api door does not stand in
+// front of. Slice 3: the question is shown in the Approval window (approval-window.ts) and answered only from there.
+// JOYBOT: brief 304, send-back 1, item 6. The engine for an Agent, else any engine the window's start found for this
+// install: the first Agent's has two labels (no name, or 'default'); main may have dialled only one (before, a question's
+// names were read on the nameless one only, and Stella showed as a letter).
+const settingAsking = engineAsking({
+  connect: async agentId => {
+    let last: unknown = new Error('no engine running')
+
+    for (const profile of [agentId, '', 'default']) {
+      try {
+        return await approvalEngines.connect(approvalLabel({ profile }))
+      } catch (error) {
+        last = error
+      }
+    }
+
+    throw last
+  },
+  rest: request => handleHermesApiRequest(request),
+  todayFrom: () => {
+    const midnight = new Date()
+
+    midnight.setHours(0, 0, 0, 0)
+
+    return midnight.toISOString()
+  }
+})
+
+const settingDoor = createSettingDoor({
+  appWindowOf: sender => [...chatWindows].find(chat => !chat.isDestroyed() && chat.webContents === sender) ?? null,
+  ...settingAsking,
+  log: line => rememberLog(line),
+  onChange: view => approvalDialog?.settingsChanged(view),
+  // JOYBOT: brief 304, send-back 1 (review 310, finding 1). A team's write that failed half-way: who is on the plan now
+  // and who is not, in main's own box (the app's screens say only that it failed).
+  partlyChanged: (changed, unchanged) => { void settingAsking.names([...changed, ...unchanged]).catch(() => [...changed, ...unchanged].map(id => ({ name: id, mascot: '' }))).then(named => tellInBox(partlyChangedWords(named.slice(0, changed.length), named.slice(changed.length)))) }
+})
+
+ipcMain.handle('asking:loosen', (event, request) => settingDoor.ask(event, request))
 
 const remoteLiveness = new RemoteLivenessTracker()
 
@@ -16726,6 +16791,7 @@ app.on('will-quit', () => {
   engineClientFolder.remove() // JOYBOT: brief 223
   approvalDoor.close() // JOYBOT: brief 282: main's own connections to the engine end with the app
   approvalDialog?.close() // JOYBOT: brief 282, slice 2: and its window, answering nothing
+  settingDoor.close() // JOYBOT: brief 304, slice 2: a question still waiting keeps its level
   closeGatewayTicketBridges()
   killTimedGitChildren()
   sshIsolatedKeepalives.stopAll()

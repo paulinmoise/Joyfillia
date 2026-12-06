@@ -7,6 +7,8 @@ import { isMain } from './utils.mjs'
 import { readPackagingInputs, preparationRequired } from './prepared-packaging.mjs'
 import { readNativeInputs } from './prepared-native-deps.mjs'
 import { pinnedPackageRoot } from './prepare-packaging-tools.mjs'
+// JOYBOT: brief 307. The fuses a packaged Joyfillia ships off, read back from the program the build made.
+import { packagedProblems } from '../electron-fuses.cjs'
 
 const source = path.resolve(import.meta.dirname, '../../..')
 const app = path.join(source, 'apps/desktop')
@@ -163,7 +165,20 @@ export function runElectronBuilder(args, { spawn = spawnSync } = {}) {
     '--config', 'electron-builder.config.cjs', '--publish', 'never', `-c.electronDist=${inputs.electron}`,
     ...toolsetArguments(inputs)], { cwd: app, stdio: 'inherit', env })
   if (result.error) throw result.error
-  return result.status ?? 1
+  if (result.status !== 0) return result.status ?? 1
+  // JOYBOT: brief 307. A build whose program still has RunAsNode, NODE_OPTIONS or the --inspect switches on fails
+  // here, so a packaged Joyfillia never ships one open (electron-fuses.cjs owns the list).
+  const problems = packagedProblems(outputDirectory(args), platform, arch)
+  for (const problem of problems) console.error(`[fuses] ${problem}`)
+  return problems.length ? 1 : 0
+}
+
+/** electron-builder's output folder: the admitted `-c.directories.output=` override, else the config's. @param {string[]} args */
+function outputDirectory(args) {
+  const override = args.findLast(arg => /^(?:-c|--config)\.directories\.output=/.test(arg))
+  const require = createRequire(path.join(app, 'package.json'))
+  const output = override ? override.slice(override.indexOf('=') + 1) : require(path.join(app, 'electron-builder.config.cjs')).directories?.output || 'dist'
+  return path.resolve(app, output)
 }
 
 /** @param {string[]} args @returns {string[]} */
