@@ -1077,6 +1077,63 @@ A resize (the 1440×900 override) and focus arriving produce no click in Chromiu
 - **Today's problem:** the window now shows who asks the way the app does (the same face, from the same rule) and where they work, from main's reads only. It closes the two JF-31 gaps.
 - **Next change:** easier. The face rule has one owner (`faces.ts`) for both sides. Where a conversation works has one reader (`keptFolder` and `placeOf`). The page's images are built, not hand-copied, so a new mascot reaches the window with no change here. Harder in one way: the dialog's `'self'` policy should get the request filter above before the page loads anything more.
 
+**Slice 6, the request filter: report, 6 December 2026.** Commit `0f343abbe2`, built on the branch after `main` was merged (`90fff10a45`). Built on the orchestrator's decision of 6 December on the `file:` finding.
+
+*What changed.*
+- `approval-window.ts`, inside `guardDialog`: the window's own session (`webRequest.onBeforeRequest`) cancels every request except a `file:` address inside the page's folder. The check is the new `insideDialogFolder(address, folder)`, next to the guard. It never rejects; any doubt is a no.
+  1. As text, before the disk is touched, so a share is never reached: `file:` only; no host (`file://server/…`); no `//` form; no escaped `/` or `\` (`%2F`, `%5C`); `..` and `%2e%2e` resolved. On Windows also: a drive path only, no second colon (a stream), no device name (`con`, `nul.svg`, `com1`), case as Windows reads it. The path must be inside the folder, not the folder itself.
+  2. Only then both real paths, so a link inside the folder that leads out is refused. A file that is not there is refused.
+- `guardDialog` takes the folder as a third argument. The one caller in `main.ts` passes `path.join(APP_ROOT, 'dist', 'approval-dialog')`, the folder `page` is in (`JOYBOT:` comment). Nothing else in `main.ts` changed.
+- `approvals.ts` (plugin i18n): `ownWindow.notThere` now says the Owner approved it (ledger, item 9). Only that line.
+
+*What the page legitimately loads, pinned* (`approval-dialog-build.test.mjs`, the page built in full by `bundleApprovalDialog`):
+- the built folder holds exactly `index.html`, `dialog.css`, `dialog.js`, `mascots/` and the eight `mascots/<name>.svg`;
+- `index.html` names only `dialog.css` and `dialog.js`;
+- every `url(` in `dialog.css` is a `data:font/` (the fonts are inside the style), with no `@import`;
+- `dialog.js` makes one address, `` `mascots/ ``, and names no scheme.
+- The real run below saw the same: `index.html`, `dialog.js`, `dialog.css`, and the mascots shown. The fonts made no request.
+
+*Tests (each failed first: 4 failed before the code, 44 passed after):*
+- New, this system: the page's four kinds of file load. Refused: an image, a script and a style from a folder beside it; a file above it; `..` plain, in a sub-folder, `%2e%2e` and `%2E%2E`; `..%2F` and `..%5C`; a link to a file outside; a junction to a folder outside; four share shapes; the folder itself, with and without `/`; a missing file; `https`, `http`, `ws`, `data:`, `blob:`, `devtools:`, `about:blank`, text that is no address, and nothing.
+- New, Windows rules on every machine (a stand-in for the disk): a mascot and `c:/PROGRAM FILES/…/Dialog.JS` pass. Refused: another drive, a folder named like the page's (`approval-dialog-other`), `..`, `%2e%2e`, `..%5C`, a share by host, `////`, `%5C%5C`, `localhost` to another place, `\\?\` escaped, a stream, `con`. **The disk was asked for none of those.** A link out, as the disk reports it, is refused by its real path.
+- New: the guard hands each request to the filter and cancels on doubt (a URL that is not text).
+- Changed: "the dialog's page may not go anywhere, open anything or be given any permission" now passes the folder and a stand-in `webRequest`. Its assertions are the same: navigation, a new window and every permission are still refused.
+- Changed: the `main.ts` wiring test's `guardDialog(…)` pattern now includes the folder. Added: `page` is `index.html` in that same folder.
+
+*Real Electron* (Xvfb, the real page built by `bundleApprovalDialog`, the real `guardDialog` on the dialog's partition, every request logged as it was answered). The log is in `/tmp/slice6-filter-run.txt` in the cloud sandbox; the picture is `/tmp/slice6-filter-frank.png`.
+
+| From the page | Before the filter | Now |
+|---|---|---|
+| `data:` image | refused (policy) | refused (policy) |
+| `http://127.0.0.1` image | refused | refused |
+| `mascots/stella.svg` | loaded | loaded |
+| `file:` image from another folder | **loaded** | **refused** (request cancelled) |
+
+Also refused now:
+- a script from another folder (refused, never ran) and a style from another folder;
+- `../../../` and `%2e%2e/…` out of the page (Chromium resolved both before the filter; the filter cancelled them);
+- `file://server/share/x.svg` and `file:////server/share/x.svg`.
+
+As before, a navigation to another file stays refused (the page stayed on `index.html`), and `window.open` is refused. A `fetch` of the page's own `dialog.css` is refused by the policy (`connect-src 'none'`): the filter never saw it.
+
+The three cards (Frank, the initial "Z", the long line) show as in the first slice 6 run. The fonts and the mascot still load.
+
+*Not measured here, for your Windows run:*
+- A real `\\server\share` address. Here it is cancelled by its text before the disk is read, so no network call is made.
+- **A packaged build.** There the folder is `…\resources\app.asar\dist\approval-dialog`; `dist/**` is unpacked (`electron-builder.config.cjs`). The filter compares the real paths of the folder and of the file with Electron's own `fs.promises.realpath`, which knows asar. I could not run it on a packaged build here. If that real path fails, the page does not load: the window then says `PAGE_NOT_SHOWN` and nothing is allowed. That fails safe, but it would be visible.
+
+*Checks, run today on Linux:*
+- Typecheck: exit 0.
+- eslint on the five changed files: no output.
+- approval-window, approval-door, the page and the build script: 124 passed.
+- The commit hook's lint passed.
+- Engine check: prints nothing.
+- The plugin's screen tests were not run again: its one change is a comment, and its i18n folder has no tests of its own. The typecheck covered it.
+
+*Strategic questions.*
+- **Today's problem:** the page can load only its own files, whatever its policy says about `file:`. The breadth of `'self'` on a `file:` page is closed for images, scripts and styles at once.
+- **Next change:** easier. The rule has one owner (`insideDialogFolder`), tested on both systems' path rules. The list of what the page loads is pinned, so a new file the page needs fails a test until it is named.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
