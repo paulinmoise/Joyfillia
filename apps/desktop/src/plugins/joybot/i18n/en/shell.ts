@@ -239,7 +239,8 @@ export const shell = {
     title: 'How much this Agent asks',
     close: 'Close this list',
     mode: {
-      smart: { label: 'Changes freely', hint: 'It asks you only before a command that looks risky.' },
+      // Brief 304, slice 3: the ledger, 7 December 2026, item 4 (was "It asks you only before a command that looks risky.").
+      smart: { label: 'Changes freely', hint: 'It asks you before it sends something or works outside its folder. Other commands that look risky are judged by its model, without you.' },
       manual: { label: 'Asks first', hint: 'It asks you before a command that looks risky or that leaves your folder.' },
       reads: { label: 'Reads only', hint: 'It reads, searches and answers. It changes no file, runs no command and sends nothing.' }
     },
@@ -252,8 +253,8 @@ export const shell = {
     },
     planNote: 'On your plan the Agent is held by the plan’s own program: nothing is sent, and you are not asked before a change inside the folder. A change here takes effect with its next Session.',
     failed: "That didn't save. Try again.",
-    /** Brief 304, proposed for the Owner (with the window's drawing): a freer level waits for an answer in Joyfillia's
-     *  own window. */
+    /** Brief 304: a freer level waits for an answer in Joyfillia's own window (the Owner's words with drawing JF-33,
+     *  7 December 2026). */
     waiting: "Answer in Joyfillia's window to change this."
   },
   /** How hard the Agent thinks before it answers. */

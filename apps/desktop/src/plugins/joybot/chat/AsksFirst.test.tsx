@@ -181,6 +181,18 @@ describe('the chips under the message box', () => {
     expect(item.textContent).not.toContain('every command')
   })
 
+  // Brief 304, slice 3 (the ledger, 7 December 2026, item 4): the hint says what the level does. Was "It asks you only
+  // before a command that looks risky", which left out that its model, not the person, judges those commands.
+  it('"Changes freely" says what it does: it asks before it sends something or works outside its folder; its model judges the rest', async () => {
+    focused.set('c-frank')
+    render(<AsksFirst />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
+
+    const item = screen.getByRole('menuitemradio', { name: /Changes freely/ })
+
+    expect(item.textContent).toContain('It asks you before it sends something or works outside its folder. Other commands that look risky are judged by its model, without you.')
+  })
+
   // Brief 304, slice 2. Replaces "change the setting, show it at once and close the menu" (Changes freely written from the
   // window and shown at once): a freer level is asked of main, and shown only once main says it changed.
   it('ask main for a freer level, keep the level shown until it is answered in Joyfillia\'s window, then show it', async () => {

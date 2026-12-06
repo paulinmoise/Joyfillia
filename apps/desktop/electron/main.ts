@@ -2047,6 +2047,10 @@ approvalDialog = createApprovalWindow({
   // JOYBOT: review 302, finding 2. The window could not show a card, even after loading it again: main says so in a box
   // of its own. Nothing is answered.
   tell: sentence => { void dialog.showMessageBox({ type: 'warning', title: 'Joyfillia', message: sentence, buttons: ['OK'], noLink: true }).catch(() => {}) },
+  // JOYBOT: brief 304, slice 3 (drawing JF-33). Main's questions about a freer level, in the same window with the same
+  // press rules; the Agents they name from main's own reads. `settingDoor` is made below; these run only once it is.
+  settings: { view: () => settingDoor.view(), answer: (key, choice) => settingDoor.answer(key, choice), drop: key => settingDoor.drop(key) },
+  namesOf: ids => approvalDoor.namesOf(ids),
   attention: () => {
     const shell = mainWindow
 
@@ -2066,7 +2070,7 @@ ipcMain.handle('approval-window:show', event => approvalDialog?.bringForward(eve
 // main (setting-door.ts): heard only from a main frame of the app's own windows, read and written by main itself. The
 // engine's setting on a connection of main's own, to the engine the window's start found for that Agent or the first
 // one; read only and the plan by main's own calls to the engine's server, which the window's api door does not stand in
-// front of. Slice 3 shows the question in the Approval window; until then it waits, and nothing is written.
+// front of. Slice 3: the question is shown in the Approval window (approval-window.ts) and answered only from there.
 const settingDoor = createSettingDoor({
   appWindowOf: sender => [...chatWindows].find(chat => !chat.isDestroyed() && chat.webContents === sender) ?? null,
   ...engineAsking({
@@ -2086,7 +2090,8 @@ const settingDoor = createSettingDoor({
       return midnight.toISOString()
     }
   }),
-  log: line => rememberLog(line)
+  log: line => rememberLog(line),
+  onChange: view => approvalDialog?.settingsChanged(view)
 })
 
 ipcMain.handle('asking:loosen', (event, request) => settingDoor.ask(event, request))

@@ -10,6 +10,7 @@ import { test } from 'vitest'
 
 import type { ApprovalCard, ApprovalDoorView } from './approval-door'
 import { ALLOW_ON, allowUnderDebugging, approvalWindowOptions, createApprovalWindow, DEBUG_ALLOW_VARIABLE, type DialogWindow, guardDialog, insideDialogFolder, refusedAsText } from './approval-window'
+import type { SettingDoorView, SettingQuestion } from './setting-door'
 
 // An absolute file address on this system: on Windows a drive letter, elsewhere a root. The code's own check is unchanged.
 const PAGE = pathToFileURL(path.join(os.tmpdir(), 'approval-dialog', 'index.html')).toString()
@@ -104,7 +105,8 @@ function fakeAppWindow() {
   return { app, caller: () => ({ sender: app.webContents, senderFrame: mainFrame }), subframe: () => ({ sender: app.webContents, senderFrame: { url: 'https://example.test/' } }) }
 }
 
-function setUp(cards: ApprovalCard[] = [card('a')], debugging: { open: () => boolean; allowAnyway: boolean } = { open: () => false, allowAnyway: false }) {
+function setUp(cards: ApprovalCard[] = [card('a')], debugging: { open: () => boolean; allowAnyway: boolean } = { open: () => false, allowAnyway: false },
+  questions: SettingQuestion[] = []) {
   const fake = fakeWindow()
   const appWindow = fakeAppWindow()
   const answered: [string, string, string][] = []
@@ -121,8 +123,20 @@ function setUp(cards: ApprovalCard[] = [card('a')], debugging: { open: () => boo
   /** Review 302, finding 2: main's timers (a page that does not show its card; a page that does not answer). */
   let timers: { at: number; run: () => void; off: boolean }[] = []
   const told: string[] = []
+  /** Brief 304, slice 3: the setting door's waiting questions, and what the window answered or dropped. */
+  let settingView: SettingDoorView = { current: questions[0] ?? null, waiting: questions.length }
+  const changes: [string, string][] = []
+  const dropped: string[] = []
 
   const dialog = createApprovalWindow({
+    settings: {
+      view: () => settingView,
+      answer: async (key, choice) => { changes.push([key, choice]);
+
+ return true },
+      drop: key => { dropped.push(key) }
+    },
+    namesOf: async ids => ids.map(id => ({ name: id === 'frank' ? 'Frank' : id, mascot: 'frank' })),
     door: {
       view: () => view,
       answer: async (key, fingerprint, choice) => { answered.push([key, fingerprint, choice]);
@@ -175,6 +189,12 @@ function setUp(cards: ApprovalCard[] = [card('a')], debugging: { open: () => boo
     show: (next: ApprovalCard[]) => {
       view = { current: next[0] ?? null, waiting: next.length, unseen: 0, reconnecting: false }
       dialog.changed(view)
+    },
+    changes, dropped,
+    /** The setting door's waiting questions are now `next`. */
+    ask: (next: SettingQuestion[]) => {
+      settingView = { current: next[0] ?? null, waiting: next.length }
+      dialog.settingsChanged(settingView)
     }
   }
 }
@@ -1209,4 +1229,212 @@ test('"Show the question" when the window was not given the focus: no press is h
   await settled()
   assert.deepEqual(run.answered, [['a', 'f-a', 'deny']])
   void token
+})
+
+// JOYBOT: brief 304, slice 3. A setting question (setting-door.ts) in the same window, with the same press rules as a
+// card: its words are JF-33's (approval-words.ts `settingWords`); what is shown is never swapped; a waiting card first.
+
+const question = (key: string, over: Partial<SettingQuestion> = {}): SettingQuestion => ({
+  key, kind: 'level', agentId: 'frank', from: { engine: 'manual', readsOnly: false, onPlan: false }, to: { engine: 'smart', readsOnly: false, onPlan: false }, ...over
+})
+
+test('a setting question opens the window with JF-33\'s words and a token; the same view again changes nothing', async () => {
+  const run = setUp([], undefined, [question('q')])
+
+  run.ask([question('q')])
+  assert.equal(run.opened(), 1)
+  const given = (await run.dialog.shown(run.fake.own()))!
+
+  assert.equal(given.words.title, 'Let Frank change things more freely?')
+  assert.equal(given.words.mascot, 'frank')
+  assert.equal(given.words.allow, 'Change it')
+  assert.match(given.token, /^[0-9a-f-]{36}$/)
+  run.ask([question('q')])
+  assert.equal(run.fake.window.loads, 1)
+})
+
+test('a setting: nothing is answered in its first second; then "Don\'t change", Escape and the close box each keep it', async () => {
+  for (const act of ['button', 'escape', 'close'] as const) {
+    const run = setUp([], undefined, [question('q')])
+
+    run.ask([question('q')])
+    const { token } = (await run.dialog.shown(run.fake.own()))!
+
+    run.fake.focus()
+    run.tick(999)
+    await run.dialog.answer(run.fake.own(), 'deny', token)
+    assert.equal(run.fake.key({ key: 'Escape' }), true)
+    assert.equal(run.fake.closeBox(), true)
+    assert.equal(run.fake.key({ key: 'a', alt: true }), true)
+    await allow(run, token)
+    await settle()
+    assert.deepEqual(run.changes, [], `${act}: too soon`)
+    run.tick(1)
+
+    if (act === 'button') {await run.dialog.answer(run.fake.own(), 'deny', token)}
+
+    if (act === 'escape') {run.fake.key({ key: 'Escape' })}
+
+    if (act === 'close') {assert.equal(run.fake.closeBox(), true, 'the close box never closes the window itself')}
+    await settle()
+    assert.deepEqual(run.changes, [['q', 'deny']], act)
+    assert.deepEqual(run.answered, [], act)
+  }
+})
+
+test('a setting: "Change it" with a pointer main saw, or Alt+A, after the first second answers once; one answer per showing', async () => {
+  for (const act of ['pointer', 'alt'] as const) {
+    const run = setUp([], undefined, [question('q')])
+
+    run.ask([question('q')])
+    const { token } = (await run.dialog.shown(run.fake.own()))!
+
+    run.fake.focus()
+    run.tick(1_000)
+    // A click with no press main saw is no yes.
+    await run.dialog.answer(run.fake.own(), 'once', token, 'pointer')
+    await settle()
+    assert.deepEqual(run.changes, [], act)
+
+    if (act === 'pointer') {await allow(run, token)} else {run.fake.key({ key: 'a', alt: true })}
+    await settle()
+    assert.deepEqual(run.changes, [['q', 'once']], act)
+    run.fake.key({ key: 'Escape' })
+    await settle()
+    assert.deepEqual(run.changes, [['q', 'once']], `${act}: one answer`)
+  }
+})
+
+test('a setting: a yes from a window not in front, or with a debugging port open, changes nothing; the question shows again with "Nothing was changed"', async () => {
+  const run = setUp([], undefined, [question('q')])
+
+  run.ask([question('q')])
+  const first = (await run.dialog.shown(run.fake.own()))!
+
+  run.fake.focus()
+  run.tick(1_000)
+  run.fake.behind()
+  await allow(run, first.token)
+  await settle()
+  assert.deepEqual(run.changes, [])
+  assert.equal(run.fake.window.loads, 2)
+  run.fake.focus()
+  const second = (await run.dialog.shown(run.fake.own()))!
+
+  assert.notEqual(second.token, first.token)
+  assert.equal(second.words.refusal, 'Nothing was changed: this window was not in front. Read the question again, then change it.')
+  assert.equal(second.words.title, 'Let Frank change things more freely?')
+
+  let open = true
+  const debugged = setUp([], { open: () => open, allowAnyway: false }, [question('q')])
+
+  debugged.ask([question('q')])
+  const given = (await debugged.dialog.shown(debugged.fake.own()))!
+
+  debugged.fake.focus()
+  debugged.tick(1_000)
+  debugged.fake.key({ key: 'a', alt: true })
+  await settle()
+  assert.deepEqual(debugged.changes, [])
+  open = false
+  debugged.tick(1_000)
+  await allow(debugged, given.token)
+  await settle()
+  assert.deepEqual(debugged.changes, [['q', 'once']])
+})
+
+test('what is shown is never swapped: a card that comes while a setting shows waits for it; then the card shows', async () => {
+  const run = setUp([], undefined, [question('q')])
+
+  run.ask([question('q')])
+  const first = (await run.dialog.shown(run.fake.own()))!
+
+  run.show([card('a')])
+  const during = (await run.dialog.shown(run.fake.own()))!
+
+  assert.equal(during.words.title, 'Let Frank change things more freely?', 'still the setting')
+  assert.equal(during.words.more, '1 more is waiting')
+  run.fake.focus()
+  run.tick(1_000)
+  await run.dialog.answer(run.fake.own(), 'deny', during.token)
+  await settle()
+  assert.deepEqual(run.changes, [['q', 'deny']])
+  assert.deepEqual(run.answered, [])
+  assert.notEqual(first.token, during.token)
+  run.ask([])
+  const next = (await run.dialog.shown(run.fake.own()))!
+
+  assert.equal(next.words.title, 'Frank asks to run a command')
+  assert.equal(run.opened(), 1, 'the same window')
+})
+
+test('a waiting card is shown before a setting; a setting that comes while a card shows waits for it', async () => {
+  const both = setUp([card('a')], undefined, [question('q')])
+
+  both.ask([question('q')])
+  both.show([card('a')])
+  assert.equal((await both.dialog.shown(both.fake.own()))!.words.title, 'Frank asks to run a command')
+  assert.equal((await both.dialog.shown(both.fake.own()))!.words.more, '1 more is waiting')
+
+  const run = setUp([card('a')])
+
+  run.show([card('a')])
+  run.ask([question('q')])
+  const given = (await run.dialog.shown(run.fake.own()))!
+
+  assert.equal(given.words.title, 'Frank asks to run a command')
+  run.fake.focus()
+  run.tick(1_000)
+  await run.dialog.answer(run.fake.own(), 'deny', given.token)
+  await settle()
+  assert.deepEqual(run.answered, [['a', 'f-a', 'deny']])
+  assert.deepEqual(run.changes, [])
+  run.show([])
+  assert.equal(run.fake.window.destroyed, false, 'a setting still waits')
+  assert.equal((await run.dialog.shown(run.fake.own()))!.words.title, 'Let Frank change things more freely?')
+  run.ask([])
+  assert.equal(run.fake.window.destroyed, true)
+})
+
+test('a setting whose page does not show it, after loading it once more, is dropped: nothing changed, and the person is told', async () => {
+  const run = setUp([], undefined, [question('q'), question('r', { agentId: 'ann' })])
+
+  run.ask([question('q'), question('r', { agentId: 'ann' })])
+  run.tick(5_000)
+  assert.equal(run.fake.window.loads, 2)
+  run.tick(5_000)
+  assert.deepEqual(run.dropped, ['q'])
+  assert.deepEqual(run.changes, [])
+  assert.deepEqual(run.told, ['Joyfillia could not show the question in its own window. Nothing was changed.'])
+  assert.equal(run.fake.window.destroyed, true)
+  // The door drops it; the next question opens as usual.
+  run.ask([question('r', { agentId: 'ann' })])
+  assert.equal(run.opened(), 2)
+})
+
+test('"Show the question" brings the window forward for a setting it shows', async () => {
+  const run = setUp([], undefined, [question('q')])
+
+  run.ask([question('q')])
+  assert.equal(await run.dialog.bringForward(run.appWindow.caller()), 'shown')
+  assert.equal(run.looks(), 1, 'no card: main looked again')
+  assert.equal(run.opened(), 1)
+})
+
+test('a team and new Agents: the words name the workers, and the face and name are left out', async () => {
+  const run = setUp([], undefined, [question('t', { kind: 'team', agentId: 'lead', from: null, to: null, agentIds: ['ann', 'bo'] })])
+
+  run.ask([question('t', { kind: 'team', agentId: 'lead', from: null, to: null, agentIds: ['ann', 'bo'] })])
+  const team = (await run.dialog.shown(run.fake.own()))!
+
+  assert.equal(team.words.title, 'Let ann and bo work on your plan for this team?')
+  assert.equal(team.words.who, '')
+})
+
+test('in main.ts the setting door tells the window, and the window answers it and is given names from main\'s reads', () => {
+  const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+
+  assert.match(main, /onChange: view => approvalDialog\?\.settingsChanged\(view\)/)
+  assert.match(main, /settings: \{ view: \(\) => settingDoor\.view\(\), answer: \(key, choice\) => settingDoor\.answer\(key, choice\), drop: key => settingDoor\.drop\(key\) \}/)
+  assert.match(main, /namesOf: ids => approvalDoor\.namesOf\(ids\)/)
 })

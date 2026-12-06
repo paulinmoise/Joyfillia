@@ -1587,3 +1587,25 @@ test('the door answers only a card it read itself, with approval.pending, for th
   assert.equal(door.view().waiting, 0)
   door.close()
 })
+
+// JOYBOT: brief 304, slice 3. The Agents a setting question names (approval-window.ts), from the same reads as `whoOf`:
+// the engine's list of Agents on main's own connection, within WHO_MS; past it, or when it cannot be read, each id
+// written as a name and no face.
+test('the Agents a setting question names: from the engine\'s list, in order; their ids as names past the limit', async () => {
+  const stand = await engine()
+  stand.session('s-frank', 'frank')
+  stand.meta('frank', { joybot: { mascot: 'teta' } })
+  const { door } = doorFor(stand, { whoMs: 100 })
+
+  const named = await door.namesOf(['frank', 'default', 'nobody'])
+
+  assert.deepEqual(named.map(each => each.name), ['Frank', 'Stella', 'Nobody'])
+  assert.equal(named[0].mascot, 'teta')
+  assert.deepEqual(await door.namesOf([]), [])
+  stand.mute.add('profiles.list')
+  const started = Date.now()
+
+  assert.deepEqual(await door.namesOf(['frank', 'default']), [{ name: 'Frank', mascot: '' }, { name: 'Stella', mascot: '' }])
+  assert.ok(Date.now() - started < 1000)
+  door.close()
+})

@@ -593,3 +593,28 @@ test('a lead that changes freely on a key gives its workers no more: onto the pl
   assert.deepEqual(w.door.view().current?.agentIds, ['w1'])
   assert.deepEqual(w.writes, [])
 })
+
+// JOYBOT: brief 304, slice 3. The Approval window could not show a question: it is dropped, its level kept.
+test('a question the window could not show is dropped: it keeps its level, the next one is shown, and a later answer is not taken', async () => {
+  const w = world({ frank: at('manual'), mia: at('manual') })
+  const one = w.door.ask(fromApp, { kind: 'level', agentId: 'frank', to: 'smart' })
+
+  await settle()
+  w.tick()
+  const two = w.door.ask(fromApp, { kind: 'level', agentId: 'mia', to: 'smart' })
+
+  await settle()
+  const key = w.door.view().current?.key as string
+
+  w.door.drop(key)
+  assert.equal(await one, 'kept')
+  assert.equal(w.door.view().current?.agentId, 'mia')
+  assert.equal(w.views.at(-1)?.current?.agentId, 'mia')
+  assert.equal(await w.door.answer(key, 'once'), false)
+  w.door.drop('no-such-key')
+  assert.equal(w.door.view().waiting, 1)
+  assert.deepEqual(w.writes, [])
+  assert.ok(w.lines.includes('[setting-door] a question was dropped: kept (1 waiting)'), w.lines.join('\n'))
+  w.door.close()
+  assert.equal(await two, 'kept')
+})

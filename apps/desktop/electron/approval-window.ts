@@ -3,6 +3,11 @@
 // answer; main takes "Don't allow" (the button, Escape or the close box) only from that page, only for the card it
 // shows, and never in the first second after the window is shown and has the focus (the Owner, 30 November 2026). An
 // allow is not taken from the window yet: the press rule that takes it is slice 3. Its words: approval-words.ts.
+//
+// JOYBOT: brief 304, slice 3 (drawing JF-33, approved by the Owner on 7 December 2026). The same window shows main's own
+// questions about a freer level (setting-door.ts), with the same press rules: a `Question` is a card or a setting. What
+// is shown is never swapped for another while it waits; when nothing is shown, a waiting card comes before a setting.
+// A setting whose page cannot be shown, after loading it once more, is dropped: nothing changes, and the person is told.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -12,7 +17,8 @@ import { fileURLToPath } from 'node:url'
 import type { BrowserWindowConstructorOptions, Session, WebContents } from 'electron'
 
 import type { ApprovalCard, ApprovalChoice, ApprovalDoorView } from './approval-door'
-import { dialogWords, type DialogWords, NOT_IN_FRONT, PAGE_NOT_SHOWN, type Who } from './approval-words'
+import { dialogWords, type DialogWords, type Named, NOT_CHANGED_NOT_IN_FRONT, NOT_IN_FRONT, PAGE_NOT_SHOWN, SETTING_NOT_SHOWN, settingWords, type Who } from './approval-words'
+import type { SettingDoorView, SettingQuestion } from './setting-door'
 
 /** The partition of the dialog's page: in memory only, its own, every permission refused. */
 export const DIALOG_PARTITION = 'approval-dialog'
@@ -198,9 +204,21 @@ export function guardDialog(contents: Pick<WebContents, 'on' | 'setWindowOpenHan
   session.setPermissionCheckHandler(() => false)
 }
 
-/** One showing of one card: what the page was given, and since when the window has shown it with the focus. */
+/** What the window shows: one of the door's cards, or one of main's questions about a freer level (brief 304). */
+type Question = { kind: 'card'; card: ApprovalCard } | { kind: 'setting'; setting: SettingQuestion }
+
+/** A question's key in the window, never the same for a card and a setting. */
+const keyOf = (question: Question) => (question.kind === 'card' ? `card:${question.card.key}` : `setting:${question.setting.key}`)
+
+/** The Agents a setting question names: the one Agent, a team's workers, or none for new Agents. */
+const namedIn = (setting: SettingQuestion): string[] =>
+  setting.kind === 'team' ? setting.agentIds ?? [] : setting.kind === 'new-agents' || !setting.agentId ? [] : [setting.agentId]
+
+const NO_SETTINGS: SettingDoorView = { current: null, waiting: 0 }
+
+/** One showing of one question: what the page was given, and since when the window has shown it with the focus. */
 interface Showing {
-  card: ApprovalCard; waiting: number; token: string; seen: boolean; armedAt: number; notice: string
+  question: Question; waiting: number; token: string; seen: boolean; armedAt: number; notice: string
   /** A pointer is down on the window (left button, or a touch), as Electron told main. */
   down: boolean
   /** When it was let go after going down in this showing; 0 for none, or once the page's "once" spent it. */
@@ -235,6 +253,15 @@ export function createApprovalWindow(deps: {
   timer?: (ms: number, run: () => void) => () => void
   /** Review 302, finding 2: main tells the person, in a box of its own, that the window could not show the card. */
   tell: (sentence: string) => void
+  /** Brief 304, slice 3: main's questions about a freer level (setting-door.ts): what waits, the person's answer after
+   *  the press rules, and a question the window could not show. */
+  settings?: {
+    view(): SettingDoorView
+    answer(key: string, choice: ApprovalChoice): Promise<boolean>
+    drop(key: string): void
+  }
+  /** The Agents `ids` a setting question names, from main's reads (approval-door.ts `namesOf`), in that order. */
+  namesOf?: (ids: string[]) => Promise<Named[]>
 }) {
   const now = deps.now ?? Date.now
 
@@ -273,8 +300,16 @@ export function createApprovalWindow(deps: {
     if (showing?.seen && window?.isFocused()) {showing.armedAt = now()}
   }
 
-  function load(card: ApprovalCard, waiting: number, notice = '') {
-    const current: Showing = { card, waiting, token: crypto.randomUUID(), seen: false, armedAt: 0, notice, down: false, pressedAt: 0 }
+  const settingView = () => {
+    try {
+      return deps.settings?.view() ?? NO_SETTINGS
+    } catch {
+      return NO_SETTINGS
+    }
+  }
+
+  function load(question: Question, waiting: number, notice = '') {
+    const current: Showing = { question, waiting, token: crypto.randomUUID(), seen: false, armedAt: 0, notice, down: false, pressedAt: 0 }
 
     showing = current
     stopWatch()
@@ -291,8 +326,10 @@ export function createApprovalWindow(deps: {
     if (!current) {return}
     current.over = true
 
-    if (reloaded !== current.card.key) {
-      reloaded = current.card.key
+    const key = keyOf(current.question)
+
+    if (reloaded !== key) {
+      reloaded = key
       log(`${what}: loading it once more`)
 
       // A hung page does not load again in its own process (measured on Electron): its process is ended, and the page
@@ -303,7 +340,7 @@ export function createApprovalWindow(deps: {
       const again = () => {
         if (started || showing !== current) {return}
         started = true
-        load(current.card, current.waiting, current.notice)
+        load(current.question, current.waiting, current.notice)
       }
 
       try {
@@ -319,7 +356,10 @@ export function createApprovalWindow(deps: {
     }
 
     log(`${what} after loading it again: the person was told`)
-    failed = current.card.key
+    const setting = current.question.kind === 'setting' ? current.question.setting : null
+
+    // A card still waits, for "Show the question"; a setting is dropped (brief 304, slice 3): it changes nothing.
+    if (!setting) {failed = key}
     stopWatch()
     const gone = window
 
@@ -329,9 +369,17 @@ export function createApprovalWindow(deps: {
     if (gone && !gone.isDestroyed()) {gone.destroy()}
 
     try {
-      deps.tell(PAGE_NOT_SHOWN)
+      deps.tell(setting ? SETTING_NOT_SHOWN : PAGE_NOT_SHOWN)
     } catch {
       // Telling never stands in the way of a card.
+    }
+
+    if (setting) {
+      try {
+        deps.settings?.drop(setting.key)
+      } catch {
+        // The door keeps it; the window does not show it again until it changes.
+      }
     }
   }
 
@@ -362,7 +410,9 @@ export function createApprovalWindow(deps: {
 
     if (!current) {return}
 
-    if (choice === 'once' && !current.card.canAllow) {
+    const { question } = current
+
+    if (choice === 'once' && question.kind === 'card' && !question.card.canAllow) {
       log('an allow from the window was not taken')
 
       return
@@ -383,7 +433,11 @@ export function createApprovalWindow(deps: {
       if (showing === current && current.seen && window?.isFocused()) {current.armedAt = now()}
     }
 
-    const send = () => void deps.door.answer(current.card.key, current.card.fingerprint, choice).then(taken => { if (!taken) {again()} }, () => {
+    const answered = () => question.kind === 'card'
+      ? deps.door.answer(question.card.key, question.card.fingerprint, choice)
+      : deps.settings?.answer(question.setting.key, choice) ?? Promise.resolve(false)
+
+    const send = () => void answered().then(taken => { if (!taken) {again()} }, () => {
       log('the answer was not sent')
       again()
     })
@@ -414,7 +468,7 @@ export function createApprovalWindow(deps: {
 
       if (!front) {
         log('an allow was refused: the window was not in front')
-        load(current.card, current.waiting, NOT_IN_FRONT)
+        load(question, current.waiting, question.kind === 'card' ? NOT_IN_FRONT : NOT_CHANGED_NOT_IN_FRONT)
 
         return
       }
@@ -507,11 +561,20 @@ export function createApprovalWindow(deps: {
     return made
   }
 
-  /** The door's waiting cards changed. */
-  function changed(view: ApprovalDoorView): void {
-    const card = view.current
+  /** What waits changed: the door's cards (`cards`) or main's setting questions (`settings`). */
+  function update(cards: ApprovalDoorView, settings: SettingDoorView): void {
+    const shown = showing?.question
+    const open = !!window && !window.isDestroyed()
+    // Never swapped: a setting shown stays while it waits. Otherwise a waiting card comes first.
+    const keep = open && shown?.kind === 'setting' && settings.current?.key === shown.setting.key
 
-    if (!card) {
+    const question: null | Question = keep && shown ? shown
+      : cards.current ? { kind: 'card', card: cards.current }
+        : settings.current ? { kind: 'setting', setting: settings.current } : null
+
+    const waiting = cards.waiting + settings.waiting
+
+    if (!question) {
       const gone = window
 
       stopWatch()
@@ -524,23 +587,48 @@ export function createApprovalWindow(deps: {
       return
     }
 
-    if (showing && showing.card.key === card.key && showing.card.fingerprint === card.fingerprint && showing.waiting === view.waiting
-      && showing.card.canAllow === card.canAllow && showing.card.refused === card.refused && window && !window.isDestroyed()) {return}
+    if (open && showing && keyOf(showing.question) === keyOf(question) && showing.waiting === waiting && sameCard(showing.question, question)) {return}
 
-    if (!window || window.isDestroyed()) {
+    if (!open) {
       // Review 302, finding 2: a card whose page failed twice opens again only when the person asks for it.
-      if (failed === card.key) {return}
+      if (failed === keyOf(question)) {return}
       window = opened()
-      load(card, view.waiting)
+      load(question, waiting)
       window.show()
       window.focus()
-      log(`the window shows a card (${view.waiting} waiting)`)
+      log(`the window shows a ${question.kind === 'card' ? 'card' : 'setting question'} (${waiting} waiting)`)
       attend()
 
       return
     }
 
-    load(card, view.waiting)
+    load(question, waiting)
+  }
+
+  /** The same card as the door says it now: its text, its Allow and why not. A setting does not change while it waits. */
+  function sameCard(was: Question, now: Question): boolean {
+    if (was.kind !== 'card' || now.kind !== 'card') {return was.kind === now.kind}
+
+    return was.card.fingerprint === now.card.fingerprint && was.card.canAllow === now.card.canAllow && was.card.refused === now.card.refused
+  }
+
+  /** The door's waiting cards changed. */
+  function changed(view: ApprovalDoorView): void {
+    update(view, settingView())
+  }
+
+  /** The Agents `setting` names, from main's reads; each by its id when they cannot be read. Never rejects. */
+  async function names(setting: SettingQuestion): Promise<Named[]> {
+    const ids = namedIn(setting)
+    const alone = ids.map(id => ({ name: id, mascot: '' }))
+
+    try {
+      const read = await (deps.namesOf?.(ids) ?? alone)
+
+      return read.length === ids.length ? read : alone
+    } catch {
+      return alone
+    }
   }
 
   /** Main draws the eye to the app (slice 5, case c: the app's window may be minimised). Never in the card's way. */
@@ -554,6 +642,11 @@ export function createApprovalWindow(deps: {
 
   return {
     changed,
+
+    /** Brief 304, slice 3: main's setting questions changed (setting-door.ts `onChange`). */
+    settingsChanged(view: SettingDoorView): void {
+      update(deps.door.view(), view)
+    },
 
     /** Slice 5a, "Show the question" in the app's window: brings this window forward with the card it shows, restoring
      *  the app's window if it is minimised. Takes nothing from the call but who sent it: never a card, so nothing can
@@ -575,18 +668,21 @@ export function createApprovalWindow(deps: {
       }
 
       const view = deps.door.view()
-      const card = view.current
+      const settings = settingView()
+      const open = window && !window.isDestroyed()
+      // What the window shows, or what it would show: a waiting card first (`update`).
+      const shown = open && showing ? showing.question : view.current ? { kind: 'card' as const, card: view.current } : settings.current ? { kind: 'setting' as const, setting: settings.current } : null
 
-      if (!card) {
+      if (!shown) {
         log('show the question: no card waits in Joyfillia\'s own window')
 
         return 'none'
       }
 
-      const open = window && !window.isDestroyed()
+      const key = keyOf(shown)
 
-      if (open && lastAsk?.key === card.key && now() - lastAsk.at < WAIT_MS) {return 'shown'}
-      lastAsk = { at: now(), key: card.key }
+      if (open && lastAsk?.key === key && now() - lastAsk.at < WAIT_MS) {return 'shown'}
+      lastAsk = { at: now(), key }
 
       if (app.isMinimized()) {app.restore()}
 
@@ -605,12 +701,12 @@ export function createApprovalWindow(deps: {
         }
       } else {
         // The person asks: a card whose page failed gets one more try, with one more reload.
-        if (failed === card.key) {
+        if (failed === key) {
           failed = null
           reloaded = null
         }
 
-        changed(view)
+        update(view, settings)
       }
 
       log('the window was brought forward (show the question)')
@@ -627,7 +723,11 @@ export function createApprovalWindow(deps: {
       }
 
       const current = showing
-      const words = dialogWords(current.card, await deps.whoOf(current.card).catch(() => ''), current.waiting, current.notice)
+      const { question } = current
+
+      const words = question.kind === 'card'
+        ? dialogWords(question.card, await deps.whoOf(question.card).catch(() => ''), current.waiting, current.notice)
+        : settingWords(question.setting, await names(question.setting), current.waiting, current.notice)
 
       if (showing !== current) {return null}
       current.seen = true

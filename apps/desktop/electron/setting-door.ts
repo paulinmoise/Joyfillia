@@ -16,7 +16,7 @@
 //   lead already has is written with no question;
 // - otherwise keeps a question, one per Agent, at most MOST_WAITING, each new one a second after the last (it waits for
 //   its second, it is never refused for it), shown in its own Approval window with the same press rules as a card
-//   (slice 3), and answered only from there (`answer`);
+//   (slice 3), and answered only from there (`answer`), or dropped when that window cannot show it (`drop`);
 // - at a yes, reads the levels again and writes nothing if one moved since the question was shown; otherwise it writes
 //   careful-first: the engine's setting and where an Agent thinks, then read only taken back last, so a failure
 //   half-way leaves the Agent reading only.
@@ -414,6 +414,19 @@ export function createSettingDoor(deps: {
       })
 
       return true
+    },
+
+    /** Slice 3: the Approval window could not show the question `key`, even after loading it again: it goes, and keeps
+     *  its level. The app's window hears 'kept' ("Nothing was changed"). */
+    drop(key: string): void {
+      const index = waiting.findIndex(entry => entry.question.key === key)
+
+      if (index < 0) {return}
+      const [entry] = waiting.splice(index, 1)
+
+      log(`a question was dropped: kept (${waiting.length} waiting)`)
+      changed()
+      entry.done('kept')
     },
 
     /** The app quits: every question keeps its level. */
