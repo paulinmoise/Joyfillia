@@ -325,7 +325,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 309 | [Review of the packaged app's fuses being turned off (brief 307)](briefs/309-review-of-the-packaged-apps-fuses.md) | Sonnet 5.5, high | cloud | thr_k83eiwqwk8 | reported and read, 7 December: **pass with should-fix**; one Windows break sent to 307; two changes nobody asked for in known issues |
 | 310 | [Review of a freer level being confirmed in Joyfillia's own window (brief 304)](briefs/310-review-of-a-freer-level-confirmed-in-the-window.md) | Sonnet 5.5, high | cloud | thr_npjjin4ui5 | reported and read, 7 December: **block**; two roads to asking less with no yes, sent to 304 |
 | 311 | [Second review of a freer level: the fix after review 310 (brief 304)](briefs/311-second-review-of-a-freer-level-the-fix.md) | Sonnet 5.5, high | cloud | thr_nz6ehiiv7q | reported and read, 7 December: **pass with should-fix**; the two blocked roads are closed; one should-fix on the words sent to 304 |
-| 312 | [Review of the terminal taking typing only from a person (brief 308)](briefs/312-review-of-the-terminal-taking-typing-only-from-a-person.md) | Sonnet 5.5, high | cloud | (thread id follows) | reviewing |
+| 312 | [Review of the terminal taking typing only from a person (brief 308)](briefs/312-review-of-the-terminal-taking-typing-only-from-a-person.md) | Sonnet 5.5, high | cloud | thr_craxzge8z4 | reviewing |
 
 ## Scheduled jobs
 
