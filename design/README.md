@@ -71,6 +71,7 @@ The Owner sits at the bottom left, across the rail and the list.
 | The website: home and prices | [screens/JF-30-website.png](screens/JF-30-website.png); prices: [screens/JF-30-website-b.png](screens/JF-30-website-b.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 | Answer an Approval, a window of Joyfillia's own over any screen | [screens/JF-31-answer-an-approval.png](screens/JF-31-answer-an-approval.png) | Approved on 30 November 2026 |
 | A conversation you can only read, started in the home folder | [screens/JF-32-a-conversation-you-can-only-read.png](screens/JF-32-a-conversation-you-can-only-read.png) | Approved on 30 November 2026 |
+| Confirm a freer level, in Joyfillia's own window (JF-31's window with other words) | [screens/JF-33-confirm-a-freer-level.png](screens/JF-33-confirm-a-freer-level.png) | Approved on 7 December 2026. The picture is a render of the window alone from the drawing's own values; the Paper artboard is the source |
 
 In a window too narrow for the full layout the list folds away and the rail stays; nothing is made smaller.
 
