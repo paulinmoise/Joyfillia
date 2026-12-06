@@ -155,6 +155,14 @@ Tests: `asking-level.test.ts` (each pair, plan); `socket-door`, `api-door` (refu
 - **Not run:** Windows, the real engine (so item 6's cause is not proven there), the full `test:ui`.
 - **Today / next:** the rule is the whole level in one module (`looser`); a team is asked whole. Next change to a level needs no new exception.
 
+**Send-back 2, 7 December 2026** (review 311's should-fix only). Opus 5.5, high. Only `approval-words.ts` and its test changed.
+
+- **Fix.** `levelChange()`: the words name each part a yes loosens. Read only taken back and the plan by the chip's levels; the engine's setting by the ledger's "Changes freely" sentence whenever it rises and the chip's levels do not already say it (on a plan or not). Review 311's case now reads "From Reads only to Works in its folder", the plan's sentence, then the engine's part. An engine at `off` is named "Changes freely", as the chip names it.
+- **Proposed sentences, the Owner's to change:** (a) after the chip's line when the engine also rises: "Its own setting also goes from “Asks first” to “Changes freely”: off your plan, {Agent} will ask you before it sends something or works outside its folder. Other commands that look risky are judged by its model, without you." ("off your plan, " only when on the plan); (b) onto the plan while still reading only (until now "From Asks first to Asks first"): title "From “On a key” to “On your plan”", "{Agent} still reads only. Once it may change files, on your plan it changes them and runs commands in its Workspace's folder without asking you. It cannot send anything."
+- **Test:** over all 51 pairs `looser` asks about (12 states, an `off` target refused), each part that loosens is named and no level goes to itself; plus review 311's case word for word. Both failed before the fix; 3 branches removed one at a time each fail it. Run: `pnpm exec vitest run --project electron electron/approval-words.test.ts -t "over every pair"` (from `apps/desktop`). Replaced tests: none.
+- **Checks (Linux, Node 26.12.1):** the 6 approval and setting electron files: 214 passed. Typecheck: the same 19 errors in `tests-js/`, `tests/install/`. eslint on both files: clean. Real Electron: review 311's case shown (picture in my Report message).
+- **Not run:** Windows, the real engine, the full suites (only `approval-words.ts` changed).
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)

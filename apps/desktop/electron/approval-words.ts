@@ -214,6 +214,42 @@ const goesTo = (agent: string, to: AgentAsking): string => [
   `${agent} will change files and run commands in its Workspace's folder without asking you. It cannot send anything.`
 ][freedom(to)] ?? ''
 
+/** The chip's word for a level; an engine that asks nothing has none of its own and is named as the chip names it. */
+const levelWord = (asking: AgentAsking) => LEVELS[freedom(asking) > 3 ? 2 : freedom(asking)] ?? ''
+
+const CHANGES_FREELY = 'will ask you before it sends something or works outside its folder. Other commands that look risky are judged by its model, without you.'
+
+/** Brief 304, send-back 2 (review 311): what will change when one Agent goes from `from` to `to`, naming each part that
+ *  loosens (asking-level.ts `looser`): read only taken back and the plan by the chip's levels, the engine's setting by
+ *  its own when the chip's levels do not say it. The two sentences marked "proposed" are the Owner's to change. */
+function levelChange(agent: string, from: AgentAsking, to: AgentAsking): [string, string] {
+  const engineRises = from.engine === 'manual' && to.engine === 'smart'
+  let title: string
+  let detail: string
+
+  if (!from.onPlan && to.onPlan && to.readsOnly) {
+    // Proposed: onto the plan while it still reads only.
+    title = fromTo('On a key', 'On your plan')
+    detail = `${agent} still reads only. Once it may change files, on your plan it changes them and runs commands in its Workspace's folder without asking you. It cannot send anything.`
+  } else if (levelWord(from) !== levelWord(to)) {
+    title = fromTo(levelWord(from), levelWord(to))
+    detail = goesTo(agent, to)
+  } else {
+    // Only the engine's setting rises, under the plan or read only: named by the engine's own levels.
+    title = fromTo('Asks first', 'Changes freely')
+    detail = `${agent} ${CHANGES_FREELY}`
+  }
+
+  if (engineRises && !detail.includes(CHANGES_FREELY)) {
+    // Proposed: the engine's setting rises under the level the chip names.
+    const when = to.onPlan ? 'off your plan, ' : to.readsOnly ? 'once it no longer reads only, ' : ''
+
+    detail = `${detail} Its own setting also goes from \u201cAsks first\u201d to \u201cChanges freely\u201d: ${when}${agent} ${CHANGES_FREELY}`
+  }
+
+  return [title, detail]
+}
+
 /** "Ann", "Ann and Bo", "Ann, Bo and Cleo". */
 const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '')
 
@@ -230,15 +266,8 @@ export function settingWords(question: SettingQuestion, names: Named[], waiting:
   let whatDetail = ON_PLAN_THEY
 
   if (one && question.from && question.to) {
-    // On the plan the chip names one level: a rise of the engine's setting under it is named by the engine's own levels,
-    // what the Agent does once back on a key (send-back 1, review 310, finding 2).
-    const hidden = freedom(question.from) === freedom(question.to)
-    const shown = (asking: AgentAsking) => (hidden ? { ...asking, readsOnly: false, onPlan: false } : asking)
-    const [from, to] = [shown(question.from), shown(question.to)]
-
     title = `Let ${agent} change things more freely?`
-    whatTitle = fromTo(LEVELS[freedom(from)] ?? '', LEVELS[freedom(to)] ?? '')
-    whatDetail = goesTo(agent, to)
+    ;[whatTitle, whatDetail] = levelChange(agent, question.from, question.to)
   } else if (question.kind === 'team') {
     title = `Let ${listed(names.map(named => cut(named.name)))} work on your plan for this team?`
   }
