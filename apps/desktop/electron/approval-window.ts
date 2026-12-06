@@ -24,28 +24,7 @@ const GONE_MS = 500
  *  for the builders' hand checks, which drive the window over the development debugging port (slice 3c). */
 export const DEBUG_ALLOW_VARIABLE = 'JOYFILLIA_DEV_ALLOW_UNDER_DEBUGGING'
 
-/** A switch that opens a way to drive the app from outside, by its start (review 301, finding 2): Chromium's
- *  `remote-debugging-…`, Node's `inspect…` and `debug-port`, in any form: dashes or underscores (Node reads `_` as
- *  `-`), any case, and one dash, two, or a slash (Chromium on Windows reads all three). */
-const DEBUG_NAME = '(?:remote[-_]debugging|inspect|debug[-_]port)'
-const DEBUG_ARGUMENT = new RegExp(`^(?:--?|/)${DEBUG_NAME}`, 'i')
-const DEBUG_IN_NODE_OPTIONS = new RegExp(`(?:^|\\s)--?${DEBUG_NAME}`, 'i')
-
-/** The names asked of Chromium's own switches (a switch added after start, from the launch settings, is not in argv). */
-const DEBUG_SWITCHES = ['remote-debugging-port', 'remote-debugging-pipe', 'remote-debugging-address', 'remote-debugging-targets',
-  'inspect', 'inspect-brk', 'inspect-port', 'inspect-wait', 'inspect-publish-uid', 'inspect-brk-node', 'debug-port']
-  .flatMap(name => [name, name.replaceAll('-', '_')])
-
-/** Whether this run of the app can be driven from outside (slice 3c): a debugging switch on its command line or in
- *  NODE_OPTIONS, or the development debugging port (dev-cdp.ts). Anything that reaches it could press the window. */
-export function debuggingOpen(at: {
-  argv: readonly string[]; hasSwitch: (name: string) => boolean; env: Record<string, string | undefined>; devPort: null | number
-}): boolean {
-  return at.devPort !== null
-    || DEBUG_SWITCHES.some(name => at.hasSwitch(name))
-    || at.argv.slice(1).some(arg => DEBUG_ARGUMENT.test(arg))
-    || DEBUG_IN_NODE_OPTIONS.test(at.env.NODE_OPTIONS ?? '')
-}
+// JOYBOT: brief 303. Whether a debugging door is open is debugging-door.ts's rule, which the start-up asks as well.
 
 /** Whether a yes may go through while debugging is open: only with DEBUG_ALLOW_VARIABLE=1, and never packaged. */
 export function allowUnderDebugging(at: { packaged: boolean; env: Record<string, string | undefined> }): boolean {
@@ -166,9 +145,9 @@ export function createApprovalWindow(deps: {
   page: string
   log: (line: string) => void
   now?: () => number
-  /** Slice 3c: whether this run can be driven from outside (`debuggingOpen`), and whether a yes goes through anyway
-   *  (`allowUnderDebugging`). */
-  debugging: { open: boolean; allowAnyway: boolean }
+  /** Slice 3c: whether this run can be driven from outside (debugging-door.ts, asked at each yes so an inspector a signal
+   *  opened after start is seen: brief 303), and whether a yes goes through anyway (`allowUnderDebugging`). */
+  debugging: { open: () => boolean; allowAnyway: boolean }
   /** Slice 5a: the app's own window a call came from (main.ts `chatWindows`), or null for any other sender. */
   appWindowOf: (sender: unknown) => AppWindow | null
   /** Slice 5: the window opened for a card; main draws the person's eye to the app (the taskbar), which may be minimised. */
@@ -338,7 +317,7 @@ export function createApprovalWindow(deps: {
     }
 
     // While the app can be driven from outside, a yes is not the person's for sure: none, unless a builder asked.
-    if (deps.debugging.open) {
+    if (deps.debugging.open()) {
       if (!deps.debugging.allowAnyway) {
         log('an allow was refused: a debugging port is open')
         again()
