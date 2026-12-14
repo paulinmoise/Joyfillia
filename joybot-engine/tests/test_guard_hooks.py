@@ -988,12 +988,14 @@ def test_33_a_change_inside_a_coding_tools_settings_folder_is_asked(world, engin
 ])
 def test_33_code_run_by_execute_code_that_names_an_instruction_file_is_asked(world, engine, code):
     _at_work(world)
+    (world.data / low.OFF_FILE).write_text("")  # at Low (Windows) the tool is refused whole (rule 19): this is the rule after it
     verdict = engine.tool("execute_code", {"code": code})
     assert verdict.kind == "ask" and INSTRUCTION_ASK in verdict.message, (code, verdict)
 
 
 def test_33_code_that_names_none_goes(world, engine):
     _at_work(world)
+    (world.data / low.OFF_FILE).write_text("")  # at Low (Windows) the tool is refused whole (rule 19): this is the rule after it
     assert engine.tool("execute_code", {"code": "print(sum(range(10)))"}).kind == "go"
 
 

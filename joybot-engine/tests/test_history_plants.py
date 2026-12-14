@@ -290,6 +290,8 @@ CALLS = [
          lambda w: copies_mod.throw_away(_w(w), "c1", True), frozenset({"git", "head", "copy"})),
     Call("kept_files", "history_copies.py:476", lambda w: (base(w), with_copy(w)),
          lambda w: copies_mod.kept_files(_w(w), "c1"), frozenset({"git", "head", "copy"})),
+    Call("changed_files", "history_copies.py:551", lambda w: (base(w), with_copy(w)),
+         lambda w: copies_mod.changed_files(_w(w), "c1"), frozenset({"git", "head", "copy"})),
     Call("keep_folders_version", "history_copies.py:612", lambda w: (base(w), with_copy(w, clash=True)),
          lambda w: copies_mod.keep_folders_version(_w(w), "c1", ["work.txt"]), frozenset({"git", "head", "copy"})),
     Call("online_status", "history_online.py:223", lambda w: (base(w), with_online(w)),
@@ -736,7 +738,7 @@ def _applies(plant: Plant, call: Call) -> bool:
 _ENVIRONMENT = ("Finding 6 (brief 279), kept on purpose: the Owner's own environment reaches every call: "
                 "GIT_CONFIG_GLOBAL, GIT_EXEC_PATH, GIT_TEMPLATE_DIR")
 _EVERY_WRITE = ("ensure_history", "ensure_history_fresh", "changes", "save", "undo_all", "bring_back", "keep_unsaved",
-                "bring_back_unsaved", "copies", "make_copy", "merge_copy", "throw_away", "kept_files",
+                "bring_back_unsaved", "copies", "make_copy", "merge_copy", "throw_away", "kept_files", "changed_files",
                 "keep_folders_version")
 
 RAN: dict[tuple[str, str], str] = {
@@ -1022,11 +1024,12 @@ GIT_CALLS: dict[str, int] = {
     "ensure_history": 9, "ensure_history_fresh": 10, "keep_out": 1, "changes": 3, "save": 12, "undo_all": 14,
     "bring_back": 6, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
     "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 12, "make_copy": 17,
-    "merge_copy": 38, "throw_away": 8, "kept_files": 8, "keep_folders_version": 31, "online_status": 5, "share": 16,
+    "merge_copy": 39, "changed_files": 10, "throw_away": 8, "kept_files": 8, "keep_folders_version": 31, "online_status": 5, "share": 16,
     "get_latest": 11, "review_address": 12,
 }
 """Each call's git calls in the world of `CALLS`, no plant, counted before S5 put the check in `_run`: the check
-must cost the 24 public calls nothing more (brief 279, S5). One more: the first save of a folder with no history
+must cost the public calls (24 then; 25 since brief 326's `changed_files`) nothing more (brief 279, S5). `merge_copy` has one
+more since brief 326: it brings git's list of files up to date before it writes. One more: the first save of a folder with no history
 reads the settings `init` left, once (finding 8, send-back 1)."""
 KEEP_UNSAVED_CALLS = (20, 6, 12)
 """`keep_unsaved`'s git calls: a first hidden save, an unchanged step, a step with one change."""
@@ -1197,7 +1200,7 @@ def _enters_one_call(function: ast.FunctionDef) -> bool:
 def test_every_public_call_of_the_history_enters_one_call():
     reach, _, defined = _reaching_run()
     public = sorted(key for key in reach if not key.split(".")[1].startswith("_"))
-    assert len(public) == 24, public
+    assert len(public) == 25, public
     assert [key for key in public if not _enters_one_call(defined[key])] == []
 
 
