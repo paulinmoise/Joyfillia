@@ -109,3 +109,15 @@ I recommend **2**: it is exact, and it is checked after every engine update. Opt
   - For known issues, also: `store.delete_copies` matches the row without its page, so a copy moved to another page between the night's read and its delete would still go (seconds; `store.py` is out of scope).
 
 ## Verification
+
+14 December 2026, the orchestrator, on Windows in the verification checkout (the branch merged into `origin/main`, not committed).
+
+- Approach read and approved before any code. The brief's line "it never deletes a Memory" was mine and wrong; the builder caught it; corrected to the design's choice 12 (exact copies are deleted for real).
+- Review 322 (another model): pass with should-fix; four fixes sent back once and made.
+- Run: `pytest tests/test_install.py tests/test_tidy_night.py tests/test_tidy.py tests/test_loops_api.py`: 118 passed. After the send-back, with `tests/test_tool_lines.py`: 648 passed, 1 skipped. The engine-untouched diff printed nothing.
+- Diff read: in scope; no test weakened; no dependency; no secret; `VERSION` 163 with its pin.
+- Real test data (the scratch folder, never the Owner's): the installer printed "tidy-up: placed"; the engine's job list shows "Joyfillia nightly tidy-up", `0 3 * * *`, no Agent, next run 15 December 03:00; a run by hand printed "Merged 1 copy", a second run printed nothing; after a reload the Brain shows "Last night's tidy-up: Merged 1 copy" and 2 Memories (picture: `docs/process/daily/2026-12-14-brain-notes.png`).
+- Not run: a real tick at 03:00; the catch-up after the computer was off; the run with the window closed.
+- Merged to `main` as `f59bf9bb8e`.
+
+Score: done-when=2 scope=2 checks=2 proof=1 strategic=2 record=2

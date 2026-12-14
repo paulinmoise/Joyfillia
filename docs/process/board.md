@@ -339,8 +339,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 323 | [Review of a Memory and a note showing what they say (brief 320)](briefs/323-review-of-notes-and-memories-showing-what-they-say.md) | Sonnet 5.5, high | cloud | thr_tpdghi4329 | reported and read, 14 December: **block**; a crash on signs in pairs, sent to 320 |
 | 324 | [Review of an Agent's change to an instruction file asking the Owner (brief 318)](briefs/324-review-of-an-instruction-file-asking.md) | Sonnet 5.5, high | cloud | thr_qz92v5y5p7 | reported and read, 14 December: **pass with should-fix**; five should-fixes sent to 318 |
 | 325 | [Second review of a Memory and a note showing what they say: the fix after review 323 (brief 320)](briefs/325-second-review-of-notes-and-memories.md) | Sonnet 5.5, high | cloud | thr_jqqmsfr5d3 | started 14 December |
-| 326 | [The merge of a copy holds under load](briefs/326-the-merge-of-a-copy-holds-under-load.md) | Opus 5.5, high | cloud | to start | started 14 December: the cause first, then the fix |
-| 327 | [A Memory moves to another page, and the Brain keeps up](briefs/327-a-memory-moves-to-another-page.md) | Sonnet 5.5, high | cloud | to start | started 14 December: approach first |
+| 326 | [The merge of a copy holds under load](briefs/326-the-merge-of-a-copy-holds-under-load.md) | Opus 5.5, high | cloud | thr_hrsekxx6i2 | started 14 December: the cause first, then the fix |
+| 327 | [A Memory moves to another page, and the Brain keeps up](briefs/327-a-memory-moves-to-another-page.md) | Sonnet 5.5, high | cloud | thr_2ysngbr49v | started 14 December: approach first |
 
 ## Scheduled jobs
 
