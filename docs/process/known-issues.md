@@ -1064,4 +1064,6 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **`history_copies.py` is 726 lines** (rule 4 of the code standard: an old file over 600 lines does not grow); `Sidebar.tsx` grew by 35 lines (debt 8). Owner: the next brief that touches each.
 - **A name for a new page that is empty after cleaning** puts the Memory on Notes with no sentence (brief 327). Owner: the Owner's eye on the day's page; a sentence if he wants one.
 - **"The Brain could not save something at 12:29"** stood on the Brain all afternoon of 14 December after one refused write in the morning. Whether the line should go away by itself is not decided. Owner: the closing review of stage 4.
+- **The screen draws again what the add-on already drew** on a card's lines (brief 328's builder; the drawing is not the same twice, review 325's nit). Nothing hides; a line already written by code stays so. Owner: the closing review of stage 4.
+- **`rg --pre PROGRAM` runs a program on every file it reads** (brief 329's builder). Since 329 the guard takes it for a writer in the settings and instruction-file rules; `own_places.py:2908` still uses its older, stricter list. For the threat model. Owner: review 332, then the orchestrator.
 

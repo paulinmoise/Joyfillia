@@ -79,3 +79,16 @@ From `apps/desktop`: `pnpm exec vitest run --project ui src/plugins/joybot/brain
 - **Surprising:** the add-on's first screen-side tests were green only once `notes.ts` existed; I wrote the `notes.ts` port before running its test red, so that one red was not seen (the screen tests of the components were).
 - **Next change:** easier. Debt left: `RIGHT_TO_LEFT` is a copy of Python 3.14's Unicode 16 data. A different Python's Unicode version makes the test in `test_shown.py` fail by design: regenerate the ranges then (owner: whoever raises the test Python).
 - **For the orchestrator to write:** ledger line (lines are drawn by code only where a sign is out of place); known-issue above on the ranges; the old non-idempotence of `visible(lines=True)` (review 325) now also applies when the screen draws a line the add-on already drew.
+
+## Verification
+
+14 December 2026, the orchestrator, on Windows in the verification checkout (the branch merged into `origin/main`).
+
+- Run: `pytest tests/test_shown.py tests/test_notes_back.py tests/test_tool_lines.py tests/test_notes.py`: 1,235 passed, 1 skipped. The Brain's and the three screens' test files: 9 files, 233 passed. `pnpm run typecheck` exit 0. eslint on the 6 changed files exit 0. The engine-untouched diff printed nothing.
+- Hosted Windows run of the merged result (branch `verify/328`): 18 failing names, 17 of them `main`'s own, and `test_stand`'s two-engines test, a known flake of that machine (known issues).
+- Diff read: the screen's rule is a port of the add-on's, sign for sign; the flag is one of three exact sequences; both sides' tests read one table. One change of mine at the merge: the two lists of signs in `brain/notes.ts` held the invisible signs raw; they are written as escapes now (same values; the Brain's 157 tests pass after it).
+- Real app (test data): a note changed by hand with a Persian word and with a hidden sentence in tags behind a flag sign raised "A note was changed in the folder". The Persian word was drawn as typed; the hidden sentence was spelled by its codes; only "Put it back" was offered, and it removed both lines (picture `daily/2026-12-14-card-hidden-sentence.png`).
+- The builder wrote the port in `notes.ts` before seeing its test red (its own Report says so); the other tests were red first. The builder also removed the brief's empty "Verification" heading; put back here.
+- Not seen: an old row of the Brain's List with a hidden sign (covered by `Brain.test.tsx`).
+
+Score: done-when=2 scope=2 checks=2 proof=2 strategic=2 record=2
