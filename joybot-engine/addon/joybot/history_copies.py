@@ -547,6 +547,22 @@ def kept_files(folder: object, name: object) -> list[str] | None:
     return _kept_out(one["path"])[:MOST_NAMED]
 
 
+@_history.one_call()
+def changed_files(folder: object, name: object) -> list[str] | None:
+    """The files a copy changed since it left the folder's branch, saved in it or not: what a worker's report names
+    (brief 326). The copy is read only as `_copy` finds it, its history the folder's own (review 286); None when
+    there is no such copy. Nothing is changed."""
+    name = _name(name)
+    whole = _main_folder(folder)
+    try:
+        one = _copy(whole, name)
+    except LookupError:
+        return None
+    base = _text(_run(whole, "merge-base", "HEAD", one["branch"])).strip()
+    saved = _text(_run(whole, "diff", "--name-only", "-z", "--no-renames", base, one["branch"], "--")).split("\0")
+    return sorted({path for path in saved if path} | {change["path"] for change in _changes(one["path"])})
+
+
 def _remove(folder: str, one: dict, *, with_its_work: bool = False) -> bool:
     """Remove a copy, then its place in the history, then its branch: never unregistered before its
     folder is gone. The folder is first moved aside, which Windows refuses while a file in it is in

@@ -711,6 +711,31 @@ def test_finding_4_a_copy_pointed_at_another_copys_history_is_not_used(kept):
     assert [(c["name"], c["usable"]) for c in copies.copies(str(kept))["copies"]] == [("a1", False), ("b1", True)]
 
 
+def test_a_copys_changed_files_are_read_only_through_the_copy_the_folders_history_names(kept):
+    """Brief 326: `changed_files` reads a copy only as `_copy` finds it (review 286): a copy whose `.git` was pointed
+    at another copy's place, a folder that is itself a copy, and a name with no copy are not read. `history.changes`
+    still refuses any folder whose `.git` leads elsewhere."""
+    a1 = copies.make_copy(str(kept), "a1")["path"]
+    b1 = copies.make_copy(str(kept), "b1")["path"]
+    work_in(b1, "bonly.txt", "b\n", "B only")
+    (Path(b1) / "loose.txt").write_text("not saved\n", encoding="utf-8")
+    assert copies.changed_files(str(kept), "b1") == ["bonly.txt", "loose.txt"]
+    assert copies.changed_files(str(kept), "a1") == []
+    assert copies.changed_files(str(kept), "nobody") is None
+
+    with pytest.raises(ValueError, match="itself a copy"):
+        copies.changed_files(b1, "a1")
+    with pytest.raises(ValueError, match="leads to a history kept in another folder"):
+        history.changes(b1)
+    with open(Path(b1) / ".git", encoding="utf-8") as pointer:
+        b_admin = pointer.read()
+    with open(Path(a1) / ".git", "r+", encoding="utf-8") as pointer:
+        pointer.write(b_admin)
+        pointer.truncate()
+    with pytest.raises(ValueError, match="no longer belongs"):
+        copies.changed_files(str(kept), "a1")
+
+
 def test_finding_5_the_folders_own_attributes_file_does_not_settle_a_clash(kept):
     two_copies_on_the_same_line(kept)
     copies.merge_copy(str(kept), "pricing")

@@ -2038,7 +2038,7 @@ def _report_parts(store: Any, seen: Any) -> dict:
         if not folder or not kept.copy:
             return None
         try:
-            return [change["path"] for change in history.changes(os.path.join(folder, _part("teams").COPIES, kept.copy))["changes"]]
+            return _part("history_copies").changed_files(folder, kept.copy)
         except (ValueError, OSError):
             return None
 
