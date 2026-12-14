@@ -142,7 +142,9 @@ def visible(text: str, *, mark: str | None = None, lines: bool = False) -> str:
     is part of it. What the Owner reads is all there is; no character a reader could take for the end of a line is
     left raw. `mark` writes each as that instead (the delete card's file names, "?"). With `lines`, a sign in its
     place in ordinary writing (`_in_its_place`) is left as it is: how a note draws a Memory. A card draws every one
-    by code, as the screens' table (`unseen.cases.json`) says. Never raises."""
+    by code, as the screens' table (`unseen.cases.json`) says. Never raises. Not idempotent with `lines` (review 325,
+    left on purpose): a joiner judged by raw neighbours that are then drawn by code keeps its sign, so drawing twice
+    may differ from once; the check (`shows_as_is`) is always asked of the raw text, so nothing hides."""
     chars = list(text)
     out = list(chars)
     for at in _unseen_at(chars, lines=lines):
