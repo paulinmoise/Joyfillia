@@ -65,6 +65,8 @@ const STARTS = [
   'no-console-git.ts: spawn(spec.command',
   'pre-update-backup-config.ts: execFile passed on',
   'preview-signins.ts: spawn(windowsShellCommand(backend.command',
+  // taskkill.exe from System32 (an absolute drive path), the arguments fixed, the id a positive whole number (brief 319).
+  'pty-kill.ts: execFileSync passed on',
   'relaunch-target.ts: spawn(shell.file',
   'remote-ssh-exec.test-helpers.ts: spawn(shell',
   'shell-path.ts: execFile passed on',

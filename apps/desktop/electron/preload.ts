@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
 
+import type { SettingAnswer } from '../src/plugins/joybot/setting-bridge'
+
 import type { DesktopProfileRoute } from './desktop-profile'
 import type { HudModifierApi, HudModifierStatus } from './hud-modifier-types'
 import { customWindowControlsEnabled } from './window-controls'
@@ -90,7 +92,7 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
   showApprovalQuestion: (): Promise<'none' | 'refused' | 'shown'> => ipcRenderer.invoke('approval-window:show'),
   // JOYBOT: brief 304, slice 2. A freer level of "Asks first" is asked of main, which reads the Agent's level itself and
   // asks the person in its own window (setting-door.ts). The window names only the Agent and the level it asks for.
-  askToLoosen: (request: unknown): Promise<'changed' | 'failed' | 'kept' | 'not-needed' | 'refused'> => ipcRenderer.invoke('asking:loosen', request),
+  askToLoosen: (request: unknown): Promise<SettingAnswer> => ipcRenderer.invoke('asking:loosen', request),
   // JOYBOT: brief 275, slices 1 and 2. A voice stream's own address (sibling-ws-url.ts): for a local engine a relay address
   // with no ticket, opened through `openGatewayRelay` as the main socket's is.
   getAudioWsUrl: payload => ipcRenderer.invoke('hermes:gateway:audio-ws-url', payload),
