@@ -105,16 +105,24 @@ Both sightings were reproduced with the rules called directly (a probe, 14 Decem
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
-
-- **Built:** three lines
-- **Commands run:** each with the last lines of its real output
-- **Files changed:**
-- **The standard:** the owner module; the rules of part 3 the diff touches; whether a debt of part 5 rose or fell; the two questions, a sentence each
-- **Branch and commit:**
-- **Not done:**
-- **Surprising:**
-- **Next change:** easier or harder, and any debt left (what, owner, when to revisit)
+- **Built:** `folder.only_reads(words)` is the one place that says whether a command only reads. It covers `ONLY_READ`; `echo` and `printf`; `find` without `-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, the `-fprint` family or `-fls`; and git's listing words (`status`, `log`, `ls-files`, `rev-parse`, `worktree list`, and `branch` with listing switches), with nothing before the verb and no `--ou…`. `rg` with `--pre` or `--pre-glob` now writes. An unknown program writes.
+  The settings rule and the instruction-file rule both ask it. A made name (backtick, `$(…)`) asks only when some command of the line, inner ones included, may write or an arrow is written. The wall is unchanged (B): the copy is still tried before every command.
+- **Commands run:** (Windows, 14 Dec 2026)
+  - Done when, `test_guard_hooks.py` + `test_instructions.py`: `280 passed, 8 skipped, 1 xfailed`.
+  - `test_folder.py`, `test_folder_history.py`, `test_folder_notes.py`: `1042 passed`.
+  - `test_tool_lines.py`: `522 passed, 1 skipped`. `test_guard_actions.py`: `153 passed, 22 skipped`.
+  - Engine-untouched diff: prints nothing.
+  - Red before the fix: slice 1 `67 failed` (and hook test `1 failed` with `folder.py` from `HEAD~`); slice 2 `9 failed`. Every writing twin passed before and after.
+  - Hosted "Joyfillia on Windows", run 49260864971: failed, 18 names against `main`'s 17 (run 49253552063). One new name: `test_door.py::test_the_vaults_hand_over_never_fails_while_door_files_come_and_go`. Its child process died on the runner, the same way the three `test_door` tests already failing on `main` die (`No module named 'encodings'`). It does not touch the reader, and it passes here (`1 passed`).
+  - Desktop typecheck, lint and vitest: not run, because no file under `apps/desktop` changed.
+- **Files changed:** `folder.py`, `instructions.py`, `VERSION` (174); tests `test_folder.py`, `test_guard_hooks.py`, `test_instructions.py`, `test_tool_lines.py` (pin).
+- **The standard:** the owner is `folder.py` (`only_reads`, beside `ONLY_READ`). Part 3: one rule in one place, and fail closed (an unknown program writes). Debt 2 (the guard's chain) falls a little: two rules now ask one question instead of each reading the set. (1) Yes: both sightings' lines raise no card, and their twins ask. (2) Easier: a new rule calls `only_reads`, and a program is added to the table with its writing words tested.
+- **Branch and commit:** `room/329-a-command-that-only-reads-raises-no-bcjg`; slices `d4359fa`, `db70440`; `origin/main` merged at `60709c9` (it brought only documents). Pushed.
+- **Not done:** `own_places.py:2908` still asks the `ONLY_READ` set (`COMMAND_READERS`). That is stricter, so safe, but it was out of scope; one line moves it to `only_reads`.
+  `cmd /c type config.yaml` and `powershell -Command Get-Content config.yaml` still raise the settings card, because the rule reads the shell's own words. This was so before.
+- **Surprising:** `rg --pre PROGRAM` runs any program on every file it reads. `handed` does not read that program, and `own_places` still takes `rg` as a reader: a door for the threat model.
+  The failed save: the wall tries a hidden save before every command and asks when it is not whole within its time or raises. Which one happened is only in the data folder's problems log, which I did not read. The likeliest is the time limit on a Workspace as large as this repository.
+- **Next change:** easier. Debts for known issues: (a) `own_places` onto `only_reads` (owner: the orchestrator; next guard brief). (b) `handed` reads `rg --pre` as a program it runs (owner: the reader; before the threat model page). (c) The failed save's own brief.
 
 ## Verification
 
