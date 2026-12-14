@@ -42,12 +42,18 @@ class _Act:
     failed: bool = False
 
 
+def _going(act: _Act) -> bool:
+    """The one reading of "going": its thread runs and has not answered yet. A start is refused exactly while it
+    holds, and `state` says it (review 331)."""
+    return act.thread is not None and act.thread.is_alive() and not act.answered
+
+
 def start(key: str, work: Callable[[], dict], *, busy: str, problem: Callable[[BaseException], None]) -> str:
     """Start `work` on its own thread and answer at once with the run's id. Refused with `busy` while an act of
     the same key goes on. A failure that is not a refusal is handed to `problem`, which notes it by its kind."""
     with _guard:
         before = _acts.get(key)
-        if before is not None and before.thread is not None and before.thread.is_alive():
+        if before is not None and _going(before):
             raise ValueError(busy)
         act = _Act(run=uuid.uuid4().hex)
         act.thread = threading.Thread(
@@ -84,7 +90,7 @@ def state(key: str) -> dict | None:
         act = _acts.get(key)
     if act is None:
         return None
-    going = act.thread is not None and act.thread.is_alive() and not act.answered
+    going = _going(act)
     return {
         "run": act.run, "going": going, "result": None if going else act.result,
         "refused": None if going else act.refused, "failed": not going and (act.failed or not act.answered),

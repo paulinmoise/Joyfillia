@@ -494,6 +494,34 @@ def clashed(client, home, cakes, kb, conn) -> dict:
     return answer
 
 
+def listed_team(client) -> dict:
+    """The team as the list of Missions carries it, asked for every five seconds."""
+    [line] = client.get("/missions", params={"today_from": "2000-01-01T00:00:00Z"}).json()["missions"]
+    return line["team"]
+
+
+def test_the_list_carries_a_clashs_worker_but_never_its_files_and_the_page_carries_them(client, home, cakes, kb, conn):
+    clashed(client, home, cakes, kb, conn)
+
+    listed = listed_team(client)["merge"]["result"]["clash"]
+    shown = team_of(client)["merge"]["result"]["clash"]
+
+    assert listed == {"position": 2, "agent": "shema", "title": "The questions page"}
+    assert "Sponge" not in str(listed_team(client))
+    assert [one["path"] for one in shown["files"]] == ["prices.md"] and "Sponge 15" in str(shown["files"])
+
+
+def test_a_clash_is_no_longer_in_the_teams_state_once_its_workers_copy_has_ended(client, home, cakes, kb, conn):
+    clashed(client, home, cakes, kb, conn)
+
+    thrown = client.post("/teams/1/throw-away", json={"position": 2, "yes": True})
+
+    assert thrown.status_code == 200, thrown.text
+    for team in (team_of(client), listed_team(client)):
+        assert team["merge"]["result"]["clash"] is None and team["merge"]["result"]["merged"] == [1]
+        assert "Sponge" not in str(team["merge"])
+
+
 def test_keeping_the_folders_version_changes_only_the_copy_and_the_next_merge_is_clean(client, home, cakes, kb, conn):
     clashed(client, home, cakes, kb, conn)
     before = git(cakes, "rev-parse", "HEAD")

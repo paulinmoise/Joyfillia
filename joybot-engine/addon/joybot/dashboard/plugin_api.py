@@ -1698,19 +1698,35 @@ def _team_budget(books: Any, mission_id: int) -> dict | None:
     }
 
 
-def _team(seen: Any, folders: dict | None = None, books: Any = None) -> dict | None:
+def _merge_shown(seen: Any, *, clash_files: bool) -> dict | None:
+    """The team's last Merge what is done (`long_acts.state`). A clash is left out once its worker's copy has
+    ended (merged or thrown away): it is settled. Its files, both versions of each, go only where asked: the
+    page, read once for the clash card, never the list asked for every five seconds (review 331)."""
+    merge = _part("long_acts").state(_merge_key(seen.mission.id))
+    clash = (merge or {}).get("result") and merge["result"].get("clash")
+    if not clash:
+        return merge
+    ended = {kept.position for kept, _ in seen.tasks if kept.copy_ended is not None}
+    if clash.get("position") in ended:
+        clash = None
+    elif not clash_files:
+        clash = {key: value for key, value in clash.items() if key != "files"}
+    return {**merge, "result": {**merge["result"], "clash": clash}}
+
+
+def _team(seen: Any, folders: dict | None = None, books: Any = None, *, clash_files: bool = True) -> dict | None:
     """A team's Boss Session and its workers, each with its copy and how far it is. None for a Mission
     a Boss planned. Only how far each is: the words a worker handed back are on the Mission's page. A
     merged copy that was kept, for files its history leaves out, names them (`kept_files`). With the
     Mission's books: its own Budget, and the workers that stopped for good, for the Chief of Staff. Its
-    last Merge what is done in this program (`long_acts.state`): going, or what it gave; None before one."""
+    last Merge what is done in this program (`_merge_shown`): going, or what it gave; None before one."""
     if not any(kept.copy for kept, _ in seen.tasks):
         return None
     folder = (folders or {}).get(seen.mission.workspace_id)
     return {
         "boss_session": seen.mission.lead_session,
         "budget": None if books is None else _team_budget(books, seen.mission.id),
-        "merge": _part("long_acts").state(_merge_key(seen.mission.id)),
+        "merge": _merge_shown(seen, clash_files=clash_files),
         "problems": _part("teams").problems(seen),
         "workers": [
             {
@@ -1760,7 +1776,7 @@ def _line(seen: Any, folders: dict | None = None, books: Any = None) -> dict:
         "tasks_done": sum(1 for _, state in seen.tasks if state is not None and state.status == "done"),
         "working": sorted({state.agent for state in states if state.status == "running"}),
         "reviewer": seen.mission.reviewer,
-        "team": _team(seen, folders, books),
+        "team": _team(seen, folders, books, clash_files=False),
     }
 
 
