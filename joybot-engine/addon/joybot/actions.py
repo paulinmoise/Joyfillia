@@ -252,6 +252,11 @@ _REFUSALS = {
         "switched off, because nobody is there to approve it. Do not try another way. Say where you wanted to sign "
         "in and why, so the Owner can decide."
     ),
+    "folder": (  # `instructions.check`: the one rule check whose card is a change in a Workspace's folder
+        "JoyBot: a file that Agents read as instructions is not changed from a schedule, a Task, or while approvals "
+        "are switched off, because nobody is there to approve it. Do not try another way. Say what you wanted to "
+        "change in it and why, so the Owner can decide."
+    ),
 }
 
 

@@ -42,7 +42,7 @@ What each kind allows:
 
 - `SECRET`, `OTHER`: no tool or program names it, reading included.
 - `OWN`: only read, by `read_file`, `search_files`, or a program that only reads
-  (`folder._SETTINGS_READERS`) and is not pointed at it by an arrow. Any other program is refused: what it does
+  (`folder.ONLY_READ`) and is not pointed at it by an arrow. Any other program is refused: what it does
   cannot be read.
 - `RUN` (`tools/`, the shell): run from, never changed: file writers, arrows and changing programs are refused.
 - `ABOVE`: what takes the folder itself away is refused: removing it, moving or renaming it, changing its
@@ -204,7 +204,7 @@ COMMAND_TOOLS = frozenset(tool for tool, one in lines.LINES.items()
 """The tools whose line runs a command (`terminal`) or types into one (`process_manage`)."""
 _BOT_CHAT = re.compile(r"(?:^|,)\s*bot-chat\s*:\s*([^,]*)", re.IGNORECASE)
 _SESSION_LINK = re.compile(r"^\s*@session:", re.IGNORECASE)
-COMMAND_READERS = folder_rules._SETTINGS_READERS
+COMMAND_READERS = folder_rules.ONLY_READ
 _PERMITTERS = frozenset({"chmod", "chown", "chgrp", "chattr", "setfacl", "icacls", "cacls", "takeown", "attrib",
                          "set-acl"})
 """Programs that change the permissions of what they are given."""

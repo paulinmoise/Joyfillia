@@ -32,8 +32,12 @@ PUBLISH_MARK = "JoyBot: publishing a copy"
 # The first line of the card for an Agent's `plugin_install` (`plugin_shelf.install_card`): an install sends nothing,
 # whatever the plugin may reach once installed, so it never reads "sending outside" (brief 166, fault 3).
 INSTALL_MARK = "JoyBot: installing a plugin"
-CARD_MARKS = (CARD_MARK, FOLDER_MARK, PLUGIN_MARK, PUBLISH_MARK, INSTALL_MARK)
-"""Every first line the app answers a card by (`apps/desktop/src/plugins/joybot/cardMarks.ts` holds the same five)."""
+# The first line of the card for an Agent's change to a file Agents follow, inside the folder or out (`instructions.py`,
+# brief 318, review 324): it never reads "outside the Workspace's folder" for a file inside it.
+INSTRUCTIONS_MARK = "JoyBot: a file Agents follow"
+INSTRUCTIONS_HEADLINE = "An Agent wants to use or change a file that Agents read as instructions"
+CARD_MARKS = (CARD_MARK, FOLDER_MARK, PLUGIN_MARK, PUBLISH_MARK, INSTALL_MARK, INSTRUCTIONS_MARK)
+"""Every first line the app answers a card by (`apps/desktop/src/plugins/joybot/cardMarks.ts` holds the same six)."""
 UNCHECKED = "[could not be checked for secrets]"
 UNREADABLE = "This call could not be read, so it is treated as sending something outside."
 
@@ -877,6 +881,8 @@ def card_text(send: Send, redact: Callable[[str], str], request_number: int | No
 
 def card_mark(send: Send) -> str:
     """The card's first line, by the kind of request: one of `CARD_MARKS`."""
+    if send.kind == "folder" and send.headline == INSTRUCTIONS_HEADLINE:
+        return INSTRUCTIONS_MARK
     return {"folder": FOLDER_MARK, "publish": PUBLISH_MARK}.get(send.kind, CARD_MARK)
 
 

@@ -512,6 +512,7 @@ def test_the_apps_card_marks_are_the_add_ons_own():
         "PLUGIN": outside.PLUGIN_MARK,
         "PUBLISH": outside.PUBLISH_MARK,
         "INSTALL": outside.INSTALL_MARK,
+        "INSTRUCTIONS": outside.INSTRUCTIONS_MARK,
     }
     assert listed is not None
     assert [in_app[name.strip().removesuffix("_CARD_MARK")] for name in listed.group(1).split(",")] == list(outside.CARD_MARKS)

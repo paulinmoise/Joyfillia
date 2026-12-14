@@ -33,6 +33,7 @@ from typing import Any
 from . import attach
 from . import folder as folder_rule
 from . import secretscan, system
+from .instructions import follows
 from .prompts import MAX_NAME, MAX_PROMPTS, MAX_WORDS, Prompts
 from .store import BrainStore
 
@@ -45,10 +46,6 @@ SKILLS = (".agents", "skills")
 """Where a Workspace's skills go: `<folder>/.agents/skills/<skill>/`."""
 SECOND_SKILLS = (".hermes", "skills")
 """The engine's second skills folder beside it, which a trusted folder also loads."""
-INSTRUCTIONS = frozenset({"agents.md", "agents.override.md", "claude.md", "hermes.md", ".hermes.md", "soul.md",
-                          ".cursorrules"})
-"""File names the engine reads as an Agent's instructions, in any folder and any case (`agent/prompt_builder.py`:
-the AGENTS.md chain, CLAUDE.md, HERMES.md, SOUL.md, .cursorrules); `.cursor/rules/*.mdc` is matched by place."""
 TRUST_TAKEN = (
     'Skills in the folder of the Workspace "{workspace}" will no longer be used by {agent}: the folder had been '
     "trusted outside the Library, so Joyfillia took it off."
@@ -77,11 +74,8 @@ def an_agent_follows(path: str) -> bool:
     """Whether a file an item adds at `path` (inside the Workspace's folder) is one an Agent reads as
     instructions: a skill's file, an instruction file by name, or a rule of `.cursor/rules`. The one rule for
     what "What it adds" shows whole before the press (review 133)."""
-    parts = path.split("/")
-    folded = [part.casefold() for part in parts]
-    rules = any(folded[at:at + 2] == [".cursor", "rules"] for at in range(len(folded) - 2))  # where work runs, any folder
-    return (tuple(folded[:2]) in (SKILLS, SECOND_SKILLS) or folded[-1] in INSTRUCTIONS
-            or (rules and folded[-1].endswith(".mdc")))
+    folded = [part.casefold() for part in path.split("/")]
+    return tuple(folded[:2]) in (SKILLS, SECOND_SKILLS) or follows(path)
 
 
 def installed_shelf(root: Path) -> Path:
