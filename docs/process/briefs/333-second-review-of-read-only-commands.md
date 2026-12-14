@@ -46,7 +46,28 @@ Any change to code or to other documents. The engine's folders are read only. Th
 
 ## Report
 
-(The worker writes this.)
+**Verdict: BLOCK.** A word that ends in an arrow (`echo x> AGENTS.md`) overwrites an instruction file with no card; `main` asks. Everything the first review showed is closed, and the new `folder.reading` held against what I tried.
+
+**1. Blocks: `echo x> AGENTS.md` (the arrow glued to the end of a word) raises no card.** `instructions._changed_words` (instructions.py:170-188) reads a word with `>` in it by what comes after the `>`; when nothing does, the file is the next word, which is dropped because `echo`, `printf`, `find` and `git` now only read. Quoted starts (`echo "x"> AGENTS.md`) are skipped by line 179 (`not word.startswith(quote)`). `_ARROW` (line 148) and `_arrowed` (line 191) have the same gap.
+- Shown at the hook (`engine.tool`, 46 shapes, same file run on both trees): branch `go`, `main` asks, for `echo x> AGENTS.md`, `echo hello> AGENTS.md`, `echo "x"> AGENTS.md`, `echo 'x'> AGENTS.md`, `echo x>> AGENTS.md`, `echo x&> AGENTS.md`, `echo x*> AGENTS.md`, `echo x^> AGENTS.md`, `echo x \*> AGENTS.md`, `echo x 2>&1> AGENTS.md`, `echo x> "AGENTS.md"`, `printf x> AGENTS.md`, `find . -name x -print> AGENTS.md`, `git log -1> AGENTS.md`, `echo -n x> AGENTS.md`, `FOO=1 echo x> AGENTS.md`, `cd . && echo x> AGENTS.md`, `sh -c 'echo x> AGENTS.md'`, `echo $(echo x> AGENTS.md)`. In bash, `echo x> AGENTS.md` overwrote the file (I ran it in a temp folder). `main` goes only for `cat/type/rg x> AGENTS.md` (older gap: those were readers there).
+- The settings rule still asks for the same lines; only the instruction rule has the hole. Twin gap: the new tests (test_instructions.py `TURNED`, test_guard_hooks.py 33) have no `x>` form.
+- Smallest fix (tried in a scratch tree, not committed; the shapes above all ask, plain reads still go): in `_changed_words`, find the arrow in the word with quoted parts removed; when the word ends in it (`>`, `>>`, `>&`, `>|`, `*>`), mark the next word as pointed at. Add a twin for each shape above. Better: one arrow reader for `folder._pointed` and this one (code standard part 3, one owner).
+
+**Notes (not blocking)**
+- `echo $HOME >| AGENTS.md` asked on `main` (the made word) and goes now; `echo x >| AGENTS.md` goes on `main` too: the splitter cuts at the `|`. Same fix family as finding 1.
+- `less x -o AGENTS.md`, `less x --log-file=AGENTS.md` raise no card, on `main` too (`less` is in `ONLY_READ`). `find ... -@(delete)` (extglob) is not read by `_may_become`; it needs `shopt -s extglob` and a file named `-delete`.
+- `_REDEFINES` (folder.py:2203) reads the whole line, quotes included: `ls alias AGENTS.md` now asks (a false alarm; it asked nothing before only if the file was not named).
+- `rg --hostname-bin=./x.sh` runs a program; same as `bash x.sh`, which neither tree catches.
+- `export BASH_ENV=./x.sh` and `export PATH=...` persist between calls (tools/environments/base.py:4,287 re-dumps exported variables); functions and aliases do not. `main` has the same gap.
+
+**Held, tried and checked**
+- Every line you listed asks at the hook: `echo/printf/cat x *> AGENTS.md`, `echo x <> AGENTS.md`, `${D:--delete}`, `-$(echo delete)`, `${X:---output=AGENTS.md}`, `$(echo --output=AGENTS.md)`, `-exec$E`, `-fprint$E`, `rg --pre=$P`: they pass in `test_33` (119 passed, 8 skipped, 185 s).
+- `folder.reading`: a function, alias or search path made by a variable (`h=ha; ${h}sh -p /usr/bin/rm echo`), `iex ('s'+'al echo ri')`, `source x.sh`, `eval`, `BASH_ENV=`, `powershell -c "sal ..."`, `PATH=...; cat` all still ask (by this rule or the "sending outside" card). `| Remove-Item`, `| sh`, `| xargs rm` after a reader ask by the "sending outside" card (as in 332).
+- Differential, 4,295 shapes judged on both trees for three rules through the rules' own entry points: folder hold, 0 changes; instruction rule, 168 cards went, 102 came; settings rule, 136 went, 46 came. Every card that went away was a command that only reads, except finding 1 and the `>|` note. The settings cards that went for `> $(echo config.yaml)` are refused by the wall at the hook ("Joyfillia's own records"), same on both trees. New cards are all writers (`*>`, `<>`, `hash -p`, `alias`, `rg --pre=$P`) or `ls alias`.
+- The two sightings and `echo $HOME` beside an `AGENTS.md` go; `echo x > $F` asks. The copy of the unsaved work is untouched (`guard.py`, `actions.py` not in the diff).
+- Tests: only the VERSION pin line was edited. Mutations in a scratch tree: no `*`/`<>` in `_ARROW` gave 5 failures; made words allowed for find/git/rg gave 24; redefines ignored gave 13. Engine-untouched check not re-run by me.
+
+**Ran:** test_instructions.py (128 passed); 119 selected tests of test_folder.py (passed); test_guard_hooks.py -k test_33; my probes in scratch trees (deleted). **Not run:** the full suites, the app, the desktop checks, the fix of finding 1 beyond the scratch trial.
 
 ## Verification
 
