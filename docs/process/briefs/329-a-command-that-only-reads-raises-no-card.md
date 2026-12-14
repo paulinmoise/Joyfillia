@@ -66,7 +66,42 @@ From the root: `pytest joybot-engine/tests/test_guard_hooks.py joybot-engine/tes
 
 ## Approach
 
-(The worker writes this when "Approach first" is yes: files, order of slices, risks, the check.)
+Both sightings were reproduced with the rules called directly (a probe, 14 December 2026; folder with `.git` and an `AGENTS.md`):
+
+- `find . -type f -not -path './.git/*'` → settings rule: `work\.git\*\config.yaml`; instruction rule: `work\.git\*`. `ls -R .` and `git worktree list` → nothing.
+- `echo $HOME` → instruction rule: `work\$HOME`. `` echo `date` `` → `work\``.
+
+**Causes**
+
+1. Settings card (`folder._changes_settings`): `find` is not in `ONLY_READ`, so every word it is given is read as a place. `./.git/*` ends in `*`, a pattern that takes `config.yaml`, so the "carried into a folder" step (`mv config.yaml <folder>/`) adds `<word>/config.yaml` for every word: `./.git/*/config.yaml`. A pattern in the folder part makes `is_settings_file` say yes. Test: the exact line through `settings_change`.
+2. The same line asks the instruction rule too, beside an `AGENTS.md`: `*` matches it (`instructions._changed_words` reads every word of a program not in `ONLY_READ`).
+3. `echo $HOME`: `echo` is not in `ONLY_READ`, so `$HOME` is read as a made name, and a made name asks where the folder holds an instruction file. `` echo `date` ``: `instructions.changed` adds the `_SPLIT_MADE` place for the whole line before asking whether any command of it writes.
+4. "Could not keep a copy": the wall (`guard._keep_unsaved`, ledger 23 November: "reading a command is a net, not a wall") tries the hidden save before **every** terminal command, on purpose, because the reader is not trusted. It failed on the real app; the code says it was out of time or raised. Which one is in the Owner's problems log in the data folder, which I may not read. Most likely the time limit, on a Workspace as large as this repository. Not proven.
+
+**The one place.** `folder.only_reads(words)`, beside `ONLY_READ`: whether one command, as the reader gives it (`handed.read(...).words`), only reads. `ONLY_READ` stays the set of programs that read whatever they are given. A small table adds programs that read except with named arguments. An unknown program writes.
+- `find`: reads unless a word is `-delete`, `-fprint`, `-fprint0`, `-fprintf`, `-fls`, `-exec`, `-execdir`, `-ok` or `-okdir`, compared without case. The `-exec` family is already read through to its program by `handed`; it is listed again so it never counts as reading.
+- `git`: reads only when the word after `git` is a listing word: `status`, `log`, `ls-files`, `rev-parse`, `worktree list`, and `branch` with nothing but `--list -a --all -r --remotes -v -vv --show-current`. Nothing before the verb (`-c`, `-C`, `--git-dir`), and no `--output`/`-o`.
+- `echo`: never writes (an arrow is judged by each rule as today).
+- `rg` (already listed): with `--pre` it runs a program on every file, so it no longer counts as reading. This is stricter.
+
+**Slices.** Each is test first, one commit, and raises `VERSION` and its pin (173, 174, 175).
+
+1. `only_reads` and unit tests on both sides. `_changes_settings` and `_folder_written` ask it. Tests: the exact line raises no settings card. Its twins still raise one: `find . -name config.yaml -delete`, `-fprint config.yaml`, `-exec sed -i … {} +`, `> config.yaml`, `| tee config.yaml`, and `git -c … worktree add`/`git config` where they name it.
+2. `instructions._words` asks `only_reads`. The `_SPLIT_MADE` place is added only when some command of the line does not only read or has an arrow. Tests beside `AGENTS.md`: no card for `echo $HOME`, `` echo `date` ``, `echo {a,b}` and the exact line. A card still for `echo x > $F`, `` echo x > `echo AGENTS.md` ``, `tee $F`, `sed -i s/a/b/ $F`, `find . -name AGENTS.md -delete`, `git worktree add $F` and `git config x $F`. A hook-level test for each sighting goes in `test_guard_hooks.py`.
+3. The wall (`guard.py` only): `_keep_unsaved` tries no copy when the line was read whole (`unread` is false) and `folder.reads_only_line(text, here)` holds. That means every command, the lines handed on included, `only_reads`, and no arrow except to `/dev/null`, `nul`, `$null` or `>&n`. Tests: the exact line in a Workspace with a history makes no hidden save and raises no card. `touch x` still does both.
+
+**Risks.** Slice 3 lets the reader, a net, switch the wall off for a line. A spelling the reader misjudges as reading would run with no copy kept. The list is short, an unknown program writes, and a line not read whole keeps the copy. Windows spellings (`dir`, `Get-ChildItem`, `findstr`) are tested beside the POSIX ones. `own_places.py:2908` still asks `ONLY_READ` directly. That is stricter, so it is safe, but it is a second place, outside my scope.
+
+**The check.** The brief's "Done when", plus `test_folder.py`, `test_guard_actions.py`, `test_worker_wall.py` and `test_tool_lines.py`, one file at a time, and the engine-untouched diff.
+
+**Stop: one decision is needed before slice 3.** The brief's two constraints collide. Two existing tests use `ls` to make the wall act:
+- `test_guard_hooks.py::test_26_…_leaves_a_hidden_save_of_the_unsaved_work` asserts that `ls` makes a hidden save.
+- `test_guard_actions.py::test_the_wall_that_fails_asks_and_what_fails_is_noted` asserts that `ls` raises the "could not keep a copy" card.
+
+"No copy for a command that only reads" fails both, and existing tests may not change. Choose one:
+
+- **(A) Recommended.** Slice 3 as above. In those two tests only, the trigger changes from `ls` to `touch x` (a command that writes); what they assert stays. The orchestrator writes a ledger ruling that narrows the wall of 23 November to "every command the reader cannot show only reads".
+- **(B)** Slices 1 and 2 only. The wall stays on every command and its card stays as honest as it is. The failed save (likely its time limit) becomes a brief of its own.
 
 ## Report
 
