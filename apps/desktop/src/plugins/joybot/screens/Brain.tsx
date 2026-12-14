@@ -3,7 +3,7 @@ import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useState
 import type { JoyAgent } from '../agents'
 import { brainApi, type Layer, type Memory, refusal, type Workspace } from '../brain/api'
 import { dayLabel, notConnected, problemToday, whereLabel, whoRecorded } from '../brain/model'
-import { notesOffered } from '../brain/notes'
+import { notesOffered, visible } from '../brain/notes'
 import { useAttachFailed, useMemories, useSummary } from '../brain/useBrain'
 import { useAgents } from '../hermes'
 import { t } from '../i18n'
@@ -338,7 +338,7 @@ function MemoryRow({
               value={draft}
             />
           ) : (
-            <p className="text-body-lg leading-[21px] font-semibold break-words">{memory.text}</p>
+            <p className="text-body-lg leading-[21px] font-semibold break-words">{visible(memory.text, { lines: true })}</p>
           )}
           <p className="text-small text-ink-soft">{meta}</p>
         </div>
@@ -393,7 +393,7 @@ function MemoryRow({
 
       {mode === 'delete' && (
         <Dialog onClose={() => setMode(null)} title={text.deleteDialog.title}>
-          <p className="rounded-field bg-ink/6 px-3.5 py-3 text-body-lg font-semibold break-words">{memory.text}</p>
+          <p className="rounded-field bg-ink/6 px-3.5 py-3 text-body-lg font-semibold break-words">{visible(memory.text, { lines: true })}</p>
           <p className="text-body text-ink-soft">{text.deleteDialog.body}</p>
           {error && (
             <p className="text-small font-semibold text-stop-ink" role="alert">

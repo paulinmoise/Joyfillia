@@ -218,3 +218,28 @@ def test_a_joiner_between_two_ascii_letters_is_refused(text):
 ], ids=["persian", "arabic-rlm", "hebrew-rlm", "hebrew-lrm", "hindi", "sinhala", "latin-accent", "emoji"])
 def test_writing_that_needs_these_signs_still_passes(text):
     assert shown.shows_as_is(text, lines=True) is True
+
+
+# ── brief 328: text in lines, by the table the screens read ──────────────────────────────────────────────────
+
+LINES = json.loads(TABLE.read_text(encoding="utf-8"))["lines"]
+RIGHT_TO_LEFT = json.loads(TABLE.read_text(encoding="utf-8"))["rightToLeft"]
+
+
+@pytest.mark.parametrize(("given", "written"), LINES, ids=[ascii(given)[:40] for given, _ in LINES])
+def test_text_in_lines_is_drawn_as_the_screens_table_says(given, written):
+    assert shown.visible(given, lines=True) == written
+    assert shown.shows_as_is(given, lines=True) is (given == written)
+
+
+def test_the_letters_the_screen_reads_right_to_left_are_those_the_add_on_reads():
+    """The screen has no bidirectional class: its ranges are written out in the table, and are exactly these."""
+    found, last = [], -2
+    for code in range(0x110000):
+        if shown._right_to_left(chr(code)):
+            if found and last == code - 1:
+                found[-1][1] = code
+            else:
+                found.append([code, code])
+            last = code
+    assert found == RIGHT_TO_LEFT
