@@ -75,3 +75,7 @@ Any change to code or to other documents. The engine's folders are read only. Th
 - Python 3.13.18, SQLite 3.55.0 (uv, for me only). `pytest joybot-engine/tests/test_shown.py test_notes_back.py -q -p no:cacheprovider`, in a throw-away worktree of the branch: `521 passed`. All pass; none sees finding 1, 2, 4.
 - Probes (throw-away, not committed, the worktree removed): `probe_325.py` (tag smuggling at `/memories`, `store.record`, the note save; timing of `/notes/changes`; put-back with six path spellings; two saves in a row), a timing script for runs, `python-bidi` for finding 3, and a fuzz of 30,000 strings.
 - Not run: the full suite (the findings stand without it); the real app; the screens' tests; `Brain.tsx` beyond the two lines. No data folder read. No code changed.
+
+**The orchestrator, 14 December 2026** (the lines above are the reviewer's own run notes). `git diff --stat main...<branch>`: one file, this brief. Read whole. Findings 1 to 4 sent to 320's builder with send-back 2 (the last); 3 as a tightened ruling (a direction mark only beside a letter that reads right to left; no joiner between two ASCII letters); 5 left, said in a comment; 6 becomes a brief of its own for the cards. Not run by me: the reviewer's probes (they were not committed); the fix's tests will stand in for them.
+
+Score: done-when=2 scope=2 checks=2 proof=1 strategic=2 record=2
