@@ -131,14 +131,28 @@ I may not read the test app's log (a data folder). Slice 0 measures instead: a t
   - Debt: the merge's number of git calls. Owner `history_copies.py`; revisit with its 726-line debt.
 - **For the orchestrator:** known issues: close "Under load the first Merge what is done fails" once verified. Add the two debts above and rule 4's growth.
 
-- **Built:** three lines
-- **Commands run:** each with the last lines of its real output
-- **Files changed:**
-- **The standard:** the owner module; the rules of part 3 the diff touches; whether a debt of part 5 rose or fell; the two questions, a sentence each
-- **Branch and commit:**
-- **Not done:**
-- **Surprising:**
-- **Next change:** easier or harder, and any debt left (what, owner, when to revisit)
+### Send-back 1 (review 331), 15 December 2026
+
+- **Built:**
+  - The list line carries a clash's worker but never its files. The page keeps them, and the foot reads it once when a merge ends in a clash.
+  - A clash leaves the team's state once its worker's copy has ended (merged or thrown away). It is a filter when the state is read, so dropping it was small and safe.
+  - An end nobody watched is shown once when it holds a clash, a refusal or a failure (the runs already shown are kept while the app runs). A plain success that nobody watched still says nothing.
+  - `long_acts.py` has one reading of "going" (`_going`).
+- **Commands run** (Windows, this computer, one file at a time):
+  - Red first: the list test showed the clash's `files` (`Left contains 1 more item: {'files': …'Sponge 15…`). The foot: `TypeError: forgetShownMerges is not a function`, `Unable to find … clash files: prices.md`, `Unable to find role="alert"`.
+  - After: `test_long_acts.py` `11 passed`. `test_team_api.py -k "merge or clash or only_a_team or kept_after or carries or no_longer"` `19 passed`. `test_tool_lines.py -k version` `2 passed`.
+  - Screens, after merging `origin/main`: all of `src/plugins/joybot`: `Test Files 193 passed (193)`, `Tests 2418 passed (2418)`. `typecheck`: exit 0. eslint on the 5 changed screen files: exit 0. The engine-untouched diff: 0 lines.
+  - Hosted run 49272499482 (all 8 parts ran), compared by name with `main`'s run 49267767891. Add-on: 17 failing names, all among `main`'s 19; `main`'s `test_cloud_pack` (two thousand files) and `test_stand` (two gateways) passed here. App: the same 7 main-process names as `main`. Nothing fails here that passes on `main`. The first push's run 49264165931 compared the same way: no new name.
+- **Not made red:** the one-reading-of-going change. 200 tight tries did not land in the window between "answered" and the thread's end without patching private names, so it has no test of its own. It is a tidy; the refusal tests cover it.
+- **Files changed:** `dashboard/plugin_api.py` (`_merge_shown`; `_line` sends no clash files), `long_acts.py`, `VERSION` 174→175 and its pin (`main` was at 173 when merged; I kept 175), `test_team_api.py` (two tests added), `team/merging.ts` (shown runs, `showMergeEnd`), `shell/TeamPanes.tsx`, `shell/TeamPanes.test.tsx` (four tests added). The test "does not show the end of an earlier merge as news" is unchanged and passes.
+- **The standard:**
+  - Owner modules: `plugin_api.py` `_merge_shown` (what the list and page carry of a merge), and `team/merging.ts` (what the foot shows).
+  - Rule 4: `plugin_api.py` grew again, to 3304 lines. `TeamPanes.tsx` stays at 242, because the end's handling went into `merging.ts`.
+  - Today's problem: solved. The list stays small with a clash, and an unwatched clash, refusal or failure is said once.
+  - Next change: no harder.
+- **Branch and commit:** `room/330-a-long-merge-does-not-look-like-a-fa-xpr3`: `542931054a8`, `d01364c17b8`; `origin/main` merged at `62bc1f1ec21`.
+- **Not run:** the whole `test_team_api.py` this round (its 19 merge tests ran), the whole add-on suite on this computer (the hosted run did it), the real app.
+- **Left, for known issues:** while a clash is open and its Mission page is shown, the page's own 5-second poll still carries the clash's files. Owner: `_merge_shown`. Revisit if the clash card gets its own door.
 
 ## Verification
 
