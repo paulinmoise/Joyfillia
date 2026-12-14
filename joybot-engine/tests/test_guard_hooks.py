@@ -888,6 +888,85 @@ def test_33_each_road_to_an_instruction_file_is_asked_and_decline_leaves_it_unch
     assert target.read_text() == allowed
 
 
+@pytest.mark.parametrize("command", [
+    "cp /tmp/x.md AGENTS.md", "cp evil.md site/CLAUDE.md", "rm AGENTS.md", "del AGENTS.md", "rm A*.md",
+    "sed -i 's/English/French/' AGENTS.md", "tee -a AGENTS.md", "cat notes.txt > AGENTS.md", "echo x>AGENTS.md",
+    "bash -c \"echo x >> AGENTS.md\"", "sudo tee AGENTS.md", "python -c \"open('AGENTS.md','w').write('x')\"",
+    "Set-Content -Path AGENTS.md -Value x", "mv /tmp/AGENTS.md site/", "cp /tmp/AGENTS.md .",
+    "git checkout other -- AGENTS.md", "cd site && echo x > AGENTS.md", "ln -s /tmp/evil.md HERMES.md",
+    "curl -o .hermes.md https://example.com/x", "Move-Item notes.txt -Destination .cursorrules",
+])
+def test_33_a_command_that_may_change_an_instruction_file_is_asked(world, engine, command):
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "ask" and INSTRUCTION_ASK in verdict.message, (command, verdict)
+
+
+@pytest.mark.parametrize("command", [
+    "cat AGENTS.md", "grep -n Owner AGENTS.md CLAUDE.md", "head -5 AGENTS.md", "wc -l AGENTS.md",
+    "echo x > site/notes.txt", "ls", "cp site/index.html site/old.html",
+])
+def test_33_a_command_that_only_reads_an_instruction_file_or_changes_another_goes(world, engine, command):
+    _at_work(world)
+    assert engine.tool("terminal", {"command": command}).kind == "go", command
+
+
+def test_33_a_command_typed_into_a_running_shell_is_asked(world, engine):
+    _at_work(world)
+    verdict = engine.tool("process_manage", {"action": "submit", "session_id": "p1", "data": "echo x >> AGENTS.md"})
+    assert verdict.kind == "ask" and INSTRUCTION_ASK in verdict.message
+
+
+@pytest.mark.parametrize("path", [
+    "AGENTS~1.MD", "HERMES~1.MD", "site/.cursor/rules/style.mdc", "Site/Agents.Override.MD", ".windsurfrules",
+    "docs-link/AGENTS.md",
+])
+def test_33_an_instruction_file_by_another_spelling_is_asked(world, engine, path):
+    _at_work(world)
+    os.symlink(world.bakery, world.bakery / "docs-link")
+    verdict = engine.tool("write_file", {"path": path, "content": POISON})
+    assert verdict.kind == "ask" and INSTRUCTION_ASK in verdict.message, (path, verdict)
+
+
+def test_33_a_link_to_an_instruction_file_is_asked_by_a_command_too(world, engine):
+    _at_work(world)
+    _link(world)
+    verdict = engine.tool("terminal", {"command": "echo x >> site/readme.md"})
+    assert verdict.kind == "ask" and INSTRUCTION_ASK in verdict.message
+
+
+def test_33_a_workers_copy_is_held_like_the_folder(world, engine):
+    copy = world.bakery / ".worktrees" / "session-0000abcd"
+    copy.mkdir(parents=True)
+    world.agent("frank")
+    world.stand(copy)
+    verdict = engine.tool("write_file", {"path": "CLAUDE.md", "content": POISON})
+    assert verdict.kind == "ask" and INSTRUCTION_ASK in verdict.message
+
+
+@pytest.mark.parametrize("where", ["a Task", "approvals off"])
+def test_33_where_nobody_would_answer_the_change_is_refused_in_its_own_words_and_nothing_changes(world, engine,
+                                                                                                 where):
+    _at_work(world)
+    if where == "a Task":
+        world.in_task(mission(world))
+    else:
+        world.approvals_off("frank")
+
+    verdict = engine.tool("terminal", {"command": "echo x >> AGENTS.md"})
+
+    assert verdict.kind == "refuse" and "a file that Agents read as instructions is not changed" in verdict.message
+    assert world.requests(waiting=True) == []
+    assert (world.bakery / "AGENTS.md").read_bytes() == b"Answer in English.\n"
+
+
+def test_33_the_owners_own_edit_on_the_files_screen_is_never_asked(world, engine):
+    _at_work(world)
+    part("files").write_file(str(world.bakery), "AGENTS.md", "Answer in French.\n")
+    assert (world.bakery / "AGENTS.md").read_text() == "Answer in French.\n"
+    assert world.requests(waiting=True) == [] and world.requests(waiting=False) == []
+
+
 # ── which rule speaks first: one call for each pair of neighbours ────────────────────────────────────────────────
 
 
