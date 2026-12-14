@@ -578,9 +578,9 @@ class Change:
         return {
             "file": self.file, "page": self.page, "digest": self.digest, "changed_at": self.changed_at,
             "readable": self.readable,
-            # Drawn by `shown.visible`: a sign the Owner cannot see is written by its code on the card (brief 320).
+            # Drawn by `shown.visible` as a note draws a Memory: a sign the Owner cannot see is written by its code on the card, a sign in its place stays (briefs 320, 328).
             "lines": [
-                {"before": shown.visible(before), "after": shown.visible(after), "note": shown.visible(said)}
+                {"before": shown.visible(before, lines=True), "after": shown.visible(after, lines=True), "note": shown.visible(said, lines=True)}
                 for before, after, said in self.lines
             ],
         }
