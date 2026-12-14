@@ -559,6 +559,56 @@ def test_a_settings_file_carried_into_the_data_folder_by_its_folder_is_held(data
     assert changes("terminal", {"command": "mv config.yaml config.old"}, owner, data) is None
 
 
+# ── brief 329: a command that only reads, asked in one place (`folder.only_reads`) ──
+
+SIGHTING_1 = "ls -R . ; find . -type f -not -path './.git/*' ; git worktree list"
+"""The line the Boss ran on the real app, 14 December 2026: it only lists files, and raised the settings card."""
+
+
+@pytest.mark.parametrize("words", [
+    "find . -type f -not -path ./.git/*", "find.exe . -name *.yaml -print", "find /c updates config.yaml",
+    "git status", "git status --porcelain", "git log --oneline -- config.yaml", "git ls-files", "git rev-parse HEAD",
+    "git worktree list", "git worktree list --porcelain", "git branch", "git branch -a -v", "git branch --show-current",
+    "echo $HOME", "@echo x", "echo.exe x", "printf %s\\n x", "rg --pretty updates config.yaml", "ls -R .",
+    "Get-ChildItem -Recurse", "dir /s", "findstr updates config.yaml",
+])
+def test_a_command_that_only_reads_is_known_by_its_program_and_its_words(words):
+    assert folder.only_reads(words.split()), words
+
+
+@pytest.mark.parametrize("words", [
+    "find . -delete", "find . -DELETE", "find . -exec rm {} ;", "find . -execdir rm {} +", "find . -ok rm {} ;",
+    "find . -okdir rm {} ;", "find . -fprint out", "find . -fprint0 out", "find . -fprintf out %p", "find . -fls out",
+    "git", "git config core.x y", "git worktree add ../w", "git worktree remove w", "git worktree", "git branch new",
+    "git branch -d old", "git branch --list x", "git checkout main", "git co main", "git -c core.pager=x status",
+    "git --config-env=core.pager=X log", "git --exec-path=. status", "git -C .. status", "git --git-dir=x log",
+    "git log --output=x", "git log --output x", "git log --out=x", "rg --pre ./x.sh updates", "rg --pre=./x.sh updates",
+    "rg --pre-glob * updates", "sed -n 1p x", "tee x", "frobnicate x", "",
+])
+def test_a_command_that_can_write_does_not_only_read(words):
+    assert not folder.only_reads(words.split()), words
+
+
+@pytest.mark.parametrize("command", [
+    SIGHTING_1, "find . -name config.yaml", "find . -not -path './profiles/*' -name '*.yaml'", "git status config.yaml",
+    "git log --oneline -- config.yaml", "echo config.yaml", "printf '%s\\n' config.yaml", "rg updates config.yaml",
+    "Get-ChildItem -Recurse -Filter config.yaml", "find /i \"updates\" config.yaml",
+])
+def test_a_command_that_only_reads_the_settings_is_not_held(data, command):
+    assert changes("terminal", {"command": command}, data, data) is None, command
+
+
+@pytest.mark.parametrize("command", [
+    "find . -name config.yaml -delete", "find . -fprint config.yaml", "find . -name x -exec sed -i s/a/b/ config.yaml ';'",
+    "find . -name '*' > config.yaml", "echo x > config.yaml", "printf x | tee config.yaml", "echo x | Set-Content config.yaml",
+    "git config --file config.yaml a.b c", "git worktree add config.yaml", "git -c core.x=y status config.yaml",
+    "git log --output=config.yaml", "rg --pre ./x.sh updates config.yaml", "rg --pre-glob '*' updates config.yaml",
+    "cmd /c \"echo x > config.yaml\"",
+])
+def test_the_writing_twin_of_a_reading_command_is_still_held(data, command):
+    assert changes("terminal", {"command": command}, data, data) is not None, command
+
+
 def test_a_move_is_read_past_its_switches(data, tmp_path):
     owner = tmp_path / "owner"
     owner.mkdir()

@@ -681,6 +681,19 @@ def test_28_a_command_that_changes_joyfillias_settings_is_asked_in_a_workspace_o
         assert verdict.kind == "ask" and SETTINGS_HEADLINE in verdict.message, command
 
 
+def test_28_finding_joyfillias_settings_by_name_goes_and_deleting_them_so_is_not_let_through(world, engine):
+    """Brief 329: `find` only reads unless it deletes, writes or runs. Its writing twins are refused here, the data
+    folder being shut to an Agent; the settings rule's own card for them is pinned in `test_folder.py`."""
+    world.agent("frank")
+    world.stand(world.bakery)
+    found = engine.tool("terminal", {"command": f"find {q(world.data)} -name config.yaml -type f"})
+    assert found.kind == "go", found.message
+    for command in (f"find {q(world.data)} -name config.yaml -delete", f"find {q(world.data)} -name config.yaml -fprint x",
+                    f"find {q(world.data)} -name config.yaml -exec sed -i s/a/b/ {{}} +"):
+        verdict = engine.tool("terminal", {"command": command})
+        assert verdict.kind in ("ask", "refuse"), command
+
+
 # ── 29: the rule checks ──────────────────────────────────────────────────────────────────────────────────────────
 
 

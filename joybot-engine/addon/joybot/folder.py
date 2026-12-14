@@ -2179,6 +2179,49 @@ ONLY_READ = frozenset({
     "select-string", "sls", "wc", "diff", "fc", "compare-object", "test-path", "ls", "dir", "get-item", "gi",
     "get-childitem", "gci", "stat", "md5sum", "sha256sum", "get-filehash",
 })
+# Programs that only print the words they are given (brief 329): an arrow after them is judged as any arrow.
+_ONLY_SAY = frozenset({"echo", "printf"})
+# `find`'s words that delete, write a file, or run a program (`handed` reads the program `-exec` runs).
+_FIND_WRITES = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"})
+# `rg`'s words that run a program on every file it reads.
+_RG_RUNS = frozenset({"--pre", "--pre-glob"})
+# git's listing words; `branch` and `worktree list` list only with these switches.
+_GIT_LISTS = frozenset({"status", "log", "ls-files", "rev-parse"})
+_GIT_BRANCH_LISTS = frozenset({"-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current"})
+
+
+def only_reads(words: list[str]) -> bool:
+    """Whether one command, from its program on (`handed.read(...).words`), only reads: the one place every rule asks
+    (brief 329). A program of `ONLY_READ`, or one of `_ONLY_SAY`, whatever it is given; `find` without a word that
+    deletes, writes or runs; git with a listing word straight after it and nothing before it (`-c`, `-C`,
+    `--exec-path` and an alias make it write). An unknown program writes. Arrows are not judged here: each rule
+    reads them as it reads any arrow."""
+    if not words:
+        return False
+    program, given = _program(words[0]), words[1:]
+    if program == "rg" and any(word.split("=", 1)[0] in _RG_RUNS for word in given):
+        return False
+    if program in ONLY_READ or program in _ONLY_SAY:
+        return True
+    if program == "find":
+        return not any(word.lower() in _FIND_WRITES for word in given)
+    if program == "git":
+        return _git_lists(given)
+    return False
+
+
+def _git_lists(given: list[str]) -> bool:
+    """Whether git's words only list: a listing verb first, and no `--output` (git takes `--out` for it)."""
+    if not given or any(word.startswith("--ou") for word in given):
+        return False
+    verb, rest = given[0], given[1:]
+    if verb in _GIT_LISTS:
+        return True
+    if verb == "branch":
+        return all(word in _GIT_BRANCH_LISTS for word in rest)
+    if verb == "worktree":
+        return bool(rest) and rest[0] == "list" and all(word.startswith("-") for word in rest[1:])
+    return False
 # `hermes config <verb>`: the verbs that change the settings by a key, and the one that opens them all.
 _HERMES_SETS = frozenset({"set", "unset"})
 _HERMES_OPENS = frozenset({"edit"})
@@ -2320,7 +2363,7 @@ def _folder_written(words: list[str], base: str | None, data_folder: str) -> str
     """The data folder or an Agent's own folder when one command writes it whole: copied, moved,
     removed or unpacked onto, so the settings file inside changes without being named."""
     program = _program(words[0])
-    if program not in _FOLDER_WRITERS or program in ONLY_READ:
+    if program not in _FOLDER_WRITERS or only_reads(words):
         return None
     given = [] if program == "dd" else [word for word, arrow in _pointed(words) if not arrow]
     targets = _copy_targets(program, given) if program in _COPIERS else given
@@ -2401,7 +2444,7 @@ def _changes_settings(words: list[str], base: str | None, data_folder: str) -> S
         # `get`, `show`, `path`, `check`, `migrate` set no key of an Agent's choosing: only an arrow is judged.
     pointed = _pointed(words)
     named = [word for word, arrow in pointed if arrow]
-    if program not in ONLY_READ and config is None:
+    if not only_reads(words) and config is None:
         if _says_a_guarded_key(words[1:]):
             return said
         given = [] if program == "dd" else [word for word, arrow in pointed if not arrow]  # `dd` writes only `of=`
