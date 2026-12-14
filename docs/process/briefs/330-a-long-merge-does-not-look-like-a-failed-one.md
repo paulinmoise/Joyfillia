@@ -107,7 +107,29 @@ I may not read the test app's log (a data folder). Slice 0 measures instead: a t
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** "Merge what is done" is started at once and runs in the add-on (`long_acts.py`, the one way to start and watch a long act). A second start while one runs is refused in words by the add-on. The team's state carries `merge` (going, then what it gave). The team's foot follows it from the 5-second ask: "Merging…", then the result. A lost start call is not called a failure.
+- **What the merge waited on (slice 0, a throwaway script on this computer, deleted):** no lock, so no fault. One copy alone took 6.7 s (39 git calls, about 110 ms each, slowest 0.29 s). With three hidden saves looping on the folder, the same copy took 11.7 s, and single git calls took up to 2.5 s. It was contention on honest work, as the orchestrator's reading of the log said.
+- **Commands run** (Windows, this computer, one file at a time):
+  - Red first: `test_long_acts.py` `ModuleNotFoundError`. The slow-merge test: `assert (16.582264299999224 < 5)`. The screen: `Tests 12 failed | 17 passed (29)`.
+  - After the merge of `origin/main`: `test_long_acts.py` `11 passed`; `test_team_api.py -k "slow_merge or …refused… or only_a_team"` `3 passed`. The whole `test_team_api.py` before that merge, on the same code: `50 passed in 496.49s`. `test_home_mission.py` `3 passed`, `test_import_cycles.py` `3 passed`, `test_tool_lines.py -k version` `2 passed`.
+  - Screens: `vitest … src/plugins/joybot/team shell/TeamPanes.test.tsx` `Tests 85 passed (85)`. All of `src/plugins/joybot`: `Test Files 193 passed (193)`, `Tests 2371 passed (2371)`.
+  - `pnpm run typecheck`: exit 0. eslint on the 5 changed screen files: exit 0. `pnpm run lint`: `0 errors, 418 warnings`, exit 0, none in our files. The engine-untouched diff: 0 lines.
+- **Files changed:** add-on: `long_acts.py` (new), `dashboard/plugin_api.py` (the route, `_team`), `teams.py` (`MERGING`), `VERSION` 172→174 and its pin. Screens: `team/merging.ts` (new), `team/api.ts`, `shell/TeamPanes.tsx`. Tests: `test_long_acts.py` (new), `test_team_api.py`, `team/api.test.ts`, `shell/TeamPanes.test.tsx`.
+- **Existing tests changed, none loosened:** 10 merge calls in `test_team_api.py` go through `merged()`, which starts the merge and reads its end from the team's state. Their assertions are the same. The unsaved-folder test reads the same words from `refused` instead of a 422. Three foot tests now show the end through the team's state.
+- **New sentence for the Owner (one):** "This team's work is being merged now. Wait until it is done." ("Merging…" was there already.)
+- **The standard:** owners are `long_acts.py` (start and watch a long act) and `team/merging.ts` (what the foot shows of it).
+  - Kept: rules 1, 2, 13 (the merge is read as unknown), 18 (each catch says why), 20, 27 (no `as unknown as`), 28, 29, 30 (the patched `merge_copy` is public), 32.
+  - Rule 4 broken: older files grew. `plugin_api.py` 3265→3288, `team/api.ts` 337→349, `TeamPanes.tsx` 224→242, `teams.py` 411→413. I moved what I could into the new files. No debt count of part 5 rose.
+  - Today's problem: solved. A slow merge shows as going, never as failed, and a second press starts nothing.
+  - Next change: easier. Another long act is one call to `long_acts.start`.
+- **Branch and commit:** `room/330-a-long-merge-does-not-look-like-a-fa-xpr3`. Slices `5abe5826e6a` `c365548dd0a` `7c8b6d1625e`; `origin/main` merged at `ed31f718fc9`.
+- **Not done:** not seen on the real app (the orchestrator looks). The whole add-on suite was not run here (hosted run asked).
+- **Surprising:** two copies cost 78 git calls, 12 of them `status` and 14 `config`. The hidden save does not share a lock with the merge.
+- **Next change and debt:**
+  - Next users of `long_acts`: "Merge into the folder" for one Session's copy (`OnACopy.tsx`, the same 30-second wall), then "Save, merge and close all".
+  - Debt: a merge's result lives in the engine's memory only, so a restart forgets it (the workers' merged states stay true). Owner `long_acts.py`; revisit if a result must outlive a restart.
+  - Debt: the merge's number of git calls. Owner `history_copies.py`; revisit with its 726-line debt.
+- **For the orchestrator:** known issues: close "Under load the first Merge what is done fails" once verified. Add the two debts above and rule 4's growth.
 
 - **Built:** three lines
 - **Commands run:** each with the last lines of its real output
