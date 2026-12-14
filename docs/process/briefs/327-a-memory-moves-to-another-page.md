@@ -96,16 +96,25 @@ From `apps/desktop`: `pnpm exec vitest run --project ui src/plugins/joybot/brain
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
-
-- **Built:** three lines
-- **Commands run:** each with the last lines of its real output
-- **Files changed:**
-- **The standard:** the owner module; the rules of part 3 the diff touches; whether a debt of part 5 rose or fell; the two questions, a sentence each
-- **Branch and commit:**
-- **Not done:**
-- **Surprising:**
-- **Next change:** easier or harder, and any debt left (what, owner, when to revisit)
+- **Built:** (1) one refresh road: `useSummary().refresh` now asks again for the whole `['joybot','brain']` key (summary, List, pages, map); Add, Move, Delete, the cards and the Workspace dialog all use it. (2) On a page in Notes, each Memory has "Move": the other pages, or "Move to a new page" with a name field; the screen goes to the page the add-on answered with. (3) "Open in the folder" shows the note in the Files tool through one door (`shell/filesDoor.ts`, answered by `Sidebar.tsx`); no Session in the Workspace: today's file window, no Session started.
+- **Add-on:** no code change was needed (`PATCH /memories/{id}` already took `page` through `notes.page_for`). Tests only, so `VERSION` is not raised.
+- **Commands run (real output):**
+  - `pnpm exec vitest run --project ui src/plugins/joybot/brain src/plugins/joybot/screens/Brain.test.tsx` -> `Test Files 7 passed (7) / Tests 152 passed (152)`
+  - `pnpm exec vitest run --project ui src/plugins/joybot` -> `Test Files 193 passed (193) / Tests 2360 passed (2360)`
+  - `pnpm run typecheck` -> exit 0 (needed `NODE_OPTIONS=--max-old-space-size=6144` here)
+  - `pnpm exec eslint <changed .ts/.tsx>` -> exit 0
+  - `python -m pytest joybot-engine/tests/test_notes.py` (Python 3.12) -> `114 passed`
+  - `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` -> prints nothing
+  - `tests/test_api.py` -> 12 failed, 124 passed, the same 12 with my change stashed (git history features on this Linux box): not ours.
+  - Real app: **not run** (no Windows or Electron window here).
+- **Files changed:** `brain/useBrain.ts`, `brain/api.ts`, `brain/notes.ts` (+ their tests); `screens/BrainNotes.tsx`, `screens/Brain.tsx`, `screens/BrainCards.tsx`, new `screens/RowAction.tsx`; new `shell/filesDoor.ts` (+test), `shell/Sidebar.tsx` (+test; inside the plugin, so no `JOYBOT:` comment); `i18n/en/brain.ts`; `joybot-engine/tests/test_notes.py`; this brief.
+- **The standard:** owner modules: the add-on's `notes.page_for` (name check) and `store.set_page`; `useBrain.ts` (refresh); `filesDoor.ts` (door to the Files tool). Part 3: one owner per rule, no copied check, tests first (the add-on tests passed at once because the behaviour was there). Debt: none raised. One small one lowered: BrainCards no longer has its own invalidation. Q1 today's problem: yes. Q2 next change: easier, one refresh call and one door to reuse.
+- **New sentences for the Owner:** "Move to a new page", "Name of the page" (field label), "Move it" (button). All others existed.
+- **For the day's page / board:** with no Session in the Workspace, "Open in the folder" still opens the computer's own file window (ruling 1). An empty name after cleaning (e.g. `///`) is **not refused** by the add-on: it puts the Memory on Notes and the screen follows it there; there is no sentence for it and I added no check (ruling 2). Test `test_a_name_that_is_nothing_once_made_safe_...` records this.
+- **Branch:** `room/327-a-memory-moves-to-another-page-sonne-r49v`, merged `origin/main` (clean, docs only; brief 320 was not yet in it), head `0b35e48a4c`.
+- **Not done:** real-app look. Brief 320's merge may touch `BrainNotes.tsx`/`Brain.tsx` lines: expect a small conflict to fix.
+- **Surprising:** the Memory type has no `page`, so `movePage` returns it beside the Memory instead of changing the type used by every test. `refreshMemories` is now redundant on the screen (kept: existing tests assert it); remove with its assertions when the orchestrator allows. "Open in the folder" pressed twice on the same note after another file was chosen will not re-show it (Files tool `open` prop is unchanged; same in quick actions today).
+- **Next change:** easier. Debt left: the redundant `refreshMemories` calls (owner: orchestrator, with the next Brain brief).
 
 ## Verification
 
