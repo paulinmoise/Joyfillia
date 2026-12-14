@@ -5,6 +5,7 @@ import { t } from '../i18n'
 import { missionsApi, saidWhy } from '../missions/api'
 import { teamApi, type TeamWorker, workerState } from '../team/api'
 import { setClash, useClash } from '../team/clash'
+import { type MergeAct, saidOfMerge, watchMerge } from '../team/merging'
 import { ReportsSwitch } from '../team/ReportsSwitch'
 import { refreshTeams, type TeamAtWork } from '../team/useTeams'
 import { cn } from '../ui/cn'
@@ -175,34 +176,51 @@ function Pane({
 /** The foot of the team's Terminal tool: how many workers, how many merged or needing the Owner, and Merge what is done. */
 export function TeamFoot({ staff, team }: { staff: JoyAgent[]; team: TeamAtWork }) {
   const clash = useClash(team.missionId)
-  const [merging, setMerging] = useState(false)
+  const [pressed, setPressed] = useState(false)
   const [said, setSaid] = useState<null | { words: string; failed?: boolean }>(null)
   const states = team.team.workers.map(worker => stateOf(worker, clash && clash !== 'kept' ? clash.position : null))
   const counts = text.counts(states.filter(state => state === 'merged').length, states.filter(state => state === 'needsYou').length)
   const lead = staff.find(agent => agent.id === team.lead)?.mascot ?? 'frank'
+  // The merge followed from one answer of the list to the next (`watchMerge`), and the last one seen to end.
+  const [seen, setSeen] = useState(team)
+  const [watch, setWatch] = useState(() => watchMerge(null, team.team.merge).watch)
+  const [ended, setEnded] = useState<MergeAct | null>(null)
+
+  if (team !== seen) {
+    const step = watchMerge(watch, team.team.merge)
+
+    setSeen(team)
+    setWatch(step.watch)
+
+    if (step.watch && step.watch.run !== watch?.run) {
+      setSaid(null) // a merge going on: what was said before it is no longer the news
+    }
+
+    if (step.ended) {
+      setEnded(step.ended)
+      setSaid(saidOfMerge(step.ended))
+    }
+  }
+
+  useEffect(() => {
+    if (ended?.result) {
+      setClash(team.missionId, ended.result.clash)
+    }
+  }, [ended, team.missionId])
+
+  const merging = pressed || watch !== null || team.team.merge?.going === true
 
   const merge = async () => {
-    setMerging(true)
+    setPressed(true)
     setSaid(null)
 
     try {
-      const done = await teamApi.merge(team.missionId)
-
-      setClash(team.missionId, done.clash)
-      setSaid(
-        done.refused
-          ? { words: done.refused, failed: true }
-          : done.merged.length > 0
-            ? { words: [text.mergedSome(done.merged.length), ...done.notes].join(' ') }
-            : done.clash
-              ? null
-              : { words: text.nothingDone }
-      )
+      setWatch({ run: await teamApi.merge(team.missionId), asks: 0 })
       refreshTeams()
     } catch (failed) {
       setSaid({ words: saidWhy(failed) ?? text.mergeFailed, failed: true })
     } finally {
-      setMerging(false)
+      setPressed(false)
     }
   }
 

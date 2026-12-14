@@ -4,6 +4,7 @@ import { call } from '../brain/api'
 import type { Failure, TaskStatus } from '../missions/api'
 
 import { DEFAULT_MISSION_BUDGET } from './budget'
+import { isRecord, type MergeAct, toMergeAct } from './merging'
 import type { Effort } from './proposal'
 
 /** How a worker's copy of the folder ended. */
@@ -52,6 +53,8 @@ export interface Team {
   budget?: null | TeamBudget
   /** Absent from an add-on before brief 027. */
   problems?: TeamProblem[]
+  /** Its last "Merge what is done" while the engine runs; null before one. Absent from an add-on before brief 330. */
+  merge?: MergeAct | null
 }
 
 
@@ -193,6 +196,7 @@ export interface WireTeam {
   /** Not sent by an add-on installed before brief 027. */
   budget?: null | TeamBudget
   problems?: WireProblem[]
+  merge?: unknown
 }
 
 /** The screens' shape of a team. Null for a Mission a Boss planned. */
@@ -224,7 +228,8 @@ export function toTeam(wire: null | undefined | WireTeam): null | Team {
             ownerOnly: problem.owner_only
           }))
         }
-      : {})
+      : {}),
+    ...(wire.merge !== undefined ? { merge: toMergeAct(wire.merge) } : {})
   }
 }
 
@@ -286,9 +291,16 @@ export const teamApi = {
     await call<unknown>(`/missions/${missionId}/budget`, { method: 'PUT', body: { budget } })
   },
 
-  /** "Merge what is done": every worker that is done, one copy at a time, stopping at the first clash. */
-  merge(missionId: number): Promise<Merged> {
-    return call<Merged>(`/teams/${missionId}/merge`, { method: 'POST' })
+  /** "Merge what is done": every worker that is done, one copy at a time, stopping at the first clash. It is
+   *  started and this answers at once with its run; its end is read from the team's state (`Team.merge`). */
+  async merge(missionId: number): Promise<string> {
+    const answer = await call<unknown>(`/teams/${missionId}/merge`, { method: 'POST' })
+
+    if (!isRecord(answer) || typeof answer.run !== 'string') {
+      throw new Error('the merge was not started')
+    }
+
+    return answer.run
   },
 
   /** After a clash: the folder's version of those files is kept in that worker's own copy. The folder is not touched. */
