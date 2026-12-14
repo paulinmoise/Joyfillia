@@ -1,7 +1,7 @@
 import { host, useQuery, useValue } from '@hermes/plugin-sdk'
 import { type ReactNode, useState } from 'react'
 
-import { brainApi, type Memory, type NotePage, type Workspace } from '../brain/api'
+import { brainApi, type Memory, type NotePage, refusal, type Workspace } from '../brain/api'
 import { dayLabel, whoRecorded } from '../brain/model'
 import { FRONT_PAGE, notePath, sections, updatedLabel } from '../brain/notes'
 import { showFolder } from '../hermes'
@@ -12,6 +12,7 @@ import { Glass } from '../ui/components/Glass'
 import { IconFile } from '../ui/components/icons'
 
 import { BrainMap } from './BrainMap'
+import { RowAction } from './RowAction'
 
 const text = t.brain
 
@@ -30,6 +31,7 @@ export function BrainNotes({
   view,
   onView,
   names,
+  change,
   company,
   onCompany,
   aside
@@ -39,6 +41,8 @@ export function BrainNotes({
   onView: (view: BrainView) => void
   /** Agent id to the name the sidebar shows. */
   names: Record<string, string>
+  /** Runs one change, then the screen asks the Brain again (the one refresh road). A failure is ours to show. */
+  change: (work: () => Promise<unknown>) => Promise<void>
   company: number
   onCompany: () => void
   aside: ReactNode
@@ -81,7 +85,16 @@ export function BrainNotes({
           (view === 'map' ? (
             <BrainMap company={company} onCompany={onCompany} onPage={choose} pages={pages} workspace={workspace} />
           ) : (
-            <PageView folder={notes.data.folder} key={page} names={names} onChoose={choose} page={page} pages={pages} workspace={workspace} />
+            <PageView
+              change={change}
+              folder={notes.data.folder}
+              key={page}
+              names={names}
+              onChoose={choose}
+              page={page}
+              pages={pages}
+              workspace={workspace}
+            />
           ))}
       </Glass>
 
@@ -131,8 +144,10 @@ function PageView({
   pages,
   folder,
   names,
+  change,
   onChoose
 }: {
+  change: (work: () => Promise<unknown>) => Promise<void>
   workspace: Workspace
   page: string
   pages: NotePage[]
@@ -189,10 +204,10 @@ function PageView({
                 ))}
             </ul>
             <h3 className="pt-5 pb-1 font-display text-title font-semibold">{text.notes.newest}</h3>
-            <MemoryLines memories={memories} names={names} now={now} />
+            <MemoryLines change={change} memories={memories} names={names} now={now} onChoose={onChoose} page={page} pages={pages} />
           </>
         ) : (
-          <MemoryLines memories={memories} names={names} now={now} />
+          <MemoryLines change={change} memories={memories} names={names} now={now} onChoose={onChoose} page={page} pages={pages} />
         )}
       </div>
 
@@ -213,7 +228,24 @@ function PageView({
   )
 }
 
-function MemoryLines({ memories, names, now }: { memories: Memory[]; names: Record<string, string>; now: Date }) {
+function MemoryLines({
+  memories,
+  names,
+  now,
+  change,
+  page,
+  pages,
+  onChoose
+}: {
+  memories: Memory[]
+  names: Record<string, string>
+  now: Date
+  change: (work: () => Promise<unknown>) => Promise<void>
+  page: string
+  pages: NotePage[]
+  /** Go to the page a Memory was moved to. */
+  onChoose: (name: string) => void
+}) {
   if (memories.length === 0) {
     return <p className="border-t border-ink/12 py-3 text-body text-ink-soft">{text.notes.empty}</p>
   }
@@ -221,11 +253,106 @@ function MemoryLines({ memories, names, now }: { memories: Memory[]; names: Reco
   return (
     <ul>
       {memories.map(memory => (
-        <li className="flex flex-col gap-0.5 border-t border-ink/12 py-2.5" key={memory.id}>
+        <li className="flex flex-col gap-1 border-t border-ink/12 py-2.5" key={memory.id}>
           <p className="text-body-lg break-words">{memory.text}</p>
           <p className="text-small text-ink-soft">{text.memory.meta(whoRecorded(memory, names), dayLabel(memory.recordedAt, now))}</p>
+          <MoveToPage change={change} memory={memory} onMoved={onChoose} page={page} pages={pages} />
         </li>
       ))}
     </ul>
+  )
+}
+
+/** "Move", as on the List, but to another page of this Workspace's notes. The add-on alone checks a name: the
+ *  screen sends what was typed and goes to the page the add-on says the Memory is on. */
+function MoveToPage({
+  memory,
+  page,
+  pages,
+  change,
+  onMoved
+}: {
+  memory: Memory
+  page: string
+  pages: NotePage[]
+  change: (work: () => Promise<unknown>) => Promise<void>
+  onMoved: (name: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [naming, setNaming] = useState(false)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<null | string>(null)
+
+  // The Front page is written by Joyfillia and holds no Memory of its own: no Memory moves there.
+  const others = pages.filter(other => other.name !== FRONT_PAGE && other.name !== page)
+
+  const move = (asked: string) => {
+    setError(null)
+    setBusy(true)
+
+    let landed = ''
+
+    change(async () => {
+      landed = (await brainApi.movePage(memory.id, asked)).page
+    })
+      .then(() => {
+        setOpen(false)
+        setNaming(false)
+        setName('')
+        onMoved(landed || 'Notes')
+      })
+      .catch((failure: unknown) => setError(refusal(failure) ?? t.brain.states.failed))
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        <RowAction onClick={() => setOpen(now => !now)} pressed={open}>
+          {text.memory.move}
+        </RowAction>
+      </div>
+
+      {open && (
+        <div className="flex flex-wrap items-center gap-2">
+          {others.map(other => (
+            <Button disabled={busy} key={other.name} onClick={() => move(other.name)} variant="outline">
+              {text.memory.moveTo(other.name)}
+            </Button>
+          ))}
+          {!naming && (
+            <Button disabled={busy} onClick={() => setNaming(true)} variant="outline">
+              {text.notes.moveNew}
+            </Button>
+          )}
+          {naming && (
+            <>
+              <input
+                aria-label={text.notes.pageName}
+                autoFocus
+                className="glass-field h-8 min-w-0 rounded-field px-3 text-small outline-none focus-visible:border-ink"
+                onChange={event => setName(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && name.trim() && !busy) {
+                    move(name)
+                  }
+                }}
+                value={name}
+              />
+              <Button disabled={!name.trim() || busy} onClick={() => move(name)}>
+                {text.notes.moveIt}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+
+      {error && (
+        <p className="text-small font-semibold text-stop-ink" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
   )
 }
