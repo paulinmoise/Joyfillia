@@ -1,6 +1,6 @@
 // The Brain's data for the screens, kept fresh. A call that fails reads as an
 // unreachable Brain, never as an empty one, and never takes away what was already shown.
-import { atom, host, useQuery, useValue } from '@hermes/plugin-sdk'
+import { atom, host, useQuery, useQueryClient, useValue } from '@hermes/plugin-sdk'
 import { useRef } from 'react'
 
 import { type AttachReport, brainApi, type Layer, type Memory, type Summary, type Workspace } from './api'
@@ -36,11 +36,16 @@ function useSummaryState(): { summary: null | Reachable; unreachable: boolean; r
 }
 
 /** Counts, Workspaces and who is connected. `summary` is the last good answer, null until
- *  there is one. `unreachable` is true while that answer may be old. */
+ *  there is one. `unreachable` is true while that answer may be old.
+ *
+ *  `refresh` is the screen's one road after any change (a Memory added, moved or removed, a card
+ *  answered, a Workspace saved): everything the Brain shows is asked again, the counts, the List,
+ *  the pages and the map. Every query of the Brain lives under `['joybot', 'brain']`. */
 export function useSummary(): { summary: null | Reachable; unreachable: boolean; refresh: () => void } {
-  const { summary, unreachable, refetch } = useSummaryState()
+  const { summary, unreachable } = useSummaryState()
+  const client = useQueryClient()
 
-  return { summary, unreachable, refresh: () => void refetch() }
+  return { summary, unreachable, refresh: () => void client.invalidateQueries({ queryKey: ['joybot', 'brain'] }) }
 }
 
 /** The home folder the add-on tells (brief 275, part B, slice 2), or null while it is not known. The same read as the

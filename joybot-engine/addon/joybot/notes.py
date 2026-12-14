@@ -20,7 +20,8 @@ What changes in a note is read back (phase 3). Joyfillia remembers each note it 
 file's fingerprint and, per line, its fingerprint and the Memory it shows; never the words). A note that
 differs from what was written is never written over: the change waits for the Owner (`waiting`), who keeps
 it (`keep`, recorded as taken from the folder, never as his hand) or puts it back (`put_back`). A change
-made through the Owner's own file door (`owner_writes`) is his hand and counts at once. What is read back
+made through the Owner's own file door (`owner_writes`) is his hand and counts at once, unless its words are a
+kept version of that note (`versions.is_kept`): a version put back waits like a program's change. What is read back
 is data, never an instruction, and a change that cannot be read whole, line by line, changes nothing.
 """
 
@@ -40,8 +41,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import folder as hold
-from . import history, shown, system
-from .library import INSTRUCTIONS
+from . import history, shown, system, versions
+from .instructions import INSTRUCTIONS
 from .access import CHIEF_OF_STAFF
 from .store import FROM_FOLDER, MAX_PAGE, MAX_TEXT, OWNER, BrainStore, Memory, Workspace, note_problem, utc_now
 
@@ -75,7 +76,7 @@ _RESERVED = frozenset(
 )
 """Names Windows keeps for devices, with or without an ending: a file called so cannot be made or read."""
 _INSTRUCTION_STEMS = frozenset(name.lstrip(".").split(".")[0] for name in INSTRUCTIONS)
-"""The names, before any ending, of the files the engine reads as an Agent's instructions (`library.INSTRUCTIONS`:
+"""The names, before any ending, of the files the engine reads as an Agent's instructions (`instructions.INSTRUCTIONS`:
 `AGENTS.md`, `CLAUDE.md`, `SOUL.md`…): a page called so, in any case and with any ending, would be handed to every
 Agent that reads a note there as the folder's instructions (brief 196, review 191's finding 4)."""
 
@@ -203,9 +204,15 @@ def _name(agent: str, names: Mapping[str, str]) -> str:
     return re.sub(r"\b\w", lambda found: found.group().upper(), agent)
 
 
+def _as_line(text: str) -> str:
+    """A Memory's words as a note shows them: on one line, and a sign that does not show written by its code,
+    [U+202E] (`shown.visible`): a Memory kept before such signs were refused is shown, never hidden (brief 320)."""
+    return shown.visible(" ".join(text.split()), lines=True)
+
+
 def line(memory: Memory, names: Mapping[str, str]) -> str:
     """One Memory as one line of a page, whatever it contains: a line break in it would read as another."""
-    return f"- {' '.join(memory.text.split())} · {who_label(memory, names)} · {day_label(memory)}"
+    return f"- {_as_line(memory.text)} · {who_label(memory, names)} · {day_label(memory)}"
 
 
 def _header(page: Page, workspace: str) -> list[str]:
@@ -540,7 +547,7 @@ def _words(text: str, memory: Memory | None, names: Mapping[str, str]) -> str | 
         return None
     words = found.group("words")
     if memory is not None:
-        after = line(memory, names)[len(f"- {' '.join(memory.text.split())}"):]
+        after = line(memory, names)[len(f"- {_as_line(memory.text)}"):]
         if after and words.endswith(after) and len(words) > len(after):
             words = words[: -len(after)]
     words = " ".join(_WHO_AND_WHEN.sub("", words).split())
@@ -570,14 +577,19 @@ class Change:
     def as_dict(self) -> dict:
         return {
             "file": self.file, "page": self.page, "digest": self.digest, "changed_at": self.changed_at,
-            "readable": self.readable, "lines": [{"before": before, "after": after, "note": said} for before, after, said in self.lines],
+            "readable": self.readable,
+            # Drawn by `shown.visible`: a sign the Owner cannot see is written by its code on the card (brief 320).
+            "lines": [
+                {"before": shown.visible(before), "after": shown.visible(after), "note": shown.visible(said)}
+                for before, after, said in self.lines
+            ],
         }
 
 
 def _read(store: BrainStore, notes: Notes, name: str, record: _Record | None, data: bytes | None) -> Change:
     """Read one changed note against what was written, with the digest of the whole change as shown."""
     change = _read_lines(store, notes, name, record, data)
-    if not all(shown.shows_as_is(part) for line in change.lines for part in line):
+    if not all(shown.shows_as_is(part, lines=True) for line in change.lines for part in line):
         # A character the Owner cannot see on the card (review 201): such a change is only put back.
         change = replace(change, readable=False, steps=())
     steps = [[step[0], *(part.id if isinstance(part, Memory) else part for part in step[1:])] for step in change.steps]
@@ -818,6 +830,16 @@ def _note_at(store: BrainStore, workspace_id: object, path: object) -> tuple[Not
     return None
 
 
+def _kept_as(notes: Notes, record: _Record, name: str) -> str | None:
+    """The note's path from the Workspace's folder, resolved: the key `versions.keep` keeps it under, taken from the
+    note `_note_at` found and never from the caller's spelling (`brain/./`, `brain//`, review 325). None when it
+    resolves outside that folder: then no save of it is taken as the Owner's hand."""
+    try:
+        return (Path(notes.folder) / name).resolve().relative_to(Path(notes.workspace.folder).resolve()).as_posix()
+    except (OSError, ValueError):
+        return None
+
+
 @contextmanager
 def owner_writes(store: BrainStore, workspace_id: object, path: object, text: object, opened: object) -> Iterator[None]:
     """Around the Owner's own file door: a note he changes there counts at once as his hand, read from
@@ -825,11 +847,20 @@ def owner_writes(store: BrainStore, workspace_id: object, path: object, text: ob
     the `fingerprint` the door gave him) is the very note Joyfillia last wrote, by the store's own record:
     a note another program changed, even changed back since, keeps waiting, so his save never turns a
     program's lines into his own. And only when the file, after his save, is still byte for byte his words:
-    a program that writes in between makes it wait. A change that cannot be read whole waits."""
+    a program that writes in between makes it wait. A change that cannot be read whole waits. Words that are byte for
+    byte a kept version of the note are a version put back, whatever door they came through: they wait too (brief 320).
+    A changed line that does not show as it is (`shown.shows_as_is`) refuses the save, in words, before it is written."""
     note = _note_at(store, workspace_id, path)
     his = text.encode("utf-8") if isinstance(text, str) else None
     if note is not None and (his is None or not isinstance(opened, str) or opened != note[1].digest):
         note = None
+    kept_as = _kept_as(*note) if note is not None else None
+    if note is not None and (kept_as is None or versions.is_kept(store.folder, note[0].workspace.id, kept_as, his)):
+        # Words that are a kept version of this note: a version put back, not his typing. It is written, then waits
+        # like any change from outside Joyfillia, so an old version's lines never become his (brief 320).
+        note = None
+    if note is not None:
+        _refuse_unseen(store, *note, his)
     yield
     if note is None:
         return
@@ -844,6 +875,18 @@ def owner_writes(store: BrainStore, workspace_id: object, path: object, text: ob
         refresh(store, notes.workspace.id, put_back=name)
     except Exception as error:
         note_problem(store.folder, agent=OWNER, operation="notes", error=error)
+
+
+UNSEEN = "A note cannot hold a sign that does not show on screen; this change has {}. Write it in plain letters."
+
+
+def _refuse_unseen(store: BrainStore, notes: Notes, record: _Record, name: str, his: bytes) -> None:
+    """ValueError, before anything is written, when a line the Owner changed in a note holds a sign that does not
+    show on screen (`shown.shows_as_is`; a tab passes). Said by kind and count, never quoted (brief 320)."""
+    change = _read_lines(store, notes, name, record, his)
+    unseen = [part for changed in change.lines for part in changed if not shown.shows_as_is(part, lines=True)]
+    if unseen:
+        raise ValueError(UNSEEN.format(shown.unseen_said("\n".join(unseen), lines=True)))
 
 
 _ALIKE = 0.8

@@ -420,6 +420,14 @@ export const brainApi = {
     return toMemory((await call<{ memory: WireMemory }>(`/memories/${id}`, { method: 'PATCH', body })).memory)
   },
 
+  /** Put a Memory on a page of its Workspace's notes. The add-on alone checks the name and may make it safe or
+   *  choose Notes: `page` is the page it answered with ('' is Notes), never the name that was sent. */
+  async movePage(id: number, page: string): Promise<{ memory: Memory; page: string }> {
+    const { memory } = await call<{ memory: WireMemory & { page?: string } }>(`/memories/${id}`, { method: 'PATCH', body: { page } })
+
+    return { memory: toMemory(memory), page: memory.page ?? '' }
+  },
+
   /** For good: the engine wipes it from the store. */
   async remove(id: number): Promise<void> {
     await call(`/memories/${id}`, { method: 'DELETE' })

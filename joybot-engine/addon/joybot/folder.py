@@ -2174,7 +2174,7 @@ SETTINGS_NAME = "config.yaml"
 SETTINGS_HEADLINE = "An Agent wants to change Joyfillia's settings, the update settings among them"
 
 # Programs that only read the files they are given: a settings file or key named to them is not a change.
-_SETTINGS_READERS = frozenset({
+ONLY_READ = frozenset({
     "cat", "type", "get-content", "gc", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg", "findstr",
     "select-string", "sls", "wc", "diff", "fc", "compare-object", "test-path", "ls", "dir", "get-item", "gi",
     "get-childitem", "gci", "stat", "md5sum", "sha256sum", "get-filehash",
@@ -2320,7 +2320,7 @@ def _folder_written(words: list[str], base: str | None, data_folder: str) -> str
     """The data folder or an Agent's own folder when one command writes it whole: copied, moved,
     removed or unpacked onto, so the settings file inside changes without being named."""
     program = _program(words[0])
-    if program not in _FOLDER_WRITERS or program in _SETTINGS_READERS:
+    if program not in _FOLDER_WRITERS or program in ONLY_READ:
         return None
     given = [] if program == "dd" else [word for word, arrow in _pointed(words) if not arrow]
     targets = _copy_targets(program, given) if program in _COPIERS else given
@@ -2401,7 +2401,7 @@ def _changes_settings(words: list[str], base: str | None, data_folder: str) -> S
         # `get`, `show`, `path`, `check`, `migrate` set no key of an Agent's choosing: only an arrow is judged.
     pointed = _pointed(words)
     named = [word for word, arrow in pointed if arrow]
-    if program not in _SETTINGS_READERS and config is None:
+    if program not in ONLY_READ and config is None:
         if _says_a_guarded_key(words[1:]):
             return said
         given = [] if program == "dd" else [word for word, arrow in pointed if not arrow]  # `dd` writes only `of=`

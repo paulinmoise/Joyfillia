@@ -18,9 +18,11 @@ const api = vi.hoisted(() => ({
   notes: vi.fn(),
   notePage: vi.fn(),
   noteChanges: vi.fn(),
-  tidy: vi.fn()
+  tidy: vi.fn(),
+  movePage: vi.fn()
 }))
 
+const door = vi.hoisted(() => ({ askForFile: vi.fn(() => false) }))
 const hermes = vi.hoisted(() => ({ useAgents: vi.fn(), showFolder: vi.fn() }))
 const where = vi.hoisted(() => ({ place: 2 as 'home' | number }))
 
@@ -40,6 +42,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
 vi.mock('../brain/useBrain', () => data)
 vi.mock('../brain/api', async original => ({ ...(await original<Record<string, unknown>>()), brainApi: api }))
 vi.mock('../hermes', () => hermes)
+vi.mock('../shell/filesDoor', () => door)
 vi.mock('../shell/place', () => ({ usePlace: () => where.place }))
 
 import { Brain } from './Brain'
@@ -221,6 +224,25 @@ describe('Notes', () => {
     expect(hermes.showFolder).toHaveBeenCalledWith('C:\\Work\\Cakes\\brain\\Front page.md')
   })
 
+  it('opens the page’s note in the Files tool when the door takes it', async () => {
+    door.askForFile.mockReturnValue(true)
+    show()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in the folder' }))
+
+    expect(door.askForFile).toHaveBeenCalledWith(2, 'brain/Front page.md')
+    expect(hermes.showFolder).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the computer’s own file window when the door has no Session to use', async () => {
+    door.askForFile.mockReturnValue(false)
+    show()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in the folder' }))
+
+    expect(hermes.showFolder).toHaveBeenCalledWith('C:\\Work\\Cakes\\brain\\Front page.md')
+  })
+
   it('offers no folder button when the notes have no folder to be written in', async () => {
     api.notes.mockResolvedValue({ folder: null, pages: PAGES })
     show()
@@ -228,6 +250,78 @@ describe('Notes', () => {
     await screen.findByRole('region', { name: 'Front page' })
 
     expect(screen.queryByRole('button', { name: 'Open in the folder' })).toBeNull()
+  })
+})
+
+describe('moving a Memory to another page', () => {
+  const openPrices = async () => {
+    fireEvent.click(await within(await screen.findByRole('navigation', { name: 'Pages' })).findByRole('button', { name: /^Prices/ }))
+    const region = await screen.findByRole('region', { name: 'Prices' })
+
+    await within(region).findByText('Birthday cake 25,000 RWF.')
+
+    return region
+  }
+
+  it('offers every other page of the Workspace, never the one it is on and never the Front page', async () => {
+    show()
+    const region = await openPrices()
+
+    fireEvent.click(within(region).getAllByRole('button', { name: 'Move' })[0])
+
+    const offered = within(region)
+      .getAllByRole('button', { name: /^Move to / })
+      .map(button => button.textContent)
+
+    expect(offered).toEqual(['Move to Mission', 'Move to Goals', 'Move to How we work', 'Move to Decisions', 'Move to Notes', 'Move to a new page'])
+  })
+
+  it('moves it, asks the Brain again, and shows the page the add-on answered with', async () => {
+    api.movePage.mockResolvedValue({ memory: memory(1, 'Birthday cake 25,000 RWF.'), page: 'Goals' })
+    const refresh = vi.fn()
+    data.useSummary.mockReturnValue({ summary: summary(), unreachable: false, refresh })
+    show()
+    const region = await openPrices()
+
+    fireEvent.click(within(region).getAllByRole('button', { name: 'Move' })[0])
+    fireEvent.click(within(region).getByRole('button', { name: 'Move to Goals' }))
+
+    expect(await screen.findByRole('region', { name: 'Goals' })).toBeTruthy()
+    expect(api.movePage).toHaveBeenCalledWith(1, 'Goals')
+    expect(refresh).toHaveBeenCalled()
+  })
+
+  it('names a new page, and follows the page the add-on made of the name', async () => {
+    api.movePage.mockResolvedValue({ memory: memory(1, 'Birthday cake 25,000 RWF.'), page: 'Price list' })
+    pagesAre([...PAGES, page('Price list', 1)])
+    show()
+    const region = await openPrices()
+
+    fireEvent.click(within(region).getAllByRole('button', { name: 'Move' })[0])
+    fireEvent.click(within(region).getByRole('button', { name: 'Move to a new page' }))
+
+    const field = within(region).getByRole('textbox', { name: 'Name of the page' })
+
+    expect((within(region).getByRole('button', { name: 'Move it' }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.change(field, { target: { value: '../Price list' } })
+    fireEvent.click(within(region).getByRole('button', { name: 'Move it' }))
+
+    expect(await screen.findByRole('region', { name: 'Price list' })).toBeTruthy()
+    // The screen never cleans a name: the add-on's check is the only one.
+    expect(api.movePage).toHaveBeenCalledWith(1, '../Price list')
+  })
+
+  it("says the add-on's own sentence when it refuses the name, and stays on the page", async () => {
+    api.movePage.mockRejectedValue(new Error('Request failed 422: {"detail":"A page\'s name cannot hold a character that does not show on screen."}'))
+    show()
+    const region = await openPrices()
+
+    fireEvent.click(within(region).getAllByRole('button', { name: 'Move' })[0])
+    fireEvent.click(within(region).getByRole('button', { name: 'Move to Goals' }))
+
+    expect((await within(region).findByRole('alert')).textContent).toBe("A page's name cannot hold a character that does not show on screen.")
+    expect(screen.getByRole('region', { name: 'Prices' })).toBeTruthy()
   })
 })
 
