@@ -830,6 +830,16 @@ def _note_at(store: BrainStore, workspace_id: object, path: object) -> tuple[Not
     return None
 
 
+def _kept_as(notes: Notes, record: _Record, name: str) -> str | None:
+    """The note's path from the Workspace's folder, resolved: the key `versions.keep` keeps it under, taken from the
+    note `_note_at` found and never from the caller's spelling (`brain/./`, `brain//`, review 325). None when it
+    resolves outside that folder: then no save of it is taken as the Owner's hand."""
+    try:
+        return (Path(notes.folder) / name).resolve().relative_to(Path(notes.workspace.folder).resolve()).as_posix()
+    except (OSError, ValueError):
+        return None
+
+
 @contextmanager
 def owner_writes(store: BrainStore, workspace_id: object, path: object, text: object, opened: object) -> Iterator[None]:
     """Around the Owner's own file door: a note he changes there counts at once as his hand, read from
@@ -844,7 +854,8 @@ def owner_writes(store: BrainStore, workspace_id: object, path: object, text: ob
     his = text.encode("utf-8") if isinstance(text, str) else None
     if note is not None and (his is None or not isinstance(opened, str) or opened != note[1].digest):
         note = None
-    if note is not None and versions.is_kept(store.folder, note[0].workspace.id, path, his):
+    kept_as = _kept_as(*note) if note is not None else None
+    if note is not None and (kept_as is None or versions.is_kept(store.folder, note[0].workspace.id, kept_as, his)):
         # Words that are a kept version of this note: a version put back, not his typing. It is written, then waits
         # like any change from outside Joyfillia, so an old version's lines never become his (brief 320).
         note = None

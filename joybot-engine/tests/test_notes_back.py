@@ -943,3 +943,17 @@ def test_a_hidden_sentence_in_tags_behind_the_flag_sign_is_refused_at_the_memory
         "opened": opened(client, menya)["opened"]})
     assert saved.status_code == 422 and "does not show on screen" in saved.json()["detail"]
     assert read(folder) == written and [m.id for m in store.in_workspace(menya.id)] == [cake.id]
+
+
+@pytest.mark.parametrize("spelling", ["brain/Prices.md", "brain/./Prices.md", "brain/../brain/Prices.md", "brain//Prices.md"])
+def test_a_version_put_back_waits_however_its_path_is_spelled(client, store, menya, folder, cake, spelling):
+    version = a_version_with_a_programs_line(client, store, menya, folder)
+    earlier = client.post("/folders/file/version", json={"workspace_id": menya.id, "path": "brain/Prices.md", "version": version})
+    before = everything(store, menya)
+
+    answer = client.post("/folders/file/write", json={
+        "workspace_id": menya.id, "path": spelling, "text": earlier.json()["text"], "opened": opened(client, menya)["opened"]})
+
+    assert answer.status_code == 200, answer.text
+    assert everything(store, menya) == before and "999" in read(folder)
+    assert [change["file"] for change in waiting(client, menya)] == ["Prices.md"]
