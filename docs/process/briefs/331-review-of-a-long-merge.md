@@ -47,7 +47,30 @@ Any change to code or to other documents. The engine's folders are read only. Th
 
 ## Report
 
-(The reviewer writes this.)
+**Verdict: pass with should-fix.** No hole, no lost data, no rule broken at a trust boundary. Two should-fix, a few notes. Reviewed `origin/room/330-…-xpr3` against `origin/main` (Sonnet 5.5, high, 14 December 2026).
+
+**1. Should-fix, certain: a clash's file texts ride in every poll of the list.** `plugin_api.py:1713` (`_team`, used by `_line` at 1752) now carries `merge.result`, and for a clash that holds `files`: both versions of each file, up to 300,000 characters each, up to 200 files (`history_copies.py:47-49`). The list is polled every 5 s and `_line` says it carries "no Task's own words". The state stays until the engine restarts or the next merge, even after "keep the folder's version" resolved the clash.
+Shown: a scratch test (a team whose two copies differ from the folder in one 270 KB file, one merge, then `GET /missions?today_from=2020-01-01T00:00:00Z`): `LIST BYTES before 856 after 562915`, clash true. Ceiling about 120 MB per poll.
+Smallest fix: `_line` sends `merge` without `result.clash.files` (position, agent, title stay); when the foot sees a watched merge end in a clash it reads the page (`GET /missions/{id}`, which keeps the files) once, for the clash card.
+
+**2. Should-fix, likely (read from code and the existing test; the screen test was not run): an end nobody was watching says nothing.** `team/merging.ts` `watchMerge` (`watch === null` returns no news) and `TeamPanes.tsx:186` (`watchMerge(null, merge).watch`); the test "does not show the end of an earlier merge as news" fixes that in place. A merge that ends with a clash, a refusal or a failure while the window was closed, another Session was shown or the foot was not mounted shows no sentence and no clash card: the workers still read "done", the button is back, nothing says why. After an engine restart in the middle the same: `merge` is null, and the foot lets go after two asks in silence. It never says "merged" falsely (each worker's state comes from the store), and a second press cannot double-merge (a merged copy is gone, so it is read as "no longer there", note below). But the constraint "the screen shows the true state when it next asks" is only half kept.
+Smallest fix: keep the run ids already shown (a module-level set); on any ask, an act that is not going, is not yet shown, and holds a clash, a refusal or a failure is shown once. A plain success needs nothing: the workers' states say it.
+
+**Notes (no fix needed to merge)**
+- `long_acts.py:50` refuses on `thread.is_alive()`, `state` reads "ended" on `answered`: for a moment after the end a press is refused "being merged now" while the list shows the end. Harmless; use one predicate.
+- The thread is not a daemon: a graceful stop of the engine waits for a merge that hangs. A killed engine cuts the merge with no put-back (326's put-back runs on errors only); that was true of the old call too. Not probed.
+- A merge killed between `merge_copy` and `books.end_copy` leaves a copy that is gone but not ended; the next merge says "its work was not merged" (`teams.py:314`) though it was. Old behaviour, a microsecond window.
+- Code standard rule 4: `plugin_api.py` 3265→3288, `TeamPanes.tsx` 224→242, `team/api.ts` 337→349, `teams.py` 411→413 grew (the builder says so). Rule has one owner (`long_acts.py`; `team/merging.ts` for the foot). No debt of part 5 rose.
+
+**The roads of the Threat note**
+- Two starts in one instant: 40 threads on a barrier into `long_acts.start`: 1 started, 39 refused. A start while the first ends: see the first note, refused, never two. The merge is reached only through `_merge_now`; `teams.merge_done` has no other caller (grep). The Session copy door (`plugin_api.py:887`, `session_copies.py:310`) goes to `merge_copy`, which `one_at_a_time` guards per folder (so two teams of one Workspace too): by reading only.
+- Store held? `_merge_now` keeps its store open for the whole merge, but the store takes `BEGIN IMMEDIATE` per write only: during a held merge `PUT /missions/1/budget` answered 200 in 0.06 s and the list 200.
+- Errors: a `RuntimeError` with a path in its words and an `HTTPException(503)` raised in the merge both read `failed: true`; `problems.jsonl` holds only `"error": "RuntimeError"` / `"HTTPException"`, no words. A refusal's words are kept as said, as the old 422 showed them.
+- Permission: the route is unchanged and `_a_team` (409 for a non-team, 404) still runs before the start; the start answers `{run, going}` only; the state is read per team in its own list line.
+- Tests: the changed ones keep their assertions (10 calls through `merged()`; the unsaved-folder test now reads `refused` for the same words instead of the 422 status; the empty-merge test asserts the same dict plus `failed False`). Mutation: `raise ValueError(busy)` replaced by `pass` makes 2 of 11 `test_long_acts.py` tests fail.
+
+**Ran:** `test_long_acts.py` 11 passed; `test_team_api.py -k "merge or clash or only_a_team or kept_after"` 17 passed (312 s); the engine-untouched diff 0 lines; the probes above (scratch, deleted, not committed). **Not run:** all screen tests, typecheck, eslint (this worktree has no `node_modules`: `vitest` not found), the rest of `test_team_api.py`, a real app, a killed engine.
+
 
 ## Verification
 
