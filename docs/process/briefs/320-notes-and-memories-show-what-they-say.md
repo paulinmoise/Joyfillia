@@ -65,7 +65,20 @@ A poisoned page makes an Agent record a Memory whose shown text reads "never sen
 
 ## Approach
 
-(The worker writes this when "Approach first" is yes: files, order of slices, risks, the check. Then stop until it is approved.)
+**What is there already.** `shown.shows_as_is` exists and is the one answer; `notes.page_for` and the read-back of a changed note (`notes._read`, line 580) already ask it. Not asked: a Memory's words in `store._checked_text` (record, correct, reword, replace_note), and the Owner's own save of a note (`owner_writes`): a line with an unseen sign there makes the change silently wait, with the card's sentence "cannot be read line by line", which is not why. The put-back of a version is `FilesPanel.tsx:318`: it reads the version and saves it through `/folders/file/write`, the same door as typing, so `owner_writes` takes it as the Owner's hand.
+
+**Slices** (each: failing test seen, then code, `VERSION` raised in the same commit):
+
+1. `shown.py`: `shows_as_is(text, *, lines=False)`. With `lines=True` a line break (`\n`, `\r\n`) between lines is allowed and every line must show as it is; nothing else changes. Still the one function; `visible` stays the one list. Tests: each sign of the threat note (U+202E, U+2066 to U+2069, U+200B, U+200C, U+200D alone, U+2060, U+FEFF) is refused; accents, emoji with joiners and skin tones, Arabic and Hebrew letters pass.
+2. `store.py`: `_checked_text` asks `shown.shows_as_is(text, lines=True)` and raises `ValueError("A Memory cannot hold a character that does not show on screen. Write it in plain letters.")`. Every door that writes words goes through it, so an Agent's `brain_remember` gets the sentence as its refusal (checked in `test_store.py` and the tool's test), the Owner's screen gets it as the 422 it already gets for an empty Memory. Nothing raises into a turn: the tool already turns `ValueError` into a refusal (I confirm this with a test, not by reading).
+3. `notes.py`, the Owner's save: in `owner_writes`, before the file is written, a changed line of a Joyfillia note that does not show as it is refuses the save with a plain sentence (`ValueError`, so 422 with the words; nothing written). The card of a change that waits draws its lines through `shown.visible`, so a program's line shows `[U+202E]`, never the raw sign.
+4. `versions.py` + `notes.py`, the put-back: `versions.is_kept(root, workspace_id, path, text)` says whether `text` is byte for byte one of the kept versions of that file. `owner_writes` asks it (root is `store.folder`, which is the same data folder the door keeps versions in): a save of a Joyfillia note whose words are a kept version is a put-back, not typing. It is written, then waits on the Brain screen as any outside change does ("Keep the change" records it as from the folder, never as the Owner's). Test: restore a version holding a line, no Memory recorded, `waiting()` lists it; after `keep`, the Memory is there with `source_kind="folder"`.
+
+**Old rows.** Nothing is deleted or rewritten in the store. Where Joyfillia writes them into a note, `notes.line` writes the words through `shown.visible`, so the note shows `[U+202E]` and the read-back still matches (it fingerprints what `line` wrote). Correcting such a Memory needs plain words (slice 2). The Brain screen's own drawing is TypeScript, out of scope: I will check whether it marks such signs and say so in the Report.
+
+**Risks.** (a) A Memory with a tab or another control sign that was accepted before is now refused: intended; tabs are Cc. (b) The put-back test is by content: an Owner who types back, by hand, exactly an earlier kept version gets a waiting change and one press more. That is the safe side (rejected: a new restore door and a change to `FilesPanel.tsx`, both out of scope; it would be the cleaner signal and is worth a later brief). (c) Emoji joiners: `visible` already treats a joiner inside an emoji as seen; tests pin it.
+
+**The check.** This machine has Python 3.11 and SQLite 3.40; I install Python 3.12+ with a newer SQLite (uv) for me only, then run the touched test files, then `python -m pytest joybot-engine/tests -q -p no:cacheprovider`, and the engine diff command.
 
 ## Report
 
