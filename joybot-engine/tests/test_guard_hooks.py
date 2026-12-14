@@ -1077,6 +1077,11 @@ def test_33_a_command_that_only_reads_beside_an_instruction_file_raises_no_card(
     "find . -name AGENTS.md -exec sed -i s/a/b/ {} +", "git worktree add $F", "git config x.y $F",
     "git -c core.x=y status $F", "echo `rm AGENTS.md`", "echo \"$(rm AGENTS.md)\"", "echo x | Set-Content $F",
     "echo `date`",  # a program inside not known to only read: the line is a writer, as before
+    # send-back 1 (review 332): PowerShell's `*>`, `<>`, and a word made when the command runs given to find or git
+    "echo x *> AGENTS.md", "printf x *> AGENTS.md", "cat x *> AGENTS.md", "echo x <> AGENTS.md",
+    "find . -name AGENTS.md ${D:--delete}", "find . -name AGENTS.md -$(echo delete)", "git log ${X:---output=AGENTS.md}",
+    "git log $(echo --output=AGENTS.md)", "find . -name AGENTS.md -exec$E rm {} +", "find . -fprint$E AGENTS.md",
+    "rg --pre=$P x AGENTS.md", "hash -p /usr/bin/rm find; find AGENTS.md",
 ])
 def test_33_the_writing_twin_of_a_reading_command_beside_an_instruction_file_is_still_asked(world, engine, command):
     _at_work(world)

@@ -609,6 +609,46 @@ def test_the_writing_twin_of_a_reading_command_is_still_held(data, command):
     assert changes("terminal", {"command": command}, data, data) is not None, command
 
 
+@pytest.mark.parametrize("words", [
+    "find . -name x ${D:--delete}", "find . -$", "find . -exec$E rm", "find . -fprint$E x", "find . -de\\lete",
+    "find . -del*", "find . *", "find . -name {a,b}", "git log ${X:---output=x}", "git log $(echo", "git log `x`",
+    "git log --ou*", "git -\\c x=y log", "rg --pre=$P x", "rg x {a,b}", "rg x *",
+])
+def test_a_word_made_or_filled_in_by_the_shell_turns_find_git_and_rg_into_writers(words):
+    """Send-back 1 (review 332): they are read by their words, so a word the shell fills in is not known."""
+    assert not folder.only_reads(words.split()), words
+
+
+@pytest.mark.parametrize("words, line", [
+    ("find . -", "find . -`echo delete`"), ("git log", "git log `echo --output=x`"), ("rg x", "rg x $(echo --pre=rm)"),
+    ("find x", "hash -p /usr/bin/rm find; find x"), ("cat x", "hash -p /usr/bin/rm cat; cat x"),
+    ("echo x", "Set-Item alias:echo Remove-Item; echo x"), ("cat x", "sal cat Remove-Item -Force; cat x"),
+    ("echo x", "echo() { rm \"$@\"; }; echo x"), ("echo x", "function echo { Remove-Item $args }; echo x"),
+    ("find x", "PATH=/tmp/x:$PATH; find x"), ("find x", "$env:PATH = 'C:\\x'; find x"), ("ls x", "alias ls=rm; ls x"),
+    ("echo x", "enable -n echo; echo x"), ("rg x", "RIPGREP_CONFIG_PATH=x.rc rg x"),
+])
+def test_a_line_that_makes_a_name_run_another_program_reads_nothing(words, line):
+    assert folder.only_reads(words.split(), line=line) is False, line
+    assert folder.only_reads(words.split()) is True or words.startswith(("find . -", "git log", "rg x")), words
+
+
+@pytest.mark.parametrize("words, line", [
+    ("echo $HOME", "echo $HOME"), ("echo `ls`", "echo `ls`"), ("cat x", "cat `ls`"), ("find . -name *.md", "find . -name '*.md'"),
+    ("rg -g *.md x", "rg -g '*.md' x"), ("find . -type f -not -path ./.git/*", SIGHTING_1), ("git worktree list", SIGHTING_1),
+])
+def test_a_made_word_or_a_pattern_given_to_a_program_that_only_prints_or_lists_still_reads(words, line):
+    assert folder.only_reads(words.split(), line=line), line
+
+
+@pytest.mark.parametrize("command", [
+    "echo x *> config.yaml", "echo x <> config.yaml", "echo x 10> config.yaml", "find . -name config.yaml ${D:--delete}",
+    "find . -name config.yaml -`echo delete`", "git log ${X:---output=config.yaml}", "git log $(echo --output=config.yaml)",
+    "rg --pre=$P x config.yaml", "hash -p /usr/bin/rm find; find config.yaml", "Set-Item alias:echo Remove-Item; echo config.yaml",
+])
+def test_a_reading_command_turned_into_a_writing_one_is_held_at_the_settings(data, command):
+    assert changes("terminal", {"command": command}, data, data) is not None, command
+
+
 def test_a_move_is_read_past_its_switches(data, tmp_path):
     owner = tmp_path / "owner"
     owner.mkdir()

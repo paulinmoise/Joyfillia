@@ -145,22 +145,26 @@ SETTINGS_EXPLAINED = ("Coding tools read the settings in this folder, and a hook
                       "here stays after this conversation.")
 """The card's first line and words. Where nobody can answer, the Agent is told `actions.refusal("folder")`."""
 
-_ARROW = re.compile(r"^(?:\d*|&)>>?[|&]?$")
+_ARROW = re.compile(r"^(?:\d*|&|\*)(?:>>?|<>)[|&]?$")  # `*>`: PowerShell's every stream; `<>` opens to read and write
 _PARTS = re.compile(r"[\s'\"(),;=`<>|&{}]+")
 
 
-def _words(text: str, here: str | None, depth: int = 0) -> Iterable[tuple[list[str], bool]]:
-    """Each command of a line, past what only runs it, with whether its program only reads; the lines it hands on
-    (`bash -c`, `cmd /c`) are read as lines of their own, to the reader's depth."""
+def _words(text: str, here: str | None) -> list[tuple[list[str], bool]]:
+    """Each command of a line, past what only runs it, with whether it only reads (`folder.reading`, asked of the
+    whole line); the lines it hands on (`bash -c`, `cmd /c`) are read as lines of their own, to the reader's depth."""
+    found = list(_commands(text, here))
+    return list(zip(found, folder_rules.reading(found, text)))
+
+
+def _commands(text: str, here: str | None, depth: int = 0) -> Iterable[list[str]]:
     for words in handed.commands(text):
         if not words:
             continue
         read = handed.read(words, here, files=False)
-        found = read.words or words
-        yield found, folder_rules.only_reads(found)
+        yield read.words or words
         if depth < handed.MAX_DEPTH:
-            for line in read.lines:
-                yield from _words(line, here, depth + 1)
+            for inner in read.lines:
+                yield from _commands(inner, here, depth + 1)
 
 
 def _changed_words(words: list[str], reads: bool) -> list[str]:

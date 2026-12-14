@@ -2188,31 +2188,78 @@ _RG_RUNS = frozenset({"--pre", "--pre-glob"})
 # git's listing words; `branch` and `worktree list` list only with these switches.
 _GIT_LISTS = frozenset({"status", "log", "ls-files", "rev-parse"})
 _GIT_BRANCH_LISTS = frozenset({"-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current"})
+# Programs read by their words: a word the shell fills in when it runs (`${D:--delete}`, `-$(…)`, `{a,b}`) may be one
+# that writes (send-back 1, review 332). A program that only prints or lists is never turned by its words.
+_BY_WORDS = frozenset({"find", "git", "rg"})
+_FILLED_IN = frozenset("$`{")
+_SPLIT_OFF = re.compile(r"`|\$\(")
+"""A part of a line the reader splits off as a command of its own (`$(…)`, a backtick): the word it leaves behind
+(`-` of `find . -$(echo delete)`) is not marked, so the whole line is."""
+_PATTERN_MARKS = frozenset("*?[")
+# Spellings that make a name on the line run another program: bash's `hash -p` and `enable`, an alias, a function of
+# that name (bash's `name() …`, PowerShell's `function`, `filter`, the `alias:` and `function:` drives), the search
+# path, and rg's settings file (it may hold `--pre`). Each was run in bash or PowerShell 7 (brief 329):
+# `hash -p /usr/bin/rm find; find x` deletes x.
+_REDEFINES = re.compile(
+    r"(?<![\w$.-])(?:alias|unalias|hash|enable|set-alias|sal|new-alias|nal|import-alias|ipal|function|filter)(?![\w.-])"
+    r"|\b(?:alias|function):|[\w.-]+\s*\(\s*\)|\bpath\s*\+?=|\$env:path\b|\bripgrep_config_path\b",
+    re.IGNORECASE,
+)
 
 
-def only_reads(words: list[str]) -> bool:
+@functools.lru_cache(maxsize=256)
+def _line_turns(line: str) -> tuple[bool, bool]:
+    """Of a whole command line: whether the reader split a made part off it, and whether it makes a name run another
+    program (`_REDEFINES`)."""
+    return bool(_SPLIT_OFF.search(line)), bool(_REDEFINES.search(line))
+
+
+def only_reads(words: list[str], *, line: str = "") -> bool:
     """Whether one command, from its program on (`handed.read(...).words`), only reads: the one place every rule asks
-    (brief 329). A program of `ONLY_READ`, or one of `_ONLY_SAY`, whatever it is given; `find` without a word that
-    deletes, writes or runs; git with a listing word straight after it and nothing before it (`-c`, `-C`,
-    `--exec-path` and an alias make it write). An unknown program writes. Arrows are not judged here: each rule
-    reads them as it reads any arrow."""
+    (brief 329). `line`: the whole command line it stands in. A program of `ONLY_READ`, or one of `_ONLY_SAY`,
+    whatever it is given; `find` without a word that deletes, writes or runs; git with a listing word straight after
+    it and nothing before it (`-c`, `-C`, `--exec-path` and an alias make it write); `rg` without `--pre`. `find`, git
+    and `rg` are read by their words, so a word the shell fills in (a variable, `$(…)`, a backtick, `{a,b}`, or a
+    pattern that may become a writing word) makes them write. Nothing only reads on a line that makes a name run
+    another program. An unknown program writes. Arrows are not judged here: each rule reads them as any arrow."""
     if not words:
         return False
-    program, given = _program(words[0]), words[1:]
-    if program == "rg" and any(word.split("=", 1)[0] in _RG_RUNS for word in given):
+    split_off, redefined = _line_turns(line)
+    if redefined:
         return False
-    if program in ONLY_READ or program in _ONLY_SAY:
-        return True
-    if program == "find":
-        return not any(word.lower() in _FIND_WRITES for word in given)
-    if program == "git":
+    program, given = _program(words[0]), words[1:]
+    if program in _BY_WORDS:
+        if split_off or any(_FILLED_IN & set(word) for word in given):
+            return False
+        given = [word.replace("\\", "") for word in given]  # bash takes `-de\lete` as `-delete`
+        if program == "find":
+            return not any(word.lower() in _FIND_WRITES or _may_become(word.lower(), _FIND_WRITES) for word in given)
+        if program == "rg":
+            return not any(word.split("=", 1)[0] in _RG_RUNS or _may_become(word, (*_RG_RUNS, "--pre=x"))
+                           for word in given)
         return _git_lists(given)
-    return False
+    return program in ONLY_READ or program in _ONLY_SAY
+
+
+def reading(commands: list[list[str]], line: str) -> list[bool]:
+    """For each command of a line (`only_reads`): whether it only reads. Where what one command prints becomes words
+    of another (`$(…)`, a backtick) and some command of the line writes, none only reads: `git log $(echo
+    --output=x)` hands git the words `echo` prints (send-back 1 of brief 329)."""
+    reads = [only_reads(words, line=line) for words in commands]
+    if _SPLIT_OFF.search(line) and not all(reads):
+        return [False] * len(reads)
+    return reads
+
+
+def _may_become(word: str, spellings: Iterable[str]) -> bool:
+    """Whether a pattern the shell fills in from the folder's file names may become one of these spellings
+    (`-del*` is `-delete` where a file of that name is)."""
+    return bool(_PATTERN_MARKS & set(word)) and any(fnmatch.fnmatchcase(one, word) for one in spellings)
 
 
 def _git_lists(given: list[str]) -> bool:
     """Whether git's words only list: a listing verb first, and no `--output` (git takes `--out` for it)."""
-    if not given or any(word.startswith("--ou") for word in given):
+    if not given or any(word.startswith("--ou") or _may_become(word, ("--output", "--output=x")) for word in given):
         return False
     verb, rest = given[0], given[1:]
     if verb in _GIT_LISTS:
@@ -2222,6 +2269,8 @@ def _git_lists(given: list[str]) -> bool:
     if verb == "worktree":
         return bool(rest) and rest[0] == "list" and all(word.startswith("-") for word in rest[1:])
     return False
+
+
 # `hermes config <verb>`: the verbs that change the settings by a key, and the one that opens them all.
 _HERMES_SETS = frozenset({"set", "unset"})
 _HERMES_OPENS = frozenset({"edit"})
@@ -2232,6 +2281,7 @@ _NAME_IS = re.compile(r"^[A-Za-z_][\w.-]*=")  # `of=x`: a word that names a path
 _VARIABLE = re.compile(r"\$|%[A-Za-z_][\w()]*%")
 _OWNER_HOME = re.compile(r"^(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|\$env:USERPROFILE)(?=$|[\\/])", re.IGNORECASE)
 _SHORT_SETTINGS = re.compile(r"[^~]{1,6}~\d+\.yam")
+_FILLED_PARTS = re.compile(r"[{}=]|:[-=+?]")  # the parts of `${NAME:-value}` and `--option=value`
 _CUT = 300
 
 
@@ -2359,11 +2409,11 @@ def _unpacks_here(program: str, words: list[str]) -> bool:
     return False
 
 
-def _folder_written(words: list[str], base: str | None, data_folder: str) -> str | None:
+def _folder_written(words: list[str], base: str | None, data_folder: str, reads: bool) -> str | None:
     """The data folder or an Agent's own folder when one command writes it whole: copied, moved,
     removed or unpacked onto, so the settings file inside changes without being named."""
     program = _program(words[0])
-    if program not in _FOLDER_WRITERS or only_reads(words):
+    if program not in _FOLDER_WRITERS or reads:
         return None
     given = [] if program == "dd" else [word for word, arrow in _pointed(words) if not arrow]
     targets = _copy_targets(program, given) if program in _COPIERS else given
@@ -2381,6 +2431,8 @@ def _settings_place(word: str, base: str | None, data_folder: str) -> str | None
     word = _unprefixed(word)
     if not word or "://" in word:
         return None
+    if _VARIABLE.search(word) and any(_settings_named(_last_part(part)) for part in _FILLED_PARTS.split(word) if part):
+        return word  # `${X:---output=config.yaml}`: what the shell fills in may be the settings file
     if not _settings_named(_last_part(word)):
         return None
     home = _OWNER_HOME.match(word)
@@ -2428,9 +2480,9 @@ def _hermes_config(words: list[str]) -> tuple[str, list[str]] | None:
     return None
 
 
-def _changes_settings(words: list[str], base: str | None, data_folder: str) -> Settings | None:
+def _changes_settings(words: list[str], base: str | None, data_folder: str, reads: bool) -> Settings | None:
     """What one command changes of Joyfillia's settings: a settings file, or the settings by a key
-    (the command itself is then the place shown). None when it changes neither."""
+    (the command itself is then the place shown). None when it changes neither. `reads`: it only reads (`reading`)."""
     program = _program(words[0])
     said = Settings(path=" ".join(words)[:_CUT], command=True)
     config = _hermes_config(words)
@@ -2444,7 +2496,7 @@ def _changes_settings(words: list[str], base: str | None, data_folder: str) -> S
         # `get`, `show`, `path`, `check`, `migrate` set no key of an Agent's choosing: only an arrow is judged.
     pointed = _pointed(words)
     named = [word for word, arrow in pointed if arrow]
-    if not only_reads(words) and config is None:
+    if not reads and config is None:
         if _says_a_guarded_key(words[1:]):
             return said
         given = [] if program == "dd" else [word for word, arrow in pointed if not arrow]  # `dd` writes only `of=`
@@ -2457,7 +2509,7 @@ def _changes_settings(words: list[str], base: str | None, data_folder: str) -> S
         place = _settings_place(word, base, data_folder)
         if place is not None:
             return Settings(path=place)
-    folder = _folder_written(words, base, data_folder)
+    folder = _folder_written(words, base, data_folder, reads)
     return Settings(path=folder) if folder is not None else None
 
 
@@ -2522,13 +2574,12 @@ def settings_change(
     workdir = args.get("workdir")
     told = isinstance(workdir, str) and bool(workdir.strip()) and (bool(base) or os.path.isabs(workdir.strip()))
     here = _workdir(args, base or "") if told else base
-    for command in _commands(_command_text(args), here=handed.working_folder(args, base)):
-        if not command.words:
-            continue
+    commands = [one for one in _commands(_command_text(args), here=handed.working_folder(args, base)) if one.words]
+    for command, reads in zip(commands, reading([one.words for one in commands], _command_text(args))):
         if _program(command.words[0]) in _MOVERS:
             here = _moved_to(command.words, here)
             continue
-        found = _changes_settings(command.words, here, data_folder)
+        found = _changes_settings(command.words, here, data_folder, reads)
         if found is not None:
             return found
     return None

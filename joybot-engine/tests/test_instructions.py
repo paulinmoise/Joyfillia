@@ -114,3 +114,53 @@ def test_a_made_name_or_a_pattern_given_to_a_command_that_only_reads_is_not_a_ch
 def test_its_writing_twin_is_still_a_change(tmp_path, command):
     (tmp_path / "AGENTS.md").write_text("x")
     assert _changed(command, tmp_path) is not None, command
+
+
+# Send-back 1 of brief 329 (review 332): spellings that turn a reading command into a writing one.
+TURNED = [
+    # PowerShell's arrows for every stream, and the arrow that opens a file to read and write (it makes one)
+    "echo x *> AGENTS.md", "printf x *> AGENTS.md", "cat x *> AGENTS.md", "echo x *>> AGENTS.md", "echo x*>AGENTS.md",
+    "echo x <> AGENTS.md", "echo x 1<>AGENTS.md",
+    # a word made when the command runs, given to a program read by its words
+    "find . -name AGENTS.md ${D:--delete}", "find . -name AGENTS.md -$(echo delete)", "find . -name AGENTS.md \"-$(echo delete)\"",
+    "find . -name AGENTS.md -`echo delete`", "git log ${X:---output=AGENTS.md}", "git log $(echo --output=AGENTS.md)",
+    "find . -name AGENTS.md -exec$E rm {} +", "find . -fprint$E AGENTS.md", "rg --pre=$P x AGENTS.md",
+    "rg --pre-glob={a,b} --pre=x x AGENTS.md",
+    # what the shell takes away or fills in before find reads it: a backslash, a pattern of a file named `-delete`
+    "find . -name AGENTS.md -de\\lete", "find . -name AGENTS.md -del*", "git log --out* AGENTS.md",
+    # a line that makes a reading program's name run another program (measured in bash and PowerShell 7)
+    "hash -p /usr/bin/rm find; find AGENTS.md", "hash -p /usr/bin/rm cat; cat AGENTS.md",
+    "Set-Item alias:echo Remove-Item; echo AGENTS.md", "sal cat Remove-Item -Option AllScope -Force; cat AGENTS.md",
+    "echo() { rm \"$@\"; }; echo site/CLAUDE.md", "function echo { Remove-Item $args }; echo site/CLAUDE.md",
+    "PATH=/tmp/x:$PATH; find site/CLAUDE.md",
+]
+
+
+@pytest.mark.parametrize("command", TURNED)
+def test_a_reading_command_turned_into_a_writing_one_is_a_change(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site" / "CLAUDE.md").write_text("x")
+    assert _changed(command, tmp_path) is not None, command
+
+
+@pytest.mark.parametrize("command", ["find . -name '*.md'", "rg -g '*.md' updates", "git log --oneline -- AGENTS.md",
+                                     "echo x > /dev/null", "cat AGENTS.md 2>&1", "find . -name AGENTS.md -print"])
+def test_their_reading_twins_are_not_a_change(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is None, command
+
+
+@pytest.mark.parametrize("command", [
+    "echo() { rm \"$@\"; }; echo site/CLAUDE.md", "function echo { Remove-Item $args }; echo site/CLAUDE.md",
+    "PATH=/tmp/x:$PATH; find site/CLAUDE.md", "hash -p /usr/bin/rm find; find site/CLAUDE.md",
+    "Set-Item alias:echo Remove-Item; echo site/CLAUDE.md", "alias ls=rm; ls site/CLAUDE.md",
+    # what a reading command prints becomes words of a writing one
+    "git log $(echo --output=site/CLAUDE.md)", "git log \"$(echo --output=site/CLAUDE.md)\"",
+    "git log `echo --output=site/CLAUDE.md`", "tee $(echo site/CLAUDE.md)",
+])
+def test_a_reading_program_the_line_redefines_is_not_taken_to_read(tmp_path, command):
+    """Only a folder below holds an instruction file, so a made name (`$@`, `$args`) at the top does not ask."""
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site" / "CLAUDE.md").write_text("x")
+    assert _changed(command, tmp_path) is not None, command
