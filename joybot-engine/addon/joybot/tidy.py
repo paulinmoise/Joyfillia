@@ -3,10 +3,10 @@
 No model reads the Brain, so a copy is found by its words alone:
 
 - Exact copies (the same words once spaces, a sentence's first capital and the signs of a sentence at a
-  word's ends are set aside, never a character inside a word: `same_words`) inside one layer and one
-  Workspace are merged: the Owner's own version is kept, otherwise the oldest; the others are deleted
+  word's ends are set aside, never a character inside a word: `same_words`) inside one layer, one
+  Workspace and one page are merged: the Owner's own version is kept, otherwise the oldest; the others are deleted
   for real.
-- Two Memories of one place that share most of their words are proposed ("Maybe the same"), never
+- Two Memories of one place (layer, Workspace and page) that share most of their words are proposed ("Maybe the same"), never
   merged: "Orders before noon" and "Orders not before noon" differ by one word and mean the opposite.
 - The same words in two or more Workspaces are proposed for Company memory, never moved: only the
   Owner moves a Memory there (`access.py`).
@@ -79,8 +79,10 @@ def same_words(one: str, other: str) -> bool:
     )
 
 
-def _place(memory: Memory) -> tuple[str, int | None]:
-    return (memory.layer, memory.workspace_id)
+def _place(memory: Memory) -> tuple[str, int | None, str]:
+    """Where a Memory is. The page is part of it (ruling of 14 December 2026, review 322): the night never takes a
+    Memory off the page it was written on."""
+    return (memory.layer, memory.workspace_id, memory.page)
 
 
 def _kept_first(memory: Memory) -> tuple:

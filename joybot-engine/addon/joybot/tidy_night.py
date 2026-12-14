@@ -8,11 +8,12 @@ the night merges and proposes is `tidy.py`'s; this file only decides whether ton
   it runs is the installed copy in `plugins/joybot`. An Agent may write neither `scripts/` nor `plugins/`
   (`own_places`).
 - Once a night: a night counts from 03:00 to 03:00 (`night_of`), and a night that already has its line is left
-  alone. Nights missed while the computer was off are caught up once, at the engine's next start (the job's
+  alone. Only that same night: a line left by a clock set wrong, ahead, never stops the nights after it. Nights missed while the computer was off are caught up once, at the engine's next start (the job's
   `catch_up`), as the night it runs in.
 - One run at a time, across every process of the data folder: a lock file in the add-on's folder. A second engine,
-  or a run by hand, finds it held and does nothing.
-- A failure is noted by its kind only (`note_problem`) and never raised, so the job is never paused and the next
+  or a run by hand, finds it held and does nothing, and notes nothing: the other run has the night.
+- A night that cannot run (no store, a store that is not the one made here) and a failure are noted by kind only
+  (`note_problem`), so the Owner's list of problems shows it, and never raised, so the job is never paused and the next
   night runs. What it prints is one line of counts.
 """
 
@@ -42,7 +43,7 @@ def run_night(folder: Path, now: datetime, *, run: Callable | None = None) -> st
     """Tonight's tidy-up of the Brain in `folder`, unless it ran already or is running. The line it leaves
     ("Merged 1 copy"), FAILED, or "" when nothing ran. `run` stands in for `tidy.run`. Never raises."""
     from . import system, tidy
-    from .store import BrainStore, StoreMissing, note_problem
+    from .store import BrainStore, note_problem
 
     folder = Path(folder)
     if not folder.is_dir():
@@ -60,14 +61,12 @@ def run_night(folder: Path, now: datetime, *, run: Callable | None = None) -> st
             store = BrainStore(folder, create=False)
             try:
                 last = tidy.last_night(store)
-                if last is not None and last.night >= night:
+                if last is not None and last.night == night:
                     return ""
                 return (run or tidy.run)(store, night=night).line
             finally:
                 store.close()
-        except StoreMissing:
-            return ""
-        except Exception as error:  # the job must end well, so the next night runs: the kind is noted
+        except Exception as error:  # the night did not run, and the job must end well so the next one does: noted
             note_problem(folder, agent="", operation="tidy", error=error)
             return FAILED
         finally:

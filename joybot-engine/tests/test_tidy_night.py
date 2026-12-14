@@ -91,6 +91,39 @@ def test_a_catch_up_after_midnight_counts_for_the_night_it_missed_and_the_next_n
     assert [row[0] for row in nights(brain)] == ["2026-12-15", "2026-12-16"]
 
 
+def test_a_night_run_once_by_a_clock_set_years_ahead_does_not_stop_the_nights_after_it(brain):
+    night_part.run_night(brain, at("2099-01-01T03:00:00"))
+    store = store_part.BrainStore(brain)
+    try:
+        bakery = store.workspaces()[0]
+        for text in ("Rye comes on Fridays.", "rye comes on Fridays"):
+            store.record(text=text, layer="workspace", workspace_id=bakery.id, recorded_by="frank",
+                         stated_by_owner=False, source_kind="conversation")
+    finally:
+        store.close()
+
+    assert night_part.run_night(brain, at("2026-12-16T03:00:00")) == "Merged 1 copy"
+
+
+def test_a_brain_folder_whose_store_is_missing_is_noted_by_kind_and_the_night_did_not_run(root):
+    (root / "joybot").mkdir()
+
+    assert night_part.run_night(root / "joybot", at("2026-12-15T03:00:00")) == night_part.FAILED
+
+    assert store_part.last_problem(root / "joybot")["operation"] == "tidy"
+    assert store_part.last_problem(root / "joybot")["error"] == "StoreMissing"
+    assert not (root / "joybot" / "brain.db").exists()
+
+
+def test_a_store_that_is_not_the_one_made_here_is_noted_by_kind(brain):
+    for file in brain.glob("brain.db*"):
+        file.unlink()
+
+    assert night_part.run_night(brain, at("2026-12-15T03:00:00")) == night_part.FAILED
+
+    assert store_part.last_problem(brain)["error"] == "StoreNotTheOne"
+
+
 def test_a_failure_inside_the_tidy_up_is_noted_by_its_kind_and_does_not_raise(brain):
     def breaks(*_args, **_kwargs):
         raise sqlite3_error("disk I/O error near a Memory's words")
@@ -127,3 +160,4 @@ def test_while_another_run_holds_the_night_this_one_does_nothing(brain):
         os.close(handle)
 
     assert said == "" and memories(brain) == 2 and nights(brain) == []
+    assert store_part.last_problem(brain) is None  # another run has the night: nothing went wrong
