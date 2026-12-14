@@ -65,3 +65,7 @@ Any change to code or to other documents. The engine's folders are read only. Th
 **Ran:** new tests (`test_instructions.py`, `test_guard_hooks.py`): pass. With the entry off in `RULES`: 50 of 61 section 33 tests fail. Neighbours (library, notes, own_places, folder, guard rule order, fails closed, tool lines, 12 files): 1803 passed, 36 skipped. `test_import_cycles.py`: 3 passed. About 130 probes of my own (not committed, in `/tmp/probe_keep`). **Not run:** the full suite (35 minutes, the builder ran it), the app, Windows, the app's tests.
 
 ## Verification
+
+14 December 2026, the orchestrator. `git diff --stat main...<branch>`: one file, this brief. Read whole. Its five should-fixes were sent to 318's builder as send-back 1. Its Windows-only list is mine to run before 318 merges. Not run by me: the reviewer's own probes.
+
+Score: done-when=2 scope=2 checks=2 proof=1 strategic=2 record=2

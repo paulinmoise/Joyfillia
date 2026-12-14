@@ -58,11 +58,25 @@ A review job is scored on the same six: its "proof" is whether its findings held
 
 ## The observer
 
-A scheduled job (its prompt, schedule, model and permissions are at the foot of [the board](../board.md)). Each run it:
+Two parts.
 
-1. runs `measure.py`;
-2. reads the measures, the verdicts of the reviews since its last run, the new entries of known issues, and the "Score:" lines;
-3. writes at most five findings in [observations.md](observations.md), each with its evidence (brief numbers, numbers from the table), the change it proposes (to a brief template, a rule, a choice of model, a debt to pay next) and how the next run will tell whether it helped;
-4. opens a pull request with `metrics.md`, `runs.json` and `observations.md`. It changes nothing else, and never merges.
+**The watch, which exists** (a Cloudroom loop on the Owner's computer, once a day, a script with no Agent and no cost; listed at the foot of [the board](../board.md)). It runs `observe.py`, which changes nothing and writes nothing. It prints a line only when a rule trips, with the jobs it rests on; a day with nothing to say prints nothing. What it printed is read in Cloudroom's Loops panel, under Review.
 
-The orchestrator reads the pull request at the start of a session. A proposal that changes `CLAUDE.md` or `.claude/` goes to the Owner; the others it accepts or refuses with a line in `observations.md`. A run with nothing to say closes quietly.
+| Rule | It speaks when | Why |
+|---|---|---|
+| Autonomy fell | Builds finished alone are 15 points lower in the last 20 than before | A brief that leaves a question open costs a message |
+| Cost rose | The median cost of the last 20 builds is 1.5 times the earlier one | A model or effort chosen too high for the job |
+| Many messages | A scored-era job took 4 or more extra messages | The orchestrator should have stepped in at the second send-back (rule 2) |
+| No score | A finished job since brief 314 has no `Score:` line | What is not scored cannot be compared |
+| A weak part | A part of the score has a mean under 1.5 of 2, over five jobs or more | It names where the work is thin (for example proof on the real app) |
+
+The numbers are at the top of `observe.py`. `python docs/process/improve/observe.py --offline` runs it by hand.
+
+**The reader, which is proposed and not made** (an Agent on a schedule costs credits, so it waits for the Owner's yes; its prompt, schedule, model, permissions and rough cost are on the day's page of 14 December 2026). Each run it would:
+
+1. run `measure.py` and `observe.py`;
+2. read the measures, the verdicts of the reviews since its last run, the new entries of known issues, and the "Score:" lines;
+3. write at most five findings in [observations.md](observations.md), each with its evidence (brief numbers, numbers from the table), the change it proposes (to a brief template, a rule, a choice of model, a debt to pay next) and how the next run will tell whether it helped;
+4. open a pull request with `metrics.md`, `runs.json` and `observations.md`. It changes nothing else, and never merges.
+
+Until then the orchestrator does the reader's work by hand at the end of a session. A proposal that changes `CLAUDE.md` or `.claude/` goes to the Owner; the others it accepts or refuses with a line in `observations.md`.

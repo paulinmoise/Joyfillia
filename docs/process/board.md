@@ -344,7 +344,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 
 ## Scheduled jobs
 
-Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
+Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it.
 
 | Job | Prompt | Schedule | Model | Approved |
 |---|---|---|---|---|
+| The observer's watch (Cloudroom loop `auto_xqrjnwmivnq`, on the Owner's computer) | No prompt: a script, `python docs/process/improve/observe.py`. It changes and writes nothing; it prints only when a rule trips ([improve](improve/README.md#the-observer)) | Once a day | No Agent, no cost | The Owner's words of 14 December 2026 ("automatic observer loop"); made by the orchestrator under the ledger's ruling of that day. `room-cli loop pause auto_xqrjnwmivnq` stops it |
