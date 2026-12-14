@@ -343,7 +343,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 327 | [A Memory moves to another page, and the Brain keeps up](briefs/327-a-memory-moves-to-another-page.md) | Sonnet 5.5, high | cloud | thr_2ysngbr49v | **merged 14 December** (`531f99ff23d`, VERSION 172): seen on the real app: a Memory moved to a new page, the pages kept up, Open in the folder showed the Files tool |
 | 328 | [A card draws a Memory as a note does](briefs/328-a-card-draws-a-memory-as-a-note-does.md) | Sonnet 5.5, high | local, own worktree | thr_7dwy8f2496 | written 14 December; started 14 December, local |
 | 329 | [A command that only reads raises no card](briefs/329-a-command-that-only-reads-raises-no-card.md) | Opus 5.5, high | local, own worktree | thr_zz936tbcjg | written 14 December; started 14 December, local; approach first |
-| 330 | [A long merge does not look like a failed one](briefs/330-a-long-merge-does-not-look-like-a-failed-one.md) | Opus 5.5, high | local, own worktree | thr_axvp5sxpr3 | written 14 December; started 14 December, local; approach first |
+| 330 | [A long merge does not look like a failed one](briefs/330-a-long-merge-does-not-look-like-a-failed-one.md) | Opus 5.5, high | local, own worktree | thr_axvp5sxpr3 | approach approved 14 December: the merge runs in the background through one new module for long acts; building |
 
 ## Scheduled jobs
 
