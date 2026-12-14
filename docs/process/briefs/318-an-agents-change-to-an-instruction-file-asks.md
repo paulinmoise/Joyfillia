@@ -134,3 +134,15 @@ Written 14 December 2026 from `73c4621d21`. Nothing in the code is changed yet.
 - **For the record, ledger:** the list's owner is now `instructions.py`; the settings folders are taken whole; the card has its own mark.
 
 ## Verification
+
+14 December 2026, the orchestrator.
+
+- Approach read and approved before code. Review 324 by another model: pass with should-fix; its five points sent back once and made.
+- Checked as one stack with the three other briefs of the day (320, 318, 326, 327) in the verification checkout on Windows, each branch merged in turn. Local run of the touched add-on files (`test_history_copies`, `test_session_copies`, `test_team_api`, `test_team_report_doors`, `test_instructions`, `test_guard_hooks`, `test_outside`, `test_notes`): 622 passed and 5 failed at first (318's, below), all passing after the fix. Our screens' tests: 193 files, 2,361 passed. `pnpm run typecheck` exit 0. eslint on the 18 changed files exit 0. The engine-untouched diff printed nothing. The whole add-on suite on the hosted Windows machine (branch `verify/stack-14-dec`), compared by name with `main`'s 19 known failures: 18 failing names, of which 17 are main's own; two of main's old failures pass (`test_team_report_doors`, fixed by 326); one new name, `test_door.py::test_the_vaults_hand_over_never_fails_while_door_files_come_and_go`, a timing test in files no brief touched, which passed three times of three on the Owner's computer (a flake of the hosted machine, written in known issues). The first hosted run had 8 new names: 318's five and 326's two (both fixed, below or in their briefs) and `test_stand` once (passed on the second run and here). A whole-suite run on the Owner's computer was stopped at file 89 of 151 after three hours: not finished, so not counted.
+- The 5 failures were 318's own new tests of `execute_code`: on Windows, Low refuses that tool whole for an Agent on a key (rule 19) before the new rule is reached. The neighbouring test switches Low off for this; the new ones did not. I added that line to the two tests; nothing in the rule changed. On Windows at Low the road is closed harder than the brief asks.
+- Diff read: in scope but for one mirror line in the app's `cardMarks.ts` (the app answers only cards whose first line it knows; a test holds the two lists equal). No dependency, no secret.
+- Real app (test data): an Agent asked to create `AGENTS.md` in its Workspace raised the card "An Agent wants to use or change a file that Agents read as instructions", asked only in Joyfillia's own window; "Don't allow" left the folder without the file and the Agent said it was blocked (picture `daily/2026-12-14-approval-instruction-file.png`).
+- Not run: Allow (my scripts cannot press it; known issues); review 324's Windows-only spellings by hand (case, a trailing dot, streams, short names, links) beyond what the tests cover; the roads test that is skipped on Windows.
+- Accepted with a debt: beside an instruction file, a command with `$`, a backtick or `{` asks even when it only prints. Brief 329 pays it.
+
+Score: done-when=2 scope=1 checks=2 proof=2 strategic=2 record=2

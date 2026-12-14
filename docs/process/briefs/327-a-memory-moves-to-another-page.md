@@ -118,4 +118,12 @@ From `apps/desktop`: `pnpm exec vitest run --project ui src/plugins/joybot/brain
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+14 December 2026, the orchestrator.
+
+- Approach read and approved before code, with two rulings (no Session: the computer's own file window; the add-on alone cleans a page's name).
+- Checked as one stack with the three other briefs of the day (320, 318, 326, 327) in the verification checkout on Windows, each branch merged in turn. Local run of the touched add-on files (`test_history_copies`, `test_session_copies`, `test_team_api`, `test_team_report_doors`, `test_instructions`, `test_guard_hooks`, `test_outside`, `test_notes`): 622 passed and 5 failed at first (318's, below), all passing after the fix. Our screens' tests: 193 files, 2,361 passed. `pnpm run typecheck` exit 0. eslint on the 18 changed files exit 0. The engine-untouched diff printed nothing. The whole add-on suite on the hosted Windows machine (branch `verify/stack-14-dec`), compared by name with `main`'s 19 known failures: 18 failing names, of which 17 are main's own; two of main's old failures pass (`test_team_report_doors`, fixed by 326); one new name, `test_door.py::test_the_vaults_hand_over_never_fails_while_door_files_come_and_go`, a timing test in files no brief touched, which passed three times of three on the Owner's computer (a flake of the hosted machine, written in known issues). The first hosted run had 8 new names: 318's five and 326's two (both fixed, below or in their briefs) and `test_stand` once (passed on the second run and here). A whole-suite run on the Owner's computer was stopped at file 89 of 151 after three hours: not finished, so not counted.
+- Diff read: in scope; the add-on unchanged (tests only); `Sidebar.tsx` grew by 35 lines (debt 8 of the code standard rose a little: the door's answer lives there because the sidebar owns the tool panel).
+- Real app (test data): "Move" on a Memory lists the pages; "Move to a new page", the name "Prices", "Move it": the Memory stood in `brain/Prices.md` at once, the list of pages showed Prices with 1 and Notes with 1 without leaving the tab, and the screen followed to the new page; "Open in the folder" opened the Files tool on `Prices.md` beside a Session (pictures `daily/2026-12-14-brain-moved.png`, `-open-in-the-folder.png`). After adding a Memory the counts were right at once.
+- Not seen: the fall-back with no Session; a name that is empty after cleaning (the Memory goes to Notes, with no sentence: for the Owner's eye on the day's page).
+
+Score: done-when=2 scope=2 checks=2 proof=2 strategic=2 record=2

@@ -924,7 +924,7 @@ Also from that job: its probe once opened and closed a connection to the open ap
 - The window no longer asks the engine about shared metrics and no longer sends the start-up time or a count of typed slash commands; the sharing toggle is gone from the engine's Privacy page (the orchestrator's ruling for the Owner, the day's page).
 - **Left:** after an app update the window sends one record with no consent check; main refuses it, the person sees nothing. The engine counts a saved key on its own side, outside the window: not looked at.
 
-## The copies' tests fail at random on Linux (30 November 2026, 277's builder; not run by the orchestrator)
+## Closed 14 December 2026 by brief 326: the copies' tests fail at random on Linux (30 November 2026, 277's builder)
 
 `joybot-engine/tests/test_history_copies.py` gave 4 failures in the builder's cloud run on `main` alone and on 277's branch, a different four from run to run ("The merge stopped part-way…", `KeyError: 'merged'`); `test_session_copies.py` failed once in a batch and passes alone. On the Owner's computer the file passes whole (62 passed, 30 November, after 279). Not looked into. Owner: the orchestrator. Revisit: before the next brief that touches the merge of a copy, with `diagnosing-bugs`; until then a red run of this file on Linux is read test by test, not waved through.
 
@@ -1042,11 +1042,11 @@ Once a person presses New Session in an Agent's old chat (one started in the hom
 Each was seen on the running test app, not read. None loses work. Owner of each: the brief named, or the next wave of the stage.
 
 - **A read-only command raises a false alarm (stage 3, tier 3).** The Boss ran one line that only listed files (`ls -R`, `find … -not -path './.git/*'`, `git worktree list`). The card said it "wants to change Joyfillia's settings" and named `.git\*\config.yaml`, and added "could not keep a copy of the unsaved work first". The guard reads a pattern in the command as a path it writes. Picture: `daily/2026-12-14-approval-false-alarm.png`. A person learns to press Allow without reading, which is the cost.
-- **Under load the first "Merge what is done" fails.** It said "The merge did not work. Try again."; the second press worked. The problems list had a timeout on "keep the unsaved work before a command" and a late answer on the hook after a tool. Likely the same root as the random merge-test failures (brief 927's subject).
-- **A worker's report to the Boss says "Files changed in its copy: could not be read"** while the copy had changed files.
+- **Under load the first "Merge what is done" fails.** It said "The merge did not work. Try again."; the second press worked. Cause found in the test app's log: the window's call to merge waited 30 seconds and gave up while the merge still ran. Brief 330. (The random failures of the merge's tests on Linux were another cause, closed by brief 326.)
+- ~~A worker's report to the Boss says "Files changed in its copy: could not be read".~~ Closed 14 December by brief 326: it happened every time, the report read a copy through a call that refuses copies since review 286.
 - **The Boss's pane shows the engine's raw refusal** ("BLOCKED: Action denied by user…"), and a worker's pane says "Its commands show here in a later version" (the pane's commands were never built).
 - **After "Merge into the folder" of a Session on a copy** the person lands on an archived, empty view with the engine's technical opening words.
-- **The Brain's list of pages stays stale after a Memory is added** until the tab is entered again.
+- ~~The Brain's list of pages stays stale after a Memory is added.~~ Closed 14 December by brief 327; seen right on the real app.
 - **A line-break sign (↵) is drawn in the Approval window's text.**
 - **A log line repeats:** "Error occurred in handler for 'hermes:api': This place cannot be written from here". Some call of the window is refused by the door; which one is not known. Nothing on screen failed.
 - **Allow in the Approval window cannot be pressed by the orchestrator's scripts** (a press over the debugging port, an OS key and an OS click were all refused or missed). "Don't allow" works. Allow in a development build was proven on 5 to 7 December by hand-sent keys; the cause of today's miss is not known. Not a fault of the product until shown otherwise.
@@ -1058,3 +1058,10 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - The night is counted in the computer's local time; a change of time zone can skip or repeat one night (review 322).
 - `plugin_api.py:503` moves a Memory before it rewords it; a failure between the two leaves it moved and not reworded (brief 320's builder).
 - The Windows-only roads of review 324 for instruction files (case, a trailing dot or space, streams, short names, links, long-path prefixes) are checked by the orchestrator before 318 merges; what is not checked is written in 318's Verification.
+- **Hosted Windows flakes seen on 14 December** (each failed once on the hosted machine and passes on the Owner's computer): `test_door.py::test_the_vaults_hand_over_never_fails_while_door_files_come_and_go`, `test_stand.py::test_two_real_gateways_at_once_get_two_folders_and_the_next_start_sweeps_both`. A branch that shows only these beside `main`'s names is run once more before it is judged. Owner: the orchestrator; revisit if either fails twice in a row.
+- **The whole add-on suite takes over four hours on the Owner's computer** (stopped at file 89 of 151 after three hours on 14 December). The whole suite is judged on the hosted Windows machine, by name against `main`; the Owner's computer runs the files a brief touches.
+- **A joiner between a plain Latin letter and an accented or Cyrillic one passes** the rule of brief 320 (a look-alike copy of a Memory; no hidden words). Owner: the closing review of stage 4.
+- **`history_copies.py` is 726 lines** (rule 4 of the code standard: an old file over 600 lines does not grow); `Sidebar.tsx` grew by 35 lines (debt 8). Owner: the next brief that touches each.
+- **A name for a new page that is empty after cleaning** puts the Memory on Notes with no sentence (brief 327). Owner: the Owner's eye on the day's page; a sentence if he wants one.
+- **"The Brain could not save something at 12:29"** stood on the Brain all afternoon of 14 December after one refused write in the morning. Whether the line should go away by itself is not decided. Owner: the closing review of stage 4.
+
