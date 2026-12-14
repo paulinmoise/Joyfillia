@@ -327,6 +327,10 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 311 | [Second review of a freer level: the fix after review 310 (brief 304)](briefs/311-second-review-of-a-freer-level-the-fix.md) | Sonnet 5.5, high | cloud | thr_nz6ehiiv7q | reported and read, 7 December: **pass with should-fix**; the two blocked roads are closed; one should-fix on the words sent to 304 |
 | 312 | [Review of the terminal taking typing only from a person (brief 308)](briefs/312-review-of-the-terminal-taking-typing-only-from-a-person.md) | Sonnet 5.5, high | cloud | thr_craxzge8z4 | reported and read, 7 December: **block** on two holes, sent to 308 |
 | 313 | [Second review of the terminal: the fix after review 312 (brief 308)](briefs/313-second-review-of-the-terminal-the-fix.md) | Sonnet 5.5, high | cloud | thr_fz3jte3hqa | reported and read, 7 December: **pass with should-fix**; both holes closed; four should-fixes sent to 308 |
+| 314 | [What stage 3 (Teams) still lacks](briefs/314-what-stage-3-still-lacks.md) | Sonnet 5.5, high | cloud | to start | started 14 December |
+| 315 | [What stage 4 (the Brain as notes, and the Library) still lacks](briefs/315-what-stage-4-still-lacks.md) | Sonnet 5.5, high | cloud | to start | started 14 December |
+| 316 | [Inspection of the app's own code, for the code standard](briefs/316-inspection-of-the-apps-own-code.md) | Opus 5.5, high | cloud | to start | started 14 December |
+| 317 | [Inspection of the add-on's code, for the code standard](briefs/317-inspection-of-the-add-ons-code.md) | Opus 5.5, high | cloud | to start | started 14 December |
 
 ## Scheduled jobs
 
