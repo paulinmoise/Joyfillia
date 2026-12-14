@@ -3,9 +3,10 @@ import { type ReactNode, useState } from 'react'
 
 import { brainApi, type Memory, type NotePage, refusal, type Workspace } from '../brain/api'
 import { dayLabel, whoRecorded } from '../brain/model'
-import { FRONT_PAGE, notePath, sections, updatedLabel } from '../brain/notes'
+import { FRONT_PAGE, noteFile, notePath, sections, updatedLabel } from '../brain/notes'
 import { showFolder } from '../hermes'
 import { t } from '../i18n'
+import { askForFile } from '../shell/filesDoor'
 import { cn } from '../ui/cn'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
@@ -170,6 +171,19 @@ function PageView({
   const front = page === FRONT_PAGE
   const now = new Date()
   const path = folder && workspace.folder ? notePath(workspace.folder, folder, `${page}.md`) : null
+  const file = folder ? noteFile(folder, `${page}.md`) : null
+
+  // The Files tool when the sidebar can show it beside a Session of this Workspace; otherwise, as before, the
+  // computer's own file window.
+  const openNote = () => {
+    if (file && askForFile(workspace.id, file)) {
+      return
+    }
+
+    if (path) {
+      void showFolder(path).then(shown => setGone(!shown))
+    }
+  }
 
   return (
     <section aria-label={page} className="flex min-h-0 flex-1 flex-col">
@@ -213,7 +227,7 @@ function PageView({
 
       {path && (
         <footer className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-ink/12 pt-4">
-          <Button onClick={() => void showFolder(path).then(shown => setGone(!shown))} size="md" variant="outline">
+          <Button onClick={openNote} size="md" variant="outline">
             {text.notes.open}
           </Button>
           <span className="text-body text-ink-soft">{text.notes.otherApps}</span>

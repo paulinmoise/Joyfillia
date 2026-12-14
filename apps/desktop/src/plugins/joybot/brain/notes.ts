@@ -104,14 +104,14 @@ export function updatedLabel(memories: { recordedAt: string; editedAt: null | st
   return last ? timeLabel(tookWords(last), now) : ''
 }
 
+const plainName = (name: string) => name.trim() !== '' && !/[\\/]/.test(name) && name !== '.' && name !== '..'
+
 /**
  * The whole path of a note: the Workspace's folder, its notes folder, the page's file. Null for a name
  * that is not one plain name (a separator, `..`): nothing outside the notes folder is ever shown.
  */
 export function notePath(folder: string, notesFolder: string, file: string): null | string {
-  const plain = (name: string) => name.trim() !== '' && !/[\\/]/.test(name) && name !== '.' && name !== '..'
-
-  if (!plain(notesFolder) || !plain(file)) {
+  if (!plainName(notesFolder) || !plainName(file)) {
     return null
   }
 
@@ -119,6 +119,11 @@ export function notePath(folder: string, notesFolder: string, file: string): nul
   const top = folder.replace(/[\\/]+$/, '')
 
   return [top, notesFolder, file].join(separator)
+}
+
+/** The same note as the Files tool names it: from the Workspace's folder, with `/`. Null as `notePath` is. */
+export function noteFile(notesFolder: string, file: string): null | string {
+  return plainName(notesFolder) && plainName(file) ? `${notesFolder}/${file}` : null
 }
 
 // What the eye cannot see or trust on a card, by the add-on's rule (`shown.py`; one table of cases for both,

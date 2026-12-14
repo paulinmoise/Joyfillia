@@ -199,6 +199,7 @@ import { setDraftSession } from '../draft'
 import { bindChiefChat, startNewConversation } from '../newConversation'
 import { $readOnlyConversation, setReadOnlyConversation } from '../readOnly'
 
+import { askForFile } from './filesDoor'
 import { askNewWorkspace, setPlace, showPlace } from './place'
 import JoySidebar from './Sidebar'
 import { forgetSavedWorkspaces } from './workspaces'
@@ -1023,6 +1024,68 @@ describe('JoySidebar', () => {
         hermes.useOpenConversationId.mockReturnValue('s-1')
         view.rerender(<JoySidebar />)
         expect(screen.getByTestId('panel').textContent).toContain('files | Frank | MenyaAI | desktop | beside | site/index.html')
+      })
+
+      it('are shown in the Files tool when a screen asks the door: beside the conversation on screen', () => {
+        hermes.useCurrentPath.mockReturnValue('/s-1')
+        hermes.useOpenConversationId.mockReturnValue('s-1')
+        render(<JoySidebar />)
+
+        let taken = false
+
+        act(() => {
+          taken = askForFile(1, 'brain/Prices.md')
+        })
+
+        expect(taken).toBe(true)
+        expect(screen.getByTestId('panel').textContent).toContain('files | Frank | MenyaAI | desktop | beside | brain/Prices.md')
+        expect(hermes.openSession).not.toHaveBeenCalled()
+      })
+
+      it("go through the Workspace's first Session when the door is asked from another screen", () => {
+        const view = render(<JoySidebar />)
+
+        let taken = false
+
+        act(() => {
+          taken = askForFile(1, 'brain/Prices.md')
+        })
+
+        expect(taken).toBe(true)
+        expect(hermes.openSession).toHaveBeenCalledWith('s-1', 'frank')
+
+        hermes.useCurrentPath.mockReturnValue('/s-1')
+        hermes.useOpenConversationId.mockReturnValue('s-1')
+        view.rerender(<JoySidebar />)
+        expect(screen.getByTestId('panel').textContent).toContain('brain/Prices.md')
+      })
+
+      it('say no at the door, and start no Session, when the Workspace has none', () => {
+        hermes.useConversationRows.mockReturnValue([])
+        render(<JoySidebar />)
+
+        let taken = true
+
+        act(() => {
+          taken = askForFile(1, 'brain/Prices.md')
+        })
+
+        expect(taken).toBe(false)
+        expect(hermes.openSession).not.toHaveBeenCalled()
+        expect(hermes.startSession).not.toHaveBeenCalled()
+      })
+
+      it('say no at the door for a Workspace with no folder', () => {
+        brain.useWorkspaces.mockReturnValue([{ ...REGISTER[0], folder: null }, REGISTER[1]])
+        render(<JoySidebar />)
+
+        let taken = true
+
+        act(() => {
+          taken = askForFile(1, 'brain/Prices.md')
+        })
+
+        expect(taken).toBe(false)
       })
 
       it('are asked for only while quick actions are open', () => {

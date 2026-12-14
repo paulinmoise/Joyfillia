@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Workspace } from './api'
-import { changeLine, linksOf, newest, notePath, notesOffered, sections, seenIn, tidyLine, updatedLabel, visible } from './notes'
+import { changeLine, linksOf, newest, noteFile, notePath, notesOffered, sections, seenIn, tidyLine, updatedLabel, visible } from './notes'
 import table from './unseen.cases.json'
 
 const ws = (id: number, folder: null | string = `C:\\Work\\${id}`): Workspace => ({ id, name: `W${id}`, memberIds: [], readerIds: [], memoryCount: 0, folder })
@@ -90,6 +90,19 @@ describe('notePath', () => {
     expect(notePath('C:\\Work', '..', 'x.md')).toBeNull()
     expect(notePath('C:\\Work', 'brain', 'a/b.md')).toBeNull()
     expect(notePath('C:\\Work', 'brain', '')).toBeNull()
+  })
+})
+
+describe('noteFile', () => {
+  it('is the note’s path from the Workspace’s folder, with a slash', () => {
+    expect(noteFile('brain', 'Front page.md')).toBe('brain/Front page.md')
+  })
+
+  it('refuses a name that would lead out of the notes folder', () => {
+    expect(noteFile('brain', '../x.md')).toBeNull()
+    expect(noteFile('..', 'x.md')).toBeNull()
+    expect(noteFile('brain', 'a\\b.md')).toBeNull()
+    expect(noteFile('', 'x.md')).toBeNull()
   })
 })
 

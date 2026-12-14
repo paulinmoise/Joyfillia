@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
   movePage: vi.fn()
 }))
 
+const door = vi.hoisted(() => ({ askForFile: vi.fn(() => false) }))
 const hermes = vi.hoisted(() => ({ useAgents: vi.fn(), showFolder: vi.fn() }))
 const where = vi.hoisted(() => ({ place: 2 as 'home' | number }))
 
@@ -41,6 +42,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
 vi.mock('../brain/useBrain', () => data)
 vi.mock('../brain/api', async original => ({ ...(await original<Record<string, unknown>>()), brainApi: api }))
 vi.mock('../hermes', () => hermes)
+vi.mock('../shell/filesDoor', () => door)
 vi.mock('../shell/place', () => ({ usePlace: () => where.place }))
 
 import { Brain } from './Brain'
@@ -215,6 +217,25 @@ describe('Notes', () => {
   })
 
   it('opens the page’s note in the folder', async () => {
+    show()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in the folder' }))
+
+    expect(hermes.showFolder).toHaveBeenCalledWith('C:\\Work\\Cakes\\brain\\Front page.md')
+  })
+
+  it('opens the page’s note in the Files tool when the door takes it', async () => {
+    door.askForFile.mockReturnValue(true)
+    show()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in the folder' }))
+
+    expect(door.askForFile).toHaveBeenCalledWith(2, 'brain/Front page.md')
+    expect(hermes.showFolder).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the computer’s own file window when the door has no Session to use', async () => {
+    door.askForFile.mockReturnValue(false)
     show()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Open in the folder' }))
