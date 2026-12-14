@@ -69,7 +69,14 @@ def _part_of_an_emoji(chars: list[str], at: int) -> bool:
 
 _JOINERS = ("\u200c", "\u200d")
 _MARKS = ("\u200e", "\u200f")
-_FLAG, _TAGS, _TAG_END = 0x1F3F4, range(0xE0020, 0xE007F), 0xE007F
+_TAG_RANGE = range(0xE0000, 0xE0080)
+_FLAGS = frozenset(
+    tuple("\U0001f3f4" + "".join(chr(0xE0000 + ord(letter)) for letter in region) + "\U000e007f")
+    for region in ("gbeng", "gbsct", "gbwls")
+)
+"""The only flags made of tags (England, Scotland, Wales), whole. Any other run of tags may carry hidden words
+(review 325): it is refused, wherever it stands."""
+_FLAG_LENGTH = 7
 
 
 def _plain(c: str, kinds: str) -> bool:
@@ -81,8 +88,8 @@ def _in_its_place(chars: list[str], at: int) -> bool:
     """In text written in lines (brief 320, the orchestrator's ruling after review 323): a sign ordinary writing
     needs, where it hides nothing and turns nothing around. One non-joiner or joiner directly between two letters or
     marks (Persian, Urdu, the Indian scripts, Sinhala); one left-to-right or right-to-left mark directly beside a
-    letter, never at either end and never beside another unseen sign (Arabic, Hebrew); the tags of a flag (England,
-    Scotland, Wales): letters and digits as tags right after the black flag, closed by the cancel tag."""
+    letter, never at either end and never beside another unseen sign (Arabic, Hebrew); the tags of one of the three
+    flags made of tags (`_FLAGS`), whole and exactly."""
     c = chars[at]
     before, after = chars[at - 1] if at else "", chars[at + 1] if at + 1 < len(chars) else ""
     if c in _JOINERS:
@@ -90,16 +97,12 @@ def _in_its_place(chars: list[str], at: int) -> bool:
     if c in _MARKS:
         return bool(before) and bool(after) and not _unseen(before) and not _unseen(after) and (
             _plain(before, "L") or _plain(after, "L"))
-    code = ord(c)
-    if code in _TAGS or code == _TAG_END:
-        start = at
-        while start > 0 and ord(chars[start - 1]) in _TAGS:
-            start -= 1
-        end = at
-        while end < len(chars) and ord(chars[end]) in _TAGS:
-            end += 1
-        return (start > 0 and ord(chars[start - 1]) == _FLAG and end < len(chars) and ord(chars[end]) == _TAG_END
-                and end > start and (code == _TAG_END) == (at == end))
+    if ord(c) in _TAG_RANGE:
+        # One of the three flags, by a fixed compare of its seven characters: at most seven windows, so linear.
+        return any(
+            tuple(chars[start:start + _FLAG_LENGTH]) in _FLAGS
+            for start in range(max(0, at - _FLAG_LENGTH + 1), at)
+        )
     return False
 
 
