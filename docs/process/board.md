@@ -338,13 +338,14 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 322 | [Review of the nightly tidy-up (brief 321)](briefs/322-review-of-the-nightly-tidy-up.md) | Sonnet 5.5, high | cloud | thr_5vg977f2dk | reported and read, 14 December: **pass with should-fix**; four should-fixes sent to 321 |
 | 323 | [Review of a Memory and a note showing what they say (brief 320)](briefs/323-review-of-notes-and-memories-showing-what-they-say.md) | Sonnet 5.5, high | cloud | thr_tpdghi4329 | reported and read, 14 December: **block**; a crash on signs in pairs, sent to 320 |
 | 324 | [Review of an Agent's change to an instruction file asking the Owner (brief 318)](briefs/324-review-of-an-instruction-file-asking.md) | Sonnet 5.5, high | cloud | thr_qz92v5y5p7 | reported and read, 14 December: **pass with should-fix**; five should-fixes sent to 318 |
-| 325 | [Second review of a Memory and a note showing what they say: the fix after review 323 (brief 320)](briefs/325-second-review-of-notes-and-memories.md) | Sonnet 5.5, high | cloud | thr_jqqmsfr5d3 | started 14 December |
+| 325 | [Second review of a Memory and a note showing what they say: the fix after review 323 (brief 320)](briefs/325-second-review-of-notes-and-memories.md) | Sonnet 5.5, high | cloud | thr_jqqmsfr5d3 | reported and read, 14 December: **block**; hidden text passes behind a flag sign, and the check is slow on a long run; sent to 320 with its send-back 2 |
 | 326 | [The merge of a copy holds under load](briefs/326-the-merge-of-a-copy-holds-under-load.md) | Opus 5.5, high | cloud | thr_hrsekxx6i2 | started 14 December: the cause first, then the fix |
 | 327 | [A Memory moves to another page, and the Brain keeps up](briefs/327-a-memory-moves-to-another-page.md) | Sonnet 5.5, high | cloud | thr_2ysngbr49v | approach approved 14 December (the add-on already moves a Memory to a page; the screen gains the control, one refresh road, the Files tool's door); building |
 
 ## Scheduled jobs
 
-Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
+Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it.
 
 | Job | Prompt | Schedule | Model | Approved |
 |---|---|---|---|---|
+| The observer's watch (Cloudroom loop `auto_xqrjnwmivnq`, on the Owner's computer) | No prompt: a script, `python docs/process/improve/observe.py`. It changes and writes nothing; it prints only when a rule trips ([improve](improve/README.md#the-observer)) | Once a day | No Agent, no cost | The Owner's words of 14 December 2026 ("automatic observer loop"); made by the orchestrator under the ledger's ruling of that day. `room-cli loop pause auto_xqrjnwmivnq` stops it |
