@@ -118,7 +118,7 @@ function TidyCard({ onChanged }: { onChanged: () => void }) {
               <ul className="flex flex-col gap-1 border-l-2 border-ink/15 pl-3">
                 {words.map(memory => (
                   <li className="text-body break-words" key={memory.id}>
-                    {visible(memory.text)}
+                    {visible(memory.text, { lines: true })}
                   </li>
                 ))}
               </ul>

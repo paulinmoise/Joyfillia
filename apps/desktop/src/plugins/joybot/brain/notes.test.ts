@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Workspace } from './api'
-import { changeLine, linksOf, newest, noteFile, notePath, notesOffered, sections, seenIn, tidyLine, updatedLabel, visible } from './notes'
+import { changeLine, linksOf, newest, noteFile, notePath, notesOffered, RIGHT_TO_LEFT, sections, seenIn, tidyLine, updatedLabel, visible } from './notes'
 import table from './unseen.cases.json'
 
 const ws = (id: number, folder: null | string = `C:\\Work\\${id}`): Workspace => ({ id, name: `W${id}`, memberIds: [], readerIds: [], memoryCount: 0, folder })
@@ -155,5 +155,33 @@ describe('visible', () => {
 describe('visible, by the table both sides read', () => {
   it.each(table.cases.map(([given, written]) => [JSON.stringify(given).slice(0, 40), given, written]))('%s', (_name, given, written) => {
     expect(visible(given)).toBe(written)
+  })
+})
+
+// Brief 328: text written in lines (a Memory, a line of a note) keeps a sign in its place, by the same table.
+describe('visible in lines, by the table both sides read', () => {
+  it.each(table.lines.map(([given, written]) => [JSON.stringify(given).slice(0, 40), given, written]))('%s', (_name, given, written) => {
+    expect(visible(given, { lines: true })).toBe(written)
+  })
+
+  it('reads right to left the letters the table lists, and no others', () => {
+    expect(RIGHT_TO_LEFT).toEqual(table.rightToLeft)
+  })
+
+  it('draws a card strictly: no sign stays without `lines`', () => {
+    expect(visible('می‌خواهم')).toBe('می[U+200C]خواهم')
+  })
+
+  it('judges a line of twenty thousand tags at once', () => {
+    const tags = (words: string) => Array.from(words, letter => String.fromCodePoint(0xe0000 + letter.charCodeAt(0))).join('')
+    const started = performance.now()
+
+    expect(visible(`\u{1f3f4}${tags('a'.repeat(20_000))}\u{e007f}`, { lines: true })).not.toContain('\u{e0061}')
+    expect(visible(`\u{1f3f4}${tags('gbeng'.repeat(4_000))}\u{e007f}`, { lines: true })).not.toContain('\u{e0067}')
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
+
+  it('draws both sides of a changed line in lines too', () => {
+    expect(changeLine({ before: 'می‌خواهم', after: 'می‌خواهم کتاب', note: '' })).toBe('“می‌خواهم” became “می‌خواهم کتاب”')
   })
 })
