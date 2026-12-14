@@ -3,17 +3,11 @@
 // (electron/setting-door.ts): main reads the levels itself, asks the person in its own window when the change loosens
 // past what a person confirmed, and writes it. The window names only the Agents and what it asks for.
 
-/** What the window asks main for. 'works': the plan's "Works in its folder" (read only taken back, nothing else). */
-export type LoosenAsk =
-  | { kind: 'level'; agentId: string; to: 'manual' | 'smart' | 'works' }
-  | { kind: 'new-agents' }
-  | { kind: 'team'; lead: string; agentIds: string[] }
-  | { kind: 'thinks'; agentId: string }
+import type { SettingAnswer, SettingAsk } from './setting-bridge'
 
-/** 'changed': main wrote it. 'kept': the person said no, or the question was dropped. 'moved': a yes, but the level was
- *  changed somewhere else meanwhile, so nothing was written (brief 304, send-back 1). 'not-needed': already so.
- *  'refused' and 'failed': nothing was changed. */
-export type LoosenAnswer = 'changed' | 'failed' | 'kept' | 'moved' | 'not-needed' | 'refused'
+/** What the window asks main for, and main's answer: typed once, in setting-bridge.ts, which main reads too. */
+export type LoosenAsk = SettingAsk
+export type LoosenAnswer = SettingAnswer
 
 /** What `loosened` rejects with: main's answer, so a screen can say which. */
 export class NotLoosened extends Error {

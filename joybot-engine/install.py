@@ -20,6 +20,11 @@ Read-only flags look into the store instead of installing:
 The packaged app runs it at every start, before the engine (stage 7, phase 7b):
 
     python joybot-engine/install.py --if-needed        install only when the add-on is missing or older
+
+It also places the nightly tidy-up (stage 4, choice 11): its script in `<data folder>/scripts/` and one job of the
+engine's scheduler, with no Agent, at 03:00. Taking it away again:
+
+    python joybot-engine/install.py --remove-night     remove the nightly tidy-up's job and its script
 """
 
 from __future__ import annotations
@@ -53,6 +58,101 @@ def part(name: str):
 def install_shelf(root: Path) -> bool:
     """Copy the Library's shelf to where the add-on reads it. True when anything changed."""
     return part("attach").place_copy(HERE / "library", part("library").installed_shelf(root))
+
+
+# ── the nightly tidy-up's job ────────────────────────────────────────────────
+# The job is the engine's: made, read and removed through the road the Loops take (`dashboard/loops_api.py`,
+# `EngineJobs`), which calls the engine's own route functions. They are not published for add-ons: any failure of
+# theirs is one sentence in the install's output, and the rest of the install goes on.
+
+NIGHT_SCRIPT = "joyfillia_tidy_night.py"
+NIGHT_JOB = {"name": "Joyfillia nightly tidy-up", "schedule": "0 3 * * *", "script": NIGHT_SCRIPT, "no_agent": True,
+             "catch_up": True, "deliver": "local"}
+"""03:00 by the computer's clock (no zone of its own), no Agent and no model, and nights missed while the computer
+was off run once at the engine's next start. Its output stays in the engine's own record of the job."""
+NIGHT_PROFILE = "default"
+"""The data folder's own job list, not an Agent's: the tidy-up is the Company's."""
+NIGHT_NOT_PLACED = "not placed; the engine's scheduler could not be reached, so the next start tries again"
+NIGHT_NOT_REMOVED = "not removed; the engine's scheduler could not be reached"
+NIGHT_ELSEWHERE = "left alone; the engine's home is another data folder"
+
+
+def engine_jobs():
+    """The engine's scheduled jobs, through the road the Loops take."""
+    return part("dashboard.loops_api").EngineJobs()
+
+
+def _engine_is_home(root: Path) -> bool:
+    """Whether the engine's job list belongs to `root`: the road reads the engine's home, not the folder installed."""
+    from hermes_cli.profiles import get_profile_dir
+
+    return Path(get_profile_dir(NIGHT_PROFILE)).resolve() == root.resolve()
+
+
+def _nightly(jobs) -> list[dict]:
+    return [job for job in jobs.list() if job.get("profile") == NIGHT_PROFILE and job.get("script") == NIGHT_SCRIPT]
+
+
+def _as_placed(job: dict) -> bool:
+    """The job as `NIGHT_JOB` makes it, and able to run: one paused (an Agent may pause it with no card) or ended is
+    not, and is placed again."""
+    runnable = (job.get("enabled") is True and not job.get("paused_at")
+                and job.get("state") not in ("paused", "completed", "error"))
+    return runnable and ((job.get("schedule") or {}).get("expr") == NIGHT_JOB["schedule"] and job.get("no_agent") is True
+            and job.get("catch_up") is True and job.get("deliver") == "local" and not job.get("prompt")
+            and not job.get("model") and not job.get("timezone"))
+
+
+def _place_script(root: Path) -> None:
+    """`tidy_night.py` as `<root>/scripts/joyfillia_tidy_night.py`, written whole or not at all."""
+    system = part("system")
+    scripts = root / "scripts"
+    if system.is_link(scripts):
+        raise OSError("the scripts folder is a link")
+    scripts.mkdir(parents=True, exist_ok=True)
+    wanted, target = (SOURCE / "tidy_night.py").read_bytes(), scripts / NIGHT_SCRIPT
+    if target.is_file() and not system.is_link(target) and target.read_bytes() == wanted:
+        return
+    fresh = scripts / f".{NIGHT_SCRIPT}.new"
+    fresh.write_bytes(wanted)
+    system.replace_durably(fresh, target)
+
+
+def place_night(root: Path) -> str:
+    """The nightly tidy-up's script and its one job. A job of an older version, or a second one, is removed by its id;
+    one already as it should be is kept. What happened, in words."""
+    try:
+        if not _engine_is_home(root):
+            return NIGHT_ELSEWHERE
+        _place_script(root)
+        jobs = engine_jobs()
+        found = _nightly(jobs)
+        kept = next((job for job in found if _as_placed(job)), None)
+        for job in found:
+            if job is not kept:
+                jobs.remove(NIGHT_PROFILE, job["id"])
+        if kept is None:
+            jobs.create(NIGHT_PROFILE, NIGHT_JOB)
+    except Exception:  # an engine part missing or changed: said in one sentence, never its message; the install goes on
+        return NIGHT_NOT_PLACED
+    return "already placed" if kept is not None and len(found) == 1 else "replaced" if found else "placed"
+
+
+def remove_night(root: Path) -> str:
+    """Take the nightly tidy-up's jobs and script away. What happened, in words."""
+    try:
+        if not _engine_is_home(root):
+            return NIGHT_ELSEWHERE
+        jobs = engine_jobs()
+        found = _nightly(jobs)
+        for job in found:
+            jobs.remove(NIGHT_PROFILE, job["id"])
+    except Exception:  # as in `place_night`
+        return NIGHT_NOT_REMOVED
+    script = root / "scripts" / NIGHT_SCRIPT
+    had = script.is_file()
+    script.unlink(missing_ok=True)
+    return "removed" if found or had else "not there"
 
 
 def list_memories(folder: Path) -> int:
@@ -142,6 +242,9 @@ def install_if_needed(root: Path) -> int:
     if theirs is not None and theirs >= ours:
         state = "already up to date" if theirs == ours else "newer than this app's"
         print(f"add-on: {state} (version {theirs})")
+        if theirs == ours:  # a newer add-on's job is its own app's to place
+            # At every start, before the engine: the nightly job and its script only, never a copy of the add-on.
+            print("tidy-up: " + place_night(root))
         return 0
     # The Agents' copy of Git (about 400 MB) is left to the guard, which makes it in the background when first needed.
     return install(root, copy_git=False)
@@ -154,6 +257,7 @@ def install(root: Path, *, copy_git: bool) -> int:
     print(f"data folder: {root}")
     print("add-on: " + ("installed" if attach.place_copy(SOURCE, installed) else "already up to date"))
     print("Library: " + ("installed" if install_shelf(root) else "already up to date"))
+    print("tidy-up: " + place_night(root))
     print("web API: " + ("allowed" if attach.enable_web_api(root) else "already allowed"))
     memory_gb = attach.installed_memory_gb()
     changed = attach.write_company_settings(root, memory_gb=memory_gb)
@@ -191,6 +295,7 @@ def main() -> int:
     parser.add_argument("--requests", action="store_true", help="print what Agents asked to send outside")
     parser.add_argument("--if-needed", action="store_true",
                         help="install only when the add-on is missing or older (what the packaged app runs at start)")
+    parser.add_argument("--remove-night", action="store_true", help="remove the nightly tidy-up's job and its script")
     options = parser.parse_args()
 
     attach = part("attach")
@@ -204,6 +309,9 @@ def main() -> int:
     if options.requests:
         return show_requests(root / attach.ADDON_NAME)
 
+    if options.remove_night:
+        print("tidy-up: " + remove_night(root))
+        return 0
     if options.if_needed:
         return install_if_needed(root)
     return install(root, copy_git=True)
