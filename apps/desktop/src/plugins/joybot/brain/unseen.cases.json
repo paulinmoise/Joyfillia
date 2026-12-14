@@ -1,5 +1,5 @@
 {
-  "about": "What the Owner cannot see on a card: each input and how a card writes it. Read by the add-on's test_shown.py and brain/notes.test.ts, so the two rules cannot drift.",
+  "about": "What the Owner cannot see on a card: each input and how a card writes it (`cases`), and how text written in lines is drawn, a Memory or a line of a note (`lines`: a sign in its place stays, brief 328). `rightToLeft` are the letters that read right to left (category L, bidirectional R or AL), the add-on's `_right_to_left`, written out for the screen. Read by the add-on's test_shown.py and brain/notes.test.ts, so the two rules cannot drift.",
   "cases": [
     ["a\u17b4b", "a[U+17B4]b"],
     ["a\u17b5b", "a[U+17B5]b"],
@@ -37,5 +37,43 @@
     ["\u179f\u17bd\u179f\u17d2\u178f\u17b8 \u17a2\u179a\u1782\u17bb\u178e\u1785\u17d2\u179a\u17be\u1793 \u17d6 \u178f\u1798\u17d2\u179b\u17c3 \u17e2\u17e5 \u179a\u17c0\u179b", "\u179f\u17bd\u179f\u17d2\u178f\u17b8 \u17a2\u179a\u1782\u17bb\u178e\u1785\u17d2\u179a\u17be\u1793 \u17d6 \u178f\u1798\u17d2\u179b\u17c3 \u17e2\u17e5 \u179a\u17c0\u179b"],
     ["\ud83d\udc69\u200d\ud83d\udcbb \u2764\ufe0f \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67 \ud83d\udc4d\ud83c\udffd \ud83c\udff3\ufe0f\u200d\ud83c\udf08 \ud83d\udc69\ud83c\udffd\u200d\ud83d\udcbb 1\ufe0f\u20e3 #\ufe0f\u20e3", "\ud83d\udc69\u200d\ud83d\udcbb \u2764\ufe0f \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67 \ud83d\udc4d\ud83c\udffd \ud83c\udff3\ufe0f\u200d\ud83c\udf08 \ud83d\udc69\ud83c\udffd\u200d\ud83d\udcbb 1\ufe0f\u20e3 #\ufe0f\u20e3"],
     ["Birthday cake 25,000 RWF \u2014 \u00ab\u00a0bien\u00a0\u00bb \u3000 \u4e00\u6b21", "Birthday cake 25,000 RWF \u2014 \u00ab\u00a0bien\u00a0\u00bb \u3000 \u4e00\u6b21"]
+  ],
+  "lines": [
+    ["\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u06a9\u062a\u0627\u0628\u200c\u0647\u0627", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u06a9\u062a\u0627\u0628\u200c\u0647\u0627"],
+    ["\u06cc\u06c1 \u06c1\u0648\u200c\u06af\u0627", "\u06cc\u06c1 \u06c1\u0648\u200c\u06af\u0627"],
+    ["\u0915\u094d\u200d\u0937 \u0915\u094d\u200c\u0937", "\u0915\u094d\u200d\u0937 \u0915\u094d\u200c\u0937"],
+    ["\u0dc1\u0dca\u200d\u0dbb\u0dd3 \u0dbd\u0d82\u0d9a\u0dcf", "\u0dc1\u0dca\u200d\u0dbb\u0dd3 \u0dbd\u0d82\u0d9a\u0dcf"],
+    ["Caf\u00e9\u200c\u00e9", "Caf\u00e9\u200c\u00e9"],
+    ["\u0645\u0631\u062d\u0628\u0627\u200f (\u0623\u0647\u0644\u0627)", "\u0645\u0631\u062d\u0628\u0627\u200f (\u0623\u0647\u0644\u0627)"],
+    ["\u05e9\u05dc\u05d5\u05dd\u200f!", "\u05e9\u05dc\u05d5\u05dd\u200f!"],
+    ["\u05e9\u200e 20", "\u05e9\u200e 20"],
+    ["Go \ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f team", "Go \ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f team"],
+    ["Go \ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc73\udb40\udc63\udb40\udc74\udb40\udc7f \ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc77\udb40\udc6c\udb40\udc73\udb40\udc7f", "Go \ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc73\udb40\udc63\udb40\udc74\udb40\udc7f \ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc77\udb40\udc6c\udb40\udc73\udb40\udc7f"],
+    ["\ud83d\udc69\u200d\ud83d\udcbb and \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67", "\ud83d\udc69\u200d\ud83d\udcbb and \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67"],
+    ["a\u200cb", "a[U+200C]b"],
+    ["Ab\u200dC", "Ab[U+200D]C"],
+    ["\u0645\u06cc\u200c\u200c\u062e\u0648\u0627\u0647\u0645", "\u0645\u06cc[U+200C][U+200C]\u062e\u0648\u0627\u0647\u0645"],
+    ["\u200c\u0645\u06cc", "[U+200C]\u0645\u06cc"],
+    ["\u0645\u06cc\u200c", "\u0645\u06cc[U+200C]"],
+    ["\u06a9\u062a\u0627\u0628 \u200c \u0647\u0627", "\u06a9\u062a\u0627\u0628 [U+200C] \u0647\u0627"],
+    ["1\u200d2", "1[U+200D]2"],
+    ["\u0645\u0631\u062d\u0628\u0627\u200f\u200f (\u0623\u0647\u0644\u0627)", "\u0645\u0631\u062d\u0628\u0627[U+200F][U+200F] (\u0623\u0647\u0644\u0627)"],
+    ["\u200f\u0645\u0631\u062d\u0628\u0627", "[U+200F]\u0645\u0631\u062d\u0628\u0627"],
+    ["\u0645\u0631\u062d\u0628\u0627\u200f", "\u0645\u0631\u062d\u0628\u0627[U+200F]"],
+    ["\u0645\u0631\u062d\u0628\u0627 \u200f (\u0623\u0647\u0644\u0627)", "\u0645\u0631\u062d\u0628\u0627 [U+200F] (\u0623\u0647\u0644\u0627)"],
+    ["12\u200e34", "12[U+200E]34"],
+    ["total\u200e 20 - 30", "total[U+200E] 20 - 30"],
+    ["pay \u200fup to 20", "pay [U+200F]up to 20"],
+    ["\u05e9\u200e\u200f\u05dc", "\u05e9[U+200E][U+200F]\u05dc"],
+    ["a\u202eb", "a[U+202E]b"],
+    ["Go \udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67 team", "Go [U+E0067][U+E0062][U+E0065][U+E006E][U+E0067] team"],
+    ["Go \ud83c\udff4\udb40\udc67\udb40\udc62 team", "Go \ud83c\udff4[U+E0067][U+E0062] team"],
+    ["Go \ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc78\udb40\udc7f", "Go \ud83c\udff4[U+E0067][U+E0062][U+E0065][U+E006E][U+E0067][U+E0078][U+E007F]"],
+    ["Prices are final \ud83c\udff4\udb40\udc68\udb40\udc69\udb40\udc7f", "Prices are final \ud83c\udff4[U+E0068][U+E0069][U+E007F]"],
+    ["\ud83c\udff4\udb40\udc78\udb40\udc78\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f", "\ud83c\udff4[U+E0078][U+E0078]\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f"],
+    ["\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f", "\ud83c\udff4[U+E0067][U+E0062][U+E0065][U+E006E][U+E0067][U+E0067][U+E0062][U+E0065][U+E006E][U+E0067][U+E007F]"]
+  ],
+  "rightToLeft": [
+    [1488, 1514], [1519, 1522], [1568, 1610], [1646, 1647], [1649, 1747], [1749, 1749], [1765, 1766], [1774, 1775], [1786, 1788], [1791, 1791], [1808, 1808], [1810, 1839], [1869, 1957], [1969, 1969], [1994, 2026], [2036, 2037], [2042, 2042], [2048, 2069], [2074, 2074], [2084, 2084], [2088, 2088], [2112, 2136], [2144, 2154], [2160, 2183], [2185, 2190], [2208, 2249], [64285, 64285], [64287, 64296], [64298, 64310], [64312, 64316], [64318, 64318], [64320, 64321], [64323, 64324], [64326, 64433], [64467, 64829], [64848, 64911], [64914, 64967], [65008, 65019], [65136, 65140], [65142, 65276], [67584, 67589], [67592, 67592], [67594, 67637], [67639, 67640], [67644, 67644], [67647, 67669], [67680, 67702], [67712, 67742], [67808, 67826], [67828, 67829], [67840, 67861], [67872, 67897], [67968, 68023], [68030, 68031], [68096, 68096], [68112, 68115], [68117, 68119], [68121, 68149], [68192, 68220], [68224, 68252], [68288, 68295], [68297, 68324], [68352, 68405], [68416, 68437], [68448, 68466], [68480, 68497], [68608, 68680], [68736, 68786], [68800, 68850], [68864, 68899], [68938, 68965], [68975, 68997], [69248, 69289], [69296, 69297], [69314, 69316], [69376, 69404], [69415, 69415], [69424, 69445], [69488, 69505], [69552, 69572], [69600, 69622], [124928, 125124], [125184, 125251], [125259, 125259], [126464, 126467], [126469, 126495], [126497, 126498], [126500, 126500], [126503, 126503], [126505, 126514], [126516, 126519], [126521, 126521], [126523, 126523], [126530, 126530], [126535, 126535], [126537, 126537], [126539, 126539], [126541, 126543], [126545, 126546], [126548, 126548], [126551, 126551], [126553, 126553], [126555, 126555], [126557, 126557], [126559, 126559], [126561, 126562], [126564, 126564], [126567, 126570], [126572, 126578], [126580, 126583], [126585, 126588], [126590, 126590], [126592, 126601], [126603, 126619], [126625, 126627], [126629, 126633], [126635, 126651]
   ]
 }

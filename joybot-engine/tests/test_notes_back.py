@@ -763,6 +763,15 @@ def test_a_programs_line_that_does_not_show_is_drawn_on_the_card_by_its_code(cli
     assert "‮" not in json.dumps(change, ensure_ascii=False)
 
 
+def test_a_card_draws_a_line_as_a_note_does_a_sign_in_its_place_stays_and_a_hidden_sentence_is_drawn_by_code(client, store, menya, folder, cake):
+    """Brief 328: the same rule as the note (`shown.visible(lines=True)`), so the card and the note cannot differ."""
+    hidden = "".join(chr(0xE0000 + ord(c)) for c in "hi")
+    by_another_program(folder, "25,000 RWF", "می\u200cخواهم 🏴" + hidden + "\U000e007f")
+    [change] = waiting(client, menya)
+
+    assert change["lines"][0]["after"] == "Birthday cake می\u200cخواهم 🏴[U+E0068][U+E0069][U+E007F]"
+
+
 def test_an_old_memory_that_holds_such_a_sign_is_kept_and_written_in_the_note_by_its_code(client, store, menya, folder, cake):
     store.write(lambda db: db.execute("UPDATE memories SET text = ? WHERE id = ?", ("Birthday cake\u200b 25,000 RWF", cake.id)))
     notes.refresh(store, menya.id)
