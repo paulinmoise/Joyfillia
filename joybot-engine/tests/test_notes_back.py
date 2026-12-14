@@ -844,3 +844,51 @@ def test_versions_say_whether_words_are_one_of_the_kept_versions_of_a_file(tmp_p
     assert versions.is_kept(tmp_path / "data", 1, "a.md", b"second\n") is False
     assert versions.is_kept(tmp_path / "data", 2, "a.md", b"first\n") is False
     assert versions.is_kept(tmp_path / "data", 1, "", b"first\n") is False
+
+
+# ── send-back 1 (review 323) ─────────────────────────────────────────────────
+
+PAIRS = ["​‍", "‮‍", "️️"]
+
+
+@pytest.mark.parametrize("pair", PAIRS, ids=lambda p: "+".join(f"U+{ord(s):04X}" for s in p))
+def test_signs_in_pairs_are_refused_in_words_at_every_door_and_an_old_row_still_draws(client, store, menya, folder, cake, pair):
+    typed = client.post("/memories", json={"text": f"never{pair} send", "layer": "workspace", "workspace_id": menya.id})
+    assert typed.status_code == 422 and "does not show on screen" in typed.json()["detail"]
+    saved = client.post("/folders/file/write", json={
+        "workspace_id": menya.id, "path": "brain/Prices.md", "text": read(folder) + f"- never{pair} send\n",
+        "opened": opened(client, menya)["opened"]})
+    assert saved.status_code == 422 and "does not show on screen" in saved.json()["detail"]
+
+    store.write(lambda db: db.execute("UPDATE memories SET text = ? WHERE id = ?", (f"never{pair} send", cake.id)))
+    notes.refresh(store, menya.id)
+    assert all(sign not in read(folder) for sign in pair) and "never[U+" in read(folder)
+    assert waiting(client, menya) == []
+    by_another_program(folder, "never[U+", f"x{pair}never[U+")
+    [change] = waiting(client, menya)
+    assert change["readable"] is False and all(sign not in json.dumps(change, ensure_ascii=False) for sign in pair)
+
+
+@pytest.mark.parametrize("words", ["می‌خواهم کتاب‌ها", "ශ්‍රී ලංකා 30,000"], ids=["persian", "sinhala"])
+def test_the_owners_note_line_with_a_joiner_in_its_place_counts_and_is_written_as_typed(client, store, menya, folder, cake, words):
+    by_the_owner(client, menya, read(folder) + f"- {words}\n")
+
+    assert [m.text for m in store.in_workspace(menya.id) if m.stated_by_owner] == [words]
+    assert f"- {words} ·" in read(folder) and waiting(client, menya) == []
+
+
+def test_the_oldest_of_a_full_set_of_versions_put_back_still_waits(client, store, menya, folder, cake):
+    oldest = a_version_with_a_programs_line(client, store, menya, folder)
+    written = note(folder).read_bytes()
+    for n in range(versions.MOST_VERSIONS - 1):  # with the program's version, a full set; the note ends as written
+        note(folder).write_bytes(written + f"draft {n}\n".encode())
+        assert versions.keep(store.folder, menya.id, str(folder), str(note(folder)))
+    note(folder).write_bytes(written)
+    kept = client.post("/folders/file/versions", json={"workspace_id": menya.id, "path": "brain/Prices.md"}).json()["versions"]
+    assert len(kept) == versions.MOST_VERSIONS and kept[-1]["id"] == oldest
+    before = everything(store, menya)
+
+    put_back_a_version(client, menya, oldest)
+
+    assert everything(store, menya) == before and "999" in read(folder)
+    assert [change["file"] for change in waiting(client, menya)] == ["Prices.md"]

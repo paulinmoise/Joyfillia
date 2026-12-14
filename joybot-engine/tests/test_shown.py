@@ -66,3 +66,89 @@ def test_what_is_unseen_is_said_by_kind_and_count_never_quoted():
     assert said == "1 sign that turns text around, 2 zero-width signs and 1 control sign"
     assert "‮" not in said and "pay" not in said
     assert shown.unseen_said("ab") == "1 sign that does not show on screen"
+
+
+# ── send-back 1 (review 323): signs in pairs and runs, ordinary writing, and `visible` never raises ─────────────
+
+import itertools
+import random
+
+SIGNS = [*THREAT, "‎", "‏", "️", "︎", "؜", "­", "\U000e0067", "\U000e007f", "\x1b"]
+"""Every sign `shown.py` handles one way or the other, the threat note's and the ones allowed in place."""
+
+
+@pytest.mark.parametrize(("one", "other"), list(itertools.product(SIGNS, repeat=2)), ids=lambda s: f"U+{ord(s):04X}")
+def test_two_signs_in_a_row_at_the_start_in_the_middle_and_at_the_end_are_drawn_by_code_and_refused(one, other):
+    for text in (f"{one}{other}word", f"wo{one}{other}rd", f"word{one}{other}"):
+        for lines in (False, True):
+            drawn = shown.visible(text, lines=lines)
+            assert one not in drawn and other not in drawn, ascii(text)
+            assert shown.shows_as_is(text, lines=lines) is False
+            assert shown.unseen_said(text, lines=lines) != ""
+
+
+def test_a_run_of_signs_never_breaks_the_drawing():
+    run = "".join(SIGNS)
+    for text in (run, f"a{run}b", f"👩{run}💻", f"🏴{run}", run * 3):
+        assert all(sign not in shown.visible(text) for sign in SIGNS)
+        assert shown.shows_as_is(text, lines=True) is False
+
+
+def test_visible_never_raises_on_any_text_of_these_signs_letters_and_emoji():
+    pick = random.Random(320)
+    alphabet = [*SIGNS, "a", "b", "ب", "م", "क", "्", "́", " ", "\n", "\t", "\r", "1", "#", "⃣", "👩", "💻", "🏴", "🏽"]
+    for _ in range(4000):
+        text = "".join(pick.choice(alphabet) for _ in range(pick.randint(0, 14)))
+        for lines in (False, True):
+            drawn = shown.visible(text, lines=lines)
+            assert isinstance(drawn, str)
+            assert shown.shows_as_is(text, lines=lines) is (shown.unseen_said(text, lines=lines) == "")
+
+
+ORDINARY = {
+    "persian": "می‌خواهم کتاب‌ها را بخوانم",
+    "urdu": "یہ ہو‌گا",
+    "hindi-zwj": "क्‍ष",
+    "hindi-zwnj": "क्‌ष",
+    "bengali": "র‌্যাব",
+    "malayalam": "കാര്‍ത്തിക",
+    "sinhala": "ශ්‍රී ලංකා",
+    "arabic-rlm": "مرحبا‏ (أهلا)",
+    "england-flag": "Go 🏴\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f team",
+}
+
+
+@pytest.mark.parametrize("text", ORDINARY.values(), ids=ORDINARY.keys())
+def test_ordinary_writing_with_a_joiner_or_a_mark_in_its_place_passes_as_text_in_lines(text):
+    assert shown.shows_as_is(text, lines=True) is True
+    assert shown.visible(text, lines=True) == text
+
+
+REFUSED = {
+    "zwnj-doubled": "می‌‌خواهم",
+    "zwnj-leading": "‌می",
+    "zwnj-trailing": "می‌",
+    "zwnj-between-spaces": "کتاب ‌ ها",
+    "zwj-doubled": "क्‍‍ष",
+    "zwj-leading": "‍क्ष",
+    "zwj-trailing": "क्ष‍",
+    "zwj-between-digits": "1‍2",
+    "rlm-doubled": "مرحبا‏‏ (أهلا)",
+    "rlm-leading": "‏مرحبا",
+    "rlm-trailing": "مرحبا‏",
+    "rlm-between-spaces": "مرحبا ‏ (أهلا)",
+    "lrm-between-digits": "12‎34",
+    "tags-without-a-flag": "Go \U000e0067\U000e0062\U000e007f team",
+    "flag-without-its-end": "Go 🏴\U000e0067\U000e0062 team",
+}
+
+
+@pytest.mark.parametrize("text", REFUSED.values(), ids=REFUSED.keys())
+def test_the_same_signs_doubled_leading_trailing_or_between_spaces_are_refused(text):
+    assert shown.shows_as_is(text, lines=True) is False
+    assert shown.unseen_said(text, lines=True) != ""
+
+
+def test_a_card_still_draws_every_joiner_outside_an_emoji_by_code_as_the_screens_table_says():
+    assert shown.visible("می‌خواهم") == "می[U+200C]خواهم"
+    assert shown.shows_as_is("می‌خواهم") is False

@@ -18,7 +18,6 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
-from collections.abc import Iterator
 
 
 UNSEEN = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
@@ -68,28 +67,71 @@ def _part_of_an_emoji(chars: list[str], at: int) -> bool:
     return False
 
 
-def _unseen_at(chars: list[str]) -> Iterator[int]:
-    """Where in `chars` stands a character the Owner cannot see: the one list `visible` writes by name."""
+_JOINERS = ("\u200c", "\u200d")
+_MARKS = ("\u200e", "\u200f")
+_FLAG, _TAGS, _TAG_END = 0x1F3F4, range(0xE0020, 0xE007F), 0xE007F
+
+
+def _plain(c: str, kinds: str) -> bool:
+    """`c` is a character of one of `kinds` (Unicode's first letters: "L" letters, "M" marks) that shows itself."""
+    return bool(c) and unicodedata.category(c)[0] in kinds and not _unseen(c)
+
+
+def _in_its_place(chars: list[str], at: int) -> bool:
+    """In text written in lines (brief 320, the orchestrator's ruling after review 323): a sign ordinary writing
+    needs, where it hides nothing and turns nothing around. One non-joiner or joiner directly between two letters or
+    marks (Persian, Urdu, the Indian scripts, Sinhala); one left-to-right or right-to-left mark directly beside a
+    letter, never at either end and never beside another unseen sign (Arabic, Hebrew); the tags of a flag (England,
+    Scotland, Wales): letters and digits as tags right after the black flag, closed by the cancel tag."""
+    c = chars[at]
+    before, after = chars[at - 1] if at else "", chars[at + 1] if at + 1 < len(chars) else ""
+    if c in _JOINERS:
+        return _plain(before, "LM") and _plain(after, "LM")
+    if c in _MARKS:
+        return bool(before) and bool(after) and not _unseen(before) and not _unseen(after) and (
+            _plain(before, "L") or _plain(after, "L"))
+    code = ord(c)
+    if code in _TAGS or code == _TAG_END:
+        start = at
+        while start > 0 and ord(chars[start - 1]) in _TAGS:
+            start -= 1
+        end = at
+        while end < len(chars) and ord(chars[end]) in _TAGS:
+            end += 1
+        return (start > 0 and ord(chars[start - 1]) == _FLAG and end < len(chars) and ord(chars[end]) == _TAG_END
+                and end > start and (code == _TAG_END) == (at == end))
+    return False
+
+
+def _unseen_at(chars: list[str], *, lines: bool = False) -> list[int]:
+    """Where in `chars` stands a character the Owner cannot see: the one list `visible` writes by name. With `lines`,
+    a sign in its place in ordinary writing is seen (`_in_its_place`). Read whole before anything is written."""
+    found: list[int] = []
     base = False
     for at, c in enumerate(chars):
         kind = unicodedata.category(c)
-        if (_unseen(c) and not _part_of_an_emoji(chars, at)) or (kind.startswith("M") and not base):
-            yield at
+        hidden = _unseen(c) and not _part_of_an_emoji(chars, at) and not (lines and _in_its_place(chars, at))
+        if hidden or (kind.startswith("M") and not base):
+            found.append(at)
             base = False
         else:
             base = base if kind.startswith("M") else not (c.isspace() or c == '"')
+    return found
 
 
-def visible(text: str, *, mark: str | None = None) -> str:
+def visible(text: str, *, mark: str | None = None, lines: bool = False) -> str:
     """`text` with every character the Owner cannot see written as its code in brackets, [U+202E]: what Unicode
     classes as unseen (`UNSEEN`, `DEFAULT_IGNORABLE`), the `FILLERS` no class names, and a combining mark that stands
     on nothing (at the start, after a space, a quote or a character written so). A joiner inside an emoji sequence
     is part of it. What the Owner reads is all there is; no character a reader could take for the end of a line is
-    left raw. `mark` writes each as that instead (the delete card's file names, "?")."""
+    left raw. `mark` writes each as that instead (the delete card's file names, "?"). With `lines`, a sign in its
+    place in ordinary writing (`_in_its_place`) is left as it is: how a note draws a Memory. A card draws every one
+    by code, as the screens' table (`unseen.cases.json`) says. Never raises."""
     chars = list(text)
-    for at in _unseen_at(chars):
-        chars[at] = f"[U+{ord(chars[at]):04X}]" if mark is None else mark
-    return "".join(chars)
+    out = list(chars)
+    for at in _unseen_at(chars, lines=lines):
+        out[at] = f"[U+{ord(chars[at]):04X}]" if mark is None else mark
+    return "".join(out)
 
 
 def _lines_of(text: str) -> list[str]:
@@ -99,10 +141,11 @@ def _lines_of(text: str) -> list[str]:
 
 def shows_as_is(text: str, *, lines: bool = False) -> bool:
     """Whether every character of `text` is seen as it is (`visible` changes nothing). A rule that refuses such
-    text (a Loop's fields, `loops.py`; a note's changed line and a page's name, `notes.py`) asks this. With `lines`,
-    text written in lines (a Memory, `store.py`; a line the Owner types into a note, `notes.py`): a line break
-    (`\n`, `\r\n`) and a tab pass as what they are; every other control sign is still unseen (brief 320)."""
-    return all(visible(line) == line for line in (_lines_of(text) if lines else [text]))
+    text (a Loop's fields, `loops.py`; a page's name, `notes.py`) asks this. With `lines`, text written in lines (a
+    Memory, `store.py`; a line of a note, `notes.py`): a line break (`\n`, `\r\n`) and a tab pass as what they are,
+    and so does a sign in its place in ordinary writing (`_in_its_place`); every other control, direction or
+    zero-width sign is still unseen (brief 320)."""
+    return all(visible(line, lines=lines) == line for line in (_lines_of(text) if lines else [text]))
 
 
 DIRECTION = frozenset({0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)})
@@ -122,7 +165,7 @@ def unseen_said(text: str, *, lines: bool = False) -> str:
     counts = [0] * len(_KINDS)
     for line in _lines_of(text) if lines else [text]:
         chars = list(line)
-        for at in _unseen_at(chars):
+        for at in _unseen_at(chars, lines=lines):
             code = ord(chars[at])
             kind = 0 if code in DIRECTION else 1 if code in ZERO_WIDTH else 2 if unicodedata.category(chars[at]) == "Cc" else 3
             counts[kind] += 1

@@ -499,3 +499,20 @@ def test_a_store_from_before_folders_gains_them_and_keeps_its_workspaces(tmp_pat
         assert [(w.name, w.folder, w.tint) for w in reopened.workspaces()] == [("Bakery", None, None)]
     finally:
         reopened.close()
+
+
+PAIRS = ["​‍", "‮‍", "️️", "‌‌", "‏‏", "⁦⁩"]
+"""Review 323: signs in pairs, which once broke the drawing; each refused in words, never raised as anything else."""
+
+
+@pytest.mark.parametrize("pair", PAIRS, ids=lambda p: "+".join(f"U+{ord(s):04X}" for s in p))
+def test_a_memory_with_signs_in_pairs_is_refused_in_words_at_the_start_middle_and_end(store, pair):
+    for text in (f"{pair}send money", f"send{pair} money", f"send money{pair}"):
+        with pytest.raises(ValueError, match="does not show on screen"):
+            by_agent(store, text)
+    assert store.recent(EVERYTHING) == []
+
+
+@pytest.mark.parametrize("text", ["می‌خواهم کتاب‌ها را بخوانم", "ශ්‍රී ලංකා", "مرحبا‏ (أهلا)"], ids=["persian", "sinhala", "arabic-rlm"])
+def test_a_memory_in_ordinary_writing_with_a_joiner_in_its_place_is_kept(store, text):
+    assert by_agent(store, text).text == text
