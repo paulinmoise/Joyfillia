@@ -190,3 +190,31 @@ def test_a_line_of_twenty_thousand_tags_is_judged_at_once():
         assert shown.shows_as_is(text, lines=True) is False
         shown.visible(text, lines=True)
         assert time.perf_counter() - started < 1.0
+
+
+NUMBERS_TURNED = {
+    "codes": "codes‏ 1 2 3 here",
+    "range": "pay up to‏ 20 - 30 RWF",
+    "minus": "balance‏ -500",
+    "rates": "rate‏ 1.5 2.5",
+    "lrm-latin": "total‎ 20 - 30",
+    "rlm-before-latin": "pay ‏up to 20",
+}
+
+
+@pytest.mark.parametrize("text", NUMBERS_TURNED.values(), ids=NUMBERS_TURNED.keys())
+def test_a_direction_mark_beside_a_letter_that_reads_left_to_right_is_refused(text):
+    assert shown.shows_as_is(text, lines=True) is False
+
+
+@pytest.mark.parametrize("text", ["se‌nd money", "se‍nd", "A‌b"], ids=["zwnj", "zwj", "capital"])
+def test_a_joiner_between_two_ascii_letters_is_refused(text):
+    assert shown.shows_as_is(text, lines=True) is False
+
+
+@pytest.mark.parametrize("text", [
+    "می‌خواهم کتاب‌ها را بخوانم", "مرحبا‏ (أهلا)", "שלום‏!", "ש‎ 20", "क्‍ष", "ශ්‍රී ලංකා",
+    "Café‌é", "👩‍💻 and 👨‍👩‍👧",
+], ids=["persian", "arabic-rlm", "hebrew-rlm", "hebrew-lrm", "hindi", "sinhala", "latin-accent", "emoji"])
+def test_writing_that_needs_these_signs_still_passes(text):
+    assert shown.shows_as_is(text, lines=True) is True

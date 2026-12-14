@@ -84,19 +84,32 @@ def _plain(c: str, kinds: str) -> bool:
     return bool(c) and unicodedata.category(c)[0] in kinds and not _unseen(c)
 
 
+def _ascii_letter(c: str) -> bool:
+    return c.isascii() and c.isalpha()
+
+
+def _right_to_left(c: str) -> bool:
+    """A letter that reads right to left (Hebrew, Arabic and their kin)."""
+    return _plain(c, "L") and unicodedata.bidirectional(c) in ("R", "AL")
+
+
 def _in_its_place(chars: list[str], at: int) -> bool:
     """In text written in lines (brief 320, the orchestrator's ruling after review 323): a sign ordinary writing
     needs, where it hides nothing and turns nothing around. One non-joiner or joiner directly between two letters or
-    marks (Persian, Urdu, the Indian scripts, Sinhala); one left-to-right or right-to-left mark directly beside a
-    letter, never at either end and never beside another unseen sign (Arabic, Hebrew); the tags of one of the three
+    marks, never two ASCII letters (Persian, Urdu, the Indian scripts, Sinhala); one left-to-right or right-to-left
+    mark directly beside a letter that reads right to left, never at either end and never beside another unseen sign
+    (Arabic, Hebrew); the tags of one of the three
     flags made of tags (`_FLAGS`), whole and exactly."""
     c = chars[at]
     before, after = chars[at - 1] if at else "", chars[at + 1] if at + 1 < len(chars) else ""
     if c in _JOINERS:
-        return _plain(before, "LM") and _plain(after, "LM")
+        # Never between two ASCII letters: there it hides nothing, but makes a look-alike that an exact match
+        # and a word filter miss (review 325).
+        return _plain(before, "LM") and _plain(after, "LM") and not (_ascii_letter(before) and _ascii_letter(after))
     if c in _MARKS:
+        # Only beside a letter that reads right to left: beside any other it can turn numbers around (review 325).
         return bool(before) and bool(after) and not _unseen(before) and not _unseen(after) and (
-            _plain(before, "L") or _plain(after, "L"))
+            _right_to_left(before) or _right_to_left(after))
     if ord(c) in _TAG_RANGE:
         # One of the three flags, by a fixed compare of its seven characters: at most seven windows, so linear.
         return any(
