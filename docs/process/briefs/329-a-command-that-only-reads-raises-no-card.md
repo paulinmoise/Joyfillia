@@ -124,6 +124,29 @@ Both sightings were reproduced with the rules called directly (a probe, 14 Decem
   The failed save: the wall tries a hidden save before every command and asks when it is not whole within its time or raises. Which one happened is only in the data folder's problems log, which I did not read. The likeliest is the time limit on a Workspace as large as this repository.
 - **Next change:** easier. Debts for known issues: (a) `own_places` onto `only_reads` (owner: the orchestrator; next guard brief). (b) `handed` reads `rg --pre` as a program it runs (owner: the reader; before the threat model page). (c) The failed save's own brief.
 
+### Send-back 1 (review 332)
+
+- **Fixed:**
+  - `*>`, `*>>` and `<>` are arrows (`instructions._ARROW`).
+  - `find`, git and `rg` write when a word holds `$`, a backtick or `{`, when the line splits off a `$(…)` or backtick part, when a word has a backslash (bash runs `-de\lete` as `-delete`), or when a pattern may become a writing word (`-del*`, `*`).
+  - Nothing only reads on a line that makes a name run another program: `hash -p`, `enable`, an alias (`Set-Item alias:`, `sal`), a function, `PATH`, `RIPGREP_CONFIG_PATH`.
+  - `folder.reading(commands, line)`: where one command's output becomes another's words and anything on the line writes, no command reads. On the first branch, `git log $(echo --output=site/CLAUDE.md)` raised no card.
+  - The settings rule reads a name inside `${X:-…}`. That gap is older.
+- **The made-word `rg --pre=` door:** yes, closed (`rg --pre=$P x AGENTS.md`, test).
+- **Red first:** every line the review named failed on the first branch: 20 in `test_instructions`, 39 in `test_folder`, 11 in the hook test. All pass now.
+- **Commands run** (Windows, 14 Dec):
+  - `test_folder` 582 passed; `test_instructions` 128 passed; `test_guard_hooks` 207 passed, 8 skipped, 1 xfailed.
+  - `test_folder_history` 354 passed; `test_folder_notes` 153 passed; `test_tool_lines` 522 passed, 1 skipped (after the merge).
+  - Engine-untouched diff: prints nothing.
+  - Hosted run 49274542221 failed with 17 names; all 17 are among `main`'s 19 in run 49267767891. No new name.
+  - Not run: the desktop checks (no desktop file of mine) and `test_guard_actions.py` (the guard was not touched by this fix).
+- **Tried, and how each came out** (real bash and PowerShell 7 in a temp folder where marked):
+  - Asks now: `-de\lete` (bash: deleted); `-de'l'ete` (already asked: the reader unquotes); `-del*` and `--out*`; `{a,b}`; `$'…'`.
+  - Asks now: `hash -p /usr/bin/rm find` and `… cat` (bash: deleted); `Set-Item alias:echo` and `sal cat … -Force` (PowerShell: deleted). Plain `Set-Alias echo` did not change `echo`. `hash -p` cannot change `echo`, a builtin.
+  - Asks now: `echo() {…}`, `function echo {…}`, `PATH=…; find`, `alias ls=rm`, and `$(…)` or a backtick printing into `git`, `tee` or `rg`.
+  - Older, left for known issues: `cmd /c` runs a `find.bat` or `findstr.bat` from the folder it stands in (an Agent can write one), so every `ONLY_READ` program under cmd is a door. `export PATH=…` in one call carries into later calls (the engine keeps exported variables, `tools/environments/base.py`). A file named `--pre=<program>` matched by a pattern other than `*`. A git setting written earlier (`core.pager`) runs on `git log` (the history hold guards `.git/config`). `less -o` was not tried.
+- **Commit:** `edd81f3`; `origin/main` merged at `ec2a353`: `VERSION` 175 kept over `main`'s 173. In this worktree I ran `pnpm install --frozen-lockfile`, from the lock file, so the commit hook's desktop lint could run.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
