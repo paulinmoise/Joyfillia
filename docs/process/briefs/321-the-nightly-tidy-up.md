@@ -33,7 +33,7 @@ The "Done when" check, existing tests (they may gain cases; none is deleted, ski
 
 - The job runs no model and spends nothing: it is code only. Say in the Approach exactly how it is registered with the engine's scheduler through a door the engine publishes for add-ons; if none exists, stop and report the options rather than write into the engine's files or its data by hand.
 - Installing twice places one job, not two. Uninstalling removes it. A job placed by an older version is replaced.
-- It never deletes a Memory: a merge keeps what was merged so it can be undone, as `tidy.py` already does; what it is unsure of is proposed for the Owner.
+- It follows the design's choice 12: exact copies of a Memory are deleted for real (the kept one has the same words); what it is unsure of is proposed for the Owner, not done. (Corrected 14 December: this line first said it never deletes; the design is the source.)
 - It runs once a night for each Company. If 03:00 was missed it runs once when the engine next starts, not once per missed night.
 - Nothing is logged but counts (standard, rule 19). A failure is noted by kind and the next night runs.
 - It must hold while the app's window is closed, and it must not start the app.

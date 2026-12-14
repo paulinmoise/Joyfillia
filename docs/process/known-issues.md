@@ -1028,3 +1028,12 @@ Owner: the orchestrator. Revisit: after the beta's core.
 
 Once a person presses New Session in an Agent's old chat (one started in the home folder, before version 157), that chat is renamed "Earlier conversation with {name}" and kept, but no screen leads to it: Joyfillia lists a conversation only under the Workspace whose folder holds it. Taken on purpose for the beta (ledger, 30 November). Owner: the orchestrator. Revisit: after the beta, with a drawing for where earlier conversations are listed.
 
+## Found by the inspections of 14 December 2026 (briefs 316 and 317)
+
+- **Closed the same day (brief 319):** `git-start-sites.test.ts` failed on `main` from brief 307 until 14 December, because `pty-kill.ts` was not on its list of program starts. The orchestrator took the one failing test of 307's run for the engine's own. Lesson: a failing test is opened and named before it is called "not ours".
+- `loosen.ts` has no test file of its own; its callers' tests cover it. Owner: the next job that touches it.
+- `git-owner-push.test.ts:374` failed on Linux with `EEXIST` on a link (brief 316). Not seen on Windows. Owner: the orchestrator, at stage 3's close.
+- `plan_board_server.py:71,80,85` log a whole traceback (`logger.exception`), which may quote a tool's arguments; the add-on's own rule is kinds and counts only (brief 317; believed, not confirmed). Owner: debt 12 of [the code standard](../engineering/code-standard.md). Revisit: before the beta.
+- Five places call a link check that Python 3.11 lacks while `pyproject.toml` allows 3.11 (brief 317). Owner: debt 1 of the code standard.
+- The fifteen debts of the code standard, part 5, are the list of where the structure costs most. They are paid in its order.
+

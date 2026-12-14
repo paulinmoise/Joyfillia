@@ -331,10 +331,10 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 315 | [What stage 4 (the Brain as notes, and the Library) still lacks](briefs/315-what-stage-4-still-lacks.md) | Sonnet 5.5, high | cloud | thr_4f95pim7nz | reported and read, 14 December: six jobs finish stage 4; the night is not built |
 | 316 | [Inspection of the app's own code, for the code standard](briefs/316-inspection-of-the-apps-own-code.md) | Opus 5.5, high | cloud | thr_ac46jdp7af | reported and read, 14 December: ten costly places and 25 rules, into the code standard |
 | 317 | [Inspection of the add-on's code, for the code standard](briefs/317-inspection-of-the-add-ons-code.md) | Opus 5.5, high | cloud | thr_8gymdratan | reported and read, 14 December: ten costly places and 25 rules, into the code standard |
-| 318 | [An Agent's change to an instruction file asks the Owner](briefs/318-an-agents-change-to-an-instruction-file-asks.md) | Opus 5.5, high | cloud | to start | briefed 14 December; approach first |
-| 319 | [The start-sites list is true again, and the setting door's answer is typed once](briefs/319-the-start-sites-list-and-one-bridge-type.md) | Sonnet 5.5, high | cloud | to start | briefed 14 December |
-| 320 | [A Memory and a note show what they say, and a note put back is not the Owner's hand](briefs/320-notes-and-memories-show-what-they-say.md) | Opus 5.5, medium | cloud | to start | briefed 14 December; approach first |
-| 321 | [The nightly tidy-up runs](briefs/321-the-nightly-tidy-up.md) | Opus 5.5, high | cloud | to start | briefed 14 December; approach first |
+| 318 | [An Agent's change to an instruction file asks the Owner](briefs/318-an-agents-change-to-an-instruction-file-asks.md) | Opus 5.5, high | cloud | thr_n4se2dfjgu | running; approach approved 14 December (one list in a new module; settings folders of coding tools added) |
+| 319 | [The start-sites list is true again, and the setting door's answer is typed once](briefs/319-the-start-sites-list-and-one-bridge-type.md) | Sonnet 5.5, high | cloud | thr_zi82fqgikf | **merged 14 December** (`ab9f73f8b2`): 53 main and 47 screen tests, types and lint pass on Windows; first try, no send-back |
+| 320 | [A Memory and a note show what they say, and a note put back is not the Owner's hand](briefs/320-notes-and-memories-show-what-they-say.md) | Opus 5.5, medium | cloud | thr_iru2nbmkiz | running; approach approved 14 December (put-back by text match; a tab passes) |
+| 321 | [The nightly tidy-up runs](briefs/321-the-nightly-tidy-up.md) | Opus 5.5, high | cloud | thr_3qds3a4ezp | running; approach approved 14 December (the engine's job functions by id; choice 12 stands) |
 
 ## Scheduled jobs
 

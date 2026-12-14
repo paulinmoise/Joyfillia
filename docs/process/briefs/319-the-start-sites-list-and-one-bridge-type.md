@@ -77,3 +77,15 @@ The "Done when" check, existing tests (they may gain cases; none is deleted, ski
 - **For the record:** what the orchestrator should write in known issues, the ledger or what-is-built
 
 ## Verification
+
+14 December 2026, the orchestrator, on Windows in the verification checkout (the branch merged onto `origin/main`, not committed).
+
+- `git diff --stat main...<branch>`: 8 files, all named in the brief or new for it; no test weakened, no dependency, no secret. The new test reads sources as text: it is a count that only falls (standard, rule 34), not a proof of behaviour.
+- `pnpm exec vitest run electron/git-start-sites.test.ts electron/setting-bridge-one-home.test.ts electron/setting-door.test.ts electron/preload`: 7 files, 53 tests passed.
+- `pnpm exec vitest run --project ui src/plugins/joybot/chat/AsksFirst src/plugins/joybot/plans`: 3 files, 47 passed.
+- `pnpm run typecheck`: exit 0. `eslint` on the 7 changed files: exit 0. The engine-untouched diff: empty.
+- The grep of "Done when" names more than one file, as the worker said: the word is used as a value in two files. The new test holds the real rule (one file spells the type). Accepted.
+- Not run: the full suite. Nothing is visible, so no real-app look.
+- For the record: `loosen.ts` has no test file of its own (written in known issues).
+
+Score: done-when=2 scope=2 checks=2 proof=1 strategic=2 record=2
