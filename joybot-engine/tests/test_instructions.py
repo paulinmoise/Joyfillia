@@ -91,3 +91,26 @@ def test_a_name_made_when_the_command_runs_is_taken_where_the_folder_holds_an_in
     assert not instructions.named(word, folder=str(tmp_path))
     (tmp_path / "AGENTS.md").write_text("x\n")
     assert instructions.named(word, folder=str(tmp_path))
+
+
+# ── brief 329: a command that only reads, beside an instruction file ─────────────────────────────────────────────
+
+
+def _changed(command, folder):
+    return instructions.changed("terminal", {"command": command}, base=str(folder), resolve=str,
+                                workspaces=[("Bakery", str(folder))])
+
+
+@pytest.mark.parametrize("command", ["echo $HOME", "echo ${HOME}/x", "printf '%s' $USER", "echo {a,b}", "echo `ls`",
+                                     "find . -type f -not -path './.git/*'", "git worktree list"])
+def test_a_made_name_or_a_pattern_given_to_a_command_that_only_reads_is_not_a_change(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is None, command
+
+
+@pytest.mark.parametrize("command", ["echo x > $F", "echo x >> `echo AGENTS`.md", "echo $HOME | tee $F",
+                                     "find . -name AGENTS.md -delete", "find . -fprint AGENTS.md", "git worktree add $F",
+                                     "echo `rm AGENTS.md`", "echo `date`"])
+def test_its_writing_twin_is_still_a_change(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is not None, command

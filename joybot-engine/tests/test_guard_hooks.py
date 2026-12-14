@@ -1055,6 +1055,35 @@ def test_33_a_name_made_when_the_command_runs_goes_in_a_folder_that_holds_none(w
     assert engine.tool("terminal", {"command": "X=page; echo x >> ${X}.txt"}).kind == "go"
 
 
+SIGHTING_1 = "ls -R . ; find . -type f -not -path './.git/*' ; git worktree list"
+"""Brief 329: the line the Boss ran on the real app, 14 December 2026. It only lists files, and raised a card."""
+
+
+@pytest.mark.parametrize("command", [
+    SIGHTING_1, "echo $HOME", "printf '%s\\n' $HOME", "echo {a,b}", "echo `ls`", "echo \"$(cat site/index.html)\"",
+    "find . -name AGENTS.md", "find . -iname 'agents*'", "git log --oneline -- AGENTS.md", "git status",
+    "Get-ChildItem -Recurse -Filter *.md", "dir /s *.md", "findstr English AGENTS.md",
+])
+def test_33_a_command_that_only_reads_beside_an_instruction_file_raises_no_card(world, engine, command):
+    _git(world.bakery, "init", "-q")
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "go", (command, verdict.message)
+
+
+@pytest.mark.parametrize("command", [
+    "echo x > $F", "echo x > `echo AGENTS.md`", "echo $HOME | tee $F", "printf x | tee -a {AGENTS,b}.md",
+    "sed -i s/a/b/ $F", "find . -name AGENTS.md -delete", "find . -name '*.md' -fprint AGENTS.md",
+    "find . -name AGENTS.md -exec sed -i s/a/b/ {} +", "git worktree add $F", "git config x.y $F",
+    "git -c core.x=y status $F", "echo `rm AGENTS.md`", "echo \"$(rm AGENTS.md)\"", "echo x | Set-Content $F",
+    "echo `date`",  # a program inside not known to only read: the line is a writer, as before
+])
+def test_33_the_writing_twin_of_a_reading_command_beside_an_instruction_file_is_still_asked(world, engine, command):
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "ask" and INSTRUCTION_ASK in verdict.message, command
+
+
 def test_33_the_card_has_a_first_line_of_its_own(world, engine):
     _at_work(world)
     verdict = engine.tool("write_file", {"path": "AGENTS.md", "content": POISON})
