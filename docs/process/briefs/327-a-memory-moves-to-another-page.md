@@ -65,7 +65,34 @@ From `apps/desktop`: `pnpm exec vitest run --project ui src/plugins/joybot/brain
 
 ## Approach
 
-(The worker writes this when "Approach first" is yes: files, order of slices, risks, the check.)
+**What I found (read before any code).**
+
+- The add-on already does the page move: `PATCH /memories/{id}` takes `page`, runs it through `notes.page_for` (the same check `brain_remember` uses) and writes the notes again. `store.set_page` exists, and `test_the_owners_doors_write_the_notes_again` covers the move to "Timetable". So the add-on needs tests, probably no code. Missing test: a bad page name refused over the route (422), and a move of a Memory that has no Workspace. If no add-on code changes, `VERSION` stays; I will say so.
+- The screen cannot send a page: `brainApi.move` sends only `layer` and `workspace_id`.
+- The Notes view (`BrainNotes.tsx`) lists Memories with no controls. Moving exists only on the List's `MemoryRow` ("Move" then "Move to X" buttons).
+- "Open in the folder" already exists on the page's foot, but it calls `showFolder` (the computer's own file window). The design says the Files tool. The Files tool has no door from outside the Sidebar (it needs a Session of that Workspace on screen).
+- Stale list: `Brain.tsx`'s `change` and `BrainCards`'s `onChanged` refresh the summary and the Memories. Only `BrainCards` also invalidates the notes and map queries, by prefix. So after Add, Move or Delete the page list and counts wait for the 10-second poll, or for re-entering the tab.
+
+**Owner module.** The page of a Memory: the add-on's `notes.page_for` (the name check) and `store.set_page`. The screen's refresh: `brain/useBrain.ts`.
+
+**Slices, each test first, one commit each.**
+
+1. **One refresh road.** In `useBrain.ts`, one hook `useRefreshBrain()`: invalidates the whole `['joybot','brain']` key (summary, Memories, notes, map). `Brain.tsx`'s `change`, the `BrainCards` `onChanged`, and the Workspace dialog's `onSaved` use it; the separate `useChanged` invalidations in `BrainCards.tsx` go. Test: after add, move and delete from the screen the notes query is asked again, and the page list shows the new count with no 10-second wait. (`useBrain.test.tsx`, `Brain.test.tsx`, `BrainCards.test.tsx`)
+2. **The API.** `brainApi.move(id, to)` gains an optional `page`; a new `brainApi.movePage(id, page)` sends `{ page }` only. Test in `api.test.ts`: the body, and a 422 read by `refusal`.
+3. **The control.** In `BrainNotes.tsx`, each Memory line on a page gets the same row actions as the List: "Move" (same `RowAction`, same place, same manner as the layer move) opening a row of buttons "Move to <page>" for every other page of the Workspace (fixed and topic pages, not the Front page), and "Move to a new page" with a small name field (the add-on caps topic pages at 30 and cleans the name). Layer moves stay on the List. To avoid copying, `MemoryRow`'s move strip becomes a small shared piece in `BrainCards.tsx`/`Brain.tsx` used by both. The pages and their counts come from the notes query already on screen. Test: pressing "Move to Prices" calls `move` with `page: 'Prices'` then the refresh; a refusal's sentence is shown.
+4. **Open in the folder.** One door to the Files tool: a small listener in `chat/thread.ts` beside `onTerminalAsked` (`askFile(workspaceId, path)`); `Sidebar.tsx` handles it with its existing `goingTo` road (open the Workspace's first Session, then show the file in the Files tool). If the Workspace has no Session, it falls back to `showFolder` as today, with the same "couldn't be opened" sentence. Test: the button calls the door with `brain/<page>.md`. This touches `shell/Sidebar.tsx` and `chat/thread.ts`, both inside the plugin.
+5. **The add-on's tests** (`joybot-engine/tests/test_notes.py`): a move to a page lands in that page's note within the same call (`brain/Prices.md`), and the old page loses it; a hidden-character page and a path-like name (`../../x`) are refused or made safe, and nothing is written outside `brain/`. A bug found here would change `plugin_api.py` or `notes.py`, and then `VERSION` and its pin rise in the same commit.
+
+**New words (Owner to see).** "Move to a new page" and the field's label "Name of the page" (the new page button adds one more: "Move"). Everything else is existing: "Move", "Move to X", "Open in the folder", the failure sentence.
+
+**Risks.**
+- Slice 4 touches `Sidebar.tsx`, a large file; I keep it to one listener and no change of its behaviour. If the Files tool cannot be reached without a Session, the fallback keeps today's behaviour. Say if you would rather the Files tool opens with no Session.
+- Invalidating the whole `['joybot','brain']` key refetches a bit more after each change; it is one extra read of local data.
+- The add-on's page name sanitising means a typed "a/b" becomes "ab": the move works but under another name. The screen then shows the page the add-on made. I will not re-sanitise on the screen.
+
+**The check.** The "Done when" commands exactly as written, plus the add-on's `test_notes.py` and `test_api.py`, then a real-app look if the app can start here (otherwise "not run", with why).
+
+**Stop.** No code until this is approved.
 
 ## Report
 
