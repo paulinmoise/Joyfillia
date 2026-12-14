@@ -100,3 +100,7 @@ Read on `origin/main` (`63bfc4377f`), 14 December 2026. Run: `git diff --stat v0
 10. **The full run and the closing security review** of stage 3 by another model (tier 3). Module: none. Last.
 
 ## Verification
+
+14 December 2026, the orchestrator. `git diff --stat main...<branch>`: one file, the brief. Read whole. Checked on `main`: the plan's nine phases and the open known issues it names exist at the lines given (310, 297, 230, 534, 927 read). Not checked: its reading of the doors (`api-door.ts`, `socket-door.ts`), which the real-app round of job 1 settles. Accepted as the list of jobs for stage 3.
+
+Score: done-when=2 scope=2 checks=1 proof=1 strategic=2 record=2

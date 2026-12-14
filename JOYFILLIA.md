@@ -2,7 +2,7 @@
 
 For the people and agents who build Joyfillia. Read this first, then [the ledger](docs/decisions/ledger.md) and [the roadmap](docs/plan/roadmap.md). Trust them and `git log` over memory.
 
-How the app is put together is in [docs/engineering/foundations.md](docs/engineering/foundations.md). What is built, and what the checks gave, are in [docs/engineering/what-is-built.md](docs/engineering/what-is-built.md).
+How the app is put together is in [docs/engineering/foundations.md](docs/engineering/foundations.md). What is built, and what the checks gave, are in [docs/engineering/what-is-built.md](docs/engineering/what-is-built.md). How the code is written, and the debts paid in order, are in [the code standard](docs/engineering/code-standard.md).
 
 ## Rules
 

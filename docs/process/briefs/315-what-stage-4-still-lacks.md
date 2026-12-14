@@ -102,3 +102,7 @@ Any change to code, tests or other documents. The engine's own folders are read 
 **What I ran, and did not.** `git fetch`, `git branch -r --no-merged origin/main` (130 branches; those with code under `joybot-engine` or `apps/desktop`: the five above), `git merge-tree --write-tree` for each, and greps and reads of the files cited. Not run: the add-on's tests (this sandbox has Python 3.11; the add-on needs 3.12 for `os.path.isjunction`, `store.py:1099`: 21 passed, then an error that is the sandbox's), and the screens' tests (no `node_modules`). Nothing in the repository was changed but this Report.
 
 ## Verification
+
+14 December 2026, the orchestrator. `git diff --stat main...<branch>`: one file, the brief. Read whole. Checked on `main`: `tidy.run` has no caller and there is no `tidy_night.py` (grep over `addon/` and `install.py`); `folder.py` and `guard.py` name no instruction file (grep). Its two questions are answered in the ledger, 14 December. Not checked: the state of reviews 201 and 202 on their branches. Accepted as the list of jobs for stage 4.
+
+Score: done-when=2 scope=2 checks=1 proof=1 strategic=2 record=2

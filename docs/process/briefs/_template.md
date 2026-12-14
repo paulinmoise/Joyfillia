@@ -28,6 +28,8 @@ What must not be touched. Always: the "Done when" check, existing tests, CI conf
 
 The pattern to follow (name an existing file to copy). Security notes. No new dependency without the Owner's yes.
 
+[The code standard](../../engineering/code-standard.md) holds: read parts 1 to 4 before changing code. Name the one module that owns the rule you change.
+
 ## Threat note (tier 3 only)
 
 What could go wrong, who could abuse it, and what the check proves.
@@ -58,6 +60,7 @@ A command, and the result that counts as a pass. Or what is seen on the real app
 - **Built:** three lines
 - **Commands run:** each with the last lines of its real output
 - **Files changed:**
+- **The standard:** the owner module; the rules of part 3 the diff touches; whether a debt of part 5 rose or fell; the two questions, a sentence each
 - **Branch and commit:**
 - **Not done:**
 - **Surprising:**

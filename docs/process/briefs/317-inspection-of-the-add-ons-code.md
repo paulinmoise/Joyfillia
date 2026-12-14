@@ -129,3 +129,7 @@ Read: every module's docstring and imports, by script; in full `__init__.py`, `i
 25. Any change under `addon/joybot/` raises `VERSION` in the same commit. `install.py:134` depends on it (no check yet)
 
 ## Verification
+
+14 December 2026, the orchestrator. `git diff --stat main...<branch>`: one file, the brief. Read whole. Checked on `main`: `paths.py` has no caller in `addon/` (grep); `os.path.isjunction` is called bare in `attach.py:107,114` while `pyproject.toml:15` allows Python 3.11; `plan_board_server.py:71,80,85` call `logger.exception`; `ruff.toml:64,66` have `S110` and `BLE001` commented out. Not checked: the counts of private names and patches. Used for `docs/engineering/code-standard.md`.
+
+Score: done-when=2 scope=2 checks=2 proof=1 strategic=2 record=2

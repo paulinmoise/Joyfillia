@@ -327,10 +327,14 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 311 | [Second review of a freer level: the fix after review 310 (brief 304)](briefs/311-second-review-of-a-freer-level-the-fix.md) | Sonnet 5.5, high | cloud | thr_nz6ehiiv7q | reported and read, 7 December: **pass with should-fix**; the two blocked roads are closed; one should-fix on the words sent to 304 |
 | 312 | [Review of the terminal taking typing only from a person (brief 308)](briefs/312-review-of-the-terminal-taking-typing-only-from-a-person.md) | Sonnet 5.5, high | cloud | thr_craxzge8z4 | reported and read, 7 December: **block** on two holes, sent to 308 |
 | 313 | [Second review of the terminal: the fix after review 312 (brief 308)](briefs/313-second-review-of-the-terminal-the-fix.md) | Sonnet 5.5, high | cloud | thr_fz3jte3hqa | reported and read, 7 December: **pass with should-fix**; both holes closed; four should-fixes sent to 308 |
-| 314 | [What stage 3 (Teams) still lacks](briefs/314-what-stage-3-still-lacks.md) | Sonnet 5.5, high | cloud | thr_ne2jddnbt8 | started 14 December |
-| 315 | [What stage 4 (the Brain as notes, and the Library) still lacks](briefs/315-what-stage-4-still-lacks.md) | Sonnet 5.5, high | cloud | thr_4f95pim7nz | started 14 December |
-| 316 | [Inspection of the app's own code, for the code standard](briefs/316-inspection-of-the-apps-own-code.md) | Opus 5.5, high | cloud | thr_ac46jdp7af | started 14 December |
-| 317 | [Inspection of the add-on's code, for the code standard](briefs/317-inspection-of-the-add-ons-code.md) | Opus 5.5, high | cloud | thr_8gymdratan | started 14 December |
+| 314 | [What stage 3 (Teams) still lacks](briefs/314-what-stage-3-still-lacks.md) | Sonnet 5.5, high | cloud | thr_ne2jddnbt8 | reported and read, 14 December: ten jobs finish stage 3, the first a round on the real app |
+| 315 | [What stage 4 (the Brain as notes, and the Library) still lacks](briefs/315-what-stage-4-still-lacks.md) | Sonnet 5.5, high | cloud | thr_4f95pim7nz | reported and read, 14 December: six jobs finish stage 4; the night is not built |
+| 316 | [Inspection of the app's own code, for the code standard](briefs/316-inspection-of-the-apps-own-code.md) | Opus 5.5, high | cloud | thr_ac46jdp7af | reported and read, 14 December: ten costly places and 25 rules, into the code standard |
+| 317 | [Inspection of the add-on's code, for the code standard](briefs/317-inspection-of-the-add-ons-code.md) | Opus 5.5, high | cloud | thr_8gymdratan | reported and read, 14 December: ten costly places and 25 rules, into the code standard |
+| 318 | [An Agent's change to an instruction file asks the Owner](briefs/318-an-agents-change-to-an-instruction-file-asks.md) | Opus 5.5, high | cloud | to start | briefed 14 December; approach first |
+| 319 | [The start-sites list is true again, and the setting door's answer is typed once](briefs/319-the-start-sites-list-and-one-bridge-type.md) | Sonnet 5.5, high | cloud | to start | briefed 14 December |
+| 320 | [A Memory and a note show what they say, and a note put back is not the Owner's hand](briefs/320-notes-and-memories-show-what-they-say.md) | Opus 5.5, medium | cloud | to start | briefed 14 December; approach first |
+| 321 | [The nightly tidy-up runs](briefs/321-the-nightly-tidy-up.md) | Opus 5.5, high | cloud | to start | briefed 14 December; approach first |
 
 ## Scheduled jobs
 

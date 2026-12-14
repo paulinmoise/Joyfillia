@@ -154,3 +154,7 @@ Read on `main` at `2e830b0d7a`, 14 December 2026. Counted with `grep`, `wc` and 
 25. A feature's dialogs live in its feature folder, not `screens/`. Example: `hiring/HireDialog.tsx`.
 
 ## Verification
+
+14 December 2026, the orchestrator. `git diff --stat main...<branch>`: one file, the brief. Read whole. Checked on `main`: `preload.ts` has no `'moved'` while `setting-door.ts:47`, `global.d.ts:53` and `loosen.ts:16` have it; `tsconfig.electron.json` sets `strict: false`; `main.ts` is 18,493 lines with 87 `JOYBOT:` marks; `git-start-sites.test.ts` does not name `pty-kill.ts`, so that test fails on `main` since brief 307 (my miss at 307's verification: I took the one failure for the engine's own). Not checked: the counts of helpers and pollers. Used for `docs/engineering/code-standard.md`.
+
+Score: done-when=2 scope=2 checks=2 proof=1 strategic=2 record=2
