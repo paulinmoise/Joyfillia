@@ -175,6 +175,7 @@ def test_the_check_for_an_open_file_does_not_stop_the_merge(kept, monkeypatch):
                 os.utime(here, ns=(was - 2_000_000_000, was - 2_000_000_000))
         return found
 
+    # A private patch: only here can the moment between the merge's check and its write be reached.
     monkeypatch.setattr(copies, "_in_use", checked_across_a_second)
 
     merged = copies.merge_copy(str(kept), "pricing")
@@ -647,6 +648,7 @@ def test_a_line_typed_while_the_merge_runs_is_never_put_back_over(kept, monkeypa
         (kept / "b.txt").write_text("b.txt before\nThe person's own line\n", encoding="utf-8", newline="")
         return found
 
+    # A private patch: only here can the moment between the merge's check and its write be reached.
     monkeypatch.setattr(copies, "_in_use", checked_then_typed)
     saved = git(kept, "rev-parse", "HEAD")
 

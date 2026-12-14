@@ -437,7 +437,7 @@ def _holds(folder: str, path: str, blob: str) -> bool:
             with open(here, "rb") as held:
                 return held.read() == wanted
     except OSError:
-        pass
+        pass  # unreadable: not the version asked for, so it is left as it is and named
     return False
 
 
