@@ -64,7 +64,46 @@ A test in the add-on: a merge made slow (a held lock) answers its start at once,
 
 ## Approach
 
-(The worker writes this when "Approach first" is yes: files, order of slices, risks, the check.)
+14 December 2026, the builder (Opus 5.5, high).
+
+**What the 30 seconds are.** `DEFAULT_FETCH_TIMEOUT_MS = 30_000` (`electron/hardening.ts:18`) is the limit of every `hermes:api` call (`main.ts:16224`). A call may already set its own limit: `CallOptions.timeoutMs` in `brain/api.ts`, used by `share/api.ts` (60 to 120 s). So no engine-app file needs to change.
+
+**What the merge waited on: not proven yet.** The code shows the merge takes no lock that the "keep the unsaved work" save holds: that save uses its own index and lock file (`history.keep_unsaved`, `_take`), and `merge_copy` never calls it. The log line comes from the guard, on an Agent's terminal step whose hidden save ran past its 5 seconds. My hypotheses, most likely first:
+
+1. Contention, not a wait. Agents' hidden saves (`git add -A` on the whole folder) ran during the merge, and the merge's git calls (about 15 a copy, 2 copies, plus `history.save` of a worker's unsaved work) slowed under them. Prediction: the merge alone is quick on a fixture; the same merge with hidden saves going on the folder is many times slower.
+2. The merge alone is slow on Windows: each git start costs 100 ms or more, and a worker's copy is saved first with `add -A`. Prediction: the fixture is slow even without hidden saves.
+3. A real stall (a lock or a retry loop). Prediction: one step's time is far above the rest. Nothing in the code points to one: `_move` sleeps 0.4 s at most and an `index.lock` refuses, it does not wait.
+
+I may not read the test app's log (a data folder). Slice 0 measures instead: a throwaway timing script on this computer (never committed) that times each step of `merge_done` on a fixture with two copies, with and without a hidden save looping on the folder. If 3 is true, it is a fault: I stop and report. If 1 or 2, the merge is honest work and the fix below is the right one. Also useful: the orchestrator could paste me the log's lines around the merge, timestamps only.
+
+**Three ways.**
+
+- **A. The merge runs in the background; its state is part of the team's state** (my pick). `POST /teams/{id}/merge` starts it and answers at once with the run's id. A second start while one runs is refused in words. The team's state, which the screen already asks for every 5 seconds (`useTeams.ts`), gains `merge`: going or not, and the last run's result (merged, clash, notes, refused). The screen shows "Merging…" while it goes, then the result as today. A lost call or a closed window does not matter: the merge finishes, and the next poll shows the truth. Cost: a new small module, about 100 lines in the add-on and 80 on the screen. The result is kept in memory, so it is lost if the add-on restarts; each worker's "Merged" state is in the store and stays true.
+- **B. Keep one call, give it a 10-minute limit, and add a lock per team.** About 15 lines. But the answer still arrives only at the end, a closed window loses it, and the "Done when" (start answered at once, end read from the team's state) cannot pass. Rejected.
+- **C. As A, but the state is read from its own route** (`GET /teams/{id}/merge`) with its own poll. It adds a second poll and a second road to the same state. Rejected: "Done when" reads the end from the team's state.
+
+**The owner (A).** A new add-on module, `long_acts.py`: the one way an act that may take long is started and watched. `start(kind, key, work)` runs `work` on its own thread and refuses a second start of the same kind and key while one runs. `state(kind, key)` says whether it is going and what the last one gave. It is shared across the add-on's double load, as `history_copies._SHARED` is. The thread is not a daemon, so closing the window or the engine waiting on it cannot cut a merge short. "Save, merge and close all" is then one more call to `start`. **This file and its test are outside the brief's list of files: I ask to add them.** The alternative is to put the same 60 lines in `teams.py` (411 lines), where the next long act would have to import them from the team rules.
+
+**Slices (each test first, one commit; VERSION and its pin with each add-on commit).**
+
+0. The timing script above. Nothing committed. The result goes in the Report.
+1. `long_acts.py` and `tests/test_long_acts.py`: a start answers while its work is held (a `threading.Event`); a second start is refused in words; the end and its result (or its refusal's words) are read from `state`; a failure that is not a refusal is noted by kind (`note_problem`) and read as failed.
+2. The route and the team's state (`plugin_api.py`: the `/teams/{id}/merge` route and `_team`): the merge's thread opens its own store and reads the team again. Test in `test_team_api.py`, the "Done when" test: a merge held by a lock answers its start at once, a second start is refused in words, and its end is read from the team's state.
+3. The screen: `team/api.ts` (`merge` returns the run's id; `toTeam` reads `merge`), a pure function in `team/` that turns the run the screen started and the team's state into what the foot shows, and `TeamFoot` (`shell/TeamPanes.tsx`) using it; words in `i18n/en/team.ts`. Tests: `TeamPanes.test.tsx` (the "Done when" screen test: a merge that outlasts the call's wait shows "Merging…", then merged, never "The merge did not work") and `api.test.ts`. `shell/TeamPanes.tsx` is the screen that shows the merge, so it is in scope.
+4. Merge `origin/main`, run "Done when" and the fast loop, write the Report.
+
+**New sentences (at most two).** "This team's work is being merged now. Wait until it is done." (a second start). Maybe one for a start whose answer was lost: the screen then asks the team's state; if no merge started, it says "The merge did not work. Try again." as today.
+
+**Risks.**
+
+- A merge thread outlives the request: it must open its own store and its own `one_call()` context. A test holds both.
+- The add-on is loaded twice in one process: the running acts must live in one shared place, or two loads could each start one. The lock per folder (`one_at_a_time`) still holds underneath.
+- The screen may show "Merging…" up to 5 seconds after the merge ended (the poll). I keep the 5 seconds (rule 26) unless you want a quicker poll while a merge goes.
+- `OnACopy.tsx` ("Merge into the folder", one copy of a Session) meets the same 30-second wall. Not in scope: the next brief can use `long_acts` for it.
+
+**The check.** "Done when" exactly as written, then the fast loop from `CLAUDE.md`, one test file at a time.
+
+**Questions for approval.** (1) A, with `long_acts.py` and its test as new files? (2) Keep the 5-second poll?
 
 ## Report
 
