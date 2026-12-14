@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JoyAgent } from '../agents'
 import type * as MissionsApi from '../missions/api'
 import type * as TeamApi from '../team/api'
-import { forgetClashes } from '../team/clash'
+import { forgetClashes, useClash } from '../team/clash'
+import { forgetShownMerges } from '../team/merging'
 import type { TeamAtWork } from '../team/useTeams'
 
 const api = vi.hoisted(() => ({ merge: vi.fn(), page: vi.fn(), refreshTeams: vi.fn(), throwAway: vi.fn() }))
@@ -60,6 +61,22 @@ const task = (position: number, summary: string) => ({ position, title: '', agen
 const panes = () => render(<TeamPanes boss={<p>the Boss’s commands</p>} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={TEAM} />)
 const foot = (team: TeamAtWork = TEAM) => render(<TeamFoot staff={STAFF} team={team} />)
 
+type Act = NonNullable<TeamAtWork['team']['merge']>
+
+/** The team as the next ask of the list shows it: a new object, with its last Merge what is done. */
+const asked = (merge: Act | null, team: TeamAtWork = TEAM): TeamAtWork => ({ ...team, team: { ...team.team, merge } })
+
+const going = (run = 'run-1'): Act => ({ run, going: true, result: null, refused: null, failed: false })
+
+const gave = (result: Act['result'], run = 'run-1'): Act => ({ run, going: false, result, refused: null, failed: false })
+
+/** Press Merge what is done; the start answers at once with its run. */
+const press = async () => {
+  api.merge.mockResolvedValue('run-1')
+  fireEvent.click(screen.getByRole('button', { name: 'Merge what is done' }))
+  await waitFor(() => expect(api.merge).toHaveBeenCalledWith(7))
+}
+
 beforeEach(() => {
   api.page.mockResolvedValue({ tasks: [task(1, '3 cakes, 3 prices, 1 table.'), task(2, ''), task(3, '')] })
 })
@@ -67,6 +84,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   forgetClashes()
+  forgetShownMerges()
   vi.clearAllMocks()
 })
 
@@ -102,39 +120,173 @@ describe('the foot of the team', () => {
   })
 
   it('merges what is done and says how many were merged', async () => {
-    api.merge.mockResolvedValue({ merged: [1], clash: null, notes: [] })
-    foot()
+    const { rerender } = foot()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Merge what is done' }))
+    await press()
+    expect(api.refreshTeams).toHaveBeenCalled()
+    rerender(<TeamFoot staff={STAFF} team={asked(gave({ merged: [1], clash: null, notes: [] }))} />)
 
     await waitFor(() => expect(screen.getByText('1 worker’s work was merged.')).toBeTruthy())
-    expect(api.merge).toHaveBeenCalledWith(7)
-    expect(api.refreshTeams).toHaveBeenCalled()
   })
 
   it('says so when no worker has finished', async () => {
-    api.merge.mockResolvedValue({ merged: [], clash: null, notes: [] })
-    foot()
+    const { rerender } = foot()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Merge what is done' }))
+    await press()
+    rerender(<TeamFoot staff={STAFF} team={asked(gave({ merged: [], clash: null, notes: [] }))} />)
 
     await waitFor(() => expect(screen.getByText('No worker has finished yet.')).toBeTruthy())
   })
 
   it('marks a worker whose copy clashed as needing the Owner', async () => {
-    const files = [{ path: 'prices.md', folder: { is: 'text', text: 'Sponge 11' }, copy: { is: 'text', text: 'Sponge 15' } }]
-    api.merge.mockResolvedValue({ merged: [], clash: { position: 2, agent: 'shema', title: 'Questions page', files }, notes: [] })
-    render(
+    const files = [{ path: 'prices.md', folder: { is: 'text' as const, text: 'Sponge 11' }, copy: { is: 'text' as const, text: 'Sponge 15' } }]
+
+    const both = (team: TeamAtWork) => (
       <>
-        <TeamPanes boss={null} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={TEAM} />
-        <TeamFoot staff={STAFF} team={TEAM} />
+        <TeamPanes boss={null} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={team} />
+        <TeamFoot staff={STAFF} team={team} />
       </>
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Merge what is done' }))
+    const { rerender } = render(both(TEAM))
+
+    await press()
+    rerender(both(asked(gave({ merged: [], clash: { position: 2, agent: 'shema', title: 'Questions page', files }, notes: [] }))))
 
     await waitFor(() => expect(within(screen.getByRole('region', { name: 'Shema · Questions page' })).getByText('Needs you')).toBeTruthy())
     expect(screen.getByText('1 merged · 2 needs you')).toBeTruthy()
+  })
+
+  it('shows a merge that outlasts the call’s wait as running, then merged, and never as failed (brief 330)', async () => {
+    const { rerender } = foot()
+
+    await press()
+    expect(screen.getByRole('button', { name: 'Merging…' })).toHaveProperty('disabled', true)
+
+    for (let ask = 0; ask < 8; ask += 1) {
+      rerender(<TeamFoot staff={STAFF} team={asked(going())} />) // forty seconds of asks, every five
+      expect(screen.getByRole('button', { name: 'Merging…' })).toBeTruthy()
+    }
+
+    rerender(<TeamFoot staff={STAFF} team={asked(gave({ merged: [1, 2], clash: null, notes: [] }))} />)
+
+    await waitFor(() => expect(screen.getByText('2 workers’ work was merged.')).toBeTruthy())
+    expect(screen.getByRole('button', { name: 'Merge what is done' })).toHaveProperty('disabled', false)
+    expect(screen.queryByText('The merge did not work. Try again.')).toBeNull()
+  })
+
+  it('follows a merge whose start answer was lost, as the team’s state shows it, and never calls it failed', async () => {
+    api.merge.mockRejectedValue(new Error('Timed out connecting to Joyfillia backend after 30000ms'))
+    const { rerender } = foot()
+    fireEvent.click(screen.getByRole('button', { name: 'Merge what is done' }))
+    await screen.findByRole('alert')
+
+    rerender(<TeamFoot staff={STAFF} team={asked(going('run-9'))} />)
+
+    expect(screen.getByRole('button', { name: 'Merging…' })).toBeTruthy()
+    expect(screen.queryByText('The merge did not work. Try again.')).toBeNull()
+    rerender(<TeamFoot staff={STAFF} team={asked(gave({ merged: [1], clash: null, notes: [] }, 'run-9'))} />)
+    await waitFor(() => expect(screen.getByText('1 worker’s work was merged.')).toBeTruthy())
+  })
+
+  it('shows a merge that is going when the foot opens, as running', () => {
+    foot(asked(going()))
+
+    expect(screen.getByRole('button', { name: 'Merging…' })).toHaveProperty('disabled', true)
+  })
+
+  it('does not show the end of an earlier merge as news', () => {
+    foot(asked(gave({ merged: [1], clash: null, notes: [] }, 'run-0')))
+
+    expect(screen.queryByText('1 worker’s work was merged.')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Merge what is done' })).toBeTruthy()
+  })
+
+  it('shows a clash that ended while nobody watched, once, with its files read from the page', async () => {
+    const files = [{ path: 'prices.md', folder: { is: 'text' as const, text: 'Sponge 11' }, copy: { is: 'text' as const, text: 'Sponge 15' } }]
+    const listed = gave({ merged: [1], clash: { position: 2, agent: 'shema', title: 'Questions page', files: [] }, notes: [] }, 'run-5')
+    const paged = gave({ merged: [1], clash: { position: 2, agent: 'shema', title: 'Questions page', files }, notes: [] }, 'run-5')
+    api.page.mockResolvedValue({ tasks: [], team: { ...TEAM.team, merge: paged } })
+
+    const ClashFiles = () => {
+      const clash = useClash(7)
+
+      return <p>{clash && clash !== 'kept' ? `clash files: ${clash.files.map(file => file.path).join(',')}` : 'no clash'}</p>
+    }
+
+    const both = (team: TeamAtWork) => (
+      <>
+        <TeamPanes boss={null} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={team} />
+        <TeamFoot staff={STAFF} team={team} />
+        <ClashFiles />
+      </>
+    )
+
+    render(both(asked(listed)))
+
+    await waitFor(() => expect(screen.getByText('clash files: prices.md')).toBeTruthy())
+    expect(within(screen.getByRole('region', { name: 'Shema · Questions page' })).getByText('Needs you')).toBeTruthy()
+    expect(screen.getByText('1 worker’s work was merged.')).toBeTruthy()
+  })
+
+  it('shows a refusal that ended while nobody watched, once', async () => {
+    const refused = { ...gave(null, 'run-6'), refused: 'This folder has unsaved changes. Save or undo them first, then merge.' }
+
+    foot(asked(refused))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('This folder has unsaved changes. Save or undo them first, then merge.')
+    cleanup()
+    foot(asked(refused))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows a failure that ended while nobody watched', async () => {
+    foot(asked({ ...gave(null, 'run-7'), failed: true }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('The merge did not work. Try again.')
+  })
+
+  it('does not show an end it already showed, when the foot opens again', async () => {
+    const { rerender } = foot()
+
+    await press()
+    rerender(<TeamFoot staff={STAFF} team={asked({ ...gave(null), failed: true })} />)
+    await screen.findByRole('alert')
+    cleanup()
+
+    foot(asked({ ...gave(null), failed: true }))
+
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says why a merge was refused once it went', async () => {
+    const { rerender } = foot()
+
+    await press()
+    rerender(<TeamFoot staff={STAFF} team={asked({ ...gave(null), refused: 'This folder has unsaved changes. Save or undo them first, then merge.' })} />)
+
+    expect((await screen.findByRole('alert')).textContent).toBe('This folder has unsaved changes. Save or undo them first, then merge.')
+  })
+
+  it('says the merge did not work only when it failed', async () => {
+    const { rerender } = foot()
+
+    await press()
+    rerender(<TeamFoot staff={STAFF} team={asked({ ...gave(null), failed: true })} />)
+
+    expect((await screen.findByRole('alert')).textContent).toBe('The merge did not work. Try again.')
+  })
+
+  it('stops showing a merge the engine no longer knows, after two asks without it', async () => {
+    const { rerender } = foot()
+
+    await press()
+    rerender(<TeamFoot staff={STAFF} team={asked(null)} />)
+    expect(screen.getByRole('button', { name: 'Merging…' })).toBeTruthy()
+    rerender(<TeamFoot staff={STAFF} team={asked(null)} />)
+
+    expect(screen.getByRole('button', { name: 'Merge what is done' })).toHaveProperty('disabled', false)
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('says why a merge was refused', async () => {
