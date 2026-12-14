@@ -203,9 +203,15 @@ def _name(agent: str, names: Mapping[str, str]) -> str:
     return re.sub(r"\b\w", lambda found: found.group().upper(), agent)
 
 
+def _as_line(text: str) -> str:
+    """A Memory's words as a note shows them: on one line, and a sign that does not show written by its code,
+    [U+202E] (`shown.visible`): a Memory kept before such signs were refused is shown, never hidden (brief 320)."""
+    return shown.visible(" ".join(text.split()))
+
+
 def line(memory: Memory, names: Mapping[str, str]) -> str:
     """One Memory as one line of a page, whatever it contains: a line break in it would read as another."""
-    return f"- {' '.join(memory.text.split())} · {who_label(memory, names)} · {day_label(memory)}"
+    return f"- {_as_line(memory.text)} · {who_label(memory, names)} · {day_label(memory)}"
 
 
 def _header(page: Page, workspace: str) -> list[str]:
@@ -540,7 +546,7 @@ def _words(text: str, memory: Memory | None, names: Mapping[str, str]) -> str | 
         return None
     words = found.group("words")
     if memory is not None:
-        after = line(memory, names)[len(f"- {' '.join(memory.text.split())}"):]
+        after = line(memory, names)[len(f"- {_as_line(memory.text)}"):]
         if after and words.endswith(after) and len(words) > len(after):
             words = words[: -len(after)]
     words = " ".join(_WHO_AND_WHEN.sub("", words).split())
@@ -570,7 +576,12 @@ class Change:
     def as_dict(self) -> dict:
         return {
             "file": self.file, "page": self.page, "digest": self.digest, "changed_at": self.changed_at,
-            "readable": self.readable, "lines": [{"before": before, "after": after, "note": said} for before, after, said in self.lines],
+            "readable": self.readable,
+            # Drawn by `shown.visible`: a sign the Owner cannot see is written by its code on the card (brief 320).
+            "lines": [
+                {"before": shown.visible(before), "after": shown.visible(after), "note": shown.visible(said)}
+                for before, after, said in self.lines
+            ],
         }
 
 
@@ -830,6 +841,8 @@ def owner_writes(store: BrainStore, workspace_id: object, path: object, text: ob
     his = text.encode("utf-8") if isinstance(text, str) else None
     if note is not None and (his is None or not isinstance(opened, str) or opened != note[1].digest):
         note = None
+    if note is not None:
+        _refuse_unseen(store, *note, his)
     yield
     if note is None:
         return
@@ -844,6 +857,18 @@ def owner_writes(store: BrainStore, workspace_id: object, path: object, text: ob
         refresh(store, notes.workspace.id, put_back=name)
     except Exception as error:
         note_problem(store.folder, agent=OWNER, operation="notes", error=error)
+
+
+UNSEEN = "A note cannot hold a sign that does not show on screen; this change has {}. Write it in plain letters."
+
+
+def _refuse_unseen(store: BrainStore, notes: Notes, record: _Record, name: str, his: bytes) -> None:
+    """ValueError, before anything is written, when a line the Owner changed in a note holds a sign that does not
+    show on screen (`shown.shows_as_is`; a tab passes). Said by kind and count, never quoted (brief 320)."""
+    change = _read_lines(store, notes, name, record, his)
+    unseen = [part for changed in change.lines for part in changed if not shown.shows_as_is(part, lines=True)]
+    if unseen:
+        raise ValueError(UNSEEN.format(shown.unseen_said("\n".join(unseen), lines=True)))
 
 
 _ALIKE = 0.8

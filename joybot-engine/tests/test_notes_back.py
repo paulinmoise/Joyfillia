@@ -8,6 +8,7 @@ changes nothing. Every test runs on a temporary folder.
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 
 import pytest
@@ -724,3 +725,54 @@ def test_one_list_of_what_the_owner_cannot_see_for_every_card():
     assert shown.visible("a‮b\u200bc") == "a[U+202E]b[U+200B]c"
     assert actions._shown_name("rtl‮txt\u200b.exe") == "rtl?txt?.exe"
     assert not shown.shows_as_is("Pay⁦ at once") and shown.shows_as_is("Pay at once")
+
+
+# ── brief 320: what the Owner types and reads in a note shows as it is ──────
+
+HIDDEN = ["‮", "⁦", "⁧", "⁨", "⁩", "​", "‌", "‍", "⁠", "﻿"]
+
+
+@pytest.mark.parametrize("sign", HIDDEN, ids=[f"U+{ord(s):04X}" for s in HIDDEN])
+def test_the_owners_save_of_a_note_line_that_does_not_show_is_refused_in_words(client, store, menya, folder, cake, sign):
+    before, written = everything(store, menya), read(folder)
+    for text in (written.replace("25,000", f"25,000{sign}"), written + f"- Never send{sign} money\n"):
+        answer = client.post(
+            "/folders/file/write",
+            json={"workspace_id": menya.id, "path": "brain/Prices.md", "text": text, "opened": opened(client, menya)["opened"]},
+        )
+        assert answer.status_code == 422
+        said = answer.json()["detail"]
+        assert "does not show on screen" in said and sign not in said and "money" not in said
+    assert read(folder) == written and everything(store, menya) == before
+    assert waiting(client, menya) == []
+
+
+@pytest.mark.parametrize("words", ["الكعكة 30,000", "עוגה 30,000", "Gâteau 🎂 👩‍🍳 30,000"], ids=["arabic", "hebrew", "emoji"])
+def test_the_owners_note_line_in_any_script_and_with_emoji_counts_as_his(client, store, menya, folder, cake, words):
+    by_the_owner(client, menya, read(folder) + f"- {words}\n")
+
+    assert [m.text for m in store.in_workspace(menya.id) if m.stated_by_owner] == [words]
+    assert waiting(client, menya) == []
+
+
+def test_a_programs_line_that_does_not_show_is_drawn_on_the_card_by_its_code(client, store, menya, folder, cake):
+    by_another_program(folder, "25,000 RWF", "25,000‮ FWR")
+    [change] = waiting(client, menya)
+
+    assert change["lines"][0]["after"] == "Birthday cake 25,000[U+202E] FWR"
+    assert "‮" not in json.dumps(change, ensure_ascii=False)
+
+
+def test_an_old_memory_that_holds_such_a_sign_is_kept_and_written_in_the_note_by_its_code(client, store, menya, folder, cake):
+    store.write(lambda db: db.execute("UPDATE memories SET text = ? WHERE id = ?", ("Birthday cake​ 25,000 RWF", cake.id)))
+    notes.refresh(store, menya.id)
+
+    assert store.get(cake.id).text == "Birthday cake​ 25,000 RWF"
+    assert "- Birthday cake[U+200B] 25,000 RWF ·" in read(folder) and "​" not in read(folder)
+    assert waiting(client, menya) == []
+
+
+def test_the_owners_note_line_with_a_tab_counts_as_his_on_one_line(client, store, menya, folder, cake):
+    by_the_owner(client, menya, read(folder) + "- Cupcakes\t2,000 RWF\n")
+
+    assert [m.text for m in store.in_workspace(menya.id) if m.stated_by_owner] == ["Cupcakes 2,000 RWF"]
