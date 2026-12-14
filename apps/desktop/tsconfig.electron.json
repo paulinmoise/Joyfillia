@@ -22,6 +22,7 @@
   // JOYBOT: the one rule for an Agent's name, which the Approval window reads too (brief 282, slice 2). `exclude` does not
   // apply to `files`. And the screens' English words, where the Chief of Staff's name is written (slice 3a); it has no imports.
   // And the one rule for an Agent's face, with the mascots' names, which the window shows too (slice 6a); no other imports.
-  "files": ["src/plugins/joybot/agentName.ts", "src/plugins/joybot/i18n/en/shell.ts", "src/plugins/joybot/faces.ts", "src/plugins/joybot/ui/mascots/names.ts"],
+  // And the setting door's ask and answer, typed once for both sides (brief 319); no imports.
+  "files": ["src/plugins/joybot/agentName.ts", "src/plugins/joybot/i18n/en/shell.ts", "src/plugins/joybot/faces.ts", "src/plugins/joybot/ui/mascots/names.ts", "src/plugins/joybot/setting-bridge.ts"],
   "exclude": ["src", "electron/**/*.e2e.mts"]
 }
