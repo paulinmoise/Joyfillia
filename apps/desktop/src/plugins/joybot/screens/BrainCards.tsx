@@ -46,17 +46,6 @@ function useOpen() {
   return { enabled: socket === 'open', connectionId }
 }
 
-/** After an answer the Memories changed: the notes on screen are read again. */
-function useChanged(onChanged: () => void) {
-  const client = useQueryClient()
-
-  return () => {
-    void client.invalidateQueries({ queryKey: ['joybot', 'brain', 'notes'] })
-    void client.invalidateQueries({ queryKey: ['joybot', 'brain', 'map'] })
-    onChanged()
-  }
-}
-
 function Card({ title, waiting, children }: { title: string; waiting: boolean; children: ReactNode }) {
   return (
     <Glass
@@ -82,7 +71,6 @@ function Failure({ said }: { said: null | string }) {
 function TidyCard({ onChanged }: { onChanged: () => void }) {
   const { enabled, connectionId } = useOpen()
   const client = useQueryClient()
-  const changed = useChanged(onChanged)
   const key = ['joybot', 'brain', 'tidy', connectionId]
   const tidy = useQuery({ queryKey: key, queryFn: () => brainApi.tidy(), enabled, refetchInterval: REFRESH_MS })
   const [busy, setBusy] = useState<null | number>(null)
@@ -102,7 +90,7 @@ function TidyCard({ onChanged }: { onChanged: () => void }) {
       .answerTidy(proposal.id, given, proposal.shown)
       .then((now: Tidy) => {
         client.setQueryData(key, now)
-        changed()
+        onChanged()
       })
       .catch((failure: unknown) => {
         // A Memory changed since the card was drawn: nothing was done; the card is read again.
@@ -154,7 +142,6 @@ function TidyCard({ onChanged }: { onChanged: () => void }) {
 function ChangesCard({ workspaceId, onChanged }: { workspaceId: number; onChanged: () => void }) {
   const { enabled, connectionId } = useOpen()
   const client = useQueryClient()
-  const changed = useChanged(onChanged)
   const key = ['joybot', 'brain', 'note-changes', connectionId, workspaceId]
   const changes = useQuery({ queryKey: key, queryFn: () => brainApi.noteChanges(workspaceId), enabled, refetchInterval: REFRESH_MS })
   const [busy, setBusy] = useState(false)
@@ -176,7 +163,7 @@ function ChangesCard({ workspaceId, onChanged }: { workspaceId: number; onChange
         client.setQueryData(key, now)
 
         if (brainChanged) {
-          changed()
+          onChanged()
         }
       })
       .catch((failure: unknown) => {

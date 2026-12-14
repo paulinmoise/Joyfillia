@@ -8,7 +8,8 @@ type Reachable = Extract<Summary, { reachable: true }>
 // What React Query would hand back for the summary and for the Memories, set per test.
 const world = vi.hoisted(() => ({
   summary: { data: undefined as Summary | undefined, isError: false, refetch: vi.fn() },
-  memories: { data: undefined as unknown[] | undefined, isError: false, isPending: false, refetch: vi.fn() }
+  memories: { data: undefined as unknown[] | undefined, isError: false, isPending: false, refetch: vi.fn() },
+  invalidate: vi.fn()
 }))
 
 vi.mock('@hermes/plugin-sdk', async () => {
@@ -19,6 +20,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
     atom,
     useValue: useStore,
     useQuery: (options: { queryKey: unknown[] }) => (options.queryKey[2] === 'summary' ? world.summary : world.memories),
+    useQueryClient: () => ({ invalidateQueries: world.invalidate }),
     host: { state: { gateway: atom('open'), connectionId: atom('local') } }
   }
 })
@@ -49,6 +51,15 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('useSummary', () => {
+  it('asks again for everything the Brain shows (summary, Memories, notes, map) in one call', () => {
+    const view = renderHook(() => useSummary())
+
+    view.result.current.refresh()
+
+    expect(world.invalidate).toHaveBeenCalledTimes(1)
+    expect(world.invalidate).toHaveBeenCalledWith({ queryKey: ['joybot', 'brain'] })
+  })
+
   it('knows nothing, and does not call that unreachable, until the first answer', () => {
     expect(renderHook(() => useSummary()).result.current).toMatchObject({ summary: null, unreachable: false })
   })
