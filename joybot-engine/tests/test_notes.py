@@ -714,6 +714,71 @@ def test_the_owners_doors_write_the_notes_again(client, menya, folder):
     assert "Bring water." not in read(folder, "Notes.md")
 
 
+def test_a_memory_moved_to_a_page_is_in_that_pages_note_when_the_call_returns(client, menya, folder):
+    client.post("/memories", json={"text": "Open on Sundays.", "layer": "workspace", "workspace_id": menya.id})
+    moved = client.post(
+        "/memories", json={"text": "Birthday cake 25,000 RWF.", "layer": "workspace", "workspace_id": menya.id}
+    ).json()["memory"]
+    assert "Birthday cake 25,000 RWF." in read(folder, "Notes.md")
+
+    answer = client.patch(f"/memories/{moved['id']}", json={"page": "Prices"})
+
+    assert answer.status_code == 200
+    assert answer.json()["memory"]["page"] == "Prices"
+    assert "Birthday cake 25,000 RWF." in read(folder, "Prices.md")
+    assert "Birthday cake 25,000 RWF." not in read(folder, "Notes.md")
+    # What was not moved stays where it was.
+    assert "Open on Sundays." in read(folder, "Notes.md")
+
+
+@pytest.mark.parametrize("hidden", ["Pri\u202eces", "Prices\u200b", "\u2066Prices"])
+def test_a_page_name_holding_a_character_that_cannot_be_seen_is_refused_and_nothing_moves(client, menya, folder, hidden):
+    added = client.post("/memories", json={"text": "Cakes cost more now.", "layer": "workspace", "workspace_id": menya.id}).json()["memory"]
+    before = sorted(path.name for path in (folder / "brain").iterdir())
+
+    answer = client.patch(f"/memories/{added['id']}", json={"page": hidden})
+
+    assert answer.status_code == 422
+    assert answer.json()["detail"] == notes.PAGE_UNSEEN
+    assert sorted(path.name for path in (folder / "brain").iterdir()) == before
+    assert "Cakes cost more now." in read(folder, "Notes.md")
+
+
+def test_a_page_that_is_not_text_is_refused(client, menya, folder):
+    added = client.post("/memories", json={"text": "Cakes cost more now.", "layer": "workspace", "workspace_id": menya.id}).json()["memory"]
+
+    answer = client.patch(f"/memories/{added['id']}", json={"page": ["Prices"]})
+
+    assert answer.status_code == 422
+    assert "Cakes cost more now." in read(folder, "Notes.md")
+
+
+def test_a_path_for_a_page_name_writes_nothing_outside_the_notes(client, menya, folder):
+    added = client.post("/memories", json={"text": "Cakes cost more now.", "layer": "workspace", "workspace_id": menya.id}).json()["memory"]
+    before = {path.name for path in folder.parent.iterdir()}
+
+    answer = client.patch(f"/memories/{added['id']}", json={"page": "../../outside"})
+
+    assert answer.status_code == 200
+    assert answer.json()["memory"]["page"] == "outside"
+    assert (folder / "brain" / "outside.md").is_file()
+    assert {path.name for path in folder.parent.iterdir()} == before
+    assert not list(folder.glob("*.md"))
+
+
+def test_a_name_that_is_nothing_once_made_safe_puts_the_memory_on_notes_and_says_so(client, menya, folder):
+    added = client.post(
+        "/memories", json={"text": "Cakes cost more now.", "layer": "workspace", "workspace_id": menya.id, "page": "Prices"}
+    ).json()["memory"]
+
+    answer = client.patch(f"/memories/{added['id']}", json={"page": "///"})
+
+    assert answer.status_code == 200
+    assert answer.json()["memory"]["page"] == ""
+    assert "Cakes cost more now." in read(folder, "Notes.md")
+    assert not (folder / "brain" / "Prices.md").exists()
+
+
 def test_a_page_the_owner_names_is_made_safe(client, menya, folder):
     added = client.post(
         "/memories", json={"text": "x y", "layer": "workspace", "workspace_id": menya.id, "page": "../../CON"}

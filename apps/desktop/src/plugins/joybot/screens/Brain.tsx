@@ -18,6 +18,7 @@ import { Mascot } from '../ui/mascots/Mascot'
 
 import { BrainCards } from './BrainCards'
 import { BrainNotes, type BrainView } from './BrainNotes'
+import { RowAction } from './RowAction'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
 const text = t.brain
@@ -149,6 +150,7 @@ export function Brain() {
                 {right}
               </>
             }
+            change={change}
             company={summary.company}
             key={offered.workspace.id}
             names={names}
@@ -409,22 +411,6 @@ function MemoryRow({
         </Dialog>
       )}
     </li>
-  )
-}
-
-function RowAction({ children, onClick, pressed }: { children: ReactNode; onClick: () => void; pressed?: boolean }) {
-  return (
-    <button
-      aria-pressed={pressed}
-      className={cn(
-        'rounded-tag text-small font-bold underline decoration-1 underline-offset-2 hover:text-ink',
-        pressed ? 'text-ink' : 'text-ink-quiet'
-      )}
-      onClick={onClick}
-      type="button"
-    >
-      {children}
-    </button>
   )
 }
 

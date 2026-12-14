@@ -80,6 +80,7 @@ import { MASCOT_NAMES, type MascotName } from '../ui/mascots/names'
 import { fileName } from '../work'
 
 import { Bar, type BarSession, type BarTools, type PreviewSize } from './Bar'
+import { onFileAsked } from './filesDoor'
 import { useNarrow } from './narrow'
 import { onAskedNewWorkspace, onAskedToShow, type Place, setPlace, showPlace, usePlace } from './place'
 import { type QuickAction, QuickActions } from './QuickActions'
@@ -511,6 +512,40 @@ export default function JoySidebar() {
       ? 'here'
       : sessionsIn(filesPlace.folder, rows, { live, standing })[0]
     : undefined
+
+  // A screen with no tool panel (the Brain) asks to show a file of a Workspace: the same road as a file found in
+  // quick actions. No Session of that Workspace: the answer is no, and the screen does what it did before.
+  const answerFile = useRef<(workspaceId: number, file: string) => boolean>(() => false)
+
+  answerFile.current = (workspaceId, file) => {
+    const place = workspaces.find(candidate => candidate.id === workspaceId)
+
+    if (!place?.folder) {
+      return false
+    }
+
+    if (conversing && workingIn?.id === place.id) {
+      setShownFile(file)
+      setTool('files')
+      setPlace(place.id)
+
+      return true
+    }
+
+    const session = sessionsIn(place.folder, rows, { live, standing })[0]
+
+    if (!session) {
+      return false
+    }
+
+    setPlace(place.id)
+    setGoingTo({ path: file, workspaceId: place.id })
+    openSession(session.id, session.agentId).catch(() => setGoingTo(null))
+
+    return true
+  }
+
+  useEffect(() => onFileAsked((workspaceId, file) => answerFile.current(workspaceId, file)), [])
 
   const fileActions: QuickAction[] =
     filesPlace && fileHome

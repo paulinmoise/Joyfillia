@@ -144,6 +144,21 @@ describe('brainApi', () => {
     expect(rest).toHaveBeenCalledWith('/memories/7?profile=default', { method: 'PATCH', body: { text: 'The oven supplier is Rwanda Steel' } })
   })
 
+  it('moves a Memory to a page by naming it, and returns the page the add-on put it on', async () => {
+    rest.mockResolvedValue({ memory: { ...WIRE_MEMORY, page: 'Prices' } })
+
+    const answer = await brainApi.movePage(7, 'price list')
+
+    expect(rest).toHaveBeenCalledWith('/memories/7?profile=default', { method: 'PATCH', body: { page: 'price list' } })
+    expect(answer).toEqual({ memory: MEMORY, page: 'Prices' })
+  })
+
+  it("reads a Memory's page as Notes when the add-on names none", async () => {
+    rest.mockResolvedValue({ memory: WIRE_MEMORY })
+
+    expect((await brainApi.movePage(7, '')).page).toBe('')
+  })
+
   it('moves a Memory by naming its new layer', async () => {
     rest.mockResolvedValue({ memory: WIRE_MEMORY })
 
