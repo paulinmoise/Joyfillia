@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,29 @@ def test_two_copies_differing_only_in_case_and_a_full_stop_become_one_and_the_ow
     found = tidy.plan([agents, owners])
 
     assert [(merge.keep.id, [m.id for m in merge.drop]) for merge in found.merges] == [(2, [1])]
+
+
+def test_two_exact_copies_on_different_pages_of_one_workspace_are_not_copies_of_each_other():
+    """Ruling of 14 December 2026 (review 322): a page is part of where a Memory is, so the night never takes a
+    Memory off the page it was written on."""
+    suppliers = replace(memory(1, "Flour comes on Mondays"), page="Suppliers")
+    hours = replace(memory(2, "Flour comes on Mondays", at="2026-11-02T09:00:00Z"), page="Opening hours")
+    notes = memory(3, "flour comes on Mondays.", at="2026-11-03T09:00:00Z")
+
+    found = tidy.plan([suppliers, hours, notes])
+
+    assert found.merges == ()
+
+
+def test_a_night_leaves_the_same_words_on_two_pages_where_they_are(store):
+    suppliers = store.record(text="Flour comes on Mondays", layer="workspace", workspace_id=BAKERY, recorded_by="frank",
+                             stated_by_owner=False, source_kind="conversation", page="Suppliers")
+    hours = store.record(text="Flour comes on Mondays", layer="workspace", workspace_id=BAKERY, recorded_by="frank",
+                         stated_by_owner=False, source_kind="conversation", page="Opening hours")
+
+    night = tidy.run(store, night=NIGHT, write_notes=None)
+
+    assert night.merged == 0 and store.get(suppliers.id) is not None and store.get(hours.id) is not None
 
 
 def test_without_the_owners_version_the_oldest_is_kept_and_copies_in_other_places_are_not_merged():

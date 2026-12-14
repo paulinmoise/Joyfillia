@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from conftest import ADDON_DIR
+from conftest import ADDON_DIR, part
 
 INSTALL = ADDON_DIR.parents[1] / "install.py"
 PACKAGED_VERSION = int((ADDON_DIR / "VERSION").read_text(encoding="utf-8").strip())
@@ -141,3 +143,177 @@ def test_it_does_not_copy_git_before_the_first_window(install, root, monkeypatch
     install.install_if_needed(root)
 
     assert copied == []
+
+
+# ── the nightly tidy-up's job (brief 321) ─────────────────────────────────────
+
+REPO = ADDON_DIR.parents[2]
+OURS = "joyfillia_tidy_night.py"
+
+
+@pytest.fixture
+def engine_home(root, monkeypatch):
+    """The engine's home is the data folder being installed, as when the app runs the installer."""
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    return root
+
+
+def nightly(install) -> list[dict]:
+    """The data folder's own jobs that run the tidy-up's script."""
+    jobs = install.part("dashboard.loops_api").EngineJobs().list()
+    return [job for job in jobs if job.get("profile") == "default" and job.get("script") == OURS]
+
+
+def test_the_installer_places_one_job_at_three_with_no_agent_and_the_script_beside_it(install, engine_home):
+    assert install.place_night(engine_home) == "placed"
+
+    [job] = nightly(install)
+    assert job["schedule"]["expr"] == "0 3 * * *" and job.get("timezone") is None  # the computer's own clock
+    assert (job["no_agent"], job["catch_up"], job["deliver"], job["prompt"], job["model"]) == (True, True, "local", "", None)
+    assert (engine_home / "scripts" / OURS).read_bytes() == (ADDON_DIR / "tidy_night.py").read_bytes()
+
+
+def test_placing_twice_leaves_one_job(install, engine_home):
+    install.place_night(engine_home)
+    [first] = nightly(install)
+
+    assert install.place_night(engine_home) == "already placed"
+
+    assert [job["id"] for job in nightly(install)] == [first["id"]]
+
+
+def test_a_job_placed_by_an_older_version_is_replaced_and_a_second_copy_goes(install, engine_home):
+    (engine_home / "scripts").mkdir()
+    (engine_home / "scripts" / OURS).write_text("print('an older night')\n", encoding="utf-8")
+    jobs = install.part("dashboard.loops_api").EngineJobs()
+    for hour in (4, 4):
+        jobs.create("default", {"name": "Joyfillia nightly tidy-up", "schedule": f"0 {hour} * * *", "script": OURS,
+                                "no_agent": True, "deliver": "local"})
+
+    assert install.place_night(engine_home) == "replaced"
+
+    [job] = nightly(install)
+    assert (job["schedule"]["expr"], job["catch_up"]) == ("0 3 * * *", True)
+    assert (engine_home / "scripts" / OURS).read_bytes() == (ADDON_DIR / "tidy_night.py").read_bytes()
+
+
+def pause_as_an_agent_can(install, job_id: str) -> None:
+    """What an Agent's `cronjob_manage` pause does to the job (`loops.py` lets a pause through with no card)."""
+    install.part("dashboard.loops_api").EngineJobs().pause("default", job_id)
+
+
+def test_a_paused_job_is_brought_back_by_the_next_placing(install, engine_home):
+    install.place_night(engine_home)
+    [job] = nightly(install)
+    pause_as_an_agent_can(install, job["id"])
+
+    assert install.place_night(engine_home) == "replaced"
+
+    [job] = nightly(install)
+    assert job["enabled"] is True and job["state"] == "scheduled" and not job.get("paused_at")
+
+
+def test_every_start_checks_the_job_even_when_the_add_on_is_up_to_date_and_copies_nothing(install, engine_home, capsys):
+    install.install_if_needed(engine_home)
+    [job] = nightly(install)
+    pause_as_an_agent_can(install, job["id"])
+    (engine_home / "scripts" / OURS).unlink()
+    addon = stamps(installed(engine_home))
+    capsys.readouterr()
+
+    assert install.install_if_needed(engine_home) == 0
+
+    out = capsys.readouterr().out
+    assert "add-on: already up to date" in out and "tidy-up: replaced" in out
+    [job] = nightly(install)
+    assert job["enabled"] is True
+    assert (engine_home / "scripts" / OURS).read_bytes() == (ADDON_DIR / "tidy_night.py").read_bytes()
+    assert stamps(installed(engine_home)) == addon
+
+
+def test_removing_the_night_leaves_no_job_and_no_script(install, engine_home):
+    install.place_night(engine_home)
+
+    assert install.remove_night(engine_home) == "removed"
+
+    assert nightly(install) == [] and not (engine_home / "scripts" / OURS).exists()
+    assert install.remove_night(engine_home) == "not there"
+
+
+def test_an_install_into_a_folder_that_is_not_the_engines_home_places_no_job(install, root, tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "the-engines-own"))
+
+    assert install.place_night(root) == install.NIGHT_ELSEWHERE
+
+    assert not (tmp_path / "the-engines-own" / "cron" / "jobs.json").exists()
+
+
+def test_a_missing_or_changed_engine_part_is_said_in_one_sentence_and_the_install_goes_on(install, engine_home, capsys,
+                                                                                         monkeypatch):
+    class Changed:
+        def list(self):
+            raise AttributeError("module 'hermes_cli.web_routers.cron' has no attribute '_list_cron_jobs_sync'")
+
+    monkeypatch.setattr(install, "engine_jobs", lambda: Changed())
+
+    assert install.install_if_needed(engine_home) == 0
+
+    out = capsys.readouterr().out
+    assert f"tidy-up: {install.NIGHT_NOT_PLACED}" in out and "_list_cron_jobs_sync" not in out
+    assert "add-on: installed" in out
+
+
+def test_the_night_run_by_hand_merges_two_copies_made_on_purpose_and_a_second_run_does_nothing(install, engine_home,
+                                                                                               tmp_path, monkeypatch):
+    install.install_if_needed(engine_home)
+    local = tmp_path / "local"
+    monkeypatch.setattr(part("witness"), "folder", lambda: local / "Joyfillia" / "witness")
+    store_part = part("store")
+    store = store_part.BrainStore(engine_home / "joybot")
+    try:
+        bakery = store.create_workspace("Bakery")
+        for text in ("Flour comes on Mondays.", "flour comes on Mondays"):
+            store.record(text=text, layer="workspace", workspace_id=bakery.id, recorded_by="frank",
+                         stated_by_owner=False, source_kind="conversation")
+    finally:
+        store.close()
+
+    def by_hand() -> str:
+        return subprocess.run(
+            [sys.executable, str(engine_home / "scripts" / OURS)], capture_output=True, text=True, timeout=120,
+            env=dict(os.environ, PYTHONPATH=str(REPO), LOCALAPPDATA=str(local)), check=True,
+        ).stdout
+
+    first, second = by_hand(), by_hand()
+
+    assert (first, second) == ("Merged 1 copy\n", "")
+    store = store_part.BrainStore(engine_home / "joybot")
+    try:
+        assert store.memory_count() == 1
+        assert len(store.read("SELECT night FROM tidy_nights")) == 1
+    finally:
+        store.close()
+
+
+def test_the_installers_remove_night_flag_takes_the_job_away(install, engine_home):
+    install.place_night(engine_home)
+
+    done = subprocess.run([sys.executable, str(INSTALL), "--remove-night"], capture_output=True, text=True, timeout=120,
+                          env=dict(os.environ, HERMES_HOME=str(engine_home)), check=True)
+
+    assert done.stdout.strip().endswith("tidy-up: removed")
+    assert nightly(install) == []
+
+
+def test_a_start_with_a_newer_add_on_leaves_its_job_to_that_add_ons_app(install, engine_home, capsys):
+    install.install_if_needed(engine_home)
+    [job] = nightly(install)
+    pause_as_an_agent_can(install, job["id"])
+    (installed(engine_home) / "VERSION").write_text(f"{PACKAGED_VERSION + 1}\n", encoding="utf-8")
+    capsys.readouterr()
+
+    assert install.install_if_needed(engine_home) == 0
+
+    assert "tidy-up:" not in capsys.readouterr().out
+    [job] = nightly(install)
+    assert job["enabled"] is False
