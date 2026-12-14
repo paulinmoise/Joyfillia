@@ -248,12 +248,21 @@ def read(root: Path, workspace_id: int, path: object, version: object) -> dict:
     return {"id": version, "at": _when(version), "text": kept.read_bytes().decode("utf-8")}
 
 
+def _same_line_ends(data: bytes) -> bytes:
+    """`data` with every line end written as `\n`: `\r\n` and a lone `\r` read as `\n`. Nothing else changes."""
+    return data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+
+
 def is_kept(root: Path, workspace_id: int, path: object, data: bytes) -> bool:
-    """Whether `data` is, byte for byte, one of the kept versions of a file (`path` from the Workspace's folder).
-    A note saved with such words is a version put back, not words typed (`notes.owner_writes`, brief 320)."""
-    if not isinstance(path, str) or not path.strip():
+    """Whether `data` is one of the kept versions of a file (`path` from the Workspace's folder), byte for byte once
+    line ends are made the same on both sides. A note saved with such words is a version put back, not words typed
+    (`notes.owner_writes`, brief 320). Line ends only: a program on Windows writes `\r\n` and an editor may send
+    `\n` (or the other way round), and the put-back must still be known (send-back 2). No trimming, no case folding:
+    any other difference is the Owner's typing."""
+    if not isinstance(path, str) or not path.strip() or not isinstance(data, bytes):
         return False
-    return any(kept.read_bytes() == data for kept in _kept(_shelf(root, workspace_id, path.strip())))
+    sent = _same_line_ends(data)
+    return any(_same_line_ends(kept.read_bytes()) == sent for kept in _kept(_shelf(root, workspace_id, path.strip())))
 
 
 def stars(setting: str | None) -> list[str]:
