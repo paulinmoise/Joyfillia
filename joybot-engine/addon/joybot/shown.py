@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
+from collections.abc import Iterator
 
 
 UNSEEN = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
@@ -67,6 +68,18 @@ def _part_of_an_emoji(chars: list[str], at: int) -> bool:
     return False
 
 
+def _unseen_at(chars: list[str]) -> Iterator[int]:
+    """Where in `chars` stands a character the Owner cannot see: the one list `visible` writes by name."""
+    base = False
+    for at, c in enumerate(chars):
+        kind = unicodedata.category(c)
+        if (_unseen(c) and not _part_of_an_emoji(chars, at)) or (kind.startswith("M") and not base):
+            yield at
+            base = False
+        else:
+            base = base if kind.startswith("M") else not (c.isspace() or c == '"')
+
+
 def visible(text: str, *, mark: str | None = None) -> str:
     """`text` with every character the Owner cannot see written as its code in brackets, [U+202E]: what Unicode
     classes as unseen (`UNSEEN`, `DEFAULT_IGNORABLE`), the `FILLERS` no class names, and a combining mark that stands
@@ -74,23 +87,47 @@ def visible(text: str, *, mark: str | None = None) -> str:
     is part of it. What the Owner reads is all there is; no character a reader could take for the end of a line is
     left raw. `mark` writes each as that instead (the delete card's file names, "?")."""
     chars = list(text)
-    out: list[str] = []
-    base = False
-    for at, c in enumerate(chars):
-        kind = unicodedata.category(c)
-        if (_unseen(c) and not _part_of_an_emoji(chars, at)) or (kind.startswith("M") and not base):
-            out.append(f"[U+{ord(c):04X}]" if mark is None else mark)
-            base = False
-        else:
-            out.append(c)
-            base = base if kind.startswith("M") else not (c.isspace() or c == '"')
-    return "".join(out)
+    for at in _unseen_at(chars):
+        chars[at] = f"[U+{ord(chars[at]):04X}]" if mark is None else mark
+    return "".join(chars)
 
 
-def shows_as_is(text: str) -> bool:
+def _lines_of(text: str) -> list[str]:
+    """Text written in lines, as `shows_as_is(lines=True)` reads it: split at each line break, a tab read as a space."""
+    return text.replace("\r\n", "\n").replace("\t", " ").split("\n")
+
+
+def shows_as_is(text: str, *, lines: bool = False) -> bool:
     """Whether every character of `text` is seen as it is (`visible` changes nothing). A rule that refuses such
-    text (a Loop's fields, `loops.py`; a note's changed line and a page's name, `notes.py`) asks this."""
-    return visible(text) == text
+    text (a Loop's fields, `loops.py`; a note's changed line and a page's name, `notes.py`) asks this. With `lines`,
+    text written in lines (a Memory, `store.py`; a line the Owner types into a note, `notes.py`): a line break
+    (`\n`, `\r\n`) and a tab pass as what they are; every other control sign is still unseen (brief 320)."""
+    return all(visible(line) == line for line in (_lines_of(text) if lines else [text]))
+
+
+DIRECTION = frozenset({0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)})
+"""The signs that turn the order of text around: the marks, embeddings, overrides and isolates."""
+ZERO_WIDTH = frozenset({0x180E, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF})
+_KINDS = (
+    ("sign that turns text around", "signs that turn text around"),
+    ("zero-width sign", "zero-width signs"),
+    ("control sign", "control signs"),
+    ("sign that does not show on screen", "signs that do not show on screen"),
+)
+
+
+def unseen_said(text: str, *, lines: bool = False) -> str:
+    """What in `text` does not show, said by kind and count, never quoted: a refusal carries no hidden sign back
+    into a conversation (brief 320). '' when everything shows (`shows_as_is`)."""
+    counts = [0] * len(_KINDS)
+    for line in _lines_of(text) if lines else [text]:
+        chars = list(line)
+        for at in _unseen_at(chars):
+            code = ord(chars[at])
+            kind = 0 if code in DIRECTION else 1 if code in ZERO_WIDTH else 2 if unicodedata.category(chars[at]) == "Cc" else 3
+            counts[kind] += 1
+    said = [f"{n} {one if n == 1 else many}" for n, (one, many) in zip(counts, _KINDS) if n]
+    return ", ".join(said[:-1]) + (" and " if len(said) > 1 else "") + said[-1] if said else ""
 
 
 class NotAsShown(Exception):
