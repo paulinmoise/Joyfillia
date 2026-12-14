@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -813,6 +814,60 @@ def test_finding_9_a_clash_of_a_file_against_a_folder_names_its_paths(kept):
     assert stopped["merged"] is False and stopped["clash"]
     assert "prices.md" in [one["path"] for one in stopped["clash"]]
     assert as_it_is(kept) == before
+
+
+def test_two_merges_and_a_save_started_together_leave_the_folder_whole_and_each_change_once(client, kept):
+    """Brief 326: two merges and the Owner's Save, started at the same moment on one folder. Each either finishes or
+    is refused in words; the folder is never left part-way, nothing is lost and nothing lands twice. What was refused
+    then goes through, one after the other."""
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(kept)}).json()["workspace"]
+    work_in(copies.make_copy(str(kept), "pricing")["path"], "prices.md", "Sponge 11\nCarrot 12\nLemon 14\n", "Sponge up")
+    work_in(copies.make_copy(str(kept), "site")["path"], "site/index.html", "<h1>Kigali Cakes</h1>\n", "Better title")
+    (kept / "notes.md").write_text("The person's notes\n", encoding="utf-8")
+    together = threading.Barrier(3)
+    said: dict[str, object] = {}
+
+    def merge(name: str) -> None:
+        together.wait()
+        try:
+            said[name] = copies.merge_copy(str(kept), name)
+        except ValueError as refused:
+            said[name] = refused
+
+    def save() -> None:
+        together.wait()
+        said["save"] = client.post("/folders/history/save", json={"workspace_id": made["id"], "line": "Notes"})
+
+    started = [threading.Thread(target=merge, args=("pricing",)), threading.Thread(target=merge, args=("site",)),
+               threading.Thread(target=save)]
+    for one in started:
+        one.start()
+    for one in started:
+        one.join(120)
+    assert sorted(said) == ["pricing", "save", "site"]
+    assert said["save"].status_code in (200, 422), said["save"].text
+
+    # The folder is whole: each file is its last save's version, but for the notes when their save was refused.
+    left = git(kept, "status", "--porcelain", "--untracked-files=all")
+    assert left in ("", "?? notes.md\n")
+    assert (kept / "notes.md").read_text(encoding="utf-8") == "The person's notes\n"
+    assert not [path for path in everything(kept) if path.endswith(".joyfillia-check")]
+    assert not [name for name in os.listdir(kept / ".git") if name.startswith(("MERGE", "AUTO_MERGE", "index.lock"))]
+    for path in ("prices.md", "site/index.html"):
+        assert (kept / path).read_text(encoding="utf-8") == git(kept, "show", f"HEAD:{path}")
+
+    # What was refused goes through now; then every change is in the folder, once.
+    if left:
+        assert client.post("/folders/history/save", json={"workspace_id": made["id"], "line": "Notes"}).status_code == 200
+    for name in ("pricing", "site"):
+        if not isinstance(said[name], dict):
+            assert copies.merge_copy(str(kept), name)["merged"] is True
+    assert git(kept, "status", "--porcelain", "--untracked-files=all") == "" and names(kept) == []
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\nCarrot 12\nLemon 14\n"
+    assert (kept / "site" / "index.html").read_text(encoding="utf-8") == "<h1>Kigali Cakes</h1>\n"
+    lines = [save["line"] for save in history.saves(str(kept))["saves"]]
+    for line in ("Notes", "Merged the copy pricing", "Merged the copy site", "Sponge up", "Better title"):
+        assert lines.count(line) == 1, lines
 
 
 def test_finding_10_the_folder_is_changed_by_one_call_at_a_time(client, kept):
