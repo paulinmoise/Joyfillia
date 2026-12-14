@@ -341,6 +341,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 325 | [Second review of a Memory and a note showing what they say: the fix after review 323 (brief 320)](briefs/325-second-review-of-notes-and-memories.md) | Sonnet 5.5, high | cloud | thr_jqqmsfr5d3 | reported and read, 14 December: **block**; hidden text passes behind a flag sign, and the check is slow on a long run; sent to 320 with its send-back 2 |
 | 326 | [The merge of a copy holds under load](briefs/326-the-merge-of-a-copy-holds-under-load.md) | Opus 5.5, high | cloud | thr_hrsekxx6i2 | started 14 December: the cause first, then the fix |
 | 327 | [A Memory moves to another page, and the Brain keeps up](briefs/327-a-memory-moves-to-another-page.md) | Sonnet 5.5, high | cloud | thr_2ysngbr49v | approach approved 14 December (the add-on already moves a Memory to a page; the screen gains the control, one refresh road, the Files tool's door); building |
+| 328 | [A card draws a Memory as a note does](briefs/328-a-card-draws-a-memory-as-a-note-does.md) | Sonnet 5.5, high | local, own worktree | to start | written 14 December; starts when 320 and 327 are on `main` |
+| 329 | [A command that only reads raises no card](briefs/329-a-command-that-only-reads-raises-no-card.md) | Opus 5.5, high | local, own worktree | to start | written 14 December; starts when 318 is on `main`; approach first |
+| 330 | [A long merge does not look like a failed one](briefs/330-a-long-merge-does-not-look-like-a-failed-one.md) | Opus 5.5, high | local, own worktree | to start | written 14 December; starts when 326 is on `main`; approach first |
 
 ## Scheduled jobs
 
