@@ -322,6 +322,54 @@ describe('a character the Owner cannot see', () => {
   })
 })
 
+// Brief 328: a card draws a Memory as a note does: a sign in its place stays, any other is written by its code.
+describe('a Memory on a card, drawn as a note draws it', () => {
+  const tags = (words: string) => Array.from(words, letter => String.fromCodePoint(0xe0000 + letter.charCodeAt(0))).join('')
+  const FLAG = '\u{1f3f4}'
+  const END = '\u{e007f}'
+
+  it('keeps the joiner a Persian word needs, on the tidy-up card', async () => {
+    tidyIs({ night: NIGHT, proposals: [{ ...SAME, memories: [memory(1, 'می‌خواهم کتاب'), memory(2, 'Go ' + FLAG + tags('gbeng') + END)] }] })
+    show()
+
+    const card = await screen.findByRole('region', { name: 'Last night’s tidy-up' })
+
+    expect(within(card).getByText('می‌خواهم کتاب')).toBeTruthy()
+    expect(within(card).getByText('Go ' + FLAG + tags('gbeng') + END)).toBeTruthy()
+  })
+
+  it('draws a hidden sentence behind a flag by its codes on the tidy-up card', async () => {
+    tidyIs({ night: NIGHT, proposals: [{ ...SAME, memories: [memory(1, 'Prices are final ' + FLAG + tags('hi') + END), memory(2, 'Plain words')] }] })
+    show()
+
+    const card = await screen.findByRole('region', { name: 'Last night’s tidy-up' })
+
+    expect(within(card).getByText('Prices are final ' + FLAG + '[U+E0068][U+E0069][U+E007F]')).toBeTruthy()
+    expect(card.textContent).not.toContain('\u{e0068}')
+  })
+
+  it('keeps the joiner in a line of a changed note and draws a hidden sentence behind a flag by its codes', async () => {
+    api.noteChanges.mockResolvedValue([
+      { ...CHANGE, readable: false, lines: [{ before: 'می‌خواهم', after: 'Prices are final ' + FLAG + tags('hi') + END, note: '' }] }
+    ])
+    show()
+
+    const card = await screen.findByRole('region', { name: 'A note was changed in the folder' })
+
+    expect(within(card).getByText('“می‌خواهم” became “Prices are final ' + FLAG + '[U+E0068][U+E0069][U+E007F]”')).toBeTruthy()
+    expect(card.textContent).not.toContain('\u{e0068}')
+  })
+
+  it('still draws a file’s name strictly, by code', async () => {
+    api.noteChanges.mockResolvedValue([{ ...CHANGE, file: 'می‌خواهم.md' }])
+    show()
+
+    const card = await screen.findByRole('region', { name: 'A note was changed in the folder' })
+
+    expect(within(card).getByText('می[U+200C]خواهم.md · changed at 09:15, not in Joyfillia')).toBeTruthy()
+  })
+})
+
 // Review 201 round 2, finding 1: a page made before the rule, its name holding such a character, reads by name.
 describe('a note whose file name holds a character the Owner cannot see', () => {
   it('names it in the card’s header, as the lines do', async () => {

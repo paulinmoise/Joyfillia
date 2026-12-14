@@ -421,6 +421,27 @@ describe('Brain', () => {
     expect(container.textContent ?? '').not.toMatch(/record\b|OperationalError/)
   })
 
+  // Brief 328: a row draws a Memory as a note does; an old row with a sign that cannot be seen shows it by its code.
+  it('draws an old row with a hidden sign by its code, and keeps the joiner a Persian word needs', () => {
+    show(reachable(), [
+      memory({ id: 11, text: 'Never pay‮ without my yes' }),
+      memory({ id: 12, text: 'می‌خواهم' }),
+      memory({ id: 13, text: 'Final price \u{1f3f4}\u{e0068}\u{e0069}\u{e007f}' })
+    ])
+
+    expect(screen.getByText('Never pay[U+202E] without my yes')).toBeTruthy()
+    expect(screen.getByText('می‌خواهم')).toBeTruthy()
+    expect(screen.getByText('Final price \u{1f3f4}[U+E0068][U+E0069][U+E007F]')).toBeTruthy()
+  })
+
+  it('draws the Memory in the delete question as the row does', () => {
+    show(reachable(), [memory({ id: 11, text: 'Never pay‮ without my yes' })])
+
+    fireEvent.click(within(row('Never pay[U+202E] without my yes')).getByRole('button', { name: 'Delete' }))
+
+    expect(screen.getByRole('dialog', { name: 'Delete this Memory?' }).textContent).toContain('Never pay[U+202E] without my yes')
+  })
+
   it("shows a deleted Agent's Memories under the id it had", () => {
     show(reachable(), [memory({ id: 9, text: 'Left by someone who is gone', recordedBy: 'old-intern' })])
 
