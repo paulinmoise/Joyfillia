@@ -331,12 +331,13 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 315 | [What stage 4 (the Brain as notes, and the Library) still lacks](briefs/315-what-stage-4-still-lacks.md) | Sonnet 5.5, high | cloud | thr_4f95pim7nz | reported and read, 14 December: six jobs finish stage 4; the night is not built |
 | 316 | [Inspection of the app's own code, for the code standard](briefs/316-inspection-of-the-apps-own-code.md) | Opus 5.5, high | cloud | thr_ac46jdp7af | reported and read, 14 December: ten costly places and 25 rules, into the code standard |
 | 317 | [Inspection of the add-on's code, for the code standard](briefs/317-inspection-of-the-add-ons-code.md) | Opus 5.5, high | cloud | thr_8gymdratan | reported and read, 14 December: ten costly places and 25 rules, into the code standard |
-| 318 | [An Agent's change to an instruction file asks the Owner](briefs/318-an-agents-change-to-an-instruction-file-asks.md) | Opus 5.5, high | cloud | thr_n4se2dfjgu | running; approach approved 14 December (one list in a new module; settings folders of coding tools added) |
+| 318 | [An Agent's change to an instruction file asks the Owner](briefs/318-an-agents-change-to-an-instruction-file-asks.md) | Opus 5.5, high | cloud | thr_n4se2dfjgu | reported 14 December; under review (324) and the orchestrator's check |
 | 319 | [The start-sites list is true again, and the setting door's answer is typed once](briefs/319-the-start-sites-list-and-one-bridge-type.md) | Sonnet 5.5, high | cloud | thr_zi82fqgikf | **merged 14 December** (`ab9f73f8b2`): 53 main and 47 screen tests, types and lint pass on Windows; first try, no send-back |
 | 320 | [A Memory and a note show what they say, and a note put back is not the Owner's hand](briefs/320-notes-and-memories-show-what-they-say.md) | Opus 5.5, medium | cloud | thr_iru2nbmkiz | sent back (1), 14 December: review 323 blocks on a crash in `shown.visible` |
 | 321 | [The nightly tidy-up runs](briefs/321-the-nightly-tidy-up.md) | Opus 5.5, high | cloud | thr_3qds3a4ezp | sent back (1), 14 December: 118 tests pass on Windows and the night ran on the real test data ("Merged 1 copy"); review 322's four should-fixes |
 | 322 | [Review of the nightly tidy-up (brief 321)](briefs/322-review-of-the-nightly-tidy-up.md) | Sonnet 5.5, high | cloud | thr_5vg977f2dk | reported and read, 14 December: **pass with should-fix**; four should-fixes sent to 321 |
 | 323 | [Review of a Memory and a note showing what they say (brief 320)](briefs/323-review-of-notes-and-memories-showing-what-they-say.md) | Sonnet 5.5, high | cloud | thr_tpdghi4329 | reported and read, 14 December: **block**; a crash on signs in pairs, sent to 320 |
+| 324 | [Review of an Agent's change to an instruction file asking the Owner (brief 318)](briefs/324-review-of-an-instruction-file-asking.md) | Sonnet 5.5, high | cloud | to start | started 14 December |
 
 ## Scheduled jobs
 
