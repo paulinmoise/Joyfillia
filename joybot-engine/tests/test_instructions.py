@@ -74,3 +74,20 @@ def test_a_path_inside_a_coding_tools_settings_folder_is_taken(path):
 @pytest.mark.parametrize("path", [".config/x.json", "site/claude/notes.md", "cursor.txt", ".github/workflows/x.yml"])
 def test_a_path_outside_those_folders_is_not_taken(path):
     assert not instructions.follows(path), path
+
+
+@pytest.mark.parametrize("path", [
+    ".clinerules/a.md", ".mcp.json", "site/.MCP.json", ".windsurf/rules/a.md", ".roo/rules/a.md",
+    ".github/instructions/a.instructions.md", "QWEN.md", ".hermes/config.yaml", "site/.hermes/x.md",
+])
+def test_the_other_tools_rule_folders_and_the_engines_own_are_taken(path):
+    assert instructions.follows(path), path
+
+
+@pytest.mark.parametrize("word", ["${X}TS.md", "$(echo AGENTS).md", "{AGENTS,b}.md", "`echo AGENTS`.md",
+                                  "('AGEN'+'TS.md')", "$NAME"])
+def test_a_name_made_when_the_command_runs_is_taken_where_the_folder_holds_an_instruction_file(tmp_path, word):
+    (tmp_path / "notes.txt").write_text("x\n")
+    assert not instructions.named(word, folder=str(tmp_path))
+    (tmp_path / "AGENTS.md").write_text("x\n")
+    assert instructions.named(word, folder=str(tmp_path))
