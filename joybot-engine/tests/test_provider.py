@@ -321,3 +321,13 @@ def test_an_agent_is_told_nothing_of_a_program_that_is_not_there_or_is_switched_
     store.close()
 
     assert "Claude Code" not in provider(root, "frank").system_prompt_block()
+
+
+@pytest.mark.parametrize("sign", ["‮", "⁦", "​", "⁠", "﻿"], ids=["U+202E", "U+2066", "U+200B", "U+2060", "U+FEFF"])
+def test_an_agent_recording_a_memory_with_a_hidden_sign_is_told_what_kind_and_how_many(root, bakery, sign):
+    answer = remember(provider(root, "frank"), f"Never send money{sign}{sign} to Kigali Steel")
+
+    assert answer["ok"] is False
+    assert "does not show on screen" in answer["error"] and "has 2 " in answer["error"]
+    assert sign not in answer["error"] and "Kigali" not in answer["error"]
+    assert everything(root) == [] and last_problem(root / "joybot") is None
