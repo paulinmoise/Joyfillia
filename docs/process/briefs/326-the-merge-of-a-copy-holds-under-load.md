@@ -103,16 +103,38 @@ What decides it is the app's log line for that request on the Owner's computer, 
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
-
-- **Built:** three lines
-- **Commands run:** each with the last lines of its real output
-- **Files changed:**
-- **The standard:** the owner module; the rules of part 3 the diff touches; whether a debt of part 5 rose or fell; the two questions, a sentence each
-- **Branch and commit:**
+- **Built:** the merge brings git's list of files up to date before it writes (`_in_use`'s move aside and back changed each file's ctime; git refused when the move crossed a second). A refused merge puts back only what holds the merge's version, so a line a person typed while it ran stays (it was lost before). A worker's report names its copy's files, saved and unsaved (`history_copies.changed_files`).
+- **Commands run** (Linux, Python 3.14, git 2.56.1; a small venv: pytest, pyyaml, fastapi, httpx, cryptography, ruamel.yaml, none added to the project):
+  - Before, on `e302faec0e`, the Done-when loop, stopped after 6 runs to save credits: `run 1: 11 failed, 123 passed` … `run 6: 13 failed, 121 passed`. It failed in each of the 6.
+  - After, on `f76965bd15`, the Done-when loop: `run 20: 138 passed, 5 skipped` / `passes: 20, fails: 0`.
+  - `test_team_report_doors.py test_team_reports.py`: `35 passed`. `test_history_copies.py` after the last commit (comments only): `62 passed, 4 skipped`.
+  - `test_tool_lines.py -k version` (the pin): `2 passed`. The whole file: `18 failed, 496 passed`. The cause is `No module named 'requests'` and the engine's tool list, both missing from this small venv; only the pin line is ours.
+  - The engine-untouched diff: printed nothing.
+- **Files changed:** `addon/joybot/history_copies.py`, `addon/joybot/dashboard/plugin_api.py` (the one line approved: `files_of`), `VERSION` 163→167 and its pin in `test_tool_lines.py`, `tests/test_history_copies.py`, `tests/test_team_report_doors.py`.
+- **Why `history.changes` refuses a copy (review 286):** `history._kept` accepts a history only in the folder's own real `.git` folder, unless given the copy's `admin`. Otherwise a `.git` file an Agent rewrites could point Joyfillia at another history and its settings. The new line goes through `history_copies._copy`, which checks the pointer both ways. The test `test_a_copys_changed_files_are_read_only_through_the_copy_the_folders_history_names` proves three refusals still stand: a copy pointed at another copy's place, a folder that is itself a copy, and `history.changes` on a copy.
+- **The standard:**
+  - Owner module: `history_copies.py` (the merge, and reading a copy).
+  - Rules kept: 2 (`_copy` reused), 3, 6, 12, 18 (each catch has its reason), 28, 29 (each slice red first), 30 (the two private patches say why), 32.
+  - Rule 4 broken: `history_copies.py` grew from 670 to 726 lines. A part-5 count did not rise.
+  - Today's problem: yes. The Linux tests passed 20 of 20, and reports name the files.
+  - The next change: easier. A red copies test is now a real fault. A refused merge cannot lose typed work.
+- **Branch and commit:** `room/326-the-merge-of-a-copy-holds-under-load-x6i2`, slices `cbfc520d70` `84a99aefc4` `4a666b7464` `78a1b568d2`, `origin/main` merged at `f76965bd15`, comments `dbd9e03452`.
 - **Not done:**
+  - Sighting 2 (Windows) goes to its own brief, as agreed.
+  - The before-loop ran 6 of 20 runs.
+  - The full add-on suite was not run (credits).
+  - Nothing was run on Windows. The Windows-only put-back test (`finding_1…fails_after_writing`) was skipped here.
 - **Surprising:**
-- **Next change:** easier or harder, and any debt left (what, owner, when to revisit)
+  - Three causes, not one.
+  - `test_team_report_doors.py` had been red on Linux for this reason since 286.
+  - The turn-taking test goes red with `one_at_a_time` made a no-op (2 of 6 runs), so the turn-taking already works.
+- **For the orchestrator:**
+  - Known issues: close "The copies' tests fail at random on Linux" (cause: `_in_use`'s rename changes ctime).
+  - Known issues: close the report's "could not be read".
+  - The board: 326 reported.
+- **Next change and debt:**
+  - `history = _part("history")` at `plugin_api.py:2035` is now unused. It was left because only one line was approved. Owner: the next brief in that file.
+  - `history_copies.py` over 600 lines. Owner: the orchestrator, when the merge is next touched.
 
 ## Verification
 
