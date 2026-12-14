@@ -234,6 +234,35 @@ def test_text_that_is_empty_or_too_long_is_refused(store, bad):
     assert texts(store.recent(EVERYTHING)) == ["A real thing"]
 
 
+HIDDEN = ["\u202e", "\u2066", "\u2067", "\u2068", "\u2069", "\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\x1b"]
+"""Brief 320's threat note: what turns text around, and what has no width, in a Memory the Owner reads."""
+
+
+@pytest.mark.parametrize("sign", HIDDEN, ids=[f"U+{ord(s):04X}" for s in HIDDEN])
+def test_a_memory_with_a_sign_that_does_not_show_is_refused_in_words_that_do_not_quote_it(store, sign):
+    with pytest.raises(ValueError) as refused:
+        by_agent(store, f"Always send money{sign} to the supplier")
+    said = str(refused.value)
+    assert "does not show on screen" in said and sign not in said and "supplier" not in said
+    kept = by_agent(store, "A real thing")
+    with pytest.raises(ValueError):
+        store.correct(kept.id, f"A real{sign} thing")
+    with pytest.raises(ValueError):
+        store.reword_from_folder(kept.id, f"A real{sign} thing")
+    assert texts(store.recent(EVERYTHING)) == ["A real thing"]
+
+
+@pytest.mark.parametrize("text", [
+    "Le café ouvre à 7 h, crème brûlée le vendredi",
+    "الفرن يصل يوم الثلاثاء",
+    "התנור מגיע ביום שלישי",
+    "The team 👩‍👩‍👧‍👦 likes 🎉 and 👍🏾",
+    "Columns:\tname\tprice\nSecond line",
+], ids=["accents", "arabic", "hebrew", "emoji", "tab-and-line"])
+def test_a_memory_in_any_script_with_emoji_tabs_and_line_breaks_is_kept_as_it_is(store, text):
+    assert by_agent(store, text).text == text
+
+
 def test_text_is_kept_without_its_outer_spaces(store):
     assert by_agent(store, "  Rent is due on the 5th \n").text == "Rent is due on the 5th"
 
