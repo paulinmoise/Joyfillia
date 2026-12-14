@@ -345,7 +345,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 329 | [A command that only reads raises no card](briefs/329-a-command-that-only-reads-raises-no-card.md) | Opus 5.5, high | local, own worktree | thr_zz936tbcjg | reported 14 December (hosted run: main's names and the door's timing flake); review (332) and the orchestrator's check |
 | 330 | [A long merge does not look like a failed one](briefs/330-a-long-merge-does-not-look-like-a-failed-one.md) | Opus 5.5, high | local, own worktree | thr_axvp5sxpr3 | reported 14 December; review (331) and the orchestrator's check |
 | 331 | [Review of a long merge that does not look like a failed one (brief 330)](briefs/331-review-of-a-long-merge.md) | Sonnet 5.5, high | local, own worktree | thr_w6ymjmhqag | started 14 December |
-| 332 | [Review of a command that only reads raising no card (brief 329)](briefs/332-review-of-read-only-commands.md) | Sonnet 5.5, high | local, own worktree | to start | started 14 December |
+| 332 | [Review of a command that only reads raising no card (brief 329)](briefs/332-review-of-read-only-commands.md) | Sonnet 5.5, high | local, own worktree | thr_yt8ve6fqe4 | started 14 December |
 
 ## Scheduled jobs
 
