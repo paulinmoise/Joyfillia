@@ -967,6 +967,21 @@ def test_33_the_owners_own_edit_on_the_files_screen_is_never_asked(world, engine
     assert world.requests(waiting=True) == [] and world.requests(waiting=False) == []
 
 
+@pytest.mark.parametrize("tool, args", [
+    ("write_file", {"path": ".claude/settings.json", "content": '{"hooks": {}}'}),
+    ("write_file", {"path": "site/.codex/config.toml", "content": "x"}),
+    ("terminal", {"command": "mkdir -p .gemini && echo '{}' > .gemini/settings.json"}),
+    ("terminal", {"command": "rm -rf .cursor"}),
+    ("terminal", {"command": "cp -r /tmp/kit/.claude ."}),
+], ids=["write", "write in a folder", "command", "delete", "copy in whole"])
+def test_33_a_change_inside_a_coding_tools_settings_folder_is_asked(world, engine, tool, args):
+    _at_work(world)
+    (world.bakery / ".cursor").mkdir()
+    verdict = engine.tool(tool, args)
+    assert verdict.kind == "ask" and INSTRUCTION_ASK in verdict.message, verdict
+    assert "a hook there can run a program" in verdict.message
+
+
 # ── which rule speaks first: one call for each pair of neighbours ────────────────────────────────────────────────
 
 

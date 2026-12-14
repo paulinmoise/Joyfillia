@@ -60,3 +60,17 @@ def test_a_rule_of_cursor_is_taken_by_its_place():
 
 def test_a_notes_page_named_like_a_new_instruction_file_is_written_under_another_name():
     assert notes.page_name("GEMINI").casefold() != "gemini"
+
+
+@pytest.mark.parametrize("path", [
+    ".claude/settings.json", "site/.codex/config.toml", ".gemini/settings.json", ".cursor/mcp.json", ".claude",
+    ".Claude./hooks/x.sh", "CLAUDE~1/settings.json", ".claude:x/settings.json", ".c*",
+])
+def test_a_path_inside_a_coding_tools_settings_folder_is_taken(path):
+    assert instructions.follows(path), path
+    assert library.an_agent_follows(path)
+
+
+@pytest.mark.parametrize("path", [".config/x.json", "site/claude/notes.md", "cursor.txt", ".github/workflows/x.yml"])
+def test_a_path_outside_those_folders_is_not_taken(path):
+    assert not instructions.follows(path), path

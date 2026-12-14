@@ -39,8 +39,10 @@ INSTRUCTIONS = frozenset({
     # read by the coding programs a hand-off starts, and by the other common coding tools an Owner may open a folder with
     "claude.local.md", "gemini.md", "copilot-instructions.md", ".windsurfrules", ".clinerules",
 })
-"""File names read as an Agent's instructions, in any folder and compared without case. `.cursor/rules/*.mdc` is taken
-by its place (`follows`)."""
+"""File names read as an Agent's instructions, in any folder and compared without case."""
+SETTINGS_FOLDERS = frozenset({".claude", ".codex", ".gemini", ".cursor"})
+"""Folders whose files coding tools read as settings, rules and hooks, which can run a program: everything in them is
+taken like an instruction file (`follows`)."""
 
 _SHORT = re.compile(r"([^~]{1,6})~\d+(?:\.[^.]*)?")
 _PATTERN = frozenset("*?[")
@@ -76,20 +78,37 @@ def named(part: str, *, folder: str | None = None) -> bool:
     return any(fnmatch.fnmatchcase(name, plain) for name in INSTRUCTIONS)
 
 
+def _settings_folder(part: str, *, last: bool = False) -> bool:
+    """Whether one part of a path can reach a coding tool's settings folder: in any case, with a trailing dot or space
+    or a stream, by its short name (`CLAUDE~1`), or, as the last part, by a pattern that takes one (`.c*`)."""
+    plain = _plain(part)
+    short = _SHORT.fullmatch(plain)
+    if plain in SETTINGS_FOLDERS or (short and any(name[1:].startswith(short.group(1)) for name in SETTINGS_FOLDERS)):
+        return True
+    return last and bool(_PATTERN & set(plain)) and any(fnmatch.fnmatchcase(name, plain) for name in SETTINGS_FOLDERS)
+
+
 def follows(path: str) -> bool:
     """Whether a path (either slash a separator) names a file an Agent reads as instructions: its last part by name,
-    or a rule of `.cursor/rules` (`*.mdc`)."""
-    parts = [_plain(part) for part in re.split(r"[\\/]", path) if part]
+    or anything in a coding tool's settings folder, that folder itself included (`.cursor/rules/*.mdc` among them)."""
+    parts = [part for part in re.split(r"[\\/]", path) if part]
     if not parts:
         return False
-    rules = any(parts[at:at + 2] == [".cursor", "rules"] for at in range(len(parts) - 2))
-    return named(parts[-1]) or (rules and parts[-1].endswith(".mdc"))
+    return named(parts[-1]) or any(_settings_folder(part, last=at == len(parts) - 1) for at, part in enumerate(parts))
+
+
+def in_settings_folder(path: str) -> bool:
+    """Whether `path` is in a coding tool's settings folder, or is one."""
+    parts = [part for part in re.split(r"[\\/]", path) if part]
+    return any(_settings_folder(part, last=at == len(parts) - 1) for at, part in enumerate(parts))
 
 
 # ── the guard's rule (brief 318) ─────────────────────────────────────────────
 
 HEADLINE = "An Agent wants to use or change a file that Agents read as instructions"
 EXPLAINED = "Agents that work in this folder follow what it says, so a change here stays after this conversation."
+SETTINGS_EXPLAINED = ("Coding tools read the settings in this folder, and a hook there can run a program, so a change "
+                      "here stays after this conversation.")
 """The card's first line and words. Where nobody can answer, the Agent is told `actions.refusal("folder")`."""
 
 _ARROW = re.compile(r"^(?:\d*|&)>>?[|&]?$")
@@ -172,11 +191,11 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
             for word in _changed_words(words, reads):
                 whole = _whole(word, here)
                 places.append((whole, word))
-                if whole and (os.path.isdir(whole) or word.endswith(("/", "\\"))):
-                    folders.append(whole)
-                elif named(re.split(r"[\\/]", word.rstrip("\\/"))[-1]):
+                if follows(re.split(r"[\\/]", word.rstrip("\\/"))[-1]):
                     carried.append(word)
-        # A file carried into a folder by its own name (`mv /tmp/AGENTS.md site/`).
+                elif whole and (os.path.isdir(whole) or word.endswith(("/", "\\"))):
+                    folders.append(whole)
+        # A file or a settings folder carried into a folder by its own name (`mv /tmp/AGENTS.md site/`).
         places += [(os.path.join(into, os.path.basename(one.rstrip("\\/"))), one) for one in carried for into in folders]
     else:
         return None
@@ -222,5 +241,6 @@ def check(call: Call) -> Ask | None:
         return None
     command = call.args.get("command") if call.tool == "terminal" else None
     shown = visible(found)
-    return Ask(kind="folder", headline=HEADLINE, to=shown, body=f"{shown}\n{EXPLAINED}",
+    why = SETTINGS_EXPLAINED if in_settings_folder(found) else EXPLAINED
+    return Ask(kind="folder", headline=HEADLINE, to=shown, body=f"{shown}\n{why}",
                command=command if isinstance(command, str) else call.tool)
