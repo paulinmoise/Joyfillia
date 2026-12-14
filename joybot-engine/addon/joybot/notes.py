@@ -41,7 +41,7 @@ from pathlib import Path
 
 from . import folder as hold
 from . import history, shown, system
-from .library import INSTRUCTIONS
+from .instructions import INSTRUCTIONS
 from .access import CHIEF_OF_STAFF
 from .store import FROM_FOLDER, MAX_PAGE, MAX_TEXT, OWNER, BrainStore, Memory, Workspace, note_problem, utc_now
 
@@ -75,7 +75,7 @@ _RESERVED = frozenset(
 )
 """Names Windows keeps for devices, with or without an ending: a file called so cannot be made or read."""
 _INSTRUCTION_STEMS = frozenset(name.lstrip(".").split(".")[0] for name in INSTRUCTIONS)
-"""The names, before any ending, of the files the engine reads as an Agent's instructions (`library.INSTRUCTIONS`:
+"""The names, before any ending, of the files the engine reads as an Agent's instructions (`instructions.INSTRUCTIONS`:
 `AGENTS.md`, `CLAUDE.md`, `SOUL.md`…): a page called so, in any case and with any ending, would be handed to every
 Agent that reads a note there as the folder's instructions (brief 196, review 191's finding 4)."""
 
