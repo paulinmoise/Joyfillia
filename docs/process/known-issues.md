@@ -546,7 +546,7 @@ Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that 
 ## Stage 4 is blocked by its closing security review (25 November, brief 191)
 
 - On `main` until briefs 196 and 197 land: from a standing conversation an Agent that is no Member can write another Workspace's note or skill (the guard around notes exists only inside a Workspace); the card "A note was changed in the folder" shows 4 lines and keeps all; the Library records a skill's hash read from the disk after it lands. Seven more in the review's Report (`origin/room/191-security-review-of-stage-4-reviewer-zkvn`).
-- The nightly tidy-up is not on `main`: nothing calls `tidy.run`. A scheduled job, so it needs the Owner's yes; 197 gives it limits first.
+- ~~The nightly tidy-up is not on `main`.~~ Closed 14 December 2026 by brief 321: the night runs at 03:00 with no Agent.
 
 ## What stage 6's closing security review left (25 November, brief 192)
 
@@ -1037,3 +1037,24 @@ Once a person presses New Session in an Agent's old chat (one started in the hom
 - Five places call a link check that Python 3.11 lacks while `pyproject.toml` allows 3.11 (brief 317). Owner: debt 1 of the code standard.
 - The fifteen debts of the code standard, part 5, are the list of where the structure costs most. They are paid in its order.
 
+## Found on the real app, 14 December 2026 (the orchestrator's walk of stages 3 and 4, test data)
+
+Each was seen on the running test app, not read. None loses work. Owner of each: the brief named, or the next wave of the stage.
+
+- **A read-only command raises a false alarm (stage 3, tier 3).** The Boss ran one line that only listed files (`ls -R`, `find … -not -path './.git/*'`, `git worktree list`). The card said it "wants to change Joyfillia's settings" and named `.git\*\config.yaml`, and added "could not keep a copy of the unsaved work first". The guard reads a pattern in the command as a path it writes. Picture: `daily/2026-12-14-approval-false-alarm.png`. A person learns to press Allow without reading, which is the cost.
+- **Under load the first "Merge what is done" fails.** It said "The merge did not work. Try again."; the second press worked. The problems list had a timeout on "keep the unsaved work before a command" and a late answer on the hook after a tool. Likely the same root as the random merge-test failures (brief 927's subject).
+- **A worker's report to the Boss says "Files changed in its copy: could not be read"** while the copy had changed files.
+- **The Boss's pane shows the engine's raw refusal** ("BLOCKED: Action denied by user…"), and a worker's pane says "Its commands show here in a later version" (the pane's commands were never built).
+- **After "Merge into the folder" of a Session on a copy** the person lands on an archived, empty view with the engine's technical opening words.
+- **The Brain's list of pages stays stale after a Memory is added** until the tab is entered again.
+- **A line-break sign (↵) is drawn in the Approval window's text.**
+- **A log line repeats:** "Error occurred in handler for 'hermes:api': This place cannot be written from here". Some call of the window is refused by the door; which one is not known. Nothing on screen failed.
+- **Allow in the Approval window cannot be pressed by the orchestrator's scripts** (a press over the debugging port, an OS key and an OS click were all refused or missed). "Don't allow" works. Allow in a development build was proven on 5 to 7 December by hand-sent keys; the cause of today's miss is not known. Not a fault of the product until shown otherwise.
+
+## Left open by the briefs of 14 December 2026 (321, 320, 318; read, not run)
+
+- The tidy-up's job can be paused by an Agent that holds the engine's schedule tool, and nobody is asked; the installer places it again at the next start (brief 321, review 322).
+- `store.delete_copies` does not check which page a copy is on before it deletes (review 322).
+- The night is counted in the computer's local time; a change of time zone can skip or repeat one night (review 322).
+- `plugin_api.py:503` moves a Memory before it rewords it; a failure between the two leaves it moved and not reworded (brief 320's builder).
+- The Windows-only roads of review 324 for instruction files (case, a trailing dot or space, streams, short names, links, long-path prefixes) are checked by the orchestrator before 318 merges; what is not checked is written in 318's Verification.
