@@ -93,6 +93,8 @@ def test_a_name_made_when_the_command_runs_is_taken_where_the_folder_holds_an_in
     assert instructions.named(word, folder=str(tmp_path))
 
 
+SIGHTING_1 = "ls -R . ; find . -type f -not -path './.git/*' ; git worktree list"
+
 # ── brief 329: a command that only reads, beside an instruction file ─────────────────────────────────────────────
 
 
@@ -164,3 +166,44 @@ def test_a_reading_program_the_line_redefines_is_not_taken_to_read(tmp_path, com
     (tmp_path / "site").mkdir()
     (tmp_path / "site" / "CLAUDE.md").write_text("x")
     assert _changed(command, tmp_path) is not None, command
+
+
+# Send-back 2 of brief 329 (review 333): a line with a `>` anywhere outside single quotes, other than a sink, writes.
+STUCK = [
+    "echo x> AGENTS.md", "echo hello> AGENTS.md", "echo \"x\"> AGENTS.md", "echo 'x'> AGENTS.md", "echo x>> AGENTS.md",
+    "echo x&> AGENTS.md", "echo x*> AGENTS.md", "echo x^> AGENTS.md", "echo x \\*> AGENTS.md", "echo x 2>&1> AGENTS.md",
+    "echo x> \"AGENTS.md\"", "printf x> AGENTS.md", "find . -name x -print> AGENTS.md", "git log -1> AGENTS.md",
+    "echo -n x> AGENTS.md", "FOO=1 echo x> AGENTS.md", "cd . && echo x> AGENTS.md", "sh -c 'echo x> AGENTS.md'",
+    "bash -c 'echo x > AGENTS.md'", "echo $(echo x> AGENTS.md)", "echo \"$(echo x> AGENTS.md)\"", "echo $HOME >| AGENTS.md",
+    "echo x> $F", "printf x> $F", "git log -1> $F", "find . -name x -print> $F",
+]
+
+
+@pytest.mark.parametrize("command", STUCK)
+def test_an_arrow_in_any_place_of_any_word_makes_the_line_a_writer(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is not None, command
+
+
+SINKS = ["2>/dev/null", "2>&1", ">/dev/null", "1>/dev/null", "&>/dev/null", "2>$null", ">$null", "*>$null",
+         "2> /dev/null", "> /dev/null", "2>$NULL"]
+
+
+@pytest.mark.parametrize("sink", SINKS)
+def test_output_thrown_away_keeps_a_reading_line_a_read(tmp_path, sink):
+    (tmp_path / "AGENTS.md").write_text("x")
+    for command in (f"{SIGHTING_1} {sink}", f"echo $HOME {sink}", f"find . -name AGENTS.md {sink}"):
+        assert _changed(command, tmp_path) is None, command
+
+
+@pytest.mark.parametrize("command", ["echo $HOME 2>/dev/nullx", "echo $HOME 2>/dev/null/../AGENTS.md",
+                                     "echo x 2>&1> AGENTS.md", "echo $HOME >$nullx", "echo $HOME 2> /dev/null> x",
+                                     "echo $HOME > /dev/null2", "echo $HOME NUL> x", "echo $HOME >NUL"])
+def test_a_near_miss_of_a_sink_is_an_arrow(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is not None, command
+
+
+def test_a_sink_followed_by_a_name_stays_a_read_as_review_332_judged(tmp_path):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed("echo x >/dev/null AGENTS.md", tmp_path) is None

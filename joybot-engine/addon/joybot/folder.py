@@ -2207,11 +2207,84 @@ _REDEFINES = re.compile(
 )
 
 
+# Where output is thrown away: the only words with a `>` a line that reads may hold (send-back 2, review 333). A
+# `> NUL` is not among them: Git's bash makes a file named NUL (measured, 15 December 2026).
+_SINKS = frozenset({"2>/dev/null", "2>&1", ">/dev/null", "1>/dev/null", "&>/dev/null"})
+_NULL_SINK = re.compile(r"(?:2|\*)?>\$null", re.IGNORECASE)  # PowerShell's `$null`, in any case
+_SINK_ARROWS = frozenset({"2>", ">"})  # each with `/dev/null` as the next word
+_WORD_GAPS = re.compile(r"&&|[\s;|()`]+")
+# Programs a line hands quoted text to, as a line of its own: what is quoted there runs, arrows included.
+_HANDS_ON = handed.SHELLS | {"eval", "iex", "invoke-expression", "invoke-command", "icm", "source", "."}
+
+
+def _sink(word: str) -> bool:
+    return word in _SINKS or bool(_NULL_SINK.fullmatch(word))
+
+
+def without_sinks(words: list[str]) -> list[str]:
+    """The words of a command without those that only throw its output away (`2>/dev/null`, `> /dev/null`)."""
+    kept: list[str] = []
+    skip = False
+    for at, word in enumerate(words):
+        if skip:
+            skip = False
+        elif _sink(word):
+            continue
+        elif word in _SINK_ARROWS and words[at + 1:at + 2] == ["/dev/null"]:
+            skip = True
+        else:
+            kept.append(word)
+    return kept
+
+
+def _outside_single_quotes(line: str) -> str:
+    """A line with what single quotes hold blanked out: the one quoting no shell looks inside. Double quotes are kept,
+    since `$(…)` and a backtick run in them."""
+    out: list[str] = []
+    quoted = doubled = escaped = False
+    for char in line:
+        if quoted:
+            quoted = char != "'"
+            out.append("_")
+        elif escaped:
+            escaped = False
+            out.append(char)
+        elif char in "\\`":
+            escaped = True
+            out.append(char)
+        elif char == '"':
+            doubled = not doubled
+            out.append(char)
+        elif char == "'" and not doubled:
+            quoted = True
+            out.append("_")
+        else:
+            out.append(char)
+    return "".join(out)
+
+
+def _arrowed(line: str) -> bool:
+    """Whether a line holds a `>` (`<>`, `>|`, `x>`, `*>` among them) anywhere outside single quotes, other than a
+    whole sink word (`_SINKS`, `2> /dev/null`). The spellings of an arrow are not listed: every `>` is one."""
+    words = [word for word in _WORD_GAPS.split(_outside_single_quotes(line)) if word]
+    skip = False
+    for at, word in enumerate(words):
+        if skip:
+            skip = False
+        elif ">" not in word or _sink(word):
+            continue
+        elif word in _SINK_ARROWS and words[at + 1:at + 2] == ["/dev/null"]:
+            skip = True
+        else:
+            return True
+    return False
+
+
 @functools.lru_cache(maxsize=256)
-def _line_turns(line: str) -> tuple[bool, bool]:
-    """Of a whole command line: whether the reader split a made part off it, and whether it makes a name run another
-    program (`_REDEFINES`)."""
-    return bool(_SPLIT_OFF.search(line)), bool(_REDEFINES.search(line))
+def _line_turns(line: str) -> tuple[bool, bool, bool]:
+    """Of a whole command line: whether the reader split a made part off it, whether it makes a name run another
+    program (`_REDEFINES`), and whether it holds an arrow that is not a sink (`_arrowed`)."""
+    return bool(_SPLIT_OFF.search(line)), bool(_REDEFINES.search(line)), _arrowed(line)
 
 
 def only_reads(words: list[str], *, line: str = "") -> bool:
@@ -2221,13 +2294,13 @@ def only_reads(words: list[str], *, line: str = "") -> bool:
     it and nothing before it (`-c`, `-C`, `--exec-path` and an alias make it write); `rg` without `--pre`. `find`, git
     and `rg` are read by their words, so a word the shell fills in (a variable, `$(…)`, a backtick, `{a,b}`, or a
     pattern that may become a writing word) makes them write. Nothing only reads on a line that makes a name run
-    another program. An unknown program writes. Arrows are not judged here: each rule reads them as any arrow."""
+    another program, or on one with a `>` anywhere that is not a sink (`_arrowed`). An unknown program writes."""
     if not words:
         return False
-    split_off, redefined = _line_turns(line)
-    if redefined:
+    split_off, redefined, arrowed = _line_turns(line)
+    if redefined or arrowed:
         return False
-    program, given = _program(words[0]), words[1:]
+    program, given = _program(words[0]), without_sinks(words[1:])  # `2>$null` is no word filled in
     if program in _BY_WORDS:
         if split_off or any(_FILLED_IN & set(word) for word in given):
             return False
@@ -2244,7 +2317,10 @@ def only_reads(words: list[str], *, line: str = "") -> bool:
 def reading(commands: list[list[str]], line: str) -> list[bool]:
     """For each command of a line (`only_reads`): whether it only reads. Where what one command prints becomes words
     of another (`$(…)`, a backtick) and some command of the line writes, none only reads: `git log $(echo
-    --output=x)` hands git the words `echo` prints (send-back 1 of brief 329)."""
+    --output=x)` hands git the words `echo` prints (send-back 1 of brief 329). Nothing reads on a line that hands
+    quoted text to a shell or `eval` (`_HANDS_ON`): an arrow inside the quotes runs there (send-back 2)."""
+    if any(words and _program(words[0]) in _HANDS_ON for words in commands):
+        return [False] * len(commands)
     reads = [only_reads(words, line=line) for words in commands]
     if _SPLIT_OFF.search(line) and not all(reads):
         return [False] * len(reads)

@@ -1082,11 +1082,25 @@ def test_33_a_command_that_only_reads_beside_an_instruction_file_raises_no_card(
     "find . -name AGENTS.md ${D:--delete}", "find . -name AGENTS.md -$(echo delete)", "git log ${X:---output=AGENTS.md}",
     "git log $(echo --output=AGENTS.md)", "find . -name AGENTS.md -exec$E rm {} +", "find . -fprint$E AGENTS.md",
     "rg --pre=$P x AGENTS.md", "hash -p /usr/bin/rm find; find AGENTS.md",
+    # send-back 2 (review 333): an arrow stuck to the end of a word, in any program
+    "echo x> AGENTS.md", "echo \"x\"> AGENTS.md", "echo x>> AGENTS.md", "echo x&> AGENTS.md", "printf x> AGENTS.md",
+    "find . -name x -print> AGENTS.md", "git log -1> AGENTS.md", "sh -c 'echo x> AGENTS.md'", "echo $HOME >| AGENTS.md",
 ])
+
+
 def test_33_the_writing_twin_of_a_reading_command_beside_an_instruction_file_is_still_asked(world, engine, command):
     _at_work(world)
     verdict = engine.tool("terminal", {"command": command})
     assert verdict.kind == "ask" and INSTRUCTION_ASK in verdict.message, command
+
+
+@pytest.mark.parametrize("sink", ["2>/dev/null", "2>&1", ">/dev/null", "1>/dev/null", "&>/dev/null", "2>$null",
+                                  ">$null", "*>$null", "2> /dev/null", "> /dev/null"])
+def test_33_sighting_1_with_its_output_thrown_away_raises_no_card(world, engine, sink):
+    _git(world.bakery, "init", "-q")
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": f"{SIGHTING_1} {sink}"})
+    assert verdict.kind == "go", (sink, verdict.message)
 
 
 def test_33_the_card_has_a_first_line_of_its_own(world, engine):

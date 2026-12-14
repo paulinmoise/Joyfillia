@@ -188,11 +188,6 @@ def _changed_words(words: list[str], reads: bool) -> list[str]:
     return found
 
 
-def _arrowed(word: str) -> bool:
-    """Whether a word is an arrow or holds one outside quotes (`>x`, `x>>y`), as `_changed_words` reads them."""
-    return bool(_ARROW.match(word)) or (">" in word and not word.startswith(("'", '"')))
-
-
 def _whole(word: str, here: str | None) -> str | None:
     word = os.path.expanduser(word)
     if os.path.isabs(word):
@@ -237,12 +232,12 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
         carried, folders = [], []
         writes = False  # some command of the line, an inner one included, may write (brief 329)
         for words, reads in _words(args["command"], here):
-            writes = writes or not reads or any(_arrowed(word) for word in words)
+            writes = writes or not reads
             patched = _patched(words, here)
             if patched is not None:
                 applies = True
                 places += [(path, path) for path in patched]
-            for word in _changed_words(words, reads):
+            for word in _changed_words(folder_rules.without_sinks(words), reads):
                 whole = _whole(word, here)
                 places.append((whole, word))
                 if follows(re.split(r"[\\/]", word.rstrip("\\/"))[-1]):
