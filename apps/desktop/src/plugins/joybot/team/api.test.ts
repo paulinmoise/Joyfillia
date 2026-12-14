@@ -54,12 +54,36 @@ describe('teamApi.start', () => {
 })
 
 describe('teamApi.merge', () => {
-  it('asks the team’s own door and hands back what was merged and the clash', async () => {
-    const answer = { merged: [1], clash: null, notes: [] }
-    rest.mockResolvedValue(answer)
+  it('asks the team’s own door to start, and hands back the run it started', async () => {
+    rest.mockResolvedValue({ run: 'run-1', going: true })
 
-    expect(await teamApi.merge(4)).toEqual(answer)
+    expect(await teamApi.merge(4)).toBe('run-1')
     expect(rest).toHaveBeenCalledWith('/teams/4/merge?profile=default', { method: 'POST' })
+  })
+
+  it('does not take an answer with no run for a start', async () => {
+    rest.mockResolvedValue({ merged: [1], clash: null, notes: [] })
+
+    await expect(teamApi.merge(4)).rejects.toThrow()
+  })
+})
+
+describe('toTeam, the team’s last Merge what is done (brief 330)', () => {
+  it('reads it going, then what it gave', () => {
+    const going = { run: 'run-1', going: true, result: null, refused: null, failed: false }
+    const ended = { run: 'run-1', going: false, result: { merged: [1], clash: null, notes: ['Merged.'] }, refused: null, failed: false }
+
+    expect(toTeam({ ...WIRE_TEAM, merge: going })?.merge).toEqual(going)
+    expect(toTeam({ ...WIRE_TEAM, merge: ended })?.merge).toEqual(ended)
+    expect(toTeam({ ...WIRE_TEAM, merge: null })?.merge).toBeNull()
+  })
+
+  it('reads a refusal in its words, and a merge it cannot read as none', () => {
+    const refused = { run: 'run-2', going: false, result: null, refused: 'This folder has unsaved changes.', failed: false }
+
+    expect(toTeam({ ...WIRE_TEAM, merge: refused })?.merge).toEqual(refused)
+    expect(toTeam({ ...WIRE_TEAM, merge: 'going' as never })?.merge).toBeNull()
+    expect(toTeam({ ...WIRE_TEAM, merge: { run: 7, going: 'yes' } as never })?.merge).toBeNull()
   })
 })
 
