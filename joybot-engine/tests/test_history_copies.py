@@ -157,6 +157,32 @@ def test_two_copies_that_change_different_files_both_merge_cleanly_and_are_remov
     assert lines[:2] == ["Merged the copy site", "Merged the copy pricing"]
 
 
+def test_the_check_for_an_open_file_does_not_stop_the_merge(kept, monkeypatch):
+    """Brief 326: moving a file aside and back to learn whether it is open changes its times on Linux (not its
+    bytes). git then held the folder's list of files out of date and refused the write, about one merge in ten:
+    whenever the move crossed a second. Here the times are moved by a whole second every time."""
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, "prices.md", "Sponge 11\nCarrot 12\nLemon 14\n", "Sponge up")
+    checked = copies._in_use
+
+    def checked_across_a_second(folder, changing):
+        found = checked(folder, changing)
+        for change in changing:
+            here = Path(folder) / change["path"]
+            if here.is_file():
+                was = here.stat().st_mtime_ns
+                os.utime(here, ns=(was - 2_000_000_000, was - 2_000_000_000))
+        return found
+
+    monkeypatch.setattr(copies, "_in_use", checked_across_a_second)
+
+    merged = copies.merge_copy(str(kept), "pricing")
+
+    assert merged["merged"] is True and merged["removed"] is True
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\nCarrot 12\nLemon 14\n"
+    assert git(kept, "status", "--porcelain") == ""
+
+
 def test_a_merged_copy_is_gone_with_its_branch(kept):
     one = copies.make_copy(str(kept), "pricing")["path"]
     work_in(one, "prices.md", "Sponge 11\n", "Sponge up")

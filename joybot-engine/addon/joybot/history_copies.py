@@ -464,7 +464,12 @@ def _put_back(folder: str, old: str, changing: list[dict], made: list[str]) -> l
 
 
 def _write(folder: str, old: str, merged: str, changing: list[dict]) -> None:
-    """Write the merge into the folder. If git fails part-way, the folder is put back as it was."""
+    """Write the merge into the folder. If git fails part-way, the folder is put back as it was.
+
+    git's list of files is first brought up to date with the files' times (`update-index --refresh`; a file whose
+    bytes changed stays changed, nothing is staged): `_in_use` moves each file aside and back, which on Linux
+    changes its times, and git refused the write of a file whose times it held out of date (brief 326)."""
+    _run(folder, "update-index", "-q", "--refresh", check=False)
     made: list[str] = []
     for one in changing:
         if one["how"] == "A":
