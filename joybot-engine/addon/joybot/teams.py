@@ -288,6 +288,8 @@ def _take_back(mission_id: int, ids: list[str], made: list[str], *, folder: str,
 
 LONGEST_LINE = 200
 """As a save's line may be (`history.LONGEST_LINE`)."""
+MERGING = "This team's work is being merged now. Wait until it is done."
+"""A second "Merge what is done" while one goes on (brief 330): it starts nothing."""
 
 
 def merge_done(seen: Any, *, folder: str, books: Any, copies: Any, names: Mapping[str, str]) -> dict:

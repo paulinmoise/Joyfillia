@@ -1702,13 +1702,15 @@ def _team(seen: Any, folders: dict | None = None, books: Any = None) -> dict | N
     """A team's Boss Session and its workers, each with its copy and how far it is. None for a Mission
     a Boss planned. Only how far each is: the words a worker handed back are on the Mission's page. A
     merged copy that was kept, for files its history leaves out, names them (`kept_files`). With the
-    Mission's books: its own Budget, and the workers that stopped for good, for the Chief of Staff."""
+    Mission's books: its own Budget, and the workers that stopped for good, for the Chief of Staff. Its
+    last Merge what is done in this program (`long_acts.state`): going, or what it gave; None before one."""
     if not any(kept.copy for kept, _ in seen.tasks):
         return None
     folder = (folders or {}).get(seen.mission.workspace_id)
     return {
         "boss_session": seen.mission.lead_session,
         "budget": None if books is None else _team_budget(books, seen.mission.id),
+        "merge": _part("long_acts").state(_merge_key(seen.mission.id)),
         "problems": _part("teams").problems(seen),
         "workers": [
             {
@@ -1989,15 +1991,36 @@ def _a_team(books: Any, mission_id: int, store: Any) -> tuple[Any, str]:
     return seen, _folder_of(store, seen.mission.workspace_id)
 
 
+def _merge_key(mission_id: int) -> str:
+    """The long act (`long_acts`) of one team's Merge what is done, in this data folder."""
+    return f"merge:{_folder()}:{mission_id}"
+
+
+def _merge_now(mission_id: int) -> dict:
+    """Merge what is done, on its own thread: the team is read again, with a store of its own."""
+    with _store() as store:
+        books = _mission_books(store)
+        seen, folder = _a_team(books, mission_id, store)
+        return _part("teams").merge_done(seen, folder=folder, books=books, copies=_part("history_copies"), names=_names(store))
+
+
+def _merge_problem(error: BaseException) -> None:
+    _part("store").note_problem(_folder(), agent=_part("store").OWNER, operation="merge what is done", error=error)
+
+
 @router.post("/teams/{mission_id}/merge")
 def merge_what_is_done(mission_id: int) -> dict:
     """The Owner pressed "Merge what is done": every worker the board says is done is merged into the
     folder, one copy at a time. The first clash stops it and comes back with its worker; nothing that
-    is not done is merged."""
+    is not done is merged. It may take longer than the window waits for a call (brief 330), so it is
+    started here and this answers at once; its end is read from the team's state (`_team`, "merge").
+    A second press while it goes on is refused in words and starts nothing."""
     with _store() as store, _refusals():
-        books = _mission_books(store)
-        seen, folder = _a_team(books, mission_id, store)
-        return _part("teams").merge_done(seen, folder=folder, books=books, copies=_part("history_copies"), names=_names(store))
+        _a_team(_mission_books(store), mission_id, store)
+        run = _part("long_acts").start(
+            _merge_key(mission_id), lambda: _merge_now(mission_id), busy=_part("teams").MERGING, problem=_merge_problem,
+        )
+    return {"run": run, "going": True}
 
 
 @router.post("/teams/{mission_id}/keep-folders")

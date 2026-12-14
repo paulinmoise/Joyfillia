@@ -9,6 +9,8 @@ from __future__ import annotations
 import importlib
 import os
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -24,6 +26,7 @@ watch = part("history_watch")
 board = part("board")
 guard = part("guard")
 MissionBooks = part("mission_books").MissionBooks
+teams = part("teams")
 
 BOSS = "teta"
 WORKERS = [
@@ -336,6 +339,25 @@ def team_of(client) -> dict:
     return client.get("/missions/1").json()["team"]
 
 
+def merge_ended(client, run: str) -> dict:
+    """The end of that run of Merge what is done, as the team's state reads it (brief 330)."""
+    until = time.monotonic() + 120
+    while time.monotonic() < until:
+        merge = team_of(client)["merge"]
+        if merge["run"] == run and not merge["going"]:
+            return merge
+        time.sleep(0.05)
+    raise AssertionError("the merge was still going after 120 seconds")
+
+
+def merged(client) -> dict:
+    """Merge what is done: the start answers at once, and its end is read from the team's state (brief 330).
+    What a merge gives (merged, clash, notes) is its `result`; a refusal before anything was merged, its `refused`."""
+    answer = client.post("/teams/1/merge")
+    assert answer.status_code == 200, answer.text
+    return merge_ended(client, answer.json()["run"])
+
+
 def test_merge_brings_in_each_finished_worker_and_leaves_the_unfinished_at_work(client, home, cakes, kb, conn):
     started(client)
     first, second = kept_tasks(home)
@@ -344,10 +366,9 @@ def test_merge_brings_in_each_finished_worker_and_leaves_the_unfinished_at_work(
     start(kb, conn, second.board_id)
     (in_copy(cakes, 2) / "faq.html").write_text("<h1>Questions</h1>\n", encoding="utf-8")
 
-    answer = client.post("/teams/1/merge")
+    answer = merged(client)["result"]
 
-    assert answer.status_code == 200, answer.text
-    assert answer.json()["merged"] == [1] and answer.json()["clash"] is None
+    assert answer["merged"] == [1] and answer["clash"] is None
     assert (cakes / "pricing.html").read_text(encoding="utf-8") == "<h1>Prices</h1>\n"
     assert not (cakes / "faq.html").exists()  # still at work: never merged
     assert "Work of Frank: The pricing page" in git(cakes, "log", "--format=%s")
@@ -363,7 +384,7 @@ def test_merging_every_worker_finishes_the_team_as_accepted(client, home, cakes,
     for task in kept_tasks(home):
         finish(kb, conn, task.board_id)
 
-    assert client.post("/teams/1/merge").json()["merged"] == [1, 2]
+    assert merged(client)["result"]["merged"] == [1, 2]
     assert client.get("/missions/1").json()["mission"]["state"] == "accepted"
     assert copy_names(cakes) == []
     assert git(cakes, "status", "--porcelain") == ""
@@ -376,7 +397,7 @@ def test_a_clash_stops_the_merge_keeps_that_copy_and_names_its_worker(client, ho
     for task in kept_tasks(home):
         finish(kb, conn, task.board_id)
 
-    answer = client.post("/teams/1/merge").json()
+    answer = merged(client)["result"]
 
     assert answer["merged"] == [1]
     assert answer["clash"]["position"] == 2 and answer["clash"]["agent"] == "shema"
@@ -390,9 +411,9 @@ def test_with_no_worker_finished_nothing_is_merged(client, home, cakes):
     started(client)
     (in_copy(cakes, 1) / "pricing.html").write_text("Prices\n", encoding="utf-8")
 
-    answer = client.post("/teams/1/merge")
+    answer = merged(client)
 
-    assert answer.status_code == 200 and answer.json() == {"merged": [], "clash": None, "notes": []}
+    assert answer["failed"] is False and answer["result"] == {"merged": [], "clash": None, "notes": []}
     assert not (cakes / "pricing.html").exists()
     assert copy_names(cakes) == ["mission-1-1", "mission-1-2"]
 
@@ -403,9 +424,9 @@ def test_a_folder_with_unsaved_changes_is_refused_in_words_and_nothing_is_merged
         finish(kb, conn, task.board_id)
     (cakes / "notes.md").write_text("mine\n", encoding="utf-8")
 
-    refused = client.post("/teams/1/merge")
+    refused = merged(client)
 
-    assert refused.status_code == 422 and "unsaved changes" in refused.json()["detail"]
+    assert refused["result"] is None and "unsaved changes" in refused["refused"]
     assert [w["copy_ended"] for w in team_of(client)["workers"]] == [None, None]
 
 
@@ -413,6 +434,48 @@ def test_only_a_team_is_merged(client, home):
     assert client.post("/teams/9/merge").status_code == 404
     client.post("/missions", json={"sentence": "Compare suppliers", "workspace_id": 1, "lead": BOSS})
     assert client.post("/teams/1/merge").status_code == 409
+
+
+def test_a_slow_merge_answers_its_start_at_once_refuses_a_second_and_its_end_is_read_from_the_teams_state(
+        client, home, cakes, kb, conn, monkeypatch):
+    started(client)
+    (in_copy(cakes, 1) / "pricing.html").write_text("Prices\n", encoding="utf-8")
+    (in_copy(cakes, 2) / "faq.html").write_text("Questions\n", encoding="utf-8")
+    for task in kept_tasks(home):
+        finish(kb, conn, task.board_id)
+    doors_copies = importlib.import_module("team_api_under_test")._part("history_copies")
+    merge_copy = doors_copies.merge_copy
+    gate = threading.Event()
+
+    def held(*args, **kwargs):
+        """A lock held elsewhere: each copy's merge waits for it, as a merge waits on a busy computer."""
+        assert gate.wait(60)
+        return merge_copy(*args, **kwargs)
+
+    monkeypatch.setattr(doors_copies, "merge_copy", held)
+    letting_go = threading.Timer(10, gate.set)  # a door that waited for the merge would answer only after this
+    letting_go.start()
+    try:
+        began = time.monotonic()
+        answer = client.post("/teams/1/merge")
+        took = time.monotonic() - began
+
+        assert answer.status_code == 200, answer.text
+        assert took < 5 and not gate.is_set()
+        assert team_of(client)["merge"] == {
+            "run": answer.json()["run"], "going": True, "result": None, "refused": None, "failed": False}
+        second = client.post("/teams/1/merge")
+        assert second.status_code == 422 and second.json()["detail"] == teams.MERGING
+        assert [w["copy_ended"] for w in team_of(client)["workers"]] == [None, None]
+    finally:
+        gate.set()
+        letting_go.cancel()
+
+    end = merge_ended(client, answer.json()["run"])
+
+    assert end["result"]["merged"] == [1, 2] and end["refused"] is None and end["failed"] is False
+    assert [w["copy_ended"] for w in team_of(client)["workers"]] == ["merged", "merged"]
+    assert (cakes / "pricing.html").exists() and (cakes / "faq.html").exists()
 
 
 # ── a clash: keeping the folder's version ────────────────────────────────────
@@ -426,7 +489,7 @@ def clashed(client, home, cakes, kb, conn) -> dict:
     (in_copy(cakes, 2) / "faq.html").write_text("Questions\n", encoding="utf-8")
     for task in kept_tasks(home):
         finish(kb, conn, task.board_id)
-    answer = client.post("/teams/1/merge").json()
+    answer = merged(client)["result"]
     assert answer["clash"]["position"] == 2
     return answer
 
@@ -442,7 +505,7 @@ def test_keeping_the_folders_version_changes_only_the_copy_and_the_next_merge_is
     assert (in_copy(cakes, 2) / "prices.md").read_text(encoding="utf-8").startswith("Sponge 11")
     assert git(in_copy(cakes, 2), "status", "--porcelain") == ""
 
-    again = client.post("/teams/1/merge").json()
+    again = merged(client)["result"]
     assert again["merged"] == [2] and again["clash"] is None
     assert (cakes / "faq.html").exists() and (cakes / "prices.md").read_text(encoding="utf-8").startswith("Sponge 11")
     assert client.get("/missions/1").json()["mission"]["state"] == "accepted"
@@ -614,7 +677,7 @@ def test_a_clashing_name_with_a_pattern_in_it_reaches_only_that_file(client, hom
     (in_copy(cakes, 2) / "prices.md").write_text("Sponge 15\nCarrot 12\nLemon 14\n", encoding="utf-8")
     for task in kept_tasks(home):
         finish(kb, conn, task.board_id)
-    clash = client.post("/teams/1/merge").json()["clash"]
+    clash = merged(client)["result"]["clash"]
     assert [one["path"] for one in clash["files"]] == ["price[s].md"]
 
     assert client.post("/teams/1/keep-folders", json={"position": 2, "paths": ["price[s].md"]}).status_code == 200
@@ -661,7 +724,7 @@ def test_merge_what_is_done_skips_a_worker_whose_copy_is_gone_and_goes_on(client
         finish(kb, conn, task.board_id)
     copies.throw_away(str(cakes), "mission-1-1", True)  # as if removed in the Files tool
 
-    answer = client.post("/teams/1/merge").json()
+    answer = merged(client)["result"]
 
     assert answer["merged"] == [2]
     assert any("no longer there" in note for note in answer["notes"]), answer
@@ -694,7 +757,7 @@ def test_a_copy_kept_after_its_merge_is_shown_with_its_files_and_can_be_thrown_a
     first, _ = kept_tasks(home)
     finish(kb, conn, first.board_id)
 
-    assert client.post("/teams/1/merge").json()["merged"] == [1]
+    assert merged(client)["result"]["merged"] == [1]
 
     worker = team_of(client)["workers"][0]
     assert worker["copy_ended"] == "merged" and worker["kept_files"] == [".env"]
