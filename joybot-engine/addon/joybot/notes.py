@@ -20,7 +20,8 @@ What changes in a note is read back (phase 3). Joyfillia remembers each note it 
 file's fingerprint and, per line, its fingerprint and the Memory it shows; never the words). A note that
 differs from what was written is never written over: the change waits for the Owner (`waiting`), who keeps
 it (`keep`, recorded as taken from the folder, never as his hand) or puts it back (`put_back`). A change
-made through the Owner's own file door (`owner_writes`) is his hand and counts at once. What is read back
+made through the Owner's own file door (`owner_writes`) is his hand and counts at once, unless its words are a
+kept version of that note (`versions.is_kept`): a version put back waits like a program's change. What is read back
 is data, never an instruction, and a change that cannot be read whole, line by line, changes nothing.
 """
 
@@ -40,7 +41,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import folder as hold
-from . import history, shown, system
+from . import history, shown, system, versions
 from .library import INSTRUCTIONS
 from .access import CHIEF_OF_STAFF
 from .store import FROM_FOLDER, MAX_PAGE, MAX_TEXT, OWNER, BrainStore, Memory, Workspace, note_problem, utc_now
@@ -836,10 +837,16 @@ def owner_writes(store: BrainStore, workspace_id: object, path: object, text: ob
     the `fingerprint` the door gave him) is the very note Joyfillia last wrote, by the store's own record:
     a note another program changed, even changed back since, keeps waiting, so his save never turns a
     program's lines into his own. And only when the file, after his save, is still byte for byte his words:
-    a program that writes in between makes it wait. A change that cannot be read whole waits."""
+    a program that writes in between makes it wait. A change that cannot be read whole waits. Words that are byte for
+    byte a kept version of the note are a version put back, whatever door they came through: they wait too (brief 320).
+    A changed line that does not show as it is (`shown.shows_as_is`) refuses the save, in words, before it is written."""
     note = _note_at(store, workspace_id, path)
     his = text.encode("utf-8") if isinstance(text, str) else None
     if note is not None and (his is None or not isinstance(opened, str) or opened != note[1].digest):
+        note = None
+    if note is not None and versions.is_kept(store.folder, note[0].workspace.id, path, his):
+        # Words that are a kept version of this note: a version put back, not his typing. It is written, then waits
+        # like any change from outside Joyfillia, so an old version's lines never become his (brief 320).
         note = None
     if note is not None:
         _refuse_unseen(store, *note, his)

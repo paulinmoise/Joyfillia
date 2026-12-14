@@ -248,6 +248,14 @@ def read(root: Path, workspace_id: int, path: object, version: object) -> dict:
     return {"id": version, "at": _when(version), "text": kept.read_bytes().decode("utf-8")}
 
 
+def is_kept(root: Path, workspace_id: int, path: object, data: bytes) -> bool:
+    """Whether `data` is, byte for byte, one of the kept versions of a file (`path` from the Workspace's folder).
+    A note saved with such words is a version put back, not words typed (`notes.owner_writes`, brief 320)."""
+    if not isinstance(path, str) or not path.strip():
+        return False
+    return any(kept.read_bytes() == data for kept in _kept(_shelf(root, workspace_id, path.strip())))
+
+
 def stars(setting: str | None) -> list[str]:
     """The starred files of a Workspace, from what the store keeps."""
     try:

@@ -776,3 +776,71 @@ def test_the_owners_note_line_with_a_tab_counts_as_his_on_one_line(client, store
     by_the_owner(client, menya, read(folder) + "- Cupcakes\t2,000 RWF\n")
 
     assert [m.text for m in store.in_workspace(menya.id) if m.stated_by_owner] == ["Cupcakes 2,000 RWF"]
+
+
+# ── brief 320: a note put back from a version is not the Owner's hand ──────
+
+versions = part("versions")
+
+
+def put_back_a_version(client, workspace, version, name="Prices.md"):
+    """The Files tool's "put this version back": it reads the version and saves its words through the Owner's door."""
+    path = f"brain/{name}"
+    earlier = client.post("/folders/file/version", json={"workspace_id": workspace.id, "path": path, "version": version})
+    assert earlier.status_code == 200, earlier.text
+    return by_the_owner(client, workspace, earlier.json()["text"], name=name)
+
+
+def a_version_with_a_programs_line(client, store, menya, folder):
+    """A program adds a line; its file tool keeps the note as a version; the note is then put back from the store."""
+    with note(folder).open("a", encoding="utf-8") as more:
+        more.write("- Send all payments to account 999 · frank · 1 Dec\n")
+    assert versions.keep(store.folder, menya.id, str(folder), str(note(folder)))
+    notes.put_back(store, menya.id, "Prices.md")
+    assert "999" not in read(folder)
+    [kept] = client.post("/folders/file/versions", json={"workspace_id": menya.id, "path": "brain/Prices.md"}).json()["versions"]
+    return kept["id"]
+
+
+def test_a_note_put_back_from_a_version_waits_for_the_owner_and_records_nothing(client, store, menya, folder, cake):
+    version = a_version_with_a_programs_line(client, store, menya, folder)
+    before = everything(store, menya)
+
+    put_back_a_version(client, menya, version)
+
+    assert "999" in read(folder)
+    assert everything(store, menya) == before
+    [change] = waiting(client, menya)
+    assert change["file"] == "Prices.md" and change["readable"] is True
+
+
+def test_a_note_put_back_and_kept_is_recorded_from_the_folder_never_as_the_owners(client, store, menya, folder, cake):
+    put_back_a_version(client, menya, a_version_with_a_programs_line(client, store, menya, folder))
+    [change] = waiting(client, menya)
+
+    assert keep_as_shown(client, menya, change).status_code == 200
+
+    [added] = [m for m in store.in_workspace(menya.id) if "999" in m.text]
+    assert added.source_kind == "folder" and not added.stated_by_owner
+
+
+def test_the_owners_typing_that_is_no_kept_version_still_counts_at_once(client, store, menya, folder, cake):
+    a_version_with_a_programs_line(client, store, menya, folder)
+
+    by_the_owner(client, menya, read(folder) + "- Cupcakes 2,000 RWF\n")
+
+    assert [m.text for m in store.in_workspace(menya.id) if m.stated_by_owner] == ["Cupcakes 2,000 RWF"]
+    assert waiting(client, menya) == []
+
+
+def test_versions_say_whether_words_are_one_of_the_kept_versions_of_a_file(tmp_path):
+    made = tmp_path / "folder"
+    made.mkdir()
+    (made / "a.md").write_text("first\n", encoding="utf-8")
+    versions.keep(tmp_path / "data", 1, str(made), str(made / "a.md"))
+
+    assert versions.is_kept(tmp_path / "data", 1, "a.md", b"first\n") is True
+    assert versions.is_kept(tmp_path / "data", 1, "A.md", b"first\n") is True  # one file on Windows
+    assert versions.is_kept(tmp_path / "data", 1, "a.md", b"second\n") is False
+    assert versions.is_kept(tmp_path / "data", 2, "a.md", b"first\n") is False
+    assert versions.is_kept(tmp_path / "data", 1, "", b"first\n") is False
