@@ -67,7 +67,39 @@ From the root, on your machine: `python -m pytest joybot-engine/tests/test_histo
 
 ## Approach
 
-(The worker writes this when "Approach first" is yes: files, order of slices, risks, the check.)
+The three sightings have **three separate causes**, not one. The Linux one is not two programs running git at once.
+
+**Sighting 1 (Linux tests). Cause: the merge's own "is a file open?" check makes git refuse the write.** Proven.
+
+- Reproduced on `main` (e302faec0e), Python 3.14, git 2.56.1: the three files failed in every run (8 failed, 126 passed; then 1, 1, 1, 1 and 3 failures in five runs of `test_history_copies.py`). A one-merge loop fails 4 times in 30.
+- git's own words, caught at `history_copies._write`: `error: Entry 'prices.md' not uptodate. Cannot merge.` (`read-tree -m -u`, exit 128). The file's content was unchanged.
+- `git ls-files --debug` against `os.stat` at the failure: index ctime `…643.968`, the file's ctime `…644.076`; size, mtime and inode the same. Something changed the file's ctime after the index last saw it.
+- That is `_in_use` (`history_copies.py:409`): it moves each file aside and back to learn whether Windows holds it open. On Linux a rename changes ctime. This git compares ctime in whole seconds, so it refuses only when the ~0.1 s move crosses a second: about 1 merge in 10, a different test each run. Plain git shows the same (`mv f f.x; mv f.x f` across a second, then `read-tree -m -u` refuses).
+- `KeyError: 'merged'` / `'clash'` in `test_team_api.py` are the same: `merge_done` got the refusal.
+- Probe (removed since): `update-index -q --refresh` after `_in_use`, before `_write`. Loop: 0 in 60. The three files: 5 runs in a row, 134 passed each.
+
+**Found while proving it: a refused write can lose a person's unsaved line.** Proven. When `read-tree -m -u` refuses, it has written nothing. `_put_back` (`history_copies.py:426`) still writes the last save over every file the merge touches. Probe: a line typed into `prices.md` between the check and the write. The merge was refused, and the file came back as `Sponge 10\n`. The typed line was gone, kept nowhere. The refresh above narrows the window but does not close it.
+
+**Sighting 3 (report says "could not be read"). Cause: the report reads a copy through a door that refuses every copy.** Proven, deterministic, not load. `plugin_api._report_parts.files_of` calls `history.changes(copy)`. Since review 286, `history` refuses a folder whose `.git` leads elsewhere unless given the copy's `admin`. Probe: `history.changes` on a fresh copy raises "This folder's `.git` leads to a history kept in another folder", saved work or not. So every worker's report says "could not be read". It also asked for unsaved changes only, while a finished worker's work is saved in its copy.
+
+**Sighting 2 (Windows, first "Merge what is done" fails). Not reproduced; cause not shown.** "The merge did not work. Try again." is shown only when the answer is not a refusal in words (`TeamPanes.tsx:202`, `saidWhy`). Every refusal of `merge_copy`, sighting 1's included, is a 422 with words. So the Windows failure was a 500 or a request that never answered, not the Linux cause. Candidates I cannot tell apart from here:
+- (a) the store busy (`books.end_copy` under the Boss's and workers' writes);
+- (b) an `OSError` in `_remove` or the copy's save;
+- (c) the request timing out while git was slow under load.
+What decides it is the app's log line for that request on the Owner's computer, which I may not read (data folder). I propose not to fix it blind. The orchestrator gets the log line, and it becomes its own brief.
+
+**Slices** (each: failing test, code, `VERSION` 163→164… and its pin, one commit). Owner module: `history_copies.py` (the merge).
+1. A test where `_in_use`'s move crosses a second (the clock's second held, not slept), then the merge. Red today. Fix: `_write` refreshes the folder's index itself, first.
+2. A test where a line is typed between the check and the write. Red today. Fix: `_put_back` puts back only a file that holds the merge's version, or is missing. A file holding anything else is left as it is, named in the refusal.
+3. `history_copies.changed_files(folder, name)`: files changed in the copy since it left the folder's branch, saved or not, read with its `admin`. A test in `test_team_api.py`: a worker with changed files is reported with their names. **This needs one line outside the scope:** `dashboard/plugin_api.py` `files_of` must call it. Approve that line, or say where it should go instead.
+4. The new test of two merges and a Save started together (a barrier, through the doors that hold the folder). It should pass after slice 1, because `one_at_a_time` already makes Joyfillia's own changing calls take turns. If it is red, the hold moves into `history.py` with `save` / `undo_all` / `bring_back` taking it themselves, re-entrant on one thread. It stays a refusal, not a wait (tests 746 and 795 pin that).
+
+**Risks.**
+- `update-index --refresh` takes the folder's `index.lock` for a moment. An Agent's git at that instant gets the refusal in words that exists today.
+- The refresh only updates stat data of files whose content matches. It never stages a change.
+- No lock is widened, nothing waits.
+
+**The check.** "Done when" as written, with a 20-run loop of the three files on `main` first, kept as the before-run. The engine-untouched diff. The fast loop's add-on tests.
 
 ## Report
 
