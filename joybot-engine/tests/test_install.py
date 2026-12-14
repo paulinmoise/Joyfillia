@@ -197,6 +197,40 @@ def test_a_job_placed_by_an_older_version_is_replaced_and_a_second_copy_goes(ins
     assert (engine_home / "scripts" / OURS).read_bytes() == (ADDON_DIR / "tidy_night.py").read_bytes()
 
 
+def pause_as_an_agent_can(install, job_id: str) -> None:
+    """What an Agent's `cronjob_manage` pause does to the job (`loops.py` lets a pause through with no card)."""
+    install.part("dashboard.loops_api").EngineJobs().pause("default", job_id)
+
+
+def test_a_paused_job_is_brought_back_by_the_next_placing(install, engine_home):
+    install.place_night(engine_home)
+    [job] = nightly(install)
+    pause_as_an_agent_can(install, job["id"])
+
+    assert install.place_night(engine_home) == "replaced"
+
+    [job] = nightly(install)
+    assert job["enabled"] is True and job["state"] == "scheduled" and not job.get("paused_at")
+
+
+def test_every_start_checks_the_job_even_when_the_add_on_is_up_to_date_and_copies_nothing(install, engine_home, capsys):
+    install.install_if_needed(engine_home)
+    [job] = nightly(install)
+    pause_as_an_agent_can(install, job["id"])
+    (engine_home / "scripts" / OURS).unlink()
+    addon = stamps(installed(engine_home))
+    capsys.readouterr()
+
+    assert install.install_if_needed(engine_home) == 0
+
+    out = capsys.readouterr().out
+    assert "add-on: already up to date" in out and "tidy-up: replaced" in out
+    [job] = nightly(install)
+    assert job["enabled"] is True
+    assert (engine_home / "scripts" / OURS).read_bytes() == (ADDON_DIR / "tidy_night.py").read_bytes()
+    assert stamps(installed(engine_home)) == addon
+
+
 def test_removing_the_night_leaves_no_job_and_no_script(install, engine_home):
     install.place_night(engine_home)
 
@@ -269,3 +303,17 @@ def test_the_installers_remove_night_flag_takes_the_job_away(install, engine_hom
 
     assert done.stdout.strip().endswith("tidy-up: removed")
     assert nightly(install) == []
+
+
+def test_a_start_with_a_newer_add_on_leaves_its_job_to_that_add_ons_app(install, engine_home, capsys):
+    install.install_if_needed(engine_home)
+    [job] = nightly(install)
+    pause_as_an_agent_can(install, job["id"])
+    (installed(engine_home) / "VERSION").write_text(f"{PACKAGED_VERSION + 1}\n", encoding="utf-8")
+    capsys.readouterr()
+
+    assert install.install_if_needed(engine_home) == 0
+
+    assert "tidy-up:" not in capsys.readouterr().out
+    [job] = nightly(install)
+    assert job["enabled"] is False

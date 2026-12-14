@@ -72,7 +72,7 @@ NIGHT_JOB = {"name": "Joyfillia nightly tidy-up", "schedule": "0 3 * * *", "scri
 was off run once at the engine's next start. Its output stays in the engine's own record of the job."""
 NIGHT_PROFILE = "default"
 """The data folder's own job list, not an Agent's: the tidy-up is the Company's."""
-NIGHT_NOT_PLACED = "not placed; the engine's scheduler could not be reached, so the next install tries again"
+NIGHT_NOT_PLACED = "not placed; the engine's scheduler could not be reached, so the next start tries again"
 NIGHT_NOT_REMOVED = "not removed; the engine's scheduler could not be reached"
 NIGHT_ELSEWHERE = "left alone; the engine's home is another data folder"
 
@@ -94,7 +94,11 @@ def _nightly(jobs) -> list[dict]:
 
 
 def _as_placed(job: dict) -> bool:
-    return ((job.get("schedule") or {}).get("expr") == NIGHT_JOB["schedule"] and job.get("no_agent") is True
+    """The job as `NIGHT_JOB` makes it, and able to run: one paused (an Agent may pause it with no card) or ended is
+    not, and is placed again."""
+    runnable = (job.get("enabled") is True and not job.get("paused_at")
+                and job.get("state") not in ("paused", "completed", "error"))
+    return runnable and ((job.get("schedule") or {}).get("expr") == NIGHT_JOB["schedule"] and job.get("no_agent") is True
             and job.get("catch_up") is True and job.get("deliver") == "local" and not job.get("prompt")
             and not job.get("model") and not job.get("timezone"))
 
@@ -238,6 +242,9 @@ def install_if_needed(root: Path) -> int:
     if theirs is not None and theirs >= ours:
         state = "already up to date" if theirs == ours else "newer than this app's"
         print(f"add-on: {state} (version {theirs})")
+        if theirs == ours:  # a newer add-on's job is its own app's to place
+            # At every start, before the engine: the nightly job and its script only, never a copy of the add-on.
+            print("tidy-up: " + place_night(root))
         return 0
     # The Agents' copy of Git (about 400 MB) is left to the guard, which makes it in the background when first needed.
     return install(root, copy_git=False)
