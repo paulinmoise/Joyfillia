@@ -2,6 +2,17 @@
 
 Newest first. Each finding: the evidence, the proposal, how the next run will tell. The orchestrator's answer is written under it: accepted (with the commit), refused (with why), or sent to the Owner.
 
+## 14 December 2026, the evening reading (the orchestrator, by hand, with the watch's two lines)
+
+From the day's twelve briefs (314 to 327) and what their verification met.
+
+1. **Every fault that reached the orchestrator's own run was one a Linux builder cannot see.** Windows line ends (320, twice), Low refusing `execute_code` first (318), and the history's fence, which the builder had not run (326). Six extra messages on 320; three of the day's four merges needed a fix by the orchestrator. *Proposal:* a builder's brief names the hosted Windows run of its own branch as part of "Done when": the builder reads its failing names against `main`'s before it reports ("Joyfillia on Windows" runs on every pushed `room/` branch already and nobody read it today until the end). *Will tell:* fixes by the orchestrator after a report, per brief; the watch's "many messages" line.
+2. **The score's weak part is proof** (1.3 of 2 over 14 jobs): reviews and reports get 1 by their nature, and one build (326) was not seen on the real app after its fix. *Proposal:* score proof only for builds, and leave it out of the mean for reviews and reports. *Will tell:* the part's mean over builds alone.
+3. **The second review found what the first fix opened.** Review 325 blocked a fix that review 323 had asked for (a flag rule that let any hidden letters through). *Proposal:* at tier 3, a fix after a block is always reviewed again by another model, never waved through on the builder's word; this is what was done, and it stays. *Will tell:* blocks found by second reviews.
+4. **The whole suite on the Owner's computer cost three hours and gave nothing.** *Proposal:* accepted at once and written in progress and known issues: the touched files here, the whole suite on the hosted machine.
+
+Answer: 1 accepted for the briefs written from 15 December on (a line in the brief's "Done when", no change to the template until it has held for a week); 2 goes to `measure.py` as a small change at the next session; 3 and 4 accepted. None changes `CLAUDE.md`.
+
 ## 14 December 2026, the first reading (the orchestrator, by hand)
 
 From [metrics.md](metrics.md) as first written: 319 jobs, 276 measured.

@@ -4,6 +4,17 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
+**State on 14 December 2026, evening (read this first; the blocks below it are older and kept for their traps).** The Owner's words of 14 December govern: build through stage 4 without his input, strategic before tactical, the code standard, the self-improvement layer (ledger, 14 December, seven rulings). [The board](board.md) has every job; [the day's page](daily/2026-12-14.md) is the Owner's.
+
+- **On `main` (`VERSION` 172):** [the code standard](../engineering/code-standard.md); [the self-improvement layer](improve/README.md) with the observer's daily watch (loop `auto_xqrjnwmivnq`, no Agent, no cost); 319; 321 (the nightly tidy-up); 320 (hidden signs, a version put back); 318 (an instruction file asks); 326 (the merge of a copy holds); 327 (a Memory moves to a page).
+- **Building, local workers with their own worktrees:** 328 (cards draw a Memory as a note does, thr_7dwy8f2496), 329 (read-only commands raise no card; approach first, thr_zz936tbcjg), 330 (a long merge is not shown as failed; approach first, thr_axvp5sxpr3). None is verified.
+- **Cloud Credits are used up** (55,000 of the plan spent; about 1,000 bought credits left on 14 December). No cloud worker is started without the Owner's yes; `room-cli usage` shows the state. Finished cloud threads are archived at once (they burn while idle).
+- **How a brief is checked now:** the files it touches on this computer (`D:\jf-r5\kit\check.ps1`, or `run-here.ps1` on the verification checkout as it stands); the whole add-on suite on the hosted Windows machine by pushing a `verify/…` branch and comparing failing names with `main`'s (`gh run view ID --log-failed`; `main` had 19 names on 14 December; two flakes are in known issues). The whole suite on this computer takes over four hours: do not start it.
+- **The test app:** `D:\jf-r5\kit\restart-here.ps1` builds and starts it from the verification checkout as it stands; `stop.ps1` stops it; `press.js` presses a control by its words through the page (a press by coordinates misses what is below the fold). It is stopped now.
+- **Traps of the day:** a commit that holds Python needs `activate.ps1` first, from PowerShell; a raw zero-width space in a test fails the lint; a builder on Linux does not see Windows line ends, Low refusing `execute_code`, or the history's fence (`test_history_plants.py` counts every public call and git start: a new call must be registered there).
+- **Next:** verify 328 to 330 as they report (tier 3 for 329 and 330: a review by another model, local). Then stage 4's close (a review of the whole stage by a model that built none of it; the long runs on the hosted machine), and stage 3's remaining jobs from brief 314's list: Save and share's sentence per change, a worker's commands in its pane, "Save, merge and close all" and the list of copies (both need a drawing shown on the day's page), a Session on a copy after compression (known issue 310), the closing review.
+- **Waiting for the Owner (none blocks):** the Cloud Credits; the observer's reader (a weekly Agent); the words on the day's page; five `reflect` proposals of 7 December; Computer Use for Allow in a packaged build.
+
 **State on 7 December 2026, morning (read this first; the lines below it are older and kept for their traps).** [The board](board.md) has every job; [the day's page](daily/2026-12-07.md) is the Owner's short form.
 
 - **On `main`:** 282 whole (an Approval is answered only in Joyfillia's own window), 303 (a packaged app refuses a debugging switch), **307** (the packaged app's three fuses off and read back at every package build; a terminal's kill without `fork`), **304** (a freer level is asked in Joyfillia's own window; the app's window can only tighten), **308** (the terminal in the app's window takes typing only from a person; slices 0 to 4).
@@ -38,6 +49,8 @@ The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026.
 7. Owed: "what is built" for waves 22 to 24; 251's seven unrun real-app roads; 254's W1, W2, W5, W7 to W10; known issues for review 280's open notes; leftovers to delete with the Owner's yes (`C:\w253`, the test Workspace "Evening cakes", the scratch folders under `D:\jf-r5`: `s268*`, `s278`, `x27*`, `m277`, `scratch269`); the orchestrator's own worktrees `jf-251fix`, `jf-app`, `jf-ci` and the branches `verify/269`, `ci/joyfillia-windows`.
 
 ## Done
+
+- 14 December 2026: 319, 321, 320, 318, 326, 327 verified and merged; reports 314 to 317 and reviews 322 to 325 read. The code standard and `docs/process/improve/`.
 
 - 023 and 025 (board Tasks on the plan), 026 (a Boss on the plan makes a Plan), 027 (a Budget for one Mission), with reviews 024, 028 and 029. Verified and merged on 22 November 2026.
 
@@ -111,3 +124,4 @@ One dated line per session, newest last.
 - 7 December 2026: the Owner settled the five items of 6 December as recommended (ledger); JF-33 approved. Started: 304 slice 3 (the window); brief 307 (the fuses); brief 308 (the terminal takes typing only from a person; approach only).
 - 7 December 2026, later: **307 merged** (fuses off, read back; review 309 found the terminal's kill needed `fork`, fixed). **304 merged** (review 310 blocked on two roads, fixed; review 311 passed). A real packaged build starts on Windows; it had refused when started from an administrator's Git Bash (known issues). 308: the measurement run on three shells, slices 0 and 1 built.
 - 7 December 2026, evening: **308 merged** (the terminal takes typing only from a person; review 312 blocked on two holes, fixed; review 313 passed). The five preload tests broken since 275 pass again. Open workers: none. Owed: an Approval answered in a real packaged build (waits for the Owner's Computer Use click).
+- 14 December 2026: the Owner asked for everything through stage 4 without his input. Written: the code standard after two inspections, the self-improvement layer with a daily observer. Merged: 319, 321, 320, 318, 326, 327 (VERSION 172), each seen on the real app but 326. Stages 3 and 4 walked on the real app, ten faults written down. Cloud Credits ran out; workers moved to this computer.
