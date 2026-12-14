@@ -2033,13 +2033,12 @@ def _report_parts(store: Any, seen: Any) -> dict:
     """What `reports` needs besides the store: the names, the files changed in a worker's copy (None
     when the copy cannot be read), and whether the team's own Budget is reached."""
     folder = _folders(store).get(seen.mission.workspace_id)
-    history = _part("history")
 
     def files_of(kept: Any) -> list[str] | None:
         if not folder or not kept.copy:
             return None
         try:
-            return [change["path"] for change in history.changes(os.path.join(folder, _part("teams").COPIES, kept.copy))["changes"]]
+            return _part("history_copies").changed_files(folder, kept.copy)
         except (ValueError, OSError):
             return None
 

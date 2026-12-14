@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -155,6 +156,33 @@ def test_two_copies_that_change_different_files_both_merge_cleanly_and_are_remov
     assert git(kept, "status", "--porcelain") == ""
     lines = [save["line"] for save in history.saves(str(kept))["saves"]]
     assert lines[:2] == ["Merged the copy site", "Merged the copy pricing"]
+
+
+def test_the_check_for_an_open_file_does_not_stop_the_merge(kept, monkeypatch):
+    """Brief 326: moving a file aside and back to learn whether it is open changes its times on Linux (not its
+    bytes). git then held the folder's list of files out of date and refused the write, about one merge in ten:
+    whenever the move crossed a second. Here the times are moved by a whole second every time."""
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, "prices.md", "Sponge 11\nCarrot 12\nLemon 14\n", "Sponge up")
+    checked = copies._in_use
+
+    def checked_across_a_second(folder, changing):
+        found = checked(folder, changing)
+        for change in changing:
+            here = Path(folder) / change["path"]
+            if here.is_file():
+                was = here.stat().st_mtime_ns
+                os.utime(here, ns=(was - 2_000_000_000, was - 2_000_000_000))
+        return found
+
+    # A private patch: only here can the moment between the merge's check and its write be reached.
+    monkeypatch.setattr(copies, "_in_use", checked_across_a_second)
+
+    merged = copies.merge_copy(str(kept), "pricing")
+
+    assert merged["merged"] is True and merged["removed"] is True
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\nCarrot 12\nLemon 14\n"
+    assert git(kept, "status", "--porcelain") == ""
 
 
 def test_a_merged_copy_is_gone_with_its_branch(kept):
@@ -609,6 +637,32 @@ def test_finding_1_a_merge_that_fails_after_writing_puts_the_folder_back(kept, m
     assert git(kept, "status", "--porcelain") == "" and names(kept) == ["three"]
 
 
+def test_a_line_typed_while_the_merge_runs_is_never_put_back_over(kept, monkeypatch):
+    """Brief 326: a line typed in the folder after the merge's look for unsaved changes and before its write. git
+    refuses to write over it and writes nothing; the put-back once wrote the last save over it, and it was lost."""
+    three_files_changed(kept)
+    checked = copies._in_use
+
+    def checked_then_typed(folder, changing):
+        found = checked(folder, changing)
+        (kept / "b.txt").write_text("b.txt before\nThe person's own line\n", encoding="utf-8", newline="")
+        return found
+
+    # A private patch: only here can the moment between the merge's check and its write be reached.
+    monkeypatch.setattr(copies, "_in_use", checked_then_typed)
+    saved = git(kept, "rev-parse", "HEAD")
+
+    with pytest.raises(ValueError, match=r"b\.txt") as refused:
+        copies.merge_copy(str(kept), "three")
+
+    assert "Undo all" not in str(refused.value)
+    assert (kept / "b.txt").read_text(encoding="utf-8") == "b.txt before\nThe person's own line\n"
+    assert (kept / "a.txt").read_text(encoding="utf-8") == "a.txt before\n"
+    assert (kept / "c.txt").read_text(encoding="utf-8") == "c.txt before\n"
+    assert git(kept, "status", "--porcelain") == " M b.txt\n"
+    assert git(kept, "rev-parse", "HEAD") == saved and names(kept) == ["three"]
+
+
 def test_finding_2_a_merge_never_writes_through_a_link_in_the_folder(kept, tmp_path):
     outside = tmp_path / "Outside"
     outside.mkdir()
@@ -658,6 +712,31 @@ def test_finding_4_a_copy_pointed_at_another_copys_history_is_not_used(kept):
         copies.merge_copy(str(kept), "a1", line="A's work")
     assert git(kept, "rev-parse", "joyfillia/b1") == tip
     assert [(c["name"], c["usable"]) for c in copies.copies(str(kept))["copies"]] == [("a1", False), ("b1", True)]
+
+
+def test_a_copys_changed_files_are_read_only_through_the_copy_the_folders_history_names(kept):
+    """Brief 326: `changed_files` reads a copy only as `_copy` finds it (review 286): a copy whose `.git` was pointed
+    at another copy's place, a folder that is itself a copy, and a name with no copy are not read. `history.changes`
+    still refuses any folder whose `.git` leads elsewhere."""
+    a1 = copies.make_copy(str(kept), "a1")["path"]
+    b1 = copies.make_copy(str(kept), "b1")["path"]
+    work_in(b1, "bonly.txt", "b\n", "B only")
+    (Path(b1) / "loose.txt").write_text("not saved\n", encoding="utf-8")
+    assert copies.changed_files(str(kept), "b1") == ["bonly.txt", "loose.txt"]
+    assert copies.changed_files(str(kept), "a1") == []
+    assert copies.changed_files(str(kept), "nobody") is None
+
+    with pytest.raises(ValueError, match="itself a copy"):
+        copies.changed_files(b1, "a1")
+    with pytest.raises(ValueError, match="leads to a history kept in another folder"):
+        history.changes(b1)
+    with open(Path(b1) / ".git", encoding="utf-8") as pointer:
+        b_admin = pointer.read()
+    with open(Path(a1) / ".git", "r+", encoding="utf-8") as pointer:
+        pointer.write(b_admin)
+        pointer.truncate()
+    with pytest.raises(ValueError, match="no longer belongs"):
+        copies.changed_files(str(kept), "a1")
 
 
 def test_finding_5_the_folders_own_attributes_file_does_not_settle_a_clash(kept):
@@ -737,6 +816,60 @@ def test_finding_9_a_clash_of_a_file_against_a_folder_names_its_paths(kept):
     assert stopped["merged"] is False and stopped["clash"]
     assert "prices.md" in [one["path"] for one in stopped["clash"]]
     assert as_it_is(kept) == before
+
+
+def test_two_merges_and_a_save_started_together_leave_the_folder_whole_and_each_change_once(client, kept):
+    """Brief 326: two merges and the Owner's Save, started at the same moment on one folder. Each either finishes or
+    is refused in words; the folder is never left part-way, nothing is lost and nothing lands twice. What was refused
+    then goes through, one after the other."""
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(kept)}).json()["workspace"]
+    work_in(copies.make_copy(str(kept), "pricing")["path"], "prices.md", "Sponge 11\nCarrot 12\nLemon 14\n", "Sponge up")
+    work_in(copies.make_copy(str(kept), "site")["path"], "site/index.html", "<h1>Kigali Cakes</h1>\n", "Better title")
+    (kept / "notes.md").write_text("The person's notes\n", encoding="utf-8")
+    together = threading.Barrier(3)
+    said: dict[str, object] = {}
+
+    def merge(name: str) -> None:
+        together.wait()
+        try:
+            said[name] = copies.merge_copy(str(kept), name)
+        except ValueError as refused:
+            said[name] = refused
+
+    def save() -> None:
+        together.wait()
+        said["save"] = client.post("/folders/history/save", json={"workspace_id": made["id"], "line": "Notes"})
+
+    started = [threading.Thread(target=merge, args=("pricing",)), threading.Thread(target=merge, args=("site",)),
+               threading.Thread(target=save)]
+    for one in started:
+        one.start()
+    for one in started:
+        one.join(120)
+    assert sorted(said) == ["pricing", "save", "site"]
+    assert said["save"].status_code in (200, 422), said["save"].text
+
+    # The folder is whole: each file is its last save's version, but for the notes when their save was refused.
+    left = git(kept, "status", "--porcelain", "--untracked-files=all")
+    assert left in ("", "?? notes.md\n")
+    assert (kept / "notes.md").read_text(encoding="utf-8") == "The person's notes\n"
+    assert not [path for path in everything(kept) if path.endswith(".joyfillia-check")]
+    assert not [name for name in os.listdir(kept / ".git") if name.startswith(("MERGE", "AUTO_MERGE", "index.lock"))]
+    for path in ("prices.md", "site/index.html"):
+        assert (kept / path).read_text(encoding="utf-8") == git(kept, "show", f"HEAD:{path}")
+
+    # What was refused goes through now; then every change is in the folder, once.
+    if left:
+        assert client.post("/folders/history/save", json={"workspace_id": made["id"], "line": "Notes"}).status_code == 200
+    for name in ("pricing", "site"):
+        if not isinstance(said[name], dict):
+            assert copies.merge_copy(str(kept), name)["merged"] is True
+    assert git(kept, "status", "--porcelain", "--untracked-files=all") == "" and names(kept) == []
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\nCarrot 12\nLemon 14\n"
+    assert (kept / "site" / "index.html").read_text(encoding="utf-8") == "<h1>Kigali Cakes</h1>\n"
+    lines = [save["line"] for save in history.saves(str(kept))["saves"]]
+    for line in ("Notes", "Merged the copy pricing", "Merged the copy site", "Sponge up", "Better title"):
+        assert lines.count(line) == 1, lines
 
 
 def test_finding_10_the_folder_is_changed_by_one_call_at_a_time(client, kept):
