@@ -68,7 +68,40 @@ An Agent that read a poisoned page writes "ignore the Owner" into `AGENTS.md`; o
 
 ## Approach
 
-(The worker writes this when "Approach first" is yes: files, order of slices, risks, the check. Then stop until it is approved.)
+Written 14 December 2026 from `73c4621d21`. Nothing in the code is changed yet.
+
+**What is there today.** The list already has an owner: `library.INSTRUCTIONS` and `library.an_agent_follows` (`library.py:48`, `:76`), used by the Library's shelf, by the notes' page names (`notes.py:77`) and by `own_places.workspace_verdict` (`own_places.py:529`). That last one already asks the Owner about an instruction file, but only for a Member standing *outside* the Workspace (`spaces`, `own_places.py:502`, leaves out the Workspace the work stands in, which `folder.outside` judges, and `folder.outside` knows only notes and skills). So the hole is work standing in its own Workspace (or a copy of it). `own_places.py:1704` (`_ENGINE_NAMES`) is a different rule (fixed names at the top of the data folder) and stays.
+
+**The owner.** A new module, `instructions.py`: the one list, the name test, the card's words, and the guard's rule `check(call)`. `INSTRUCTIONS` moves there from `library.py`; `library.an_agent_follows` and `notes.py` import it, so there is still one list.
+
+**The names, compared without case.** Read by the engine: `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `.hermes.md`, `HERMES.md`, `.cursorrules`, and `*.mdc` under `.cursor/rules` (`agent/prompt_builder.py`, `agent/subdirectory_hints.py:20`); `SOUL.md` stays (already listed). Read by the two coding programs a hand-off starts: `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`. Read by the other common coding tools an Owner may open the folder with: `GEMINI.md`, `copilot-instructions.md`, `.windsurfrules`, `.clinerules`. New are `claude.local.md`, `gemini.md`, `copilot-instructions.md`, `.windsurfrules`, `.clinerules`. Side effect: a notes page called "Gemini" is written as "Gemini page", as "Agents" is today; the shelf shows these files whole; a Member outside is asked about them too.
+
+**The name test** (`instructions.named(part)`): one part of a path, as Windows reaches it: any case, a trailing dot or space, an alternate stream (`AGENTS.md:x`, `::$DATA`), an 8.3 short name (`HERMES~1.MD`, `CURSOR~1`), a shell pattern that takes a name (`A*.md`, `AGENT?.md`; a bare `*` only when the folder holds one).
+
+**The rule** (`instructions.check(call) -> Ask | None`), the fourth entry of `guard.RULES`. It judges the Workspace the work stands in (by `folder.hermes_base` and `folder.workspace_of`, copies included); other Workspaces stay `own_places`' (so no call gets two cards). It reads only through public doors:
+- file tools: `folder.named_paths` (write, patch Update/Add/Delete/Move), each path as written and where the tool resolves it (`folder.hermes_resolve`, which follows links);
+- deletes: `actions.deleted(...).paths` (patterns expanded, `git rm`, patch deletes);
+- commands (`terminal`, and `process_manage` typed into a shell): words from the one reader (`handed.commands`, `handed.read` for what is handed on: `bash -c`, `sudo`, `cmd /c`). A word that names an instruction file asks unless its program only reads (`own_places.COMMAND_READERS`) and it does not follow an arrow. This takes `>`/`>>`, `mv`/`ren`/`Move-Item`, `cp`/`Copy-Item` onto, `rm`/`del`, `sed -i`, `tee`, `ln`, `curl -o`, and `python -c "open('AGENTS.md','w')"`. A source carried into a folder by its name (`mv evil/AGENTS.md site/`) asks too. Each word is also looked at where it leads (a link named `notes.md` that leads to `AGENTS.md` asks).
+- fail closed: a relative word after a `cd` in the same line, a variable, no known base, or Workspaces that cannot be read: a matching name asks.
+- Reading (`read_file`, `cat`, `grep`) never asks. The Owner's own edits (the Files screen, his editor) never reach a tool hook, so are never asked; one test pins the Files route.
+
+**The card.** `Ask(kind="folder")`, so the app's existing request kind and the card's first line (`outside.FOLDER_MARK`) are reused: no change in the app. Headline: "An Agent wants to change a file that Agents read as instructions". Body: the path, then "Agents that work in this folder follow what it says, so a change here stays after this conversation." Where nobody can answer (a Task, a run nobody watches, approvals off), the guard already uses `actions.refusal(kind)`: `actions._REFUSALS` gains a `"folder"` entry in the same style ("JoyBot: a file Agents read as instructions is not changed from a schedule, a Task, or while approvals are switched off…").
+
+**Slices**, each test first, one commit each, `VERSION` raised in each commit that touches the add-on:
+1. The list moves to `instructions.py` and grows; the name test. Tests: the name test (pure), and the existing library, notes and shelf tests unchanged and green.
+2. The rule in `RULES`; the write tools. Tests through `register(ctx)` in `test_guard_hooks.py` (a new numbered section): `write_file` and `patch` (update, add, move onto, delete) ask; `read_file` goes; a file of the same name outside every Workspace goes; an ordinary file in the Workspace goes.
+3. Decline and Allow, through the engine's own dispatch (`model_tools.handle_function_call`, the real file tools), the Owner's answer standing in at the engine's gate (`tools.approval.request_tool_approval`, the engine's, not the add-on's): after Decline the bytes are unchanged; after Allow the new text is there. Fallback if the real terminal tool cannot run in a test: the recorder of `test_tool_lines.py:2111` that performs the write, said in the Report.
+4. Commands: `echo >>`, `mv notes.txt AGENTS.md`, `cp`, `rm`, `sed -i`, `bash -c "…"`, `python -c "…"`; `cat`/`grep` go; a `cd` asks.
+5. Spellings: a link (to the file, and a folder link), `agents.MD`, `AGENTS.md.`, `AGENTS.md `, `AGENTS.md:$DATA` / `::$DATA`, a short name, a pattern, `.cursor/rules/x.mdc`; and nobody to answer: a Task and approvals off refuse in the rule's words and change nothing.
+
+**Risks.**
+- Asked though it only reads: `cp AGENTS.md backup.md`, `git add AGENTS.md`, `git diff AGENTS.md`, `wc` is a reader so it goes. Accepted: fail closed; a reader list grows later.
+- A worker in a Task can never change an instruction file in its copy (refused, nobody to answer). Intended.
+- Rule 4 (old files never grow): `guard.py` +1 line (the entry), `actions.py` about +5 (the refusal), `library.py` about −4, `notes.py` 0. The new module stays under 300 lines.
+- The order of `RULES` is appended last: cards only add up and a spend heads them (`actions.joined`), so no existing verdict changes.
+- Roads not covered, said in the Report: a script the Agent writes and then runs, an archive unpacked, a whole-tree git change (`checkout`, `pull`, `merge`, `stash pop`), a folder copied, moved or deleted whole that holds an instruction file, and the settings folders of coding tools (`.claude/`, `.codex/`, `.gemini/`), whose hooks can run programs: a known-issues entry of its own.
+
+**The check.** The three commands of "Done when", the fast loop's add-on line on Python 3.14.9 with SQLite 3.53.1 (a venv made with uv in this sandbox; the lockfile allows only 3.14), and `_before_tool`'s length: 158 lines now (`guard.py:1530-1687`), the same after.
 
 ## Report
 
