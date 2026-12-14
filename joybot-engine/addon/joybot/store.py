@@ -23,14 +23,18 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 try:
-    from . import witness
+    from . import shown, witness
 except ImportError:  # loaded by its file alone, as several programs at once load it in the tests
     import importlib.util as _util
 
-    _spec = _util.spec_from_file_location("joyfillia_store_witness", Path(__file__).with_name("witness.py"))
-    witness = _util.module_from_spec(_spec)
-    sys.modules[_spec.name] = witness  # a dataclass finds its module here
-    _spec.loader.exec_module(witness)
+    def _beside(name: str):
+        spec = _util.spec_from_file_location(f"joyfillia_store_{name}", Path(__file__).with_name(f"{name}.py"))
+        module = _util.module_from_spec(spec)
+        sys.modules[spec.name] = module  # a dataclass finds its module here
+        spec.loader.exec_module(module)
+        return module
+
+    shown, witness = _beside("shown"), _beside("witness")
 
 STORE_FILE = "brain.db"
 PROBLEMS_FILE = "problems.jsonl"
@@ -1004,6 +1008,12 @@ def _checked_text(text: str) -> str:
         raise ValueError("A Memory cannot be empty.")
     if len(text) > MAX_TEXT:
         raise ValueError(f"A Memory can be at most {MAX_TEXT} characters.")
+    if not shown.shows_as_is(text, lines=True):
+        # What the Owner reads must be what is kept (brief 320). Said by kind and count, never quoted back.
+        raise ValueError(
+            f"A Memory cannot hold a sign that does not show on screen; this one has {shown.unseen_said(text, lines=True)}."
+            " Write it in plain letters."
+        )
     return text
 
 

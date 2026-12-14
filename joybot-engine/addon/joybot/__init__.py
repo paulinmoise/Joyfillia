@@ -405,18 +405,21 @@ class BrainProvider(MemoryProvider):
             page = notes.page_for(store, workspace_id, asked) if workspace_id is not None and asked is not None else ""
         except ValueError as refused:  # a page's name with a character that does not show: never made
             return _refusal(str(refused))
-        memory = store.record(
-            text=text,
-            layer=layer,
-            workspace_id=workspace_id,
-            recorded_by=self._agent,
-            # The Agent's word for it, kept as a report: only the Owner's own hand is "stated by the Owner".
-            stated_by_owner=False,
-            owner_reported=args.get("stated_by_owner") is True,
-            source_kind="conversation",
-            source_ref=self._session,
-            page=page,
-        )
+        try:
+            memory = store.record(
+                text=text,
+                layer=layer,
+                workspace_id=workspace_id,
+                recorded_by=self._agent,
+                # The Agent's word for it, kept as a report: only the Owner's own hand is "stated by the Owner".
+                stated_by_owner=False,
+                owner_reported=args.get("stated_by_owner") is True,
+                source_kind="conversation",
+                source_ref=self._session,
+                page=page,
+            )
+        except ValueError as refused:  # the store's own sentence: a sign that does not show, said by kind and count (brief 320)
+            return _refusal(str(refused))
         notes.after_change(store, workspace_id, agent=self._agent)
         if asked is None or workspace_id is None:  # Company memory has no pages
             return _answer(ok=True, id=memory.id, where=where)

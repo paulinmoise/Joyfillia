@@ -727,16 +727,17 @@ def write_a_file(payload: dict = Body(...)) -> dict:
     with _store() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
         path = payload.get("path")
-        if isinstance(path, str) and path.strip():
-            try:
-                # What the file held is kept first, so the Owner can go back to it.
-                _part("versions").keep(_folder(), payload.get("workspace_id"), folder, str(Path(folder) / path.strip()))
-            except Exception:
-                pass  # a version that cannot be kept must not stop the Owner's own change
         # Stage 4, phase 3: a note Joyfillia wrote, changed here, counts at once as the Owner's own hand,
-        # when the version he opened is the one Joyfillia wrote.
+        # when the version he opened is the one Joyfillia wrote. It is asked first, before the file is kept below:
+        # keeping it can push out the oldest version, and that one, put back, must still be known (brief 320).
         notes = _part("notes")
         with notes.owner_writes(store, payload.get("workspace_id"), path, payload.get("text"), payload.get("opened")):
+            if isinstance(path, str) and path.strip():
+                try:
+                    # What the file held is kept before it is written, so the Owner can go back to it.
+                    _part("versions").keep(_folder(), payload.get("workspace_id"), folder, str(Path(folder) / path.strip()))
+                except Exception:
+                    pass  # a version that cannot be kept must not stop the Owner's own change
             _part("files").write_file(folder, path, payload.get("text"), new=payload.get("new") is True)
         answer = _part("files").read_file(folder, path)
         return {**answer, "opened": notes.fingerprint(answer.get("text"))}

@@ -67,30 +67,128 @@ def _part_of_an_emoji(chars: list[str], at: int) -> bool:
     return False
 
 
-def visible(text: str, *, mark: str | None = None) -> str:
+_JOINERS = ("\u200c", "\u200d")
+_MARKS = ("\u200e", "\u200f")
+_TAG_RANGE = range(0xE0000, 0xE0080)
+_FLAGS = frozenset(
+    tuple("\U0001f3f4" + "".join(chr(0xE0000 + ord(letter)) for letter in region) + "\U000e007f")
+    for region in ("gbeng", "gbsct", "gbwls")
+)
+"""The only flags made of tags (England, Scotland, Wales), whole. Any other run of tags may carry hidden words
+(review 325): it is refused, wherever it stands."""
+_FLAG_LENGTH = 7
+
+
+def _plain(c: str, kinds: str) -> bool:
+    """`c` is a character of one of `kinds` (Unicode's first letters: "L" letters, "M" marks) that shows itself."""
+    return bool(c) and unicodedata.category(c)[0] in kinds and not _unseen(c)
+
+
+def _ascii_letter(c: str) -> bool:
+    return c.isascii() and c.isalpha()
+
+
+def _right_to_left(c: str) -> bool:
+    """A letter that reads right to left (Hebrew, Arabic and their kin)."""
+    return _plain(c, "L") and unicodedata.bidirectional(c) in ("R", "AL")
+
+
+def _in_its_place(chars: list[str], at: int) -> bool:
+    """In text written in lines (brief 320, the orchestrator's ruling after review 323): a sign ordinary writing
+    needs, where it hides nothing and turns nothing around. One non-joiner or joiner directly between two letters or
+    marks, never two ASCII letters (Persian, Urdu, the Indian scripts, Sinhala); one left-to-right or right-to-left
+    mark directly beside a letter that reads right to left, never at either end and never beside another unseen sign
+    (Arabic, Hebrew); the tags of one of the three
+    flags made of tags (`_FLAGS`), whole and exactly."""
+    c = chars[at]
+    before, after = chars[at - 1] if at else "", chars[at + 1] if at + 1 < len(chars) else ""
+    if c in _JOINERS:
+        # Never between two ASCII letters: there it hides nothing, but makes a look-alike that an exact match
+        # and a word filter miss (review 325).
+        return _plain(before, "LM") and _plain(after, "LM") and not (_ascii_letter(before) and _ascii_letter(after))
+    if c in _MARKS:
+        # Only beside a letter that reads right to left: beside any other it can turn numbers around (review 325).
+        return bool(before) and bool(after) and not _unseen(before) and not _unseen(after) and (
+            _right_to_left(before) or _right_to_left(after))
+    if ord(c) in _TAG_RANGE:
+        # One of the three flags, by a fixed compare of its seven characters: at most seven windows, so linear.
+        return any(
+            tuple(chars[start:start + _FLAG_LENGTH]) in _FLAGS
+            for start in range(max(0, at - _FLAG_LENGTH + 1), at)
+        )
+    return False
+
+
+def _unseen_at(chars: list[str], *, lines: bool = False) -> list[int]:
+    """Where in `chars` stands a character the Owner cannot see: the one list `visible` writes by name. With `lines`,
+    a sign in its place in ordinary writing is seen (`_in_its_place`). Read whole before anything is written."""
+    found: list[int] = []
+    base = False
+    for at, c in enumerate(chars):
+        kind = unicodedata.category(c)
+        hidden = _unseen(c) and not _part_of_an_emoji(chars, at) and not (lines and _in_its_place(chars, at))
+        if hidden or (kind.startswith("M") and not base):
+            found.append(at)
+            base = False
+        else:
+            base = base if kind.startswith("M") else not (c.isspace() or c == '"')
+    return found
+
+
+def visible(text: str, *, mark: str | None = None, lines: bool = False) -> str:
     """`text` with every character the Owner cannot see written as its code in brackets, [U+202E]: what Unicode
     classes as unseen (`UNSEEN`, `DEFAULT_IGNORABLE`), the `FILLERS` no class names, and a combining mark that stands
     on nothing (at the start, after a space, a quote or a character written so). A joiner inside an emoji sequence
     is part of it. What the Owner reads is all there is; no character a reader could take for the end of a line is
-    left raw. `mark` writes each as that instead (the delete card's file names, "?")."""
+    left raw. `mark` writes each as that instead (the delete card's file names, "?"). With `lines`, a sign in its
+    place in ordinary writing (`_in_its_place`) is left as it is: how a note draws a Memory. A card draws every one
+    by code, as the screens' table (`unseen.cases.json`) says. Never raises. Not idempotent with `lines` (review 325,
+    left on purpose): a joiner judged by raw neighbours that are then drawn by code keeps its sign, so drawing twice
+    may differ from once; the check (`shows_as_is`) is always asked of the raw text, so nothing hides."""
     chars = list(text)
-    out: list[str] = []
-    base = False
-    for at, c in enumerate(chars):
-        kind = unicodedata.category(c)
-        if (_unseen(c) and not _part_of_an_emoji(chars, at)) or (kind.startswith("M") and not base):
-            out.append(f"[U+{ord(c):04X}]" if mark is None else mark)
-            base = False
-        else:
-            out.append(c)
-            base = base if kind.startswith("M") else not (c.isspace() or c == '"')
+    out = list(chars)
+    for at in _unseen_at(chars, lines=lines):
+        out[at] = f"[U+{ord(chars[at]):04X}]" if mark is None else mark
     return "".join(out)
 
 
-def shows_as_is(text: str) -> bool:
+def _lines_of(text: str) -> list[str]:
+    """Text written in lines, as `shows_as_is(lines=True)` reads it: split at each line break, a tab read as a space."""
+    return text.replace("\r\n", "\n").replace("\t", " ").split("\n")
+
+
+def shows_as_is(text: str, *, lines: bool = False) -> bool:
     """Whether every character of `text` is seen as it is (`visible` changes nothing). A rule that refuses such
-    text (a Loop's fields, `loops.py`; a note's changed line and a page's name, `notes.py`) asks this."""
-    return visible(text) == text
+    text (a Loop's fields, `loops.py`; a page's name, `notes.py`) asks this. With `lines`, text written in lines (a
+    Memory, `store.py`; a line of a note, `notes.py`): a line break (`\n`, `\r\n`) and a tab pass as what they are,
+    and so does a sign in its place in ordinary writing (`_in_its_place`); every other control, direction or
+    zero-width sign is still unseen (brief 320)."""
+    return all(visible(line, lines=lines) == line for line in (_lines_of(text) if lines else [text]))
+
+
+DIRECTION = frozenset({0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)})
+"""The signs that turn the order of text around: the marks, embeddings, overrides and isolates."""
+ZERO_WIDTH = frozenset({0x180E, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF})
+_KINDS = (
+    ("sign that turns text around", "signs that turn text around"),
+    ("zero-width sign", "zero-width signs"),
+    ("control sign", "control signs"),
+    ("sign that does not show on screen", "signs that do not show on screen"),
+)
+
+
+def unseen_said(text: str, *, lines: bool = False) -> str:
+    """What in `text` does not show, said by kind and count, never quoted: a refusal carries no hidden sign back
+    into a conversation (brief 320). '' when everything shows (`shows_as_is`)."""
+    counts = [0] * len(_KINDS)
+    for line in _lines_of(text) if lines else [text]:
+        chars = list(line)
+        for at in _unseen_at(chars, lines=lines):
+            code = ord(chars[at])
+            kind = 0 if code in DIRECTION else 1 if code in ZERO_WIDTH else 2 if unicodedata.category(chars[at]) == "Cc" else 3
+            counts[kind] += 1
+    said = [f"{n} {one if n == 1 else many}" for n, (one, many) in zip(counts, _KINDS) if n]
+    return ", ".join(said[:-1]) + (" and " if len(said) > 1 else "") + said[-1] if said else ""
 
 
 class NotAsShown(Exception):
