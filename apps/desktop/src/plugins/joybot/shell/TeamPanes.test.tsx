@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JoyAgent } from '../agents'
 import type * as MissionsApi from '../missions/api'
 import type * as TeamApi from '../team/api'
-import { forgetClashes } from '../team/clash'
+import { forgetClashes, useClash } from '../team/clash'
+import { forgetShownMerges } from '../team/merging'
 import type { TeamAtWork } from '../team/useTeams'
 
 const api = vi.hoisted(() => ({ merge: vi.fn(), page: vi.fn(), refreshTeams: vi.fn(), throwAway: vi.fn() }))
@@ -83,6 +84,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   forgetClashes()
+  forgetShownMerges()
   vi.clearAllMocks()
 })
 
@@ -198,6 +200,63 @@ describe('the foot of the team', () => {
 
     expect(screen.queryByText('1 worker’s work was merged.')).toBeNull()
     expect(screen.getByRole('button', { name: 'Merge what is done' })).toBeTruthy()
+  })
+
+  it('shows a clash that ended while nobody watched, once, with its files read from the page', async () => {
+    const files = [{ path: 'prices.md', folder: { is: 'text' as const, text: 'Sponge 11' }, copy: { is: 'text' as const, text: 'Sponge 15' } }]
+    const listed = gave({ merged: [1], clash: { position: 2, agent: 'shema', title: 'Questions page', files: [] }, notes: [] }, 'run-5')
+    const paged = gave({ merged: [1], clash: { position: 2, agent: 'shema', title: 'Questions page', files }, notes: [] }, 'run-5')
+    api.page.mockResolvedValue({ tasks: [], team: { ...TEAM.team, merge: paged } })
+
+    const ClashFiles = () => {
+      const clash = useClash(7)
+
+      return <p>{clash && clash !== 'kept' ? `clash files: ${clash.files.map(file => file.path).join(',')}` : 'no clash'}</p>
+    }
+
+    const both = (team: TeamAtWork) => (
+      <>
+        <TeamPanes boss={null} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={team} />
+        <TeamFoot staff={STAFF} team={team} />
+        <ClashFiles />
+      </>
+    )
+
+    render(both(asked(listed)))
+
+    await waitFor(() => expect(screen.getByText('clash files: prices.md')).toBeTruthy())
+    expect(within(screen.getByRole('region', { name: 'Shema · Questions page' })).getByText('Needs you')).toBeTruthy()
+    expect(screen.getByText('1 worker’s work was merged.')).toBeTruthy()
+  })
+
+  it('shows a refusal that ended while nobody watched, once', async () => {
+    const refused = { ...gave(null, 'run-6'), refused: 'This folder has unsaved changes. Save or undo them first, then merge.' }
+
+    foot(asked(refused))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('This folder has unsaved changes. Save or undo them first, then merge.')
+    cleanup()
+    foot(asked(refused))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows a failure that ended while nobody watched', async () => {
+    foot(asked({ ...gave(null, 'run-7'), failed: true }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('The merge did not work. Try again.')
+  })
+
+  it('does not show an end it already showed, when the foot opens again', async () => {
+    const { rerender } = foot()
+
+    await press()
+    rerender(<TeamFoot staff={STAFF} team={asked({ ...gave(null), failed: true })} />)
+    await screen.findByRole('alert')
+    cleanup()
+
+    foot(asked({ ...gave(null), failed: true }))
+
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('says why a merge was refused once it went', async () => {

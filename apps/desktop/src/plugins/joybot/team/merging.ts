@@ -4,6 +4,7 @@
 import { t } from '../i18n'
 
 import type { ClashFile, ClashVersion, Merged, TeamClash } from './api'
+import { setClash } from './clash'
 
 const text = t.team.panes
 
@@ -82,27 +83,48 @@ export interface MergeWatch {
  *  shows is still true, and nothing is said of a merge whose end nobody can read. */
 export const ASKS_BEFORE_GONE = 2
 
+/** The runs whose end was shown on this screen while the app runs, so an end is shown once (review 331). */
+const shownRuns = new Set<string>()
+
+/** Its end was shown: no answer of the list shows it again. */
+export function markMergeShown(run: string): void {
+  shownRuns.add(run)
+}
+
+/** For tests: no end was shown. */
+export function forgetShownMerges(): void {
+  shownRuns.clear()
+}
+
+/** An end the Owner must hear of even if nobody watched it: a clash, a refusal or a failure. A plain success is
+ *  not: each worker's state says it. */
+function needsSaying(act: MergeAct): boolean {
+  return act.failed || act.refused !== null || act.result?.clash != null || act.result?.refused !== undefined
+}
+
 /**
  * One new answer of the list, seen by the foot that may be following a merge. A merge seen going is followed,
- * whoever started it; the followed run, once seen not going, has ended, and its end is handed back to be shown
- * once. A merge that ended before the foot followed it is never news.
+ * whoever started it; the followed run, once seen not going, has ended, and its end is handed back to be shown.
+ * An end nobody followed (the window was closed, another Session was shown) is handed back too when it needs
+ * saying and was not shown before (`shown`); a plain success that nobody followed is never news.
  */
-export function watchMerge(watch: MergeWatch | null, act: MergeAct | null | undefined): { watch: MergeWatch | null; ended: MergeAct | null } {
+export function watchMerge(
+  watch: MergeWatch | null,
+  act: MergeAct | null | undefined,
+  shown: ReadonlySet<string> = shownRuns
+): { watch: MergeWatch | null; ended: MergeAct | null } {
   if (act?.going) {
     return { watch: { run: act.run, asks: 0 }, ended: null }
   }
 
-  if (watch === null) {
-    return { watch: null, ended: null }
+  if (watch !== null && act?.run === watch.run) {
+    return { watch: null, ended: shown.has(act.run) ? null : act }
   }
 
-  if (act?.run === watch.run) {
-    return { watch: null, ended: act }
-  }
+  const asks = watch === null ? 0 : watch.asks + 1
+  const next = watch === null || asks >= ASKS_BEFORE_GONE ? null : { run: watch.run, asks }
 
-  const asks = watch.asks + 1
-
-  return { watch: asks >= ASKS_BEFORE_GONE ? null : { run: watch.run, asks }, ended: null }
+  return { watch: next, ended: act && !shown.has(act.run) && needsSaying(act) ? act : null }
 }
 
 /** What the foot says of a merge that ended: how many were merged, or why it stopped. Null after a clash: the
@@ -121,4 +143,36 @@ export function saidOfMerge(ended: MergeAct): null | { words: string; failed?: b
       : done.clash
         ? null
         : { words: text.nothingDone }
+}
+
+/**
+ * Once a merge's end is shown: it is marked shown, and its clash, if any, set for the panes and the card. The list
+ * carries a clash without its files (review 331), so the page is read once (`readMerge`) for them; if it cannot be
+ * read, the card names the worker without the two versions. Answers how to stop waiting for that read.
+ */
+export function showMergeEnd(missionId: number, ended: MergeAct, readMerge: (missionId: number) => Promise<MergeAct | null | undefined>): () => void {
+  markMergeShown(ended.run)
+
+  const clash = ended.result?.clash ?? null
+  let current = true
+
+  if (ended.result) {
+    setClash(missionId, clash)
+  }
+
+  if (clash) {
+    readMerge(missionId)
+      .then(full => {
+        if (current && full?.run === ended.run && full.result?.clash) {
+          setClash(missionId, full.result.clash)
+        }
+      })
+      .catch(() => {
+        // Not read now: the card names the worker, without the two versions of its files.
+      })
+  }
+
+  return () => {
+    current = false
+  }
 }

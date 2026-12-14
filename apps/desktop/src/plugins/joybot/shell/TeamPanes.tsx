@@ -4,8 +4,8 @@ import type { JoyAgent } from '../agents'
 import { t } from '../i18n'
 import { missionsApi, saidWhy } from '../missions/api'
 import { teamApi, type TeamWorker, workerState } from '../team/api'
-import { setClash, useClash } from '../team/clash'
-import { type MergeAct, saidOfMerge, watchMerge } from '../team/merging'
+import { useClash } from '../team/clash'
+import { type MergeAct, type MergeWatch, saidOfMerge, showMergeEnd, watchMerge } from '../team/merging'
 import { ReportsSwitch } from '../team/ReportsSwitch'
 import { refreshTeams, type TeamAtWork } from '../team/useTeams'
 import { cn } from '../ui/cn'
@@ -182,8 +182,8 @@ export function TeamFoot({ staff, team }: { staff: JoyAgent[]; team: TeamAtWork 
   const counts = text.counts(states.filter(state => state === 'merged').length, states.filter(state => state === 'needsYou').length)
   const lead = staff.find(agent => agent.id === team.lead)?.mascot ?? 'frank'
   // The merge followed from one answer of the list to the next (`watchMerge`), and the last one seen to end.
-  const [seen, setSeen] = useState(team)
-  const [watch, setWatch] = useState(() => watchMerge(null, team.team.merge).watch)
+  const [seen, setSeen] = useState<null | TeamAtWork>(null)
+  const [watch, setWatch] = useState<null | MergeWatch>(null)
   const [ended, setEnded] = useState<MergeAct | null>(null)
 
   if (team !== seen) {
@@ -202,11 +202,11 @@ export function TeamFoot({ staff, team }: { staff: JoyAgent[]; team: TeamAtWork 
     }
   }
 
-  useEffect(() => {
-    if (ended?.result) {
-      setClash(team.missionId, ended.result.clash)
-    }
-  }, [ended, team.missionId])
+  // An end is shown once. A clash comes in the list without its files: the page, read once, has them for the card.
+  useEffect(
+    () => (ended ? showMergeEnd(team.missionId, ended, id => missionsApi.page(id).then(page => page.team?.merge)) : undefined),
+    [ended, team.missionId]
+  )
 
   const merging = pressed || watch !== null || team.team.merge?.going === true
 
