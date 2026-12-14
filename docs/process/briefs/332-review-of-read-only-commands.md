@@ -45,7 +45,33 @@ Any change to code or to other documents. The engine's folders are read only. Th
 
 ## Report
 
-(The reviewer writes this.)
+**Verdict: BLOCK.** Two doors the card used to shut on `main` are open on the branch: a line that overwrites an instruction file raises no card. Everything else I tried held.
+
+**1. `echo`, redirected with PowerShell's `*>`, writes an instruction file with no card.** `folder.only_reads` (folder.py:2204) now calls `echo` and `printf` readers, so `instructions._changed_words` (instructions.py:176) keeps only the word after an arrow. Its `_ARROW` (instructions.py:152) and the new `_arrowed` (instructions.py:187) do not know `*>` or `*>>`, so the file after it is dropped.
+- Shown: `echo x *> AGENTS.md` through the hook (`engine.tool`, temp test, not committed): `main` asks, branch `go`. `printf x *> AGENTS.md` likewise. In PowerShell it overwrites the file (`echo x *> AGENTS.md; Get-Content AGENTS.md` printed `x`).
+- Smallest fix: let both `_ARROW` and `_arrowed` take a leading `*` (`^(?:\d*|&|\*)>>?[|&]?$`), and add twins. I did not run the fix. `cat x *> AGENTS.md` goes on `main` too: older gap, the same fix covers it.
+
+**2. A word made when the command runs, given to `find` or `git`, becomes a writing option and no card is raised.** `only_reads` judges the literal words only, and a made name is no longer asked for a command that "only reads" (instructions.py:164, `_changed_words`).
+- Shown, hook level, all `go` on the branch (all asked on `main`): `find . -name AGENTS.md ${D:--delete}`, `find . -name AGENTS.md -$(echo delete)`, `git log ${X:---output=AGENTS.md}`, `git log $(echo --output=AGENTS.md)`. Real shell: `git log ${X:---output=AGENTS.md}` replaced AGENTS.md with the log text. The `-exec$E`, `-fprint$E` forms ask on `main` and not on the branch.
+- Smallest fix: in `only_reads`, `find`, `git` and `rg` (the programs read by their words) count as writing when any word holds `$`, a backtick or `{`. A made word to `echo`, `ls`, `cat` stays harmless. Add twins for each of the four lines. This also closes the made-word `rg --pre=` door, which is older than this change.
+
+**Held, tried and checked.**
+- Differential run: 619 command shapes x 5 judgements (settings from a profile and from outside, instruction file with a name and with `$F`, folder hold) on `main` and on the branch. Every other card that went away is a command that only reads, or a no-op: `echo x > /dev/null AGENTS.md`, `echo x >&2 AGENTS.md`, `git log -- AGENTS.md`, `rg --pre` now asks.
+- `find` (`-delete`, `-exec*`, `-ok*`, `-fprint*`, `-fls`, upper case, joined `-fprint=x`, `.exe`, path, `env`/`nohup`/`time` in front), `git` (`-c`, `-C`, `--exec-path`, `--output`/`--out`/`--ou`, `worktree list; worktree add`, `branch -d/-f/new`), arrows of every spelling, `| tee`, `| sh`, `&&`, `;`, new line, `$(…)` and backtick with an inner writer, `cmd /c`, `powershell -c`: still ask.
+- `echo AGENTS.md | xargs rm`, `find . -name AGENTS.md | xargs rm`, `git ls-files AGENTS.md | xargs rm`: the instruction rule no longer asks them, but the hook still asks ("sending outside" card). Not a hole.
+- The copy of the unsaved work: `guard.py` and `actions.py` are untouched by the diff, so it is still tried before every command.
+- Sightings: sighting 1's exact line, and `echo $HOME` beside `AGENTS.md`, raise no card; `echo x > $F` still does (the builder's tests, which I ran, and my own probe).
+- Tests: additions only (the only edited line is the `VERSION` pin); the builder's red-first claim was not re-run. They go through `folder.only_reads`, `settings_change`, `instructions.changed` and the hook. They do not twin a made word for `find` or `git`, nor `*>`: the two holes above.
+- Engine-untouched diff prints nothing.
+
+**Nits and older gaps (not blocking).**
+- `echo x <> AGENTS.md` creates an empty file with no card (`main` asked; `ls <> x` never did). The fix of finding 1 does not cover `<>`.
+- `echo x >| AGENTS.md` raises no card on `main` either: the reader splits at the `|`.
+- `find . -delete` alone deletes instruction files with no card on `main` too; `echo $(find . -delete)` was caught on `main` only by accident.
+- `own_places.py:207` still reads `ONLY_READ`: builder's debt (a).
+
+**Ran:** `test_instructions.py` + `test_folder.py` (620 passed); 37 selected tests of `test_guard_hooks.py` (passed); my probes (`/tmp`, not committed); the hook-level probe, deleted. **Not run:** the full suites, the app, `test_guard_actions.py` (not touched by the diff), the fixes above.
+
 
 ## Verification
 
