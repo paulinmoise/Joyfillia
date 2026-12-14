@@ -1067,3 +1067,12 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **The screen draws again what the add-on already drew** on a card's lines (brief 328's builder; the drawing is not the same twice, review 325's nit). Nothing hides; a line already written by code stays so. Owner: the closing review of stage 4.
 - **`rg --pre PROGRAM` runs a program on every file it reads** (brief 329's builder). Since 329 the guard takes it for a writer in the settings and instruction-file rules; `own_places.py:2908` still uses its older, stricter list. For the threat model. Owner: review 332, then the orchestrator.
 
+## Left open by brief 330, a long merge started at once (15 December 2026)
+
+- **A merge's state lives only in the engine's memory** (`long_acts.py`). An engine closed or killed in the middle of "Merge what is done" forgets it: the foot says nothing, each worker still shows its true state from the store. A killed engine cuts the merge with no put-back (326's put-back runs on errors only); that was true before 330 too. Owner: whoever next works on merging. Revisit: with "Merge into the folder" going through `long_acts`.
+- **The engine waits for a merge when it closes** (the thread is not a daemon): a merge that hangs holds a graceful stop. Not seen.
+- **An open clash rides in the Mission page's own poll.** The list no longer carries a clash's file texts; the page still does, every 5 seconds, while the clash is open and that page is shown (up to 300,000 characters a file). Revisit: when the page is next touched; the fix is to read the files once there too.
+- **A copy merged but not yet marked ended** (a kill between `merge_copy` and `books.end_copy`) is later called "not merged". Older than 330; a very small window.
+- **Not seen on the real app:** a merge over 30 seconds, and an end nobody watched (tests only).
+- **Files that grew against rule 4 of the code standard:** `dashboard/plugin_api.py` to about 3,300 lines, `shell/TeamPanes.tsx` 224 to 242, `team/api.ts` 337 to 349. The rule itself has one owner (`long_acts.py`; `team/merging.ts` for the foot).
+- **Next user of `long_acts`:** "Merge into the folder" of a Session's copy (`OnACopy.tsx`), which can meet the same 30-second wait.

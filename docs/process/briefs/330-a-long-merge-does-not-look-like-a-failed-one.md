@@ -156,4 +156,13 @@ I may not read the test app's log (a data folder). Slice 0 measures instead: a t
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+15 December 2026, the orchestrator, on Windows in the verification checkout (the branch at `62bc1f1ec21` merged into `origin/main`).
+
+- Run: `pytest tests/test_long_acts.py`: 11 passed. `pytest tests/test_team_api.py tests/test_tool_lines.py`: 574 passed, 1 skipped (14 minutes). The team's and the shell's screen tests: 34 files, 409 passed. `pnpm run typecheck` exit 0. eslint on the changed files exit 0. The engine-untouched diff printed nothing.
+- Hosted Windows run of the branch (49272499482): 17 failing names, all among `main`'s own; none new.
+- Review 331 by another model (Sonnet 5.5, high): pass with two should-fix (a clash's file texts in every poll of the list; an end nobody watched says nothing). Sent back once; both fixed with tests beside the old ones. I read the fix in place of a second review: `_merge_shown` leaves the files out of the list line and drops a settled clash; `watchMerge` shows an unwatched clash, refusal or failure once; `long_acts._going` is the one reading of "going".
+- Diff read: no secret, no debug code, no dependency, no engine file. The changed merge tests keep what they asserted (review 331 checked each).
+- Real app (test data, a new team of two workers that both changed one line of `index.html`): "Merge what is done" turned to "Merging…" and could not be pressed; a second start in the same seconds was refused with "This team's work is being merged now. Wait until it is done."; about 15 seconds later the foot said "1 worker's work was merged", one pane read Merged, the other Needs you, and the card "Frank needs you before its work is merged" came up; "Show me both" drew both versions of `index.html`. The list stayed 2,779 bytes with the clash in it (no file text). Pictures `daily/2026-12-15-merging.png`, `daily/2026-12-15-merged-and-clash.png`.
+- Not seen: a merge longer than the window's 30 seconds (this one took about 15); an end while the window was closed; an engine closed or killed in the middle of a merge. The first two are covered by tests only.
+
+Score: done-when=2 scope=2 checks=2 proof=2 strategic=2 record=2
