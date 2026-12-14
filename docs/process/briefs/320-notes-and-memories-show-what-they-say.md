@@ -82,13 +82,14 @@ A poisoned page makes an Agent record a Memory whose shown text reads "never sen
 
 ## Report
 
-(30 lines at most.)
-
-- **Built:**
-- **Commands run:**
-- **Files changed:**
-- **The standard:** the owner module; the rules of part 3 the diff touches; whether a debt of part 5 rose or fell; the two questions, a sentence each
-- **Not run, and why:**
-- **For the record:** what the orchestrator should write in known issues, the ledger or what-is-built
+- **Built:** commits 8c78bec007, cb8315bc26, c6bdf33c0e, 2e1bfec216 (VERSION 161 → 165). (1) `shown.shows_as_is(text, lines=True)`: a line break and a tab pass, every other control, direction or zero-width sign does not. `shown.unseen_said` says what is unseen by kind and count and never quotes it. (2) `store._checked_text` refuses such a Memory: "A Memory cannot hold a sign that does not show on screen; this one has 1 sign that turns text around. Write it in plain letters." (3) The Owner's save of a note: a changed line with such a sign is refused in those words (422), and nothing is written. A waiting change's card and a note written from an old row draw such signs by code, `[U+202E]`; old rows stay in the store. (4) `versions.is_kept`: a save whose words are byte for byte a kept version of the note is a put-back. It is written, then waits for "Keep the change", which records it as from the folder.
+- **Stopped on one thing outside scope:** the Agent's tool (`addon/joybot/__init__.py`, `_remember`) has no `except ValueError` around `store.record`. The refusal is caught by `handle_tool_call` and the Agent is told "the Brain cannot be reached" (it never raises into a turn, but the words are wrong and a problem is noted). Fix, two lines: `except ValueError as refused: return _refusal(str(refused))` around `store.record`. Not done: needs your yes.
+- **Also outside scope:** `tests/test_tool_lines.py:1097` pins VERSION at "161". Every brief has moved it (`git log -L`); it needs "165". Not done.
+- **Commands run** (Python 3.14.9, SQLite 3.53.1, in /tmp/py314): touched files before and after each slice; at the end, `python -m pytest joybot-engine/tests -q -p no:cacheprovider`: `17 failed, 13557 passed, 508 skipped, 19 xfailed in 1840.11s`. The same 17 rerun on `origin/main`: 11 failed (`test_team_api`, `test_team_report_doors`, `test_history_online`, `test_history_copies`, `test_handed_ordinary_review199[9]`, all git-merge or `~/.bashrc` cases). On this branch: 12 failed, the extra one being the version pin above. `test_history_copies` and `test_session_copies` pass or fail from run to run on both trees. None touches notes, store, shown or versions. Engine check: `git diff --stat v0.23.1 -- agent gateway …` printed nothing.
+- **Files changed:** `shown.py`, `store.py`, `notes.py`, `versions.py`, `VERSION`; `tests/test_shown.py`, `test_store.py`, `test_notes_back.py` (cases added only).
+- **The standard:** owner `shown.py`, one check asked by store and notes (rule 16). Nothing raises into a turn (rule 17) except the wrong words above. Debt 9 falls: the store and the Owner's note save now ask `shown` instead of a sixth list. Today's problem: both holes closed, with tests for each threat sign and for plain Arabic, Hebrew, accents and emoji. Next change: easier, since a new place that keeps text calls `shows_as_is(…, lines=True)` and `unseen_said`.
+- **Not run, and why:** the screens' tests (no TypeScript changed); the real app (this is a cloud sandbox with no Windows desktop).
+- **For the record:** known issues (e) of the 24 November entry is closed, by text match: a put-back is told from typing by its words being a kept version, whatever door they came through. An Owner who retypes an earlier version exactly gets one press more. New known issue: `screens/Brain.tsx:339` and `:394` draw `memory.text` raw, so an old row with a hidden sign still shows raw there (the cards, `BrainCards.tsx:133`, use `visible`). Owner: the screens. Revisit: next Brain screen brief. Flaky: the git-merge tests above.
+- **Surprising:** none.
 
 ## Verification
