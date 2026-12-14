@@ -60,3 +60,9 @@ Any change to code or to other documents. The engine's folders are read only. Th
 ## Verification
 
 Ran (Python 3.12.16, SQLite 3.55.0, venv from `uv`): `pytest joybot-engine/tests/test_install.py joybot-engine/tests/test_tidy_night.py -q -p no:cacheprovider`: `23 passed in 3.77s`. `test_tool_lines.py -k version`: 1 failed (the `161` pin). Probes in `/tmp/probes/` (`pause.py`, `merge.py`, `home.py`), not committed; repeat with `python -I` and the engine on `sys.path`. Not run: the full suite (the builder's 19 failures are the Git-copy files and the pin), the real app, Windows, a real 03:00 tick or catch-up, a changed zone.
+
+## Verification (the orchestrator)
+
+14 December 2026, the orchestrator. `git diff --stat main...<branch>`: one file, the brief. Findings 1 to 4 read against the code of 321 (`tidy_night.py:63` is `>=`; `_as_placed` does not look at enabled): they hold. All four sent to 321 as send-back 1, with the ruling that Memories on different pages are not copies.
+
+Score: done-when=2 scope=2 checks=2 proof=2 strategic=2 record=2

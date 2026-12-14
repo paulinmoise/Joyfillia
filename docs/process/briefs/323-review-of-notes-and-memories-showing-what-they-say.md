@@ -73,3 +73,9 @@ Any change to code or to other documents. The engine's folders are read only. Th
 - Python 3.13.18 and SQLite 3.55.0 (uv, for me only). `pytest test_shown.py test_notes_back.py test_store.py -q -p no:cacheprovider`: `200 passed`. All pass, so none sees finding 1.
 - Probes (uncommitted, tests dir of a throw-away worktree, removed): `/tmp/probe1.py` (sign table), `/tmp/probe2.py` (`visible` on `main` and branch), `/tmp/probe3.py` (ordinary writing), `probe_323.py` (owner route, old row, 20-version restore).
 - Not run: the full suite (the finding stands without it); the real app; the screens' tests; Brain.tsx. No data folder read. No code changed.
+
+## Verification (the orchestrator)
+
+14 December 2026, the orchestrator. `git diff --stat main...<branch>`: one file, the brief. The block (a crash in `shown.visible` on signs in pairs) and the two should-fixes sent to 320 as send-back 1, with the ruling on which joiners and marks pass. The move-before-reword order (`plugin_api.py:503`) written in known issues.
+
+Score: done-when=2 scope=2 checks=2 proof=2 strategic=2 record=2
