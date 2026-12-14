@@ -635,6 +635,31 @@ def test_finding_1_a_merge_that_fails_after_writing_puts_the_folder_back(kept, m
     assert git(kept, "status", "--porcelain") == "" and names(kept) == ["three"]
 
 
+def test_a_line_typed_while_the_merge_runs_is_never_put_back_over(kept, monkeypatch):
+    """Brief 326: a line typed in the folder after the merge's look for unsaved changes and before its write. git
+    refuses to write over it and writes nothing; the put-back once wrote the last save over it, and it was lost."""
+    three_files_changed(kept)
+    checked = copies._in_use
+
+    def checked_then_typed(folder, changing):
+        found = checked(folder, changing)
+        (kept / "b.txt").write_text("b.txt before\nThe person's own line\n", encoding="utf-8", newline="")
+        return found
+
+    monkeypatch.setattr(copies, "_in_use", checked_then_typed)
+    saved = git(kept, "rev-parse", "HEAD")
+
+    with pytest.raises(ValueError, match=r"b\.txt") as refused:
+        copies.merge_copy(str(kept), "three")
+
+    assert "Undo all" not in str(refused.value)
+    assert (kept / "b.txt").read_text(encoding="utf-8") == "b.txt before\nThe person's own line\n"
+    assert (kept / "a.txt").read_text(encoding="utf-8") == "a.txt before\n"
+    assert (kept / "c.txt").read_text(encoding="utf-8") == "c.txt before\n"
+    assert git(kept, "status", "--porcelain") == " M b.txt\n"
+    assert git(kept, "rev-parse", "HEAD") == saved and names(kept) == ["three"]
+
+
 def test_finding_2_a_merge_never_writes_through_a_link_in_the_folder(kept, tmp_path):
     outside = tmp_path / "Outside"
     outside.mkdir()
