@@ -61,3 +61,12 @@ Any change to code or to other documents. The engine's folders are read only. Th
 Ran: probes in scratch worktrees outside this repository (deleted), plus the four test runs above. Not run: the add-on suite, hosted run, app; `make`, `ed`, `wget`, `zip`, `parallel`, `watch`, `script`, `rsync` (not on this PC: hook only or untried); `\\?\`/UNC/8.3/upper-case/junction spellings of D all ask or refuse (junction made on the line asks too). No probe file is committed; the real data folder was never read.
 
 ## Verification
+
+Checked by the orchestrator, 16 December 2026.
+
+- The reviewer's branch changes this file only (`git diff --stat main...origin/room/342-second-review-of-the-guard-reading-a-9nqm`: 1 file, 15 lines); merged as a document.
+- Its findings are a claim until the fix is checked: the lines of points 2 to 5 go into brief 343's tests at the hook, and I run them before 343 merges. Not re-run by me today.
+- **What I did with the verdict** (ruling in the ledger, 16 December): the review says block on 339's own bar, and also that nothing is worse than `main` and that 335 closes most of `main`'s holes (own-place lines that go with effect: 196 on `main`, 60 on the branch, of 409), with no test weakened and the bounds sound. A third round on a branch of 2,000 lines would keep that improvement out of `main` while it drifts. So 335 is merged once my own run of its touched test files is green, and points 2 to 5 become brief 343, cut from `main` after the merge, with the holes kept open in [known issues](../known-issues.md). Nothing is called closed that is not.
+
+Score: done-when=2 scope=2 checks=2 proof=2 strategic=2 record=2
+
