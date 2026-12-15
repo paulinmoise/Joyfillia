@@ -147,6 +147,28 @@ Both sightings were reproduced with the rules called directly (a probe, 14 Decem
   - Older, left for known issues: `cmd /c` runs a `find.bat` or `findstr.bat` from the folder it stands in (an Agent can write one), so every `ONLY_READ` program under cmd is a door. `export PATH=…` in one call carries into later calls (the engine keeps exported variables, `tools/environments/base.py`). A file named `--pre=<program>` matched by a pattern other than `*`. A git setting written earlier (`core.pager`) runs on `git log` (the history hold guards `.git/config`). `less -o` was not tried.
 - **Commit:** `edd81f3`; `origin/main` merged at `ec2a353`: `VERSION` 175 kept over `main`'s 173. In this worktree I ran `pnpm install --frozen-lockfile`, from the lock file, so the commit hook's desktop lint could run.
 
+### Send-back 2 (review 333)
+
+- **Turned round, in `folder.py`:**
+  - `_arrowed` (folder.py:2266) makes a line read nothing when it holds any `>` outside single quotes, unless the whole word is a sink: `2>/dev/null`, `2>&1`, `>/dev/null`, `1>/dev/null`, `&>/dev/null`, `2>$null`, `>$null`, `*>$null` (`$null` in any case), or `2> /dev/null` and `> /dev/null`. `_line_turns` (2284) carries it into `only_reads`.
+  - Double quotes count as outside, because `$(…)` runs inside them, so `echo "a > b"` is a writer (a card only if the words name an instruction file).
+  - `reading` (2317) reads nothing on a line that hands text to a shell or `eval` (`_HANDS_ON`, 2217: the shells, `eval`, `iex`, `Invoke-Expression`, `Invoke-Command`, `source`, `.`).
+  - `without_sinks` (2224) drops the sink words from what `only_reads` and the instruction rule read.
+- **`NUL` is left out:** in Git's bash, `echo x > NUL` made a real file named `NUL` (I ran it in a temp folder, then removed the file).
+- **The instruction rule:** `_ARROW` (instructions.py:148) is used only at line 176 (`_changed_words`), to name the file the card shows. `_arrowed` is removed from `instructions.py`, and `writes` (line 235) is now just `not reads`. Whether a card is raised is decided in `folder.reading`.
+- **Red first:**
+  - On the previous commit, 34 failed in `test_instructions`, 16 in `test_folder` and 12 at the hook: every line of review 333, and `echo $HOME >| AGENTS.md`.
+  - The `$null` sinks failed too, until `only_reads` dropped sink words. The near-misses (`2>/dev/nullx`, `2>/dev/null/../AGENTS.md`, `2>&1> AGENTS.md`, `>$nullx`, `> /dev/null2`, `>NUL`) ask.
+  - `echo x >/dev/null AGENTS.md` stays a read. Sighting 1's line with each sink raises no card. `echo $HOME` goes; `echo x > $F` asks.
+- **Commands run** (Windows, 15 Dec):
+  - `test_instructions` 174 passed; `test_folder` 620 passed; `test_folder_history` 354 passed; `test_folder_notes` 153 passed; `test_tool_lines` 522 passed, 1 skipped (after the merge).
+  - `test_guard_hooks`: the first run had 2 failed, 224 passed, and I did not capture the two names. A whole rerun gave 226 passed, 8 skipped, 1 xfailed, and sections 28 and 33 passed alone too. Another builder was running on this computer at the time.
+  - Engine-untouched diff: prints nothing.
+  - Hosted run 49422650498 failed with 17 names; all 17 are among `main`'s 19 in run 49418861787. No new name.
+  - Not run: the desktop checks (no desktop file of mine), `test_guard_actions.py`.
+- **Commit:** `92f2117`; `origin/main` merged at `2c833b6`. `VERSION` 176 kept over `main`'s 175 (brief 330).
+- **Older, left as the orchestrator said:** `ls alias AGENTS.md` asks (accepted). The bare `echo x >| AGENTS.md` still raises no card, as on `main`: the reader cuts at the `|`, so `AGENTS.md` becomes a program name that no rule reads (checked by calling the rule). For known issues; `echo $HOME >| AGENTS.md` asks.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
