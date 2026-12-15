@@ -185,8 +185,8 @@ def test_an_arrow_in_any_place_of_any_word_makes_the_line_a_writer(tmp_path, com
     assert _changed(command, tmp_path) is not None, command
 
 
-SINKS = ["2>/dev/null", "2>&1", ">/dev/null", "1>/dev/null", "&>/dev/null", "2>$null", ">$null", "*>$null",
-         "2> /dev/null", "> /dev/null", "2>$NULL"]
+SINKS = ["2>/dev/null", "2>&1", ">/dev/null", "1>/dev/null", "&>/dev/null",
+         "2> /dev/null", "> /dev/null"]
 
 
 @pytest.mark.parametrize("sink", SINKS)
@@ -215,6 +215,9 @@ def test_a_sink_followed_by_a_name_stays_a_read_as_review_332_judged(tmp_path):
 HIDDEN = [
     "echo $'a\\'b' > AGENTS.md ''", "echo \" 'a\" > AGENTS.md \"b' \"", "echo a # it's\necho x > AGENTS.md # '",
     "echo 'a'\\''b > AGENTS.md '", "echo `echo '` > AGENTS.md `echo '`", "ls>AGENTS.md", "ls>>AGENTS.md",
+    # review 334: bash runs the command, and there `$null` is a name like any other; the file after `>|` in any spelling
+    "null=AGENTS.md; echo x >$null", "NULL=AGENTS.md; echo x >$NULL", "a=AGENTS; null=$a.md; echo x >$null",
+    "null=AGENTS.md; ls 2>$null", "null=AGENTS.md; ls *>$null", "echo x >| AGENT\\S.md", "echo x >| \\AGENTS.md",
     "cat>AGENTS.md", "echo x >| AGENTS.md", "ls >| AGENTS.md", "echo x >|AGENTS.md",
 ]
 

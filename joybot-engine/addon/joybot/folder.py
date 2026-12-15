@@ -2208,9 +2208,10 @@ _REDEFINES = re.compile(
 
 
 # Where output is thrown away: the only words with a `>` a line that reads may hold (send-back 2, review 333). A
-# `> NUL` is not among them: Git's bash makes a file named NUL (measured, 15 December 2026).
+# `> NUL` is not among them: Git's bash makes a file named NUL (measured, 15 December 2026). Nor is PowerShell's
+# `>$null`: bash runs the command, and there `$null` is a name like any other (`null=AGENTS.md; echo x >$null`
+# writes the file; review 334).
 _SINKS = frozenset({"2>/dev/null", "2>&1", ">/dev/null", "1>/dev/null", "&>/dev/null"})
-_NULL_SINK = re.compile(r"(?:2|\*)?>\$null", re.IGNORECASE)  # PowerShell's `$null`, in any case
 _SINK_ARROWS = frozenset({"2>", ">"})  # each with `/dev/null` as the next word
 _WORD_GAPS = re.compile(r"&&|[\s;|()`]+")
 # Programs a line hands quoted text to, as a line of its own: what is quoted there runs, arrows included.
@@ -2218,7 +2219,7 @@ _HANDS_ON = handed.SHELLS | {"eval", "iex", "invoke-expression", "invoke-command
 
 
 def _sink(word: str) -> bool:
-    return word in _SINKS or bool(_NULL_SINK.fullmatch(word))
+    return word in _SINKS
 
 
 def without_sinks(words: list[str]) -> list[str]:
@@ -2292,7 +2293,7 @@ def only_reads(words: list[str], *, line: str = "") -> bool:
     split_off, redefined, arrowed = _line_turns(line)
     if redefined or arrowed:
         return False
-    program, given = _program(words[0]), without_sinks(words[1:])  # `2>$null` is no word filled in
+    program, given = _program(words[0]), without_sinks(words[1:])
     if program in _BY_WORDS:
         if split_off or any(_FILLED_IN & set(word) for word in given):
             return False

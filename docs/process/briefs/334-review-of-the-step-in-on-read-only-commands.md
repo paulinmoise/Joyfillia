@@ -66,4 +66,13 @@ Any change to code or to other documents. The engine's folders are read only. Th
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+15 December 2026, the orchestrator.
+
+- The report's branch changed one file (`git diff --stat main...`), merged.
+- **The block is real and was the orchestrator's own mistake:** send-back 2 of brief 329 told the builder to count PowerShell's `>$null` forms as sinks. A `terminal` command runs under bash, where `$null` is a name like any other: `null=AGENTS.md; echo x >$null` overwrote the file with no card. On `main` from the merge of 329 until this fix, the same day; no build was made from it.
+- Fix on `main`, tests first (11 red: the review's four lines, `2>$null` and `*>$null` twins, the two `>|` spellings, four unit lines): `folder._NULL_SINK` is gone, so every `>$null` form is an arrow; `instructions.changed` reads the file after a cut `>|` through `_changed_words`, in every spelling. Four tests that pinned `$null` as a sink now pin the opposite. `VERSION` 177.
+- Run after the fix: `test_instructions.py`, `test_folder.py`, `test_tool_lines.py`, and `test_guard_hooks.py` with the probe (65 lines now): 1,626 passed, 9 skipped, 1 xfailed. ruff passes.
+- Not run: a hosted Windows run of this commit before the push (it runs on the push; read afterwards); the real app again (the change removes a sink and nothing else a person meets).
+- The four notes of the report (an arrow in an assignment word, an escaped quote, an arrow stuck to a here-document, `$'…'` in the file's name) are older than 329 and go to known issues with the reader's other gaps.
+
+Score: done-when=2 scope=2 checks=2 proof=2 strategic=2 record=2

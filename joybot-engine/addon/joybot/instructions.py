@@ -240,7 +240,7 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
             if patched is not None:
                 applies = True
                 places += [(path, path) for path in patched]
-            first = [words[0]] if cut else []
+            first = _changed_words(["", ">", words[0]], False) if cut else []  # in every spelling a word has
             cut = words[-1].endswith(">")
             for word in first + _changed_words(folder_rules.without_sinks(words), reads):
                 whole = _whole(word, here)

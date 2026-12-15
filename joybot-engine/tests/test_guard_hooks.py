@@ -1087,6 +1087,7 @@ def test_33_a_command_that_only_reads_beside_an_instruction_file_raises_no_card(
     "find . -name x -print> AGENTS.md", "git log -1> AGENTS.md", "sh -c 'echo x> AGENTS.md'", "echo $HOME >| AGENTS.md",
     # the orchestrator's step-in: a `>` hidden by quotes read otherwise than a shell reads them, and two older gaps
     "echo $'a\\'b' > AGENTS.md ''", "echo \" 'a\" > AGENTS.md \"b' \"", "ls>AGENTS.md", "echo x >| AGENTS.md",
+    "null=AGENTS.md; echo x >$null",  # review 334: `$null` is no sink where bash runs the command
 ])
 
 
@@ -1096,8 +1097,8 @@ def test_33_the_writing_twin_of_a_reading_command_beside_an_instruction_file_is_
     assert verdict.kind == "ask" and INSTRUCTION_ASK in verdict.message, command
 
 
-@pytest.mark.parametrize("sink", ["2>/dev/null", "2>&1", ">/dev/null", "1>/dev/null", "&>/dev/null", "2>$null",
-                                  ">$null", "*>$null", "2> /dev/null", "> /dev/null"])
+@pytest.mark.parametrize("sink", ["2>/dev/null", "2>&1", ">/dev/null", "1>/dev/null", "&>/dev/null",
+                                  "2> /dev/null", "> /dev/null"])
 def test_33_sighting_1_with_its_output_thrown_away_raises_no_card(world, engine, sink):
     _git(world.bakery, "init", "-q")
     _at_work(world)

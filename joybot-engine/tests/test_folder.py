@@ -651,7 +651,7 @@ def test_a_reading_command_turned_into_a_writing_one_is_held_at_the_settings(dat
 
 @pytest.mark.parametrize("line", [
     "echo x> F", "echo \"x\"> F", "echo x>> F", "echo x&> F", "printf x> F", "find . -name x -print> F", "git log -1> F",
-    "echo x >| F", "echo x <> F", "echo x 2>&1> F", "ls 2>/dev/nullx", "ls >$nullx", "ls > /dev/null2", "ls >NUL",
+    "echo x >| F", "echo x <> F", "echo x 2>&1> F", "ls 2>/dev/nullx", "ls >$nullx", "ls >$null", "ls 2>$null", "ls *>$NULL", "null=F; echo x >$null", "ls > /dev/null2", "ls >NUL",
     "echo \"$(echo x> F)\"", "echo \"a > b\"",
 ])
 def test_a_line_with_a_greater_than_sign_that_is_not_a_sink_reads_nothing(line):
@@ -660,8 +660,8 @@ def test_a_line_with_a_greater_than_sign_that_is_not_a_sink_reads_nothing(line):
 
 
 @pytest.mark.parametrize("line", [f"ls -R . {sink}" for sink in (
-    "2>/dev/null", "2>&1", ">/dev/null", "1>/dev/null", "&>/dev/null", "2>$null", ">$null", "*>$null", "2> /dev/null",
-    "> /dev/null", "2>$NULL")] + ["grep 'a > b' x", "find . -name x 2>/dev/null | wc -l", SIGHTING_1])
+    "2>/dev/null", "2>&1", ">/dev/null", "1>/dev/null", "&>/dev/null", "2> /dev/null",
+    "> /dev/null")] + ["grep 'a > b' x", "find . -name x 2>/dev/null | wc -l", SIGHTING_1])
 def test_a_line_whose_only_greater_than_signs_throw_output_away_or_are_quoted_reads(line):
     assert all(folder.reading(folder_words(line), line)), line
 
