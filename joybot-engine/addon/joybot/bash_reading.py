@@ -37,6 +37,8 @@ BRACKET = "a bracket in it is used in a way Joyfillia does not read"
 ESCAPE = "it spells a letter with an escape Joyfillia does not read"
 NO_TARGET = "an arrow in it points at nothing"
 SPANNING = "a quote spans lines while a here-document waits"
+STARTUP = "it names a file the shell runs before the command (BASH_ENV, ENV)"
+SETS_A_PROGRAM = "it sets the program a name runs (hash -p, enable -f)"
 
 _META = frozenset(" \t\n|&;()<>")
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=")
@@ -54,6 +56,65 @@ _SHELLS = frozenset({"bash", "sh", "dash"})
 _IN_FRONT = frozenset({"env", "sudo", "nohup", "command", "builtin", "exec", "nice", "time"})
 
 
+_FILLED = frozenset({"PS0", "PS1", "PS2", "PS4", "BASH_ENV", "ENV"})
+"""Names whose value bash fills in as it fills a double-quoted string (a prompt, the file a shell runs first): a
+`$(…)` in it runs."""
+_TAKES_LINES = {
+    "mapfile": ("d:n:O:s:u:C:c:t", {"C": True}),
+    "readarray": ("d:n:O:s:u:C:c:t", {"C": True}),
+    "compgen": ("abcdefgjksuvo:A:G:W:F:C:X:P:S:", {"C": True, "W": False}),
+    "complete": ("abcdefgjksuvprDEIo:A:G:W:F:C:X:P:S:", {"C": True, "W": False}),
+    "bind": ("lpsvPSVXf:q:u:m:r:x:", {"x": True}),
+}
+"""bash's own commands that take a line to run later, by option (bash's manual, "Bash Builtin Commands"): the
+option letters as `getopts` reads them, and for each that hands a line whether it is run as a line (True) or filled
+in as a double-quoted string (False)."""
+_SETS_PROGRAM = {"hash": ("lrp:dt", "p"), "enable": ("adnpsf:", "f")}
+"""`hash -p file name` and `enable -f file name`: the program a name runs, set to a file."""
+
+
+def _options(words: list[_Word], spec: str) -> list[tuple[str, str]]:
+    """A builtin's options as `getopts` reads them (`spec`: letters, `:` after one that takes a value): (letter,
+    value) for each, to the first word that is not one or `--`."""
+    found: list[tuple[str, str]] = []
+    at = 0
+    while at < len(words):
+        text = words[at].text
+        if text == "--" or not text.startswith("-") or text == "-":
+            break
+        at += 1
+        place = 1
+        while place < len(text):
+            letter = text[place]
+            takes = spec.find(letter + ":") >= 0
+            if takes:
+                value = text[place + 1:]
+                if not value and at < len(words):
+                    value = words[at].text
+                    at += 1
+                found.append((letter, value))
+                break
+            found.append((letter, ""))
+            place += 1
+    return found
+
+
+def _bound(value: str) -> str:
+    """The command of `bind -x 'keyseq: command'`: what follows the key sequence and its colon, a pair of double
+    quotes round it taken off, as bash takes them off."""
+    rest = value.lstrip()
+    if rest.startswith('"'):
+        end = 1
+        while end < len(rest) and rest[end] != '"':
+            end += 2 if rest[end] == "\\" else 1
+        rest = rest[end + 1:]
+    else:
+        rest = rest[rest.find(":"):] if ":" in rest else ""
+    rest = rest.lstrip(" \t")
+    rest = rest[1:].strip() if rest.startswith(":") else rest.strip()
+    return rest[1:-1] if len(rest) > 1 and rest[0] == rest[-1] == '"' else rest
+
+
 @dataclass(frozen=True)
 class Command:
     """One simple command as bash runs it: the names set in front of it, its words, and its arrows (the arrow as
@@ -62,6 +123,7 @@ class Command:
     words: tuple[str, ...] = ()
     assigned: tuple[str, ...] = ()
     arrows: tuple[tuple[str, str], ...] = ()
+    taken: tuple[str, ...] = ()  # the files its `<` reads (review 339: another Agent's keys, `cat <$'…'`)
 
 
 @dataclass(frozen=True)
@@ -186,7 +248,8 @@ class _Reader:
                 after = self.at + 1
                 while after < len(text) and text[after] in " \t":
                     after += 1
-                if len(words) == 1 and not words[0].quoted and text[after:after + 1] == ")":
+                named = len(words) == 1 or (len(words) == 2 and not words[0].quoted and words[0].text == "function")
+                if named and not words[-1].quoted and text[after:after + 1] == ")":
                     self.at = after + 1  # `f() …`: a function's name; its body is read as commands
                     words = []
                     continue
@@ -227,26 +290,96 @@ class _Reader:
 
     def _command(self, words: list[_Word], arrows: list[tuple[str, str]], start: int) -> None:
         """One command, as bash runs it: the shell's own words in front taken off, the names set in front of it
-        apart, and what `bash -c`, `sh -c` or `eval` is handed literally read as a line of its own."""
-        while words and not words[0].quoted and not words[0].made:
-            first = words[0].text
+        apart, and every string it hands bash to run, now or later, read as a line of its own (`_kept`). Walked by
+        index: a long run of `!` or of names set costs its length (review 339)."""
+        at = 0
+        while at < len(words) and not words[at].quoted and not words[at].made:
+            first = words[at].text
             if first in _FIRST_WORDS:
-                words = words[1:]
+                at += 1
             elif first == "function":
-                words = words[2:]
-            elif first in _HEADERS or (first in _ALONE and len(words) == 1):
-                words = []  # `for x in …`: its words are filled in (read above) but not run
+                at += 2
+            elif first in _HEADERS or (first in _ALONE and len(words) - at == 1):
+                at = len(words)  # `for x in …`: its words are filled in (read above) but not run
             else:
                 break
-        assigned: list[str] = []
-        while words and (found := _ASSIGNMENT.match(words[0].text)) and found.end() <= words[0].plain_until:
-            assigned.append(words.pop(0).text)
-        if words or assigned or arrows:
+        begins = at
+        while at < len(words) and (found := _ASSIGNMENT.match(words[at].text)) and found.end() <= words[at].plain_until:
+            at += 1
+        assigned = [one.text for one in words[begins:at]]
+        words = words[at:]
+        if any(one.startswith("HISTFILE=") for one in assigned):  # the shell writes its history there as it ends
+            arrows = [*arrows, *((">", one.split("=", 1)[1]) for one in assigned if one.startswith("HISTFILE="))]
+        taken = tuple(target for arrow, target in arrows if arrow.lstrip("0123456789") == "<")
+        arrows = [(arrow, target) for arrow, target in arrows if arrow.lstrip("0123456789") != "<"]
+        if words or assigned or arrows or taken:
             self.found.append((self.offset + start, len(self.found),
-                               Command(tuple(one.text for one in words), tuple(assigned), tuple(arrows))))
+                               Command(tuple(one.text for one in words), tuple(assigned), tuple(arrows), taken)))
+        for inner, as_line in self._kept(words, assigned):
+            reader = _Reader(inner, self.depth + 1, self.budget, self.found, self.offset + start)
+            if as_line:
+                reader.whole()
+            else:
+                reader._double(None)  # a string bash fills in as it would in double quotes: what it runs is read
+
+    def _kept(self, words: list[_Word], assigned: list[str]) -> list[tuple[str, bool]]:
+        """Every string a command hands bash to run, now or later, as (text, read as a whole line): the line of
+        `bash -c`, `sh -c` and `eval` (`_handed_line`); the operand of `trap`; the value of `alias name=value`; the
+        callback of `mapfile`/`readarray -C`; `compgen`/`complete -C` and the words of their `-W` (filled in when
+        a completion is made); the command of `bind -x`; `PROMPT_COMMAND`; and `PS0`…`PS4`, `BASH_ENV` and `ENV`,
+        which bash fills in as it fills a double-quoted string. A file bash would run first (`BASH_ENV`, `ENV` in
+        front of a shell) or a program set for a name (`hash -p`, `enable -f`) cannot be told (review 339)."""
+        found: list[tuple[str, bool]] = []
+        for one in assigned:
+            name, value = one.split("=", 1)
+            name = name.rstrip("+")
+            if name == "PROMPT_COMMAND":
+                found.append((value, True))
+            elif name in _FILLED:
+                found.append((value, False))
         inner = self._handed_line(words)
         if inner is not None:
-            _Reader(inner, self.depth + 1, self.budget, self.found, self.offset + start).whole()
+            found.append((inner, True))
+        if not words or words[0].made or words[0].quoted:
+            return found
+        name = words[0].text
+        rest = words[1:]
+        if name in _SHELLS and any(one.split("=", 1)[0].rstrip("+") in ("BASH_ENV", "ENV") for one in assigned):
+            raise _Unsure(STARTUP)
+        if name in ("export", "declare", "typeset", "local", "readonly"):
+            for one in rest:
+                if not one.text.startswith(("-", "+")) and "=" in one.text:
+                    key, value = one.text.split("=", 1)
+                    key = key.rstrip("+")
+                    if key == "BASH_ENV":
+                        raise _Unsure(STARTUP)
+                    if key == "PROMPT_COMMAND":
+                        found.append((value, True))
+                    elif key in _FILLED:
+                        found.append((value, False))
+        elif name == "trap":
+            at = 0
+            while at < len(rest) and rest[at].text.startswith("-") and rest[at].text != "-":
+                if rest[at].text == "--":
+                    at += 1
+                    break
+                if set(rest[at].text[1:]) & set("lp"):
+                    return found  # `trap -l`, `trap -p`: they print
+                at += 1
+            operands = rest[at:]
+            if len(operands) > 1 and operands[0].text != "-":
+                found.append((operands[0].text, True))
+        elif name == "alias":
+            found += [(one.text.split("=", 1)[1], True) for one in rest if "=" in one.text and not one.text.startswith("-")]
+        elif name in _TAKES_LINES:
+            spec, lines = _TAKES_LINES[name]
+            for letter, value in _options(rest, spec):
+                if letter in lines:
+                    found.append((_bound(value) if name == "bind" else value, lines[letter]))
+        elif name in _SETS_PROGRAM and any(letter == _SETS_PROGRAM[name][1]
+                                           for letter, _value in _options(rest, _SETS_PROGRAM[name][0])):
+            raise _Unsure(SETS_A_PROGRAM)
+        return found
 
     @staticmethod
     def _handed_line(words: list[_Word]) -> str | None:
@@ -346,6 +479,8 @@ class _Reader:
             self.waiting.append((target.text, arrow == "<<-", target.quoted))
             return
         if arrow in _READS:
+            if arrow == "<":
+                arrows.append((number + arrow, target.text))  # what it reads: `Command.taken`
             return
         if arrow in (">&", "<&") and not target.quoted and not target.made and re.fullmatch(r"\d*-?", target.text):
             return  # a copy of a stream, or one closed
@@ -455,6 +590,8 @@ class _Reader:
             parts.append(ch)
             self.at += 1
         spelled = "".join(parts)
+        if spelled in ("{", "}") and not quoted:
+            made = False  # a group's bracket, not a brace bash fills in (`{a,b}`)
         return _Word(spelled, made, quoted, len(spelled) if plain_until is None else plain_until)
 
     def _double(self, closer: str | None) -> tuple[str, bool]:
@@ -525,12 +662,26 @@ class _Reader:
         return text[begun:self.at]
 
     def _braced(self) -> None:
-        """`${…}`, past its opening: to its `}`, what it runs read as commands. A quote in it is not read here."""
+        """`${…}`, past its opening: to its `}`, what it runs read as commands, its quotes read as bash reads them
+        (`${x:-"a b"}`, `${x:-'a'}`, `${x:-$'a'}`: review 339)."""
         text, level = self.text, 0
         while self.at < len(text):
             ch = text[self.at]
-            if ch in "'\"\r\0":
-                raise _Unsure(BRACKET)
+            if ch in "\r\0":
+                raise _Unsure(CARRIAGE)
+            if ch == "'":
+                end = text.find("'", self.at + 1)
+                if end < 0:
+                    raise _Unsure(UNENDED)
+                self.at = end + 1
+                continue
+            if ch == '"':
+                self.at += 1
+                self._double('"')
+                continue
+            if ch == "$" and text[self.at + 1:self.at + 2] == "'":
+                self._ansi()
+                continue
             if ch == "\\":
                 self.at += 2
                 continue

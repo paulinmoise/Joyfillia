@@ -1126,6 +1126,16 @@ def _program_file(word: str, here: str | None, files: bool, name: str) -> Read:
     return Read(words=[], opened=(path,))
 
 
+def of_the_folder(word: str) -> bool:
+    """Whether a program word names its program with a path from where the work runs (`./ls`, `bin/cat`): bash runs
+    that file, not the program of the computer of the same name, so it is a program of the folder like any other
+    (`folder.only_reads`, review 339). A whole path (`/usr/bin/ls`) and one from a name the shell fills in
+    (`$HOME/bin/x`, `~/x`) are not read from there."""
+    if "/" not in word and "\\" not in word:
+        return False
+    return not (word.startswith(("/", "\\", "~", "$", "%")) or re.match(r"^[A-Za-z]:", word))
+
+
 def _named_script(word: str) -> bool:
     """A word that runs a script by its own name: with its folder (`./x.sh`, `.\\x.ps1`), or cmd's `x.bat`."""
     lowered = word.lower()
@@ -1753,6 +1763,8 @@ def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[
         return Read(words=[], untold=IN_A_VARIABLE)
     if _named_script(first):
         return _script(first, here, files, by_shell=False)
+    if of_the_folder(first) and here is not None:  # where the work stands cannot be told: as before (review 339)
+        return _program_file(first, here, files, name)  # a line that writes it before it runs it asks
     return None
 
 
@@ -2033,13 +2045,20 @@ def remembered(key: tuple, make: Callable[[], object]) -> object:
 # ── a line as bash reads it (brief 335) ──────────────────────────────────────
 
 
-@functools.lru_cache(maxsize=256)
+SHORT_LINE = 1024
+"""A line this long or shorter is kept read (`as_bash`); a longer one only while it is one of the last few."""
+_read_short = functools.lru_cache(maxsize=256)(bash_reading.reading)
+_read_long = functools.lru_cache(maxsize=4)(bash_reading.reading)
+
+
 def as_bash(text: str) -> bash_reading.Bashed:
     """A command line as the shell that runs it reads it (`bash -c`, Git's bash on Windows): every command's words
     and arrows, nested ones included, or why that cannot be told (`Bashed.why`). The one door to `bash_reading`. A
     rule that asks whether a command writes a place judges this reading beside its own, and asks where it cannot be
-    made; the guard asks first (`untold`)."""
-    return bash_reading.reading(text)
+    made; the guard asks first (`untold`). Each rule of one call asks it of the same line, so a reading is kept: of
+    short lines many, of long ones four, so lines an attacker writes cannot hold the memory (review 339: a 64 KiB
+    line's reading is megabytes)."""
+    return (_read_short if len(text) <= SHORT_LINE else _read_long)(text)
 
 
 def nowhere(target: str) -> bool:

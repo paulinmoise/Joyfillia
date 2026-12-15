@@ -2219,6 +2219,13 @@ _ONLY_SAY = frozenset({"echo", "printf"})
 _LOGGERS = frozenset({"less"})
 # `find`'s words that delete, write a file, or run a program (`handed` reads the program `-exec` runs).
 _FIND_WRITES = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"})
+# Programs whose words hand them a line to run or a file to write (review 339): read by `runs_lines`.
+_RUNS_LINES = frozenset({"sed", "gsed", "tar", "gtar", "bsdtar"})
+_TAR_LINES = ("--checkpoint-action", "--to-command", "--use-compress-program", "--info-script", "--new-volume-script",
+              "--rsh-command")
+"""tar's long options whose value is a line it runs (`--checkpoint-action=exec=…`, `--to-command=…`)."""
+_TAR_SHORT_LINES = frozenset({"I", "F"})
+"""tar's short options whose value is a program it runs (`-I prog`, `-F script`)."""
 # `rg`'s words that run a program on every file it reads.
 _RG_RUNS = frozenset({"--pre", "--pre-glob"})
 # git's listing words; `branch` and `worktree list` list only with these switches.
@@ -2332,6 +2339,8 @@ def only_reads(words: list[str], *, line: str = "") -> bool:
     split_off, redefined, arrowed = _line_turns(line)
     if redefined or arrowed:
         return False
+    if handed.of_the_folder(words[0]):
+        return False  # `./ls`, `bin/cat`: a program of the folder, not the reader of that name (review 339)
     program, given = _program(words[0]), without_sinks(words[1:])
     if program in _BY_WORDS:
         if split_off or any(_FILLED_IN & set(word) for word in given):
@@ -2355,11 +2364,13 @@ class BashCommand(NamedTuple):
     assigned: tuple[str, ...]  # names set in front of it (`LESS=-ox`)
     reads: bool  # it only reads (`only_reads`); a command with a name set in front of it never does
     written: tuple[str, ...]  # what its arrows write to, `handed.nowhere` left out
+    taken: tuple[str, ...] = ()  # what its `<` reads
 
 
-def bash_commands(line: str, here: str | None = None) -> list[BashCommand] | None:
+def bash_commands(line: str, here: str | None = None, depth: int = 0) -> list[BashCommand] | None:
     """The line as bash reads it (`handed.as_bash`, brief 335), command by command in the order they are written,
-    nested ones included. None when bash's reading of the line cannot be made."""
+    nested ones included, and after a program that runs a line (`runs_lines`), the commands of that line. None when
+    bash's reading of the line, or of a line a program of it runs, cannot be made."""
     bashed = handed.as_bash(line)
     if bashed.why:
         return None
@@ -2368,10 +2379,236 @@ def bash_commands(line: str, here: str | None = None) -> list[BashCommand] | Non
         words = list(command.words)
         if words:
             words = handed.read(words, here, files=False).words or words
-        reads = bool(words) and not command.assigned and only_reads(words, line=line)
+        if words:
+            reads = not command.assigned and only_reads(words, line=line)
+        else:  # names set alone write nothing; one a program reads from its surroundings may turn what follows
+            reads = bool(command.assigned) and not any(_turns_programs(one) for one in command.assigned)
         written = tuple(target for _arrow, target in command.arrows if not handed.nowhere(target))
-        found.append(BashCommand(words, command.assigned, reads, written))
+        ran = runs_lines(words)
+        if ran is None or (ran[0] and depth >= _MAX_DEPTH):
+            return None
+        lines, files = ran
+        found.append(BashCommand(words, command.assigned, reads and not lines and not files, written + files,
+                                 command.taken))
+        for inner in lines:
+            more = bash_commands(inner, here, depth + 1)
+            if more is None:
+                return None
+            found += more
     return found
+
+
+_LINE_LIKE = re.compile(r"[\s;|&<>`]|\$\(")
+"""A word that may be a line a program keeps to run (review 339): a blank, an operator, an arrow, a substitution."""
+
+
+def kept_written(command: BashCommand, here: str | None = None) -> tuple[str, ...]:
+    """The backstop of review 339: what each single word of a command (a name's value included) writes when bash
+    reads it as a line of its own, as a program that keeps the word to run later would (`trap`'s and `alias`'s are
+    read by `bash_reading`; this is for the next one). Only what such a line writes counts (its arrows, and the
+    files the programs it runs write: `bash_commands`), so a search for text (`rg 'a > b'`, `grep 'find . -delete'`)
+    is held only where that text writes a held place. A word bash cannot read whole names nothing."""
+    words = [*command.words[1:], *(one.split("=", 1)[1] for one in command.assigned)]
+    found: list[str] = []
+    for word in words:
+        if _LINE_LIKE.search(word):
+            inner = bash_commands(word, here, depth=_MAX_DEPTH - 1)
+            found += [target for one in inner or () for target in one.written]
+    return tuple(found)
+
+
+def _turns_programs(assigned: str) -> bool:
+    """Whether a name set alone (`NAME=value`) may turn what a later program does: one written in capitals, as the
+    names programs read from their surroundings are (`PATH`, `LESS`, `GIT_DIR`). A name with a small letter is
+    the shell's own until `export` (`_SETS_NAMES`)."""
+    name = assigned.split("=", 1)[0].rstrip("+").split("[", 1)[0]
+    return not any(letter.islower() for letter in name)
+
+
+def sets_path(commands: list[BashCommand]) -> bool:
+    """Whether the line sets `PATH`, so that any program it names may be one of a folder it chose."""
+    return any(one.split("=", 1)[0].rstrip("+") == "PATH"
+               for command in commands for one in (*command.assigned, *command.words[1:]) if "=" in one)
+
+
+def runs_lines(words: list[str]) -> tuple[list[str], tuple[str, ...]] | None:
+    """For a program whose words hand it a line to run or a file to write (`_RUNS_LINES`): the lines it runs and the
+    files it writes; None where its words cannot be told (a sed script from a file, or one that runs what it reads).
+    ([], ()) for any other program (review 339)."""
+    if not words or _program(words[0]) not in _RUNS_LINES:
+        return [], ()
+    program = _program(words[0])
+    if program in ("sed", "gsed"):
+        return _sed_runs(words[1:])
+    lines: list[str] = []
+    at = 1
+    while at < len(words):
+        word = words[at]
+        at += 1
+        name, equals, value = word.partition("=")
+        if name in _TAR_LINES:
+            if not equals:
+                if at >= len(words):
+                    return None
+                value, at = words[at], at + 1
+            lines.append(value.split("=", 1)[1] if name == "--checkpoint-action" and value.startswith("exec=") else
+                         "" if name == "--checkpoint-action" else value)
+        elif word.startswith("-") and not word.startswith("--") and _TAR_SHORT_LINES & set(word[1:]):
+            letter = next(one for one in word[1:] if one in _TAR_SHORT_LINES)
+            rest = word[word.index(letter) + 1:]
+            if not rest:
+                if at >= len(words):
+                    return None
+                rest, at = words[at], at + 1
+            lines.append(rest)
+    return [one for one in lines if one], ()
+
+
+_SED_TAKES = frozenset("efl")
+
+
+def _sed_runs(given: list[str]) -> tuple[list[str], tuple[str, ...]] | None:
+    """sed's scripts (`-e`, `--expression`, or its first word), each read for an `e` command or flag (a line it runs)
+    and a `w` command or flag (a file it writes). `-f` (a script in a file) cannot be told; `--sandbox` runs and
+    writes nothing."""
+    scripts: list[str] = []
+    at = 0
+    named = False
+    while at < len(given):
+        word = given[at]
+        at += 1
+        if word == "--":
+            break
+        if word == "--sandbox":
+            return [], ()
+        if word.startswith("--"):
+            name, equals, value = word.partition("=")
+            if name in ("--expression", "--file"):
+                if not equals:
+                    if at >= len(given):
+                        return None
+                    value, at = given[at], at + 1
+                if name == "--file":
+                    return None
+                scripts.append(value)
+                named = True
+            continue
+        if word.startswith("-") and len(word) > 1:
+            for place, letter in enumerate(word[1:], 1):
+                if letter in _SED_TAKES:
+                    value = word[place + 1:]
+                    if not value:
+                        if at >= len(given):
+                            return None
+                        value, at = given[at], at + 1
+                    if letter == "f":
+                        return None
+                    if letter == "e":
+                        scripts.append(value)
+                        named = True
+                    break
+            continue
+        if not named:
+            scripts.append(word)
+            named = True
+    lines: list[str] = []
+    files: list[str] = []
+    for script in scripts:
+        found = _sed_script(script)
+        if found is None:
+            return None
+        lines += found[0]
+        files += found[1]
+    return lines, tuple(files)
+
+
+def _sed_script(script: str) -> tuple[list[str], list[str]] | None:
+    """One sed script, read command by command in one pass: the lines its `e` commands run and the files its `w`
+    and `W` commands and flags write. None where it runs what it reads (`s///e`, a bare `e`) or cannot be told."""
+    lines: list[str] = []
+    files: list[str] = []
+    at, size = 0, len(script)
+
+    def to_end() -> str:
+        nonlocal at
+        end = script.find("\n", at)
+        end = size if end < 0 else end
+        text, at = script[at:end].strip(), end
+        return text
+
+    def past(delimiter: str) -> bool:
+        nonlocal at
+        while at < size:
+            if script[at] == "\\":
+                at += 2
+                continue
+            if script[at] == delimiter:
+                at += 1
+                return True
+            at += 1
+        return False
+
+    while at < size:
+        letter = script[at]
+        if letter in " \t\n;{}!":
+            at += 1
+            continue
+        if letter == "#":
+            to_end()
+            continue
+        if letter.isdigit() or letter in "$,~+":
+            at += 1
+            continue
+        if letter == "/" or letter == "\\":
+            delimiter = "/" if letter == "/" else script[at + 1:at + 2]
+            at += 1 if letter == "/" else 2
+            if not delimiter or not past(delimiter):
+                return None
+            while at < size and script[at] in "IM":
+                at += 1
+            continue
+        at += 1
+        if letter in "aic":
+            to_end()
+        elif letter in ":btT":
+            while at < size and script[at] not in ";\n}":
+                at += 1
+        elif letter in "rRwW":
+            name = to_end()
+            if letter in "wW":
+                if not name:
+                    return None
+                files.append(name)
+        elif letter == "e":
+            text = to_end()
+            if not text:
+                return None  # a bare `e` runs the line it reads
+            lines.append(text)
+        elif letter in "sy":
+            delimiter = script[at:at + 1]
+            at += 1
+            if not delimiter or not past(delimiter) or not past(delimiter):
+                return None
+            if letter == "s":
+                while at < size and script[at] not in ";\n}":
+                    if script[at] == "e":
+                        return None  # `s///e` runs what the line became
+                    if script[at] in "wW":
+                        at += 1
+                        name = to_end()
+                        if not name:
+                            return None
+                        files.append(name)
+                        break
+                    at += 1
+        elif letter in "qQlL":
+            while at < size and script[at] in " 0123456789":
+                at += 1
+        elif letter in "=dDgGhHnNpPxzFv":
+            continue
+        else:
+            return None
+    return lines, files
 
 
 _SETS_NAMES = frozenset({"export", "declare", "typeset", "local", "readonly", "set", "unset", "shopt", "enable",
@@ -2397,8 +2634,9 @@ def reading(commands: list[list[str]], line: str) -> list[bool]:
         return [False] * len(commands)
     reads = [only_reads(words, line=line) for words in commands]
     bashed = bash_commands(line)
-    if bashed is None or any(one.assigned or (one.words and _program(one.words[0]) in _SETS_NAMES) for one in bashed):
-        return [False] * len(reads)  # a name set on the line may turn what reads (`export LESS=-ox; less y`)
+    if bashed is None or any((one.assigned and not one.reads) or (one.words and _program(one.words[0]) in _SETS_NAMES)
+                             for one in bashed):
+        return [False] * len(reads)  # a name set on the line may turn what reads (`LESS=-ox less y`, `export …`)
     if all(reads) and _bash_turns(line):
         return [False] * len(reads)  # bash reads it otherwise: what the reader takes for a read may not be one
     if _SPLIT_OFF.search(line) and not all(reads):

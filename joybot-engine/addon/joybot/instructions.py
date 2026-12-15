@@ -239,14 +239,19 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
         writes = False  # some command of the line, an inner one included, may write (brief 329)
         cut = False  # the command before ended in an arrow: `>|` is cut in two by the reader, its file comes first here
         bashed = folder_rules.bash_commands(args["command"], here)
-        unsure = bashed is None  # bash's reading cannot be made: asked where the Workspace holds one (brief 335)
+        # bash's reading cannot be made, or the line sets where programs are found (`PATH=.:$PATH; ls`): asked
+        # where the Workspace holds an instruction file (brief 335, review 339)
+        unsure = bashed is None or folder_rules.sets_path(bashed)
         # Bash's reading beside the reader's (brief 335): its arrows, and the words of each command that does not only
-        # read, names set in front of it included (`LESS=-oAGENTS.md less x`).
+        # read, names set in front of it included (`LESS=-oAGENTS.md less x`). A name set alone names a place only
+        # by a value written out (`null=AGENTS.md`); one filled in (`x=$((x+1))`) is judged where it is used.
         found_by_bash = [(["", ">", target], False) for one in bashed or () for target in one.written]
-        found_by_bash += [([one.words[0] if one.words else "", *(name.split("=", 1)[1] for name in one.assigned),
+        found_by_bash += [([one.words[0] if one.words else "",
+                            *(value for name in one.assigned for value in [name.split("=", 1)[1]]
+                              if one.words or not _MADE.search(value)),
                             *one.words[1:]], False) for one in bashed or () if not one.reads]
         for words, reads in _words(args["command"], here) + found_by_bash:
-            if not words:
+            if not any(words):
                 continue
             writes = writes or not reads
             if not reads and handed.program(words[0]) == "find":
@@ -265,6 +270,8 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
                     carried.append(word)
                 elif whole and (os.path.isdir(whole) or word.endswith(("/", "\\"))):
                     folders.append(whole)
+        # The backstop of review 339: a word a program may keep to run as a line, judged by what that line writes.
+        places += [(_whole(target, here), target) for one in bashed or () for target in folder_rules.kept_written(one, here)]
         if writes and _SPLIT_MADE.search(args["command"]):
             places.append((_whole("`", here), "`"))  # split apart by the reader: `named` takes it where `here` holds one
         # A file or a settings folder carried into a folder by its own name (`mv /tmp/AGENTS.md site/`).

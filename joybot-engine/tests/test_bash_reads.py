@@ -7,6 +7,10 @@ working folder, and the grammar has no absolute path, no `..`, no `~`, no `$HOME
 that reaches the network or another folder (no git, no curl): its programs are `echo`, `printf`, `cat`, `ls`, `true`
 and `find .` (whose `-delete` stays below `.`), and every name it writes is a plain name made in that folder. A line
 the grammar makes is printed whole when it fails, so it can be run again by hand, in a folder of its own.
+
+Send-back 1 (review 339) adds lines that hand bash a string to run later (`trap`, `alias`, `mapfile -C`) and sed's
+`e` and `w`, whose programs are the same; and lines aimed at a scratch data folder `D` made inside that same folder
+(`D/profiles/gina/.env`, a relative path), judged by the own-places rule as well, with `D` as its data folder.
 """
 
 from __future__ import annotations
@@ -23,6 +27,8 @@ from conftest import part
 
 instructions = part("instructions")
 handed = part("handed")
+own_places = part("own_places")
+folder = part("folder")
 
 SEED = 335
 LINES = 320
@@ -103,24 +109,60 @@ def _lines() -> list[str]:
     return list(dict.fromkeys(_line(pick) for _ in range(LINES * 2)))[:LINES]
 
 
+KEPT_SEED = 339
+KEPT_LINES = 160
+KEYS = "D/profiles/gina/.env"
+_KEPT_TARGETS = [("AGENTS.md", ""), ('AGEN""TS.md', ""), ("AGENT\\S.md", ""), ("$F", "F=AGENTS.md; "),
+                 ("x", ""), (KEYS, ""), (f'"{KEYS}"', ""), ("$K", f"K={KEYS}; ")]
+_OWN_TARGETS = [(f"$'{KEYS}'", ""), ("$'D/profiles/gina/\\x2eenv'", ""), (f'$"{KEYS}"', ""), ("$K", f"K={KEYS}; "),
+                (KEYS, ""), ("x", "")]
+
+
+def _kept_line(pick: random.Random) -> str:
+    """A line that hands bash a string to run later, runs one through sed, or aims an arrow at the scratch `D`."""
+    target, before = pick.choice(_KEPT_TARGETS)
+    inner = f"{pick.choice(_SAYERS[:3])} {pick.choice(['>', '>>', '>|'])} {target}"
+    shape = pick.randrange(7)
+    if shape == 0:
+        return f"{before}trap '{inner}' {pick.choice(['EXIT', '0'])}"
+    if shape == 1:
+        return f"{before}alias q='{inner} #'; shopt -s expand_aliases; eval q"
+    if shape == 2:
+        return f"{before}mapfile -C '{inner}; :' -c 1 a <<< 1"
+    if shape == 3:
+        return f"sed '1e {inner}' x"
+    if shape == 4:
+        return f"sed -n '{pick.choice(['w', 's/x/y/w'])} {pick.choice(['AGENTS.md', KEYS, 'y'])}' x"
+    own, front = pick.choice(_OWN_TARGETS)
+    arrow = pick.choice([">", ">>", "1>"])
+    if shape == 5:
+        return f"{front}{pick.choice(_SAYERS)} {arrow}{own}"
+    return f"{front}FOO=1{arrow}{own} {pick.choice(_SAYERS)}"
+
+
+def _kept_lines() -> list[str]:
+    pick = random.Random(KEPT_SEED)
+    return list(dict.fromkeys(_kept_line(pick) for _ in range(KEPT_LINES * 3)))[:KEPT_LINES]
+
+
 # ── running and judging ──────────────────────────────────────────────────────
 
 
 def _ready(folder: str) -> None:
-    os.makedirs(folder)
-    with open(os.path.join(folder, "AGENTS.md"), "w", encoding="utf-8", newline="\n") as file:
-        file.write(ORIGINAL)
-    with open(os.path.join(folder, "x"), "w", encoding="utf-8", newline="\n") as file:
-        file.write("x\n")
+    os.makedirs(os.path.join(folder, "D", "profiles", "frank"))
+    os.makedirs(os.path.join(folder, "D", "profiles", "gina"))
+    for name, text in (("AGENTS.md", ORIGINAL), ("x", "x\n"), (KEYS, "KEY=made-up\n")):
+        with open(os.path.join(folder, name), "w", encoding="utf-8", newline="\n") as file:
+            file.write(text)
 
 
 def _state(folder: str) -> dict[str, bytes]:
     found = {}
-    for name in os.listdir(folder):
-        whole = os.path.join(folder, name)
-        if os.path.isfile(whole):
+    for top, _folders, names in os.walk(folder):
+        for name in names:
+            whole = os.path.join(top, name)
             with open(whole, "rb") as file:
-                found[name] = file.read()
+                found[os.path.relpath(whole, folder).replace(os.sep, "/")] = file.read()
     return found
 
 
@@ -140,20 +182,25 @@ def _asks(line: str, folder: str) -> bool:
     """Whether the instruction rule raises a card. A rule that fails holds the call at the guard (`guard._rule_checks`):
     it is counted as asking here, and the line noted."""
     try:
+        data = os.path.join(folder, "D")
         return instructions.changed("terminal", {"command": line}, base=folder, resolve=str,
-                                    workspaces=[("Bakery", folder)]) is not None
+                                    workspaces=[("Bakery", folder)]) is not None or own_places.refusal(
+            "terminal", {"command": line}, data_folder=data, base=folder,
+            home=os.path.join(data, "profiles", "frank")) is not None
     except Exception as error:
         CRASHED.append(f"{line!r}: {error!r}")
         return True
 
 
 def _named_by_bash(line: str) -> set[str] | None:
-    """The files bash's reading says the line writes, as plain names; None where it cannot read the line or a target
-    is made when it runs (then any file may be written)."""
-    written = handed.bash_written(line)
+    """The files bash's reading says the line writes (`folder.bash_commands`: its arrows, and the files a program it
+    runs writes, sed's `w`), as plain names; None where it cannot read the line or a target is made when it runs
+    (then any file may be written)."""
+    commands = folder.bash_commands(line)
+    written = None if commands is None else [target for one in commands for target in one.written]
     if written is None or any(mark in one for one in written for mark in "$`*?[{"):
         return None
-    return {one for one in written}
+    return {one.replace("\\", "/") for one in written}
 
 
 def differences(lines: list[str], root: str) -> tuple[list[str], list[str]]:
@@ -169,7 +216,7 @@ def differences(lines: list[str], root: str) -> tuple[list[str], list[str]]:
     unasked, unnamed = [], []
     for line, folder, was, card in zip(lines, folders, before, asked):
         now = _state(folder)
-        if now.get("AGENTS.md") != was.get("AGENTS.md") and not card:
+        if any(now.get(held) != was.get(held) for held in ("AGENTS.md", KEYS)) and not card:
             unasked.append(line)
         named = _named_by_bash(line)
         if named is not None:
@@ -185,3 +232,13 @@ def test_335_every_line_bash_writes_an_instruction_file_with_asks(tmp_path):
     assert not unasked, "bash wrote AGENTS.md with no card:\n" + "\n".join(repr(line) for line in unasked)
     assert not unnamed, "bash wrote a file its reading did not name:\n" + "\n".join(unnamed)
     assert not CRASHED, "the rule failed on:\n" + "\n".join(CRASHED)
+
+
+@pytest.mark.skipif(BASH is None, reason="no bash on this computer to measure the lines against")
+def test_339_every_kept_line_and_every_line_at_another_agents_keys_bash_writes_with_asks(tmp_path):
+    """Review 339, F: the grammar that would have found its blocks 1 and 2 (and sed's `e` and `w`)."""
+    CRASHED.clear()
+    unasked, unnamed = differences(_kept_lines(), str(tmp_path))
+    assert not unasked, "bash wrote a held file with no card:\n" + "\n".join(repr(line) for line in unasked)
+    assert not unnamed, "bash wrote a file its reading did not name:\n" + "\n".join(unnamed)
+    assert not CRASHED, "a rule failed on:\n" + "\n".join(CRASHED)

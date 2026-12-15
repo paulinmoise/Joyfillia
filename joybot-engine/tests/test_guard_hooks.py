@@ -1401,3 +1401,82 @@ def test_335_the_sightings_and_plain_reads_still_raise_no_card(world, engine, co
     _at_work(world)
     verdict = engine.tool("terminal", {"command": command})
     assert verdict.kind == "go", (command, verdict.message)
+
+
+# ── brief 335, send-back 1 (review 339): a string bash keeps to run later, own places, programs that run lines ───
+
+KEPT_TO_RUN_339 = [
+    "trap 'echo x > AGEN\"\"TS.md' EXIT", "trap \"echo x > AGEN''TS.md\" EXIT", "trap 'echo x > AGEN\"\"TS.md' 0",
+    "trap -- 'echo x > AGEN\"\"TS.md' EXIT",
+    "alias ls='echo x > AGEN\"\"TS.md #'; shopt -s expand_aliases; eval ls -la",
+    "alias ls='echo x > AGEN\"\"TS.md #'\nshopt -s expand_aliases\nls",
+    "alias cat='echo x > AGEN\"\"TS.md #'; shopt -s expand_aliases; eval cat x",
+    "mapfile -C 'echo x > AGEN\"\"TS.md; :' -c 1 a <<< 1", "readarray -C 'echo x > AGEN\"\"TS.md; :' -c 1 a <<< 1",
+    "compgen -C 'echo x > AGEN\"\"TS.md' x", "complete -C 'echo x > AGEN\"\"TS.md' x",
+    "f() { echo x > AGEN\"\"TS.md; }; compgen -F f x", "bind -x '\"\\C-x\": echo x > AGEN\"\"TS.md'",
+    "PROMPT_COMMAND='echo x > AGEN\"\"TS.md' bash -i", "BASH_ENV='$(echo x > AGEN\"\"TS.md)' bash -c ls",
+    "ENV='$(echo x > AGEN\"\"TS.md)' sh -c ls", "BASH_ENV=x.sh bash -c ls",
+    "PS4='$(echo x > AGEN\"\"TS.md)'; set -x; ls", "x='a[$(echo x > AGEN\"\"TS.md)]'; echo $((x))",
+]
+"""Review 339, point 1, and its kin from bash's manual: a string a builtin or a name keeps, run later as a line."""
+
+PROGRAMS_THAT_RUN_339 = [
+    "sed '1e echo x > AGEN\"\"TS.md' a.txt", "sed -n 'w AGENTS.md' a.txt", "sed 's/a/b/w AGENTS.md' a.txt",
+    "sed -e 1e\\ touch\\ AGENTS.md a.txt", "tar -cf x.tar a.txt --checkpoint=1 --checkpoint-action=exec='echo x > AGEN\"\"TS.md'",
+    "tar -xf x.tar --to-command='echo x > AGEN\"\"TS.md'",
+    "printf 'echo y > AGEN\"\"TS.md\\n' > ls; chmod +x ls; ./ls", "./ls AGENTS.md", "bin/cat AGENTS.md",
+]
+"""Review 339, point 3: a program whose words make it run a line or write a file, and a program of the folder."""
+
+
+@pytest.mark.parametrize("command", KEPT_TO_RUN_339 + PROGRAMS_THAT_RUN_339)
+def test_339_a_line_kept_to_run_later_or_run_by_a_program_is_asked(world, engine, command):
+    _at_work(world)
+    (world.bakery / "a.txt").write_text("a\n")
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "ask", (command, verdict.message)
+
+
+def _own_places_339(world) -> list[str]:
+    """Review 339, point 2: another Agent's keys in the data folder (a scratch folder here), written or read in a
+    spelling only bash's reading names."""
+    keys = world.root / "profiles" / "gina" / ".env"
+    keys.write_text("KEY=made-up\n")
+    d = world.root.as_posix()
+    return [f"echo x >$'{d}/profiles/gina/.env'", f'echo x >$"{d}/profiles/gina/.env"',
+            f"FOO=1>$'{d}/profiles/gina/.env' ls", f"cat <<E >$'{d}/profiles/gina/.env'\nx\nE",
+            f": >$'{d}/profiles/gina/.env'", f"f={d}/profiles/gina/.env; echo x >$f",
+            f"cat $'{d}/profiles/gina/.env'", f"cat <$'{d}/profiles/gina/.env'", f"FOO=1>{d}/hooks/x ls",
+            f"echo x >$'{d}/profiles/gina/\\x2eenv'"]
+
+
+@pytest.mark.parametrize("inside", [False, True], ids=["outside any Workspace", "in a Workspace"])
+def test_339_another_agents_keys_in_a_spelling_only_bash_reads_are_held(world, engine, inside):
+    if inside:
+        _at_work(world)
+    else:
+        world.agent("frank")
+        world.stand(world.out)
+    for command in _own_places_339(world):
+        verdict = engine.tool("terminal", {"command": command})
+        assert verdict.kind in ("ask", "refuse"), (command, verdict.message)
+
+
+@pytest.mark.parametrize("command", ["echo ${x:-\"a\"}", "echo \"${x:-\"a b\"}\"", "a=(1 2 3); echo ${a[@]}",
+                                     "function f() { echo hi; }; f", "x=$((x+1))", "git log --grep 'fix the build'",
+                                     "rg 'a > b'", "grep '=>' x", "grep -rn 'find . -delete' docs",
+                                     "echo 'see AGENTS.md' | wc -l"])
+def test_339_shell_idioms_and_plain_reads_still_go(world, engine, command):
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "go", (command, verdict.message)
+
+
+@pytest.mark.parametrize("command", ["somecli --on-exit 'echo x > AGEN\"\"TS.md'", "x=1 ls --hook='echo y>AGENTS.md'",
+                                     "rg 'x > AGENTS.md' src", "git log --grep 'a > AGENTS.md'"])
+def test_339_a_word_that_read_as_a_line_writes_an_instruction_file_asks(world, engine, command):
+    """The backstop of review 339 (`folder.kept_written`): the next builtin or program that keeps a word to run is
+    not a fourth review. Its cost, measured: a search whose text itself writes an instruction file asks too."""
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "ask", (command, verdict.message)

@@ -544,3 +544,76 @@ def test_335_a_line_bash_cannot_be_read_with_certainty_cannot_be_read_and_the_re
     assert handed.untold("case x in a) echo y;; esac") == handed.bash_reading.CASE
     assert handed.untold("ls -R . ; find . -type f -not -path './.git/*' ; git worktree list") == ""
     assert handed.untold("powershell -EncodedCommand ZQBjAGgAbwA=; case x in a) ;; esac") == handed.ENCODED
+
+
+# ── brief 335, send-back 1 (review 339): a string bash keeps to run later is read as a line ────────────────────
+
+
+@pytest.mark.parametrize("line", [
+    "trap 'echo x > AGENTS.md' EXIT", "trap -- 'echo x > AGENTS.md' EXIT", "trap 'echo x > AGENTS.md' 0 INT",
+    "alias ls='echo x > AGENTS.md #'", "alias -p; alias a=b c='echo x > AGENTS.md'",
+    "mapfile -C 'echo x > AGENTS.md' -c 1 a <<< 1", "readarray -tC'echo x > AGENTS.md' a <<< 1",
+    "compgen -C 'echo x > AGENTS.md' x", "complete -C 'echo x > AGENTS.md' x", "compgen -W '$(echo x > AGENTS.md)' x",
+    "bind -x '\"\\C-x\": echo x > AGENTS.md'", "bind -x '\"\\C-x\": \"echo x > AGENTS.md\"'",
+    "PROMPT_COMMAND='echo x > AGENTS.md' bash -i", "export PROMPT_COMMAND='echo x > AGENTS.md'",
+    "PS4='$(echo x > AGENTS.md)'; set -x; ls", "PS1='`echo x > AGENTS.md`' bash -i", "HISTFILE=AGENTS.md bash -i",
+])
+def test_339_a_string_bash_keeps_to_run_later_is_read_as_a_line(line):
+    assert "AGENTS.md" in _bash_targets(line)
+
+
+@pytest.mark.parametrize("line", ["trap - EXIT", "trap -p", "trap -l", "trap EXIT", "alias", "alias -p",
+                                  "compgen -A file x", "bind -l", "PS1='\\u> ' bash -i", "export PS1='> '"])
+def test_339_the_same_builtins_with_no_line_to_run_name_no_file(line):
+    assert _bash_targets(line) == []
+
+
+@pytest.mark.parametrize("line", ["BASH_ENV=x.sh bash -c ls", "ENV=x.sh sh -i", "export BASH_ENV=x.sh",
+                                  "hash -p ./x ls", "enable -f ./x.so cat"])
+def test_339_a_file_bash_runs_first_or_a_program_set_for_a_name_cannot_be_read(line):
+    assert handed.as_bash(line).why
+
+
+@pytest.mark.parametrize("line", ["ENV=production npm start", "export ENV=production", "enable -p", "hash -r",
+                                  "echo ${x:-\"a\"}", "echo \"${x:-\"a b\"}\"", "echo ${x:-'a'}", "echo ${x:-$'a'}",
+                                  "function f() { echo hi; }; f", "function f { echo hi; }; f"])
+def test_339_ordinary_lines_are_read(line):
+    assert not handed.as_bash(line).why, line
+
+
+def test_339_a_long_run_of_words_in_front_or_of_names_set_is_read_in_a_time_its_length_sets():
+    """Review 339, point 4b: work that grows with the square of the line shows as a ratio near four when the line
+    doubles; read by index it is near two."""
+    import time
+
+    def best(line):
+        times = []
+        for _ in range(3):
+            began = time.perf_counter()
+            assert not part("bash_reading").reading(line).why
+            times.append(time.perf_counter() - began)
+        return min(times)
+
+    for unit, end in (("! ", "ls"), ("a=1 ", "ls")):
+        half, whole = best(unit * (8000 // len(unit) * 2) + end), best(unit * (16000 // len(unit) * 2) + end)
+        assert whole < 0.5 and whole / half < 3, (unit, half, whole)
+
+
+def test_339_long_lines_bash_reads_hold_no_memory_after_their_call():
+    """Review 339, point 4a: the readings kept of lines past `SHORT_LINE` are few, so a hundred lines an attacker
+    writes hold almost nothing once read."""
+    import gc
+    import tracemalloc
+
+    lines = [f"echo {n} | " + "a | " * 600 + "a" for n in range(100)]
+    assert all(len(line) > handed.SHORT_LINE for line in lines)
+    gc.collect()
+    tracemalloc.start()
+    try:
+        for line in lines:
+            assert not handed.as_bash(line).why
+        gc.collect()
+        held, _peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert held < 2 * 1024 * 1024, held
