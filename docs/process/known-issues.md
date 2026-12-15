@@ -1112,3 +1112,11 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **Should-fix with it:** `sed`'s `e` command, `tar --checkpoint-action=exec=`, `./ls` judged as `ls`; the reading's cache can hold about 1 GiB under hostile lines; a 64 KiB word takes about a minute in the hook (older than 335, not in its send-back: owner the next guard brief).
 - **Owner:** brief 335, send-back 1. After it: one `handed.writes(line)` for every rule and the older arrow readers removed (review 339, point 10).
 
+## The hosted Windows machine starts no run (met 16 December 2026; open; the Owner's)
+
+- **What:** every run of "Joyfillia on Windows" since 15 December, 16:40 (GitHub's clock), on every branch and on `main`, ends as `startup_failure` with no job started. The last run that ran was 49483629946 (15 December, 06:57). The workflow file is unchanged since 30 November.
+- **What changed in between:** the repository now answers as **private**; it was public. The orchestrator did not change it. On a private repository the hosted minutes are counted against the account (a Windows minute counts double; one run of the eight parts is roughly 250 minutes). The likely cause is the account's allowance or spending limit; it could not be read (the login lacks that permission).
+- **What it costs:** the whole add-on suite has no judge (here it takes over four hours). 337's merge (`6e8e5b80e89`) was judged on its branch's run before the merge, not after. 340's "Done when" (ten hosted runs) cannot be met. 335's send-back has no hosted run.
+- **Until the Owner decides:** each change is judged on its touched test files here, as before, and the board says "hosted: not run" beside it. Nothing that needs the whole suite is called done.
+- **The Owner's choice:** make the repository public again (runs are free, logs are public); or keep it private and allow the minutes (a cost); or do without the hosted machine and run the whole suite here overnight before a stage closes.
+
