@@ -1066,6 +1066,21 @@ def test_the_git_calls_of_the_hidden_save_are_counted(world: World, monkeypatch)
     assert tuple(counted) == KEEP_UNSAVED_CALLS
 
 
+MERGE_CHANGING_A_SAVED_FILE_CALLS = 40
+"""`merge_copy` of a copy that changed a file the folder has saved (`CALLS`' copy only adds one): 39 until brief 337,
+which keeps the bytes of each file the merge changes before it writes, in one more git call (`_keep_bytes`)."""
+
+
+def test_the_git_calls_of_a_merge_that_changes_a_saved_file_are_counted(world: World, monkeypatch):
+    base(world)
+    with_copy(world)
+    world.write("work.txt", "changed in the copy\n", world.copy_path())
+    world.git("commit", "-q", "-am", "work in the copy", cwd=world.copy_path())
+    started = _counting(monkeypatch)
+    assert copies_mod.merge_copy(_w(world), "c1", "save the copy")["merged"]
+    assert len(started) == MERGE_CHANGING_A_SAVED_FILE_CALLS, [command[command.index("-C") + 2:][-6:] for command in started]
+
+
 # ── one answer for one call (brief 279, S5) ─────────────────────────────────────────────────────────────────────
 
 

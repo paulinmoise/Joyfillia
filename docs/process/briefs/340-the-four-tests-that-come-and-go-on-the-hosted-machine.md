@@ -63,5 +63,3 @@ On your branch, ten hosted runs of the workflow in a row (re-run the same commit
 ## Report
 
 ## Verification
-
-## Score
