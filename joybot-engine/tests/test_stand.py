@@ -40,7 +40,10 @@ def register(ctx):
         out["engine"] = True
     except Exception as error:
         out["engine"] = repr(error)
-    Path(os.environ["STAND_PROBE_OUT"]).write_text(json.dumps(out), encoding="utf-8")
+    # Written beside, then put in place whole: the test reads the file as soon as it is there (brief 340).
+    done = Path(os.environ["STAND_PROBE_OUT"])
+    done.with_name(done.name + ".part").write_text(json.dumps(out), encoding="utf-8")
+    os.replace(done.with_name(done.name + ".part"), done)
 """.replace("PLANTED_NAME", PLANTED)
 
 
