@@ -96,5 +96,3 @@ Worker, 16 December 2026, Opus 5.5 high. Hosted failures counted over the 24 run
 ## Report
 
 ## Verification
-
-## Score

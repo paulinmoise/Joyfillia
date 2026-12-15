@@ -1089,9 +1089,18 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **`$null` and `nul` are still taken for "nowhere" in older rules** (`folder.py` 769, 1256, 1267; `actions.py` `_NOWHERE`; `handed.py` `_NULL_DEVICES`; `own_places.py` 887). Under bash `$null` is a name and `nul` can be a file, so the same trick may pass the folder hold or the outside rule. Not probed. Same brief; tier 3.
 - **Lesson for the improve layer:** the orchestrator wrote a security list (the sinks) into a send-back from memory of another shell. A list of that kind is measured in the shell that runs the command before it is written into a brief.
 
-## A refused merge is left half merged on Windows (15 December 2026, review 336 of brief 326; open, brief 337)
+## A refused merge is left half merged on Windows (15 December 2026, review 336 of brief 326; closed 16 December by brief 337, VERSION 178)
 
 - **What:** where git changes line ends when it writes a file (`core.autocrlf=true`, git's default on Windows and set on the Owner's computer), a merge of a worker's copy that is refused part-way leaves the files it had already written in the folder and names them as the person's own; the file that stopped it is unmerged. "Save" would keep half a merge. A line a person typed in between is kept. Shown by the reviewer's probe (three files, the second held open); not repeated by the orchestrator. On `main` since 14 December; in no build.
 - **Why no test met it:** the tests' fixture sets `GIT_CONFIG_NOSYSTEM=1`, so they never ran with that setting. The same family as brief 320's two line-end faults: the third time. The fix names one place that says "this file holds the merge's version".
 - **Also:** a program killed inside `_in_use` leaves a file under `*.joyfillia-check` and nothing sweeps it; "Save" would then keep the deletion (read from the code). In 337.
 - **Note, not in 337:** a hidden save does not take `one_at_a_time`; one that starts in the milliseconds a file is moved aside records it as removed in the safety copy.
+- **Closed, 16 December:** the exact bytes of each file are kept before git writes and written back on a refusal; `_as_they_are` in `history_copies.py` is the one place that says what a file holds now. Tests run with the system's own line-end setting.
+- **Left open by 337:** (1) not seen on the real app, only in tests and review 338's probes; (2) a file above 4 MB, or beyond 16 MB in all, is not kept: the refusal's words name it and do not say it was put back; (3) `history_copies.py` is above 800 lines: owner the next history brief, which cuts it by job; (4) review 338's notes.
+
+## A Workspace of many small files is refused by the cloud pack as "took too long" (16 December 2026, found by brief 340; open, in 340)
+
+- **What:** the last check before a package leaves reads each file with a read of the limit plus one (500 MB), and the key check does the same with 25 MB. Python makes a buffer of that size for every file, however small: 122 ms a file measured here against 0.7 ms at 64 KB. About 2,000 small files pass the check's 300 seconds on a slow machine, and the package is refused.
+- **How it was met:** `test_cloud_pack.py::test_a_workspace_of_two_thousand_small_files_is_packaged_in_one_ask` failed in 8 of 24 hosted runs and was taken for a flake of the machine. It was the product. Lesson: a test that fails now and then is first read as a finding.
+- **The other three of the four that came and went** are the tests' own: a fixed 60-second window (the door), no wait for a stopped gateway's programs to leave its folder (the stand), a random key that sometimes reads as a second finding (the key check).
+- **Owner:** brief 340, with a review by another model before merge.

@@ -49,5 +49,3 @@ Any change to code or to other documents. The engine's folders are read only. Th
 ## Report
 
 ## Verification
-
-## Score

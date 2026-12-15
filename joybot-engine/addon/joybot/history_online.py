@@ -361,6 +361,6 @@ def get_latest(folder: object) -> dict:
             raise ValueError(f"A file is open in another program: {busy}. Nothing was brought in; close it, then try again.")
         _copies._write(whole, old, target, changing)
         if _run(whole, "update-ref", "-m", JOINED_LINE, "HEAD", target, old, check=False).returncode != 0:
-            _copies._put_back(whole, old, changing, [])
+            _copies._put_back(whole, old, target, changing, [])
             raise ValueError("Something else changed this folder's history at the same time. Nothing was brought in; try again.")
         return {"brought_in": count, "saved": saved, "clash": []}
