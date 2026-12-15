@@ -348,8 +348,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 332 | [Review of a command that only reads raising no card (brief 329)](briefs/332-review-of-read-only-commands.md) | Sonnet 5.5, high | local, own worktree | thr_yt8ve6fqe4 | done 14 December: block; report merged |
 | 333 | [Second review of a command that only reads raising no card (brief 329, after a block)](briefs/333-second-review-of-read-only-commands.md) | Sonnet 5.5, high | local, own worktree | thr_2sbbw2xy27 | done 15 December: block; report merged |
 | 334 | [Review of the orchestrator's step-in on read-only commands (brief 329)](briefs/334-review-of-the-step-in-on-read-only-commands.md) | Sonnet 5.5, high | local, own worktree | thr_wu5e5hs94t | done 15 December: block (`>$null` counted as a sink, the orchestrator's own instruction); fixed on `main` the same day (VERSION 177) |
-| 335 | [Where the guard cannot read a command as bash reads it, it asks](briefs/335-the-guard-reads-a-command-as-bash-does-or-asks.md) | Opus 5.5, high | local, own worktree | | started 15 December; approach first |
-| 336 | [Review of the merge of a copy holding under load (brief 326)](briefs/336-review-of-the-merge-of-a-copy-under-load.md) | Sonnet 5.5, high | local, own worktree | | started 15 December |
+| 335 | [Where the guard cannot read a command as bash reads it, it asks](briefs/335-the-guard-reads-a-command-as-bash-does-or-asks.md) | Opus 5.5, high | local, own worktree | thr_468ez8mw6g | started 15 December; approach first |
+| 336 | [Review of the merge of a copy holding under load (brief 326)](briefs/336-review-of-the-merge-of-a-copy-under-load.md) | Sonnet 5.5, high | local, own worktree | thr_fehynn3n9y | started 15 December |
 
 ## Scheduled jobs
 
