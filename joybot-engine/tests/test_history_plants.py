@@ -861,7 +861,8 @@ def test_control(world: World, plant_name: str) -> None:
 
 # ── one door ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-_ONE_DOOR = {"history.py": {"_run", "_end_all"}, "history_online.py": {"_owners_setting"}, "history_copies.py": set()}
+_ONE_DOOR = {"history.py": {"_run", "_end_all"}, "history_online.py": {"_owners_setting"}, "history_copies.py": set(),
+             "merge_writes.py": set()}
 """Where each history module may start a program itself. `history._run` is the door every git on a folder passes
 (brief 279). `history._end_all` starts Windows' `taskkill` to end a call that took too long, never git.
 `history_online._owners_setting` reads only the Owner's own settings for the whole computer (`--global`,
@@ -1137,15 +1138,15 @@ def test_a_setting_planted_between_two_public_calls_is_seen_by_the_second(world:
     assert world.ran() == []
 
 
-# ── who reaches `_run` from outside the three history modules (brief 279, S5) ───────────────────────────────────
+# ── who reaches `_run` from outside the four history modules (brief 279, S5) ───────────────────────────────────
 
-_HISTORY = ("history", "history_copies", "history_online")
+_HISTORY = ("history", "history_copies", "history_online", "merge_writes")
 OUTSIDE_CALLERS = {
     ("worker_wall.py", "_git"): "state",
     ("session_copies.py", "own_copy"): "own_copy",
     ("session_copies.py", "drop_unused"): "drop_unused",
 }
-"""Every function outside the three history modules that reaches `history._run` other than through a public call
+"""Every function outside the four history modules that reaches `history._run` other than through a public call
 of theirs (each enters `history.one_call` itself), and the function of the same module that enters `one_call`
 around it. A new one is added here only with its own `one_call`: else the check in `_run` judges the folder by the
 strict rule on every git it starts."""
