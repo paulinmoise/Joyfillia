@@ -353,7 +353,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 337 | [A refused merge is put back whole on Windows, whatever git's line ends](briefs/337-a-refused-merge-is-put-back-whole-on-windows.md) | Opus 5.5, high | local, own worktree | thr_37fx4eueri | done 16 December: merged as VERSION 178 after review 338 and one send-back; 641 passed here, hosted run clean; not seen on the real app |
 | 338 | [Review of a refused merge put back whole on Windows (brief 337)](briefs/338-review-of-a-refused-merge-put-back-whole.md) | Sonnet 5.5, high | local, own worktree | thr_ss8p6hdmgq | done 15 December: pass with should-fix (a changed link, and a file that cannot be read, still called the person's); report copied in |
 | 339 | [Review of the guard reading a command as bash does, or asking (brief 335)](briefs/339-review-of-the-guard-reading-a-command-as-bash-does.md) | Sonnet 5.5, high | local, own worktree | thr_xgd9b55swa | started 16 December |
-| 340 | [The four tests that come and go on the hosted machine are made steady](briefs/340-the-four-tests-that-come-and-go-on-the-hosted-machine.md) | Opus 5.5, high | local, own worktree | thr_jhji7exnfp | started 16 December; approach first |
+| 340 | [The four tests that come and go on the hosted machine are made steady](briefs/340-the-four-tests-that-come-and-go-on-the-hosted-machine.md) | Opus 5.5, high | local, own worktree | thr_jhji7exnfp | approach approved 16 December with nine conditions: three causes in the tests, one in the product (the last check before a package leaves reads each file into a 500 MB buffer: tier 3 now, VERSION 180, a review follows); building |
 
 ## Scheduled jobs
 

@@ -1097,3 +1097,10 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **Note, not in 337:** a hidden save does not take `one_at_a_time`; one that starts in the milliseconds a file is moved aside records it as removed in the safety copy.
 - **Closed, 16 December:** the exact bytes of each file are kept before git writes and written back on a refusal; `_as_they_are` in `history_copies.py` is the one place that says what a file holds now. Tests run with the system's own line-end setting.
 - **Left open by 337:** (1) not seen on the real app, only in tests and review 338's probes; (2) a file above 4 MB, or beyond 16 MB in all, is not kept: the refusal's words name it and do not say it was put back; (3) `history_copies.py` is above 800 lines: owner the next history brief, which cuts it by job; (4) review 338's notes.
+
+## A Workspace of many small files is refused by the cloud pack as "took too long" (16 December 2026, found by brief 340; open, in 340)
+
+- **What:** the last check before a package leaves reads each file with a read of the limit plus one (500 MB), and the key check does the same with 25 MB. Python makes a buffer of that size for every file, however small: 122 ms a file measured here against 0.7 ms at 64 KB. About 2,000 small files pass the check's 300 seconds on a slow machine, and the package is refused.
+- **How it was met:** `test_cloud_pack.py::test_a_workspace_of_two_thousand_small_files_is_packaged_in_one_ask` failed in 8 of 24 hosted runs and was taken for a flake of the machine. It was the product. Lesson: a test that fails now and then is first read as a finding.
+- **The other three of the four that came and went** are the tests' own: a fixed 60-second window (the door), no wait for a stopped gateway's programs to leave its folder (the stand), a random key that sometimes reads as a second finding (the key check).
+- **Owner:** brief 340, with a review by another model before merge.
