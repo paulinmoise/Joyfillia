@@ -60,6 +60,39 @@ On your branch, ten hosted runs of the workflow in a row (re-run the same commit
 
 ## Approach
 
+Worker, 16 December 2026, Opus 5.5 high. Hosted failures counted over the 24 runs of "Joyfillia on Windows" since 14 December in which the add-on's tests ran: cloud pack 8, stand 5, door hand-over 4, secret scan 3. Each cause below was proven on this computer, with probes kept outside the repository. **One of the four is in the product's code (cloud pack): the brief says stop there, so nothing is built until this is approved.**
+
+**1. `test_cloud_pack` 2,000 files: a product defect, not a flake.**
+- Hosted: `Refused: … took too long` (runs 49418861787, 49450501469, 49483629946). The whole part ran in 13.6 min, so the 30-minute `MOST_SECONDS` was not reached. The limit hit was `NET_SECONDS` (5 min), in `_net`.
+- Proven here: the test alone takes 377 s. Profile: 282 s of it are 2,006 calls of `_read_plain` inside `_net`, about 140 ms per 17-byte file. Cause: `_read_plain` calls `opened.read(most + 1)`, and `_net` passes `MOST_BYTES` (500 MB), so Python makes a 500 MB buffer for every file. Measured `read(most+1)` on a 17-byte file: 0.7 ms at 64 KB, 16 ms at 25 MB, 122 ms at 500 MB.
+- Effect for a person: a Workspace of about 2,000 or more small files is refused as "too slow" on an ordinary computer. The same pattern, smaller, is in `secretscan._read` (`room + 1`, up to 25 MB, about 16 ms a file), on the same path.
+- Proposed (tier 2, product code, test first): one bounded reader, `read_at_most(opened, most)`, that reads 1 MiB pieces until the end of the file or `most + 1` bytes. It goes in `secretscan` (cloud_pack already imports it), and both `_read` and `_read_plain` use it. The rule stays the same (a file past `most` is still refused, never cut). The new test measures work, not time: with `tracemalloc`, reading a small file with `most` = 500 MB peaks under 2 MiB; it is red with today's code. The 2,000-file test is not changed and should then take about 1 minute here. Raise `VERSION` (177 on main today) and the pin: **the orchestrator gives the number.** `notes.py` (300 KB limit) and `plugin_shelf.py` have the same shape; not touched, named in the report.
+- Break on purpose: put `read(most + 1)` back; the new test goes red.
+
+**2. `test_door` hand-over: the test's fixed window.**
+- Hosted: `assert still_running` fails with empty stderr: the churn child ended normally. It is told to run 60 s. The test sleeps 2 s, then does 2,000 hand-overs; here that is 16.6 s (8 ms each, mostly SQLite writes). On the hosted machine it passes 58 s. Not a product limit: a hand-over is rare in real use.
+- Proposed (test only): the churn runs until the test closes its stdin (with a 15-minute safety stop). It prints one line after its first keep and forget, and the test waits for that line instead of `sleep(2)`. Same 2,000 hand-overs, and `still_running` keeps its meaning (the churn did not die). The check gets stronger, because the overlap is now proven rather than assumed.
+- Break on purpose: locally make `for_secret_source` refuse while a `.door` file is in the folder; the test goes red.
+
+**3. `test_stand` two gateways: the test does not wait for "their processes are gone".**
+- Hosted: one of the first two folders still exists after the third gateway started. Proven here: when the test ends a gateway, its own child processes (`git.exe`, `python3.exe`, seen with their parent) still stand in its folder. `rmdir` fails with WinError 32 (in use) for 50 to 200 ms. Waiting on the real gateway's process handle is not enough (the first sweep still missed in 4 of 8 rounds). The product's one-shot sweep is right to leave a folder that is in use. On the hosted machine the children evidently live longer than the third gateway's start (not seen there; the logs hold only the assertion).
+- Proposed (test only): after the `with` and before the third start, wait (bounded at 60 s) until nothing holds either folder. The check opens the folder with no sharing, through `ctypes`, on Windows only, and closes it again without removing it. Past 60 s it fails, saying the folder is still held. The sweep is still the only thing that removes the folders.
+- Break on purpose: locally make `stand.sweep` skip removal; the test goes red.
+
+**4. `test_secretscan` PDF read twice: a random key, not the machine.**
+- Hosted: an extra `('pdf-words', False)` in `hex-last` (runs 49433784460, 49468230324) and `hex-first` (49483629946). Proven here over 800 random keys: 10 of 400 `hex-first` and 6 of 400 `hex-last` give it, on this computer, with no load.
+- Mechanism: the wrong reading (ASCII85 of the hex digits) makes random bytes. Sometimes those bytes hold a string followed by `'`, the PDF's one-byte "show" operator, with odd bytes in it, and `_pdf_words` rightly asks. The product is behaving as designed: it asks about a page it cannot read, and the Owner can let it through.
+- Proposed (test only): a fixed made-up key in the test, checked on both readings, with a comment saying why it is fixed. The equality `== {("key", True)}` stays exact.
+- Break on purpose: locally keep only the first reading (`[:1]` in `_pdf_stream`); `hex-last` goes red.
+
+**Order.** One commit per test: secretscan, door, stand, then the product fix and its test. Each file is run alone here, and each is broken once on purpose. Then push and run the hosted workflow 10 times on the same commit.
+
+**Risks.** The stand wait needs `ctypes`, which is in the standard library. A hosted run can still show a fifth flake that none of these cover; it is reported, not chased. `psutil` was used only in a probe, never in a test.
+
+**Surprising.** The `_gateway` helper reads the probe file as soon as it exists; once here it was still empty (`JSONDecodeError`). It is not one of the four, and it is out of scope; named for the orchestrator.
+
+**Decisions for the orchestrator.** (a) Approve the product fix in `secretscan` and `cloud_pack`, and give the `VERSION` number. (b) Approve the three test-only fixes.
+
 ## Report
 
 ## Verification
