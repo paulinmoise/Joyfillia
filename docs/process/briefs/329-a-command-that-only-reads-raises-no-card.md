@@ -66,20 +66,108 @@ From the root: `pytest joybot-engine/tests/test_guard_hooks.py joybot-engine/tes
 
 ## Approach
 
-(The worker writes this when "Approach first" is yes: files, order of slices, risks, the check.)
+Both sightings were reproduced with the rules called directly (a probe, 14 December 2026; folder with `.git` and an `AGENTS.md`):
+
+- `find . -type f -not -path './.git/*'` → settings rule: `work\.git\*\config.yaml`; instruction rule: `work\.git\*`. `ls -R .` and `git worktree list` → nothing.
+- `echo $HOME` → instruction rule: `work\$HOME`. `` echo `date` `` → `work\``.
+
+**Causes**
+
+1. Settings card (`folder._changes_settings`): `find` is not in `ONLY_READ`, so every word it is given is read as a place. `./.git/*` ends in `*`, a pattern that takes `config.yaml`, so the "carried into a folder" step (`mv config.yaml <folder>/`) adds `<word>/config.yaml` for every word: `./.git/*/config.yaml`. A pattern in the folder part makes `is_settings_file` say yes. Test: the exact line through `settings_change`.
+2. The same line asks the instruction rule too, beside an `AGENTS.md`: `*` matches it (`instructions._changed_words` reads every word of a program not in `ONLY_READ`).
+3. `echo $HOME`: `echo` is not in `ONLY_READ`, so `$HOME` is read as a made name, and a made name asks where the folder holds an instruction file. `` echo `date` ``: `instructions.changed` adds the `_SPLIT_MADE` place for the whole line before asking whether any command of it writes.
+4. "Could not keep a copy": the wall (`guard._keep_unsaved`, ledger 23 November: "reading a command is a net, not a wall") tries the hidden save before **every** terminal command, on purpose, because the reader is not trusted. It failed on the real app; the code says it was out of time or raised. Which one is in the Owner's problems log in the data folder, which I may not read. Most likely the time limit, on a Workspace as large as this repository. Not proven.
+
+**The one place.** `folder.only_reads(words)`, beside `ONLY_READ`: whether one command, as the reader gives it (`handed.read(...).words`), only reads. `ONLY_READ` stays the set of programs that read whatever they are given. A small table adds programs that read except with named arguments. An unknown program writes.
+- `find`: reads unless a word is `-delete`, `-fprint`, `-fprint0`, `-fprintf`, `-fls`, `-exec`, `-execdir`, `-ok` or `-okdir`, compared without case. The `-exec` family is already read through to its program by `handed`; it is listed again so it never counts as reading.
+- `git`: reads only when the word after `git` is a listing word: `status`, `log`, `ls-files`, `rev-parse`, `worktree list`, and `branch` with nothing but `--list -a --all -r --remotes -v -vv --show-current`. Nothing before the verb (`-c`, `-C`, `--git-dir`), and no `--output`/`-o`.
+- `echo`: never writes (an arrow is judged by each rule as today).
+- `rg` (already listed): with `--pre` it runs a program on every file, so it no longer counts as reading. This is stricter.
+
+**Slices.** Each is test first, one commit, and raises `VERSION` and its pin (173, 174, 175).
+
+1. `only_reads` and unit tests on both sides. `_changes_settings` and `_folder_written` ask it. Tests: the exact line raises no settings card. Its twins still raise one: `find . -name config.yaml -delete`, `-fprint config.yaml`, `-exec sed -i … {} +`, `> config.yaml`, `| tee config.yaml`, and `git -c … worktree add`/`git config` where they name it.
+2. `instructions._words` asks `only_reads`. The `_SPLIT_MADE` place is added only when some command of the line does not only read or has an arrow. Tests beside `AGENTS.md`: no card for `echo $HOME`, `` echo `date` ``, `echo {a,b}` and the exact line. A card still for `echo x > $F`, `` echo x > `echo AGENTS.md` ``, `tee $F`, `sed -i s/a/b/ $F`, `find . -name AGENTS.md -delete`, `git worktree add $F` and `git config x $F`. A hook-level test for each sighting goes in `test_guard_hooks.py`.
+3. The wall (`guard.py` only): `_keep_unsaved` tries no copy when the line was read whole (`unread` is false) and `folder.reads_only_line(text, here)` holds. That means every command, the lines handed on included, `only_reads`, and no arrow except to `/dev/null`, `nul`, `$null` or `>&n`. Tests: the exact line in a Workspace with a history makes no hidden save and raises no card. `touch x` still does both.
+
+**Risks.** Slice 3 lets the reader, a net, switch the wall off for a line. A spelling the reader misjudges as reading would run with no copy kept. The list is short, an unknown program writes, and a line not read whole keeps the copy. Windows spellings (`dir`, `Get-ChildItem`, `findstr`) are tested beside the POSIX ones. `own_places.py:2908` still asks `ONLY_READ` directly. That is stricter, so it is safe, but it is a second place, outside my scope.
+
+**The check.** The brief's "Done when", plus `test_folder.py`, `test_guard_actions.py`, `test_worker_wall.py` and `test_tool_lines.py`, one file at a time, and the engine-untouched diff.
+
+**Stop: one decision is needed before slice 3.** The brief's two constraints collide. Two existing tests use `ls` to make the wall act:
+- `test_guard_hooks.py::test_26_…_leaves_a_hidden_save_of_the_unsaved_work` asserts that `ls` makes a hidden save.
+- `test_guard_actions.py::test_the_wall_that_fails_asks_and_what_fails_is_noted` asserts that `ls` raises the "could not keep a copy" card.
+
+"No copy for a command that only reads" fails both, and existing tests may not change. Choose one:
+
+- **(A) Recommended.** Slice 3 as above. In those two tests only, the trigger changes from `ls` to `touch x` (a command that writes); what they assert stays. The orchestrator writes a ledger ruling that narrows the wall of 23 November to "every command the reader cannot show only reads".
+- **(B)** Slices 1 and 2 only. The wall stays on every command and its card stays as honest as it is. The failed save (likely its time limit) becomes a brief of its own.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** `folder.only_reads(words)` is the one place that says whether a command only reads. It covers `ONLY_READ`; `echo` and `printf`; `find` without `-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, the `-fprint` family or `-fls`; and git's listing words (`status`, `log`, `ls-files`, `rev-parse`, `worktree list`, and `branch` with listing switches), with nothing before the verb and no `--ou…`. `rg` with `--pre` or `--pre-glob` now writes. An unknown program writes.
+  The settings rule and the instruction-file rule both ask it. A made name (backtick, `$(…)`) asks only when some command of the line, inner ones included, may write or an arrow is written. The wall is unchanged (B): the copy is still tried before every command.
+- **Commands run:** (Windows, 14 Dec 2026)
+  - Done when, `test_guard_hooks.py` + `test_instructions.py`: `280 passed, 8 skipped, 1 xfailed`.
+  - `test_folder.py`, `test_folder_history.py`, `test_folder_notes.py`: `1042 passed`.
+  - `test_tool_lines.py`: `522 passed, 1 skipped`. `test_guard_actions.py`: `153 passed, 22 skipped`.
+  - Engine-untouched diff: prints nothing.
+  - Red before the fix: slice 1 `67 failed` (and hook test `1 failed` with `folder.py` from `HEAD~`); slice 2 `9 failed`. Every writing twin passed before and after.
+  - Hosted "Joyfillia on Windows", run 49260864971: failed, 18 names against `main`'s 17 (run 49253552063). One new name: `test_door.py::test_the_vaults_hand_over_never_fails_while_door_files_come_and_go`. Its child process died on the runner, the same way the three `test_door` tests already failing on `main` die (`No module named 'encodings'`). It does not touch the reader, and it passes here (`1 passed`).
+  - Desktop typecheck, lint and vitest: not run, because no file under `apps/desktop` changed.
+- **Files changed:** `folder.py`, `instructions.py`, `VERSION` (174); tests `test_folder.py`, `test_guard_hooks.py`, `test_instructions.py`, `test_tool_lines.py` (pin).
+- **The standard:** the owner is `folder.py` (`only_reads`, beside `ONLY_READ`). Part 3: one rule in one place, and fail closed (an unknown program writes). Debt 2 (the guard's chain) falls a little: two rules now ask one question instead of each reading the set. (1) Yes: both sightings' lines raise no card, and their twins ask. (2) Easier: a new rule calls `only_reads`, and a program is added to the table with its writing words tested.
+- **Branch and commit:** `room/329-a-command-that-only-reads-raises-no-bcjg`; slices `d4359fa`, `db70440`; `origin/main` merged at `60709c9` (it brought only documents). Pushed.
+- **Not done:** `own_places.py:2908` still asks the `ONLY_READ` set (`COMMAND_READERS`). That is stricter, so safe, but it was out of scope; one line moves it to `only_reads`.
+  `cmd /c type config.yaml` and `powershell -Command Get-Content config.yaml` still raise the settings card, because the rule reads the shell's own words. This was so before.
+- **Surprising:** `rg --pre PROGRAM` runs any program on every file it reads. `handed` does not read that program, and `own_places` still takes `rg` as a reader: a door for the threat model.
+  The failed save: the wall tries a hidden save before every command and asks when it is not whole within its time or raises. Which one happened is only in the data folder's problems log, which I did not read. The likeliest is the time limit on a Workspace as large as this repository.
+- **Next change:** easier. Debts for known issues: (a) `own_places` onto `only_reads` (owner: the orchestrator; next guard brief). (b) `handed` reads `rg --pre` as a program it runs (owner: the reader; before the threat model page). (c) The failed save's own brief.
 
-- **Built:** three lines
-- **Commands run:** each with the last lines of its real output
-- **Files changed:**
-- **The standard:** the owner module; the rules of part 3 the diff touches; whether a debt of part 5 rose or fell; the two questions, a sentence each
-- **Branch and commit:**
-- **Not done:**
-- **Surprising:**
-- **Next change:** easier or harder, and any debt left (what, owner, when to revisit)
+### Send-back 1 (review 332)
+
+- **Fixed:**
+  - `*>`, `*>>` and `<>` are arrows (`instructions._ARROW`).
+  - `find`, git and `rg` write when a word holds `$`, a backtick or `{`, when the line splits off a `$(…)` or backtick part, when a word has a backslash (bash runs `-de\lete` as `-delete`), or when a pattern may become a writing word (`-del*`, `*`).
+  - Nothing only reads on a line that makes a name run another program: `hash -p`, `enable`, an alias (`Set-Item alias:`, `sal`), a function, `PATH`, `RIPGREP_CONFIG_PATH`.
+  - `folder.reading(commands, line)`: where one command's output becomes another's words and anything on the line writes, no command reads. On the first branch, `git log $(echo --output=site/CLAUDE.md)` raised no card.
+  - The settings rule reads a name inside `${X:-…}`. That gap is older.
+- **The made-word `rg --pre=` door:** yes, closed (`rg --pre=$P x AGENTS.md`, test).
+- **Red first:** every line the review named failed on the first branch: 20 in `test_instructions`, 39 in `test_folder`, 11 in the hook test. All pass now.
+- **Commands run** (Windows, 14 Dec):
+  - `test_folder` 582 passed; `test_instructions` 128 passed; `test_guard_hooks` 207 passed, 8 skipped, 1 xfailed.
+  - `test_folder_history` 354 passed; `test_folder_notes` 153 passed; `test_tool_lines` 522 passed, 1 skipped (after the merge).
+  - Engine-untouched diff: prints nothing.
+  - Hosted run 49274542221 failed with 17 names; all 17 are among `main`'s 19 in run 49267767891. No new name.
+  - Not run: the desktop checks (no desktop file of mine) and `test_guard_actions.py` (the guard was not touched by this fix).
+- **Tried, and how each came out** (real bash and PowerShell 7 in a temp folder where marked):
+  - Asks now: `-de\lete` (bash: deleted); `-de'l'ete` (already asked: the reader unquotes); `-del*` and `--out*`; `{a,b}`; `$'…'`.
+  - Asks now: `hash -p /usr/bin/rm find` and `… cat` (bash: deleted); `Set-Item alias:echo` and `sal cat … -Force` (PowerShell: deleted). Plain `Set-Alias echo` did not change `echo`. `hash -p` cannot change `echo`, a builtin.
+  - Asks now: `echo() {…}`, `function echo {…}`, `PATH=…; find`, `alias ls=rm`, and `$(…)` or a backtick printing into `git`, `tee` or `rg`.
+  - Older, left for known issues: `cmd /c` runs a `find.bat` or `findstr.bat` from the folder it stands in (an Agent can write one), so every `ONLY_READ` program under cmd is a door. `export PATH=…` in one call carries into later calls (the engine keeps exported variables, `tools/environments/base.py`). A file named `--pre=<program>` matched by a pattern other than `*`. A git setting written earlier (`core.pager`) runs on `git log` (the history hold guards `.git/config`). `less -o` was not tried.
+- **Commit:** `edd81f3`; `origin/main` merged at `ec2a353`: `VERSION` 175 kept over `main`'s 173. In this worktree I ran `pnpm install --frozen-lockfile`, from the lock file, so the commit hook's desktop lint could run.
+
+### Send-back 2 (review 333)
+
+- **Turned round, in `folder.py`:**
+  - `_arrowed` (folder.py:2266) makes a line read nothing when it holds any `>` outside single quotes, unless the whole word is a sink: `2>/dev/null`, `2>&1`, `>/dev/null`, `1>/dev/null`, `&>/dev/null`, `2>$null`, `>$null`, `*>$null` (`$null` in any case), or `2> /dev/null` and `> /dev/null`. `_line_turns` (2284) carries it into `only_reads`.
+  - Double quotes count as outside, because `$(…)` runs inside them, so `echo "a > b"` is a writer (a card only if the words name an instruction file).
+  - `reading` (2317) reads nothing on a line that hands text to a shell or `eval` (`_HANDS_ON`, 2217: the shells, `eval`, `iex`, `Invoke-Expression`, `Invoke-Command`, `source`, `.`).
+  - `without_sinks` (2224) drops the sink words from what `only_reads` and the instruction rule read.
+- **`NUL` is left out:** in Git's bash, `echo x > NUL` made a real file named `NUL` (I ran it in a temp folder, then removed the file).
+- **The instruction rule:** `_ARROW` (instructions.py:148) is used only at line 176 (`_changed_words`), to name the file the card shows. `_arrowed` is removed from `instructions.py`, and `writes` (line 235) is now just `not reads`. Whether a card is raised is decided in `folder.reading`.
+- **Red first:**
+  - On the previous commit, 34 failed in `test_instructions`, 16 in `test_folder` and 12 at the hook: every line of review 333, and `echo $HOME >| AGENTS.md`.
+  - The `$null` sinks failed too, until `only_reads` dropped sink words. The near-misses (`2>/dev/nullx`, `2>/dev/null/../AGENTS.md`, `2>&1> AGENTS.md`, `>$nullx`, `> /dev/null2`, `>NUL`) ask.
+  - `echo x >/dev/null AGENTS.md` stays a read. Sighting 1's line with each sink raises no card. `echo $HOME` goes; `echo x > $F` asks.
+- **Commands run** (Windows, 15 Dec):
+  - `test_instructions` 174 passed; `test_folder` 620 passed; `test_folder_history` 354 passed; `test_folder_notes` 153 passed; `test_tool_lines` 522 passed, 1 skipped (after the merge).
+  - `test_guard_hooks`: the first run had 2 failed, 224 passed, and I did not capture the two names. A whole rerun gave 226 passed, 8 skipped, 1 xfailed, and sections 28 and 33 passed alone too. Another builder was running on this computer at the time.
+  - Engine-untouched diff: prints nothing.
+  - Hosted run 49422650498 failed with 17 names; all 17 are among `main`'s 19 in run 49418861787. No new name.
+  - Not run: the desktop checks (no desktop file of mine), `test_guard_actions.py`.
+- **Commit:** `92f2117`; `origin/main` merged at `2c833b6`. `VERSION` 176 kept over `main`'s 175 (brief 330).
+- **Older, left as the orchestrator said:** `ls alias AGENTS.md` asks (accepted). The bare `echo x >| AGENTS.md` still raises no card, as on `main`: the reader cuts at the `|`, so `AGENTS.md` becomes a program name that no rule reads (checked by calling the rule). For known issues; `echo $HOME >| AGENTS.md` asks.
 
 ## Verification
 

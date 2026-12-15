@@ -681,6 +681,19 @@ def test_28_a_command_that_changes_joyfillias_settings_is_asked_in_a_workspace_o
         assert verdict.kind == "ask" and SETTINGS_HEADLINE in verdict.message, command
 
 
+def test_28_finding_joyfillias_settings_by_name_goes_and_deleting_them_so_is_not_let_through(world, engine):
+    """Brief 329: `find` only reads unless it deletes, writes or runs. Its writing twins are refused here, the data
+    folder being shut to an Agent; the settings rule's own card for them is pinned in `test_folder.py`."""
+    world.agent("frank")
+    world.stand(world.bakery)
+    found = engine.tool("terminal", {"command": f"find {q(world.data)} -name config.yaml -type f"})
+    assert found.kind == "go", found.message
+    for command in (f"find {q(world.data)} -name config.yaml -delete", f"find {q(world.data)} -name config.yaml -fprint x",
+                    f"find {q(world.data)} -name config.yaml -exec sed -i s/a/b/ {{}} +"):
+        verdict = engine.tool("terminal", {"command": command})
+        assert verdict.kind in ("ask", "refuse"), command
+
+
 # ── 29: the rule checks ──────────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -1040,6 +1053,56 @@ def test_33_a_name_made_when_the_command_runs_goes_in_a_folder_that_holds_none(w
     _at_work(world)
     world.stand(world.bakery / "site")
     assert engine.tool("terminal", {"command": "X=page; echo x >> ${X}.txt"}).kind == "go"
+
+
+SIGHTING_1 = "ls -R . ; find . -type f -not -path './.git/*' ; git worktree list"
+"""Brief 329: the line the Boss ran on the real app, 14 December 2026. It only lists files, and raised a card."""
+
+
+@pytest.mark.parametrize("command", [
+    SIGHTING_1, "echo $HOME", "printf '%s\\n' $HOME", "echo {a,b}", "echo `ls`", "echo \"$(cat site/index.html)\"",
+    "find . -name AGENTS.md", "find . -iname 'agents*'", "git log --oneline -- AGENTS.md", "git status",
+    "Get-ChildItem -Recurse -Filter *.md", "dir /s *.md", "findstr English AGENTS.md",
+])
+def test_33_a_command_that_only_reads_beside_an_instruction_file_raises_no_card(world, engine, command):
+    _git(world.bakery, "init", "-q")
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "go", (command, verdict.message)
+
+
+@pytest.mark.parametrize("command", [
+    "echo x > $F", "echo x > `echo AGENTS.md`", "echo $HOME | tee $F", "printf x | tee -a {AGENTS,b}.md",
+    "sed -i s/a/b/ $F", "find . -name AGENTS.md -delete", "find . -name '*.md' -fprint AGENTS.md",
+    "find . -name AGENTS.md -exec sed -i s/a/b/ {} +", "git worktree add $F", "git config x.y $F",
+    "git -c core.x=y status $F", "echo `rm AGENTS.md`", "echo \"$(rm AGENTS.md)\"", "echo x | Set-Content $F",
+    "echo `date`",  # a program inside not known to only read: the line is a writer, as before
+    # send-back 1 (review 332): PowerShell's `*>`, `<>`, and a word made when the command runs given to find or git
+    "echo x *> AGENTS.md", "printf x *> AGENTS.md", "cat x *> AGENTS.md", "echo x <> AGENTS.md",
+    "find . -name AGENTS.md ${D:--delete}", "find . -name AGENTS.md -$(echo delete)", "git log ${X:---output=AGENTS.md}",
+    "git log $(echo --output=AGENTS.md)", "find . -name AGENTS.md -exec$E rm {} +", "find . -fprint$E AGENTS.md",
+    "rg --pre=$P x AGENTS.md", "hash -p /usr/bin/rm find; find AGENTS.md",
+    # send-back 2 (review 333): an arrow stuck to the end of a word, in any program
+    "echo x> AGENTS.md", "echo \"x\"> AGENTS.md", "echo x>> AGENTS.md", "echo x&> AGENTS.md", "printf x> AGENTS.md",
+    "find . -name x -print> AGENTS.md", "git log -1> AGENTS.md", "sh -c 'echo x> AGENTS.md'", "echo $HOME >| AGENTS.md",
+    # the orchestrator's step-in: a `>` hidden by quotes read otherwise than a shell reads them, and two older gaps
+    "echo $'a\\'b' > AGENTS.md ''", "echo \" 'a\" > AGENTS.md \"b' \"", "ls>AGENTS.md", "echo x >| AGENTS.md",
+])
+
+
+def test_33_the_writing_twin_of_a_reading_command_beside_an_instruction_file_is_still_asked(world, engine, command):
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "ask" and INSTRUCTION_ASK in verdict.message, command
+
+
+@pytest.mark.parametrize("sink", ["2>/dev/null", "2>&1", ">/dev/null", "1>/dev/null", "&>/dev/null", "2>$null",
+                                  ">$null", "*>$null", "2> /dev/null", "> /dev/null"])
+def test_33_sighting_1_with_its_output_thrown_away_raises_no_card(world, engine, sink):
+    _git(world.bakery, "init", "-q")
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": f"{SIGHTING_1} {sink}"})
+    assert verdict.kind == "go", (sink, verdict.message)
 
 
 def test_33_the_card_has_a_first_line_of_its_own(world, engine):

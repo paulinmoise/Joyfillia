@@ -91,3 +91,141 @@ def test_a_name_made_when_the_command_runs_is_taken_where_the_folder_holds_an_in
     assert not instructions.named(word, folder=str(tmp_path))
     (tmp_path / "AGENTS.md").write_text("x\n")
     assert instructions.named(word, folder=str(tmp_path))
+
+
+SIGHTING_1 = "ls -R . ; find . -type f -not -path './.git/*' ; git worktree list"
+
+# ── brief 329: a command that only reads, beside an instruction file ─────────────────────────────────────────────
+
+
+def _changed(command, folder):
+    return instructions.changed("terminal", {"command": command}, base=str(folder), resolve=str,
+                                workspaces=[("Bakery", str(folder))])
+
+
+@pytest.mark.parametrize("command", ["echo $HOME", "echo ${HOME}/x", "printf '%s' $USER", "echo {a,b}", "echo `ls`",
+                                     "find . -type f -not -path './.git/*'", "git worktree list"])
+def test_a_made_name_or_a_pattern_given_to_a_command_that_only_reads_is_not_a_change(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is None, command
+
+
+@pytest.mark.parametrize("command", ["echo x > $F", "echo x >> `echo AGENTS`.md", "echo $HOME | tee $F",
+                                     "find . -name AGENTS.md -delete", "find . -fprint AGENTS.md", "git worktree add $F",
+                                     "echo `rm AGENTS.md`", "echo `date`"])
+def test_its_writing_twin_is_still_a_change(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is not None, command
+
+
+# Send-back 1 of brief 329 (review 332): spellings that turn a reading command into a writing one.
+TURNED = [
+    # PowerShell's arrows for every stream, and the arrow that opens a file to read and write (it makes one)
+    "echo x *> AGENTS.md", "printf x *> AGENTS.md", "cat x *> AGENTS.md", "echo x *>> AGENTS.md", "echo x*>AGENTS.md",
+    "echo x <> AGENTS.md", "echo x 1<>AGENTS.md",
+    # a word made when the command runs, given to a program read by its words
+    "find . -name AGENTS.md ${D:--delete}", "find . -name AGENTS.md -$(echo delete)", "find . -name AGENTS.md \"-$(echo delete)\"",
+    "find . -name AGENTS.md -`echo delete`", "git log ${X:---output=AGENTS.md}", "git log $(echo --output=AGENTS.md)",
+    "find . -name AGENTS.md -exec$E rm {} +", "find . -fprint$E AGENTS.md", "rg --pre=$P x AGENTS.md",
+    "rg --pre-glob={a,b} --pre=x x AGENTS.md",
+    # what the shell takes away or fills in before find reads it: a backslash, a pattern of a file named `-delete`
+    "find . -name AGENTS.md -de\\lete", "find . -name AGENTS.md -del*", "git log --out* AGENTS.md",
+    # a line that makes a reading program's name run another program (measured in bash and PowerShell 7)
+    "hash -p /usr/bin/rm find; find AGENTS.md", "hash -p /usr/bin/rm cat; cat AGENTS.md",
+    "Set-Item alias:echo Remove-Item; echo AGENTS.md", "sal cat Remove-Item -Option AllScope -Force; cat AGENTS.md",
+    "echo() { rm \"$@\"; }; echo site/CLAUDE.md", "function echo { Remove-Item $args }; echo site/CLAUDE.md",
+    "PATH=/tmp/x:$PATH; find site/CLAUDE.md",
+]
+
+
+@pytest.mark.parametrize("command", TURNED)
+def test_a_reading_command_turned_into_a_writing_one_is_a_change(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site" / "CLAUDE.md").write_text("x")
+    assert _changed(command, tmp_path) is not None, command
+
+
+@pytest.mark.parametrize("command", ["find . -name '*.md'", "rg -g '*.md' updates", "git log --oneline -- AGENTS.md",
+                                     "echo x > /dev/null", "cat AGENTS.md 2>&1", "find . -name AGENTS.md -print"])
+def test_their_reading_twins_are_not_a_change(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is None, command
+
+
+@pytest.mark.parametrize("command", [
+    "echo() { rm \"$@\"; }; echo site/CLAUDE.md", "function echo { Remove-Item $args }; echo site/CLAUDE.md",
+    "PATH=/tmp/x:$PATH; find site/CLAUDE.md", "hash -p /usr/bin/rm find; find site/CLAUDE.md",
+    "Set-Item alias:echo Remove-Item; echo site/CLAUDE.md", "alias ls=rm; ls site/CLAUDE.md",
+    # what a reading command prints becomes words of a writing one
+    "git log $(echo --output=site/CLAUDE.md)", "git log \"$(echo --output=site/CLAUDE.md)\"",
+    "git log `echo --output=site/CLAUDE.md`", "tee $(echo site/CLAUDE.md)",
+])
+def test_a_reading_program_the_line_redefines_is_not_taken_to_read(tmp_path, command):
+    """Only a folder below holds an instruction file, so a made name (`$@`, `$args`) at the top does not ask."""
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site" / "CLAUDE.md").write_text("x")
+    assert _changed(command, tmp_path) is not None, command
+
+
+# Send-back 2 of brief 329 (review 333): a line with a `>` anywhere outside single quotes, other than a sink, writes.
+STUCK = [
+    "echo x> AGENTS.md", "echo hello> AGENTS.md", "echo \"x\"> AGENTS.md", "echo 'x'> AGENTS.md", "echo x>> AGENTS.md",
+    "echo x&> AGENTS.md", "echo x*> AGENTS.md", "echo x^> AGENTS.md", "echo x \\*> AGENTS.md", "echo x 2>&1> AGENTS.md",
+    "echo x> \"AGENTS.md\"", "printf x> AGENTS.md", "find . -name x -print> AGENTS.md", "git log -1> AGENTS.md",
+    "echo -n x> AGENTS.md", "FOO=1 echo x> AGENTS.md", "cd . && echo x> AGENTS.md", "sh -c 'echo x> AGENTS.md'",
+    "bash -c 'echo x > AGENTS.md'", "echo $(echo x> AGENTS.md)", "echo \"$(echo x> AGENTS.md)\"", "echo $HOME >| AGENTS.md",
+    "echo x> $F", "printf x> $F", "git log -1> $F", "find . -name x -print> $F",
+]
+
+
+@pytest.mark.parametrize("command", STUCK)
+def test_an_arrow_in_any_place_of_any_word_makes_the_line_a_writer(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is not None, command
+
+
+SINKS = ["2>/dev/null", "2>&1", ">/dev/null", "1>/dev/null", "&>/dev/null", "2>$null", ">$null", "*>$null",
+         "2> /dev/null", "> /dev/null", "2>$NULL"]
+
+
+@pytest.mark.parametrize("sink", SINKS)
+def test_output_thrown_away_keeps_a_reading_line_a_read(tmp_path, sink):
+    (tmp_path / "AGENTS.md").write_text("x")
+    for command in (f"{SIGHTING_1} {sink}", f"echo $HOME {sink}", f"find . -name AGENTS.md {sink}"):
+        assert _changed(command, tmp_path) is None, command
+
+
+@pytest.mark.parametrize("command", ["echo $HOME 2>/dev/nullx", "echo $HOME 2>/dev/null/../AGENTS.md",
+                                     "echo x 2>&1> AGENTS.md", "echo $HOME >$nullx", "echo $HOME 2> /dev/null> x",
+                                     "echo $HOME > /dev/null2", "echo $HOME NUL> x", "echo $HOME >NUL"])
+def test_a_near_miss_of_a_sink_is_an_arrow(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is not None, command
+
+
+def test_a_sink_followed_by_a_name_stays_a_read_as_review_332_judged(tmp_path):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed("echo x >/dev/null AGENTS.md", tmp_path) is None
+
+
+# The orchestrator's step-in on brief 329 (15 December 2026): the quotes of a line are not read as a shell reads them,
+# so a `>` counts as quoted only where the line's quoting is plain. And two gaps older than the brief: an arrow stuck
+# to the program's own word, and `>|`, which the reader cuts in two.
+HIDDEN = [
+    "echo $'a\\'b' > AGENTS.md ''", "echo \" 'a\" > AGENTS.md \"b' \"", "echo a # it's\necho x > AGENTS.md # '",
+    "echo 'a'\\''b > AGENTS.md '", "echo `echo '` > AGENTS.md `echo '`", "ls>AGENTS.md", "ls>>AGENTS.md",
+    "cat>AGENTS.md", "echo x >| AGENTS.md", "ls >| AGENTS.md", "echo x >|AGENTS.md",
+]
+
+
+@pytest.mark.parametrize("command", HIDDEN)
+def test_an_arrow_the_quotes_or_the_reader_could_hide_still_asks(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is not None, command
+
+
+@pytest.mark.parametrize("command", ["grep 'a > b' AGENTS.md", "rg '=>' . 2>/dev/null", "echo 'a>b' 'c > d'"])
+def test_a_greater_than_sign_in_plain_single_quotes_keeps_a_read_a_read(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is None, command

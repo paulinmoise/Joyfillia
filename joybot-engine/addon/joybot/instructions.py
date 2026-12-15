@@ -9,14 +9,15 @@ one entry of its `RULES`.
 The rule judges the Workspace the work stands in (a copy of its folder included); the other Workspaces are
 `own_places.workspace_verdict`'s, which asks a Member and refuses anyone else. It reads a call as the file tools name
 their paths (`folder.named_paths`), each as written and where it leads; a command word by word through the one
-command reader (`handed`): a word that can name an instruction file asks unless its program only reads
-(`folder.ONLY_READ`) and no arrow points at it; and `execute_code`'s code piece by piece. Words are matched whole and
-in their parts, so a name inside a one-liner (`python -c "open('AGENTS.md','w')"`) asks too. A name made when the
-command runs (`$`, a backtick, `{`, `'A'+'B'`) asks where its folder holds an instruction file, as a pattern does. A
+command reader (`handed`): a word that can name an instruction file asks unless its command only reads
+(`folder.only_reads`, brief 329) and no arrow points at it; and `execute_code`'s code piece by piece. Words are
+matched whole and in their parts, so a name inside a one-liner (`python -c "open('AGENTS.md','w')"`) asks too. A name made when the
+command runs (`$`, a backtick, `{`, `'A'+'B'`) asks where its folder holds an instruction file, as a pattern does,
+unless every command of the line, the inner ones too, only reads and no arrow is written (`echo $HOME` goes). A
 patch applied (`git apply`, `git am`, `patch`) asks when the patch names one, or when the Workspace holds one. It
 fails closed: a matching name whose place cannot be told (no known folder, Workspaces that cannot be read) asks. Some
-calls that only read ask as well (`cp AGENTS.md b.md`, `git diff AGENTS.md`, `echo $HOME` beside an AGENTS.md): the
-card says "use or change".
+calls that only read ask as well (`cp AGENTS.md b.md`, `git diff AGENTS.md`, `` echo `date` `` beside an AGENTS.md:
+a program not known to only read): the card says "use or change".
 
 What it does not see (review 324, kept for known issues): a script the Agent writes and then runs, an archive
 unpacked, a git command that changes the whole tree, a folder copied, moved or deleted whole that holds an
@@ -144,22 +145,26 @@ SETTINGS_EXPLAINED = ("Coding tools read the settings in this folder, and a hook
                       "here stays after this conversation.")
 """The card's first line and words. Where nobody can answer, the Agent is told `actions.refusal("folder")`."""
 
-_ARROW = re.compile(r"^(?:\d*|&)>>?[|&]?$")
+_ARROW = re.compile(r"^(?:\d*|&|\*)(?:>>?|<>)[|&]?$")  # `*>`: PowerShell's every stream; `<>` opens to read and write
 _PARTS = re.compile(r"[\s'\"(),;=`<>|&{}]+")
 
 
-def _words(text: str, here: str | None, depth: int = 0) -> Iterable[tuple[list[str], bool]]:
-    """Each command of a line, past what only runs it, with whether its program only reads; the lines it hands on
-    (`bash -c`, `cmd /c`) are read as lines of their own, to the reader's depth."""
+def _words(text: str, here: str | None) -> list[tuple[list[str], bool]]:
+    """Each command of a line, past what only runs it, with whether it only reads (`folder.reading`, asked of the
+    whole line); the lines it hands on (`bash -c`, `cmd /c`) are read as lines of their own, to the reader's depth."""
+    found = list(_commands(text, here))
+    return list(zip(found, folder_rules.reading(found, text)))
+
+
+def _commands(text: str, here: str | None, depth: int = 0) -> Iterable[list[str]]:
     for words in handed.commands(text):
         if not words:
             continue
         read = handed.read(words, here, files=False)
-        found = read.words or words
-        yield found, handed.program(found[0]) in folder_rules.ONLY_READ
+        yield read.words or words
         if depth < handed.MAX_DEPTH:
-            for line in read.lines:
-                yield from _words(line, here, depth + 1)
+            for inner in read.lines:
+                yield from _commands(inner, here, depth + 1)
 
 
 def _changed_words(words: list[str], reads: bool) -> list[str]:
@@ -167,6 +172,8 @@ def _changed_words(words: list[str], reads: bool) -> list[str]:
     their parts, unless the program only reads."""
     found: list[str] = []
     pointed = False
+    if ">" in words[0]:  # `ls>AGENTS.md`: the arrow is stuck to the program's own word
+        found.append(words[0].rpartition(">")[2].lstrip("|&"))
     for word in words[1:]:
         if _ARROW.match(word):
             pointed = True
@@ -225,19 +232,24 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
     elif tool_name == "terminal" and isinstance(args, Mapping) and isinstance(args.get("command"), str):
         here = handed.working_folder(dict(args), base)
         carried, folders = [], []
+        writes = False  # some command of the line, an inner one included, may write (brief 329)
+        cut = False  # the command before ended in an arrow: `>|` is cut in two by the reader, its file comes first here
         for words, reads in _words(args["command"], here):
+            writes = writes or not reads
             patched = _patched(words, here)
             if patched is not None:
                 applies = True
                 places += [(path, path) for path in patched]
-            for word in _changed_words(words, reads):
+            first = [words[0]] if cut else []
+            cut = words[-1].endswith(">")
+            for word in first + _changed_words(folder_rules.without_sinks(words), reads):
                 whole = _whole(word, here)
                 places.append((whole, word))
                 if follows(re.split(r"[\\/]", word.rstrip("\\/"))[-1]):
                     carried.append(word)
                 elif whole and (os.path.isdir(whole) or word.endswith(("/", "\\"))):
                     folders.append(whole)
-        if _SPLIT_MADE.search(args["command"]):
+        if writes and _SPLIT_MADE.search(args["command"]):
             places.append((_whole("`", here), "`"))  # split apart by the reader: `named` takes it where `here` holds one
         # A file or a settings folder carried into a folder by its own name (`mv /tmp/AGENTS.md site/`).
         places += [(os.path.join(into, os.path.basename(one.rstrip("\\/"))), one) for one in carried for into in folders]
