@@ -58,6 +58,30 @@ None beyond the rules.
 
 ## Approach
 
+**New module:** `joybot-engine/addon/joybot/merge_writes.py`, its job: write a worked-out merge into a folder, and put the folder back when the write is refused.
+
+**What moves** (lines 363 to 736 today, about 375 lines, in the same order): `_plain_path`, `_what_changes`, `_in_the_way`, `_move`, `_ASIDE`, `_in_use`, `_left_by_a_check`, `MOST_KEPT`, `MOST_KEPT_IN_ALL`, `_raw_id`, `_keep_bytes`, `_a_version`, `_as_git_writes`, `_holds`, `_as_they_are`, `_one_as_it_is`, `_kept_versions`, `_write_file`, `_write_link`, `_put_one_back`, `_holds_the_merges_lines`, `_put_back`, `_named`, `_write`; and the constants only they read: `_GITLINK`, `_LINK`, `MOST_NAMED`. Estimate: `merge_writes.py` about 420 lines, `history_copies.py` about 570.
+
+**What stays:** the lock `one_at_a_time` and `_SHARED` (the new module needs neither, so neither is imported nor copied); everything that works a merge out without writing (`_empty_attributes_file`, `_no_attributes`, `_new_enough`, `_refuse_merge_rules`, `_one_version`, `_clashes`, `_merge_tree`, `_EMPTY_TREE`); copies, `merge_copy`, `throw_away`, `keep_folders_version`.
+
+**One direction, no cycle:** `history_copies` imports `merge_writes`; `merge_writes` imports only `history` (`_run`, `_text`, `_changes`, `_history.leads_outside`, `_history._AN_ID`, `_TRY_AGAIN = _history._TRY_AGAIN` as `history_copies` does today). Why this way: the copies call the writes, the writes never call the copies. That is why `_plain_path`, `_move` and `MOST_NAMED`, which both use, move to the lower module and `history_copies` reads them from there. `tests/test_import_cycles.py` checks it.
+
+**How callers reach the moved names:** module-qualified, `from . import merge_writes as _writes`, then `_writes._in_use(...)`, as `history_online` does with `_copies` today. Not `from .merge_writes import _in_use`: a test's patch on the new home would then not reach `merge_copy`, which would make the tests prove less.
+
+| Who reaches a moved name today | After |
+|---|---|
+| `history_copies.merge_copy` (`_left_by_a_check`, `_what_changes`, `_in_the_way`, `_in_use`, `_write`, `_put_back`, `MOST_NAMED`), `_remove` (`_move`), `_clash_paths` (`_plain_path`), `kept_files` (`MOST_NAMED`) | `_writes.<name>` |
+| `history_online.py:355-364` (`_copies._what_changes`, `_in_the_way`, `_in_use`, `_write`, `_put_back`) | one import line added, and `_copies.` becomes `_writes.` on those 5 calls; its other `_copies.` uses stay |
+| `session_copies.py`, `dashboard/plugin_api.py`, `teams.py`, `long_acts.py`, `folder.py`, `history.py` | nothing: they reach only names that stay (`_copy`, `_main_folder`, `_same`, `_remove`, `_admin`, the public calls, docstrings) |
+| `test_history_copies.py`: patches of `_in_use` (12), `_as_they_are` (3), `MOST_KEPT` (1); a call of `_what_changes` (1); the 3 saved `copies._in_use` / `_as_they_are` | point at `part("merge_writes")` |
+| `test_history_online.py:424`, patch of `_in_use` | `part("merge_writes")` |
+
+**One test change to approve, outside "patches a moved name":** `test_history_plants.py` lists the history modules by name for two fences: `_ONE_DOOR` (no module starts a program except through `_run`) and `_HISTORY` (who reaches `_run` from outside the history modules must be listed and enter `one_call`). The moved code calls `_run`, so without a change the second fence fails ("a caller of `_run` outside the history modules, not listed") and the first stops looking at the moved code. I add `"merge_writes"` to `_HISTORY` and `"merge_writes.py": set()` to `_ONE_DOOR`, and its docstrings' "three" become "four". The fences then prove the same over the same code. The count of public calls stays 25 (the new module has none) and the git starts for a merge stay 40.
+
+**Order:** 1. scratch check script outside the repository (moved names, bodies equal after normalising `_copies.`/`_writes.`), run on `origin/main` against itself; 2. make the move and the callers' qualifiers in one commit; 3. tests' patches; 4. VERSION 182 and its pin; 5. ruff, the scratch check, the listed tests one at a time, `test_history_plants.py` once, the engine check.
+
+**Risks:** a patch left on the old home silently stops taking effect (guarded: after the move `history_copies` holds none of the moved names, so a stale patch raises `AttributeError` instead of passing quietly); the add-on loaded under two package names (no module state moves, so nothing is doubled).
+
 ## Report
 
 ## Verification
