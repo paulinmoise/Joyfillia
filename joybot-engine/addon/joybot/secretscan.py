@@ -1311,7 +1311,26 @@ def _read(path: str, about: os.stat_result, room: int) -> bytes | None:
         now = os.fstat(opened.fileno())
         if (now.st_dev, now.st_ino) != (about.st_dev, about.st_ino) or not stat.S_ISREG(now.st_mode) or now.st_nlink > 1:
             return None
-        return opened.read(room + 1)
+        return read_at_most(opened, room)
+
+
+READ_PIECE = 1024 * 1024
+"""The most one read asks for. One read of `most + 1` makes a buffer of that size for a file of any size: 122 ms
+for a 17-byte file under a 500 MB limit (brief 340)."""
+
+
+def read_at_most(opened, most: int) -> bytes:
+    """What `opened.read(most + 1)` hands back, read in pieces of READ_PIECE: the whole file when it holds at most
+    `most` bytes, else its first `most + 1`, so the caller sees it is past the limit and refuses it whole. The one
+    read of a file for a check, here and in `cloud_pack`."""
+    pieces, left = [], most + 1
+    while left > 0:
+        piece = opened.read(min(READ_PIECE, left))
+        if not piece:
+            break
+        pieces.append(piece)
+        left -= len(piece)
+    return b"".join(pieces)
 
 
 def _identity(path: str) -> tuple[int, int] | None:

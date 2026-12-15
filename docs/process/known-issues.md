@@ -1098,7 +1098,7 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **Closed, 16 December:** the exact bytes of each file are kept before git writes and written back on a refusal; `_as_they_are` in `history_copies.py` is the one place that says what a file holds now. Tests run with the system's own line-end setting.
 - **Left open by 337:** (1) not seen on the real app, only in tests and review 338's probes; (2) a file above 4 MB, or beyond 16 MB in all, is not kept: the refusal's words name it and do not say it was put back; (3) `history_copies.py` is above 800 lines: owner the next history brief, which cuts it by job; (4) review 338's notes.
 
-## A Workspace of many small files is refused by the cloud pack as "took too long" (16 December 2026, found by brief 340; open, in 340)
+## A Workspace of many small files is refused by the cloud pack as "took too long" (16 December 2026, found by brief 340; fixed the same day, VERSION 180; hosted runs still owed)
 
 - **What:** the last check before a package leaves reads each file with a read of the limit plus one (500 MB), and the key check does the same with 25 MB. Python makes a buffer of that size for every file, however small: 122 ms a file measured here against 0.7 ms at 64 KB. About 2,000 small files pass the check's 300 seconds on a slow machine, and the package is refused.
 - **How it was met:** `test_cloud_pack.py::test_a_workspace_of_two_thousand_small_files_is_packaged_in_one_ask` failed in 8 of 24 hosted runs and was taken for a flake of the machine. It was the product. Lesson: a test that fails now and then is first read as a finding.
@@ -1111,4 +1111,13 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **Also:** a string bash keeps to run later (`trap '…' EXIT`, `alias`, `mapfile -C`, `compgen -C`) is read as a word, so a write to an instruction file inside it raises no card. Also before 335.
 - **Should-fix with it:** `sed`'s `e` command, `tar --checkpoint-action=exec=`, `./ls` judged as `ls`; the reading's cache can hold about 1 GiB under hostile lines; a 64 KiB word takes about a minute in the hook (older than 335, not in its send-back: owner the next guard brief).
 - **Owner:** brief 335, send-back 1. After it: one `handed.writes(line)` for every rule and the older arrow readers removed (review 339, point 10).
+
+## The hosted Windows machine starts no run (met 16 December 2026; open; the Owner's)
+
+- **What:** every run of "Joyfillia on Windows" since 15 December, 16:40 (GitHub's clock), on every branch and on `main`, ends as `startup_failure` with no job started. The last run that ran was 49483629946 (15 December, 06:57). The workflow file is unchanged since 30 November.
+- **What changed in between:** the repository now answers as **private**; it was public. The orchestrator did not change it. On a private repository the hosted minutes are counted against the account (a Windows minute counts double; one run of the eight parts is roughly 250 minutes). The likely cause is the account's allowance or spending limit; it could not be read (the login lacks that permission).
+- **What it costs:** the whole add-on suite has no judge (here it takes over four hours). 337's merge (`6e8e5b80e89`) was judged on its branch's run before the merge, not after. 340's "Done when" (ten hosted runs) cannot be met. 335's send-back has no hosted run.
+- **Until the Owner decides:** each change is judged on its touched test files here, as before, and the board says "hosted: not run" beside it. Nothing that needs the whole suite is called done.
+- **The Owner's choice:** make the repository public again (runs are free, logs are public); or keep it private and allow the minutes (a cost); or do without the hosted machine and run the whole suite here overnight before a stage closes.
+- **16 December, later:** the Owner made the repository public again. A run started by hand (49609822408 on `main`) now gets as far as its first job and stops with GitHub's own words: "The job was not started because your account is locked due to a billing issue." So the cause is the account's billing, not the repository's setting. Only the Owner can clear it (GitHub, Settings, Billing). Still open.
 
