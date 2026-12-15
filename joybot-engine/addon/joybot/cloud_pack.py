@@ -481,7 +481,7 @@ def _read_plain(path: str, most: int) -> bytes:
         now = os.fstat(opened.fileno())
         if (now.st_dev, now.st_ino) != (about.st_dev, about.st_ino) or not stat.S_ISREG(now.st_mode) or now.st_nlink > 1:
             raise _Skip(WHY["changed"])
-        data = opened.read(most + 1)
+        data = secretscan.read_at_most(opened, most)
     if len(data) > most:
         raise _Skip(secretscan.SENTENCES["too-large"])
     return data

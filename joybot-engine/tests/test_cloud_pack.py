@@ -1313,3 +1313,33 @@ def test_without_the_own_key_files_an_env_value_in_a_note_goes(company, monkeypa
     _without(monkeypatch, "_key_files", lambda homes: [])
     with pytest.raises(AssertionError):
         assert_nowhere(company.make().folder, own)
+
+
+# ── the net reads each file in bounded pieces (brief 340) ─────────────────────────────────────────────
+
+
+def test_the_nets_read_of_a_small_file_makes_no_buffer_the_size_of_the_package_limit(tmp_path):
+    import tracemalloc
+
+    small = write(tmp_path / "note.md", "Note 1: ship it.\n")
+    tracemalloc.start()
+    try:
+        assert pack._read_plain(str(small), pack.MOST_BYTES) == b"Note 1: ship it.\n"
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 2 * 1024 * 1024
+
+
+def test_a_file_at_the_limit_is_read_and_one_byte_over_is_refused_whole(tmp_path):
+    assert pack._read_plain(str(write(tmp_path / "at.txt", "x" * 10)), 10) == b"x" * 10
+    with pytest.raises(pack._Skip) as over:
+        pack._read_plain(str(write(tmp_path / "over.txt", "x" * 11)), 10)
+    assert str(over.value) == pack.secretscan.SENTENCES["too-large"]
+    assert pack._read_plain(str(write(tmp_path / "empty.txt", "")), 10) == b""
+
+
+def test_a_file_that_cannot_be_read_is_skipped_as_unreadable(tmp_path):
+    with pytest.raises(pack._Skip) as missing:
+        pack._read_plain(str(tmp_path / "not-there.txt"), 10)
+    assert str(missing.value) == pack.WHY["unreadable"]

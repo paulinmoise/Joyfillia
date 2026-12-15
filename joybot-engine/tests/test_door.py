@@ -473,20 +473,28 @@ def test_the_vaults_hand_over_never_fails_while_door_files_come_and_go(data, mon
     try:
         kept = vault.Vault(store)
         kept.add("Shop key", "key", "made-up-door-test-value-Qw7Er9Ty2Ui4")
+        # The churn runs until it is told to stop (or a safety stop far past any run), not for a fixed time: the
+        # 2,000 hand-overs take 17 s here and more than a minute on a slower machine (brief 340). It says when its
+        # first door file has come and gone, so every hand-over below falls inside the churn.
+        stop = data.parent / "stop-the-churn"
         churn = subprocess.Popen([sys.executable, "-c", (
             "import os, sys, time, secrets\n"
             "sys.path.insert(0, sys.argv[1])\n"
             "from test_api import load_api\n"
             "api = load_api(); vault = api._part('vault')\n"
-            "end = time.time() + float(sys.argv[3])\n"
-            "while time.time() < end:\n"
+            "end, first = time.time() + float(sys.argv[3]), True\n"
+            "while time.time() < end and not os.path.exists(sys.argv[4]):\n"
             "    door_id = secrets.token_hex(8)\n"
             "    vault.keep_door_key(sys.argv[2], secrets.token_hex(32), port=9, pid=os.getpid(), door_id=door_id)\n"
             "    vault.forget_door_key(sys.argv[2], door_id)\n"
-        ), str(Path(__file__).parent), str(data), "60"], env={**os.environ, "PYTHONPATH": str(REPO)},
-            stderr=subprocess.PIPE)
+            "    if first:\n"
+            "        print('churning', flush=True)\n"
+            "        first = False\n"
+        ), str(Path(__file__).parent), str(data), "900", str(stop)], env={**os.environ, "PYTHONPATH": str(REPO)},
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
-            time.sleep(2)
+            started = churn.stdout.readline()  # empty only when the churn ended first
+            assert started.strip() == b"churning", churn.stderr.read().decode()[-1000:]
             refused = 0
             for _ in range(2000):
                 try:
@@ -494,10 +502,14 @@ def test_the_vaults_hand_over_never_fails_while_door_files_come_and_go(data, mon
                 except vault.NotSafe:
                     refused += 1
             still_running = churn.poll() is None
+            stop.touch()
+            churn.wait(60)
         finally:
-            churn.kill()
+            if churn.poll() is None:
+                churn.kill()
             churn.wait(30)
         assert still_running, churn.stderr.read().decode()[-1000:]
+        assert churn.returncode == 0, churn.stderr.read().decode()[-1000:]
         assert refused == 0
     finally:
         store.close()
