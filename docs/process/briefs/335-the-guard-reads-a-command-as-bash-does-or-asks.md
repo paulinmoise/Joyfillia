@@ -97,16 +97,27 @@ Written 15 December 2026 by the worker (Opus 5.5, high).
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
-
-- **Built:** three lines
-- **Commands run:** each with the last lines of its real output
-- **Files changed:**
-- **The standard:** the owner module; the rules of part 3 the diff touches; whether a debt of part 5 rose or fell; the two questions, a sentence each
-- **Branch and commit:**
-- **Not done:**
-- **Surprising:**
-- **Next change:** easier or harder, and any debt left (what, owner, when to revisit)
+- **Built:** `bash_reading.py` reads a line as bash does, bounded (64 KiB, depth 16, one pass), behind one door `handed.as_bash`. The instruction rule, the settings rule and the hold judge bash's reading beside their own and keep the stricter answer. Where bash's reading cannot be made, the cannot-read card asks before every rule.
+- Also built: `find` that writes asks for its trees, or when its start cannot be told. `less -o`/`+` writes. `cmd /c` asks when a `.bat`/`.exe` of the folder answers its program. `$null`/`nul` are files everywhere; `handed.nowhere` (only `/dev/null`) is the one sink list. `own_places` uses `folder.only_reads`. VERSION 178, pin moved.
+- **Measured first:** slice 1's differential on the old rules found 34 of 320 lines writing AGENTS.md with no card, all of the five known shapes (17 here-document, 8 name in front, 4 `find -delete`, 3 escaped quote, 2 `$'…'`); no new shape. Condition 2: `as_bash` could not read 12 of 2,682 lines from 10 guard test files (0.4%: 5 too long, 4 bracket, 2 unended, 1 `case`). Sinks measured in Git bash 5.3.9, 15 December: `>nul`, `>NUL` and `>nul:` make files; `>$null` writes the file named in `null`.
+- **Red first:** run against slice 1 (aa02d8e9ac7): `test_instructions -k 335` 22 failed; `test_folder -k 335` 13 failed; `test_guard_hooks -k 335` 9 failed. `\'`, `\"`, `$'…'` and `find . -delete` already asked at the hook through other cards; they failed only at the rule. Test-first slips: the `do (…)` test, the `bash -o pipefail -c` test and the untold-reason tests were written with the code, not before. The slices were built in one pass while the recording run held the runner, not made green one by one.
+- **Done when, `$null`:** tried. With only `$null` put back in the sink list, the differential finds **0**: the assignment's value (`null=AGENTS.md`) is judged on its own and asks. With that judgement also removed it finds 4 lines. So the literal check ("finds the hole when `_NULL_SINK` is back") is **not met**. The hole stays closed by two layers; the orchestrator decides whether that is enough.
+- **Commands run** (one at a time, repository root, 15–16 December, on f0088cb6):
+  - test_folder 651 passed; test_instructions 220 passed; test_guard_hooks 248 passed, 8 skipped, 1 xfailed.
+  - test_guard_actions: first run 1 failed, 152 passed (name lost: only the last line was kept); rerun 153 passed, 22 skipped.
+  - test_tool_lines 522 passed, 1 skipped; test_handed 749 passed; test_own_places 319 passed, 1 skipped; test_bash_reads 1 passed (31 s).
+  - test_outside_ways_around 101; test_folder_history 354; test_guard_moves 9; test_handed_ordinary 192; test_review202_lines 3; test_system 82 passed, 13 skipped (all passed).
+  - ruff on touched files: "All checks passed!". Engine-untouched diff: printed nothing.
+  - The commit hook did not run ("Can't find lefthook in PATH"); ruff was run by hand before each commit.
+- **Hosted run 49483629946** (f0088cb6) against main's 49450501469: 19 against 18 failing names. Only on the branch: `test_secretscan`'s `hex-first`, the sibling of the known `hex-last`. Locally the pair passes (2 passed), and `secretscan.py` imports nothing I changed. Earlier branch-only failures of run 49469697466 (`test_folder_history` f6, `test_guard_moves` 85, `test_handed_ordinary` `X=site`, `test_system` names 13 > 11) are fixed in f0088cb6.
+- **Files changed:** `bash_reading.py` (new), handed, folder, instructions, actions, own_places, VERSION. Tests: test_bash_reads (new), test_handed, test_instructions, test_guard_hooks, test_folder, test_tool_lines (pin). No test weakened; none turned.
+- **Threat roads:** spelling, quote, escape and here-document: closed (test_instructions/test_guard_hooks `IN_SCOPE_335`, the differential). Names bash fills in (`$null`, `$F`, `${X:-…}`): closed (test_handed, test_instructions). `find` and `less`: closed. git and `rg`: earlier cards, unchanged. Shell through shell (`sh -c`, `bash -o … -c`, `eval`, `cmd /c`): closed (test_handed, test_guard_hooks). `powershell -c`: earlier reader, unchanged. Folder program for `cmd`: closed (`find.bat`/`sort.cmd` tests). **Open:** `own_places` does not judge bash's arrows. Outside any Workspace it is the only guard of the data folder, so `FOO=1>D/hooks/x ls` there goes. Inside a Workspace the hold asks.
+- **The standard:** the owner is `handed` (one door, `as_bash`); the reader is its own module (612 lines); handed grew 64 lines. Debt rose for now: the add-on has four readers of a line, up from three, until the old arrow readers are removed. Four sink and name lists are gone (`_NULL_DEVICES`, `_NOWHERE`, `_SINKS`, `_LITERAL`). handed says no new system name: 11, same as before.
+- **Two questions:** today, every In-scope line asks, and a new spelling meets bash's reading or the cannot-read card. Next change: easier; a spelling is fixed in one place, and the differential names the rule that missed it.
+- **Branch and commit:** `room/335-the-guard-reads-a-command-as-bash-do-mw6g`: 0b5d9e204ee approach, aa02d8e9ac7 slice 1, bbf1f2daaa4 wiring, f0088cb681f hold fixes.
+- **Not done / not run:** state carried between calls (`export PATH`, `core.pager`) is not built; it would need the engine's environment re-dump and git config read per call. Not run: the whole add-on suite, the app, any screen.
+- **Surprising:** none of the text I read held an instruction. 0 of 320 generated lines made a file bash's reading did not name.
+- **Next change, debt:** (1) Two readings of an arrow: `_arrowed`/`_changed_words` and bash's. Bash's is stricter and wins by "keep the stricter". Owner: handed. Revisit: next guard brief, which removes the older. (2) own_places judging bash's arrows. Owner: next own_places brief. (3) The settings rule lets an unresolved made target go unless it names config.yaml (before 335).
 
 ## Verification
 
