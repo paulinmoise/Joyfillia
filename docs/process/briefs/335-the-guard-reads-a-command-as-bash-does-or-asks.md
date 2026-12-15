@@ -119,6 +119,34 @@ Written 15 December 2026 by the worker (Opus 5.5, high).
 - **Surprising:** none of the text I read held an instruction. 0 of 320 generated lines made a file bash's reading did not name.
 - **Next change, debt:** (1) Two readings of an arrow: `_arrowed`/`_changed_words` and bash's. Bash's is stricter and wins by "keep the stricter". Owner: handed. Revisit: next guard brief, which removes the older. (2) own_places judging bash's arrows. Owner: next own_places brief. (3) The settings rule lets an unresolved made target go unless it names config.yaml (before 335).
 
+### Send-back 1 (review 339), 16 December
+
+- **A.1, built in `bash_reading._kept`.** These are read as a line: `trap` (not `-l`/`-p`, not a reset), `alias name=value`, `mapfile`/`readarray -C`, `compgen`/`complete -C`, `bind -x`, `PROMPT_COMMAND`, and `eval` and `bash/sh -c` as before. These are read as double-quoted text: `compgen`/`complete -W`, `PS0`–`PS2`, `PS4`, `BASH_ENV`, `ENV`. `HISTFILE=x` is a write to x. The reading is untold for `BASH_ENV`/`ENV` in front of a shell, `export BASH_ENV`, `hash -p` and `enable -f`. Judged to need none: `source`/`.` (a file: the script road); `command`, `builtin`, `exec`, `time`, `coproc` (words, already read); `fc` (history is off under `bash -c`); `select`, `read -e` (need a terminal); `-F` (names a function whose body is already read); `let`, `((…))`, `printf -v`, `test -v`, subscripts (a `$(…)` written there is read; one hidden in a value is the backstop's).
+- **A.2, the backstop (`folder.kept_written`, used by the instruction rule and own_places).** It counts only what a word writes when read as a line, not its words. Measured: 0 new cards on the 2,682 recorded lines; 1 of 30 ordinary lines (`rg 'x > AGENTS.md' src`, a search whose text writes an instruction file). Over all lines that is 1 in 2,712. `rg 'a > b'`, `grep '=>'`, `git log --grep`, `grep 'find . -delete'` and `echo 'see AGENTS.md'` go. A first version that judged the word's own words gave 3 of 30 and asked plain reads, so I narrowed it. **Your call:** that one plain read asks. Removing the backstop is one line in each of the two rules.
+- **B, own_places.** `_by_bash` judges bash's arrows, its `<` reads (`Command.taken`), names filled in where the line sets them, and the backstop. Outside a Workspace it also judges words the reader did not read as they are; in a Workspace, arrows only. When bash's reading is None, the guard's cannot-read card asks first, so own_places adds nothing. The rules that still never ask `as_bash`:
+  - `actions._writes_a_file`: holds without. It only sets `made`, and the delete card asks for every delete either way.
+  - `outside` (sends), `sent_files` (kanban files), `vault` (encoded lines): they ask other questions. Vault places sit in D, which own_places judges.
+  - Not checked: whether a program name spelled `$'cu\x72l'` hides a send from `outside`.
+- **C.** sed `e`/`w`, tar `--checkpoint-action=exec=`, `--to-command`, `-I`/`-F` and kin are read by `folder.runs_lines`, beside `find` and `less`. `sed -f` and `s///e` are untold. `./ls` and `bin/cat` are programs of the folder (`handed.of_the_folder`). A line that writes such a program before running it asks (`_program_file`). Where the work stands cannot be told, or the program is `./run`, it goes as before; making every `./x` ask turned line 55 of the 85 move lines. `PATH=…` makes the instruction rule unsure.
+- **D.** The cache keeps lines up to 1 KiB (256 of them) and 4 longer lines. Measured: 100 lines over 1 KiB leave under 2 MiB held. `_command` walks by index. Doubling `!`×n and `a=1 `×n costs about ×2 (under 0.5 s); it was 0.85 s for 16,384 `!`.
+- **E.** `${x:-"a"}`, `"${x:-"a b"}"` and `function f()` are now read (they gave BRACKET), and so is a lone `{`. A name set alone in small letters writes nothing, so the three nonsense cards are gone. `x=1; echo $x > notes.md` and `git commit -m 'update AGENTS.md; tidy'` ask on `main` too (checked in a scratch worktree): not new.
+- **F.** The differential gains 160 lines (seed 339): `trap`, `alias`, `mapfile -C`, sed `e`/`w`, and arrows at a scratch `D/profiles/gina/.env`, judged by both rules. On f0088cb681f: 66 of 160 wrote a held file with no card (trap 7, alias 13, mapfile 13, sed `e` 10, own-place spellings the rest); sed `w` was already asked.
+- **Red first, on f0088cb681f (scratch worktree):**
+  - test_guard_hooks `-k 339`: 28 of 44 failed.
+  - test_handed `-k 339`: 29 of 44 failed.
+  - test_own_places `-k 339`: 9 of 17 failed.
+  - test_bash_reads: the new test failed.
+  - Slip: the reader code was written before its test_handed tests ran; they were shown red on f0088cb afterwards.
+- **Ran, one at a time, on 17a382be240:**
+  - test_bash_reads 2 passed; test_handed 793; test_instructions 220; test_folder 651.
+  - test_own_places 336, 1 skipped; test_tool_lines 522, 1 skipped (pin 181); test_guard_hooks 292, 8 skipped, 1 xfailed.
+  - test_outside_ways_around 101; test_folder_history 354; test_guard_moves 9; test_handed_ordinary 192; test_review202_lines 3.
+  - test_system 82, 13 skipped; test_guard_actions 153, 22 skipped.
+  - ruff "All checks passed!". Engine-untouched diff: printed nothing.
+  - The commit hook did not run (lefthook is not on PATH); I ran ruff by hand.
+- **Not run:** hosted (the machine starts no job). Not run either: the whole add-on suite and the app. VERSION 181 after merging main (340 took 180).
+- **Standard:** handed grew 22 lines. Owners: `bash_reading` reads, `folder` holds program knowledge and the backstop, and each rule judges. Debt is unchanged from the Report above; one `handed.writes(line)` is the next brief.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
