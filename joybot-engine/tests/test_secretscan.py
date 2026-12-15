@@ -1523,3 +1523,57 @@ def test_a_pdfs_words_are_read_in_time_that_grows_with_their_size(tmp_path, shap
     write(tmp_path, "a.pdf", a_text_stream_pdf(unit * (2_000_000 // len(unit))))
     large = cpu_seconds(lambda: scan.pack(tmp_path), 10)
     assert small < 1 and large < 10 * small + 0.5, f"{shape}: {small:.2f} s, then {large:.2f} s"
+
+
+# ── one bounded read (brief 340): the bytes of `read(most + 1)`, without a buffer the size of the limit ──────────
+
+
+def peak_bytes_while(call) -> int:
+    import tracemalloc
+
+    tracemalloc.start()
+    try:
+        call()
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+def test_a_small_file_is_read_without_a_buffer_the_size_of_the_limit(tmp_path):
+    small = write(tmp_path, "note.md", b"Note 1: ship it.\n")
+    assert scan._read(str(small), os.lstat(small), scan.MOST_BYTES) == b"Note 1: ship it.\n"
+    assert peak_bytes_while(lambda: scan._read(str(small), os.lstat(small), scan.MOST_BYTES)) < 2 * 1024 * 1024
+
+
+@pytest.mark.parametrize("size, most", [(0, 10), (10, 10), (11, 10), (37, 100), (37, 20), (40, 9)])
+def test_the_bounded_read_hands_back_what_one_read_of_most_and_one_handed_back(tmp_path, monkeypatch, size, most):
+    monkeypatch.setattr(scan, "READ_PIECE", 4)  # many pieces, so the joins are read too
+    data = write(tmp_path, "a.bin", bytes(range(256))[:size])
+    with open(data, "rb") as one, open(data, "rb") as other:
+        assert scan.read_at_most(one, most) == other.read(most + 1)
+
+
+def test_a_file_that_grows_while_it_is_read_comes_back_past_the_limit_not_cut(tmp_path, monkeypatch):
+    monkeypatch.setattr(scan, "READ_PIECE", 4)
+    data = write(tmp_path, "a.bin", b"0123456789")
+    with open(data, "rb") as opened:
+        real = opened.read
+
+        def read_then_grow(n: int = -1) -> bytes:
+            piece = real(n)
+            with open(data, "ab") as more:
+                more.write(b"more")
+            return piece
+
+        class Growing:
+            read = staticmethod(read_then_grow)
+
+        got = scan.read_at_most(Growing(), 10)
+    assert len(got) == 11 and got.startswith(b"0123456789")  # past the limit: the caller refuses it whole
+
+
+def test_a_file_that_cannot_be_opened_is_not_read(tmp_path):
+    gone = write(tmp_path, "gone.txt", b"was here")
+    about = os.lstat(gone)
+    gone.unlink()
+    assert scan._read(str(gone), about, scan.MOST_BYTES) is None
