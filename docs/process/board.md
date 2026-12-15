@@ -352,7 +352,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 336 | [Review of the merge of a copy holding under load (brief 326)](briefs/336-review-of-the-merge-of-a-copy-under-load.md) | Sonnet 5.5, high | local, own worktree | thr_fehynn3n9y | done 15 December: block (a refused merge is left half merged where git changes line ends, the default on Windows); report merged; fix is 337 |
 | 337 | [A refused merge is put back whole on Windows, whatever git's line ends](briefs/337-a-refused-merge-is-put-back-whole-on-windows.md) | Opus 5.5, high | local, own worktree | thr_37fx4eueri | sent back 15 December (send-back 1): review 338's two should-fix and the cost on big files |
 | 338 | [Review of a refused merge put back whole on Windows (brief 337)](briefs/338-review-of-a-refused-merge-put-back-whole.md) | Sonnet 5.5, high | local, own worktree | thr_ss8p6hdmgq | done 15 December: pass with should-fix (a changed link, and a file that cannot be read, still called the person's); report copied in |
-| 339 | [Review of the guard reading a command as bash does, or asking (brief 335)](briefs/339-review-of-the-guard-reading-a-command-as-bash-does.md) | Sonnet 5.5, high | local, own worktree | (starting) | started 16 December |
+| 339 | [Review of the guard reading a command as bash does, or asking (brief 335)](briefs/339-review-of-the-guard-reading-a-command-as-bash-does.md) | Sonnet 5.5, high | local, own worktree | thr_xgd9b55swa | started 16 December |
 
 ## Scheduled jobs
 
