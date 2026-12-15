@@ -1227,26 +1227,33 @@ def _changed_places(args: Any, base: str) -> list[_Place]:
                         found.append(replace(place, path=path, unknown=here is None and relative))
 
     first_here = here
+    seen_words: set[tuple[str, ...]] = set()
+    seen_targets: set[str] = set()
     for command in _commands(_command_text(args), here=handed.working_folder(args, base)):
         if not command.words:
             continue
+        seen_words.add(tuple(command.words))
+        seen_targets.update(_value_of(word) for word, arrow in _pointed(command.words) if arrow)
         judge(command.words, dict(command.known), here)
         if _program(command.words[0]) in _MOVERS:
             here = _moved_to(command.words, here) if here is not None else None
-    # Bash's reading beside the reader's (brief 335): each command's words and arrows, judged the same way; where it
-    # cannot be made, a place that cannot be told.
+    # Bash's reading beside the reader's (brief 335): the words and arrows the reader did not see, judged the same
+    # way; what both read alike stays the reader's, which puts a line's names in place line by line. Where bash's
+    # reading cannot be made, `_outside_now` holds the line after every place it can tell (`_unread_by_bash`).
     bashed = bash_commands(_command_text(args), handed.working_folder(args, base))
     if bashed is None:
-        found.append(_Place(_command_text(args)[:300], unknown=True))
         return list(dict.fromkeys(found))
     plan = handed.settled(_command_text(args))
     known = dict(plan.start)
     here = first_here
     for one in bashed:
-        said = [*one.words] or [""]
-        judge([*said, *(f">{target}" for target in one.written)], known, here)
+        moves = bool(one.words) and _program(one.words[0]) in _MOVERS
+        said = [""] if moves or not one.words or tuple(one.words) in seen_words else [*one.words]
+        unseen = [target for target in one.written if target not in seen_targets]
+        if said != [""] or unseen:  # a move is the reader's to place (brief 230)
+            judge([*said, *(f">{target}" for target in unseen)], known, here)
         known = {**known, **handed.sets([*one.assigned, *one.words], plan)}
-        if one.words and _program(one.words[0]) in _MOVERS:
+        if moves:
             here = _moved_to(one.words, here) if here is not None else None
     return list(dict.fromkeys(found))
 
@@ -2082,8 +2089,9 @@ def _outside_now(
             if _reaches_out(command, base, folder):
                 said = " ".join(command.words) or " ".join(command.named)
                 return Outside(workspace=name, folder=folder, path=said[:300], reach=True)
+    unread = _unread_by_bash(tool_name, args, name, folder)
     if not places and not histories and not gits:
-        return None
+        return unread
     # Each place by where it really leads (brief 173): `places` holds every one `command_paths` names, and plain ones.
     for place in places:
         held_at = (place.path, "") if place.unknown else _beyond(
@@ -2102,7 +2110,15 @@ def _outside_now(
             return Outside(workspace=name, folder=folder, path=git.place, history=True)
         if git.kind in ("you", "everyone"):
             return Outside(workspace=name, folder=folder, path=git.place, history=True, whose=git.kind)
-    return None
+    return unread
+
+
+def _unread_by_bash(tool_name: Any, args: Any, name: str, folder: str) -> Outside | None:
+    """A terminal line bash's reading cannot make (`handed.as_bash`): where it writes cannot be told, so it is held,
+    after every place the hold can tell has been judged (brief 335)."""
+    if tool_name != "terminal" or bash_commands(_command_text(args)) is not None:
+        return None
+    return Outside(workspace=name, folder=folder, path=_command_text(args)[:300])
 
 
 def _outside_as_written(

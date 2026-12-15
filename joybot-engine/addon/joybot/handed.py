@@ -539,12 +539,12 @@ def _fed_file(given: list[str]) -> str:
     return ""
 
 
+_CMD_NAME = "cmd"
 FOLDER_PROGRAM = "cmd would run {name} from the folder the work is in, in place of the program of that name"
-_CMD_INTERNAL = frozenset({
-    "assoc", "break", "call", "cd", "chdir", "cls", "color", "copy", "date", "del", "dir", "echo", "endlocal", "erase",
-    "exit", "for", "ftype", "goto", "if", "md", "mkdir", "mklink", "move", "path", "pause", "popd", "prompt", "pushd",
-    "rd", "rem", "ren", "rename", "rmdir", "set", "setlocal", "shift", "start", "time", "title", "type", "ver",
-    "verify", "vol"})
+_CMD_INTERNAL = _CMD_OWN - {"xcopy", "robocopy", "attrib"} | frozenset({
+    "assoc", "break", "cls", "color", "date", "endlocal", "exit", "for", "ftype", "goto", "if", "path", "pause", "popd",
+    "prompt", "rem", "setlocal", "shift", "time", "title", "ver", "verify", "vol"})
+"""cmd's internal commands, which it never looks for in a folder: its own commands above without the three programs."""
 _PATHEXT = (".com", ".exe", ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msc", ".ps1", ".py")
 
 
@@ -1701,7 +1701,7 @@ def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[
     given = words[1:]
     if first.startswith("{"):
         return _run_block(joined(words))  # PowerShell's `& { … }`: the block is run
-    if name == "cmd":
+    if name == _CMD_NAME:
         return _cmd(given)
     if name in _POWERSHELLS:
         return _powershell(name, given, here, files)
@@ -2171,7 +2171,7 @@ def _untold(text: str, here: str | None, files: bool, depth: int) -> _Seen:
             part = shown
             break
         through = _through(words).words
-        if files and through and program(through[0]) == "cmd" and (
+        if files and through and program(through[0]) == _CMD_NAME and (
                 name := next((name for line in found.lines if (name := _cmd_folder_program(line, at))), "")):
             why, part = FOLDER_PROGRAM.format(name=name), shown  # `cmd /c find x` beside a find.bat (brief 335)
             break
