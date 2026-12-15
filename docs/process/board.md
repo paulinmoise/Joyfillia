@@ -347,7 +347,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 331 | [Review of a long merge that does not look like a failed one (brief 330)](briefs/331-review-of-a-long-merge.md) | Sonnet 5.5, high | local, own worktree | thr_w6ymjmhqag | done 14 December: pass with should-fix; report merged |
 | 332 | [Review of a command that only reads raising no card (brief 329)](briefs/332-review-of-read-only-commands.md) | Sonnet 5.5, high | local, own worktree | thr_yt8ve6fqe4 | done 14 December: block; report merged |
 | 333 | [Second review of a command that only reads raising no card (brief 329, after a block)](briefs/333-second-review-of-read-only-commands.md) | Sonnet 5.5, high | local, own worktree | thr_2sbbw2xy27 | done 15 December: block; report merged |
-| 334 | [Review of the orchestrator's step-in on read-only commands (brief 329)](briefs/334-review-of-the-step-in-on-read-only-commands.md) | Sonnet 5.5, high | local, own worktree | | started 15 December |
+| 334 | [Review of the orchestrator's step-in on read-only commands (brief 329)](briefs/334-review-of-the-step-in-on-read-only-commands.md) | Sonnet 5.5, high | local, own worktree | thr_wu5e5hs94t | started 15 December |
 
 ## Scheduled jobs
 
