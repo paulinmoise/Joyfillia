@@ -104,6 +104,46 @@ def _gateway(tmp_path: Path, data: Path, *, cwd: Path, temp: Path, engine_on_pat
         log.close()
 
 
+def _held(folder: Path) -> bool:
+    """Whether some program still holds `folder` open, so Windows would refuse to remove it (as the sweep's `rmdir`
+    is refused). Asked as `rmdir` asks, for the right to delete, then let go: the folder is not removed. Elsewhere a
+    folder is never held so."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    create = ctypes.windll.kernel32.CreateFileW
+    create.restype = wintypes.HANDLE
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                       wintypes.DWORD, wintypes.HANDLE]
+    delete, share_all, open_existing, backup_semantics = 0x00010000, 0x7, 3, 0x02000000
+    handle = create(str(folder), delete, share_all, None, open_existing, backup_semantics, None)
+    if handle == wintypes.HANDLE(-1).value:
+        return ctypes.GetLastError() == 32  # ERROR_SHARING_VIOLATION: in use
+    ctypes.windll.kernel32.CloseHandle(handle)
+    return False
+
+
+def _wait_until_free(folders: list[Path], limit: float = 60.0) -> None:
+    """The ended gateways' folders, waited for until no program holds them. A gateway's own children (`git.exe`,
+    `python3.exe` were seen) still stand in its folder for a moment after it is ended, longer on a slow machine, and
+    the sweep rightly leaves a folder in use (brief 340). Past `limit` the test fails, naming what stands in it."""
+    deadline = time.monotonic() + limit
+    while any(_held(folder) for folder in folders):
+        if time.monotonic() > deadline:
+            import psutil
+
+            names = set()
+            for process in psutil.process_iter(["name"]):
+                with contextlib.suppress(psutil.Error, OSError):
+                    if any(Path(process.cwd()) == folder for folder in folders):
+                        names.add(process.info["name"])
+            pytest.fail(f"an ended gateway's folder was still held after {limit:.0f} s, by: "
+                        f"{', '.join(sorted(names)) or 'no program that stands in it'}")
+        time.sleep(0.05)
+
+
 @pytest.fixture
 def world(tmp_path: Path, monkeypatch) -> dict:
     data = tmp_path / "data"
@@ -162,6 +202,7 @@ def test_two_real_gateways_at_once_get_two_folders_and_the_next_start_sweeps_bot
         assert Path(one["cwd"]).is_dir() and Path(two["cwd"]).is_dir()
     # The engine ends its gateway with `os._exit` (gateway/run.py:5194) and gives plugins no hook at its end, so the
     # empty, closed folders stay until the next gateway's sweep removes them (their processes are gone).
+    _wait_until_free([Path(one["cwd"]), Path(two["cwd"])])
     third = _data_folder(tmp_path, "three")
     with _gateway(tmp_path, third, cwd=third, temp=temp) as three:
         assert not Path(one["cwd"]).exists() and not Path(two["cwd"]).exists()
