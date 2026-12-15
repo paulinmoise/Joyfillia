@@ -1104,3 +1104,11 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **How it was met:** `test_cloud_pack.py::test_a_workspace_of_two_thousand_small_files_is_packaged_in_one_ask` failed in 8 of 24 hosted runs and was taken for a flake of the machine. It was the product. Lesson: a test that fails now and then is first read as a finding.
 - **The other three of the four that came and went** are the tests' own: a fixed 60-second window (the door), no wait for a stopped gateway's programs to leave its folder (the stand), a random key that sometimes reads as a second finding (the key check).
 - **Owner:** brief 340, with a review by another model before merge.
+
+## Outside a Workspace, Joyfillia's own places are not guarded against every spelling (16 December 2026, review 339 of brief 335; open, in 335's send-back)
+
+- **What:** `own_places` reads a command's arrows and words its own way and never asks bash's reading. Outside any Workspace it is the only guard of Joyfillia's own places, so a path written as `$'…'`, or put in a name first (`f=…; echo x >$f`), is written with no card, and another Agent's keys can be read the same way. Inside a Workspace the hold asks. It was so before 335.
+- **Also:** a string bash keeps to run later (`trap '…' EXIT`, `alias`, `mapfile -C`, `compgen -C`) is read as a word, so a write to an instruction file inside it raises no card. Also before 335.
+- **Should-fix with it:** `sed`'s `e` command, `tar --checkpoint-action=exec=`, `./ls` judged as `ls`; the reading's cache can hold about 1 GiB under hostile lines; a 64 KiB word takes about a minute in the hook (older than 335, not in its send-back: owner the next guard brief).
+- **Owner:** brief 335, send-back 1. After it: one `handed.writes(line)` for every rule and the older arrow readers removed (review 339, point 10).
+

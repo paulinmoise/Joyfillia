@@ -64,3 +64,12 @@ Any change to code or to other documents. The engine's folders are read only. Th
 Ran: probe files in the scratch worktrees only (deleted, none committed); `test_bash_reads` five times. Not run: the add-on suite, the app, the other test files (builder's runs and the hosted run not re-read). A stray file `a` ("x") appeared in this worktree's root during my probes; removed.
 
 ## Verification
+
+Checked by the orchestrator, 16 December 2026.
+
+- The reviewer's branch changes this file only (`git diff --stat main...origin/room/339-review-of-the-guard-reading-a-comman-5swa`: 1 file, 15 lines added); merged as a document.
+- Its findings are a claim until 335's fix is checked: the lines of points 1, 2 and 3 go into 335's tests at the hook and I run those tests and `probe329` myself before 335 merges. Not re-run by me today.
+- Verdict taken: block. Sent to 335's builder as send-back 1 the same day, with block 1 answered as design (every builtin that keeps a string to run later, and a measured backstop), block 2 in `own_places`, and the should-fix points 3, 4 and 5. Point 10 (one `handed.writes(line)`, the older arrow readers removed) becomes the next guard brief.
+- The data-folder hole outside a Workspace (point 2) was on `main` before 335 and is recorded in [known issues](../known-issues.md).
+
+Score: done-when=2 scope=2 checks=2 proof=2 strategic=2 record=2
