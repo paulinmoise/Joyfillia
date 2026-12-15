@@ -75,4 +75,6 @@ Any change to code or to other documents. The engine's folders are read only. Th
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+15 December 2026, the orchestrator. The report's branch changed one file, merged. The block was real: both lines are twins in brief 329's tests now and failed before its fix. The reviewer's differential run was not repeated by me; my own probe (62 lines) came later, on the fixed branch.
+
+Score: done-when=2 scope=2 checks=2 proof=1 strategic=2 record=2

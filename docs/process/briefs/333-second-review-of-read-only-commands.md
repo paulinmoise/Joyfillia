@@ -71,4 +71,6 @@ Any change to code or to other documents. The engine's folders are read only. Th
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+15 December 2026, the orchestrator. The report's branch changed one file, merged. The block was real (`echo x> AGENTS.md`, seen asking on the real app after the fix). It missed the quoting hole my probe found and the `>$null` hole review 334 found; a review finds what it looks for, which is why the differential check goes into the repository (brief 335).
+
+Score: done-when=2 scope=2 checks=2 proof=1 strategic=2 record=2

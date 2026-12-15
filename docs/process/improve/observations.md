@@ -2,6 +2,17 @@
 
 Newest first. Each finding: the evidence, the proposal, how the next run will tell. The orchestrator's answer is written under it: accepted (with the commit), refused (with why), or sent to the Owner.
 
+## 15 December 2026, the midday reading (the orchestrator, by hand, with the watch's lines)
+
+From briefs 328 to 336. The watch said: 320 (6), 329 (8) and 330 (5) took four or more extra messages; three reviews had no Score line (written now).
+
+1. **329 was blocked three times by one kind of hole** (the add-on's reader of a command line reads it otherwise than bash). Two send-backs patched spellings; only the second turned the design round, and the orchestrator's own send-back then put a hole in (`>$null` as a sink, from memory of another shell). *Accepted:* at the first block of a tier 3 brief the orchestrator asks "is this a spelling or the design" before sending back; a list of what is harmless is measured in the shell that runs it before it goes into a brief; the reviewers' differential run becomes a test kept in the repository (brief 335).
+2. **Each review found what the one before missed, and each missed something.** 332, 333, the orchestrator's probe and 334 each found one new line. *Accepted:* for the guard, a review is not the fence; a generated differential check against the real shell is. A review stays, to judge the design.
+3. **The orchestrator's own code needs the same review as a worker's.** The step-in on 329 was merged before its review (334), which then blocked. No harm came of it (no build), but the order was wrong. *Accepted:* a step-in on tier 3 code is reviewed by another model before it is merged, like any build.
+4. **Proof is now read over builds only** (`observe.py`, with a test), as proposed on 14 December.
+
+None changes `CLAUDE.md`. Point 3 is already what rule 1 and tier 3 say; it is written here because it was broken.
+
 ## 14 December 2026, the evening reading (the orchestrator, by hand, with the watch's two lines)
 
 From the day's twelve briefs (314 to 327) and what their verification met.

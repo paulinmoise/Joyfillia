@@ -74,4 +74,6 @@ Smallest fix: keep the run ids already shown (a module-level set); on any ask, a
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+15 December 2026, the orchestrator. The report's branch changed one file, merged. Both should-fix were real: the list's size was measured again on the real app after the fix (2,779 bytes with a clash in it), and brief 330 went back once for them. Nothing of the review was run again by me beyond that.
+
+Score: done-when=2 scope=2 checks=2 proof=1 strategic=2 record=2

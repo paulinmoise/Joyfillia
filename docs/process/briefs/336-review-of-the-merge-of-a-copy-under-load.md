@@ -68,4 +68,6 @@ Any change to code or to other documents. The engine's folders are read only. Th
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+15 December 2026, the orchestrator. The report's branch changed one file, merged. The block is taken as real on the reviewer's probe (not repeated by me): this computer has `core.autocrlf=true` and the tests' fixture hides the system's git settings. It becomes brief 337, whose first test is that probe. On `main` since 14 December (merge `531f99ff23d`); in no build.
+
+Score: done-when=2 scope=2 checks=2 proof=1 strategic=2 record=2
