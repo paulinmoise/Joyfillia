@@ -411,7 +411,7 @@ def test_get_the_latest_stops_before_writing_when_a_file_is_open(kept, bare, oth
 
 @pytest.mark.skipif(os.name != "nt", reason="only Windows keeps a file in use from being changed")
 def test_get_the_latest_that_fails_part_way_puts_the_folder_back(kept, bare, other, monkeypatch):
-    copies = part("history_copies")
+    writes = part("merge_writes")
     (kept / "a.txt").write_text("a\n", encoding="utf-8")
     (kept / "b.txt").write_text("b\n", encoding="utf-8")
     history.save(str(kept), "Two files")
@@ -421,7 +421,7 @@ def test_get_the_latest_that_fails_part_way_puts_the_folder_back(kept, bare, oth
     shared_by(other, "b.txt", "b2\n", "Both")
     git(kept, "fetch", "-q")
     head = git(kept, "rev-parse", "HEAD")
-    monkeypatch.setattr(copies, "_in_use", lambda *_: None)  # as if the file were opened after the check
+    monkeypatch.setattr(writes, "_in_use", lambda *_: None)  # as if the file were opened after the check
     with open(kept / "b.txt", "rb"):
         with pytest.raises(ValueError, match="put back"):
             online.get_latest(str(kept))

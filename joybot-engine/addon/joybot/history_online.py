@@ -34,6 +34,7 @@ from urllib.parse import quote
 
 from . import history as _history
 from . import history_copies as _copies
+from . import merge_writes as _writes
 from .history import _changes, _identity, _kept, _own_settings, _run, _text
 from .history_copies import one_at_a_time
 
@@ -352,15 +353,15 @@ def get_latest(folder: object) -> dict:
             if joined is None:
                 return {"brought_in": 0, "saved": False, "clash": clash}
             target, saved = joined, True
-        changing = _copies._what_changes(whole, old, target)
-        why = _copies._in_the_way(whole, changing)
+        changing = _writes._what_changes(whole, old, target)
+        why = _writes._in_the_way(whole, changing)
         if why:
             raise ValueError(why)
-        busy = _copies._in_use(whole, changing)
+        busy = _writes._in_use(whole, changing)
         if busy:
             raise ValueError(f"A file is open in another program: {busy}. Nothing was brought in; close it, then try again.")
-        _copies._write(whole, old, target, changing)
+        _writes._write(whole, old, target, changing)
         if _run(whole, "update-ref", "-m", JOINED_LINE, "HEAD", target, old, check=False).returncode != 0:
-            _copies._put_back(whole, old, target, changing, [])
+            _writes._put_back(whole, old, target, changing, [])
             raise ValueError("Something else changed this folder's history at the same time. Nothing was brought in; try again.")
         return {"brought_in": count, "saved": saved, "clash": []}

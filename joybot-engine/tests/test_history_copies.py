@@ -17,6 +17,7 @@ from conftest import part
 
 history = part("history")
 copies = part("history_copies")
+writes = part("merge_writes")
 
 
 def git(folder, *args, check: bool = True, input_text: str | None = None) -> str:
@@ -166,7 +167,7 @@ def test_the_check_for_an_open_file_does_not_stop_the_merge(kept, monkeypatch):
     whenever the move crossed a second. Here the times are moved by a whole second every time."""
     one = copies.make_copy(str(kept), "pricing")["path"]
     work_in(one, "prices.md", "Sponge 11\nCarrot 12\nLemon 14\n", "Sponge up")
-    checked = copies._in_use
+    checked = writes._in_use
 
     def checked_across_a_second(folder, changing):
         found = checked(folder, changing)
@@ -178,7 +179,7 @@ def test_the_check_for_an_open_file_does_not_stop_the_merge(kept, monkeypatch):
         return found
 
     # A private patch: only here can the moment between the merge's check and its write be reached.
-    monkeypatch.setattr(copies, "_in_use", checked_across_a_second)
+    monkeypatch.setattr(writes, "_in_use", checked_across_a_second)
 
     merged = copies.merge_copy(str(kept), "pricing")
 
@@ -631,7 +632,7 @@ def test_finding_1_a_file_open_in_another_program_stops_the_merge_before_anythin
 def test_finding_1_a_merge_that_fails_after_writing_puts_the_folder_back(kept, monkeypatch):
     three_files_changed(kept)
     before = as_it_is_after_a_put_back(kept)
-    monkeypatch.setattr(copies, "_in_use", lambda *_: None)  # as if the file were opened after the check
+    monkeypatch.setattr(writes, "_in_use", lambda *_: None)  # as if the file were opened after the check
     with open(kept / "b.txt", "rb"):
         with pytest.raises(ValueError, match="put back"):
             copies.merge_copy(str(kept), "three")
@@ -643,7 +644,7 @@ def test_a_line_typed_while_the_merge_runs_is_never_put_back_over(kept, monkeypa
     """Brief 326: a line typed in the folder after the merge's look for unsaved changes and before its write. git
     refuses to write over it and writes nothing; the put-back once wrote the last save over it, and it was lost."""
     three_files_changed(kept)
-    checked = copies._in_use
+    checked = writes._in_use
 
     def checked_then_typed(folder, changing):
         found = checked(folder, changing)
@@ -651,7 +652,7 @@ def test_a_line_typed_while_the_merge_runs_is_never_put_back_over(kept, monkeypa
         return found
 
     # A private patch: only here can the moment between the merge's check and its write be reached.
-    monkeypatch.setattr(copies, "_in_use", checked_then_typed)
+    monkeypatch.setattr(writes, "_in_use", checked_then_typed)
     saved = git(kept, "rev-parse", "HEAD")
 
     with pytest.raises(ValueError, match=r"b\.txt") as refused:
@@ -676,7 +677,7 @@ def test_review_336_a_merge_refused_at_the_second_file_under_autocrlf_leaves_no_
     git(kept, "config", "core.autocrlf", "true")
     three_files_changed(kept)
     before = everything(kept)
-    monkeypatch.setattr(copies, "_in_use", lambda *_: None)  # as if the file were opened after the check
+    monkeypatch.setattr(writes, "_in_use", lambda *_: None)  # as if the file were opened after the check
     with open(kept / "b.txt", "rb"):
         with pytest.raises(ValueError) as refused:
             copies.merge_copy(str(kept), "three")
@@ -742,7 +743,7 @@ def test_a_merge_refused_part_way_leaves_every_file_byte_for_byte_whatever_the_l
     many_line_ends_changed(kept, setting)
     before = everything(kept)
     assert git(kept, "status", "--porcelain") == ""
-    monkeypatch.setattr(copies, "_in_use", lambda *_: None)  # as if the file were opened after the check
+    monkeypatch.setattr(writes, "_in_use", lambda *_: None)  # as if the file were opened after the check
     with held_from_git(kept / "b" / "held.txt"):
         with pytest.raises(ValueError, match="put back as it was") as refused:
             copies.merge_copy(str(kept), "three")
@@ -761,14 +762,14 @@ def test_under_autocrlf_a_line_typed_before_the_write_is_kept_and_named_as_the_p
     named, and only it; the others keep their very bytes."""
     many_line_ends_changed(kept, "true")
     before = everything(kept)
-    checked = copies._in_use
+    checked = writes._in_use
 
     def checked_then_typed(folder, changing):
         found = checked(folder, changing)
         _type_a_line(kept / "c" / "crlf.txt")
         return found
 
-    monkeypatch.setattr(copies, "_in_use", checked_then_typed)  # private: the moment between check and write
+    monkeypatch.setattr(writes, "_in_use", checked_then_typed)  # private: the moment between check and write
     with pytest.raises(ValueError, match=r"as you left it: c/crlf\.txt\. Save or undo") as refused:
         copies.merge_copy(str(kept), "three")
     assert "Undo all" not in str(refused.value)
@@ -784,14 +785,14 @@ def test_under_autocrlf_a_line_typed_into_a_file_git_already_wrote_is_kept_and_t
     note 6 of review 338: never "Nothing was merged" for it); every other file is put back byte for byte."""
     many_line_ends_changed(kept, "true")
     before = everything(kept)
-    looked = copies._as_they_are
+    looked = writes._as_they_are
 
     def typed_then_looked(folder, merged, changing):
         _type_a_line(kept / "a" / "lf.txt")
         return looked(folder, merged, changing)
 
-    monkeypatch.setattr(copies, "_in_use", lambda *_: None)
-    monkeypatch.setattr(copies, "_as_they_are", typed_then_looked)  # private: the moment between write and put-back
+    monkeypatch.setattr(writes, "_in_use", lambda *_: None)
+    monkeypatch.setattr(writes, "_as_they_are", typed_then_looked)  # private: the moment between write and put-back
     with held_from_git(kept / "b" / "held.txt"):
         with pytest.raises(ValueError, match=r"hold its changes beside yours: a/lf\.txt\. ") as refused:
             copies.merge_copy(str(kept), "three")
@@ -810,15 +811,15 @@ def test_a_file_the_put_back_cannot_write_is_named_and_nothing_is_called_unmerge
     and call nothing the person's; every other file is put back."""
     many_line_ends_changed(kept, "true")
     before = everything(kept)
-    looked = copies._as_they_are
+    looked = writes._as_they_are
     holding = ExitStack()
 
     def held_then_looked(folder, merged, changing):
         holding.enter_context(held_from_git(kept / "a" / "lf.txt"))
         return looked(folder, merged, changing)
 
-    monkeypatch.setattr(copies, "_in_use", lambda *_: None)
-    monkeypatch.setattr(copies, "_as_they_are", held_then_looked)  # private: the moment between write and put-back
+    monkeypatch.setattr(writes, "_in_use", lambda *_: None)
+    monkeypatch.setattr(writes, "_as_they_are", held_then_looked)  # private: the moment between write and put-back
     with holding, held_from_git(kept / "b" / "held.txt"):
         with pytest.raises(ValueError, match=r"could not be put back as they were: a/lf\.txt\. Nothing else") as refused:
             copies.merge_copy(str(kept), "three")
@@ -882,15 +883,15 @@ def test_a_file_the_put_back_cannot_read_is_named_as_not_put_back_and_never_as_t
     answer for no other file: every other one is put back byte for byte."""
     many_line_ends_changed(kept, "true")
     before = everything(kept)
-    looked = copies._as_they_are
+    looked = writes._as_they_are
     holding = ExitStack()
 
     def locked_then_looked(folder, merged, changing):
         holding.enter_context(locked_with_no_sharing(kept / "a" / "lf.txt"))
         return looked(folder, merged, changing)
 
-    monkeypatch.setattr(copies, "_in_use", lambda *_: None)
-    monkeypatch.setattr(copies, "_as_they_are", locked_then_looked)  # private: the moment between write and put-back
+    monkeypatch.setattr(writes, "_in_use", lambda *_: None)
+    monkeypatch.setattr(writes, "_as_they_are", locked_then_looked)  # private: the moment between write and put-back
     with holding, held_from_git(kept / "b" / "held.txt"):
         with pytest.raises(ValueError, match=r"could not be put back as they were: a/lf\.txt\. Nothing else") as refused:
             copies.merge_copy(str(kept), "three")
@@ -935,7 +936,7 @@ def test_a_changed_link_kept_as_a_plain_file_is_put_back_and_not_called_the_pers
     link as a plain file holding `c.txt`. It is the merge's, so it is put back, and called no one's."""
     link_changed(kept, "false")
     before = everything(kept)
-    monkeypatch.setattr(copies, "_in_use", lambda *_: None)
+    monkeypatch.setattr(writes, "_in_use", lambda *_: None)
     with held_from_git(kept / "b" / "held.txt"):
         with pytest.raises(ValueError, match="put back as it was") as refused:
             copies.merge_copy(str(kept), "three")
@@ -960,7 +961,7 @@ def test_a_changed_link_is_put_back_as_a_link(kept, monkeypatch, tmp_path):
     if not _can_make_links(tmp_path):
         pytest.skip("this computer does not let this user make links")
     link_changed(kept, "true")
-    monkeypatch.setattr(copies, "_in_use", lambda *_: None)
+    monkeypatch.setattr(writes, "_in_use", lambda *_: None)
     with held_from_git(kept / "b" / "held.txt"):
         with pytest.raises(ValueError, match="put back as it was"):
             copies.merge_copy(str(kept), "three")
@@ -974,7 +975,7 @@ def test_a_file_over_the_ceiling_is_put_back_from_its_last_save_and_named_when_n
     small ceiling here). One at the ceiling comes back byte for byte; one over it comes back from its last save, as
     git writes it; when that differs from what it held (LF on the disk, CRLF from git), it is named as not put back,
     never as the person's."""
-    monkeypatch.setattr(copies, "MOST_KEPT", 8)
+    monkeypatch.setattr(writes, "MOST_KEPT", 8)
     git(kept, "config", "core.autocrlf", "true")
     files = {"a/at.txt": b"12345678", "b/held.txt": b"held\n", "c/over-crlf.txt": b"1234567\r\n",
              "c/over-lf.txt": b"123456789\n"}
@@ -987,7 +988,7 @@ def test_a_file_over_the_ceiling_is_put_back_from_its_last_save_and_named_when_n
         (one / path).write_bytes(b"changed\n")
     history.save(str(one), "Changed", admin=copies._admin(str(kept), str(one)))
     before = everything(kept)
-    monkeypatch.setattr(copies, "_in_use", lambda *_: None)
+    monkeypatch.setattr(writes, "_in_use", lambda *_: None)
     with held_from_git(kept / "b" / "held.txt"):
         with pytest.raises(ValueError, match=r"could not be put back as they were: c/over-lf\.txt\. Nothing else") as refused:
             copies.merge_copy(str(kept), "three")
@@ -1010,7 +1011,7 @@ def test_a_save_that_names_a_path_out_of_the_folder_is_refused_before_anything_i
     tree = git(kept, "mktree", input_text=listed).strip()
     planted = git(kept, "-c", "user.name=A", "-c", "user.email=a@b", "commit-tree", tree, "-p", old, "-m", "x").strip()
     with pytest.raises(ValueError, match=r"will not write: .*Nothing was merged"):
-        copies._what_changes(str(kept), old, planted)
+        writes._what_changes(str(kept), old, planted)
 
 
 def test_finding_2_a_merge_never_writes_through_a_link_in_the_folder(kept, tmp_path):
