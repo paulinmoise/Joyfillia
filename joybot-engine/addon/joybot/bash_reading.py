@@ -167,7 +167,7 @@ class _Reader:
                 self.at += 1
                 return
             if ch == "(":
-                if not words and not arrows:
+                if not arrows and all(not one.quoted and one.text in _FIRST_WORDS for one in words):
                     if text.startswith("((", self.at):
                         self.at += 2
                         self._arithmetic()
@@ -264,9 +264,16 @@ class _Reader:
             return " ".join(one.text for one in rest) if rest and not any(one.made for one in rest) else None
         if name not in _SHELLS:
             return None
+        skip = False
         for index, word in enumerate(rest):
             if word.made:
                 return None
+            if skip:
+                skip = False
+                continue
+            if word.text in ("-o", "+o", "-O", "+O"):
+                skip = True  # `-o pipefail`: a switch and its value
+                continue
             if word.text.startswith("-") and not word.text.startswith("--") and "c" in word.text:
                 line = rest[index + 1] if index + 1 < len(rest) else None
                 return None if line is None or line.made else line.text

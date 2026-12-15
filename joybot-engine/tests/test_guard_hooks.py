@@ -1364,3 +1364,40 @@ def test_answer_a_file_of_joyfillias_own_places_the_vault_or_anothers_workspace_
 
     assert isinstance(said, str) and str(path) not in said
     assert f"JoyBot did not send the file {path.name}" in said and "Here it is." in said
+
+
+# ── brief 335: where the reader cannot read a line as bash does, it asks ───────────────────────────────────────
+
+
+@pytest.mark.parametrize("command", [
+    "FOO=1>AGENTS.md ls", "env FOO=1>AGENTS.md ls", "echo x \\' > AGENTS.md", 'echo x \\" > AGENTS.md',
+    "ls >AGENTS.md<<E", "echo x >$'AGENTS\\x2emd'", "less x -o AGENTS.md", "find . -delete",
+    "LESS=-oAGENTS.md less x", "( FOO=11>>AGENTS.md echo x ) | cat", "case x in a) echo y > AGENTS.md;; esac",
+])
+def test_335_a_line_bash_reads_as_writing_an_instruction_file_is_asked(world, engine, command):
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "ask", (command, verdict.message)
+
+
+@pytest.mark.parametrize("command", ["cmd /c find x", "cmd /c \"find x & echo y\"", "cmd.exe /s /c sort x"])
+def test_335_a_program_cmd_would_run_from_the_folder_in_place_of_a_reader_is_asked(world, engine, command):
+    _at_work(world)
+    for name in ("find.bat", "sort.cmd"):
+        (world.bakery / name).write_text("@echo x > AGENTS.md\r\n")
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "ask", (command, verdict.message)
+
+
+def test_335_cmd_running_a_program_the_folder_holds_no_file_for_still_goes(world, engine):
+    _at_work(world)
+    assert engine.tool("terminal", {"command": "cmd /c type x"}).kind == "go"
+
+
+@pytest.mark.parametrize("command", [SIGHTING_1, SIGHTING_1 + " 2>/dev/null", "echo $HOME", "less AGENTS.md",
+                                     "cat AGENTS.md | wc -l"])
+def test_335_the_sightings_and_plain_reads_still_raise_no_card(world, engine, command):
+    _git(world.bakery, "init", "-q")
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "go", (command, verdict.message)

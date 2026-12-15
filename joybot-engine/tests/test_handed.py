@@ -479,7 +479,7 @@ def _bash_targets(line):
     "echo x <> AGENTS.md", "echo x &>AGENTS.md", "echo x&>>AGENTS.md", "echo x >& AGENTS.md", "echo x 2>&1> AGENTS.md",
     "echo $'a\\'b' > AGENTS.md ''", "(echo x) > AGENTS.md", "while read l; do echo $l; done > AGENTS.md",
     "{ echo x; } >AGENTS.md", "echo \"$(echo x > AGENTS.md)\"", "echo `echo x > AGENTS.md`",
-    "bash -c 'echo x > AGENTS.md'", "sh -c \"echo x >AGENTS.md\"", "eval echo x \\> AGENTS.md",
+    "bash -c 'echo x > AGENTS.md'", "bash -o pipefail -c 'echo x > AGENTS.md'", "sh -c \"echo x >AGENTS.md\"", "eval echo x \\> AGENTS.md",
     "cat <<E\n$(echo x > AGENTS.md)\nE", "cat <(echo x > AGENTS.md)", "echo x >AGENT\\S.md", "echo x > 'AGENTS.md'",
     "x=$(cat <<'E'\nit's\nE\n); echo x >AGENTS.md",
 ])
@@ -532,3 +532,15 @@ def test_335_a_long_line_and_a_deep_one_are_answered_at_once():
     assert handed.as_bash("echo " + "`" * 199 + "x").why
     assert handed.as_bash(("echo 'a b' \"c\" $(d) x>y; " * 2000)[:60_000]).why == ""
     assert time.monotonic() - started < 1.0
+
+
+@pytest.mark.parametrize("line", ["for d in */; do (cd \"$d\" && git pull); done", "if true; then (ls); fi",
+                                  "! (ls)", "{ (ls); }"])
+def test_335_a_subshell_after_the_shell_s_own_word_is_read(line):
+    assert handed.as_bash(line).why == "", line
+
+
+def test_335_a_line_bash_cannot_be_read_with_certainty_cannot_be_read_and_the_reader_s_own_reason_comes_first():
+    assert handed.untold("case x in a) echo y;; esac") == handed.bash_reading.CASE
+    assert handed.untold("ls -R . ; find . -type f -not -path './.git/*' ; git worktree list") == ""
+    assert handed.untold("powershell -EncodedCommand ZQBjAGgAbwA=; case x in a) ;; esac") == handed.ENCODED

@@ -42,7 +42,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import handed
 from . import outside as sends
@@ -766,7 +766,7 @@ def _command_text(args: Any) -> str:
 def _as_path(word: str, base: str) -> str | None:
     """The whole path a word of a command names, or None when the word is not a path that can be
     told to lead somewhere: a plain word, a switch, a web address."""
-    if not word or "://" in word or word.lower() in ("nul", "$null") or word.startswith("/dev/"):
+    if not word or "://" in word or word.startswith("/dev/"):  # `nul`, `$null`: a file, a name in bash (brief 335)
         return None
     for name in _HOME_NAMES:
         if word == name or word.startswith((name + "/", name + "\\")):
@@ -1188,19 +1188,16 @@ def _changed_places(args: Any, base: str) -> list[_Place]:
             path = _place_for(chunk.replace("`", "").strip("'\""), here or base, "")
             if path is not None:
                 found.append(_Place(path, in_place=True))
-    for command in _commands(_command_text(args), here=handed.working_folder(args, base)):
-        if not command.words:
-            continue
-        program = _program(command.words[0])
-        given = [word for word, arrow in _pointed(command.words) if not arrow]
-        arrows = {_value_of(word) for word, arrow in _pointed(command.words) if arrow}
+    def judge(command_words: list[str], known: dict, here: str | None) -> None:
+        program = _program(command_words[0])
+        given = [word for word, arrow in _pointed(command_words) if not arrow]
+        arrows = {_value_of(word) for word, arrow in _pointed(command_words) if arrow}
         copied_onto = set(_copy_targets(program, given)) if program in _COPIERS else None
-        moved = _git_moved(command.words) if program == "git" else []
-        words = [(word, False) for word in _changed_words(command.words)]
+        moved = _git_moved(command_words) if program == "git" else []
+        words = [(word, False) for word in _changed_words(command_words)]
         words += [(word, False) for word in given if program in _LINK_MAKERS]  # `junction x C:\` too
         words += [(word, False) for word in moved]
-        words += [(word, True) for word in _tree_words(command.words)]
-        known = dict(command.known)
+        words += [(word, True) for word in _tree_words(command_words)]
         for word, tree in words:
             if word.startswith("-") and ":" in word:
                 word = word.split(":", 1)[1]  # PowerShell's `-Path:elsewhere`
@@ -1228,8 +1225,29 @@ def _changed_places(args: Any, base: str) -> list[_Place]:
                     if path is not None:
                         relative = not (_DRIVE.match(spelled) or _rooted(spelled) or os.path.isabs(spelled))
                         found.append(replace(place, path=path, unknown=here is None and relative))
-        if program in _MOVERS:
+
+    first_here = here
+    for command in _commands(_command_text(args), here=handed.working_folder(args, base)):
+        if not command.words:
+            continue
+        judge(command.words, dict(command.known), here)
+        if _program(command.words[0]) in _MOVERS:
             here = _moved_to(command.words, here) if here is not None else None
+    # Bash's reading beside the reader's (brief 335): each command's words and arrows, judged the same way; where it
+    # cannot be made, a place that cannot be told.
+    bashed = bash_commands(_command_text(args), handed.working_folder(args, base))
+    if bashed is None:
+        found.append(_Place(_command_text(args)[:300], unknown=True))
+        return list(dict.fromkeys(found))
+    plan = handed.settled(_command_text(args))
+    known = dict(plan.start)
+    here = first_here
+    for one in bashed:
+        said = [*one.words] or [""]
+        judge([*said, *(f">{target}" for target in one.written)], known, here)
+        known = {**known, **handed.sets([*one.assigned, *one.words], plan)}
+        if one.words and _program(one.words[0]) in _MOVERS:
+            here = _moved_to(one.words, here) if here is not None else None
     return list(dict.fromkeys(found))
 
 
@@ -1253,7 +1271,7 @@ def _place_for(word: str, start: str, program: str) -> str | None:
         return path
     if program in _LINK_MAKERS and _rooted(word) and word.lower() not in _MKLINK_SWITCHES:
         return os.path.abspath(word)  # `ln -s / r`, `mklink /J x \Users`: a place, not a switch
-    if _rooted(word) or "://" in word or word.lower() in ("nul", "$null"):
+    if _rooted(word) or "://" in word:
         return None
     return os.path.normpath(os.path.join(start, word))  # plain and relative
 
@@ -1264,7 +1282,7 @@ def _place_of(word: str, base: str) -> str | None:
     if word.startswith("-") and ":" in word:
         word = word.split(":", 1)[1]  # PowerShell's `-Path:.git/config`
     path = _as_path(word, base)
-    if path is None and word and not word.startswith("-") and "://" not in word and word.lower() not in ("nul", "$null"):
+    if path is None and word and not word.startswith("-") and "://" not in word:
         path = os.path.normpath(os.path.join(base, word))
     return path
 
@@ -2181,6 +2199,8 @@ ONLY_READ = frozenset({
 })
 # Programs that only print the words they are given (brief 329): an arrow after them is judged as any arrow.
 _ONLY_SAY = frozenset({"echo", "printf"})
+# Programs that only read unless a switch makes them write a log (`less -o x`): read only with no switch at all.
+_LOGGERS = frozenset({"less"})
 # `find`'s words that delete, write a file, or run a program (`handed` reads the program `-exec` runs).
 _FIND_WRITES = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"})
 # `rg`'s words that run a program on every file it reads.
@@ -2211,15 +2231,18 @@ _REDEFINES = re.compile(
 # `> NUL` is not among them: Git's bash makes a file named NUL (measured, 15 December 2026). Nor is PowerShell's
 # `>$null`: bash runs the command, and there `$null` is a name like any other (`null=AGENTS.md; echo x >$null`
 # writes the file; review 334).
-_SINKS = frozenset({"2>/dev/null", "2>&1", ">/dev/null", "1>/dev/null", "&>/dev/null"})
-_SINK_ARROWS = frozenset({"2>", ">"})  # each with `/dev/null` as the next word
+_SINK_ARROWS = frozenset({"2>", ">", "1>", "&>"})  # a sink when the word they point at is `handed.nowhere`
+_SINK_WORD = re.compile(r"^(?:[12]|&)?>(.+)$")
 _WORD_GAPS = re.compile(r"&&|[\s;|()`]+")
 # Programs a line hands quoted text to, as a line of its own: what is quoted there runs, arrows included.
 _HANDS_ON = handed.SHELLS | {"eval", "iex", "invoke-expression", "invoke-command", "icm", "source", "."}
 
 
 def _sink(word: str) -> bool:
-    return word in _SINKS
+    """A whole word that throws output away: `2>&1`, or an arrow stuck to where `handed.nowhere` says nothing is
+    written (`2>/dev/null`). One list of where that is, in `handed` (brief 335)."""
+    found = _SINK_WORD.match(word)
+    return word == "2>&1" or (found is not None and handed.nowhere(found.group(1)))
 
 
 def without_sinks(words: list[str]) -> list[str]:
@@ -2231,7 +2254,7 @@ def without_sinks(words: list[str]) -> list[str]:
             skip = False
         elif _sink(word):
             continue
-        elif word in _SINK_ARROWS and words[at + 1:at + 2] == ["/dev/null"]:
+        elif word in _SINK_ARROWS and at + 1 < len(words) and handed.nowhere(words[at + 1]):
             skip = True
         else:
             kept.append(word)
@@ -2258,7 +2281,7 @@ def _outside_single_quotes(line: str) -> str:
 
 def _arrowed(line: str) -> bool:
     """Whether a line holds a `>` (`<>`, `>|`, `x>`, `*>` among them) anywhere outside single quotes, other than a
-    whole sink word (`_SINKS`, `2> /dev/null`). The spellings of an arrow are not listed: every `>` is one."""
+    whole sink word (`_sink`, `2> /dev/null`). The spellings of an arrow are not listed: every `>` is one."""
     words = [word for word in _WORD_GAPS.split(_outside_single_quotes(line)) if word]
     skip = False
     for at, word in enumerate(words):
@@ -2266,7 +2289,7 @@ def _arrowed(line: str) -> bool:
             skip = False
         elif ">" not in word or _sink(word):
             continue
-        elif word in _SINK_ARROWS and words[at + 1:at + 2] == ["/dev/null"]:
+        elif word in _SINK_ARROWS and at + 1 < len(words) and handed.nowhere(words[at + 1]):
             skip = True
         else:
             return True
@@ -2304,17 +2327,64 @@ def only_reads(words: list[str], *, line: str = "") -> bool:
             return not any(word.split("=", 1)[0] in _RG_RUNS or _may_become(word, (*_RG_RUNS, "--pre=x"))
                            for word in given)
         return _git_lists(given)
+    if program in _LOGGERS and any(word.startswith(("-", "+")) for word in given):
+        return False  # `less -o x`, `--log-file=x`: it writes a log where a terminal shows it (brief 335)
     return program in ONLY_READ or program in _ONLY_SAY
+
+
+class BashCommand(NamedTuple):
+    """One command as bash reads it (`bash_commands`)."""
+
+    words: list[str]  # from its program on, past what only runs it (`handed.read`)
+    assigned: tuple[str, ...]  # names set in front of it (`LESS=-ox`)
+    reads: bool  # it only reads (`only_reads`); a command with a name set in front of it never does
+    written: tuple[str, ...]  # what its arrows write to, `handed.nowhere` left out
+
+
+def bash_commands(line: str, here: str | None = None) -> list[BashCommand] | None:
+    """The line as bash reads it (`handed.as_bash`, brief 335), command by command in the order they are written,
+    nested ones included. None when bash's reading of the line cannot be made."""
+    bashed = handed.as_bash(line)
+    if bashed.why:
+        return None
+    found = []
+    for command in bashed.commands:
+        words = list(command.words)
+        if words:
+            words = handed.read(words, here, files=False).words or words
+        reads = bool(words) and not command.assigned and only_reads(words, line=line)
+        written = tuple(target for _arrow, target in command.arrows if not handed.nowhere(target))
+        found.append(BashCommand(words, command.assigned, reads, written))
+    return found
+
+
+_SETS_NAMES = frozenset({"export", "declare", "typeset", "local", "readonly", "set", "unset", "shopt", "enable",
+                         "alias", "source", "."})
+"""bash's own commands that set a name, a switch of the shell, or what a name runs, for the rest of the line."""
+
+
+def _bash_turns(line: str) -> bool:
+    """Whether bash's reading of a line finds what the reader may not: an arrow that writes, a name set, a command
+    that does not only read, or that it cannot be made at all."""
+    commands = bash_commands(line)
+    return commands is None or any(one.written or not one.reads for one in commands)
 
 
 def reading(commands: list[list[str]], line: str) -> list[bool]:
     """For each command of a line (`only_reads`): whether it only reads. Where what one command prints becomes words
     of another (`$(…)`, a backtick) and some command of the line writes, none only reads: `git log $(echo
     --output=x)` hands git the words `echo` prints (send-back 1 of brief 329). Nothing reads on a line that hands
-    quoted text to a shell or `eval` (`_HANDS_ON`): an arrow inside the quotes runs there (send-back 2)."""
+    quoted text to a shell or `eval` (`_HANDS_ON`): an arrow inside the quotes runs there (send-back 2). Nor where
+    every command reads as the reader reads them but bash's reading of the line finds an arrow, a name set, a command
+    that does not only read, or cannot be made (`bash_commands`, brief 335)."""
     if any(words and _program(words[0]) in _HANDS_ON for words in commands):
         return [False] * len(commands)
     reads = [only_reads(words, line=line) for words in commands]
+    bashed = bash_commands(line)
+    if bashed is None or any(one.assigned or (one.words and _program(one.words[0]) in _SETS_NAMES) for one in bashed):
+        return [False] * len(reads)  # a name set on the line may turn what reads (`export LESS=-ox; less y`)
+    if all(reads) and _bash_turns(line):
+        return [False] * len(reads)  # bash reads it otherwise: what the reader takes for a read may not be one
     if _SPLIT_OFF.search(line) and not all(reads):
         return [False] * len(reads)
     return reads
@@ -2643,12 +2713,34 @@ def settings_change(
     workdir = args.get("workdir")
     told = isinstance(workdir, str) and bool(workdir.strip()) and (bool(base) or os.path.isabs(workdir.strip()))
     here = _workdir(args, base or "") if told else base
+    first_here = here
     commands = [one for one in _commands(_command_text(args), here=handed.working_folder(args, base)) if one.words]
     for command, reads in zip(commands, reading([one.words for one in commands], _command_text(args))):
         if _program(command.words[0]) in _MOVERS:
             here = _moved_to(command.words, here)
             continue
         found = _changes_settings(command.words, here, data_folder, reads)
+        if found is not None:
+            return found
+    # Bash's reading beside the reader's (brief 335): what its arrows write and what each command changes. Where it
+    # cannot be made, the call is held as one that could not be checked.
+    bashed = bash_commands(_command_text(args), handed.working_folder(args, base))
+    if bashed is None:
+        return Settings(path=_command_text(args)[:_CUT], unchecked=True)
+    here = first_here
+    plan = handed.settled(_command_text(args))
+    known = dict(plan.start)
+    for one in bashed:
+        if one.words and _program(one.words[0]) in _MOVERS:
+            here = _moved_to(one.words, here)
+            continue
+        for target in one.written:
+            for value in handed.resolved(target, known, here) or (target,):  # `null=<settings>; echo x >$null`
+                place = _settings_place(value, here, data_folder)
+                if place is not None:
+                    return Settings(path=place)
+        known = {**known, **handed.sets([*one.assigned, *one.words], plan)}
+        found = _changes_settings(one.words, here, data_folder, one.reads) if one.words else None
         if found is not None:
             return found
     return None
