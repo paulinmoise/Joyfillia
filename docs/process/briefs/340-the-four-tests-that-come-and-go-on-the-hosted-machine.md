@@ -95,4 +95,16 @@ Worker, 16 December 2026, Opus 5.5 high. Hosted failures counted over the 24 run
 
 ## Report
 
+- **Built:** one bounded reader, `secretscan.read_at_most` (1 MiB pieces, the same bytes as `read(most + 1)`), used by `secretscan._read` and `cloud_pack._read_plain`; `VERSION` 180, pin moved. Test-only: the PDF test uses a fixed made-up key; the door's churn runs until it is told to stop (and is reaped in a finally); the two-gateway test waits until no program holds the ended folders (60 s, then fails naming holders); the stand probe writes its file beside and renames it whole.
+- **For the person (known issues):** a Workspace of about 2,000 or more small files was refused as "took too long" when packed for the cloud computer: each file's last check made a 500 MB buffer.
+- **Commands run (here, one file at a time):** `test_secretscan.py` 355 passed, 8 skipped; `test_cloud_pack.py` 141 passed, 6 skipped (the unchanged 2,000-file test: 50.4 s, was 377 s); `test_tool_lines.py` 522 passed, 1 skipped; `test_stand.py` 27 passed, 1 skipped; door test 1 passed (18.1 s); ruff check: all passed on every touched file; the engine check prints nothing.
+- **Red before the fix (today's code):** `assert 524421106 < 2097152` (cloud pack net read), `assert 26347434 < 2097152` (key check read).
+- **Broken on purpose, then put back:** PDF test, only the first reading kept: `FAILED …[hex-last]`, 1 failed, 1 passed. Door, the hand-over refuses while a `.door` file is there: `VaultRefused`, 1 failed. Two gateways, the sweep removes nothing: `AssertionError: assert (not True)`, 1 failed. Probe file, the old write with a 1 s gap: `JSONDecodeError: Expecting value`, 1 failed; the new write with the same gap: 1 passed. Reader, back to one `read(most + 1)`: both memory tests red (the figures above). The growing-file test is red under it too, but only because the test's wrapper grows the file between calls.
+- **Files changed:** `addon/joybot/{secretscan,cloud_pack}.py`, `VERSION`; `tests/test_{secretscan,cloud_pack,door,stand,tool_lines}.py`.
+- **The standard:** owner of the read: `secretscan` (what a check reads), with `cloud_pack` calling it rather than holding its own copy. Today: four causes removed, not hidden. Next change: easier, because the read and its limit live in one place.
+- **Branch and commit:** `room/340-the-four-hosted-tests-that-come-and-xnfp`. Product fix with its tests alone in `311aeadc962`; test-only fixes in `1aefba539f3` (PDF), `7c9eb811d18` (door), `a3318f275a4` (stand wait), `55859a8fd38` (probe file). Pushed.
+- **Not done:** "Done when", ten hosted runs. **Blocked:** every run of the repository, `main` included, has ended in `startup_failure` with no job started since 15 December 17:48 (latest: 49607045360 on this branch). Actions is enabled. A spending limit or payment block is likely but unverified: the billing API needs a scope this login lacks. This needs the Owner. The tests have not run on the hosted machine.
+- **Surprising:** `ruff format --check` already fails on `test_secretscan.py` and `test_door.py` on `main` (older lines); not reformatted here. `notes.py` (300 KB) and `plugin_shelf.py` read the same way; not touched.
+- **Next change:** a review of `311aeadc962` by another model (tier 3). Debt: none added.
+
 ## Verification
