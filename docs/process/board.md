@@ -356,6 +356,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 340 | [The four tests that come and go on the hosted machine are made steady](briefs/340-the-four-tests-that-come-and-go-on-the-hosted-machine.md) | Opus 5.5, high | local, own worktree | thr_jhji7exnfp | merged 16 December as VERSION 180 (1,067 passed here; product diff read by the orchestrator); **open: "Done when" needs ten hosted runs, and the hosted machine is stopped by the account's billing lock** |
 | 341 | [The writes of a merge get a module of their own](briefs/341-the-merge-writes-get-a-module-of-their-own.md) | Opus 5.5, medium | local, own worktree | thr_rqtxexmpcq | done 16 December: merged as VERSION 182; 0 bodies differ by my own comparison; 2,058 passed here with the fence file; hosted: not run |
 | 342 | [Second review of the guard reading a command as bash does (brief 335 after send-back 1)](briefs/342-second-review-of-the-guard-reading-a-command-as-bash-does.md) | Sonnet 5.5, high | local, own worktree | thr_9y9xcz9nqm | done 16 December: block on 339's own bar (another Agent's keys read through a name or an expansion), all also on main; 339's first block closed; report merged; the rest is brief 343 |
+| 343 | [The guard fills in a name before it judges a place, and names a program as bash would](briefs/343-the-guard-fills-in-a-name-before-it-judges-a-place.md) | Opus 5.5, high | local, own worktree | (not started) | waits for the merge of 335; approach first |
 
 ## Scheduled jobs
 
