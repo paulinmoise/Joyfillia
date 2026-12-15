@@ -354,7 +354,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 338 | [Review of a refused merge put back whole on Windows (brief 337)](briefs/338-review-of-a-refused-merge-put-back-whole.md) | Sonnet 5.5, high | local, own worktree | thr_ss8p6hdmgq | done 15 December: pass with should-fix (a changed link, and a file that cannot be read, still called the person's); report copied in |
 | 339 | [Review of the guard reading a command as bash does, or asking (brief 335)](briefs/339-review-of-the-guard-reading-a-command-as-bash-does.md) | Sonnet 5.5, high | local, own worktree | thr_xgd9b55swa | done 16 December: block (a string bash keeps to run later, such as `trap` and `alias`; `own_places` outside a Workspace); both also on main; report merged |
 | 340 | [The four tests that come and go on the hosted machine are made steady](briefs/340-the-four-tests-that-come-and-go-on-the-hosted-machine.md) | Opus 5.5, high | local, own worktree | thr_jhji7exnfp | merged 16 December as VERSION 180 (1,067 passed here; product diff read by the orchestrator); **open: "Done when" needs ten hosted runs, and the hosted machine is stopped by the account's billing lock** |
-| 341 | [The writes of a merge get a module of their own](briefs/341-the-merge-writes-get-a-module-of-their-own.md) | Opus 5.5, medium | local, own worktree | thr_rqtxexmpcq | started 16 December; approach first; takes VERSION 182 |
+| 341 | [The writes of a merge get a module of their own](briefs/341-the-merge-writes-get-a-module-of-their-own.md) | Opus 5.5, medium | local, own worktree | thr_rqtxexmpcq | approach approved 16 December (new module `merge_writes.py`; the fence file gains the module in its two lists); building; takes VERSION 182 |
 
 ## Scheduled jobs
 
