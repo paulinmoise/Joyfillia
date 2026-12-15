@@ -34,7 +34,7 @@ import threading
 import time
 import types
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from . import history as _history
@@ -279,6 +279,7 @@ _EMPTY_TREE = {"sha1": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
 _OLDEST_GIT = (2, 42)
 """`merge-tree --write-tree` came in git 2.38 and `--attr-source` in 2.42."""
 _GITLINK = "160000"
+_LINK = "120000"
 _no_attributes: str | None = None
 
 
@@ -358,15 +359,30 @@ def _clashes(folder: str, listed: str) -> list[dict]:
     return found
 
 
+def _plain_path(path: object) -> bool:
+    """Whether a path git names is a plain path inside the folder: no `..`, `.` or empty part, not from the root or
+    a drive, no `\\`, no `.git` part, and no line break (the merge hands paths to git one per line)."""
+    parts = path.split("/") if isinstance(path, str) else []
+    return bool(parts) and not (
+        "\\" in path or ":" in path or "\n" in path or "\r" in path or path.startswith("/")
+        or any(part in ("", ".", "..") or part.lower() == ".git" for part in parts)
+    )
+
+
 def _what_changes(folder: str, old: str, merged: str) -> list[dict]:
     """Each path the merge writes, with how (A, M, D or T), its version at the last save (`blob`) and the
-    merge's (`into`)."""
+    merge's (`into`), with their kinds (`mode`, `into_mode`). Refused in words, before anything is written, when
+    git names a path that is not a plain path inside the folder."""
     parts = _text(_run(folder, "diff-tree", "-r", "-z", "--no-renames", "--raw", old, merged)).split("\0")
     found = []
     for header, path in zip(parts[0::2], parts[1::2], strict=False):
         fields = header.lstrip(":").split(" ")
         if len(fields) == 5 and path:
-            found.append({"path": path, "how": fields[4][:1], "mode": fields[0], "blob": fields[2], "into": fields[3]})
+            if not _plain_path(path):
+                shown = path.replace("\n", "\\n").replace("\r", "\\r")
+                raise ValueError(f"The merge names a file Joyfillia will not write: {shown}. Nothing was merged.")
+            found.append({"path": path, "how": fields[4][:1], "mode": fields[0], "into_mode": fields[1],
+                          "blob": fields[2], "into": fields[3]})
     return found
 
 
@@ -407,6 +423,10 @@ def _move(source: str, target: str, tries: int = 5) -> bool:
     return False
 
 
+_ASIDE = ".joyfillia-check"
+"""What `_in_use` adds to a file's name while it moves the file aside and back."""
+
+
 def _in_use(folder: str, changing: list[dict]) -> str | None:
     """The first file the merge changes or removes that another program holds open, or None. Windows
     refuses to move such a file; each is moved aside and back, which leaves it as it was."""
@@ -416,7 +436,7 @@ def _in_use(folder: str, changing: list[dict]) -> str | None:
         here = os.path.join(folder, one["path"])
         if not os.path.isfile(here):
             continue
-        aside = here + ".joyfillia-check"
+        aside = here + _ASIDE
         if os.path.lexists(aside) or not _move(here, aside, tries=1):
             return one["path"]
         if not _move(aside, here):
@@ -424,71 +444,161 @@ def _in_use(folder: str, changing: list[dict]) -> str | None:
     return None
 
 
-def _holds(folder: str, path: str, blob: str) -> bool:
-    """Whether the path in the folder holds exactly that version: a file its bytes, a link where it leads."""
-    if not _history._AN_ID.fullmatch(blob) or not blob.strip("0"):
-        return False
+def _left_by_a_check(changes: list[dict]) -> str | None:
+    """Words for a file `_in_use` moved aside and could not move back (a program stopped between the two moves),
+    found among the folder's unsaved changes; else None. It is never moved back by Joyfillia: anyone who can write
+    in the folder, an Agent included, could leave one, to have a file of its choosing put at a real name."""
+    for change in changes:
+        if change["path"].endswith(_ASIDE) and change["kind"] == "new":
+            real = change["path"][:-len(_ASIDE)]
+            return (f"{change['path']} is a copy of {real} left by a check that was cut short, so nothing was merged: "
+                    f"rename it back to {real}, or delete it, then merge again.")
+    return None
+
+
+def _plain_file(folder: str, path: str) -> bool:
     here = os.path.join(folder, path)
-    wanted = _run(folder, "cat-file", "blob", blob).stdout
-    try:
+    return os.path.isfile(here) and not os.path.islink(here)
+
+
+def _keep_bytes(folder: str, changing: list[dict]) -> None:
+    """Just before the merge writes: the exact bytes of each file it changes or removes, kept in the folder's own
+    store of git's objects with no conversion of line ends (`hash-object -w --no-filters`), each one's id as `was`.
+    They are loose objects no save, branch or list points to: never in a save, in "Save"'s changes or in a copy's,
+    read only by `_put_back` of this same merge, and removed by git's own tidy-up (two weeks after, by default)."""
+    files = [one for one in changing if one["how"] != "A" and _plain_file(folder, one["path"])]
+    if not files:
+        return
+    feed = "".join(f"{one['path']}\n" for one in files).encode("utf-8", "surrogateescape")
+    ids = _text(_run(folder, "hash-object", "-w", "--no-filters", "--stdin-paths", feed=feed, slow=True)).split()
+    if len(ids) != len(files) or not all(_history._AN_ID.fullmatch(one) for one in ids):
+        raise ValueError(_TRY_AGAIN)
+    for one, kept in zip(files, ids, strict=True):
+        one["was"] = kept
+
+
+def _a_version(one: dict, side: str) -> str | None:
+    """The id of the merge's version (`into`) or the last save's (`blob`) of a path, when it is a file or a link."""
+    blob, mode = (one["into"], one["into_mode"]) if side == "into" else (one["blob"], one["mode"])
+    if not _history._AN_ID.fullmatch(blob) or not blob.strip("0") or mode == _GITLINK:
+        return None
+    return blob
+
+
+def _as_they_are(folder: str, merged: str, changing: list[dict]) -> dict[str, str]:
+    """For each path the merge writes, what it holds now, the one answer every put-back asks (brief 337):
+    `before`, the bytes it had before the merge (`_keep_bytes`); `merge`, the bytes git's checkout writes for the
+    merge's version, with the same conversion of line ends (`core.autocrlf`, `eol` in `.gitattributes`, read from
+    the merged tree); `missing`, no file there (a folder in its place counts as missing); `other`, anything else,
+    which a person wrote. A link is compared by where it leads, which git never converts."""
+    found: dict[str, str] = {}
+    plain = []
+    for one in changing:
+        path = one["path"]
+        here = os.path.join(folder, path)
         if os.path.islink(here):
-            return os.fsencode(os.readlink(here)) == wanted
-        if os.path.isfile(here):
-            with open(here, "rb") as held:
-                return held.read() == wanted
-    except OSError:
-        pass  # unreadable: not the version asked for, so it is left as it is and named
-    return False
-
-
-def _put_back(folder: str, old: str, changing: list[dict], made: list[str]) -> tuple[list[str], list[str]]:
-    """After a write that failed part-way, bring every path the merge wrote back to the last save, file by file,
-    then the list of staged files. Only what holds the merge's version, or is missing, is put back: a file that
-    holds anything else was written by a person while the merge ran, and git refuses to write over it, so it is
-    left as it is (brief 326; before, the last save was written over it and the person's work was lost). When git
-    refused and wrote nothing, nothing is put back. Returns what is still not as it was, and the files left as
-    a person had them."""
-    theirs: list[str] = []
-    for one in changing:
-        if one["how"] == "A":
-            here = os.path.join(folder, one["path"])
-            if not (os.path.isfile(here) or os.path.islink(here)):
+            target = os.fsencode(os.readlink(here))
+            found[path] = "other"
+            for side, answer in (("blob", "before"), ("into", "merge")):
+                version = _a_version(one, side)
+                if version and _run(folder, "cat-file", "blob", version).stdout == target:
+                    found[path] = answer
+                    break
+        elif not os.path.lexists(here) or os.path.isdir(here):
+            found[path] = "missing"
+        elif not os.path.isfile(here):
+            found[path] = "other"
+        else:
+            plain.append(one)
+    if plain:
+        feed = "".join(f"{one['path']}\n" for one in plain).encode("utf-8", "surrogateescape")
+        now = _text(_run(folder, "hash-object", "--no-filters", "--stdin-paths", feed=feed, slow=True, check=False)).split()
+        for at, one in enumerate(plain):
+            if at < len(now) and one.get("was") == now[at]:
+                found[one["path"]] = "before"
                 continue
-            if not _holds(folder, one["path"], one["into"]):
-                theirs.append(one["path"])
+            found[one["path"]] = "other"
+            version = _a_version(one, "into")
+            if version is None or one["into_mode"] == _LINK:
                 continue
+            written = _run(folder, f"--attr-source={merged}", "cat-file", "--filters", f"--path={one['path']}", version,
+                           check=False)
             try:
-                os.remove(here)
+                with open(os.path.join(folder, one["path"]), "rb") as held:
+                    if written.returncode == 0 and held.read() == written.stdout:
+                        found[one["path"]] = "merge"
             except OSError:
-                pass
-    for above in sorted(made, key=len, reverse=True):
-        try:
-            os.rmdir(above)
-        except OSError:
-            pass
+                pass  # unreadable: not the merge's, so it is left as it is and named
+    return found
+
+
+def _kept_versions(folder: str, ids: list[str]) -> dict[str, bytes]:
+    """The bytes of each kept version, as they are stored, in one call (`cat-file --batch`, no conversion)."""
+    if not ids:
+        return {}
+    out = _run(folder, "cat-file", "--batch", feed="".join(f"{one}\n" for one in ids).encode(), slow=True).stdout
+    found: dict[str, bytes] = {}
+    at = 0
+    for wanted in ids:
+        end = out.index(b"\n", at)
+        header = out[at:end].split(b" ")
+        if len(header) != 3 or header[0].decode() != wanted:
+            raise ValueError(_TRY_AGAIN)
+        size = int(header[2])
+        found[wanted] = out[end + 1:end + 1 + size]
+        at = end + 1 + size + 1
+    return found
+
+
+def _write_file(here: str, data: bytes) -> None:
+    """Write a file whole: into a new file beside it, then moved over it, so a link in its place is replaced and
+    never followed, and a file that cannot be replaced (held open by a program) is left as it was."""
+    os.makedirs(os.path.dirname(here), exist_ok=True)
+    made, temporary = tempfile.mkstemp(prefix=".joyfillia-", suffix=".put-back", dir=os.path.dirname(here))
+    try:
+        with os.fdopen(made, "wb") as written:
+            written.write(data)
+        os.replace(temporary, here)
+    except OSError:
+        with suppress(OSError):
+            os.remove(temporary)
+        raise
+
+
+def _put_back(folder: str, old: str, merged: str, changing: list[dict], made: list[str]) -> tuple[list[str], list[str]]:
+    """After a write that failed part-way, bring every path the merge wrote back to what it held before, file by file,
+    then the list of staged files. What each path holds is `_as_they_are`'s answer: `merge` and `missing` are put back
+    (a file the merge made is removed), `before` is left, and `other` was written by a person while the merge ran:
+    git refuses to write over it, so it is left as it is and named (brief 326). A file is put back with the very bytes
+    it had (`_keep_bytes`; brief 337: before, git's stored version was written raw, with other line ends than the
+    folder's, and a file git wrote with its own line ends was taken for a person's). Returns the files it had to put
+    back and could not (a program holds them), and the files a person changed, which it left as they are."""
+    now = _as_they_are(folder, merged, changing)
     for one in changing:
-        if one["how"] == "A" or one["mode"] == _GITLINK or not _history._AN_ID.fullmatch(one["blob"]):
-            continue
+        if one["how"] == "A" and now[one["path"]] == "merge":
+            with suppress(OSError):
+                os.remove(os.path.join(folder, one["path"]))
+    for above in sorted(made, key=len, reverse=True):
+        with suppress(OSError):
+            os.rmdir(above)
+    back = [one for one in changing
+            if one["how"] != "A" and now[one["path"]] in ("merge", "missing") and _a_version(one, "blob")]
+    kept = _kept_versions(folder, sorted({one.get("was") or one["blob"] for one in back}))
+    for one in back:
         here = os.path.join(folder, one["path"])
         try:
             if os.path.isdir(here) and not os.path.islink(here):
                 for inner, _, _ in sorted(os.walk(here), key=lambda walked: len(walked[0]), reverse=True):
                     os.rmdir(inner)
-            if os.path.lexists(here):
-                if _holds(folder, one["path"], one["blob"]):
-                    continue
-                if not _holds(folder, one["path"], one["into"]):
-                    theirs.append(one["path"])
-                    continue
-            wanted = _run(folder, "cat-file", "blob", one["blob"]).stdout
-            os.makedirs(os.path.dirname(here), exist_ok=True)
-            with open(here, "wb") as written:
-                written.write(wanted)
+            _write_file(here, kept[one.get("was") or one["blob"]])
         except OSError:
-            pass
+            pass  # still not as it was: `_changes` below names it
     _run(folder, "read-tree", old, check=False)
     _run(folder, "update-index", "-q", "--refresh", check=False)
-    return [change["path"] for change in _changes(folder) if change["path"] not in theirs], theirs
+    changed = {change["path"] for change in _changes(folder)}
+    ours = {path for path, held in now.items() if held in ("merge", "missing")}
+    paths = [one["path"] for one in changing if one["path"] in changed]
+    return [path for path in paths if path in ours], [path for path in paths if path not in ours]
 
 
 def _write(folder: str, old: str, merged: str, changing: list[dict]) -> None:
@@ -496,8 +606,10 @@ def _write(folder: str, old: str, merged: str, changing: list[dict]) -> None:
 
     git's list of files is first brought up to date with the files' times (`update-index --refresh`; a file whose
     bytes changed stays changed, nothing is staged): `_in_use` moves each file aside and back, which on Linux
-    changes its times, and git refused the write of a file whose times it held out of date (brief 326)."""
+    changes its times, and git refused the write of a file whose times it held out of date (brief 326). Then the
+    bytes of each file the merge changes are kept (`_keep_bytes`), for a put-back."""
     _run(folder, "update-index", "-q", "--refresh", check=False)
+    _keep_bytes(folder, changing)
     made: list[str] = []
     for one in changing:
         if one["how"] == "A":
@@ -508,7 +620,7 @@ def _write(folder: str, old: str, merged: str, changing: list[dict]) -> None:
                     made.append(above)
     if _run(folder, "read-tree", "-m", "-u", old, merged, slow=True, check=False).returncode == 0:
         return
-    still, theirs = _put_back(folder, old, changing, made)
+    still, theirs = _put_back(folder, old, merged, changing, made)
     left = (f" These files changed while the merge ran, and are as you left them: {', '.join(theirs[:MOST_NAMED])}."
             if theirs else "")
     if still:
@@ -610,8 +722,9 @@ def merge_copy(folder: object, name: object, line: object = None) -> dict:
     whole = _main_folder(folder)
     with one_at_a_time(whole):
         one = _copy(whole, name)
-        if _changes(whole):
-            raise ValueError("This folder has unsaved changes. Save or undo them first, then merge.")
+        unsaved = _changes(whole)
+        if unsaved:
+            raise ValueError(_left_by_a_check(unsaved) or "This folder has unsaved changes. Save or undo them first, then merge.")
         if _run(whole, "symbolic-ref", "-q", "HEAD", check=False).returncode != 0:
             raise ValueError("This folder is not on a branch, so there is nothing to merge into.")
         if _changes(one["path"]):
@@ -639,7 +752,7 @@ def merge_copy(folder: object, name: object, line: object = None) -> dict:
                 raise ValueError(f"A file is open in another program: {busy}. Nothing was merged; close it, then merge again.")
             _write(whole, old, merged, changing)
             if _run(whole, "update-ref", "-m", f"Merged the copy {name}", "HEAD", merged, old, check=False).returncode != 0:
-                _put_back(whole, old, changing, [])
+                _put_back(whole, old, merged, changing, [])
                 raise ValueError("Something else changed this folder's history during the merge. Nothing was merged; try again.")
         kept_out = _kept_out(one["path"])
         if kept_out:
@@ -681,11 +794,8 @@ def _clash_paths(paths: object) -> list[str]:
     """The paths asked for, refused in words unless each is a plain path inside the folder."""
     if not isinstance(paths, list) or not paths or len(paths) > MOST_CLASHES:
         raise ValueError(_NOT_CLASHING)
-    for path in paths:
-        parts = path.split("/") if isinstance(path, str) else []
-        if (not parts or "\\" in path or ":" in path or path.startswith("/")
-                or any(part in ("", ".", "..") or part.lower() == ".git" for part in parts)):
-            raise ValueError(_NOT_CLASHING)
+    if not all(_plain_path(path) for path in paths):
+        raise ValueError(_NOT_CLASHING)
     return list(dict.fromkeys(paths))
 
 

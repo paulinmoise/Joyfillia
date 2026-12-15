@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import subprocess
 import threading
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import pytest
@@ -18,9 +19,10 @@ history = part("history")
 copies = part("history_copies")
 
 
-def git(folder, *args, check: bool = True) -> str:
+def git(folder, *args, check: bool = True, input_text: str | None = None) -> str:
     """git, run by the test itself, to look at what the module did."""
-    done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=30, check=check)
+    done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=30, check=check,
+                          input=input_text)
     return done.stdout
 
 
@@ -661,6 +663,198 @@ def test_a_line_typed_while_the_merge_runs_is_never_put_back_over(kept, monkeypa
     assert (kept / "c.txt").read_text(encoding="utf-8") == "c.txt before\n"
     assert git(kept, "status", "--porcelain") == " M b.txt\n"
     assert git(kept, "rev-parse", "HEAD") == saved and names(kept) == ["three"]
+
+
+# ── brief 337: a refused merge is put back whole, whatever git's line ends ─────
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows keeps a file in use from being changed")
+def test_review_336_a_merge_refused_at_the_second_file_under_autocrlf_leaves_no_file_merged(kept, monkeypatch):
+    """Review 336's probe: `core.autocrlf=true` (git for Windows' own default), three files changed in a copy, the
+    second held open while git writes. git writes the first and the third with CRLF; the put-back took them for the
+    person's, left them merged and said they were "as you left them"."""
+    git(kept, "config", "core.autocrlf", "true")
+    three_files_changed(kept)
+    before = everything(kept)
+    monkeypatch.setattr(copies, "_in_use", lambda *_: None)  # as if the file were opened after the check
+    with open(kept / "b.txt", "rb"):
+        with pytest.raises(ValueError) as refused:
+            copies.merge_copy(str(kept), "three")
+    assert "as you left" not in str(refused.value)
+    assert everything(kept) == before
+    assert git(kept, "status", "--porcelain") == "" and names(kept) == ["three"]
+
+
+_LINE_ENDS = {
+    # path: (before, after), each written as bytes, so the folder holds exactly these line ends
+    "a/lf.txt": (b"one\ntwo\n", b"one\nTWO\n"),
+    "b/held.txt": (b"one\r\ntwo\r\n", b"one\r\nTWO\r\n"),
+    "c/crlf.txt": (b"one\r\ntwo\r\n", b"ONE\r\ntwo\r\n"),
+    "c/mixed.txt": (b"one\r\ntwo\nthree\r\n", b"one\r\nTWO\nthree\r\n"),
+    "c/no-end.txt": (b"one\ntwo", b"one\nTWO"),
+    "d/eol.txt": (b"one\ntwo\n", b"one\nTWO\n"),
+    "d/eol-crlf.txt": (b"one\r\ntwo\r\n", b"ONE\r\ntwo\r\n"),
+    "gone.txt": (b"the merge removes me\r\n", None),
+    "new/made.txt": (None, b"the merge makes me\n"),
+}
+
+
+def many_line_ends_changed(kept, setting: str) -> None:
+    """Files with every kind of line end, saved under the folder's own `core.autocrlf` (set here, at the folder's
+    level, so every machine meets the same), then changed in a copy: one removed, one made."""
+    git(kept, "config", "core.autocrlf", setting)
+    (kept / ".gitattributes").write_bytes(b"d/*.txt text eol=crlf\n")
+    for path, (was, _) in _LINE_ENDS.items():
+        if was is not None:
+            (kept / path).parent.mkdir(parents=True, exist_ok=True)
+            (kept / path).write_bytes(was)
+    history.save(str(kept), "Line ends")
+    one = Path(copies.make_copy(str(kept), "three")["path"])
+    for path, (_, after) in _LINE_ENDS.items():
+        if after is None:
+            (one / path).unlink()
+        else:
+            (one / path).parent.mkdir(parents=True, exist_ok=True)
+            (one / path).write_bytes(after)
+    history.save(str(one), "Changed", admin=copies._admin(str(kept), str(one)))
+
+
+@contextmanager
+def held_from_git(path: Path):
+    """A file git cannot replace: open, on Windows; in a folder that cannot be written, elsewhere."""
+    if os.name == "nt":
+        with open(path, "rb"):
+            yield
+        return
+    os.chmod(path.parent, 0o555)
+    try:
+        yield
+    finally:
+        os.chmod(path.parent, 0o755)
+
+
+@pytest.mark.skipif(os.name != "nt" and os.geteuid() == 0, reason="a folder that cannot be written stops no one as root")
+@pytest.mark.parametrize("setting", ["true", "input", "false"])
+def test_a_merge_refused_part_way_leaves_every_file_byte_for_byte_whatever_the_line_ends(kept, monkeypatch, setting):
+    """Brief 337: git writes `a/lf.txt` (with its own line ends), cannot replace `b/held.txt`, and goes on. Every file
+    comes back with the very bytes it had: LF, CRLF, mixed, no final new line, `eol` from `.gitattributes`; the file
+    the merge made is gone and the one it removed is back. Nothing is called the person's."""
+    many_line_ends_changed(kept, setting)
+    before = everything(kept)
+    assert git(kept, "status", "--porcelain") == ""
+    monkeypatch.setattr(copies, "_in_use", lambda *_: None)  # as if the file were opened after the check
+    with held_from_git(kept / "b" / "held.txt"):
+        with pytest.raises(ValueError, match="put back as it was") as refused:
+            copies.merge_copy(str(kept), "three")
+    assert "as you left" not in str(refused.value)
+    assert everything(kept) == before
+    assert git(kept, "status", "--porcelain") == "" and names(kept) == ["three"]
+
+
+def _type_a_line(path: Path) -> None:
+    with open(path, "ab") as typed:
+        typed.write(b"The person's own line\r\n")
+
+
+def test_under_autocrlf_a_line_typed_before_the_write_is_kept_and_named_as_the_persons(kept, monkeypatch):
+    """Brief 337: the line is typed after the check and before git writes, so git writes nothing. The typed file is
+    named, and only it; the others keep their very bytes."""
+    many_line_ends_changed(kept, "true")
+    before = everything(kept)
+    checked = copies._in_use
+
+    def checked_then_typed(folder, changing):
+        found = checked(folder, changing)
+        _type_a_line(kept / "c" / "crlf.txt")
+        return found
+
+    monkeypatch.setattr(copies, "_in_use", checked_then_typed)  # private: the moment between check and write
+    with pytest.raises(ValueError, match=r"as you left it: c/crlf\.txt\. Save or undo") as refused:
+        copies.merge_copy(str(kept), "three")
+    assert "Undo all" not in str(refused.value)
+    before["c/crlf.txt"] += b"The person's own line\r\n"
+    assert everything(kept) == before
+    assert git(kept, "status", "--porcelain") == " M c/crlf.txt\n" and names(kept) == ["three"]
+
+
+@pytest.mark.skipif(os.name != "nt" and os.geteuid() == 0, reason="a folder that cannot be written stops no one as root")
+def test_under_autocrlf_a_line_typed_into_a_file_git_already_wrote_is_kept_and_the_rest_put_back(kept, monkeypatch):
+    """Brief 337: git writes `a/lf.txt`, stops at the held file, and the person types into `a/lf.txt` before the
+    put-back looks. That file is theirs now: left, and named; every other file is put back byte for byte."""
+    many_line_ends_changed(kept, "true")
+    before = everything(kept)
+    looked = copies._as_they_are
+
+    def typed_then_looked(folder, merged, changing):
+        _type_a_line(kept / "a" / "lf.txt")
+        return looked(folder, merged, changing)
+
+    monkeypatch.setattr(copies, "_in_use", lambda *_: None)
+    monkeypatch.setattr(copies, "_as_they_are", typed_then_looked)  # private: the moment between write and put-back
+    with held_from_git(kept / "b" / "held.txt"):
+        with pytest.raises(ValueError, match=r"as you left it: a/lf\.txt\. Save or undo"):
+            copies.merge_copy(str(kept), "three")
+    after = everything(kept)
+    assert after.pop("a/lf.txt") == b"one\r\nTWO\r\nThe person's own line\r\n"  # the merge's lines, then theirs
+    del before["a/lf.txt"]
+    assert after == before
+    assert git(kept, "status", "--porcelain") == " M a/lf.txt\n" and names(kept) == ["three"]
+
+
+@pytest.mark.skipif(os.name != "nt" and os.geteuid() == 0, reason="a folder that cannot be written stops no one as root")
+def test_a_file_the_put_back_cannot_write_is_named_and_nothing_is_called_unmerged(kept, monkeypatch):
+    """Brief 337, the orchestrator's point 4: the file that stopped the merge is still held while the put-back runs,
+    and a file git wrote is held too. The words name what could not be put back, by name, never "Nothing was merged",
+    and call nothing the person's; every other file is put back."""
+    many_line_ends_changed(kept, "true")
+    before = everything(kept)
+    looked = copies._as_they_are
+    holding = ExitStack()
+
+    def held_then_looked(folder, merged, changing):
+        holding.enter_context(held_from_git(kept / "a" / "lf.txt"))
+        return looked(folder, merged, changing)
+
+    monkeypatch.setattr(copies, "_in_use", lambda *_: None)
+    monkeypatch.setattr(copies, "_as_they_are", held_then_looked)  # private: the moment between write and put-back
+    with holding, held_from_git(kept / "b" / "held.txt"):
+        with pytest.raises(ValueError, match=r"could not be put back as they were: a/lf\.txt\. Nothing else") as refused:
+            copies.merge_copy(str(kept), "three")
+    assert "Nothing was merged" not in str(refused.value) and "as you left" not in str(refused.value)
+    after = everything(kept)
+    assert after.pop("a/lf.txt") == b"one\r\nTWO\r\n"  # the merge's version, as git wrote it
+    del before["a/lf.txt"]
+    assert after == before
+
+
+def test_a_file_left_aside_by_a_check_that_was_cut_short_stops_the_merge_in_words(kept):
+    """Review 336, finding 2: a program stopped between `_in_use`'s two moves leaves `b.txt` at
+    `b.txt.joyfillia-check`. The merge says which file, that nothing was merged, and what to do; it moves nothing."""
+    three_files_changed(kept)
+    os.rename(kept / "b.txt", kept / "b.txt.joyfillia-check")
+    before = everything(kept)
+    with pytest.raises(ValueError) as refused:
+        copies.merge_copy(str(kept), "three")
+    assert str(refused.value) == (
+        "b.txt.joyfillia-check is a copy of b.txt left by a check that was cut short, so nothing was merged: "
+        "rename it back to b.txt, or delete it, then merge again."
+    )
+    assert everything(kept) == before and names(kept) == ["three"]
+
+
+@pytest.mark.parametrize("bad", ["..", ".GIT", "."])
+def test_a_save_that_names_a_path_out_of_the_folder_is_refused_before_anything_is_written(kept, bad):
+    """Brief 337's threat note: git's plumbing makes a tree with an entry named `..` or `.GIT`. A copy's own status
+    already stops one (its files differ from such a save); one brought in from the online copy (`get_latest`) meets
+    no such status. What the merge writes, and puts back, is refused before anything is written. A private seam:
+    `_what_changes` is where every path the merge and the online merge write comes from."""
+    blob = git(kept, "hash-object", "-w", "--stdin", input_text="planted\n").strip()
+    old = git(kept, "rev-parse", "HEAD").strip()
+    listed = git(kept, "ls-tree", f"{old}^{{tree}}") + f"100644 blob {blob}\t{bad}\n"
+    tree = git(kept, "mktree", input_text=listed).strip()
+    planted = git(kept, "-c", "user.name=A", "-c", "user.email=a@b", "commit-tree", tree, "-p", old, "-m", "x").strip()
+    with pytest.raises(ValueError, match=r"will not write: .*Nothing was merged"):
+        copies._what_changes(str(kept), old, planted)
 
 
 def test_finding_2_a_merge_never_writes_through_a_link_in_the_folder(kept, tmp_path):
