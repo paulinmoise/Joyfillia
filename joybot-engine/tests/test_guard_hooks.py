@@ -1085,6 +1085,8 @@ def test_33_a_command_that_only_reads_beside_an_instruction_file_raises_no_card(
     # send-back 2 (review 333): an arrow stuck to the end of a word, in any program
     "echo x> AGENTS.md", "echo \"x\"> AGENTS.md", "echo x>> AGENTS.md", "echo x&> AGENTS.md", "printf x> AGENTS.md",
     "find . -name x -print> AGENTS.md", "git log -1> AGENTS.md", "sh -c 'echo x> AGENTS.md'", "echo $HOME >| AGENTS.md",
+    # the orchestrator's step-in: a `>` hidden by quotes read otherwise than a shell reads them, and two older gaps
+    "echo $'a\\'b' > AGENTS.md ''", "echo \" 'a\" > AGENTS.md \"b' \"", "ls>AGENTS.md", "echo x >| AGENTS.md",
 ])
 
 

@@ -172,6 +172,8 @@ def _changed_words(words: list[str], reads: bool) -> list[str]:
     their parts, unless the program only reads."""
     found: list[str] = []
     pointed = False
+    if ">" in words[0]:  # `ls>AGENTS.md`: the arrow is stuck to the program's own word
+        found.append(words[0].rpartition(">")[2].lstrip("|&"))
     for word in words[1:]:
         if _ARROW.match(word):
             pointed = True
@@ -231,13 +233,16 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
         here = handed.working_folder(dict(args), base)
         carried, folders = [], []
         writes = False  # some command of the line, an inner one included, may write (brief 329)
+        cut = False  # the command before ended in an arrow: `>|` is cut in two by the reader, its file comes first here
         for words, reads in _words(args["command"], here):
             writes = writes or not reads
             patched = _patched(words, here)
             if patched is not None:
                 applies = True
                 places += [(path, path) for path in patched]
-            for word in _changed_words(folder_rules.without_sinks(words), reads):
+            first = [words[0]] if cut else []
+            cut = words[-1].endswith(">")
+            for word in first + _changed_words(folder_rules.without_sinks(words), reads):
                 whole = _whole(word, here)
                 places.append((whole, word))
                 if follows(re.split(r"[\\/]", word.rstrip("\\/"))[-1]):

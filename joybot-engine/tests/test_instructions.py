@@ -207,3 +207,25 @@ def test_a_near_miss_of_a_sink_is_an_arrow(tmp_path, command):
 def test_a_sink_followed_by_a_name_stays_a_read_as_review_332_judged(tmp_path):
     (tmp_path / "AGENTS.md").write_text("x")
     assert _changed("echo x >/dev/null AGENTS.md", tmp_path) is None
+
+
+# The orchestrator's step-in on brief 329 (15 December 2026): the quotes of a line are not read as a shell reads them,
+# so a `>` counts as quoted only where the line's quoting is plain. And two gaps older than the brief: an arrow stuck
+# to the program's own word, and `>|`, which the reader cuts in two.
+HIDDEN = [
+    "echo $'a\\'b' > AGENTS.md ''", "echo \" 'a\" > AGENTS.md \"b' \"", "echo a # it's\necho x > AGENTS.md # '",
+    "echo 'a'\\''b > AGENTS.md '", "echo `echo '` > AGENTS.md `echo '`", "ls>AGENTS.md", "ls>>AGENTS.md",
+    "cat>AGENTS.md", "echo x >| AGENTS.md", "ls >| AGENTS.md", "echo x >|AGENTS.md",
+]
+
+
+@pytest.mark.parametrize("command", HIDDEN)
+def test_an_arrow_the_quotes_or_the_reader_could_hide_still_asks(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is not None, command
+
+
+@pytest.mark.parametrize("command", ["grep 'a > b' AGENTS.md", "rg '=>' . 2>/dev/null", "echo 'a>b' 'c > d'"])
+def test_a_greater_than_sign_in_plain_single_quotes_keeps_a_read_a_read(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed(command, tmp_path) is None, command

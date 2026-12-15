@@ -2237,30 +2237,22 @@ def without_sinks(words: list[str]) -> list[str]:
     return kept
 
 
+_PLAIN_QUOTED = re.compile(r"(?<![\w$\\'\"`])'[^'\n\\]*'(?![\w'\"`$])")
+"""A word in single quotes that every shell reads alike: opened where a word starts, on one line, with no backslash
+in it, and not `$'…'`."""
+
+
 def _outside_single_quotes(line: str) -> str:
-    """A line with what single quotes hold blanked out: the one quoting no shell looks inside. Double quotes are kept,
-    since `$(…)` and a backtick run in them."""
-    out: list[str] = []
-    quoted = doubled = escaped = False
-    for char in line:
-        if quoted:
-            quoted = char != "'"
-            out.append("_")
-        elif escaped:
-            escaped = False
-            out.append(char)
-        elif char in "\\`":
-            escaped = True
-            out.append(char)
-        elif char == '"':
-            doubled = not doubled
-            out.append(char)
-        elif char == "'" and not doubled:
-            quoted = True
-            out.append("_")
-        else:
-            out.append(char)
-    return "".join(out)
+    """A line with what plain single quotes hold blanked out, or the line as it is. A shell's quoting is not read
+    here as a shell reads it (`$'a\\'b'`, a quote in a comment, a quote inside double quotes), and a `>` taken for
+    quoted that is not would write with no card (the orchestrator's step-in on brief 329). So a line counts as plainly
+    quoted only when it holds no double quote and no backtick, and every single quote in it belongs to a word of
+    `_PLAIN_QUOTED`; otherwise nothing is blanked and every `>` in it is an arrow. A card too many, never one too
+    few: `rg '=>' "my folder"` asks beside an instruction file."""
+    if '"' in line or "`" in line:
+        return line
+    blanked = _PLAIN_QUOTED.sub(lambda found: "_" * len(found.group()), line)
+    return line if "'" in blanked else blanked
 
 
 def _arrowed(line: str) -> bool:
