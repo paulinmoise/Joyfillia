@@ -58,9 +58,13 @@ def observe(runs: dict, first_scored: int = FIRST_SCORED) -> list[str]:
     scored = [r["score"] for r in recent if r.get("score")]
     if len(scored) >= ENOUGH:
         for part in measure.SCORE_PARTS:
-            mean = statistics.mean(s.get(part, 0) for s in scored)
+            # Proof is read over builds only: a review or a report gets 1 by its nature (reading of 14 December 2026).
+            read = [r["score"] for r in recent if r.get("score") and (part != "proof" or r.get("kind") == "build")]
+            if len(read) < ENOUGH:
+                continue
+            mean = statistics.mean(s.get(part, 0) for s in read)
             if mean < WEAK:
-                said.append(f"The part '{part}' of the score is weak: {round(mean, 1)} of 2 over {len(scored)} jobs.")
+                said.append(f"The part '{part}' of the score is weak: {round(mean, 1)} of 2 over {len(read)} jobs.")
     return said
 
 

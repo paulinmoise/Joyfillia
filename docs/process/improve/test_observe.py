@@ -57,3 +57,12 @@ def test_open_and_unmeasured_jobs_are_left_out():
     rows = [job(i) for i in range(1, 41)] + [job(i, messages=9, outcome="open") for i in range(41, 61)]
     rows += [job(i, messages=9, measured=False) for i in range(61, 70)]
     assert observe.observe(runs(rows), first_scored=999) == []
+
+
+def test_proof_is_read_over_builds_only():
+    """A review or a report gets 1 for proof by its nature (the reading of 14 December 2026, point 2)."""
+    weak = dict(FULL, proof=1)
+    rows = [job(i, score=weak, kind="review") for i in range(314, 324)] + [job(i, score=FULL) for i in range(324, 330)]
+    assert not any("proof" in line for line in observe.observe(runs(rows)))
+    builds = [job(i, score=weak) for i in range(314, 320)]
+    assert any("proof" in line for line in observe.observe(runs(builds)))
