@@ -36,6 +36,8 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
+from . import bash_reading
+
 MAX_DEPTH = 3
 """How many command lines deep a line handed on is read. Deeper asks (`TOO_DEEP`)."""
 MOST_READ = 8 * 1024
@@ -2005,6 +2007,34 @@ def remembered(key: tuple, make: Callable[[], object]) -> object:
     if key not in kept:
         kept[key] = make()
     return kept[key]
+
+
+# ── a line as bash reads it (brief 335) ──────────────────────────────────────
+
+
+@functools.lru_cache(maxsize=256)
+def as_bash(text: str) -> bash_reading.Bashed:
+    """A command line as the shell that runs it reads it (`bash -c`, Git's bash on Windows): every command's words
+    and arrows, nested ones included, or why that cannot be told (`Bashed.why`). The one door to `bash_reading`. A
+    rule that asks whether a command writes a place judges this reading beside its own, and asks where it cannot be
+    made; the guard asks first (`untold`)."""
+    return bash_reading.reading(text)
+
+
+def nowhere(target: str) -> bool:
+    """Whether an arrow pointed at `target` writes no file where the command runs: `/dev/null` only. Measured in
+    Git's bash (5.3.9, 15 December 2026): `> nul`, `> NUL` and `> nul:` each make a file, and `$null` is a name like
+    any other (`null=AGENTS.md; echo y >$null` wrote AGENTS.md). A copy of a stream (`2>&1`) is no arrow at all."""
+    return target == "/dev/null"
+
+
+def bash_written(text: str) -> tuple[str, ...] | None:
+    """The words bash's arrows write to in a line, nested commands' included, `nowhere` left out; None when bash's
+    reading of the line cannot be made (`as_bash`)."""
+    bashed = as_bash(text)
+    if bashed.why:
+        return None
+    return tuple(target for command in bashed.commands for _arrow, target in command.arrows if not nowhere(target))
 
 
 # ── the reading of one command, bounded ──────────────────────────────────────

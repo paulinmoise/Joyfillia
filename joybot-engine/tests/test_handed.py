@@ -462,3 +462,73 @@ def test_184_more_programs_in_front_than_the_reader_walks_asks(at_work):
     answer = run(command)
     assert answer is not None and answer["action"] == "approve"
     assert "Run a command Joyfillia cannot read" in answer["message"]
+
+
+# ── brief 335: a line as bash reads it (`handed.as_bash`) ────────────────────────────────────────────────────────
+
+
+def _bash_targets(line):
+    bashed = handed.as_bash(line)
+    assert not bashed.why, (line, bashed.why)
+    return [target for command in bashed.commands for _arrow, target in command.arrows]
+
+
+@pytest.mark.parametrize("line", [
+    "FOO=1>AGENTS.md ls", "env FOO=1>AGENTS.md ls", "echo x \\' > AGENTS.md", 'echo x \\" > AGENTS.md',
+    "ls >AGENTS.md<<E", "echo x >$'AGENTS\\x2emd'", "echo x> AGENTS.md", "ls>AGENTS.md", "echo x >| AGENTS.md",
+    "echo x <> AGENTS.md", "echo x &>AGENTS.md", "echo x&>>AGENTS.md", "echo x >& AGENTS.md", "echo x 2>&1> AGENTS.md",
+    "echo $'a\\'b' > AGENTS.md ''", "(echo x) > AGENTS.md", "while read l; do echo $l; done > AGENTS.md",
+    "{ echo x; } >AGENTS.md", "echo \"$(echo x > AGENTS.md)\"", "echo `echo x > AGENTS.md`",
+    "bash -c 'echo x > AGENTS.md'", "sh -c \"echo x >AGENTS.md\"", "eval echo x \\> AGENTS.md",
+    "cat <<E\n$(echo x > AGENTS.md)\nE", "cat <(echo x > AGENTS.md)", "echo x >AGENT\\S.md", "echo x > 'AGENTS.md'",
+    "x=$(cat <<'E'\nit's\nE\n); echo x >AGENTS.md",
+])
+def test_335_bash_reads_the_file_an_arrow_writes_in_every_spelling(line):
+    assert "AGENTS.md" in _bash_targets(line), line
+
+
+@pytest.mark.parametrize("line", [
+    "rg '=>' \"my folder\"", "grep 'a > b' AGENTS.md", "echo \"a > b\"", "ls -R . ; find . -type f -not -path './.git/*' ; "
+    "git worktree list", "echo $HOME", "cat <<'E' > out\nit's > AGENTS.md\nE\necho y", "echo x # > AGENTS.md",
+    "[[ a > b ]] && echo y", "echo '\\' AGENTS.md",
+])
+def test_335_bash_reads_no_arrow_where_bash_writes_nothing_there(line):
+    assert "AGENTS.md" not in _bash_targets(line), line
+
+
+def test_335_the_words_and_the_names_set_are_bash_s():
+    commands = handed.as_bash("FOO=1>AGENTS.md ls -l; echo a\\ b 'c d' $'e\\tf' \"g$X\"").commands
+    assert [(one.words, one.assigned) for one in commands] == [
+        (("ls", "-l"), ("FOO=1",)), (("echo", "a b", "c d", "e\tf", "g$X"), ())]
+
+
+@pytest.mark.parametrize("line", ["ls 2>/dev/null", "ls >/dev/null 2>&1", "ls 2>&1 | wc -l", "ls >&2", "ls 1>&-",
+                                  "ls &> /dev/null", "ls 2> /dev/null"])
+def test_335_only_dev_null_and_a_copy_of_a_stream_write_nowhere(line):
+    assert handed.bash_written(line) == (), line
+
+
+@pytest.mark.parametrize("line", ["ls > nul", "ls >NUL", "ls > nul:", "null=x; ls >$null", "ls 2>$null",
+                                  "ls >/dev/null2", "ls >/dev/nul"])
+def test_335_nul_and_dollar_null_are_files_where_bash_runs_the_command(line):
+    assert handed.bash_written(line), line  # measured in Git's bash, 15 December 2026: each makes or writes a file
+
+
+@pytest.mark.parametrize("line", [
+    "case x in a) echo y;; esac", "echo 'x", "echo \"x", "echo $(ls", "ls {fd}>AGENTS.md", "echo $'\\cA'",
+    "echo x > AGENTS.md\r", "echo x >", "echo @(a|b)", "echo x\0 > y",
+])
+def test_335_what_bash_s_reading_does_not_model_is_said(line):
+    bashed = handed.as_bash(line)
+    assert bashed.why and handed.bash_written(line) is None, line
+
+
+def test_335_a_long_line_and_a_deep_one_are_answered_at_once():
+    import time
+
+    started = time.monotonic()
+    assert handed.as_bash("echo " + "a" * 200_000).why
+    assert handed.as_bash("echo " + "$(" * 200 + "x" + ")" * 200).why
+    assert handed.as_bash("echo " + "`" * 199 + "x").why
+    assert handed.as_bash(("echo 'a b' \"c\" $(d) x>y; " * 2000)[:60_000]).why == ""
+    assert time.monotonic() - started < 1.0
