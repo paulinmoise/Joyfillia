@@ -1076,3 +1076,12 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **Not seen on the real app:** a merge over 30 seconds, and an end nobody watched (tests only).
 - **Files that grew against rule 4 of the code standard:** `dashboard/plugin_api.py` to about 3,300 lines, `shell/TeamPanes.tsx` 224 to 242, `team/api.ts` 337 to 349. The rule itself has one owner (`long_acts.py`; `team/merging.ts` for the foot).
 - **Next user of `long_acts`:** "Merge into the folder" of a Session's copy (`OnACopy.tsx`), which can meet the same 30-second wait.
+
+## Left open by brief 329, a command that only reads raises no card (15 December 2026)
+
+- **The step-in was read by nobody else.** The orchestrator's own change to `folder._outside_single_quotes` and `instructions.py` (commit `b0423dadb68`) is guard code that only its writer read. Owed: a review by another model, with stage 3's closing review at the latest.
+- **How the rule stands:** a line only reads when every `>` in it, outside plainly quoted words, is a whole sink word (`2>/dev/null`, `2>&1`, `>/dev/null`, `1>/dev/null`, `&>/dev/null`, `>$null` forms, `2> /dev/null`, `> /dev/null`). A line that hands quoted text to a shell or `eval` never reads. A card too many is accepted: `rg '=>' "my folder"`, `echo "a > b"`, `ls alias AGENTS.md`, `> NUL` (Git's bash makes a file named NUL).
+- **Older gaps the reviews and the builder named, not closed:** `cmd /c` runs a `find.bat` of the current folder, so a reader under `cmd` can be swapped for a script; `export PATH=…` in one call carries into later calls; a git setting written earlier (`core.pager`) runs on `git log`; `less x -o AGENTS.md` raises no card; a bare `find . -delete` deletes instruction files with no card of this rule; `own_places.py` still reads the old `ONLY_READ` list. Each is older than 329. Owner: the next brief on the guard's command reading; they belong in one threat note, not five patches.
+- **Two tests fail under load on this computer** (`test_guard_hooks.py::test_answer_a_file_of_joyfillias_own_places…`, the store and a Vault file): seen twice while another run was going, pass alone. Not understood.
+- **A third flake of the hosted machine:** `test_secretscan.py::test_a_pdf_dictionary_with_a_key_written_twice_is_searched_under_each_reading[hex-last]` failed once (run 49433784460), passes here. Beside `test_door` and `test_stand`.
+- **Not seen:** Allow on the card; the `cmd` and PowerShell spellings by hand on the real app.

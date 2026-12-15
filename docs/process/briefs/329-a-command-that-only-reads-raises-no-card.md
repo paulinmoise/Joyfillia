@@ -171,4 +171,15 @@ Both sightings were reproduced with the rules called directly (a probe, 14 Decem
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+15 December 2026, the orchestrator, on Windows in the verification checkout.
+
+- Reviews by another model (Sonnet 5.5, high): 332 blocked (PowerShell's `*>`; a word made when the command runs given to `find` or git), send-back 1; 333 blocked (an arrow stuck to the end of a word, `echo x> AGENTS.md`), send-back 2, with the design turned round: a line only reads when every `>` in it is a whole sink word. No third review: I stepped in.
+- Run on the builder's last commit: the five touched test files (`test_folder.py`, `test_instructions.py`, `test_guard_hooks.py`, `test_tool_lines.py`, `test_guard_actions.py`): 1,693 passed, 31 skipped, 2 failed. The two (`test_answer_a_file_of_joyfillias_own_places…`, the store and a Vault file) passed when run alone; the builder saw two fail once under load too. Taken for a flake of a busy computer, not proven.
+- My own probe at the hook (49 lines that must ask, 13 reads that must go; kept in `D:\jf-r5\kit\probe329.py`, not committed): three lines went with no card. One was new on the branch: `echo $'a\'b' > AGENTS.md ''` (the line's quotes were not read as a shell reads them, so the `>` was taken for quoted). Two are older than the brief (`main` lets them go too): `ls>AGENTS.md` and `echo x >| AGENTS.md`.
+- My step-in (commit `b0423dadb68`), tests first (7 red): `folder._outside_single_quotes` blanks a quoted `>` only where the line's quoting is plain (no double quote, no backtick, every single quote part of a plain quoted word); `instructions._changed_words` reads an arrow stuck to the program's own word; `instructions.changed` reads the file after an arrow the reader cut off (`>|`). Cost: a card too many for `rg '=>' "my folder"` beside an instruction file. After it: `test_instructions.py`, `test_folder.py`, `test_guard_hooks.py` and the probe: 1,100 passed, 8 skipped, 1 xfailed; ruff passes.
+- Hosted Windows run of the final code (`verify/329`, 49433784460): 19 failing names; 17 are `main`'s own; `test_door`'s hand-over test is a known flake of that machine; `test_secretscan.py::…key_written_twice…[hex-last]` is new there: its code is unchanged since 24 November, imports nothing this brief touched, and passed 3 of 3 here. Taken for a flake (known issues).
+- Diff read: no secret, no debug code, no dependency, no engine file; `guard.py` and `actions.py` untouched, so the copy of the unsaved work is still tried before every command (ruling of 14 December).
+- Real app (test data): the line of sighting 1 (`ls -R . ; find . -type f -not -path './.git/*' ; git worktree list`) ran with no card. `echo x> AGENTS.md` raised "An Agent wants to use or change a file that Agents read as instructions" in Joyfillia's own window; "Don't allow": the Agent said it was blocked, no file was made (picture `daily/2026-12-15-arrow-stuck-to-a-word-asks.png`).
+- Not run: Allow on that card; `cmd` and PowerShell spellings by hand; the desktop checks (no desktop file changed); a review of my own step-in by another model (owed: it is tier 3 code that only I read).
+
+Score: done-when=2 scope=2 checks=1 proof=2 strategic=2 record=2
