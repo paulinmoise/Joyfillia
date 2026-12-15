@@ -84,4 +84,26 @@ None beyond the rules.
 
 ## Report
 
+- **Built:** `merge_writes.py` (404 lines) now holds the writing of a merge and the put-back: 24 functions and constants moved in their order (lines 363 to 736 of main), plus `_GITLINK`, `_LINK`, `MOST_NAMED`. `history_copies.py` is 551 lines (from 932). `history_copies` and `history_online` call `_writes.<name>`. No re-export. VERSION 182, and its pin.
+- **The three constants:** `_GITLINK` and `_LINK` were read only by moved code, so they moved. Both sides read `MOST_NAMED` (`_named` moved; `kept_files` and `merge_copy`'s note stayed), so it has one home, `merge_writes`, and `history_copies` reads `_writes.MOST_NAMED`. It moved down because `merge_writes` may not import `history_copies` (that would be a cycle). `_plain_path` and `_move` work the same way: `_clash_paths` and `_remove` read them from `_writes`.
+- **The fence (`test_history_plants.py`)** is shown three ways, all run here:
+  - Without `merge_writes` in the lists, `test_every_caller_of_run_from_outside_is_listed_and_enters_one_call` fails with `AssertionError: a caller of `_run` outside the history modules, not listed`, followed by `('merge_writes.py', '_as_git_writes') … 6 more items` (1 failed, 2 passed).
+  - Still without it in the lists, I planted a `subprocess.run(["git","status"])` function in `merge_writes.py`. `test_every_git_on_a_folder_goes_through_run` **passed**, so that check was silently covering less.
+  - With the module in `_HISTORY` and `_ONE_DOOR`, that same plant goes red: `merge_writes.py: ['_planted_for_341'] start a program outside `_run``. I then removed the plant (`grep -c planted` = 0), and all three checks are green in the full run below.
+  - Nothing else in that file changed except "three" becoming "four" in a comment and a docstring.
+- **Commands run:**
+  - Scratch check `%TEMP%/b341/compare.py`, outside the repository. It parses with `ast` each top-level function or constant (with its decorators and its docstring) in `origin/main:history_copies.py`, and compares it with the one in `merge_writes.py` or `history_copies.py`. It drops only the qualifiers `_writes.` and `_copies.`. It does the same for every name of `history_online.py`. Output: `moved: 27 MOST_KEPT, MOST_KEPT_IN_ALL, MOST_NAMED, _ASIDE, _GITLINK, _LINK, _a_version, _as_git_writes, _as_they_are, _holds, _holds_the_merges_lines, _in_the_way, _in_use, _keep_bytes, _kept_versions, _left_by_a_check, _move, _named, _one_as_it_is, _plain_path, _put_back, _put_one_back, _raw_id, _what_changes, _write, _write_file, _write_link` / `moved bodies that differ: 0` / `names on main found in neither file: []` / `stayed: 47 ; differ after normalising: 0` / `history_online names: 38 ; differ: 0 ; added: []` / `0 bodies differ`
+  - `wc -l`: `551 history_copies.py`, `404 merge_writes.py`
+  - `ruff check` on the 7 touched files: `All checks passed!`. `test_import_cycles.py`: `3 passed`.
+  - One file at a time, in this order: `test_history_copies` `82 passed`; `test_history_online` `133 passed`; `test_session_copies` `28 passed`; `test_team_api` `52 passed`; `test_team_report_doors` `9 passed`; `test_tool_lines` `522 passed, 1 skipped`; `test_history_plants` (once) `1229 passed, 143 skipped, 18 xfailed in 1263.45s`. `MERGE_CHANGING_A_SAVED_FILE_CALLS = 40` is unchanged.
+  - `git grep -n "history_copies\._" joybot-engine` shows only names that stay (`_admin`, `_copy`, `_no_attributes`, `_run`), and only in docstrings and comments.
+  - The engine check prints nothing.
+  - Hosted: not run.
+- **Files changed:** `addon/joybot/merge_writes.py` (new), `history_copies.py`, `history_online.py` (one import line and 5 qualifiers), `VERSION`, and the tests `test_history_copies.py` (17 patches and reads point at `writes = part("merge_writes")`), `test_history_online.py` (1 patch), `test_history_plants.py` (the two lists), `test_tool_lines.py` (the pin).
+- **The standard:** the put-back has one owner module, named by its job. The debt "`history_copies.py` over 600 lines" (known issues, line 1064) is closed: 551 lines. Today: yes, both files are under 600 and the tests pass as before. Next change: easier, because the put-back is read in one file of 404 lines.
+- **Branch and commit:** `room/341-the-writes-of-a-merge-get-a-module-o-mpcq`, code `c9e0533bd73`, then `origin/main` (`77753748ba8`, docs only, VERSION still 180) merged in `94786b467a3`. Not pushed.
+- **Not done:** the top docstring of `history_copies.py` still describes the clean write and the put-back as behaviour of a merge. That is still true, so it was left as it is. Known issues line 1064 is the orchestrator's to close.
+- **Surprising:** `ruff` is not on PATH after `activate.ps1`; `python -m ruff` works.
+- **Next change:** easier. No debt left by this brief.
+
 ## Verification
