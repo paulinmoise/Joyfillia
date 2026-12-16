@@ -30,6 +30,10 @@ jobs:
     # the add-on's suite only when the branch differs from `main` in the add-on, the app's tests only when it
     # differs in the app. It reads the list of changed files through the API with this run's own read-only token.
     name: What changed
+    # JOYBOT: the free option only (the Owner, 16 December 2026; ledger). Hosted minutes are free on a public
+    # repository and charged on a private one (a Windows minute counts double). While this repository is
+    # private this job is skipped, and the two jobs that need it are skipped with it: no minute is used.
+    if: github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
