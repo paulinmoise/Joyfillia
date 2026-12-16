@@ -116,6 +116,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from . import bash_writes
 from . import folder as folder_rules
 from . import handed
 from . import library as library_rules
@@ -2905,7 +2906,7 @@ _BUILD_TOOLS = frozenset({"make", "cmake", "ninja", "meson", "npm", "pnpm", "yar
 def _changes(kind: str, arrow: bool, program: str, words: list[str], word: str) -> bool:
     """Whether a word of a command, naming a place of `kind`, changes it or reads what only its reader may."""
     return (kind in (SECRET, OTHER)
-            or (kind in READ_ONLY and (arrow or not folder_rules.only_reads(words)))  # the one question (brief 335)
+            or (kind in READ_ONLY and (arrow or not bash_writes.only_reads(words)))  # the one question (brief 335)
             or (kind == RUN and (arrow or program in CHANGERS) and word is not words[0])
             or (kind == ABOVE and word is not words[0] and (arrow or _takes_away(program, words, word))))
 
@@ -3239,7 +3240,7 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
     what a program does with its words is the reader's, with what it knows of code (`_done_to`). Moves are
     followed where they can be told; from where they cannot, relative words are the reader's to judge. Where bash's
     reading cannot be made, the guard's own card asks before any rule (`handed.reading`), so none is added here."""
-    bashed = folder_rules.bash_commands(text, cwd)
+    bashed = bash_writes.bash_commands(text, cwd)
     if bashed is None:
         return None
     plan = handed.settled(text)
@@ -3249,7 +3250,7 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
         _in_time()
         words = command.words
         program = folder_rules._program(words[0]) if words else ""
-        items = [(target, True) for target in (*command.written, *folder_rules.kept_written(command, here))]
+        items = [(target, True) for target in (*command.written, *bash_writes.kept_written(command, here))]
         items += [(source, False) for source in command.taken]
         if not workspaces:  # a Workspace's places: what a word of a program does is the reader's (`_done_to`)
             items += [(word, False) for word in words if word not in seen]

@@ -33,6 +33,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
+from . import bash_writes
 from . import folder as folder_rules
 from . import handed
 from . import outside as sends
@@ -153,7 +154,7 @@ def _words(text: str, here: str | None) -> list[tuple[list[str], bool]]:
     """Each command of a line, past what only runs it, with whether it only reads (`folder.reading`, asked of the
     whole line); the lines it hands on (`bash -c`, `cmd /c`) are read as lines of their own, to the reader's depth."""
     found = list(_commands(text, here))
-    return list(zip(found, folder_rules.reading(found, text)))
+    return list(zip(found, bash_writes.reading(found, text)))
 
 
 def _commands(text: str, here: str | None, depth: int = 0) -> Iterable[list[str]]:
@@ -238,10 +239,10 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
         carried, folders = [], []
         writes = False  # some command of the line, an inner one included, may write (brief 329)
         cut = False  # the command before ended in an arrow: `>|` is cut in two by the reader, its file comes first here
-        bashed = folder_rules.bash_commands(args["command"], here)
+        bashed = bash_writes.bash_commands(args["command"], here)
         # bash's reading cannot be made, or the line sets where programs are found (`PATH=.:$PATH; ls`): asked
         # where the Workspace holds an instruction file (brief 335, review 339)
-        unsure = bashed is None or folder_rules.sets_path(bashed)
+        unsure = bashed is None or bash_writes.sets_path(bashed)
         # Bash's reading beside the reader's (brief 335): its arrows, and the words of each command that does not only
         # read, names set in front of it included (`LESS=-oAGENTS.md less x`). A name set alone names a place only
         # by a value written out (`null=AGENTS.md`); one filled in (`x=$((x+1))`) is judged where it is used.
@@ -262,7 +263,7 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
                 places += [(path, path) for path in patched]
             first = _changed_words(["", ">", words[0]], False) if cut else []  # in every spelling a word has
             cut = words[-1].endswith(">")
-            kept = folder_rules.without_sinks(words)
+            kept = bash_writes.without_sinks(words)
             for word in first + (_changed_words(kept, reads) if kept else []):
                 whole = _whole(word, here)
                 places.append((whole, word))
@@ -271,7 +272,7 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
                 elif whole and (os.path.isdir(whole) or word.endswith(("/", "\\"))):
                     folders.append(whole)
         # The backstop of review 339: a word a program may keep to run as a line, judged by what that line writes.
-        places += [(_whole(target, here), target) for one in bashed or () for target in folder_rules.kept_written(one, here)]
+        places += [(_whole(target, here), target) for one in bashed or () for target in bash_writes.kept_written(one, here)]
         if writes and _SPLIT_MADE.search(args["command"]):
             places.append((_whole("`", here), "`"))  # split apart by the reader: `named` takes it where `here` holds one
         # A file or a settings folder carried into a folder by its own name (`mv /tmp/AGENTS.md site/`).
