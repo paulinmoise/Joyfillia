@@ -290,10 +290,13 @@ def _writes(line: str, here: str | None, home: str | None) -> Writes:
     def filled(words: Iterable[str]) -> tuple[Filled, ...]:
         return tuple(Filled(word, tuple(dict.fromkeys((word, *scope.values(word))))) for word in words)
 
-    return Writes("", tuple(
-        Done(one, filled((*one.written, *kept_written(one, here))), filled(one.taken),
-             filled((*one.words, *(name.split("=", 1)[1] for name in one.assigned))))
-        for one in commands))
+    try:
+        return Writes("", tuple(
+            Done(one, filled((*one.written, *kept_written(one, here))), filled(one.taken),
+                 filled((*one.words, *(name.split("=", 1)[1] for name in one.assigned))))
+            for one in commands))
+    except bash_names.TooMany as why:  # a word whose braces open past the bound (review 344, point 1)
+        return Writes(str(why))
 
 
 def _turns_programs(assigned: str) -> bool:
@@ -560,38 +563,3 @@ def _git_lists(given: list[str]) -> bool:
     if verb == "worktree":
         return bool(rest) and rest[0] == "list" and all(word.startswith("-") for word in rest[1:])
     return False
-
-
-def made_then_run(line: str, here: str | None) -> str:
-    """Why a line runs a file it may write first, or one in the folder not there yet, by a program word with a folder
-    (`./x`, `$PWD/x`, `$(pwd)/x`, the whole path, `trap ./x EXIT`; brief 343), each value filled as bash fills it; ''
-    when none. A value that cannot be told is left to the rules that judge such a word."""
-    written, moved = set(), False
-    folder = os.path.normcase(os.path.normpath(here)) + os.sep if here else None
-    for done in writes(line, here).done:
-        first = done.words[0] if done.command.words else None  # a line of names set alone runs nothing
-        for value in _told(first) if first is not None and ("/" in first.word or "\\" in first.word) else ():
-            whole = _whole(value, None if moved else here)
-            spelled = os.path.normcase(whole) if whole is not None else ""
-            if spelled in written:
-                return handed.CHANGED.format(name=first.word)
-            if folder and spelled.startswith(folder) and not os.path.lexists(whole):
-                return handed.NOT_OPENED.format(name=first.word)
-        written |= {os.path.normcase(whole) for one in done.written for value in _told(one)
-                    if (whole := _whole(value, None if moved else here)) is not None}
-        moved = moved or (bool(done.command.words) and _program(done.command.words[0]) in _MOVERS)
-    return ""
-
-
-_MOVERS = frozenset({"cd", "pushd", "popd"})
-
-
-def _told(one: Filled) -> list[str]:  # its values that can be told, not the word as written where bash fills it in
-    return [value for value in one.told() if not (value == one.word and re.search(r"[$`]", value))]
-
-
-def _whole(word: str, here: str | None) -> str | None:
-    word = re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:", word) if system.is_windows() else word
-    if os.path.isabs(word) or re.match(r"^[A-Za-z]:[\\/]", word):
-        return os.path.normpath(word)
-    return os.path.normpath(os.path.join(here, word)) if here else None

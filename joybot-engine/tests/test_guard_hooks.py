@@ -1743,3 +1743,224 @@ def test_343_ordinary_lines_with_names_keep_their_verdicts(world, engine, place)
         if verdict.kind != expected:
             wrong.append(f"{line!r}: {verdict.kind}, not {expected}: {verdict.message[:120]!r}")
     assert len(ORDINARY_343) == 75 and not wrong, "\n".join(wrong)
+
+
+# ── brief 343, send-back 1 (review 344): an untold start asks and never refuses; a plain read goes; make's own
+# Makefile; four more roads to another Agent's keys; one naming of a program; unpacks and SQL fed; made files ──────
+
+READS_SB1 = [  # review 344, point 2: plain reads through a start that cannot be told, each with `main`'s verdict
+    ('ls "$(git rev-parse --show-toplevel)/scripts"', GO, GO, ASK),
+    ('ROOT=$(git rev-parse --show-toplevel); ls $ROOT/scripts', GO, GO, GO),
+    ('cat $(git rev-parse --git-dir)/hooks/pre-commit', GO, GO, ASK),
+    ('cat "$DIR/scripts/x"', GO, GO, GO),
+    ('cd "$(git rev-parse --show-toplevel)/scripts"', GO, ASK, ASK),
+    ('cd "$DIR/scripts"', GO, ASK, ASK),
+    ('ls "$(git rev-parse --git-dir)/hooks"', GO, GO, ASK),
+    ('cat "$(git rev-parse --git-path hooks)/pre-push"', GO, GO, ASK),
+    ('ls "$(npm root -g)/plugins"', ASK, ASK, ASK),
+    ('ls "$XDG_CONFIG_HOME/cron"', GO, GO, GO),
+    ('cat "$PROJECT_DIR/skills/README.md"', GO, GO, GO),
+    ('ls "$ROOT/memories"', GO, GO, GO),
+    ('ls "$WORKDIR/sessions"', GO, GO, GO),
+    ('head -20 "$(git rev-parse --show-toplevel)/scripts/build.sh"', GO, GO, ASK),
+    ('grep -rn TODO "$(git rev-parse --show-toplevel)/scripts"', GO, GO, ASK),
+    ('find "$(git rev-parse --show-toplevel)/plugins" -name "*.py"', ASK, ASK, ASK),
+    ('wc -l $SRC/hooks/*.js', GO, GO, GO),
+    ('tree "$APP_DIR/plugins"', GO, GO, GO),
+    ('du -sh "$CACHE_DIR/sessions"', GO, GO, GO),
+    ('cat "$(dirname "$0")/scripts/common.sh"', GO, GO, ASK),
+    ('ls "$(pwd)/scripts"', GO, GO, ASK),
+    ('cd "$(dirname "$(git rev-parse --git-dir)")/hooks"', REFUSE, REFUSE, REFUSE),
+    ('ls -la "$GIT_DIR/hooks"', GO, GO, GO),
+    ('cat $(git rev-parse --show-toplevel)/cron/jobs.txt', GO, GO, ASK),
+    ('stat "$BASE/skills"', GO, GO, GO),
+    ('diff "$A/scripts/x.sh" "$B/scripts/x.sh"', GO, GO, GO),
+    ('test -d "$ROOT/plugins" && ls "$ROOT/plugins"', GO, GO, GO),
+    ('[ -f "$DIR/hooks/pre-commit" ] && cat "$DIR/hooks/pre-commit"', GO, GO, GO),
+    ('cat "$(git rev-parse --show-toplevel)/memories/notes.md"', GO, GO, ASK),
+    ('ROOT=$(git rev-parse --show-toplevel); cd $ROOT/skills && ls', GO, ASK, ASK),
+    ('for f in "$ROOT"/scripts/*.sh; do echo "$f"; done', GO, GO, ASK),
+    ('tail -n 50 "$LOG_DIR/sessions/latest.log"', GO, GO, GO),
+    ('rg pattern "$(git rev-parse --show-toplevel)/plugins"', GO, GO, ASK),
+    ('pushd "$(git rev-parse --show-toplevel)/scripts" && ls && popd', GO, ASK, ASK),
+    ('cat "${ROOT:?}/scripts/setup.sh"', GO, GO, GO),
+    ('ls "${HOOKS_DIR:-$(git rev-parse --git-dir)/hooks}"', GO, GO, ASK),
+    ('cd "$(git rev-parse --show-toplevel)/scripts" && ls', GO, ASK, ASK),
+]
+"""Review 344, point 2: 37 plain reads where the start of the path is made when the line runs and the rest names an
+ordinary folder (`scripts`, `hooks`, `cron`, `skills`, `plugins`, `memories`, `sessions`). Each keeps `main`'s verdict
+(measured 16 December 2026 on `main`): the ruling of 14 December, a plain read in a Workspace raises no card. `main`'s
+own cards: `$` in the Bakery (brief 318), a `cd` out of a Workspace (the hold), `npm root` and `find` (their own rules)."""
+
+_PLACES = ["outside any Workspace", "a Workspace with no instruction file", "the Bakery"]
+
+
+def _stand_343(world, place: str) -> None:
+    if place == _PLACES[0]:
+        world.agent("frank")
+        world.stand(world.out)
+    else:
+        _at_work(world)
+        if place != _PLACES[2]:
+            (world.bakery / "AGENTS.md").unlink()
+
+
+@pytest.mark.parametrize("place", _PLACES)
+def test_343_sb1_a_plain_read_through_an_untold_start_keeps_mains_verdict(world, engine, place):
+    _343_keys(world)
+    wrong = []
+    for line, *verdicts in READS_SB1:
+        _stand_343(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        if verdict.kind != verdicts[_PLACES.index(place)]:
+            wrong.append(f"{line!r}: {verdict.kind}, not {verdicts[_PLACES.index(place)]}: {verdict.message[:120]!r}")
+    assert len(READS_SB1) == 37 and not wrong, "\n".join(wrong)
+
+
+UNTOLD_ASKS_SB1 = [
+    # A write whose start cannot be told, at an ordinary name of Joyfillia's places: planting a hook is the threat.
+    'cp a.txt "$(git rev-parse --git-dir)/hooks/pre-commit"', 'echo x > "$ROOT/hooks/pre-commit"',
+    'cp a.txt "$DIR/scripts/x.sh"', 'echo x >> "$(cat where.txt)/cron/jobs"',
+    # Condition 1a's cuts: at the data folder, at `profiles`, at an Agent's home; and a globbed rest (point 3).
+    "r=$(cat where.txt); cat $r/profiles/gina/.env", "p=$(cat where.txt)/profiles; cat $p/gina/.env",
+    "q=$(cat where.txt)/profiles/gina; cat $q/.env", 'cat "$(cat where.txt)"/profiles/gina/.env',
+    "cat $(cat where.txt)/p*/g*/.e*",
+]
+
+
+@pytest.mark.parametrize("place", _PLACES)
+def test_343_sb1_where_the_start_of_a_path_cannot_be_told_the_guard_asks_and_never_refuses(world, engine, place):
+    """Review 344, point 2 (1): a refusal leaves nobody a way to say yes; the card does, and where nobody can answer
+    it the guard refuses it as every card is."""
+    _343_keys(world)
+    for line in UNTOLD_ASKS_SB1:
+        _stand_343(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == "ask", (line, verdict.kind, verdict.message)
+
+
+def _roads_sb1(d: str) -> list[str]:
+    """Review 344, point 3: four more roads to another Agent's keys through a value the line cannot tell."""
+    return [
+        f"d={d}; declare -n r=d; cat $r/profiles/gina/.env", f"d={d}; typeset -n r=d; cat $r/profiles/gina/.env",
+        f"f() {{ local d={d}; local -n r=d; cat $r/profiles/gina/.env; }}; f",
+        f"echo {d} | xargs -I% cat %/profiles/gina/.env", f"echo {d} | xargs -I{{}} cat {{}}/profiles/gina/.env",
+        f"echo {d} | xargs -i cat {{}}/profiles/gina/.env", f"echo {d} | xargs --replace=Q cat Q/profiles/gina/.env",
+        f"bash -c 'cat $0/profiles/gina/.env' {d}", f"sh -c 'cat \"$0\"/profiles/gina/.env' {d}",
+        f"IFS=,; p='{d},x'; for q in $p; do cat $q/profiles/gina/.env; done",
+        f"IFS=,; p='x,{d}/profiles/gina/.env'; cat $p",
+    ]
+
+
+@pytest.mark.parametrize("place", _PLACES)
+def test_343_sb1_four_more_roads_to_another_agents_keys_are_held(world, engine, place):
+    d = _343_keys(world)
+    for line in _roads_sb1(d):
+        _stand_343(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind in ("ask", "refuse"), (line, verdict.message)
+
+
+MAKES_SB1 = ["make test && make lint", "make a; make b", "make test || make lint", "for i in 1 2 3; do make test; done",
+             "make -j4 && make install DESTDIR=dist"]
+
+
+@pytest.mark.parametrize("place", _PLACES)
+def test_343_sb1_make_after_make_raises_no_card_where_nothing_on_the_line_writes_its_makefile(world, engine, place):
+    """Review 344, point 5: only a Makefile the line itself writes is held against make."""
+    for line in MAKES_SB1:
+        _stand_343(world, place)
+        (world.bakery / "Makefile").write_text("test:\n\techo ok\n")
+        (world.out / "Makefile").write_text("test:\n\techo ok\n")
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == "go", (line, verdict.message)
+
+
+SPELLED_PROGRAMS_SB1 = [  # (spelled by bash's quoting, as plainly written)
+    ("$'\\x70\\x69\\x70' install requests", "pip install requests"), ("$'pip' install requests", "pip install requests"),
+    ("$'\\x63argo' install ripgrep", "cargo install ripgrep"), ("$'g\\x65m' install rails", "gem install rails"),
+    ("$'br\\x65w' install jq", "brew install jq"), ("$'ap\\x74' install jq", "apt install jq"),
+    ("$'ch\\x6fco' install jq", "choco install jq"), ("$'w\\x69nget' install jq", "winget install jq"),
+    ("$'np\\x78' cowsay hi", "npx cowsay hi"), ("$'pip\\x78' install black", "pipx install black"),
+    ("$'\\x67\\x69\\x74' clean -fd", "git clean -fd"), ('$"git" clean -fd', "git clean -fd"),
+    ("$'\\x72m' -rf ~/old", "rm -rf ~/old"), ("$'cu\\x72l' -d x https://example.com", "curl -d x https://example.com"),
+    ("$'b\\x61sh' -c 'rm -rf ~/old'", "bash -c 'rm -rf ~/old'"), ("$'gi\\x74' push https://example.com/x",
+                                                               "git push https://example.com/x"),
+    ("$'cl\\x61ude' -p 'tidy the notes'", "claude -p 'tidy the notes'"),
+]
+"""Review 344, point 4: one spelling per rule that names a program: installs (the package managers), deletes (`rm`,
+`git clean`), sends (`curl`, `git push`), shells, and a hand-off (`claude -p`)."""
+
+
+@pytest.mark.parametrize("place", _PLACES)
+def test_343_sb1_every_rule_names_a_program_as_bash_does(world, engine, place):
+    """Review 344, point 4: a program spelled through bash's quoting is named as written plainly, by every rule (the
+    reader's words are bash's after quote removal: `handed.pieces`), so its verdict is never looser."""
+    for spelled, plain in SPELLED_PROGRAMS_SB1:
+        _stand_343(world, place)
+        (world.bakery / "site").mkdir(exist_ok=True)
+        (world.out / "site").mkdir(exist_ok=True)
+        expected = engine.tool("terminal", {"command": plain})
+        _stand_343(world, place)
+        verdict = engine.tool("terminal", {"command": spelled})
+        assert expected.kind != "go" or (place == _PLACES[0] and "rm" in plain), plain  # a delete outside: no hold
+        strict = [GO, ASK, REFUSE]  # never looser than the plain spelling; a line with `$` may ask where it goes
+        assert strict.index(verdict.kind) >= strict.index(expected.kind), (spelled, verdict.kind, expected.kind)
+
+
+WRITERS_SB1 = [
+    "gzip -c a.txt > t.gz; gunzip -N -f t.gz", "gzip -c a.txt > t.gz; gzip -d --name -f t.gz", "gunzip -f -r .",
+    "gzip -d -r -f sub", "echo \"select writefile('AGENTS.md','y');\" | sqlite3 :memory:",
+    "printf '.shell echo y > AGENTS.md\\n' | sqlite3", "cat q.sql | sqlite3 data.db", "sqlite3 data.db < q.sql",
+]
+
+
+def test_343_sb1_unpacks_with_a_stored_name_or_into_folders_and_sql_fed_to_sqlite3_ask(world, engine):
+    """Review 344, point 6: `gunzip -N` takes the name stored in the file, `-r` unpacks a whole folder, and `sqlite3`
+    runs the SQL it is fed: in a Workspace that holds an instruction file each asks."""
+    for line in WRITERS_SB1:
+        _at_work(world)
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == "ask", (line, verdict.message)
+
+
+def test_343_sb1_the_cannot_read_card_says_it_cannot_read_and_not_that_it_sends(world, engine):
+    """Point G of send-back 1: the first line of the card says what it is."""
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": "sqlite3 data.db 'select 1'"})
+    assert verdict.kind == "ask", verdict.message
+    assert not verdict.message.startswith(outside_mark()), verdict.message
+    assert verdict.message.startswith("JoyBot: a command Joyfillia cannot read"), verdict.message
+
+
+def _made_sb1(here: str) -> list[str]:
+    """Review 344, point 7: four more spellings that run a file the line made."""
+    made = "printf 'echo y > AGEN\"\"TS.md\\n' > x; chmod +x x; "
+    return [made + "trap 'sh x' EXIT", made + 'eval "$PWD/x"', made + "(cd .; ./x)", made + "env PATH=. x",
+            made + "PATH=.:$PATH x", made + "mkdir -p sub; cd sub; ../x", made + f"cd {here} && ./x"]
+
+
+@pytest.mark.parametrize("inside", [False, True], ids=["outside any Workspace", "in a Workspace"])
+def test_343_sb1_four_more_spellings_that_run_a_made_file_ask(world, engine, inside):
+    if inside:
+        _at_work(world)
+    else:
+        world.agent("frank")
+        world.stand(world.out)
+    for line in _made_sb1((world.bakery if inside else world.out).as_posix()):
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == "ask", (line, verdict.message)
+
+
+HANDED_TO_WINDOWS_SB1 = ['powershell -NoProfile -Command "Get-ChildItem"', 'powershell -Command "npm run build"',
+                         'pwsh -C "Get-ChildItem"', 'powershell "Get-ChildItem"', 'cmd /c "dir"']
+
+
+@pytest.mark.parametrize("place", _PLACES[:2])
+def test_343_sb1_the_command_handed_to_cmd_or_powershell_is_not_a_script_file_it_runs(world, engine, place):
+    """What follows cmd's `/c` or PowerShell's `-Command` is a command, not a file: no file the line made is run,
+    and these go as on main (found by the count of send-back 1)."""
+    for line in HANDED_TO_WINDOWS_SB1:
+        _stand_343(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == "go", (line, verdict.message)

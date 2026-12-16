@@ -59,11 +59,13 @@ def _targets(program: str, words: tuple[Filled, ...]) -> list[Filled]:
 
 _TARS = frozenset({"tar", "gtar", "bsdtar"})
 _SEVENS = frozenset({"7z", "7za", "7zr"})
+_GZIPS = frozenset({"gzip", "gunzip", "pigz", "unpigz"})
 
 
 def unpacks(words: list[str]) -> bool:
     """Whether a command unpacks an archive, wherever it puts what it holds: `tar -x` (or `x` as its first word),
-    `unzip` that does not only list, test or print, `7z x` and `e`, `Expand-Archive`, `cpio -i`. What an archive
+    `unzip` that does not only list, test or print, `7z x` and `e`, `Expand-Archive`, `cpio -i`, gzip's `-N` (the
+    name stored in the file) and `-r` (a whole folder, packed or unpacked). What an archive
     holds is not read, so in a folder that holds an instruction file every unpack asks (`instructions.changed`)."""
     if not words:
         return False
@@ -79,6 +81,8 @@ def unpacks(words: list[str]) -> bool:
         return bool(given) and given[0].lower() in ("x", "e")
     if program == "cpio":
         return "i" in short or "--extract" in given
+    if program in _GZIPS:  # the name stored in the file, or a whole folder (review 344, point 6)
+        return bool(short & {"N", "r"} or {"--name", "--recursive"} & set(given))
     return program == "expand-archive"
 
 

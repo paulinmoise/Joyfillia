@@ -11,9 +11,12 @@ fill. A name takes every value the line gives it, wherever (a loop may run a lat
 whoever runs the line) is `UNTOLD`: a letter no word bash reads can hold (`bash_reading` cannot read a line with a
 null), so a rule can tell where it stands. A value that starts with it has a start that cannot be told.
 
-A name the line does not set and the guard does not know may be empty, so it takes both "" and `UNTOLD`. Bounded: a
-word takes at most `MOST_VALUES` values and a name `MOST_SETS`; filling nests at most `MOST_DEPTH` deep. It reads no
-disk and runs nothing.
+A name the line does not set and the guard does not know may be empty, so it takes both "" and `UNTOLD`; so does a
+name bound by reference (`declare -n`), `$0` (a child shell's first argument), and the placeholder of `xargs -I`. A
+name's value is also taken split at the letters `IFS` may hold. Bounded as it goes (review 344, point 1): a word takes
+at most `MOST_VALUES` values and a name `MOST_SETS`; filling nests at most `MOST_DEPTH` deep and each word is filled
+once at each depth; braces open one group at a time and past `MOST_OPENED` words the line cannot be told (`TooMany`);
+a cut of a value longer than `MOST_CUT` is not made. It reads no disk and runs nothing.
 """
 
 from __future__ import annotations
@@ -24,18 +27,27 @@ import re
 import tempfile
 from collections.abc import Iterable, Mapping
 
-from . import handed
+from . import handed, program_words
 
 UNTOLD = "\0"
 _FILLED = re.compile(r"[$`{]")
 MOST_VALUES = 16
 MOST_SETS = 8
 MOST_DEPTH = 4
+MOST_OPENED = 64
+MOST_CUT = 4096
+TOO_MANY = f"a word of it opens into more than {MOST_OPENED} words"
+
+
+class TooMany(Exception):
+    """A word whose braces open into more than `MOST_OPENED` words: the line cannot be told (`TOO_MANY`)."""
+
 
 _NAME = re.compile(r"[A-Za-z_]\w*")
 _BRACED = re.compile(r"([A-Za-z_]\w*|\d+|[@*#?$!-])(\[[^\]]*\])?(.*)$", re.DOTALL)
 _SLICE = re.compile(r":\s*(-?\d+)(?:\s*:\s*(-?\d+))?$")
 _SETTERS = frozenset({"export", "declare", "typeset", "local", "readonly"})
+_SPACES = " \t\n"
 _READERS = frozenset({"read", "mapfile", "readarray", "getopts"})
 _MOVERS = frozenset({"cd", "pushd", "popd"})
 _NUMBERS = frozenset({"RANDOM", "LINENO", "SECONDS", "BASHPID", "PPID", "UID", "EUID", "OPTIND", "SRANDOM", "#", "?",
@@ -116,18 +128,38 @@ def _parts(word: str) -> list[tuple[bool, str]]:
 
 
 def _braces(word: str) -> list[str]:
-    """`{a,b}` as bash opens it into one word each (not `${…}`); at most `MOST_VALUES` (`_bounded`)."""
+    """`{a,b}` as bash opens it into one word each (not `${…}`, nor inside `$(…)`), one group at a time, each word once:
+    past `MOST_OPENED` words, `TooMany` (review 344, point 1: opened all at once, 40 groups took hours)."""
+    done: list[str] = []
+    todo, seen = [word], {word}
+    while todo:
+        one = todo.pop()
+        opened = _one_group(one)
+        if opened is None:
+            done.append(one)
+        for each in reversed(opened or ()):
+            if each not in seen:
+                seen.add(each)
+                todo.append(each)
+        if len(done) + len(todo) > MOST_OPENED:
+            raise TooMany(TOO_MANY)
+    return done
+
+
+def _one_group(word: str) -> list[str] | None:
+    """The words the first group of a word that holds a comma opens into; None when it has none."""
     at = 0
-    while True:
-        at = word.find("{", at)
-        if at < 0:
-            return [word]
-        if at and word[at - 1] == "$":
+    while at < len(word):
+        if word.startswith("$(", at):
+            end = _closing(word, at + 1, "(", ")")
+            at = len(word) if end < 0 else end + 1
+            continue
+        if word[at] != "{" or (at and word[at - 1] == "$"):
             at += 1
             continue
         end = _closing(word, at, "{", "}")
         if end < 0:
-            return [word]
+            return None
         inside, level, pieces, start = word[at + 1:end], 0, [], 0
         for index, letter in enumerate(inside):
             level += letter == "{"
@@ -135,16 +167,10 @@ def _braces(word: str) -> list[str]:
             if letter == "," and level == 0:
                 pieces.append(inside[start:index])
                 start = index + 1
-        if not pieces:
-            at = end + 1
-            continue
-        pieces.append(inside[start:])
-        found: list[str] = []
-        for piece in pieces:
-            found += _braces(word[:at] + piece + word[end + 1:])
-            if len(found) > MOST_VALUES:
-                break
-        return _bounded(found)
+        if pieces:
+            return [word[:at] + piece + word[end + 1:] for piece in (*pieces, inside[start:])]
+        at = end + 1
+    return None
 
 
 class Scope:
@@ -154,6 +180,10 @@ class Scope:
         self.here, self.known = here, dict(known)
         self.sets: dict[str, list[str]] = {}
         self.given: list[str] = []  # `$1`…: what `set --` and a call of the line's own function give
+        self.refs = {name.split("=", 1)[0] for command in bashed.commands if command.words[:1] and command.words[0]
+                     in _SETTERS and any(one[:1] == "-" and "n" in one for one in command.words[1:])
+                     for name in command.words[1:] if _NAME.match(name)}  # `declare -n r=d`: r is d's, untold
+        self.holes = {hole for command in bashed.commands if (hole := program_words.xargs_hole(list(command.words)))}
         moved = False
         for command in bashed.commands:
             for one in command.assigned:
@@ -183,9 +213,14 @@ class Scope:
                 self._set(name, value)
         if moved:
             self._set("PWD", UNTOLD)
-        self.done: dict[str, list[str]] = {}
+        self.done: dict[tuple[str, int], list[str]] = {}
+        self.split: str | None = _SPACES  # where bash may split a name's value; None: at letters it cannot tell
+        ifs = "".join(value for one in self.sets.get("IFS", ()) for value in self._fill(one, 0))
+        self.split = None if UNTOLD in ifs else _SPACES + ifs
+        self.done.clear()
 
     def _set(self, name: str, value: str) -> None:
+        value = UNTOLD if name in self.refs else value
         values = self.sets.setdefault(name, [])
         if len(values) < MOST_SETS:
             values.append(value)
@@ -195,11 +230,17 @@ class Scope:
     def values(self, word: str) -> list[str]:
         """Every value a word may take as bash fills it in, `UNTOLD` where a part cannot be told; the word itself
         when bash fills nothing in it."""
-        if word not in self.done:  # a word with nothing bash fills in is itself, unread (a 64 KiB word: brief 335)
-            self.done[word] = self._fill(word, 0) if _FILLED.search(word) else [word]
-        return self.done[word]
+        found = self._fill(word, 0) if _FILLED.search(word) else [word]  # nothing to fill: a 64 KiB word, unread
+        holed = [value.replace(hole, UNTOLD) for hole in self.holes if hole in word for value in found]
+        return _bounded([*found, *holed]) if holed else found
 
     def _fill(self, word: str, depth: int) -> list[str]:
+        """Every value of a word at a depth of filling, each word filled once at each depth (`done`)."""
+        if (word, depth) not in self.done:
+            self.done[(word, depth)] = self._filled(word, depth)
+        return self.done[(word, depth)]
+
+    def _filled(self, word: str, depth: int) -> list[str]:
         if depth > MOST_DEPTH:
             return [UNTOLD]
         found: list[str] = []
@@ -209,17 +250,23 @@ class Scope:
                 values = self._expansion(text, depth) if filled else [text]
                 spelled = _bounded(done + value for done in spelled for value in values)
             found += spelled
-        return _bounded(found)
+        return _bounded(found, MOST_OPENED)  # each word braces open is kept (a keys path may be the 21st)
 
     def _name(self, name: str, depth: int) -> list[str]:
         if name in self.sets:
-            return _bounded(value for one in self.sets[name] for value in self._fill(one, depth + 1))
+            values = _bounded(value for one in self.sets[name] for value in self._fill(one, depth + 1))
+            if self.split is None:
+                return _bounded([*values, UNTOLD])
+            if not any(letter in value for value in values for letter in self.split):
+                return values
+            pieces = [piece for value in values for piece in re.split(f"[{re.escape(self.split)}]+", value) if piece]
+            return _bounded([*values, *pieces])
         if name in self.known:
             return [self.known[name]]
         if name in _NUMBERS:
             return ["1"]
         if name == "0":
-            return ["bash"]
+            return ["bash", UNTOLD]  # `bash -c '…$0…' x`: a child shell's first argument
         if name.isdigit() or name in "@*":
             given = [value for one in self.given for value in self._fill(one, depth + 1)]
             return _bounded(["", UNTOLD, *given])
@@ -275,6 +322,8 @@ class Scope:
         """One value with a plain form of `${…}` applied: `#`, `##`, `%`, `%%`, `/`, `//`, `:off:len`, `^`, `,`."""
         if UNTOLD in value:
             return UNTOLD
+        if len(value) > MOST_CUT and rest[:1] in "#%/":
+            return UNTOLD  # a pattern tried at every letter of a long value: not made (review 344, point 1)
         sliced = _SLICE.match(rest)
         if sliced:
             start, length = int(sliced.group(1)), sliced.group(2)
@@ -319,22 +368,35 @@ def _cut(value: str, pattern: str, mark: str) -> str:
     return value[:(matched[0] if mark == "%%" else matched[-1])] if matched else value
 
 
-def _bounded(values: Iterable[str]) -> list[str]:
-    """At most `MOST_VALUES` values, each once; past that the last is `UNTOLD`: what is not followed may be anything."""
+def _bounded(values: Iterable[str], most: int = MOST_VALUES) -> list[str]:
+    """At most `most` values, each once; past that the last is `UNTOLD`: what is not followed may be anything."""
     found = list(dict.fromkeys(values))
-    return found if len(found) <= MOST_VALUES else [*found[:MOST_VALUES - 1], UNTOLD]
+    return found if len(found) <= most else [*found[:most - 1], UNTOLD]
 
 
-def untold_ours(value: str, names: Iterable[str], named: bool) -> bool:
+def untold_ours(value: str, names: Iterable[str], named: bool, *, followed: Iterable[str] = (),
+                climbs: bool = True) -> bool:
     """Whether a value whose start cannot be told (`UNTOLD`) may be one of Joyfillia's own places (brief 343, the
-    approval's narrowed rule): what follows the untold part names one (a part in `names`, or `..`; the untold part may
-    be the data folder, `profiles` or an Agent's home, so every cut is met), or all of it is untold and the line names
-    one elsewhere (`named`). A start that is told (`src/$f`, `./$name.txt`) is judged as the place it is."""
+    approval's narrowed rule; review 344, point 2): what follows the untold part names one (a part in `names`, one in
+    `followed` with a part after it, `..` where it `climbs`; a pattern bash may open into one: `.e*` is `.env`, `*` is
+    no dot-name), or all of it is untold and the line names one elsewhere (`named`). A start that is told
+    (`src/$f`, `./$name.txt`) is judged as the place it is."""
     if not value.startswith(UNTOLD):
         return False
-    rest = value[value.rfind(UNTOLD) + 1:]
-    ours = {name.casefold() for name in names} | {".."}
-    return any(part.casefold() in ours for part in re.split(r"[\\/]", rest)) or (not rest.strip("/\\") and named)
+    parts = [part.casefold() for part in re.split(r"[\\/]", value[value.rfind(UNTOLD) + 1:]) if part]
+    if not parts:
+        return named
+    ours, deeper = {name.casefold() for name in names}, {name.casefold() for name in followed}
+    return any((climbs and part == "..") or _named(part, ours) or (at + 1 < len(parts) and _named(part, deeper))
+               for at, part in enumerate(parts))
+
+
+def _named(part: str, names: set[str]) -> bool:
+    """A part that is one of the names, or a pattern bash may open into one."""
+    if part in names:
+        return True
+    return bool(re.search(r"[*?\[]", part)) and any(
+        fnmatch.fnmatchcase(name, part) and (not name.startswith(".") or part.startswith(".")) for name in names)
 
 
 def renamed(line: str, lexed: list[list[str]]) -> list[list[str]]:
@@ -342,6 +404,8 @@ def renamed(line: str, lexed: list[list[str]]) -> list[list[str]]:
     `lexed` being that reader's commands: `$'cu\\x72l'` and `c\\url` are `curl` to bash (brief 343, review 342 point
     3). [] where bash's reading cannot be made: the guard's own card asks then (`handed.reading`)."""
     bashed = handed.as_bash(line)
-    differ = [] if bashed.why else [list(one.words) for one in bashed.commands if one.words and list(one.words) not in lexed]
-    named = {handed.program(read.words[0]) for words in lexed if differ and (read := handed.read(words)).words}
+    seen = {tuple(words) for words in lexed}  # each command read once, however often the line repeats it
+    differ = [] if bashed.why else [list(one) for one in dict.fromkeys(one.words for one in bashed.commands)
+                                    if one and one not in seen]
+    named = {handed.program(read.words[0]) for words in seen if differ and (read := handed.read(list(words))).words}
     return [words for words in differ if (read := handed.read(words)).words and handed.program(read.words[0]) not in named]

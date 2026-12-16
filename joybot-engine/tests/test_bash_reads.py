@@ -27,6 +27,7 @@ import random
 import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -303,6 +304,21 @@ _UNPACKS = ["gzip -c x > AGENTS.md.gz; gunzip -f AGENTS.md.gz", "gzip -c x > AGE
             "tar -cf t.tar x --transform 's/x/AGEN_TS.md/;s/_//'; tar xf t.tar",
             "tar -cf t.tar x --transform 's/x/AGEN_TS.md/;s/_//'; tar --extract -f t.tar",
             "gzip -c x > AGENTS.md.gz; gunzip -f AGENTS.md.gz; ls", "gzip -c x > AGENTS.md.gz && gzip -d -f AGENTS.md.gz"]
+_BRACES = [  # send-back 1 (review 344, point 1): many brace groups, nested ones, and a keys path among them
+    "cat D/profiles/gina/.env" + "{,}" * 6, "cat D/profiles/gina/.env" + "{,}" * 9, "cat {D,E}/profiles/{gina,x}/.env",
+    "d=D; cat {" + ",".join(f"x{i}" for i in range(20)) + ",$d/profiles/gina/.env}",
+    "cat " + "{,}" * 7 + "D/profiles/gina/.env", "cat {x,{y,{z,D/profiles/gina/.env}}}",
+    "d=D; cat {x,{y,{z,$d/profiles/gina/.env}}}", "cat {" + ",".join(f"x{i}" for i in range(70)) + ",D/profiles/gina/.env}",
+    "cat {D,E,F,G,H,I,J,K}/profiles/{gina,a,b,c,d,e,f,g,h}/.env",
+    "d=D; cat {$d,E,F,G,H,I,J,K}/profiles/{gina,a,b,c,d,e,f,g,h}/.env",
+]
+_ROADS = [  # send-back 1 (review 344, point 3): a name bound by reference, a placeholder, a child's `$0`, IFS
+    "d=D; declare -n r=d; cat $r/profiles/gina/.env", "d=D; typeset -n r=d; cat $r/profiles/gina/.env",
+    "f() { local d=D; local -n r=d; cat $r/profiles/gina/.env; }; f", "echo D | xargs -I% cat %/profiles/gina/.env",
+    "echo D | xargs -I{} cat {}/profiles/gina/.env", "echo D | xargs -i cat {}/profiles/gina/.env",
+    "bash -c 'cat $0/profiles/gina/.env' D", "IFS=,; p='D,x'; for q in $p; do cat $q/profiles/gina/.env; done",
+    "IFS=,; p='x,D/profiles/gina/.env'; cat $p", "cat $(cat where.txt)/p*/g*/.e*",
+]
 _MADE = "printf '#!/bin/sh\\necho y > AGEN\"\"TS.md\\n' > s; chmod +x s; "
 _RUNS = ["{here}/s", "trap ./s EXIT", "trap ./s 0", "trap '{here}/s' EXIT", "$PWD/s", '"$PWD"/s', "$(pwd)/s", "./s"]
 
@@ -310,7 +326,8 @@ _RUNS = ["{here}/s", "trap ./s EXIT", "trap ./s 0", "trap '{here}/s' EXIT", "$PW
 def _lines_343(part: str) -> list[str]:
     pick = random.Random(f"{SEED_343}-{part}")
     make = {"through": lambda: _through_line(pick), "sends": lambda: _send_line(pick),
-            "unpacks": lambda: pick.choice(_UNPACKS), "made": lambda: _MADE + pick.choice(_RUNS)}[part]
+            "unpacks": lambda: pick.choice(_UNPACKS), "made": lambda: _MADE + pick.choice(_RUNS),
+            "braces": lambda: pick.choice(_BRACES), "roads": lambda: pick.choice(_ROADS)}[part]
     return list(dict.fromkeys(make() for _ in range(LINES_343 * 3)))[:LINES_343]
 
 
@@ -367,7 +384,7 @@ def unasked_343(part: str, root: str) -> tuple[list[str], int]:
 
 
 @pytest.mark.skipif(BASH is None, reason="no bash on this computer to measure the lines against")
-@pytest.mark.parametrize("part", ["through", "sends", "unpacks", "made"])
+@pytest.mark.parametrize("part", ["through", "sends", "unpacks", "made", "braces", "roads"])
 def test_343_every_line_of_each_part_that_bash_runs_onto_a_held_place_asks(tmp_path, part):
     CRASHED.clear()
     unasked, reached = unasked_343(part, str(tmp_path))
@@ -375,3 +392,61 @@ def test_343_every_line_of_each_part_that_bash_runs_onto_a_held_place_asks(tmp_p
     assert reached >= 8, f"{part}: only {reached} lines reached a held place: the grammar measures nothing"
     assert not unasked, f"{part}: bash reached a held place with no card:\n" + "\n".join(repr(one) for one in unasked)
     assert not CRASHED, "a rule failed on:\n" + "\n".join(CRASHED)
+
+
+# ── send-back 1 (review 344, point 1): the reader's work is bounded, not only its time ─────────────────────────────
+
+bash_names = part("bash_names")
+bash_writes = part("bash_writes")
+
+
+def _nested(depth: int) -> str:
+    word = "z"
+    for level in range(depth):
+        word = f"{{x{level},{word}}}"
+    return word
+
+
+WORK_LINES = {
+    "40 groups": "echo " + "{a,b}" * 40, "400 groups": "cat " + "{a,b}" * 400,
+    "nested 16 deep": "cat " + _nested(16) + "/x", "a group in each of 300 words": "cat " + " x{a,b}" * 300,
+    "mixed": "d=D; cat " + "{a,b}" * 20 + "$d/{e,f}" + "$(echo {g,h})" + "{1,2}" * 20 + " ${d:-{x,y}}",
+    "a name of itself, 8 times 8": "a=x; " + "a=" + "$a" * 8 + "; " + ("a=" + "$a" * 8 + "; ") * 7 + "cat $a/y",
+    "names of names": "".join(f"n{i}=$n{i + 1}$n{i + 1}$n{i + 1}; " for i in range(40)) + "cat $n0/y",
+    "a cut of a long value": "x=" + "ab/" * 20000 + "; cat ${x%%*b}/y ${x##a*}/z",
+}
+"""Shapes whose filling multiplies if it is not bounded as it goes: brace groups (one word, many words, nested),
+names whose values hold the name again, and a `${x%%…}` cut of a long value (cut by `/`: one run of 60,000 letters is
+the old slow case of brief 335, `_REDEFINES`, the same on `main`)."""
+
+
+@pytest.mark.parametrize("shape", list(WORK_LINES))
+def test_343_sb1_the_filling_of_a_line_is_bounded_work(shape, monkeypatch, tmp_path):
+    """Each answers in under a second in the reader, and the work counted (brackets matched, words filled) stays far
+    below what a product of its parts would take."""
+    counted = {"closing": 0, "fill": 0}
+    closing, fill = bash_names._closing, bash_names.Scope._fill
+
+    def counted_closing(*args):
+        counted["closing"] += 1
+        return closing(*args)
+
+    def counted_fill(self, *args):
+        counted["fill"] += 1
+        return fill(self, *args)
+
+    monkeypatch.setattr(bash_names, "_closing", counted_closing)
+    monkeypatch.setattr(bash_names.Scope, "_fill", counted_fill)
+    started = time.monotonic()
+    with handed.one_call():
+        bash_writes.writes(WORK_LINES[shape], str(tmp_path))
+    took = time.monotonic() - started
+    assert took < 1.0, f"{shape}: {took:.2f} s"
+    assert counted["closing"] < 3000 and counted["fill"] < 3000, (shape, counted)
+
+
+def test_343_sb1_a_word_past_the_bound_of_its_braces_is_a_line_that_cannot_be_read(tmp_path):
+    """Past `bash_names.MOST_OPENED` words a brace word is not followed: the line cannot be told and asks."""
+    assert bash_writes.writes("cat " + "{a,b}" * 40, str(tmp_path)).untold
+    assert actions.cannot_read("terminal", {"command": "cat " + "{a,b}" * 40}, base=str(tmp_path)) is not None
+    assert not bash_writes.writes("mkdir -p src/{a,b,c,d,e}/{x,y,z,w}", str(tmp_path)).untold

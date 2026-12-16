@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import re
 
 _SQLITE_VALUES = frozenset({"separator", "newline", "nullvalue", "vfs", "lookaside", "pagecache", "heap", "maxsize",
                             "mmap", "escape", "zip"})
@@ -32,6 +33,12 @@ def sqlite_runs(given: list[str]) -> bool:
             continue
         plain += 1
     return plain > 1
+
+
+def sqlite_fed(given: list[str]) -> bool:
+    """Whether sqlite3 given no SQL reads what it is fed (`echo "…" | sqlite3 x.db`, `sqlite3 x.db < q.sql`; review 344,
+    point 6): every use but asking it for its version or its help."""
+    return not sqlite_runs(given) and not any(word.lstrip("-") in ("version", "help") for word in given)
 
 
 _MAKEFILES = ("GNUmakefile", "makefile", "Makefile")
@@ -66,3 +73,27 @@ def git_tool_lines(given: list[str]) -> list[str]:
     found = [after for before, after in itertools.pairwise(given) if before in ("-x", "--extcmd")]
     found += [word.split("=", 1)[1] for word in given if word.startswith("--extcmd=")]
     return found + [word[2:] for word in given if word.startswith("-x") and len(word) > 2]
+
+
+def xargs_hole(words: list[str]) -> str | None:
+    """The placeholder `xargs` fills with what it reads, in the command it runs: `-I R`, `-IR`, `-i[R]`,
+    `--replace[=R]` (`{}` when not named; review 344, point 3). None for any other command, or when it has none."""
+    if not words or re.split(r"[\\/]", words[0])[-1].lower().removesuffix(".exe") != "xargs":
+        return None
+    at = 1
+    while at < len(words) and words[at].startswith("-") and words[at] != "--":
+        word = words[at]
+        if word == "-I":
+            return words[at + 1] if at + 1 < len(words) else None
+        if word.startswith("-I"):
+            return word[2:]
+        if word.startswith("-i"):
+            return word[2:] or "{}"
+        if word.startswith("--replace"):
+            return word.partition("=")[2] or "{}"
+        at += 2 if word in _XARGS_VALUES else 1
+    return None
+
+
+_XARGS_VALUES = frozenset({"-n", "-L", "-P", "-d", "-E", "-s", "-a", "-e", "-l"})
+"""`xargs` options whose value is the next word."""

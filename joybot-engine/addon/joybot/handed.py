@@ -97,13 +97,15 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
     word: list[str] = []
     quote, started, pending, before = "", False, "", ""
     first_quote: int | None = None  # where in the word its first quote opened
+    dollar: int | None = None  # where in the word a `$` stands outside quotes; `ansi`: where a `$'…'` opened
+    ansi: int | None = None
     comment = False
     notes: set[str] = set()
     heredocs: list[tuple[list[str], int, str, bool, bool, bool]] = []  # words, at, end word, as written, tabs, apart
     waiting: tuple[list[str], int, bool] | None = None  # `<<` stood alone: its end word comes next
 
     def end_word() -> None:
-        nonlocal started, pending, before, first_quote, waiting
+        nonlocal started, pending, before, first_quote, waiting, dollar
         if started:
             if not words:
                 before, pending = pending, ""
@@ -120,7 +122,7 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
                     waiting = (words, len(words), bool(found_doc.group(1)))
             words.append(spelled)
         word.clear()
-        started, first_quote = False, None
+        started, first_quote, dollar = False, None, None
 
     def end_command() -> None:
         nonlocal words
@@ -154,8 +156,15 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
             if ch == "\\" and quote == '"' and i + 1 < len(text) and text[i + 1] in '"\\':
                 word.append(text[i + 1])
                 i += 1
+            elif ch == "\\" and ansi is not None and i + 1 < len(text):
+                word += [ch, text[i + 1]]
+                i += 1
             elif ch == quote:
                 quote = ""
+                if ansi is not None:  # `$'…'` as bash decodes it, so every rule names a program as bash does
+                    decoded = bash_reading.ansi_c("".join(word[ansi:]))
+                    word[ansi:] = list(decoded) if decoded is not None else ["$", *word[ansi:]]
+                    ansi = None
             else:
                 word.append(ch)
         elif comment and ch in "'\"":
@@ -164,6 +173,9 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
             started = True
         elif ch in "'\"":
             quote, started = ch, True
+            if dollar is not None and dollar == len(word) - 1:  # `$'…'` and `$"…"` (review 344, point 4)
+                word.pop()
+                ansi = len(word) if ch == "'" else None
             if first_quote is None:
                 first_quote = len(word)
         elif ch in "\\`" and text[i + 1: i + 3] == "\r\n":
@@ -190,6 +202,7 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
                 notes.add("escaped")  # `\;`, `\"`: the shell takes it as a letter; the hold's reader splits there
             if ch == "#" and not started and (i == 0 or text[i - 1] in _COMMENT_AFTER):
                 comment = True  # read on as words: cmd takes `#` as a letter and runs what follows a `&`
+            dollar = len(word) if ch == "$" and not comment else dollar
             word.append(ch)
             started = True
         i += 1
@@ -463,8 +476,8 @@ class Read:
     defined: tuple[str, ...] = ()  # of `lines`, those it only defines, to run later (`git config alias.co …`)
 
 
-SHELLS = frozenset({"cmd", "powershell", "pwsh", "bash", "sh", "zsh", "dash", "ksh", "fish", "ash", "mksh", "csh",
-                    "tcsh", "yash"})
+UNIX_SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish", "ash", "mksh", "csh", "tcsh", "yash"})
+SHELLS = UNIX_SHELLS | {"cmd", "powershell", "pwsh"}
 _POWERSHELLS = frozenset({"powershell", "pwsh"})
 _PYTHONS = re.compile(r"^(?:python(?:\d+(?:\.\d+)*)?w?|py)$")
 _NODES = frozenset({"node", "nodejs"})
@@ -1559,14 +1572,17 @@ def _node(words: list[str], here: str | None, files: bool) -> Read | None:
 
 
 def _sql_or_make(name: str, given: list[str], here: str | None, files: bool) -> Read | None:
-    """sqlite3 given SQL is a one-liner (`program_words.sqlite_runs`); make runs the recipes of its Makefile, a script
-    a line that writes it first asks for (brief 343): followed where the folder is known, as before elsewhere."""
+    """sqlite3 given SQL is a one-liner (`program_words.sqlite_runs`); make runs the recipes of its Makefile, which
+    must be one it can open where the folder is known (brief 343). A Makefile the line itself writes first asks
+    (`bash_made`): only that one, not one a program may write (review 344, point 5)."""
     if name.startswith("sqlite"):
-        return Read(words=[], untold=ONE_LINER.format(program=name)) if program_words.sqlite_runs(given) else None
+        if program_words.sqlite_runs(given):
+            return Read(words=[], untold=ONE_LINER.format(program=name))
+        return Read(words=[], untold=FED) if program_words.sqlite_fed(given) else None
     if here is None:
         return None
     read = [_program_file(one, here, files, name) for one in program_words.makefiles(given)]
-    return next((one for one in read if one.untold), Read(words=[], opened=tuple(p for one in read for p in one.opened)))
+    return next((replace(one, opened=()) for one in read if one.untold), None)
 
 
 def _code_runner(name: str, given: list[str], here: str | None, files: bool) -> Read | None:
@@ -1934,7 +1950,7 @@ def _fed_writer(name: str) -> bool:
     return name not in _WRITES_NOTHING and name not in actions.DELETE_WORDS
 
 
-_WRITES_ITS_WORDS = frozenset({
+WRITES_ITS_WORDS = frozenset({
     "cp", "mv", "copy", "move", "tee", "touch", "mkdir", "md", "rm", "del", "erase", "rmdir", "rd", "ln", "rename",
     "ren", "copy-item", "cpi", "move-item", "mi", "new-item", "ni", "remove-item", "ri", "set-content",
     "add-content", "ac", "out-file", "rename-item", "rni", "truncate", "unlink"})
@@ -1958,7 +1974,7 @@ def _redirected(raw: list[str]) -> list[str]:
 
 def _written(found: Read, raw: list[str]) -> list[str]:
     """The places one command may write before a file it does not run itself is run: what it redirects to, and,
-    unless it is proved to write nothing (`_WRITES_NOTHING`), every word it is given (`_WRITES_ITS_WORDS`) or
+    unless it is proved to write nothing (`_WRITES_NOTHING`), every word it is given (`WRITES_ITS_WORDS`) or
     anything (`EVERYTHING`). A command that only runs the lines it hands on is judged by those lines."""
     targets = _redirected(raw)
     words = found.words
@@ -1970,7 +1986,7 @@ def _written(found: Read, raw: list[str]) -> list[str]:
     if name == "git" and any(word in _GIT_READS for word in words[1:3]) and not any(
             word.startswith(("--output", "-o")) for word in words):
         return targets
-    if name in _WRITES_ITS_WORDS:
+    if name in WRITES_ITS_WORDS:
         for word in words[1:]:
             targets.append(word)
             if word.startswith("--") and "=" in word:

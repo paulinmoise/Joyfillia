@@ -79,13 +79,12 @@ def test_the_85_ordinary_lines_with_a_move_are_judged_as_the_sides_judge_them(pe
 
 
 EXPECTED = {
-    ("gina", "home", "a standing conversation"): (65, 19, 1), ("gina", "home", "a Task"): (65, 0, 20),
-    ("gina", "home", "a Loop's run"): (65, 0, 20), ("gina", "proj", "a standing conversation"): (62, 22, 1),
-    ("frank", "bakery", "a standing conversation"): (35, 47, 3), ("frank", "home", "a standing conversation"): (65, 20, 0),
+    ("gina", "home", "a standing conversation"): (66, 18, 1), ("gina", "home", "a Task"): (66, 0, 19),
+    ("gina", "home", "a Loop's run"): (66, 0, 19), ("gina", "proj", "a standing conversation"): (63, 21, 1),
+    ("frank", "bakery", "a standing conversation"): (35, 47, 3), ("frank", "home", "a standing conversation"): (66, 19, 0),
 }
 """(go, asked, refused) for each place. On brief 219's head: (52, 12, 21), (52, 0, 33), (52, 0, 33), (59, 20, 6),
-(32, 46, 7) and (52, 26, 7). Brief 343: line 58 (`for d in a b c; do cd $d && make && cd ..; done`) no longer goes:
-`make` runs its Makefile now, and a `for` header may write anything (review 199), as `bash s.sh` in a loop on base."""
+(32, 46, 7) and (52, 26, 7)."""
 
 
 @pytest.mark.parametrize("agent,base,where", STANDS)

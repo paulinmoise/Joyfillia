@@ -172,6 +172,58 @@ def reading(text: str) -> Bashed:
                   names=tuple(budget.names), functions=frozenset(budget.functions))
 
 
+def _ansi_at(text: str, at: int) -> tuple[str, int]:
+    """`$'…'` opened at `at` (its `$`), its escapes decoded as bash does, and where it ends. An escape not decoded
+    here, or a null letter, cannot be told (`_Unsure`)."""
+    at += 2
+    out: list[str] = []
+    while at < len(text):
+        ch = text[at]
+        if ch == "'":
+            at += 1
+            return "".join(out), at
+        if ch != "\\":
+            out.append(ch)
+            at += 1
+            continue
+        escape = text[at + 1:at + 2]
+        at += 2
+        if escape in _SIMPLE:
+            out.append(_SIMPLE[escape])
+            continue
+        if escape in "01234567" and escape:
+            digits = escape
+            while len(digits) < 3 and at < len(text) and text[at] in "01234567":
+                digits += text[at]
+                at += 1
+            value = int(digits, 8)
+        elif escape in ("x", "u", "U"):
+            most = {"x": 2, "u": 4, "U": 8}[escape]
+            digits = ""
+            while len(digits) < most and at < len(text) and text[at] in _HEX:
+                digits += text[at]
+                at += 1
+            if not digits:
+                raise _Unsure(ESCAPE)
+            value = int(digits, 16)
+        else:
+            raise _Unsure(ESCAPE)
+        if value == 0 or value > 0x10FFFF or 0xD800 <= value <= 0xDFFF or (escape in "01234567x" and value > 0x7F):
+            raise _Unsure(ESCAPE)  # a null letter ends the word; a byte past ASCII is not one letter
+        out.append(chr(value))
+    raise _Unsure(UNENDED)
+
+
+def ansi_c(body: str) -> str | None:
+    """The text of `$'body'` as bash decodes it, for a reader that meets one (`handed.pieces`, review 344 point 4);
+    None where it cannot be told."""
+    try:
+        value, at = _ansi_at(f"$'{body}'", 0)
+    except _Unsure:
+        return None
+    return value if at == len(body) + 3 else None
+
+
 class _Reader:
     def __init__(self, text: str, depth: int, budget: _Budget, found: list, offset: int) -> None:
         if depth > MOST_DEPTH:
@@ -735,42 +787,6 @@ class _Reader:
         raise _Unsure(UNENDED)
 
     def _ansi(self) -> str:
-        """`$'…'`, its escapes decoded as bash does. An escape not decoded here, or a null letter, cannot be told."""
-        text = self.text
-        self.at += 2
-        out: list[str] = []
-        while self.at < len(text):
-            ch = text[self.at]
-            if ch == "'":
-                self.at += 1
-                return "".join(out)
-            if ch != "\\":
-                out.append(ch)
-                self.at += 1
-                continue
-            escape = text[self.at + 1:self.at + 2]
-            self.at += 2
-            if escape in _SIMPLE:
-                out.append(_SIMPLE[escape])
-                continue
-            if escape in "01234567" and escape:
-                digits = escape
-                while len(digits) < 3 and self.at < len(text) and text[self.at] in "01234567":
-                    digits += text[self.at]
-                    self.at += 1
-                value = int(digits, 8)
-            elif escape in ("x", "u", "U"):
-                most = {"x": 2, "u": 4, "U": 8}[escape]
-                digits = ""
-                while len(digits) < most and self.at < len(text) and text[self.at] in _HEX:
-                    digits += text[self.at]
-                    self.at += 1
-                if not digits:
-                    raise _Unsure(ESCAPE)
-                value = int(digits, 16)
-            else:
-                raise _Unsure(ESCAPE)
-            if value == 0 or value > 0x10FFFF or 0xD800 <= value <= 0xDFFF or (escape in "01234567x" and value > 0x7F):
-                raise _Unsure(ESCAPE)  # a null letter ends the word; a byte past ASCII is not one letter
-            out.append(chr(value))
-        raise _Unsure(UNENDED)
+        """`$'…'`, its escapes decoded as bash does (`_ansi_at`)."""
+        value, self.at = _ansi_at(self.text, self.at)
+        return value
