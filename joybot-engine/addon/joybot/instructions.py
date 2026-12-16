@@ -184,6 +184,8 @@ def _changed_words(words: list[str], reads: bool) -> list[str]:
             word = before.rstrip("0123456789&")
         if pointed or not reads:
             found += [word, *[part for part in _PARTS.split(word) if part and part != word]]
+            if word.startswith("-") and not word.startswith("--") and len(word) > 2:
+                found.append(word[2:])  # `sort -oAGENTS.md`: a short switch with its value joined
             if "\\" in word:
                 found.append(word.replace("\\", ""))  # bash takes `AGE\NTS.md` as `AGENTS.md`
         pointed = False
@@ -220,6 +222,8 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
         tool_name, args = ("terminal", {"command": typed}) if isinstance(typed, str) else (None, None)
     places: list[tuple[str | None, str]] = []
     applies = False  # a patch is applied: the Workspace is looked through (`_patched`)
+    unsure = False
+    trees: list[tuple[str | None, str]] = []  # what a `find` that writes starts from: (where, as written)
     if tool_name in folder_rules.WRITERS:
         for path in folder_rules.named_paths(tool_name, args):
             places.append((_whole(path, base), path))
@@ -234,21 +238,40 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
         carried, folders = [], []
         writes = False  # some command of the line, an inner one included, may write (brief 329)
         cut = False  # the command before ended in an arrow: `>|` is cut in two by the reader, its file comes first here
-        for words, reads in _words(args["command"], here):
+        bashed = folder_rules.bash_commands(args["command"], here)
+        # bash's reading cannot be made, or the line sets where programs are found (`PATH=.:$PATH; ls`): asked
+        # where the Workspace holds an instruction file (brief 335, review 339)
+        unsure = bashed is None or folder_rules.sets_path(bashed)
+        # Bash's reading beside the reader's (brief 335): its arrows, and the words of each command that does not only
+        # read, names set in front of it included (`LESS=-oAGENTS.md less x`). A name set alone names a place only
+        # by a value written out (`null=AGENTS.md`); one filled in (`x=$((x+1))`) is judged where it is used.
+        found_by_bash = [(["", ">", target], False) for one in bashed or () for target in one.written]
+        found_by_bash += [([one.words[0] if one.words else "",
+                            *(value for name in one.assigned for value in [name.split("=", 1)[1]]
+                              if one.words or not _MADE.search(value)),
+                            *one.words[1:]], False) for one in bashed or () if not one.reads]
+        for words, reads in _words(args["command"], here) + found_by_bash:
+            if not any(words):
+                continue
             writes = writes or not reads
+            if not reads and handed.program(words[0]) == "find":
+                trees += _find_trees(words, here)
             patched = _patched(words, here)
             if patched is not None:
                 applies = True
                 places += [(path, path) for path in patched]
             first = _changed_words(["", ">", words[0]], False) if cut else []  # in every spelling a word has
             cut = words[-1].endswith(">")
-            for word in first + _changed_words(folder_rules.without_sinks(words), reads):
+            kept = folder_rules.without_sinks(words)
+            for word in first + (_changed_words(kept, reads) if kept else []):
                 whole = _whole(word, here)
                 places.append((whole, word))
                 if follows(re.split(r"[\\/]", word.rstrip("\\/"))[-1]):
                     carried.append(word)
                 elif whole and (os.path.isdir(whole) or word.endswith(("/", "\\"))):
                     folders.append(whole)
+        # The backstop of review 339: a word a program may keep to run as a line, judged by what that line writes.
+        places += [(_whole(target, here), target) for one in bashed or () for target in folder_rules.kept_written(one, here)]
         if writes and _SPLIT_MADE.search(args["command"]):
             places.append((_whole("`", here), "`"))  # split apart by the reader: `named` takes it where `here` holds one
         # A file or a settings folder carried into a folder by its own name (`mv /tmp/AGENTS.md site/`).
@@ -256,6 +279,16 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
     else:
         return None
     holders = _holders(base, workspaces)
+    for whole, written in trees:
+        if whole is None or _MADE.search(written):
+            return written  # a folder `find` deletes or writes in that cannot be told (brief 335)
+        held = _first_held(whole) if os.path.isdir(whole) else None
+        if held is not None:
+            places.append((held, held))
+    if unsure:
+        held = args["command"] if holders is None else next((one for one in map(_first_held, holders) if one), None)
+        if held is not None:
+            return held
     if applies:
         held = args["command"] if holders is None else next((_first_held(one) for one in holders[:1]), None)
         if held is not None:
@@ -272,6 +305,20 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
                 continue  # the folder's skills (`.hermes/skills`): the hold's own card asks (`folder.outside`)
             return found
     return None
+
+
+_FIND_EXPRESSION = re.compile(r"^[-(!),]")
+
+
+def _find_trees(words: list[str], here: str | None) -> list[tuple[str | None, str]]:
+    """The folders a `find` starts from (`.` when it names none), each as a whole path (None when it cannot be told)
+    and as written: a `find` that deletes or writes changes what is below them (brief 335)."""
+    starts = []
+    for word in words[1:]:
+        if _FIND_EXPRESSION.match(word):
+            break
+        starts.append(word)
+    return [(_whole(start, here), start) for start in starts or ["."]]
 
 
 _SPLIT_MADE = re.compile(r"`|" + _JOINED.pattern)

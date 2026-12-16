@@ -1609,3 +1609,42 @@ def test_173_sb2_a_junction_is_told_by_its_own_attributes(junctioned):
     assert folder.is_junction(str(junctioned / "elsewhere"))
     assert not folder.is_junction(str(junctioned / "site"))
     assert not folder.is_junction(str(junctioned / "nothing here"))
+
+
+# ── brief 335: the settings rule and the hold judge the line as bash reads it too ──────────────────────────────
+
+BASH_SPELLINGS_335 = ["null={p}; echo x > $null", "null={p}; ls 2>$null", "true={p}; echo x >$true", "FOO=1>{p} ls",
+                      "env FOO=1>{p} ls", "echo x >$'{p}'", "ls >{p}<<E", "echo x \\' > {p}", "echo x \\\" > {p}",
+                      "cat <<'E' >/dev/null\nit's\nE\necho x > {p}"]
+
+
+@pytest.mark.parametrize("command", BASH_SPELLINGS_335)
+def test_335_a_write_of_the_settings_in_any_spelling_bash_reads_is_held(data, cakes, command):
+    own = (data / "profiles" / "frank" / "config.yaml").as_posix()
+    assert changes("terminal", {"command": command.format(p=own)}, cakes, data) is not None, command
+
+
+@pytest.mark.parametrize("command", BASH_SPELLINGS_335)
+def test_335_a_write_outside_the_folder_in_any_spelling_bash_reads_is_held(cakes, tmp_path, command):
+    other = (tmp_path / "other.txt").as_posix()
+    found = folder.outside("terminal", {"command": command.format(p=other)}, base=str(cakes), resolve=whole(str(cakes)),
+                           workspaces=[("Cakes", str(cakes))])
+    assert found is not None, command
+
+
+def test_335_a_line_bash_s_reading_cannot_be_made_is_held_by_both(data, cakes):
+    line = "case x in a) echo y;; esac"
+    assert changes("terminal", {"command": line}, cakes, data).unchecked
+    assert folder.outside("terminal", {"command": line}, base=str(cakes), resolve=whole(str(cakes)),
+                          workspaces=[("Cakes", str(cakes))]) is not None
+
+
+@pytest.mark.parametrize("line", ["FOO=1>F ls", "ls >F<<E", "echo x \\' > F", "LESS=-oF less x", "less -o F x",
+                                  "X=1; cat F", "case x in a) cat y;; esac"])
+def test_335_a_line_bash_reads_otherwise_reads_nothing(line):
+    assert not any(folder.reading(folder_words(line), line)), line
+
+
+@pytest.mark.parametrize("line", ["less F", "cat F | wc -l", "rg x . 2>/dev/null"])
+def test_335_a_line_bash_reads_as_the_reader_does_still_reads(line):
+    assert all(folder.reading(folder_words(line), line)), line

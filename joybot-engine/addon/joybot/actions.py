@@ -1481,7 +1481,6 @@ def _commands_of(text: str, depth: int, here: str | None = None) -> tuple[folder
     return tuple(found)
 
 
-_NOWHERE = frozenset({"/dev/null", "nul", "$null"})
 _HARMLESS = frozenset({
     "echo", "printf", "write-host", "write-output", "grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls",
     "man", "help", "get-help", "which", "where", "type", "get-command", "gcm", "ls", "dir", "cat", "gc", "get-content",
@@ -1513,7 +1512,7 @@ def _writes_a_file(words: list[str]) -> bool:
         if not arrow:
             continue
         target = word[arrow.end():] or (words[index + 1] if index + 1 < len(words) else "")
-        if not (target.startswith("&") or arrow.group(0).endswith("&") or target.lower() in _NOWHERE):
+        if not (target.startswith("&") or arrow.group(0).endswith("&") or handed.nowhere(target)):
             return True
     return False
 

@@ -1776,3 +1776,33 @@ def test_the_agents_place_spelled_as_a_share_of_this_computer_is_by_the_agents_f
     drive, rest = os.path.splitdrive(str(agents))
     assert own.by_agents_folders(f"\\\\localhost\\{drive[0]}$" + rest) is True
 
+
+
+# ── brief 335, send-back 1 (review 339): the own-places rule judges the line as bash reads it ──────────────────
+
+
+def _339_lines(world) -> list[str]:
+    d = world["root"].as_posix()
+    return [f"echo x >$'{d}/profiles/gina/.env'", f'echo x >$"{d}/profiles/gina/.env"',
+            f"FOO=1>$'{d}/profiles/gina/.env' ls", f"cat <<E >$'{d}/profiles/gina/.env'\nx\nE",
+            f": >$'{d}/profiles/gina/.env'", f"f={d}/profiles/gina/.env; echo x >$f", f"cat $'{d}/profiles/gina/.env'",
+            f"cat <$'{d}/profiles/gina/.env'", f"echo x >$'{d}/profiles/gina/\\x2eenv'",
+            f"trap 'echo x > {d}/profiles/gina/.env' EXIT", f"sed -n 'w {d}/profiles/gina/.env' a.txt",
+            f"somecli --on-exit 'echo x > {d}/profiles/gina/.env'"]
+
+
+@pytest.mark.parametrize("number", range(12))
+def test_339_another_agents_keys_in_a_spelling_only_bash_reads_are_refused_outside_any_workspace(world, tmp_path,
+                                                                                                  number):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    line = _339_lines(world)[number]
+    assert command(world, line, base=elsewhere) is not None, line
+
+
+@pytest.mark.parametrize("line", ["echo x >$'notes.md'", "cat <$'notes.md'", "f=notes.md; echo x >$f",
+                                  "trap 'echo x > notes.md' EXIT", "rg 'a > b' ."])
+def test_339_the_same_spellings_at_a_place_of_no_one_go(world, tmp_path, line):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    assert command(world, line, base=elsewhere) is None, line

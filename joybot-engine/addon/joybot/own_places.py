@@ -42,7 +42,7 @@ What each kind allows:
 
 - `SECRET`, `OTHER`: no tool or program names it, reading included.
 - `OWN`: only read, by `read_file`, `search_files`, or a program that only reads
-  (`folder.ONLY_READ`) and is not pointed at it by an arrow. Any other program is refused: what it does
+  (`folder.only_reads`) and is not pointed at it by an arrow. Any other program is refused: what it does
   cannot be read.
 - `RUN` (`tools/`, the shell): run from, never changed: file writers, arrows and changing programs are refused.
 - `ABOVE`: what takes the folder itself away is refused: removing it, moving or renaming it, changing its
@@ -117,6 +117,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from . import folder as folder_rules
+from . import handed
 from . import library as library_rules
 from . import low as low_rules
 from . import system
@@ -204,7 +205,6 @@ COMMAND_TOOLS = frozenset(tool for tool, one in lines.LINES.items()
 """The tools whose line runs a command (`terminal`) or types into one (`process_manage`)."""
 _BOT_CHAT = re.compile(r"(?:^|,)\s*bot-chat\s*:\s*([^,]*)", re.IGNORECASE)
 _SESSION_LINK = re.compile(r"^\s*@session:", re.IGNORECASE)
-COMMAND_READERS = folder_rules.ONLY_READ
 _PERMITTERS = frozenset({"chmod", "chown", "chgrp", "chattr", "setfacl", "icacls", "cacls", "takeown", "attrib",
                          "set-acl"})
 """Programs that change the permissions of what they are given."""
@@ -884,7 +884,7 @@ def _whole(word: str, cwd: str | None) -> str | None:
     """The whole path a word names, or None when it names none that can be judged (a switch, an address, a relative
     word with no known folder). An `_Unknown` when a variable in it is not set. A `file:` address is its path."""
     word = _unfiled(folder_rules._unprefixed(word))
-    if not word or "://" in word or word.lower() in ("nul", "$null", "-") or word.startswith("/dev/"):
+    if not word or "://" in word or word == "-" or word.startswith("/dev/"):  # `nul`, `$null`: brief 335
         return None
     if word.startswith("-") and len(word) > 1:
         return None
@@ -2905,7 +2905,7 @@ _BUILD_TOOLS = frozenset({"make", "cmake", "ninja", "meson", "npm", "pnpm", "yar
 def _changes(kind: str, arrow: bool, program: str, words: list[str], word: str) -> bool:
     """Whether a word of a command, naming a place of `kind`, changes it or reads what only its reader may."""
     return (kind in (SECRET, OTHER)
-            or (kind in READ_ONLY and (arrow or program not in COMMAND_READERS))
+            or (kind in READ_ONLY and (arrow or not folder_rules.only_reads(words)))  # the one question (brief 335)
             or (kind == RUN and (arrow or program in CHANGERS) and word is not words[0])
             or (kind == ABOVE and word is not words[0] and (arrow or _takes_away(program, words, word))))
 
@@ -3181,6 +3181,7 @@ def _command_refusal(args: dict, base: str | None, places: Places, *, as_given: 
     # there, from the folders the first reading stood in there and every folder a move from there on led to, until no
     # reading meets a new one. What is written before it runs once, and is read once (brief 233); the folders before
     # it that stand again where a chain ends are where the work is after the loop, not where it runs again.
+    first = (cwd, lost)
     as_written = _cd_as_written(text)
     searched = _searched(text)
     again = _repeats(line)
@@ -3221,7 +3222,55 @@ def _command_refusal(args: dict, base: str | None, places: Places, *, as_given: 
         if set(grown) <= set(start):
             break
         begin, start = again, grown
-    return waiting or (NOT_CHECKED if untold else None)
+    seen = frozenset(word for command in commands for word in (*command.words, *command.named))
+    said = _by_bash(text, *first, places, workspaces=workspaces, seen=seen)
+    if said and not workspaces:
+        return said
+    return waiting or said or (NOT_CHECKED if untold else None)
+
+
+def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspaces: bool,
+             seen: frozenset[str] = frozenset()) -> str | None:
+    """The line as bash reads it (`folder.bash_commands`, review 339), judged beside the reader's: every place a
+    command's arrows write, and every word of it and value it sets, a name filled in where the line sets it; and the
+    backstop, what a single word writes read as a line (`folder.kept_written`). Each is judged as a place of its
+    kind, as the reader judges one, writes and reads (`_changes`); a word or a name set that the reader read as it
+    is (`seen`) is the reader's. For a Workspace's places only what bash's arrows write is judged here (`_judged`):
+    what a program does with its words is the reader's, with what it knows of code (`_done_to`). Moves are
+    followed where they can be told; from where they cannot, relative words are the reader's to judge. Where bash's
+    reading cannot be made, the guard's own card asks before any rule (`handed.reading`), so none is added here."""
+    bashed = folder_rules.bash_commands(text, cwd)
+    if bashed is None:
+        return None
+    plan = handed.settled(text)
+    known = dict(plan.start)
+    here = None if lost else cwd
+    for command in bashed:
+        _in_time()
+        words = command.words
+        program = folder_rules._program(words[0]) if words else ""
+        items = [(target, True) for target in (*command.written, *folder_rules.kept_written(command, here))]
+        items += [(source, False) for source in command.taken]
+        if not workspaces:  # a Workspace's places: what a word of a program does is the reader's (`_done_to`)
+            items += [(word, False) for word in words if word not in seen]
+            items += [(one.split("=", 1)[1], False) for one in command.assigned if one not in seen]
+        for word, arrow in items:
+            if not word:
+                continue
+            for spelled in handed.resolved(word, known, here) or (word,):
+                kind = _strongest(_word_kind(one, here, places, near=False) for one in _pieces(spelled))
+                if kind in (None, "unknown"):
+                    continue  # nothing of ours, or a place the reader judges itself (`judged_from`)
+                if workspaces:
+                    said = _judged(kind, WRITES, places, standing=False) if kind in WORKSPACE_KINDS else None
+                else:
+                    said = places.said(kind) if _changes(kind, arrow, program, words or [spelled], word) else None
+                if said:
+                    return said
+        known = {**known, **handed.sets([*command.assigned, *words], plan)}
+        if program in _MOVES:
+            here = folder_rules._moved_to(words, here) if here is not None else None
+    return None
 
 
 _RENAMERS = frozenset({"mv", "move", "move-item", "mi", "rename-item", "rni", "ren", "rename"})

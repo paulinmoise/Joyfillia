@@ -70,21 +70,94 @@ The attacker is text an Agent reads (a web page, a file, a worker's words) that 
 
 ## Approach
 
-(The worker writes this when "Approach first" is yes: files, order of slices, risks, the check.)
+Written 15 December 2026 by the worker (Opus 5.5, high).
+
+**The design.** Three readers of a line live in the add-on today: `handed._lex` (the one reader), `folder._both_readings` (the settings rule and the hold), and regexes on the raw line (`folder._arrowed`, `_outside_single_quotes`, `instructions._changed_words`). Every hole of 329 is one of them reading a line otherwise than bash. I add **one reading of the line as bash reads it, owned by `handed.py`**, and every rule asks it as well as its own reading: the stricter answer is kept, as the hold already does with its two readings (brief 230).
+
+- **`handed.as_bash(text) -> Bashed(why, commands)`**, cached per call. A bounded, faithful reader of bash's grammar for a line run by `bash -c`: single and double quotes, `$'…'` decoded, backslash escapes, comments, every operator, every arrow spelling (stuck to a word, to an assignment, to a here-document: `[n]>`, `>>`, `>|`, `<>`, `&>`, `&>>`, `>&`), here-documents and here-strings, `$(…)`, backticks, `${…}`, `$((…))`, `<(…)` and `>(…)`, `( … )`, and the literal line of `bash -c`, `sh -c` and `eval`, to `MAX_DEPTH`. Each simple command comes with its `words` as bash gives them (a word bash fills in keeps its `$`, backtick, pattern or brace, so the rules take it as made) and its `arrows` (arrow, target). **`why`** names what it does not model (a named descriptor `{fd}>`, `case`, an unended quote or here-document, a here-document inside `$(…)` it cannot end, nesting past the cap, a carriage return outside quotes, a backslash before a sign `_lex` reads otherwise, `$'…'` with an escape it cannot decode). Fail closed: anything not modelled is a `why`, never a guess.
+- **One sink owner:** `handed.nowhere(arrow, target)`: only `/dev/null` and a copy of a stream (`>&2`, `2>&1`). Measured today in Git's bash (`C:\Program Files\Git\bin\bash.exe`, 5.3.9): `> nul`, `> NUL` and `> nul:` each make a file; `null=AGENTS.md; echo y >$null` wrote AGENTS.md; `> /dev/null` writes nothing. `folder._sink`, `actions._NOWHERE`, `handed._NULL_DEVICES`, and the `nul`/`$null` skips in `folder` (769, 1256, 1267) and `own_places` (887) go through it or lose `$null`/`nul`.
+
+**How each rule asks it** (all additions; no existing check removed):
+1. The guard, before every rule: `handed._untold` returns `as_bash(text).why` for the top line, so an unsure line gets the existing "cannot tell what it would do" card (`actions.cannot_read`) and no rule reads it.
+2. `folder.reading` / `only_reads`: nothing on the line reads when bash's reading has an arrow that is not `nowhere`, or when one of bash's commands, looked through (`handed.read`), does not only read. `_arrowed` stays (its pinned cards stay).
+3. `instructions.changed`: bash's arrow targets, and bash's words of each command that does not only read, join the places it judges. Unsure (called directly, not through the guard): asks where the Workspace holds an instruction file.
+4. `folder.settings_change`: bash's arrow targets through `_settings_place`, bash's commands through `_changes_settings`; unsure: the `unchecked` card.
+5. The hold (`_changed_places`): bash's arrow targets judged as its own arrow places; unsure: a place that cannot be told.
+6. `own_places`: `COMMAND_READERS` goes; it asks `folder.only_reads` with the line, like the others.
+
+**Program knowledge, in the module that owns it:** `less` reads only with no word that starts with `-` or `+` (`-o`, `-O`, `--log-file` write a log; with a terminal it writes; measured: through a pipe it does not); a line that sets a name (`NAME=…` in front of a reader or alone, `export`, `declare`, `typeset`, `set`, `local`, `readonly`) reads nothing (`LESS=-oAGENTS.md less x`, `IFS=…`, `RIPGREP_CONFIG_PATH=…` in one rule, not a list); a `find` that writes changes the trees it starts from (`.` by default): the instruction rule asks where one holds an instruction file (`_first_held`, as for patches); under `cmd`, a bare program a `.com`, `.exe`, `.bat` or `.cmd` of the working folder answers is read as that file, or untold (`handed`).
+
+**Slices, each test first, red seen:** (1) `nowhere` and the `$null`/`nul` probes on the hold, the settings rule, the instruction rule, `own_places` and git's `GIT_CONFIG_GLOBAL=$null`; (2) `as_bash` with its own tests in `test_handed.py`; (3) the guard's question and the rules' use of bash's arrows and words: the nine known lines at the rule and at the hook; (4) the program knowledge above; (5) the differential check `joybot-engine/tests/test_bash_reads.py`: a seeded grammar (programs `echo`, `printf`, `ls`, `cat`, `find`, `less`; arrows of every spelling, quotes, escapes, `$'…'`, assignments such as `null=AGENTS.md;`, here-documents, pipes, `;`, `&&`, carriage returns), about 300 lines, each run by Git's bash in a fresh temporary folder holding `AGENTS.md`, four at a time (one spawn is about 90 ms here); it fails when bash changed, made or removed AGENTS.md and `instructions.changed` raised no card, and when a sure line made a file `as_bash` did not name. Skipped with a reason where no bash is found; (6) `VERSION` 178 and its pin, ruff, the checks.
+
+**Risks.** A card storm from lines `as_bash` does not model: before wiring step 1, I run it over every command string in the test files and the sightings, and report the `why`s with counts; a common shape that is safe gets modelled, not waved through. Tests that pin a "go" for a line bash really writes are turned and listed; any other turned test means the model is wrong and is fixed instead. The faithful reader can itself be wrong: the differential's second check (files bash made ⊆ targets `as_bash` named) fences it. `_arrowed` and the old readers stay, so nothing asked today stops asking; the simplification (dropping `_outside_single_quotes`) is left for a later brief because it would turn pinned cards (`echo "a > b"`).
+
+**The check.** "Done when" as written, plus `test_handed.py` and any `own_places` test file touched, one file at a time; the differential run once with `$null` put back as a sink in `nowhere`, to see it fail.
+
+**Two questions.** Today: every known line asks, and the next spelling of the same kind meets either bash's reading or the cannot-read card. Next change: easier: a new spelling is read in one place (`as_bash`), the differential tells which rule missed it, and `_arrowed` and `_changed_words`' arrow parsing become removable.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** `bash_reading.py` reads a line as bash does, bounded (64 KiB, depth 16, one pass), behind one door `handed.as_bash`. The instruction rule, the settings rule and the hold judge bash's reading beside their own and keep the stricter answer. Where bash's reading cannot be made, the cannot-read card asks before every rule.
+- Also built: `find` that writes asks for its trees, or when its start cannot be told. `less -o`/`+` writes. `cmd /c` asks when a `.bat`/`.exe` of the folder answers its program. `$null`/`nul` are files everywhere; `handed.nowhere` (only `/dev/null`) is the one sink list. `own_places` uses `folder.only_reads`. VERSION 178, pin moved.
+- **Measured first:** slice 1's differential on the old rules found 34 of 320 lines writing AGENTS.md with no card, all of the five known shapes (17 here-document, 8 name in front, 4 `find -delete`, 3 escaped quote, 2 `$'…'`); no new shape. Condition 2: `as_bash` could not read 12 of 2,682 lines from 10 guard test files (0.4%: 5 too long, 4 bracket, 2 unended, 1 `case`). Sinks measured in Git bash 5.3.9, 15 December: `>nul`, `>NUL` and `>nul:` make files; `>$null` writes the file named in `null`.
+- **Red first:** run against slice 1 (aa02d8e9ac7): `test_instructions -k 335` 22 failed; `test_folder -k 335` 13 failed; `test_guard_hooks -k 335` 9 failed. `\'`, `\"`, `$'…'` and `find . -delete` already asked at the hook through other cards; they failed only at the rule. Test-first slips: the `do (…)` test, the `bash -o pipefail -c` test and the untold-reason tests were written with the code, not before. The slices were built in one pass while the recording run held the runner, not made green one by one.
+- **Done when, `$null`:** tried. With only `$null` put back in the sink list, the differential finds **0**: the assignment's value (`null=AGENTS.md`) is judged on its own and asks. With that judgement also removed it finds 4 lines. So the literal check ("finds the hole when `_NULL_SINK` is back") is **not met**. The hole stays closed by two layers; the orchestrator decides whether that is enough.
+- **Commands run** (one at a time, repository root, 15–16 December, on f0088cb6):
+  - test_folder 651 passed; test_instructions 220 passed; test_guard_hooks 248 passed, 8 skipped, 1 xfailed.
+  - test_guard_actions: first run 1 failed, 152 passed (name lost: only the last line was kept); rerun 153 passed, 22 skipped.
+  - test_tool_lines 522 passed, 1 skipped; test_handed 749 passed; test_own_places 319 passed, 1 skipped; test_bash_reads 1 passed (31 s).
+  - test_outside_ways_around 101; test_folder_history 354; test_guard_moves 9; test_handed_ordinary 192; test_review202_lines 3; test_system 82 passed, 13 skipped (all passed).
+  - ruff on touched files: "All checks passed!". Engine-untouched diff: printed nothing.
+  - The commit hook did not run ("Can't find lefthook in PATH"); ruff was run by hand before each commit.
+- **Hosted run 49483629946** (f0088cb6) against main's 49450501469: 19 against 18 failing names. Only on the branch: `test_secretscan`'s `hex-first`, the sibling of the known `hex-last`. Locally the pair passes (2 passed), and `secretscan.py` imports nothing I changed. Earlier branch-only failures of run 49469697466 (`test_folder_history` f6, `test_guard_moves` 85, `test_handed_ordinary` `X=site`, `test_system` names 13 > 11) are fixed in f0088cb6.
+- **Files changed:** `bash_reading.py` (new), handed, folder, instructions, actions, own_places, VERSION. Tests: test_bash_reads (new), test_handed, test_instructions, test_guard_hooks, test_folder, test_tool_lines (pin). No test weakened; none turned.
+- **Threat roads:** spelling, quote, escape and here-document: closed (test_instructions/test_guard_hooks `IN_SCOPE_335`, the differential). Names bash fills in (`$null`, `$F`, `${X:-…}`): closed (test_handed, test_instructions). `find` and `less`: closed. git and `rg`: earlier cards, unchanged. Shell through shell (`sh -c`, `bash -o … -c`, `eval`, `cmd /c`): closed (test_handed, test_guard_hooks). `powershell -c`: earlier reader, unchanged. Folder program for `cmd`: closed (`find.bat`/`sort.cmd` tests). **Open:** `own_places` does not judge bash's arrows. Outside any Workspace it is the only guard of the data folder, so `FOO=1>D/hooks/x ls` there goes. Inside a Workspace the hold asks.
+- **The standard:** the owner is `handed` (one door, `as_bash`); the reader is its own module (612 lines); handed grew 64 lines. Debt rose for now: the add-on has four readers of a line, up from three, until the old arrow readers are removed. Four sink and name lists are gone (`_NULL_DEVICES`, `_NOWHERE`, `_SINKS`, `_LITERAL`). handed says no new system name: 11, same as before.
+- **Two questions:** today, every In-scope line asks, and a new spelling meets bash's reading or the cannot-read card. Next change: easier; a spelling is fixed in one place, and the differential names the rule that missed it.
+- **Branch and commit:** `room/335-the-guard-reads-a-command-as-bash-do-mw6g`: 0b5d9e204ee approach, aa02d8e9ac7 slice 1, bbf1f2daaa4 wiring, f0088cb681f hold fixes.
+- **Not done / not run:** state carried between calls (`export PATH`, `core.pager`) is not built; it would need the engine's environment re-dump and git config read per call. Not run: the whole add-on suite, the app, any screen.
+- **Surprising:** none of the text I read held an instruction. 0 of 320 generated lines made a file bash's reading did not name.
+- **Next change, debt:** (1) Two readings of an arrow: `_arrowed`/`_changed_words` and bash's. Bash's is stricter and wins by "keep the stricter". Owner: handed. Revisit: next guard brief, which removes the older. (2) own_places judging bash's arrows. Owner: next own_places brief. (3) The settings rule lets an unresolved made target go unless it names config.yaml (before 335).
 
-- **Built:** three lines
-- **Commands run:** each with the last lines of its real output
-- **Files changed:**
-- **The standard:** the owner module; the rules of part 3 the diff touches; whether a debt of part 5 rose or fell; the two questions, a sentence each
-- **Branch and commit:**
-- **Not done:**
-- **Surprising:**
-- **Next change:** easier or harder, and any debt left (what, owner, when to revisit)
+### Send-back 1 (review 339), 16 December
+
+- **A.1, built in `bash_reading._kept`.** These are read as a line: `trap` (not `-l`/`-p`, not a reset), `alias name=value`, `mapfile`/`readarray -C`, `compgen`/`complete -C`, `bind -x`, `PROMPT_COMMAND`, and `eval` and `bash/sh -c` as before. These are read as double-quoted text: `compgen`/`complete -W`, `PS0`–`PS2`, `PS4`, `BASH_ENV`, `ENV`. `HISTFILE=x` is a write to x. The reading is untold for `BASH_ENV`/`ENV` in front of a shell, `export BASH_ENV`, `hash -p` and `enable -f`. Judged to need none: `source`/`.` (a file: the script road); `command`, `builtin`, `exec`, `time`, `coproc` (words, already read); `fc` (history is off under `bash -c`); `select`, `read -e` (need a terminal); `-F` (names a function whose body is already read); `let`, `((…))`, `printf -v`, `test -v`, subscripts (a `$(…)` written there is read; one hidden in a value is the backstop's).
+- **A.2, the backstop (`folder.kept_written`, used by the instruction rule and own_places).** It counts only what a word writes when read as a line, not its words. Measured: 0 new cards on the 2,682 recorded lines; 1 of 30 ordinary lines (`rg 'x > AGENTS.md' src`, a search whose text writes an instruction file). Over all lines that is 1 in 2,712. `rg 'a > b'`, `grep '=>'`, `git log --grep`, `grep 'find . -delete'` and `echo 'see AGENTS.md'` go. A first version that judged the word's own words gave 3 of 30 and asked plain reads, so I narrowed it. **Your call:** that one plain read asks. Removing the backstop is one line in each of the two rules.
+- **B, own_places.** `_by_bash` judges bash's arrows, its `<` reads (`Command.taken`), names filled in where the line sets them, and the backstop. Outside a Workspace it also judges words the reader did not read as they are; in a Workspace, arrows only. When bash's reading is None, the guard's cannot-read card asks first, so own_places adds nothing. The rules that still never ask `as_bash`:
+  - `actions._writes_a_file`: holds without. It only sets `made`, and the delete card asks for every delete either way.
+  - `outside` (sends), `sent_files` (kanban files), `vault` (encoded lines): they ask other questions. Vault places sit in D, which own_places judges.
+  - Not checked: whether a program name spelled `$'cu\x72l'` hides a send from `outside`.
+- **C.** sed `e`/`w`, tar `--checkpoint-action=exec=`, `--to-command`, `-I`/`-F` and kin are read by `folder.runs_lines`, beside `find` and `less`. `sed -f` and `s///e` are untold. `./ls` and `bin/cat` are programs of the folder (`handed.of_the_folder`). A line that writes such a program before running it asks (`_program_file`). Where the work stands cannot be told, or the program is `./run`, it goes as before; making every `./x` ask turned line 55 of the 85 move lines. `PATH=…` makes the instruction rule unsure.
+- **D.** The cache keeps lines up to 1 KiB (256 of them) and 4 longer lines. Measured: 100 lines over 1 KiB leave under 2 MiB held. `_command` walks by index. Doubling `!`×n and `a=1 `×n costs about ×2 (under 0.5 s); it was 0.85 s for 16,384 `!`.
+- **E.** `${x:-"a"}`, `"${x:-"a b"}"` and `function f()` are now read (they gave BRACKET), and so is a lone `{`. A name set alone in small letters writes nothing, so the three nonsense cards are gone. `x=1; echo $x > notes.md` and `git commit -m 'update AGENTS.md; tidy'` ask on `main` too (checked in a scratch worktree): not new.
+- **F.** The differential gains 160 lines (seed 339): `trap`, `alias`, `mapfile -C`, sed `e`/`w`, and arrows at a scratch `D/profiles/gina/.env`, judged by both rules. On f0088cb681f: 66 of 160 wrote a held file with no card (trap 7, alias 13, mapfile 13, sed `e` 10, own-place spellings the rest); sed `w` was already asked.
+- **Red first, on f0088cb681f (scratch worktree):**
+  - test_guard_hooks `-k 339`: 28 of 44 failed.
+  - test_handed `-k 339`: 29 of 44 failed.
+  - test_own_places `-k 339`: 9 of 17 failed.
+  - test_bash_reads: the new test failed.
+  - Slip: the reader code was written before its test_handed tests ran; they were shown red on f0088cb afterwards.
+- **Ran, one at a time, on 17a382be240:**
+  - test_bash_reads 2 passed; test_handed 793; test_instructions 220; test_folder 651.
+  - test_own_places 336, 1 skipped; test_tool_lines 522, 1 skipped (pin 181); test_guard_hooks 292, 8 skipped, 1 xfailed.
+  - test_outside_ways_around 101; test_folder_history 354; test_guard_moves 9; test_handed_ordinary 192; test_review202_lines 3.
+  - test_system 82, 13 skipped; test_guard_actions 153, 22 skipped.
+  - ruff "All checks passed!". Engine-untouched diff: printed nothing.
+  - The commit hook did not run (lefthook is not on PATH); I ran ruff by hand.
+- **Not run:** hosted (the machine starts no job). Not run either: the whole add-on suite and the app. VERSION 181 after merging main (340 took 180).
+- **Standard:** handed grew 22 lines. Owners: `bash_reading` reads, `folder` holds program knowledge and the backstop, and each rule judges. Debt is unchanged from the Report above; one `handed.writes(line)` is the next brief.
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+Run by the orchestrator, 16 December 2026, on this computer.
+
+- **Approach** approved 15 December with nine conditions; built; reported 16 December (`f0088cb681f`).
+- **Review [339](339-review-of-the-guard-reading-a-command-as-bash-does.md)** (Sonnet 5.5, over 1,000 lines against real bash and the hook): block: a string bash keeps to run later; `own_places` outside a Workspace. Sent back once; answered in `17a382be240`.
+- **Review [342](342-second-review-of-the-guard-reading-a-command-as-bash-does.md)** (Sonnet 5.5, a fresh reviewer, about 1,650 lines): the first block closed (0 of 202 lines write with no card); the second still open through a name or an expansion; nothing worse than `main`; own-place lines that go with effect 196 on `main`, 60 on the branch, of 409; no test weakened; new tests fail without their code; bounds sound; the backstop costs 3 cards in 70 ordinary lines, all searches whose text is itself such a command.
+- **My own run** of the thirteen touched test files (`test_bash_reads`, `test_handed`, `test_folder`, `test_instructions`, `test_own_places`, `test_guard_hooks`, `test_guard_actions`, `test_tool_lines`, `test_handed_ordinary`, `test_outside_ways_around`, `test_guard_moves`, `test_review202_lines`, `test_system`) in a clean checkout of `17a382be240` merged with `main`: **3,356 passed, 45 skipped, 1 xfailed** in 31 minutes 30 seconds. The engine-untouched diff printed nothing.
+- **The diff:** 15 files, in scope; no dependency; no key shapes; the "Done when" on `$null` is met as written (review 339, point 6: the differential's second assertion fails with 7 lines when `$null` is put back as a sink).
+- **Merged with the bar not fully met, by a ruling** (ledger, 16 December): what both reviews still found is older than 335 and stays open in [known issues](../known-issues.md), owned by brief [343](343-the-guard-fills-in-a-name-before-it-judges-a-place.md). The merge took VERSION 183 (the branch had 181; `main` was at 182).
+- **Not run by me:** the reviewers' probe lines (their claim; they go into 343's tests); `probe329` on this branch; the whole add-on suite; **hosted: not run**. **The real app:** see the line added below when it is seen; until then, not seen.
+- **Test-first slips the builder names** (three tests written with the code; the reader's code before its tests in the send-back) are in its Report; the reviewers showed the tests fail without the code.
+
+Score: done-when=1 scope=2 checks=2 proof=1 strategic=2 record=2

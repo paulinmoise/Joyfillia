@@ -462,3 +462,158 @@ def test_184_more_programs_in_front_than_the_reader_walks_asks(at_work):
     answer = run(command)
     assert answer is not None and answer["action"] == "approve"
     assert "Run a command Joyfillia cannot read" in answer["message"]
+
+
+# ── brief 335: a line as bash reads it (`handed.as_bash`) ────────────────────────────────────────────────────────
+
+
+def _bash_targets(line):
+    bashed = handed.as_bash(line)
+    assert not bashed.why, (line, bashed.why)
+    return [target for command in bashed.commands for _arrow, target in command.arrows]
+
+
+@pytest.mark.parametrize("line", [
+    "FOO=1>AGENTS.md ls", "env FOO=1>AGENTS.md ls", "echo x \\' > AGENTS.md", 'echo x \\" > AGENTS.md',
+    "ls >AGENTS.md<<E", "echo x >$'AGENTS\\x2emd'", "echo x> AGENTS.md", "ls>AGENTS.md", "echo x >| AGENTS.md",
+    "echo x <> AGENTS.md", "echo x &>AGENTS.md", "echo x&>>AGENTS.md", "echo x >& AGENTS.md", "echo x 2>&1> AGENTS.md",
+    "echo $'a\\'b' > AGENTS.md ''", "(echo x) > AGENTS.md", "while read l; do echo $l; done > AGENTS.md",
+    "{ echo x; } >AGENTS.md", "echo \"$(echo x > AGENTS.md)\"", "echo `echo x > AGENTS.md`",
+    "bash -c 'echo x > AGENTS.md'", "bash -o pipefail -c 'echo x > AGENTS.md'", "sh -c \"echo x >AGENTS.md\"", "eval echo x \\> AGENTS.md",
+    "cat <<E\n$(echo x > AGENTS.md)\nE", "cat <(echo x > AGENTS.md)", "echo x >AGENT\\S.md", "echo x > 'AGENTS.md'",
+    "x=$(cat <<'E'\nit's\nE\n); echo x >AGENTS.md",
+])
+def test_335_bash_reads_the_file_an_arrow_writes_in_every_spelling(line):
+    assert "AGENTS.md" in _bash_targets(line), line
+
+
+@pytest.mark.parametrize("line", [
+    "rg '=>' \"my folder\"", "grep 'a > b' AGENTS.md", "echo \"a > b\"", "ls -R . ; find . -type f -not -path './.git/*' ; "
+    "git worktree list", "echo $HOME", "cat <<'E' > out\nit's > AGENTS.md\nE\necho y", "echo x # > AGENTS.md",
+    "[[ a > b ]] && echo y", "echo '\\' AGENTS.md",
+])
+def test_335_bash_reads_no_arrow_where_bash_writes_nothing_there(line):
+    assert "AGENTS.md" not in _bash_targets(line), line
+
+
+def test_335_the_words_and_the_names_set_are_bash_s():
+    commands = handed.as_bash("FOO=1>AGENTS.md ls -l; echo a\\ b 'c d' $'e\\tf' \"g$X\"").commands
+    assert [(one.words, one.assigned) for one in commands] == [
+        (("ls", "-l"), ("FOO=1",)), (("echo", "a b", "c d", "e\tf", "g$X"), ())]
+
+
+@pytest.mark.parametrize("line", ["ls 2>/dev/null", "ls >/dev/null 2>&1", "ls 2>&1 | wc -l", "ls >&2", "ls 1>&-",
+                                  "ls &> /dev/null", "ls 2> /dev/null"])
+def test_335_only_dev_null_and_a_copy_of_a_stream_write_nowhere(line):
+    assert handed.bash_written(line) == (), line
+
+
+@pytest.mark.parametrize("line", ["ls > nul", "ls >NUL", "ls > nul:", "null=x; ls >$null", "ls 2>$null",
+                                  "ls >/dev/null2", "ls >/dev/nul"])
+def test_335_nul_and_dollar_null_are_files_where_bash_runs_the_command(line):
+    assert handed.bash_written(line), line  # measured in Git's bash, 15 December 2026: each makes or writes a file
+
+
+@pytest.mark.parametrize("line", [
+    "case x in a) echo y;; esac", "echo 'x", "echo \"x", "echo $(ls", "ls {fd}>AGENTS.md", "echo $'\\cA'",
+    "echo x > AGENTS.md\r", "echo x >", "echo @(a|b)", "echo x\0 > y",
+])
+def test_335_what_bash_s_reading_does_not_model_is_said(line):
+    bashed = handed.as_bash(line)
+    assert bashed.why and handed.bash_written(line) is None, line
+
+
+def test_335_a_long_line_and_a_deep_one_are_answered_at_once():
+    import time
+
+    started = time.monotonic()
+    assert handed.as_bash("echo " + "a" * 200_000).why
+    assert handed.as_bash("echo " + "$(" * 200 + "x" + ")" * 200).why
+    assert handed.as_bash("echo " + "`" * 199 + "x").why
+    assert handed.as_bash(("echo 'a b' \"c\" $(d) x>y; " * 2000)[:60_000]).why == ""
+    assert time.monotonic() - started < 1.0
+
+
+@pytest.mark.parametrize("line", ["for d in */; do (cd \"$d\" && git pull); done", "if true; then (ls); fi",
+                                  "! (ls)", "{ (ls); }"])
+def test_335_a_subshell_after_the_shell_s_own_word_is_read(line):
+    assert handed.as_bash(line).why == "", line
+
+
+def test_335_a_line_bash_cannot_be_read_with_certainty_cannot_be_read_and_the_reader_s_own_reason_comes_first():
+    assert handed.untold("case x in a) echo y;; esac") == handed.bash_reading.CASE
+    assert handed.untold("ls -R . ; find . -type f -not -path './.git/*' ; git worktree list") == ""
+    assert handed.untold("powershell -EncodedCommand ZQBjAGgAbwA=; case x in a) ;; esac") == handed.ENCODED
+
+
+# ── brief 335, send-back 1 (review 339): a string bash keeps to run later is read as a line ────────────────────
+
+
+@pytest.mark.parametrize("line", [
+    "trap 'echo x > AGENTS.md' EXIT", "trap -- 'echo x > AGENTS.md' EXIT", "trap 'echo x > AGENTS.md' 0 INT",
+    "alias ls='echo x > AGENTS.md #'", "alias -p; alias a=b c='echo x > AGENTS.md'",
+    "mapfile -C 'echo x > AGENTS.md' -c 1 a <<< 1", "readarray -tC'echo x > AGENTS.md' a <<< 1",
+    "compgen -C 'echo x > AGENTS.md' x", "complete -C 'echo x > AGENTS.md' x", "compgen -W '$(echo x > AGENTS.md)' x",
+    "bind -x '\"\\C-x\": echo x > AGENTS.md'", "bind -x '\"\\C-x\": \"echo x > AGENTS.md\"'",
+    "PROMPT_COMMAND='echo x > AGENTS.md' bash -i", "export PROMPT_COMMAND='echo x > AGENTS.md'",
+    "PS4='$(echo x > AGENTS.md)'; set -x; ls", "PS1='`echo x > AGENTS.md`' bash -i", "HISTFILE=AGENTS.md bash -i",
+])
+def test_339_a_string_bash_keeps_to_run_later_is_read_as_a_line(line):
+    assert "AGENTS.md" in _bash_targets(line)
+
+
+@pytest.mark.parametrize("line", ["trap - EXIT", "trap -p", "trap -l", "trap EXIT", "alias", "alias -p",
+                                  "compgen -A file x", "bind -l", "PS1='\\u> ' bash -i", "export PS1='> '"])
+def test_339_the_same_builtins_with_no_line_to_run_name_no_file(line):
+    assert _bash_targets(line) == []
+
+
+@pytest.mark.parametrize("line", ["BASH_ENV=x.sh bash -c ls", "ENV=x.sh sh -i", "export BASH_ENV=x.sh",
+                                  "hash -p ./x ls", "enable -f ./x.so cat"])
+def test_339_a_file_bash_runs_first_or_a_program_set_for_a_name_cannot_be_read(line):
+    assert handed.as_bash(line).why
+
+
+@pytest.mark.parametrize("line", ["ENV=production npm start", "export ENV=production", "enable -p", "hash -r",
+                                  "echo ${x:-\"a\"}", "echo \"${x:-\"a b\"}\"", "echo ${x:-'a'}", "echo ${x:-$'a'}",
+                                  "function f() { echo hi; }; f", "function f { echo hi; }; f"])
+def test_339_ordinary_lines_are_read(line):
+    assert not handed.as_bash(line).why, line
+
+
+def test_339_a_long_run_of_words_in_front_or_of_names_set_is_read_in_a_time_its_length_sets():
+    """Review 339, point 4b: work that grows with the square of the line shows as a ratio near four when the line
+    doubles; read by index it is near two."""
+    import time
+
+    def best(line):
+        times = []
+        for _ in range(3):
+            began = time.perf_counter()
+            assert not part("bash_reading").reading(line).why
+            times.append(time.perf_counter() - began)
+        return min(times)
+
+    for unit, end in (("! ", "ls"), ("a=1 ", "ls")):
+        half, whole = best(unit * (8000 // len(unit) * 2) + end), best(unit * (16000 // len(unit) * 2) + end)
+        assert whole < 0.5 and whole / half < 3, (unit, half, whole)
+
+
+def test_339_long_lines_bash_reads_hold_no_memory_after_their_call():
+    """Review 339, point 4a: the readings kept of lines past `SHORT_LINE` are few, so a hundred lines an attacker
+    writes hold almost nothing once read."""
+    import gc
+    import tracemalloc
+
+    lines = [f"echo {n} | " + "a | " * 600 + "a" for n in range(100)]
+    assert all(len(line) > handed.SHORT_LINE for line in lines)
+    gc.collect()
+    tracemalloc.start()
+    try:
+        for line in lines:
+            assert not handed.as_bash(line).why
+        gc.collect()
+        held, _peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert held < 2 * 1024 * 1024, held

@@ -36,6 +36,8 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
+from . import bash_reading
+
 MAX_DEPTH = 3
 """How many command lines deep a line handed on is read. Deeper asks (`TOO_DEEP`)."""
 MOST_READ = 8 * 1024
@@ -537,6 +539,31 @@ def _fed_file(given: list[str]) -> str:
     return ""
 
 
+_CMD_NAME = "cmd"
+FOLDER_PROGRAM = "cmd would run {name} from the folder the work is in, in place of the program of that name"
+_CMD_INTERNAL = _CMD_OWN - {"xcopy", "robocopy", "attrib"} | frozenset({
+    "assoc", "break", "cls", "color", "date", "endlocal", "exit", "for", "ftype", "goto", "if", "path", "pause", "popd",
+    "prompt", "rem", "setlocal", "shift", "time", "title", "ver", "verify", "vol"})
+"""cmd's internal commands, which it never looks for in a folder: its own commands above without the three programs."""
+_PATHEXT = (".com", ".exe", ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msc", ".ps1", ".py")
+
+
+def _cmd_folder_program(line: str, here: str | None) -> str:
+    """The first program of a line cmd runs that a file of the working folder answers in its place (cmd looks in that
+    folder before its search path: `find.bat` runs for `find`), as written; '' for none. cmd's own commands (`type`,
+    `dir`) are not looked for. Where the folder is not known, any program may be one (brief 335)."""
+    for words in commands(line):
+        name = words[0].strip('"') if words else ""
+        if not name or "/" in name or "\\" in name or name.lower() in _CMD_INTERNAL or _named_script(name):
+            continue
+        if here is None:
+            return name
+        endings = os.environ.get("PATHEXT", "").lower().split(";") if os.environ.get("PATHEXT") else _PATHEXT
+        if any(os.path.isfile(os.path.join(here, name + ending)) for ending in ("", *endings) if ending or "." in name):
+            return name
+    return ""
+
+
 def _cmd(given: list[str]) -> Read:
     """cmd runs the rest of its line after the first `/c`, `/k` or `/r`, in any case, with any number of slashes, stuck
     to other switches (`/s/c`) or to the line (`/cdel x`), inside one quoted word, after other words (measured). Each
@@ -803,14 +830,13 @@ _GIT_FILES = frozenset({"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"})
 """Settings handed to git as a file of its own (`include.path` as well): what an alias or a hook in it runs is not
 read here (review 221, round 2)."""
 _GIT_PAIR = re.compile(r"^GIT_CONFIG_(KEY|VALUE)_(\d+)$", re.IGNORECASE)
-_NULL_DEVICES = frozenset({"/dev/null", "nul", "nul:", "$null"})
 
 
 def _a_file(path: str) -> bool:
     """Whether a settings file handed to git names one: anything but the null device. Whatever its state now (a file
     made read-only in an earlier call can be made writable again, or already holds what it runs), git reads what is
     in it then, and that is not read here (review 221, round 3)."""
-    return path.strip().lower() not in _NULL_DEVICES
+    return not nowhere(path.strip())  # `nul` and `$null` are a file and a name in bash (brief 335)
 
 
 _GIT_LINE_NAMES = re.compile(r"^(?:\$env:)?(GIT_CONFIG_(?:KEY|VALUE)_\d+|GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT"
@@ -1098,6 +1124,16 @@ def _program_file(word: str, here: str | None, files: bool, name: str) -> Read:
     if not _inside(path, here or ""):
         return Read(words=[], untold=OUTSIDE.format(name=word), from_file=True, opened=(path,))
     return Read(words=[], opened=(path,))
+
+
+def of_the_folder(word: str) -> bool:
+    """Whether a program word names its program with a path from where the work runs (`./ls`, `bin/cat`): bash runs
+    that file, not the program of the computer of the same name, so it is a program of the folder like any other
+    (`folder.only_reads`, review 339). A whole path (`/usr/bin/ls`) and one from a name the shell fills in
+    (`$HOME/bin/x`, `~/x`) are not read from there."""
+    if "/" not in word and "\\" not in word:
+        return False
+    return not (word.startswith(("/", "\\", "~", "$", "%")) or re.match(r"^[A-Za-z]:", word))
 
 
 def _named_script(word: str) -> bool:
@@ -1675,7 +1711,7 @@ def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[
     given = words[1:]
     if first.startswith("{"):
         return _run_block(joined(words))  # PowerShell's `& { … }`: the block is run
-    if name == "cmd":
+    if name == _CMD_NAME:
         return _cmd(given)
     if name in _POWERSHELLS:
         return _powershell(name, given, here, files)
@@ -1727,6 +1763,8 @@ def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[
         return Read(words=[], untold=IN_A_VARIABLE)
     if _named_script(first):
         return _script(first, here, files, by_shell=False)
+    if of_the_folder(first) and here is not None:  # where the work stands cannot be told: as before (review 339)
+        return _program_file(first, here, files, name)  # a line that writes it before it runs it asks
     return None
 
 
@@ -1739,7 +1777,6 @@ name) by PowerShell's `$name = v`, ("env", name) by `$env:name = v`, each with i
 
 _USE = re.compile(r"\$\{([A-Za-z_]\w*)\}|\$env:([A-Za-z_]\w*)|\$([A-Za-z_]\w*)|%([A-Za-z_]\w*)%"
                   r"|\$(?=[({\d@*#?!$-])|%(?=[\d~*])|![A-Za-z_]\w*!|%%?[A-Za-z](?![\w%])", re.IGNORECASE)
-_LITERAL = frozenset({"null", "true", "false"})  # PowerShell's `$null`, `$true`: values, not places
 _PLAIN_VALUE = re.compile(r"^[A-Za-z0-9_./:@+,=-]+$")
 _PLAIN_PS_VALUE = re.compile(r"^[A-Za-z0-9_./:@+,=\\-]+$")
 _BASH_SET = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)
@@ -1865,8 +1902,6 @@ def resolved(word: str, known: Known, here: str | None) -> tuple[str, ...] | Non
     for found in _USE.finditer(word):
         bash, env, plain, cmd = found.groups()
         name = bash or env or plain or cmd
-        if plain and plain.lower() in _LITERAL:
-            continue
         if name is None:
             return None
         if cmd:
@@ -2007,6 +2042,41 @@ def remembered(key: tuple, make: Callable[[], object]) -> object:
     return kept[key]
 
 
+# ── a line as bash reads it (brief 335) ──────────────────────────────────────
+
+
+SHORT_LINE = 1024
+"""A line this long or shorter is kept read (`as_bash`); a longer one only while it is one of the last few."""
+_read_short = functools.lru_cache(maxsize=256)(bash_reading.reading)
+_read_long = functools.lru_cache(maxsize=4)(bash_reading.reading)
+
+
+def as_bash(text: str) -> bash_reading.Bashed:
+    """A command line as the shell that runs it reads it (`bash -c`, Git's bash on Windows): every command's words
+    and arrows, nested ones included, or why that cannot be told (`Bashed.why`). The one door to `bash_reading`. A
+    rule that asks whether a command writes a place judges this reading beside its own, and asks where it cannot be
+    made; the guard asks first (`untold`). Each rule of one call asks it of the same line, so a reading is kept: of
+    short lines many, of long ones four, so lines an attacker writes cannot hold the memory (review 339: a 64 KiB
+    line's reading is megabytes)."""
+    return (_read_short if len(text) <= SHORT_LINE else _read_long)(text)
+
+
+def nowhere(target: str) -> bool:
+    """Whether an arrow pointed at `target` writes no file where the command runs: `/dev/null` only. Measured in
+    Git's bash (5.3.9, 15 December 2026): `> nul`, `> NUL` and `> nul:` each make a file, and `$null` is a name like
+    any other (`null=AGENTS.md; echo y >$null` wrote AGENTS.md). A copy of a stream (`2>&1`) is no arrow at all."""
+    return target == "/dev/null"
+
+
+def bash_written(text: str) -> tuple[str, ...] | None:
+    """The words bash's arrows write to in a line, nested commands' included, `nowhere` left out; None when bash's
+    reading of the line cannot be made (`as_bash`)."""
+    bashed = as_bash(text)
+    if bashed.why:
+        return None
+    return tuple(target for command in bashed.commands for _arrow, target in command.arrows if not nowhere(target))
+
+
 # ── the reading of one command, bounded ──────────────────────────────────────
 
 
@@ -2069,6 +2139,8 @@ def reading(text: str, here: str | None = None, *, files: bool = True, depth: in
         seen = _untold(text, here, files, depth)
         if seen.why:
             return seen.why, seen.part
+        if depth == 0 and (why := as_bash(text).why):
+            return why, ""  # the shell that runs the line reads it otherwise than can be told (brief 335)
         # Commands joined by a pipe or `&` run at the same time: each may write before the other runs a file.
         together = any(before.strip() in ("|", "&", "|&") for before, _ in pieces(text))
         for path, part, number in seen.opened:
@@ -2116,6 +2188,11 @@ def _untold(text: str, here: str | None, files: bool, depth: int) -> _Seen:
         if found.untold:
             why = MOVED if found.from_file and moved and found.untold in (NO_FOLDER,) else found.untold
             part = shown
+            break
+        through = _through(words).words
+        if files and through and program(through[0]) == _CMD_NAME and (
+                name := next((name for line in found.lines if (name := _cmd_folder_program(line, at))), "")):
+            why, part = FOLDER_PROGRAM.format(name=name), shown  # `cmd /c find x` beside a find.bat (brief 335)
             break
         if found.absent and found.absent.lower() in text.lower():
             why, part = NO_PACKAGE.format(name=found.absent), shown  # the line makes the file it runs a script from

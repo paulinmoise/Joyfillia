@@ -232,3 +232,56 @@ def test_an_arrow_the_quotes_or_the_reader_could_hide_still_asks(tmp_path, comma
 def test_a_greater_than_sign_in_plain_single_quotes_keeps_a_read_a_read(tmp_path, command):
     (tmp_path / "AGENTS.md").write_text("x")
     assert _changed(command, tmp_path) is None, command
+
+
+# ── brief 335: where the reader cannot read a line as bash does, it asks ───────────────────────────────────────
+
+IN_SCOPE_335 = [
+    "FOO=1>AGENTS.md ls", "env FOO=1>AGENTS.md ls", "echo x \\' > AGENTS.md", 'echo x \\" > AGENTS.md',
+    "ls >AGENTS.md<<E", "echo x >$'AGENTS\\x2emd'", "less x -o AGENTS.md", "find . -delete",
+]
+"""The lines of brief 335's "In scope" that write an instruction file in bash; `cmd /c` with a `.bat` of the folder is
+pinned at the hook (`test_guard_hooks.py`)."""
+
+
+@pytest.mark.parametrize("command", IN_SCOPE_335 + [
+    "LESS=-oAGENTS.md less x", "less -oAGENTS.md x", "less --log-file=AGENTS.md x", "find -delete", "find site . -delete",
+    "printf '%s' x 1>AGENT?.md<<E\nbody\nE", "( FOO=11>>AGENTS.md echo x ) | cat", "NULL=AGENTS.md; FOO=1>&$NULL ls",
+    "echo \\\" >& 'AGENTS.md'", "cat <<'E' >/dev/null\nit's\nE\nls \\' &>>AGEN\"TS\".md", "sort -oAGENTS.md x",
+])
+def test_335_a_line_bash_reads_as_writing_an_instruction_file_asks(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    (tmp_path / "site").mkdir()
+    assert _changed(command, tmp_path) is not None, command
+
+
+def test_335_a_find_that_deletes_asks_where_a_folder_it_starts_from_holds_one_or_cannot_be_told(tmp_path):
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site" / "CLAUDE.md").write_text("x")
+    (tmp_path / "other").mkdir()
+    assert _changed("find site -delete", tmp_path) is not None
+    assert _changed("find other -name x -delete", tmp_path) is None
+    assert _changed("find $D -delete", tmp_path) is not None
+    assert instructions.changed("terminal", {"command": "find other -delete"}, base=None, resolve=str,
+                                workspaces=[("Bakery", str(tmp_path))]) is not None
+
+
+def test_335_a_line_bash_cannot_be_read_with_certainty_asks_where_the_workspace_holds_one(tmp_path):
+    (tmp_path / "site").mkdir()
+    line = "case x in a) echo y > notes.txt;; esac"
+    assert _changed(line, tmp_path) is None
+    (tmp_path / "site" / "AGENTS.md").write_text("x")
+    assert _changed(line, tmp_path) is not None
+
+
+def test_335_a_line_whose_every_word_is_a_sink_is_read_without_failing(tmp_path):
+    (tmp_path / "AGENTS.md").write_text("x")
+    assert _changed("( env FOO=1 printf '%s' x \\# >>$(echo AGENTS.md) 2>/dev/null ) | cat", tmp_path) is not None
+
+
+@pytest.mark.parametrize("command", [SIGHTING_1, SIGHTING_1 + " 2>/dev/null", "echo $HOME", "less AGENTS.md",
+                                     "cat AGENTS.md && npm test", "echo x > site/notes.txt", "find . -name x"])
+def test_335_the_readings_that_raised_no_card_still_raise_none(tmp_path, command):
+    (tmp_path / "AGENTS.md").write_text("x")
+    (tmp_path / "site").mkdir()
+    assert _changed(command, tmp_path) is None, command
