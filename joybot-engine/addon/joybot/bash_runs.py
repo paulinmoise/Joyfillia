@@ -7,7 +7,6 @@ program the line makes and then runs is `bash_writes.made_then_run`'s; what a pr
 
 from __future__ import annotations
 
-import itertools
 import os
 import re
 from collections.abc import Callable
@@ -18,12 +17,6 @@ from .actions import Ask, Call
 from .bash_writes import Filled
 from .shown import visible
 
-_INTO_LAST = frozenset({"cp", "mv", "install", "ln"})
-"""Programs whose last word is where they write (`-t` names it otherwise)."""
-_INTO_EVERY = frozenset({"tee", "touch"})
-"""Programs that write each file they are given."""
-
-
 def untold_writes(line: str, here: str | None = None) -> str | None:
     """The first place a line writes, as written, of which all is made when it runs (`bash_names.UNTOLD`: from what a
     program prints, a name the line reads, a value not followed): an arrow's target, and where `tee`, `cp`, `mv`,
@@ -31,30 +24,11 @@ def untold_writes(line: str, here: str | None = None) -> str | None:
     made (the guard's own card asks then: `handed.reading`)."""
     for done in bash_writes.writes(line, here).done:
         program = handed.program(done.command.words[0]) if done.command.words else ""
-        for one in (*done.written, *_targets(program, done.words[1:len(done.command.words)])):
+        for one in (*done.written, *bash_writes.targets(program, done.words[1:len(done.command.words)])):
             if any(value.startswith(bash_names.UNTOLD) and not value[value.rfind(bash_names.UNTOLD) + 1:].strip("/\\")
                    for value in one.values):
                 return one.word
     return None
-
-
-def _targets(program: str, words: tuple[Filled, ...]) -> list[Filled]:
-    """The words of a command's words (its program left out) that name where it writes, for the programs
-    `untold_writes` reads."""
-    given = [one for one in words if not one.word.startswith("-")]
-    if program == "dd":
-        return [Filled(one.word[3:], tuple(value[3:] for value in one.values if value.startswith("of=")))
-                for one in words if one.word.startswith("of=")]
-    if program in _INTO_EVERY:
-        return given
-    if program == "sed" and any(one.word.startswith(("-i", "--in-place")) for one in words):
-        scripted = any(one.word in ("-e", "-f") or one.word.startswith(("--expression", "--file")) for one in words)
-        return given if scripted else given[1:]
-    if program in _INTO_LAST:
-        into = [after for before, after in itertools.pairwise(words) if before.word in ("-t", "--target-directory")]
-        return into or given[-1:]
-    return []
-
 
 
 _TARS = frozenset({"tar", "gtar", "bsdtar"})

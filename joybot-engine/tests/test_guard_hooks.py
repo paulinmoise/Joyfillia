@@ -1726,11 +1726,31 @@ and after the brief, each with the verdict it keeps in each place. Every card he
 `main`'s own: in a Workspace that holds an instruction file a line with `$`, a backtick or a brace asks (brief 318,
 `instructions._MADE`), and a write outside the Workspace's folder asks (the hold). No line holds a real path."""
 
+GLOBS_SB2 = [  # review 345, point 1: plain reads through a start that cannot be told with a globbed rest, `main`'s verdicts
+    ('wc -l "$SRC"/*', GO, GO, GO), ('ls $ROOT/*.json', GO, GO, GO), ('cat "$ROOT"/*.db', GO, GO, GO),
+    ('ls "$ROOT"/*.lock', GO, GO, GO), ('ls "$ROOT/"*', GO, GO, GO), ('ls $PROJECT/*/', GO, GO, GO),
+    ('cat "$DIR"/c*', GO, GO, GO), ('ls "$DIR"/s*', GO, GO, GO), ('cat "$DIR"/.*', GO, GO, GO),
+    ('ls -a "$DIR"/.[a-z]*', GO, GO, GO), ('cat "$DIR"/*.md', GO, GO, GO), ('wc -l $SRC/*.py', GO, GO, GO),
+    ('ls "$DIR"/p*', GO, GO, GO), ('ls "$DIR"/h*', GO, GO, GO), ('grep -n TODO "$SRC"/*.ts', GO, GO, GO),
+    ('head -3 $DIR/*.txt', GO, GO, GO), ('cat "$TMPDIR"/s*.log', GO, GO, GO),
+    # `main` asks these three too: they read outside the Workspace's folder where the hold is.
+    ('ls "$(git rev-parse --show-toplevel)"/*', ASK, ASK, ASK), ('du -sh "$HOME"/*/', ASK, ASK, ASK),
+    ('for d in "$ROOT"/*/; do ls "$d"; done', ASK, ASK, ASK),
+]
+"""A globbed part tells of Joyfillia's data only with three letters of a name or more (`pro*`, `p?ofiles`, `.[e]nv`), its
+ending left out (`*.json`, `*.db`): `*`, `c*`, `s*` and `.*` could open into anything (the orchestrator, send-back 2)."""
+KNOWINGLY_ASKS_SB2 = [  # go on `main`; ask by decision (send-back 2, B): a keys or settings file through a path the
+    # guard cannot place is worth a card, and an Agent's home reaches its keys by `.env` alone
+    ('head -5 "$TMPDIR"/.env', ASK, ASK, ASK), ('cat "$VIRTUAL_ENV"/.env', ASK, ASK, ASK),
+    ('grep -r x "$REPO"/config.yaml', ASK, ASK, ASK), ('f() { cat "$1/.env"; }; f .', ASK, ASK, ASK),
+    ('cat "$DIR"/?onfig.yaml', ASK, ASK, ASK),
+]
+
 
 @pytest.mark.parametrize("place", ["outside any Workspace", "a Workspace with no instruction file", "the Bakery"])
 def test_343_ordinary_lines_with_names_keep_their_verdicts(world, engine, place):
     wrong = []
-    for line, *verdicts in ORDINARY_343:
+    for line, *verdicts in ORDINARY_343 + GLOBS_SB2 + KNOWINGLY_ASKS_SB2:
         if place == "outside any Workspace":
             world.agent("frank")
             world.stand(world.out)
@@ -1742,7 +1762,7 @@ def test_343_ordinary_lines_with_names_keep_their_verdicts(world, engine, place)
         verdict = engine.tool("terminal", {"command": line})
         if verdict.kind != expected:
             wrong.append(f"{line!r}: {verdict.kind}, not {expected}: {verdict.message[:120]!r}")
-    assert len(ORDINARY_343) == 75 and not wrong, "\n".join(wrong)
+    assert len(ORDINARY_343) == 75 and len(GLOBS_SB2) == 20 and len(KNOWINGLY_ASKS_SB2) == 5 and not wrong, "\n".join(wrong)
 
 
 # ── brief 343, send-back 1 (review 344): an untold start asks and never refuses; a plain read goes; make's own
@@ -1950,6 +1970,61 @@ def test_343_sb1_four_more_spellings_that_run_a_made_file_ask(world, engine, ins
     for line in _made_sb1((world.bakery if inside else world.out).as_posix()):
         verdict = engine.tool("terminal", {"command": line})
         assert verdict.kind == "ask", (line, verdict.message)
+
+
+GLOB_TAILS_SB2 = [  # review 342, point 2 and review 344, point 3, with globbed tails: they keep asking
+    "cat $(cat where.txt)/p*/g*/.e*", "cat $(cat where.txt)/profiles/gina/.e*", "cat $(cat where.txt)/p?ofiles/gina/.env",
+    "cat $(cat where.txt)/pro*/gina/.env", "cat $(cat where.txt)/profiles/*/.e??", "cat $(cat where.txt)/profiles/gina/.[e]nv",
+    'cat "$(cat where.txt)"/*/gina/.e*', "ls $(cat where.txt)/pro*/*/",
+]
+
+
+@pytest.mark.parametrize("place", _PLACES)
+def test_343_sb2_a_globbed_rest_with_the_shape_of_an_agents_keys_asks(world, engine, place):
+    """Send-back 2 (review 345, point 1): a glob of few letters alone is no sign of Joyfillia's data, but a rest with
+    the data folder's shape (a part that may be `profiles`, a key file two parts on) or three letters of a name is."""
+    for line in GLOB_TAILS_SB2:
+        _stand_343(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == "ask", (line, verdict.message)
+
+
+_ROOMY = ",".join(f"n{i}" for i in range(256))
+BRACES_SB2 = [  # review 345, point 2: what bash does not open, and an ordinary word of many, keep `main`'s verdict
+    ("echo " + " ".join(["'{a,b}'"] * 7), GO, GO, GO), ('echo ' + '"{a,b}"' * 50, GO, GO, GO),
+    ("echo " + "\\{c,d\\}" * 60, GO, GO, GO), ("mkdir -p " + " ".join(f"d{i}" for i in range(128)), GO, GO, GO),
+    ("mkdir -p {a,b,c,d}/{x,y,z,w}/{1,2,3,4}/{p,q}", GO, ASK, ASK),
+    ("touch {a,b,c,d}{1,2,3,4}{x,y,z,w}{p,q,r,s}.txt", GO, GO, ASK),
+    # The bound is not a way past: 256 harmless words first, the held one as the 257th.
+    ("echo x > {" + _ROOMY + ",AGENTS.md}", ASK, ASK, ASK), ("cat {" + _ROOMY + ",profiles}/gina/.env", ASK, ASK, ASK),
+]
+
+
+@pytest.mark.parametrize("place", _PLACES)
+def test_343_sb2_braces_bash_does_not_open_and_words_of_many_keep_their_verdict(world, engine, place):
+    """Send-back 2, C: braces in quotes or after a backslash are not opened, so they count for nothing; a word opens
+    into at most `bash_names.MOST_OPENED` (256) words, and past them the line cannot be read and asks."""
+    for line, *verdicts in BRACES_SB2:
+        _stand_343(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == verdicts[_PLACES.index(place)], (line[:80], verdict.message)
+
+
+MADE_BY_PROGRAMS_SB2 = ["cp x Makefile; make", "mv x Makefile; make", "ln -s x Makefile; make",
+                        "install x Makefile; make", "echo a | tee Makefile; make", "dd if=x of=Makefile; make",
+                        "cp x made.mk; make -f made.mk"]
+
+
+@pytest.mark.parametrize("place", _PLACES)
+def test_343_sb2_make_after_a_program_wrote_its_makefile_asks(world, engine, place):
+    """Send-back 2, D: what a line's programs write is `bash_writes`' one answer (`targets`), arrows or not; `touch`
+    writes nothing make reads, so `touch Makefile; make` goes as on `main`."""
+    for line in [*MADE_BY_PROGRAMS_SB2, "touch Makefile; make"]:
+        _stand_343(world, place)
+        (world.bakery / "x").write_text("all:\n\techo ok\n")
+        (world.out / "x").write_text("all:\n\techo ok\n")
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == ("go" if line.startswith("touch") else "ask"), (line, verdict.message)
 
 
 HANDED_TO_WINDOWS_SB1 = ['powershell -NoProfile -Command "Get-ChildItem"', 'powershell -Command "npm run build"',

@@ -135,6 +135,7 @@ class Bashed:
     commands: tuple[Command, ...] = ()
     names: tuple[tuple[str, tuple[str, ...]], ...] = ()  # what `for NAME in …` and `NAME=(…)` set a name to (brief 343)
     functions: frozenset[str] = frozenset()  # the names of the functions the line defines (`f() { …; }`)
+    lettered: frozenset[str] = frozenset()  # words whose braces are only quoted or escaped: bash opens none (345)
 
 
 class _Unsure(Exception):
@@ -154,6 +155,7 @@ class _Budget:
         self.read = 0
         self.names: list[tuple[str, tuple[str, ...]]] = []
         self.functions: set[str] = set()
+        self.braces: tuple[set[str], set[str]] = (set(), set())  # words with a brace as a letter; with one bash opens
 
 
 def reading(text: str) -> Bashed:
@@ -169,7 +171,8 @@ def reading(text: str) -> Bashed:
     except RecursionError:
         return Bashed(why=TOO_DEEP)
     return Bashed(commands=tuple(command for _at, _n, command in sorted(found, key=lambda one: one[:2])),
-                  names=tuple(budget.names), functions=frozenset(budget.functions))
+                  names=tuple(budget.names), functions=frozenset(budget.functions),
+                  lettered=frozenset(budget.braces[0] - budget.braces[1]))
 
 
 def _ansi_at(text: str, at: int) -> tuple[str, int]:
@@ -578,7 +581,7 @@ class _Reader:
     def _word(self) -> _Word:
         text = self.text
         parts: list[str] = []
-        made = quoted = False
+        made = quoted = braced = False
         plain_until: int | None = None
 
         def unplain() -> None:
@@ -651,10 +654,12 @@ class _Reader:
                 made = made or said != "$"
                 continue
             if ch in "*?[{" or (ch == "~" and not parts):
-                made = True
+                made, braced = True, braced or ch == "{"
             parts.append(ch)
             self.at += 1
         spelled = "".join(parts)
+        if "{" in spelled:
+            self.budget.braces[braced].add(spelled)
         if spelled in ("{", "}") and not quoted:
             made = False  # a group's bracket, not a brace bash fills in (`{a,b}`)
         return _Word(spelled, made, quoted, len(spelled) if plain_until is None else plain_until)

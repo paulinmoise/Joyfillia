@@ -14,7 +14,7 @@ import os
 import re
 
 from . import bash_names, handed, program_words, system
-from .bash_writes import Filled, writes
+from .bash_writes import Filled, targets, writes
 
 _MOVERS = frozenset({"cd", "pushd", "popd"})
 _SOURCES = frozenset({"source", "."})
@@ -46,8 +46,8 @@ def made_then_run(line: str, here: str | None) -> str:
                     fresh = not bare and heres == [here] and folder and spelled.startswith(folder)
                     if fresh and not os.path.lexists(whole):
                         return handed.NOT_OPENED.format(name=word.word)
-        written |= {os.path.normcase(whole) for one in done.written for value in _told(one) for where in heres
-                    if (whole := _whole(value, where)) is not None}
+        written |= {os.path.normcase(whole) for one in (*done.written, *_made(done)) for value in _told(one)
+                    for where in heres if (whole := _whole(value, where)) is not None}
         heres = _moved(done, heres)
     return ""
 
@@ -78,6 +78,14 @@ def _run_words(words: tuple[str, ...], filled: tuple[Filled, ...], by_path: bool
 def _first_word(one: Filled) -> Filled:
     word = (one.word.split() or [one.word])[0]
     return Filled(word, tuple(dict.fromkeys((value.split() or [value])[0] for value in one.values)))
+
+
+def _made(done) -> list[Filled]:
+    """What a command writes with no arrow (`bash_writes.targets`: `cp x Makefile`, `tee`, `dd of=`); `touch` writes
+    nothing a program then runs (send-back 2, D)."""
+    words = done.command.words
+    program = handed.program(words[0]) if words else ""
+    return [] if program == "touch" else targets(program, done.words[1:len(words)])
 
 
 def _moved(done, heres: list[str | None]) -> list[str | None]:

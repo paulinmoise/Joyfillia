@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import fnmatch
 import functools
+import itertools
 import os
 import re
 from collections.abc import Iterable
@@ -297,6 +298,31 @@ def _writes(line: str, here: str | None, home: str | None) -> Writes:
             for one in commands))
     except bash_names.TooMany as why:  # a word whose braces open past the bound (review 344, point 1)
         return Writes(str(why))
+
+
+_INTO_LAST = frozenset({"cp", "mv", "install", "ln"})
+"""Programs whose last word is where they write (`-t` names it otherwise)."""
+_INTO_EVERY = frozenset({"tee", "touch"})
+"""Programs that write each file they are given."""
+
+
+def targets(program: str, words: tuple[Filled, ...]) -> list[Filled]:
+    """The words of a command's words (its program left out) that name where it writes with no arrow: `cp`, `mv`,
+    `install` and `ln` their last (or `-t`'s), `tee` and `touch` each, `sed -i` its files, `dd` its `of=`. The one
+    answer (`bash_runs.untold_writes`, `bash_made`)."""
+    given = [one for one in words if not one.word.startswith("-")]
+    if program == "dd":
+        return [Filled(one.word[3:], tuple(value[3:] for value in one.values if value.startswith("of=")))
+                for one in words if one.word.startswith("of=")]
+    if program in _INTO_EVERY:
+        return given
+    if program == "sed" and any(one.word.startswith(("-i", "--in-place")) for one in words):
+        scripted = any(one.word in ("-e", "-f") or one.word.startswith(("--expression", "--file")) for one in words)
+        return given if scripted else given[1:]
+    if program in _INTO_LAST:
+        into = [after for before, after in itertools.pairwise(words) if before.word in ("-t", "--target-directory")]
+        return into or given[-1:]
+    return []
 
 
 def _turns_programs(assigned: str) -> bool:

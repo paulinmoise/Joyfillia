@@ -34,7 +34,7 @@ _FILLED = re.compile(r"[$`{]")
 MOST_VALUES = 16
 MOST_SETS = 8
 MOST_DEPTH = 4
-MOST_OPENED = 64
+MOST_OPENED = 256
 MOST_CUT = 4096
 TOO_MANY = f"a word of it opens into more than {MOST_OPENED} words"
 
@@ -177,7 +177,7 @@ class Scope:
     """What one line sets its names to, read once from bash's reading of it (`handed.as_bash`)."""
 
     def __init__(self, bashed, here: str | None, known: Mapping[str, str]) -> None:
-        self.here, self.known = here, dict(known)
+        self.here, self.known, self.lettered = here, dict(known), bashed.lettered
         self.sets: dict[str, list[str]] = {}
         self.given: list[str] = []  # `$1`…: what `set --` and a call of the line's own function give
         self.refs = {name.split("=", 1)[0] for command in bashed.commands if command.words[:1] and command.words[0]
@@ -244,7 +244,7 @@ class Scope:
         if depth > MOST_DEPTH:
             return [UNTOLD]
         found: list[str] = []
-        for opened in _braces(word):
+        for opened in [word] if word in self.lettered else _braces(word):
             spelled = [""]
             for filled, text in _parts(opened):
                 values = self._expansion(text, depth) if filled else [text]
@@ -378,9 +378,9 @@ def untold_ours(value: str, names: Iterable[str], named: bool, *, followed: Iter
                 climbs: bool = True) -> bool:
     """Whether a value whose start cannot be told (`UNTOLD`) may be one of Joyfillia's own places (brief 343, the
     approval's narrowed rule; review 344, point 2): what follows the untold part names one (a part in `names`, one in
-    `followed` with a part after it, `..` where it `climbs`; a pattern bash may open into one: `.e*` is `.env`, `*` is
-    no dot-name), or all of it is untold and the line names one elsewhere (`named`). A start that is told
-    (`src/$f`, `./$name.txt`) is judged as the place it is."""
+    `followed` with a part after it, `..` where it `climbs`; a pattern of three letters of one, `_named`), the rest
+    has the data folder's shape (`_shaped`), or all of it is untold and the line names one elsewhere (`named`). A start
+    that is told (`src/$f`, `./$name.txt`) is judged as the place it is."""
     if not value.startswith(UNTOLD):
         return False
     parts = [part.casefold() for part in re.split(r"[\\/]", value[value.rfind(UNTOLD) + 1:]) if part]
@@ -388,15 +388,30 @@ def untold_ours(value: str, names: Iterable[str], named: bool, *, followed: Iter
         return named
     ours, deeper = {name.casefold() for name in names}, {name.casefold() for name in followed}
     return any((climbs and part == "..") or _named(part, ours) or (at + 1 < len(parts) and _named(part, deeper))
-               for at, part in enumerate(parts))
+               for at, part in enumerate(parts)) or _shaped(parts, ours, deeper)
 
 
 def _named(part: str, names: set[str]) -> bool:
-    """A part that is one of the names, or a pattern bash may open into one."""
+    """A part that is one of the names, or a pattern of three letters of one or more that bash may open into it
+    (`pro*`, `p?ofiles`, `.[e]nv`, `?onfig.yaml`). A file's ending is no letter of a name (`*.json`, `*.db`), and `*`,
+    `c*` or `.*` could open into anything: no sign of Joyfillia's data (review 345, point 1)."""
     if part in names:
         return True
-    return bool(re.search(r"[*?\[]", part)) and any(
-        fnmatch.fnmatchcase(name, part) and (not name.startswith(".") or part.startswith(".")) for name in names)
+    letters = re.sub(r"(?<=.)\.\w+$", "", re.sub(r"\[[^]]*\]", "", re.sub(r"\[(\w)\]", r"\1", part)))
+    return sum(letter.isalnum() for letter in letters) >= 3 and _opens_into(part, names)
+
+
+def _shaped(parts: list[str], names: set[str], deeper: set[str]) -> bool:
+    """The data folder's shape in a globbed rest, however few its letters: a part bash may open into `profiles` and a
+    key file two parts on (`p*/g*/.e*`, `*/gina/.e*`; review 344, point 3)."""
+    return any(_opens_into(part, deeper) and any(_opens_into(later, names) for later in parts[at + 2:])
+               for at, part in enumerate(parts))
+
+
+def _opens_into(part: str, names: set[str]) -> bool:
+    """One of the names, or a pattern bash may open into one (`*` opens into no dot-name)."""
+    return part in names or (bool(re.search(r"[*?[]", part)) and any(
+        fnmatch.fnmatchcase(name, part) and (not name.startswith(".") or part.startswith(".")) for name in names))
 
 
 def renamed(line: str, lexed: list[list[str]]) -> list[list[str]]:
