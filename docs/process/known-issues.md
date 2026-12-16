@@ -1152,3 +1152,9 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **Thirty-nine reads are refused with no card** on `main` and on 343's branch alike (for example `ls "$(cd "$(dirname "$0")" && pwd)"/plugins`): a person has no way to say yes. "Asks, never refuses" holds only for the door brief 343 built.
 - All three are older than 343 and not claimed by it.
 
+## What brief 343 leaves in the guard (16 December 2026, the orchestrator's own probes and the real app; open, owner: the next guard brief)
+
+- **A pattern of fewer than three letters through a start the guard cannot place goes with no card:** `cat $X/.e*`, `cat $X/.en*`, `cat $X/c*.yaml`. It is the price of letting `ls $ROOT/*.json` go (review 345's block); `.env` spelled whole, `pro*`, `con*.yaml` and the data folder's shape (`p*/g*/.e*`) ask. No worse than before the brief, when no name was filled in at all.
+- **A write whose place is a command's output gets the wrong card:** `echo hello > "$(cat where.txt)"` asks (safe), but under "outside the Workspace's folder", with the sentence "…\Evening cakes\$(cat where.txt) is outside that folder", which is not true and not readable. It should be the card "a command Joyfillia cannot read". Seen on the real app.
+- **`sqlite3 file 'select …'` asks in every Workspace**, with or without an instruction file: safe, and one more card a person may meet for a harmless read.
+- **The builder's count of new cards against `main`** on 3,426 recorded lines (31 outside, 26 in the Bakery, 15 in a bare Workspace) was not rerun by the orchestrator.

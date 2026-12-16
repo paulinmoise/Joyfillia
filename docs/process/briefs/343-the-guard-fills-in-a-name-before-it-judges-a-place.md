@@ -161,3 +161,15 @@ Both `cmd //c` lines no longer ask (the program is compared, not the words). A W
 **Commands run (final code, one file at a time):** `test_bash_reads` 17 passed · `test_handed` 793 · `test_folder` 651 · `test_instructions` 220 · `test_own_places` 336, 1 skipped · `test_guard_hooks` 383, 8 skipped, 1 xfailed · `test_guard_actions` 153, 22 skipped · `test_tool_lines` 522, 1 skipped · `test_handed_ordinary` 192 · `test_outside_ways_around` 101 · `test_guard_moves` 9 · `test_system` 82, 13 skipped · `test_import_cycles` 3 · `test_outside` 125; none failed. ruff: All checks passed. Engine diff: prints nothing. Hosted: not run.
 
 ## Verification
+
+16 December 2026, the orchestrator, on this computer (Windows 11). Two reviews by another model (344, 345), two send-backs; after the second I read the diff myself and no third review was asked (rule 2: no third bounce).
+
+- **`check343c` on `be2df220b7f`** (`D:\jf-r5\kit\check.ps1`: fourteen add-on test files, `cardMarks.test.ts`, types, lint): 3,587 passed, 45 skipped, 1 xfailed in 34 minutes; the screen test 4 passed; types and lint pass. The now-and-then test of brief 347 did not fail this time. (`check343b` on send-back 1: 3,453 passed.)
+- **Send-back 2's product diff read by me** (six files, about 110 lines): in scope; no test weakened; no dependency; no key (scan of the whole diff against `main`: 0); the engine untouched.
+- **Probed by me at the hook, outside a Workspace and in one** (a throwaway test file, removed): `ls $ROOT/*.json`, `ls $ROOT/c*` and `ls -la && git status --short` go; `cat $X/.env`, `cat $X/pro*/gina/.env`, `cat $X/p*/g*/.e*`, `cat $X/con*.yaml` ask; `cp x Makefile; make` asks and `touch Makefile; make` goes. **What goes by my own rule of three letters:** `cat $X/.e*`, `cat $X/.en*` and `cat $X/c*.yaml` through a start that cannot be told (as on `main` before this brief; known issues).
+- **After the merge on `main`** (`8b57457e83f`, `VERSION` 184): `test_tool_lines.py` and `test_import_cycles.py`, 525 passed, 1 skipped. The engine-untouched check prints nothing.
+- **On the real app, test data, `VERSION` 184:** `sqlite3 data.db 'select 1'` raised the new card "Stella asks to run a command Joyfillia cannot read" in Joyfillia's own window ([picture](../daily/2026-12-16-a-command-joyfillia-cannot-read.png)); "Don't allow" by a real click left no `data.db`. `echo hello > "$(cat where.txt)"` asked too, and "Don't allow" wrote nothing, but its card is the older one and its words are wrong: it says the path with `$(cat where.txt)` in it "is outside that folder" (known issues).
+- **Not run:** Allow on the real app; anything outside a Workspace on the real app; the hosted machine (stopped); the whole add-on suite.
+- **The builder's counts, not rerun by me:** new cards against `main` on the 3,426 recorded lines: 31 outside, 26 in the Bakery, 15 in a bare Workspace.
+
+Score: done-when=2 scope=2 checks=2 proof=2 strategic=2 record=2
