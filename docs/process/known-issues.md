@@ -1129,11 +1129,13 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **Fix on the branch:** each send line empties `PATH` itself and a handler only prints which program bash would run. Review 344 is asked first of all whether any test can still reach the network.
 - **Rule from now on, for briefs and reviews:** a test or a probe judges a send at the hook, never by running the line; a line run in real bash is made only of programs that cannot reach the network, and the test proves it (a handler that names the program instead of running it).
 
-## "JoyBot could not check the files named in this answer" comes now and then in a test (seen again 16 December 2026; open, no owner yet)
+## An answer that names a `.db`, `.py` or `.log` file can get "JoyBot could not check the files" when a Company has many Agents (16 December 2026, brief 347; open, owner: brief 348)
 
-- **What:** `test_guard_hooks.py::test_answer_a_file_of_joyfillias_own_places_the_vault_or_anothers_workspace_is_taken_out[the store]` fails now and then on this computer while other tests run: the answer says "JoyBot could not check the files named in this answer, so none of them was sent" where the test expects "JoyBot did not send the file brain.db". On 16 December it failed 4 of 4 times on brief 343's branch and 1 of 2 on `main` under the same load, so it is not 343's.
-- **Why it is here and not waved off:** brief 340 showed that a test which fails now and then can be the product (a real time limit met under load). The safe side is kept either way (no file is sent), but a person would read a vaguer sentence. Which limit is met, and whether a person's slow computer meets it in ordinary use, is not known.
-- **Owner:** a brief after 343 (find the limit with `diagnosing-bugs`; measure work, not time, where the rule is about work).
+- **What:** for a file whose kind the engine does not know as media, the engine's own path check looks at about 25 places for every Agent of the Company, and the guard causes six such checks for one answer. Measured on this computer, idle, one check: 19 ms with no Agent, 63 ms with 4, 287 ms with 20, 632 ms with 50. The check of an answer has 1 second (`guard._answer_in_time`); with about 12 Agents or more, six checks pass it and the person reads "JoyBot could not check the files named in this answer, so none of them was sent" for a file that could have been judged.
+- **Safe side:** kept. Late means nothing is sent.
+- **Seen how:** measured with brief 347's script on Windows and counted on Linux; **not seen on the real app** (the scratch Company has few Agents).
+- **The test that fails now and then** (`test_guard_hooks.py::test_answer_a_file_of_joyfillias_own_places_the_vault_or_anothers_workspace_is_taken_out[the store]`) is the same cause plus the first-call loading of the engine's readers: with the store's case first it failed 2 of 4 on Windows, with the Vault's first 0 of 4.
+- **Owner:** brief 348 (the guard reads a text once, and the bar counts work per answer, whatever the number of Agents). What stays, if the engine's own cost cannot be gone around, is the Owner's to decide.
 
 ## Sends and rewrites the guard has never asked about (16 December 2026, review 344, points 6 and 8; open, no owner yet)
 

@@ -161,4 +161,6 @@ If T1 or T2 fails, Windows offers no wall without administrator rights: (a) clos
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+16 December 2026, the orchestrator. Read the Approach and Report; the diff is this file only (`git diff --stat main...` before the merge: 1 file). **Not rerun:** the worker's probe of the roads at the hook (it ran off Windows, outside the repository). The report is taken as a design input, not as proof: its recommendation (start each command in a box of Windows' own with no network) is unproven until tried on Windows, as the worker says. Next: a Windows trial as its own brief (board, 349), before anything is built. Cloud thread archived at once.
+
+Score: done-when=2 scope=2 checks=1 proof=1 strategic=2 record=2

@@ -135,4 +135,11 @@ For comparison, Linux idle gave: `agents=20 import_base=0.206s/453mod first_vali
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+16 December 2026, the orchestrator, on this computer (Windows 11, `main` at `VERSION` 183, while brief 343's builder worked). The diff is this file only. Ran section 4 (`D:\jf-r5\kit\check347.ps1`, result `check347.txt`):
+
+- The timing script, one path check after the first: 0 Agents 18.8 ms, 4 Agents 62.5 ms, 20 Agents 287.1 ms, 50 Agents 632.4 ms. Linux gave 23.2 ms at 20: Windows is about twelve times dearer.
+- The store's case first: failed 2 of 4. The Vault's case first: passed 4 of 4. So in the test the first-call loading decides, as the worker said.
+- **What follows for a person, by arithmetic and not seen on the real app:** the guard makes six path checks for an answer that names a `.db`, `.py`, `.log` or extension-less file. At 62.5 ms that is 0.4 s with 4 Agents, and at 287 ms it is 1.7 s with 20 Agents, over the 1 s the check has, on an idle computer. The proposed mend (six checks to four) is not enough at 20 Agents. Brief 348 owns the mend, with a bar that counts work.
+- Not run: the whole file three times (35 minutes each; brief 348's check covers it).
+
+Score: done-when=2 scope=2 checks=2 proof=2 strategic=2 record=2
