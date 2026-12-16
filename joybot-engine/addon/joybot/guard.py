@@ -33,7 +33,7 @@ from . import sent_files as sent_rules
 from . import handoff as handoff_rules
 from . import history
 from . import light as light_rules
-from . import instructions
+from . import bash_runs, instructions
 from . import history_watch
 from . import loops
 from . import low as low_rules
@@ -1496,7 +1496,7 @@ RULES: tuple[actions.Rule, ...] = (
 
     # stage 5, phase 6: a Loop's run at its Budget per run, and an Agent's cronjob_manage (loops.py)
     loops.check,
-    instructions.check,  # brief 318: a change to a file Agents read as instructions, in the Workspace the work stands in
+    instructions.check, bash_runs.untold,  # 318: an instruction file in the Workspace; 343: a write to an untold place
 )
 """The rule checks run before every tool call, in this order, one line each. A check is given the
 call (`actions.Call`) and answers None, a card to raise (`actions.Ask`) or words that refuse the call

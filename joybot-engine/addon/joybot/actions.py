@@ -50,6 +50,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from . import bash_made
 from . import folder as folder_rules
 from . import handed
 from . import history as _history
@@ -294,8 +295,9 @@ def summary(send: sends.Send, redact: Callable[[str], str] | None = None) -> str
 
 
 def card_text(send: sends.Send, redact: Callable[[str], str], request_number: int | None = None) -> str:
-    """What the engine's approval card shows. Its first line is the send's (`outside.CARD_MARK`): the
-    plugin answers from Approvals only cards whose first line it knows. The request's line comes last."""
+    """What the engine's approval card shows. Its first line is the send's (`outside.CARD_MARK`), or the cannot-read
+    card's own (`outside.card_mark`): the plugin answers from Approvals only cards whose first line it knows. The
+    request's line comes last."""
     if send.kind not in KINDS:
         return sends.card_text(send, redact, request_number)
     lines = [sends._checked(sends._one_line(send.headline), redact)]
@@ -305,7 +307,7 @@ def card_text(send: sends.Send, redact: Callable[[str], str], request_number: in
         lines.append("It runs: " + _shown_command(sends._checked(send.command.strip(), redact)))
     if request_number is not None:
         lines.append(f"{sends.REQUEST_LINE}{request_number}")
-    return sends.CARD_MARK + "\n" + "\n".join(lines)
+    return sends.card_mark(send) + "\n" + "\n".join(lines)
 
 
 detail = sends.detail
@@ -332,12 +334,12 @@ MOST_READ = 8 * 1024
 """The longest command read, in characters: no ordinary command is that long (send back 2 of brief 085).
 A longer one is not read at all: it asks (`TOO_LONG`)."""
 TOO_LONG = Ask(
-    kind="install", headline="Run a command too long for Joyfillia to read",
+    kind="install", headline=sends.CANNOT_READ_HEADLINES[1],
     body="Joyfillia reads a command of at most 8 KB. Approve only if you expected this one.",
 )
 
 
-CANNOT_READ = "Run a command Joyfillia cannot read"
+CANNOT_READ = sends.CANNOT_READ_HEADLINES[0]
 """The headline of the card for a step that hands on what cannot be read (`handed.untold`, brief 184)."""
 
 
@@ -354,6 +356,7 @@ def cannot_read(tool: object, args: object, *, base: str | None = None) -> Ask |
         return replace(TOO_LONG, command=text)
     here = handed.working_folder(readable, base)
     why, part = handed.remembered(("reading", text, here), lambda: handed.reading(text, here))
+    why = why or bash_made.made_then_run(text, here)  # a file the line makes, run by any spelling (brief 343)
     answer = None
     if why:
         # Past what a card holds it shows the command's first part: the part that cannot be read is named.
@@ -414,9 +417,11 @@ _EXECUTABLE = re.compile(r"\.(exe|cmd|bat|ps1|com)$")
 
 def _tokens(text: str) -> set[str]:
     """Every word of a text, line continuations undone, read both with escapes and quotes taken out
-    (`r\\m`, `r''m`, `` r`m `` are `rm`) and with them as breaks (`C:\\tools\\rm.exe` holds `rm`)."""
-    text = _CONTINUATION.sub("", text).lower()
-    found: set[str] = set()
+    (`r\\m`, `r''m`, `` r`m `` are `rm`) and with them as breaks (`C:\\tools\\rm.exe` holds `rm`); and, where
+    bash decodes a quote (`$'\\x72m'`), each word as the reader names it (`handed.pieces`, review 344 point 4)."""
+    text = _CONTINUATION.sub("", text)
+    found = {word.lower() for words in handed.commands(text) for word in words} if "$'" in text or '$"' in text else set()
+    text = text.lower()
     for variant in (_ESCAPES.sub("", text), _ESCAPES.sub(" ", text)):
         for token in re.findall(r"[a-z0-9_.\-]+", variant):
             found |= {token, _EXECUTABLE.sub("", token), token.strip(".")}
@@ -1081,11 +1086,6 @@ _READERS = frozenset({
     "json_pp", "convertfrom-json", "out-host", "out-string", "out-null", "sort", "wc",
 })
 """What a fetch may be piped into without counting as running it: a pager, a search, a JSON printer."""
-
-
-def _runs_now(raw: list[str]) -> bool:
-    """`npx`, `pnpx`, `bunx`, `uvx`: fetch a package and run it at once (`outside` looks past them)."""
-    return _runner_at(raw) is not None
 
 
 def _runner_at(raw: list[str]) -> int | None:
