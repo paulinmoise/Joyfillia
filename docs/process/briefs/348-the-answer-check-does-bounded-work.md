@@ -63,7 +63,46 @@ On Windows, from the root, tools active:
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+Worker, 16 December 2026, Opus 5.5 high, Windows, own worktree. **A decision is needed before code (point 2).**
+
+**1. What I measured and read.**
+- **Measured** on `main` with a probe outside the repository (a temporary `HERMES_HOME`, no network): for `Done.\nMEDIA:<root>/joybot/brain.db`, `found` plus `rewrite` make **6 engine path checks** (`validate_media_delivery_path`) over **5 readings of 3 texts**. The result is the same with 4 Agents and with 50. **The number of checks does not grow. The work inside one check does**: about 38 path resolves per Agent (brief 347), so 63 ms with 4 Agents and 632 ms with 50 on Windows.
+- **Read:** the engine's `extract_media` makes 2 of these checks by itself for each reading of a text naming an existing file of unknown kind: one in its own scan, one in `_deliverable_tag_spans`. `_cut` makes 2 more (the masked copy and the bare text).
+- **Read, and binding:** the existing tests require that `found` calls `BasePlatformAdapter.extract_media` and `extract_images`, looked up at call time (`test_sent_files.py:401, 446, 540`). So each reading of such a text costs at least 2 per-Agent checks, unless the engine's code changes or the guard stops using the engine's reader. That rules out "the same work with 4 Agents as with 50" inside this brief's scope.
+
+**2. The options. I recommend A.**
+- **A (in scope, recommended): fewer checks, each text read once.** The bound for the store's answer is **at most 3 path checks and 3 readings, each text once, the same count at 4 and 50 Agents**.
+  - By arithmetic for Windows when idle: 0.19 s with 4 Agents, 0.86 s with 20, 1.9 s with 50.
+  - This moves the late answer from about 12 Agents to about 20 when idle. It does not solve 50 Agents, or 20 on a busy computer.
+- **B (rejected): the guard reads unknown kinds itself.** It would use the engine's patterns and judge every existing file, a superset of what the engine sends, without the per-Agent check. The work would not grow with the Agents.
+  - It needs a second copy of `extract_media`'s logic, the space-extension and inline-code rules included. That breaks review 213's rule, "no pattern of its own".
+  - On every engine update, the proof that the guard still sees everything the engine sends would rest on a contract test. That is too much risk for the guard.
+- **C (out of scope): wrap the engine's check in the running process,** keeping each result for one hook. It still grows with the Agents, and the brief forbids it.
+- **What is left after A is the Owner's to decide:**
+  - a larger share of the 2 s for the judged step; or
+  - a known-issue line saying a Company over about 20 Agents may see "could not check"; or
+  - asking the engine's makers to build the denylist once per check, not once per path. The engine's own send also pays 3 checks per answer, so it is slow for the person too.
+
+**3. The slices of A, test first. Owner: `sent_files.py` (how the guard reads an answer with the engine's readers).**
+1. **Failing test** (`test_sent_files.py`). The answer naming the store's `brain.db` goes through the guard's hook (`answer`), with the existing `reads(monkeypatch)` counter and a counter on `engine.validate_media_delivery_path`. Run with 4 and with 50 profile folders under the root the engine counts.
+   - It asserts: no text read twice; at most 3 checks; the same count at 4 and at 50.
+   - Expected red on `main`: 5 readings and 6 checks.
+2. **Each text is read once per step.** A context variable `READ` in `sent_files`, beside `UNTIL`, holds `{text: paths}`.
+   - `guard._answer_in_time` sets a fresh dict for each step (judged, then fallback) and resets it after. `in_time.within` already copies the context into the step's thread.
+   - `found` returns a copy of what it remembered for the exact same text. With no step around it (the tool hooks), nothing is kept.
+3. **`_cut` scans once when the mask changes nothing.** When `_mask_media_scan_text(text) == text`, the two scans get the same input, so the second is skipped. The result is the same by construction.
+4. **`conftest.py`:** load the engine's readers once per session, before any test, as the running engine has them at start (brief 347, section 2). Only imports, found by measuring which modules the first check loads. Nothing is read from a data folder.
+5. `VERSION` 185 and its pin. Clean up, then run the checks of "Done when".
+
+**4. Threat note, how A keeps it.**
+- What is kept lasts one step of one hook and is keyed on the exact text, so a different text is always read again.
+- The second-scan skip applies only when both inputs are the same string.
+- No check of a path is dropped: every path the engine's readers find is still judged.
+- The existing tests must all pass unchanged: the same refusals as today.
+
+**5. Risks.** A file that appears between two readings within milliseconds is judged on the first reading. The engine reads again at the send, so this adds no gap. A fallback after a late judged step reads again with its own fresh memory, which costs time but not safety.
+
+**6. The check.** "Done when" 1 with the bound above (3 checks, the same at 4 and 50). Points 2 and 4 as written. Point 3 by brief 347's script through `before_answer_sent`, at 4, 20 and 50 Agents, before and after. Then the fast loop.
 
 ## Report
 

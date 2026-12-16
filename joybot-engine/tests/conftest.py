@@ -46,6 +46,16 @@ def part(name: str):
     return importlib.import_module(f"{PACKAGE}.{name}")
 
 
+@pytest.fixture(autouse=True, scope="session")
+def the_engines_readers_loaded():
+    """The engine's readers of an answer and what their first path check loads, loaded once before any test, as the
+    running engine has them from its start (brief 347, section 2; brief 348): no test pays for that loading in its
+    answer's time because of where it falls in the order. Only modules are loaded; no file is read."""
+    for name in ("gateway.platforms.base", "gateway.media_policy", "gateway.platforms.docker_media_paths",
+                 "tools.terminal_tool"):  # the last two, for a path written the Linux way (brief 347)
+        importlib.import_module(name)
+
+
 @pytest.fixture(autouse=True)
 def no_limit_by_load(monkeypatch):
     monkeypatch.setattr(part("history"), "UNSAVED_SECONDS", HELD)

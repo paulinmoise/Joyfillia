@@ -75,6 +75,11 @@ over a folder's pictures, a few dozen. The readers' cost grows with the marks ti
 marks took them minutes; 100 marks in 100,000 letters, about a second for one reading."""
 UNTIL: contextvars.ContextVar[float | None] = contextvars.ContextVar("joybot_sent_files_until", default=None)
 """When the hook's one deadline comes (`_now`'s clock), for the whole hook, its fallback included (`guard.py`)."""
+READ: contextvars.ContextVar[dict[str, list[str]] | None] = contextvars.ContextVar("joybot_sent_files_read",
+                                                                                   default=None)
+"""What `found` read, by the exact text, for one step of the answer's hook only (`guard._answer_in_time` sets a fresh
+one for each step, beside `UNTIL`): a text goes to the engine's readers once, whose path checks cost more with every
+Agent (brief 348). None outside a step: nothing is kept."""
 _NAME_MOST = 80
 _UNSAFE = re.compile("[\x00-\x1f\x7f\x85  ]")
 
@@ -142,9 +147,19 @@ def _api_paths(text: str) -> list[str]:
 
 
 def found(text: str) -> list[str]:
-    """Every local path the engine would send from `text` on any road, read by its own readers in its own order."""
+    """Every local path the engine would send from `text` on any road, read by its own readers in its own order; the
+    same text a second time in one step of the answer's hook, as it was read the first time (`READ`)."""
     if too_much(text):
         raise TooLate  # not read: the caller answers as for a late one
+    kept = READ.get()
+    if kept is None:
+        return _read(text)
+    if text not in kept:
+        kept[text] = _read(text)
+    return list(kept[text])
+
+
+def _read(text: str) -> list[str]:
     base = _engine()
     adapter = base.BasePlatformAdapter
     _in_time()
@@ -165,7 +180,10 @@ def _cut(text: str, wanted: Callable[[str], bool]) -> str:
     """`text` less every mark of a path `wanted` takes, where the engine's readers found it."""
     base = _engine()
     spans = []
-    for scan in (base._mask_media_scan_text(text), text):
+    masked = base._mask_media_scan_text(text)
+    # Nothing masked: the bare text is the same string, and a second scan would find the same spans again at the cost
+    # of the engine's path check for each file of a kind it does not know (brief 348).
+    for scan in dict.fromkeys((masked, text)):
         for match in base.MEDIA_TAG_CLEANUP_RE.finditer(scan):
             if wanted(base._normalize_media_tag_path(match.group("path"))):
                 spans.append(match.span())
