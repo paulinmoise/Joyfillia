@@ -14,6 +14,8 @@ export const PUBLISH_CARD_MARK = 'JoyBot: publishing a copy'
 export const INSTALL_CARD_MARK = 'JoyBot: installing a plugin'
 /** An Agent's change to a file Agents follow, inside the Workspace's folder or out (`INSTRUCTIONS_MARK`, brief 318). */
 export const INSTRUCTIONS_CARD_MARK = 'JoyBot: a file Agents follow'
+/** A command no rule can read (`CANNOT_READ_MARK`, brief 343): it says so, never that it sends. */
+export const CANNOT_READ_CARD_MARK = 'JoyBot: a command Joyfillia cannot read'
 
 export const JOYBOT_CARD_MARKS: readonly string[] = [
   SEND_CARD_MARK,
@@ -21,7 +23,8 @@ export const JOYBOT_CARD_MARKS: readonly string[] = [
   PLUGIN_CARD_MARK,
   PUBLISH_CARD_MARK,
   INSTALL_CARD_MARK,
-  INSTRUCTIONS_CARD_MARK
+  INSTRUCTIONS_CARD_MARK,
+  CANNOT_READ_CARD_MARK
 ]
 
 /** Whether a card's text starts with one of JoyBot's marks. */

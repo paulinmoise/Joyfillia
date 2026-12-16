@@ -3,7 +3,7 @@
 Owned by `handed`: its `as_bash` is the one door, and no other module calls this one. The engine runs a `terminal`
 command under `bash -c` (Git's bash on Windows: `tools/environments/local.py`), so this is the reading that counts;
 the add-on's other readers (`handed._lex`, `folder._both_readings`) read cmd and PowerShell as well, and where they
-read a line otherwise than bash, the rules judge this reading beside theirs and keep the stricter answer.
+read a line otherwise than bash, the rules judge both (`bash_writes`: keep the stricter).
 
 What it reads as bash does: single and double quotes, `$'…'` (its escapes decoded) and `$"…"`, a backslash outside
 quotes, comments, every operator, every arrow (`[n]>`, `>>`, `>|`, `<>`, `&>`, `&>>`, `>&`, stuck to a word, to a
@@ -133,6 +133,9 @@ class Bashed:
 
     why: str = ""
     commands: tuple[Command, ...] = ()
+    names: tuple[tuple[str, tuple[str, ...]], ...] = ()  # what `for NAME in …` and `NAME=(…)` set a name to (brief 343)
+    functions: frozenset[str] = frozenset()  # the names of the functions the line defines (`f() { …; }`)
+    lettered: frozenset[str] = frozenset()  # words whose braces are only quoted or escaped: bash opens none (345)
 
 
 class _Unsure(Exception):
@@ -150,6 +153,9 @@ class _Word:
 class _Budget:
     def __init__(self) -> None:
         self.read = 0
+        self.names: list[tuple[str, tuple[str, ...]]] = []
+        self.functions: set[str] = set()
+        self.braces: tuple[set[str], set[str]] = (set(), set())  # words with a brace as a letter; with one bash opens
 
 
 def reading(text: str) -> Bashed:
@@ -157,13 +163,68 @@ def reading(text: str) -> Bashed:
     if len(text) > MOST_LENGTH:
         return Bashed(why=TOO_LONG)
     found: list[tuple[int, int, Command]] = []
+    budget = _Budget()
     try:
-        _Reader(text, 0, _Budget(), found, 0).whole()
+        _Reader(text, 0, budget, found, 0).whole()
     except _Unsure as unsure:
         return Bashed(why=str(unsure))
     except RecursionError:
         return Bashed(why=TOO_DEEP)
-    return Bashed(commands=tuple(command for _at, _n, command in sorted(found, key=lambda one: one[:2])))
+    return Bashed(commands=tuple(command for _at, _n, command in sorted(found, key=lambda one: one[:2])),
+                  names=tuple(budget.names), functions=frozenset(budget.functions),
+                  lettered=frozenset(budget.braces[0] - budget.braces[1]))
+
+
+def _ansi_at(text: str, at: int) -> tuple[str, int]:
+    """`$'…'` opened at `at` (its `$`), its escapes decoded as bash does, and where it ends. An escape not decoded
+    here, or a null letter, cannot be told (`_Unsure`)."""
+    at += 2
+    out: list[str] = []
+    while at < len(text):
+        ch = text[at]
+        if ch == "'":
+            at += 1
+            return "".join(out), at
+        if ch != "\\":
+            out.append(ch)
+            at += 1
+            continue
+        escape = text[at + 1:at + 2]
+        at += 2
+        if escape in _SIMPLE:
+            out.append(_SIMPLE[escape])
+            continue
+        if escape in "01234567" and escape:
+            digits = escape
+            while len(digits) < 3 and at < len(text) and text[at] in "01234567":
+                digits += text[at]
+                at += 1
+            value = int(digits, 8)
+        elif escape in ("x", "u", "U"):
+            most = {"x": 2, "u": 4, "U": 8}[escape]
+            digits = ""
+            while len(digits) < most and at < len(text) and text[at] in _HEX:
+                digits += text[at]
+                at += 1
+            if not digits:
+                raise _Unsure(ESCAPE)
+            value = int(digits, 16)
+        else:
+            raise _Unsure(ESCAPE)
+        if value == 0 or value > 0x10FFFF or 0xD800 <= value <= 0xDFFF or (escape in "01234567x" and value > 0x7F):
+            raise _Unsure(ESCAPE)  # a null letter ends the word; a byte past ASCII is not one letter
+        out.append(chr(value))
+    raise _Unsure(UNENDED)
+
+
+def ansi_c(body: str) -> str | None:
+    """The text of `$'body'` as bash decodes it, for a reader that meets one (`handed.pieces`, review 344 point 4);
+    None where it cannot be told."""
+    try:
+        value, at = _ansi_at(f"$'{body}'", 0)
+    except _Unsure:
+        return None
+    return value if at == len(body) + 3 else None
 
 
 class _Reader:
@@ -241,7 +302,8 @@ class _Reader:
                     continue
                 if last_end == self.at and _ASSIGNMENT.match(words[-1].text) and words[-1].text.endswith("="):
                     self.at += 1
-                    self._array()
+                    name = words[-1].text.rstrip("=").rstrip("+").split("[", 1)[0]
+                    self.budget.names.append((name, self._array()))
                     words[-1].made = True
                     last_end = -1
                     continue
@@ -250,6 +312,7 @@ class _Reader:
                     after += 1
                 named = len(words) == 1 or (len(words) == 2 and not words[0].quoted and words[0].text == "function")
                 if named and not words[-1].quoted and text[after:after + 1] == ")":
+                    self.budget.functions.add(words[-1].text)
                     self.at = after + 1  # `f() …`: a function's name; its body is read as commands
                     words = []
                     continue
@@ -300,7 +363,11 @@ class _Reader:
             elif first == "function":
                 at += 2
             elif first in _HEADERS or (first in _ALONE and len(words) - at == 1):
-                at = len(words)  # `for x in …`: its words are filled in (read above) but not run
+                if first in _HEADERS and at + 1 < len(words):  # `for x in …`: what the name is set to, each time
+                    given = words[at + 3:] if at + 2 < len(words) and words[at + 2].text == "in" else None
+                    self.budget.names.append((words[at + 1].text, ("$@",) if given is None else tuple(
+                        one.text for one in given)))
+                at = len(words)  # its words are filled in (read above) but not run
             else:
                 break
         begins = at
@@ -449,8 +516,9 @@ class _Reader:
             self.at += 1
         raise _Unsure(UNENDED)
 
-    def _array(self) -> None:
+    def _array(self) -> tuple[str, ...]:
         """`a=(1 2)`, past its `(`: its words to the `)`."""
+        found: list[str] = []
         while True:
             while self.at < len(self.text) and self.text[self.at] in " \t\n":
                 self.at += 1
@@ -458,10 +526,10 @@ class _Reader:
                 raise _Unsure(UNENDED)
             if self.text[self.at] == ")":
                 self.at += 1
-                return
+                return tuple(found)
             if self.text[self.at] in _META:
                 raise _Unsure(BRACKET)
-            self._word()
+            found.append(self._word().text)
 
     # ── arrows and here-documents ──
 
@@ -513,7 +581,7 @@ class _Reader:
     def _word(self) -> _Word:
         text = self.text
         parts: list[str] = []
-        made = quoted = False
+        made = quoted = braced = False
         plain_until: int | None = None
 
         def unplain() -> None:
@@ -586,10 +654,12 @@ class _Reader:
                 made = made or said != "$"
                 continue
             if ch in "*?[{" or (ch == "~" and not parts):
-                made = True
+                made, braced = True, braced or ch == "{"
             parts.append(ch)
             self.at += 1
         spelled = "".join(parts)
+        if "{" in spelled:
+            self.budget.braces[braced].add(spelled)
         if spelled in ("{", "}") and not quoted:
             made = False  # a group's bracket, not a brace bash fills in (`{a,b}`)
         return _Word(spelled, made, quoted, len(spelled) if plain_until is None else plain_until)
@@ -722,42 +792,6 @@ class _Reader:
         raise _Unsure(UNENDED)
 
     def _ansi(self) -> str:
-        """`$'…'`, its escapes decoded as bash does. An escape not decoded here, or a null letter, cannot be told."""
-        text = self.text
-        self.at += 2
-        out: list[str] = []
-        while self.at < len(text):
-            ch = text[self.at]
-            if ch == "'":
-                self.at += 1
-                return "".join(out)
-            if ch != "\\":
-                out.append(ch)
-                self.at += 1
-                continue
-            escape = text[self.at + 1:self.at + 2]
-            self.at += 2
-            if escape in _SIMPLE:
-                out.append(_SIMPLE[escape])
-                continue
-            if escape in "01234567" and escape:
-                digits = escape
-                while len(digits) < 3 and self.at < len(text) and text[self.at] in "01234567":
-                    digits += text[self.at]
-                    self.at += 1
-                value = int(digits, 8)
-            elif escape in ("x", "u", "U"):
-                most = {"x": 2, "u": 4, "U": 8}[escape]
-                digits = ""
-                while len(digits) < most and self.at < len(text) and text[self.at] in _HEX:
-                    digits += text[self.at]
-                    self.at += 1
-                if not digits:
-                    raise _Unsure(ESCAPE)
-                value = int(digits, 16)
-            else:
-                raise _Unsure(ESCAPE)
-            if value == 0 or value > 0x10FFFF or 0xD800 <= value <= 0xDFFF or (escape in "01234567x" and value > 0x7F):
-                raise _Unsure(ESCAPE)  # a null letter ends the word; a byte past ASCII is not one letter
-            out.append(chr(value))
-        raise _Unsure(UNENDED)
+        """`$'…'`, its escapes decoded as bash does (`_ansi_at`)."""
+        value, self.at = _ansi_at(self.text, self.at)
+        return value

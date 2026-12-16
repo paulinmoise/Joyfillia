@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
-from . import handed
+from . import bash_names, handed
 from . import handoff as handoff_part
 from .handoff import Handoff
 
@@ -36,8 +36,12 @@ INSTALL_MARK = "JoyBot: installing a plugin"
 # brief 318, review 324): it never reads "outside the Workspace's folder" for a file inside it.
 INSTRUCTIONS_MARK = "JoyBot: a file Agents follow"
 INSTRUCTIONS_HEADLINE = "An Agent wants to use or change a file that Agents read as instructions"
-CARD_MARKS = (CARD_MARK, FOLDER_MARK, PLUGIN_MARK, PUBLISH_MARK, INSTALL_MARK, INSTRUCTIONS_MARK)
-"""Every first line the app answers a card by (`apps/desktop/src/plugins/joybot/cardMarks.ts` holds the same six)."""
+# The first line of the card for a command no rule can read (`actions.cannot_read`): it says so, not that it sends
+# (brief 343, send-back 1).
+CANNOT_READ_MARK = "JoyBot: a command Joyfillia cannot read"
+CANNOT_READ_HEADLINES = ("Run a command Joyfillia cannot read", "Run a command too long for Joyfillia to read")
+CARD_MARKS = (CARD_MARK, FOLDER_MARK, PLUGIN_MARK, PUBLISH_MARK, INSTALL_MARK, INSTRUCTIONS_MARK, CANNOT_READ_MARK)
+"""Every first line the app answers a card by (`apps/desktop/src/plugins/joybot/cardMarks.ts` holds the same seven)."""
 UNCHECKED = "[could not be checked for secrets]"
 UNREADABLE = "This call could not be read, so it is treated as sending something outside."
 
@@ -378,7 +382,7 @@ def _other(words: list[str]) -> Send | None:
 
 
 def _terminal(command: str, depth: int = 0, here: str | None = None) -> Send | None:
-    for words in _commands(command):
+    for words in (lexed := _commands(command)) + ([] if depth else bash_names.renamed(command, lexed)):  # brief 343
         read = handed.read(words, here)
         found = None
         if read.untold and not read.from_file:
@@ -883,6 +887,8 @@ def card_mark(send: Send) -> str:
     """The card's first line, by the kind of request: one of `CARD_MARKS`."""
     if send.kind == "folder" and send.headline == INSTRUCTIONS_HEADLINE:
         return INSTRUCTIONS_MARK
+    if send.headline in CANNOT_READ_HEADLINES:
+        return CANNOT_READ_MARK
     return {"folder": FOLDER_MARK, "publish": PUBLISH_MARK}.get(send.kind, CARD_MARK)
 
 

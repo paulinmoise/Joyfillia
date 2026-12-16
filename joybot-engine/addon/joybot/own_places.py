@@ -116,6 +116,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from . import bash_names, bash_writes
 from . import folder as folder_rules
 from . import handed
 from . import library as library_rules
@@ -125,6 +126,7 @@ from . import tool_lines as lines
 from . import vault as vault_rules
 from . import witness as witness_rules
 from .attach import ADDON_NAME
+from .shown import visible
 
 SECRET, OTHER, OWN, RUN, ABOVE = "secret", "other", "own", "run", "above"
 NOTES, THEIRS, ASK, INSIDE = "notes", "theirs", "ask", "inside"
@@ -189,6 +191,13 @@ WALK_S = 1.0
 past 240 seconds). Past it the call is not checked, and refused."""
 MOST_PLACES = 16
 """The folders one command line may stand in (`_command_refusal`): a line that moves through more is held."""
+READ_NAMES = (ADDON_NAME, low_rules.OFF_FILE, SETTINGS, *(name for name in KEY_FILES if name != "auth"), "brain.db",
+              "kanban.db", "state.db")
+"""Of `NAMES`, those a plain read asks about after a start the line cannot tell (review 344, point 2): the data
+folder's own files, the keys and the settings. With `profiles` and the Vault's folder only with a part after them;
+`tools`, `plugins`, `auth`, `hooks`, `scripts`, `cron`, `skills`, `memories`, `sessions` are ordinary folder names."""
+_WRITE_WORDS = frozenset({"chmod", "chown", "sed", "dd", "install", "truncate", "patch"})
+"""Programs that change a file they are given, beside those `handed` knows write each word (`WRITES_ITS_WORDS`)."""
 _TELLING = (ADDON_NAME, low_rules.OFF_FILE, "brain.db", "auth.json", "auth.lock")
 """Names no ordinary project uses: a word that says one where it leads cannot be told is refused."""
 
@@ -2905,7 +2914,7 @@ _BUILD_TOOLS = frozenset({"make", "cmake", "ninja", "meson", "npm", "pnpm", "yar
 def _changes(kind: str, arrow: bool, program: str, words: list[str], word: str) -> bool:
     """Whether a word of a command, naming a place of `kind`, changes it or reads what only its reader may."""
     return (kind in (SECRET, OTHER)
-            or (kind in READ_ONLY and (arrow or not folder_rules.only_reads(words)))  # the one question (brief 335)
+            or (kind in READ_ONLY and (arrow or not bash_writes.only_reads(words)))  # the one question (brief 335)
             or (kind == RUN and (arrow or program in CHANGERS) and word is not words[0])
             or (kind == ABOVE and word is not words[0] and (arrow or _takes_away(program, words, word))))
 
@@ -3034,7 +3043,8 @@ def _workdir_as_given(workdir: object, base: str | None) -> str | None:
     return given if given and (not isinstance(filled, str) or isinstance(filled, _Unknown) or given != filled) else None
 
 
-def _command_refusal(args: dict, base: str | None, places: Places, *, as_given: bool = False) -> str | None:
+def _command_refusal(args: dict, base: str | None, places: Places, *,
+                     as_given: bool = False) -> str | UntoldPlace | None:
     text = folder_rules._command_text(args)
     if not text:
         return None
@@ -3046,8 +3056,9 @@ def _command_refusal(args: dict, base: str | None, places: Places, *, as_given: 
     given = None if as_given else _workdir_as_given(workdir, base)
     if given:
         found = _command_refusal({**args, "workdir": given}, base, places, as_given=True)
-        if found:
+        if found and not isinstance(found, UntoldPlace):
             return found
+    asked = found if given else None  # a card waits for a refusal the folder as read may find (review 344, point 2)
     cwd = base
     lost = False
     if isinstance(workdir, str) and workdir.strip():
@@ -3224,53 +3235,91 @@ def _command_refusal(args: dict, base: str | None, places: Places, *, as_given: 
         begin, start = again, grown
     seen = frozenset(word for command in commands for word in (*command.words, *command.named))
     said = _by_bash(text, *first, places, workspaces=workspaces, seen=seen)
-    if said and not workspaces:
+    if said and not workspaces and not isinstance(said, UntoldPlace):
         return said
-    return waiting or said or (NOT_CHECKED if untold else None)
+    return waiting or said or (NOT_CHECKED if untold else None) or asked
 
 
 def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspaces: bool,
-             seen: frozenset[str] = frozenset()) -> str | None:
-    """The line as bash reads it (`folder.bash_commands`, review 339), judged beside the reader's: every place a
-    command's arrows write, and every word of it and value it sets, a name filled in where the line sets it; and the
-    backstop, what a single word writes read as a line (`folder.kept_written`). Each is judged as a place of its
-    kind, as the reader judges one, writes and reads (`_changes`); a word or a name set that the reader read as it
-    is (`seen`) is the reader's. For a Workspace's places only what bash's arrows write is judged here (`_judged`):
-    what a program does with its words is the reader's, with what it knows of code (`_done_to`). Moves are
-    followed where they can be told; from where they cannot, relative words are the reader's to judge. Where bash's
-    reading cannot be made, the guard's own card asks before any rule (`handed.reading`), so none is added here."""
-    bashed = folder_rules.bash_commands(text, cwd)
-    if bashed is None:
+             seen: frozenset[str] = frozenset()) -> str | UntoldPlace | None:
+    """The line as bash runs it (`bash_writes.writes`, reviews 339 and 342), judged beside the reader's: every place a
+    command's arrows write, and every word of it and value it sets, each as every value bash may fill it in to; and
+    the backstop, what a single word writes read as a line (`bash_writes.kept_written`). Each is judged as a place of
+    its kind, as the reader judges one, writes and reads (`_changes`); a word the reader read as it is (`seen`) is
+    the reader's; one whose start cannot be told, by what follows it (`bash_names.untold_ours`). For a Workspace's
+    places only what bash's arrows write and `<` reads is judged here (`_judged`): what a program does with its words
+    is the reader's (`_done_to`). Moves are followed where they can be told; from where they cannot, relative words
+    are the reader's. Where bash's reading cannot be made, the guard's own card asks first (`handed.reading`)."""
+    told = bash_writes.writes(text, cwd, home=places.home_path)
+    if told.untold:
         return None
-    plan = handed.settled(text)
-    known = dict(plan.start)
     here = None if lost else cwd
-    for command in bashed:
+    ours = _names_ours(text, places)
+    untold: UntoldPlace | None = None  # asked once the rest is read: a refusal further on comes first
+    for done in told.done:
         _in_time()
-        words = command.words
+        words = done.command.words
         program = folder_rules._program(words[0]) if words else ""
-        items = [(target, True) for target in (*command.written, *folder_rules.kept_written(command, here))]
-        items += [(source, False) for source in command.taken]
+        changes = program in handed.WRITES_ITS_WORDS or program in _WRITE_WORDS
+        items = [(one, True, False, True) for one in done.written] + [(one, False, False, False) for one in done.taken]
         if not workspaces:  # a Workspace's places: what a word of a program does is the reader's (`_done_to`)
-            items += [(word, False) for word in words if word not in seen]
-            items += [(one.split("=", 1)[1], False) for one in command.assigned if one not in seen]
-        for word, arrow in items:
-            if not word:
-                continue
-            for spelled in handed.resolved(word, known, here) or (word,):
-                kind = _strongest(_word_kind(one, here, places, near=False) for one in _pieces(spelled))
+            items += [(one, False, one.word in seen, changes) for one in done.words]
+        for filled, arrow, read, writes in items:
+            word = filled.word
+            for value in filter(None, filled.values):
+                if bash_names.UNTOLD in value:
+                    if not workspaces and untold is None and _untold_ours(value, writes, ours):
+                        untold = UntoldPlace(workspace="", folder="", path=visible(word)[:_CUT], elsewhere=True)
+                    continue
+                if read and value == word:
+                    continue  # the reader read it as it is
+                kind = _strongest(_word_kind(one, here, places, near=False) for one in _pieces(value))
                 if kind in (None, "unknown"):
                     continue  # nothing of ours, or a place the reader judges itself (`judged_from`)
                 if workspaces:
                     said = _judged(kind, WRITES, places, standing=False) if kind in WORKSPACE_KINDS else None
                 else:
-                    said = places.said(kind) if _changes(kind, arrow, program, words or [spelled], word) else None
+                    said = places.said(kind) if _changes(kind, arrow, program, words or [value], word) else None
                 if said:
                     return said
-        known = {**known, **handed.sets([*command.assigned, *words], plan)}
         if program in _MOVES:
             here = folder_rules._moved_to(words, here) if here is not None else None
-    return None
+    return untold
+
+
+def _untold_ours(value: str, writes: bool, named: bool) -> bool:
+    """`bash_names.untold_ours` for a place a command writes (every name of `NAMES`, and `..`: planting a hook is the
+    threat) or only reads (`READ_NAMES`, `profiles` and the Vault with a part after them; review 344, point 2)."""
+    if writes:
+        return bash_names.untold_ours(value, NAMES, named)
+    return bash_names.untold_ours(value, READ_NAMES, named, followed=(PROFILES, vault_rules.FOLDER), climbs=False)
+
+
+UNTOLD_PLACE = ("JoyBot could not tell where this path leads: part of it is only made when the command runs, and what "
+                "follows it may be one of Joyfillia's own files")
+"""Brief 343, send-back 1 (review 344, point 2): the card for a place whose start cannot be told where what follows may
+be Joyfillia's (`_untold_ours`): asked where somebody watches, refused where nobody does, never refused outright."""
+
+
+class UntoldPlace(UnfilledPath):
+    """The card for such a place (`UNTOLD_PLACE`); `path` is the word as the command writes it."""
+
+    def headline(self) -> str:
+        return UNTOLD_PLACE.split(":", 1)[0]
+
+    def refusal(self) -> str:
+        return (f"{UNTOLD_PLACE}: {self.path}. Nothing was done. Write the whole path, or tell the Owner what you wanted "
+                "to do.")
+
+    def explained(self) -> str:
+        return f"{UNTOLD_PLACE}: {self.path}. Approve only if you expected it."
+
+
+def _names_ours(text: str, places: Places) -> bool:
+    """Whether a line names the data folder, the Agent's home by its name (`HERMES_HOME`) or a telling name."""
+    low = text.replace("\\", "/").casefold()
+    return ("hermes_home" in low or any(name.casefold() in low for name in _TELLING)
+            or any(top.replace("\\", "/").casefold() in low for top in places.tops))
 
 
 _RENAMERS = frozenset({"mv", "move", "move-item", "mi", "rename-item", "rni", "ren", "rename"})
