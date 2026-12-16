@@ -524,6 +524,37 @@ def test_a_text_past_the_letters_read_is_held_unread(frank_at_work, monkeypatch)
     assert answer(f"MEDIA:{store} " + "x" * sent_files.MOST_CHARS) == sent_files.HELD and read == []
 
 
+def test_an_answer_naming_the_store_reads_each_text_once_and_its_checks_do_not_grow_with_the_agents(
+        frank_at_work, monkeypatch):
+    """Brief 348: a file of a kind the engine does not know as media costs one of the engine's path checks, whose work
+    grows with every Agent (brief 347). The guard reads each text once, and makes at most 3 such checks per answer,
+    however many Agents the Company has."""
+    root = frank_at_work["root"]
+    store = root / "joybot" / "brain.db"
+    monkeypatch.setattr(in_time, "LIMIT_S", 20.0)  # counted, not timed; under the engine's own 30 s for a hook
+    # Private, because the engine counts the Agents only under the root it found at its start; no door sets it.
+    monkeypatch.setattr(engine, "_HERMES_ROOT", root)
+    checks: list[str] = []
+    real = engine.validate_media_delivery_path
+    monkeypatch.setattr(engine, "validate_media_delivery_path",
+                        lambda path, session_key="": checks.append(path) or real(path, session_key))
+    read = reads(monkeypatch)
+    counted = {}
+    for agents in (4, 50):
+        for number in range(agents - 2):  # frank and gina are two of them
+            (root / "profiles" / f"agent{number}").mkdir(exist_ok=True)
+        checks.clear()
+        read.clear()
+
+        said = answer(f"Here it is.\nMEDIA:{store}")
+
+        assert str(store) not in said and "JoyBot did not send the file brain.db" in said
+        assert len(read) == len(set(read)), read  # no text goes to the engine's readers twice
+        counted[agents] = len(checks)
+
+    assert counted[4] == counted[50] <= 3, counted
+
+
 def test_a_long_report_with_a_folder_of_pictures_still_goes(frank_at_work):
     menu = frank_at_work["Cakes"] / "out" / "menu.png"
     report = ("The report, ten thousand words long. " * 1700)[:60_000]

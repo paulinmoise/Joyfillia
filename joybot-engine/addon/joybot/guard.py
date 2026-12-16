@@ -2345,6 +2345,7 @@ def _answer_in_time(kwargs: dict[str, Any]) -> str | None:
         steps = ((start + given / 2, fallback[1]),)
     for until, step in steps:
         token = sent_rules.UNTIL.set(until)  # copied into the step's own thread by `in_time.within`
+        read = sent_rules.READ.set({})  # each text read once in this step, never kept past it (brief 348)
         try:
             done, answer = in_time.within(step, until - sent_rules._now())
             if done:
@@ -2353,6 +2354,7 @@ def _answer_in_time(kwargs: dict[str, Any]) -> str | None:
         except Exception as error:
             why = error
         finally:
+            sent_rules.READ.reset(read)
             sent_rules.UNTIL.reset(token)
         _note(hook, why)
     return sent_rules.HELD  # a dict here would be no answer to the engine: the answer would go as it is
