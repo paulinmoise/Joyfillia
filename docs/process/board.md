@@ -357,7 +357,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 341 | [The writes of a merge get a module of their own](briefs/341-the-merge-writes-get-a-module-of-their-own.md) | Opus 5.5, medium | local, own worktree | thr_rqtxexmpcq | done 16 December: merged as VERSION 182; 0 bodies differ by my own comparison; 2,058 passed here with the fence file; hosted: not run |
 | 342 | [Second review of the guard reading a command as bash does (brief 335 after send-back 1)](briefs/342-second-review-of-the-guard-reading-a-command-as-bash-does.md) | Sonnet 5.5, high | local, own worktree | thr_9y9xcz9nqm | done 16 December: block on 339's own bar (another Agent's keys read through a name or an expansion), all also on main; 339's first block closed; report merged; the rest is brief 343 |
 | 343 | [The guard fills in a name before it judges a place, and names a program as bash would](briefs/343-the-guard-fills-in-a-name-before-it-judges-a-place.md) | Opus 5.5, high | local, own worktree | thr_kz4p8yhves | reported 16 December (code f22b3b092af, VERSION 184 confirmed); in review (344); own check running; one incident: two test runs really ran curl, wget and scp against example.com (fixed; see known issues) |
-| 344 | [Review of the guard filling in a name before it judges a place (brief 343)](briefs/344-review-of-the-guard-filling-in-a-name-before-it-judges-a-place.md) | Sonnet 5.5, high | local, own worktree | (starting) | started 16 December |
+| 344 | [Review of the guard filling in a name before it judges a place (brief 343)](briefs/344-review-of-the-guard-filling-in-a-name-before-it-judges-a-place.md) | Sonnet 5.5, high | local, own worktree | thr_84qcpv77b9 | started 16 December |
 
 ## Scheduled jobs
 
