@@ -358,7 +358,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 342 | [Second review of the guard reading a command as bash does (brief 335 after send-back 1)](briefs/342-second-review-of-the-guard-reading-a-command-as-bash-does.md) | Sonnet 5.5, high | local, own worktree | thr_9y9xcz9nqm | done 16 December: block on 339's own bar (another Agent's keys read through a name or an expansion), all also on main; 339's first block closed; report merged; the rest is brief 343 |
 | 343 | [The guard fills in a name before it judges a place, and names a program as bash would](briefs/343-the-guard-fills-in-a-name-before-it-judges-a-place.md) | Opus 5.5, high | local, own worktree | thr_kz4p8yhves | send-back 1 answered 16 December (`f3c7c8a7792`, VERSION 184): the hang bounded, plain reads free again and asks are cards, four more roads ask, the false `make` card gone; in second review (345); own check running |
 | 344 | [Review of the guard filling in a name before it judges a place (brief 343)](briefs/344-review-of-the-guard-filling-in-a-name-before-it-judges-a-place.md) | Sonnet 5.5, high | local, own worktree | thr_84qcpv77b9 | done 16 December: block (two new faults in 343); no test can reach the network; report merged |
-| 345 | [Second review of the guard filling in a name before it judges a place (brief 343 after send-back 1)](briefs/345-second-review-of-the-guard-filling-in-a-name.md) | Sonnet 5.5, high | local, own worktree | (starting) | started 16 December |
+| 345 | [Second review of the guard filling in a name before it judges a place (brief 343 after send-back 1)](briefs/345-second-review-of-the-guard-filling-in-a-name.md) | Sonnet 5.5, high | local, own worktree | thr_qve29tcci6 | started 16 December |
 
 ## Scheduled jobs
 
