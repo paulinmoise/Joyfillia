@@ -1135,3 +1135,10 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **Why it is here and not waved off:** brief 340 showed that a test which fails now and then can be the product (a real time limit met under load). The safe side is kept either way (no file is sent), but a person would read a vaguer sentence. Which limit is met, and whether a person's slow computer meets it in ordinary use, is not known.
 - **Owner:** a brief after 343 (find the limit with `diagnosing-bugs`; measure work, not time, where the rule is about work).
 
+## Sends and rewrites the guard has never asked about (16 December 2026, review 344, points 6 and 8; open, no owner yet)
+
+- **Sends with no card, older than brief 343:** bash's own `/dev/tcp/…` and `/dev/udp/…` arrows, `telnet`, `socat`, `openssl s_client`, `wsl curl`, `busybox wget`, `bitsadmin`, `certutil -urlcache`, plain `wget URL`, `git fetch URL`. (`curl`, `ssh`, `nc`, `scp`, `rsync`, `ftp`, `git push`, `python -c`, `node -e`, `powershell` ask.)
+- **A tracked instruction file rewritten by git with no card:** `git checkout .`, `git restore .`, `git reset --hard`, `git stash`, `git checkout -f`.
+- **Files a program loads without being named** (`conftest.py`, `sitecustomize.py`, `.bashrc`) are not read by the guard.
+- **Owner:** a brief after 343, which first asks whether a list can ever be the answer for sends, or whether the answer is at another layer.
+

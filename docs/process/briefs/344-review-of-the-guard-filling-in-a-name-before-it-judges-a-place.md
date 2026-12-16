@@ -66,3 +66,14 @@ Any change to code or to other documents. The engine's folders are read only. Th
 **Cards, mine:** 83 lines of a different kind (builds, test runners, git plumbing, loops, `jq`/`sed`/`awk`, docker/pnpm/pip/cargo, here-documents): new asks 4 outside, 2 bare, 2 Bakery; none went from ask to go. They are `./gradlew` with no `gradlew` in the scratch folder (a harness fact), `sqlite3 app.db '.tables'` (every `sqlite3` with SQL, even `-readonly`) and `mktemp` + `cp "$d"` outside. The headline of the cannot-read cards says "sending outside". Points 2 and 5 are on top. **Ran:** the above, `test_bash_reads`, `test_import_cycles`, `-k 343` on `main`'s code. **Not run:** the other add-on test files (the builder's counts not repeated), hosted, the app, `make`/`cpio`/`bsdtar`/`ar` (not on this PC: hook only), nested braces to the end. Probes were in a scratch folder outside the worktree, deleted; none committed.
 
 ## Verification
+
+Checked by the orchestrator, 16 December 2026.
+
+- The reviewer's branch changes this file only (1 file, 17 lines); merged as a document.
+- **Verdict taken: block, and this time it holds the merge.** Unlike 335's, the two blocks are new in 343 (the hook gives no answer on many brace groups; plain reads such as `ls "$(git rev-parse --show-toplevel)/scripts"` are refused with no card), so `main` would be worse with it than without. Sent back to 343's builder the same day (send-back 1), with the rule for the second block decided: an untold start asks, never refuses; for a read only where the rest is telling of the data folder's shape, not on an ordinary folder name.
+- **My own run** of 343's thirteen test files before the review came in: 3,420 passed, 1 failed, 45 skipped; the failed test fails on `main` too under the same load ([known issues](../known-issues.md)). It did not show either block: the tests had no line of those kinds, which is why the review asks for them in the kept ordinary-lines test.
+- The network: the reviewer listed every line the test grammars can make and watched one run for sending programs: none. One slip it names itself (a real `curl --x`, stopped at its arguments, no connection).
+- Not re-run by me: the reviewer's lines. They go into 343's tests in the send-back, and I run those.
+
+Score: done-when=2 scope=2 checks=2 proof=2 strategic=2 record=2
+
