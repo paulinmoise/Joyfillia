@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
-from . import handed
+from . import bash_names, handed
 from . import handoff as handoff_part
 from .handoff import Handoff
 
@@ -378,7 +378,7 @@ def _other(words: list[str]) -> Send | None:
 
 
 def _terminal(command: str, depth: int = 0, here: str | None = None) -> Send | None:
-    for words in _commands(command):
+    for words in (lexed := _commands(command)) + ([] if depth else bash_names.renamed(command, lexed)):  # brief 343
         read = handed.read(words, here)
         found = None
         if read.untold and not read.from_file:

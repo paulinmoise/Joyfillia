@@ -36,7 +36,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
-from . import bash_reading
+from . import bash_reading, program_words
 
 MAX_DEPTH = 3
 """How many command lines deep a line handed on is read. Deeper asks (`TOO_DEEP`)."""
@@ -474,14 +474,6 @@ _CODE_RUNNERS = {"perl": ("-e", "-E"), "ruby": ("-e",), "php": ("-r",), "osascri
 """Interpreters whose one-liners, and whatever text they are fed, are never read: each asks."""
 _SCRIPT_ENDINGS = (".sh", ".bash", ".bat", ".cmd", ".ps1")
 _MOVERS = frozenset({"cd", "chdir", "pushd", "popd", "set-location", "sl", "push-location", "pop-location"})
-_PS_VALUES = ("executionpolicy", "windowstyle", "workingdirectory", "configurationname", "configurationfile",
-              "inputformat", "outputformat", "version", "psconsolefile", "settingsfile", "custompipename")
-_PS_SHORT_VALUES = frozenset({"ep", "ex", "w", "wd", "if", "of", "o", "v", "sf"})
-
-
-def _takes_value(flag: str) -> bool:
-    """Whether a PowerShell switch, by any prefix PowerShell takes (`-exec`, `-ExecutionPolicy`), is given a value."""
-    return flag in _PS_SHORT_VALUES or (len(flag) >= 2 and any(name.startswith(flag) for name in _PS_VALUES))
 
 
 _WHOLE_VARIABLE = re.compile(r"^(?:\$\{?[A-Za-z_]\w*\}?|\$env:[A-Za-z_]\w*|\$\{env:[^}]+\}|%[A-Za-z_]\w*%"
@@ -515,28 +507,6 @@ def _a_variable(line: str) -> bool:
 def _line(text: str) -> Read:
     held = _held(text)
     return Read(words=[], untold=held) if held else Read(words=[], lines=(text,))
-
-
-def _fed(given: list[str]) -> tuple[str, bool] | str | None:
-    """What a program is fed on its standard input by the command itself: the text of a here-string or a
-    here-document, and whether it is taken as written (`FED_TEXT`); `"file"` for `< file`; None when nothing."""
-    for index, word in enumerate(given):
-        if word.startswith(FED_TEXT):
-            marker = FED_TEXT + "'" if word.startswith(FED_TEXT + "'") else FED_TEXT
-            text = word[len(marker):] if word not in (FED_TEXT, FED_TEXT + "'") else (
-                given[index + 1] if index + 1 < len(given) else "")
-            return text, marker.endswith("'")
-        if word.startswith("<") and not word.startswith("<("):
-            return "file"
-    return None
-
-
-def _fed_file(given: list[str]) -> str:
-    """The file named by `< file` (`<file`, or `<` then the file)."""
-    for index, word in enumerate(given):
-        if word.startswith("<") and not word.startswith(FED_TEXT):
-            return word[1:] or (given[index + 1] if index + 1 < len(given) else "")
-    return ""
 
 
 _CMD_NAME = "cmd"
@@ -575,6 +545,7 @@ def _cmd(given: list[str]) -> Read:
             after = given[at + 1:]
             rest = after[0] if len(after) == 1 and not stuck else joined(after)  # cmd takes `/c "del x"` without its quotes
             lines.append(f"{stuck} {rest}".strip())
+    lines += [re.sub(r"\^(.)", r"\1", line) for line in lines if "^" in line]  # cmd's own escape (brief 343)
     if not lines:
         return Read(words=[], untold=FED)  # cmd with no /c reads what it is fed or typed
     held = _held(lines[0])
@@ -929,6 +900,7 @@ def _git(given: list[str], here: str | None = None) -> Read:
                 if line is not None:
                     lines.append(line)
         index += 1
+    lines += program_words.git_tool_lines(given)  # `git difftool -x …` (brief 343)
     plain = [word for word in given if not word.startswith("-")]
     if plain[:1] == ["config"] or (plain[:2] and plain[0] == "config" and plain[1] in ("set", "--add")):
         rest = [word for word in given[given.index("config") + 1:] if word not in ("set",)]
@@ -1498,8 +1470,6 @@ def _shadowed(code: str, here: str | None) -> bool:
 
 _PY_LETTERS = frozenset("bBdEIOPqsSuvVx")
 """Python's switches that change nothing of what a one-liner does. Any other letter (`-i`, `-R`) asks."""
-_PY_CODE_MODULES = frozenset({"timeit", "cProfile", "profile", "trace", "pdb", "code", "runpy", "doctest", "idlelib"})
-"""Modules run with `-m` that run Python text given on the command line: they ask."""
 _PY_SETTINGS = frozenset({"PYTHONIOENCODING", "PYTHONUTF8", "PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE",
                           "PYTHONWARNINGS", "PYTHONHASHSEED", "PYTHONLEGACYWINDOWSSTDIO"})
 """Settings of Python given with a one-liner that change nothing it loads. Any other `PYTHON…` setting asks."""
@@ -1586,6 +1556,17 @@ def _node(words: list[str], here: str | None, files: bool) -> Read | None:
                 return None
             return Read(words=[], untold=ONE_LINER.format(program="node"))
     return _plain_program("node", given, here, files)
+
+
+def _sql_or_make(name: str, given: list[str], here: str | None, files: bool) -> Read | None:
+    """sqlite3 given SQL is a one-liner (`program_words.sqlite_runs`); make runs the recipes of its Makefile, a script
+    a line that writes it first asks for (brief 343): followed where the folder is known, as before elsewhere."""
+    if name.startswith("sqlite"):
+        return Read(words=[], untold=ONE_LINER.format(program=name)) if program_words.sqlite_runs(given) else None
+    if here is None:
+        return None
+    read = [_program_file(one, here, files, name) for one in program_words.makefiles(given)]
+    return next((one for one in read if one.untold), Read(words=[], opened=tuple(p for one in read for p in one.opened)))
 
 
 def _code_runner(name: str, given: list[str], here: str | None, files: bool) -> Read | None:
@@ -1755,6 +1736,8 @@ def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[
         return _node(words, here, files)
     if name in _CODE_RUNNERS and name != "bun":
         return _code_runner(name, given, here, files)
+    if name in ("sqlite3", "sqlite", "make", "gmake", "mingw32-make"):
+        return _sql_or_make(name, given, here, files)
     if name == "bun" and given[:1] and given[0] in _CODE_RUNNERS["bun"]:
         return Read(words=[], untold=ONE_LINER.format(program=name))
     if name in ("npm", "pnpm", "yarn", "bun"):

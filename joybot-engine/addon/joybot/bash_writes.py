@@ -2,9 +2,11 @@
 
 Owned by the command reader (`handed`, the one reader of a command line; `bash_reading` is its reading as bash
 reads it). Its one door is `writes(line, here)`; the guard's rules that ask where a command writes or what it reads
-(`instructions.changed`, `folder.settings_change`, the hold's `_changed_places`, `own_places`) call it. Every rule
-judges this answer beside its own reading of the line and keeps the stricter one: a place either reading names is
-judged, and where this one says a place cannot be told (`Writes.untold`), the rule asks.
+(`instructions.changed`, `folder.settings_change`, the hold's `_changed_places`, `own_places`, `bash_runs`) call it.
+
+Keep the stricter, said once here: every rule judges this answer beside its own reading of the line (cmd's and
+PowerShell's too) and keeps the stricter one. A place either reading names is judged; a value bash may fill in is
+judged as the place it will be; where this says the line, or the start of a place, cannot be told, the rule asks.
 
 Also here, because `writes` is made of them: which commands only read (`only_reads`, the one question every rule
 asks, brief 329), the programs whose words hand them a line to run or a file to write (`runs_lines`), and the
@@ -16,11 +18,12 @@ from __future__ import annotations
 
 import fnmatch
 import functools
+import os
 import re
 from collections.abc import Iterable
 from typing import NamedTuple
 
-from . import handed
+from . import bash_names, handed, system
 
 _program = handed.program
 _MAX_DEPTH = handed.MAX_DEPTH
@@ -235,6 +238,64 @@ def kept_written(command: BashCommand, here: str | None = None) -> tuple[str, ..
     return tuple(found)
 
 
+class Filled(NamedTuple):
+    """A word as written, and every value bash may fill it in to (`bash_names.Scope.values`), `bash_names.UNTOLD`
+    standing where a part cannot be told: the word itself when bash fills nothing in it."""
+
+    word: str
+    values: tuple[str, ...]
+
+    def told(self) -> list[str]:
+        """As written, and each value bash fills it in to that can be told."""
+        return [value for value in self.values if value and bash_names.UNTOLD not in value]
+
+
+class Done(NamedTuple):
+    """One command as bash runs it (`bash_commands`), with its places filled in (`Filled`)."""
+
+    command: BashCommand
+    written: tuple[Filled, ...]  # its arrows, the files its words make a program write, the backstop (`kept_written`)
+    taken: tuple[Filled, ...]  # what its `<` reads
+    words: tuple[Filled, ...]  # its words, and the values of the names set in front of it
+
+
+class Writes(NamedTuple):
+    """A line as bash runs it (`writes`): why its reading cannot be made ('' when it can), and each command."""
+
+    untold: str
+    done: tuple[Done, ...] = ()
+
+
+UNREAD = "a program in it is handed a line or a file of commands Joyfillia cannot read"
+"""Why a line cannot be told when a program of it runs what cannot be read (`runs_lines`: `sed -f`, `s///e`)."""
+
+
+def writes(line: str, here: str | None = None, *, home: str | None = None) -> Writes:
+    """The one door (brief 343): what a terminal line writes and reads as bash runs it, every place filled in as bash
+    fills it (`bash_names`: the names the line sets, the environment the guard knows, `home` being the Agent's own,
+    `HERMES_HOME`), or why it cannot be told. `here`: the folder it runs in. Judged as this module's header says
+    (keep the stricter). Read once a tool call (`handed.remembered`)."""
+    return handed.remembered(("bash_writes", line, here, home), lambda: _writes(line, here, home))
+
+
+def _writes(line: str, here: str | None, home: str | None) -> Writes:
+    bashed = handed.as_bash(line)
+    if bashed.why:
+        return Writes(bashed.why)
+    commands = handed.remembered(("bash_commands", line, here), lambda: bash_commands(line, here))  # one reading
+    if commands is None:
+        return Writes(UNREAD)
+    scope = bash_names.Scope(bashed, here, bash_names.environment(here, home))
+
+    def filled(words: Iterable[str]) -> tuple[Filled, ...]:
+        return tuple(Filled(word, tuple(dict.fromkeys((word, *scope.values(word))))) for word in words)
+
+    return Writes("", tuple(
+        Done(one, filled((*one.written, *kept_written(one, here))), filled(one.taken),
+             filled((*one.words, *(name.split("=", 1)[1] for name in one.assigned))))
+        for one in commands))
+
+
 def _turns_programs(assigned: str) -> bool:
     """Whether a name set alone (`NAME=value`) may turn what a later program does: one written in capitals, as the
     names programs read from their surroundings are (`PATH`, `LESS`, `GIT_DIR`). A name with a small letter is
@@ -250,12 +311,14 @@ def sets_path(commands: list[BashCommand]) -> bool:
 
 
 def runs_lines(words: list[str]) -> tuple[list[str], tuple[str, ...]] | None:
-    """For a program whose words hand it a line to run or a file to write (`_RUNS_LINES`): the lines it runs and the
-    files it writes; None where its words cannot be told (a sed script from a file, or one that runs what it reads).
-    ([], ()) for any other program (review 339)."""
-    if not words or _program(words[0]) not in _RUNS_LINES:
+    """For a program whose words hand it a line to run or a file to write (`_RUNS_LINES`, and a decompressor:
+    `_unpacked`): the lines it runs and the files it writes; None where its words cannot be told (a sed script from a
+    file, or one that runs what it reads). ([], ()) for any other program (review 339)."""
+    program = _program(words[0]) if words else ""
+    if program in _UNPACKERS:
+        return [], _unpacked(program, words[1:])
+    if program not in _RUNS_LINES:
         return [], ()
-    program = _program(words[0])
     if program in ("sed", "gsed"):
         return _sed_runs(words[1:])
     lines: list[str] = []
@@ -280,6 +343,23 @@ def runs_lines(words: list[str]) -> tuple[list[str], tuple[str, ...]] | None:
                 rest, at = words[at], at + 1
             lines.append(rest)
     return [one for one in lines if one], ()
+
+
+_DECOMPRESSORS = frozenset({"gunzip", "unxz", "bunzip2", "unzstd", "unlz4", "unlzma", "uncompress"})
+_UNPACKERS = _DECOMPRESSORS | {"gzip", "pigz", "xz", "bzip2", "zstd", "lz4", "lzma", "compress"}
+_PACKED = re.compile(r"\.(?:gz|z|xz|bz2|zst|lz4|lzma|tgz|taz|tbz2?|txz)$", re.IGNORECASE)
+
+
+def _unpacked(program: str, given: list[str]) -> tuple[str, ...]:
+    """The files a decompressor writes (brief 343): each file it is given without its ending (`gunzip AGENTS.md.gz`
+    writes `AGENTS.md`). None when it prints, tests or lists (`-c`, `-t`, `-l`), or a compressor not told `-d`."""
+    short = {letter for word in given if word[:1] == "-" and word[1:2] != "-" for letter in word[1:]}
+    long = {word.split("=", 1)[0] for word in given if word.startswith("--")}
+    if short & set("ctl") or long & {"--stdout", "--to-stdout", "--test", "--list"}:
+        return ()
+    if program not in _DECOMPRESSORS and "d" not in short and not long & {"--decompress", "--uncompress"}:
+        return ()
+    return tuple(_PACKED.sub("", word) for word in given if word[:1] != "-")
 
 
 _SED_TAKES = frozenset("efl")
@@ -480,3 +560,38 @@ def _git_lists(given: list[str]) -> bool:
     if verb == "worktree":
         return bool(rest) and rest[0] == "list" and all(word.startswith("-") for word in rest[1:])
     return False
+
+
+def made_then_run(line: str, here: str | None) -> str:
+    """Why a line runs a file it may write first, or one in the folder not there yet, by a program word with a folder
+    (`./x`, `$PWD/x`, `$(pwd)/x`, the whole path, `trap ./x EXIT`; brief 343), each value filled as bash fills it; ''
+    when none. A value that cannot be told is left to the rules that judge such a word."""
+    written, moved = set(), False
+    folder = os.path.normcase(os.path.normpath(here)) + os.sep if here else None
+    for done in writes(line, here).done:
+        first = done.words[0] if done.command.words else None  # a line of names set alone runs nothing
+        for value in _told(first) if first is not None and ("/" in first.word or "\\" in first.word) else ():
+            whole = _whole(value, None if moved else here)
+            spelled = os.path.normcase(whole) if whole is not None else ""
+            if spelled in written:
+                return handed.CHANGED.format(name=first.word)
+            if folder and spelled.startswith(folder) and not os.path.lexists(whole):
+                return handed.NOT_OPENED.format(name=first.word)
+        written |= {os.path.normcase(whole) for one in done.written for value in _told(one)
+                    if (whole := _whole(value, None if moved else here)) is not None}
+        moved = moved or (bool(done.command.words) and _program(done.command.words[0]) in _MOVERS)
+    return ""
+
+
+_MOVERS = frozenset({"cd", "pushd", "popd"})
+
+
+def _told(one: Filled) -> list[str]:  # its values that can be told, not the word as written where bash fills it in
+    return [value for value in one.told() if not (value == one.word and re.search(r"[$`]", value))]
+
+
+def _whole(word: str, here: str | None) -> str | None:
+    word = re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:", word) if system.is_windows() else word
+    if os.path.isabs(word) or re.match(r"^[A-Za-z]:[\\/]", word):
+        return os.path.normpath(word)
+    return os.path.normpath(os.path.join(here, word)) if here else None

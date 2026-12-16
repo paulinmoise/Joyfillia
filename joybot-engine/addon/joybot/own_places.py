@@ -116,7 +116,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import bash_writes
+from . import bash_names, bash_writes
 from . import folder as folder_rules
 from . import handed
 from . import library as library_rules
@@ -126,6 +126,7 @@ from . import tool_lines as lines
 from . import vault as vault_rules
 from . import witness as witness_rules
 from .attach import ADDON_NAME
+from .shown import visible
 
 SECRET, OTHER, OWN, RUN, ABOVE = "secret", "other", "own", "run", "above"
 NOTES, THEIRS, ASK, INSIDE = "notes", "theirs", "ask", "inside"
@@ -3232,46 +3233,58 @@ def _command_refusal(args: dict, base: str | None, places: Places, *, as_given: 
 
 def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspaces: bool,
              seen: frozenset[str] = frozenset()) -> str | None:
-    """The line as bash reads it (`folder.bash_commands`, review 339), judged beside the reader's: every place a
-    command's arrows write, and every word of it and value it sets, a name filled in where the line sets it; and the
-    backstop, what a single word writes read as a line (`folder.kept_written`). Each is judged as a place of its
-    kind, as the reader judges one, writes and reads (`_changes`); a word or a name set that the reader read as it
-    is (`seen`) is the reader's. For a Workspace's places only what bash's arrows write is judged here (`_judged`):
-    what a program does with its words is the reader's, with what it knows of code (`_done_to`). Moves are
-    followed where they can be told; from where they cannot, relative words are the reader's to judge. Where bash's
-    reading cannot be made, the guard's own card asks before any rule (`handed.reading`), so none is added here."""
-    bashed = bash_writes.bash_commands(text, cwd)
-    if bashed is None:
+    """The line as bash runs it (`bash_writes.writes`, reviews 339 and 342), judged beside the reader's: every place a
+    command's arrows write, and every word of it and value it sets, each as every value bash may fill it in to; and
+    the backstop, what a single word writes read as a line (`bash_writes.kept_written`). Each is judged as a place of
+    its kind, as the reader judges one, writes and reads (`_changes`); a word the reader read as it is (`seen`) is
+    the reader's; one whose start cannot be told, by what follows it (`bash_names.untold_ours`). For a Workspace's
+    places only what bash's arrows write and `<` reads is judged here (`_judged`): what a program does with its words
+    is the reader's (`_done_to`). Moves are followed where they can be told; from where they cannot, relative words
+    are the reader's. Where bash's reading cannot be made, the guard's own card asks first (`handed.reading`)."""
+    told = bash_writes.writes(text, cwd, home=places.home_path)
+    if told.untold:
         return None
-    plan = handed.settled(text)
-    known = dict(plan.start)
     here = None if lost else cwd
-    for command in bashed:
+    ours = _names_ours(text, places)
+    for done in told.done:
         _in_time()
-        words = command.words
+        words = done.command.words
         program = folder_rules._program(words[0]) if words else ""
-        items = [(target, True) for target in (*command.written, *bash_writes.kept_written(command, here))]
-        items += [(source, False) for source in command.taken]
+        items = [(one, True, False) for one in done.written] + [(one, False, False) for one in done.taken]
         if not workspaces:  # a Workspace's places: what a word of a program does is the reader's (`_done_to`)
-            items += [(word, False) for word in words if word not in seen]
-            items += [(one.split("=", 1)[1], False) for one in command.assigned if one not in seen]
-        for word, arrow in items:
-            if not word:
-                continue
-            for spelled in handed.resolved(word, known, here) or (word,):
-                kind = _strongest(_word_kind(one, here, places, near=False) for one in _pieces(spelled))
+            items += [(one, False, one.word in seen) for one in done.words]
+        for filled, arrow, read in items:
+            word = filled.word
+            for value in filter(None, filled.values):
+                if bash_names.UNTOLD in value:
+                    if not workspaces and bash_names.untold_ours(value, NAMES, ours):
+                        return UNTOLD_PATH.format(word=visible(word)[:_CUT])
+                    continue
+                if read and value == word:
+                    continue  # the reader read it as it is
+                kind = _strongest(_word_kind(one, here, places, near=False) for one in _pieces(value))
                 if kind in (None, "unknown"):
                     continue  # nothing of ours, or a place the reader judges itself (`judged_from`)
                 if workspaces:
                     said = _judged(kind, WRITES, places, standing=False) if kind in WORKSPACE_KINDS else None
                 else:
-                    said = places.said(kind) if _changes(kind, arrow, program, words or [spelled], word) else None
+                    said = places.said(kind) if _changes(kind, arrow, program, words or [value], word) else None
                 if said:
                     return said
-        known = {**known, **handed.sets([*command.assigned, *words], plan)}
         if program in _MOVES:
             here = folder_rules._moved_to(words, here) if here is not None else None
     return None
+
+
+UNTOLD_PATH = ("Joyfillia cannot tell where this path leads, so this did not run: {word}. Part of it is only made when "
+               "the command runs, and what follows it may be one of Joyfillia's own files. Nothing was changed. Write "
+               "the whole path, or tell the Owner what you wanted to do.")
+"""The refusal for a place whose start cannot be told where what follows may be ours (`bash_names.untold_ours`)."""
+def _names_ours(text: str, places: Places) -> bool:
+    """Whether a line names the data folder, the Agent's home by its name (`HERMES_HOME`) or a telling name."""
+    low = text.replace("\\", "/").casefold()
+    return ("hermes_home" in low or any(name.casefold() in low for name in _TELLING)
+            or any(top.replace("\\", "/").casefold() in low for top in places.tops))
 
 
 _RENAMERS = frozenset({"mv", "move", "move-item", "mi", "rename-item", "rni", "ren", "rename"})

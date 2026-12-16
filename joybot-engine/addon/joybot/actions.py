@@ -50,6 +50,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from . import bash_writes
 from . import folder as folder_rules
 from . import handed
 from . import history as _history
@@ -354,6 +355,7 @@ def cannot_read(tool: object, args: object, *, base: str | None = None) -> Ask |
         return replace(TOO_LONG, command=text)
     here = handed.working_folder(readable, base)
     why, part = handed.remembered(("reading", text, here), lambda: handed.reading(text, here))
+    why = why or bash_writes.made_then_run(text, here)  # a file the line makes, run by any spelling (brief 343)
     answer = None
     if why:
         # Past what a card holds it shows the command's first part: the part that cannot be read is named.
@@ -1081,11 +1083,6 @@ _READERS = frozenset({
     "json_pp", "convertfrom-json", "out-host", "out-string", "out-null", "sort", "wc",
 })
 """What a fetch may be piped into without counting as running it: a pager, a search, a JSON printer."""
-
-
-def _runs_now(raw: list[str]) -> bool:
-    """`npx`, `pnpx`, `bunx`, `uvx`: fetch a package and run it at once (`outside` looks past them)."""
-    return _runner_at(raw) is not None
 
 
 def _runner_at(raw: list[str]) -> int | None:

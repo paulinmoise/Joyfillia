@@ -1,0 +1,68 @@
+"""What a program's own words make it run (brief 343, review 342 point 4): sqlite3 given SQL (`sqlite_runs`), the
+recipes make reads (`makefiles`), and the command `git difftool` and `mergetool` run for each file (`git_tool_lines`).
+
+Words only, after the shell's quotes are taken off: the command reader (`handed`) asks these where it meets the
+program, so this module imports none of the add-on's.
+"""
+
+from __future__ import annotations
+
+import itertools
+import os
+
+_SQLITE_VALUES = frozenset({"separator", "newline", "nullvalue", "vfs", "lookaside", "pagecache", "heap", "maxsize",
+                            "mmap", "escape", "zip"})
+"""sqlite3's switches that take the next word as their value."""
+_SQLITE_SCRIPTS = frozenset({"-cmd", "-init"})
+"""sqlite3's switches that hand it a line or a file of its commands."""
+
+
+def sqlite_runs(given: list[str]) -> bool:
+    """Whether sqlite3 is given SQL or its own commands to run: a word after the database, `-cmd` or `-init`. Its
+    `.output`, `.shell` and `writefile()` write and run anything, so every such use asks, as a one-liner does."""
+    plain, at = 0, 0
+    while at < len(given):
+        word = given[at]
+        at += 1
+        if word.startswith("-"):
+            name = word.lstrip("-")
+            if "-" + name in _SQLITE_SCRIPTS:
+                return True
+            at += name in _SQLITE_VALUES
+            continue
+        plain += 1
+    return plain > 1
+
+
+_MAKEFILES = ("GNUmakefile", "makefile", "Makefile")
+
+
+def makefiles(given: list[str]) -> list[str]:
+    """The files make reads its recipes from, as written: each `-f`, `--file`, `--makefile`, else the three names
+    it looks for; in the folder `-C` names. Each recipe is a line run, so a Makefile the line writes first is a
+    script it writes and then runs (`handed.reading`)."""
+    named: list[str] = []
+    folder = ""
+    for before, word in zip(["", *given], given):
+        if before in ("-f", "--file", "--makefile"):
+            named.append(word)
+        elif word.startswith(("--file=", "--makefile=")):
+            named.append(word.split("=", 1)[1])
+        elif word.startswith("-f") and len(word) > 2:
+            named.append(word[2:])
+        if before == "-C":
+            folder = word
+        elif word.startswith("-C") and len(word) > 2:
+            folder = word[2:]
+    return [os.path.join(folder, one) if folder else one for one in named or _MAKEFILES]
+
+
+def git_tool_lines(given: list[str]) -> list[str]:
+    """The command `git difftool` or `mergetool` runs for each file (`-x`, `--extcmd`): a line of its own. `given`:
+    git's words after its program."""
+    plain = [word for word in given if not word.startswith("-")]
+    if not plain or plain[0] not in ("difftool", "mergetool"):
+        return []
+    found = [after for before, after in itertools.pairwise(given) if before in ("-x", "--extcmd")]
+    found += [word.split("=", 1)[1] for word in given if word.startswith("--extcmd=")]
+    return found + [word[2:] for word in given if word.startswith("-x") and len(word) > 2]

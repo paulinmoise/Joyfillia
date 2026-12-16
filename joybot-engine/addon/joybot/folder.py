@@ -1240,16 +1240,17 @@ def _changed_places(args: Any, base: str) -> list[_Place]:
     # Bash's reading beside the reader's (brief 335): the words and arrows the reader did not see, judged the same
     # way; what both read alike stays the reader's, which puts a line's names in place line by line. Where bash's
     # reading cannot be made, `_outside_now` holds the line after every place it can tell (`_unread_by_bash`).
-    bashed = bash_commands(_command_text(args), handed.working_folder(args, base))
-    if bashed is None:
+    told = bash_writes.writes(_command_text(args), handed.working_folder(args, base))
+    if told.untold:
         return list(dict.fromkeys(found))
     plan = handed.settled(_command_text(args))
     known = dict(plan.start)
     here = first_here
-    for one in bashed:
+    for done in told.done:
+        one = done.command
         moves = bool(one.words) and _program(one.words[0]) in _MOVERS
         said = [""] if moves or not one.words or tuple(one.words) in seen_words else [*one.words]
-        unseen = [target for target in one.written if target not in seen_targets]
+        unseen = [value for target in done.written for value in target.told() if value not in seen_targets]
         if said != [""] or unseen:  # a move is the reader's to place (brief 230)
             judge([*said, *(f">{target}" for target in unseen)], known, here)
         known = {**known, **handed.sets([*one.assigned, *one.words], plan)}
@@ -2116,7 +2117,7 @@ def _outside_now(
 def _unread_by_bash(tool_name: Any, args: Any, name: str, folder: str) -> Outside | None:
     """A terminal line bash's reading cannot make (`handed.as_bash`): where it writes cannot be told, so it is held,
     after every place the hold can tell has been judged (brief 335)."""
-    if tool_name != "terminal" or bash_commands(_command_text(args)) is not None:
+    if tool_name != "terminal" or not bash_writes.writes(_command_text(args)).untold:
         return None
     return Outside(workspace=name, folder=folder, path=_command_text(args)[:300])
 
@@ -2528,22 +2529,19 @@ def settings_change(
             return found
     # Bash's reading beside the reader's (brief 335): what its arrows write and what each command changes. Where it
     # cannot be made, the call is held as one that could not be checked.
-    bashed = bash_commands(_command_text(args), handed.working_folder(args, base))
-    if bashed is None:
+    told = bash_writes.writes(_command_text(args), handed.working_folder(args, base))
+    if told.untold:
         return Settings(path=_command_text(args)[:_CUT], unchecked=True)
     here = first_here
-    plan = handed.settled(_command_text(args))
-    known = dict(plan.start)
-    for one in bashed:
+    for done in told.done:
+        one = done.command
         if one.words and _program(one.words[0]) in _MOVERS:
             here = _moved_to(one.words, here)
             continue
-        for target in one.written:
-            for value in handed.resolved(target, known, here) or (target,):  # `null=<settings>; echo x >$null`
-                place = _settings_place(value, here, data_folder)
-                if place is not None:
-                    return Settings(path=place)
-        known = {**known, **handed.sets([*one.assigned, *one.words], plan)}
+        for value in (value for target in done.written for value in target.told()):  # `null=<settings>; >$null`
+            place = _settings_place(value, here, data_folder)
+            if place is not None:
+                return Settings(path=place)
         found = _changes_settings(one.words, here, data_folder, one.reads) if one.words else None
         if found is not None:
             return found

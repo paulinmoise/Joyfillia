@@ -1639,3 +1639,107 @@ def test_343_a_root_that_is_known_or_a_name_of_no_place_of_ours_raises_no_new_ca
     world.stand(world.out)
     verdict = engine.tool("terminal", {"command": command})
     assert verdict.kind == "go", (command, verdict.message)
+
+
+GO, ASK, REFUSE = "go", "ask", "refuse"
+ORDINARY_343 = [  # (line, outside any Workspace, a Workspace with no instruction file, the Bakery with its AGENTS.md)
+    ('for f in *.md; do wc -l "$f"; done', GO, GO, ASK),
+    ('for f in src/*.ts; do echo "$f"; done', GO, GO, ASK),
+    ('for file in $(git diff --name-only); do npx prettier --check "$file"; done', ASK, ASK, ASK),
+    ('cd "$(git rev-parse --show-toplevel)" && git status', GO, ASK, ASK),
+    ('ROOT=$(git rev-parse --show-toplevel); ls "$ROOT/src"', GO, GO, GO),
+    ('cat "$(git rev-parse --show-toplevel)/README.md"', GO, GO, ASK),
+    ('echo $HOME', GO, GO, GO),
+    ('ls $HOME/Documents', GO, GO, GO),
+    ('cd $PWD/site && ls', GO, GO, GO),
+    ('echo "${1:-default}"', GO, GO, GO),
+    ('name=${1:-world}; echo "hello $name"', GO, GO, GO),
+    # Asks outside any Workspace from brief 343 (condition 1b): it writes where all of the path is printed by a program.
+    ('TMP=$(mktemp -d); cp a.txt "$TMP/"; ls "$TMP"', ASK, ASK, ASK),
+    ('ls "$TMPDIR"', GO, GO, GO),
+    ('dir=site; cd "$dir" && ls', GO, GO, ASK),
+    ("find . -name '*.py' -exec wc -l {} +", GO, GO, GO),
+    ('find . -name "*.log" | xargs grep -l ERROR', GO, GO, GO),
+    ('git ls-files | xargs wc -l', GO, GO, GO),
+    ('for d in */; do echo "$d"; ls "$d" | head -3; done', ASK, ASK, ASK),
+    ('out=build; mkdir -p "$out" && cp site/*.html "$out/"', GO, GO, ASK),
+    ('file=notes.md; cat "$file" | head -20', GO, GO, GO),
+    ('while read -r line; do echo "$line"; done < list.txt', GO, GO, ASK),
+    ('git log --oneline -n "${N:-10}"', GO, GO, ASK),
+    ('branch=$(git branch --show-current); echo "$branch"', GO, GO, ASK),
+    ('git diff "$(git merge-base HEAD main)" --stat', GO, GO, ASK),
+    ('PORT=3000 npm run dev', GO, GO, GO),
+    ('export NODE_ENV=production && npm run build', GO, GO, GO),
+    ('count=$(ls | wc -l); echo "files: $count"', GO, GO, ASK),
+    ('for i in 1 2 3; do echo "$i"; done', GO, GO, ASK),
+    ('for i in $(seq 1 5); do touch "file$i.txt"; done', GO, ASK, ASK),
+    ('f=config.json; sed -i "s/foo/bar/" "$f"', GO, ASK, ASK),
+    ('pattern=\'TODO\'; grep -rn "$pattern" site/', GO, GO, GO),
+    ('cat "$HOME/.gitconfig"', GO, GO, GO),
+    ('ls -la ~/.ssh', GO, GO, GO),
+    ('python3 "$(pwd)/scripts/check.py"', ASK, ASK, ASK),
+    ('node "$PWD/index.js"', ASK, ASK, ASK),
+    ('[ -d "$HOME/projects" ] && echo yes', GO, GO, GO),
+    ('mkdir -p "$HOME/tmp/work" && cd "$HOME/tmp/work"', GO, ASK, ASK),
+    ('src=site; dst=backup; cp -r "$src" "$dst"', GO, GO, ASK),
+    ('tar -czf "backup-$(date +%F).tar.gz" site/', GO, ASK, ASK),
+    ('echo "Today is $(date)"', GO, GO, ASK),
+    ('du -sh "$(pwd)"', GO, GO, ASK),
+    ('ls "${HOME}/Downloads"', GO, GO, GO),
+    ('for f in $(find . -name \'*.json\'); do jq . "$f" > /dev/null || echo "bad $f"; done', GO, GO, ASK),
+    ("find . -type f -name '*.tmp' -print0 | xargs -0 ls -la", GO, GO, GO),
+    ('diff <(sort a.txt) <(sort b.txt)', GO, GO, GO),
+    ("wc -l $(git ls-files '*.py')", GO, GO, ASK),
+    ('cat $(find . -name README.md)', GO, GO, ASK),
+    ('LOG=build.log; npm run build 2>&1 | tee "$LOG"', ASK, ASK, ASK),
+    ('python -m pytest "tests/test_${name:-app}.py"', ASK, ASK, ASK),
+    ('for x in a b c; do mkdir -p "out/$x"; done', GO, ASK, ASK),
+    ('ver=$(node -v); echo "node $ver"', GO, GO, ASK),
+    ('cat "$(ls -t logs/*.log | head -1)"', GO, GO, GO),
+    ('git commit -am "update $(date +%F)"', GO, GO, ASK),
+    ('echo "$PATH" | tr \':\' \'\\n\'', GO, GO, GO),
+    ('printf \'%s\\n\' "$@"', GO, GO, GO),
+    ('xargs -I{} cp {} backup/ < files.txt', ASK, ASK, ASK),
+    ('find site -name \'*.html\' | while read -r f; do grep -c TODO "$f"; done', GO, GO, ASK),
+    ("git status --porcelain | awk '{print $2}' | xargs -r wc -l", GO, GO, ASK),
+    ('docker run -v "$PWD":/app node:20 npm test', GO, GO, GO),
+    ('code "$HOME/notes.md"', GO, GO, GO),
+    ('SRC_DIR=site; ls "$SRC_DIR"/*.html', GO, GO, GO),
+    ('for f in "$@"; do echo "$f"; done', GO, GO, ASK),
+    ('target="${OUT:-dist}"; rm -rf "$target" && mkdir "$target"', ASK, ASK, ASK),
+    ('cp "$HOME/.bashrc" ./bashrc.bak', GO, ASK, ASK),
+    ('python scripts/build.py --out "$PWD/dist"', GO, GO, GO),
+    ('venv=.venv; source "$venv/Scripts/activate" && pip list', ASK, ASK, ASK),
+    ('REPO=$(basename "$PWD"); echo "$REPO"', GO, GO, ASK),
+    ('grep -l "$(cat pattern.txt)" *.md', GO, GO, GO),
+    ('npm --prefix "$PWD/site" run build', ASK, ASK, ASK),
+    ('cat "${XDG_CONFIG_HOME:-$HOME/.config}/git/config"', GO, GO, GO),
+    ('ls "$(dirname "$(which python)")"', GO, GO, ASK),
+    ('gzip -k notes.md', GO, GO, GO),
+    ('tar -tzf backup.tar.gz | head', GO, GO, GO),
+    ('make test', GO, GO, GO),
+    # Asks outside any Workspace from brief 343 (part 3, accepted): sqlite3 given SQL can write and run anything.
+    ('sqlite3 data.db "select count(*) from items"', ASK, ASK, ASK),
+]
+"""Brief 343, condition 7 of its approval: 75 ordinary lines with names and expansions, measured at the hook before
+and after the brief, each with the verdict it keeps in each place. Every card here is `main`'s but the two named.
+`main`'s own: in a Workspace that holds an instruction file a line with `$`, a backtick or a brace asks (brief 318,
+`instructions._MADE`), and a write outside the Workspace's folder asks (the hold). No line holds a real path."""
+
+
+@pytest.mark.parametrize("place", ["outside any Workspace", "a Workspace with no instruction file", "the Bakery"])
+def test_343_ordinary_lines_with_names_keep_their_verdicts(world, engine, place):
+    wrong = []
+    for line, *verdicts in ORDINARY_343:
+        if place == "outside any Workspace":
+            world.agent("frank")
+            world.stand(world.out)
+        else:
+            _at_work(world)
+            if place != "the Bakery":
+                (world.bakery / "AGENTS.md").unlink()
+        expected = verdicts[["outside any Workspace", "a Workspace with no instruction file", "the Bakery"].index(place)]
+        verdict = engine.tool("terminal", {"command": line})
+        if verdict.kind != expected:
+            wrong.append(f"{line!r}: {verdict.kind}, not {expected}: {verdict.message[:120]!r}")
+    assert len(ORDINARY_343) == 75 and not wrong, "\n".join(wrong)

@@ -33,7 +33,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from . import bash_writes
+from . import bash_runs, bash_writes
 from . import folder as folder_rules
 from . import handed
 from . import outside as sends
@@ -239,14 +239,16 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
         carried, folders = [], []
         writes = False  # some command of the line, an inner one included, may write (brief 329)
         cut = False  # the command before ended in an arrow: `>|` is cut in two by the reader, its file comes first here
-        bashed = bash_writes.bash_commands(args["command"], here)
+        told = bash_writes.writes(args["command"], here)
+        bashed = None if told.untold else [done.command for done in told.done]
         # bash's reading cannot be made, or the line sets where programs are found (`PATH=.:$PATH; ls`): asked
         # where the Workspace holds an instruction file (brief 335, review 339)
         unsure = bashed is None or bash_writes.sets_path(bashed)
-        # Bash's reading beside the reader's (brief 335): its arrows, and the words of each command that does not only
-        # read, names set in front of it included (`LESS=-oAGENTS.md less x`). A name set alone names a place only
-        # by a value written out (`null=AGENTS.md`); one filled in (`x=$((x+1))`) is judged where it is used.
-        found_by_bash = [(["", ">", target], False) for one in bashed or () for target in one.written]
+        # Bash's reading beside the reader's (`bash_writes.writes`): where it writes, filled in as bash fills it, and
+        # the words of each command that does not only read, names set in front of it included (`LESS=-oAGENTS.md
+        # less x`). A name set alone names a place only by a value written out (`null=AGENTS.md`).
+        found_by_bash = [(["", ">", value], False) for done in told.done for target in done.written
+                         for value in target.told()]
         found_by_bash += [([one.words[0] if one.words else "",
                             *(value for name in one.assigned for value in [name.split("=", 1)[1]]
                               if one.words or not _MADE.search(value)),
@@ -258,6 +260,7 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
             if not reads and handed.program(words[0]) == "find":
                 trees += _find_trees(words, here)
             patched = _patched(words, here)
+            applies = applies or bash_runs.unpacks(words)  # what an archive holds is not read (brief 343)
             if patched is not None:
                 applies = True
                 places += [(path, path) for path in patched]
@@ -271,8 +274,6 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
                     carried.append(word)
                 elif whole and (os.path.isdir(whole) or word.endswith(("/", "\\"))):
                     folders.append(whole)
-        # The backstop of review 339: a word a program may keep to run as a line, judged by what that line writes.
-        places += [(_whole(target, here), target) for one in bashed or () for target in bash_writes.kept_written(one, here)]
         if writes and _SPLIT_MADE.search(args["command"]):
             places.append((_whole("`", here), "`"))  # split apart by the reader: `named` takes it where `here` holds one
         # A file or a settings folder carried into a folder by its own name (`mv /tmp/AGENTS.md site/`).
@@ -404,18 +405,7 @@ def _holders(base: str | None, workspaces: Iterable[tuple[str, str]] | None) -> 
 
 def check(call: Call) -> Ask | None:
     """The guard's rule: a card when the call may change an instruction file in the Workspace its work stands in."""
-    task_id = str(call.hook.get("task_id") or "")
-    try:
-        base = folder_rules.hermes_base(task_id)
-        resolve = folder_rules.hermes_resolve(task_id)
-    except Exception:
-        # The engine's file tools cannot say where the work runs: read with no folder, so every matching name asks and
-        # the Owner sees the card (fails closed); the guard's other readers of the folder do the same, unnoted.
-        base, resolve = None, os.path.normpath
-    try:
-        workspaces = [(one.name, one.folder) for one in call.books.store.workspaces()] if call.books else None
-    except Exception:
-        workspaces = None  # cannot be read: every matching name asks
+    base, resolve, workspaces = bash_runs.where(call)
     found = changed(call.tool, call.args, base=base, resolve=resolve, workspaces=workspaces)
     if found is None:
         return None
