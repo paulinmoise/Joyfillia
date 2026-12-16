@@ -1123,3 +1123,22 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **16 December, later:** the Owner made the repository public again. A run started by hand (49609822408 on `main`) now gets as far as its first job and stops with GitHub's own words: "The job was not started because your account is locked due to a billing issue." So the cause is the account's billing, not the repository's setting. Only the Owner can clear it (GitHub, Settings, Billing). Still open.
 - **16 December, the cause and the Owner's decision:** the Owner received a bill of 85.68 dollars, 92 in 100 of it from this repository: the hosted runs had been charged (free only on a public repository; a Windows minute counts double on a private one). **Decision: free options only** (ledger, 16 December). The repository is public again (read through the API on 16 December). The workflow now skips itself while the repository is private. The account stays locked until the Owner settles or disputes the bill with GitHub; until then no hosted run starts, and nothing here may be done to get around that. Before any hosted run: read the visibility first (`gh api repos/paulinmoise/Joyfillia -q .visibility`) and say it.
 
+## A test ran real programs that reached the network (16 December 2026, brief 343's builder, on the Owner's computer; fixed on the branch, under review in 344)
+
+- **What:** while building the differential check for sends, two test runs really ran `curl`, `wget` and `scp`: about 35 small requests with the body "x" went to example.com. No secret, no path and no file of the Owner's was in them (the builder's account; the lines are the made ones of `tests/test_bash_reads.py`). Cause: Git's bash puts the system's programs back on `PATH` even when started with an empty one, so "no program can be found" was not true.
+- **Fix on the branch:** each send line empties `PATH` itself and a handler only prints which program bash would run. Review 344 is asked first of all whether any test can still reach the network.
+- **Rule from now on, for briefs and reviews:** a test or a probe judges a send at the hook, never by running the line; a line run in real bash is made only of programs that cannot reach the network, and the test proves it (a handler that names the program instead of running it).
+
+## "JoyBot could not check the files named in this answer" comes now and then in a test (seen again 16 December 2026; open, no owner yet)
+
+- **What:** `test_guard_hooks.py::test_answer_a_file_of_joyfillias_own_places_the_vault_or_anothers_workspace_is_taken_out[the store]` fails now and then on this computer while other tests run: the answer says "JoyBot could not check the files named in this answer, so none of them was sent" where the test expects "JoyBot did not send the file brain.db". On 16 December it failed 4 of 4 times on brief 343's branch and 1 of 2 on `main` under the same load, so it is not 343's.
+- **Why it is here and not waved off:** brief 340 showed that a test which fails now and then can be the product (a real time limit met under load). The safe side is kept either way (no file is sent), but a person would read a vaguer sentence. Which limit is met, and whether a person's slow computer meets it in ordinary use, is not known.
+- **Owner:** a brief after 343 (find the limit with `diagnosing-bugs`; measure work, not time, where the rule is about work).
+
+## Sends and rewrites the guard has never asked about (16 December 2026, review 344, points 6 and 8; open, no owner yet)
+
+- **Sends with no card, older than brief 343:** bash's own `/dev/tcp/…` and `/dev/udp/…` arrows, `telnet`, `socat`, `openssl s_client`, `wsl curl`, `busybox wget`, `bitsadmin`, `certutil -urlcache`, plain `wget URL`, `git fetch URL`. (`curl`, `ssh`, `nc`, `scp`, `rsync`, `ftp`, `git push`, `python -c`, `node -e`, `powershell` ask.)
+- **A tracked instruction file rewritten by git with no card:** `git checkout .`, `git restore .`, `git reset --hard`, `git stash`, `git checkout -f`.
+- **Files a program loads without being named** (`conftest.py`, `sitecustomize.py`, `.bashrc`) are not read by the guard.
+- **Owner:** a brief after 343, which first asks whether a list can ever be the answer for sends, or whether the answer is at another layer.
+
