@@ -1135,7 +1135,8 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **Safe side:** kept. Late means nothing is sent.
 - **Seen how:** measured with brief 347's script on Windows and counted on Linux; **not seen on the real app** (the scratch Company has few Agents).
 - **The test that fails now and then** (`test_guard_hooks.py::test_answer_a_file_of_joyfillias_own_places_the_vault_or_anothers_workspace_is_taken_out[the store]`) is the same cause plus the first-call loading of the engine's readers: with the store's case first it failed 2 of 4 on Windows, with the Vault's first 0 of 4.
-- **Owner:** brief 348 (the guard reads a text once, and the bar counts work per answer, whatever the number of Agents). What stays, if the engine's own cost cannot be gone around, is the Owner's to decide.
+- **Owner:** brief 348, approach approved 16 December: each text read once, at most 3 path checks an answer (6 today). Its builder showed the count is already the same at 4 and 50 Agents; what grows is the work inside one check, which is the engine's. By arithmetic after 348: 0.2 s with 4 Agents, 0.86 s with 20, 1.9 s with 50, so the sentence moves from about 12 Agents to about 20 on an idle computer and stays for larger Companies.
+- **For the Owner, not urgent (the beta's Companies are small):** for a Company of 20 Agents or more, either give the check more of its time, or accept the sentence there, or ask the engine's makers to make their check cheaper (their own send pays it three times an answer too).
 
 ## Sends and rewrites the guard has never asked about (16 December 2026, review 344, points 6 and 8; open, no owner yet)
 
