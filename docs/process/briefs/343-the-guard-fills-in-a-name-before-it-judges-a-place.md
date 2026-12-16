@@ -111,4 +111,28 @@ Found on the way: in a Workspace that holds an instruction file `main` already a
 
 ## Report
 
+**Built.** `bash_writes.writes` (new door; "keep the stricter" said once there) fills names, `~`, braces and the env as bash would (`bash_names.py`); an untold start asks where the rest names a place of ours (`own_places`), and outside any Workspace a write whose whole path is untold asks (`bash_runs.untold`, rule 1b).
+Programs are named after quote removal (`outside._terminal` + `bash_names.renamed`); gunzip/gzip -d, tar -x, unzip, 7z, cpio, sqlite3 with SQL, make's Makefile, git difftool -x and cmd `^` are read (`program_words.py`, `handed`); an unpack asks in a Workspace holding an instruction file.
+A program made on the line and run by another spelling (`$PWD/ls`, the whole path, `trap ./s.sh EXIT`) asks (`bash_writes.made_then_run`, from `actions.cannot_read`). VERSION 184, pin in `test_tool_lines` moved.
+
+**Commands run** (16 Dec, final code, one file at a time): `test_bash_reads` 6 passed · `test_handed` 793 passed · `test_folder` 651 passed · `test_instructions` 220 passed · `test_own_places` 336 passed, 1 skipped · `test_guard_hooks` 353 passed, 8 skipped, 1 xfailed · `test_guard_actions` 153 passed, 22 skipped · `test_tool_lines` 522 passed, 1 skipped · `test_handed_ordinary` 192 passed · `test_outside_ways_around` 101 passed · `test_guard_moves` 9 passed · `test_system` 82 passed, 13 skipped · `test_import_cycles` 3 passed. `ruff check` (by hand, no lefthook): All checks passed. Engine diff: prints nothing. Hosted: not run.
+Red on base `94e9480c40e`: hooks `-k 343` 43 failed, 15 passed; the differential's unasked lines per part: through 70 of 103, sends 26 of 45, unpacks 9 of 9, made 6 of 8. Green: all reached lines ask (103, 45, 9, 8). Done-when tests: `test_guard_hooks::test_343_*` (eight) and `test_bash_reads::test_343_every_line_of_each_part_that_bash_runs_onto_a_held_place_asks`.
+
+**Measured.** The 75 ordinary lines (now `test_343_ordinary_lines_with_names_keep_their_verdicts`): outside 2 new asks, named in the test (`TMP=$(mktemp -d); cp a.txt "$TMP/"; …` by 1b; `sqlite3 data.db "select …"` by part 3); bare Workspace 0; Bakery 0; none went from ask to go. 1b alone: 1 of 75 (1.3%), kept. Recorded 3,426 lines: outside 39 of 2,001 that went now ask (16 are 1b on unset names, `>$F`), in a Workspace 31 of 1,421 (17 unpacks), bare 20 of 1,623 (real catches: `null=AGENTS.md; echo x >$null`, `` >> `echo AGENTS`.md ``, `${X}TS.md`, `{AGENTS,b}.md`); the rest are `./configure`-style programs missing from the folder and corpus fragments. "Every unpack in any Workspace asks" (not built): 0 of 75; 19 of 1,623 (1.2%).
+1a: cuts at root, root/profiles and root/profiles/<name> all ask, because what follows names `profiles`, `.env`, `config.yaml`, `hooks` or `..`; a tail naming nothing of ours (`$q/notes.txt` in another Agent's home) cannot be told. For known issues: "a whole path taken from what a program prints" stays open.
+Both `cmd //c` lines no longer ask (the program is compared, not the words). A Workspace with no instruction file: an unpack goes as on main; an archive holding AGENTS.md lands unasked, and later lines there are held by the instruction rule.
+`test_guard_moves` pin changed: line 58 `for d in a b c; do cd $d && make && cd ..; done` now asks in 5 stands, because make runs its Makefile and a `for` header may write anything (review 199; `for …; do bash s.sh; done` asks on base too). Reason in its docstring.
+
+**Files changed.** New: `bash_names.py` (347 lines), `bash_runs.py` (123), `program_words.py` (68). Changed: `bash_writes` (597), `folder`, `handed`, `instructions`, `own_places`, `outside`, `actions`, `guard`, `bash_reading`, VERSION; tests `test_guard_hooks`, `test_bash_reads`, `test_tool_lines`, `test_guard_moves`.
+
+**The standard.** Owner: `bash_writes.writes`, one door for what a bash line writes; four rules and `made_then_run` read it. Rule 4: folder −452, handed −19, instructions −9, actions −3; grew, a deviation: `own_places` +14 (the untold refusal and its text), `bash_reading` +13 (names and functions on `Bashed`). Rule 3 kept; no new import loop. Dead code removed in handed and actions. Debt fell (one door), and one stays: the old arrow readers (`_arrowed`, `_outside_single_quotes`, `_changed_words`) still read lines handed to cmd and PowerShell; removing `_arrowed` flips `test_folder::test_a_line_with_a_greater_than_sign_that_is_not_a_sink_reads_nothing`; a later brief needs a PowerShell reader first. Today's problem: solved. Next change: easier (one door, filled values).
+
+**Branch and commit.** `room/343-the-guard-fills-in-a-name-before-it-hves`: code `f22b3b092af`; main merged `391be6e8df1` (main had moved by docs only; its VERSION is 183). Orchestrator: please confirm 184.
+
+**Not done.** A script already in the folder, and make when no Makefile is there (out of scope); PowerShell's own reader; state carried between calls.
+
+**Surprising.** Git's bash puts `/mingw64/bin:/usr/bin` back on PATH even when started with an empty PATH. So two differential runs really ran curl, wget and scp: about 35 small POSTs with the body "x" went to example.com (no secret, no path). Fixed: each grammar line empties PATH itself and a `command_not_found_handle` prints the program; checked that nothing runs. The 64 KiB word got slower mid-build; fixed (one reading per line, nothing scanned in a word with nothing to fill): base 0.22–0.25 s, now 0.15–0.19 s.
+
+**Next change.** A PowerShell reader, so the old arrow readers can go.
+
 ## Verification
