@@ -1142,3 +1142,10 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **Files a program loads without being named** (`conftest.py`, `sitecustomize.py`, `.bashrc`) are not read by the guard.
 - **Owner:** a brief after 343, which first asks whether a list can ever be the answer for sends, or whether the answer is at another layer.
 
+## Another Agent's keys can be read by a recursive read or a Windows short name (16 December 2026, review 345; open, owner: the brief after 343)
+
+- **A recursive read at a known data path goes with no card,** inside a Workspace, outside one and in a Loop: `grep -r KEY <data folder>/profiles`, `rg --hidden`, `find … | xargs -0 cat`. Real `grep -r` printed the made-up keys in the reviewer's scratch folder. The guard judges the path named, not what lies under it.
+- **A Windows short name is not recognised:** `cat profiles/<name>/ENV~1` printed the keys; through an untold start it goes outside a Workspace.
+- **Thirty-nine reads are refused with no card** on `main` and on 343's branch alike (for example `ls "$(cd "$(dirname "$0")" && pwd)"/plugins`): a person has no way to say yes. "Asks, never refuses" holds only for the door brief 343 built.
+- All three are older than 343 and not claimed by it.
+

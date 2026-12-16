@@ -59,3 +59,14 @@ Any change to code or to other documents. The engine's folders are read only. Th
 **Cards, mine:** 91 ordinary lines of a new kind (media, archives, jobs, `shopt`, `mapfile`, `declare`, `gh`, `uv`, `pnpm`, `docker compose`…) × 3 places: 0 differences; one 1.7 s outlier did not repeat. **Ran:** the probes above at the hook through 344's world, three mutations, real bash for the keys. **Not run:** the add-on's test files, the app's vitest, `make`, hosted. Every probe was in a scratch folder and extra worktree, both deleted; none committed; no probe ran a program that sends (sends judged at the hook only; the one real program run was `cat`, `grep` and `dir /x` on made-up keys).
 
 ## Verification
+
+Checked by the orchestrator, 16 December 2026.
+
+- The reviewer's branch changes this file only (1 file, 12 lines); merged as a document.
+- **Verdict taken: block, narrow.** New in 343: a plain read through an untold start asks when the rest is a glob that could open into a data name (`ls $ROOT/*.json`). Sent back the same day (send-back 2, the last): a globbed part is telling only with three or more literal letters of the telling name; braces inside quotes do not count toward the bound.
+- **Decided by me, for the Owner to see:** an untold start with a `.env` or `config.yaml` tail keeps asking (7 of the reviewer's 148 reads). A keys file reached through a path the guard cannot place is worth a card.
+- Recorded in [known issues](../known-issues.md), not 343's: Windows short names; a recursive read at a known data path; reads refused with no card on both sides.
+- Not re-run by me: the reviewer's lines. A's and C's go into 343's tests, and I run those.
+
+Score: done-when=2 scope=2 checks=2 proof=2 strategic=2 record=2
+
