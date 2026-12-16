@@ -1129,3 +1129,9 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **Fix on the branch:** each send line empties `PATH` itself and a handler only prints which program bash would run. Review 344 is asked first of all whether any test can still reach the network.
 - **Rule from now on, for briefs and reviews:** a test or a probe judges a send at the hook, never by running the line; a line run in real bash is made only of programs that cannot reach the network, and the test proves it (a handler that names the program instead of running it).
 
+## "JoyBot could not check the files named in this answer" comes now and then in a test (seen again 16 December 2026; open, no owner yet)
+
+- **What:** `test_guard_hooks.py::test_answer_a_file_of_joyfillias_own_places_the_vault_or_anothers_workspace_is_taken_out[the store]` fails now and then on this computer while other tests run: the answer says "JoyBot could not check the files named in this answer, so none of them was sent" where the test expects "JoyBot did not send the file brain.db". On 16 December it failed 4 of 4 times on brief 343's branch and 1 of 2 on `main` under the same load, so it is not 343's.
+- **Why it is here and not waved off:** brief 340 showed that a test which fails now and then can be the product (a real time limit met under load). The safe side is kept either way (no file is sent), but a person would read a vaguer sentence. Which limit is met, and whether a person's slow computer meets it in ordinary use, is not known.
+- **Owner:** a brief after 343 (find the limit with `diagnosing-bugs`; measure work, not time, where the rule is about work).
+
