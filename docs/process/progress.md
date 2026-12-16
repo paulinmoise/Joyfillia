@@ -4,6 +4,16 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
+**State on 17 December 2026, just after midnight (read this first; the blocks below it are older and kept for their traps).** `main` holds 337, 340, 341, 335 and 343 (`VERSION` 184), pushed. [The board](board.md) has every job; [the day's page](daily/2026-12-16.md) is the Owner's short form.
+
+- **The Owner's rules of 16 December (ledger):** free options only: nothing may cost money without his yes for that cost; before any hosted run read the repository's visibility and say it. Cloud workers are allowed ("yes, use the cloud workers"): say count and credits, archive each the moment it finishes. 866 extra credits left; never buy.
+- **The hosted Windows machine starts no run** (the account is locked for billing; settling it is the Owner's alone). Every record says "hosted: not run". 340's ten hosted runs stay owed.
+- **Building:** 348 (the check of an answer's files does bounded work; thr_wzjnjhmz56, local, approach approved, option A; takes `VERSION` 185). Its thread drops its connection now and then and retries by itself.
+- **Next:** verify 348 on Windows and merge. Then 349: a Windows trial of starting a command in a box with no network (ruling of 16 December from brief 346; nothing is built before the trial). Then the next guard brief: recursive reads at a known data path, Windows short names, the 39 reads refused with no card, the wrong card for a write whose place is a command's output, git rewrites of a tracked instruction file (known issues, 16 December). Then stage 4's close (a review of the whole stage by a model that built none of it; the whole add-on suite overnight on this computer while the hosted machine is stopped) and stage 3's remaining jobs (brief 314's list).
+- **How a brief is checked:** `D:\jf-r5\kit\check.ps1` as one `Start-Process pwsh -ArgumentList '…'` string; it leaves the verification checkout with an uncommitted merge (`git merge --abort; git checkout --detach origin/main`). A probe at the hook: a throwaway test file in the verification checkout that does `from test_guard_hooks import *`, removed after.
+- **Traps of the day:** `aw.ps1 -Allow -X -Y` prints "pressed Alt+A" before it clicks; both cards I declined with it were declined, but do not trust it for a decline until it is read and mended. A click sent over the debugging port does not answer an Approval, by design. From Bash, `powershell.exe` is the old shell: use the PowerShell tool for `activate.ps1`.
+- **Waiting for the Owner (none blocks):** the GitHub bill and lock; what to do for a Company of 20 Agents or more when an answer names a `.db` file (known issues, brief 348); two rulings of 16 December and the one from brief 346 to overturn if he wishes; the older list on the day's page.
+
 **State on 15 December 2026, midday (read this first).** `main` holds 328, 330 and 329 (`VERSION` 177). No worker thread is open. 330 (a long merge started at once, `long_acts.py`) and 329 (a command that only reads raises no card; every `>` that is not a sink asks, `folder.reading`) are verified on Windows and on the real app; their open points are two sections at the foot of known issues. Review 334 of the step-in found `>$null` counted as a sink (the orchestrator's own instruction); fixed. **Owed:** a review by another model of 326; one tier 3 brief on the guard's command reader (the gaps listed under "Left open by brief 329"); then stage 4's close and stage 3's remaining jobs (brief 314's list), as in the block below. Traps: the connection can drop for hours, workers resume by themselves; `Start-Process -ArgumentList` with an array splits a quoted list of files, pass one string; `activate.ps1` can sit on its venv step for minutes, wait, never start a second copy; `restart-here.ps1` writes END before the app is up, the window draws a minute later; `say2.sh` presses the send arrow where it is; `probe329.py` in the kit is a model for a probe at the hook.
 
 **State on 14 December 2026, evening (read this first; the blocks below it are older and kept for their traps).** The Owner's words of 14 December govern: build through stage 4 without his input, strategic before tactical, the code standard, the self-improvement layer (ledger, 14 December, seven rulings). [The board](board.md) has every job; [the day's page](daily/2026-12-14.md) is the Owner's.
@@ -70,6 +80,7 @@ The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026.
 
 ## Log
 
+- 16 December 2026: merged 337, 340, 341, 335, 343 (`VERSION` 178 to 184); the hosted machine stopped by a billing lock, free options only by the Owner; two cloud workers (346, 347) for 147 credits; 348 building.
 One dated line per session, newest last.
 
 - 20 November 2026: the system was designed, approved and written; the baseline of the checks was taken at `8400f5a769`.
