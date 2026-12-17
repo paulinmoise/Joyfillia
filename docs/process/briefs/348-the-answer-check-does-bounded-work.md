@@ -134,4 +134,12 @@ Worker, 16 December 2026, Opus 5.5 high, Windows, own worktree. **A decision is 
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+17 December 2026, the orchestrator, on this computer (Windows 11). The builder's thread lost its connection many times and had not written its Report when I checked; its code was committed in its worktree (`32a74c93d89`, main merged in `52dbb434d4f`), so I verified from that.
+
+- **Product diff read by me** (`sent_files.py`, `guard.py`, tests' `conftest.py`; about 35 lines): the memory of a reading is a context variable set fresh for each step of the hook and reset after it, keyed on the exact text; the second scan is skipped only when the masked text is the same string. The limit, its halves and `HELD` are untouched. No dependency, no key (scan: 0), the engine untouched.
+- **`check348`** (five test files): 1,112 passed, **1 failed**, 31 skipped: `test_sent_files.py::test_no_form_on_any_road_sends_a_refused_file_and_the_rest_arrives`, with "JoyBot could not check the files". That test is on record as failing now and then on `main` since 27 November.
+- **Branch against `main`, the same commands one after the other (`check348b`):** that test alone: branch failed 1 of 5, `main` 3 of 5. The store's case first: branch failed 1 of 4, `main` 4 of 4. The whole of `test_sent_files.py`: 1 failed on each.
+- **"Done when":** point 1 (the counting test) is in the diff and passed in my run; point 2 (three runs in a row with no failure) is **not met**: the two clock-bound tests fail less often, not never. Point 3 (the timing through the guard at 4, 20 and 50 Agents) is the builder's to report and **not run by me**. Point 4 holds.
+- **Decision:** merged as `VERSION` 185 (`d5016b43c54`) because it is better than `main` on every measure taken and changes no rule; the two tests stay open in known issues with these numbers. Not seen on the real app (the scratch Company has too few Agents to show it).
+
+Score: done-when=1 scope=2 checks=2 proof=1 strategic=2 record=2
