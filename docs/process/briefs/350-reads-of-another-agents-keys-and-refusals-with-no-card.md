@@ -68,7 +68,50 @@ On Windows, from the root, tools active:
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+Written 17 December 2026 by the worker (Opus 5.5, high), on `26871a4e628` (`VERSION` 185). No code changed yet. Probed at the hook (`test_guard_hooks`' world: caller `frank`, `gina`'s made-up keys in a scratch data folder; outside, a bare Workspace, the Bakery, and a Loop's run) from a throwaway test file outside the repository. No line was run.
+
+**Measured on `main`.**
+- **Point 1** goes in all four: `grep -r KEY <D>/profiles`, `grep -r KEY <D>`, `rg --hidden KEY <D>/profiles`, `find <D>/profiles -name .env -print0 | xargs -0 cat`, `ls -R`, `du -a`, `zip -r x.zip <D>/profiles`, `grep -r KEY $HERMES_HOME/..`, `grep -r KEY ~`. `cp -r <D>/profiles x` and `cd <D>/profiles && rg KEY` go outside. Already refused: told globs (`cat <D>/profiles/*/.env`), `cd <D> && grep -r KEY .`.
+- **Point 2:** a told short name is refused already (the guard asks where a path leads; Windows answers with the long name). The hole is an untold start: `cat "$X"/ENV~1`, `"$X"/gina/AUTH~1.JSO`, `"$X"/CONFIG~1.YAM`, `"$X"/PROFIL~1/gina/x` go in all four.
+- **Point 3:** review 345's 39 lines were not kept. My grid (13 starts × 9 tails × 7 programs, 819 lines) has 81 refused with no card in all four, all `NOT_CHECKED`, the brief's example among them. **Cause:** the old reader (`folder._commands`) splits a word at quotes nested in `$(…)` (`"$(cd "$(dirname "$0")" && pwd)"`, `"$(python -c "a;b")"`). It then sees a `cd` it cannot place, or a program after one, and `own_places._command_refusal` refuses (`_reached`, `kind == "unknown"`). Bash's reading reads these lines correctly.
+- **Point 4:** outside, the card is `bash_runs.untold`'s ("outside the Workspace's folder", "Write to a place Joyfillia cannot tell"). In a Workspace it is the hold's (`folder.outside`: "Change <folder>\$(cat where.txt)"), plus the instruction card in the Bakery.
+
+**Slice 1, point 1: what a read reaches.** New module `bash_reaches.py` (about 100 lines) owns which folders a command reaches below, read from bash's reading (`bash_writes.writes`, so names are filled in). A folder is reached by every word of a command that names one, and by the folder a move on the line led to when the command names none. Two exceptions: where the program only looks at the folder itself, and where it writes there (`bash_writes.targets`, arrows, an unpack's `-C`). The first is a short table that fails closed: `ls`/`dir` without a recursive switch, `stat`, `test`/`[`/`[[`, `file`, `realpath`, `readlink`, `dirname`, `basename`, `pwd`, `mkdir`, and the moves. A program missing from the table costs a card, never a hole. The rule about the path stays in `own_places._by_bash`: a folder reached below asks when it holds Joyfillia's keys or another Agent's files. That means kind `ABOVE` (D, `D/profiles`, every home, every folder that holds D), or a folder in D where `_key_below` (the search tool's walk, on its clock) finds one. It asks, never refuses; in a Loop the card is refused, as every card is.
+- **Why a table at all:** with no table, `ls ~`, `ls -la "$HOME"` and `stat ~` ask outside any Workspace on a real install, where the person's home holds D. The table only lets those go.
+- **Cost I expect** (counted in the Report): outside any Workspace, a walk of the whole home asks (`find ~ -name '*.pdf'`, `du -sh ~`, `grep -r x ~`), because it does reach D. In a Workspace I expect none: its folder holds no D, so `grep -r word .` goes. The count is also made in a second world where `~` holds D.
+
+**Slice 2, point 2: short names.** Owner: `bash_names._named`, which decides what in an untold rest tells of Joyfillia's data. A part shaped like a Windows short name (`~` then a digit: `ENV~1`, `CONFIG~1.YAM`, `PROFIL~1`) counts as telling. This is reasoned from the shape, because an untold start leaves no path to ask Windows about. A told path keeps Windows' own answer (`os.path.realpath` gives the long name). Where short names are off on a drive, `ENV~1` names no file: the card asks about nothing, and there is no hole.
+
+**Slice 3, point 3: a read is never refused with no card.** Owner: `own_places._command_refusal`. It asks instead of refusing when all three hold: the old reader refuses because a place or a move cannot be told (`_reached`, `kind == "unknown"`); bash's reading of the line can be made; and that reading shows nothing written (no arrow, no target) and only programs that read or move (`folder.only_reads`, the moves). The card is the cannot-read card ("JoyBot: a command Joyfillia cannot read"), with `UNFILLED_PATH`'s sentence, which is true: the guard's reader could not tell where the path leads. Every other `NOT_CHECKED` stays a refusal (a write to an untold home, git's unseen settings, past the clock; their pins in `test_own_places` are untouched). They ask rather than go: 343's "keep the stricter".
+- **A kept test changes; I need your yes:** in `READS_SB1`, `cd "$(dirname "$(git rev-parse --git-dir)")/hooks"` is pinned REFUSE in all three places and becomes ASK.
+
+**Slice 4, point 4.** Owner: `bash_runs.untold` (a write whose whole place is made when it runs). Four changes:
+- Its card becomes the cannot-read card (`kind="install"`, headline `actions.CANNOT_READ`), keeping its own words (`UNTOLD_EXPLAINED`).
+- It applies in a Workspace too.
+- The hold (`folder.outside`) leaves such a target to it, through the existing `bash_runs.untold_writes`, so "Change …\$(cat where.txt)" is never said.
+- In the Bakery the instruction card stays beside it, which is true: the line may write `AGENTS.md`.
+
+No mark changes, so `cardMarks.ts` is untouched. `folder.py` gives a line back elsewhere so it does not grow (rule 4).
+
+**Order and tests.** Slices 1 to 4, each test first at the hook, in three places and a Loop's run, red on `main` shown. There is one test per point in `test_guard_hooks.py`; for point 3 it uses the 81-line grid, none refused. Rule tests go where the owner is. New lines join the kept ordinary test for walks that must still go: `grep -r word .`, `rg TODO src`, `ls -la ~`, `find . -name x | xargs grep y`. Then `VERSION` 186 and its pin, the Done-when files one at a time, ruff, and the engine check.
+
+**Count.** For each rule, how many lines newly ask against `main`, in each place, on two sets:
+- the 75 ordinary lines;
+- my own extraction of the recorded lines (343's corpus was not kept; same 14 files and 7 sightings; the count will differ and I give it).
+
+Stop and report if a rule makes more than 2 in 100 ordinary lines newly ask in any place.
+
+**Risks.**
+- `_key_below` walks the disk at the hook, but only for a folder in D; its clock (`WALK_S`) bounds it, and past it the line asks.
+- Where bash's reading cannot be made, the cannot-read card already asks.
+- Old slow cases are timed before and after: the 64 KiB word, `while cd` ×800.
+- The starting folder is not counted as reached, only folders a move on the line leads to. Counting it would make every bare `rg x` in an Agent's home ask. Left open, named in the Report.
+
+**For your answer.**
+1. Point 1's card. No existing first line is true for it. I propose `UntoldPlace`'s family, whose first line is "outside the Workspace's folder", untrue outside a Workspace (the same flaw point 4 removes for the write). Its words would be `_WHAT[ABOVE]`'s ("that is a folder that holds Joyfillia's own settings, keys and records") and "Approve only if you expected it." The alternative is a new mark in the Owner's words, which also changes `cardMarks.ts`.
+2. A told walk inside D asks, as the brief says; the search tool refuses the same reach (`KEY_BELOW`).
+
+**The two questions.** Today: each point gets a test that fails on `main` and passes on the branch, in three places and a Loop. Next change: easier. "What a read reaches" gets one owner (`bash_reaches`) beside "what it writes" (`bash_writes`), the place rule reuses `_key_below`, and the one table fails closed.
 
 ## Report
 
