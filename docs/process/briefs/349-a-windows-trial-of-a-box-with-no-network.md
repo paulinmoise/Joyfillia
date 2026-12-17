@@ -92,4 +92,12 @@ An Agent, or text it read, wants a key or a file to leave the computer by any pr
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+17 December 2026, the orchestrator, on this computer (Windows 11). The branch's diff is this file only (`git diff --stat main...` before the merge: 1 file).
+
+- **Rerun by me with the worker's scratch launcher** (`C:\Users\WD\joy349-box\box.py`, read first: it grants only on its own scratch folder), started in the box with no network capability: `git.exe --version` exit 0; `bash.exe -c 'echo hi'` exit `0xC0000142`; Git's `echo.exe hi` exit `0xC0000142`. So the worker's T1 result holds here: Git's bash and its Unix programs do not start in the box. The box's profile made by my rerun was deleted after (`DeleteAppContainerProfile`, `0x0`).
+- **Bash outside the box after the incident:** starts and forks (`ls` from it), checked by me.
+- **Not rerun:** the installed Python's failure, round 2's grants, the cause the worker names (the session's shared-object area). **Not run by anyone:** T2, T3, T4: whether the box refuses the network at all is still untried.
+- **The incident is the worker's and so mine:** for about three minutes every new Git-bash process in this Windows session could not start a child. Recorded in known issues with the rule that follows from it.
+- **Decision (ledger, 17 December):** the box is not built for the beta; the open sends go to the list as recorded debt.
+
+Score: done-when=1 scope=1 checks=2 proof=2 strategic=2 record=2

@@ -1159,3 +1159,18 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **A write whose place is a command's output gets the wrong card:** `echo hello > "$(cat where.txt)"` asks (safe), but under "outside the Workspace's folder", with the sentence "…\Evening cakes\$(cat where.txt) is outside that folder", which is not true and not readable. It should be the card "a command Joyfillia cannot read". Seen on the real app.
 - **`sqlite3 file 'select …'` asks in every Workspace**, with or without an instruction file: safe, and one more card a person may meet for a harmless read.
 - **The builder's count of new cards against `main`** on 3,426 recorded lines (31 outside, 26 in the Bakery, 15 in a bare Workspace) was not rerun by the orchestrator.
+
+## A worker broke Git's bash for the whole Windows session for three minutes (17 December 2026, brief 349; mended, a rule kept)
+
+- **What happened:** in the Windows trial of brief 349 the worker replaced the open permissions of two shared objects that every Git-bash process of the session uses, with permissions for its test box only. For about three minutes, ending 11:39 Korea time, every new Git-bash process could not start a child (`CreateFileMapping shared.5, Win32 error 5`). The orchestrator's own shell failed once in that time. Whether the Owner's open app ran a command then is not known; the app was not touched.
+- **Mended:** the worker put the original open permissions back and checked; the orchestrator checked again that bash starts and forks.
+- **The orchestrator's part:** the brief forbade a change to Windows' settings and to the firewall, and did not name permissions on objects shared by the whole session. It should have.
+- **Rule from now on:** a trial brief names what is shared by the whole session or computer (shared objects, the session's object folders, services, the registry outside a key of its own, another program's folders) as never to be changed; a grant is added to a thing the worker made itself, and a permission is never replaced, only added to, and read back.
+
+## The box with no network cannot carry today's shell (17 December 2026, brief 349; decided, not built)
+
+- **Seen on this computer, by the worker and again by the orchestrator:** in a Windows box with no network capability, `git`, `curl`, `node` and `cmd` start; Git's bash and every Unix program that comes with it do not (exit `0xC0000142`), and the installed Python does not (its folder lets no box in; only an administrator can change that). Every Agent's command starts through Git's bash.
+- **Not tried:** whether the box refuses the network, and whether Windows' own services send for a program in it (T2 to T4 of the brief).
+- **So:** the sends of "Sends and rewrites the guard has never asked about" stay a matter for the list (ledger, 17 December); a list always trails, and a program an Agent wrote a moment ago is named by no list. That stays open and is said so on the threat model's side.
+- **For the Owner, not urgent:** the two roads that could close it are both his: a second shell for boxed commands (a product change, and for PowerShell-only work a different way of running every command), or a firewall rule for a second Windows user (needs administrator rights at install).
+
