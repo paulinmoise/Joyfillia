@@ -142,4 +142,6 @@ Worker, 16 December 2026, Opus 5.5 high, Windows, own worktree. **A decision is 
 - **"Done when":** point 1 (the counting test) is in the diff and passed in my run; point 2 (three runs in a row with no failure) is **not met**: the two clock-bound tests fail less often, not never. Point 3 (the timing through the guard at 4, 20 and 50 Agents) is the builder's to report and **not run by me**. Point 4 holds.
 - **Decision:** merged as `VERSION` 185 (`d5016b43c54`) because it is better than `main` on every measure taken and changes no rule; the two tests stay open in known issues with these numbers. Not seen on the real app (the scratch Company has too few Agents to show it).
 
+- **Added after the builder's Report arrived (17 December):** its numbers agree with mine: the three runs of "Done when" each had a clock-bound failure in `test_sent_files.py`; the cause it measured is that the slowest answer of `test_no_form_on_any_road…` takes 0.98 s on `main` and 0.55 s on the branch on a busy processor, against a limit of 1 s. Its timings through the guard (4, 20, 50 Agents) and its comparison of 224 answers were **not rerun by me**.
+
 Score: done-when=1 scope=2 checks=2 proof=1 strategic=2 record=2
