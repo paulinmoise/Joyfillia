@@ -115,16 +115,22 @@ Stop and report if a rule makes more than 2 in 100 ordinary lines newly ask in a
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
-
-- **Built:** three lines
-- **Commands run:** each with the last lines of its real output
-- **Files changed:**
-- **The standard:** the owner module; the rules of part 3 the diff touches; whether a debt of part 5 rose or fell; the two questions, a sentence each
-- **Branch and commit:**
-- **Not done:**
-- **Surprising:**
-- **Next change:** easier or harder, and any debt left (what, owner, when to revisit)
+- **Built:** (1) A walk below a folder (recursive search, copy, archive, or the folder a move led to) is judged as a direct read of what it reaches: refused with the "that is …" words where that read is refused (decision 3). Folders in D: any program but a looker. Folders holding D (a home, a drive): only known walkers. (2) A Windows short name (`ENV~1`) after an untold start asks. (3) A read the old reader cannot place asks on the cannot-read card, never a refusal with no card. (4) A write whose whole place is made when it runs gets the cannot-read card.
+- **New tests on `main`:** 17 failed, 8 passed (`-k "350 or test_28"`). The 17 are the four point tests in four places plus the grid in three; the 8 are the ordinary-walk test and test_28. All pass on the branch.
+- **Done-when files, one at a time:** guard_hooks 403 passed, 8 skipped, 1 xfailed (1308s). bash_reads 17. own_places 336, 1 skipped. folder 651. handed 793. handed_ordinary 192. outside 125. instructions 220. guard_actions 153, 22 skipped (592s). tool_lines 522, 1 skipped. import_cycles 3. No failures; the clock-bound pair passed this run.
+- **Engine check:** prints nothing. **Ruff** (the hook's recipe run by hand, pinned ruff 0.15.22 from uv's cache, offline; `just` reaches for WSL bash here): `All checks passed!`
+- **Counts, main → branch:** Ordinary (75 + 20 globs + 5 knowingly-asks = 100): **0 verdict changes** in each place. Card text changed in 1 line outside and in a bare Workspace (`TMP=$(mktemp -d); cp a.txt "$TMP/"` → cannot-read card), 0 in the Bakery.
+  Recorded (3,402, my own extraction): 7 refuse→ask in each place, nothing else. Card text → cannot-read: 30 outside, 27 bare, 0 Bakery (all writes to a place made when they run).
+  World where `~` holds D (112 lines): 2 go→refuse, `grep -r word ~` and `rg TODO ~` (decision 3).
+- **Grid kept:** 819 lines × 3 places in `tests/test_guard_hooks.untold_starts.json`. Against main the only change is 81 refuse→ask per place. Generated twice with fresh worlds; the two runs are identical.
+- **Changed kept lines:** (a) `READS_SB1` `cd "$(dirname "$(git rev-parse --git-dir)")/hooks"`: REFUSE→ASK ×3 (approved: a refusal with no card becomes a question). (b) **Not pre-approved:** `test_own_places` `…bounded_and_past_the_bound…`: `17 cds; cat <D>/.env` and `; cat .env` move from `NOT_CHECKED` to `UnreadPlace`. That is point 3's class; please confirm. (c) "Asks" in the brief became **refused** for a walk whose path is known (decision 3).
+- **Files:** new `bash_reaches.py` (179 lines; owns what a line reaches: `below`, `walked`, `names_stay`, `reads_only`; `untold_writes` and `unpacks` moved in from `bash_runs`). `own_places.py` (`_reached_below`, `_unplaced`, `UnreadPlace`). `bash_names.py` (`SHORT_NAME`). `bash_runs.py`. `folder.py` (the hold leaves an untold write to `bash_runs.untold`). `instructions.py` and `bash_writes.py` (mechanical: an import, a docstring). Tests. `VERSION` 186 and its pin.
+- **The standard:** one owner per rule (above). Older files grew: own_places +61 (3565→3626), bash_names +3, folder +2, against bash_runs −45; deviations from rule 4. Today: yes, every point is closed at the hook in three places and a Loop. Next change: easier; "what a line reaches" has one owner beside "what it writes".
+- **Branch and commit:** `room/350-reads-of-another-agent-s-keys-refusa-ncn9`, `6fd21fc33f6` (code), then this brief.
+- **Not done:** the Bakery's instruction card heads the cannot-read card ("It also asks"), and still shows `…\Bakery\$(cat where.txt)`. Both are `instructions.py`'s display and `guard.RULES` order, out of scope.
+- **Surprising:** brief 329 lets a walk that prints names go (`find <D> -name config.yaml`). So such a walk reaches the text only beside a command that may open what it prints (`xargs`, `$(…)`, `while read`), and goes beside pure filters (`| head`, `| sort`). `bash_writes` unwraps `xargs`, so this is read from the line as written (`names_stay`).
+  On a real install D sits under the home, so `grep -r word ~` and `rg TODO ~` are now refused everywhere: the Owner should know.
+- **Next change / debt** (owner `bash_reaches`, revisit when a recorded line shows it): (1) At a folder holding D, only listed walkers count (`walked`); a walker missing from the list walks `~` unseen. (2) For an untold start, short names are read from their shape; where 8.3 names are off, the card asks about nothing. (3) The folder a line starts in is not counted as reached, only folders a move on the line leads to.
 
 ## Verification
 
