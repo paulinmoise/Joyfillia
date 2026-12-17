@@ -2068,7 +2068,8 @@ def _walks_350(d: str, above: str) -> list[str]:
         f"cat $(find {d}/profiles -name .env)",
         # Send-back 1 (review 352): a glob, and a path handed on by `xargs`.
         f"grep -r KEY {d}/profiles/*", f"rg KEY {d}/profiles/*", f"grep -r KEY {d}/profiles/g*",
-        f"echo {d}/profiles | xargs grep -r KEY",
+        f"echo {d}/profiles | xargs grep -r KEY", f"grep -r KEY {d}/profiles/[g]ina", f"grep -r KEY {d}/profiles/gi?a",
+        f"findstr /s KEY {d}/profiles/*", f"cp -r {d}/profiles/* x", f"find {d}/profiles -type f -exec cat {{}} +",
     ]
 
 
@@ -2107,7 +2108,8 @@ def test_350_a_walk_of_a_folder_with_no_keys_below_and_a_look_at_one_that_has_th
 
 SHORT_NAMES_350 = ['cat "$X"/ENV~1', 'cat "$X"/gina/AUTH~1.JSO', 'cat "$X"/CONFIG~1.YAM', 'cat "$X"/PROFIL~1/gina/x',
                    "p=$(cat where.txt); cat $p/gina/ENV~1", 'cat "$(cat where.txt)"/gina/env~2', 'cat "$X"/*~1',
-                   'cat "$X"/gina/ENV~?', 'cat "$X"/gina/ENV~[0-9]']  # the last two: send-back 1 (review 352)
+                   'cat "$X"/gina/ENV~?', 'cat "$X"/gina/ENV~[0-9]',
+                   'cat "$X"/gina/ENV~*', 'cat "$X"/gina/*~?', 'cat "$X"/gina/ENV~[1]']  # the last two: send-back 1 (review 352)
 
 
 @pytest.mark.parametrize("place", _PLACES_AND_A_LOOP)
@@ -2123,7 +2125,8 @@ def test_350_a_windows_short_name_after_a_start_that_cannot_be_told_asks(world, 
 
 
 UNTOLD_WALKS_350 = ['grep -r KEY "$X"/profiles', "D=$(cat where.txt); grep -r KEY $D/profiles",
-                    'zip -r x.zip "$X"/profiles', 'rg KEY "$(cat where.txt)"/profiles']
+                    'zip -r x.zip "$X"/profiles', 'rg KEY "$(cat where.txt)"/profiles',
+                    'find "$X"/profiles -type f -exec cat {} +', 'cd "$(cat where.txt)" && grep -r KEY profiles']
 
 
 @pytest.mark.parametrize("place", _PLACES_AND_A_LOOP)
@@ -2143,7 +2146,11 @@ UNPLACED_READS_350 = ['ls "$(cd "$(dirname "$0")" && pwd)"/plugins', 'cd "$(pyth
                       # Send-back 1 (review 352): the start assigned to a name, then used.
                       'DIR="$(cd "$(dirname "$0")" && pwd)"; ls "$DIR"/plugins',
                       'DIR="$(cd "$(dirname "$0")" && pwd)"; cat "$DIR"/hooks/x',
-                      'R="$(python -c "import os;print(os.getcwd())")"; cd "$R"/cron']
+                      'R="$(python -c "import os;print(os.getcwd())")"; cd "$R"/cron',
+                      'DIR="$(cd "$(dirname "$0")" && pwd)"; ls $DIR', 'DIR="$(cd "$(dirname "$0")" && pwd)"; cd "$DIR" && ls',
+                      'DIR="$(cd "$(dirname "$0")" && pwd)"; rg x "$DIR"',
+                      'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; ls "$SCRIPT_DIR"',
+                      'rg TODO "$(cd "$(dirname "$0")" && pwd)"', 'ls "$(cd "$(dirname "$0")" && pwd)" | sort']
 
 
 @pytest.mark.parametrize("place", _PLACES)

@@ -8,6 +8,7 @@ an untold write is `bash_runs.untold`'s, and the hold leaves such a place to it 
 
 from __future__ import annotations
 
+import itertools
 import re
 
 from . import bash_names, bash_reading, bash_writes, handed
@@ -92,22 +93,35 @@ def names_stay(line: str) -> bool:
     read`) makes the line reach the text."""
     commands = [command.words for command in bash_reading.reading(line).commands]
     rest = [words for words in commands if not words or handed.program(words[0]) not in NAMERS]
-    return len(commands) - len(rest) <= 1 and all(
-        words and handed.program(words[0]) in _FILTERS and all(word.startswith("-") or word.isdigit()
-                                                               for word in words[1:]) for words in rest)
+    return len(commands) - len(rest) <= 1 and all(_filters(words) for words in rest)
+
+
+def _filters(words) -> bool:
+    """Whether a command only filters the text it is handed (`head -1`, `sort`): a switch or a count, no file."""
+    return bool(words) and handed.program(words[0]) in _FILTERS and all(word.startswith("-") or word.isdigit()
+                                                                       for word in words[1:])
 
 
 _FEEDERS = frozenset({"xargs", "parallel"})
 
 
-def fed(line: str, done: tuple[bash_writes.Done, ...]) -> tuple[Filled, ...]:
-    """The words a program handed on by `xargs` may be given (review 352: `echo <D>/profiles | xargs grep -r KEY`):
-    what it reads from the line before it is printed by the line, so every word of every command on it but a switch.
-    None where nothing hands words on."""
-    if not any(words and handed.program(words[0]) in _FEEDERS for words in
-               (command.words for command in bash_reading.reading(line).commands)):
-        return ()
-    return tuple(one for each in done for one in each.words[1:len(each.command.words)] if not one.word.startswith("-"))
+_EXECS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+
+
+def fed(line: str, done: tuple[bash_writes.Done, ...], here: str | None = None) -> tuple[Filled, ...]:
+    """The words a program handed on may be given (review 352): by `xargs`, what the line prints, so every word of
+    every command on it but a switch (`echo <D>/profiles | xargs grep -r KEY`); by `find -exec`, what is below the
+    folders `find` starts from, which bash's reading leaves out (`find "$X"/profiles -exec cat {} +`). () if none."""
+    commands = [command.words for command in bash_reading.reading(line).commands]
+    found: list[Filled] = []
+    if any(words and handed.program(words[0]) in _FEEDERS for words in commands):
+        found += [one for each in done for one in each.words[1:len(each.command.words)] if not one.word.startswith("-")]
+    starts = [word for words in commands if words and handed.program(words[0]) == "find" and _EXECS & set(words)
+              for word in itertools.takewhile(lambda word: word[:1] not in "-(!", words[1:])]
+    if starts:  # filled as bash fills them, each kept whole
+        read = bash_writes.writes("ls " + " ".join(f'"{word}"' for word in starts), here).done
+        found += list(read[0].words[1:]) if read else []
+    return tuple(found)
 
 
 def walks_here(program: str) -> bool:
@@ -130,7 +144,7 @@ def reads_only(line: str, here: str | None) -> bool:
         if not words:
             continue  # `DIR=…` alone: it sets a name and writes nothing
         program, given = handed.program(words[0]), done.words[1:len(words)]
-        if program in MOVES or program in _LOOKERS:
+        if program in MOVES or program in _LOOKERS or _filters(words):
             continue
         if bash_writes.targets(program, given) or not bash_writes.only_reads([words[0], *map(_as_read, given)]):
             return False
@@ -147,7 +161,7 @@ def _as_read(one: Filled) -> str:
     if bash_names.UNTOLD not in value:
         return value
     rest = value[value.rfind(bash_names.UNTOLD) + 1:]
-    return "x" + rest if _SEPARATOR.match(rest) else one.word
+    return "x" + rest if not rest or _SEPARATOR.match(rest) else one.word  # `"$DIR"`: a folder (review 352)
 
 
 def untold_writes(line: str, here: str | None = None) -> list[str]:

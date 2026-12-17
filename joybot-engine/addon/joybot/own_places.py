@@ -1029,8 +1029,8 @@ def _matches(path: str) -> tuple[list[str], bool]:
 
 def _candidates(path: str) -> list[str]:
     """A pattern as the places it may take: itself as written, what it matches now, and the list's own names its last
-    part could be."""
-    if not _PATTERN.search(path):
+    part could be. A `[` inside `${…}` is an index (`${BASH_SOURCE[0]}`), not a pattern (review 352, point 3)."""
+    if not _PATTERN.search(re.sub(r"\$\{[^}]*\}", "", path)):
         return [path]
     _in_time()
     found = [path]  # a quoted word, or one that matches nothing, is passed as written (`Shop [2]`)
@@ -3281,7 +3281,7 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
     here = start = None if lost else cwd
     ours = _names_ours(text, places)
     stay = _off_the_clock(lambda: bash_reaches.names_stay(text))  # a walk that prints names reaches only names
-    fed = bash_reaches.fed(text, told.done)  # what `xargs` may hand a command: every word on the line (review 352)
+    fed = _off_the_clock(lambda: bash_reaches.fed(text, told.done, cwd))  # `xargs`, `find -exec` (review 352)
     untold: UntoldPlace | None = None  # asked once the rest is read: a refusal further on comes first
     for done in told.done:
         _in_time()
@@ -3310,7 +3310,7 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
                 if said:
                     return said
         given = (*done.words[1:len(words)], *fed)
-        if not workspaces and untold is None and (word := _untold_below(program, given, stay, ours)):
+        if not workspaces and untold is None and (word := _untold_below(program, given, stay, ours, here)):
             untold = UntoldPlace(workspace="", folder="", path=visible(word)[:_CUT], elsewhere=True)
         reached = _reached_below(program, given, here, here != start, places, alone=stay)
         if reached:
@@ -3320,12 +3320,14 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
     return untold
 
 
-def _untold_below(program: str, given: tuple, alone: bool, ours: bool) -> str | None:
+def _untold_below(program: str, given: tuple, alone: bool, ours: bool, here: str | None) -> str | None:
     """Send-back 1 (review 352): a word whose start cannot be told that a command reaches below, read as a read of a
-    part after it (`grep -r KEY "$X"/profiles` as `cat "$X"/profiles/gina/.env`, which asks: brief 343)."""
+    part after it (`grep -r KEY "$X"/profiles` as `cat "$X"/profiles/gina/.env`, which asks: brief 343). Where the
+    line stands cannot be told, a relative word starts there (`cd "$(cat where.txt)" && grep -r KEY profiles`)."""
     for one in bash_reaches.below(program, given, alone=alone):
-        if any(bash_names.UNTOLD in value and _untold_ours(value.rstrip("/\\") + "/x", False, ours)
-               for value in one.values if value):
+        values = [value if bash_names.UNTOLD in value or here is not None or _rooted(value)
+                  else bash_names.UNTOLD + "/" + value for value in one.values if value]
+        if any(bash_names.UNTOLD in value and _untold_ours(value.rstrip("/\\") + "/x", False, ours) for value in values):
             return one.word
     return None
 
