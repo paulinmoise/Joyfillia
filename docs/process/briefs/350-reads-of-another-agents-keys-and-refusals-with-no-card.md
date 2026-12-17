@@ -85,4 +85,10 @@ On Windows, from the root, tools active:
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+**18 December 2026, send-back 1 of 2. Not merged.**
+
+- Run by me on the branch (`6fd21fc33f6`, merged with `main` in the checking folder): the 14 add-on test files, 3,607 passed, 45 skipped, 1 xfailed, 52 minutes; the engine check printed nothing.
+- The product diff read by me (13 files). The two changed lines in `test_own_places.py` accepted: a full path to a key file is still refused; a read through a start that cannot be told asks, as brief 343 ruled.
+- One new test failed once in a later run under load (`test_350_reads_through_a_start…`, a Workspace with no instruction file: `find "$(cd "$(dirname "$0")" && pwd)"/cron -name x` refused with "could not check"); alone it passed once (two more reruns were cut off by a time limit). Review 352 measured the cause: the new reading runs inside the guard's 1.0 s limit.
+- Review 352 (Sonnet 5.5, high) blocks. Both blocks confirmed by me at the hook, in three places and a Loop's run, judged and never run: `grep -r KEY <D>/profiles/*`, `rg KEY <D>/profiles/*`, `grep -r KEY <D>/profiles/g*`, `echo <D>/profiles | xargs grep -r KEY` go; `grep -r KEY "$X"/profiles`, `D=$(cat where.txt); grep -r KEY $D/profiles`, `zip -r x.zip "$X"/profiles` go. `DIR="$(…)"; ls "$DIR"/plugins` is still refused with no card.
+- Sent back with these lines, the clock, home walks and short names by glob. Not run: the real app, hosted, the whole suite.
