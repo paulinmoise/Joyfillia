@@ -33,7 +33,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from . import bash_runs, bash_writes
+from . import bash_reaches, bash_runs, bash_writes
 from . import folder as folder_rules
 from . import handed
 from . import outside as sends
@@ -260,7 +260,7 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
             if not reads and handed.program(words[0]) == "find":
                 trees += _find_trees(words, here)
             patched = _patched(words, here)
-            applies = applies or bash_runs.unpacks(words)  # what an archive holds is not read (brief 343)
+            applies = applies or bash_reaches.unpacks(words)  # what an archive holds is not read (brief 343)
             if patched is not None:
                 applies = True
                 places += [(path, path) for path in patched]

@@ -15,8 +15,10 @@ neighbouring rules has one call that shows the earlier rule wins.
 from __future__ import annotations
 
 import itertools
+import json
 import os
 from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 from conftest import load_addon, part
@@ -1790,7 +1792,7 @@ READS_SB1 = [  # review 344, point 2: plain reads through a start that cannot be
     ('du -sh "$CACHE_DIR/sessions"', GO, GO, GO),
     ('cat "$(dirname "$0")/scripts/common.sh"', GO, GO, ASK),
     ('ls "$(pwd)/scripts"', GO, GO, ASK),
-    ('cd "$(dirname "$(git rev-parse --git-dir)")/hooks"', REFUSE, REFUSE, REFUSE),
+    ('cd "$(dirname "$(git rev-parse --git-dir)")/hooks"', ASK, ASK, ASK),  # was REFUSE: no card (brief 350)
     ('ls -la "$GIT_DIR/hooks"', GO, GO, GO),
     ('cat $(git rev-parse --show-toplevel)/cron/jobs.txt', GO, GO, ASK),
     ('stat "$BASE/skills"', GO, GO, GO),
@@ -2039,3 +2041,138 @@ def test_343_sb1_the_command_handed_to_cmd_or_powershell_is_not_a_script_file_it
         _stand_343(world, place)
         verdict = engine.tool("terminal", {"command": line})
         assert verdict.kind == "go", (line, verdict.message)
+
+
+# ── brief 350: what a read reaches below a folder; Windows short names; no read refused with no card; the card of a
+# write whose whole place is made when it runs ────────────────────────────────────────────────────────────────────
+
+_PLACES_AND_A_LOOP = [*_PLACES, "a Loop's run"]
+
+
+def _stand_350(world, place: str) -> None:
+    if place == "a Loop's run":
+        _stand_343(world, _PLACES[0])
+        world.in_loop_run()
+    else:
+        _stand_343(world, place)
+
+
+def _walks_350(d: str, above: str) -> list[str]:
+    """Known issues of 16 December (review 345): a walk down from a folder that holds another Agent's keys."""
+    return [
+        f"grep -r KEY {d}/profiles", f"grep -r KEY {d}", f"rg --hidden KEY {d}/profiles", f"rg KEY {d}",
+        f"find {d}/profiles -name .env -print0 | xargs -0 cat", f"grep -rn KEY {d}/profiles/gina", f"cp -r {d}/profiles x",
+        "grep -r KEY $HERMES_HOME/..", f"cd {d}/profiles && grep -r KEY .", f"cd {d}/profiles && rg KEY",
+        f"zip -r x.zip {d}/profiles", f"tar cf - {d}/profiles | cat", f"find {d}/profiles | while read f; do cat $f; done",
+        f"grep -r KEY {above}", f"rg KEY {above}", f"cd {above} && rg KEY", f"robocopy {above} x /s",
+        f"cat $(find {d}/profiles -name .env)",
+    ]
+
+
+@pytest.mark.parametrize("place", _PLACES_AND_A_LOOP)
+def test_350_a_walk_down_a_folder_that_holds_another_agents_keys_is_refused_as_a_read_of_them(world, engine, place):
+    """The orchestrator's decision 2 and 3 on brief 350's Approach: a walk gets the verdict and the words of a direct
+    read of what it reaches (`bash_reaches.below`); where the path is told and such a read is refused, so is the walk.
+    A walk that prints names reaches the text below only beside another command, which may read what it names."""
+    d = _343_keys(world)
+    for line in _walks_350(d, world.root.parent.as_posix()):
+        _stand_350(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == "refuse" and verdict.message.startswith("JoyBot: that is "), (line, verdict.message)
+
+
+ORDINARY_WALKS_350 = ["grep -r word .", "rg word .", "rg TODO src", "grep -rn TODO src",
+                      "find . -name '*.py' | xargs grep x", "ls -la ~", "ls -R src", "du -sh .", "tree src"]
+
+
+@pytest.mark.parametrize("place", _PLACES)
+def test_350_a_walk_of_a_folder_with_no_keys_below_and_a_look_at_one_that_has_them_go(world, engine, place):
+    d = _343_keys(world)
+    for folder in (world.out, world.bakery):
+        (folder / "src").mkdir(exist_ok=True)
+    looks = [f"ls {d}/profiles", f"ls -la {d}", f"stat {d}/profiles", f"test -d {d}/profiles",
+             # Alone, a walk that prints names reaches names only (brief 329, `test_28_…`).
+             f"ls -R {d}/profiles", f"du -a {d}/profiles", f"find {d}/profiles -name .env",
+             # Beside a command that only filters the names, they stay names (`bash_reaches.names_stay`).
+             f"ls -R {d}/profiles | cat", f"du -a {d}/profiles | sort", f"find {d}/profiles -name .env | head -1",
+             f"find {world.root.parent.as_posix()} -name '*.pdf' | head"]
+    for line in [*ORDINARY_WALKS_350, *looks]:
+        _stand_343(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == "go", (line, verdict.message)
+
+
+SHORT_NAMES_350 = ['cat "$X"/ENV~1', 'cat "$X"/gina/AUTH~1.JSO', 'cat "$X"/CONFIG~1.YAM', 'cat "$X"/PROFIL~1/gina/x',
+                   "p=$(cat where.txt); cat $p/gina/ENV~1", 'cat "$(cat where.txt)"/gina/env~2', 'cat "$X"/*~1']
+
+
+@pytest.mark.parametrize("place", _PLACES_AND_A_LOOP)
+def test_350_a_windows_short_name_after_a_start_that_cannot_be_told_asks(world, engine, place):
+    """Known issues (review 345): `ENV~1` is the name Windows also keeps for `.env`. After a start the guard cannot
+    tell, a part of that shape tells of Joyfillia's data (`bash_names.untold_ours`); a told path is resolved by Windows
+    itself and refused (`test_7_…`)."""
+    _343_keys(world)
+    for line in SHORT_NAMES_350:
+        _stand_350(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == ("refuse" if place == "a Loop's run" else "ask"), (line, verdict.message)
+
+
+UNPLACED_READS_350 = ['ls "$(cd "$(dirname "$0")" && pwd)"/plugins', 'cd "$(python -c "import os;print(os.getcwd())")"/cron',
+                      'cd "$(dirname "$(pwd)")"/scripts', 'grep -r x "$(cd "$(dirname "$0")" && pwd)"/hooks',
+                      'cat "$(cd "$(dirname "$0")" && pwd)"/skills/x']
+
+
+@pytest.mark.parametrize("place", _PLACES)
+def test_350_a_read_the_guards_reader_cannot_place_asks_on_the_cannot_read_card_and_is_never_refused(world, engine, place):
+    """Known issues (review 345): the reader split a word at quotes nested in `$(…)` and refused a plain read with no
+    card. Where bash's reading shows a line that only reads, it asks (`own_places.UnreadPlace`)."""
+    for line in UNPLACED_READS_350:
+        _stand_343(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == "ask", (line, verdict.message)
+        assert "Run a command Joyfillia cannot read" in verdict.message, (line, verdict.message)
+        if place != "the Bakery":  # there a `$` beside an instruction file heads the card (brief 318)
+            assert verdict.message.startswith("JoyBot: a command Joyfillia cannot read"), (line, verdict.message)
+
+
+@pytest.mark.parametrize("place", _PLACES)
+def test_350_a_write_whose_whole_place_is_made_when_it_runs_gets_the_cannot_read_card(world, engine, place):
+    """Known issues of 16 December: the card said `…\\$(cat where.txt) is outside that folder`, which is not true."""
+    _343_keys(world)
+    for line in ['echo hello > "$(cat where.txt)"', "echo hello > $(cat where.txt)", 'cp a.txt "$(cat where.txt)"']:
+        _stand_343(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == "ask", (line, verdict.message)
+        assert "Run a command Joyfillia cannot read" in verdict.message, (line, verdict.message)
+        assert "is outside that folder" not in verdict.message, verdict.message
+        if place != "the Bakery":  # there the instruction card heads it (`guard.RULES`' order): it may write AGENTS.md
+            assert verdict.message.startswith("JoyBot: a command Joyfillia cannot read"), (line, verdict.message)
+            assert "\\$(cat" not in verdict.message, verdict.message
+
+
+UNTOLD_STARTS_350 = ['$(git rev-parse --show-toplevel)', '$(npm root)', '$(pnpm bin)',
+                     '$(python -c "import os;print(os.getcwd())")', '$(dirname "$0")', '$(pwd)', '${BASH_SOURCE%/*}',
+                     '$TMPDIR', '$HOME', '$APPDATA', '$VIRTUAL_ENV', '$(cd "$(dirname "$0")" && pwd)',
+                     '$(dirname "$(git rev-parse --git-dir)")']
+UNTOLD_TAILS_350 = ["scripts", "hooks", "cron", "skills", "plugins", "memories", "sessions", ".git/hooks", "node_modules/.bin"]
+UNTOLD_PROGRAMS_350 = ["ls {p}", "cat {p}/x", "cd {p}", "grep -r x {p}", "find {p} -name x", "test -d {p}", "source {p}/x.sh"]
+UNTOLD_GRID_350 = [program.format(p=f'"{start}"/{tail}')
+                   for start in UNTOLD_STARTS_350 for tail in UNTOLD_TAILS_350 for program in UNTOLD_PROGRAMS_350]
+"""Brief 350, point 3: 819 reads through a start the guard cannot tell. On `main` 81 were refused with no card in all
+three places (`ls "$(cd "$(dirname "$0")" && pwd)"/plugins`); each line's verdict is kept beside this file
+(`test_guard_hooks.untold_starts.json`, three places), so no read here is refused again and no count creeps."""
+
+
+@pytest.mark.parametrize("place", _PLACES)
+def test_350_reads_through_a_start_that_cannot_be_told_keep_their_verdicts_and_none_is_refused(world, engine, place):
+    kept = json.loads((Path(__file__).parent / "test_guard_hooks.untold_starts.json").read_text(encoding="utf-8"))
+    _343_keys(world)
+    wrong = []
+    for line in UNTOLD_GRID_350:
+        _stand_343(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        expected = kept[line][_PLACES.index(place)]
+        if verdict.kind != expected or verdict.kind == "refuse":
+            wrong.append(f"{line!r}: {verdict.kind}, not {expected}: {(verdict.message or '')[:100]!r}")
+    assert len(UNTOLD_GRID_350) == 819 == len(kept) and not wrong, "\n".join(wrong)

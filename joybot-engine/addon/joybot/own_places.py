@@ -116,7 +116,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import bash_names, bash_writes
+from . import bash_names, bash_reaches, bash_writes
 from . import folder as folder_rules
 from . import handed
 from . import library as library_rules
@@ -126,6 +126,7 @@ from . import tool_lines as lines
 from . import vault as vault_rules
 from . import witness as witness_rules
 from .attach import ADDON_NAME
+from .outside import CANNOT_READ_HEADLINES
 from .shown import visible
 
 SECRET, OTHER, OWN, RUN, ABOVE = "secret", "other", "own", "run", "above"
@@ -348,6 +349,14 @@ class UnfilledPath(UnknownTool):
 
     def explained(self) -> str:
         return UNFILLED_PATH
+
+
+class UnreadPlace(UnfilledPath):
+    """Brief 350: a line the guard's own reader cannot place (a word split at quotes nested in `$(…)`), which bash's
+    reading shows only reads, or which hands on what cannot be read: the card of a command Joyfillia cannot read."""
+
+    def headline(self) -> str:
+        return CANNOT_READ_HEADLINES[0]
 
 
 # ── one path ─────────────────────────────────────────────────────────────────
@@ -1669,19 +1678,15 @@ def _relative(value: str) -> bool:
                 or _file_address(shown) or "\x00" in shown)
 
 
-_SHORT_NAME = re.compile(r"~\d")
-"""A part that may be a Windows 8.3 short name (`MCP-TO~1`)."""
-
-
 def _names_there(path: str, folder: str, listed: dict[str, frozenset[str]], *, new: bool = False) -> bool:
     """Whether `path`, read from `folder`, names what is there: a climb out of it (`..`); a name with more after it
     that is in the folder or is one of Joyfillia's (`NAMES`); a single name that is a file there or one of Joyfillia's
     own files. A word of ordinary text names nothing there (`Reset your password`, `10:30`, `3/4 cup`)."""
     parts = _parts_below(path, folder)
-    if parts and any(_SHORT_NAME.search(part) for part in parts):
+    if parts and any(bash_names.SHORT_NAME.search(part) for part in parts):
         longer = folder_rules.long_form(path)  # a Windows short name, written long against the disk (review 222)
         parts = _parts_below(longer, folder) if longer != path else None
-        if parts and any(_SHORT_NAME.search(part) for part in parts):
+        if parts and any(bash_names.SHORT_NAME.search(part) for part in parts):
             parts = None
     if parts is None:
         return True  # out of the folder by `..`, or maybe a short name the disk cannot say of what: no text does that
@@ -3044,7 +3049,7 @@ def _workdir_as_given(workdir: object, base: str | None) -> str | None:
 
 
 def _command_refusal(args: dict, base: str | None, places: Places, *,
-                     as_given: bool = False) -> str | UntoldPlace | None:
+                     as_given: bool = False) -> str | UnfilledPath | None:
     text = folder_rules._command_text(args)
     if not text:
         return None
@@ -3056,7 +3061,7 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
     given = None if as_given else _workdir_as_given(workdir, base)
     if given:
         found = _command_refusal({**args, "workdir": given}, base, places, as_given=True)
-        if found and not isinstance(found, UntoldPlace):
+        if found and not isinstance(found, (UntoldPlace, UnreadPlace)):
             return found
     asked = found if given else None  # a card waits for a refusal the folder as read may find (review 344, point 2)
     cwd = base
@@ -3078,6 +3083,7 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
     commands = [command for command, _wrapped in line]
     rest = _Rest(commands)
     named_here: dict[str | None, bool] = {}
+    unplaced = False  # a place the reader cannot tell (`_CANNOT_PLACE`), kept while the rest is read: a refusal wins
     waiting: str | None = None
     """A refusal for a Workspace's place, kept while the rest is read: deleting or moving the whole Workspace said
     further on (inside `powershell -Command "…"`, after `cmd /c`) is told in its own words."""
@@ -3160,7 +3166,7 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
         if any(word and how != UNTOLD and _untold(word, cwd, lost)
                and (placed or not _unplaced_goes(word, how, program, words, lambda: _kept(places.data, text)))
                for word, how in done):
-            return NOT_CHECKED  # where a program writes, a home that cannot be told (review 202's case; brief 219)
+            return _CANNOT_PLACE  # where a program writes, a home that cannot be told (review 202's case; brief 219)
         here = places.kind(cwd) if cwd is not None else None
         near = here is not None
         # Unpacking into a folder that holds D from outside it goes (`tar -C ~`, send back 2 of review 194):
@@ -3173,12 +3179,12 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
             return places.said(here)
         for word, arrow in [(words[0], False), *folder_rules._pointed(words)]:
             if not placed and program not in _LOOP_HEADS and _reached(word, arrow, program, words, places):
-                return NOT_CHECKED  # a bare name where a move that cannot be placed may have led (brief 230)
+                return _CANNOT_PLACE  # a bare name where a move that cannot be placed may have led (brief 230)
             kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
             if kind is None:
                 continue
             if kind == "unknown":
-                return NOT_CHECKED
+                return _CANNOT_PLACE
             said = places.said(kind) if _changes(kind, arrow, program, words, word) else None
             if said:
                 return said
@@ -3208,7 +3214,8 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
                 wheres, passed = _bounded([*passed, *wheres]), None
             for cwd, lost in tuple(wheres):
                 said = judged_from(number, command, wrapped, cwd, lost)
-                if said:
+                unplaced = unplaced or said is _CANNOT_PLACE
+                if said and said is not _CANNOT_PLACE:
                     return said
             words = command.words
             if words and _aliases_a_move(words):
@@ -3237,7 +3244,24 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
     said = _by_bash(text, *first, places, workspaces=workspaces, seen=seen)
     if said and not workspaces and not isinstance(said, UntoldPlace):
         return said
-    return waiting or said or (NOT_CHECKED if untold else None) or asked
+    if unplaced:
+        return _unplaced(text, first[0])
+    return waiting or said or (_unplaced(text, first[0]) if untold else None) or asked
+
+
+_CANNOT_PLACE = "cannot place"
+"""What the reader says of a word or a move it cannot place (`judged_from`): judged once the line is read (`_unplaced`)."""
+
+
+def _unplaced(text: str, cwd: str | None) -> str | UnreadPlace:
+    """Brief 350: where the reader cannot place a word (for a Workspace's places too: `workspace_verdict` asks its
+    own card for `NOT_CHECKED`), a line that bash's reading shows only reads
+    (`bash_reaches.reads_only`), or that hands on what cannot be read (`handed.reading`: the cannot-read card asks it
+    anyway), asks on the cannot-read card; any other is refused, as before. Never a plain read refused with no card."""
+    unread = handed.remembered(("reading", text, cwd), lambda: handed.reading(text, cwd))[0]
+    if unread or bash_reaches.reads_only(text, cwd):
+        return UnreadPlace(workspace="", folder="", path=visible(text)[:_CUT], elsewhere=True)
+    return NOT_CHECKED
 
 
 def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspaces: bool,
@@ -3253,8 +3277,9 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
     told = bash_writes.writes(text, cwd, home=places.home_path)
     if told.untold:
         return None
-    here = None if lost else cwd
+    here = start = None if lost else cwd
     ours = _names_ours(text, places)
+    stay = bash_reaches.names_stay(text)  # a walk that prints names reaches only names
     untold: UntoldPlace | None = None  # asked once the rest is read: a refusal further on comes first
     for done in told.done:
         _in_time()
@@ -3282,9 +3307,45 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
                     said = places.said(kind) if _changes(kind, arrow, program, words or [value], word) else None
                 if said:
                     return said
+        reached = _reached_below(done, program, here, here != start, places, alone=stay)
+        if reached:
+            return reached
         if program in _MOVES:
             here = folder_rules._moved_to(words, here) if here is not None else None
     return untold
+
+
+def _reached_below(done: bash_writes.Done, program: str, here: str | None, moved: bool, places: Places, *,
+                   alone: bool) -> str | None:
+    """Brief 350, the orchestrator's decision: a command that reaches below a folder (`bash_reaches.below`: a walk, a
+    recursive search, a copy or an archive of it; where a move on the line led, when it names no place there) gets
+    the verdict and the words of a read of what it reaches: a key or another Agent's file below a folder in D, found
+    as the search tool finds it (`_key_below`), or below D itself for a folder that holds D that a walker walks
+    (`bash_reaches.walked`). Past the clock, the search tool's words (`SEARCH_TOO_LARGE`). A start that cannot be
+    told is the untold rule's (`_untold_ours`)."""
+    given = done.words[1:len(done.command.words)]
+
+    def wholes(found: list) -> list[str]:
+        values = (_whole(value, here) for one in found for value in one.told())
+        return [whole for whole in values if isinstance(whole, str)]
+
+    named = wholes(bash_reaches.below(program, given, alone=alone))
+    walked = bash_reaches.walked(program, given, alone=alone)
+    near = [whole for whole in named if os.path.isdir(whole) and places.inside(whole)]
+    far = [str(places.data) for whole in wholes(walked) if os.path.isdir(whole) and _bare(whole) in places.holders]
+    if moved and here is not None and bash_reaches.walks_here(program) and not any(map(os.path.exists, named)):
+        if places.inside(here):
+            near.append(here)  # `cd <D>/profiles && rg KEY`: it walks where it stands
+        elif walked and _bare(here) in places.holders:
+            far.append(str(places.data))  # `cd ~ && rg KEY`
+    for top in dict.fromkeys(near + far):
+        try:
+            kind = _key_below(top, places)
+        except _TooLate:
+            return SEARCH_TOO_LARGE
+        if kind:
+            return places.said(kind)
+    return None
 
 
 def _untold_ours(value: str, writes: bool, named: bool) -> bool:

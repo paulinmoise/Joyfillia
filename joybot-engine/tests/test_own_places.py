@@ -1315,8 +1315,9 @@ def test_the_places_a_line_may_stand_in_are_bounded_and_past_the_bound_cannot_be
     d = world["root"].name
     many = "; ".join(f"cd /tmp/d{number}" for number in range(own.MOST_PLACES + 1))
     assert command(world, many + "; cat notes.txt", base=world["owner"]) is None
-    assert command(world, many + f"; cat {d}/.env", base=world["owner"]) == own.NOT_CHECKED
-    assert command(world, many + "; cat .env", base=world["owner"]) == own.NOT_CHECKED
+    # brief 350: was `NOT_CHECKED`, a refusal with no card; a read the reader cannot place asks on a card
+    assert isinstance(command(world, many + f"; cat {d}/.env", base=world["owner"]), own.UnreadPlace)
+    assert isinstance(command(world, many + "; cat .env", base=world["owner"]), own.UnreadPlace)
     few = "; ".join(f"cd /tmp/d{number}" for number in range(own.MOST_PLACES - 2)) + f"; cat {d}/.env"
     assert command(world, few, base=world["owner"]) is not None  # judged from the folder before, as before
 

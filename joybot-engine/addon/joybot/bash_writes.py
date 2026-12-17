@@ -309,7 +309,7 @@ _INTO_EVERY = frozenset({"tee", "touch"})
 def targets(program: str, words: tuple[Filled, ...]) -> list[Filled]:
     """The words of a command's words (its program left out) that name where it writes with no arrow: `cp`, `mv`,
     `install` and `ln` their last (or `-t`'s), `tee` and `touch` each, `sed -i` its files, `dd` its `of=`. The one
-    answer (`bash_runs.untold_writes`, `bash_made`)."""
+    answer (`bash_reaches.untold_writes`, `bash_made`)."""
     given = [one for one in words if not one.word.startswith("-")]
     if program == "dd":
         return [Filled(one.word[3:], tuple(value[3:] for value in one.values if value.startswith("of=")))
