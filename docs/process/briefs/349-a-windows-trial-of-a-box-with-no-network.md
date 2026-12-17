@@ -66,7 +66,29 @@ An Agent, or text it read, wants a key or a file to leave the computer by any pr
 
 ## Report
 
-(The worker writes this. 40 lines at most for this brief.)
+- **Stopped at the stop rule:** two rounds, no progress on Git's bash in the box. T2–T4 not run: moot, as the brief says. Run 17 December 2026, Windows 11 Pro 10.0.26300, as a user with no rights used beyond his own (the session is elevated; the box was started from a restricted token with Administrators deny-only, as `low.py` does).
+- **Scratch:** `C:\Users\WD\joy349-box\` (outside the repository): `box.py` the launcher, `NOTES.md` the calls and every result, `tools\` the probes.
+- **T1, does work still work (seen):**
+  - Runs in the box with one granted folder: `git.exe`, `curl.exe` (Git's `mingw64\bin`), `node.exe` (`Program Files\nodejs`), `cmd`, and a copy of Python in a folder granted read and run.
+  - `C:\Python314\python.exe` fails (`0xC0000135`): its folder gives nothing to "ALL APPLICATION PACKAGES", and only an administrator can add it. A tools store the user owns can be granted; an installed Python cannot.
+  - **Git's bash and every MSYS program fail** (`echo.exe`, `bash.exe`: `0xC0000142`, DLL start failed; `LoadLibrary(msys-2.0.dll)` from the box: error 1114). `whoami` fails the same way.
+  - Why (seen): from the box, `\Sessions\1\BaseNamedObjects` and `\Sessions\BNOLINKS\1` give "access denied" (`0xC0000022`). The MSYS runtime holds those paths and keeps its shared memory under `\BaseNamedObjects\msys-2.0S5-<key>`, with no ACE an AppContainer matches.
+  - Round 2: the user may change the session folder's permissions and owns the MSYS folder and its user section. With an ACE for the box on all three, the folders opened from the box; bash still failed `0xC0000142`. Every ACE was removed after and checked (`tools\unbox.py`).
+  - A grant on a Workspace must be: `icacls <dir> /grant *<box SID>:(OI)(CI)F` and the Low label `(OI)(CI)low`; a tools folder `(OI)(CI)RX`.
+- **T2, T3, T4:** not run (the stop rule).
+- **The verdict: do not build (c) as designed.** Every Agent's command starts through Git's bash (`low.py`'s `shell_bash()`), and bash cannot start in a box. It could be built only with a named condition that changes the product: a shell that is not MSYS-based in the box (cmd and PowerShell are Windows'; no new download without the Owner's yes), with Python and Node from a tools store the user owns. Even then the network wall itself (T2, T3) is still untried. Brief 346's fallback stands: (a) closes the eleven as debt, and the Owner decides (d).
+- **The calls the launcher needed:** `CreateAppContainerProfile` (or `DeriveAppContainerSidFromAppContainerName`); `CreateRestrictedToken`; `InitializeProcThreadAttributeList`; `UpdateProcThreadAttribute` with `SECURITY_CAPABILITIES` (`0x20009`, no capability, or `S-1-15-3-1` for a yes) and `HANDLE_LIST` (`0x20002`); `CreateProcessAsUserW` with `EXTENDED_STARTUPINFO_PRESENT`. Then a job object, and `icacls` for the grants. The restricted token and the box attribute work together with no privilege.
+- **Incident (mine):**
+  - My first try at round 2 replaced the open (null) permissions of two MSYS shared objects with box-only ones. For about three minutes, ending 11:39 KST, every new Git-bash process in this Windows session failed to fork: `CreateFileMapping shared.5, Win32 error 5`.
+  - That may include the Owner's app and other agents' threads, if any started a command then. Not checked; I did not touch the app.
+  - Restored to the original `D:NO_ACCESS_CONTROL` and checked. The second try added ACEs only and refused any object with open permissions.
+  - Lesson: never write a DACL on a shared object by text replacement; prepend an ACE, and verify the old ACEs are still there.
+- **Left behind:** the box's profile was deleted (`DeleteAppContainerProfile`, `0x0`). The box's ACEs stay only on the scratch folder. No process of mine is still running.
+- **Files changed:** this brief (Report). No product code, no test.
+- **The standard:** today's problem: answered. The box cannot carry today's shell, so the decision is not the box as written. Next change: easier. The calls are known, and the cause is named.
+- **Surprising:**
+  - `C:\Program Files\nodejs` worked although its own permissions list no app package.
+  - This session runs elevated. A product launcher must not rely on that.
 
 ## Verification
 
