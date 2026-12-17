@@ -365,7 +365,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 349 | [A Windows trial: a command started in a box with no network (from 346)](briefs/349-a-windows-trial-of-a-box-with-no-network.md) | Opus 5.5, high | local, own worktree (the question is about Windows itself) | thr_e7kp234q45 | verified 17 December: Git's bash cannot start in the box (rerun by me: exit `0xC0000142`), so the box is not built for the beta; T2 to T4 not run; an incident of three minutes recorded (known issues); archived |
 | 350 | [A read cannot reach another Agent's keys by going under a folder or by a short name; a refusal with no card becomes a question](briefs/350-reads-of-another-agents-keys-and-refusals-with-no-card.md) | Opus 5.5, high | local, own worktree (Windows short names) | thr_8gw6igncn9 | sent back 18 December (1 of 2): review 352 blocks, both blocks confirmed by me at the hook; my check of 14 files passed (3,607) |
 | 351 | The open sends into the list as recorded debt; git rewrites of a tracked instruction file (ledger, 17 December) | Opus 5.5, high | local | | planned: after 350 (the same files) |
-| 352 | [Review of brief 350 (a read that reaches another Agent's keys)](briefs/352-review-of-reads-that-reach-another-agents-keys.md) | Sonnet 5.5, high | local, own worktree | reported 18 December: block (thr_4aac8byxft); Report to be pushed | briefed 17 December |
+| 352 | [Review of brief 350 (a read that reaches another Agent's keys)](briefs/352-review-of-reads-that-reach-another-agents-keys.md) | Sonnet 5.5, high | local, own worktree | reported 18 December: block (thr_4aac8byxft); Report merged, thread archived | briefed 17 December |
 
 ## Scheduled jobs
 
