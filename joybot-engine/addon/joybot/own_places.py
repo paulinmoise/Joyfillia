@@ -105,6 +105,7 @@ from __future__ import annotations
 
 import contextvars
 import fnmatch
+import itertools
 import ntpath
 import os
 import posixpath
@@ -3258,8 +3259,8 @@ def _unplaced(text: str, cwd: str | None) -> str | UnreadPlace:
     own card for `NOT_CHECKED`), a line that bash's reading shows only reads
     (`bash_reaches.reads_only`), or that hands on what cannot be read (`handed.reading`: the cannot-read card asks it
     anyway), asks on the cannot-read card; any other is refused, as before. Never a plain read refused with no card."""
-    unread = handed.remembered(("reading", text, cwd), lambda: handed.reading(text, cwd))[0]
-    if unread or bash_reaches.reads_only(text, cwd):
+    unread = _off_the_clock(lambda: handed.remembered(("reading", text, cwd), lambda: handed.reading(text, cwd))[0])
+    if unread or _off_the_clock(lambda: bash_reaches.reads_only(text, cwd)):  # readings of the line: off the clock
         return UnreadPlace(workspace="", folder="", path=visible(text)[:_CUT], elsewhere=True)
     return NOT_CHECKED
 
@@ -3274,12 +3275,13 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
     places only what bash's arrows write and `<` reads is judged here (`_judged`): what a program does with its words
     is the reader's (`_done_to`). Moves are followed where they can be told; from where they cannot, relative words
     are the reader's. Where bash's reading cannot be made, the guard's own card asks first (`handed.reading`)."""
-    told = bash_writes.writes(text, cwd, home=places.home_path)
+    told = _off_the_clock(lambda: bash_writes.writes(text, cwd, home=places.home_path))  # as the reader's own
     if told.untold:
         return None
     here = start = None if lost else cwd
     ours = _names_ours(text, places)
-    stay = bash_reaches.names_stay(text)  # a walk that prints names reaches only names
+    stay = _off_the_clock(lambda: bash_reaches.names_stay(text))  # a walk that prints names reaches only names
+    fed = bash_reaches.fed(text, told.done)  # what `xargs` may hand a command: every word on the line (review 352)
     untold: UntoldPlace | None = None  # asked once the rest is read: a refusal further on comes first
     for done in told.done:
         _in_time()
@@ -3307,7 +3309,10 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
                     said = places.said(kind) if _changes(kind, arrow, program, words or [value], word) else None
                 if said:
                     return said
-        reached = _reached_below(done, program, here, here != start, places, alone=stay)
+        given = (*done.words[1:len(words)], *fed)
+        if not workspaces and untold is None and (word := _untold_below(program, given, stay, ours)):
+            untold = UntoldPlace(workspace="", folder="", path=visible(word)[:_CUT], elsewhere=True)
+        reached = _reached_below(program, given, here, here != start, places, alone=stay)
         if reached:
             return reached
         if program in _MOVES:
@@ -3315,19 +3320,35 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
     return untold
 
 
-def _reached_below(done: bash_writes.Done, program: str, here: str | None, moved: bool, places: Places, *,
+def _untold_below(program: str, given: tuple, alone: bool, ours: bool) -> str | None:
+    """Send-back 1 (review 352): a word whose start cannot be told that a command reaches below, read as a read of a
+    part after it (`grep -r KEY "$X"/profiles` as `cat "$X"/profiles/gina/.env`, which asks: brief 343)."""
+    for one in bash_reaches.below(program, given, alone=alone):
+        if any(bash_names.UNTOLD in value and _untold_ours(value.rstrip("/\\") + "/x", False, ours)
+               for value in one.values if value):
+            return one.word
+    return None
+
+
+def _reached_below(program: str, given: tuple, here: str | None, moved: bool, places: Places, *,
                    alone: bool) -> str | None:
     """Brief 350, the orchestrator's decision: a command that reaches below a folder (`bash_reaches.below`: a walk, a
     recursive search, a copy or an archive of it; where a move on the line led, when it names no place there) gets
     the verdict and the words of a read of what it reaches: a key or another Agent's file below a folder in D, found
     as the search tool finds it (`_key_below`), or below D itself for a folder that holds D that a walker walks
     (`bash_reaches.walked`). Past the clock, the search tool's words (`SEARCH_TOO_LARGE`). A start that cannot be
-    told is the untold rule's (`_untold_ours`)."""
-    given = done.words[1:len(done.command.words)]
+    told is the untold rule's (`_untold_below`). A pattern reaches what it matches now (`_matches`), or the folder
+    before it where the look stops short (review 352)."""
 
     def wholes(found: list) -> list[str]:
-        values = (_whole(value, here) for one in found for value in one.told())
-        return [whole for whole in values if isinstance(whole, str)]
+        values = [whole for whole in (_whole(value, here) for one in found for value in one.told())
+                  if isinstance(whole, str)]
+        for whole in [one for one in values if _PATTERN.search(one)]:
+            matched, capped = _matches(whole)
+            values += matched
+            if capped:
+                values.append(str(Path(*itertools.takewhile(lambda part: not _PATTERN.search(part), Path(whole).parts))))
+        return values
 
     named = wholes(bash_reaches.below(program, given, alone=alone))
     walked = bash_reaches.walked(program, given, alone=alone)

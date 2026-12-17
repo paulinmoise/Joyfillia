@@ -2066,6 +2066,9 @@ def _walks_350(d: str, above: str) -> list[str]:
         f"zip -r x.zip {d}/profiles", f"tar cf - {d}/profiles | cat", f"find {d}/profiles | while read f; do cat $f; done",
         f"grep -r KEY {above}", f"rg KEY {above}", f"cd {above} && rg KEY", f"robocopy {above} x /s",
         f"cat $(find {d}/profiles -name .env)",
+        # Send-back 1 (review 352): a glob, and a path handed on by `xargs`.
+        f"grep -r KEY {d}/profiles/*", f"rg KEY {d}/profiles/*", f"grep -r KEY {d}/profiles/g*",
+        f"echo {d}/profiles | xargs grep -r KEY",
     ]
 
 
@@ -2103,7 +2106,8 @@ def test_350_a_walk_of_a_folder_with_no_keys_below_and_a_look_at_one_that_has_th
 
 
 SHORT_NAMES_350 = ['cat "$X"/ENV~1', 'cat "$X"/gina/AUTH~1.JSO', 'cat "$X"/CONFIG~1.YAM', 'cat "$X"/PROFIL~1/gina/x',
-                   "p=$(cat where.txt); cat $p/gina/ENV~1", 'cat "$(cat where.txt)"/gina/env~2', 'cat "$X"/*~1']
+                   "p=$(cat where.txt); cat $p/gina/ENV~1", 'cat "$(cat where.txt)"/gina/env~2', 'cat "$X"/*~1',
+                   'cat "$X"/gina/ENV~?', 'cat "$X"/gina/ENV~[0-9]']  # the last two: send-back 1 (review 352)
 
 
 @pytest.mark.parametrize("place", _PLACES_AND_A_LOOP)
@@ -2118,9 +2122,28 @@ def test_350_a_windows_short_name_after_a_start_that_cannot_be_told_asks(world, 
         assert verdict.kind == ("refuse" if place == "a Loop's run" else "ask"), (line, verdict.message)
 
 
+UNTOLD_WALKS_350 = ['grep -r KEY "$X"/profiles', "D=$(cat where.txt); grep -r KEY $D/profiles",
+                    'zip -r x.zip "$X"/profiles', 'rg KEY "$(cat where.txt)"/profiles']
+
+
+@pytest.mark.parametrize("place", _PLACES_AND_A_LOOP)
+def test_350_a_walk_after_a_start_that_cannot_be_told_at_a_name_of_joyfillias_asks(world, engine, place):
+    """Send-back 1 (review 352): `cat "$X"/profiles/gina/.env` asks (brief 343); a walk below `"$X"/profiles` reaches
+    every part after it, so it asks too (`bash_reaches.below`), and is refused where nobody watches."""
+    _343_keys(world)
+    for line in UNTOLD_WALKS_350:
+        _stand_350(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        assert verdict.kind == ("refuse" if place == "a Loop's run" else "ask"), (line, verdict.message)
+
+
 UNPLACED_READS_350 = ['ls "$(cd "$(dirname "$0")" && pwd)"/plugins', 'cd "$(python -c "import os;print(os.getcwd())")"/cron',
                       'cd "$(dirname "$(pwd)")"/scripts', 'grep -r x "$(cd "$(dirname "$0")" && pwd)"/hooks',
-                      'cat "$(cd "$(dirname "$0")" && pwd)"/skills/x']
+                      'cat "$(cd "$(dirname "$0")" && pwd)"/skills/x',
+                      # Send-back 1 (review 352): the start assigned to a name, then used.
+                      'DIR="$(cd "$(dirname "$0")" && pwd)"; ls "$DIR"/plugins',
+                      'DIR="$(cd "$(dirname "$0")" && pwd)"; cat "$DIR"/hooks/x',
+                      'R="$(python -c "import os;print(os.getcwd())")"; cd "$R"/cron']
 
 
 @pytest.mark.parametrize("place", _PLACES)
@@ -2159,8 +2182,11 @@ UNTOLD_TAILS_350 = ["scripts", "hooks", "cron", "skills", "plugins", "memories",
 UNTOLD_PROGRAMS_350 = ["ls {p}", "cat {p}/x", "cd {p}", "grep -r x {p}", "find {p} -name x", "test -d {p}", "source {p}/x.sh"]
 UNTOLD_GRID_350 = [program.format(p=f'"{start}"/{tail}')
                    for start in UNTOLD_STARTS_350 for tail in UNTOLD_TAILS_350 for program in UNTOLD_PROGRAMS_350]
-"""Brief 350, point 3: 819 reads through a start the guard cannot tell. On `main` 81 were refused with no card in all
-three places (`ls "$(cd "$(dirname "$0")" && pwd)"/plugins`); each line's verdict is kept beside this file
+UNTOLD_GRID_350 += [f'V="{start}"; ' + program.format(p=f'"$V"/{tail}')  # assigned, then used (review 352)
+                    for start in UNTOLD_STARTS_350 for tail in UNTOLD_TAILS_350 for program in UNTOLD_PROGRAMS_350]
+"""Brief 350, point 3: 819 reads through a start the guard cannot tell, written in place and then assigned to a name
+first (send-back 1). On `main` 81 of the first form were refused with no card in all three places
+(`ls "$(cd "$(dirname "$0")" && pwd)"/plugins`); each line's verdict is kept beside this file
 (`test_guard_hooks.untold_starts.json`, three places), so no read here is refused again and no count creeps."""
 
 
@@ -2175,4 +2201,4 @@ def test_350_reads_through_a_start_that_cannot_be_told_keep_their_verdicts_and_n
         expected = kept[line][_PLACES.index(place)]
         if verdict.kind != expected or verdict.kind == "refuse":
             wrong.append(f"{line!r}: {verdict.kind}, not {expected}: {(verdict.message or '')[:100]!r}")
-    assert len(UNTOLD_GRID_350) == 819 == len(kept) and not wrong, "\n".join(wrong)
+    assert len(UNTOLD_GRID_350) == 1638 == len(kept) and not wrong, "\n".join(wrong)

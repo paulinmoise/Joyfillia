@@ -1807,3 +1807,20 @@ def test_339_the_same_spellings_at_a_place_of_no_one_go(world, tmp_path, line):
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     assert command(world, line, base=elsewhere) is None, line
+
+
+def test_350_reading_a_line_as_bash_does_is_off_the_clock(world, monkeypatch):
+    """Send-back 1 of brief 350 (review 352): under load a read the reader cannot place was refused past `WALK_S`. The
+    reading of the line as bash runs it (`bash_writes.writes`: its words only, no file opened, its length bounded) is
+    not counted against the clock, as the reader's own reading is not (`_off_the_clock`)."""
+    clock = [0.0]
+    monkeypatch.setattr(own, "_now", lambda: clock[0])
+    slow = own.bash_writes.writes
+
+    def writes(*args, **kwargs):
+        clock[0] += 2 * own.WALK_S  # each reading takes more than the whole clock
+        return slow(*args, **kwargs)
+
+    monkeypatch.setattr(own.bash_writes, "writes", writes)
+    line = 'DIR="$(cd "$(dirname "$0")" && pwd)"; ls "$DIR"/plugins'
+    assert isinstance(command(world, line, base=world["owner"]), own.UnreadPlace)

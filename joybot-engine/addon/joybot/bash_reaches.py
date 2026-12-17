@@ -97,6 +97,19 @@ def names_stay(line: str) -> bool:
                                                                for word in words[1:]) for words in rest)
 
 
+_FEEDERS = frozenset({"xargs", "parallel"})
+
+
+def fed(line: str, done: tuple[bash_writes.Done, ...]) -> tuple[Filled, ...]:
+    """The words a program handed on by `xargs` may be given (review 352: `echo <D>/profiles | xargs grep -r KEY`):
+    what it reads from the line before it is printed by the line, so every word of every command on it but a switch.
+    None where nothing hands words on."""
+    if not any(words and handed.program(words[0]) in _FEEDERS for words in
+               (command.words for command in bash_reading.reading(line).commands)):
+        return ()
+    return tuple(one for each in done for one in each.words[1:len(each.command.words)] if not one.word.startswith("-"))
+
+
 def walks_here(program: str) -> bool:
     """Whether a command may walk the folder it stands in when it names none (`rg KEY`, `find`, `grep -r KEY`)."""
     return bool(program) and program not in LOOKS_ONLY
@@ -112,8 +125,10 @@ def reads_only(line: str, here: str | None) -> bool:
         return False  # a line that makes a name run another program, or holds an arrow (`only_reads`' line rules)
     for done in told.done:
         words = done.command.words
-        if not words or done.written:
+        if done.written:
             return False
+        if not words:
+            continue  # `DIR=…` alone: it sets a name and writes nothing
         program, given = handed.program(words[0]), done.words[1:len(words)]
         if program in MOVES or program in _LOOKERS:
             continue

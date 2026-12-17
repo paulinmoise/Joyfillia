@@ -398,7 +398,7 @@ def _named(part: str, names: set[str]) -> bool:
     (`pro*`, `p?ofiles`, `.[e]nv`, `?onfig.yaml`). A file's ending is no letter of a name (`*.json`, `*.db`), and `*`,
     `c*` or `.*` could open into anything: no sign of Joyfillia's data (review 345, point 1). A short name may stand for
     any of them, and after a start that cannot be told there is no path to ask Windows about (brief 350)."""
-    if part in names or SHORT_NAME.search(part):
+    if part in names or SHORT_NAME.search(part) or re.search(r"~[?*[]", part):  # `ENV~?`, `ENV~[0-9]` (352)
         return True
     letters = re.sub(r"(?<=.)\.\w+$", "", re.sub(r"\[[^]]*\]", "", re.sub(r"\[(\w)\]", r"\1", part)))
     return sum(letter.isalnum() for letter in letters) >= 3 and _opens_into(part, names)
