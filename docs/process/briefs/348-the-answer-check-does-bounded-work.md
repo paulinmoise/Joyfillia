@@ -106,16 +106,31 @@ Worker, 16 December 2026, Opus 5.5 high, Windows, own worktree. **A decision is 
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
-
-- **Built:** three lines
-- **Commands run:** each with the last lines of its real output
-- **Files changed:**
-- **The standard:** the owner module; the rules of part 3 the diff touches; whether a debt of part 5 rose or fell; the two questions, a sentence each
-- **Branch and commit:**
-- **Not done:**
-- **Surprising:**
-- **Next change:** easier or harder, and any debt left (what, owner, when to revisit)
+- **Built:** option A. `sent_files.READ` keeps what `found` read, by exact text, for one step of the answer's hook (`guard._answer_in_time` gives each step a fresh one). `_cut` scans once when the mask changes nothing. `conftest.py` loads the engine's readers once per session.
+  - For the store's answer: 6 path checks over 5 readings became 3 checks and 3 readings, each text once.
+- **Commands run** (Windows, 16 and 17 December; the CPU was 38–100% busy with other work throughout):
+  - Point 1, the new test: on `main` `assert 5 == 3` (5 readings, 3 texts); on the branch `1 passed in 7.07s`.
+  - Point 2 is **not met**. Run 1: `3 failed, 954 passed`. Run 2: `1 failed, 956 passed`. Run 3, beside `test_store.py` (`83 passed`): `1 failed, 956 passed`.
+    - All the failures are clock tests in `test_sent_files.py`: `test_no_form_on_any_road…` in every run; `test_the_hooks_own_work_ends_inside_the_guards_limit…` and `test_an_engine_that_would_stop_waiting_first…` in run 1.
+  - Point 3, through the guard's own check (`before_answer_sent`, in a fresh reading memory on the branch), median of 5, `main` → branch:
+    - CPU 100%: 4 Agents 2.13 → 0.53 s; 20 Agents 5.61 → 1.29 s; 50 Agents 12.32 → 2.14 s.
+    - CPU 38–48%, opposite order: 4 Agents 0.43 → 0.82 s; 20 Agents 1.43 → 1.64 s; 50 Agents 3.22 → 2.07 s.
+    - The load is noisier than the change at 4 and 20 Agents. At 50 the branch was faster both times.
+    - Through the real hook at 50 Agents with the limit at 20 s, `main` took 20.02 s and held the answer.
+  - Point 4: `git diff --stat v0.23.1 -- agent gateway …` printed nothing.
+  - Refusals unchanged: the guard's answers for 224 cases (7 places × 16 forms × 2 positions, code spans included) on `main` and the branch. 223 were byte-for-byte the same. The other one was a different case in each of two runs, and each time it was `main` answering late ("could not check").
+  - The hook's lint, run by hand: `ruff_runner check --config ruff.pre-commit.toml` on the 5 `.py` files: `All checks passed!`. `just` itself fails here because it calls bash through WSL.
+- **Files changed:** `sent_files.py`, `guard.py` (2 lines in `_answer_in_time`), `VERSION` 185, `conftest.py`, `test_sent_files.py`, the pin in `test_tool_lines.py`.
+- **The standard:** the owner is `sent_files.py`. Rules 1, 3 (`READ` is public), 28 and 29 kept; rule 30: the test patches the engine's private `_HERMES_ROOT`, with a comment saying why, so debt 15 rose by that one patch.
+  - Today's problem: about half the work per answer, not solved for large Companies. The next change is easier: the test counts work, not seconds.
+- **Branch and commit:** `room/348-the-answer-check-does-bounded-work-a-mz56`. Code in `32a74c93d89`, main merged in `52dbb434d4f`, this Report in the commit after them.
+- **Not done:** Done-when point 2 (above). The fast loop's typecheck, lint, vitest and whole add-on run were not run: no TypeScript changed, and the whole add-on run takes more than 2 hours here.
+- **Surprising, and why the clock tests still fail (measured, one round):**
+  - I timed all 160 answers of one run of `test_no_form_on_any_road…` on each side. Slowest: 0.978 s on `main` with the CPU at 100%, against the judged half's 1 s; 0.549 s on the branch with the CPU at 53%.
+  - The work in that test: 250 checks and 1,149 readings on `main`, 133 and 398 on the branch. So the cause is the test's real 1 s half against a busy processor; the change shrinks the work, but the test still races the clock.
+  - Not measured: the two deadline tests of run 1, and the store's case in `test_guard_hooks.py`.
+  - `activate.ps1` stopped working mid-job: its setup re-resolves the lock file and tried to download with no network. From then on I used a copy without the install step, outside the repository (`python -m pm.environments`).
+- **Next change:** what is left is the engine's per-Agent cost (known issues, the Owner's three choices). No new debt beyond debt 15's one patch.
 
 ## Verification
 
