@@ -1174,3 +1174,11 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **So:** the sends of "Sends and rewrites the guard has never asked about" stay a matter for the list (ledger, 17 December); a list always trails, and a program an Agent wrote a moment ago is named by no list. That stays open and is said so on the threat model's side.
 - **For the Owner, not urgent:** the two roads that could close it are both his: a second shell for boxed commands (a product change, and for PowerShell-only work a different way of running every command), or a firewall rule for a second Windows user (needs administrator rights at install).
 
+
+## What brief 350 leaves in the guard (18 December 2026)
+
+- **A search of the whole home folder is refused, not asked.** On a real install the home folder holds Joyfillia's data folder, so `grep -r word ~`, `rg TODO ~` and `cd ~ && rg TODO` are refused (review 352: 9 of its 33 home lines). No card that exists says something true about them; a new sentence is the Owner's. Owner: the orchestrator; revisit with the next batch of sentences.
+- **The table of programs that walk is open at a home folder.** `Compress-Archive -Path ~`, `ugrep -r ~`, `grep --rec ~`, `7z u ~` go (`bash_reaches._WALKERS`, `_SWITCHED`). Below a folder inside the data folder every program but a looker is judged. Owner: brief 351.
+- **A write with a tail after a made path gets an untrue card.** `echo x > "$(cat where.txt)"/y` still shows "outside the Workspace's folder". Owner: brief 351.
+- **The kept grid of 1,638 lines can fail on a very slow machine.** The line's reading is off the 1.0 s clock since send-back 1; disk lookups stay on it (5 to 58 ms quiet). The builder saw 2 lines of about 4,900 fail once under load. It is a refusal, never a hole.
+- Not rerun by the orchestrator: the builder's counts on the recorded lines (7 refusals now ask in each place).

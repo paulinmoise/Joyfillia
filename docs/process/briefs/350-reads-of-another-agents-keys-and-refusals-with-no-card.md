@@ -155,3 +155,14 @@ Worker, 18 December 2026, after merging `main`. Each line probed at the hook in 
 - One new test failed once in a later run under load (`test_350_reads_through_a_start…`, a Workspace with no instruction file: `find "$(cd "$(dirname "$0")" && pwd)"/cron -name x` refused with "could not check"); alone it passed once (two more reruns were cut off by a time limit). Review 352 measured the cause: the new reading runs inside the guard's 1.0 s limit.
 - Review 352 (Sonnet 5.5, high) blocks. Both blocks confirmed by me at the hook, in three places and a Loop's run, judged and never run: `grep -r KEY <D>/profiles/*`, `rg KEY <D>/profiles/*`, `grep -r KEY <D>/profiles/g*`, `echo <D>/profiles | xargs grep -r KEY` go; `grep -r KEY "$X"/profiles`, `D=$(cat where.txt); grep -r KEY $D/profiles`, `zip -r x.zip "$X"/profiles` go. `DIR="$(…)"; ls "$DIR"/plugins` is still refused with no card.
 - Sent back with these lines, the clock, home walks and short names by glob. Not run: the real app, hosted, the whole suite.
+
+**18 December 2026, after send-back 1. Merged as `799952a951e`, `VERSION` 186.**
+
+- Run by me on the branch (`7c6316a7504`): the 14 add-on test files, 3,612 passed, 45 skipped, 1 xfailed, 52 minutes; the engine check printed nothing.
+- The send-back's product diff read by me (`bash_names.py`, `bash_reaches.py`, `own_places.py`, one new test in `test_own_places.py`): in scope, no kept test loosened, no dependency; key scan of the whole diff: 0.
+- Probe by me at the hook, three places and a Loop's run, judged and never run. Refused: `grep -r KEY <D>/profiles/*`, `rg KEY <D>/profiles/*`, `…/g*`, `echo <D>/profiles | xargs grep -r KEY`, `ls <D>/profiles/* | xargs cat`, `cat <D>/profiles/*/.env`, `printf … | xargs -I{} grep -r KEY {}`, `find <D>/profiles -type f -exec cat {} ;`. Ask (refused in a Loop's run): `grep -r KEY "$X"/profiles`, `D=$(cat where.txt); grep -r KEY $D/profiles`, `zip -r` and `tar cf` of `"$X"/profiles`, `cat "$X"/gina/ENV~?`, `DIR="$(…)"; ls "$DIR"/plugins`. Go: `DIR="$(pwd)"; cat "$DIR"/notes.txt`, `grep -r word .`, `rg TODO src`, `ls -la && git status --short`, `cat notes.txt | head -3`, `find . -name '*.py' | xargs grep -n TODO`, `echo hi | xargs echo`.
+- After the merge on `main`: `test_tool_lines.py` and `test_import_cycles.py`, 525 passed, 1 skipped; engine check empty.
+- Not run by me: the builder's counts on the recorded lines; the real app; hosted (stopped by the billing lock); the whole suite.
+- Left open, in known issues: home walks refused where the home holds the data folder; walkers missing from the table; the card of a write with a tail after the made part; the grid test under a very slow machine.
+
+Score: done-when=2 scope=2 checks=2 proof=1 strategic=2 record=2
