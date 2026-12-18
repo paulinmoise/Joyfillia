@@ -1315,8 +1315,9 @@ def test_the_places_a_line_may_stand_in_are_bounded_and_past_the_bound_cannot_be
     d = world["root"].name
     many = "; ".join(f"cd /tmp/d{number}" for number in range(own.MOST_PLACES + 1))
     assert command(world, many + "; cat notes.txt", base=world["owner"]) is None
-    assert command(world, many + f"; cat {d}/.env", base=world["owner"]) == own.NOT_CHECKED
-    assert command(world, many + "; cat .env", base=world["owner"]) == own.NOT_CHECKED
+    # brief 350: was `NOT_CHECKED`, a refusal with no card; a read the reader cannot place asks on a card
+    assert isinstance(command(world, many + f"; cat {d}/.env", base=world["owner"]), own.UnreadPlace)
+    assert isinstance(command(world, many + "; cat .env", base=world["owner"]), own.UnreadPlace)
     few = "; ".join(f"cd /tmp/d{number}" for number in range(own.MOST_PLACES - 2)) + f"; cat {d}/.env"
     assert command(world, few, base=world["owner"]) is not None  # judged from the folder before, as before
 
@@ -1806,3 +1807,20 @@ def test_339_the_same_spellings_at_a_place_of_no_one_go(world, tmp_path, line):
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     assert command(world, line, base=elsewhere) is None, line
+
+
+def test_350_reading_a_line_as_bash_does_is_off_the_clock(world, monkeypatch):
+    """Send-back 1 of brief 350 (review 352): under load a read the reader cannot place was refused past `WALK_S`. The
+    reading of the line as bash runs it (`bash_writes.writes`: its words only, no file opened, its length bounded) is
+    not counted against the clock, as the reader's own reading is not (`_off_the_clock`)."""
+    clock = [0.0]
+    monkeypatch.setattr(own, "_now", lambda: clock[0])
+    slow = own.bash_writes.writes
+
+    def writes(*args, **kwargs):
+        clock[0] += 2 * own.WALK_S  # each reading takes more than the whole clock
+        return slow(*args, **kwargs)
+
+    monkeypatch.setattr(own.bash_writes, "writes", writes)
+    line = 'DIR="$(cd "$(dirname "$0")" && pwd)"; ls "$DIR"/plugins'
+    assert isinstance(command(world, line, base=world["owner"]), own.UnreadPlace)

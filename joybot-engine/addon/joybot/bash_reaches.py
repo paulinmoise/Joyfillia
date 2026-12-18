@@ -1,0 +1,208 @@
+"""What a terminal line's words reach, read on bash's reading of the line (`bash_writes.writes`; brief 350): the
+folders a command reaches below (`below`: a walk, a recursive search, a copy or an archive of a folder), whether a
+line only reads (`reads_only`), the places a line writes of which all is made when it runs (`untold_writes`), and
+whether a command unpacks an archive (`unpacks`). `bash_writes` answers what a line writes; this module answers what
+it reaches. What lies below a reached folder, and what that costs, is `own_places`' (`_reached_below`); the card of
+an untold write is `bash_runs.untold`'s, and the hold leaves such a place to it (`folder._outside_now`).
+"""
+
+from __future__ import annotations
+
+import itertools
+import re
+
+from . import bash_names, bash_reading, bash_writes, handed
+from .bash_writes import Filled
+
+MOVES = frozenset({"cd", "pushd", "popd"})
+_LOOKERS = frozenset({"ls", "dir", "stat", "test", "[", "[[", "realpath", "readlink", "dirname", "basename", "pwd",
+                      "echo", "printf", "get-item", "gi", "test-path"})
+"""Programs that look at a name or a folder they are given and print, never at what is below it, and write nothing."""
+LOOKS_ONLY = _LOOKERS | MOVES | {"mkdir", "md", "file"}  # `file -C` writes: not a looker
+"""The only exceptions to "a folder named to a command is reached below" (brief 350). A program missing here costs a
+card, never a hole. `ls` and `dir` walk with a recursive switch (`_RECURSIVE`)."""
+NAMERS = frozenset({"find", "ls", "dir", "du", "tree"})
+"""Programs that walk a folder and print the names below it, never a file's text: alone on a line they reach names
+only (brief 329: `find <data folder> -name config.yaml` goes); beside another command their names may be read
+(`| xargs cat`, `$(find …)`), and they reach what is below."""
+_RECURSIVE = re.compile(r"^(?:-[A-Za-z]*R[A-Za-z]*|--recursive|/s)$", re.IGNORECASE)
+_SEPARATOR = re.compile(r"[\\/]")
+
+
+def below(program: str, words: tuple[Filled, ...], *, alone: bool) -> list[Filled]:
+    """The words of a command (its program left out) whose folder it reaches below. Every word but a switch, where it
+    writes (`bash_writes.targets`), and those of a program that only looks (`LOOKS_ONLY`); none of an unpack, which
+    reads only its archive (`unpacks`), nor of a walk that prints names (`NAMERS`) when it is `alone` on its line."""
+    looks = program in LOOKS_ONLY and not (program in ("ls", "dir") and any(_RECURSIVE.match(one.word) for one in words))
+    named = [program, *(one.word for one in words)]
+    names = alone and program in NAMERS and (program != "find" or bash_writes.only_reads(named))
+    if looks or names or unpacks(named):
+        return []
+    written = {one.word for one in bash_writes.targets(program, words)}
+    return [one for one in words if not one.word.startswith("-") and one.word not in written]
+
+
+_WALKERS = frozenset({"rg", "ag", "ack", "fd", "find", "du", "tree"})
+"""Programs that always walk every folder below the ones they are given."""
+_SWITCHED = {
+    **dict.fromkeys(("grep", "egrep", "fgrep"), r"-[A-Za-z]*[rR][A-Za-z]*|--(?:dereference-)?recursive|"
+                                                r"--directories=recurse|recurse"),
+    **dict.fromkeys(("cp", "scp", "rsync"), r"-[A-Za-z]*[rRa][A-Za-z]*|--recursive|--archive"),
+    "zip": r"-[A-Za-z]*r[A-Za-z]*|--recurse-paths",
+    **dict.fromkeys(("ls", "dir"), _RECURSIVE.pattern),
+    **dict.fromkeys(("get-childitem", "gci"), r"-rec\w*"),
+    **dict.fromkeys(("robocopy", "xcopy"), r"/(?:s|e|mir)"),
+}
+"""Programs that walk below a folder only with one of these switches (matched whole, any case)."""
+_FIRST_ONLY = frozenset({"robocopy", "xcopy"})  # the source comes first, the destination after it
+_LAST_WRITTEN = frozenset({"cp", "scp", "rsync"})  # every word but the last is a source
+_WIN_SWITCH = re.compile(r"^/[A-Za-z]+(?::.*)?$")
+
+
+def walked(program: str, words: tuple[Filled, ...], *, alone: bool) -> list[Filled]:
+    """The words of `below` that a program surely walks below: what a folder that holds Joyfillia's data folder (a
+    home, a drive) costs is a walk through it, never a command that only lists or reads what it is handed (`copy a.txt
+    ~` goes). A walker missing here walks such a folder unseen (known issues, brief 350)."""
+    named = [program, *(one.word for one in words)]
+    switch = _SWITCHED.get(program)
+    walks = program in _WALKERS or (switch is not None and any(re.fullmatch(switch, one.word, re.IGNORECASE)
+                                                               for one in words))
+    walks = walks or (program in _TARS and _creates(named[1:])) or (program in _SEVENS and named[1:2] == ["a"])
+    if not walks:
+        return []
+    found = [one for one in below(program, words, alone=alone) if not _WIN_SWITCH.match(one.word)]
+    if program in _FIRST_ONLY:
+        return found[:1]
+    return found[:-1] if program in _LAST_WRITTEN else found
+
+
+def _creates(given: list[str]) -> bool:
+    """Whether `tar` makes an archive (`c` in its first word or a short switch, or `--create`)."""
+    first = given[0] if given else ""
+    short = {letter for word in given if word[:1] == "-" and word[1:2] != "-" for letter in word[1:]}
+    return "c" in short or bool(re.fullmatch(r"[A-Za-z]*c[A-Za-z]*", first)) or "--create" in given
+
+
+_FILTERS = frozenset({"head", "tail", "sort", "uniq", "wc", "cut", "tr", "nl", "column", "cat", "less", "more"})
+
+
+def names_stay(line: str) -> bool:
+    """Whether what a walk that prints names prints (`NAMERS`) stays names on this line: every other command, as
+    written (before `xargs` hands it on), only filters text it is handed, with no word but a switch or a count
+    (`find ~ -name '*.pdf' | head`). One that may open what it is handed (`xargs cat`, `cat $(find …)`, `while
+    read`) makes the line reach the text."""
+    commands = [command.words for command in bash_reading.reading(line).commands]
+    rest = [words for words in commands if not words or handed.program(words[0]) not in NAMERS]
+    return len(commands) - len(rest) <= 1 and all(_filters(words) for words in rest)
+
+
+def _filters(words) -> bool:
+    """Whether a command only filters the text it is handed (`head -1`, `sort`): a switch or a count, no file."""
+    return bool(words) and handed.program(words[0]) in _FILTERS and all(word.startswith("-") or word.isdigit()
+                                                                       for word in words[1:])
+
+
+_FEEDERS = frozenset({"xargs", "parallel"})
+
+
+_EXECS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+
+
+def fed(line: str, done: tuple[bash_writes.Done, ...], here: str | None = None) -> tuple[Filled, ...]:
+    """The words a program handed on may be given (review 352): by `xargs`, what the line prints, so every word of
+    every command on it but a switch (`echo <D>/profiles | xargs grep -r KEY`); by `find -exec`, what is below the
+    folders `find` starts from, which bash's reading leaves out (`find "$X"/profiles -exec cat {} +`). () if none."""
+    commands = [command.words for command in bash_reading.reading(line).commands]
+    found: list[Filled] = []
+    if any(words and handed.program(words[0]) in _FEEDERS for words in commands):
+        found += [one for each in done for one in each.words[1:len(each.command.words)] if not one.word.startswith("-")]
+    starts = [word for words in commands if words and handed.program(words[0]) == "find" and _EXECS & set(words)
+              for word in itertools.takewhile(lambda word: word[:1] not in "-(!", words[1:])]
+    if starts:  # filled as bash fills them, each kept whole
+        read = bash_writes.writes("ls " + " ".join(f'"{word}"' for word in starts), here).done
+        found += list(read[0].words[1:]) if read else []
+    return tuple(found)
+
+
+def walks_here(program: str) -> bool:
+    """Whether a command may walk the folder it stands in when it names none (`rg KEY`, `find`, `grep -r KEY`)."""
+    return bool(program) and program not in LOOKS_ONLY
+
+
+def reads_only(line: str, here: str | None) -> bool:
+    """Whether bash's reading of a line can be made and shows a line that writes nothing (no arrow, no place a program
+    writes) and whose every program moves or only reads (`bash_writes.only_reads`), each word as bash fills it in: a
+    word whose start is made when it runs and that goes on into a folder is a path, never a switch of `find` or
+    `rg`. Brief 350: where the guard's own reader cannot place such a line, it asks rather than refuses."""
+    told = bash_writes.writes(line, here)
+    if told.untold or not told.done or not bash_writes.only_reads(["cat"], line=line):
+        return False  # a line that makes a name run another program, or holds an arrow (`only_reads`' line rules)
+    for done in told.done:
+        words = done.command.words
+        if done.written:
+            return False
+        if not words:
+            continue  # `DIR=…` alone: it sets a name and writes nothing
+        program, given = handed.program(words[0]), done.words[1:len(words)]
+        if program in MOVES or program in _LOOKERS or _filters(words):
+            continue
+        if bash_writes.targets(program, given) or not bash_writes.only_reads([words[0], *map(_as_read, given)]):
+            return False
+    return True
+
+
+def _as_read(one: Filled) -> str:
+    """A word as a program reads it: its one value; a path where only its start is made when it runs; else as written
+    (a word that may become anything, which `only_reads` judges)."""
+    values = [value for value in one.values if value != one.word] or [one.word]
+    if len(values) != 1:
+        return one.word
+    value = values[0]
+    if bash_names.UNTOLD not in value:
+        return value
+    rest = value[value.rfind(bash_names.UNTOLD) + 1:]
+    return "x" + rest if not rest or _SEPARATOR.match(rest) else one.word  # `"$DIR"`: a folder (review 352)
+
+
+def untold_writes(line: str, here: str | None = None) -> list[str]:
+    """Each place a line writes, as written, of which all is made when it runs (`bash_names.UNTOLD`: from what a
+    program prints, a name the line reads, a value not followed): an arrow's target, and where `tee`, `cp`, `mv`,
+    `touch`, `sed -i`, `install`, `ln` and `dd of=` write. [] when there is none, or when bash's reading cannot be
+    made (the guard's own card asks then: `handed.reading`)."""
+    found: list[str] = []
+    for done in bash_writes.writes(line, here).done:
+        program = handed.program(done.command.words[0]) if done.command.words else ""
+        for one in (*done.written, *bash_writes.targets(program, done.words[1:len(done.command.words)])):
+            if any(value.startswith(bash_names.UNTOLD) and not value[value.rfind(bash_names.UNTOLD) + 1:].strip("/\\")
+                   for value in one.values):
+                found.append(one.word)
+    return list(dict.fromkeys(found))
+
+
+_TARS = frozenset({"tar", "gtar", "bsdtar"})
+_SEVENS = frozenset({"7z", "7za", "7zr"})
+_GZIPS = frozenset({"gzip", "gunzip", "pigz", "unpigz"})
+
+
+def unpacks(words: list[str]) -> bool:
+    """Whether a command unpacks an archive, wherever it puts what it holds: `tar -x` (or `x` as its first word),
+    `unzip` that does not only list, test or print, `7z x` and `e`, `Expand-Archive`, `cpio -i`, gzip's `-N` (the
+    name stored in the file) and `-r` (a whole folder, packed or unpacked). What an archive
+    holds is not read, so in a folder that holds an instruction file every unpack asks (`instructions.changed`)."""
+    if not words:
+        return False
+    program, given = handed.program(words[0]), words[1:]
+    short = {letter for word in given if word[:1] == "-" and word[1:2] != "-" for letter in word[1:]}
+    if program in _TARS:
+        first = given[0] if given else ""
+        return "x" in short or bool(re.fullmatch(r"[A-Za-z]*x[A-Za-z]*", first)) or bool(
+            {"--extract", "--get"} & {word.split("=", 1)[0] for word in given})
+    if program == "unzip":
+        return not short & set("ltvzpcZ")
+    if program in _SEVENS:
+        return bool(given) and given[0].lower() in ("x", "e")
+    if program == "cpio":
+        return "i" in short or "--extract" in given
+    if program in _GZIPS:  # the name stored in the file, or a whole folder (review 344, point 6)
+        return bool(short & {"N", "r"} or {"--name", "--recursive"} & set(given))
+    return program == "expand-archive"

@@ -44,7 +44,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
 
-from . import bash_writes, handed
+from . import bash_reaches, bash_writes, handed
 from . import outside as sends
 from .online import CREDITS_PROVIDER, CREDITS_TOKEN_ENV
 
@@ -2067,6 +2067,8 @@ def _outside_now(
         # Every place `command_paths` names is judged as well, whatever `_changed_places` reads (review 180, finding 1).
         # Its `..` is folded as text, as Windows's own programs take it; `_changed_places` keeps it for the system's way.
         places = list(dict.fromkeys([_Place(whole) for whole in wholes] + _changed_places(args, base)))
+        made = {_spelled(os.path.join(base, word)) for word in bash_reaches.untold_writes(_command_text(args), base)}
+        places = [one for one in places if not (one.unknown and _spelled(one.path) in made)]  # `bash_runs.untold` asks
     else:
         wholes = [resolve(path) for path in named_paths(tool_name, args)]
         histories, gits = wholes, []

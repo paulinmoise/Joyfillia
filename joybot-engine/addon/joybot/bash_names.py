@@ -36,6 +36,8 @@ MOST_SETS = 8
 MOST_DEPTH = 4
 MOST_OPENED = 256
 MOST_CUT = 4096
+SHORT_NAME = re.compile(r"~\d")
+"""A part that may be a Windows short name (`ENV~1` for `.env`, `MCP-TO~1`): only Windows can say of what (brief 350)."""
 TOO_MANY = f"a word of it opens into more than {MOST_OPENED} words"
 
 
@@ -394,8 +396,9 @@ def untold_ours(value: str, names: Iterable[str], named: bool, *, followed: Iter
 def _named(part: str, names: set[str]) -> bool:
     """A part that is one of the names, or a pattern of three letters of one or more that bash may open into it
     (`pro*`, `p?ofiles`, `.[e]nv`, `?onfig.yaml`). A file's ending is no letter of a name (`*.json`, `*.db`), and `*`,
-    `c*` or `.*` could open into anything: no sign of Joyfillia's data (review 345, point 1)."""
-    if part in names:
+    `c*` or `.*` could open into anything: no sign of Joyfillia's data (review 345, point 1). A short name may stand for
+    any of them, and after a start that cannot be told there is no path to ask Windows about (brief 350)."""
+    if part in names or SHORT_NAME.search(part) or re.search(r"~[?*[]", part):  # `ENV~?`, `ENV~[0-9]` (352)
         return True
     letters = re.sub(r"(?<=.)\.\w+$", "", re.sub(r"\[[^]]*\]", "", re.sub(r"\[(\w)\]", r"\1", part)))
     return sum(letter.isalnum() for letter in letters) >= 3 and _opens_into(part, names)
