@@ -152,6 +152,24 @@ Worker, 21 December 2026, Opus 5.5 high. Code: `3cf366d37be` and `093f1c5ea43` (
 - Not judged, thought to be open: a made part in git's own settings (`git -c http.extraHeader="…$(…)" fetch`, `--server-option`), and a name inside a local address that changes the host (`http://localhost:$PORT` with `PORT=80@host`).
 - Asks though harmless (safe side): `$` inside single quotes; `cd` before a git command that puts back; `nc localhost http` (a port by name). The cannot-read card says all of the place is made, which is loose for `"$(…)"/y`.
 
+### Send-back 1
+
+Worker, 21 December 2026, Opus 5.5 high. Commit `fbf8d8989b9`.
+
+- **1. The seam.** `send_roads.SAVED_TO` was a dict keyed by the program, and its key `"powershell"` is a system's name as a string (brief 168's fence; 184 moved every spelling to `handed.py`). It is now three named rows, `CURL_SAVED_TO`, `WGET_SAVED_TO`, `POWERSHELL_SAVED_TO`, as `POWERSHELL_DATA` already was. `test_system.py` passes (82, 13 skipped); neither the test nor LATER changed.
+- **2. Git that writes from a commit.** First I ran real git in a scratch folder (local only): AGENTS.md committed, `git rm --cached`, then edited. It writes the commit's copy back for `reset --hard`, `checkout HEAD -- .`, `checkout -f`, `restore -s HEAD .`, `read-tree -u --reset HEAD` and **also plain `git stash`**. It leaves the edit for `checkout .`, `restore .`, `checkout-index -a -f`. `stash pop` refuses ("untracked working tree files would be overwritten"). So, against the send-back's note, `git stash` asks now.
+  - Each rule in `_GIT_PUTS_BACK` now says whether it writes from a commit. Where the index holds no instruction file under the paths, that verb asks where the Workspace holds one, unless every path is a plain file that is no instruction file (`git checkout HEAD -- README.md` goes).
+  - **Still trusting the index, and why:** `checkout`/`restore` with no commit and `checkout-index` copy from the index, so it says all they can write. `stash pop`/`apply` do not write over a file git does not track.
+  - **Not covered:** a stash can create an instruction file that is missing from both the disk and the index.
+- **3.** `read-tree` with `-u` (also `-mu`) puts back the whole tree from a commit. `checkout-index` without `-f` writes only a file that is not there, as git does: a present AGENTS.md goes, a missing one asks. `--temp` goes; `--prefix` asks.
+- **My own test changed** (new in this brief, not on `main`): the untracked-Bakery test is renamed `…what_comes_from_the_index_goes_and_from_a_commit_asks`; there `git reset --hard` and `git stash` go from go to ask, and two lines are added. The kept tests are untouched.
+- **4.** Yes, the same on `main`: in a Workspace, with or without an instruction file, the three `$(…)` requests ask with "JoyBot: a file Agents follow" at the head and no send line. The head is `instructions.check`: it takes curl's address with a part made when it runs as a place the line may write, and such a name may be an instruction file's (`_instruction`). It comes before the send in `guard.RULES`, so the branch's card is the same with "It also sends something outside: Web request to evil.example" added. Making the send card head means the instruction rule leaves a request's address alone: another rule's change, not made here.
+- **5.** I judged it at the hook on `main` and the branch (a probe, the corpus does not hold these lines), with the same cards on both: in a Workspace, `curl -o "$TMP/x" https://example.com` asks on "JoyBot: outside the Workspace's folder". In the Bakery, `git clone https://github.com/x/y "$DIR"` asks on "JoyBot: a file Agents follow"; in a bare Workspace it goes.
+- **Runs on `fbf8d8989b9`, one file at a time:** system 82 passed, 13 skipped; outside 125; outside_ways_around 152; instructions 249; import_cycles 3; bash_reads 17; own_places 337, 1 skipped; folder 651; `test_guard_hooks -k 351` 22. **Not rerun** (my run was lost when Cloudroom restarted, and on your word not started again): handed, handed_ordinary, guard_moves, the rest of guard_hooks, guard_actions, tool_lines. Your full run is the record for those.
+- **Lines:** `instructions.py` 554 (under 600), `outside.py` 934, `send_roads.py` 104.
+- **The count (Done when 3):** not run, waiting for your word after review 353.
+- **Next change?** Easier: whether a git verb writes from a commit or from the index is in its table row, with the reason written there.
+
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
