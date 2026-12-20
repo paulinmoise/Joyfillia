@@ -19,9 +19,15 @@ fails closed: a matching name whose place cannot be told (no known folder, Works
 calls that only read ask as well (`cp AGENTS.md b.md`, `git diff AGENTS.md`, `` echo `date` `` beside an AGENTS.md:
 a program not known to only read): the card says "use or change".
 
+A git command that puts back what git tracks over the work tree (`_GIT_PUTS_BACK`: `git checkout .`, `git reset
+--hard`, `git stash`) asks when git tracks an instruction file under the paths it names, as read from `.git` by hand
+(`git_index`, brief 351); where that cannot be told, or a stash takes untracked files too, it asks where the
+Workspace holds one.
+
 What it does not see (review 324, kept for known issues): a script the Agent writes and then runs, an archive
-unpacked, a git command that changes the whole tree, a folder copied, moved or deleted whole that holds an
-instruction file, and a name built in code some other way than `+`. The Owner's own edits (the Files screen, an
+unpacked, git writing a file from elsewhere (another branch, a merge, a commit the index does not hold, a stash
+popped back), a folder copied, moved or deleted whole that holds an instruction file, and a name built in code some
+other way than `+`. The Owner's own edits (the Files screen, an
 editor) never reach a tool hook.
 """
 
@@ -33,7 +39,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from . import bash_reaches, bash_runs, bash_writes
+from . import bash_reaches, bash_runs, bash_writes, git_index
 from . import folder as folder_rules
 from . import handed
 from . import outside as sends
@@ -237,7 +243,7 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
     elif tool_name == "terminal" and isinstance(args, Mapping) and isinstance(args.get("command"), str):
         here = handed.working_folder(dict(args), base)
         carried, folders = [], []
-        writes = False  # some command of the line, an inner one included, may write (brief 329)
+        writes = moved = False  # a command may write, an inner one too (brief 329); `moved`: a `cd` came first (351)
         cut = False  # the command before ended in an arrow: `>|` is cut in two by the reader, its file comes first here
         told = bash_writes.writes(args["command"], here)
         bashed = None if told.untold else [done.command for done in told.done]
@@ -257,13 +263,13 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
             if not any(words):
                 continue
             writes = writes or not reads
+            put_back, cannot = _put_back(words, None if moved else here, args["command"])
+            unsure, moved = unsure or cannot, moved or handed.program(words[0]) in bash_reaches.MOVES
             if not reads and handed.program(words[0]) == "find":
                 trees += _find_trees(words, here)
             patched = _patched(words, here)
-            applies = applies or bash_reaches.unpacks(words)  # what an archive holds is not read (brief 343)
-            if patched is not None:
-                applies = True
-                places += [(path, path) for path in patched]
+            applies = applies or bash_reaches.unpacks(words) or patched is not None  # an archive: brief 343
+            places += [(path, path) for path in [*put_back, *(patched or ())]]
             first = _changed_words(["", ">", words[0]], False) if cut else []  # in every spelling a word has
             cut = words[-1].endswith(">")
             kept = bash_writes.without_sinks(words)
@@ -307,6 +313,99 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
                 continue  # the folder's skills (`.hermes/skills`): the hold's own card asks (`folder.outside`)
             return found
     return None
+
+
+_GIT_TAKES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path"})
+_GIT_ELSEWHERE = frozenset({"-c", "--git-dir", "--work-tree", "--config-env"})  # git pointed at another place
+_GIT_NAMES = re.compile(r"\bGIT_(?:DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|CONFIG\w*)\b")
+_WHOLE_TREE = ":/"  # git's own spelling of "the whole work tree"
+
+
+def _given(given: list[str], takes: frozenset[str]) -> tuple[list[str], list[str] | None]:
+    """A git verb's plain words before `--` (a switch that `takes` a value skips it), and the words after `--`."""
+    plain, after, skip = [], None, False
+    for at, word in enumerate(given):
+        if word == "--":
+            after = given[at + 1:]
+            break
+        if skip or word.startswith("-"):
+            skip = not skip and word in takes
+            continue
+        plain.append(word)
+    return plain, after
+
+
+def _checkout(given: list[str], here: str) -> list[str] | None:
+    plain, after = _given(given, frozenset({"-b", "-B", "--orphan", "--conflict"}))
+    on_disk = [word for word in plain
+               if word == "." or _PATTERN & set(word) or os.path.lexists(os.path.join(here, word))]
+    force = bool({"-f", "--force", "--pathspec-from-file"} & {word.split("=")[0] for word in given})
+    return after or on_disk or ([_WHOLE_TREE] if force else None)
+
+
+def _restore(given: list[str], here: str) -> list[str] | None:
+    switches = {word.split("=")[0] for word in given}
+    if switches & {"-S", "--staged"} and not switches & {"-W", "--worktree"}:
+        return None  # only what is staged: the work tree is not written
+    plain, after = _given(given, frozenset({"-s", "--source"}))
+    return [_WHOLE_TREE] if "--pathspec-from-file" in switches else (after or plain or None)
+
+
+def _stash(given: list[str], here: str) -> list[str] | None:
+    plain, after = _given(given, frozenset({"-m", "--message", "--pathspec-from-file"}))
+    verb = plain[0] if plain else "push"
+    return (after or [_WHOLE_TREE]) if verb in ("push", "save", "pop", "apply", "branch") else None
+
+
+_GIT_PUTS_BACK: dict[str, Callable[[list[str], str], list[str] | None]] = {
+    "checkout": _checkout,
+    "restore": _restore,
+    "reset": lambda given, _: [_WHOLE_TREE] if {"--hard", "--merge", "--keep"} & set(given) else None,
+    "stash": _stash,
+    "switch": lambda given, _: [_WHOLE_TREE] if {"-f", "--force", "--discard-changes"} & set(given) else None,
+    "checkout-index": lambda given, _: [_WHOLE_TREE] if {"-a", "--all"} & set(given) else (_given(given, frozenset())[0]
+                                                                                            or None),
+}
+"""git's verbs that put back what git tracks over the work tree, each with the paths it does it under (`:/` for all
+of it); None when that use of it does not write the work tree (`git checkout main`, `git restore --staged .`)."""
+_TAKES_UNTRACKED = frozenset({"-u", "--include-untracked", "-a", "--all"})  # `git stash -u`: untracked files go too
+
+
+def _put_back(words: list[str], here: str | None, line: str) -> tuple[list[str], bool]:
+    """For a git command of `_GIT_PUTS_BACK`: the instruction files git tracks under the paths it names, as whole
+    paths, and whether that cannot be told (git pointed elsewhere, the folder or the index not told, untracked files
+    taken too): the rule then asks where the Workspace holds one. ([], False) for any other command."""
+    if handed.program(words[0]) != "git":
+        return [], False
+    at, folder, elsewhere = 1, here, False
+    while at < len(words) and words[at].startswith("-"):
+        name = words[at].split("=")[0]
+        elsewhere = elsewhere or name in _GIT_ELSEWHERE
+        if name == "-C" and at + 1 < len(words):
+            folder = _whole(words[at + 1], folder) if folder else None
+        at += 2 if words[at] in _GIT_TAKES else 1
+    rule = _GIT_PUTS_BACK.get(words[at]) if at < len(words) else None
+    paths = rule(words[at + 1:], folder or "") if rule else None
+    if paths is None:
+        return [], False
+    untracked = words[at] == "stash" and bool(_TAKES_UNTRACKED & set(words[at + 1:]))
+    found = None if elsewhere or untracked or folder is None or _GIT_NAMES.search(line) else (
+        git_index.tracked(folder, os.environ))
+    if found is None or any(path.startswith(":") and path != _WHOLE_TREE for path in paths):
+        return [], True
+    return [whole for one in found.paths if follows(one) for whole in [os.path.join(found.root, *one.split("/"))]
+            if any(_under(whole, path, folder, found.root) for path in paths)], False
+
+
+def _under(whole: str, path: str, folder: str, root: str) -> bool:
+    """Whether a tracked file is under a path git is given, from `folder` (`:/`: the whole work tree)."""
+    if path == _WHOLE_TREE:
+        return True
+    if _PATTERN & set(path):
+        relative = os.path.relpath(whole, folder).replace("\\", "/")
+        return fnmatch.fnmatch(relative.casefold(), path.replace("\\", "/").casefold())
+    given = os.path.normcase(os.path.normpath(os.path.join(folder, path)))
+    return os.path.normcase(whole) == given or os.path.normcase(whole).startswith(given.rstrip("\\/") + os.sep)
 
 
 _FIND_EXPRESSION = re.compile(r"^[-(!),]")

@@ -4,6 +4,9 @@ The guard's rule built on them is pinned through the engine's hooks in `test_gua
 
 from __future__ import annotations
 
+import os
+import struct
+
 import pytest
 from conftest import part
 
@@ -285,3 +288,126 @@ def test_335_the_readings_that_raised_no_card_still_raise_none(tmp_path, command
     (tmp_path / "AGENTS.md").write_text("x")
     (tmp_path / "site").mkdir()
     assert _changed(command, tmp_path) is None, command
+
+
+# ── brief 351: what git tracks, read from `.git` by hand (`git_index`), never by running git ─────────────────────────
+
+git_index = part("git_index")
+
+
+def _git(folder, *args) -> None:
+    import subprocess
+
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_CONFIG", "GIT_EDITOR"))}
+    subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                   check=True, capture_output=True, env=env)
+
+
+def _repository(folder):
+    (folder / "docs").mkdir(parents=True)
+    for name in ("AGENTS.md", "README.md", "docs/AGENTS.md", "docs/AGENTS.mdx", "docs/notes.md"):
+        (folder / name).write_text("x\n")
+    _git(folder, "init", "-q")
+    _git(folder, "add", ".")
+    _git(folder, "commit", "-q", "-m", "x")
+    return folder
+
+
+TRACKED = ("AGENTS.md", "README.md", "docs/AGENTS.md", "docs/AGENTS.mdx", "docs/notes.md")
+
+
+@pytest.mark.parametrize("version", ["2", "3", "4"])
+def test_351_what_the_index_tracks_is_read_in_each_version_git_writes(tmp_path, version):
+    folder = _repository(tmp_path / "r")
+    _git(folder, "update-index", "--index-version", version)
+    found = git_index.tracked(str(folder / "docs"), {})
+    assert found == git_index.Tracked(str(folder), TRACKED)
+
+
+def test_351_a_folder_no_repository_holds_tracks_nothing(tmp_path):
+    assert git_index.tracked(str(tmp_path), {}) == git_index.NOWHERE
+
+
+def test_351_a_work_trees_pointer_is_followed_as_git_follows_it(tmp_path):
+    folder = _repository(tmp_path / "r")
+    _git(folder, "worktree", "add", "-q", str(tmp_path / "w"))
+    assert (tmp_path / "w" / ".git").is_file()
+    assert git_index.tracked(str(tmp_path / "w"), {}) == git_index.Tracked(str(tmp_path / "w"), TRACKED)
+
+
+@pytest.mark.parametrize("pointer", ["gitdir: //server/share/x", "gitdir: \\\\server\\share\\x", "gitdir:", "nonsense",
+                                     "gitdir: ../nowhere", "gitdir: a\ngitdir: b"])
+def test_351_a_pointer_to_a_network_place_or_nowhere_cannot_be_told(tmp_path, pointer):
+    (tmp_path / ".git").write_text(pointer)
+    assert git_index.tracked(str(tmp_path), {}) is None
+
+
+def test_351_a_git_folder_that_is_a_link_cannot_be_told(tmp_path):
+    import _winapi
+
+    folder = _repository(tmp_path / "r")
+    (tmp_path / "w").mkdir()
+    _winapi.CreateJunction(str(folder / ".git"), str(tmp_path / "w" / ".git"))
+    assert git_index.tracked(str(tmp_path / "w"), {}) is None
+
+
+@pytest.mark.parametrize("name", ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"])
+def test_351_a_name_that_points_git_elsewhere_cannot_be_told(tmp_path, name):
+    folder = _repository(tmp_path / "r")
+    assert git_index.tracked(str(folder), {name: "x"}) is None
+
+
+@pytest.mark.parametrize("setting", ["[core]\n\tworktree = ../x\n", "[include]\n\tpath = x\n",
+                                     "[extensions]\n\tobjectformat = sha256\n", "[core]\n\tsparseCheckout = true\n"])
+def test_351_a_setting_that_moves_the_work_tree_or_the_index_cannot_be_told(tmp_path, setting):
+    folder = _repository(tmp_path / "r")
+    with open(folder / ".git" / "config", "a", encoding="utf-8") as config:
+        config.write(setting)
+    assert git_index.tracked(str(folder), {}) is None
+
+
+def test_351_a_truncated_an_oversized_and_a_garbage_index_cannot_be_told(tmp_path, monkeypatch):
+    folder = _repository(tmp_path / "r")
+    index = folder / ".git" / "index"
+    whole = index.read_bytes()
+    assert git_index.paths_in(whole) == TRACKED
+    for cut in (len(whole) - 21, 100, 40, 12, 3, 0):
+        assert git_index.paths_in(whole[:cut]) is None, cut
+    for garbage in (b"DIRC" + b"\xff" * 200, b"DIRC\0\0\0\x02\xff\xff\xff\xff" + b"\0" * 64, b"PK\3\4" + b"\0" * 100):
+        assert git_index.paths_in(garbage) is None
+    monkeypatch.setattr(git_index, "MOST_BYTES", len(whole) - 1)
+    assert git_index.tracked(str(folder), {}) is None
+    monkeypatch.undo()
+    index.write_bytes(whole[:200])
+    assert git_index.tracked(str(folder), {}) is None
+    index.unlink()
+    assert git_index.tracked(str(folder), {}) is None  # no index: git falls back on the last commit, not read here
+
+
+def _index(*entries: bytes, version: int = 2, count: int | None = None, tail: bytes = b"") -> bytes:
+    """An index as git writes it: its header, the entries, the extensions, and its own checksum."""
+    import hashlib
+
+    body = b"DIRC" + struct.pack(">II", version, len(entries) if count is None else count) + b"".join(entries) + tail
+    return body + hashlib.sha1(body).digest()
+
+
+def _entry(name: bytes, mode: int = 0o100644) -> bytes:
+    """One version 2 entry as git writes it: stat fields, mode, object name, flags, the path, padded to eight."""
+    head = struct.pack(">IIIIIIIIII", 0, 0, 0, 0, 0, 0, mode, 0, 0, 0) + b"\0" * 20 + struct.pack(">H", len(name))
+    body = head + name
+    return body + b"\0" * (8 - len(body) % 8)
+
+
+@pytest.mark.parametrize("name", [b"../AGENTS.md", b"/AGENTS.md", b"a/../../AGENTS.md", b"C:/AGENTS.md",
+                                  b"a\\AGENTS.md", b"a//b", b"\xff\xfe"])
+def test_351_an_index_entry_that_climbs_or_is_not_plain_is_never_followed(name):
+    assert git_index.paths_in(_index(_entry(name))) is None
+    assert git_index.paths_in(_index(_entry(b"ok/AGENTS.md"))) == ("ok/AGENTS.md",)
+
+
+def test_351_a_sparse_folder_or_a_split_index_cannot_be_told():
+    sparse = _index(_entry(b"docs/", mode=0o040000))
+    split = _index(_entry(b"a.md"), tail=b"link" + struct.pack(">I", 0))
+    more = _index(_entry(b"a.md"), count=git_index.MOST_ENTRIES + 1)
+    assert git_index.paths_in(sparse) is None and git_index.paths_in(split) is None and git_index.paths_in(more) is None

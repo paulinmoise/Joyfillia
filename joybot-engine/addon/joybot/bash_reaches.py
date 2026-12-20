@@ -1,6 +1,7 @@
 """What a terminal line's words reach, read on bash's reading of the line (`bash_writes.writes`; brief 350): the
+network its own arrows open and the words bash fills in (`network`, brief 351, judged by `outside.py`), the
 folders a command reaches below (`below`: a walk, a recursive search, a copy or an archive of a folder), whether a
-line only reads (`reads_only`), the places a line writes of which all is made when it runs (`untold_writes`), and
+line only reads (`reads_only`), the places a line writes that are made when it runs (`untold_writes`), and
 whether a command unpacks an archive (`unpacks`). `bash_writes` answers what a line writes; this module answers what
 it reaches. What lies below a reached folder, and what that costs, is `own_places`' (`_reached_below`); the card of
 an untold write is `bash_runs.untold`'s, and the hold leaves such a place to it (`folder._outside_now`).
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import itertools
 import re
+from typing import NamedTuple
 
 from . import bash_names, bash_reading, bash_writes, handed
 from .bash_writes import Filled
@@ -42,11 +44,12 @@ def below(program: str, words: tuple[Filled, ...], *, alone: bool) -> list[Fille
     return [one for one in words if not one.word.startswith("-") and one.word not in written]
 
 
-_WALKERS = frozenset({"rg", "ag", "ack", "fd", "find", "du", "tree"})
+_WALKERS = frozenset({"rg", "ag", "ack", "fd", "find", "du", "tree", "compress-archive"})
 """Programs that always walk every folder below the ones they are given."""
 _SWITCHED = {
-    **dict.fromkeys(("grep", "egrep", "fgrep"), r"-[A-Za-z]*[rR][A-Za-z]*|--(?:dereference-)?recursive|"
-                                                r"--directories=recurse|recurse"),
+    # GNU takes a long switch cut short (`--rec`, brief 351)
+    **dict.fromkeys(("grep", "egrep", "fgrep", "ugrep", "ug"), r"-[A-Za-z]*[rR][A-Za-z]*|--(?:dereference-)?rec\w*|"
+                                                              r"--dir\w*=recurse|recurse"),
     **dict.fromkeys(("cp", "scp", "rsync"), r"-[A-Za-z]*[rRa][A-Za-z]*|--recursive|--archive"),
     "zip": r"-[A-Za-z]*r[A-Za-z]*|--recurse-paths",
     **dict.fromkeys(("ls", "dir"), _RECURSIVE.pattern),
@@ -67,7 +70,7 @@ def walked(program: str, words: tuple[Filled, ...], *, alone: bool) -> list[Fill
     switch = _SWITCHED.get(program)
     walks = program in _WALKERS or (switch is not None and any(re.fullmatch(switch, one.word, re.IGNORECASE)
                                                                for one in words))
-    walks = walks or (program in _TARS and _creates(named[1:])) or (program in _SEVENS and named[1:2] == ["a"])
+    walks = walks or (program in _TARS and _creates(named[1:])) or (program in _SEVENS and named[1:2] in (["a"], ["u"]))
     if not walks:
         return []
     found = [one for one in below(program, words, alone=alone) if not _WIN_SWITCH.match(one.word)]
@@ -165,18 +168,48 @@ def _as_read(one: Filled) -> str:
 
 
 def untold_writes(line: str, here: str | None = None) -> list[str]:
-    """Each place a line writes, as written, of which all is made when it runs (`bash_names.UNTOLD`: from what a
-    program prints, a name the line reads, a value not followed): an arrow's target, and where `tee`, `cp`, `mv`,
-    `touch`, `sed -i`, `install`, `ln` and `dd of=` write. [] when there is none, or when bash's reading cannot be
-    made (the guard's own card asks then: `handed.reading`)."""
+    """Each place a line writes, as written, made whole when it runs (`bash_names.UNTOLD`: from what a
+    program prints, a name the line reads, a value not followed), or that a program's output starts and a written tail
+    ends (`"$(cat where.txt)"/y`, brief 351; not `cd x && touch $PWD/a`): an arrow's target, and where `tee`, `cp`,
+    `mv`, `touch`, `sed -i`, `install`, `ln` and `dd of=` write. [] when there is none, or when bash's reading cannot
+    be made (the guard's own card asks then: `handed.reading`)."""
     found: list[str] = []
     for done in bash_writes.writes(line, here).done:
         program = handed.program(done.command.words[0]) if done.command.words else ""
         for one in (*done.written, *bash_writes.targets(program, done.words[1:len(done.command.words)])):
-            if any(value.startswith(bash_names.UNTOLD) and not value[value.rfind(bash_names.UNTOLD) + 1:].strip("/\\")
-                   for value in one.values):
+            printed = one.word.startswith(("$(", "`"))  # a tail counts only after what a program prints (351)
+            if any(value.startswith(bash_names.UNTOLD) and (printed or not value[value.rfind(bash_names.UNTOLD) + 1:]
+                                                            .strip("/\\")) for value in one.values):
                 found.append(one.word)
     return list(dict.fromkeys(found))
+
+
+SOCKET = re.compile(r"/dev/(?:tcp|udp)/([^/\s'\"]*)")
+"""bash's own arrow to the network (`> /dev/tcp/host/port`): bash opens the connection, no program does."""
+
+
+class Network(NamedTuple):
+    sockets: tuple[str, ...]  # the host each arrow to `/dev/tcp` or `/dev/udp` opens; '' where it cannot be told
+    commands: tuple[tuple[str, ...], ...]  # each command's words, a part bash fills in kept as written (`$(…)`)
+
+
+def network(line: str, here: str | None = None) -> Network:
+    """What a line reaches of the network as bash reads it (brief 351), every place filled in as bash fills it: the
+    host each arrow to `/dev/tcp` or `/dev/udp` opens (a part of `/dev/` that cannot be told counts as one), and
+    each command's words. Where bash's reading cannot be made, the line as written and the command reader's words."""
+    told = bash_writes.writes(line, here)
+    if told.untold:
+        return Network(tuple(found.group(1) for found in SOCKET.finditer(line)),
+                       tuple(tuple(read.words) for words in handed.commands(line)
+                             if (read := handed.read(words, here)).words))
+    sockets: list[str] = []
+    for done in told.done:
+        for value in (value.replace("\\", "/") for one in (*done.written, *done.taken) for value in one.values):
+            found = SOCKET.match(value)
+            if found or (value.startswith("/dev/") and bash_names.UNTOLD in value):
+                host = found.group(1) if found else ""
+                sockets.append("" if bash_names.UNTOLD in host else host)
+    return Network(tuple(sockets), tuple(tuple(done.command.words) for done in told.done))
 
 
 _TARS = frozenset({"tar", "gtar", "bsdtar"})

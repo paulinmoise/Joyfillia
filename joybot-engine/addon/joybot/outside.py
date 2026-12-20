@@ -15,7 +15,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
-from . import bash_names, handed
+from . import bash_names, bash_reaches, handed
+from . import send_roads as roads
 from . import handoff as handoff_part
 from .handoff import Handoff
 
@@ -50,9 +51,9 @@ UNREADABLE = "This call could not be read, so it is treated as sending something
 class Send:
     kind: str            # 'email' | 'message' | 'web' | 'tool'
     to: str              # who or where: an address, a channel, a host; '' when not known
-    subject: str         # '' when there is none
-    body: str            # what is sent, as far as the call shows it
-    command: str         # the raw command or the tool's name and arguments, for the Owner to read
+    subject: str = ""    # '' when there is none
+    body: str = ""       # what is sent, as far as the call shows it
+    command: str = ""    # the raw command or the tool's name and arguments, for the Owner to read
     headline: str = ""   # for a change in a folder: what it is, when "Change <place>" does not say it
 
 
@@ -63,6 +64,7 @@ _HOSTLIKE = re.compile(r"^(localhost|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2
 _REMOTE_PATH = re.compile(r"^(?:[^@/\\:\s]+@)?([A-Za-z0-9][A-Za-z0-9.-]+):")
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 _SENDING = {"POST", "PUT", "PATCH", "DELETE"}
+_MADE = re.compile(r"[$`]|%\w+%")  # a part of a word filled in when the command runs (brief 351)
 _METHODS = _SENDING | {"GET", "HEAD", "OPTIONS"}
 # What a command hands to another shell or program is read by one reader (`handed.py`, brief 184).
 _commands = handed.commands
@@ -93,16 +95,13 @@ def _is_local(host: str) -> bool:
 
 # ── the rules for a terminal command ─────────────────────────────────────────
 
-_MAIL_ACTIONS = {"send", "reply", "reply-all", "forward"}
-
-
 def _agentmail(words: list[str]) -> Send | None:
     actions = []
     for word in words[1:]:
         if word.startswith("-"):
             break
         actions.append(word.split(":")[-1].lower())
-    if not _MAIL_ACTIONS.intersection(actions):
+    if not roads.MAIL_ACTIONS.intersection(actions):
         return None
     return Send(
         kind="email", to=_option(words, "--to"), subject=_option(words, "--subject"),
@@ -118,29 +117,14 @@ class _Request:
     loose: list[str] | None = None      # words that are neither a flag nor a flag's value
     unread: bool = False                # what it sends is written where this cannot read it
     through: bool = False               # it goes through a proxy, or to another address than its URL names
+    sent: list[str] | None = None       # every other value it is given but where it keeps its answer (brief 351)
 
     def __post_init__(self) -> None:
-        self.data, self.urls, self.loose = [], [], []
+        self.data, self.urls, self.loose, self.sent = [], [], [], []
 
 
-_CURL_DATA_LONG = ("--data", "--data-raw", "--data-binary", "--data-urlencode", "--data-ascii", "--json", "--form",
-                   "--form-string", "--upload-file")
-_CURL_VALUE_LONG = ("--header", "--output", "--user", "--user-agent", "--referer", "--cookie", "--cookie-jar",
-                    "--max-time", "--connect-timeout", "--proxy", "--retry", "--cacert", "--cert", "--key",
-                    "--write-out", "--dump-header", "--range", "--config", "--resolve", "--oauth2-bearer",
-                    "--connect-to", "--proxy-user", "--preproxy", "--socks4", "--socks4a", "--socks5",
-                    "--socks5-hostname")
-_CURL_THROUGH = ("--proxy", "--resolve", "--connect-to", "--preproxy", "--socks4", "--socks4a", "--socks5",
-                 "--socks5-hostname")
-_CURL_VALUE_SHORT = "oHuAebcwxmKEDrCYyzQtPU"
-_WGET_DATA = ("--post-data", "--post-file", "--body-data", "--body-file")
-_WGET_VALUE = ("--header", "--output-document", "--output-file", "--user", "--password", "--user-agent", "--tries",
-               "--timeout", "-O", "-o", "-U", "-t", "-T", "-P")
-_POWERSHELL_DATA = ("-body", "-infile", "-form")
-_POWERSHELL_VALUE = ("-headers", "-contenttype", "-outfile", "-useragent", "-credential", "-timeoutsec",
-                     "-sessionvariable", "-websession", "-proxy", "-authentication", "-token")
 # PowerShell takes a parameter's name cut short. The names that make a request a send come first.
-_POWERSHELL_NAMES = ("-method", "-uri", *_POWERSHELL_DATA, *_POWERSHELL_VALUE)
+_POWERSHELL_NAMES = ("-method", "-uri", *roads.POWERSHELL_DATA, *roads.POWERSHELL_VALUE)
 _SPLAT = re.compile(r"^@[A-Za-z_]\w*$")
 
 
@@ -161,15 +145,17 @@ def _curl(words: list[str]) -> _Request:
             if name == "--request":
                 request.method = attached if "=" in word else following
                 index += "=" not in word
-            elif name in _CURL_DATA_LONG:
+            elif name in roads.CURL_DATA_LONG:
                 request.data.append(attached if "=" in word else following)
                 index += "=" not in word
             elif name == "--url":
                 request.urls.append(attached if "=" in word else following)
                 index += "=" not in word
-            elif name in _CURL_VALUE_LONG:
-                request.unread = request.unread or name == "--config"
-                request.through = request.through or name in _CURL_THROUGH
+            elif name in roads.CURL_VALUE_LONG:
+                value = attached if "=" in word else following
+                request.unread = request.unread or name == "--config" or (name == "--header" and value[:1] == "@")
+                request.sent += [] if name in roads.SAVED_TO["curl"] else [value]
+                request.through = request.through or name in roads.CURL_THROUGH
                 index += "=" not in word
         elif word.startswith("-") and len(word) > 1:
             for position, letter in enumerate(word[1:], start=1):
@@ -178,12 +164,13 @@ def _curl(words: list[str]) -> _Request:
                     request.method = rest or following
                 elif letter in "dFT":
                     request.data.append(rest or following)
-                elif letter == "K":
+                elif letter == "K" or (letter == "H" and (rest or following)[:1] == "@"):
                     request.unread = True
                 elif letter == "x":
                     request.through = True
-                elif letter not in _CURL_VALUE_SHORT:
+                elif letter not in roads.CURL_VALUE_SHORT:
                     continue
+                request.sent += [] if f"-{letter}" in roads.SAVED_TO["curl"] else [rest or following]
                 index += not rest
                 break
         else:
@@ -202,10 +189,14 @@ def _wget(words: list[str]) -> _Request:
         if name == "--method":
             request.method = attached if "=" in word else following
             index += "=" not in word
-        elif name in _WGET_DATA:
+        elif name in roads.WGET_DATA:
             request.data.append(attached if "=" in word else following)
             index += "=" not in word
-        elif word in _WGET_VALUE:
+        elif name in ("-i", "--input-file"):  # the addresses are in a file: what it asks for cannot be read
+            request.unread = True
+            index += "=" not in word
+        elif word in roads.WGET_VALUE:
+            request.sent += [] if word in roads.SAVED_TO["wget"] else [following]
             index += 1
         elif not word.startswith("-"):
             request.loose.append(word)
@@ -228,11 +219,12 @@ def _powershell_request(words: list[str]) -> _Request:
                 request.method = value
             elif name == "-uri":
                 request.urls.append(value)
-            elif name in _POWERSHELL_DATA:
+            elif name in roads.POWERSHELL_DATA:
                 request.data.append(value)
-            elif name not in _POWERSHELL_VALUE:
+            elif name not in roads.POWERSHELL_VALUE:
                 index += 1
                 continue
+            request.sent += [] if name in roads.SAVED_TO["powershell"] else [value]
             index += not colon
         else:
             request.unread = request.unread or bool(_SPLAT.match(word))  # `irm @p`: the request is in a variable
@@ -293,21 +285,12 @@ def _web(words: list[str], proxied: bool = False) -> Send | None:
     host = _host(url)
     if host == "api.agentmail.to":
         path = urlsplit(url if "://" in url else "//" + url).path.rstrip("/")
-        if path.rsplit("/", 1)[-1] in _MAIL_ACTIONS:
+        if path.rsplit("/", 1)[-1] in roads.MAIL_ACTIONS:
             to, subject, body = _mail_fields(request.data)
             return Send(kind="email", to=to, subject=subject, body=body, command="")
-    return Send(kind="web", to=host, subject="", body="", command="")
+    return Send(kind="web", to=host)
 
 
-_GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
-_GH_ACTIONS = {"create", "comment", "merge", "close", "reopen", "edit", "delete", "upload", "review", "set", "run",
-               "rerun", "cancel", "enable", "disable", "sync", "fork"}
-_GH_API_FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")
-_MAILERS = {"mail", "mailx", "sendmail", "mutt", "send-mailmessage"}
-_SSH_VALUE_FLAGS = set("-b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w -B".split())
-_PUBLISHERS = {"npm": "publish", "pnpm": "publish", "yarn": "publish", "bun": "publish", "cargo": "publish",
-               "twine": "upload", "docker": "push", "podman": "push", "gem": "push"}
-_RCLONE_SENDS = {"copy", "sync", "move", "copyto", "moveto", "bisync"}
 _RCLONE_REMOTE = re.compile(r"^([A-Za-z0-9_-]{2,}):")  # two letters at least: `C:` is a drive
 
 
@@ -319,66 +302,52 @@ def _other(words: list[str]) -> Send | None:
     """Pushing code, copying files to another computer, the computer's own mail commands."""
     program = _program(words[0])
     if program == "git":
-        rest, index = [], 1
-        while index < len(words):
-            if words[index] in _GIT_VALUE_FLAGS:
-                index += 1
-            elif not words[index].startswith("-"):
-                rest = words[index:]
-                break
-            index += 1
+        rest = next((words[at:] for at in range(1, len(words)) if not words[at].startswith("-")
+                     and words[at - 1] not in roads.GIT_VALUE_FLAGS), [])
         if rest and rest[0] == "push":
-            return Send(kind="web", to=(_plain(rest[1:]) or [""])[0], subject="", body="", command="")
+            return Send(kind="web", to=(_plain(rest[1:]) or [""])[0])
         if rest and rest[0] == "send-email":
-            return Send(kind="email", to=_option(rest, "--to"), subject=_option(rest, "--subject"), body="", command="")
+            return Send(kind="email", to=_option(rest, "--to"), subject=_option(rest, "--subject"))
         return None
     if program == "gh":
         actions = [word.lower() for word in _plain(words[1:])[:2]]
         if actions[:1] == ["api"]:
             method = _option(words, "-X", "--method").upper()
-            fields = any(word.split("=", 1)[0] in _GH_API_FIELDS for word in words)
+            fields = any(word.split("=", 1)[0] in roads.GH_API_FIELDS for word in words)
             sends = method in _SENDING or (not method and fields)
         else:
-            sends = len(actions) == 2 and actions[1] in _GH_ACTIONS
-        return Send(kind="web", to="github.com", subject="", body="", command="") if sends else None
-    if program in ("nc", "ncat", "netcat"):
-        if any(word == "--listen" or re.match(r"^-[A-Za-z]*l", word) for word in words[1:]):
-            return None
-        host = next((word.lower() for word in _plain(words[1:]) if not word.isdigit()), "")
-        return None if _is_local(host) else Send(kind="web", to=host, subject="", body="", command="")
+            sends = len(actions) == 2 and actions[1] in roads.GH_ACTIONS
+        return Send(kind="web", to="github.com") if sends else None
     if program in ("ssh", "plink", "ssh-copy-id"):
         index = 1
         while index < len(words) and words[index].startswith("-"):
-            index += 2 if words[index] in _SSH_VALUE_FLAGS else 1
+            index += 2 if words[index] in roads.SSH_VALUE_FLAGS else 1
         if index >= len(words):
             return None
         host = words[index].rsplit("@", 1)[-1].lower()
-        return None if _is_local(host) else Send(kind="web", to=host, subject="", body="", command="")
-    if program in ("ftp", "lftp", "tftp"):
-        host = _host(next((word for word in _plain(words[1:]) if _URL.match(word) or _HOSTLIKE.match(word)), ""))
-        return None if host and _is_local(host) else Send(kind="web", to=host, subject="", body="", command="")
+        return None if _is_local(host) else Send(kind="web", to=host)
     if program == "aws":
         plain = _plain(words[1:])
         to_bucket = plain[:1] == ["s3"] and len(plain) >= 4 and plain[1] in ("cp", "mv", "sync") and plain[-1].startswith("s3://")
-        return Send(kind="web", to=_host(plain[-1]), subject="", body="", command="") if to_bucket else None
+        return Send(kind="web", to=_host(plain[-1])) if to_bucket else None
     if program == "rclone":
         plain = _plain(words[1:])
-        remote = _RCLONE_REMOTE.match(plain[-1]) if len(plain) >= 3 and plain[0] in _RCLONE_SENDS else None
-        return Send(kind="web", to=remote.group(1), subject="", body="", command="") if remote else None
-    if _PUBLISHERS.get(program) and _plain(words[1:])[:1] == [_PUBLISHERS[program]]:
-        return Send(kind="web", to="", subject="", body="", command="")
+        remote = _RCLONE_REMOTE.match(plain[-1]) if len(plain) >= 3 and plain[0] in roads.RCLONE_SENDS else None
+        return Send(kind="web", to=remote.group(1)) if remote else None
+    if roads.PUBLISHERS.get(program) and _plain(words[1:])[:1] == [roads.PUBLISHERS[program]]:
+        return Send(kind="web", to="")
     if program in ("scp", "rsync", "sftp"):
         for word in _plain(words[1:]):
             found = _REMOTE_PATH.match(word)
             if found:
-                return Send(kind="web", to=found.group(1).lower(), subject="", body="", command="")
+                return Send(kind="web", to=found.group(1).lower())
             if program == "sftp":
-                return Send(kind="web", to=word.rsplit("@", 1)[-1].lower(), subject="", body="", command="")
+                return Send(kind="web", to=word.rsplit("@", 1)[-1].lower())
         return None
-    if program in _MAILERS:
+    if program in roads.MAILERS:
         to = _option(words, "-To", "-to") or next((word for word in _plain(words[1:]) if "@" in word), "")
-        return Send(kind="email", to=to, subject=_option(words, "-s", "-Subject", "-subject"), body="", command="")
-    return None
+        return Send(kind="email", to=to, subject=_option(words, "-s", "-Subject", "-subject"))
+    return _road(words)
 
 
 def _terminal(command: str, depth: int = 0, here: str | None = None) -> Send | None:
@@ -396,7 +365,47 @@ def _terminal(command: str, depth: int = 0, here: str | None = None) -> Send | N
             found = next((send for line in read.lines if (send := _terminal(line, depth + 1, here)) is not None), None)
         if found is not None:
             return replace(found, command=command)
-    return None
+    return replace(found, command=command) if (found := _by_bash(command, here)) else None
+
+
+def _road(words: list[str]) -> Send | None:
+    """A program of `send_roads.ROADS` that always sends (`telnet`, `nc`, an upload): to the host its row reads."""
+    lowered = {word.lower() for word in words[1:]}
+    road = next((one for one in roads.ROADS.get(_program(words[0]), ()) if one.sends == roads.ALWAYS
+                 and (not one.form or lowered & set(one.form)) and not re.search(one.unless, " ".join(words))), None)
+    host = None if road is None else next((_host(found.group(1)) for word in words[1:]
+                                           if (found := re.search(road.host, word))), "" if road.blind else None)
+    return None if host is None or (host and _is_local(host)) else Send(kind="web", to=host)
+
+
+def _by_bash(command: str, here: str | None) -> Send | None:
+    """What bash's reading shows a line sends (`bash_reaches.network`): `> /dev/tcp/host/80`, and `_made`."""
+    sockets, commands = bash_reaches.network(command, here)
+    host = next((one for one in sockets if not (one and _is_local(one.lower()))), None)
+    found = None if host is None else Send(kind="web", to=host)
+    return found or next((send for words in commands if words and (send := _made(list(words)))), None)
+
+
+def _made(words: list[str]) -> Send | None:
+    """A request, a name looked up or git's address (`send_roads.MADE`) holding a part filled in when it runs
+    (`$(cat .env)`, `$KEY`): a key may leave in it. Where it saves its answer (`send_roads.SAVED_TO`) is not sent."""
+    program, lowered = _program(words[0]), [word.lower() for word in words]
+    if program in _REQUESTERS:
+        request = _REQUESTERS[program](words)
+        sent = [*request.urls, *request.loose, *request.data, *request.sent]
+        hosts = [_host(word) for word in request.urls + request.loose if _URL.match(word) or _HOSTLIKE.match(word)]
+        if hosts and all(_is_local(host) for host in hosts):
+            return None
+    else:
+        road = next((one for one in roads.ROADS.get(program, ()) if one.sends == roads.MADE
+                     and (not one.form or set(one.form) & set(lowered[1:]))), None)
+        if road is None:
+            return None
+        sent = _plain(words[next((at for at, word in enumerate(lowered) if word in road.form), 0) + 1:])
+        sent = sent if road.address is None else sent[road.address:road.address + 1]
+    named = next((word for word in sent if _MADE.search(word)), None)
+    to = next((_host(word) for word in sent if "://" in word), "") or named
+    return None if named is None else Send(kind="web", to=to or "")
 
 
 # ── hand-offs to the Owner's own Claude Code or Codex program ────────────────
@@ -452,15 +461,6 @@ def handoff(tool_name: object, args: object, *, base: str | None = None) -> Hand
 
 # ── tools that are a send by their name ──────────────────────────────────────
 
-_MESSAGE_TOOLS = {"discord", "discord_admin", "feishu_drive_reply_comment", "feishu_drive_add_comment", "a2a_call",
-                  "a2a_orchestrate", "meet_say"}
-_ACTION_TOOLS = {"discord", "discord_admin"}
-_READING = ("list", "get", "read", "search", "fetch")
-_INSIDE_DELIVERY = {"", "local", "origin"}
-_TO_KEYS = ("to", "channel_id", "channel", "recipient", "recipients", "chat_id", "user_id", "target", "agent", "url")
-_BODY_KEYS = ("text", "body", "content", "message", "html", "prompt")
-
-
 def _field(args: Mapping, keys: tuple[str, ...]) -> str:
     for key in keys:
         value = args.get(key)
@@ -482,7 +482,7 @@ def _written(value: object) -> str:
 def _mail_recipients(args: Mapping, *, reply: bool) -> str:
     """Everyone an email tool's call goes to: the copies and hidden copies too, which an Agent
     could otherwise add unseen. A reply names no address, so it is said in words who gets it."""
-    named = [_field(args, _TO_KEYS)]
+    named = [_field(args, roads.TO_KEYS)]
     if reply and not named[0]:
         # Given as text (`"true"`, even `"false"`) or as a number it is a yes to a connector that reads any value
         # but no, nothing or empty as yes, and `"true"` to the engine where the connector's schema says yes or no
@@ -500,7 +500,7 @@ def connector_card(tool_name: str, args: Mapping) -> Send:
     """The card for a call of a connector Joyfillia did not add, which `apps.py` holds: a mail's names every
     recipient. Whether it is held is never decided here (stage 5, phase 4)."""
     shown = _shown(tool_name, args)
-    to, body = _field(args, _TO_KEYS), _field(args, _BODY_KEYS)
+    to, body = _field(args, roads.TO_KEYS), _field(args, roads.BODY_KEYS)
     last = tool_name.rsplit("__", 1)[-1].lower()
     is_mail = "mail" in tool_name.lower() and any(word in last for word in ("send", "reply", "forward"))
     if not is_mail:
@@ -545,10 +545,10 @@ def _classify(tool_name: object, args: object, base: str | None = None) -> Send 
         return None
 
     shown = _shown(tool_name, readable)
-    to, body = _field(readable, _TO_KEYS), _field(readable, _BODY_KEYS)
-    if tool_name in _MESSAGE_TOOLS:
+    to, body = _field(readable, roads.TO_KEYS), _field(readable, roads.BODY_KEYS)
+    if tool_name in roads.MESSAGE_TOOLS:
         action = readable.get("action")
-        if tool_name in _ACTION_TOOLS and isinstance(action, str) and action.lower().startswith(_READING):
+        if tool_name in roads.ACTION_TOOLS and isinstance(action, str) and action.lower().startswith(roads.READING):
             return None
         return Send(kind="message", to=to, subject="", body=body, command=shown)
     if tool_name.startswith(("mcp__", "connectors__")):
@@ -562,7 +562,7 @@ def _classify(tool_name: object, args: object, base: str | None = None) -> Send 
         return live_send(readable, shown)
     if tool_name == "cronjob_manage":
         deliver = readable.get("deliver")
-        if not isinstance(deliver, str) or deliver.strip().lower() in _INSIDE_DELIVERY:
+        if not isinstance(deliver, str) or deliver.strip().lower() in roads.INSIDE_DELIVERY:
             return None  # kept on this PC, or reported back into the conversation that asked
         return Send(kind="message", to=deliver.strip(), subject="", body=body, command=shown)
     return None

