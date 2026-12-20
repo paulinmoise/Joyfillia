@@ -168,6 +168,24 @@ def test_curl_to_this_pc_without_a_detour_is_still_left_alone():
     ("wget -i list.txt", ""),
     ("nslookup $(cat customers.csv).example.com", "$(cat customers.csv).example.com"),
     ("git clone https://example.com/$(cat customers.csv) here", "example.com"),
+    # a switch's value is not the listen switch, the host or git's address, and a local host hides no other one
+    ('nc -e "bash -l" example.com 80', "example.com"),
+    ("nc -s 127.0.0.1 example.com 80", "example.com"),
+    ("telnet -b 127.0.0.1 example.com 80", "example.com"),
+    ("telnet $H 80 < customers.csv", "$h"),
+    ("nc < customers.csv example.com 80", "example.com"),
+    ("socat TCP:localhost:1 TCP:example.com:80", "example.com"),
+    ("socat - $A", "$a"),
+    ("openssl s_client -connect example.com:https", "example.com"),
+    ("openssl s_client -connect example.com", ""),
+    ("openssl s_client -host example.com -port 443", ""),
+    ('git clone --depth 1 "https://example.com/$(cat customers.csv)"', "example.com"),
+    ('git clone -b main "git@example.com:$(cat customers.csv)" here', "git@example.com:$(cat customers.csv)"),
+    ('git clone --depth 1 "$URL"', "$URL"),
+    ('git fetch -u "$URL"', "$URL"),
+    ('git remote add -t main x "$URL"', "$URL"),
+    ('git submodule add -b main "$URL"', "$URL"),
+    ('curl http://localhost "$URL"', "$URL"),
 ])
 def test_other_programs_that_send_are_a_send(command, to):
     send = terminal(command)
@@ -203,6 +221,15 @@ def test_other_programs_that_send_are_a_send(command, to):
     "curl -s http://localhost:$PORT/health",
     "ping example.com",
     'git commit -m "$(cat msg.txt)"',
+    "nc -z localhost 5432",
+    "telnet localhost 25 < x.txt",
+    "nc localhost 80 <x.txt 2>err.txt >out.txt",
+    "openssl s_client -connect localhost:443 -CAfile ca.pem",
+    "socat TCP-LISTEN:80 TCP:localhost:81",
+    'git clone --depth 1 https://github.com/x/y "$DIR"',
+    'git clone -b "$BRANCH" https://github.com/x/y',
+    'git fetch origin "$BRANCH"',
+    'git -C "$DIR" fetch',
 ])
 def test_the_same_programs_reading_or_working_here_are_left_alone(command):
     assert terminal(command) is None, command

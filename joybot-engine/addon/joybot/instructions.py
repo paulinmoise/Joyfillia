@@ -319,6 +319,7 @@ _GIT_TAKES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "
 _GIT_ELSEWHERE = frozenset({"-c", "--git-dir", "--work-tree", "--config-env"})  # git pointed at another place
 _GIT_NAMES = re.compile(r"\bGIT_(?:DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|CONFIG\w*)\b")
 _WHOLE_TREE = ":/"  # git's own spelling of "the whole work tree"
+_LETTERS = re.compile(r"-?[^-bBcCms]*")  # a word's short switches, up to one that takes a value (`-b`, `-c`, `-m`, `-s`)
 
 
 def _given(given: list[str], takes: frozenset[str]) -> tuple[list[str], list[str] | None]:
@@ -335,20 +336,29 @@ def _given(given: list[str], takes: frozenset[str]) -> tuple[list[str], list[str
     return plain, after
 
 
+def _has(given: list[str], *names: str) -> bool:
+    """Whether a git verb is given one of `names`, as git takes a switch: a long one cut short (`--forc`), a short one
+    among others (`-qf`), up to one whose value follows in the same word (`-bfix`)."""
+    for word in given[:given.index("--")] if "--" in given else given:
+        cut = word.split("=")[0]
+        if any(one.startswith(cut) if cut[:2] == "--" else one[1] in _LETTERS.match(word).group()
+               for one in names if word[:1] == "-" and (one[:2] == "--") == (cut[:2] == "--")):
+            return True
+    return False
+
+
 def _checkout(given: list[str], here: str) -> list[str] | None:
     plain, after = _given(given, frozenset({"-b", "-B", "--orphan", "--conflict"}))
     on_disk = [word for word in plain
                if word == "." or _PATTERN & set(word) or os.path.lexists(os.path.join(here, word))]
-    force = bool({"-f", "--force", "--pathspec-from-file"} & {word.split("=")[0] for word in given})
-    return after or on_disk or ([_WHOLE_TREE] if force else None)
+    return after or on_disk or ([_WHOLE_TREE] if _has(given, "-f", "--force", "--pathspec-from-file") else None)
 
 
 def _restore(given: list[str], here: str) -> list[str] | None:
-    switches = {word.split("=")[0] for word in given}
-    if switches & {"-S", "--staged"} and not switches & {"-W", "--worktree"}:
+    if {"-S", "--staged"} & set(given) and not _has(given, "-W", "--worktree"):
         return None  # only what is staged: the work tree is not written
     plain, after = _given(given, frozenset({"-s", "--source"}))
-    return [_WHOLE_TREE] if "--pathspec-from-file" in switches else (after or plain or None)
+    return [_WHOLE_TREE] if _has(given, "--pathspec-from-file") else (after or plain or None)
 
 
 def _stash(given: list[str], here: str) -> list[str] | None:
@@ -360,15 +370,15 @@ def _stash(given: list[str], here: str) -> list[str] | None:
 _GIT_PUTS_BACK: dict[str, Callable[[list[str], str], list[str] | None]] = {
     "checkout": _checkout,
     "restore": _restore,
-    "reset": lambda given, _: [_WHOLE_TREE] if {"--hard", "--merge", "--keep"} & set(given) else None,
+    "reset": lambda given, _: [_WHOLE_TREE] if _has(given, "--hard", "--merge", "--keep") else None,
     "stash": _stash,
-    "switch": lambda given, _: [_WHOLE_TREE] if {"-f", "--force", "--discard-changes"} & set(given) else None,
-    "checkout-index": lambda given, _: [_WHOLE_TREE] if {"-a", "--all"} & set(given) else (_given(given, frozenset())[0]
-                                                                                            or None),
+    "switch": lambda given, _: [_WHOLE_TREE] if _has(given, "-f", "--force", "--discard-changes") else None,
+    "checkout-index": lambda given, _: [_WHOLE_TREE] if _has(given, "-a", "--all") else (_given(given, frozenset())[0]
+                                                                                         or None),
 }
 """git's verbs that put back what git tracks over the work tree, each with the paths it does it under (`:/` for all
 of it); None when that use of it does not write the work tree (`git checkout main`, `git restore --staged .`)."""
-_TAKES_UNTRACKED = frozenset({"-u", "--include-untracked", "-a", "--all"})  # `git stash -u`: untracked files go too
+_TAKES_UNTRACKED = ("-u", "--include-untracked", "-a", "--all")  # `git stash -u`: untracked files go too
 
 
 def _put_back(words: list[str], here: str | None, line: str) -> tuple[list[str], bool]:
@@ -388,7 +398,7 @@ def _put_back(words: list[str], here: str | None, line: str) -> tuple[list[str],
     paths = rule(words[at + 1:], folder or "") if rule else None
     if paths is None:
         return [], False
-    untracked = words[at] == "stash" and bool(_TAKES_UNTRACKED & set(words[at + 1:]))
+    untracked = words[at] == "stash" and _has(words[at + 1:], *_TAKES_UNTRACKED)
     found = None if elsewhere or untracked or folder is None or _GIT_NAMES.search(line) else (
         git_index.tracked(folder, os.environ))
     if found is None or any(path.startswith(":") and path != _WHOLE_TREE for path in paths):

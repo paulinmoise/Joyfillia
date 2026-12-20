@@ -13,6 +13,7 @@ import os
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from itertools import pairwise
 from urllib.parse import urlsplit
 
 from . import bash_names, bash_reaches, handed
@@ -63,9 +64,7 @@ _URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://\S+$")
 _HOSTLIKE = re.compile(r"^(localhost|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(:\d+)?(/\S*)?$")
 _REMOTE_PATH = re.compile(r"^(?:[^@/\\:\s]+@)?([A-Za-z0-9][A-Za-z0-9.-]+):")
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
-_SENDING = {"POST", "PUT", "PATCH", "DELETE"}
 _MADE = re.compile(r"[$`]|%\w+%")  # a part of a word filled in when the command runs (brief 351)
-_METHODS = _SENDING | {"GET", "HEAD", "OPTIONS"}
 # What a command hands to another shell or program is read by one reader (`handed.py`, brief 184).
 _commands = handed.commands
 _program = handed.program
@@ -236,7 +235,7 @@ def _powershell_request(words: list[str]) -> _Request:
 def _httpie(words: list[str]) -> _Request:
     request = _Request()
     loose = [word for word in words[1:] if not word.startswith("-")]
-    if loose and loose[0].upper() in _METHODS:
+    if loose and loose[0].upper() in roads.METHODS:
         request.method, loose = loose[0], loose[1:]
     if loose:
         request.urls.append(loose[0])
@@ -272,7 +271,7 @@ def _web(words: list[str], proxied: bool = False) -> Send | None:
         return None
     request = reader(words)
     method = request.method.upper()
-    if not (method in _SENDING or (not method and request.data) or request.unread):
+    if not (method in roads.SENDING or (not method and request.data) or request.unread):
         return None
     urls = request.urls + [word for word in request.loose if _URL.match(word)]
     if not urls:
@@ -289,9 +288,6 @@ def _web(words: list[str], proxied: bool = False) -> Send | None:
             to, subject, body = _mail_fields(request.data)
             return Send(kind="email", to=to, subject=subject, body=body, command="")
     return Send(kind="web", to=host)
-
-
-_RCLONE_REMOTE = re.compile(r"^([A-Za-z0-9_-]{2,}):")  # two letters at least: `C:` is a drive
 
 
 def _plain(words: list[str]) -> list[str]:
@@ -314,7 +310,7 @@ def _other(words: list[str]) -> Send | None:
         if actions[:1] == ["api"]:
             method = _option(words, "-X", "--method").upper()
             fields = any(word.split("=", 1)[0] in roads.GH_API_FIELDS for word in words)
-            sends = method in _SENDING or (not method and fields)
+            sends = method in roads.SENDING or (not method and fields)
         else:
             sends = len(actions) == 2 and actions[1] in roads.GH_ACTIONS
         return Send(kind="web", to="github.com") if sends else None
@@ -332,7 +328,7 @@ def _other(words: list[str]) -> Send | None:
         return Send(kind="web", to=_host(plain[-1])) if to_bucket else None
     if program == "rclone":
         plain = _plain(words[1:])
-        remote = _RCLONE_REMOTE.match(plain[-1]) if len(plain) >= 3 and plain[0] in roads.RCLONE_SENDS else None
+        remote = roads.RCLONE_REMOTE.match(plain[-1]) if len(plain) >= 3 and plain[0] in roads.RCLONE_SENDS else None
         return Send(kind="web", to=remote.group(1)) if remote else None
     if roads.PUBLISHERS.get(program) and _plain(words[1:])[:1] == [roads.PUBLISHERS[program]]:
         return Send(kind="web", to="")
@@ -370,12 +366,14 @@ def _terminal(command: str, depth: int = 0, here: str | None = None) -> Send | N
 
 def _road(words: list[str]) -> Send | None:
     """A program of `send_roads.ROADS` that always sends (`telnet`, `nc`, an upload): to the host its row reads."""
-    lowered = {word.lower() for word in words[1:]}
+    args = [word for before, word in pairwise(words) if not before.endswith(("<", ">"))]  # no arrow's file
     road = next((one for one in roads.ROADS.get(_program(words[0]), ()) if one.sends == roads.ALWAYS
-                 and (not one.form or lowered & set(one.form)) and not re.search(one.unless, " ".join(words))), None)
-    host = None if road is None else next((_host(found.group(1)) for word in words[1:]
-                                           if (found := re.search(road.host, word))), "" if road.blind else None)
-    return None if host is None or (host and _is_local(host)) else Send(kind="web", to=host)
+                 and (not one.form or {word.lower() for word in args} & set(one.form))), None)
+    if road is None or any(re.match(road.unless, word) for word in args):
+        return None
+    hosts = [_host(found.group(1)) for word in args if (found := re.search(road.host, word))]
+    host = next((one for one in hosts or [""] * road.blind if not _is_local(one)), None)  # a local one hides no other
+    return None if host is None else Send(kind="web", to=host)
 
 
 def _by_bash(command: str, here: str | None) -> Send | None:
@@ -393,19 +391,21 @@ def _made(words: list[str]) -> Send | None:
     if program in _REQUESTERS:
         request = _REQUESTERS[program](words)
         sent = [*request.urls, *request.loose, *request.data, *request.sent]
-        hosts = [_host(word) for word in request.urls + request.loose if _URL.match(word) or _HOSTLIKE.match(word)]
-        if hosts and all(_is_local(host) for host in hosts):
+        asked = request.urls + request.loose
+        if asked and all((_URL.match(word) or _HOSTLIKE.match(word)) and _is_local(_host(word)) for word in asked):
             return None
     else:
         road = next((one for one in roads.ROADS.get(program, ()) if one.sends == roads.MADE
                      and (not one.form or set(one.form) & set(lowered[1:]))), None)
         if road is None:
             return None
-        sent = _plain(words[next((at for at, word in enumerate(lowered) if word in road.form), 0) + 1:])
-        sent = sent if road.address is None else sent[road.address:road.address + 1]
-    named = next((word for word in sent if _MADE.search(word)), None)
-    to = next((_host(word) for word in sent if "://" in word), "") or named
-    return None if named is None else Send(kind="web", to=to or "")
+        rest = words[next((at for at, word in enumerate(lowered) if word in road.form), 0) + 1:]
+        sent = _plain([word for at, word in enumerate(rest) if not at or rest[at - 1] not in road.takes])
+        sent = sent if road.address is None else sent[road.address:road.address + 1] + [w for w in rest if "://" in w]
+    if (named := next((word for word in sent if _MADE.search(word)), None)) is None:
+        return None
+    hosts = [_host(word) for word in (named, *sent) if "://" in word]
+    return Send(kind="web", to=next((host for host in hosts if not _is_local(host)), "") or named)
 
 
 # ── hand-offs to the Owner's own Claude Code or Codex program ────────────────

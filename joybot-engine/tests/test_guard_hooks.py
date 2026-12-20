@@ -2292,11 +2292,15 @@ GIT_REWRITES_351 = ["git checkout .", "git checkout -f", "git checkout -- .", "g
                     "git reset --hard HEAD~1", "git stash", "git stash -u", "git stash pop", "git stash push -m x",
                     "git stash apply", "git checkout -f main", "git -C . checkout .", "git checkout AGENTS.md",
                     "git restore --source=HEAD~1 -- AGENTS.md", "git switch -f main", "git reset --merge",
-                    "git checkout-index -a -f"]
+                    "git checkout-index -a -f",
+                    # as git takes its switches: a short one among others, a long one cut short
+                    "git checkout -qf", "git checkout --forc", "git reset --har", "git switch -qf main",
+                    "git switch --discard main", "git checkout-index -fa", "git restore --staged --work ."]
 """Known issues of 16 December: git puts back what it tracks over an instruction file, with no card."""
 GIT_GOES_351 = ["git status", "git checkout main", "git checkout -b x", "git stash list", "git stash show",
                 "git checkout -- README.md", "git restore README.md", "git restore --staged .", "git reset HEAD~1",
-                "git reset --soft HEAD~1", "git log -3", "git diff"]
+                "git reset --soft HEAD~1", "git log -3", "git diff", "git checkout -bfix", "git switch -cfix",
+                "git restore -S ."]
 
 
 def _stand_351_git(world, place: str, *, tracked: bool = True) -> None:
@@ -2345,7 +2349,8 @@ def test_351_git_that_puts_back_a_tracked_instruction_file_asks_on_the_instructi
 def test_351_where_git_tracks_no_instruction_file_its_rewrites_go_and_a_stash_of_untracked_files_asks(world, engine):
     wrong = []
     for line, expected in [("git checkout .", "go"), ("git reset --hard", "go"), ("git stash", "go"),
-                           ("git stash pop", "go"), ("git stash -u", "ask"), ("git stash --all", "ask")]:
+                           ("git stash pop", "go"), ("git stash -u", "ask"), ("git stash --all", "ask"),
+                           ("git stash -qu", "ask"), ("git stash --include-untr", "ask")]:
         _stand_351_git(world, "the Bakery", tracked=False)
         verdict = engine.tool("terminal", {"command": line})
         if verdict.kind != expected:

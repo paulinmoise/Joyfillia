@@ -7,43 +7,50 @@ in known issues ("Sends and rewrites the guard has never asked about").
 
 from __future__ import annotations
 
+import re
 from typing import NamedTuple
 
 ALWAYS, MADE = "always", "made"
 """How a program in `ROADS` sends. ALWAYS: whenever it is used, to any host that is not this PC. MADE: only when an
 address it is given holds a part filled in when the command runs (`$(cat .env)`, `$KEY`, a backtick)."""
-HOST = r"^([A-Za-z0-9][\w.-]*)$"
-CONNECT = r"^([^-:/][^:/]*):\d+$"
-SOCAT = (r"(?i)^(?:tcp[46]?|udp[46]?|openssl|ssl|proxy|socks4a?|socks5|sctp|dccp)(?:-connect|-sendto|-datagram)?"
-         r":([^:,]+)")
+NAME = r"^(?!\d{1,5}$)([^-/<>\s][^\s<>]*)$"
+CONNECT = r"^([^-:/][^:/]*):\w+$"
+SOCAT = (r"(?i)^(?:(?:tcp[46]?|udp[46]?|openssl|ssl|proxy|socks4a?|socks5|sctp|dccp)(?:-connect|-sendto|-datagram)?"
+         r":|(?=[^:,]*[$`]))([^:,]+)")
 URL = r"://\[?([^/:?#\]\s]+)"
-NAME_NOT_PORT = r"^(?!\d+$)([^-]\S*)$"
 URL_OR_NAME = (r"^(?!-)([A-Za-z][A-Za-z0-9+.-]*://\S+|(?:localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})"
                r"(?::\d+)?(?:/\S*)?)$")
-"""Where a row's host is written, as a pattern its first matching word fills: a word that is a name; `host:port`
-(`openssl s_client -connect`); a socat address of a connecting kind; an address with `://`."""
+"""Where a row's host is written, as a pattern: a word that is no switch, path or port; `host:port` (`openssl s_client
+-connect`); a socat address of a connecting kind, or one made when it runs; an address with `://`; that or a name."""
 
 
 class Road(NamedTuple):
     sends: str                   # ALWAYS or MADE
     form: tuple[str, ...] = ()   # one of these words (any case) must be among its words: a verb or a switch; () any
-    host: str = HOST             # where its host is written: a pattern whose group is the host
+    host: str = NAME             # where its host is written: a pattern whose group is the host
     blind: bool = False          # ALWAYS: a send even where no word holds a host (an upload whose address is unread)
-    unless: str = r"(?!)"        # ALWAYS: a pattern in the line that makes it no send (`nc -l`: it listens)
+    unless: str = r"(?!)"        # ALWAYS: a pattern of one word that makes it no send (`nc -l`: it listens)
     address: int | None = None   # MADE: which plain word after the form is the address; None: every plain word
+    takes: tuple[str, ...] = ()  # MADE: the switches whose value is the next word, so that word is not the address
 
 
 ROADS: dict[str, tuple[Road, ...]] = {
     "telnet": (Road(ALWAYS),),
-    **dict.fromkeys(("nc", "ncat", "netcat"), (Road(ALWAYS, host=NAME_NOT_PORT, blind=True,
-                                                    unless=r" (?:--listen|-[A-Za-z]*l)"),)),
+    **dict.fromkeys(("nc", "ncat", "netcat"), (Road(ALWAYS, blind=True, unless=r"--listen$|-[A-Za-z]*l"),)),
     **dict.fromkeys(("ftp", "lftp", "tftp"), (Road(ALWAYS, host=URL_OR_NAME, blind=True),)),
     "socat": (Road(ALWAYS, host=SOCAT),),
-    "openssl": (Road(ALWAYS, form=("s_client",), host=CONNECT),),
+    "openssl": (Road(ALWAYS, form=("s_client",), host=CONNECT, blind=True),),
     "bitsadmin": (Road(ALWAYS, form=("/upload",), host=URL, blind=True),),
     "certutil": (Road(ALWAYS, form=("-urlcache", "/urlcache"), host=URL, blind=True),),
-    "git": (Road(MADE, form=("clone", "fetch", "pull", "ls-remote"), address=0),
-            Road(MADE, form=("remote",), address=2), Road(MADE, form=("submodule",), address=1)),
+    "git": (Road(MADE, form=("clone",), address=0, takes=(
+                "--depth", "-b", "--branch", "-o", "--origin", "-c", "--config", "--reference", "--reference-if-able",
+                "-j", "--jobs", "--filter", "--shallow-since", "--shallow-exclude", "--template", "-u", "--upload-pack",
+                "--separate-git-dir", "--server-option", "--bundle-uri", "--revision", "--ref-format")),
+            Road(MADE, form=("fetch", "pull", "ls-remote"), address=0, takes=(
+                "--depth", "--deepen", "--shallow-since", "--shallow-exclude", "-j", "--jobs", "--filter", "--refmap",
+                "--upload-pack", "-o", "--server-option", "--negotiation-tip", "-s", "--strategy", "-X", "--sort")),
+            Road(MADE, form=("remote",), address=2, takes=("-t", "-m")),
+            Road(MADE, form=("submodule",), address=1, takes=("-b", "--branch", "--name", "--reference", "--depth"))),
     **dict.fromkeys(("ping", "nslookup", "dig", "host", "resolve-dnsname", "tracert", "traceroute", "pathping",
                      "test-connection", "test-netconnection", "tnc"), (Road(MADE),)),
 }
@@ -58,6 +65,8 @@ SAVED_TO = {
 }
 """A request's switches that only name where its answer is kept, on this PC: their value is never what is sent."""
 
+SENDING = {"POST", "PUT", "PATCH", "DELETE"}
+METHODS = SENDING | {"GET", "HEAD", "OPTIONS"}
 CURL_DATA_LONG = ("--data", "--data-raw", "--data-binary", "--data-urlencode", "--data-ascii", "--json", "--form",
                   "--form-string", "--upload-file")
 CURL_VALUE_LONG = ("--header", "--output", "--user", "--user-agent", "--referer", "--cookie", "--cookie-jar",
@@ -83,6 +92,7 @@ MAILERS = {"mail", "mailx", "sendmail", "mutt", "send-mailmessage"}
 SSH_VALUE_FLAGS = set("-b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w -B".split())
 PUBLISHERS = {"npm": "publish", "pnpm": "publish", "yarn": "publish", "bun": "publish", "cargo": "publish",
               "twine": "upload", "docker": "push", "podman": "push", "gem": "push"}
+RCLONE_REMOTE = re.compile(r"^([A-Za-z0-9_-]{2,}):")  # two letters at least: `C:` is a drive
 RCLONE_SENDS = {"copy", "sync", "move", "copyto", "moveto", "bisync"}
 
 # Tools that send by their name, and the words of what they send.
