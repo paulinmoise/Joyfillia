@@ -21,14 +21,13 @@ a program not known to only read): the card says "use or change".
 
 A git command that puts back what git tracks over the work tree (`_GIT_PUTS_BACK`: `git checkout .`, `git reset
 --hard`, `git stash`) asks when git tracks an instruction file under the paths it names, as read from `.git` by hand
-(`git_index`, brief 351); where that cannot be told, or a stash takes untracked files too, it asks where the
-Workspace holds one.
+(`git_index`, brief 351); where that cannot be told, a stash takes untracked files too, or git writes from a commit
+that may hold one the index does not (send-back 1), it asks where the Workspace holds one.
 
 What it does not see (review 324, kept for known issues): a script the Agent writes and then runs, an archive
-unpacked, git writing a file from elsewhere (another branch, a merge, a commit the index does not hold, a stash
-popped back), a folder copied, moved or deleted whole that holds an instruction file, and a name built in code some
-other way than `+`. The Owner's own edits (the Files screen, an
-editor) never reach a tool hook.
+unpacked, git writing a file from elsewhere (another branch, a merge, a stash popped back), a folder copied, moved
+or deleted whole that holds an instruction file, and a name built in code some other way than `+`. The Owner's own
+edits (the Files screen, an editor) never reach a tool hook.
 """
 
 from __future__ import annotations
@@ -319,7 +318,7 @@ _GIT_TAKES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "
 _GIT_ELSEWHERE = frozenset({"-c", "--git-dir", "--work-tree", "--config-env"})  # git pointed at another place
 _GIT_NAMES = re.compile(r"\bGIT_(?:DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|CONFIG\w*)\b")
 _WHOLE_TREE = ":/"  # git's own spelling of "the whole work tree"
-_LETTERS = re.compile(r"-?[^-bBcCms]*")  # a word's short switches, up to one that takes a value (`-b`, `-c`, `-m`, `-s`)
+Back = tuple[list[str], bool]  # the paths git writes under (`:/`: all), and whether from a commit
 
 
 def _given(given: list[str], takes: frozenset[str]) -> tuple[list[str], list[str] | None]:
@@ -336,55 +335,75 @@ def _given(given: list[str], takes: frozenset[str]) -> tuple[list[str], list[str
     return plain, after
 
 
-def _has(given: list[str], *names: str) -> bool:
+def _has(given: list[str], *names: str, takes: str = "bBcCms") -> bool:
     """Whether a git verb is given one of `names`, as git takes a switch: a long one cut short (`--forc`), a short one
-    among others (`-qf`), up to one whose value follows in the same word (`-bfix`)."""
+    among others (`-qf`), up to a letter whose value follows in the same word (`-bfix`; `takes`: those letters)."""
     for word in given[:given.index("--")] if "--" in given else given:
         cut = word.split("=")[0]
-        if any(one.startswith(cut) if cut[:2] == "--" else one[1] in _LETTERS.match(word).group()
-               for one in names if word[:1] == "-" and (one[:2] == "--") == (cut[:2] == "--")):
+        short = re.split(f"(?<=[{takes}])", word[1:], maxsplit=1)[0] if takes else word[1:]
+        if word[:1] == "-" and any(one.startswith(cut) if cut[:2] == "--" else one[1] in short
+                                   for one in names if (one[:2] == "--") == (cut[:2] == "--")):
             return True
     return False
 
 
-def _checkout(given: list[str], here: str) -> list[str] | None:
+def _checkout(given: list[str], here: str) -> Back | None:
     plain, after = _given(given, frozenset({"-b", "-B", "--orphan", "--conflict"}))
     on_disk = [word for word in plain
                if word == "." or _PATTERN & set(word) or os.path.lexists(os.path.join(here, word))]
-    return after or on_disk or ([_WHOLE_TREE] if _has(given, "-f", "--force", "--pathspec-from-file") else None)
+    force = _has(given, "-f", "--force")
+    paths = after or on_disk or ([_WHOLE_TREE] if force or _has(given, "--pathspec-from-file") else None)
+    # a word before the paths that is none of them is the commit they come from (`git checkout HEAD -- .`)
+    return None if paths is None else (paths, force or any(word not in on_disk for word in plain))
 
 
-def _restore(given: list[str], here: str) -> list[str] | None:
+def _restore(given: list[str], here: str) -> Back | None:
     if {"-S", "--staged"} & set(given) and not _has(given, "-W", "--worktree"):
         return None  # only what is staged: the work tree is not written
     plain, after = _given(given, frozenset({"-s", "--source"}))
-    return [_WHOLE_TREE] if _has(given, "--pathspec-from-file") else (after or plain or None)
+    paths = [_WHOLE_TREE] if _has(given, "--pathspec-from-file") else (after or plain or None)
+    return None if paths is None else (paths, _has(given, "-s", "--source"))
 
 
-def _stash(given: list[str], here: str) -> list[str] | None:
+def _stash(given: list[str], here: str) -> Back | None:
     plain, after = _given(given, frozenset({"-m", "--message", "--pathspec-from-file"}))
     verb = plain[0] if plain else "push"
-    return (after or [_WHOLE_TREE]) if verb in ("push", "save", "pop", "apply", "branch") else None
+    # `push` puts `HEAD` back; `pop` and `apply` write no file git does not track, and stop (seen with real git)
+    return ((after or [_WHOLE_TREE]), verb != "pop" and verb != "apply") if verb in _STASH_WRITES else None
 
 
-_GIT_PUTS_BACK: dict[str, Callable[[list[str], str], list[str] | None]] = {
+def _checkout_index(given: list[str], here: str) -> Back | None:
+    if _has(given, "--temp"):
+        return None  # into files of its own
+    if _has(given, "--prefix"):
+        return [":prefix"], False  # into another folder: cannot be told (a `:` path)
+    paths = [_WHOLE_TREE] if _has(given, "-a", "--all") else _given(given, frozenset())[0]
+    return (paths, False) if paths else None
+
+
+_STASH_WRITES = ("push", "save", "pop", "apply", "branch")
+_GIT_PUTS_BACK: dict[str, Callable[[list[str], str], Back | None]] = {
     "checkout": _checkout,
     "restore": _restore,
-    "reset": lambda given, _: [_WHOLE_TREE] if _has(given, "--hard", "--merge", "--keep") else None,
+    "reset": lambda given, _: ([_WHOLE_TREE], True) if _has(given, "--hard", "--merge", "--keep") else None,
     "stash": _stash,
-    "switch": lambda given, _: [_WHOLE_TREE] if _has(given, "-f", "--force", "--discard-changes") else None,
-    "checkout-index": lambda given, _: [_WHOLE_TREE] if _has(given, "-a", "--all") else (_given(given, frozenset())[0]
-                                                                                         or None),
+    "switch": lambda given, _: ([_WHOLE_TREE], True) if _has(given, "-f", "--force", "--discard-changes") else None,
+    "checkout-index": _checkout_index,
+    "read-tree": lambda given, _: ([_WHOLE_TREE], True) if _has(given, "-u", takes="") else None,
 }
-"""git's verbs that put back what git tracks over the work tree, each with the paths it does it under (`:/` for all
-of it); None when that use of it does not write the work tree (`git checkout main`, `git restore --staged .`)."""
+"""git's verbs that put back what git tracks over the work tree: the paths each does it under and whether it takes
+what it writes from a commit; None when that use of it does not write the work tree (`git checkout main`, `git restore
+--staged .`). From the index: `checkout` and `restore` with no commit, `checkout-index`, `stash pop`: the index says
+all they can write. From a commit (`reset --hard`, `checkout HEAD -- .`, `restore -s`, `switch -f`, `stash`,
+`read-tree -u`): it may hold a file the index does not (`git rm --cached`), and the commit is not read here."""
 _TAKES_UNTRACKED = ("-u", "--include-untracked", "-a", "--all")  # `git stash -u`: untracked files go too
 
 
 def _put_back(words: list[str], here: str | None, line: str) -> tuple[list[str], bool]:
     """For a git command of `_GIT_PUTS_BACK`: the instruction files git tracks under the paths it names, as whole
     paths, and whether that cannot be told (git pointed elsewhere, the folder or the index not told, untracked files
-    taken too): the rule then asks where the Workspace holds one. ([], False) for any other command."""
+    taken too, a commit that may hold one the index does not): the rule then asks where the Workspace holds one.
+    ([], False) for any other command."""
     if handed.program(words[0]) != "git":
         return [], False
     at, folder, elsewhere = 1, here, False
@@ -395,16 +414,26 @@ def _put_back(words: list[str], here: str | None, line: str) -> tuple[list[str],
             folder = _whole(words[at + 1], folder) if folder else None
         at += 2 if words[at] in _GIT_TAKES else 1
     rule = _GIT_PUTS_BACK.get(words[at]) if at < len(words) else None
-    paths = rule(words[at + 1:], folder or "") if rule else None
-    if paths is None:
+    back = rule(words[at + 1:], folder or "") if rule else None
+    if back is None:
         return [], False
-    untracked = words[at] == "stash" and _has(words[at + 1:], *_TAKES_UNTRACKED)
+    (paths, from_a_commit), given = back, words[at + 1:]
+    untracked = words[at] == "stash" and _has(given, *_TAKES_UNTRACKED)
     found = None if elsewhere or untracked or folder is None or _GIT_NAMES.search(line) else (
         git_index.tracked(folder, os.environ))
     if found is None or any(path.startswith(":") and path != _WHOLE_TREE for path in paths):
         return [], True
-    return [whole for one in found.paths if follows(one) for whole in [os.path.join(found.root, *one.split("/"))]
-            if any(_under(whole, path, folder, found.root) for path in paths)], False
+    put = [whole for one in found.paths if follows(one) for whole in [os.path.join(found.root, *one.split("/"))]
+           if any(_under(whole, path, folder, found.root) for path in paths)]
+    if words[at] == "checkout-index" and not _has(given, "-f", "--force"):
+        put = [one for one in put if not os.path.lexists(one)]  # without `-f` it writes only a file that is not there
+    return put, from_a_commit and not put and any(_could_hold(path, folder) for path in paths)
+
+
+def _could_hold(path: str, folder: str) -> bool:
+    """Whether a path git is given may hold an instruction file: all, a pattern, a folder, a name it cannot see."""
+    return path == _WHOLE_TREE or bool(_PATTERN & set(path)) or follows(path) or not os.path.isfile(
+        os.path.join(folder, path))
 
 
 def _under(whole: str, path: str, folder: str, root: str) -> bool:

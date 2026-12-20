@@ -57,12 +57,10 @@ ROADS: dict[str, tuple[Road, ...]] = {
 """Programs that reach the network beside the requests (`outside._REQUESTERS`, whose every sent word is an address)
 and the rules of `outside._other`. `git remote add NAME URL`: the URL is the third plain word after `remote`."""
 
-SAVED_TO = {
-    "curl": ("-o", "--output", "-D", "--dump-header", "-c", "--cookie-jar", "--output-dir", "--trace", "--trace-ascii",
-             "--stderr", "--etag-save", "--libcurl", "-w", "--write-out"),
-    "wget": ("-O", "--output-document", "-o", "--output-file", "-a", "--append-output", "-P", "--directory-prefix"),
-    "powershell": ("-outfile", "-sessionvariable"),
-}
+CURL_SAVED_TO = ("-o", "--output", "-D", "--dump-header", "-c", "--cookie-jar", "--output-dir", "--trace",
+                 "--trace-ascii", "--stderr", "--etag-save", "--libcurl", "-w", "--write-out")
+WGET_SAVED_TO = ("-O", "--output-document", "-o", "--output-file", "-a", "--append-output", "-P", "--directory-prefix")
+POWERSHELL_SAVED_TO = ("-outfile", "-sessionvariable")
 """A request's switches that only name where its answer is kept, on this PC: their value is never what is sent."""
 
 SENDING = {"POST", "PUT", "PATCH", "DELETE"}

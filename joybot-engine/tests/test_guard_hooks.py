@@ -2295,12 +2295,14 @@ GIT_REWRITES_351 = ["git checkout .", "git checkout -f", "git checkout -- .", "g
                     "git checkout-index -a -f",
                     # as git takes its switches: a short one among others, a long one cut short
                     "git checkout -qf", "git checkout --forc", "git reset --har", "git switch -qf main",
-                    "git switch --discard main", "git checkout-index -fa", "git restore --staged --work ."]
+                    "git switch --discard main", "git checkout-index -fa", "git restore --staged --work .",
+                    # send-back 1, point 3: `read-tree -u` writes the tree it reads into the work tree
+                    "git read-tree -u --reset HEAD", "git read-tree -mu HEAD"]
 """Known issues of 16 December: git puts back what it tracks over an instruction file, with no card."""
 GIT_GOES_351 = ["git status", "git checkout main", "git checkout -b x", "git stash list", "git stash show",
                 "git checkout -- README.md", "git restore README.md", "git restore --staged .", "git reset HEAD~1",
                 "git reset --soft HEAD~1", "git log -3", "git diff", "git checkout -bfix", "git switch -cfix",
-                "git restore -S ."]
+                "git restore -S .", "git checkout HEAD -- README.md", "git checkout-index -a", "git read-tree HEAD"]
 
 
 def _stand_351_git(world, place: str, *, tracked: bool = True) -> None:
@@ -2346,16 +2348,53 @@ def test_351_git_that_puts_back_a_tracked_instruction_file_asks_on_the_instructi
     assert not wrong, "\n".join(wrong)
 
 
-def test_351_where_git_tracks_no_instruction_file_its_rewrites_go_and_a_stash_of_untracked_files_asks(world, engine):
+def test_351_where_git_tracks_no_instruction_file_what_comes_from_the_index_goes_and_from_a_commit_asks(world, engine):
+    """Send-back 1, point 2: a commit may hold an instruction file the index does not (git is not asked; its objects
+    are not read), so what git writes from a commit asks where the Workspace holds one; what comes from the index
+    goes. `git stash` writes `HEAD` back (seen with real git, 21 December 2026)."""
     wrong = []
-    for line, expected in [("git checkout .", "go"), ("git reset --hard", "go"), ("git stash", "go"),
+    for line, expected in [("git checkout .", "go"), ("git reset --hard", "ask"), ("git stash", "ask"),
                            ("git stash pop", "go"), ("git stash -u", "ask"), ("git stash --all", "ask"),
+                           ("git checkout HEAD -- README.md", "go"), ("git checkout HEAD -- .", "ask"),
                            ("git stash -qu", "ask"), ("git stash --include-untr", "ask")]:
         _stand_351_git(world, "the Bakery", tracked=False)
         verdict = engine.tool("terminal", {"command": line})
         if verdict.kind != expected:
             wrong.append(f"{line!r}: {verdict.kind}, not {expected}: {(verdict.message or '')[:100]!r}")
     assert not wrong, "\n".join(wrong)
+
+
+GIT_FROM_A_COMMIT_351 = ["git reset --hard", "git checkout HEAD -- .", "git checkout -f", "git restore -s HEAD .",
+                         "git restore --source=HEAD -- AGENTS.md", "git stash", "git read-tree -u --reset HEAD"]
+GIT_FROM_THE_INDEX_351 = ["git checkout .", "git restore .", "git checkout-index -a -f", "git stash pop"]
+
+
+def test_351_git_that_writes_from_a_commit_asks_where_the_index_no_longer_holds_the_instruction_file(world, engine):
+    """Send-back 1, point 2: AGENTS.md in the last commit and out of the index (`git rm --cached`). Real git writes the
+    commit's AGENTS.md over the Agent's for the first list and leaves it for the second (seen by hand, 21 December
+    2026; `git stash pop` refuses to write over a file git does not track)."""
+    wrong = []
+    for line, expected in [*((one, "ask") for one in GIT_FROM_A_COMMIT_351),
+                           *((one, "go") for one in GIT_FROM_THE_INDEX_351)]:
+        _stand_351_git(world, "the Bakery")
+        _git(world.bakery, "add", "AGENTS.md")
+        _git(world.bakery, "rm", "--cached", "-q", "AGENTS.md")
+        verdict = engine.tool("terminal", {"command": line})
+        message = verdict.message or ""
+        if verdict.kind != expected or (expected == "ask" and INSTRUCTION_ASK not in message):
+            wrong.append(f"{line!r}: {verdict.kind}, not {expected}: {message[:100]!r}")
+    assert not wrong, "\n".join(wrong)
+
+
+def test_351_checkout_index_without_force_writes_only_a_file_that_is_not_there(world, engine):
+    """Send-back 1, point 3: without `-f`, `git checkout-index` leaves a file that is there and writes one that is not."""
+    _stand_351_git(world, "the Bakery")
+    there = engine.tool("terminal", {"command": "git checkout-index -a"})
+    (world.bakery / "AGENTS.md").unlink()
+    missing = engine.tool("terminal", {"command": "git checkout-index -a"})
+
+    assert there.kind == "go", there.message
+    assert missing.kind == "ask" and INSTRUCTION_ASK in (missing.message or ""), missing.message
 
 
 WALKS_AT_HOME_351 = ["Compress-Archive -Path ~ x.zip", "ugrep -r KEY ~", "ug -r KEY ~", "grep --rec KEY ~",

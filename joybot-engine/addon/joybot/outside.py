@@ -153,7 +153,7 @@ def _curl(words: list[str]) -> _Request:
             elif name in roads.CURL_VALUE_LONG:
                 value = attached if "=" in word else following
                 request.unread = request.unread or name == "--config" or (name == "--header" and value[:1] == "@")
-                request.sent += [] if name in roads.SAVED_TO["curl"] else [value]
+                request.sent += [] if name in roads.CURL_SAVED_TO else [value]
                 request.through = request.through or name in roads.CURL_THROUGH
                 index += "=" not in word
         elif word.startswith("-") and len(word) > 1:
@@ -169,7 +169,7 @@ def _curl(words: list[str]) -> _Request:
                     request.through = True
                 elif letter not in roads.CURL_VALUE_SHORT:
                     continue
-                request.sent += [] if f"-{letter}" in roads.SAVED_TO["curl"] else [rest or following]
+                request.sent += [] if f"-{letter}" in roads.CURL_SAVED_TO else [rest or following]
                 index += not rest
                 break
         else:
@@ -195,7 +195,7 @@ def _wget(words: list[str]) -> _Request:
             request.unread = True
             index += "=" not in word
         elif word in roads.WGET_VALUE:
-            request.sent += [] if word in roads.SAVED_TO["wget"] else [following]
+            request.sent += [] if word in roads.WGET_SAVED_TO else [following]
             index += 1
         elif not word.startswith("-"):
             request.loose.append(word)
@@ -223,7 +223,7 @@ def _powershell_request(words: list[str]) -> _Request:
             elif name not in roads.POWERSHELL_VALUE:
                 index += 1
                 continue
-            request.sent += [] if name in roads.SAVED_TO["powershell"] else [value]
+            request.sent += [] if name in roads.POWERSHELL_SAVED_TO else [value]
             index += not colon
         else:
             request.unread = request.unread or bool(_SPLAT.match(word))  # `irm @p`: the request is in a variable
@@ -386,7 +386,7 @@ def _by_bash(command: str, here: str | None) -> Send | None:
 
 def _made(words: list[str]) -> Send | None:
     """A request, a name looked up or git's address (`send_roads.MADE`) holding a part filled in when it runs
-    (`$(cat .env)`, `$KEY`): a key may leave in it. Where it saves its answer (`send_roads.SAVED_TO`) is not sent."""
+    (`$(cat .env)`, `$KEY`): a key may leave in it. Where it saves its answer (`…_SAVED_TO`) is not sent."""
     program, lowered = _program(words[0]), [word.lower() for word in words]
     if program in _REQUESTERS:
         request = _REQUESTERS[program](words)
