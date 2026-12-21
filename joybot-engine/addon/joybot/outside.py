@@ -64,7 +64,7 @@ _URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://\S+$")
 _HOSTLIKE = re.compile(r"^(localhost|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(:\d+)?(/\S*)?$")
 _REMOTE_PATH = re.compile(r"^(?:[^@/\\:\s]+@)?([A-Za-z0-9][A-Za-z0-9.-]+):")
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
-_MADE = re.compile(r"[$`]|%(?![0-9A-Fa-f]{2}%)[A-Za-z_]\w*%")  # filled in when it runs; not `%20`
+_MADE = re.compile(r"(?s)[$`]|^(?=.*%[A-Za-z_]\w*%).*%(?![0-9A-Fa-f]{2})")  # filled in when it runs; not `%C3%A9t%C3%A9`
 # What a command hands to another shell or program is read by one reader (`handed.py`, brief 184).
 _commands = handed.commands
 _program = handed.program
