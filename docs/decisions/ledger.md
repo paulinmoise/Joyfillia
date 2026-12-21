@@ -698,3 +698,8 @@ Ruling: (17 December 2026, the orchestrator, from brief 349; the Owner may overt
 
 Ruling: (17 December 2026, the orchestrator) **brief 348 was merged with one point of its "Done when" not met** (three clean runs in a row): it is better than `main` on every measure taken (the two clock-bound tests failed 1 of 5 and 1 of 4, before 3 of 5 and 4 of 4) and changes no rule. Rejected: holding the merge until the tests never fail (the rest of the cost is the engine's own, per Agent). What it costs if wrong: the tests keep failing now and then and hide a real regression; they stay in known issues with their numbers.
 
+## 21 December 2026
+
+Ruling: (21 December 2026, the orchestrator, from brief 351; the Owner may overturn it) **git that writes from a commit (`git reset --hard`, `git stash`, `git checkout -f`) asks in every Workspace that holds an instruction file, also where git tracks none or no repository holds the folder.** The commit is not read, so the guard cannot tell what it would write. Rejected: letting them go where the index holds no instruction file, because `git init && git fetch o && git reset --hard o/main` then writes a fetched `AGENTS.md` over the Agent's with no card. Cost if wrong: one more card on an ordinary undo in such a Workspace.
+
+Ruling: (21 December 2026, the orchestrator) **in a send, cmd's `%NAME%` is a filled-in part only when the address's own percent escapes do not account for every `%`.** Rejected: any `%word%` (it made every accented web address a send) and the builder's look-ahead (it let `%CD%` go). Cost if wrong: a cmd name of two hex letters followed by more hex (`%AB%CD`) goes; recorded in known issues.
