@@ -172,4 +172,10 @@ Worker, 21 December 2026, Opus 5.5 high. Commit `fbf8d8989b9`.
 
 ## Verification
 
-(The orchestrator writes this: what was run, the result, the date.)
+**21 December 2026, send-back 1 of 2. Not merged.**
+
+- Run by me on `093f1c5ea43` merged with `main` in the checking folder: 14 add-on test files, 3,711 passed, 45 skipped, 1 xfailed, 1 failed, 46 minutes; the engine check printed nothing. The failure is real: `test_system.py::test_no_new_call_to_a_system_grows_outside_the_seam` names `outside.py` and `send_roads.py` for the string 'powershell'. `test_tool_lines.py` passed right after `test_guard_actions.py`: the builder's five failures did not repeat.
+- Read by me: `git_index.py` and the git rule in `instructions.py`. Sizes: `outside.py` 934 (level), `instructions.py` 525, `git_index.py` 176, `send_roads.py` 106.
+- Probe by me at the hook, three places and a Loop's run, judged and never run. Ask (refused in a Loop's run): the `/dev/tcp` arrows, `telnet`, `socat`, `openssl s_client`, `certutil -urlcache`, a request or a lookup with a substitution in its address, `wget --post-file`, a path or `.EXE` or `env` before the program, `nc -e`, a second host after a local one. Go: plain `curl`, `wget`, `ping`, `nslookup`, `git fetch`, `git pull`, `git clone`, `npm install`, `openssl rand`, `certutil -hashfile`, `ssh-keygen`.
+- Found by me in the Bakery: with `AGENTS.md` in the last commit and taken out of the index, `git reset --hard` and `git checkout HEAD -- .` go, though git writes the commit's file over the one on disk; `git read-tree -u --reset HEAD` goes with the file tracked.
+- Sent back with these. Not run: the builder's count (still owed), the real app, hosted, the whole suite.

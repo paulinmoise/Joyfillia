@@ -4,6 +4,15 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
+**State on 21 December 2026 (read this first; the blocks below it are older and kept for their traps).** `main` holds 348 (`VERSION` 185) and 350 (`VERSION` 186), pushed. [The board](board.md) has every job; [the day's page](daily/2026-12-18.md) is the Owner's short form.
+
+- **Building, stopped by a sign-in:** 351 (the known open sends ask; git cannot rewrite a tracked instruction file with no card; two leftovers of 350; thr_xwyewcnf3p, Opus 5.5 high, local). Approach approved with four corrections. Its code is uncommitted in its worktree (8 changed files, new `git_index.py` and `send_roads.py`); its thread fails with "this login reached its time limit". The Owner signs in again (Settings, Agents); then tell the thread to continue. Never start a replacement.
+- **Then:** verify 351 on Windows (`check.ps1`, a probe at the hook, the diff), a review by another model, merge as `VERSION` 187. Then the close of stage 4: a review of the whole stage by a model that built none of it, the whole add-on suite overnight on this computer, `known-issues.md` "Stage 4 is blocked" and `what-is-built.md` rewritten. Then stage 3's remaining jobs from brief 314's list.
+- **Closed since 17 December:** 348 merged with one "Done when" point unmet (recorded); 349 (the trial of a box with no network: Git's bash does not start in it; ledger 17 December: not built for the beta); 350 after one send-back (review 352 blocked, both blocks confirmed at the hook).
+- **Rule of 17 December (known issues):** a trial brief names what is shared by the whole session or computer as never to be changed; a permission is added to, never replaced, and read back.
+- **Traps:** a worker's pull with `--rebase` copied main's commits onto its branch; briefs now say `--no-rebase`. A commit from a shell without the tools active prints "Can't find lefthook" and skips the lint: code commits go from PowerShell after `. .\activate.ps1`. A long test run and a probe at the same time make clock-bound tests fail once; rerun alone before judging.
+- **Waiting for the Owner:** the sign-in for worker threads (blocks 351); the GitHub bill and lock; a sentence for a search of the whole home folder (refused today, known issues); the five `reflect` proposals of 17 December; the older list on the day's page.
+
 **State on 17 December 2026, just after midnight (read this first; the blocks below it are older and kept for their traps).** `main` holds 337, 340, 341, 335 and 343 (`VERSION` 184), pushed. [The board](board.md) has every job; [the day's page](daily/2026-12-16.md) is the Owner's short form.
 
 - **The Owner's rules of 16 December (ledger):** free options only: nothing may cost money without his yes for that cost; before any hosted run read the repository's visibility and say it. Cloud workers are allowed ("yes, use the cloud workers"): say count and credits, archive each the moment it finishes. 866 extra credits left; never buy.
@@ -81,6 +90,7 @@ The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026.
 ## Log
 
 - 16 December 2026: merged 337, 340, 341, 335, 343 (`VERSION` 178 to 184); the hosted machine stopped by a billing lock, free options only by the Owner; two cloud workers (346, 347) for 147 credits; 348 building.
+- 17 to 21 December 2026: merged 348 (`VERSION` 185) and 350 (`VERSION` 186, one send-back after review 352); 349's trial closed the box with no network; 351 briefed and built in its worktree, stopped by an expired sign-in.
 One dated line per session, newest last.
 
 - 20 November 2026: the system was designed, approved and written; the baseline of the checks was taken at `8400f5a769`.
