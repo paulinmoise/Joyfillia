@@ -317,6 +317,7 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
 _GIT_TAKES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path"})
 _GIT_ELSEWHERE = frozenset({"-c", "--git-dir", "--work-tree", "--config-env"})  # git pointed at another place
 _GIT_NAMES = re.compile(r"\bGIT_(?:DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|CONFIG\w*)\b")
+_GIT_ALIAS = re.compile(r"(?i)(?:-c|--config-env)[\s=]*['\"]?alias\.")  # `git -c alias.x=checkout x .`
 _WHOLE_TREE = ":/"  # git's own spelling of "the whole work tree"
 Back = tuple[list[str], bool]  # the paths git writes under (`:/`: all), and whether from a commit
 
@@ -350,7 +351,7 @@ def _has(given: list[str], *names: str, takes: str = "bBcCms") -> bool:
 def _checkout(given: list[str], here: str) -> Back | None:
     plain, after = _given(given, frozenset({"-b", "-B", "--orphan", "--conflict"}))
     on_disk = [word for word in plain
-               if word == "." or _PATTERN & set(word) or os.path.lexists(os.path.join(here, word))]
+               if word == "." or word[:1] == ":" or _PATTERN & set(word) or os.path.lexists(os.path.join(here, word))]
     force = _has(given, "-f", "--force")
     paths = after or on_disk or ([_WHOLE_TREE] if force or _has(given, "--pathspec-from-file") else None)
     # a word before the paths that is none of them is the commit they come from (`git checkout HEAD -- .`)
@@ -390,6 +391,8 @@ _GIT_PUTS_BACK: dict[str, Callable[[list[str], str], Back | None]] = {
     "switch": lambda given, _: ([_WHOLE_TREE], True) if _has(given, "-f", "--force", "--discard-changes") else None,
     "checkout-index": _checkout_index,
     "read-tree": lambda given, _: ([_WHOLE_TREE], True) if _has(given, "-u", takes="") else None,
+    "sparse-checkout": lambda given, _: ([_WHOLE_TREE], False) if given[:1] in (["disable"], ["reapply"], ["set"],
+                                                                                 ["add"], ["init"]) else None,
 }
 """git's verbs that put back what git tracks over the work tree: the paths each does it under and whether it takes
 what it writes from a commit; None when that use of it does not write the work tree (`git checkout main`, `git restore
@@ -416,7 +419,7 @@ def _put_back(words: list[str], here: str | None, line: str) -> tuple[list[str],
     rule = _GIT_PUTS_BACK.get(words[at]) if at < len(words) else None
     back = rule(words[at + 1:], folder or "") if rule else None
     if back is None:
-        return [], False
+        return [], rule is None and bool(_GIT_ALIAS.search(" ".join(words[1:at])))  # a verb an alias may name
     (paths, from_a_commit), given = back, words[at + 1:]
     untracked = words[at] == "stash" and _has(given, *_TAKES_UNTRACKED)
     found = None if elsewhere or untracked or folder is None or _GIT_NAMES.search(line) else (

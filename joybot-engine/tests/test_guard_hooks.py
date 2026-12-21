@@ -2297,12 +2297,18 @@ GIT_REWRITES_351 = ["git checkout .", "git checkout -f", "git checkout -- .", "g
                     "git checkout -qf", "git checkout --forc", "git reset --har", "git switch -qf main",
                     "git switch --discard main", "git checkout-index -fa", "git restore --staged --work .",
                     # send-back 1, point 3: `read-tree -u` writes the tree it reads into the work tree
-                    "git read-tree -u --reset HEAD", "git read-tree -mu HEAD"]
+                    "git read-tree -u --reset HEAD", "git read-tree -mu HEAD",
+                    # send-back 2 (review 353, items 6, 7, 10): pathspec magic with no `--`, an alias given on the
+                    # line, a sparse checkout given up or put back
+                    "git checkout :/", "git checkout ':(top)'", "git checkout ':!README.md'", "git checkout HEAD :/",
+                    "git checkout HEAD ':!README.md'", "git -c alias.x=checkout x .", "git sparse-checkout disable",
+                    "git sparse-checkout reapply"]
 """Known issues of 16 December: git puts back what it tracks over an instruction file, with no card."""
 GIT_GOES_351 = ["git status", "git checkout main", "git checkout -b x", "git stash list", "git stash show",
                 "git checkout -- README.md", "git restore README.md", "git restore --staged .", "git reset HEAD~1",
                 "git reset --soft HEAD~1", "git log -3", "git diff", "git checkout -bfix", "git switch -cfix",
-                "git restore -S .", "git checkout HEAD -- README.md", "git checkout-index -a", "git read-tree HEAD"]
+                "git restore -S .", "git checkout HEAD -- README.md", "git checkout-index -a", "git read-tree HEAD",
+                "git -c color.ui=never status", "git sparse-checkout list"]
 
 
 def _stand_351_git(world, place: str, *, tracked: bool = True) -> None:
@@ -2395,6 +2401,40 @@ def test_351_checkout_index_without_force_writes_only_a_file_that_is_not_there(w
 
     assert there.kind == "go", there.message
     assert missing.kind == "ask" and INSTRUCTION_ASK in (missing.message or ""), missing.message
+
+
+PERCENT_351 = ['curl "https://api.example.com/search?q=hello%20world%21"', "wget https://x.example/a%20b%20c.pdf",
+               "git clone 'https://example.com/a%20b%20c.git'", "curl https://example.com/path%2Fto%2Fthing",
+               "curl 'https://x.example/?q=%E2%80%99'"]
+"""Review 353, item 1 (send-back 2): an address written with percent escapes is no part filled in when it runs."""
+
+
+@pytest.mark.parametrize("place", _PLACES_AND_A_LOOP)
+def test_351_a_percent_encoded_address_goes_as_on_main(world, engine, place):
+    wrong = []
+    for line in PERCENT_351:
+        _stand_343(world, _PLACES[2] if place == "a Loop's run" else place)
+        if place == "a Loop's run":
+            world.in_loop_run()
+        verdict = engine.tool("terminal", {"command": line})
+        if verdict.kind != "go":
+            wrong.append(f"{line!r}: {verdict.kind}: {(verdict.message or '')[:100]!r}")
+    assert not wrong, "\n".join(wrong)
+
+
+def test_351_an_emptied_index_leaves_what_a_commit_writes_untold(world, engine):
+    """Review 353, item 8: `git rm -r --cached .` empties the index; `git reset --hard` and `git stash` then write
+    HEAD's AGENTS.md, and ask; `git checkout .` has nothing to write, and goes."""
+    wrong = []
+    for line, expected in [("git reset --hard", "ask"), ("git stash", "ask"), ("git checkout .", "go")]:
+        _stand_351_git(world, "the Bakery")
+        _git(world.bakery, "add", ".")
+        _git(world.bakery, "rm", "-r", "--cached", "-q", ".")
+        verdict = engine.tool("terminal", {"command": line})
+        message = verdict.message or ""
+        if verdict.kind != expected or (expected == "ask" and INSTRUCTION_ASK not in message):
+            wrong.append(f"{line!r}: {verdict.kind}, not {expected}: {message[:100]!r}")
+    assert not wrong, "\n".join(wrong)
 
 
 WALKS_AT_HOME_351 = ["Compress-Archive -Path ~ x.zip", "ugrep -r KEY ~", "ug -r KEY ~", "grep --rec KEY ~",
