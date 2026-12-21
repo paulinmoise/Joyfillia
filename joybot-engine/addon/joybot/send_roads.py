@@ -15,13 +15,15 @@ ALWAYS, MADE = "always", "made"
 address it is given holds a part filled in when the command runs (`$(cat .env)`, `$KEY`, a backtick)."""
 NAME = r"^(?!\d{1,5}$)([^-/<>\s][^\s<>]*)$"
 CONNECT = r"^([^-:/][^:/]*):\w+$"
-SOCAT = (r"(?i)^(?:(?:tcp[46]?|udp[46]?|openssl|ssl|proxy|socks4a?|socks5|sctp|dccp)(?:-connect|-sendto|-datagram)?"
-         r":|(?=[^:,]*[$`]))([^:,]+)")
+SOCAT = (r"(?i)^(?:(?:(?:tcp|udp|udplite|sctp|dccp)[46]?|openssl|ssl|proxy|socks4a?|socks5)(?:-connect|-sendto|-datagram)?"
+         r":|ip[46]?-(?:sendto|datagram):|(?=[^:,]*[$`]))([^:,]+)")
 URL = r"://\[?([^/:?#\]\s]+)"
+INET = r"/inet[46]?/\w+/[^/\s]*/([^/\s\"']*)"
 URL_OR_NAME = (r"^(?!-)([A-Za-z][A-Za-z0-9+.-]*://\S+|(?:localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})"
                r"(?::\d+)?(?:/\S*)?)$")
 """Where a row's host is written, as a pattern: a word that is no switch, path or port; `host:port` (`openssl s_client
--connect`); a socat address of a connecting kind, or one made when it runs; an address with `://`; that or a name."""
+-connect`); a socat address of a connecting kind, or one made when it runs; an address with `://`; gawk's network file
+(`/inet/tcp/0/HOST/80`; a host built in the program is ''); that or a name."""
 
 
 class Road(NamedTuple):
@@ -30,8 +32,9 @@ class Road(NamedTuple):
     host: str = NAME             # where its host is written: a pattern whose group is the host
     blind: bool = False          # ALWAYS: a send even where no word holds a host (an upload whose address is unread)
     unless: str = r"(?!)"        # ALWAYS: a pattern of one word that makes it no send (`nc -l`: it listens)
-    address: int | None = None   # MADE: which plain word after the form is the address; None: every plain word
+    address: int | None = None   # MADE: which plain word after the form is the address; None: every word
     takes: tuple[str, ...] = ()  # MADE: the switches whose value is the next word, so that word is not the address
+    saved: tuple[str, ...] = ()  # MADE, no fixed address: the switches whose value only names where output is kept
 
 
 ROADS: dict[str, tuple[Road, ...]] = {
@@ -40,44 +43,85 @@ ROADS: dict[str, tuple[Road, ...]] = {
     **dict.fromkeys(("ftp", "lftp", "tftp"), (Road(ALWAYS, host=URL_OR_NAME, blind=True),)),
     "socat": (Road(ALWAYS, host=SOCAT),),
     "openssl": (Road(ALWAYS, form=("s_client",), host=CONNECT, blind=True),),
-    "bitsadmin": (Road(ALWAYS, form=("/upload",), host=URL, blind=True),),
+    "bitsadmin": (Road(ALWAYS, form=("/upload", "-upload"), host=URL, blind=True),),
+    "start-bitstransfer": (Road(ALWAYS, form=("upload", "-transfertype:upload"), host=URL, blind=True),),
+    **dict.fromkeys(("awk", "gawk"), (Road(ALWAYS, host=INET, unless=r"(?s).*/inet[46]?/\w+/[^/\s]*/0/"),)),
+    "aria2c": (Road(MADE, saved=("-d", "--dir", "-o", "--out", "-l", "--log")),
+               Road(ALWAYS, form=("-i", "--input-file"), host=r"(?!)", blind=True)),
+    "nmap": (Road(MADE, saved=("-oN", "-oX", "-oG", "-oA", "-oS")),),
+    "getent": (Road(MADE, form=("hosts", "ahosts", "ahostsv4", "ahostsv6")),),
     "certutil": (Road(ALWAYS, form=("-urlcache", "/urlcache"), host=URL, blind=True),),
     "git": (Road(MADE, form=("clone",), address=0, takes=(
                 "--depth", "-b", "--branch", "-o", "--origin", "-c", "--config", "--reference", "--reference-if-able",
                 "-j", "--jobs", "--filter", "--shallow-since", "--shallow-exclude", "--template", "-u", "--upload-pack",
                 "--separate-git-dir", "--server-option", "--bundle-uri", "--revision", "--ref-format")),
-            Road(MADE, form=("fetch", "pull", "ls-remote"), address=0, takes=(
-                "--depth", "--deepen", "--shallow-since", "--shallow-exclude", "-j", "--jobs", "--filter", "--refmap",
-                "--upload-pack", "-o", "--server-option", "--negotiation-tip", "-s", "--strategy", "-X", "--sort")),
+            Road(MADE, form=("fetch", "pull", "ls-remote")),  # a ref name reaches the server too (brief 354)
             Road(MADE, form=("remote",), address=2, takes=("-t", "-m")),
             Road(MADE, form=("submodule",), address=1, takes=("-b", "--branch", "--name", "--reference", "--depth"))),
-    **dict.fromkeys(("ping", "nslookup", "dig", "host", "resolve-dnsname", "tracert", "traceroute", "pathping",
+    **dict.fromkeys(("ping", "nslookup", "dig", "drill", "host", "resolve-dnsname", "tracert", "traceroute", "pathping",
                      "test-connection", "test-netconnection", "tnc"), (Road(MADE),)),
 }
 """Programs that reach the network beside the requests (`outside._REQUESTERS`, whose every sent word is an address)
-and the rules of `outside._other`. `git remote add NAME URL`: the URL is the third plain word after `remote`."""
+and the rules of `outside._other`. `git remote add NAME URL`: the URL is the third plain word after `remote`. A row
+with no fixed address reads every word after its form, switches and their glued values too (`ping -p$K`)."""
 
-CURL_SAVED_TO = ("-o", "--output", "-D", "--dump-header", "-c", "--cookie-jar", "--output-dir", "--trace",
-                 "--trace-ascii", "--stderr", "--etag-save", "--libcurl", "-w", "--write-out")
-WGET_SAVED_TO = ("-O", "--output-document", "-o", "--output-file", "-a", "--append-output", "-P", "--directory-prefix")
+
+class Switches(NamedTuple):
+    """How one request program's switches are read (`outside._switched`), each as typed, long or short. A switch named
+    in any field takes a value: the next word, `--name=value`, or glued in a bundle (`-qO-`, `-U"$K"`). `values`: the
+    ones whose value is sent and that need no other field. An unknown `--name=value` is sent too."""
+
+    values: tuple[str, ...]
+    method: tuple[str, ...] = ()
+    data: tuple[str, ...] = ()       # the body
+    url: tuple[str, ...] = ()
+    saved: tuple[str, ...] = ()      # only names where the answer is kept, on this PC: never sent
+    through: tuple[str, ...] = ()    # a proxy, or another address than the URL names: a local address is no proof
+    unread: tuple[str, ...] = ()     # a file holding what is sent or asked for
+    unread_at: tuple[str, ...] = ()  # the same when its value starts with `@` (`-H @file`)
+
+
+CURL = Switches(
+    values=("--header", "--user", "--user-agent", "--referer", "--cookie", "--max-time", "--connect-timeout", "--retry",
+            "--cacert", "--cert", "--key", "--range", "--oauth2-bearer", "--proxy-user",
+            *(f"-{one}" for one in "uAebmErCYyzQtPU")),
+    method=("--request", "-X"),
+    data=("--data", "--data-raw", "--data-binary", "--data-urlencode", "--data-ascii", "--json", "--form",
+          "--form-string", "--upload-file", "-d", "-F", "-T"),
+    url=("--url",),
+    saved=("-o", "--output", "-D", "--dump-header", "-c", "--cookie-jar", "--output-dir", "--trace", "--trace-ascii",
+           "--stderr", "--etag-save", "--libcurl", "-w", "--write-out"),
+    through=("-x", "--proxy", "--resolve", "--connect-to", "--preproxy", "--socks4", "--socks4a", "--socks5",
+             "--socks5-hostname"),
+    unread=("--config", "-K"), unread_at=("--header", "-H"),
+)
+WGET = Switches(
+    values=("--header", "--user", "--password", "--user-agent", "--referer", "--http-user", "--http-password",
+            "--proxy-user", "--proxy-password", "--load-cookies", "--tries", "--timeout", "--wait", "--level",
+            "--accept", "--reject", "--domains", "--include-directories", "--exclude-directories", "--quota",
+            "--limit-rate", "--base", "--execute", "--config", "--bind-address", "--ca-certificate", "--certificate",
+            "--private-key", *(f"-{one}" for one in "UtTwlARDIXQBe")),
+    method=("--method",), data=("--post-data", "--post-file", "--body-data", "--body-file"),
+    saved=("-O", "--output-document", "-o", "--output-file", "-a", "--append-output", "-P", "--directory-prefix",
+           "--save-cookies", "--warc-file", "--rejected-log"),
+    unread=("-i", "--input-file"),
+)
+HTTPIE = Switches(  # also xh, which reads the same
+    values=("--auth", "-a", "--auth-type", "-A", "--session", "--session-read-only", "--cert", "--cert-key",
+            "--cert-key-pass", "--verify", "--ssl", "--ciphers", "--timeout", "--max-redirects", "--max-headers",
+            "--pretty", "--style", "-s", "--print", "-p", "--format-options", "--response-charset", "--response-mime",
+            "--boundary", "--default-scheme", "--history-print", "-P", "--bearer"),
+    saved=("--output", "-o"), through=("--proxy",),
+)
 POWERSHELL_SAVED_TO = ("-outfile", "-sessionvariable")
 """A request's switches that only name where its answer is kept, on this PC: their value is never what is sent."""
+STREAMED = ("telnet://",)
+"""Addresses a request sends what it is fed to, with no switch that says so (`curl telnet://host:80 < .env`)."""
+PROXY_SET = re.compile(r"(?i)(?<![\w-])(?:https?|all|ftp)_proxy\s*=")
+"""A line that sets where requests go through (`http_proxy=… curl`, `export HTTPS_PROXY=…`, `wget -e http_proxy=…`)."""
 
 SENDING = {"POST", "PUT", "PATCH", "DELETE"}
 METHODS = SENDING | {"GET", "HEAD", "OPTIONS"}
-CURL_DATA_LONG = ("--data", "--data-raw", "--data-binary", "--data-urlencode", "--data-ascii", "--json", "--form",
-                  "--form-string", "--upload-file")
-CURL_VALUE_LONG = ("--header", "--output", "--user", "--user-agent", "--referer", "--cookie", "--cookie-jar",
-                   "--max-time", "--connect-timeout", "--proxy", "--retry", "--cacert", "--cert", "--key",
-                   "--write-out", "--dump-header", "--range", "--config", "--resolve", "--oauth2-bearer",
-                   "--connect-to", "--proxy-user", "--preproxy", "--socks4", "--socks4a", "--socks5",
-                   "--socks5-hostname")
-CURL_THROUGH = ("--proxy", "--resolve", "--connect-to", "--preproxy", "--socks4", "--socks4a", "--socks5",
-                "--socks5-hostname")
-CURL_VALUE_SHORT = "oHuAebcwxmKEDrCYyzQtPU"
-WGET_DATA = ("--post-data", "--post-file", "--body-data", "--body-file")
-WGET_VALUE = ("--header", "--output-document", "--output-file", "--user", "--password", "--user-agent", "--tries",
-              "--timeout", "-O", "-o", "-U", "-t", "-T", "-P")
 POWERSHELL_DATA = ("-body", "-infile", "-form")
 POWERSHELL_VALUE = ("-headers", "-contenttype", "-outfile", "-useragent", "-credential", "-timeoutsec",
                     "-sessionvariable", "-websession", "-proxy", "-authentication", "-token")
