@@ -72,7 +72,50 @@ On Windows, from the root, tools active:
 
 ## Approach
 
-(the worker writes here, then stops)
+Worker, 21 December 2026, Opus 5.5 high. Base `main` `06eb2b664e4` (VERSION 187). Measured first: 69 lines judged at the hook on `main` (the `World` and `Engine` of `test_guard_hooks.py`, a throwaway probe, never committed), never run, in the three places and a Loop's run.
+
+### What `main` does today
+
+- **Points 1, 3, 4** (wget `--header=`/`--user-agent=`/`-U"$K"`/`--referer=`/`--http-password=`/`--load-cookies=`, httpie `"X-Token:$K"`/`--auth=$K`, `ping -p$K`, `-s$K`, `nslookup -port=$K`; `git fetch|pull|ls-remote URL "$K"`, `git fetch origin "$(…)"`; `drill`, `nmap`, `getent hosts`, `xh URL "X:$K"`): go outside, in a bare Workspace and in a Loop's run; the Bakery asks on the instruction card with no send line. `socat IP4-SENDTO`/`UDPLITE`, `curl telnet://…`, `bitsadmin -upload`, `gawk /inet`, `Start-BitsTransfer -TransferType Upload` go in all four. `xh URL/$K`, `aria2c URL/$K` go outside and in a Loop.
+- **Point 2** (`-x`, `-xHOST`, `--proxy`, `--proxy=`, `--preproxy`, `--socks5`, `--resolve`, `--connect-to`, `http_proxy=`, `ALL_PROXY=`, `iwr -Proxy`, each with a made part in a local address): go outside and in a Loop; ask in both Workspaces on the instruction card only.
+- **Already asking, to stay so:** `curl -H"X: $K"`, `curl -d@.env`, `curl -H@.env`, `wget -U "$K"`, `bitsadmin /upload`.
+- **Must go:** the Constraints' lines, plus `xh`/`aria2c`/`drill`/`getent hosts`/`nmap -sn` of a written name, go in all four.
+
+### Point 5: left, with the reason
+
+The order is deliberate. Since stage 5, phase 3 (`8fc60b08ae5`, 23 November 2026) every rule card heads and a send is named under it ("It also sends something outside", `guard.py` at `actions.as_send(asked, also=send)`), one card per call. The instruction rule asks because `instructions.changed` reads curl's address with a made part as a place the line may write (seen: it returns `<ws>\https:\e.example\$K`). Changing either is `guard.py` or `instructions.py`, both outside this brief. The send is on the card; in a Loop's run it is refused. The tests accept the send card or the "It also sends" line, as 351's do.
+
+### Where each rule goes (owner: `outside.py` judges, `send_roads.py` holds rows)
+
+1. **One reader of a request's switches, driven by rows.** `_curl` and `_wget` (66 lines) become one `_switched(words, row)` (about 30). A row `send_roads.Switches` names, for one program: the switches that take a value (long and short), and which of them are the method, the data, the address, where the answer is saved, a detour (`through`), or a file of what is sent (`unread`; `-H @f` by a prefix). It reads `--name value`, `--name=value` and glued short forms in a bundle (`-qO-`, `-U"$K"`, `-xhost:80`) as curl reads them today. **An unknown `--name=value` keeps its value as sent**: a switch the row has not named yet still cannot carry a key out. A new switch is one word in a row.
+   - wget's row adds the switches its man page lists with a value (`--referer`, `--http-password`, `--load-cookies`, `-e`…), and `--save-cookies`, `--warc-file`, `--rejected-log` as saved.
+   - httpie (and **`xh`, `xhs`**, which read the same) goes through the same reader, then its items: every item after the address (`Header:v`, `a=b`, `a==b`, `f@file`) is sent.
+2. **Detours (`_made`).** A local address is no send only when the request names no detour (`through`: curl's `-x`, `--proxy`, `--preproxy`, `--socks*`, `--resolve`, `--connect-to`; `iwr -Proxy`; httpie's `--proxy`) and the line sets no proxy name (`send_roads.PROXY_SET`, `(?i)\b(?:https?|all|ftp)_proxy\s*=`, which also covers `export http_proxy=…;` and `wget -e http_proxy=…`).
+3. **Git refs.** git's `fetch`, `pull`, `ls-remote` row reads every word after the verb, as ping's does (`address=None`): a ref name or pattern reaches the server. `clone`, `remote add`, `submodule add` keep reading only the address.
+4. **Rows only:** socat's pattern takes `IP4-SENDTO`, `IP6-…`, `IP-DATAGRAM`, `UDPLITE…`; `bitsadmin` also `-upload`; `Start-BitsTransfer` with `Upload` (ALWAYS, blind); `gawk`/`awk` with an `/inet…/` file (ALWAYS, host from the file name; a listening `…/0/0` is not a send; a host built in the program sends with no host); `aria2c`, `drill`, `nmap`, `getent hosts|ahosts…` (MADE; aria2c's and nmap's output switches as saved, through a new `saved` field of `Road`); `aria2c -i` (ALWAYS, as `wget -i`); `curl telnet://…` (a scheme that sends what it is fed, `send_roads.STREAMED`).
+5. **Glued switches of a name looked up** (`ping -p$K`, `nslookup -port=$K`): a MADE row with no fixed address reads every word after the program, switches included, but its `saved` ones.
+
+`handed.py` is not touched. `outside.py` shrinks (the reader replaces two), so it stays under 934.
+
+### Slices, each test first, seen red on `main`
+
+1. Point 1 and xh: the reader, the rows. 2. Point 2. 3. Point 3. 4. Point 4. 5. The must-go list as a kept test, the counts, `VERSION` 188 and its pin.
+
+Tests: in `test_guard_hooks.py`, `test_354_…` over `_PLACES_AND_A_LOOP` (asks with the send card or its line; refused in a Loop's run) for each point's lines above, and one over `_PLACES` for the must-go lines (the Constraints', the three percent addresses, plain `xh`/`aria2c`/`drill`/`getent`/`nmap`/`awk`, and `wget --header="Accept: …"`), plus the five already-asking lines kept asking. Unit rows in `test_outside_ways_around.py` for the reader's spellings (`-qO-`, `--name=v`, bundles). **No kept test is expected to change. If one must, I stop and ask before changing it.**
+
+### The cost counted
+
+- At `outside._terminal` (the only code changed), on `main` and the branch: every string constant of the test files (about 18,600), and every line whose answer differs judged again at the hook in each place and a Loop's run. Plus the 100 ordinary lines at the hook in each place.
+- Expected new cards: none on the 100. Who pays: a line with a made part in any switch value of a request (`wget --tries=$N URL`, `curl --max-time=$T URL` where glued), `git fetch --depth $N`, `ping -c$N host`, `gawk` that opens `/inet`. Expected to go that asked: `wget -qO "$OUT" URL` (its `$OUT` was read as an address).
+
+### Risks
+
+- The reader replaces code that 351's tests and review hardened; a different reading of one spelling changes a verdict. Guard: the kept tests, and the count's diff read line by line before calling it done.
+- Still open after this brief (for known issues): an exported proxy set in PowerShell (`$env:HTTP_PROXY = …`) or before the session; git's own settings (`git -c http.extraHeader=…$K fetch`); `bitsadmin /SetType … UPLOAD`; an `/inet` file name built from parts; `nmap -iL`; and any program no row names.
+
+### The check
+
+"Done when" 1 to 5 as written, the probe rerun on the branch, the count above.
 
 ## Report
 
