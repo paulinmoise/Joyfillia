@@ -356,7 +356,7 @@ def _made(words: list[str], proxied: bool = False) -> Send | None:
     program, lowered = _program(words[0]), [word.lower() for word in words]
     if program in _REQUESTERS:
         request = _REQUESTERS[program](words)
-        sent = [*request.urls, *request.loose, *request.data, *request.sent]
+        sent = [*request.urls, *request.loose, *request.data, *request.sent, request.method]  # curl sends the method as written
         asked = request.urls + request.loose
         local = all((_URL.match(word) or _HOSTLIKE.match(word)) and _is_local(_host(word)) for word in asked)
         if asked and local and not (proxied or request.through):
