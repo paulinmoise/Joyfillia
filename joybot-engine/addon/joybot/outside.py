@@ -133,72 +133,33 @@ def _powershell_name(typed: str) -> str:
     return next((name for name in _POWERSHELL_NAMES if name.startswith(typed)), typed)
 
 
-def _curl(words: list[str]) -> _Request:
-    request = _Request()
-    index = 1
+def _switched(words: list[str], row: roads.Switches) -> _Request:
+    """A request's words as its row reads them (`send_roads.Switches`): `--name value`, `--name=value`, and a short
+    switch glued to its value in a bundle (`-qO-`, `-U"$K"`). An unknown `--name=value` still sends its value."""
+    request, index = _Request(), 1
+    taking = {*row.values, *row.method, *row.data, *row.url, *row.saved, *row.through, *row.unread, *row.unread_at}
     while index < len(words):
-        word = words[index]
-        following = words[index + 1] if index + 1 < len(words) else ""
-        name, _, attached = word.partition("=")
-        if word.startswith("--"):
-            if name == "--request":
-                request.method = attached if "=" in word else following
-                index += "=" not in word
-            elif name in roads.CURL_DATA_LONG:
-                request.data.append(attached if "=" in word else following)
-                index += "=" not in word
-            elif name == "--url":
-                request.urls.append(attached if "=" in word else following)
-                index += "=" not in word
-            elif name in roads.CURL_VALUE_LONG:
-                value = attached if "=" in word else following
-                request.unread = request.unread or name == "--config" or (name == "--header" and value[:1] == "@")
-                request.sent += [] if name in roads.CURL_SAVED_TO else [value]
-                request.through = request.through or name in roads.CURL_THROUGH
-                index += "=" not in word
-        elif word.startswith("-") and len(word) > 1:
-            for position, letter in enumerate(word[1:], start=1):
-                rest = word[position + 1:]
-                if letter == "X":
-                    request.method = rest or following
-                elif letter in "dFT":
-                    request.data.append(rest or following)
-                elif letter == "K" or (letter == "H" and (rest or following)[:1] == "@"):
-                    request.unread = True
-                elif letter == "x":
-                    request.through = True
-                elif letter not in roads.CURL_VALUE_SHORT:
-                    continue
-                request.sent += [] if f"-{letter}" in roads.CURL_SAVED_TO else [rest or following]
-                index += not rest
-                break
-        else:
+        word, following = words[index], words[index + 1] if index + 1 < len(words) else ""
+        name, glued, value = word.partition("=")
+        at = next((at for at, letter in enumerate(word[1:], 1) if f"-{letter}" in taking), 0) * (word[:2] != "--")
+        if at:  # a short switch that takes a value, alone or last in a bundle; its value may be glued to it
+            name, glued = f"-{word[at]}", word[at + 1:]
+            value = glued
+        if not word.startswith("-") or word == "-":
             request.loose.append(word)
-        index += 1
-    return request
-
-
-def _wget(words: list[str]) -> _Request:
-    request = _Request()
-    index = 1
-    while index < len(words):
-        word = words[index]
-        following = words[index + 1] if index + 1 < len(words) else ""
-        name, _, attached = word.partition("=")
-        if name == "--method":
-            request.method = attached if "=" in word else following
-            index += "=" not in word
-        elif name in roads.WGET_DATA:
-            request.data.append(attached if "=" in word else following)
-            index += "=" not in word
-        elif name in ("-i", "--input-file"):  # the addresses are in a file: what it asks for cannot be read
-            request.unread = True
-            index += "=" not in word
-        elif word in roads.WGET_VALUE:
-            request.sent += [] if word in roads.WGET_SAVED_TO else [following]
-            index += 1
-        elif not word.startswith("-"):
-            request.loose.append(word)
+        elif glued or name in taking:
+            value = value if glued else following
+            if name in row.method:
+                request.method = value
+            elif name in row.data:
+                request.data.append(value)
+            elif name in row.url:
+                request.urls.append(value)
+            elif name not in row.saved:
+                request.sent.append(value)
+            request.through = request.through or name in row.through
+            request.unread = request.unread or name in row.unread or (name in row.unread_at and value[:1] == "@")
+            index += not glued
         index += 1
     return request
 
@@ -233,19 +194,22 @@ def _powershell_request(words: list[str]) -> _Request:
 
 
 def _httpie(words: list[str]) -> _Request:
-    request = _Request()
-    loose = [word for word in words[1:] if not word.startswith("-")]
+    """httpie and xh: the method, the address, then items, each sent (`Header:v`, `a=b`, `a==b`, `f@file`)."""
+    request = _switched(words, roads.HTTPIE)
+    loose, request.loose = request.loose, []
     if loose and loose[0].upper() in roads.METHODS:
         request.method, loose = loose[0], loose[1:]
     if loose:
         request.urls.append(loose[0])
         request.data.extend(item for item in loose[1:] if "=" in item or "@" in item)
+        request.sent += loose[1:]
     return request
 
 
 _REQUESTERS: dict[str, Callable[[list[str]], _Request]] = {
-    "curl": _curl, "wget": _wget, "invoke-webrequest": _powershell_request, "invoke-restmethod": _powershell_request,
-    "iwr": _powershell_request, "irm": _powershell_request, "http": _httpie, "https": _httpie,
+    "curl": lambda words: _switched(words, roads.CURL), "wget": lambda words: _switched(words, roads.WGET),
+    "invoke-webrequest": _powershell_request, "invoke-restmethod": _powershell_request, "iwr": _powershell_request,
+    "irm": _powershell_request, **dict.fromkeys(("http", "https", "xh", "xhs"), _httpie),
 }
 
 
@@ -271,7 +235,8 @@ def _web(words: list[str], proxied: bool = False) -> Send | None:
         return None
     request = reader(words)
     method = request.method.upper()
-    if not (method in roads.SENDING or (not method and request.data) or request.unread):
+    streamed = any(word.lower().startswith(roads.STREAMED) for word in request.urls + request.loose)
+    if not (method in roads.SENDING or (not method and request.data) or request.unread or streamed):
         return None
     urls = request.urls + [word for word in request.loose if _URL.match(word)]
     if not urls:
@@ -380,19 +345,21 @@ def _by_bash(command: str, here: str | None) -> Send | None:
     """What bash's reading shows a line sends (`bash_reaches.network`): `> /dev/tcp/host/80`, and `_made`."""
     sockets, commands = bash_reaches.network(command, here)
     host = next((one for one in sockets if not (one and _is_local(one.lower()))), None)
-    found = None if host is None else Send(kind="web", to=host)
-    return found or next((send for words in commands if words and (send := _made(list(words)))), None)
+    found, proxied = None if host is None else Send(kind="web", to=host), bool(roads.PROXY_SET.search(command))
+    return found or next((send for words in commands if words and (send := _made(list(words), proxied))), None)
 
 
-def _made(words: list[str]) -> Send | None:
+def _made(words: list[str], proxied: bool = False) -> Send | None:
     """A request, a name looked up or git's address (`send_roads.MADE`) holding a part filled in when it runs
-    (`$(cat .env)`, `$KEY`): a key may leave in it. Where it saves its answer (`…_SAVED_TO`) is not sent."""
+    (`$(cat .env)`, `$KEY`): a key may leave in it. Where it saves its answer (`saved`) is not sent. A local address
+    is no proof behind a detour (`through`, or a proxy the line sets)."""
     program, lowered = _program(words[0]), [word.lower() for word in words]
     if program in _REQUESTERS:
         request = _REQUESTERS[program](words)
         sent = [*request.urls, *request.loose, *request.data, *request.sent]
         asked = request.urls + request.loose
-        if asked and all((_URL.match(word) or _HOSTLIKE.match(word)) and _is_local(_host(word)) for word in asked):
+        local = all((_URL.match(word) or _HOSTLIKE.match(word)) and _is_local(_host(word)) for word in asked)
+        if asked and local and not (proxied or request.through):
             return None
     else:
         road = next((one for one in roads.ROADS.get(program, ()) if one.sends == roads.MADE
@@ -400,8 +367,12 @@ def _made(words: list[str]) -> Send | None:
         if road is None:
             return None
         rest = words[next((at for at, word in enumerate(lowered) if word in road.form), 0) + 1:]
-        sent = _plain([word for at, word in enumerate(rest) if not at or rest[at - 1] not in road.takes])
-        sent = sent if road.address is None else sent[road.address:road.address + 1] + [w for w in rest if "://" in w]
+        if road.address is None:
+            sent = [word for at, word in enumerate(rest)
+                    if word.split("=", 1)[0] not in road.saved and not (at and rest[at - 1] in road.saved)]
+        else:
+            sent = _plain([word for at, word in enumerate(rest) if not at or rest[at - 1] not in road.takes])
+            sent = sent[road.address:road.address + 1] + [word for word in rest if "://" in word]
     if (named := next((word for word in sent if _MADE.search(word)), None)) is None:
         return None
     hosts = [_host(word) for word in (named, *sent) if "://" in word]
