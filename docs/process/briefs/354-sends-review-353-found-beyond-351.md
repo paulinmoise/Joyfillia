@@ -136,4 +136,15 @@ Worker, 21 and 30 December 2026, Opus 5.5 high. Code `ff5520f0b62` (VERSION 188)
 
 ## Verification
 
-(the orchestrator writes here)
+**30 December 2026. Merged as `bf4cf56c81d`, `VERSION` 188. No send-back. Review by another model: brief 355, started after the merge.**
+
+- Run by me on `591515a10c8` merged with `main` in the checking folder: 14 add-on test files, 3,782 passed, 45 skipped, 1 xfailed, 1 failed, 59 minutes. The failure, `test_own_places.py::test_ordinary_work_after_a_move_that_cannot_be_placed_goes`, passed when rerun alone (22 seconds); it is not on record as flaky and is now. The first start of the check died with this thread's restart and was run again whole. The engine check printed nothing.
+- Probe by me at the hook, judged and never run, three places: 35 sends all ask (values glued to a switch for wget, httpie, xh, ping, nslookup; five detours and a proxy name set on the line before a local address; a git ref name after a written address and after `origin`; socat `IP4-SENDTO`, `curl telnet://`, aria2c, drill, getent, nmap, `bitsadmin -upload`; an unknown `--switch=$K`; `wget --tries=$N`). Of 35 lines I expected to go, 24 go everywhere and 11 ask on another card (the folder card or the instruction card, never the send card). The same probe on `main`: the same 11 ask there too, and `wget -qO "$OUT" URL` asks there on the send card and goes on the branch outside a Workspace. No ordinary line gained a card.
+- Read by me: the diff, 7 files, all in scope; `outside.py` 905 lines (was 934), `send_roads.py` 148, `_switched` 29; no key; no test deleted or skipped; one kept line changed side as ruled (`git fetch origin "$BRANCH"`, ledger 21 December).
+- My correction 2 was wrong in its premise (a save target that is an address already goes on `main`); the builder added no rule and that is accepted.
+- After the merge on `main`: `test_tool_lines`, `test_import_cycles`, `test_outside`, `test_outside_ways_around` 859 passed, 1 skipped; the engine check printed nothing.
+- Not run by me: the builder's count (its claim: 19,813 strings, 53 newly send, all its new test lines; 0 new cards on the 100 ordinary lines), a Loop's run in my probe (the builder's tests cover it), the real app, hosted (billing lock), the whole suite.
+
+**Score:** done-when 2, scope 2, checks 2, proof 1 (no real app), strategic 2 (two readers became one driven by rows; `outside.py` shrank 29 lines), record 2.
+
+**The two questions.** Today's problem: solved for the send rows of review 353's list. The next change: easier, a switch or a send program is one word or one row in `send_roads.py`.
