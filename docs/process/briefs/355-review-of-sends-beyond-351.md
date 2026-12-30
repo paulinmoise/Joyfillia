@@ -99,4 +99,13 @@ Look hardest for:
 
 ## Verification
 
-(the orchestrator writes here)
+**31 December 2026. The block was real and is fixed on `main` as `db77d8d2155`, `VERSION` 189.**
+
+- Seen red by me at the hook before the fix: eight lines added to `test_354_the_sends_review_353_found_ask_on_the_send_card` (`curl -X "$(cat .env)"`, `-X"$K"`, `-sX$K`, `-X "$K" -d x`, `--request "$K"`, `--request=$K`, `wget --method "$K"`, `--method=$K`) all went, in the three places and a Loop's run (4 failed, 3 passed).
+- The fix, by me (one line, the brief would cost more than the work): `_made` in `outside.py` counts the method word as sent. Three written methods join the must-go test (`curl -X GET`, `-sXHEAD`, `wget --method=HEAD`).
+- Run by me after it: `test_guard_hooks.py -k "test_354 or test_351"` 34 passed; `test_outside`, `test_outside_ways_around`, `test_tool_lines`, `test_import_cycles`, `test_system` 941 passed, 14 skipped; lint clean; `outside.py` 905 lines.
+- The road was open on `main` from the merge of 354 (30 December, 19:40) to this fix: my doing, I merged before the review. No release was cut from it.
+- The Report's branch: `git diff --stat main...` one file. Should-fix 1 to 5 are recorded in known issues for the next send brief; 6 was there already.
+- Not run: the 14-file list after the fix (one line in a function those tests cover; it runs with the stage 4 close), the real app, hosted.
+
+**Score (the review):** done-when 2, scope 2, checks 2, proof 2 (a differential fuzz of 39,000 lines found what my probe of 70 missed), strategic 2, record 2.

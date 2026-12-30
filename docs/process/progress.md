@@ -4,10 +4,10 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-**State on 30 December 2026 (read this first; the blocks below it are older and kept for their traps).** `main` holds 351 (`VERSION` 187) and 354 (`VERSION` 188), pushed. [The board](board.md) has every job.
+**State on 30 December 2026 (read this first; the blocks below it are older and kept for their traps).** `main` holds 351 (`VERSION` 187), 354 (`VERSION` 188) and the fix of review 355's block (`VERSION` 189), pushed. [The board](board.md) has every job.
 
 - **Merged 30 December:** 354 (the sends review 353 found beyond 351: values glued to a switch, a local address behind a detour, a git ref name, programs the table did not name). No send-back.
-- **Running:** review 355 of 354 by another model (tier 3). Its findings become a send-back brief, not a revert, unless it finds a send that newly goes.
+- **Reviewed 31 December:** 355 blocked 354 (a filled-in method word went); fixed test-first as `VERSION` 189. Ruling of 31 December: no tier 3 merge before its review.
 - **Next:** the stage 4 close (a review of the whole stage by a model that built none of it; the whole add-on suite overnight; rewrite "Stage 4 is blocked" in known issues and `what-is-built.md`); then stage 3's remaining jobs from brief 314's list. 340's ten hosted runs wait for the GitHub billing lock.
 - **Waiting for the Owner (none blocks):** the GitHub bill and lock; a sentence for a search of the whole home folder; the five `reflect` proposals of 17 December; rulings of 16, 17 and 21 December to overturn if he wishes.
 - **Trap of the day:** a restart of the orchestrator's thread kills a check started from it; a check with no `END` and no running test process died and is run again.
@@ -98,6 +98,7 @@ The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026.
 ## Log
 
 - 16 December 2026: merged 337, 340, 341, 335, 343 (`VERSION` 178 to 184); the hosted machine stopped by a billing lock, free options only by the Owner; two cloud workers (346, 347) for 147 credits; 348 building.
+- 31 December 2026: review 355 found a regression of 354 on `main` (`curl -X "$K"`); fixed by the orchestrator as `VERSION` 189; five should-fix recorded.
 - 30 December 2026: the 354 builder's thread, stuck since the network cut of 21 December, restarted; 354 verified and merged as `VERSION` 188; review 355 started.
 - 17 to 21 December 2026: merged 348 (`VERSION` 185) and 350 (`VERSION` 186, one send-back after review 352); 349's trial closed the box with no network; 351 briefed, built, reviewed (353: block), sent back twice and merged as `VERSION` 187 with the orchestrator's own fix of the percent rule.
 One dated line per session, newest last.
