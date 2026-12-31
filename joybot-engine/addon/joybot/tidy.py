@@ -4,8 +4,8 @@ No model reads the Brain, so a copy is found by its words alone:
 
 - Exact copies (the same words once spaces, a sentence's first capital and the signs of a sentence at a
   word's ends are set aside, never a character inside a word: `same_words`) inside one layer, one
-  Workspace and one page are merged: the Owner's own version is kept, otherwise the oldest; the others are deleted
-  for real.
+  Workspace and one page are merged: the Owner's own version is kept, otherwise the one that has had its words
+  longest (`_kept_first`); the others are deleted for real.
 - Two Memories of one place (layer, Workspace and page) that share most of their words are proposed ("Maybe the same"), never
   merged: "Orders before noon" and "Orders not before noon" differ by one word and mean the opposite.
 - The same words in two or more Workspaces are proposed for Company memory, never moved: only the
@@ -86,8 +86,11 @@ def _place(memory: Memory) -> tuple[str, int | None, str]:
 
 
 def _kept_first(memory: Memory) -> tuple:
-    """The order in which copies are kept: the Owner's own hand first, then the oldest."""
-    return (not memory.stated_by_owner, memory.recorded_at, memory.id)
+    """The order in which copies are kept: the Owner's own hand first, then the one whose words were set first: when
+    it was last reworded, or recorded if it never was. So an Agent that rewords an old Memory to another's words comes
+    after the other, and never takes its place (review 358, finding 6). In the same second, one never reworded first."""
+    words_set = memory.edited_at or memory.recorded_at
+    return (not memory.stated_by_owner, words_set, memory.edited_at is not None, memory.id)
 
 
 def kept(copies: Iterable[Memory]) -> Memory:
