@@ -473,3 +473,110 @@ def test_the_door_gives_the_sentences_of_the_workspace_it_is_asked_about_and_no_
                     "proposed": {"line": "A bigger pink order button", "by": "frank"}}
     assert theirs == {"history": True, "changes": [{"path": "site/index.html", "kind": "changed"}]}
     assert client.post("/folders/history/changes", json={}).status_code == 404
+
+
+# ── through the Agent's own connection to the Brain ──────────────────────────
+
+
+def an_agent(root, place: Place, agent="frank", *, stands="its folder", context="primary"):
+    """An Agent started as the engine starts it, in a Session whose folder the app has told the engine."""
+    from test_provider import provider
+    from tools.terminal_tool import register_task_env_overrides
+
+    register_task_env_overrides(place.session, {"cwd": str(place.folder) if stands == "its folder" else str(stands)})
+    return provider(root, agent, session=place.session, context=context)
+
+
+def turn(who, place: Place, answer: str, *steps) -> None:
+    messages = [{"role": "user", "content": "Go on"}, *(one for step in steps for one in step),
+                {"role": "assistant", "content": answer}]
+    who.sync_turn("Go on", answer, session_id=place.session, messages=messages)
+
+
+def test_an_agent_in_a_session_of_a_workspace_is_taught_the_lines(root, cakes):
+    assert own.BRIEFING in an_agent(root, cakes).system_prompt_block()
+    assert own.BRIEFING in an_agent(root, cakes, "default").system_prompt_block()  # the Chief of Staff, opened here
+
+
+def test_no_other_agent_is_taught_the_lines(root, cakes, tmp_path, monkeypatch):
+    elsewhere = tmp_path / "Home"
+    elsewhere.mkdir()
+    copy = cakes.folder / ".worktrees" / "session-0a1b2c3d"
+    copy.mkdir(parents=True)
+    for agent, more in (
+        ("default", {"stands": elsewhere}),  # on Home
+        ("frank", {"stands": copy}),
+        ("teta", {}),  # not a Member
+        ("frank", {"context": "subagent"}),  # a Helper
+        ("frank", {"context": "cron"}),  # a Loop
+    ):
+        block = an_agent(root, cakes, agent, **more).system_prompt_block()
+        assert "# The Brain" in block and own.BRIEFING not in block, (agent, more)
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t1")
+    assert own.BRIEFING not in an_agent(root, cakes).system_prompt_block()
+
+
+@pytest.mark.parametrize("road", [on_a_key, on_the_plan], ids=["on a key", "on the plan"])
+def test_a_finished_turn_reaches_the_panel_on_either_road(root, cakes, road):
+    frank = an_agent(root, cakes)
+    turn(frank, cakes, f"Done.\n\n{SAID}", road(cakes.write("site/index.html")))
+    frank.wait_for_words()
+    assert sentences(cakes) == {"site/index.html": ("The order button is bigger and pink", "Frank")}
+
+
+def test_the_engine_hands_the_turn_over_as_this_reads_it(root, cakes):
+    """Through the engine's own manager, which takes keys out of the words and passes the conversation on."""
+    from agent.memory_manager import MemoryManager
+
+    frank, manager = an_agent(root, cakes), MemoryManager()
+    manager.add_provider(frank)
+    step = on_a_key(cakes.write("site/index.html"))
+    manager.sync_all("Go on", f"Done.\n{SAID}", session_id=cakes.session, messages=[{"role": "user", "content": "Go on"}, *step])
+    manager.flush_pending(timeout=30)
+    frank.wait_for_words()
+    assert cakes.kept() == KEPT
+
+
+def test_a_turn_with_no_lines_costs_nothing(root, cakes, monkeypatch):
+    frank = an_agent(root, cakes)
+    monkeypatch.setattr(own, "keep", lambda *_, **__: pytest.fail("asked"))
+    turn(frank, cakes, "Done.", on_a_key(cakes.write("site/index.html")))
+    frank.wait_for_words()
+
+
+def test_a_failure_does_not_reach_the_turn_and_is_noted_by_its_kind_only(root, cakes, monkeypatch):
+    def broken(*_, **__):
+        raise RuntimeError("the order button is pink")
+
+    frank = an_agent(root, cakes)
+    monkeypatch.setattr(own, "keep", broken)
+    turn(frank, cakes, SAID)
+    frank.wait_for_words()
+    noted = part("store").last_problem(root / "joybot")
+    assert (noted["agent"], noted["error"]) == ("frank", "RuntimeError") and "pink" not in json.dumps(noted)
+
+
+def test_the_turn_does_not_wait_and_two_turns_are_kept_in_their_order(root, cakes, monkeypatch):
+    import threading
+
+    go, order = threading.Event(), []
+
+    def slow(_store, *, answer, **_):
+        assert go.wait(30)
+        order.append(answer[-1])
+
+    frank = an_agent(root, cakes)
+    monkeypatch.setattr(own, "keep", slow)
+    turn(frank, cakes, "CHANGED: a | 1")
+    turn(frank, cakes, "CHANGED: a | 2")
+    assert order == [] and "# The Brain" in frank.system_prompt_block()  # the Brain goes on meanwhile
+    go.set()
+    frank.wait_for_words()
+    assert order == ["1", "2"]
+
+
+def test_a_helpers_turn_is_not_read(root, cakes):
+    helper = an_agent(root, cakes, context="subagent")
+    turn(helper, cakes, SAID, on_a_key(cakes.write("site/index.html")))
+    helper.wait_for_words()
+    assert cakes.kept() == []

@@ -24,12 +24,12 @@ import os
 import re
 import sqlite3
 import stat
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 from . import access, history, paths, secretscan, session_copies, shown
 from .books import Books
-from .folder import held_to
+from .folder import held_to, workspace_of
 from .store import BrainStore, Workspace, note_problem, utc_now
 
 MOST_LETTERS = 140
@@ -60,6 +60,16 @@ BRIEFING = "\n".join(
     ]
 )
 """What an Agent in a Session of a Workspace is taught, on a key and on the plan (`taught`)."""
+
+
+def taught(agent: str, base: str | None, workspaces: Sequence[Workspace]) -> bool:
+    """Whether an Agent whose Session stands in `base` is taught the lines: it stands in the folder of a Workspace it
+    works in, not in a copy of it. The Chief of Staff works in the one its Session was opened in (`access.works_in`)."""
+    found = workspace_of(base, [(str(one.id), one.folder) for one in workspaces if one.folder]) if base else None
+    place = next((one for one in workspaces if found is not None and str(one.id) == found[0]), None)
+    return place is not None and held_to(str(base), str(place.folder)) == place.folder and access.works_in(
+        agent, place, watched=lambda: True, started_in=lambda: place.id)
+
 
 _DRESSING = r"[\s>#*_`•\-]*"
 _LINE = re.compile(rf"{_DRESSING}(CHANGED|SAVE)[*_`]*:[*_`]*(.*)", re.DOTALL)
