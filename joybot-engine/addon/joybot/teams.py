@@ -349,6 +349,74 @@ def ended(state: Any) -> bool:
     return state.status in ("done", "stopped") or (state.status == "failed" and state.failed_reason == "missing")
 
 
+# ── "Save, merge and close all" (brief 364) ──────────────────────────────────
+
+BOARD_UNREAD = "The task board cannot be read, so Joyfillia cannot tell whether every worker has stopped."
+NOTHING_DONE = "Nothing was done."
+NO_LINE = "The folder has changes that are not saved. Say in a line what the save is about, then press again."
+LONG_LINE = f"The line of a save is at most {LONGEST_LINE} letters."
+
+
+def _still_on_it(name: str) -> str:
+    return f"{name} is still working, or may be set going again. Wait until it is done, or stop the team."
+
+
+def may_close(seen: Any, line: object, *, folder: str, history: Any, names: Mapping[str, str]) -> str | None:
+    """Whether "Save, merge and close all" may start, asked before anything is done: the board is read, every
+    worker whose copy is there has ended for good, and there is a line for what is not saved. Refused in words
+    that name the worker. The line as it will be saved comes back; None when none was given."""
+    if not seen.board:
+        raise ValueError(f"{BOARD_UNREAD} {NOTHING_DONE} Try again.")
+    for kept, state in seen.tasks:
+        if kept.copy and kept.copy_ended is None and not ended(state):
+            raise ValueError(f"{_still_on_it(names.get(kept.agent) or kept.agent)} {NOTHING_DONE}")
+    if line is not None and (not isinstance(line, str) or not line.strip()):
+        raise ValueError(NO_LINE)
+    line = " ".join(line.split()) if line is not None else None
+    if line is not None and len(line) > LONGEST_LINE:
+        raise ValueError(LONG_LINE)
+    if line is None and history.changes(folder)["changes"]:
+        raise ValueError(NO_LINE)
+    return line
+
+
+def close_all(
+    line: object, *, look: Callable[[], Any], folder: str, books: Any, copies: Any, history: Any, names: Mapping[str, str],
+) -> dict:
+    """"Save, merge and close all": the steps of a finished team in their one order. The folder's unsaved changes
+    are saved with the person's `line`, each finished worker's copy is merged (`merge_done`), and the team is read
+    again to see that everything is in. `look` reads the team as it is now.
+
+    Refused, with nothing done, unless `may_close`. After that nothing is raised: the first step that needs the
+    person stops it, and the answer says what was done and why it stopped (`stopped`, or the clash). `ready` is
+    true only when all of it is in: then the window closes the Boss's Session, which only it can do."""
+    seen = look()
+    line = may_close(seen, line, folder=folder, history=history, names=names)
+    done: dict = {"saved": False, "merged": [], "clash": None, "notes": [], "ready": False, "stopped": None}
+
+    def save() -> str | None:
+        with copies.one_at_a_time(folder):
+            if not history.changes(folder)["changes"]:
+                return None
+            if line is None:
+                return NO_LINE
+            history.save(folder, line)
+        done["saved"] = True
+        return None
+
+    def merge() -> str | None:
+        answer = merge_done(seen, folder=folder, books=books, copies=copies, names=names)
+        done["merged"], done["clash"] = answer["merged"], answer["clash"]
+        return answer.get("refused")
+
+    for step in (save, merge):
+        done["stopped"] = step()
+        if done["stopped"] or done["clash"]:
+            return done
+    done["ready"] = True
+    return done
+
+
 # ── problems go to the Chief of Staff (brief 027) ────────────────────────────
 
 GIVEN_UP = ("crashed", "timed_out", "could_not_start")

@@ -2039,6 +2039,32 @@ def merge_what_is_done(mission_id: int) -> dict:
     return {"run": run, "going": True}
 
 
+def _close_now(mission_id: int, line: object) -> dict:
+    """Save, merge and close all, on its own thread, with a store of its own (`teams.close_all`)."""
+    with _store() as store:
+        books = _mission_books(store)
+        _, folder = _a_team(books, mission_id, store)
+        return _part("teams").close_all(
+            line, look=lambda: _a_team(books, mission_id, store)[0], folder=folder, books=books,
+            copies=_part("history_copies"), history=_part("history"), names=_names(store),
+        )
+
+
+@router.post("/teams/{mission_id}/close")
+def save_merge_and_close_all(mission_id: int, asked: dict = Body(...)) -> dict:
+    """The Owner pressed "Save, merge and close all" (brief 364): `line` is what the save is about, as he saw it.
+    Refused here, before anything is done, for what `may_close` names. Then it goes on as Merge what is done does,
+    under the same key, so the two never run at once; the window closes the Boss's Session once it is `ready`."""
+    teams, line = _part("teams"), asked.get("line")
+    with _store() as store, _refusals():
+        seen, folder = _a_team(_mission_books(store), mission_id, store)
+        teams.may_close(seen, line, folder=folder, history=_part("history"), names=_names(store))
+        run = _part("long_acts").start(
+            _merge_key(mission_id), lambda: _close_now(mission_id, line), busy=teams.MERGING, problem=_merge_problem,
+        )
+    return {"run": run, "going": True}
+
+
 @router.post("/teams/{mission_id}/keep-folders")
 def keep_the_folders_version(mission_id: int, asked: dict = Body(...)) -> dict:
     """After a clash, the Owner pressed "Keep the folder's ...": the folder's version of each file the
