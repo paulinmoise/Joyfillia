@@ -77,7 +77,43 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+Waiting for approval. No code yet. Tier 1, turn-based.
+
+**Needs a yes: three existing assertions must change their expected text, because they assert the faults themselves.** `work.test.ts:39` expects the engine's "BLOCKED…" as output; `screens/Home.test.tsx:603` and `:622` expect the old Chief of Staff sentences. Each stays an exact match; nothing is removed or loosened. `chat/OnACopy.test.tsx` only gains to its mocks (`startSession`, `notify`) and gains cases.
+
+**Slice 1, the refusal.** Owner of the rule: `work.ts` (`agentCommands`).
+- A refused call is: `error` starts `BLOCKED:`, `BLOCKED ` (hardline, smart approval), and either `status: "blocked"` (the terminal's guards, `tools/terminal_tool.py:1137`) or no `output` and no `exit_code` at all (a block before the call, `{error}`: what an Approval answered "Don't allow" gives).
+- Then `output` is our sentence (from `i18n/en/shell.ts`), with a new `refused: true`. All else keeps its words: the add-on's own refusals, other errors, a command that prints "BLOCKED".
+- `shell/ToolPanel.tsx`: the tag reads "Not run" instead of "Did not work". The Boss's pane draws the same component, so `TeamPanes.tsx` is not touched. `ReplyWork` only counts, so it is not touched.
+- One sentence for person, rule and time-out. Three would hang on more of the engine's wording.
+
+**Slice 2, after Merge or Throw it away.** `chat/OnACopy.tsx` only; `hermes.tsx` is not touched.
+- After `closeSession`: `startSession(same Agent, the Workspace's folder)`, then `host.notify` with one line. If Free's limit refuses the Session, go to Home.
+- Why a new Session: the app has no Workspace page. The person stays with the same Agent, in the folder that now holds the work, on our own opening screen. Home is about the whole Company.
+- `removed: false`, a clash and a failed merge stay where they are, as today.
+- Throw it away gets its own line: "the work is in the folder" would be false there.
+
+**Slice 3, the Chief of Staff.** `i18n/en/missions.ts` only (and its comment).
+- True today: the Mission page has Stop, and a new Mission can be started. No road tries a parked worker again. After Stop, finished copies can still be merged (`team/useTeams.ts` keeps the team).
+- "When you are ready", because Stop ends the workers still running.
+- `could_not_start` gains a last sentence: after the key is fixed, nothing sets that worker going again.
+
+**New sentences** (for the Owner)
+1. Not allowed, so it was not run.
+2. Not run
+3. Your work is now in {Workspace}’s folder.
+4. The copy was thrown away. {Workspace}’s folder stays as it is.
+5. {Chief}: {name} has stopped on “{job}” and will not try again on its own. Open the Mission and stop it when you are ready, then start a new one for this job.
+6. {Chief}: {name} got stuck on “{job}” and will not try again on its own. Open the Mission and stop it when you are ready, then start a new one with the job cut smaller.
+7. Added to `could_not_start`: Then stop the Mission and start a new one.
+
+**Risks and limits**
+- After "Show" under a reply, the engine app's own tool row still prints the raw refusal. It is outside the plugin: not touched, for known issues.
+- The plan's program's commands (`exec_command`) drop a "declined" status in the engine; the app cannot tell. For the real app: what such a command shows.
+- Also for the real app: a real "Don't allow" in a Boss's pane; after a merge, that the new Session is on screen with the line, beside the engine's own "archived" toast.
+- Seen, not in this job: closing the open Session from the list lands on the same engine opening.
+
+**Check.** Test first for each slice, one commit each: `work.test.ts` (each refusal shape; a printed "BLOCKED"; a plain error), `ToolPanel.test.tsx` (the tag), `OnACopy.test.tsx` (where it lands, the line, `removed: false` stays), `Home.test.tsx`. Then "Done when" as written. No add-on change, so no `VERSION` change.
 
 ## Report
 
