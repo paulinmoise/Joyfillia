@@ -145,7 +145,7 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 ## Report
 
 - **Built:** each worker's pane lists its last 40 commands and what they printed, read only, under "What it said". The door is `GET /teams/{mission_id}/workers/{position}/commands`. A worker on the plan shows them when its turn ends, and its pane says so.
-- **Open, waits for 361:** "Not run" for a refused command. The add-on already hands on the engine's mark. Tried against 361's branch (`c262cdbf89`) in a throwaway copy: one conflict, `ToolPanel.tsx`; its tag line belongs in `CommandLines.tsx` now, and the cases file needs `refused`. There the shell, team and `work.ts` tests passed (461).
+- **361 is in** (`2235320ebb`): a refused command reads "Not run" in a worker's pane too, drawn once in `CommandLines.tsx`. After it: the five add-on files `672 passed, 10 skipped`, shell and team `438 passed (438)`, types and eslint exit 0, the engine's diff prints nothing.
 - **Commands run** (Linux; Python 3.14, SQLite 3.55, Node 26.15.1, pnpm 12.15.0, just, all in `/tmp`):
   - `pytest` on `test_task_work`, `test_board`, `test_team_api`, `test_tool_lines`, `test_import_cycles`: `671 passed, 10 skipped, 12 warnings in 75.08s`
   - `vitest run --project ui …/shell …/team`: `Test Files 35 passed (35)`, `Tests 435 passed (435)`. All our screens, once: `Tests 2445 passed (2445)`
