@@ -1,6 +1,10 @@
 """A skill the Library added is checked when it is used (brief 368): trust is given at a Session's start, and a skill is
 read later. `check` is one entry of the guard's `RULES`; what was recorded, and what still is so, is `library.py`'s and
-`skill_record.py`'s. A skill read without a tool call (a person's `/name`, a schedule's skill) does not pass here."""
+`skill_record.py`'s.
+
+The engine also puts a skill into a prompt with no tool call, where nothing is checked. So an Agent nobody watches gets
+none that way (brief 380): `check` refuses a Task made with skills, and a Loop's job holds none (`loops.JOB_FIELDS`). Not
+held here: a person's own `/name`, and a Task made with the engine's own command line (`hermes kanban create --skill`)."""
 
 from __future__ import annotations
 
@@ -28,6 +32,11 @@ SKILL_CHANGED_NOTE = (
 )
 """What the Agent is told, and the Owner in the Inbox, when a skill the Library added is no longer as it was."""
 
+TASK_WITHOUT_SKILLS = (
+    "JoyBot: a Task is made without skills. Leave skills out and name the skill in the Task's text: its Agent opens it "
+    "with skill_view, where Joyfillia checks it."
+)
+
 _REPLACED_WAIT_S = 0.3
 """How long a changed skill is given before it is read again: the Library itself may be replacing it just now."""
 
@@ -35,7 +44,10 @@ _REPLACED_WAIT_S = 0.3
 def check(call: Call) -> Refuse | None:
     """The guard's rule: `skill_view` of a skill the Library added is refused when the skill is no longer as recorded,
     and the Owner is told once. The engine's own lookup says which skill a name leads to, asked only when one has
-    changed; when it cannot say, the call is refused."""
+    changed; when it cannot say, the call is refused. A `kanban_create` that names any skill is refused too: the engine
+    would put its words in the Task's prompt as they are when the Task runs."""
+    if call.tool == "kanban_create" and _names_a_skill(call.args.get("skills")):
+        return Refuse(TASK_WITHOUT_SKILLS)
     if call.tool != "skill_view" or call.books is None:
         return None
     library = Library(call.books.store, Shelf({}, []))
@@ -52,6 +64,13 @@ def check(call: Call) -> Refuse | None:
         return None
     _tell_changed(call, used)
     return Refuse(SKILL_CHANGED.format(skill=used.skill))
+
+
+def _names_a_skill(skills: Any) -> bool:
+    """Whether a Task's `skills` holds a name: nothing, a blank text and a list of those hold none, as the engine reads
+    them (`kanban_db._normalize_task_skills`); anything else counts as one."""
+    return any(bool(one.strip()) if isinstance(one, str) else one is not None
+               for one in (skills if isinstance(skills, (list, tuple)) else [skills]))
 
 
 def _named_by(name: Any, changed: list[ChangedSkill]) -> ChangedSkill | None:
