@@ -77,7 +77,43 @@ A Memory's words are text from an Agent: drawn through what the add-on already m
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+31 December 2026. **Waiting for approval.** Picture: [beside JF-04, JF-13 and JF-16](../daily/2027-01-01-372-brain-questions.png).
+
+**Add-on: not touched, `VERSION` stays.** A Workspace with no folder does get the night's questions: probe (one such Workspace, two alike Memories, `tidy.run`) gave `proposed: 1 | waiting: ['same']`. Only the screen drops them: the cards are drawn inside Notes and Map.
+
+**Three asks before code**
+
+1. **The bar's name.** The brief says {Company}; JF-13 and reading 359 say the Workspace ("What MenyaAI knows"). Proposed, as drawn: the Workspace on screen, else the Company's name (the list's own heading).
+2. **`shell/Sidebar.tsx` is not named in scope.** It builds the bar's title and holds the two names. About 5 lines; `Bar.tsx` stays without data of its own.
+3. **`Brain.test.tsx`, `Home.test.tsx`, `Home.light.test.tsx` draw without a query client.** Each gains one `vi.mock('../brain/useWaiting')` block. No case is changed or removed.
+
+**Owner of the rule:** new `brain/useWaiting.ts`, what waits for the person in the Brain (the night's questions and the changed notes of the Workspaces asked for). The cards, the Brain and Home ask it. It keeps the cards' query keys and 10 s poll.
+
+**Slices, one commit each, failing test first**
+
+1. The hook; `BrainCards.tsx` reads through it; `Brain.tsx` draws the cards in List too (after a search, and with no folder). List is the Company's list, so it shows every Workspace's changed notes and names the Workspace; Notes and Map keep their own. The right column scrolls.
+2. Home: one line in "Needs you" (new `screens/BrainAsks.tsx`, a few lines in `Home.tsx`), counted as one thing in the badge and the greeting, gone when nothing waits. The press chooses Home in the list and opens the Brain, so the List shows everything that waits.
+3. The bar's words; the screen's "What your Company knows." goes. The screen's "Brain" heading stays.
+4. "Add" in Notes and Map starts on the Workspace on screen. Fixed when the box opens: a test changes the Workspace while words are typed. List keeps today's default.
+5. A guided Session's title before its first message, in the list and the bar: one `useDraftTitle` in `chat/GuidedSession.tsx`, used by `Sessions.tsx` and `Sidebar.tsx`.
+
+**New sentences** (`i18n/en/brain.ts` only)
+
+- "What {name} knows"
+- "What your Company knows" (the bar, until the name is known)
+- "The Brain has a question for you." / "The Brain has {n} questions for you."
+- "Open the Brain"
+- "{file} in {workspace} · changed at {time}, not in Joyfillia"
+
+("Keep for everyone" in the brief is the card's "Move to Company memory"; it is not renamed.)
+
+**Risks**
+
+- Home now asks for changed notes, one read of the notes per Workspace with a folder, every 10 s while Home is open.
+- Choice 14 (questions wait on the Brain screen only) is superseded: it needs a Ruling. The bar's and rail's Inbox numbers do not count the Brain line.
+- After "Start", the list shows whatever the engine names the conversation. Not part of this job.
+
+**Check:** plugin screen tests (base: 193 files, 2,419 passed), types, lint, the engine diff. Only the real app shows: a real question answered from Home, and the bar and list beside JF-13 and JF-16.
 
 ## Report
 
