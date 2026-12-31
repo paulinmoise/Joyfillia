@@ -4,7 +4,14 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-**State on 30 December 2026 (read this first; the blocks below it are older and kept for their traps).** `main` holds 351 (`VERSION` 187), 354 (`VERSION` 188) and the fix of review 355's block (`VERSION` 189), pushed. [The board](board.md) has every job.
+**State on 1 January 2027 (read this first; the blocks below it are older and kept for their traps).** `main` is at `VERSION` 189, pushed. The orchestrator is thr_agmm6262a3 since this day (before it thr_ibmsgk9igz). [The board](board.md) has every job.
+
+- **On this computer, one after another:** 356 (its builder's runs), its review by another model, my own check, the merge as `VERSION` 190, the whole add-on suite overnight; then 357 (five sends), whose approach is written meanwhile with no test run.
+- **In the cloud, side by side:** 358 and 359 (the close of stage 4), 360 to 365 (what stage 3 lacks). Each builder stops at its approach until the orchestrator approves it. 364 and 365 bring a picture for the day's page.
+- **Then:** the cloud branches are joined in one checkout and checked in one run on Windows and one walk on the real app; the proof workflow on two models of the Owner's plan; stage 3's closing review.
+- **Waiting for the Owner (none blocks):** as in the block below.
+
+**State on 30 December 2026 (older; the blocks below it are older and kept for their traps).** `main` holds 351 (`VERSION` 187), 354 (`VERSION` 188) and the fix of review 355's block (`VERSION` 189), pushed. [The board](board.md) has every job.
 
 - **Merged 30 December:** 354 (the sends review 353 found beyond 351: values glued to a switch, a local address behind a detour, a git ref name, programs the table did not name). No send-back.
 - **Reviewed 31 December:** 355 blocked 354 (a filled-in method word went); fixed test-first as `VERSION` 189. Ruling of 31 December: no tier 3 merge before its review.
