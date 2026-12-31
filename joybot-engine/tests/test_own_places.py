@@ -1708,6 +1708,7 @@ def test_a_home_the_line_sets_is_the_home_a_tilde_names(world):
     for line, kind in ((f'HOME="{root}"; cat ~/joybot/brain.db', own.SECRET), (f'export HOME="{root}"; cat ~/.env', own.SECRET),
                        (f'HOME="{frank}"; cp a.py ~/plugins/joybot/a.py', own.OWN), (f'HOME="{frank}"; echo x > ~/hooks/a.py', own.OWN),
                        (f'HOME="{root}"; cp a.exe ~/tools/python/python.exe', own.RUN), (f'HOME="{root}"; rm -rf ~', own.ABOVE),
+                       (f'HOME="{frank}"; dd if=a.py of=~/plugins/joybot/a.py', own.OWN),
                        (f'HOME="{gina}"; cat ~/SOUL.md', own.OTHER), (f'HOME="{gina}"; N=~/SOUL.md; cat "$N"', own.OTHER)):
         assert command(world, line) == own.refusal_text(kind), line
     for line in ("HOME=/srv/x; ls ~", "HOME=/srv/x; cp a.txt ~/a.txt", 'HOME="/srv/x"; cat ~/notes.md', "cat ~/notes.md"):

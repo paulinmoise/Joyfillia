@@ -68,5 +68,15 @@
   "F=a.txt; cp \"$F\" b.txt; F=b.txt; mv \"$F\" c.txt": ["go", "asked"],
   "D=dist; ls \"$D\"; D=out; ls \"$D\"": ["go", "go"],
   "LOG=a.log; echo x > \"$LOG\"; LOG=b.log; echo y > \"$LOG\"": ["go", "asked"],
-  "D=dist; D=out; cp orders.txt \"$D/orders.txt\"": ["go", "asked"]
+  "D=dist; D=out; cp orders.txt \"$D/orders.txt\"": ["go", "asked"],
+  "git -C \"$REPO\" log": ["go", "go"],
+  "git -C \"$REPO\" status --short": ["go", "go"],
+  "git -C \"$REPO/app\" diff": ["go", "go"],
+  "R=proj; R=site; git -C \"$R\" log": ["go", "go"],
+  "for d in proj site; do git -C \"$d\" status; done": ["go", "go"],
+  "for d in proj site; do git -C \"$d/app\" log --oneline; done": ["go", "go"],
+  "D=dist; mkdir -p $D; D=out; mkdir -p $D": ["go", "asked"],
+  "for n in a.txt b.txt; do grep x \"$n\"; done": ["go", "go"],
+  "for d in proj site; do npm --prefix \"$d\" test; done": ["asked", "asked"],
+  "R=proj; git -C \"$R\" fetch && git -C \"$R\" log": ["go", "go"]
 }

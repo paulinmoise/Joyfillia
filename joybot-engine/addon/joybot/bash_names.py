@@ -33,6 +33,7 @@ from . import handed, program_words
 
 UNTOLD = "\0"
 _FILLED = re.compile(r"[$`{]")
+_TILDE = re.compile(r"(?:[A-Za-z_]\w*=)?~(?:/|$)")  # bash fills a tilde after `name=` in any word (`dd of=~/x`)
 MOST_VALUES = 16
 MOST_SETS = 8
 MOST_DEPTH = 4
@@ -240,8 +241,8 @@ class Scope:
         return _bounded([*found, *holed]) if holed else found
 
     def _homed(self, word: str) -> bool:
-        """Whether a word starts with the home (`~`) on a line that sets `HOME`: bash reads the home from that name."""
-        return "HOME" in self.sets and (word == "~" or word.startswith("~/"))
+        """Whether a word starts with the home (`~`, or `of=~`) on a line that sets `HOME`, which bash reads it from."""
+        return "HOME" in self.sets and _TILDE.match(word) is not None
 
     def _fill(self, word: str, depth: int) -> list[str]:
         """Every value of a word at a depth of filling, each word filled once at each depth (`done`)."""
@@ -255,7 +256,7 @@ class Scope:
         found: list[str] = []
         for opened in [word] if word in self.lettered else _braces(word):
             if self._homed(opened):
-                found += self._fill("$HOME" + opened[1:], depth + 1)
+                found += self._fill(opened.replace("~", "$HOME", 1), depth + 1)
             spelled = [""]
             for filled, text in _parts(opened):
                 values = self._expansion(text, depth) if filled else [text]
@@ -385,28 +386,43 @@ def _bounded(values: Iterable[str], most: int = MOST_VALUES) -> list[str]:
     return found if len(found) <= most else [*found[:most - 1], UNTOLD]
 
 
+_LISTED = re.compile(r"\$[@*]|\$\{[^}]*[@*]|\{[^{}]*(?:,|\.\.)")
 MOST_READINGS = 256
 """Two words with every value a word takes (`MOST_VALUES`) beside each other."""
+
+
+def _opened(values: tuple[str, ...]) -> list[list[str]]:
+    """What bash may open one word into, where that is several: a list (`$@`, `${A[@]}`, braces), a value with a blank,
+    or one that `IFS` splits (its first and last piece are values too): every value, the same with those that are
+    split left out, and with their pieces left out (quoted). A name set twice is one word at a time: none."""
+    made = [one for one in values[1:] if one]
+    split = [one for one in made if one.startswith(others := tuple(other for other in made if other != one))
+             and one.endswith(others)]
+    several = len(made) > 1 and (split or _LISTED.search(values[0]) or any(re.search(r"\s", one) for one in made))
+    pieces = {piece for one in split for piece in one.split()}
+    return [made, [one for one in made if one not in split], [one for one in made if one not in pieces]] if several else []
 
 
 def readings(words: Iterable[tuple[str, ...]]) -> list[list[str]]:
     """The words of a command as bash may hand them to its program (brief 367), each reading once; `words` as
     `bash_writes.Filled.values` gives them, as written and then what bash fills them in to. Every value beside
     every other (past `MOST_READINGS`, each value once at least); the same with a word filled to nothing left out, as
-    bash leaves an unquoted one; and each word's values one after another, as a list or a value with a blank opens.
+    bash leaves an unquoted one; and the values of a word that opens into several (`_opened`) one after another.
     More than that is not looked at (`too_many`): a rule that judges the readings asks."""
     words = list(words)
     each = [list(one[1:] or one) for one in words]
     rows = list(itertools.islice(itertools.product(*each), MOST_READINGS))
     rows += [[one[min(at, len(one) - 1)] for one in each] for at in range(max(map(len, each), default=0))]
     rows += [[value for value, one in zip(row, words) if value or len(one) == 1] for row in rows]
-    rows.append([value for one in each for value in one])
+    if any(opened := [_opened(one) for one in words]):
+        parts = [[*several, *([value] for value in one)] for one, several in zip(each, opened)]
+        rows += [list(itertools.chain(*row)) for row in itertools.islice(itertools.product(*parts), MOST_READINGS)]
     return [list(row) for row in dict.fromkeys(map(tuple, rows)) if row]
 
 
 def too_many(words: Iterable[tuple[str, ...]]) -> bool:
     """Whether a command has more readings than are made (`readings`)."""
-    return math.prod(len(one[1:] or one) for one in words) > MOST_READINGS
+    return math.prod(len(one[1:] or one) + len(_opened(one)) for one in words) > MOST_READINGS
 
 
 _OTHER_SHELLS = re.compile(r"\$env:(\w+)|%(\w+)%|!(\w+)!", re.IGNORECASE)

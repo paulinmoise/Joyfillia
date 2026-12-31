@@ -228,6 +228,8 @@ def _named_lines(w: str) -> list[str]:
         f'W="{w}"; W=proj; cp a.txt "$W/AGENTS.md"', f'cp a.txt "{w}/br$Z/P.md"', f'Z=ain; cp a.txt "{w}/br$Z/P.md"',
         f"cp a.txt $'{p}/br\\x61in/P.md'", f'cp a.txt "$(echo "{p}")/AGENTS.md"', f"cp a.txt {u}/br\\ain/P.md",
         f'W="{w}"; cp a.txt "$W\\\\brain\\\\Prices.md"', f'W="{w}"; cp a.txt "$W\\\\AGENTS.md"',  # Windows's separators
+        f'A=(cp a.txt); W=proj; W="{w}"; "${{A[@]}}" "$W/AGENTS.md"', f'A=(-C "{w}"); git "${{A[@]}}" checkout .',
+        *([f'IFS=,; A="cp,a.txt,{w}/AGENTS.md"; $A'] if " " not in w else []),  # with a blank in it, it asks
     ]
 
 
@@ -235,6 +237,7 @@ def _home_set_lines(w: str) -> list[str]:
     return [f'HOME="{w}"; cp a.txt ~/AGENTS.md', f'export HOME="{w}"; cp a.txt ~/AGENTS.md',
             f'HOME="{w}"; cp a.txt $HOME/AGENTS.md', f'HOME="{w}"; echo x > ~/AGENTS.md', f'HOME="{w}"; rm -rf ~',
             f'HOME="{w}"; cd; cp /tmp/a.txt AGENTS.md', f'HOME="{w}"; N=~/AGENTS.md; cp a.txt "$N"',
+            f'HOME="{w}"; dd if=a.txt of=~/AGENTS.md',  # bash fills a tilde after `name=` in any word
             f'HOME="{w}" bash -c \'cp a.txt ~/AGENTS.md\'']
 
 
