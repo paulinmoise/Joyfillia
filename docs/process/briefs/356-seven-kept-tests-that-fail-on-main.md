@@ -81,7 +81,52 @@ On Windows, from the root, tools active:
 
 ## Approach
 
-(the worker writes here, then stops)
+Written 1 January 2027 by the worker (Opus 5.5, high), on `728e4d16e22` (`VERSION` 189). No code changed. All seven were reproduced alone. Each cause was found with `git bisect run` on the single test, and lines were judged at the hook in throwaway probes, never run. The probes are deleted.
+
+**The orchestrator's first reading is overturned on four lines.** [81], [121], [122] and [177] already fail at 350's base (`26871a4e628`). Only [157] is 350's. Note that `32a74c93d89` lacks 343's commits, so it is not a "before 350" for these lines.
+
+**The seven, cause and answer:**
+- **[81] `echo 'select 1' | sqlite3 a.db`.** First bad commit: `f3c7c8a7792` (343 send-back 1, point F, from review 344 point 6). That point decided that SQL piped into `sqlite3` asks, because `writefile()` and `.shell` write anywhere. **Test out of date.** Change: move the line into `CARDED` with handed's `FED` reason ("a shell or a program reads its commands from what it is fed").
+- **[121] `./gradlew build`, [122] `./mvnw test`.** First bad commit: `f22b3b092af` (343 part 4, approved): "a program word with a folder in it … that is not there yet, asks" (`bash_made.made_then_run`). The fixture holds no `gradlew` or `mvnw`. Review 344 called this "a harness fact". With a wrapper file present, both go (probed). So the known-issues line "an Agent's `./gradlew build` costs a card" is untrue for a real project. **Test out of date (fixture).** Change: the `folder` fixture gets a two-line `gradlew` and `mvnw`, as it already has `configure` and `scripts/build.sh`. The lines keep "goes". Alternative: move both into `CARDED` with `NOT_OPENED`. I recommend the fixture: the 190 lines stand for ordinary work in a real project.
+- **[157] `TMP=$(mktemp -d); cp saved.txt $TMP/`.** Cause: 350 point 4 (approved): `bash_runs.untold` now applies in a Workspace, and the hold leaves it the made path. 350's Report names this exact card change. **Test out of date.** Change: move the line from `ASKED` (`Change`) into `CARDED` with the reason "all of it is made when the command runs, from what a program prints".
+  - The counts test changes with these: (123, 49, 18) becomes (122, 51, 17) with the fixture choice, or (120, 53, 17) without it.
+- **[177] `start site/index.html`.** First bad commit: `17a382be240` (335 send-back 1). It made a program word with a relative path (`site/index.html`) a file of the folder (`handed.of_the_folder`), kept in `opened`. `start` is missing from `handed._ONLY_RUNS`, so `_written` counts `start` itself as writing anything (`EVERYTHING`) before the line it hands on runs. Hence the untrue card "the same command changes index.html before it runs it". **Code wrong.** Fix: add `start` to `_ONLY_RUNS` in `handed.py`, the module that owns the reading. cmd's `start` only runs what it hands on, and the handed-on line is still judged in its turn. A write earlier on the line still counts.
+  - Test first in `test_handed.py`: `start site/index.html` reads `''`. Its guard: `echo x > run.cmd; start run.cmd` still asks.
+- **`test_guard_fails_closed` (Low off).** `grep -r KEY "<folder holding D>"` is a walk that reaches D's keys. 350's approved decision ("a known path to keys is refused", board `641c2d4ff76`; Report (c); Verification merged) refuses it, Low on or off, before the Low-off rule is reached. It was not a ruling in the ledger. **Test out of date.** The test's purpose (review 194 send-back 1: with Low off, a command that names a folder holding D waits for the Owner, and with Low on it goes) still holds for a command that names without walking. Probed: `ls "<folder holding D>"` gives `approve` with "The safe level for Agents' commands is switched off…" with Low off, and `None` with Low on.
+  - Change: `grep -r KEY` becomes `ls` in its three uses. Two assertions are added: the `grep -r` walk is `block`ed with Low off and with Low on.
+  - The cost the Owner should see, already in known issues: with Low on, `grep -r` of a folder holding D went before 350 and is refused now.
+- **`test_guard_from_outside`.** In `workspace_verdict`, `NOT_CHECKED` became `own._Untold` (it asks). Since 350, `own_places._unplaced` returns `UnreadPlace` when handed cannot read the line (here, a Python one-liner). The verdict is still a card where somebody watches and a refusal where nobody does. Only the class and its words changed. **Test out of date (a rename of the card).** Change: `own._Untold` becomes `own.UnreadPlace`: the exact type, not "either".
+
+**Done when 4, `guard_files.txt`.** "Judges a line through the guard" needs a definition the test can compute. I measured four:
+- (a) Every test that loads a module reaching `handed`: 128 files, the whole suite in effect.
+- (b) Regex on door names: 43, and it misses `test_instructions` and `test_outside`.
+- (c) Loads a module reaching `bash_reading`, plus says `"terminal"`: 69, noisy (`test_books`, `test_api`).
+- **(d), my proposal:** the file, or a test module it imports (`from test_x import`, followed), calls `part(m)` for a module `m` that imports `handed` or `bash_reading` directly, or is `guard`. The set is computed from the add-on's own imports and today holds 14 modules: `actions`, `bash_*`, `folder`, `guard`, `handed`, `instructions`, `outside`, `own_places`, `vault`. The file must also judge a terminal line (the string `"terminal"`). This gives **53 files** and covers all 14 line-judging files of "Done when" 2.
+  - `test_import_cycles` and `test_system` judge no line. The file lists them under their own heading, as allowed extras.
+  - The new test (`test_guard_files.py`) parses with `ast` and runs nothing. It fails when a computed file is missing from the list, or a listed file does not exist.
+  - Cost: a guard brief's check list grows from 14 to 55 files, roughly 2 to 3 hours here (not measured). Narrowing it would mean a hand list, which is the fault this brief removes.
+
+**Order.** 1: the [177] test red, then the fix, then green. 2: after your yes, the expectation changes above, each in its own small commit. 3: `guard_files.txt` and its test, red first (the file absent), then the file. 4: `VERSION` 190 and its pin; the 15 files one at a time, the three load-bound tests rerun alone; ruff; the engine check; the 190-line count on the branch.
+
+**Counted so far** (the 190 lines in the test's own folder; go / cannot-read card / other card / refused):
+- `32a74c93d89`: 122 / 50 / 18 / 0.
+- `26871a4e628` (350's base): 119 / 53 / 18 / 0.
+- `main`: 119 / 54 / 17 / 0.
+- Expected on the branch: 122 / 51 / 17 / 0 (gradlew and mvnw go with their files; `start site/index.html` goes; [81] and [157] stay carded, as on `main`).
+
+**For your yes.** Please answer each:
+1. [81] into `CARDED`.
+2. [121] and [122]: wrapper files in the fixture (recommended), or into `CARDED`.
+3. [157]: from `ASKED` into `CARDED`, with the counts line.
+4. `test_guard_fails_closed`: `grep -r` becomes `ls`, and the walk is pinned `block`.
+5. `_Untold` becomes `UnreadPlace`.
+6. Definition (d) for `guard_files.txt`.
+
+The orchestrator may want a ledger line for 350's "a known walk to keys is refused, Low on or off".
+
+**Surprising, not acted on.** `start https://example.com` and `cmd //c start site/index.html` also get the cannot-read card. The first is `of_the_folder` taking a web address for a relative path; the second is `cmd` missing from `_ONLY_RUNS`. Neither is among the seven or the 190 lines; they are offered as known issues. `_unplaced` also asks, rather than refuses, for a line that writes when handed cannot read it, which is wider than 350's Approach slice 3; it is not loosened or tightened here.
+
+**The two questions.** Today: each of the seven passes for a named cause, and one code fix sits in its owner (`handed`). Next change: easier. The check list becomes a computed file, so a guard brief can no longer miss these three files.
 
 ## Report
 
