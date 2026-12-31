@@ -386,7 +386,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 370 | [The Library says what is true, and a thing added can be taken off (359's jobs 1 to 3)](briefs/370-the-library-says-what-is-true-and-can-remove.md) | Opus 5.6, high | cloud (why: no Windows needed; the computer is busy) | thr_u9bjsygc56 | running since 1 January; approach first, with a picture |
 | 371 | [A saved prompt can be renamed and deleted (359's job 4)](briefs/371-a-saved-prompt-can-be-renamed-and-deleted.md) | Sonnet 5.6, high | cloud (why: screens only) | thr_nkhqr4gknr | running since 1 January; approach first, with a picture |
 | 372 | [The Brain's questions reach Home; the bar and the list say the right names (359's jobs 5 and 6)](briefs/372-the-brains-questions-reach-home-and-names-in-the-bar.md) | Sonnet 5.6, high | cloud (why: screens only) | thr_ajfzga5g9x | running since 1 January; approach first, with a picture |
-| 373 | [Review of brief 360 (the hold after a compression)](briefs/373-review-of-the-hold-after-compression.md) | Sonnet 5.6, high | cloud (why: the computer is held by the guard's checks; a different model from the builder's) | T373 | running since 1 January |
+| 373 | [Review of brief 360 (the hold after a compression)](briefs/373-review-of-the-hold-after-compression.md) | Sonnet 5.6, high | cloud (why: the computer is held by the guard's checks; a different model from the builder's) |  | running since 1 January |
 
 ## Scheduled jobs
 
