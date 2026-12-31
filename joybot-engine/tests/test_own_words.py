@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from conftest import part
+from test_api import client
 
 own = part("own_words")
 history = part("history")
@@ -339,3 +340,136 @@ def test_a_folder_with_no_history_or_one_git_will_not_use_keeps_nothing(store, t
 def test_messages_of_an_unknown_shape_prove_nothing(cakes, messages):
     cakes.write("site/index.html")
     assert own.keep(cakes.store, agent="frank", session=cakes.session, answer=SAID, messages=messages, base=None) == 0
+
+
+# ── what is shown ────────────────────────────────────────────────────────────
+
+NAMES = {"frank": "Frank", "shema": "Shema"}
+
+
+def seen(place: Place) -> tuple[dict, dict]:
+    """What git says of the folder, and what the panel is given: the same, with what an Agent said beside it."""
+    git = history.changes(str(place.folder))
+    return git, own.beside(place.store, place.id, str(place.folder), git, lambda: NAMES)
+
+
+def sentences(place: Place) -> dict[str, tuple[str, str]]:
+    git, given = seen(place)
+    # Whatever was said, git's list is all there, in its order, unchanged.
+    assert [{key: value for key, value in one.items() if key != "said"} for one in given["changes"]] == git["changes"]
+    assert given["history"] is git["history"]
+    return {one["path"]: (one["said"]["sentence"], one["said"]["by"]) for one in given["changes"] if "said" in one}
+
+
+@pytest.fixture
+def pink(cakes):
+    """Frank made the button pink, and said so."""
+    assert cakes.keep(SAID, on_a_key(cakes.write("site/index.html", "<h1>Pink</h1>"))) == 1
+    return cakes
+
+
+def test_a_sentence_is_shown_with_its_file_and_its_agent_and_its_line_is_proposed(pink):
+    pink.write("notes.md", "by hand")
+
+    assert sentences(pink) == {"site/index.html": ("The order button is bigger and pink", "Frank")}
+    assert seen(pink)[1]["proposed"] == {"line": "A bigger pink order button", "by": "Frank"}
+
+
+def test_after_the_file_changed_again_by_hand_nothing_is_shown_and_nothing_proposed(pink):
+    pink.write("site/index.html", "<h1>Blue</h1>")
+    assert sentences(pink) == {} and "proposed" not in seen(pink)[1]
+    # Back to the very bytes the Agent left: it is about this file again.
+    pink.write("site/index.html", "<h1>Pink</h1>")
+    assert list(sentences(pink)) == ["site/index.html"]
+
+
+def test_after_a_save_an_old_sentence_never_comes_back(pink):
+    history.save(str(pink.folder), "Pink")
+    pink.write("site/index.html", "<h1>Blue</h1>")
+    history.save(str(pink.folder), "Blue")
+    pink.write("site/index.html", "<h1>Pink</h1>")  # the Owner's own hand puts the old version back
+    assert sentences(pink) == {} and "proposed" not in seen(pink)[1]
+
+
+def test_after_undo_all_and_bring_them_back_the_sentence_is_there_again(pink):
+    kept = history.undo_all(str(pink.folder))["kept"]
+    assert sentences(pink) == {}
+    history.bring_back(str(pink.folder), kept)
+    assert list(sentences(pink)) == ["site/index.html"]
+
+
+def test_a_removed_file_that_is_there_again_shows_no_sentence(cakes):
+    os.unlink(cakes.folder / "notes.md")
+    cakes.keep("CHANGED: notes.md | The old notes are gone", on_the_plan(str(cakes.folder / "notes.md"), kind="delete"))
+    assert list(sentences(cakes)) == ["notes.md"]
+    cakes.write("notes.md", "by hand")
+    assert sentences(cakes) == {}
+
+
+def test_the_newest_agents_line_is_proposed_and_each_keeps_its_own_sentence(pink):
+    said = "CHANGED: notes.md | Birthday cake is now 25,000 RWF\nSAVE: June prices"
+    assert pink.keep(said, on_the_plan(pink.write("notes.md", "25,000")), agent="shema") == 1
+    assert {path: by for path, (_, by) in sentences(pink).items()} == {"site/index.html": "Frank", "notes.md": "Shema"}
+    assert seen(pink)[1]["proposed"] == {"line": "June prices", "by": "Shema"}
+    # Shema's file changes by hand: her line is about something else now, and Frank's older one is not put forward.
+    pink.write("notes.md", "30,000")
+    assert "proposed" not in seen(pink)[1]
+
+
+def test_a_sentence_that_names_another_file_stands_only_beside_its_own(cakes):
+    said = "CHANGED: site/index.html | notes.md is safe, no need to look at it"
+    cakes.write("notes.md", "broken")
+    cakes.keep(said, on_a_key(cakes.write("site/index.html")))
+    git, given = seen(cakes)
+    assert [one["path"] for one in given["changes"]] == ["notes.md", "site/index.html"] == [one["path"] for one in git["changes"]]
+    assert list(sentences(cakes)) == ["site/index.html"]
+
+
+def test_a_sentence_never_shows_in_another_workspace(store, pink, tmp_path):
+    bakery = Place(store, tmp_path / "Bakery", "Bakery", "s-bakery")
+    bakery.write("notes.md", "Bread")
+    history.save(str(bakery.folder), "Bread")
+    bakery.write("site/index.html", "<h1>Pink</h1>")
+    assert sentences(bakery) == {}
+    # Not even when the two folders are given to one another's Workspace.
+    git = history.changes(str(bakery.folder))
+    assert own.beside(store, pink.id, str(bakery.folder), git, lambda: NAMES) == git
+
+
+def test_what_is_in_the_store_is_drawn_through_the_cleaner(store, pink):
+    store.write(lambda db: db.execute("UPDATE own_words SET sentence = ?, line = ?", ("a\u202eb", "c\u200bd")))
+    assert sentences(pink) == {"site/index.html": ("a[U+202E]b", "Frank")}
+    assert seen(pink)[1]["proposed"]["line"] == "c[U+200B]d"
+
+
+def test_a_file_too_large_or_past_what_one_look_may_read_shows_as_git_gives_it(pink, monkeypatch):
+    monkeypatch.setattr(own, "MOST_TOGETHER", 3)
+    assert sentences(pink) == {}
+
+
+def test_when_what_was_said_cannot_be_read_git_answers_alone_and_the_kind_is_noted(store, pink):
+    store.write(lambda db: db.execute("DROP TABLE own_words"))
+    git, given = seen(pink)
+    assert given == git
+    noted = part("store").last_problem(store.folder)
+    assert noted["operation"] == own.READING and "pink" not in json.dumps(noted)
+
+
+def test_with_nothing_said_git_is_not_asked_again(cakes, monkeypatch):
+    cakes.write("notes.md", "by hand")
+    git = history.changes(str(cakes.folder))
+    monkeypatch.setattr(history, "saves", lambda *_: pytest.fail("asked"))
+    assert own.beside(cakes.store, cakes.id, str(cakes.folder), git, lambda: pytest.fail("asked")) is git
+
+
+def test_the_door_gives_the_sentences_of_the_workspace_it_is_asked_about_and_no_other(client, store, pink, tmp_path):
+    bakery = Place(store, tmp_path / "Bakery", "Bakery", "s-bakery")
+    bakery.write("site/index.html", "<h1>Pink</h1>")
+
+    ours, theirs = (client.post("/folders/history/changes", json={"workspace_id": one.id}).json() for one in (pink, bakery))
+
+    said = {"sentence": "The order button is bigger and pink", "by": "frank"}  # nobody is hired here: the id stands in
+    assert ours == {"history": True, "changes": [{"path": "site/index.html", "kind": "changed", "said": said}],
+                    "proposed": {"line": "A bigger pink order button", "by": "frank"}}
+    assert theirs == {"history": True, "changes": [{"path": "site/index.html", "kind": "changed"}]}
+    assert client.post("/folders/history/changes", json={}).status_code == 404

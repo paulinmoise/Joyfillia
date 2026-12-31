@@ -24,13 +24,13 @@ import os
 import re
 import sqlite3
 import stat
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 
 from . import access, history, paths, secretscan, session_copies, shown
 from .books import Books
 from .folder import held_to
-from .store import BrainStore, Workspace, utc_now
+from .store import BrainStore, Workspace, note_problem, utc_now
 
 MOST_LETTERS = 140
 """The longest sentence, and the longest line for a save. A longer one is refused, not cut: half a sentence can say
@@ -41,6 +41,10 @@ _MOST_LINES = 60
 """How many lines from its end an answer is read."""
 MOST_BYTES = 8 * 1024 * 1024
 """The largest file whose bytes are looked at. A larger one has no sentence."""
+MOST_TOGETHER = 64 * 1024 * 1024
+"""The most bytes looked at for one answer of the door, which the screen asks every few seconds."""
+READING = "read what an Agent said about its work"
+"""What the store's record of problems calls a failure to put the sentences beside git's answer."""
 _SLACK = 2.0
 """Seconds a file's own time may be later than the step that wrote it: some disks keep whole seconds, in twos."""
 
@@ -299,3 +303,61 @@ def keep(store: BrainStore, *, agent: str, session: str, answer: object, message
 
     store.write(work)
     return len(rows)
+
+
+# ── showing ──────────────────────────────────────────────────────────────────
+
+_noted: set[str] = set()
+"""The kinds of failure this program has noted already: the door is asked every few seconds."""
+
+
+def beside(store: BrainStore, workspace_id: int, folder: str, answer: dict, names: Callable[[], Mapping[str, str]]) -> dict:
+    """Git's own answer (`history.changes`) with what an Agent said beside it: `said` on a change, `{sentence, by}`,
+    and `proposed`, `{line, by}`, for the next save. Nothing of git's answer is left out, moved or changed. When what
+    was said cannot be read, git's answer stands alone and the kind of failure is noted."""
+    try:
+        return _beside(store, workspace_id, folder, answer, names)
+    except Exception as error:
+        if type(error).__name__ not in _noted:
+            _noted.add(type(error).__name__)
+            note_problem(store.folder, agent="", operation=READING, error=error)
+        return answer
+
+
+def _beside(store: BrainStore, workspace_id: int, folder: str, answer: dict, names: Callable[[], Mapping[str, str]]) -> dict:
+    kept = {row[0]: row[1:] for row in store.read(
+        "SELECT path, agent, sentence, kind, fingerprint, since, turn, line FROM own_words WHERE workspace_id = ?",
+        (workspace_id,),
+    )}
+    asked = [one for one in answer["changes"] if one["path"] in kept and kept[one["path"]][2] == one["kind"]]
+    if not asked:
+        return answer
+    last, room = _last_save(folder), MOST_TOGETHER
+    true: set[str] = set()
+    with paths.one_call():
+        for change in asked:
+            _agent, _sentence, _kind, mark, since, _turn, _line = kept[change["path"]]
+            found = _fingerprint(folder, change, min(MOST_BYTES, room)) if since == last else None
+            if found is not None:
+                room -= found[1]
+                if found[0] == mark:
+                    true.add(change["path"])
+    if not true:
+        return answer
+    called = names()
+
+    def by(agent: str) -> str:
+        return shown.visible(called.get(agent) or agent)
+
+    given = dict(answer, changes=[
+        {**one, "said": {"sentence": shown.visible(kept[one["path"]][1], lines=True), "by": by(kept[one["path"]][0])}}
+        if one["path"] in true else one
+        for one in answer["changes"]
+    ])
+    # The newest line only, and only while every file it was about is still what it was.
+    newest = max(row[5] for row in kept.values())
+    about = {path: row for path, row in kept.items() if row[5] == newest}
+    agent, *_, line = next(iter(about.values()))
+    if line and about.keys() <= true:
+        given["proposed"] = {"line": shown.visible(line, lines=True), "by": by(agent)}
+    return given

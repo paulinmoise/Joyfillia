@@ -786,9 +786,12 @@ def start_a_folders_history(payload: dict = Body(...)) -> dict:
 
 @router.post("/folders/history/changes")
 def what_changed_in_a_folder(payload: dict = Body(...)) -> dict:
-    """Each file changed, new or removed since the last save. Nothing is changed, and no history is started."""
+    """Each file changed, new or removed since the last save, with what the Agent that changed it said of it, where
+    that is known (`own_words.py`). Nothing is changed, and no history is started."""
     with _store() as store, _refusals():
-        return _part("history").changes(_folder_of(store, payload.get("workspace_id")))
+        folder = _folder_of(store, payload.get("workspace_id"))
+        changed = _part("history").changes(folder)
+        return _part("own_words").beside(store, payload["workspace_id"], folder, changed, lambda: _names(store))
 
 
 @router.post("/folders/history/save")
