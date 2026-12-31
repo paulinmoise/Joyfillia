@@ -32,7 +32,7 @@ from typing import Any
 
 from . import attach
 from . import folder as folder_rule
-from . import secretscan, system
+from . import secretscan, shown, system
 from .instructions import follows
 from .prompts import MAX_NAME, MAX_PROMPTS, MAX_WORDS, Prompts
 from .store import BrainStore
@@ -100,13 +100,13 @@ class Item:
     folder: Path = field(default=Path(), compare=False, repr=False)
 
     def as_dict(self) -> dict:
-        shown = {
+        fields = {
             "id": self.id, "kind": self.kind, "name": self.name, "line": self.line, "adds": list(self.adds),
             "skills": list(self.skills), "prompts": [{"name": n, "words": w} for n, w in self.prompts],
         }
         if self.kind == "guided":
-            shown.update(steps=list(self.steps), instruction=self.instruction)
-        return shown
+            fields.update(steps=list(self.steps), instruction=self.instruction)
+        return fields
 
     def source(self, path: str) -> Path:
         return self.folder / "files" / path
@@ -148,8 +148,12 @@ def _is_link(path: Path) -> bool:
 
 
 def _text(value: Any, what: str, limit: int) -> str:
+    """An item's words, as written: a person reads them, and a prompt or an instruction is sent to an Agent. So they
+    hold nothing that does not show (`shown.shows_as_is`, lines allowed; review 358, finding 8)."""
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise _LeftOut(f"{what} is not words of at most {limit} characters")
+    if not shown.shows_as_is(value, lines=True):
+        raise _LeftOut(f"{what} holds a sign that does not show on screen")
     return value
 
 
