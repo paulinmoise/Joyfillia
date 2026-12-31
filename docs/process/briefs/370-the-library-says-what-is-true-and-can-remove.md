@@ -81,7 +81,102 @@ Deleting a person's files, and what Agents take as orders. A removal deletes onl
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+**State: waits for approval. No code is changed.** 31 December 2026, base `229e14d3cc`, `VERSION` 189. The picture for the Owner, beside JF-15 and JF-16: [the proposal](../daily/2026-12-31-370-library-proposal.png). "Seen" was run here with the real functions, on Linux; the probes are not on the branch.
+
+**The two questions.** Today's problem: the shelf says "Added" for a skill no Agent uses, and nothing can be taken off. The next change: easier, because one answer of the add-on says "added, used by whom, or why not"; the trust and the screen both read it.
+
+### What is there today (seen)
+
+- A skill beside the person's own: "Added", not trusted. As 359 says.
+- **A cause nobody named: a folder with no history.** The engine looks for a folder's skills only where the folder holds a `.git`. Joyfillia starts one only on a press in Save and share, or when a copy is made. In a new Workspace the Library's skill is on the trust list, and the engine finds no skill at all. The same for a design pack's skill.
+- **On a copy no Library skill is used.** The copy is its own place for the engine, and is not on the trust list. So a Session on its own copy, and every worker of a team on one, lacks them.
+- `_take_out` deletes a changed skill with no word. Where `.agents/skills` is a link, it deletes nothing and still takes "Added" away.
+- **Remove would open two traps.** (a) Take off "Warm and bright", add "Calm and plain": the old `design-pack/` files stay, the new ones are skipped, and Agents are told to follow the wrong look. (b) Take off a prompt and add it again: it is saved twice.
+- **"Add" on a guided Session changes one word and nothing else.** Quick actions offers every guided Session to every Workspace with a folder, added or not.
+- With a trust update that fails as a whole, the sentence today reads "but  will not use it": no name in it. It is also said after adding a prompt.
+
+### How
+
+1. **One answer.** The one reading of a Workspace's skills gives why they are not trusted, not only that they are not. `trusted_folder` is "that reading found nothing wrong", so the rule stays as it is. `Library.states` makes of it, for each added item: `used_by` (the Members), `why` (`others`, `changed`, `gone`, `neighbour`, `unreadable`, `no-history`, `no-members`), up to three names of what is in the way (through `shown.visible`), the skill's folder, and `seen`, the fingerprint of a changed skill. `GET /library` gives it beside `added`; `/library/add` gives the item's own. A kit is "Added" by its files; its page shows the state of the skill it brought.
+2. **Remove.** Without `seen` only what the Library wrote is deleted. A changed skill answers 409 with a sentence, until `seen` equals the fingerprint the question was drawn from: a change made after the question is asked about again, never lost. The skill's folder is first moved to a new name in `.agents`, read once more there, then deleted; if it differs it is moved back. A link anywhere, or a folder that cannot be read whole, is refused and "Added" stays. A folder already gone only loses its mark.
+   - **Replacing a design pack goes the same way:** its question says so when the old pack's skill was changed.
+   - Trust after it: `_library_trust`, as now.
+3. **The screen** draws from that answer and guesses nothing. Not used: the tag "Not used", never green, a line on the card, the reason and what to do on the page, and no "Start a Session with it". Remove is a quiet link on the item's page; the question takes the place of the buttons.
+
+**Owner of the rule:** `library.py`. It has 891 lines and may not grow (rule 4), so the reading and the move go to a new file (decision 1).
+
+### Files
+
+- `library.py`; new `library_state.py`; `dashboard/plugin_api.py` (three doors, few lines); `VERSION` 190 and its pin
+- `library/api.ts`, `model.ts`, `useLibrary.ts`, `storeApi.ts` (two new fields); new `library/ItemState.tsx` and `library/RemoveItem.tsx` with tests; `screens/Library.tsx`, `chat/GuidedSession.tsx` (one line and its first comment), `i18n/en/library.ts`
+
+### Slices, each a failing test first, one commit each
+
+1. The one answer, a test for each `why`; `trusted_folder` unchanged for every existing test.
+2. Remove: unchanged, changed, changed again after the question, a link, a file that cannot be read, a folder already gone; then the replaced pack.
+3. The two traps (decisions 4 and 5).
+4. The shelf and the page say "Not used".
+5. The Remove control and its question.
+6. The sentences; Start only after adding; a prompt's words; the guided Session's card.
+7. `VERSION`, `main` merged in, "Done when", the Report, pictures from the real components.
+
+### New sentences
+
+**On the card**, tag "Not used":
+- "No Agent uses it: other skills are in this folder too." · "No Agent uses it: it was changed after it was added." · "No Agent uses it: its folder is gone." · "No Agent uses it: another skill here was changed." · "No Agent uses it: the skills here cannot be checked." · "No Agent uses it yet: this folder keeps no history." · "No Agent uses it yet: Bakery has no Agents."
+
+**On the page:**
+- others: "Agents use a skill from the Library only when the folder holds no other skills. This one also holds {paths}. Move it out of the folder, and Agents use this skill from their next conversation."
+- changed: "It was changed after it was added, so no Agent uses it. Remove it and add it again to have it as Joyfillia wrote it."
+- gone: "Its folder is not there any more. Remove it here, then add it again."
+- neighbour: "Agents use the Library's skills only while all of them are as they were added. {names} was changed. Remove it, and add it again if you want it."
+- unreadable: "Something among this folder's skills is a link or cannot be read, so Joyfillia cannot check them. Look in .agents/skills."
+- no history: "Agents find skills only in a folder that keeps its history. In the Files tool, open Save and share and press Start keeping its history."
+- no Members: "Bakery has no Agents yet. Add one to the Workspace, and it uses this skill from its next conversation."
+
+**Remove:** "Remove from Bakery" · "Remove {item} from Bakery?" · "Yes, remove it" · "Keep it" · "{item} is removed from Bakery."
+- skill: "Its folder goes: {path}." Changed: "It was changed after it was added. The changes go too, and cannot be brought back."
+- kit: "Nothing leaves the folder: its files stay, and so does the skill {skill}. Only the mark "Added" goes."
+- design pack: "The skill that tells Agents to follow it goes: {path}." "The files in design-pack stay."
+- prompt: "The saved prompt stays in Bakery's prompts. Only the mark "Added" goes."
+- refused: "Nothing was removed. {path} holds a link, a very large file, or something that cannot be read. Look at that folder yourself first." · "Nothing was removed. {path} could not be moved. Close any program that has it open, and try again." · "This skill was changed after it was added. Nothing was removed."
+- replacing a pack, added to today's question: "Its skill was changed after it was added, and the changes go too."
+
+**In place of what is not true:**
+- guided: "These are all the words this guided Session gives Frank. As in every Session, Frank also has what the Brain and the folder say."
+- trust failed (names, Members only, only for a skill): "The skill is in the folder, but Frank will not use it until the next conversation, when Joyfillia tries again. Nothing is lost." No name known: "but Agents will not use it until…"
+- kept: "Kept, because they were changed after they were added: …" · "Kept, because they were there before the design pack: …" · "Could not be taken away: …"
+- the line about plans, as it is, on a design pack too
+
+### Decisions for the orchestrator (my advice first)
+
+1. **A new file `library_state.py`,** which "In scope" does not name. Otherwise `library.py` grows past 1,000 lines.
+2. **Three existing assertions hold what this brief calls untrue; please allow each to change to the new behaviour.** `GuidedSession.test.tsx:202` (the old sentence). `Library.test.tsx:167` ("because you changed them": an Agent may have). `Library.test.tsx:190` presses "Start a Session with it" on an item not added: its shelf becomes one that has the item. The mock of `../hermes` in that file also gains `useAgents`, for the names. No test is dropped.
+3. **A guided Session: "Start" in place of "Add"** (picture, 1), and no "Added" and no Remove. Words only, with nothing to put in the folder: the design meant it to be started, from here or from Quick actions. JF-15 draws "Add" and "Added" there, so it is the Owner's to see. The other reading: "Add" puts it in that Workspace's Quick actions. That takes away the guided Sessions people have there today, needs `QuickActions.tsx`, and goes against its test.
+4. **After a design pack is taken off, the next pack replaces the old pack's files that nobody changed,** as a direct replace does. The Library keeps its record of those files for this. Changed files, and the person's own, stay and are named. Without it, the question must warn, and Agents still follow the wrong look.
+5. **Adding a prompt whose name and words are already saved saves no second one.**
+6. **No history: the page says so and what to press.** Starting the history when a skill is added would be better for the person, but it is a first save of the whole folder that nobody asked for: its own brief.
+7. **On a copy:** a known issue and its own brief, for it touches the trust. Until then the line "Agents of Bakery use it from their next conversation" is not true for a Session on its own copy.
+
+### Where the design and this brief differ
+
+- Choice 20, paragraph 7 and JF-16 say "every word… nothing is added". The new sentence corrects them; the record needs a ruling.
+- JF-15 draws "Start a Session with it" on an item not yet added; its paragraph says "after adding". I follow the paragraph and the brief.
+- Paragraph 6 and choice 18 are silent on taking off a design pack. An existing test says its files stay; kept.
+
+### Risks
+
+- **A folder deleted that should not be.** Only `.agents/skills/<name>` that the Library recorded, never through a link, only with the fingerprint the question showed. A write in the moment between the last reading and the delete, into the folder's new random name, stays open.
+- **Windows:** a file open in another program stops the move; then nothing is removed, and it is said.
+- **368 changes `library.py` too.** If line endings are no change there, the same function must answer here; whoever merges second joins them. Its Inbox line says "take it off in the Library": the button says "Remove". 369 touches `_text` and the log lines only.
+- **Cost:** reading the shelf now reads the added skills' files (368 measured 0.06 ms for the largest in the first set, 37 ms at the limits).
+- **Items from other people** (stage 7) go through the same doors and answer, but their shelf has no Remove control: not in this brief.
+
+### The check
+
+"Done when" as written, the plugin's screen tests, types, lint, `test_import_cycles.py`, `test_shelf*.py`, `test_store*.py` for the Library's other callers. **Base here** (Python 3.14.11, SQLite 3.55.0, Node 26.15.1): the four add-on files, 644 passed and 10 skipped; the seven screen files on the Library and guided Sessions, 72 passed. Types, lint and the rest were not run: no code changed.
+
+**Only Windows and the real app can show:** the move with a file open; a junction in `.agents`; an Agent on a key that uses a skill after "Start keeping its history"; the page beside JF-15.
 
 ## Report
 
