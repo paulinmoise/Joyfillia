@@ -108,9 +108,9 @@ def lock_again(admin: Path) -> None:
 # ── found again ───────────────────────────────────────────────────────────────
 
 
-def read_archive(archive_id: str, held: bytes, good_name: Callable[[object], bool], branch: str) -> Archive | None:
+def read_archive(archive_id: str, held: bytes, good_name: Callable[[object], str], branch: str) -> Archive | None:
     """What a commit held by an archive's ref says, when it is an archive of a copy Joyfillia made: the engine's words, a
-    copy's good name (`good_name`) on its own branch (`branch` and the name), and the two saves it stands on, as the
+    copy's good name (`good_name` refuses any other) on its own branch (`branch` and the name), and the two saves it stands on, as the
     commit itself has them. None for anything else."""
     head, _, words = held.decode("utf-8", errors="replace").partition("\n\n")
     lines = [line.partition(" ")[::2] for line in head.split("\n")]
@@ -123,14 +123,17 @@ def read_archive(archive_id: str, held: bytes, good_name: Callable[[object], boo
         return None
     if not isinstance(said, dict) or len(trees) != 1 or len(parents) != 2:
         return None
-    name, created = said.get("name"), said.get("created")
-    if not good_name(name) or subject != f"{_SUBJECT}{name}" or said.get("branch") != f"{branch}{name}":
+    try:
+        name, created = good_name(said.get("name")), said.get("created")
+    except ValueError:
+        return None
+    if subject != f"{_SUBJECT}{name}" or said.get("branch") != f"{branch}{name}":
         return None
     if [said.get("head"), said.get("index_commit")] != parents or type(created) is not int or not 0 < created <= _LATEST:
         return None
     if not all(_history._AN_ID.fullmatch(one) for one in (*trees, *parents)):
         return None
-    return Archive(archive_id, str(name), parents[0], parents[1], trees[0], created)
+    return Archive(archive_id, name, parents[0], parents[1], trees[0], created)
 
 
 def _objects(folder: str, ids: Iterable[str], kind: str, most: int) -> dict[str, bytes]:
@@ -184,7 +187,7 @@ def _commits(folder: str, ids: list[str]) -> dict[str, bytes]:
         return {**_commits(folder, ids[:half]), **_commits(folder, ids[half:])}
 
 
-def _read(folder: str, good_name: Callable[[object], bool], branch: str) -> tuple[list[Archive], dict[str, dict[str, str]]]:
+def _read(folder: str, good_name: Callable[[object], str], branch: str) -> tuple[list[Archive], dict[str, dict[str, str]]]:
     """The archives of Joyfillia's copies that were not brought back yet, the newest first, and the refs they were read from."""
     refs = _refs(folder)
     ids = [one for one in {**refs[_ENGINES], **refs[_HELD]} if one not in refs[_BACK]][:MOST_LISTED]
@@ -194,7 +197,7 @@ def _read(folder: str, good_name: Callable[[object], bool], branch: str) -> tupl
 
 
 @_history.one_call()
-def listed(folder: str, good_name: Callable[[object], bool], branch: str) -> list[dict]:
+def listed(folder: str, good_name: Callable[[object], str], branch: str) -> list[dict]:
     """The archived copies whose work is not in the folder: each with its id, its name, how many of its saves are not yet
     merged, whether it holds changes never saved, and when it was put away. Each is held from now on."""
     found, refs = _read(folder, good_name, branch)
@@ -217,7 +220,7 @@ def listed(folder: str, good_name: Callable[[object], bool], branch: str) -> lis
 
 
 @_history.one_call()
-def find(folder: str, asked: object, good_name: Callable[[object], bool], branch: str) -> Archive:
+def find(folder: str, asked: object, good_name: Callable[[object], str], branch: str) -> Archive:
     """The archive of that id, when it is one of a copy Joyfillia made and was not brought back yet."""
     if isinstance(asked, str) and _history._AN_ID.fullmatch(asked):
         for one in _read(folder, good_name, branch)[0]:

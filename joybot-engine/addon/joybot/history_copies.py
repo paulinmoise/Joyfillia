@@ -37,6 +37,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from . import copies_archive as _archive
+from . import copies_size as _size
 from . import history as _history
 from . import merge_writes as _writes
 from .history import _changes, _has_a_save, _identity, _kept, _refuse_unsafe_settings, _run, _text
@@ -99,13 +100,6 @@ def _name(name: object) -> str:
     if _RESERVED.fullmatch(name):
         raise ValueError(_RESERVED_NAME)
     return name
-
-
-def _is_name(name: object) -> bool:
-    try:
-        return bool(_name(name))
-    except ValueError:
-        return False
 
 
 def _main_folder(folder: object) -> str:
@@ -226,32 +220,38 @@ def _copy(folder: str, name: str) -> dict:
     raise LookupError("There is no copy of that name.")
 
 
-def _described(folder: str, one: dict) -> dict:
+def _described(folder: str, one: dict, *, wholly: bool = False) -> dict:
     """A copy as listed. One that no longer belongs to the folder's history is listed as not usable,
-    and nothing is run inside it."""
+    and nothing is run inside it. `wholly`: also whether it holds files its history leaves out, and when it was made."""
     unmerged = int(_text(_run(folder, "rev-list", "--count", f"HEAD..{one['branch']}")).strip() or 0)
+    told = {"name": one["name"], "path": one["path"], "unmerged": unmerged, "unsaved": None, "usable": False,
+            **({"left_out": None, "made_at": None} if wholly else {})}
     admin = _admin(folder, one["path"])
     if admin is None:
-        return {"name": one["name"], "path": one["path"], "unmerged": unmerged, "unsaved": None, "usable": False}
+        return told
     _refuse_unsafe_settings(one["path"])
     _archive.lock_again(admin)
-    return {
-        "name": one["name"], "path": one["path"], "unmerged": unmerged,
-        "unsaved": bool(_changes(one["path"])), "usable": True,
-    }
+    told.update(unsaved=bool(_changes(one["path"])), usable=True)
+    if wholly:
+        told.update(left_out=bool(_kept_out(one["path"], each=False)), made_at=_size.made_at(admin))
+    return told
 
 
 @_history.one_call()
-def copies(folder: object) -> dict:
+def copies(folder: object, *, sizes_within: float | None = None) -> dict:
     """What is known of Joyfillia's copies of the folder, for the team, the strip and the list alike: each with its name,
-    where it is, how many of its saves are not yet merged, and whether it has unsaved changes. `archived`, only when
-    there are any: the copies the engine put away with work that is not in the folder (`copies_archive.listed`)."""
+    where it is, how many of its saves are not yet merged, whether it has unsaved changes and files its history leaves
+    out, when it was made and its size, for which it may wait `sizes_within` seconds (none is counted without it).
+    `archived`, only when there are any: what the engine put away with work that is not in the folder (`copies_archive`)."""
     whole = _history._folder(folder)
     if not _kept(whole) or not _has_a_save(whole):
         return {"copies": []}
     whole = _main_folder(whole)
-    archived = _archive.listed(whole, _is_name, BRANCH)
-    return {"copies": [_described(whole, one) for one in _listed(whole)], **({"archived": archived} if archived else {})}
+    found = [_described(whole, one, wholly=True) for one in _listed(whole)]
+    archived = _archive.listed(whole, _name, BRANCH)
+    sizes = {} if sizes_within is None else _size.sizes([one["path"] for one in found], sizes_within)
+    found = [{**one, "size": sizes.get(one["path"])} for one in found]
+    return {"copies": found, **({"archived": archived} if archived else {})}
 
 
 @_history.one_call()
@@ -289,7 +289,7 @@ def bring_back_copy(folder: object, archive_id: object) -> dict:
     it fails part-way the half-made copy is removed; the archive stays."""
     whole = _main_folder(folder)
     with one_at_a_time(whole):
-        found = _archive.find(whole, archive_id, _is_name, BRANCH)
+        found = _archive.find(whole, archive_id, _name, BRANCH)
         place, branch = _copies_folder(whole), f"{BRANCH}{found.name}"
         if os.path.lexists(place / found.name):
             raise ValueError("There is already a copy of that name. Merge it or throw it away first, then bring this one back.")
@@ -297,15 +297,13 @@ def bring_back_copy(folder: object, archive_id: object) -> dict:
         if tip not in ("", found.head):  # the engine leaves the branch when it cannot tell whether it is online
             raise ValueError("The folder's history has other work under this copy's name, so nothing was brought back.")
         _archive.check(whole, found)
-        plainly = _no_rules(whole)
         _leave_out_copies(whole)
         place.mkdir(exist_ok=True)
-        _run(whole, "worktree", "add", "-q", "--no-checkout", "--lock", "--reason", _archive.LOCK,
-             *(["--", str(place / found.name), branch] if tip else ["-b", branch, "--", str(place / found.name), found.head]),
-             slow=True)
+        at = ["--", str(place / found.name), branch] if tip else ["-b", branch, "--", str(place / found.name), found.head]
+        _run(whole, "worktree", "add", "-q", "--no-checkout", "--lock", "--reason", _archive.LOCK, *at, slow=True)
         one = _copy(whole, found.name)
         try:
-            _archive.unpack(one["path"], found, plainly=plainly)
+            _archive.unpack(one["path"], found, plainly=_no_rules(whole))
             _archive.brought_back(whole, found)
         except BaseException:
             _remove(whole, one, with_its_work=True)  # made a moment ago, and only from the archive
@@ -407,9 +405,11 @@ def _clashes(folder: str, listed: str) -> list[dict]:
     return found
 
 
-def _kept_out(where: str) -> list[str]:
-    """Files in a copy that its history leaves out (ignored ones). Removing the copy would lose them."""
-    listed = _text(_run(where, "status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=all", "--", "."))
+def _kept_out(where: str, *, each: bool = True) -> list[str]:
+    """Files in a copy that its history leaves out (ignored ones). Removing the copy would lose them. Without `each`, a
+    folder with nothing else in it is named once, however much it holds."""
+    listed = _text(_run(where, "status", "--porcelain=v1", "-z", "--ignored",
+                        f"--untracked-files={'all' if each else 'normal'}", "--", "."))
     return sorted(entry[3:] for entry in listed.split("\0") if entry.startswith("!! "))
 
 

@@ -21,6 +21,7 @@ history = part("history")
 copies = part("history_copies")
 writes = part("merge_writes")
 archive = part("copies_archive")
+size = part("copies_size")
 
 
 def git(folder, *args, check: bool = True, input_text: str | None = None) -> str:
@@ -1582,3 +1583,101 @@ def test_no_rule_of_the_folder_changes_a_byte_of_what_comes_back(kept, own_git_s
 
     assert (Path(copies.bring_back_copy(str(kept), sha)["path"]) / "a.md").read_bytes() == b"one\ntwo\n"
     assert not marker.exists()
+
+
+# ── what is known of a copy: its work, its age and its size (brief 365) ───────
+
+
+def known(folder, name: str = "pricing", wait: float = 10.0) -> dict:
+    return next(one for one in copies.copies(str(folder), sizes_within=wait)["copies"] if one["name"] == name)
+
+
+def test_a_copy_is_told_with_its_age_and_the_size_of_its_own_files(kept):
+    before = time.time()
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    fresh = known(kept)
+    (Path(one) / "big.bin").write_bytes(b"x" * 100_000)
+
+    assert before - 5 < archive.datetime.fromisoformat(fresh["made_at"]).timestamp() < time.time() + 5
+    size.forget(one)
+    grown = known(kept)["size"]
+    assert grown["bytes"] - fresh["size"]["bytes"] == 100_000 and grown["more"] is False
+    left_untouched(kept, "pricing", hours=50)
+    assert abs(archive.datetime.fromisoformat(known(kept)["made_at"]).timestamp() - (time.time() - 50 * 3600)) < 60
+
+
+def test_a_copy_is_told_with_the_files_its_history_leaves_out(kept):
+    (kept / ".gitignore").write_text(".env\nbuild/\n", encoding="utf-8")
+    history.save(str(kept), "What is left out")
+    one = Path(copies.make_copy(str(kept), "pricing")["path"])
+    assert (known(kept)["unmerged"], known(kept)["unsaved"], known(kept)["left_out"]) == (0, False, False)
+
+    (one / "build").mkdir()
+    (one / "build" / "page.html").write_text("made\n", encoding="utf-8")
+    assert (known(kept)["unsaved"], known(kept)["left_out"]) == (False, True)
+
+
+def test_a_folder_that_only_looks_like_a_copy_is_not_listed(kept):
+    copies.make_copy(str(kept), "pricing")
+    plain = kept / ".worktrees" / "spare"
+    plain.mkdir()
+    (plain / "a.md").write_text("mine\n", encoding="utf-8")
+    own = kept / ".worktrees" / "session-0a1b2c3d"
+    own.mkdir()
+    git(own, "init", "-q")
+    pointing = kept / ".worktrees" / "mission-1-1"
+    pointing.mkdir()
+    (pointing / ".git").write_text((kept / ".worktrees" / "pricing" / ".git").read_text(encoding="utf-8"), encoding="utf-8")
+
+    assert [one["name"] for one in copies.copies(str(kept), sizes_within=1.0)["copies"]] == ["pricing"]
+
+
+def test_a_copy_that_takes_long_to_count_holds_nobody_and_its_size_comes_later(kept, monkeypatch):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    go_on, count = threading.Event(), size.count
+
+    def slowly(place, **more):
+        go_on.wait(30)
+        return count(place, **more)
+
+    monkeypatch.setattr(size, "count", slowly)
+    size.forget(one)
+    began = time.monotonic()
+    assert known(kept, wait=0.1)["size"] is None
+    assert time.monotonic() - began < 5
+    go_on.set()
+    assert known(kept)["size"]["bytes"] > 0
+
+
+def test_a_count_stops_at_its_bounds_says_more_and_follows_no_link(tmp_path):
+    copy, outside = tmp_path / "copy", tmp_path / "outside"
+    copy.mkdir()
+    outside.mkdir()
+    (outside / "huge.bin").write_bytes(b"x" * 50_000)
+    for number in range(10):
+        (copy / f"{number}.txt").write_bytes(b"x" * 100)
+    assert (size.count(str(copy)).bytes, size.count(str(copy)).more) == (1000, False)
+
+    few = size.count(str(copy), most_files=4)
+    assert few.more is True and few.bytes == 400
+    ticks = iter(range(100))
+    assert size.count(str(copy), most_seconds=2, now=lambda: next(ticks)).more is True
+    if link_folder(copy / "way-out", outside):
+        assert size.count(str(copy)).bytes == 1000
+    assert size.count(str(tmp_path / "gone")) is None
+
+
+def test_a_size_is_counted_once_in_ten_minutes(kept, monkeypatch):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    counted, count = [], size.count
+    monkeypatch.setattr(size, "count", lambda place, **more: (counted.append(place), count(place, **more))[1])
+    size.forget(one)
+
+    for _ in range(3):
+        known(kept)
+    assert counted == [one]
+
+
+def test_the_strip_and_the_team_ask_for_no_size(kept):
+    copies.make_copy(str(kept), "pricing")
+    assert copies.copies(str(kept))["copies"][0]["size"] is None
