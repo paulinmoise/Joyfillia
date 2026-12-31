@@ -192,8 +192,7 @@ class Scope:
         moved = False
         for command in bashed.commands:
             for one in command.assigned:
-                name, value = one.split("=", 1)
-                self._set(name.rstrip("+").split("[", 1)[0], value)
+                self._assign(one)
             words = command.words
             if not words:
                 continue
@@ -201,8 +200,7 @@ class Scope:
             if first in _SETTERS:
                 for one in words[1:]:
                     if "=" in one and not one.startswith(("-", "+")):
-                        name, value = one.split("=", 1)
-                        self._set(name.rstrip("+").split("[", 1)[0], value)
+                        self._assign(one)
             elif first in _READERS or (first == "printf" and "-v" in words):
                 for one in words[1:]:
                     if _NAME.fullmatch(one):
@@ -223,6 +221,19 @@ class Scope:
         ifs = "".join(value for one in self.sets.get("IFS", ()) for value in self._fill(one, 0))
         self.split = None if UNTOLD in ifs else _SPACES + ifs
         self.done.clear()
+
+    def _assign(self, one: str) -> None:
+        """`NAME=value`, and `NAME+=value`, which joins to each value the name had; the whole chain is the last kept. One
+        joined from other names may be joined again (a loop)."""
+        name, value = one.split("=", 1)
+        joins, name = name.endswith("+"), name.rstrip("+").split("[", 1)[0]
+        had = self.sets.get(name, [*filter(None, [self.known.get(name)])]) if joins else []
+        self._set(name, value)
+        if had:  # `$A` before a letter is another name: `${A}`
+            joined = [re.sub(r"\$(\w+)$", r"${\1}", before) + value for before in had]
+            again = [f"${{{name}}}{value}"] if "$" in value else []
+            kept = list(dict.fromkeys([*self.sets[name], *again, *joined]))
+            self.sets[name] = kept if len(kept) <= MOST_SETS else [UNTOLD, *kept[1 - MOST_SETS:]]
 
     def _set(self, name: str, value: str) -> None:
         value = UNTOLD if name in self.refs else value
@@ -267,6 +278,8 @@ class Scope:
     def _name(self, name: str, depth: int) -> list[str]:
         if name in self.sets:
             values = _bounded(value for one in self.sets[name] for value in self._fill(one, depth + 1))
+            if name in self.known and name != "PWD":  # set for one command only, the next has the one it had
+                values = _bounded([*values, self.known[name]])
             if self.split is None:
                 return _bounded([*values, UNTOLD])
             if not any(letter in value for value in values for letter in self.split):
