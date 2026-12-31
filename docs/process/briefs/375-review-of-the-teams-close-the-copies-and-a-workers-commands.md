@@ -61,7 +61,44 @@ Look hardest for:
 
 ## Report
 
-(The worker writes this.)
+1 January 2027, Sonnet 5.6, high, Linux. Reviewed: 365 `35ed198fde`, 364 `9e9c7f3e3c`, 363 `dff4284775` (364 and 363 moved mid-review for brief 361; the new commits are included).
+
+**Verdicts: 365 merge with should-fix. 364 merge with should-fix. 363 merge with should-fix. No block.** All "certain" (reproduced or read in the code) unless said. S = should fix.
+
+**365**
+- S1 `copies_archive.py:193`. The 50-archive cap is applied before filtering to Joyfillia's own, and held ones come last. Reproduced: 50 newer archives of the engine's own hide ours; it is never listed or held, so it is lost after 30 days. A held one vanishes from the list. Filter first, held first, then cap.
+- S2 `copies_archive.py:204-209`, `history_copies.py:251`. One archive whose save has a missing parent (anyone who can write the folder can make it) refuses the whole list: Save and share, and the strip's count. Reproduced. Skip that one. Likely also on Windows for `created` past year 3000.
+- Note `history_copies.py:304`. `_copy` runs outside the `try`: if it refuses, a half-made copy stays and blocks a retry (reproduced by forcing it; no natural path found). The archive stays.
+- Note `session_copies.py:370`, `teams.py:246-259`. A new Session's copy before its first message, and a team's copies while it starts, read as nobody's and can be thrown away. No work in them yet.
+- Note. "Throw it away" goes through between an Agent's steps (only a running call refuses); same as the strip on `main`. `copies_size.forget` is used by tests only. No test fails without: the `thrown_away` filter in `teams.whose`, `taken_in` at bring-back, "do not close a closed Session".
+- Held up: a tree's `.gitattributes` (crlf, ident, encoding, a global filter) changes no byte and runs nothing; bad names and links, size, disk and half-unpack guards; the engine's real sweep leaves our lock alone.
+
+**364**
+- S1 `CloseAllKeeper.tsx:37`. "On screen" is read from `focusedStoredSessionId`, which keeps its Session behind Home, Brain, Settings (`Sidebar.tsx`, "A conversation keeps its focus behind JoyBot's own pages"). Press, go to a page: when it ends you are pulled into a new Session. Use the Sidebar's page check too.
+- S2 `TeamPanes.tsx:86`, `team/api.ts:223`. A copy kept only because its files are in use gives `keptFiles: []`, which is truthy: the pane says "kept for files its history leaves out:" and names none. 364 now keeps that team on screen. Test the length.
+- S3 `teams.py:401`. A worker set going again between two steps: taking the check out leaves all tests green. Add the test.
+- Note `CloseAllKeeper.tsx:149`, `plugin_api.py:1701`. After a clash is settled by throwing the copy away, a reloaded or second window can say "Something went wrong".
+- Note. A done worker whose copy is gone stops every later press; close that Session by hand (the builder's debt). A clash stop says nothing of what was saved and merged.
+- Held up: two presses and "Merge what is done" share one key; no close without a press in that window or after a restart; every other stop is said truthfully.
+
+**363**
+- S1 `task_work.py:218`. `?access_token=...` in a command is shown unmasked. Pass `redact_url_credentials=True`, as `gateway/session_shell.py:75` does. `curl -u me:pass` is masked neither way (the engine's redactor).
+- Note `task_work.py:182`. A plan command with no exit code is stored raw: printed JSON shows as empty, and very deeply nested text makes the whole pane "cannot be read". Reproduced; rare.
+- Note. No test fails without "began to write meanwhile" (`task_work.py:70`). A conversation the engine split is loaded whole before the cut to 400 (`:139`). A plan worker that ran nothing is asked every 5 s while shown (`WorkerCommands.tsx:26`). Debt 10 rose by one, with a private method (`_connect_read_only`).
+- Held up: own store, own Task, own folder; no file made beside a closed store; words drawn as text; no slow redactor input in 12 tries; the real engine writes source `kanban` and the copy as folder (read in the code).
+
+**Merging** (on `main` `c848773449`): each merges clean alone. Stacked, `tests/test_team_api.py` (364 on 365) and `team/api.ts` (363 on both) conflict: keep both sides. All three say VERSION 190: set the final number. Joined: typecheck and eslint exit 0; vitest 214 passed; pytest history_copies 133, session_copies 38, team_api 93, history_plants 1418 (+20 xfail), tool_lines 514, task_work 35, board 54, import_cycles 3; none failed.
+
+**Reviewer's list**
+- Scope: files beyond "In scope" were all asked for in the approaches. The engine diff is empty on all three. No new dependency, no secret seen.
+- Done when: the named test files ran and passed per branch (Python 3.14, Node 26, pnpm 12.15). eslint and typecheck were run on the joined tree only.
+- Tests: 48 fixes taken out one at a time; the survivors are named above.
+- Changed expectations, all justified: the VERSION pin (all three); `test_history_plants.py` (public calls 25 to 31, `copies` git starts 12 to 14, `bring_back_copy` added, also to the two known environment holes every writer has); 363's `TeamPanes.test.tsx` mock and an import gain a name. `SaveAndShare.test.tsx` gains a mock. None deleted or loosened.
+- Trust boundaries (rules 7-16): kept, but for the redaction gap. Rule 4: `plugin_api.py` grows in all three.
+
+**Two questions.** 365: yes, work is seen again, but for S1; easier, one answer tells what a copy is. 364: yes, after S1; easier, a new step is one entry. 363: yes, the plan's workers only at the turn's end; easier, a Mission's page can call `task_work.calls`.
+
+**Not checked:** whole suites, the build, `test:ui`, a real window. Only Windows or the app can show: files in use (bring-back, merge, kept copies), junctions and 8.3 names, a store read on Windows, commands arriving live, where the close lands, the looks.
 
 ## Verification
 
