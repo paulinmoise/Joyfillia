@@ -28,8 +28,8 @@ that may hold one the index does not (send-back 1), it asks where the Workspace 
 A skill of the folder (`folder.in_skills`) is read by later Agents in the same way, so the same reader finds it (`orders`,
 brief 368) and asks with the skills' own card. Two things are not taken over: a made name counts only when the rest of
 the word says it is a skill (`$D/skills/x`, `$D/SKILL.md`), and reading a skill, running a script it brings, copying it
-away and `git add` ask nothing (`_only_used`). `folder.outside` holds the skills too, by another reading (it asks on a
-`cd` into them); `actions.as_send` makes the two one card.
+away and `git add` ask nothing (`_only_used`). `folder.outside` holds the skills too, by another reading: its card still
+names the place where another question heads the card. `actions.as_send` makes the two one card.
 
 What it does not see (review 324, kept for known issues): a script the Agent writes and then runs, an archive
 unpacked, git writing a file from elsewhere (another branch, a merge, a stash popped back), a folder deleted whole that
@@ -145,6 +145,7 @@ def orders(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[st
     holders = _holders(base, workspaces)
     places: list[tuple[str | None, str]] = []
     applies = False  # a patch is applied: the Workspace is looked through (`_patched`)
+    skills_too = False  # and for its skills too: what is unpacked or patched cannot be told
     unsure = False
     used: list[tuple[str | None, str]] = []  # places a command only uses, if they are skills (`_only_used`)
     trees: list[tuple[str | None, str]] = []  # what a `find` that writes starts from: (where, as written)
@@ -160,6 +161,7 @@ def orders(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[st
     elif tool_name == "terminal" and isinstance(args, Mapping) and isinstance(args.get("command"), str):
         here = handed.working_folder(dict(args), base)
         carried, folders = [], []
+        patches: set[tuple[str, ...]] = set()  # those the reader saw, so that bash's reading does not judge them again
         writes = moved = False  # a command may write, an inner one too (brief 329); `moved`: a `cd` came first (351)
         cut = False  # the command before ended in an arrow: `>|` is cut in two by the reader, its file comes first here
         told = bash_writes.writes(args["command"], here)
@@ -176,16 +178,23 @@ def orders(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[st
                             *(value for name in one.assigned for value in [name.split("=", 1)[1]]
                               if one.words or not MADE.search(value)),
                             *one.words[1:]], False) for one in bashed or () if not one.reads]
-        for words, reads in _words(args["command"], here) + found_by_bash:
+        read = _words(args["command"], here)
+        for at, (words, reads) in enumerate(read + found_by_bash):
             if not any(words):
                 continue
-            writes = writes or not reads
+            wrote, writes = writes, writes or not reads
             put_back, cannot = _put_back(words, None if moved else here, args["command"])
             unsure, moved = unsure or cannot, moved or handed.program(words[0]) in bash_reaches.MOVES
             if not reads and handed.program(words[0]) == "find":
                 trees += _find_trees(words, here)
-            patched = _patched(words, here, holders)
-            applies = applies or bash_reaches.unpacks(words) or patched is not None  # an archive: brief 343
+            patched, told_whole = _patched(words, here, holders)
+            unpacks = bash_reaches.unpacks(words)  # an archive: brief 343
+            applies = applies or unpacks or patched is not None
+            alone = tuple(words[:words.index("<")] if "<" in words else words)  # bash's reading leaves `< p.diff` out
+            untold = alone not in patches if at >= len(read) else not told_whole or wrote
+            skills_too = skills_too or unpacks or (patched is not None and untold)
+            if patched is not None:
+                patches.add(alone)
             places += [(path, path) for path in [*put_back, *(patched or ())]]
             first = _changed_words(["", ">", words[0]], False) if cut else []  # in every spelling a word has
             cut = words[-1].endswith(">")
@@ -212,7 +221,7 @@ def orders(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[st
     if unsure or applies:
         if holders is None:
             yield args["command"], False
-        yield from any_held(holders or [])
+        yield from (one for one in any_held(holders or []) if unsure or skills_too or not one[1])
     judged = {**dict.fromkeys(used, True), **dict.fromkeys(places, False)}  # each place once: a long line repeats them
     for (whole, written), only_used in judged.items():
         skill = _skill(whole, written, holders)
@@ -443,35 +452,41 @@ _MOST_DIFF = 1024 * 1024
 _DIFF_NAMES = re.compile(r"^(?:\+\+\+|---|\*\*\*)\s+(\S+)|^diff --git \S+ (\S+)|^(?:rename|copy) to (.+)$", re.MULTILINE)
 
 
-def _patched(words: list[str], here: str | None, holders: list[str] | None) -> list[str] | None:
+def _patched(words: list[str], here: str | None, holders: list[str] | None) -> tuple[list[str] | None, bool]:
     """For `git apply`, `git am` or `patch`, which change files named inside another file: the instruction files and
-    skills the patches it is given name, as whole paths ([] for none: `changed` then looks through the Workspace). None for any
-    other command. A patch file that cannot be read is not followed."""
+    skills the patches it is given name, as whole paths ([] for none: `orders` then looks through the Workspace), and
+    whether every file they change could be told. None for any other command. A patch file that cannot be read is not
+    followed."""
     program = handed.program(words[0])
     given = [word for word in words[1:] if not word.startswith("-") and word != "<"]
     if program == "git":
         if not given or given[0] not in ("apply", "am"):
-            return None
+            return None, False
         given = given[1:]
     elif program not in _APPLIERS:
-        return None
+        return None, False
     named_in: list[str] = []
+    told = bool(given)
     for word in given:
         whole = whole_path(word, here)
         try:
             if whole is None or os.path.getsize(whole) > _MOST_DIFF:
+                told = False
                 continue
             with open(whole, encoding="utf-8", errors="replace") as diff:
                 text = diff.read()
         except OSError:
+            told = False
             continue  # not a patch file that can be read: the Workspace is looked through instead
-        for found in _DIFF_NAMES.findall(text):
+        names = _DIFF_NAMES.findall(text)
+        told = told and bool(names) and not any('"' in one for found in names for one in found)  # git quotes odd names
+        for found in names:
             path = next(one for one in found if one).strip()
             path = path[2:] if path[:2] in ("a/", "b/") else path
             whole = os.path.normpath(os.path.join(here or "", path))
             if path != "/dev/null" and (follows(path) or _skill(whole, path, holders)):
                 named_in.append(whole)
-    return named_in
+    return named_in, told
 
 
 def _holders(base: str | None, workspaces: Iterable[tuple[str, str]] | None) -> list[str] | None:

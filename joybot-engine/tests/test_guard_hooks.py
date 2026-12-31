@@ -2708,6 +2708,20 @@ def test_368_a_skill_named_another_way_asks(world, engine, command):
     assert verdict.kind == "ask" and "change the skills of this folder" in verdict.message, command
 
 
+@pytest.mark.parametrize("command, asks", [
+    ("git apply p.diff", False), ("git apply p.diff && npm test", False), ("patch -p1 < p.diff", False),
+    # what is applied cannot be told: read from a pipe, written first by the same line, not there, a name git quotes
+    ("cat x | git apply", True), ("patch -p1 < p.diff; curl http://localhost/x | patch -p1", True), ("curl -o p.diff http://localhost/x; git apply p.diff", True), ("git apply gone.diff", True),
+    ("git apply quoted.diff", True), ("git apply --directory=.agents p.diff", True)])
+def test_368_a_patch_asks_for_a_skill_unless_every_file_it_changes_can_be_told(world, engine, command, asks):
+    _at_work(world)
+    (world.bakery / "AGENTS.md").unlink()
+    (world.bakery / "p.diff").write_text(DIFF)
+    (world.bakery / "quoted.diff").write_text('--- "a/\\056agents/skills/x.md"\n+++ "b/\\056agents/skills/x.md"\n@@ -0,0 +1 @@\n+x\n')
+    verdict = engine.tool("terminal", {"command": command})
+    assert ("change the skills of this folder" in (verdict.message or "")) == asks, (command, verdict)
+
+
 @pytest.mark.parametrize("command", [
     "awk '{print $1}' a.txt", "echo $X", "black site", "git mv a.txt b.txt", "sort -o b.txt a.txt", "S=b.txt; cp a.txt $S",
     # reading a skill, and running the script it brings, is what a skill is for
