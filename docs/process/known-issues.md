@@ -1264,6 +1264,12 @@ The same on `main`, or outside brief 351's list. A list cannot be complete (ledg
 - `PATH` changed off the line (a sourced file, `printf -v`) lets `start` run the project's own `./start`: the same trust as `cat`. `start setup` and `cmd //c ".\setup"` run a `setup.cmd` nobody read. `saps bash -ArgumentList made.sh -WorkingDirectory sub` goes though it runs another folder's file, and `start made.sh; cp a.txt made.sh` goes though the copy may land first (`start ./made.sh; …` asks): both tried on 1 January, both the same on `main`.
 - `test_the_key_check_holds_when_the_engine_removal_lets_a_key_through` fails for about 2 of 100 of its made-up keys.
 
+## Notes of review 381, left (1 January 2027; open, owner: the orchestrator)
+
+- **The card's own number can be hidden:** the words of a change that end in `password =`, `API_KEY=` or `Authorization:` make the engine draw `Request ***` under them. The words stay whole, and no screen reads that line.
+- **With Low off, or off Windows, code an Agent runs (`execute_code`) can call the engine's own board and make a Task that names a skill,** with no card. Same before 380.
+- **A print with an untold value asks where it only filters** (`awk -v m="$M" '$2==m {print > "month.csv"}'`, outside a Workspace): a card too many, not a hole.
+
 ## Found by the run on Windows of 1 January 2027 (closed on the joined copy)
 
 - **An archived copy was never listed on Windows (brief 365).** The engine hands git the archive's words as text, so on Windows each line ends in `\r\n`, and our reader took the first line for another's. Ten tests failed on Windows and none on Linux. Mended, with a test of both line ends that runs everywhere.

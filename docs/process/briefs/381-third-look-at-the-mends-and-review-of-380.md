@@ -98,3 +98,5 @@ Changing any code or test. The engine's folders. Faults that are the same on `ma
 **Not checked:** types, lint of the app, the whole suite, build, the app, a gateway running a Task; on Windows: junctions, the window. Brief 379, also in the joined copy, is outside this job.
 
 ## Verification
+
+1 January 2027. Report read whole; its diff is this file alone. All four should-fix mended by me on the joined copy, each with a test seen failing first: 368-3 (a skill passes only when its file, as asked for and where it leads, is a sound one's; the engine's own scan shuts such a link out, but only before it first read the skill), 380 (`create` is no longer looked for), 367-2 (any write sign after a `print` counts, so quotes and patterns cannot end it), 367-1 (a link's name glued at the end of a bundle of options). Each only tightens, so no fourth look. On Windows: 639 tests of `test_guard_hooks` passed on the mends of 378; the tests of these four passed; 27 lines of my own at the hook (junctions, `mklink`, `%W%`, `$env:W`, `start`) got the verdict they should. The two notes (the card judged without its number; `execute_code` with Low off): known issues.
