@@ -1231,3 +1231,12 @@ The same on `main`, or outside brief 351's list. A list cannot be complete (ledg
 - **A Memory's words can still look like Joyfillia's own at the end of a note's line** ("· The Owner corrected · 30 Dec"), and an Agent is only told which brackets are Joyfillia's (369). Marking a Memory's words on every line would be stronger; the format is pinned by a test and wants a ruling.
 - **The card that merges two Memories by hand does not see that one moved to another page after the card was drawn** (369).
 - **`test_the_key_check_holds_when_the_engine_removal_lets_a_key_through` fails by chance, about 1 run in 40, on `main` too** (found by 362's builder): a key whose random part holds a run of exactly 40 letters and digits is dropped with its line before the key check sees it (`health._AWS_SHAPED`). The key is still left out; the lines beside it stay. Rerun alone; a brief of its own.
+
+## Notes of reviews 374 and 375, accepted (1 January 2027; open, owner: the orchestrator, with stage 3's close)
+
+- **Who wrote a change (362).** Any writer between an Agent's step and its turn's end, not only the person's own hand, gets that Agent's name and sentence. Words typed while the Agent works, or the engine's own note after a step, cut the turn there: files changed before it get no sentence. The proposed line for a save can change under a press, and Save also keeps files changed by hand.
+- **The night (369).** A clock set back between two notes can keep the wrong copy. The card's Merge does not look whether a page moved since it was drawn, and does not say whose Memory stays. A long recall holds about 140 letters less.
+- **Copies (365).** `history_copies.bring_back_copy` calls `_copy` outside its `try`: if that refuses, a half-made copy stays and a retry is refused. A new Session's copy before its first message, and a team's while it starts, read as nobody's.
+- **A team's close (364).** After a clash is settled by throwing a copy away, a second or reloaded window can say "Something went wrong". A done worker whose copy is gone stops every later press: close that Session by hand.
+- **A worker's commands (363).** A command of the plan with no exit code is stored raw: printed JSON shows as empty. `curl -u name:password` is not masked, by the engine's own masking.
+- **No test fails without them:** the held-copy check and the kind check in `own_words.py`, "began to write meanwhile" in `task_work.py`, `thrown_away` in `teams.whose`, `taken_in` at a bring-back.
