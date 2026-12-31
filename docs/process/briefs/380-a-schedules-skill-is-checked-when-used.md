@@ -57,7 +57,7 @@ A page or a file an Agent read tells it to write a skill's words by a script; to
 
 ## Approach
 
-**State: waits for approval. No add-on code is changed; the branch holds one new test file.** Written 31 December 2026, base `d8daebdddb`, `VERSION` 190. "Seen" was run here on Linux with the real functions; "read" was only read.
+**State: approved 1 January 2027, both proposals; the Report is below. What follows is as it was approved.** Written 31 December 2026, base `d8daebdddb`, `VERSION` 190. "Seen" was run here on Linux with the real functions; "read" was only read.
 
 **The answer: no.** No scheduled run of ours can name a Library skill today. The engine's hole is real, but no door of Joyfillia's leads to it.
 
@@ -115,7 +115,29 @@ If you agree, this closes 380 as written. Then for you: known issues, "A schedul
 
 ## Report
 
-(The worker writes this. 30 lines at most: built; commands run and what they gave; files changed; the standard and the two questions; not done; what only Windows or the real app can show.)
+1 January 2027, Opus 5.6, cloud, Linux. Code: `e909767c59` (and `0f39680572`, the schedules' test). `VERSION` stays 190.
+
+**Built.** `skill_use.check` refuses a `kanban_create` that names any skill, in the approved sentence, also when the books cannot be read. `[]`, `null`, a blank text and a list of blanks go as before; a text, a comma-joined text, a dict (`{}` too) and a number refuse. No new import, `guard.py` unchanged. Schedules: held shut by tests, no code.
+
+**Every road that makes or changes a Task with a skill**
+- `kanban_create`: refused. It and `cronjob_manage` are the only tools of the engine with a skill field at any depth, and no older name leads to `kanban_create`; a test reads both from the engine, so a new one fails it.
+- A Mission's own tools: a Plan that names skills makes Tasks without them, and so does a team (real board). A Mission's Task is refused `kanban_create`. An Agent on the plan is offered only `kanban_complete` and `kanban_block`.
+- Command line, `hermes -s`, `chat --skills`, `hermes -p <Agent> kanban …`: refused.
+- `kanban swarm`: goes and may name a skill, but gives each Task a scratch folder, where the engine finds no Workspace's skill (seen).
+- `kanban boards import`: goes and keeps the skills, but the Task loses its folder and is parked (seen).
+- **OPEN: `hermes kanban create … --workspace dir:<Workspace> --skill plain-words` goes with no card** (also `--skill=`, `--ski`). The real command stored that Task here. **Not mended:** it needs a rule that reads the command line, not this branch. A Mission's Task passes there too, though `kanban_create` is refused to it. Three `xfail(strict)` cases hold it: they fail the day it is mended. With Low on, the data folder is shut to the terminal (threat model, row 1), so it should fail on Windows: not measured. Off Windows, or with Low off, it is open.
+
+**A Task already on the board that names a skill.** Our own app cannot have made one: `board.py` has the only two `create_task` calls and neither gives `skills`, and the window's doors list no board route. An Agent can have: by `kanban_create` until this change, by the command line still. Such a Task still gets the skill unchecked when it runs.
+
+**Ran, once each** (Python 3.13.18, SQLite 3.55.0; four runs side by side, each with its own home, data and temp folder)
+- `test_skill_use.py`: 39 passed, 3 xfailed. With the rule taken out: 11 failed.
+- `test_guard_hooks.py -k 368`: 194 passed. `test_tool_lines.py`: 514 passed, 9 skipped. `test_mission_guard.py` and `test_import_cycles.py`: 36 passed.
+- `ruff` clean on both files. The engine's diff against `v0.23.1`: empty.
+
+**Files:** `skill_use.py`, new `tests/test_skill_use.py`, this brief.
+**The standard.** Owner: `skill_use.py`. Rules 7, 8, 11, 29, 30, 32 kept; no count of part 5 rose. Today's problem: yes for the tool, not for the command line. The next change: easier, a new tool that takes skills fails a test.
+**For you.** Known issues: the open line above, and the Tasks already there. A next brief: one reader of `hermes kanban` lines (`sent_files._board_commands` has the start of one) that refuses `create` with a skill.
+**Not run:** the whole suite, Windows, a real gateway running a Task.
 
 ## Verification
 
