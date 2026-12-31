@@ -101,6 +101,29 @@ export const team = {
     throwFailed: 'That did not work. Try again.',
     keptFor: (files: readonly string[]) => `Its copy was kept for files its history leaves out: ${files.join(', ')}`
   },
+  /** "Save, merge and close all" (brief 364): its button, its question, and what it did. */
+  closeAll: {
+    name: 'Save, merge and close all',
+    save: 'Save the folder',
+    line: 'Saved before the team’s work was merged',
+    merge: (count: number) => (count === 1 ? 'Merge 1 worker’s work' : `Merge ${count} workers’ work, one at a time`),
+    nothingToMerge: 'No finished work is left to merge',
+    close: (boss: string) => `Close ${boss}’s Session`,
+    stays: 'It stays readable under closed Sessions.',
+    stops: 'It stops at the first thing that needs you. Nothing is thrown away.',
+    cancel: 'Cancel',
+    notStarted: 'That did not work. Try again.',
+    closedTitle: (job: string) => `${job} is closed`,
+    openTitle: (job: string) => `${job} is not closed yet`,
+    saved: 'The folder was saved',
+    merged: (count: number) => (count === 1 ? '1 worker’s work was merged' : `${count} workers’ work was merged`),
+    closed: (boss: string) => `${boss}’s Session was closed`,
+    again: 'When that is settled, press Save, merge and close all again. It goes on from here.',
+    stillOpen: (boss: string) => `Everything is saved and merged. ${boss}’s Session is still open.`,
+    closeIt: 'Close the Session',
+    broke: 'Something went wrong, so this stopped. What was saved and merged stays.',
+    ok: 'OK'
+  },
   missionPage: (boss: string) => `This is a team. Its work is brought back with Merge what is done, in ${boss}’s Session.`,
   clash: {
     title: (name: string) => `${name} needs you before its work is merged`,

@@ -86,6 +86,11 @@ export interface Merged {
   notes: string[]
   /** Why it stopped after merging some. */
   refused?: string
+  /** Only of "Save, merge and close all" (brief 364): whether the folder was saved, whether everything is in, so
+   *  the Boss's Session may be closed, and why it stopped when it is not (a clash says it by itself). */
+  saved?: boolean
+  ready?: boolean
+  stopped?: null | string
 }
 
 /** How far one worker's report is (brief 039): kept once it is done, then claimed, sent, or waiting. */
@@ -254,6 +259,17 @@ export function workerState(worker: TeamWorker): WorkerState {
   return worker.status ? STATE_OF[worker.status] : 'waiting'
 }
 
+/** Starts an act of a team that goes on in the add-on, and hands back its run. */
+async function started(path: string, body?: Record<string, unknown>): Promise<string> {
+  const answer = await call<unknown>(path, { method: 'POST', ...(body ? { body } : {}) })
+
+  if (!isRecord(answer) || typeof answer.run !== 'string') {
+    throw new Error('the merge was not started')
+  }
+
+  return answer.run
+}
+
 export const teamApi = {
   /** Starts the team the Owner pressed "Start N workers" for. With `line`, the folder's unsaved
    *  changes are saved first. A team the engine refuses rejects with its own sentence (`saidWhy`). */
@@ -293,14 +309,14 @@ export const teamApi = {
 
   /** "Merge what is done": every worker that is done, one copy at a time, stopping at the first clash. It is
    *  started and this answers at once with its run; its end is read from the team's state (`Team.merge`). */
-  async merge(missionId: number): Promise<string> {
-    const answer = await call<unknown>(`/teams/${missionId}/merge`, { method: 'POST' })
+  merge(missionId: number): Promise<string> {
+    return started(`/teams/${missionId}/merge`)
+  },
 
-    if (!isRecord(answer) || typeof answer.run !== 'string') {
-      throw new Error('the merge was not started')
-    }
-
-    return answer.run
+  /** "Save, merge and close all" (brief 364), with the line the person saw for what is not saved, or null. Started
+   *  and read as `merge` is; the window closes the Boss's Session once it is `ready` (`CloseAllKeeper`). */
+  close(missionId: number, line: null | string): Promise<string> {
+    return started(`/teams/${missionId}/close`, { line })
   },
 
   /** After a clash: the folder's version of those files is kept in that worker's own copy. The folder is not touched. */

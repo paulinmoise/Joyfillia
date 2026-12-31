@@ -5,6 +5,7 @@ import { t } from '../i18n'
 import { missionsApi, saidWhy } from '../missions/api'
 import { teamApi, type TeamWorker, workerState } from '../team/api'
 import { useClash } from '../team/clash'
+import { CloseAll } from '../team/CloseAll'
 import { type MergeAct, type MergeWatch, saidOfMerge, showMergeEnd, watchMerge } from '../team/merging'
 import { ReportsSwitch } from '../team/ReportsSwitch'
 import { refreshTeams, type TeamAtWork } from '../team/useTeams'
@@ -227,16 +228,20 @@ export function TeamFoot({ staff, team }: { staff: JoyAgent[]; team: TeamAtWork 
   return (
     <>
       <span aria-hidden className={cn('size-2 shrink-0 rounded-full', AGENT_BG[lead])} />
-      <p className="min-w-0 flex-1 truncate font-bold">{text.count(team.team.workers.length)}</p>
-      {said && (
-        <p className={cn('min-w-0 truncate', said.failed ? 'font-semibold text-stop-ink' : 'text-ink-soft')} role={said.failed ? 'alert' : 'status'}>
-          {said.words}
-        </p>
-      )}
-      {counts && <span className="shrink-0 text-ink-soft">{counts}</span>}
+      <div className="flex min-w-0 flex-1 flex-col leading-[17px]">
+        <p className="truncate font-bold">{text.count(team.team.workers.length)}</p>
+        {said ? (
+          <p className={cn('truncate', said.failed ? 'font-semibold text-stop-ink' : 'text-ink-soft')} role={said.failed ? 'alert' : 'status'} title={said.words}>
+            {said.words}
+          </p>
+        ) : (
+          counts && <p className="truncate text-ink-soft">{counts}</p>
+        )}
+      </div>
       <button className="h-9 shrink-0 rounded-field bg-ink/6 px-4 text-small font-bold hover:bg-ink/10 disabled:opacity-50" disabled={merging} onClick={() => void merge()} type="button">
         {merging ? text.merging : text.merge}
       </button>
+      <CloseAll busy={merging} onStarted={run => setWatch({ run, asks: 0 })} staff={staff} team={team} />
     </>
   )
 }
