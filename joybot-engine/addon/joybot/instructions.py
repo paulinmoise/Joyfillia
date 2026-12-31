@@ -148,7 +148,7 @@ def orders(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[st
     skills_too = False  # and for its skills too: what is unpacked or patched cannot be told
     unsure = False
     used: list[tuple[str | None, str]] = []  # places a command only uses, if they are skills (`_only_used`)
-    trees: list[tuple[str | None, str]] = []  # what a `find` that writes starts from: (where, as written)
+    trees: list[tuple[str | None, str, bool]] = []  # what a `find` that writes starts from, and if skills count there
     if tool_name in folder_rules.WRITERS:
         for path in folder_rules.named_paths(tool_name, args):
             places.append((whole_path(path, base), path))
@@ -172,21 +172,21 @@ def orders(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[st
         # Bash's reading beside the reader's (`bash_writes.writes`): where it writes, filled in as bash fills it, and
         # the words of each command that does not only read, names set in front of it included (`LESS=-oAGENTS.md
         # less x`). A name set alone names a place only by a value written out (`null=AGENTS.md`).
-        found_by_bash = [(["", ">", value], False) for done in told.done for target in done.written
+        found_by_bash = [(["", ">", value], False, True) for done in told.done for target in done.written
                          for value in target.told()]
         found_by_bash += [([one.words[0] if one.words else "",
                             *(value for name in one.assigned for value in [name.split("=", 1)[1]]
                               if one.words or not MADE.search(value)),
-                            *one.words[1:]], False) for one in bashed or () if not one.reads]
-        read = _words(args["command"], here)
-        for at, (words, reads) in enumerate(read + found_by_bash):
+                            *one.words[1:]], False, not one.assigned) for one in bashed or () if not one.reads]
+        read = [(*one, True) for one in _words(args["command"], here)]
+        for at, (words, reads, unnamed) in enumerate(read + found_by_bash):  # `unnamed`: no name is set in front of it
             if not any(words):
                 continue
             wrote, writes = writes, writes or not reads
             put_back, cannot = _put_back(words, None if moved else here, args["command"])
             unsure, moved = unsure or cannot, moved or handed.program(words[0]) in bash_reaches.MOVES
             if not reads and handed.program(words[0]) == "find":
-                trees += _find_trees(words, here)
+                trees += [(*tree, not _reads_itself(words, args["command"])) for tree in _find_trees(words, here)]
             patched, told_whole = _patched(words, here, holders)
             unpacks = bash_reaches.unpacks(words)  # an archive: brief 343
             applies = applies or unpacks or patched is not None
@@ -199,7 +199,7 @@ def orders(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[st
             first = _changed_words(["", ">", words[0]], False) if cut else []  # in every spelling a word has
             cut = words[-1].endswith(">")
             kept = bash_writes.without_sinks(words)
-            spared = _only_used(kept)
+            spared = _only_used(kept, args["command"]) if kept and unnamed else set()
             for word in first + (_changed_words(kept, reads) if kept else []):
                 whole = whole_path(word, here)
                 (used if word in spared else places).append((whole, word))
@@ -213,11 +213,11 @@ def orders(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[st
         places += brought(_commands(args["command"], here), told.done, here)
         # A file, a settings folder or `.agents` carried into a folder by its own name (`mv /tmp/AGENTS.md site/`).
         places += [(os.path.join(into, os.path.basename(one.rstrip("\\/"))), one) for one in carried for into in folders]
-    for whole, written in trees:
+    for whole, written, skills in trees:
         if whole is None or MADE.search(written):
             yield written, False  # a folder `find` deletes or writes in that cannot be told (brief 335)
         elif os.path.isdir(whole):
-            places += [(held, held) for held, _ in held_below(whole)]
+            places += [(held, held) for held, skill in held_below(whole) if skills or not skill]
     if unsure or applies:
         if holders is None:
             yield args["command"], False
@@ -379,6 +379,7 @@ def _under(whole: str, path: str, folder: str, root: str) -> bool:
 
 _SKILL_FILE = "skill.md"
 _SAFE_COPY = re.compile(r"-[rRapfvnu]+|--recursive")
+_FILLED_FIND = re.compile(r"\bfind\b[^;|&()`]*[$`]")
 _RUNS_A_SCRIPT = re.compile(r"python[\d.]*|py|node|ruby|perl|php|bash|sh")
 
 
@@ -402,11 +403,21 @@ def _skill(whole: str | None, written: str, holders: list[str] | None) -> str | 
     return None
 
 
-def _only_used(words: list[str]) -> set[str]:
-    """The words of one command that it only uses, whatever they name: what `cp` copies, the script an interpreter runs,
-    what `git add` notes. A form not known by heart (a switch that may name the place written) uses none. An instruction
+def _reads_itself(words: list[str], line: str) -> bool:
+    """Whether one command only reads by its own words, whatever the rest of its line does (`cat x && echo y > b`): not
+    where the line makes a name run another program, nor for a `find` whose words are filled in when it runs."""
+    if handed.program(words[0]) == "find":
+        return not _FILLED_FIND.search(line) and bash_writes.only_reads(words)
+    return bash_writes.only_reads(words, line=line.replace(">", " "))
+
+
+def _only_used(words: list[str], line: str) -> set[str]:
+    """The words of one command that it only uses, whatever they name: what a program that only reads is given, what
+    `cp` copies, the script an interpreter runs, what `git add` notes. A form not known by heart (a switch that may name the place written) uses none. An instruction
     file named there still asks, as before brief 368."""
-    program, given = handed.program(words[0]) if words else "", words[1:]
+    program, given = handed.program(words[0]), words[1:]
+    if _reads_itself(words, line):
+        return set(_changed_words(words, False)) - set(_changed_words(words, True))  # but not where an arrow writes
     if not given or any(">" in one or MADE.search(one) for one in given):
         return set()
     using, rest = [], given

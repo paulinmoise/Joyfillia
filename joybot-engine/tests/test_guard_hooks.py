@@ -2726,11 +2726,26 @@ def test_368_a_patch_asks_for_a_skill_unless_every_file_it_changes_can_be_told(w
     "awk '{print $1}' a.txt", "echo $X", "black site", "git mv a.txt b.txt", "sort -o b.txt a.txt", "S=b.txt; cp a.txt $S",
     # reading a skill, and running the script it brings, is what a skill is for
     "cat .agents/skills/plain/SKILL.md", "python3 .agents/skills/plain/run.py a.txt", "cp .agents/skills/plain/SKILL.md b.md",
-    "git add .agents/skills/plain/SKILL.md"])
+    "git add .agents/skills/plain/SKILL.md", "cat .agents/skills/plain/SKILL.md && echo x > b.txt", 'cat "$(pwd)"/skills/x',
+    "cat $(find . -name README.md)", "find . -name SKILL.md && echo x > b.txt"])
 def test_368_ordinary_work_beside_a_skill_goes_as_before(world, engine, command):
     _at_work(world)
     (world.bakery / "AGENTS.md").unlink()
     assert engine.tool("terminal", {"command": command}).kind == "go", command
+
+
+@pytest.mark.parametrize("command", [
+    "cat a.txt > .agents/skills/plain/SKILL.md", "cat a.txt>.agents/skills/plain/SKILL.md", "cat a.txt | tee .agents/skills/plain/SKILL.md",
+    "alias cat='tee'; cat .agents/skills/plain/SKILL.md < a.txt", "find . $(echo -delete)", "find . `echo -delete`", "find . $X",
+    "LESSOPEN='|tee .agents/skills/plain/SKILL.md' less a.txt", "OUT=.agents/skills/plain/SKILL.md python3 make.py",
+    "python3 make.py .agents/skills/plain/SKILL.md", "cp a.txt .agents/skills/plain/SKILL.md > log.txt",
+    "cat .agents/skills/plain/SKILL.md; sort -o .agents/skills/plain/SKILL.md a.txt"])
+def test_368_a_reading_word_on_the_line_hides_no_change(world, engine, command):
+    _at_work(world)
+    (world.bakery / "AGENTS.md").unlink()
+    verdict = engine.tool("terminal", {"command": command})
+    cannot_be_placed = INSTRUCTION_ASK in verdict.message and command.startswith("find . ")  # asked as before brief 368
+    assert verdict.kind == "ask" and ("change the skills of this folder" in verdict.message or cannot_be_placed), (command, verdict)
 
 
 def test_368_a_line_that_changes_both_kinds_names_both(world, engine):
