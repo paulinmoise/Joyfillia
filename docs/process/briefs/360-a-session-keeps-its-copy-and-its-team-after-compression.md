@@ -157,22 +157,24 @@ Built to the orchestrator's smaller job, which replaces the Approach above. Work
 
 - **Built:** (1) `attach.py` pins `compression.in_place: true` for every Agent and the Company (the first Agent's folder), old and new. The engine's writer leaves out a value equal to its default, so the pin is named in `preserve_keys`; without that it was missing from new files and every attach reported a change. (2) Kept tests on the engine's real compression. (3) If an id changes all the same, the new one is held as the old one.
 - **Point 3 has a row of its own** (`session_goes_on:<new id>`, the conversation's first id). `bind_child` was tried first and is wrong for a continuation: a chain past 8 steps is freed; after a locked store it is never written again, so a restart frees the Session; it takes over a Session already known. Tests show each. `/new`, a branch, a reset and a rewind carry nothing. Locked store: every write is refused; then held from the program's memory, and written at the next turn.
-- **Commands run:**
+- **After review 373:** a switch back to an earlier id while the store could not be opened hung the turn. One walk (`_line`) now serves the reading and the writing, and meets each id once. The new tests found a second fault: with the first switch stored and the way back only in memory, the new id was free. Both ids are held now, and the switch that closes a round is forgotten, never written. Tests first: `10 failed, 52 deselected in 23.12s`; after the fix, `test_session_hold.py`, `test_attach.py`, `test_tool_lines.py`: `671 passed, 13 skipped, 12 warnings in 39.33s`; four related files: `113 passed`. The whole suite was not run again.
+- **Commands run before the review:**
   - "Done when" with `test_attach.py`: `775 passed, 14 skipped, 12 warnings in 78.65s`. Tests seen failing first; with the pin or the carry taken out, they fail again.
   - The whole add-on suite, in three parts: 15,254 passed, 17 failed. 16 fail the same way on `origin/main` here (own places 5, ordinary lines 6, and one each in guard moves, guard from outside, plugin shelf, history online, instructions). The 17th was mine: a test left the engine's id in the environment. Fixed; the two files together with three related ones: `167 passed, 4 skipped`. The whole suite was not run again after that fix.
   - Engine check: prints nothing. `ruff` on the changed files: clean.
 - **Files changed:** `attach.py`, `session_copies.py`, `__init__.py` (the one call), `VERSION` 190 and its pin, `test_attach.py`, `test_session_hold.py`.
 - **The standard:** owners: `attach.py` (settings), `session_copies.py` (who is held to a copy). Rules 2, 17, 18, 22, 28 to 32 kept. Rule 4: `attach.py` was over 600 lines and grew by 8. Today: the hole is closed by the setting, and held without it. Next change: easier for the hold; other things kept by an id rest on the pin.
-- **Branch and commit:** `room/360-a-session-keeps-its-copy-after-compr-ht55`, code at `6b96aac85b`, `main` merged in with `--no-rebase`.
+- **Branch and commit:** `room/360-a-session-keeps-its-copy-after-compr-ht55`, code at `5c35dc7238`, `main` merged in with `--no-rebase`.
 - **Not done:** the window did not change, so its tests and types were not run. No new sentence for a person.
 - **Point 4, the team:** needs nothing while the id stays. If it did change, the team would keep the old id: the BOSS mark, the workers' panes, the reports and the switch would be lost from the Session, and a later Plan would name the old id.
 - **For known issues** (replace the entry of brief 040; it is out of date: the add-on is told, and the id changes only with `in_place: false`). Closed by the pin, open without it:
   - an app paused for one conversation (`app_paused`), a Loop's result Session and runs (`loop_runs`), light mode's place (`light_places`), a Boss's team (`lead_session`);
   - a sub-agent whose own id changes is free until its next turn: it has no memory part, so nobody tells the add-on;
-  - a crash between the engine's new id and our row frees the new id.
+  - a crash between the engine's new id and our row frees the new id;
+  - a locked store at the switch, then a restart before the next turn, frees the new id: it was only in the program's memory.
 - **Surprising:** the pin is written when the app starts and attaches. A setting changed by hand after that counts until the next attach.
 - **Only the real app can show:** after a start, `in_place: true` in each Agent's `config.yaml`; a long Session on a copy, compressed, still asks and keeps its strip (Windows).
-- **Next change, debt left:** to make a second thing follow a changed id, make `_first` in `session_copies.py` public and move it to a module of its own: `mission_books` cannot import `session_copies` without a loop. Owner: the orchestrator. Revisit if an engine update drops `in_place`; the kept tests then fail.
+- **Next change, debt left:** to make a second thing follow a changed id, make `_line` in `session_copies.py` public and move it to a module of its own: `mission_books` cannot import `session_copies` without a loop. Owner: the orchestrator. Revisit if an engine update drops `in_place`; the kept tests then fail.
 
 ## Verification
 
