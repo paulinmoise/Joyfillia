@@ -2020,8 +2020,12 @@ def _merge_now(mission_id: int) -> dict:
         return _part("teams").merge_done(seen, folder=folder, books=books, copies=_part("history_copies"), names=_names(store))
 
 
-def _merge_problem(error: BaseException) -> None:
-    _part("store").note_problem(_folder(), agent=_part("store").OWNER, operation="merge what is done", error=error)
+def _merge_problem(error: BaseException, operation: str = "merge what is done") -> None:
+    _part("store").note_problem(_folder(), agent=_part("store").OWNER, operation=operation, error=error)
+
+
+def _close_problem(error: BaseException) -> None:
+    _merge_problem(error, "save, merge and close all")
 
 
 @router.post("/teams/{mission_id}/merge")
@@ -2047,6 +2051,7 @@ def _close_now(mission_id: int, line: object) -> dict:
         return _part("teams").close_all(
             line, look=lambda: _a_team(books, mission_id, store)[0], folder=folder, books=books,
             copies=_part("history_copies"), history=_part("history"), names=_names(store),
+            problem=_close_problem,
         )
 
 
@@ -2060,7 +2065,7 @@ def save_merge_and_close_all(mission_id: int, asked: dict = Body(...)) -> dict:
         seen, folder = _a_team(_mission_books(store), mission_id, store)
         teams.may_close(seen, line, folder=folder, history=_part("history"), names=_names(store))
         run = _part("long_acts").start(
-            _merge_key(mission_id), lambda: _close_now(mission_id, line), busy=teams.MERGING, problem=_merge_problem,
+            _merge_key(mission_id), lambda: _close_now(mission_id, line), busy=teams.MERGING, problem=_close_problem,
         )
     return {"run": run, "going": True}
 
