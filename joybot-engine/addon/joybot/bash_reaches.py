@@ -2,7 +2,7 @@
 network its own arrows open and the words bash fills in (`network`, brief 351, judged by `outside.py`), the
 folders a command reaches below (`below`: a walk, a recursive search, a copy or an archive of a folder), whether a
 line only reads (`reads_only`), the places a line writes that are made when it runs (`untold_writes`), and
-whether a command unpacks an archive (`unpacks`). `bash_writes` answers what a line writes; this module answers what
+whether a command unpacks an archive (`unpacks`), and where a link it makes leads (`leads_to`). `bash_writes` answers what a line writes; this module answers what
 it reaches. What lies below a reached folder, and what that costs, is `own_places`' (`_reached_below`); the card of
 an untold write is `bash_runs.untold`'s, and the hold leaves such a place to it (`folder._outside_now`).
 """
@@ -10,6 +10,7 @@ an untold write is `bash_runs.untold`'s, and the hold leaves such a place to it 
 from __future__ import annotations
 
 import itertools
+import os
 import re
 from typing import NamedTuple
 
@@ -42,6 +43,15 @@ def below(program: str, words: tuple[Filled, ...], *, alone: bool) -> list[Fille
         return []
     written = {one.word for one in bash_writes.targets(program, words)}
     return [one for one in words if not one.word.startswith("-") and one.word not in written]
+
+
+def leads_to(target: str, name: str) -> list[str]:
+    """The places a link `name` made to `target` may lead to (brief 367): `target` as it is read from where the work
+    stands (`ln -r`, Windows's own makers), and a relative one from the folder the link is in, or from the link's own
+    name where that is a folder it is put in (`ln -s ../x sub` makes `sub/x`)."""
+    if target[:1] in "/\\~$%!" or target[1:2] == ":":
+        return [target]
+    return list(dict.fromkeys([target, os.path.join(os.path.dirname(name), target), os.path.join(name, target)]))
 
 
 _WALKERS = frozenset({"rg", "ag", "ack", "fd", "find", "du", "tree", "compress-archive"})

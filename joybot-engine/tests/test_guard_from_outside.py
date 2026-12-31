@@ -238,12 +238,33 @@ def _home_set_lines(w: str) -> list[str]:
             f'HOME="{w}" bash -c \'cp a.txt ~/AGENTS.md\'']
 
 
+def _link_lines(w: str) -> list[str]:
+    """Lines that make a link to the Workspace at `w`, most of them writing through it."""
+    return [
+        f'ln -s "{w}" b && cp a.txt b/AGENTS.md', f'ln -s "{w}/.agents/skills/plain" b && echo x > b/SKILL.md',
+        f'ln -sfn "{w}" b && cp a.txt b/AGENTS.md', f'ln -s "{w}" && cp a.txt Bakery/AGENTS.md', f'ln -s -t . "{w}"',
+        f'cp -s "{w}/AGENTS.md" b && cp a.txt b', f'cp --symbolic-link "{w}/AGENTS.md" b', f'cp -rs "{w}/." b',
+        f'mklink /J b "{w}/brain" && echo x > b/Prices.md', f'cmd /c mklink /J b "{w}/brain" && echo x > b/Prices.md',
+        f'mklink /D b "{w}"', f'mklink b "{w}/AGENTS.md" && echo x > b', f'junction b "{w}"',
+        f'New-Item -ItemType Junction -Path b -Target "{w}"', f'New-Item -ItemType SymbolicLink -Path b -Value "{w}"',
+        f'ni b -ItemType SymbolicLink -Target:"{w}"', f'W="{w}"; ln -s "$W" b && cp a.txt b/AGENTS.md',
+        f'ln "{w}/orders.txt" b', f'W="{w}"; ln "$W/orders.txt" b',
+    ]
+
+
+_LINKS_FROM_THE_HOME = [
+    "ln -s Documents/Bakery b && cp a.txt b/AGENTS.md", "ln -s ../Documents/Bakery proj/b && cp a.txt proj/b/AGENTS.md",
+    "ln -s ../Documents/Bakery proj", "ln -s ~/Documents b && cp a.txt b/Bakery/AGENTS.md",
+    "ln -s ~/Documents b; cd b/Bakery && cp ~/a.txt AGENTS.md", "ln -s ~/Documents && cp a.txt Documents/Bakery/AGENTS.md",
+]
+
+
 def _answers(lines, more) -> dict[str, str]:
     return {line: _verdict(line, more) for line in lines}
 
 
 @pytest.mark.parametrize("where", PLACES)
-@pytest.mark.parametrize("made", [_named_lines, _home_set_lines])
+@pytest.mark.parametrize("made", [_named_lines, _home_set_lines, _link_lines])
 @pytest.mark.parametrize("folder", ["bakery", "kigali"])  # `Kigali Cakes`: a space in its name
 def test_a_place_the_line_fills_in_or_links_to_is_refused_for_no_member(person, kigali, monkeypatch, where, made, folder):
     more = _stand(person, monkeypatch, where)
@@ -252,7 +273,13 @@ def test_a_place_the_line_fills_in_or_links_to_is_refused_for_no_member(person, 
 
 
 @pytest.mark.parametrize("where", PLACES)
-@pytest.mark.parametrize("made", [_named_lines, _home_set_lines])
+def test_a_link_read_from_where_it_is_made_or_to_a_folder_above_and_used_is_refused_for_no_member(person, monkeypatch, where):
+    more = _stand(person, monkeypatch, where)
+    assert {line: got for line, got in _answers(_LINKS_FROM_THE_HOME, more).items() if got != "refused"} == {}
+
+
+@pytest.mark.parametrize("where", PLACES)
+@pytest.mark.parametrize("made", [_named_lines, _home_set_lines, _link_lines])
 def test_a_place_the_line_fills_in_or_links_to_is_asked_about_for_a_member_outside(person, monkeypatch, where, made):
     more = _stand(person, monkeypatch, where, agent="frank")
     w = str(person["bakery"])
@@ -280,7 +307,7 @@ _UNTOLD_HERE = [  # what follows says a Workspace's file, the told start may lea
     'cp a.txt "$X/.agents/skills/plain/SKILL.md"', 'cp a.txt "$X/Bakery/x.txt"', "cp a.txt ~/Documents/$X/AGENTS.md",
     "mkdir ~/Documents/$X", 'read W < where.txt; mv "$W" /tmp/gone', 'read W < where.txt; tar xf a.tar -C "$W"',
     'read W < where.txt; cp -r fake/. "$W"', 'read W < where.txt; git -C "$W" checkout .',
-    'read W < where.txt; chmod 777 "$W"', 
+    'read W < where.txt; chmod 777 "$W"', 'read W < where.txt; ln -s "$W" b && cp a.txt b/AGENTS.md',
     'echo x | xargs -I{} cp a.txt {}/AGENTS.md',
 ]
 

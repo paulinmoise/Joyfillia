@@ -852,6 +852,7 @@ def _filled(word: str) -> str:
         return _Unknown(word)
 
 
+_LINK_TARGET = re.compile(r"-(?:ta|v)[a-z]*:", re.IGNORECASE)  # `New-Item -Target:x`, `-Value:x`: what a link leads to
 _FILL_THEMSELVES = handed.SHELLS - handed.UNIX_SHELLS
 _OTHER_SHELLS = re.compile(r"\$env:(\w+)|%(\w+)%|!(\w+)!", re.IGNORECASE)
 
@@ -2604,6 +2605,14 @@ def _script_done(program: str, words: list[str]) -> list[tuple[str, str]]:
     return [(piece, TREE) for text in scripts for piece in [text, *_pieces(text)[1:]]]  # `system()`, sed's `e`
 
 
+def _linked(targets: list[str], name: str, line: object) -> list[tuple[str, str]]:
+    """The link `name`, and what it leads to as a place written: its whole tree where the rest of the line says the
+    link's name (`ln -s ~/Documents b && cp x b/Bakery/y`), since what is written through it is not followed."""
+    said = _SEPARATOR.split((name if name.strip("./\\") else targets[0]).rstrip("/\\"))[-1]
+    how = TREE if isinstance(line, _Rest) and line.says(said) else WRITES
+    return [(name, WRITES), *((place, how) for one in targets for place in bash_reaches.leads_to(one, name))]
+
+
 def _done_to(words: list[str], line: list[str], depth: int = 0) -> list[tuple[str, str]]:
     """Each place one command writes, deletes, moves, unpacks into or changes the permissions of, and how. `line` is
     every other word of the command line: what a program is handed by `xargs` or `$(…)` comes from there. A shell put
@@ -2660,7 +2669,8 @@ def _done_to(words: list[str], line: list[str], depth: int = 0) -> list[tuple[st
             loose = loose[1:] if loose[:1] and loose[0] not in ("list", "info", "cat", "tree", "mime") else []
         found += [(word, GONE) for word in loose]
     elif program in folder_rules._COPIERS:
-        hard = folder_rules._hard_links(program, words)
+        hard = folder_rules._hard_links(program, words) or (program == "cp" and any(  # `cp -s`: links, each to one it reads
+            folder_rules._long(word, "--symbolic-link") or re.fullmatch(r"-[A-Za-z]*s[A-Za-z]*", word) for word in given))
         found += [(word, WRITES) for word in (_loose(given) if hard else folder_rules._copy_targets(program, given))]
         found += [(word, TREE) for word in folder_rules._tree_words(words)]
         if program == "rsync" and any(folder_rules._long(word, "--recursive", "--archive")
@@ -2676,13 +2686,15 @@ def _done_to(words: list[str], line: list[str], depth: int = 0) -> list[tuple[st
         symbolic = any(folder_rules._long(word, "--symbolic") or re.fullmatch(r"-[A-Za-z]*s[A-Za-z]*", word)
                        for word in given)
         named = folder_rules._value_after(given, ("-t", "--target-directory"), clusters=True)
-        found += [(word, WRITES) for word in ([named] if named else loose[-1:] if len(loose) > 1 else [])
-                  if symbolic] + [(word, WRITES) for word in (loose if not symbolic else [])]
-    elif program in folder_rules._LINK_MAKERS and any(word.lower() in folder_rules._MKLINK_SWITCHES for word in given):
-        # Windows's link maker: with `/H` a hard link, both names one file; with `/J` or `/D`, the name made
+        name = named or (loose[-1] if len(loose) > 1 else ".")
+        targets = [word for word in loose if word != name] or [name]
+        found += _linked(targets, name, line) if symbolic else [(word, WRITES) for word in loose]
+    elif program in ("junction", "junction64") or (
+            program in folder_rules._LINK_MAKERS and any(word.lower() in folder_rules._MKLINK_SWITCHES for word in given)):
+        # Windows's link makers: with `/H` a hard link, both names one file; with `/J` or `/D`, the name first
         loose = [word for word in given if word.lower() not in folder_rules._MKLINK_SWITCHES]
         hard = any(word.lower() == "/h" for word in given)
-        found += [(word, WRITES) for word in (loose if hard else loose[:1])]
+        found += [(word, WRITES) for word in loose] if hard or not loose[1:] else _linked(loose[1:], loose[0], line)
     elif program in ("sed", "awk", "gawk"):
         found += _script_done(program, words)
     elif program == "perl" and folder_rules._writes_every_word(program, words):
@@ -2706,6 +2718,7 @@ def _done_to(words: list[str], line: list[str], depth: int = 0) -> list[tuple[st
         found += _sqlite_done(words)
     elif program in CHANGERS or folder_rules._writes_every_word(program, words):
         found += [(word, WRITES) for word in _loose(given)]
+        found += [(word.partition(":")[2], WRITES) for word in given if _LINK_TARGET.match(word)]
     else:
         writer = False
     if writer and line and (any("$" in word for word in words[1:]) or not _loose(given)):
@@ -3032,6 +3045,7 @@ class _Rest:
     (review 221, finding 5)."""
 
     def __init__(self, commands: list) -> None:
+        self.words = [one.words for one in commands]
         self.owners: dict[str, set[int]] = {}
         for number, one in enumerate(commands):
             if one.words and folder_rules._program(one.words[0]) not in folder_rules._MOVERS:
@@ -3048,6 +3062,10 @@ class _Rest:
 
     def __bool__(self) -> bool:
         return len(self.numbers) > 1 or bool(self.numbers - {self.number})
+
+    def says(self, name: str) -> bool:
+        """Whether another command of the line, a move included, says `name`."""
+        return any(name in word for number, words in enumerate(self.words) if number != self.number for word in words)
 
     def take(self, how: str) -> list[str]:
         """The words of the rest of the line not yet given for `how` from where it stands."""
