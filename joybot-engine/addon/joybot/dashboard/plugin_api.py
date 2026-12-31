@@ -873,9 +873,28 @@ def make_a_copy_of_a_folder(payload: dict = Body(...)) -> dict:
 
 @router.post("/folders/history/copies/list")
 def copies_of_a_folder(payload: dict = Body(...)) -> dict:
-    """The copies of a Workspace's folder, each with its saves not yet merged. Nothing is changed."""
+    """The copies of a Workspace's folder, each with whose it is (None: nobody's), its work not yet merged, its age and
+    its size, and those the engine put away. A size not counted within a second is told at a later asking."""
     with _store() as store, _refusals():
-        return _part("history_copies").copies(_folder_of(store, payload.get("workspace_id")))
+        folder = _folder_of(store, payload.get("workspace_id"))
+        found = _part("history_copies").copies(folder, sizes_within=1.0)
+        every = [*found["copies"], *found.get("archived", [])]
+        whose = _part("session_copies").whose(_part("books").Books(store), payload["workspace_id"], folder, [one["name"] for one in every])
+        for one in every:
+            one["whose"] = whose.get(one["name"])
+        return found
+
+
+@router.post("/folders/history/copies/bring-back")
+def bring_an_archived_copy_back(payload: dict = Body(...)) -> dict:
+    """Make again a copy the engine put away, by its id in the list. The history check looks first, and then takes in
+    only what the copy made."""
+    with _store() as store, _refusals():
+        folder, books, watch = _folder_of(store, payload.get("workspace_id")), _part("books").Books(store), _part("history_watch")
+        watch.before(books, agent="", tool="a copy brought back", unwatched=False, redact=lambda text: text, note=lambda *_: None)
+        copy = _part("history_copies").bring_back_copy(folder, payload.get("id"))
+        watch.taken_in(books, payload["workspace_id"], only=[os.path.join(folder, ".git", "worktrees", copy["name"]), copy["path"]])
+        return {"copy": copy}
 
 
 @router.post("/folders/history/copies/merge")

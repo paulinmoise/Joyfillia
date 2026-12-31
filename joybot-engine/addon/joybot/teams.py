@@ -265,7 +265,7 @@ def start(
         if kept:
             raise ValueError(
                 f"The workers did not start. {', '.join(kept)} already held work, so Joyfillia kept it: "
-                "look at it in Save and share, then merge it or throw it away there."
+                "it is in Save and share, under Copies, where you can throw it away."
             ) from failed
         raise
     return books.get(mission.id), books.tasks(mission.id)

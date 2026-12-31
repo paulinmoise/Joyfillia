@@ -804,3 +804,30 @@ def test_the_door_for_nobodys_copies_refuses_a_workers_copy(client, home, cakes)
     refused = client.post("/folders/history/copies/throw-away", json=asked_for)
     assert refused.status_code == 422 and "belongs to a worker" in refused.json()["detail"]
     assert copy_names(cakes) == ["mission-1-1", "mission-1-2"]
+
+
+def test_the_list_of_copies_names_each_workers_job_its_agent_and_the_bosss_session(client, home, cakes):
+    started(client)
+
+    listed = client.post("/folders/history/copies/list", json={"workspace_id": 1}).json()["copies"]
+    assert [one["whose"] for one in listed] == [
+        {"kind": "worker", "mission_id": 1, "position": 1, "agent": "frank", "title": "The pricing page", "lead": BOSS,
+         "session_id": "boss-session"},
+        {"kind": "worker", "mission_id": 1, "position": 2, "agent": "shema", "title": "The questions page", "lead": BOSS,
+         "session_id": "boss-session"},
+    ]
+
+
+def test_a_start_that_fails_says_only_what_can_be_done_with_a_copy_it_kept(client, home, cakes, monkeypatch):
+    """Brief 365: a copy that is nobody's can be thrown away from its row in Save and share, not merged there yet."""
+    def with_work_then_nothing(*_args, **_more):
+        (cakes / ".worktrees" / "mission-1-1" / "a.md").write_text("work\n", encoding="utf-8")
+
+    monkeypatch.setattr(doors_board(), "create_team", with_work_then_nothing)
+    refused = client.post("/teams", json=asked())
+
+    assert refused.status_code == 422, refused.text
+    said = refused.json()["detail"]
+    assert "mission-1-1" in said and "under Copies" in said and "throw it away" in said and "merge" not in said
+    [kept] = client.post("/folders/history/copies/list", json={"workspace_id": 1}).json()["copies"]
+    assert (kept["name"], kept["whose"], kept["unsaved"]) == ("mission-1-1", None, True)

@@ -378,3 +378,68 @@ def test_a_copy_is_not_thrown_away_when_whose_it_is_cannot_be_read(cakes, books,
     with pytest.raises(ValueError, match="cannot tell whose"):
         sessions.throw_away_nobodys(str(cakes), "spare", True, workspace_id=1, books=books)
     assert Path(one["path"]).is_dir()
+
+
+# ── the list in Save and share (brief 365) ────────────────────────────────────
+
+LIST = "/folders/history/copies/list"
+
+
+def swept_by_the_engine(cakes, one: dict, tmp_path, monkeypatch) -> None:
+    """The copy as the engine's own tidy-up archives one from before brief 365, left untouched for 100 hours."""
+    from test_history_copies import OLD_LOCK, left_untouched, lock_of
+
+    lock_of(cakes, one["name"]).write_text(OLD_LOCK, encoding="utf-8")
+    left_untouched(cakes, one["name"])
+    with monkeypatch.context() as engine:
+        engine.setenv("HERMES_HOME", str(tmp_path / "engine-home"))
+        from hermes_cli.worktree_ops import _prune_stale_worktrees
+
+        _prune_stale_worktrees(str(cakes))
+    assert not Path(one["path"]).exists()
+
+
+def test_the_list_says_whose_each_copy_is_what_work_it_holds_its_age_and_its_size(client, cakes, root):
+    ask = a_workspace(client, cakes)
+    one = client.post("/sessions/copies/make", json=ask).json()["copy"]
+    in_the_store(root, lambda books: sessions.held_copy(books, "s1", one["path"], [("Kigali Cakes", str(cakes))], may_bind=True))
+    (Path(one["path"]) / "new.md").write_text("not saved yet\n", encoding="utf-8")
+    client.post("/folders/history/copies/make", json={**ask, "name": "spare"})
+
+    listed = {found["name"]: found for found in client.post(LIST, json=ask).json()["copies"]}
+    held, spare = listed[one["name"]], listed["spare"]
+    assert held["whose"] == {"kind": "session", "session_id": "s1"} and spare["whose"] is None
+    assert (held["unsaved"], spare["unsaved"], spare["unmerged"], spare["left_out"]) == (True, False, 0, False)
+    assert held["made_at"] and held["size"]["bytes"] > spare["size"]["bytes"] > 0
+
+
+def test_an_archived_copy_is_listed_with_its_session_and_the_door_brings_it_back_to_it(client, cakes, root, tmp_path, monkeypatch):
+    ask, spaces = a_workspace(client, cakes), [("Kigali Cakes", str(cakes))]
+    one = client.post("/sessions/copies/make", json=ask).json()["copy"]
+    in_the_store(root, lambda books: sessions.held_copy(books, "s1", one["path"], spaces, may_bind=True))
+    (Path(one["path"]) / "new.md").write_text("not saved yet\n", encoding="utf-8")
+    swept_by_the_engine(cakes, one, tmp_path, monkeypatch)
+
+    listed = client.post(LIST, json=ask).json()
+    assert listed["copies"] == []
+    [found] = listed["archived"]
+    assert (found["name"], found["whose"], found["unsaved"]) == (one["name"], {"kind": "session", "session_id": "s1"}, True)
+
+    back = client.post("/folders/history/copies/bring-back", json={**ask, "id": found["id"]})
+    assert back.status_code == 200, back.text
+    assert (Path(one["path"]) / "new.md").read_text(encoding="utf-8") == "not saved yet\n"
+    now = client.post(LIST, json=ask).json()
+    assert [copy["name"] for copy in now["copies"]] == [one["name"]] and "archived" not in now
+    bound = client.post("/sessions/copies/bound", json={"session_ids": ["s1"]}).json()["copy"]
+    assert bound["name"] == one["name"]
+    in_the_store(root, lambda books: part("history_watch").before(
+        books, agent="", tool="a look", unwatched=False, redact=str, note=lambda *_: None))
+    assert client.get("/approvals", params={"today_from": "2026-01-01T00:00:00Z"}).json()["waiting"] == []
+
+
+@pytest.mark.parametrize("asked", ["session-0a1b2c3d", "../up", None, 5, "b" * 40])
+def test_the_bring_back_door_takes_only_what_the_list_gave(client, cakes, asked):
+    ask = a_workspace(client, cakes)
+    refused = client.post("/folders/history/copies/bring-back", json={**ask, "id": asked})
+    assert refused.status_code == 404 and refused.json()["detail"] == "There is no such copy to bring back."
+    assert client.post("/folders/history/copies/bring-back", json={"workspace_id": 999, "id": asked}).status_code == 404
