@@ -960,6 +960,26 @@ _SCHEMA = (
         )
         """,
     ),
+    # Brief 362: what an Agent said about a file it changed since the last save, one row a file (`own_words.py` owns the
+    # rule). `fingerprint`: what the file was when it was said; `since`: the last save then; `line`: the line for the
+    # save that ended the same answer.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS own_words (
+            workspace_id INTEGER NOT NULL,
+            path TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            sentence TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            fingerprint TEXT NOT NULL,
+            since TEXT NOT NULL,
+            turn INTEGER NOT NULL,
+            line TEXT NOT NULL,
+            said_at TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, path)
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (

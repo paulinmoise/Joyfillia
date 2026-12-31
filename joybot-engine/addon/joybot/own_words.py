@@ -18,10 +18,19 @@ What does not pass is not kept, and the file shows as git gives it. Nothing is g
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
+import sqlite3
+import stat
+from collections.abc import Iterator
 from dataclasses import dataclass
 
-from . import secretscan, shown
+from . import access, history, paths, secretscan, session_copies, shown
+from .books import Books
+from .folder import held_to
+from .store import BrainStore, Workspace, utc_now
 
 MOST_LETTERS = 140
 """The longest sentence, and the longest line for a save. A longer one is refused, not cut: half a sentence can say
@@ -30,6 +39,10 @@ MOST_FILES = 10
 """The most files read from one answer."""
 _MOST_LINES = 60
 """How many lines from its end an answer is read."""
+MOST_BYTES = 8 * 1024 * 1024
+"""The largest file whose bytes are looked at. A larger one has no sentence."""
+_SLACK = 2.0
+"""Seconds a file's own time may be later than the step that wrote it: some disks keep whole seconds, in twos."""
 
 BRIEFING = "\n".join(
     [
@@ -88,3 +101,201 @@ def sentence(said: object) -> str:
     if not shown.shows_as_is(said, lines=True) or "\n" in said or secretscan.check_text("sentence", said):
         return ""
     return said
+
+
+# ── what the turn's own steps show ───────────────────────────────────────────
+
+_WRITES = ("write_file", "patch")
+"""The engine's file tools that change a file, on a key. Their result names the whole path of each (`files_modified`)."""
+_PLAN_WRITES = "apply_patch"
+"""The plan program's one file tool, as the engine puts its step in the conversation (`codex_event_projector.py`)."""
+_PLAN_DONE = re.compile(r"apply_patch status=(?:completed|applied|success)\b")
+
+
+def _json_object(text: object) -> dict:
+    """The object a text starts with, or none: the engine may write a hint after a tool's result."""
+    try:
+        found, _end = json.JSONDecoder().raw_decode(text.lstrip()) if isinstance(text, str) else (None, 0)
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _dicts(value: object) -> list[dict]:
+    return [one for one in value if isinstance(one, dict)] if isinstance(value, list) else []
+
+
+def _steps(messages: object) -> Iterator[tuple[str, float | None]]:
+    """Each file a file tool changed in the last turn of a conversation, as its step names it, with the time of the
+    step where it has one: on a key. The plan's steps are all put in the conversation when the turn has ended, so
+    their time says nothing."""
+    turn: list[dict] = []
+    for message in reversed(_dicts(messages)):
+        if message.get("role") == "user":
+            break
+        turn.append(message)
+    calls: dict[str, dict] = {}
+    for message in reversed(turn):
+        for call in _dicts(message.get("tool_calls")) if message.get("role") == "assistant" else ():
+            if isinstance(call.get("id"), str) and isinstance(call.get("function"), dict):
+                calls[call["id"]] = call["function"]
+        ident = message.get("tool_call_id")
+        call = calls.get(ident) if message.get("role") == "tool" and isinstance(ident, str) else None
+        if call is None:
+            continue
+        said = message.get("content")
+        if call.get("name") in _WRITES:
+            result, at = _json_object(said), message.get("timestamp")
+            named = result.get("files_modified") if not result.get("error") else None
+            for path in named if isinstance(named, list) else ():
+                if isinstance(path, str):
+                    yield path, float(at) if isinstance(at, (int, float)) else None
+        elif call.get("name") == _PLAN_WRITES and isinstance(said, str) and _PLAN_DONE.match(said):
+            for change in _dicts(_json_object(call.get("arguments")).get("changes")):
+                if isinstance(change.get("path"), str):
+                    yield change["path"], None
+
+
+# ── which file is meant ──────────────────────────────────────────────────────
+
+
+def _place(whole: str) -> str:
+    """One spelling for one file: the folder it is in with its links followed, and its own name."""
+    whole = os.path.normpath(whole)
+    return os.path.normcase(os.path.join(os.path.realpath(os.path.dirname(whole)), os.path.basename(whole)))
+
+
+class _Changes:
+    """What git lists as changed in a Workspace's folder, and which of it a path names."""
+
+    def __init__(self, folder: str, listed: list[dict], base: str | None) -> None:
+        self._folder, self._base = folder, base
+        self._by_place = {_place(os.path.join(folder, *one["path"].split("/"))): one for one in listed}
+
+    def named(self, path: str, *, short_from: tuple[str | None, ...]) -> dict | None:
+        """The one change `path` names: a whole path as it is, a short one from each folder it may be read from.
+        None when it names none, or could mean two."""
+        whole = [path] if os.path.isabs(path) else [os.path.join(base, path) for base in short_from if base]
+        found = {}
+        for one in whole:
+            if paths.where(one, self._folder).allows():
+                change = self._by_place.get(_place(one))
+                if change is not None:
+                    found[change["path"]] = change
+        return next(iter(found.values())) if len(found) == 1 else None
+
+    def changed_by(self, step: str) -> dict | None:
+        """The change a step made. A short path is read from the folder the turn ran in, and only when that is known;
+        the Workspace's folder is asked too, so a name that is changed in both places is dropped."""
+        change = self.named(step, short_from=(self._base, self._folder if self._base else None))
+        if change is None or os.path.isabs(step):
+            return change
+        meant = os.path.join(self._base or "", step)
+        return change if self.named(meant, short_from=()) == change else None
+
+    def said_of(self, path: str) -> dict | None:
+        """The change a line of the answer is about: a path from the Workspace's folder or from where the turn ran."""
+        return self.named(path, short_from=(self._folder, self._base))
+
+
+def _fingerprint(folder: str, change: dict, most: int = MOST_BYTES) -> tuple[str, int] | None:
+    """What a changed file is now: the SHA-256 of its bytes and how many were read, or `removed`. None for a link,
+    for anything that is not a plain file inside the folder, and for one larger than `most`."""
+    whole = os.path.join(folder, *change["path"].split("/"))
+    if not paths.where(whole, folder).allows():
+        return None
+    try:
+        about = os.lstat(whole)
+    except FileNotFoundError:
+        return ("removed", 0) if change["kind"] == "removed" else None
+    except OSError:
+        return None  # it cannot be looked at, so nothing is said of it
+    if change["kind"] == "removed" or not stat.S_ISREG(about.st_mode) or about.st_size > most:
+        return None
+    try:
+        # Neither follows a link put there since, nor waits on a pipe.
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(whole, flags), "rb") as opened:
+            if not stat.S_ISREG(os.fstat(opened.fileno()).st_mode):
+                return None
+            data = opened.read(most + 1)
+    except OSError:
+        return None
+    return (hashlib.sha256(data).hexdigest(), len(data)) if len(data) <= most else None
+
+
+def _written_since(folder: str, change: dict, at: float) -> bool:
+    try:
+        return os.lstat(os.path.join(folder, *change["path"].split("/"))).st_mtime > at + _SLACK
+    except OSError:
+        return False  # it is gone: git's kind says so
+
+
+# ── keeping ──────────────────────────────────────────────────────────────────
+
+
+def _last_save(folder: str) -> str:
+    found = history.saves(folder, 1)["saves"]
+    return found[0]["id"] if found else ""
+
+
+def _works_here(books: Books, agent: str, session: str, base: str | None) -> Workspace | None:
+    """The Workspace whose own folder this Session of this Agent works in: the one it started in, not a copy of it."""
+    started = session_copies.started_in(books, session) if session else None
+    place = next((one for one in books.store.workspaces() if one.id == started and one.folder), None)
+    # A Session started where nobody watched is kept as started nowhere, so one that is here was watched.
+    if place is None or not access.works_in(agent, place, watched=lambda: True, started_in=lambda: started):
+        return None
+    if base and held_to(base, place.folder) != place.folder:
+        return None
+    return None if session_copies.held_copy(books, session, None, []) else place
+
+
+def keep(store: BrainStore, *, agent: str, session: str, answer: object, messages: object, base: str | None) -> int:
+    """Keep what an Agent said at the end of a finished turn, as far as the turn's own steps bear it out; how many
+    sentences were kept. `messages`: the conversation as the engine hands it over, this turn last. `base`: the folder
+    the turn ran in, when it is known. Raises when the store cannot be read or written: the caller notes it."""
+    told = read(answer)
+    if not told.changed:
+        return 0
+    place = _works_here(Books(store), agent, session, base)
+    if place is None:
+        return 0
+    folder = str(place.folder)
+    try:
+        with history.one_call():
+            listed, since = history.changes(folder)["changes"], _last_save(folder)
+    except ValueError:
+        return 0  # a history Joyfillia will not use, or that is busy: Save and share says so itself
+    with paths.one_call():
+        changes = _Changes(folder, listed, base)
+        done: dict[str, float | None] = {}
+        for step, at in _steps(messages):
+            change = changes.changed_by(step)
+            if change is not None:
+                done[change["path"]] = at
+        rows: dict[str, tuple] = {}
+        for path, about in told.changed:
+            change, about = changes.said_of(path), sentence(about)
+            if change is None or not about or change["path"] not in done:
+                continue
+            at, found = done[change["path"]], _fingerprint(folder, change)
+            if found is not None and not (at is not None and _written_since(folder, change, at)):
+                rows[change["path"]] = (about, change["kind"], found[0])
+    if not rows:
+        return 0
+    line = sentence(told.save)
+
+    def work(db: sqlite3.Connection) -> None:
+        # What was said before the last save is of no more use: it is never shown again.
+        db.execute("DELETE FROM own_words WHERE workspace_id = ? AND since != ?", (place.id, since))
+        turn = db.execute("SELECT coalesce(max(turn), 0) + 1 FROM own_words WHERE workspace_id = ?", (place.id,)).fetchone()[0]
+        for path, (about, kind, mark) in rows.items():
+            db.execute(
+                "INSERT OR REPLACE INTO own_words (workspace_id, path, agent, sentence, kind, fingerprint, since, turn,"
+                " line, said_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (place.id, path, agent, about, kind, mark, since, turn, line, utc_now()),
+            )
+
+    store.write(work)
+    return len(rows)
