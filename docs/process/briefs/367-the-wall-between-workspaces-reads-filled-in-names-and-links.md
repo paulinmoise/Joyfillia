@@ -118,7 +118,22 @@ No new sentence for the Owner: refusals and cards use the words there are.
 
 ## Report
 
-(The worker writes this, in the format of [the template](_template.md). 30 lines at most.)
+- **Built:** what a command does to a Workspace's places is judged by one function (`own_places.judged_done`), asked of the words as the reader reads them and again as bash fills them in. Names set or built on the line, `HOME`, lists, `$'…'`, `$(echo …)`, a line handed to another shell, and links made on the line are judged where they lead. What cannot be told asks, by your decision 1. Nine writers of review 358 are on the list; `black` is not, with its reason.
+- **Tests first:** 43 new tests failed on the base before slice 2; the rows for `HOME`, the writers, the bound, reading `git -C "$d" log` and PowerShell's `$x=` each failed before their code. Rows: every form of findings 1 and 2, four stands, no Member and a Member outside, `Kigali Cakes`, Windows's separators.
+- **Commands run** (on the last code, `main` merged in; Linux, Python 3.14.11): `test_guard_from_outside` 165 passed, 1 failed; `test_own_places` + `test_instructions` 576 passed, 6 failed; `test_tool_lines` + `test_handed_ordinary_review199` 699 passed, 6 failed; `test_guard_fails_closed` 111 passed; `test_guard_hooks` 446 passed, 1 xfailed. The 13 failures are the base's own 13, by name (Approach, "The base on this machine"). `ruff` clean. The engine's diff prints nothing.
+- **Differential:** 5,166 lines, 20,685 answers. Slice 1 alone: 0 differ. The end: **0 weaker**, 2,888 stricter (2,132 go→refused, 518 go→asked, 238 asked→refused). By shape: a name set 709, set twice 356, part built (`br$Z`) 336, a link 596, `HOME` set 488, `$'…'` or `$(echo …)` 196, a name read or never set 207. No made line that writes in the Workspace goes for no Member. The only reads newly held are of Joyfillia's own data folder through `HOME=`, refused as when written whole.
+- **Ordinary lines:** 86 new ones (`tests/ordinary_names_and_links.json`) answer as the base. 316 lines in four stands (1,264 answers): one line newly refused, for no Member: `ln -s ~/Documents/Bakery/site s` (named in the Approach).
+- **Newly held, to know:** `find "$X" -delete` with `X` never set is now refused for no Member standing above a Workspace (it asked): with nothing in the name it deletes there.
+- **Your condition 2, for no Member on the base:** both PowerShell lines were refused already; every `cmd /c "set W=…&& copy a.txt %W%\AGENTS.md"` form **went**, as did `W=… powershell -c '… $env:W/AGENTS.md'`. They ask now.
+- **Files changed:** `own_places.py` (+44 net), `bash_names.py`, `bash_writes.py` (591→603), `bash_reaches.py`, `VERSION` 189→190 and its pin, three test files and one list of lines, two lines of the threat model.
+- **The standard:** the owner is `own_places.py`; how a word is filled stays in `bash_names.py`. Rule 4: `own_places.py` grew by 44 lines and `bash_writes.py` is 3 past 600; both are debt. Today's problem is solved. The next change is easier: a new writer or spelling is added in one place and holds for both readings.
+- **Branch and commit:** `room/367-the-wall-between-workspaces-reads-fi-gmmv`, pushed; `main` brought in with `--no-rebase` (documents only came).
+- **Not done:** the add-on's other test files, the screens' tests, types and build were not run: no such file changed. Not checked on Windows: a real junction by `mklink` or `New-Item` and a write through it, `C:\` in a name, `%W%` and `$env:W` in the real terminal.
+- **Still open:** (1) a single file written to a wholly untold place with no telling name (decision 1); (2) `mklink /J b %W%` alone goes: a link, nothing told; (3) an `IFS` split of a path with a space in it asks where it should refuse; (4) `env -C "$W"` asks, as the whole path does.
+- **Surprising:** the first differential was 0 weaker and still wrong: `for d in a b; do git -C "$d" status; done` newly asked, and `HOME=W; dd of=~/AGENTS.md` still went. Both showed only when the changed lines were read by shape.
+- **Departures:** the parts moved out of `own_places.py` left after slice 5, not before slice 2 (condition 5). `VERSION` was raised in slice 2, so slice 1 is the move alone.
+- **For you to write:** known issues: rewrite "What step 2 closes" (closed: variables, `HOME=`, the nine writers; open: the four above). Threat model items 38 and 39 are stale in the same way; the brief gave me two lines, so I left them. No new sentence for the Owner.
+- **Next change:** easier. Debt: `own_places.py` (3,693 lines) and `bash_writes.py`; owner the orchestrator; revisit when either is next touched.
 
 ## Verification
 
