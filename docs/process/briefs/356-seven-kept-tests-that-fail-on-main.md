@@ -130,7 +130,36 @@ The orchestrator may want a ledger line for 350's "a known walk to keys is refus
 
 ## Report
 
-(the worker writes here)
+- **Built** (code commits `9d583ae1eca`, `3f97926ec4f`, `6ba48787302`, `81b1e335359`; `VERSION` 190).
+  - [177] code fix: `start` joins `handed._ONLY_RUNS`. That set has one reader, `_handed`; its only effect is in `_written`, which now counts no write by `start` itself before the line it hands on runs. A write earlier on the line still asks.
+  - New tests: `test_356_start_writes_nothing_before_the_file_it_opens` (red on `main` ×3, then green). Three new kept wrappers in the 184 read test, 5 inner commands each: `start "" cmd //c …`, `start /b powershell -c …`, `start //b cmd //c …`. All are still read and judged by their own rule.
+  - The five approved expectation changes: [81] and [157] into `CARDED`; counts (122, 51, 17). The folder holds `gradlew` and `mvnw`, and `test_a_build_wrapper_that_is_not_in_the_folder_asks` keeps 343's card for the missing file.
+  - Low-off test: renamed to what it asserts; it uses `ls` and pins `grep -r` refused with Low on and with Low off.
+  - `test_guard_from_outside`: the net returns exactly `UnreadPlace`, and through the hook the person is asked on its headline.
+  - `guard_files.txt`: 53 files found by imports, plus two named extras and the rerun-alone note. `test_guard_files.py` keeps it true: red with no list, green with it. Removing `test_handed_ordinary_review199.py` from the list fails it with "add to guard_files.txt: [...]".
+- **The orchestrator's "since 350" was wrong for four lines** (bisected on the single test). `32a74c93d89` lacks 343's commits.
+  - [81]: `f3c7c8a7792` (343 send-back 1, point F).
+  - [121], [122]: `f22b3b092af` (343, part 4).
+  - [177]: `17a382be240` (335 send-back 1).
+  - Only [157] (350 point 4), the Low-off test and the `_Untold` rename come from `799952a951e`.
+- **Done when 1–2:** run one file at a time on `81b1e335359`, 1 January 2027, last lines:
+  - guard_fails_closed 112 passed; guard_from_outside 117 passed, 1 skipped; handed_ordinary_review199 192 passed.
+  - guard_hooks 441 passed, 8 skipped, 1 xfailed (35:42); own_places 337 passed, 1 skipped; bash_reads 17; handed 811; handed_ordinary 192; folder 651.
+  - guard_actions 153 passed, 22 skipped (16:09); guard_moves 9; instructions 249; tool_lines 522 passed, 1 skipped; import_cycles 3; system 82 passed, 13 skipped; guard_files 3.
+  - No failure. The three load-bound tests passed in their files, so none needed a rerun.
+- **Done when 3, the 190 lines** (go / cannot-read card / other card / refused):
+  - `32a74c93d89` 122/50/18/0; `26871a4e628` 119/53/18/0; `main` 119/54/17/0; branch 122/51/17/0.
+  - Branch against `main`: [121], [122] and [177] card → go. The branch is counted in its own fixture, which holds `gradlew`.
+  - The 350 grid file and the `test_350_*` tests are unchanged and pass inside `test_guard_hooks`.
+- **Done when 5:** the engine check prints nothing. The whole diff was read for keys: none.
+- **The two questions.** Today: yes. Each of the seven passes for a written cause, with one fix in `handed`. Next change: easier. A guard brief's list is `guard_files.txt`, so these three files cannot be missed again.
+- **The standard:** `handed.py` keeps its length (2218). Test files grew by +16, +20, +10 and +5 lines.
+- **Debt / next:**
+  - `start https://example.com` gets the cannot-read card: `of_the_folder` reads a web address as a path.
+  - `cmd //c start site/index.html` gets the "changes index.html" card, because `cmd` is not in `_ONLY_RUNS`.
+  - Owner of both: `handed`; revisit with the next reader brief.
+  - The check list is 55 files, slower than 14 (the files above alone took about 74 minutes).
+- **Surprising:** the shared pre-commit hook points at lefthook in a worktree that no longer exists (`thr_zz936tbcjg-1`). I set `LEFTHOOK_BIN` in my own shell only, to the main checkout's lefthook, and changed nothing shared. Every code commit went through the hook ("All checks passed!"). My first code commit had skipped it; I undid it (`reset --soft`, unpushed) and made it again through the hook.
 
 ## Verification
 
