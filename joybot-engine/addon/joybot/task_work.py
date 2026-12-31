@@ -221,21 +221,27 @@ def _hider() -> Callable[[str], str]:
 def _start(text: str, most: int, hide: Callable[[str], str]) -> str:
     """The start of a text. A long one keeps its last sign too: the quote that closes the shell the plan's program
     wraps around a command, which the window takes off (`work.ts`, `plainCommand`)."""
-    seen = _seen(hide(text[:_LOOKED_AT]))
-    if len(seen) <= most and len(text) <= _LOOKED_AT:
+    safe = hide(text[:_LOOKED_AT])
+    seen = _seen(safe[:most])
+    if max(len(seen), len(safe)) <= most and len(text) <= _LOOKED_AT:
         return seen
     return seen[: most - 2] + CUT + (text[-1] if text[-1] in "'\"" else "")
 
 
 def _end(text: str, most: int, hide: Callable[[str], str]) -> str:
     """The end of a text: what a command printed last says how it went."""
-    seen = _seen(hide(text[-_LOOKED_AT:]))
-    return seen if len(seen) <= most and len(text) <= _LOOKED_AT else CUT + seen[1 - most:]
+    safe = hide(text[-_LOOKED_AT:])
+    seen = _seen(safe[-most:])
+    return seen if max(len(seen), len(safe)) <= most and len(text) <= _LOOKED_AT else CUT + seen[1 - most:]
 
 
 def _seen(text: str) -> str:
     """`text` with every sign that does not show written by its code; its line ends and tabs stay."""
     return "\n".join(
-        "\t".join(shown.visible(part, lines=True) for part in line.split("\t"))
-        for line in text.replace("\r\n", "\n").split("\n")
+        "\t".join(_drawn(part) for part in line.split("\t")) for line in text.replace("\r\n", "\n").split("\n")
     )
+
+
+def _drawn(part: str) -> str:
+    # Plain letters all show: most output is only that, and is not looked at sign by sign.
+    return part if part.isascii() and part.isprintable() else shown.visible(part, lines=True)
