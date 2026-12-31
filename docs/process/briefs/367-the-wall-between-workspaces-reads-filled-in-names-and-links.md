@@ -140,7 +140,7 @@ No new sentence for the Owner: refusals and cards use the words there are.
 All seven points are mended, each with a test seen failing on this branch first.
 
 1. **The block.** Where a line stands is now `bash_rows.stands`: the move is read from `cd` on, and a command is judged from every folder it may stand in, `main`'s reading always among them. A `HOME` (or other name the guard knows) set on the line keeps its old value beside the new. Tests: 56 lines in `tests/moves_review376.json`, four stands, no Member and a Member outside; 13 forms of a move, one at a time, with an arrow and with `cp`. **The 56 are mine, rebuilt from the forms in 376's Report:** its probes were removed and its thread's log did not answer (three tries). `main` refuses all 56; my first form failed on them.
-2. **A quoted `$`.** The script of `sed` or `awk` is no place; the paths in it still are, and one that runs `system` still asks. 20 reading lines, four stands, all go.
+2. **A quoted `$`.** The script of `sed` or `awk` is no place; the paths in it still are, and one that runs `system` still asks. 21 reading lines, four stands, all go.
 3. **PowerShell's links** get the same `_linked`: `New-Item`, `ni`, `-Value`, `-Target:x`, cut-short parameters, inside `powershell -c`.
 4. **`+=`** joins to each value the name had; joined in a loop, it cannot be told and asks.
 5. **A link's name** is a whole part of a path, or a pattern that can match it. A line whose other commands only read or move goes.
