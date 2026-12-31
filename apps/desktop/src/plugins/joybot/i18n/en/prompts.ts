@@ -5,6 +5,7 @@ export const prompts = {
   },
   /** The card that renames and deletes a Workspace's saved prompts, and the ways into it. */
   manage: {
+    open: 'Rename or delete prompts',
     title: (workspace: string) => `Saved prompts in ${workspace}`,
     close: 'Close',
     loading: 'Opening your prompts…',
