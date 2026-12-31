@@ -287,12 +287,9 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** the cloud account's weekly allowance, not the work.
 - **Fix:** `room-cli vm run --thread <id>` reaches each sandbox without the model: commit what is there (the hook needs the tools; where it cannot run, take a patch with `git diff --cached --binary` and `room-cli vm pull`), push the branch, verify here. A cloud brief's set-up must name the venv's python (`$__HERMES_TEST_PYTHON` inside the environment), not the one the set-up line prints.
 - **Spot it early:** two cloud workers stopping in the same minute.
-## Instruction files in a folder are read by the engine and nothing guards them (review 067)
+## ~~Instruction files in a folder are read by the engine and nothing guards them (review 067)~~
 
-- **Symptom:** none seen. An Agent can write `AGENTS.md`, `.hermes.md` or `.cursorrules` in a Workspace's folder; the engine reads them as instructions for the next conversation there.
-- **Cause:** stage 4's guard holds the notes and the skills only; these files have no trust list.
-- **Fix:** a job of its own after brief 059 merges: an Agent's change to an instruction file asks the Owner, by the same rule in `folder.py`. Owner: the orchestrator. Revisit: before stage 4's last phase.
-- **Spot it early:** an instruction file the Owner did not write, in a folder an Agent worked in.
+Closed by brief 318 (14 December 2026): an Agent's change to one asks the Owner. What is left of it, from outside a Workspace, is brief 367's.
 
 ## Nothing caps or lists a Session's copies (review 077)
 
@@ -1051,8 +1048,8 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - **A read-only command raises a false alarm (stage 3, tier 3).** The Boss ran one line that only listed files (`ls -R`, `find … -not -path './.git/*'`, `git worktree list`). The card said it "wants to change Joyfillia's settings" and named `.git\*\config.yaml`, and added "could not keep a copy of the unsaved work first". The guard reads a pattern in the command as a path it writes. Picture: `daily/2026-12-14-approval-false-alarm.png`. A person learns to press Allow without reading, which is the cost.
 - **Under load the first "Merge what is done" fails.** It said "The merge did not work. Try again."; the second press worked. Cause found in the test app's log: the window's call to merge waited 30 seconds and gave up while the merge still ran. Brief 330. (The random failures of the merge's tests on Linux were another cause, closed by brief 326.)
 - ~~A worker's report to the Boss says "Files changed in its copy: could not be read".~~ Closed 14 December by brief 326: it happened every time, the report read a copy through a call that refuses copies since review 286.
-- **The Boss's pane shows the engine's raw refusal** ("BLOCKED: Action denied by user…"), and a worker's pane says "Its commands show here in a later version" (the pane's commands were never built).
-- **After "Merge into the folder" of a Session on a copy** the person lands on an archived, empty view with the engine's technical opening words.
+- ~~The Boss's pane shows the engine's raw refusal ("BLOCKED: Action denied by user…").~~ Closed by brief 361 (1 January 2027). A worker's pane says "Its commands show here in a later version": brief 363.
+- ~~After "Merge into the folder" of a Session on a copy the person lands on an archived, empty view with the engine's technical opening words.~~ Closed by brief 361 (1 January 2027; owed on the real app).
 - ~~The Brain's list of pages stays stale after a Memory is added.~~ Closed 14 December by brief 327; seen right on the real app.
 - **A line-break sign (↵) is drawn in the Approval window's text.**
 - **A log line repeats:** "Error occurred in handler for 'hermes:api': This place cannot be written from here". Some call of the window is refused by the door; which one is not known. Nothing on screen failed.
@@ -1061,7 +1058,7 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 ## Left open by the briefs of 14 December 2026 (321, 320, 318; read, not run)
 
 - The tidy-up's job can be paused by an Agent that holds the engine's schedule tool, and nobody is asked; the installer places it again at the next start (brief 321, review 322).
-- `store.delete_copies` does not check which page a copy is on before it deletes (review 322).
+- ~~`store.delete_copies` does not check which page a copy is on before it deletes (review 322).~~ Brief 369.
 - The night is counted in the computer's local time; a change of time zone can skip or repeat one night (review 322).
 - `plugin_api.py:503` moves a Memory before it rewords it; a failure between the two leaves it moved and not reworded (brief 320's builder).
 - The Windows-only roads of review 324 for instruction files (case, a trailing dot or space, streams, short names, links, long-path prefixes) are checked by the orchestrator before 318 merges; what is not checked is written in 318's Verification.
@@ -1230,3 +1227,7 @@ The same on `main`, or outside brief 351's list. A list cannot be complete (ledg
 - **`start https://…` and `cmd //c start site/index.html` still cost a card** (brief 356, owner `handed.py`): too many cards, not a hole.
 - **The night asks nothing about the same words on two pages** (359; ruling of 1 January): they stand twice.
 - **A new Workspace with a folder has no `brain` folder until its first Memory or the first night** (359): harmless; look at it on the walk.
+- **In a folder with no history no Agent uses a Library skill, and on a copy of a folder none does either** (found by 370's builder with the real functions): the engine looks for a folder's skills only beside a `.git`, and a copy is not on the trust list. So a new Workspace shows "Added" for a skill nobody uses until brief 370 lands and says it. Owner: two briefs after 370: start the history when a skill is added (it is a first save nobody asked for: a ruling first); trust on a copy (tier 3).
+- **A Memory's words can still look like Joyfillia's own at the end of a note's line** ("· The Owner corrected · 30 Dec"), and an Agent is only told which brackets are Joyfillia's (369). Marking a Memory's words on every line would be stronger; the format is pinned by a test and wants a ruling.
+- **The card that merges two Memories by hand does not see that one moved to another page after the card was drawn** (369).
+- **`test_the_key_check_holds_when_the_engine_removal_lets_a_key_through` fails by chance, about 1 run in 40, on `main` too** (found by 362's builder): a key whose random part holds a run of exactly 40 letters and digits is dropped with its line before the key check sees it (`health._AWS_SHAPED`). The key is still left out; the lines beside it stay. Rerun alone; a brief of its own.

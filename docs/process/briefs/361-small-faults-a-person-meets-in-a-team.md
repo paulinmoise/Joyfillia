@@ -77,12 +77,66 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+Waiting for approval. No code yet. Tier 1, turn-based.
+
+**Needs a yes: three existing assertions must change their expected text, because they assert the faults themselves.** `work.test.ts:39` expects the engine's "BLOCKED…" as output; `screens/Home.test.tsx:603` and `:622` expect the old Chief of Staff sentences. Each stays an exact match; nothing is removed or loosened. `chat/OnACopy.test.tsx` only gains to its mocks (`startSession`, `notify`) and gains cases.
+
+**Slice 1, the refusal.** Owner of the rule: `work.ts` (`agentCommands`).
+- A refused call is: `error` starts `BLOCKED:`, `BLOCKED ` (hardline, smart approval), and either `status: "blocked"` (the terminal's guards, `tools/terminal_tool.py:1137`) or no `output` and no `exit_code` at all (a block before the call, `{error}`: what an Approval answered "Don't allow" gives).
+- Then `output` is our sentence (from `i18n/en/shell.ts`), with a new `refused: true`. All else keeps its words: the add-on's own refusals, other errors, a command that prints "BLOCKED".
+- `shell/ToolPanel.tsx`: the tag reads "Not run" instead of "Did not work". The Boss's pane draws the same component, so `TeamPanes.tsx` is not touched. `ReplyWork` only counts, so it is not touched.
+- One sentence for person, rule and time-out. Three would hang on more of the engine's wording.
+
+**Slice 2, after Merge or Throw it away.** `chat/OnACopy.tsx` only; `hermes.tsx` is not touched.
+- After `closeSession`: `startSession(same Agent, the Workspace's folder)`, then `host.notify` with one line. If Free's limit refuses the Session, go to Home.
+- Why a new Session: the app has no Workspace page. The person stays with the same Agent, in the folder that now holds the work, on our own opening screen. Home is about the whole Company.
+- `removed: false`, a clash and a failed merge stay where they are, as today.
+- Throw it away gets its own line: "the work is in the folder" would be false there.
+
+**Slice 3, the Chief of Staff.** `i18n/en/missions.ts` only (and its comment).
+- True today: the Mission page has Stop, and a new Mission can be started. No road tries a parked worker again. After Stop, finished copies can still be merged (`team/useTeams.ts` keeps the team).
+- "When you are ready", because Stop ends the workers still running.
+- `could_not_start` gains a last sentence: after the key is fixed, nothing sets that worker going again.
+
+**New sentences** (for the Owner)
+1. Not allowed, so it was not run.
+2. Not run
+3. Your work is now in {Workspace}’s folder.
+4. The copy was thrown away. {Workspace}’s folder stays as it is.
+5. {Chief}: {name} has stopped on “{job}” and will not try again on its own. Open the Mission and stop it when you are ready, then start a new one for this job.
+6. {Chief}: {name} got stuck on “{job}” and will not try again on its own. Open the Mission and stop it when you are ready, then start a new one with the job cut smaller.
+7. Added to `could_not_start`: Then stop the Mission and start a new one.
+
+**Risks and limits**
+- After "Show" under a reply, the engine app's own tool row still prints the raw refusal. It is outside the plugin: not touched, for known issues.
+- The plan's program's commands (`exec_command`) drop a "declined" status in the engine; the app cannot tell. For the real app: what such a command shows.
+- Also for the real app: a real "Don't allow" in a Boss's pane; after a merge, that the new Session is on screen with the line, beside the engine's own "archived" toast.
+- Seen, not in this job: closing the open Session from the list lands on the same engine opening.
+
+**Check.** Test first for each slice, one commit each: `work.test.ts` (each refusal shape; a printed "BLOCKED"; a plain error), `ToolPanel.test.tsx` (the tag), `OnACopy.test.tsx` (where it lands, the line, `removed: false` stays), `Home.test.tsx`. Then "Done when" as written. No add-on change, so no `VERSION` change.
 
 ## Report
 
-(The worker writes this, in the format of [the template](_template.md). 30 lines at most.)
+- **Built:** a refused command reads "Not allowed, so it was not run.", tagged "Not run". After Merge or Throw it away: a new Session in the folder, one line (`landing.ts`, `closeAndLand`, takes the line; for 364). The Chief of Staff offers Stop and a new Mission.
+- **Commands run** (from `apps/desktop`; Node 26.15.1, pnpm 12.15.0, just 1.59.0, all in `/tmp`):
+  - `vitest run --project ui src/plugins/joybot`: `Test Files  194 passed (194)` / `Tests  2440 passed (2440)` (before: 193, 2419). After it only a comment changed in `work.ts`: `work.test.ts` 23 passed, eslint 0.
+  - `pnpm run typecheck`: exit 0, no errors. `eslint` on the 12 changed files: exit 0, no output. Engine `git diff --stat v0.23.1 -- …`: prints nothing.
+  - New tests seen failing first for each of the three.
+- **Files changed:** in the plugin: `work.ts`, `shell/ToolPanel.tsx`, `chat/OnACopy.tsx`, `landing.ts` (new), `hermes.tsx` (`goHome`), `i18n/en/shell.ts`, `missions.ts`, and their tests.
+- **Old expectations changed, still exact:** `work.test.ts` (1), `Home.test.tsx` (3). The third Home one (`could_not_start`) follows from sentence 7; I missed it in the approach. `OnACopy.test.tsx` mocks gained.
+- **Failed close:** told from the open list (the engine puts the Session back), not `closedConversations()`, which can answer from an old copy. A Session that was never on that list cannot be checked.
+- **The standard:** owners `work.ts` (refusal) and `landing.ts` (landing). Rules 2, 20, 30 kept. Rule 26: no new copy of Home's address. No debt of part 5 rose. Solves today's three; next change easier (364 calls `closeAndLand`).
+- **Branch and commit:** `room/361-three-small-faults-in-a-team-38uu`, code at `c262cdbf89`; `main` merged in (`0606ab6d6b`).
+- **New sentences:** the seven approved, and 8: "This Session could not be closed. Close it from the list." (after sentence 3 or 4).
+- **Not done / not run:** no real app, Windows or picture. Full `test:ui`, whole `lint`, add-on tests not run (no add-on change, no `VERSION` change).
+- **For the real app:** "Don't allow" in a Boss's pane; after Merge and Throw it away, the new Session and its line (bottom right, 5 s); a declined command of the plan's program (the engine drops "declined").
+- **Surprising:** a new Session clears the app's messages, so the line is sent `persistent`. The engine adds a note after some answers (second identical refusal, a folder's instructions); `work.ts` reads past it.
+- **Known issues to add** (read from code, not fixed):
+  - `chat/thread.ts` (not named in scope) reads such a noted refusal as "Ran 1 command" with a tick. Fix: use `work.ts`'s reader. `changedFiles` has the same gap for a refused write.
+  - "Show" under a reply: the engine's own row prints "BLOCKED…".
+  - Closing the open Session from the list lands on the engine's opening, and its "did not close" path (`Sessions.tsx`) never fires.
+- **Also for the orchestrator:** close the three known issues (the worker's-pane half is 363); `stage-3-design.md` §9 ("another way") is now Stop and a new Mission; Ruling: landing is a new Session, not Home.
 
 ## Verification
 
-(The orchestrator writes this.)
+1 January 2027, the orchestrator, on Windows, the branch merged on `main`: the plugin's screen tests, 194 files, 2,440 passed; `pnpm run typecheck` 0; eslint on the 12 changed files 0; the engine diff prints nothing. Diff read whole: in scope, four existing expectations changed (each asserted the fault), no key. Not run: the real app (with the other branches of stage 3, one walk), the whole `test:ui`. Merged.

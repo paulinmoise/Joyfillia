@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react'
 
 import { useWorkspaces } from '../brain/useBrain'
 import { useSpeaker } from '../conversations'
-import { closeSession, useConversationRows } from '../hermes'
+import { useConversationRows } from '../hermes'
 import { t } from '../i18n'
+import { closeAndLand } from '../landing'
 import { saidWhy } from '../missions/api'
 import type { ClashFile } from '../team/api'
 import { ClashCard } from '../team/ClashCard'
@@ -18,7 +19,8 @@ const text = t.shell.onACopy
  * Above the message box of a Session on its own copy of the Workspace's folder (brief 040): what it is on,
  * whether anything changed, "Merge into the folder" and "Throw it away". A merge that clashes shows the
  * team's clash card and changes nothing in the folder; throwing away needs the Owner's yes. Either ends the
- * Session's copy, and the Session is closed: it stays readable under closed Sessions.
+ * Session's copy, and the Session is closed: it stays readable under closed Sessions, and the Owner lands on
+ * a new Session in the folder (landing.ts).
  */
 export function OnACopy() {
   const conversationId = useValue(host.state.focusedStoredSessionId)
@@ -53,36 +55,40 @@ export function OnACopy() {
   const workspace = copy ? workspaces.find(one => one.id === copy.workspaceId) : undefined
   const name = copy?.name
 
-  if (!conversationId || !row || !workspace || !name) {
+  if (!conversationId || !row || !workspace?.folder || !name) {
     return null
   }
 
+  const agentId = speaker?.id || (row.profile ?? '').trim() || 'default'
   const agent = speaker?.name || speaker?.id || (row.profile ?? '').trim() || 'the Agent'
 
   return (
     <Strip
       agent={agent}
+      agentId={agentId}
       conversationId={conversationId}
       key={`${conversationId}:${name}`}
       line={text.line(agent, (row.title ?? '').trim())}
       name={name}
-      workspace={{ id: workspace.id, name: workspace.name }}
+      workspace={{ id: workspace.id, name: workspace.name, folder: workspace.folder }}
     />
   )
 }
 
 function Strip({
   agent,
+  agentId,
   conversationId,
   line,
   name,
   workspace
 }: {
   agent: string
+  agentId: string
   conversationId: string
   line: string
   name: string
-  workspace: { id: number; name: string }
+  workspace: { id: number; name: string; folder: string }
 }) {
   const [changed, setChanged] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
@@ -118,6 +124,9 @@ function Strip({
     }
   }
 
+  /** The copy is over: close the Session and land in the folder, told what happened. */
+  const leave = (happened: string) => closeAndLand({ conversationId, agentId, folder: workspace.folder, line: happened })
+
   const merge = () =>
     act(async () => {
       const done = await copiesApi.merge(workspace.id, name, line)
@@ -131,7 +140,7 @@ function Strip({
       setClash(null)
 
       if (done.removed) {
-        await closeSession(conversationId)
+        await leave(text.merged(workspace.name))
       } else {
         setSaid(done.note ?? text.notDone)
       }
@@ -140,7 +149,7 @@ function Strip({
   const throwAway = () =>
     act(async () => {
       await copiesApi.throwAway(workspace.id, name)
-      await closeSession(conversationId)
+      await leave(text.thrownAway(workspace.name))
     })
 
   return (
