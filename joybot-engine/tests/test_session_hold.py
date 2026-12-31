@@ -614,11 +614,18 @@ def compress(agent) -> str:
 
 @pytest.fixture
 def franks_settings(root, on_a_copy, monkeypatch):
-    """frank's engine, run from his own folder, whose settings said the id changes until `attach` wrote them."""
+    """frank's engine, run from his own folder, whose settings said the id changes until `attach` wrote them. The engine
+    keeps the id it works under for the whole program; it is put back, so no later test finds it."""
+    import hermes_logging
+    from gateway.session_context import scoped_current_session_id
+
     home = root / "profiles" / "frank"
     (home / "config.yaml").write_text("compression:\n  in_place: false\n", encoding="utf-8")
     monkeypatch.setenv("HERMES_HOME", str(home))
-    return home
+    monkeypatch.setenv("HERMES_SESSION_ID", "s1")
+    with scoped_current_session_id():
+        yield home
+    hermes_logging.clear_session_context()
 
 
 def test_a_session_on_a_copy_keeps_its_id_and_its_hold_through_the_engines_compression(
