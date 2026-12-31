@@ -8,7 +8,8 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 - **Merged 30 December:** 354 (the sends review 353 found beyond 351: values glued to a switch, a local address behind a detour, a git ref name, programs the table did not name). No send-back.
 - **Reviewed 31 December:** 355 blocked 354 (a filled-in method word went); fixed test-first as `VERSION` 189. Ruling of 31 December: no tier 3 merge before its review.
-- **Next:** the stage 4 close (a review of the whole stage by a model that built none of it; the whole add-on suite overnight; rewrite "Stage 4 is blocked" in known issues and `what-is-built.md`); then stage 3's remaining jobs from brief 314's list. 340's ten hosted runs wait for the GitHub billing lock.
+- **Building:** 356 (seven kept tests fail on `main`, six since brief 350; found by the whole add-on suite of 31 December: 15,507 passed, 10 failed, 3 of them load only). Its review by another model comes before its merge (ruling of 31 December).
+- **Next:** the stage 4 close after 356 (a review of the whole stage by a model that built none of it; rewrite "Stage 4 is blocked" in known issues: 196 and 197 landed); then stage 3's remaining jobs from brief 314's list. 340's ten hosted runs wait for the GitHub billing lock.
 - **Waiting for the Owner (none blocks):** the GitHub bill and lock; a sentence for a search of the whole home folder; the five `reflect` proposals of 17 December; rulings of 16, 17 and 21 December to overturn if he wishes.
 - **Trap of the day:** a restart of the orchestrator's thread kills a check started from it; a check with no `END` and no running test process died and is run again.
 
@@ -98,6 +99,7 @@ The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026.
 ## Log
 
 - 16 December 2026: merged 337, 340, 341, 335, 343 (`VERSION` 178 to 184); the hosted machine stopped by a billing lock, free options only by the Owner; two cloud workers (346, 347) for 147 credits; 348 building.
+- 1 January 2027: the whole add-on suite on `main` (15,507 passed, 10 failed); seven real failures traced to brief 350 (six) and to before 335 (one); brief 356 started; ruling: the whole suite after every guard merge.
 - 31 December 2026: review 355 found a regression of 354 on `main` (`curl -X "$K"`); fixed by the orchestrator as `VERSION` 189; five should-fix recorded.
 - 30 December 2026: the 354 builder's thread, stuck since the network cut of 21 December, restarted; 354 verified and merged as `VERSION` 188; review 355 started.
 - 17 to 21 December 2026: merged 348 (`VERSION` 185) and 350 (`VERSION` 186, one send-back after review 352); 349's trial closed the box with no network; 351 briefed, built, reviewed (353: block), sent back twice and merged as `VERSION` 187 with the orchestrator's own fix of the percent rule.

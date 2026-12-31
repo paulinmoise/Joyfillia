@@ -709,3 +709,7 @@ Ruling: (21 December 2026, the orchestrator, from brief 354; the Owner may overt
 ## 31 December 2026
 
 Ruling: (31 December 2026, the orchestrator; the Owner may overturn it) **a tier 3 change to the guard is not merged before its review by another model, also when it "only makes more lines ask".** Brief 354 was merged on 30 December on that reasoning; review 355 then found a send that had asked and now went (`curl -X "$K" URL`), open on `main` for about eight hours. Rejected: review after the merge to save an evening. Cost if wrong: a merge waits a few hours for a review that finds nothing. The reviewer compares old code against new by a differential run where a reader is replaced; a hand probe of 70 lines did not find it.
+
+## 1 January 2027
+
+Ruling: (1 January 2027, the orchestrator; the Owner may overturn it) **the whole add-on suite runs on `main` after every merge that changes the guard, overnight on this computer, and its result is written in what-is-built; a guard brief's check list is a file kept true by a test, not a list typed into the brief.** Briefs 350, 351 and 354 each passed the same 14 files while six tests in three other files had failed since 350. Rejected: the whole suite in every brief's "Done when" (four hours per round on one processor). Cost if wrong: one night per guard merge.
