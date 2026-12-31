@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { startGuided } from '../chat/GuidedSession'
 import { t } from '../i18n'
 import { guidedOf, libraryApi, type LibraryItem } from '../library/api'
+import { useManagePromptsActions } from '../prompts/ManagePrompts'
 import { usePromptActions } from '../prompts/usePromptActions'
 import { useWorkspaceOfPlace } from '../prompts/usePrompts'
 import { cn } from '../ui/cn'
@@ -27,6 +28,8 @@ export interface QuickAction {
   /** A few words on where it leads. */
   hint?: string
   run: () => void
+  /** Drawn in the place of the box, instead of running: `back` returns to the box. */
+  panel?: (back: () => void) => ReactNode
 }
 
 /** The actions whose name or hint holds every word that was typed, in the order given. */
@@ -107,11 +110,14 @@ export function QuickActions({
   const [at, setAt] = useState(0)
   const prompts = usePromptActions()
   const guided = useGuidedActions()
+  const managing = useManagePromptsActions(prompts)
+  const [panel, setPanel] = useState<QuickAction['panel']>()
 
   const found = [
     ...matching(actions, typed),
     ...matching(guided, typed),
     ...matching(prompts, typed),
+    ...matching(managing, typed),
     ...(typed.trim() ? matching(files, typed).slice(0, MOST_FILES) : [])
   ]
 
@@ -120,6 +126,12 @@ export function QuickActions({
 
   const run = (action: QuickAction | undefined) => {
     if (!action) {
+      return
+    }
+
+    if (action.panel) {
+      setPanel(() => action.panel)
+
       return
     }
 
@@ -144,37 +156,13 @@ export function QuickActions({
     }
   }
 
-  const section = (kind: QuickAction['kind'], title: string) => {
-    const rows = shown.filter(action => action.kind === kind)
-
-    if (rows.length === 0) {
-      return null
-    }
-
-    return (
-      <div className="flex flex-col gap-0.5">
-        <SectionLabel className="px-2.5 pt-2 pb-1">{title}</SectionLabel>
-        {rows.map(action => (
-          <button
-            aria-selected={action === chosen}
-            className={cn(
-              'flex h-11 items-center gap-3 rounded-row px-2.5 text-left',
-              action === chosen ? 'bg-white shadow-sm' : 'hover:bg-white/60'
-            )}
-            key={action.id}
-            onClick={() => run(action)}
-            onMouseMove={() => setAt(shown.indexOf(action))}
-            role="option"
-            type="button"
-          >
-            <span className="flex size-5 shrink-0 items-center justify-center">{action.icon}</span>
-            <span className="min-w-0 flex-1 truncate text-body-lg font-bold">{action.label}</span>
-            {action.hint && <span className="max-w-[55%] shrink-0 truncate text-small text-ink-soft">{action.hint}</span>}
-          </button>
-        ))}
-      </div>
-    )
+  if (panel) {
+    return panel(() => setPanel(undefined))
   }
+
+  const section = (kind: QuickAction['kind'], title: string) => (
+    <Section chosen={chosen} onChoose={action => setAt(shown.indexOf(action))} onRun={run} rows={shown.filter(action => action.kind === kind)} title={title} />
+  )
 
   return createPortal(
     <div
@@ -216,5 +204,48 @@ export function QuickActions({
       </div>
     </div>,
     document.body
+  )
+}
+
+/** One group of the box. Nothing when it has no rows. */
+function Section({
+  title,
+  rows,
+  chosen,
+  onChoose,
+  onRun
+}: {
+  title: string
+  rows: readonly QuickAction[]
+  chosen: QuickAction | undefined
+  onChoose: (action: QuickAction) => void
+  onRun: (action: QuickAction) => void
+}) {
+  if (rows.length === 0) {
+    return null
+  }
+
+  return (
+    <div className="flex flex-col gap-0.5">
+      <SectionLabel className="px-2.5 pt-2 pb-1">{title}</SectionLabel>
+      {rows.map(action => (
+        <button
+          aria-selected={action === chosen}
+          className={cn(
+            'flex h-11 items-center gap-3 rounded-row px-2.5 text-left',
+            action === chosen ? 'bg-white shadow-sm' : 'hover:bg-white/60'
+          )}
+          key={action.id}
+          onClick={() => onRun(action)}
+          onMouseMove={() => onChoose(action)}
+          role="option"
+          type="button"
+        >
+          <span className="flex size-5 shrink-0 items-center justify-center">{action.icon}</span>
+          <span className="min-w-0 flex-1 truncate text-body-lg font-bold">{action.label}</span>
+          {action.hint && <span className="max-w-[55%] shrink-0 truncate text-small text-ink-soft">{action.hint}</span>}
+        </button>
+      ))}
+    </div>
   )
 }
