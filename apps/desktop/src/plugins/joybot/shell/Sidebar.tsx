@@ -8,6 +8,7 @@ import { useApprovalReminders } from '../books/reminders'
 import { useApprovals, useSpend } from '../books/useBooks'
 import type { Workspace } from '../brain/api'
 import { useHomeFolder } from '../brain/useBrain'
+import { useDraftTitle } from '../chat/GuidedSession'
 import { onTerminalAsked } from '../chat/thread'
 import { setOwnerName, setSessionSpeakers } from '../conversations'
 import { setDraftSession, useDraftSession } from '../draft'
@@ -208,6 +209,7 @@ export default function JoySidebar() {
   )
 
   const draft = useDraftSession()
+  const draftTitle = useDraftTitle(draft)
   const nameOf = (agentId: string) => staff.find(agent => agent.id === agentId)?.name ?? agentId
   const openRow = openId ? rows.find(row => row.id === openId) : undefined
   // Brief 275, part B, slice 3 (JF-32): the conversation on screen, started in the home folder, can only be read. The bar
@@ -590,7 +592,7 @@ export default function JoySidebar() {
   const session: BarSession | undefined =
     path === '/' && draft
       ? {
-          title: text.sessions.fresh,
+          title: draftTitle,
           agentId: draft.agentId,
           note: text.sessions.readyIn(nameOf(draft.agentId), workspaceOfFolder(draft.folder, workspaces)?.name ?? '')
         }

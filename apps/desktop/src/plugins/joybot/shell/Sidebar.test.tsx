@@ -198,6 +198,7 @@ vi.mock('./ToolPanel', () => ({
 }))
 vi.mock('../books/reminders', () => ({ useApprovalReminders: books.useApprovalReminders }))
 
+import { forgetGuided, startGuided } from '../chat/GuidedSession'
 import { setDraftSession } from '../draft'
 import { bindChiefChat, startNewConversation } from '../newConversation'
 import { $readOnlyConversation, setReadOnlyConversation } from '../readOnly'
@@ -654,6 +655,21 @@ describe('JoySidebar', () => {
     render(<JoySidebar />)
 
     expect(screen.getByTestId('bar-session').textContent).toBe('New Session | frank | Frank is ready in the MenyaAI folder')
+  })
+
+  // Brief 372 (JF-16): a guided one goes by its own title in the bar.
+  it('tells the bar a guided Session’s own title before its first message', async () => {
+    await startGuided(
+      { id: 'plan', kind: 'guided', name: 'Plan a launch week', line: '', adds: [], skills: [], prompts: [], steps: ['One.'], instruction: 'Guide me.' },
+      'frank',
+      'D:\\menya\\site'
+    )
+    hermes.useCurrentPath.mockReturnValue('/')
+    setDraftSession({ agentId: 'frank', folder: 'D:\\menya\\site' })
+    render(<JoySidebar />)
+
+    expect(screen.getByTestId('bar-session').textContent).toBe('Plan a launch week | frank | Frank is ready in the MenyaAI folder')
+    act(() => forgetGuided())
   })
 
   it('forgets a Session that was just started once another page is open', () => {
