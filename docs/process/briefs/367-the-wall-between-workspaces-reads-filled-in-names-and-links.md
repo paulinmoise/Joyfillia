@@ -79,7 +79,42 @@ Who gains: an Agent talked into it by a page or a file, writing orders into a Wo
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+Measured on a scratch copy outside the project, on `main` at `392e424202` (`VERSION` 189), Linux, Python 3.14. No code is changed yet. The prototype is thrown away; the build starts from failing tests.
+
+**The short road is right, with one change.** Asking `_done_to` again with the filled words works. But the judging of its answer (home not told, git's tree with no repository, standing folder, "the whole Workspace") sits inside `_command_refusal`. So that part becomes one function, `judged_done(words, …)`, called by the reader with its words and by `_by_bash` with bash's filled words. That is the one reading; no second table. The owner of the rule stays `own_places.py`.
+
+**Files**
+- `own_places.py`: `judged_done` (moved, not copied); the call in `_by_bash`; what a link leads to, in the two link branches of `_done_to`; the words in the writers' table.
+- `bash_writes.py`: `readings(words)`, the ways bash may hand a command its words (each value beside each other, a word filled to nothing left out, a list opened into several words; at most 32, then each value at least once); and the command as written where the reader drops a part (`find … -exec`, `GIT_WORK_TREE=…`).
+- `bash_names.py`: `~` is the `HOME` the line sets. This closes the same hole for Joyfillia's own places.
+- `bash_reaches.py`: where a link leads, as a pure function, so that `own_places.py` stays small. The prototype grew it by 70 lines; moved out, I expect about 40 and will report the exact number.
+- `test_guard_from_outside.py`, `test_own_places.py` (cases added only), `test_tool_lines.py` (the pin), `VERSION` 190, the threat model's lines 32 (file line 126) and 36.
+
+**Slices**, each a failing test, the code, one commit: (1) `judged_done` moved, no answer changes; (2) a name set on the line, `$'…'`, `$(echo …)`, `find`, `xargs`, `bash -c "… $W …"`; (3) `HOME=` with `~` and a bare `cd`; (4) what cannot be filled; (5) links; (6) the writers; (7) the differential run, the ordinary lines, threat model, Report.
+
+**What the prototype gave**
+- 37 lines with a name set, 6 with `HOME=`, 20 with a link, from all four stands. For no Member all are refused, but: `HOME=…; cd; cp x AGENTS.md` still goes (slice 3), and `env -C "$W"` and `echo "$W/…" | xargs rm` ask (the first asks today with the path whole; the second is refused after slice 2). A Member outside is asked; notes and the whole Workspace moved are refused, as today.
+- 9 reading lines go as before. 1,264 answers of ordinary lines (316 lines, among them the 190 and 65 new, four stands): 0 weaker, one line newly held: `ln -s ~/Documents/Bakery/site s`, which this brief asks for.
+- `test_own_places.py`, `test_handed_ordinary_review199.py`, `test_guard_from_outside.py` and the 343, 351 and 354 tests of `test_guard_hooks.py`: the same failures as the base, no other. The other files were not run on this last prototype.
+
+**Decisions I need**
+1. **"What cannot be filled asks" cannot hold for every write.** Rows kept by briefs 351 and 354 must go outside a Workspace: `curl -o "$OUT" …`, `curl --output=$OUT …`, `wget --output-document=$OUT …`, `curl -o "$TMP/x" …`, `git clone … "$DIR"`. My proposal, on 343's narrowed rule: it asks when the told start may lead to a Workspace (`~/Documents/$X`); when what follows names notes, skills, an instruction file or the Workspace's own name (`"$X/AGENTS.md"`); and when a wholly untold place is deleted, moved, unpacked into, written as a tree or re-permissioned. **What stays open:** a single file written to a place with nothing told and no such name (`read W < f; cp a.txt "$W/orders.txt"`). The other choice is to ask for all of them and change those rows, which I may not do.
+2. **A link to a folder above a Workspace.** `ln -s ~/Documents docs` must go (a kept row of review 202). Proposal: it goes alone, and is held when the rest of the line names the link (`… b && cp a.txt b/Bakery/AGENTS.md`). A write through it in a later call is judged where it leads, as today.
+3. **`black W` is left out.** The table cannot tell `black --check W`, which only reads, so it would newly refuse a read. The others fit a word or one entry each: `prettier --write`, `jar xf`, `psql -o`, `pg_dump -f`, `gsed`, `ninja -C`, `virtualenv`, `go -C`, `sort --o`.
+
+**Risks**
+- A name set twice is judged as each of its values, so `D=W; …; D=out; cp a "$D"` is refused. This is the rule for Joyfillia's own places already.
+- Bash's reading keeps no mark for a `$` in single quotes, so `awk '{print $1}'` is read as filled. The ordinary lines hold; code handed to an interpreter (`perl -e`, `python -c`) is left to the card that asks today.
+- Time: the judging has a one-second clock and past it asks. A refusal already found is kept, so a long line cannot turn it into a card. Most lines took under 20 ms.
+- `cmd /c "set W=…"` and PowerShell's `$env:W` handed to those shells keep the answers of today.
+
+**The check.** "Done when" as written; the differential run over at least 20,000 made lines, old code beside new, split over four processes; every failing test named against the base.
+
+**The base on this machine** (each fails alone too, so none is flaky here): `test_own_places.py` 5 (its folder lies under `/tmp`, which those lines name), `test_handed_ordinary_review199.py` 6 (rows 9, 81, 121, 122, 157, 177), `test_guard_from_outside.py` 1 (code that builds from the home), `test_instructions.py` 1 (needs Windows), `test_guard_hooks.py`, `test_guard_fails_closed.py` and `test_tool_lines.py` 0.
+
+**Only Windows can show:** `mklink` and `New-Item` making a real junction and the write through it; `C:\` paths in a name; `$env:W` and `%W%` in the real terminal.
+
+No new sentence for the Owner: refusals and cards use the words there are.
 
 ## Report
 
