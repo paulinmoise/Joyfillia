@@ -7,6 +7,7 @@ Against a real store, a real (temporary) task board and real git, on temporary f
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import subprocess
 import threading
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import pytest
 from conftest import part
-from test_board import finish, start
+from test_board import admitted, finish, start
 from test_mission_api import load_api, serve
 
 store_part = part("store")
@@ -27,6 +28,7 @@ board = part("board")
 guard = part("guard")
 MissionBooks = part("mission_books").MissionBooks
 teams = part("teams")
+plan_part = part("plan")
 
 BOSS = "teta"
 WORKERS = [
@@ -831,3 +833,118 @@ def test_a_start_that_fails_says_only_what_can_be_done_with_a_copy_it_kept(clien
     assert "mission-1-1" in said and "under Copies" in said and "throw it away" in said and "merge" not in said
     [kept] = client.post("/folders/history/copies/list", json={"workspace_id": 1}).json()["copies"]
     assert (kept["name"], kept["whose"], kept["unsaved"]) == ("mission-1-1", None, True)
+
+
+# ── a worker's commands in its pane (brief 363) ──────────────────────────────
+
+
+def ran(command: str, output: str) -> list[dict]:
+    return [
+        {"role": "assistant", "content": "What I say.", "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "terminal", "arguments": json.dumps({"command": command})}}]},
+        {"role": "tool", "content": json.dumps({"output": output, "exit_code": 0, "error": None}), "tool_call_id": "c1"},
+    ]
+
+
+def worked(home: Path, kb, conn, task_id: str, session: str, command: str, output: str = "ok") -> None:
+    """A worker's Task started by the board, in its own conversation, with one command run in its copy."""
+    from hermes_state import SessionDB
+
+    running, folder = start(kb, conn, task_id)
+    db = SessionDB(db_path=home / "profiles" / running.assignee / "state.db")
+    db.create_session(session, source="kanban", cwd=str(folder))
+    for message in ran(command, output):
+        db.append_message(session, **message)
+    db.close()
+    admitted(kb, conn, running, session, store=str(home / "profiles" / running.assignee / "state.db"))
+
+
+def test_a_workers_pane_gets_that_workers_commands_while_it_works_and_after_its_work_is_merged(client, home, kb, conn):
+    started(client)
+    first, second = kept_tasks(home)
+    worked(home, kb, conn, first.board_id, "s-frank", "npm run build", "built 3 pages")
+    worked(home, kb, conn, second.board_id, "s-shema", "ls")
+
+    said = client.get("/teams/1/workers/1/commands")
+
+    assert said.status_code == 200
+    assert said.json() == {"readable": True, "on_plan": False, "calls": [
+        {"id": "1-0", "tool": "terminal", "command": "npm run build", "result": {"output": "built 3 pages", "exit_code": 0}},
+    ]}
+    assert [one["command"] for one in client.get("/teams/1/workers/2/commands").json()["calls"]] == ["ls"]
+
+    in_store(home, lambda store: MissionBooks(store).end_copy(1, 1, "merged"))
+    assert [one["command"] for one in client.get("/teams/1/workers/1/commands").json()["calls"]] == ["npm run build"]
+
+
+def test_a_worker_that_has_not_started_has_no_command_and_one_on_the_plan_is_said_to_be(client, home):
+    from hermes_yaml import safe_dump
+
+    started(client)
+    settings = {"model": {"provider": plan_part.PROVIDER, "openai_runtime": plan_part.RUNTIME, "default": "m"}}
+    assert plan_part.on_plan(settings)
+    (home / "profiles" / "frank" / "config.yaml").write_text(safe_dump(settings), encoding="utf-8")
+
+    assert client.get("/teams/1/workers/1/commands").json() == {"readable": True, "on_plan": True, "calls": []}
+    assert client.get("/teams/1/workers/2/commands").json() == {"readable": True, "on_plan": False, "calls": []}
+
+
+def test_only_a_worker_of_that_team_has_commands_to_show(client, home, kb, conn):
+    started(client)
+    worked(home, kb, conn, kept_tasks(home)[0].board_id, "s-frank", "npm run build")
+    in_store(home, lambda store: MissionBooks(store).open("Find suppliers", 1, "teta"))
+
+    assert client.get("/teams/1/workers/3/commands").status_code == 404       # no such worker
+    assert client.get("/teams/2/workers/1/commands").status_code == 409       # a Mission that is no team
+    assert client.get("/teams/9/workers/1/commands").status_code == 404       # no such Mission
+
+
+def test_another_teams_worker_is_never_reached_through_this_team(client, home, cakes, kb, conn):
+    started(client, workers=WORKERS[:1])
+    started(client, workers=[WORKERS[1], WORKERS[0]])
+    worked(home, kb, conn, kept_tasks(home, 2)[1].board_id, "s-frank", "echo second team")
+
+    assert client.get("/teams/1/workers/2/commands").status_code == 404
+    assert client.get("/teams/1/workers/1/commands").json()["calls"] == []    # the same Agent, another Mission
+
+
+@pytest.mark.parametrize("asked_for", [
+    "/teams/1/workers/..%2F..%2Fshema/commands", "/teams/1/workers/1%2F..%2F2/commands", "/teams/..%2F1/workers/1/commands",
+    "/teams/1/workers/s-frank/commands", "/teams/1/workers/-1/commands", "/teams/1/workers/0/commands",
+    "/teams/1/workers/99999999999999999999999/commands", "/teams/99999999999999999999999/workers/1/commands",
+])
+def test_a_position_or_mission_that_is_no_plain_number_is_refused(client, home, kb, conn, asked_for):
+    started(client)
+    worked(home, kb, conn, kept_tasks(home)[0].board_id, "s-frank", "npm run build")
+
+    said = client.get(asked_for)
+
+    assert said.status_code in (404, 422) and "npm run build" not in said.text
+
+
+@pytest.mark.parametrize("what", ["board", "store"])
+def test_a_board_or_store_that_cannot_be_read_is_said_and_is_no_error(client, home, kb, conn, monkeypatch, what):
+    started(client)
+    worked(home, kb, conn, kept_tasks(home)[0].board_id, "s-frank", "npm run build")
+    if what == "board":
+        monkeypatch.setattr(doors_board(), "conversations", lambda board_id: None)
+    else:
+        (home / "profiles" / "frank" / "state.db").unlink()
+
+    said = client.get("/teams/1/workers/1/commands")
+
+    assert (said.status_code, said.json()) == (200, {"readable": False, "on_plan": False, "calls": []})
+
+
+def test_asking_for_commands_sets_nothing_going_and_changes_no_file(client, home, kb, conn):
+    started(client)
+    first, second = kept_tasks(home)
+    worked(home, kb, conn, first.board_id, "s-frank", "npm run build")
+    before = {path: path.read_bytes() for path in (home / "profiles").rglob("*") if path.is_file()}
+    events = len(kb.list_events(conn, second.board_id))
+
+    for position in (1, 2):
+        client.get(f"/teams/1/workers/{position}/commands")
+
+    assert {path: path.read_bytes() for path in (home / "profiles").rglob("*") if path.is_file()} == before
+    assert len(kb.list_events(conn, second.board_id)) == events and kb.get_task(conn, second.board_id).status == "ready"

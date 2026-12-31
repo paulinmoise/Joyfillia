@@ -20,10 +20,12 @@ started on.
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -404,6 +406,40 @@ def states(board_ids: list[str]) -> dict[str, TaskState] | None:
         with _boards(kb, connect_closing) as boards:
             found = {task_id: _found(kb, boards, task_id) for task_id in board_ids}
             return {task_id: _state(kb, conn, task_id, slug) for task_id, (slug, conn) in found.items()}
+    except Exception:
+        return None
+
+
+# ── the conversations a Task was worked on in ────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Conversation:
+    """One try at a Task, in the conversation Hermes gave it (brief 363)."""
+
+    session_id: str
+    store: str
+    """The file Hermes says it is kept in. What the board says, not proof: the reader checks it (`task_work.py`)."""
+    ended: bool
+    """Whether that try is over, so nothing in it still runs."""
+
+
+def conversations(board_id: str) -> list[Conversation] | None:
+    """The conversation of each try at that Task, oldest first; [] before its first. None when the board cannot be
+    reached. A note that names another Task, try or board is left out."""
+    try:
+        kb, connect_closing = _hermes()
+        with _boards(kb, connect_closing) as boards:
+            slug, conn = _found(kb, boards, board_id)
+            over = {run.id: run.ended_at is not None for run in kb.list_runs(conn, board_id)}
+            found: dict[int, Conversation] = {}
+            for event in kb.list_events(conn, board_id):
+                said = event.payload if event.kind == "owner_admitted" and isinstance(event.payload, dict) else {}
+                session, store = said.get("session_id"), said.get("db")
+                asked = "kanban:" + json.dumps([slug, board_id, event.run_id], separators=(",", ":"))
+                if event.run_id in over and said.get("request_id") == asked and isinstance(session, str) and isinstance(store, str):
+                    found[event.run_id] = Conversation(session, store, ended=over[event.run_id])
+            return [found[run] for run in sorted(found)]
     except Exception:
         return None
 

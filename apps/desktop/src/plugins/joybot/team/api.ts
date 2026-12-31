@@ -2,6 +2,7 @@
 // and the one place their snake_case shapes become the shapes the screens use (brief 016).
 import { call } from '../brain/api'
 import type { Failure, TaskStatus } from '../missions/api'
+import { type AgentCommand, agentCommands } from '../work'
 
 import { DEFAULT_MISSION_BUDGET } from './budget'
 import { isRecord, type MergeAct, toMergeAct } from './merging'
@@ -254,6 +255,26 @@ export function workerState(worker: TeamWorker): WorkerState {
   return worker.status ? STATE_OF[worker.status] : 'waiting'
 }
 
+/** What a worker ran, as its pane shows it (brief 363). */
+export interface WorkerCommands {
+  /** It works on the plan, whose program hands its commands over only when it has finished. */
+  onPlan: boolean
+  commands: AgentCommand[]
+}
+
+/** The door's calls as commands, read by the one reader (`work.ts`). Null when they cannot be read now. */
+function toWorkerCommands(raw: unknown): null | WorkerCommands {
+  if (!isRecord(raw) || raw.readable !== true || !Array.isArray(raw.calls)) {
+    return null
+  }
+
+  const parts = raw.calls
+    .filter(isRecord)
+    .map(call => ({ type: 'tool-call', toolCallId: call.id, toolName: call.tool, args: { command: call.command }, result: call.result }))
+
+  return { onPlan: raw.on_plan === true, commands: agentCommands([{ parts }]) }
+}
+
 export const teamApi = {
   /** Starts the team the Owner pressed "Start N workers" for. With `line`, the folder's unsaved
    *  changes are saved first. A team the engine refuses rejects with its own sentence (`saidWhy`). */
@@ -306,6 +327,11 @@ export const teamApi = {
   /** After a clash: the folder's version of those files is kept in that worker's own copy. The folder is not touched. */
   keepFolders(missionId: number, position: number, paths: string[]): Promise<{ kept: string[] }> {
     return call<{ kept: string[] }>(`/teams/${missionId}/keep-folders`, { method: 'POST', body: { position, paths } })
+  },
+
+  /** The commands one worker ran, and what they printed (brief 363). Null when they cannot be read now. */
+  async commands(missionId: number, position: number): Promise<null | WorkerCommands> {
+    return toWorkerCommands(await call<unknown>(`/teams/${missionId}/workers/${position}/commands`))
   },
 
   /** Every team at work with its workers' reports (brief 039). */

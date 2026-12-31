@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import Path as InPath
 from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse
 
@@ -2087,6 +2088,33 @@ def throw_a_workers_work_away(mission_id: int, asked: dict = Body(...)) -> dict:
             seen, asked.get("position"), asked.get("yes"), folder=folder, books=books, copies=_part("history_copies"),
             names=_names(store),
         )
+
+
+@router.get("/teams/{mission_id}/workers/{position}/commands")
+def a_workers_commands(mission_id: int = InPath(ge=1, le=2**31 - 1), position: int = InPath(ge=1, le=2**31 - 1)) -> dict:
+    """What a worker's pane shows (brief 363): the commands it ran and what they printed, while it works and after.
+    The worker is found in the team's own record; the window names no Agent, folder or conversation. The team is not
+    looked at as elsewhere (`_a_team`): that may set a held Task going, and this only reads. `readable` false when the
+    board or the Agent's store cannot be read now: said in the pane, never an error."""
+    teams, attach = _part("teams"), _part("attach")
+    with _store() as store, _refusals():
+        books = _mission_books(store)
+        if books.get(mission_id) is None:
+            raise LookupError(f"There is no Mission {mission_id}.")
+        if not books.is_team(mission_id):
+            raise HTTPException(status_code=409, detail=f"Mission {mission_id} is not a team.")
+        kept = next((task for task in books.tasks(mission_id) if task.position == position and task.copy), None)
+        if kept is None:
+            raise LookupError(f"There is no worker {position} in this team.")
+        try:
+            place = teams.worker_copy(store, kept.board_id)
+        except teams.NoCopy:
+            place = None  # its Workspace has no folder now
+    home, board = attach.agent_homes(_root()).get(kept.agent), _board()
+    tries = board.conversations(kept.board_id) if board and home and place else None
+    calls = None if tries is None else _part("task_work").calls(tries, home=home, place=place)
+    on_plan = home is not None and _thinking({kept.agent: home}).get(kept.agent, {}).get("on") == "plan"
+    return {"readable": calls is not None, "on_plan": on_plan, "calls": calls or []}
 
 
 # ── reports, and the Boss acting on them (brief 039) ────────────────────────

@@ -85,7 +85,10 @@ export const team = {
     worker: (name: string, job: string) => `${name} · ${job}`,
     summary: 'What it said',
     noSummary: 'It has not said anything yet.',
-    commandsLater: 'Its commands show here in a later version. It works only in its own copy.',
+    noCommandYet: 'No command to show yet.',
+    noCommandYetOnPlan: 'No command to show yet. A worker on your plan shows its commands when it has finished.',
+    ranNoCommand: 'It ran no command.',
+    commandsUnreadable: 'Its commands cannot be read now.',
     count: (count: number) => (count === 1 ? '1 worker in this team.' : `${count} workers in this team.`),
     counts: (merged: number, needsYou: number) =>
       [merged > 0 ? `${merged} merged` : '', needsYou > 0 ? `${needsYou} needs you` : ''].filter(Boolean).join(' · '),
