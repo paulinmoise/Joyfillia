@@ -35,6 +35,13 @@ describe('proposalIn', () => {
     ])
   })
 
+  it('is not spoiled by the lines about what the Agent changed, before it or after it', () => {
+    const changed = 'CHANGED: site/index.html | The order button is bigger and pink\nSAVE: A bigger pink order button'
+
+    expect(proposalIn(`${changed}\n\n${SPLIT}`)).toEqual(proposalIn(SPLIT))
+    expect(proposalIn(`${SPLIT}\n\n${changed}`)).toEqual(proposalIn(SPLIT))
+  })
+
   it('finds nothing in a reply without the layout, or with no worker in it', () => {
     expect(proposalIn('Here is my plan: Frank does the prices.')).toBeNull()
     expect(proposalIn('WORKERS: Launch week')).toBeNull()

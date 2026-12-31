@@ -9,11 +9,31 @@ export const MOST_SAVES = 200
 
 export type ChangeKind = 'changed' | 'new' | 'removed' | 'renamed'
 
-/** One file changed since the last save. `was` is a renamed file's earlier path. */
+/** What the Agent that changed a file said of it: one sentence, and the Agent's name. */
+export interface AgentSaid {
+  sentence: string
+  by: string
+}
+
+/** The line an Agent proposes for the next save, and the Agent's name. */
+export interface ProposedLine {
+  line: string
+  by: string
+}
+
+/** One file changed since the last save. `was` is a renamed file's earlier path. `said` is an Agent's word, not git's:
+ *  there only while the file is what it was when the Agent said it (`own_words.py`). */
 export interface FolderChange {
   path: string
   kind: ChangeKind
   was?: string
+  said?: AgentSaid
+}
+
+export interface FolderChanges {
+  changes: FolderChange[]
+  history: boolean
+  proposed?: ProposedLine
 }
 
 /** One save: its line, who made it, when, and whether it is also on the folder's online copy. */
@@ -51,10 +71,34 @@ const post = async <T>(door: string, body: Record<string, unknown>, timeoutMs?: 
   }
 }
 
+/** An Agent's words as `{ [key]: words, by }`, or null for any other shape: the change then shows as git gives it. */
+function wordsOf<K extends string>(value: unknown, key: K): null | (Record<K, string> & { by: string }) {
+  const given = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+  const words = given[key]
+
+  return typeof words === 'string' && words && typeof given.by === 'string' && given.by
+    ? ({ [key]: words, by: given.by } as Record<K, string> & { by: string })
+    : null
+}
+
 export const historyApi = {
   /** What changed since the last save. `history` is false when the folder has none yet; none is started. */
-  changes(workspaceId: number): Promise<{ changes: FolderChange[]; history: boolean }> {
-    return post('changes', { workspace_id: workspaceId })
+  async changes(workspaceId: number): Promise<FolderChanges> {
+    const answer = await post<{ changes: (Omit<FolderChange, 'said'> & { said?: unknown })[]; history: boolean; proposed?: unknown }>('changes', {
+      workspace_id: workspaceId
+    })
+
+    const proposed = wordsOf(answer.proposed, 'line')
+
+    return {
+      history: answer.history,
+      changes: answer.changes.map(({ said, ...change }) => {
+        const words = wordsOf(said, 'sentence')
+
+        return words ? { ...change, said: words } : change
+      }),
+      ...(proposed ? { proposed } : {})
+    }
   },
 
   /** The saves, newest first. */

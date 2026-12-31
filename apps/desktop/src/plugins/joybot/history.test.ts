@@ -25,6 +25,28 @@ describe("a folder's history, in plain words", () => {
     expect(onlyHere([])).toEqual({ count: 0, more: false })
   })
 
+  it('reads what an Agent said beside a change, and the line it proposes', async () => {
+    const said = { sentence: 'The order button is bigger and pink', by: 'Frank' }
+    const proposed = { line: 'A bigger pink order button', by: 'Frank' }
+
+    call.mockResolvedValueOnce({ history: true, changes: [{ path: 'site/index.html', kind: 'changed', said }, { path: 'b.md', kind: 'new' }], proposed })
+    expect(await historyApi.changes(4)).toEqual({
+      history: true,
+      changes: [
+        { path: 'site/index.html', kind: 'changed', said },
+        { path: 'b.md', kind: 'new' }
+      ],
+      proposed
+    })
+  })
+
+  it('leaves out words of a shape it does not know, and never the change', async () => {
+    for (const said of [null, 'words', {}, { sentence: 'a' }, { sentence: '', by: 'Frank' }, { sentence: 7, by: 'Frank' }, { sentence: 'a', by: '' }]) {
+      call.mockResolvedValueOnce({ history: true, changes: [{ path: 'b.md', kind: 'new', said }], proposed: said })
+      expect(await historyApi.changes(4)).toEqual({ history: true, changes: [{ path: 'b.md', kind: 'new' }] })
+    }
+  })
+
   it('asks each door for one Workspace and reads its answer', async () => {
     call.mockResolvedValueOnce({ history: true, changes: [{ path: 'b.md', kind: 'renamed', was: 'a.md' }] })
     expect(await historyApi.changes(4)).toEqual({ history: true, changes: [{ path: 'b.md', kind: 'renamed', was: 'a.md' }] })

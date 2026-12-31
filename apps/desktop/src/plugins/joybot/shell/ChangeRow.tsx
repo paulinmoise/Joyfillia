@@ -1,0 +1,36 @@
+import { type ChangeKind, type FolderChange, plainPath } from '../history'
+import { t } from '../i18n'
+import { Tag, type TagTone } from '../ui/components/Badge'
+import { IconFile } from '../ui/components/icons'
+
+const text = t.shell.panel.files.saves
+
+const KIND_TONE: Record<ChangeKind, TagTone> = { changed: 'info', new: 'ok', removed: 'quiet', renamed: 'quiet' }
+
+/**
+ * One change since the last save, in Save and share (JF-11). The file and the kind are git's and always shown. An
+ * Agent's sentence and its name stand beside them only when the add-on gave them; without, the file's name is shown and
+ * nobody's. The sentence is never cut: what an Agent says is read whole or not at all.
+ */
+export function ChangeRow({ change }: { change: FolderChange }) {
+  return (
+    <li className="flex items-center gap-3 border-b border-ink/8 py-2.5 pr-5 pl-5">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-tile bg-ink/6">
+        <IconFile size={15} />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        {change.said ? (
+          <span className="text-body font-bold wrap-anywhere" dir="auto">
+            {change.said.sentence}
+          </span>
+        ) : (
+          <span className="truncate text-body font-bold">{plainPath(change.path).name}</span>
+        )}
+        <span className="truncate font-mono text-small text-ink-soft">{change.path}</span>
+        {change.kind === 'renamed' && change.was && <span className="truncate text-caption text-ink-quiet">{text.was(change.was)}</span>}
+      </div>
+      {change.said && <span className="w-24 shrink-0 truncate text-small text-ink-soft">{change.said.by}</span>}
+      <Tag tone={KIND_TONE[change.kind]}>{text.kind[change.kind]}</Tag>
+    </li>
+  )
+}
