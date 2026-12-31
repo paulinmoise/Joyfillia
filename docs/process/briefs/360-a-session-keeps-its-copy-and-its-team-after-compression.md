@@ -76,7 +76,80 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+Written 31 December 2026 by the worker (Opus 5.6, high), on `de2564f6ded` (`VERSION` 189). No code changed. Measured with a throwaway probe outside the repository: the engine's real compression (`_compress_context`, a real conversation store), the add-on's real memory part and guard.
+
+### What really happens
+
+**The id changes only with the setting `compression.in_place: false`.** This engine's default is `true` (`hermes_cli/config_defaults.py:671`): the conversation is compressed under the same id and nothing is lost. The add-on sets it nowhere. So it bites where an Agent's settings say `false`, not after every long talk.
+
+| | Default | `in_place: false` |
+|---|---|---|
+| Session on a copy, a write in the folder, after 1 and after 3 | asks | **goes, no card**, from the first compression |
+| Its strip (`/sessions/copies/bound`) | found | lost (same row, same reading) |
+| A sub-agent that is itself compressed | asks | **goes**. Nobody tells the add-on: a sub-agent has no memory part |
+| A sub-agent started before its parent was compressed | asks | asks, while the old id is still bound |
+| A Boss's team (`boss_session`) | same id | keeps the old id: BOSS mark, panes, reports and switch are lost |
+
+- **Roads.** A Session on a key: as above. On the plan: the plan's program compresses its own thread and the id stays (`conversation_compression_codex.py`; read, not run). A worker's Task: held by its Task, not its Session, so not touched.
+- **The call can be missed.** The engine commits the new id to its own store first, and calls `on_session_switch` later. A crash or a locked store in between loses it today.
+- **After a switch the memory part still hands over the id it started with** (`_session`), so a Plan made after a compression names the old id.
+
+### The rule and its owner
+
+**Which ids are one conversation** gets one owner, a new module `conversations.py` (about 110 lines). `session_copies.py` cannot be it: `mission_books` would import it and close a loop (`session_copies`, `worker_wall`, `outside`, `apps`, `guard`, `mission_books`) that `test_import_cycles.py` refuses.
+
+- **No kept row moves.** The binding and `lead_session` stay as first written. A new row `session_goes_on:<new id>` names the conversation's **first** id, written once; `session_now:<first id>` names the id it goes under now. Both in one write.
+- **Public names:** `first(books, id)`, `now(books, id)`, `ids(books, id)`, `goes_on(books, new, said)`, `look(books, id)`. The next thing kept by a Session's id asks `first()`: one line.
+- **The engine's own record decides, not the call.** `goes_on` and `look` read the conversation's chain with the engine's own function (`SessionDB(read_only=True).get_compression_lineage`), which leaves out a branch, a reset and a sub-agent. The call only says when to look. Measured: 3 ms to open, look up 8 ids and close, among 2,000 conversations; the answer is kept for the program.
+- **Rejected: moving the rows to the new id.** It breaks "written once", frees sub-agents that name the old id, drops the Boss's earlier calls from `cost()`, and misses a Plan handed over under the old id.
+
+**Is the old id a second holder?** There is one row and one holder, the conversation. The old id still answers "held", which is needed (late calls, sub-agents started under it) and safe: being held only restricts.
+
+### Who asks it
+
+- `session_copies.py`: `held_copy`, `started_in` and `_parent` look for the id's own row first, then the first id's, at each step up. `_parent` also serves the pause of an app for helpers. A continuation never binds a copy. `keep_start` retries what was not written, before it writes "none". `carry_start` goes: `goes_on` does its work. The door `bound` reads stored rows only and writes nothing.
+- `mission_books.py`: a Mission is read with `lead_session` as `now()`, so `reports.py`, `plugin_api.py` and the window get the live id unchanged; `cost()` counts all `ids()`.
+- `__init__.py`: the one call becomes `goes_on`.
+- `guard.py`, `reports.py`, `plugin_api.py`: no change. A claim is kept by Mission and Task, so it confirms under either id and goes once.
+
+### Fail closed
+
+| Moment | Result |
+|---|---|
+| Our store is locked at the switch | kept for the whole program first (`_SHARED`, all copies of the add-on), so held; written at the next turn |
+| A crash between the two stores | the new id's first turn or write looks in the engine's record; held and written |
+| The engine's record is there but cannot be read | `held_copy` raises, the guard asks (its existing road); tried again at the next call |
+| The record says otherwise, or does not know the new id | nothing is carried, and it is noted |
+| No record file at all | the engine's call is believed (today's kept test does this; a real switch always has one) |
+
+**Cost:** while the record cannot be read, a write by any Session not yet looked up asks, copy or not.
+
+### Slices, each test first and seen failing
+
+1. `conversations.py` and `goes_on`: held after one and three compressions; `/new`, a branch, a reset, a rewind and a forged parent get nothing.
+2. The door `bound` after one and three; sub-agents, both kinds.
+3. Locked store, crash, unreadable record, the add-on loaded twice.
+4. The team: `boss_session`, the switch, a Plan under the old id, `cost()`, a report claimed under the old id and confirmed under the new.
+5. The window. The engine's app takes the new id only when the turn ends (`_sync_session_key_after_compress`), so for the rest of that turn the strips may vanish (read, not seen). Test first; if it fails, one helper in `team/` that compares through the row's `_lineage_ids`, used in `OnACopy.tsx`, `teamOfSession`, `reportsOfSession` and `BossStrip.tsx`. If it passes, no change.
+6. `VERSION` 190 and its pin; `main` merged in; Done when.
+
+At least one test per part runs the engine's real compression, so an engine update that renames something fails loudly. No new sentence for a person is expected.
+
+### Risks
+
+- `SessionDB` is one more engine part not published for add-ons. It goes inside a `try` and needs a row in [foundations](../../engineering/foundations.md), the orchestrator's file.
+- A window opened after a crash shows the strip only once the Session's next turn has healed the rows. The hold does not wait for it.
+- **Found, not fixed here:** other things kept by a Session's id have the same gap: an app paused for one conversation (`app_paused`), a Loop's result Session and runs, light mode's place. Each becomes one line later.
+
+**Baseline here** (Linux, Python 3.14.11, SQLite 3.55): the six files of "Done when" pass on `main`: 658 passed, 14 skipped. **Only the real app can show:** the strip and BOSS mark during and after a real compression with `in_place: false`, on Windows.
+
+### For your answer
+
+1. **May I add `conversations.py` and `tests/test_conversations.py`?** They are not in "In scope". Without them the rule needs a second home or an import loop.
+2. **Is the cost under "Fail closed" right?** I recommend yes: the other way frees a Session exactly when nobody can tell.
+3. **Known issues** says the add-on is not told and every compression does this. Both are out of date. Until this is merged, `compression.in_place: true` in every Agent's settings closes the hole.
+
+**The two questions.** Today: a compressed Session stays held and a Boss keeps its team. Next change: easier, one question to one owner.
 
 ## Report
 
