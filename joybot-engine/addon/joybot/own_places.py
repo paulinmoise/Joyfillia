@@ -1121,8 +1121,9 @@ def engine_allowed(args: list[str]) -> bool:
 
 def _task_with_a_skill(args: list[str]) -> bool:
     """Whether the engine's command line makes a Task that names a skill. The engine takes an option cut short, so any
-    beginning of `--skill` is one (brief 380)."""
-    return args[:1] == ["kanban"] and "create" in args and any(
+    beginning of `--skill` is one (brief 380). Only `create` takes it, and that word may be spelled another way
+    (`cre\\ate`, `${C:-create}`: review 381), so it is not looked for."""
+    return args[:1] == ["kanban"] and any(
         len(name) > 2 and "--skill".startswith(name) for name in (word.split("=", 1)[0] for word in args))
 
 
@@ -2574,7 +2575,9 @@ def _sqlite_done(words: list[str]) -> list[tuple[str, str]]:
     return found + [(piece, TREE) for text in loose[1:] for piece in _pieces(text)[1:]]
 
 
-_AWK_WRITES = re.compile(r"print[^\n;}]*[>|]|\|\s*getline|getline\s*<|system\s*\(")
+_AWK_WRITES = re.compile(r"print.*[>|]|\|\s*getline|getline\s*<|system\s*\(", re.DOTALL)
+"""An `awk` script that may write. Where its `print` ends is not looked for: a `;` in a string or a pattern does not end
+it, and a script may hold a quote that is no string's (review 381)."""
 
 
 def _awk_values(given: list[str]) -> list[str]:

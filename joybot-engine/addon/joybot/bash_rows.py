@@ -144,8 +144,8 @@ def says(name: str, commands: Iterable[list[str]], text: str) -> bool:
 def _part_is(name: str, word: str) -> bool:
     if not re.fullmatch(r"[\w.-]+", name):
         return name in word  # a blank or a sign in the name itself: it is no part between signs
-    if re.search(rf"(?:^|[\s;,/=])(?:-[a-z0-9]+|[^\s/]*w){re.escape(name)}[\\/]", word):
-        return True  # glued to a bundle of options (`cp -ftb/x`) or to sed's `w` (`wb/x`)
+    if re.search(rf"(?:^|[\s;,/=])(?:-[a-z0-9]+{re.escape(name)}(?:[\\/]|$)|[^\s/]*w{re.escape(name)}[\\/])", word):
+        return True  # glued to a bundle of options (`cp -ftb/x`, `tar -xCb`) or to sed's `w` (`wb/x`)
     if any(part == name or (part[:1] == "-" and part[2:] == name) for part in _APART.split(word)):
         return True
     return any(part.strip(_UNTOLD) and re.search(rf"[*?\[{_UNTOLD}]", part)

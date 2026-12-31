@@ -185,6 +185,8 @@ def test_380_the_engine_s_command_line_starts_no_work_that_names_a_skill(world, 
     "hermes kanban create Bake --workspace 'dir:{bakery}' --ski plain-words", "hermes kanban create Bake --s=plain-words",
     "hermes kanban --board cakes create --skill plain-words Bake", "python -m hermes_cli kanban create Bake --skill plain-words",
     "bash -c 'hermes kanban create Bake --skill plain-words'",
+    "hermes kanban cre\\ate Bake --skill plain-words", "hermes kanban ${{C:-create}} Bake --skill plain-words",
+    "hermes kanban $C Bake --skill plain-words",
 ])
 def test_380_a_task_made_on_the_command_line_with_a_skill_is_refused_in_the_same_words(world, engine, shelved, command):
     verdict = engine.tool("terminal", {"command": command.format(bakery=world.bakery.as_posix())})

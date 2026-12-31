@@ -83,8 +83,8 @@ def _named_by(name: Any, changed: list[ChangedSkill], sound: list[Path]) -> Chan
     if found is None:
         return None  # the engine finds none, or will not choose: nothing is read
     spelled = {os.path.normcase(os.path.abspath(found)), os.path.normcase(os.path.realpath(found))}
-    if any(path.startswith(os.path.normcase(folder) + os.sep) for folder in sound for path in spelled):
-        return None
+    if all(any(path.startswith(os.path.normcase(folder) + os.sep) for folder in sound) for path in spelled):
+        return None  # as it is asked for and where it leads: a changed skill may lend itself a sound one's file (review 381)
     read_here = {os.path.normcase(os.path.realpath(folder)) for _, folder in roots}
     for one in changed:
         where = os.path.normcase(os.path.realpath(one.where))  # a folder above it may be a link by now, as `found`'s may

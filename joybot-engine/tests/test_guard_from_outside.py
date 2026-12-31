@@ -272,7 +272,8 @@ _LINKS_FROM_THE_HOME = [
     *(f"ln -s ~/Documents '{name}' && cp a.txt '{name}/Bakery/AGENTS.md'" for name in ("k=v", "k,v", "k:v", "k;v", "k(v", "k{v}")),
     "ln -s ~/Documents b; cp -ftb/Bakery a.txt", "ln -s ~/Documents b; sort -uob/Bakery/AGENTS.md a.txt",
     "ln -s ~/Documents b; sed -n wb/Bakery/AGENTS.md a.txt", "ln -s ~/Documents b; curl -sob/Bakery/AGENTS.md https://example.com",
-    "ln -s ~/Documents b; tar -xvCb/Bakery -f a.tar",
+    "ln -s ~/Documents b; tar -xvCb/Bakery -f a.tar", "ln -s ~/Documents b && tar -xCb -f a.tar",
+    "ln -s ~/Documents b; cp -rftb Bakery", "ln -s ~/Documents b; unzip -qodb a.zip",
     'ln -s ~/Documents b && cp "ln -s ~/Documents b" b/Bakery/AGENTS.md',
     # PowerShell's link, by each of its spellings
     *(line.replace("DOCS", "~/Documents") for line in (
@@ -1586,11 +1587,15 @@ def test_awk_that_writes_to_a_name_it_is_given_and_nobody_can_tell_asks(person, 
     """Review 378: only the script's own sign (`$3`) says nothing of a place; a value handed to it does, when it writes."""
     more = _stand(person, monkeypatch, where)
     lines = ["T=$(cat t.txt); awk -v f=\"$T\" '{print > f}' a.txt", "read T < t.txt; awk -vf=\"$T\" '{print >> f}' a.txt",
-             "T=$(cat t.txt); awk -F, -v f=\"$T\" '{printf \"%s\", $1 | f}' a.txt"]
+             "T=$(cat t.txt); awk -F, -v f=\"$T\" '{printf \"%s\", $1 | f}' a.txt",
+             # review 381: a sign in a string, a pattern or a line's end does not end the `print`
+             "T=$(cat t.txt); awk -v f=\"$T\" '{print $1 \";\" $2 > f}' a.txt",
+             "T=$(cat t.txt); awk -v f=\"$T\" '$2 ~ /\"/ {printf \"%s}\",\n $1 > f} /\"/' a.txt"]
     assert {line: got for line, got in _answers(lines, more).items() if got == "go"} == {}
     file = (person["bakery"] / "AGENTS.md").as_posix()
     told = [f"awk '{{print > f}}' f={file} a.txt", f"awk -v f={file} '{{print > f}}' a.txt",
-            f"T=$(cat t.txt); awk -v f=\"$T\" '{{print > \"{file}\"; print > f}}' a.txt"]
+            f"T=$(cat t.txt); awk -v f=\"$T\" '{{print > \"{file}\"; print > f}}' a.txt",
+            f"awk '{{print $1 \";\" $2 > f}}' f={file} a.txt"]
     assert {line: got for line, got in _answers(told, more).items() if got != "refused"} == {}
     reads = ["M=$(cat t.txt); awk -v m=\"$M\" '$3 > m' orders.txt", "read N < n.txt; awk -v n=\"$N\" 'NR==n' orders.txt",
              "awk -v OFS=, '{print $1, $2 > \"out.csv\"}' orders.txt", "awk '{print > f}' f=out.csv orders.txt",
