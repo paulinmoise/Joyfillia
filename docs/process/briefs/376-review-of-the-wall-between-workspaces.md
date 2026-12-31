@@ -60,8 +60,31 @@ Look hardest for:
 
 ## Report
 
-(The worker writes this.)
+**Verdict: BLOCK**, on finding 1: lines that `main` refuses now go. Line numbers are the branch's, in `joybot-engine/addon/joybot/`. `W` another Workspace, `H` the home holding it; answers are `guard.before_tool`'s, nothing was run.
+
+1. **Block. A wrapped `cd`, or `HOME=` set for another command, frees a write** (`own_places.py:3331`). `command cd H/Documents; B=Bakery; echo x > $B/AGENTS.md`: refused → **go**, no Member, all four stands; a Member outside: asked → go.
+   - Same with `builtin cd`, `X=1 cd`, `CDPATH= cd`, `command pushd`, `>>`, `<`, notes, skills. Cause: `done.whole` goes to `_moved_to`, which takes `cd` as the folder (`H/cd`).
+   - `HOME=/tmp/x true; cd "$HOME/Documents"; B=Bakery; echo x > $B/AGENTS.md`: refused → go (only the line's `HOME` is filled in, though bash forgets it after `true`).
+   - Should: move by the words from `cd` on, and also follow `main`'s reading; refuse if either refuses. One test per form. With `main`'s line put back, all 53 weaker answers below are gone; my two-folder form is untested.
+2. **Should fix, same send-back. Reading with a quoted `$` is now held** (`:3095-3108`). `awk '$3 > 100' orders.txt`, `sed -n '$p' orders.txt`: go → asked, and **refused in a Loop's run**, also in the Agent's own project. 7 of 14 such lines.
+3. **Should fix. A PowerShell link to a folder above W stays open** (`:2693-2695`). `New-Item -ItemType Junction -Path b -Target "H/Documents" && cp a.txt b/Bakery/AGENTS.md` (also `ni`, `SymbolicLink`, inside `powershell -c`): go, as on `main`. `ln`, `mklink`, `junction` are held. Should: the same `_linked`.
+4. **Should fix. `+=` is not read as joining** (`bash_names.py:196,205`). `W=H/Documents/Bak; W+=ery; cp a.txt "$W/AGENTS.md"`: go, as on `main`. A name built on the line is the brief's hole 1.
+5. **Should fix. A short link name matches any word** (`own_places.py:2585-2586`). `ln -s ~/Documents d && echo done`, `ln -s ~/Documents docs && ls docs`: go → refused. And `b?/…` or `z[z]/…` for a new link still goes. Should: match a path part, not a substring.
+6. **Should fix. A long line turns a refusal into a card** (`:3244`, `:3331`). 400 `cp $A $B t;` then `echo x > "$W/AGENTS.md"`: refused → asked (never go). Judge all arrows before any reading.
+7. **Should fix. New test `test_a_home_the_line_sets_is_the_home_a_tilde_names` fails here** (`tests/test_own_places.py:1708`). `export HOME=D; cat ~/.env` gets "another Agent's files", not "records, keys". `export X=D; ls` answers so on `main` too: most likely folder listing order.
+8. **Note.** A brace bomb in a word a wrapper strips (`env -u {a,b}×9 true; F=AGENTS.md; echo x > "W/$F"`): refused → asked (`done.whole`).
+
+**The two holes:** shut in nearly every form I wrote: `read`, `printf -v`, `eval`, arrays, `${W%/*}`, `${W:2}`, `$1`, `set --`, `env W=… sh -c`, `cd` into a link, `ln -sfn`, `cp -s`, `mklink /J`, chains, links to a parent by `ln`. Open: 1, 3, 4, 5's glob.
+**Same on `main`, not worse:** a heredoc or `<<<` fed to a shell asks a stranger instead of refusing; so does `perl -pi -e` with a filled name; `gcp -s` and `mount --bind` go.
+**Ordinary work:** of 109 lines of mine, 7 newly ask (refused in a Loop's run): `mv "$FILE" x/`, `chmod +x "$SCRIPT"`, `tar -C "$DEST"`, `git -C "$REPO" checkout`, the like. By the builder's approved decision 1. Findings 2 and 5 are extra.
+**Cost:** bounded. Hostile lines end in ask or refuse; slowest 2.9 s (`main` 2.6 s).
+**Move commit `2777bf31`:** moved faithfully; only its parameter is new.
+**Tests:** one changed expectation, the `VERSION` pin 189 → 190: right. With the add-on put back to `main`, the new behaviour tests fail (links, names, bound, writers, untold, other shells, `HOME`): they are real. None covers finding 1.
+
+**Ran** (Linux, Python 3.14): the brief 367's seven test files: branch 1996 passed, 14 failed; `main` 1948 passed, 13 failed; the one extra is finding 7. My differential, 14,000 made lines × 3 stands = 42,000 answers: **53 weaker** (all finding 1), 2,313 stricter, 0 errors. `ruff` clean; engine diff empty; no key seen in the diff. Probes removed.
+**Not checked:** the rest of the add-on suite, screens, types, build. Only Windows or the app can show: a real junction and a write through it, `C:\` in a name, `%W%` and `$env:W` in the real terminal, `${W,,}` on a case-blind disk. The two named skills are not on this machine.
+**The two questions.** Today's problem: not yet; finding 1 opens what was shut. The next change: easier (one judging for both readings), except that `_by_bash` now has a second folder tracker that needs its own tests.
 
 ## Verification
 
-(The orchestrator writes this.)
+1 January 2027. Report read whole. The block is accepted: I read `own_places.py:3331` and the wrapper's word does stand where the folder is read. 367 went back to its builder (send-back 1) with findings 1 to 7; finding 8 and the "same on `main`" list are in known issues.
