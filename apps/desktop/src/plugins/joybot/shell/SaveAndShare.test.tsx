@@ -34,6 +34,8 @@ vi.mock('@hermes/plugin-sdk', async () => {
   }
 })
 vi.mock('../history', async original => ({ ...(await original<typeof History>()), historyApi: api }))
+// The part "Copies" reaches the engine's app through here; these tests have no copy (`SaveAndShare.copies.test.tsx` does).
+vi.mock('../hermes', () => ({}))
 
 import { NoAnswer } from '../history'
 
