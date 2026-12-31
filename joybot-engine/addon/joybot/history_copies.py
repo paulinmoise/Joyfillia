@@ -36,6 +36,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
+from . import copies_archive as _archive
 from . import history as _history
 from . import merge_writes as _writes
 from .history import _changes, _has_a_save, _identity, _kept, _refuse_unsafe_settings, _run, _text
@@ -48,12 +49,6 @@ MOST_TEXT = 300_000
 """The most bytes of one version of a clashing file given back to be read."""
 MOST_CLASHES = 200
 """The most clashing files given back for one merge."""
-_LOCK_REASON = "hermes keeps out: a copy Joyfillia made, work not yet merged"
-"""The engine's tidy-up archives a copy nobody touched for 72 hours, unless its lock is one of the engine's own: a text
-that starts with its name and says no more it can read counts as a copy in use (`worktree_ops._worktree_lock_is_live`,
-on purpose). A test runs the engine's real tidy-up, so an update that reads locks another way fails there."""
-_OLD_LOCK_REASON = "Joyfillia: work not yet merged"
-"""The lock of a copy made before brief 365: the engine takes it for one whose owner is gone."""
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 _BAD_NAME = "A copy's name is up to 40 small letters, digits and dashes, and starts with a letter or a digit."
 _RESERVED = re.compile(r"(con|prn|aux|nul|com[1-9]|lpt[1-9])")
@@ -104,6 +99,13 @@ def _name(name: object) -> str:
     if _RESERVED.fullmatch(name):
         raise ValueError(_RESERVED_NAME)
     return name
+
+
+def _is_name(name: object) -> bool:
+    try:
+        return bool(_name(name))
+    except ValueError:
+        return False
 
 
 def _main_folder(folder: object) -> str:
@@ -210,26 +212,6 @@ def _admin(folder: str, where: str) -> Path | None:
     return admin
 
 
-def _lock_again(admin: Path) -> None:
-    """A copy with the old lock, or with none, gets the lock the engine's tidy-up leaves alone: written once, and never
-    again. A lock with any other text is somebody else's, and stays."""
-    lock = admin / "locked"
-    try:
-        if os.path.lexists(lock) and (os.path.islink(lock) or not lock.is_file()
-                                      or lock.read_text(encoding="utf-8", errors="replace").strip() != _OLD_LOCK_REASON):
-            return
-        made, fresh = tempfile.mkstemp(prefix="joyfillia-", dir=admin)
-        with open(made, "w", encoding="utf-8", newline="\n") as written:
-            written.write(_LOCK_REASON + "\n")
-        try:
-            os.replace(fresh, lock)
-        finally:
-            with suppress(OSError):  # gone when it took the lock's place; else no leftover for each try
-                os.unlink(fresh)
-    except OSError:
-        pass  # the copy is read all the same; the next read tries again
-
-
 def _copy(folder: str, name: str) -> dict:
     """One copy, refused in words when there is none of that name, when its history is not the
     folder's, or when its own settings could start a program."""
@@ -239,7 +221,7 @@ def _copy(folder: str, name: str) -> dict:
             if admin is None:
                 raise ValueError("This copy no longer belongs to the folder's history. Joyfillia will not use it.")
             _refuse_unsafe_settings(one["path"])
-            _lock_again(admin)
+            _archive.lock_again(admin)
             return {**one, "admin": admin}
     raise LookupError("There is no copy of that name.")
 
@@ -252,7 +234,7 @@ def _described(folder: str, one: dict) -> dict:
     if admin is None:
         return {"name": one["name"], "path": one["path"], "unmerged": unmerged, "unsaved": None, "usable": False}
     _refuse_unsafe_settings(one["path"])
-    _lock_again(admin)
+    _archive.lock_again(admin)
     return {
         "name": one["name"], "path": one["path"], "unmerged": unmerged,
         "unsaved": bool(_changes(one["path"])), "usable": True,
@@ -261,13 +243,15 @@ def _described(folder: str, one: dict) -> dict:
 
 @_history.one_call()
 def copies(folder: object) -> dict:
-    """Joyfillia's copies of the folder: each with its name, where it is, how many of its saves are not
-    yet merged, and whether it has unsaved changes."""
+    """What is known of Joyfillia's copies of the folder, for the team, the strip and the list alike: each with its name,
+    where it is, how many of its saves are not yet merged, and whether it has unsaved changes. `archived`, only when
+    there are any: the copies the engine put away with work that is not in the folder (`copies_archive.listed`)."""
     whole = _history._folder(folder)
     if not _kept(whole) or not _has_a_save(whole):
         return {"copies": []}
     whole = _main_folder(whole)
-    return {"copies": [_described(whole, one) for one in _listed(whole)]}
+    archived = _archive.listed(whole, _is_name, BRANCH)
+    return {"copies": [_described(whole, one) for one in _listed(whole)], **({"archived": archived} if archived else {})}
 
 
 @_history.one_call()
@@ -292,10 +276,41 @@ def make_copy(folder: object, name: object, line: object = None) -> dict:
         place.mkdir(exist_ok=True)
         _copies_folder(whole)
         _run(
-            whole, "worktree", "add", "-q", "--lock", "--reason", _LOCK_REASON,
+            whole, "worktree", "add", "-q", "--lock", "--reason", _archive.LOCK,
             "-b", f"{BRANCH}{name}", "--", str(place / name), "HEAD", slow=True,
         )
         return _described(whole, _copy(whole, name))
+
+
+@_history.one_call()
+def bring_back_copy(folder: object, archive_id: object) -> dict:
+    """Make again a copy the engine archived, at its own place and on its own branch: its saves, its unsaved changes and
+    its new files, byte for byte. Nothing that stands there is overwritten, and the folder itself is not touched. When
+    it fails part-way the half-made copy is removed; the archive stays."""
+    whole = _main_folder(folder)
+    with one_at_a_time(whole):
+        found = _archive.find(whole, archive_id, _is_name, BRANCH)
+        place, branch = _copies_folder(whole), f"{BRANCH}{found.name}"
+        if os.path.lexists(place / found.name):
+            raise ValueError("There is already a copy of that name. Merge it or throw it away first, then bring this one back.")
+        tip = _text(_run(whole, "rev-parse", "--verify", "-q", f"refs/heads/{branch}", check=False)).strip()
+        if tip not in ("", found.head):  # the engine leaves the branch when it cannot tell whether it is online
+            raise ValueError("The folder's history has other work under this copy's name, so nothing was brought back.")
+        _archive.check(whole, found)
+        plainly = _no_rules(whole)
+        _leave_out_copies(whole)
+        place.mkdir(exist_ok=True)
+        _run(whole, "worktree", "add", "-q", "--no-checkout", "--lock", "--reason", _archive.LOCK,
+             *(["--", str(place / found.name), branch] if tip else ["-b", branch, "--", str(place / found.name), found.head]),
+             slow=True)
+        one = _copy(whole, found.name)
+        try:
+            _archive.unpack(one["path"], found, plainly=plainly)
+            _archive.brought_back(whole, found)
+        except BaseException:
+            _remove(whole, one, with_its_work=True)  # made a moment ago, and only from the archive
+            raise
+        return _described(whole, one)
 
 
 # ── merging ───────────────────────────────────────────────────────────────────
@@ -320,6 +335,15 @@ def _new_enough(folder: str) -> None:
     found = re.search(r"(\d+)\.(\d+)", _text(_run(folder, "version")))
     if not found or (int(found.group(1)), int(found.group(2))) < _OLDEST_GIT:
         raise ValueError("The program that keeps a folder's history (git) is too old to merge safely. Update it, then try again.")
+
+
+def _no_rules(folder: str) -> list[str]:
+    """git's options for reading no file of attributes: not the folder's own, not the computer's."""
+    _new_enough(folder)
+    empty = _EMPTY_TREE.get(_text(_run(folder, "rev-parse", "--show-object-format")).strip())
+    if empty is None:
+        raise ValueError(_TRY_AGAIN)
+    return [f"--attr-source={empty}", "-c", f"core.attributesFile={_empty_attributes_file()}"]
 
 
 def _refuse_merge_rules(folder: str) -> None:
@@ -444,14 +468,10 @@ def _remove(folder: str, one: dict, *, with_its_work: bool = False) -> bool:
 def _merge_tree(whole: str, old: str, tip: str):
     """git's merge of the copy's tip into the folder's, worked out without touching either, with no
     attributes read and no remembered resolution used. Return code 1 is a clash."""
-    _new_enough(whole)
     _refuse_merge_rules(whole)
-    empty = _EMPTY_TREE.get(_text(_run(whole, "rev-parse", "--show-object-format")).strip())
-    if empty is None:
-        raise ValueError(_TRY_AGAIN)
     return _run(
-        whole, f"--attr-source={empty}", "-c", f"core.attributesFile={_empty_attributes_file()}",
-        "-c", "rerere.enabled=false", "merge-tree", "--write-tree", "-z", old, tip, slow=True, check=False,
+        whole, *_no_rules(whole), "-c", "rerere.enabled=false", "merge-tree", "--write-tree", "-z", old, tip,
+        slow=True, check=False,
     )
 
 
