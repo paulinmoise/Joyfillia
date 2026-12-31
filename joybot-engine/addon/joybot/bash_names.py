@@ -22,6 +22,7 @@ a cut of a value longer than `MOST_CUT` is not made. It reads no disk and runs n
 from __future__ import annotations
 
 import fnmatch
+import itertools
 import os
 import re
 import tempfile
@@ -381,6 +382,36 @@ def _bounded(values: Iterable[str], most: int = MOST_VALUES) -> list[str]:
     """At most `most` values, each once; past that the last is `UNTOLD`: what is not followed may be anything."""
     found = list(dict.fromkeys(values))
     return found if len(found) <= most else [*found[:most - 1], UNTOLD]
+
+
+MOST_READINGS = 32
+
+
+def readings(words: Iterable[tuple[str, ...]]) -> list[list[str]]:
+    """The words of a command as bash may hand them to its program (brief 367), each reading once; `words` as
+    `bash_writes.Filled.values` gives them, as written and then what bash fills them in to. Every value beside
+    every other (past `MOST_READINGS`, each value once at least); the same with a word filled to nothing left out, as
+    bash leaves an unquoted one; and each word's values one after another, as a list or a value with a blank opens."""
+    words = list(words)
+    each = [list(one[1:] or one) for one in words]
+    rows = list(itertools.islice(itertools.product(*each), MOST_READINGS))
+    rows += [[one[min(at, len(one) - 1)] for one in each] for at in range(max(map(len, each), default=0))]
+    rows += [[value for value, one in zip(row, words) if value or len(one) == 1] for row in rows]
+    rows.append([value for one in each for value in one])
+    return [list(row) for row in dict.fromkeys(map(tuple, rows)) if row]
+
+
+_OTHER_SHELLS = re.compile(r"\$env:(\w+)|%(\w+)%|!(\w+)!", re.IGNORECASE)
+
+
+def by_other_shells(word: str, text: str) -> str:
+    """A word with each name only cmd or PowerShell fills in (`%W%`, `!W!`, `$env:W`) as one that cannot be told, where
+    the line sets that name or the engine's environment does not hold it (brief 367): what they set is not followed."""
+    def told(found: re.Match) -> str:
+        name = found.group(1) or found.group(2) or found.group(3)
+        known = os.environ.get(name) is not None or name.upper() == "USERPROFILE"  # the home: `own_places._HOME_SIGN`
+        return found.group() if known and not re.search(rf"\b{name}\s*=", text, re.IGNORECASE) else UNTOLD
+    return _OTHER_SHELLS.sub(told, word)
 
 
 def untold_ours(value: str, names: Iterable[str], named: bool, *, followed: Iterable[str] = (),

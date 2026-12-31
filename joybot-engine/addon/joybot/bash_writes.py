@@ -258,21 +258,6 @@ class Filled(NamedTuple):
         return list(self.values[1:] or self.values)
 
 
-MOST_READINGS = 32
-
-
-def readings(words: tuple[Filled, ...]) -> list[list[str]]:
-    """The words of a command as bash may hand them to its program (brief 367), each reading once: every value beside
-    every other (past `MOST_READINGS`, each value once at least); the same with a word filled to nothing left out, as
-    bash leaves an unquoted one; and each word's values one after another, as a list or a value with a blank opens."""
-    each = [one.made() for one in words]
-    rows = list(itertools.islice(itertools.product(*each), MOST_READINGS))
-    rows += [[one[min(at, len(one) - 1)] for one in each] for at in range(max(map(len, each), default=0))]
-    rows += [[value for value, one in zip(row, words) if value or len(one.values) == 1] for row in rows]
-    rows.append([value for one in each for value in one])
-    return [list(row) for row in dict.fromkeys(map(tuple, rows)) if row]
-
-
 class Done(NamedTuple):
     """One command as bash runs it (`bash_commands`), with its places filled in (`Filled`)."""
 

@@ -854,19 +854,6 @@ def _filled(word: str) -> str:
 
 _LINK_TARGET = re.compile(r"-(?:ta|v)[a-z]*:", re.IGNORECASE)  # `New-Item -Target:x`, `-Value:x`: what a link leads to
 _FILL_THEMSELVES = handed.SHELLS - handed.UNIX_SHELLS
-_OTHER_SHELLS = re.compile(r"\$env:(\w+)|%(\w+)%|!(\w+)!", re.IGNORECASE)
-
-
-def _by_other_shells(word: str, text: str) -> str:
-    """A word with each name only cmd or PowerShell fills in (`%W%`, `!W!`, `$env:W`) as one that cannot be told, where
-    the line sets that name or the engine's environment does not hold it (brief 367): what they set is not followed."""
-    def told(found: re.Match) -> str:
-        name = found.group(1) or found.group(2) or found.group(3)
-        known = os.environ.get(name) is not None or _HOME_SIGN.fullmatch(found.group())
-        return found.group() if known and not re.search(rf"\b{name}\s*=", text, re.IGNORECASE) else bash_names.UNTOLD
-    return _OTHER_SHELLS.sub(told, word)
-
-
 _FILE_DRIVE = re.compile(r"^/?([A-Za-z]:)")
 
 
@@ -2086,24 +2073,6 @@ _GIT_READS = frozenset({
     "show-branch", "merge-base", "diff-tree", "diff-files", "diff-index", "cherry",
 })
 """git's verbs that only look: any other verb writes where git works (`-C`, `--work-tree`, `--git-dir`)."""
-GIT_OWN = frozenset("""
-add am annotate apply archimport archive backfill bisect blame branch bugreport bundle cat-file check-attr
-check-ignore check-mailmap check-ref-format checkout checkout-index cherry cherry-pick citool clean clone column commit
-commit-graph commit-tree config count-objects credential credential-cache credential-store cvsexportcommit cvsimport
-cvsserver daemon describe diagnose diff diff-files diff-index diff-pairs diff-tree difftool fast-export fast-import
-fetch fetch-pack filter-branch fmt-merge-msg for-each-ref for-each-repo format-patch fsck fsck-objects gc
-get-tar-commit-id grep gui hash-object help history hook http-backend http-fetch http-push imap-send index-pack init
-init-db instaweb interpret-trailers last-modified log ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge
-merge-base merge-file merge-index merge-one-file merge-tree mergetool mktag mktree multi-pack-index mv name-rev notes
-p4 pack-objects pack-redundant pack-refs patch-id prune prune-packed pull push quiltimport range-diff read-tree rebase
-receive-pack reflog refs remote repack replace replay repo request-pull rerere reset restore rev-list rev-parse revert
-rm send-email send-pack shell shortlog show show-branch show-index show-ref sparse-checkout stage stash status
-stripspace submodule subtree svn switch symbolic-ref tag unpack-file unpack-objects update-index update-ref
-update-server-info upload-archive upload-pack var verify-commit verify-pack verify-tag version whatchanged worktree
-write-tree
-""".split())
-"""git's own commands (`git --list-cmds=main`, git 2.56): any other name runs an alias or a program `git-<name>`
-that git finds in its settings or on the path, which may be written in an earlier call (`_git_unseen`)."""
 _FIND_GONE = frozenset({"-delete"})
 _FIND_RUNS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 _FIND_WRITES = frozenset({"-fprint", "-fprint0", "-fprintf", "-fls"})
@@ -2754,10 +2723,6 @@ _MOVES = folder_rules._MOVERS | _POPS | frozenset({"push-location"})
 """Commands that move the work: the shell's own `cd` (the one a move can be certain of: `_certain`), and the others."""
 _UNPLACED = re.compile(r"[$`*?\[\]{}%!]")
 """Signs in a `cd`'s word that the shell fills or matches when it runs: where it leads cannot be placed (brief 230)."""
-_CD_DEFINED = re.compile(r"(?:^|[\s;&|(){}])(?:function\s+cd\b|cd\s*\(\s*\))|\b(?:alias|unalias|enable|shopt)\b")
-"""A line that may make `cd` other than the shell's own: a function or an alias named so, `enable -n cd`, `shopt`."""
-
-
 def _moved(words: list[str], cwd: str | None, searched: bool = False, made: bool = False) -> tuple[str | None, bool]:
     """Where a move leaves the work, read by `_whole` (the one place a word becomes a path), and whether it is lost:
     led to a place that cannot be placed (`cd ~name`, `cd -`, `popd`, `cd "$d"`, `cd $(…)`, a pattern, a word
@@ -2786,38 +2751,6 @@ def _placeable(target: str, searched: bool) -> bool:
         return False
     relative = not (target.startswith(("/", "~", ".")) or folder_rules._DRIVE.match(target))
     return not (searched and relative)
-
-
-def _searched(text: str) -> bool:
-    """Whether a `cd` of this line may look its word up elsewhere: `CDPATH` named on the line or set in the
-    environment the guard is handed (the engine's own: what an earlier call exported stays open), `cdable_vars`."""
-    return "CDPATH" in text or "cdable_vars" in text or bool(os.environ.get("CDPATH"))
-
-
-def _cd_as_written(text: str) -> bool:
-    """Whether `cd` on this line is the shell's own: none defined on the line (`_CD_DEFINED`), and none in the
-    environment the guard is handed (the engine's): no function `cd` exported (`BASH_FUNC_cd%%`; on Windows every
-    name comes in capitals), and none defined in the file a shell reads first (`BASH_ENV`, `ENV`; one that cannot be
-    read whole counts as one that defines it). What the engine's own session keeps between calls
-    (`tools/environments`) is not handed to the guard."""
-    if _CD_DEFINED.search(text) or any(name.upper().startswith("BASH_FUNC_CD") for name in os.environ):
-        return False
-    for name in ("BASH_ENV", "ENV"):
-        path = os.environ.get(name)
-        if not path:
-            continue
-        try:
-            with open(path, encoding="utf-8", errors="replace") as file:
-                first = file.read(_MOST_STARTUP + 1)
-        except OSError:
-            return False
-        if len(first) > _MOST_STARTUP or _CD_DEFINED.search(first) or re.search(r"(?:^|\s)(?:\.|source)\s", first):
-            return False  # it defines `cd`, reads another file, or is too long to read here
-    return True
-
-
-_MOST_STARTUP = 64_000
-"""Characters of a shell's start-up file (`BASH_ENV`) read for a `cd` it defines."""
 
 
 def _certain(command, wrapped: bool, searched: bool, words: list[str]) -> bool:
@@ -2909,11 +2842,11 @@ def _kept(path: object, text: str) -> bool:
 
 
 def _git_unseen(words: list[str], text: str) -> str | None:
-    """The place git works in (`-C`, `--work-tree`) when it is told a command that is none of its own (`GIT_OWN`)
+    """The place git works in (`-C`, `--work-tree`) when it is told a command that is none of its own (`bash_reaches.GIT_OWN`)
     and that no alias defined on the line names: it runs what a settings file says that this reader cannot read for
     certain, a repository's own or a home's (`HOME=<folder> git x`), read-only or not (brief 230). None: git's own."""
     where, verb, _after = folder_rules._git_verb(words)
-    if not verb or verb.startswith("-") or verb in GIT_OWN:
+    if not verb or verb.startswith("-") or verb in bash_reaches.GIT_OWN:
         return None
     if re.search(r"alias\." + re.escape(verb) + r"(?![\w-])", text, re.IGNORECASE):
         return None  # defined on the line: judged as the line it runs (`handed._git`)
@@ -3154,7 +3087,7 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
         if done is None:
             untold = True  # read past its depth
             return None
-        for word, how in [(form, how) for one, how in done for form in dict.fromkeys((one, _by_other_shells(one, text)))]:
+        for word, how in [(form, how) for one, how in done for form in dict.fromkeys((one, bash_names.by_other_shells(one, text)))]:
             if not word:
                 continue
             if how == UNTOLD:
@@ -3260,8 +3193,8 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
     # reading meets a new one. What is written before it runs once, and is read once (brief 233); the folders before
     # it that stand again where a chain ends are where the work is after the loop, not where it runs again.
     first = (cwd, lost)
-    as_written = _cd_as_written(text)
-    searched = _searched(text)
+    as_written = bash_reaches.cd_as_written(text)
+    searched = bash_reaches.cd_searched(text)
     again = _repeats(line)
     begin, start, kept = 0, [(cwd, lost)], None
     for _reading in range(MOST_PLACES + 2):
@@ -3378,7 +3311,8 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
                 if said:
                     return said
         if workspaces:
-            rows = [*bash_writes.readings(done.words[:len(words)]), *bash_writes.readings(done.whole),
+            rows = [*bash_names.readings(one.values for one in done.words[:len(words)]),
+                    *bash_names.readings(one.values for one in done.whole),
                     *([list(words)] if program in _FILL_THEMSELVES else ()),  # its line as written: bash may fill none of it
                     *(["tee", value] for one in done.written for value in one.made() if bash_names.UNTOLD in value)]
             coded = set(words) & set(_CODE_OPTIONS.get(program, ()))  # code, whose quotes are not told: brief 184's card
@@ -3388,7 +3322,7 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
                 if said:
                     return said
             if program in _MOVES:
-                moved = bash_writes.readings(done.whole or done.words)[0]  # the value whole, not split at a blank
+                moved = bash_names.readings(one.values for one in done.whole or done.words)[0]  # the value whole, not split at a blank
                 here = folder_rules._moved_to(moved, here) if bash_names.UNTOLD not in "".join(moved) else None
             continue
         given = (*done.words[1:len(words)], *fed)
@@ -3404,7 +3338,7 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
 
 def _row_said(row: list[str], words: list[str], here: str | None, places: Places, line: _Rest, judged_done: Callable,
               depth: int) -> str | None:
-    """One reading of a command as bash fills it in (`bash_writes.readings`): the git folders named in front of it, what
+    """One reading of a command as bash fills it in (`bash_names.readings`): the git folders named in front of it, what
     it does (`judged_done`), and the lines it hands on that the reader read unfilled, or that cmd or PowerShell read."""
     for place in folder_rules._named(row):
         kind = _word_kind(place, here, places, near=True)
