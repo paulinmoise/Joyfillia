@@ -82,6 +82,13 @@ export function useGuided(draft: DraftSession): Guided | null {
   return now && now.agentId === draft.agentId && now.folder === draft.folder ? now.guided : null
 }
 
+/** What a Session with no first message is called, in the list and the bar: a guided one by its own title. */
+export function useDraftTitle(draft: DraftSession | null): string {
+  const now = useSyncExternalStore(subscribe, read, read)
+
+  return draft && now && now.agentId === draft.agentId && now.folder === draft.folder ? now.guided.name : t.shell.sessions.fresh
+}
+
 // How many guided screens are drawn. Leaving the screen forgets the guided start, after a moment,
 // so a screen drawn twice in a row (React's strict mode) keeps it.
 let drawn = 0

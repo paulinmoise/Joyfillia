@@ -34,6 +34,8 @@ vi.mock('../brain/api', () => ({
   refusal: (error: unknown) => (error as { refusal?: string } | null)?.refusal ?? null
 }))
 vi.mock('../hermes', () => hermes)
+// Brief 372: what waits is asked of the add-on by its own hook (Brain.waiting.test.tsx). Here nothing waits.
+vi.mock('../brain/useWaiting', () => ({ useBrainWaiting: () => ({ night: null, proposals: [], notes: {}, count: 0 }) }))
 
 import { Brain } from './Brain'
 
