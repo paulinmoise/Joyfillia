@@ -392,6 +392,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 376 | [Review of brief 367 (the wall between Workspaces)](briefs/376-review-of-the-wall-between-workspaces.md) | Sonnet 5.6, high | cloud (why: it reads and runs Linux tests; the computer is held by my own checks; a different model from the builder's) | thr_2gqg85cyzq | reported 1 January: **block**; Report on `main` |
 | 377 | [Review of briefs 368 and 370 (skills held; the Library's Remove)](briefs/377-review-of-skills-held-and-the-library-s-remove.md) | Sonnet 5.6, high | cloud (why: it reads and runs Linux tests; the computer is held by my own checks; a different model from the builder's) | thr_sv5u9fbgfs | reported 1 January: 368 **block**, 370 merge; Report on `main`; thread archived |
 | 378 | [The second look at four mends (356, 367, 368, 370)](briefs/378-second-look-at-four-mends.md) | Sonnet 5.6, high | cloud (why: it reads and runs Linux tests; the computer is held by the whole suite on Windows; a different model from the builders') | thr_btv8fhuzgb | running since 1 January |
+| 379 | [An answer does not show the lines Joyfillia reads](briefs/379-an-answer-does-not-show-the-lines-joyfillia-reads.md) | Opus 5.6, medium | cloud (why: screens only; the computer is held by the whole suite) | T379 | running since 1 January, from the joined copy |
+| 380 | [A schedule's skill is checked when it is used](briefs/380-a-schedules-skill-is-checked-when-used.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the same) | T380 | approach first, since 1 January, from the joined copy |
 
 ## Scheduled jobs
 
