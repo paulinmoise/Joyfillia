@@ -2,7 +2,7 @@
 
 A copy is made the engine's way: inside the folder, under `.worktrees/<name>`, with a branch of its
 own (`joyfillia/<name>`), so the hold on the Workspace's folder keeps covering it. It is locked, so a
-plain removal by anyone refuses it, and `.worktrees/` is named in the folder's own list of what git
+plain removal by anyone refuses it and the engine's own tidy-up leaves it alone, and `.worktrees/` is named in the folder's own list of what git
 leaves out (`.git/info/exclude`, never the Owner's `.gitignore`), so a copy is not a change of the
 folder and a save never takes it in.
 
@@ -48,7 +48,12 @@ MOST_TEXT = 300_000
 """The most bytes of one version of a clashing file given back to be read."""
 MOST_CLASHES = 200
 """The most clashing files given back for one merge."""
-_LOCK_REASON = "Joyfillia: work not yet merged"
+_LOCK_REASON = "hermes keeps out: a copy Joyfillia made, work not yet merged"
+"""The engine's tidy-up archives a copy nobody touched for 72 hours, unless its lock is one of the engine's own: a text
+that starts with its name and says no more it can read counts as a copy in use (`worktree_ops._worktree_lock_is_live`,
+on purpose). A test runs the engine's real tidy-up, so an update that reads locks another way fails there."""
+_OLD_LOCK_REASON = "Joyfillia: work not yet merged"
+"""The lock of a copy made before brief 365: the engine takes it for one whose owner is gone."""
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 _BAD_NAME = "A copy's name is up to 40 small letters, digits and dashes, and starts with a letter or a digit."
 _RESERVED = re.compile(r"(con|prn|aux|nul|com[1-9]|lpt[1-9])")
@@ -205,6 +210,26 @@ def _admin(folder: str, where: str) -> Path | None:
     return admin
 
 
+def _lock_again(admin: Path) -> None:
+    """A copy with the old lock, or with none, gets the lock the engine's tidy-up leaves alone: written once, and never
+    again. A lock with any other text is somebody else's, and stays."""
+    lock = admin / "locked"
+    try:
+        if os.path.lexists(lock) and (os.path.islink(lock) or not lock.is_file()
+                                      or lock.read_text(encoding="utf-8", errors="replace").strip() != _OLD_LOCK_REASON):
+            return
+        made, fresh = tempfile.mkstemp(prefix="joyfillia-", dir=admin)
+        with open(made, "w", encoding="utf-8", newline="\n") as written:
+            written.write(_LOCK_REASON + "\n")
+        try:
+            os.replace(fresh, lock)
+        finally:
+            with suppress(OSError):  # gone when it took the lock's place; else no leftover for each try
+                os.unlink(fresh)
+    except OSError:
+        pass  # the copy is read all the same; the next read tries again
+
+
 def _copy(folder: str, name: str) -> dict:
     """One copy, refused in words when there is none of that name, when its history is not the
     folder's, or when its own settings could start a program."""
@@ -214,6 +239,7 @@ def _copy(folder: str, name: str) -> dict:
             if admin is None:
                 raise ValueError("This copy no longer belongs to the folder's history. Joyfillia will not use it.")
             _refuse_unsafe_settings(one["path"])
+            _lock_again(admin)
             return {**one, "admin": admin}
     raise LookupError("There is no copy of that name.")
 
@@ -222,9 +248,11 @@ def _described(folder: str, one: dict) -> dict:
     """A copy as listed. One that no longer belongs to the folder's history is listed as not usable,
     and nothing is run inside it."""
     unmerged = int(_text(_run(folder, "rev-list", "--count", f"HEAD..{one['branch']}")).strip() or 0)
-    if _admin(folder, one["path"]) is None:
+    admin = _admin(folder, one["path"])
+    if admin is None:
         return {"name": one["name"], "path": one["path"], "unmerged": unmerged, "unsaved": None, "usable": False}
     _refuse_unsafe_settings(one["path"])
+    _lock_again(admin)
     return {
         "name": one["name"], "path": one["path"], "unmerged": unmerged,
         "unsaved": bool(_changes(one["path"])), "usable": True,

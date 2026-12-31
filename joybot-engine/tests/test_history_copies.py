@@ -6,9 +6,11 @@ temporary file, so the real ones are never read or changed.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import threading
+import time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
@@ -1234,3 +1236,72 @@ def test_finding_10_the_folder_is_changed_by_one_call_at_a_time(client, kept):
         with pytest.raises(ValueError, match="already"):
             copies.make_copy(str(kept), "one", line="x")
     assert client.post("/folders/history/save", json={**ask, "line": "Sponge up"}).status_code == 200
+
+
+# ── the engine's own tidy-up of `.worktrees` (brief 365) ──────────────────────
+
+OLD_LOCK = "Joyfillia: work not yet merged\n"
+"""What every copy made before brief 365 is locked with: the engine takes it for a lock whose owner is gone."""
+
+
+def lock_of(folder, name: str) -> Path:
+    return Path(folder) / ".git" / "worktrees" / name / "locked"
+
+
+def left_untouched(folder, name: str, hours: float = 100) -> None:
+    """The copy as it stands when nobody worked in it for `hours`: every time the engine looks at is that old."""
+    then = time.time() - hours * 3600
+    copy, place = Path(folder) / ".worktrees" / name, Path(folder) / ".git" / "worktrees" / name
+    for one in [*copy.rglob("*"), *place.rglob("*"), copy]:
+        os.utime(one, (then, then), follow_symlinks=False)
+
+
+@pytest.fixture
+def sweep(tmp_path, monkeypatch):
+    """The engine's real tidy-up, as its cron tick runs it on a folder where its own copies were ever used."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "engine-home"))
+    from hermes_cli.worktree_ops import _prune_stale_worktrees
+
+    return lambda folder: _prune_stale_worktrees(str(folder))
+
+
+def test_the_engines_tidy_up_leaves_a_copy_nobody_touched_alone_with_work_or_without(kept, sweep):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, "prices.md", "Sponge 11\n", "Sponge up")
+    (Path(one) / "new.md").write_text("not saved yet\n", encoding="utf-8")
+    copies.make_copy(str(kept), "empty")
+    for name in ("pricing", "empty"):
+        left_untouched(kept, name)
+
+    sweep(kept)
+    assert names(kept) == ["empty", "pricing"]
+    assert (Path(one) / "new.md").read_text(encoding="utf-8") == "not saved yet\n"
+
+
+@pytest.mark.parametrize("was", [OLD_LOCK, None], ids=["the old lock", "no lock"])
+def test_a_copy_from_before_is_locked_again_once_when_it_is_read_and_never_after(kept, sweep, monkeypatch, was):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    (Path(one) / "new.md").write_text("not saved yet\n", encoding="utf-8")
+    lock = lock_of(kept, "pricing")
+    lock.unlink() if was is None else lock.write_text(was, encoding="utf-8")
+    written = []
+    replace = os.replace
+    monkeypatch.setattr(os, "replace", lambda source, target: (written.append(str(target)), replace(source, target)))
+
+    names(kept)
+    assert written == [str(lock)]
+    names(kept)
+    copies.kept_files(str(kept), "pricing")
+    assert written == [str(lock)]
+
+    left_untouched(kept, "pricing")
+    sweep(kept)
+    assert names(kept) == ["pricing"]
+
+
+def test_a_lock_somebody_else_put_on_a_copy_is_left_as_it_is(kept):
+    copies.make_copy(str(kept), "pricing")
+    lock_of(kept, "pricing").write_text("on a stick I took home\n", encoding="utf-8")
+
+    names(kept)
+    assert lock_of(kept, "pricing").read_text(encoding="utf-8") == "on a stick I took home\n"
