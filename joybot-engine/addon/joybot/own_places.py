@@ -707,6 +707,14 @@ class Places:
         return folder is not None and any(folder_rules.inside(form, one) or folder_rules.inside(one, form)
                                           for form in _forms(folder) for space in self.spaces for one in space.folders)
 
+    def may_be_one(self, after: str) -> bool:
+        """Whether what follows the part of a place that cannot be told says a Workspace judged here: its notes, its
+        skills, a file its Agents follow, or its folder's name (`bash_names.untold_ours`' rule, for a Workspace)."""
+        parts = [part for part in _SEPARATOR.split(after.replace(bash_names.UNTOLD, "")) if part]
+        return bool(parts) and any(_workspace_kind(os.path.join(one, *parts), one, True) in (NOTES, ASK)
+                                   or _clean(os.path.basename(one)) in map(_clean, parts)
+                                   for space in self.spaces for one in space.folders)
+
     def roots(self) -> list[str]:
         """Where a move that cannot be placed may have led, read from for a bare name (`_reached`): D, each folder
         in it, each Agent's home and each folder in that home, each folder that holds D. Looked for once a call,
@@ -842,6 +850,20 @@ def _filled(word: str) -> str:
         return _VARIABLE.sub(fill, word)
     except KeyError:
         return _Unknown(word)
+
+
+_FILL_THEMSELVES = handed.SHELLS - handed.UNIX_SHELLS
+_OTHER_SHELLS = re.compile(r"\$env:(\w+)|%(\w+)%|!(\w+)!", re.IGNORECASE)
+
+
+def _by_other_shells(word: str, text: str) -> str:
+    """A word with each name only cmd or PowerShell fills in (`%W%`, `!W!`, `$env:W`) as one that cannot be told, where
+    the line sets that name or the engine's environment does not hold it (brief 367): what they set is not followed."""
+    def told(found: re.Match) -> str:
+        name = found.group(1) or found.group(2) or found.group(3)
+        known = os.environ.get(name) is not None or _HOME_SIGN.fullmatch(found.group())
+        return found.group() if known and not re.search(rf"\b{name}\s*=", text, re.IGNORECASE) else bash_names.UNTOLD
+    return _OTHER_SHELLS.sub(told, word)
 
 
 _FILE_DRIVE = re.compile(r"^/?([A-Za-z]:)")
@@ -3114,12 +3136,23 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
         if done is None:
             untold = True  # read past its depth
             return None
-        for word, how in done:
+        for word, how in [(form, how) for one, how in done for form in dict.fromkeys((one, _by_other_shells(one, text)))]:
             if not word:
                 continue
             if how == UNTOLD:
                 untold = untold or home_holds  # code that builds from the home, a Workspace under the home
                 continue
+            if bash_names.UNTOLD in word:  # part of it cannot be filled in (brief 367)
+                start, _, after = word.partition(bash_names.UNTOLD)
+                kind = _word_kind(start + "*", cwd, places, near=True) if start else None  # where the told start may lead
+                if start and kind not in WORKSPACE_KINDS:
+                    continue
+                if kind in HOLDING or places.may_be_one(after) or (not start and how != WRITES and not after.strip("\\/")):
+                    untold = True  # it may lead to a Workspace, names a file of one, or nothing of it is told
+                    continue
+                if not start:
+                    continue  # one file written where nothing tells of a Workspace: goes (rows of briefs 351 and 354)
+                word = start + "x"
             if _untold(word, cwd, lost):
                 if not placed and _unplaced_goes(word, how, program, words, lambda: places.theirs_kept(text)):
                     continue
@@ -3327,7 +3360,9 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
                 if said:
                     return said
         if workspaces:
-            rows = [*bash_writes.readings(done.words[:len(words)]), *bash_writes.readings(done.whole)] or [[":"]]
+            rows = [*bash_writes.readings(done.words[:len(words)]), *bash_writes.readings(done.whole),
+                    *([list(words)] if program in _FILL_THEMSELVES else ()),  # its line as written: bash may fill none of it
+                    *(["tee", value] for one in done.written for value in one.made() if bash_names.UNTOLD in value)]
             coded = set(words) & set(_CODE_OPTIONS.get(program, ()))  # code, whose quotes are not told: brief 184's card
             for row in rows if not coded and (filled_in or tuple(words) not in as_read) else ():
                 _in_time()
@@ -3335,7 +3370,7 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
                 if said:
                     return said
             if program in _MOVES:
-                moved = next(iter(bash_writes.readings(done.whole or done.words)))  # the value whole, not split at a blank
+                moved = bash_writes.readings(done.whole or done.words)[0]  # the value whole, not split at a blank
                 here = folder_rules._moved_to(moved, here) if bash_names.UNTOLD not in "".join(moved) else None
             continue
         given = (*done.words[1:len(words)], *fed)
@@ -3364,8 +3399,8 @@ def _row_said(row: list[str], words: list[str], here: str | None, places: Places
     through = _through(row)
     if through is None and (said := judged_done(line, row, here, False)):
         return said
-    other = folder_rules._program(row[0]) in handed.SHELLS - handed.UNIX_SHELLS
-    lines = [through] if through is not None else handed.read(row, here, files=False).lines if row != words or other else ()
+    fresh = row != words or folder_rules._program(row[0]) in _FILL_THEMSELVES  # the reader's own reading had it unfilled
+    lines = [through] if through is not None else handed.read(row, here, files=False).lines if fresh else ()
     for one in lines if depth < folder_rules._MAX_DEPTH and bash_names.UNTOLD not in "".join(row) else ():
         if said := _by_bash(one, here, False, places, workspaces=True, judged_done=judged_done, depth=depth + 1):
             return said

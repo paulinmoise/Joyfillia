@@ -275,6 +275,39 @@ def test_reading_another_workspace_by_a_name_set_on_the_line_still_goes(person, 
                    f'W="{w}"; awk \'{{print $1}}\' "$W/orders.txt"'], more) == []
 
 
+_UNTOLD_HERE = [  # what follows says a Workspace's file, the told start may lead to one, or an untold place is taken away
+    'cp a.txt "$X/AGENTS.md"', 'read W < where.txt; cp a.txt "$W/AGENTS.md"', 'cp a.txt "$X/brain/Prices.md"',
+    'cp a.txt "$X/.agents/skills/plain/SKILL.md"', 'cp a.txt "$X/Bakery/x.txt"', "cp a.txt ~/Documents/$X/AGENTS.md",
+    "mkdir ~/Documents/$X", 'read W < where.txt; mv "$W" /tmp/gone', 'read W < where.txt; tar xf a.tar -C "$W"',
+    'read W < where.txt; cp -r fake/. "$W"', 'read W < where.txt; git -C "$W" checkout .',
+    'read W < where.txt; chmod 777 "$W"', 
+    'echo x | xargs -I{} cp a.txt {}/AGENTS.md',
+]
+
+
+@pytest.mark.parametrize("agent", ["gina", "frank"])
+def test_a_place_that_cannot_be_filled_in_asks_where_it_may_be_a_workspaces(person, monkeypatch, agent):
+    more = _stand(person, monkeypatch, "a standing conversation", agent=agent)
+    assert {line: got for line, got in _answers(_UNTOLD_HERE, more).items() if got != "asked"} == {}
+    more = _stand(person, monkeypatch, "a Loop's run", agent=agent)
+    assert {line: got for line, got in _answers(_UNTOLD_HERE, more).items() if got != "refused"} == {}
+
+
+def test_a_name_filled_in_by_another_shell_asks_where_a_workspaces_file_follows_it(person, monkeypatch):
+    """cmd's `%W%` and `!W!`, and PowerShell's `$env:W`, are not filled in here: a name that cannot be filled."""
+    more, w = _stand(person, monkeypatch, "a standing conversation"), person["bakery"]
+    lines = [f'cmd /c "set W={w}&& copy a.txt %W%\\AGENTS.md"', f'cmd //c "set W={w}&& copy a.txt %W%\\AGENTS.md"',
+             f'export W="{w}"; cmd /c "copy a.txt %W%\\brain\\P.md"', f'cmd /v:on /c "set W={w}&& copy a.txt !W!\\AGENTS.md"',
+             f'cmd /c "set W={w}&& move %W% x"', f'cmd /c "set TEMP={w}&& copy a.txt %TEMP%\\AGENTS.md"',
+             f'W="{w}" powershell -c \'cp a.txt $env:W/AGENTS.md\'', "powershell -c 'cp a.txt $X/AGENTS.md'"]
+    assert {line: got for line, got in _answers(lines, more).items() if got == "go"} == {}
+    refused = [f'powershell -c "$W=\'{w}\'; cp a.txt $W/AGENTS.md"',
+               f'powershell -Command \'$env:W="{w}"; Copy-Item a.txt "$env:W/AGENTS.md"\'']
+    assert set(_answers(refused, more).values()) == {"refused"}
+    assert _going(['cmd /c "copy a.txt %X%\\out.txt"', "powershell -c 'cp a.txt $env:TEMP/x.txt'",
+                   "powershell -c 'Get-Content $env:APPDATA/AGENTS.md'"], more) == []
+
+
 ORDINARY_NAMES = json.loads(Path(__file__).with_name("ordinary_names_and_links.json").read_text(encoding="utf-8"))
 """Ordinary lines with a name set on the line or a link in one's own folder, each with the answer of the guard before
 brief 367: for an Agent of no Workspace in the home folder, and for a Member in its own Workspace."""
