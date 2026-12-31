@@ -526,7 +526,7 @@ def test_a_new_session_a_branch_a_reset_and_a_rewind_carry_nothing(on_a_copy, ca
 
 def test_a_session_already_known_is_nobodys_continuation(on_a_copy, cakes, memory, root):
     """Named as the new id of another conversation, a Session keeps its own copy, and one in the folder takes none."""
-    mine, where = on_a_copy
+    _, where = on_a_copy
     first_turn()
     other = in_the_store(root, lambda books: a_session_copy(cakes, books))
     where["base"] = str(other)
