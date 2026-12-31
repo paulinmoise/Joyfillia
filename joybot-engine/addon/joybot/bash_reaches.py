@@ -2,7 +2,7 @@
 network its own arrows open and the words bash fills in (`network`, brief 351, judged by `outside.py`), the
 folders a command reaches below (`below`: a walk, a recursive search, a copy or an archive of a folder), whether a
 line only reads (`reads_only`), the places a line writes that are made when it runs (`untold_writes`), and
-whether a command unpacks an archive (`unpacks`). `bash_writes` answers what a line writes; this module answers what
+whether a command unpacks an archive (`unpacks`), and where a link it makes leads (`leads_to`). `bash_writes` answers what a line writes; this module answers what
 it reaches. What lies below a reached folder, and what that costs, is `own_places`' (`_reached_below`); the card of
 an untold write is `bash_runs.untold`'s, and the hold leaves such a place to it (`folder._outside_now`).
 """
@@ -10,6 +10,7 @@ an untold write is `bash_runs.untold`'s, and the hold leaves such a place to it 
 from __future__ import annotations
 
 import itertools
+import os
 import re
 from typing import NamedTuple
 
@@ -42,6 +43,15 @@ def below(program: str, words: tuple[Filled, ...], *, alone: bool) -> list[Fille
         return []
     written = {one.word for one in bash_writes.targets(program, words)}
     return [one for one in words if not one.word.startswith("-") and one.word not in written]
+
+
+def leads_to(target: str, name: str) -> list[str]:
+    """The places a link `name` made to `target` may lead to (brief 367): `target` as it is read from where the work
+    stands (`ln -r`, Windows's own makers), and a relative one from the folder the link is in, or from the link's own
+    name where that is a folder it is put in (`ln -s ../x sub` makes `sub/x`)."""
+    if target[:1] in "/\\~$%!" or target[1:2] == ":":
+        return [target]
+    return list(dict.fromkeys([target, os.path.join(os.path.dirname(name), target), os.path.join(name, target)]))
 
 
 _WALKERS = frozenset({"rg", "ag", "ack", "fd", "find", "du", "tree", "compress-archive"})
@@ -239,3 +249,56 @@ def unpacks(words: list[str]) -> bool:
     if program in _GZIPS:  # the name stored in the file, or a whole folder (review 344, point 6)
         return bool(short & {"N", "r"} or {"--name", "--recursive"} & set(given))
     return program == "expand-archive"
+
+
+GIT_OWN = frozenset("""
+add am annotate apply archimport archive backfill bisect blame branch bugreport bundle cat-file check-attr
+check-ignore check-mailmap check-ref-format checkout checkout-index cherry cherry-pick citool clean clone column commit
+commit-graph commit-tree config count-objects credential credential-cache credential-store cvsexportcommit cvsimport
+cvsserver daemon describe diagnose diff diff-files diff-index diff-pairs diff-tree difftool fast-export fast-import
+fetch fetch-pack filter-branch fmt-merge-msg for-each-ref for-each-repo format-patch fsck fsck-objects gc
+get-tar-commit-id grep gui hash-object help history hook http-backend http-fetch http-push imap-send index-pack init
+init-db instaweb interpret-trailers last-modified log ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge
+merge-base merge-file merge-index merge-one-file merge-tree mergetool mktag mktree multi-pack-index mv name-rev notes
+p4 pack-objects pack-redundant pack-refs patch-id prune prune-packed pull push quiltimport range-diff read-tree rebase
+receive-pack reflog refs remote repack replace replay repo request-pull rerere reset restore rev-list rev-parse revert
+rm send-email send-pack shell shortlog show show-branch show-index show-ref sparse-checkout stage stash status
+stripspace submodule subtree svn switch symbolic-ref tag unpack-file unpack-objects update-index update-ref
+update-server-info upload-archive upload-pack var verify-commit verify-pack verify-tag version whatchanged worktree
+write-tree
+""".split())
+"""git's own commands (`git --list-cmds=main`, git 2.56): any other name runs an alias or a program `git-<name>`
+that git finds in its settings or on the path, which may be written in an earlier call (`_git_unseen`)."""
+
+_CD_DEFINED = re.compile(r"(?:^|[\s;&|(){}])(?:function\s+cd\b|cd\s*\(\s*\))|\b(?:alias|unalias|enable|shopt)\b")
+"""A line that may make `cd` other than the shell's own: a function or an alias named so, `enable -n cd`, `shopt`."""
+_MOST_STARTUP = 64_000
+"""Characters of a shell's start-up file (`BASH_ENV`) read for a `cd` it defines."""
+
+
+def cd_searched(text: str) -> bool:
+    """Whether a `cd` of this line may look its word up elsewhere: `CDPATH` named on the line or set in the
+    environment the guard is handed (the engine's own: what an earlier call exported stays open), `cdable_vars`."""
+    return "CDPATH" in text or "cdable_vars" in text or bool(os.environ.get("CDPATH"))
+
+
+def cd_as_written(text: str) -> bool:
+    """Whether `cd` on this line is the shell's own: none defined on the line (`_CD_DEFINED`), and none in the
+    environment the guard is handed (the engine's): no function `cd` exported (`BASH_FUNC_cd%%`; on Windows every
+    name comes in capitals), and none defined in the file a shell reads first (`BASH_ENV`, `ENV`; one that cannot be
+    read whole counts as one that defines it). What the engine's own session keeps between calls
+    (`tools/environments`) is not handed to the guard."""
+    if _CD_DEFINED.search(text) or any(name.upper().startswith("BASH_FUNC_CD") for name in os.environ):
+        return False
+    for name in ("BASH_ENV", "ENV"):
+        path = os.environ.get(name)
+        if not path:
+            continue
+        try:
+            with open(path, encoding="utf-8", errors="replace") as file:
+                first = file.read(_MOST_STARTUP + 1)
+        except OSError:
+            return False
+        if len(first) > _MOST_STARTUP or _CD_DEFINED.search(first) or re.search(r"(?:^|\s)(?:\.|source)\s", first):
+            return False  # it defines `cd`, reads another file, or is too long to read here
+    return True

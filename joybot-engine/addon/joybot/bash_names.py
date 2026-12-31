@@ -5,8 +5,8 @@ Owned by `bash_writes`, whose `writes` judges each place a command writes or rea
 
 What it fills: a name the line sets (plainly; by `export`, `declare`, `typeset`, `local`, `readonly`; by `for … in`;
 as an array; `$1`… from `set --` and from the arguments of a function the line defines), an environment name the
-guard knows (`environment`), the plain forms of `${…}`, braces `{a,b}`, and `$(echo …)` or `$(pwd)` of words it can
-fill. A name takes every value the line gives it, wherever (a loop may run a later set first). What it cannot fill (a
+guard knows (`environment`), the plain forms of `${…}`, braces `{a,b}`, `$(echo …)` or `$(pwd)` of words it can
+fill, and `~` where the line sets `HOME` (brief 367). A name takes every value the line gives it, wherever (a loop may run a later set first). What it cannot fill (a
 `$(…)` that runs any other program, `read`, a name the line does not set and the guard does not know, `$1` given by
 whoever runs the line) is `UNTOLD`: a letter no word bash reads can hold (`bash_reading` cannot read a line with a
 null), so a rule can tell where it stands. A value that starts with it has a start that cannot be told.
@@ -22,6 +22,8 @@ a cut of a value longer than `MOST_CUT` is not made. It reads no disk and runs n
 from __future__ import annotations
 
 import fnmatch
+import itertools
+import math
 import os
 import re
 import tempfile
@@ -31,6 +33,7 @@ from . import handed, program_words
 
 UNTOLD = "\0"
 _FILLED = re.compile(r"[$`{]")
+_TILDE = re.compile(r"(?:[A-Za-z_]\w*=)?~(?:/|$)")  # bash fills a tilde after `name=` in any word (`dd of=~/x`)
 MOST_VALUES = 16
 MOST_SETS = 8
 MOST_DEPTH = 4
@@ -232,9 +235,14 @@ class Scope:
     def values(self, word: str) -> list[str]:
         """Every value a word may take as bash fills it in, `UNTOLD` where a part cannot be told; the word itself
         when bash fills nothing in it."""
-        found = self._fill(word, 0) if _FILLED.search(word) else [word]  # nothing to fill: a 64 KiB word, unread
+        fills = _FILLED.search(word) or self._homed(word)
+        found = self._fill(word, 0) if fills else [word]  # nothing to fill: a 64 KiB word, unread
         holed = [value.replace(hole, UNTOLD) for hole in self.holes if hole in word for value in found]
         return _bounded([*found, *holed]) if holed else found
+
+    def _homed(self, word: str) -> bool:
+        """Whether a word starts with the home (`~`, or `of=~`) on a line that sets `HOME`, which bash reads it from."""
+        return "HOME" in self.sets and _TILDE.match(word) is not None
 
     def _fill(self, word: str, depth: int) -> list[str]:
         """Every value of a word at a depth of filling, each word filled once at each depth (`done`)."""
@@ -247,6 +255,8 @@ class Scope:
             return [UNTOLD]
         found: list[str] = []
         for opened in [word] if word in self.lettered else _braces(word):
+            if self._homed(opened):
+                found += self._fill(opened.replace("~", "$HOME", 1), depth + 1)
             spelled = [""]
             for filled, text in _parts(opened):
                 values = self._expansion(text, depth) if filled else [text]
@@ -374,6 +384,62 @@ def _bounded(values: Iterable[str], most: int = MOST_VALUES) -> list[str]:
     """At most `most` values, each once; past that the last is `UNTOLD`: what is not followed may be anything."""
     found = list(dict.fromkeys(values))
     return found if len(found) <= most else [*found[:most - 1], UNTOLD]
+
+
+_LISTED = re.compile(r"\$[@*]|\$\{[^}]*[@*]|\{[^{}]*(?:,|\.\.)")
+MOST_READINGS = 256
+"""Two words with every value a word takes (`MOST_VALUES`) beside each other."""
+
+
+def _opened(values: tuple[str, ...]) -> list[list[str]]:
+    """What bash may open one word into, where that is several: a list (`$@`, `${A[@]}`, braces), a value with a blank,
+    or one that `IFS` splits (its first and last piece are values too): every value, the same with those that are
+    split left out, and with their pieces left out (quoted). A name set twice is one word at a time: none."""
+    made = [one for one in values[1:] if one]
+    split = [one for one in made if one.startswith(others := tuple(other for other in made if other != one))
+             and one.endswith(others)]
+    several = len(made) > 1 and (split or _LISTED.search(values[0]) or any(re.search(r"\s", one) for one in made))
+    pieces = {piece for one in split for piece in one.split()}
+    return [made, [one for one in made if one not in split], [one for one in made if one not in pieces]] if several else []
+
+
+def readings(words: Iterable[tuple[str, ...]]) -> list[list[str]]:
+    """The words of a command as bash may hand them to its program (brief 367), each reading once; `words` as
+    `bash_writes.Filled.values` gives them, as written and then what bash fills them in to. Every value beside
+    every other (past `MOST_READINGS`, each value once at least); the same with a word filled to nothing left out, as
+    bash leaves an unquoted one; and the values of a word that opens into several (`_opened`) one after another.
+    More than that is not looked at (`too_many`): a rule that judges the readings asks."""
+    words = list(words)
+    each = [list(one[1:] or one) for one in words]
+    rows = list(itertools.islice(itertools.product(*each), MOST_READINGS))
+    rows += [[one[min(at, len(one) - 1)] for one in each] for at in range(max(map(len, each), default=0))]
+    rows += [[value for value, one in zip(row, words) if value or len(one) == 1] for row in rows]
+    if any(opened := [_opened(one) for one in words]):
+        parts = [[*several, *([value] for value in one)] for one, several in zip(each, opened)]
+        rows += [list(itertools.chain(*row)) for row in itertools.islice(itertools.product(*parts), 2 * MOST_READINGS)]
+    return [list(row) for row in dict.fromkeys(map(tuple, rows)) if row]
+
+
+def too_many(words: Iterable[tuple[str, ...]]) -> bool:
+    """Whether a command has more readings than are made (`readings`)."""
+    counts = [(len(one[1:] or one), len(_opened(one))) for one in words]
+    return (math.prod(values for values, _ in counts) > MOST_READINGS
+            or any(more for _, more in counts) and math.prod(map(sum, counts)) > 2 * MOST_READINGS)
+
+
+SETS_THERE = re.compile(rf"[${UNTOLD}][\w:]*=")
+"""The first two words of a line PowerShell reads that sets a name (`$x = 1`, `$env:CI="1"`): that name is no place."""
+_OTHER_SHELLS = re.compile(r"\$env:(\w+)|%(\w+)%|!(\w+)!", re.IGNORECASE)
+
+
+def by_other_shells(word: str, text: str) -> str:
+    """A word with each name only cmd or PowerShell fills in (`%W%`, `!W!`, `$env:W`) as one that cannot be told, where
+    the line sets that name or the engine's environment does not hold it (brief 367): what they set is not followed."""
+    def told(found: re.Match) -> str:
+        name = found.group(1) or found.group(2) or found.group(3)
+        known = os.environ.get(name) is not None or name.upper() == "USERPROFILE"  # the home: `own_places._HOME_SIGN`
+        return found.group() if known and not re.search(rf"\b{name}\s*=", text, re.IGNORECASE) else UNTOLD
+    return _OTHER_SHELLS.sub(told, word)
 
 
 def untold_ours(value: str, names: Iterable[str], named: bool, *, followed: Iterable[str] = (),

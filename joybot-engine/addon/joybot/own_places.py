@@ -707,6 +707,14 @@ class Places:
         return folder is not None and any(folder_rules.inside(form, one) or folder_rules.inside(one, form)
                                           for form in _forms(folder) for space in self.spaces for one in space.folders)
 
+    def may_be_one(self, after: str) -> bool:
+        """Whether what follows the part of a place that cannot be told says a Workspace judged here: its notes, its
+        skills, a file its Agents follow, or its folder's name (`bash_names.untold_ours`' rule, for a Workspace)."""
+        parts = [part for part in _SEPARATOR.split(after.replace(bash_names.UNTOLD, "")) if part]
+        return bool(parts) and any(_workspace_kind(os.path.join(one, *parts), one, True) in (NOTES, ASK)
+                                   or _clean(os.path.basename(one)) in map(_clean, parts)
+                                   for space in self.spaces for one in space.folders)
+
     def roots(self) -> list[str]:
         """Where a move that cannot be placed may have led, read from for a bare name (`_reached`): D, each folder
         in it, each Agent's home and each folder in that home, each folder that holds D. Looked for once a call,
@@ -844,6 +852,8 @@ def _filled(word: str) -> str:
         return _Unknown(word)
 
 
+_LINK_TARGET = re.compile(r"-(?:ta|v)[a-z]*:", re.IGNORECASE)  # `New-Item -Target:x`, `-Value:x`: what a link leads to
+_FILL_THEMSELVES = handed.SHELLS - handed.UNIX_SHELLS
 _FILE_DRIVE = re.compile(r"^/?([A-Za-z]:)")
 
 
@@ -2063,24 +2073,6 @@ _GIT_READS = frozenset({
     "show-branch", "merge-base", "diff-tree", "diff-files", "diff-index", "cherry",
 })
 """git's verbs that only look: any other verb writes where git works (`-C`, `--work-tree`, `--git-dir`)."""
-GIT_OWN = frozenset("""
-add am annotate apply archimport archive backfill bisect blame branch bugreport bundle cat-file check-attr
-check-ignore check-mailmap check-ref-format checkout checkout-index cherry cherry-pick citool clean clone column commit
-commit-graph commit-tree config count-objects credential credential-cache credential-store cvsexportcommit cvsimport
-cvsserver daemon describe diagnose diff diff-files diff-index diff-pairs diff-tree difftool fast-export fast-import
-fetch fetch-pack filter-branch fmt-merge-msg for-each-ref for-each-repo format-patch fsck fsck-objects gc
-get-tar-commit-id grep gui hash-object help history hook http-backend http-fetch http-push imap-send index-pack init
-init-db instaweb interpret-trailers last-modified log ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge
-merge-base merge-file merge-index merge-one-file merge-tree mergetool mktag mktree multi-pack-index mv name-rev notes
-p4 pack-objects pack-redundant pack-refs patch-id prune prune-packed pull push quiltimport range-diff read-tree rebase
-receive-pack reflog refs remote repack replace replay repo request-pull rerere reset restore rev-list rev-parse revert
-rm send-email send-pack shell shortlog show show-branch show-index show-ref sparse-checkout stage stash status
-stripspace submodule subtree svn switch symbolic-ref tag unpack-file unpack-objects update-index update-ref
-update-server-info upload-archive upload-pack var verify-commit verify-pack verify-tag version whatchanged worktree
-write-tree
-""".split())
-"""git's own commands (`git --list-cmds=main`, git 2.56): any other name runs an alias or a program `git-<name>`
-that git finds in its settings or on the path, which may be written in an earlier call (`_git_unseen`)."""
 _FIND_GONE = frozenset({"-delete"})
 _FIND_RUNS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 _FIND_WRITES = frozenset({"-fprint", "-fprint0", "-fprintf", "-fls"})
@@ -2146,12 +2138,14 @@ _WRITERS: dict[str, _Writer] = {
     "aria2c": _Writer(files=_set("-o", "--out", "-l", "--log"), folders=_set("-d", "--dir"), values=_short("ixjsk"),
                       here=True),
     # an output option (and the GNU tools whose `-o` writes)
-    "sort": _Writer(files=_set("-o", "--output"), values=_short("ktST")),
+    "sort": _Writer(files=_set("-o", "--output", "--o"), values=_short("ktST")),
     "shuf": _Writer(files=_set("-o", "--output"), values=_short("ni")),
     "iconv": _Writer(files=_set("-o", "--output"), values=_short("ft")),
     "pandoc": _Writer(files=_set("-o", "--output"), values=_short("ftrw")),
     "gcc": _CODE_OUT, "g++": _CODE_OUT, "cc": _CODE_OUT, "clang": _CODE_OUT, "ld": _CODE_OUT,
-    "go": _Writer(files=_set("-o"), here=_set("build"), clusters=False),
+    "go": _Writer(files=_set("-o"), folders=_set("-C"), here=_set("build"), clusters=False),
+    "psql": _Writer(files=_set("-o", "--output", "-L", "--log-file"), values=_short("cdfhpUvFPRT")),
+    "pg_dump": _Writer(files=_set("-f", "--file"), values=_short("dhpUFntNTZjES")),
     "gpg": _Writer(files=_set("-o", "--output"), values=_short("ruf")),
     "gpg2": _Writer(files=_set("-o", "--output"), values=_short("ruf")),
     "ssh-keygen": _Writer(files=_set("-f"), values=_short("tbCNPmEOaZnIVzsDwrY")),
@@ -2175,7 +2169,8 @@ _WRITERS: dict[str, _Writer] = {
     "ruby": _Writer(loose=_every, values=_short("eIrCEF"), needs=_set("-i")),  # `ruby -i -pe … x` edits x
     "docker": _Writer(loose=_from_third, how=TREE),  # `docker cp c:/x here`
     "rclone": _Writer(loose=_from_third, how=TREE),  # `rclone copy|sync from to`: sync deletes there too
-    "venv": _Writer(loose=_every),  # `python -m venv x`
+    "venv": _Writer(loose=_every), "virtualenv": _Writer(loose=_every, values=_short("p")),  # `python -m venv x`
+    "prettier": _Writer(loose=_every, needs=_set("--write", "-w")),
     # editors run with a command
     "vim": _EDITOR, "vi": _EDITOR, "nvim": _EDITOR, "ex": _EDITOR, "ed": _Writer(values=_short("p"), loose=_every),
     "nano": _Writer(values=_short("oQYT"), loose=_every), "code": _Writer(loose=_every),
@@ -2184,6 +2179,7 @@ _WRITERS: dict[str, _Writer] = {
     "npm": _Writer(folders=_set("--prefix", "-C"), here=True), "pnpm": _Writer(folders=_set("-C", "--dir"), here=True),
     "yarn": _Writer(folders=_set("--cwd"), here=True),
     "make": _Writer(folders=_set("-C", "--directory"), values=_short("fIoW"), here=True),
+    "ninja": _Writer(folders=_set("-C"), values=_short("fjkld"), here=True),
     "pip": _Writer(folders=_set("-t", "--target", "-d", "--dest", "--prefix", "--root", "-w", "--wheel-dir"),
                    values=_short("rce"), here=_set("download", "wheel")),
     "uv": _Writer(loose=lambda loose: loose[1:] if loose[:1] == ["venv"] else [], here=_set("venv")),
@@ -2192,6 +2188,7 @@ _WRITERS: dict[str, _Writer] = {
                     here=_set("-i", "--extract"), how=UNPACK),
     "unrar": _Writer(loose=lambda loose: [one for one in loose[2:] if one.endswith(("/", "\\"))],
                      here=_set("x", "e"), how=UNPACK),
+    "jar": _Writer(here=_set("-x", "--extract", "x", "xf", "xvf"), how=UNPACK),
     "cabextract": _Writer(folders=_set("-d", "--directory"), values=_short("F"), here=True, how=UNPACK),
     # PowerShell's and cmd's (PowerShell's parameters read whole: `-Path x`, `-Path:x`, any start of the name)
     "set-itemproperty": _PS_PATH, "sp": _PS_PATH, "export-clixml": _PS_PATH,
@@ -2203,8 +2200,8 @@ _WRITERS: dict[str, _Writer] = {
 }
 """The writers' list (brief 209). By family, a family the shape already reads needs no line: an output option, a
 folder option and a program that writes where it runs are read by `_written`; the GNU tools' own `--output=x` by
-`_OUTPUT_OPTIONS` for any program."""
-_SAME_AS = {"bsdtar": "tar", "gtar": "tar", "gpatch": "patch", "mawk": "awk", "nawk": "awk"}
+`_OUTPUT_OPTIONS` for any program. `black` is left out: this list cannot tell `black --check x`, which only reads."""
+_SAME_AS = {"bsdtar": "tar", "gtar": "tar", "gsed": "sed", "gpatch": "patch", "mawk": "awk", "nawk": "awk"}
 """A program read as another one is (`bsdtar` is `tar`)."""
 _POWERSHELL = frozenset({"set-itemproperty", "sp", "export-clixml", "start-transcript", "start-bitstransfer",
                          "compress-archive"})
@@ -2582,6 +2579,14 @@ def _script_done(program: str, words: list[str]) -> list[tuple[str, str]]:
     return [(piece, TREE) for text in scripts for piece in [text, *_pieces(text)[1:]]]  # `system()`, sed's `e`
 
 
+def _linked(targets: list[str], name: str, line: object) -> list[tuple[str, str]]:
+    """The link `name`, and what it leads to as a place written: its whole tree where the rest of the line says the
+    link's name (`ln -s ~/Documents b && cp x b/Bakery/y`), since what is written through it is not followed."""
+    said = _SEPARATOR.split((name if name.strip("./\\") else targets[0]).rstrip("/\\"))[-1]
+    how = TREE if isinstance(line, _Rest) and line.says(said) else WRITES
+    return [(name, WRITES), *((place, how) for one in targets for place in bash_reaches.leads_to(one, name))]
+
+
 def _done_to(words: list[str], line: list[str], depth: int = 0) -> list[tuple[str, str]]:
     """Each place one command writes, deletes, moves, unpacks into or changes the permissions of, and how. `line` is
     every other word of the command line: what a program is handed by `xargs` or `$(…)` comes from there. A shell put
@@ -2638,7 +2643,8 @@ def _done_to(words: list[str], line: list[str], depth: int = 0) -> list[tuple[st
             loose = loose[1:] if loose[:1] and loose[0] not in ("list", "info", "cat", "tree", "mime") else []
         found += [(word, GONE) for word in loose]
     elif program in folder_rules._COPIERS:
-        hard = folder_rules._hard_links(program, words)
+        hard = folder_rules._hard_links(program, words) or (program == "cp" and any(  # `cp -s`: links, each to one it reads
+            folder_rules._long(word, "--symbolic-link") or re.fullmatch(r"-[A-Za-z]*s[A-Za-z]*", word) for word in given))
         found += [(word, WRITES) for word in (_loose(given) if hard else folder_rules._copy_targets(program, given))]
         found += [(word, TREE) for word in folder_rules._tree_words(words)]
         if program == "rsync" and any(folder_rules._long(word, "--recursive", "--archive")
@@ -2654,13 +2660,15 @@ def _done_to(words: list[str], line: list[str], depth: int = 0) -> list[tuple[st
         symbolic = any(folder_rules._long(word, "--symbolic") or re.fullmatch(r"-[A-Za-z]*s[A-Za-z]*", word)
                        for word in given)
         named = folder_rules._value_after(given, ("-t", "--target-directory"), clusters=True)
-        found += [(word, WRITES) for word in ([named] if named else loose[-1:] if len(loose) > 1 else [])
-                  if symbolic] + [(word, WRITES) for word in (loose if not symbolic else [])]
-    elif program in folder_rules._LINK_MAKERS and any(word.lower() in folder_rules._MKLINK_SWITCHES for word in given):
-        # Windows's link maker: with `/H` a hard link, both names one file; with `/J` or `/D`, the name made
+        name = named or (loose[-1] if len(loose) > 1 else ".")
+        targets = [word for word in loose if word != name] or [name]
+        found += _linked(targets, name, line) if symbolic else [(word, WRITES) for word in loose]
+    elif program in ("junction", "junction64") or (
+            program in folder_rules._LINK_MAKERS and any(word.lower() in folder_rules._MKLINK_SWITCHES for word in given)):
+        # Windows's link makers: with `/H` a hard link, both names one file; with `/J` or `/D`, the name first
         loose = [word for word in given if word.lower() not in folder_rules._MKLINK_SWITCHES]
         hard = any(word.lower() == "/h" for word in given)
-        found += [(word, WRITES) for word in (loose if hard else loose[:1])]
+        found += [(word, WRITES) for word in loose] if hard or not loose[1:] else _linked(loose[1:], loose[0], line)
     elif program in ("sed", "awk", "gawk"):
         found += _script_done(program, words)
     elif program == "perl" and folder_rules._writes_every_word(program, words):
@@ -2684,6 +2692,7 @@ def _done_to(words: list[str], line: list[str], depth: int = 0) -> list[tuple[st
         found += _sqlite_done(words)
     elif program in CHANGERS or folder_rules._writes_every_word(program, words):
         found += [(word, WRITES) for word in _loose(given)]
+        found += [(word.partition(":")[2], WRITES) for word in given if _LINK_TARGET.match(word)]
     else:
         writer = False
     if writer and line and (any("$" in word for word in words[1:]) or not _loose(given)):
@@ -2719,10 +2728,6 @@ _MOVES = folder_rules._MOVERS | _POPS | frozenset({"push-location"})
 """Commands that move the work: the shell's own `cd` (the one a move can be certain of: `_certain`), and the others."""
 _UNPLACED = re.compile(r"[$`*?\[\]{}%!]")
 """Signs in a `cd`'s word that the shell fills or matches when it runs: where it leads cannot be placed (brief 230)."""
-_CD_DEFINED = re.compile(r"(?:^|[\s;&|(){}])(?:function\s+cd\b|cd\s*\(\s*\))|\b(?:alias|unalias|enable|shopt)\b")
-"""A line that may make `cd` other than the shell's own: a function or an alias named so, `enable -n cd`, `shopt`."""
-
-
 def _moved(words: list[str], cwd: str | None, searched: bool = False, made: bool = False) -> tuple[str | None, bool]:
     """Where a move leaves the work, read by `_whole` (the one place a word becomes a path), and whether it is lost:
     led to a place that cannot be placed (`cd ~name`, `cd -`, `popd`, `cd "$d"`, `cd $(…)`, a pattern, a word
@@ -2751,38 +2756,6 @@ def _placeable(target: str, searched: bool) -> bool:
         return False
     relative = not (target.startswith(("/", "~", ".")) or folder_rules._DRIVE.match(target))
     return not (searched and relative)
-
-
-def _searched(text: str) -> bool:
-    """Whether a `cd` of this line may look its word up elsewhere: `CDPATH` named on the line or set in the
-    environment the guard is handed (the engine's own: what an earlier call exported stays open), `cdable_vars`."""
-    return "CDPATH" in text or "cdable_vars" in text or bool(os.environ.get("CDPATH"))
-
-
-def _cd_as_written(text: str) -> bool:
-    """Whether `cd` on this line is the shell's own: none defined on the line (`_CD_DEFINED`), and none in the
-    environment the guard is handed (the engine's): no function `cd` exported (`BASH_FUNC_cd%%`; on Windows every
-    name comes in capitals), and none defined in the file a shell reads first (`BASH_ENV`, `ENV`; one that cannot be
-    read whole counts as one that defines it). What the engine's own session keeps between calls
-    (`tools/environments`) is not handed to the guard."""
-    if _CD_DEFINED.search(text) or any(name.upper().startswith("BASH_FUNC_CD") for name in os.environ):
-        return False
-    for name in ("BASH_ENV", "ENV"):
-        path = os.environ.get(name)
-        if not path:
-            continue
-        try:
-            with open(path, encoding="utf-8", errors="replace") as file:
-                first = file.read(_MOST_STARTUP + 1)
-        except OSError:
-            return False
-        if len(first) > _MOST_STARTUP or _CD_DEFINED.search(first) or re.search(r"(?:^|\s)(?:\.|source)\s", first):
-            return False  # it defines `cd`, reads another file, or is too long to read here
-    return True
-
-
-_MOST_STARTUP = 64_000
-"""Characters of a shell's start-up file (`BASH_ENV`) read for a `cd` it defines."""
 
 
 def _certain(command, wrapped: bool, searched: bool, words: list[str]) -> bool:
@@ -2874,11 +2847,11 @@ def _kept(path: object, text: str) -> bool:
 
 
 def _git_unseen(words: list[str], text: str) -> str | None:
-    """The place git works in (`-C`, `--work-tree`) when it is told a command that is none of its own (`GIT_OWN`)
+    """The place git works in (`-C`, `--work-tree`) when it is told a command that is none of its own (`bash_reaches.GIT_OWN`)
     and that no alias defined on the line names: it runs what a settings file says that this reader cannot read for
     certain, a repository's own or a home's (`HOME=<folder> git x`), read-only or not (brief 230). None: git's own."""
     where, verb, _after = folder_rules._git_verb(words)
-    if not verb or verb.startswith("-") or verb in GIT_OWN:
+    if not verb or verb.startswith("-") or verb in bash_reaches.GIT_OWN:
         return None
     if re.search(r"alias\." + re.escape(verb) + r"(?![\w-])", text, re.IGNORECASE):
         return None  # defined on the line: judged as the line it runs (`handed._git`)
@@ -2977,10 +2950,10 @@ def _through(words: list[str]) -> str | None:
     return shlex.join(rest)
 
 
-def _names_a_workspace(commands: list, cwd: str | None, places: Places) -> bool:
+def _names_a_workspace(commands: list[list[str]], cwd: str | None, places: Places) -> bool:
     """Whether any word of the line names a judged Workspace's place: its folder, a folder above it, anything in it."""
-    words = [word for command in commands for word in [*command.words, *command.named]]
-    return any(_word_kind(one, cwd, places, near=False) in WORKSPACE_KINDS for word in words for one in _pieces(word))
+    return any(_word_kind(one, cwd, places, near=False) in WORKSPACE_KINDS
+               for words in commands for word in words for one in _pieces(word))
 
 
 def _untold(word: str, cwd: str | None, lost: bool) -> bool:
@@ -3010,6 +2983,7 @@ class _Rest:
     (review 221, finding 5)."""
 
     def __init__(self, commands: list) -> None:
+        self.words = [one.words for one in commands]
         self.owners: dict[str, set[int]] = {}
         for number, one in enumerate(commands):
             if one.words and folder_rules._program(one.words[0]) not in folder_rules._MOVERS:
@@ -3026,6 +3000,10 @@ class _Rest:
 
     def __bool__(self) -> bool:
         return len(self.numbers) > 1 or bool(self.numbers - {self.number})
+
+    def says(self, name: str) -> bool:
+        """Whether another command of the line, a move included, says `name`."""
+        return any(name in word for number, words in enumerate(self.words) if number != self.number for word in words)
 
     def take(self, how: str) -> list[str]:
         """The words of the rest of the line not yet given for `how` from where it stands."""
@@ -3093,6 +3071,67 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
     wins); `workspace_verdict` asks with `CANNOT_TELL` (brief 218)."""
     home_holds = workspaces and places.in_a_workspace(os.path.expanduser("~"))
 
+    def judged_done(line: _Rest, words: list[str], cwd: str | None, lost: bool) -> str | None:
+        """What one command does to a Workspace's places (`_done_to`), its words as the reader reads them or as bash
+        fills them in (`_by_bash`): one judging of both (brief 367). `line`: the rest of its line. The words that
+        refuse at once, or None (`waiting`, `untold`)."""
+        nonlocal waiting, untold
+        program, placed = folder_rules._program(words[0]), not (lost and cwd is None)
+        near = places.in_a_workspace(cwd)
+        if program in _NOT_READ_THROUGH and not near and cwd not in named_here:
+            named_here[cwd] = _names_a_workspace([[*one.words, *one.named] for one in commands], cwd, places)
+        if _through(words) is not None or (program in _NOT_READ_THROUGH and (
+                near or named_here[cwd] or _names_a_workspace([words], cwd, places))):
+            untold = True  # a program put before the command that is not read through, or read past the depth
+            return None
+        unseen = _git_unseen(words, text) if program == "git" else None
+        if unseen is not None and (near or _git_near(unseen, cwd, text, places, workspaces=True)):
+            untold = True  # an alias or a program git finds in settings it is not shown (brief 230)
+            return None
+        done = _done(words, line.at(line.number, (cwd, lost)))
+        if done is None:
+            untold = True  # read past its depth
+            return None
+        for word, how in [(form, how) for one, how in done for form in dict.fromkeys((one, bash_names.by_other_shells(one, text)))]:
+            if not word:
+                continue
+            if how == UNTOLD:
+                untold = untold or home_holds  # code that builds from the home, a Workspace under the home
+                continue
+            if bash_names.UNTOLD in word:  # part of it cannot be filled in (brief 367)
+                start, _, after = word.partition(bash_names.UNTOLD)
+                kind = _word_kind(start + "*", cwd, places, near=True) if start else None  # where the told start may lead
+                if start and kind not in WORKSPACE_KINDS:
+                    continue
+                if kind in HOLDING or places.may_be_one(after) or (
+                        not start and how != WRITES and not after.strip("\\/") and not bash_names.SETS_THERE.match("".join(words[:2]))):
+                    untold = True  # it may lead to a Workspace, names a file of one, or nothing of it is told
+                    continue
+                if not start:
+                    continue  # one file written where nothing tells of a Workspace: goes (rows of briefs 351 and 354)
+                word = start + "x"
+            if _untold(word, cwd, lost):
+                if not placed and _unplaced_goes(word, how, program, words, lambda: places.theirs_kept(text)):
+                    continue
+                untold = True  # where a program writes, a place that cannot be told is not let through
+                continue
+            kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
+            if kind == "unknown":
+                untold = True
+                continue
+            if kind not in WORKSPACE_KINDS:
+                continue
+            whole = _whole(word, cwd)
+            if kind in (OVER, OVER_THEIRS) and _git_tree_how(program, words, how) and not _kept(whole, text):
+                continue  # git's whole tree from a folder above a Workspace that is in no repository: none
+            standing = (base is not None and isinstance(whole, str) and not isinstance(whole, _Unknown)
+                        and folder_rules._same_place(whole, base))
+            said = _judged(kind, how, places, standing=standing)
+            if said and how == GONE and kind in HOLDING:
+                return said
+            waiting = waiting or said
+        return None
+
     def judged_from(number: int, command, wrapped: bool, cwd: str | None, lost: bool) -> str | None:
         """One command, judged standing in `cwd`; `lost`: put there by a move that cannot be placed (`_moved`)."""
         nonlocal waiting, untold
@@ -3122,47 +3161,7 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
                 return None  # what it runs is judged next, read through (`_as_written_and_read`)
             if command.defined:
                 return None  # defined to run later (`git config alias.co checkout`): judged when it runs (review 221)
-            near = places.in_a_workspace(cwd)
-            if program in _NOT_READ_THROUGH and not near and cwd not in named_here:
-                named_here[cwd] = _names_a_workspace(commands, cwd, places)
-            if _through(words) is not None or (program in _NOT_READ_THROUGH and (near or named_here[cwd])):
-                untold = True  # a program put before the command that is not read through, or read past the depth
-                return None
-            unseen = _git_unseen(words, text) if program == "git" else None
-            if unseen is not None and (near or _git_near(unseen, cwd, text, places, workspaces=True)):
-                untold = True  # an alias or a program git finds in settings it is not shown (brief 230)
-                return None
-            done = _done(words, rest.at(number, (cwd, lost)))
-            if done is None:
-                untold = True  # read past its depth
-                return None
-            for word, how in done:
-                if not word:
-                    continue
-                if how == UNTOLD:
-                    untold = untold or home_holds  # code that builds from the home, a Workspace under the home
-                    continue
-                if _untold(word, cwd, lost):
-                    if not placed and _unplaced_goes(word, how, program, words, lambda: places.theirs_kept(text)):
-                        continue
-                    untold = True  # where a program writes, a place that cannot be told is not let through
-                    continue
-                kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
-                if kind == "unknown":
-                    untold = True
-                    continue
-                if kind not in WORKSPACE_KINDS:
-                    continue
-                whole = _whole(word, cwd)
-                if kind in (OVER, OVER_THEIRS) and _git_tree_how(program, words, how) and not _kept(whole, text):
-                    continue  # git's whole tree from a folder above a Workspace that is in no repository: none
-                standing = (base is not None and isinstance(whole, str) and not isinstance(whole, _Unknown)
-                            and folder_rules._same_place(whole, base))
-                said = _judged(kind, how, places, standing=standing)
-                if said and how == GONE and kind in HOLDING:
-                    return said
-                waiting = waiting or said
-            return None
+            return judged_done(rest.at(number, (cwd, lost)), words, cwd, lost)
         done = _done(words, rest.at(number, (cwd, lost))) or []  # past its depth: brief 184's card holds it
         if any(word and how != UNTOLD and _untold(word, cwd, lost)
                and (placed or not _unplaced_goes(word, how, program, words, lambda: _kept(places.data, text)))
@@ -3200,8 +3199,8 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
     # reading meets a new one. What is written before it runs once, and is read once (brief 233); the folders before
     # it that stand again where a chain ends are where the work is after the loop, not where it runs again.
     first = (cwd, lost)
-    as_written = _cd_as_written(text)
-    searched = _searched(text)
+    as_written = bash_reaches.cd_as_written(text)
+    searched = bash_reaches.cd_searched(text)
     again = _repeats(line)
     begin, start, kept = 0, [(cwd, lost)], None
     for _reading in range(MOST_PLACES + 2):
@@ -3242,7 +3241,10 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
             break
         begin, start = again, grown
     seen = frozenset(word for command in commands for word in (*command.words, *command.named))
-    said = _by_bash(text, *first, places, workspaces=workspaces, seen=seen)
+    if waiting:
+        return waiting  # nothing read further on may turn it into a card
+    said = _by_bash(text, *first, places, workspaces=workspaces, seen=seen, judged_done=judged_done,
+                    as_read=frozenset(tuple(command.words) for command in commands))
     if said and not workspaces and not isinstance(said, UntoldPlace):
         return said
     if unplaced:
@@ -3266,16 +3268,19 @@ def _unplaced(text: str, cwd: str | None) -> str | UnreadPlace:
 
 
 def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspaces: bool,
-             seen: frozenset[str] = frozenset()) -> str | UntoldPlace | None:
+             seen: frozenset[str] = frozenset(), judged_done: Callable | None = None,
+             as_read: frozenset[tuple[str, ...]] = frozenset(), depth: int = 0) -> str | UntoldPlace | None:
     """The line as bash runs it (`bash_writes.writes`, reviews 339 and 342), judged beside the reader's: every place a
     command's arrows write, and every word of it and value it sets, each as every value bash may fill it in to; and
     the backstop, what a single word writes read as a line (`bash_writes.kept_written`). Each is judged as a place of
     its kind, as the reader judges one, writes and reads (`_changes`); a word the reader read as it is (`seen`) is
     the reader's; one whose start cannot be told, by what follows it (`bash_names.untold_ours`). For a Workspace's
-    places only what bash's arrows write and `<` reads is judged here (`_judged`): what a program does with its words
-    is the reader's (`_done_to`). Moves are followed where they can be told; from where they cannot, relative words
+    places, what a program does with its words is asked again of the words as bash fills them in (`judged_done`), and
+    of a line it hands on (brief 367); a command the reader read as it is, on a line bash fills nothing in, is the
+    reader's (`as_read`). Moves are followed where they can be told; from where they cannot, relative words
     are the reader's. Where bash's reading cannot be made, the guard's own card asks first (`handed.reading`)."""
-    told = _off_the_clock(lambda: bash_writes.writes(text, cwd, home=places.home_path))  # as the reader's own
+    reading = lambda: bash_writes.writes(text, cwd, home=places.home_path)
+    told = reading() if depth else _off_the_clock(reading)  # as the reader's own; a line handed on is on the clock
     if told.untold:
         return None
     here = start = None if lost else cwd
@@ -3283,7 +3288,9 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
     stay = _off_the_clock(lambda: bash_reaches.names_stay(text))  # a walk that prints names reaches only names
     fed = _off_the_clock(lambda: bash_reaches.fed(text, told.done, cwd))  # `xargs`, `find -exec` (review 352)
     untold: UntoldPlace | None = None  # asked once the rest is read: a refusal further on comes first
-    for done in told.done:
+    rest = _Rest([one.command._replace(words=[value for word in one.words for value in word.made()]) for one in told.done])
+    filled_in = any(done.filled() for done in told.done)
+    for number, done in enumerate(told.done):
         _in_time()
         words = done.command.words
         program = folder_rules._program(words[0]) if words else ""
@@ -3309,6 +3316,21 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
                     said = places.said(kind) if _changes(kind, arrow, program, words or [value], word) else None
                 if said:
                     return said
+        if workspaces:
+            each = [one.values for one in done.words[:len(words)]]
+            rows = [*bash_names.readings(each), *bash_names.readings(one.values for one in done.whole),
+                    *([["rm", bash_names.UNTOLD]] if bash_names.too_many(each) and _done(list(words), rest) else ()),  # asks
+                    *([list(words)] if program in _FILL_THEMSELVES else ()),  # its line as written: bash may fill none of it
+                    *(["tee", value] for one in done.written for value in one.made() if bash_names.UNTOLD in value)]
+            coded = set(words) & set(_CODE_OPTIONS.get(program, ()))  # code, whose quotes are not told: brief 184's card
+            for row in rows if not coded and (filled_in or tuple(words) not in as_read) else ():
+                _in_time()
+                if said := _row_said(row, words, here, places, rest.at(number, (here, False)), judged_done, depth):
+                    return said
+            if program in _MOVES:
+                moved = bash_names.readings(one.values for one in done.whole or done.words)[0]  # each value whole
+                here = folder_rules._moved_to(moved, here) if bash_names.UNTOLD not in "".join(moved) else None
+            continue
         given = (*done.words[1:len(words)], *fed)
         if not workspaces and untold is None and (word := _untold_below(program, given, stay, ours, here)):
             untold = UntoldPlace(workspace="", folder="", path=visible(word)[:_CUT], elsewhere=True)
@@ -3318,6 +3340,28 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
         if program in _MOVES:
             here = folder_rules._moved_to(words, here) if here is not None else None
     return untold
+
+
+def _row_said(row: list[str], words: list[str], here: str | None, places: Places, line: _Rest, judged_done: Callable,
+              depth: int) -> str | None:
+    """One reading of a command as bash fills it in (`bash_names.readings`): the git folders named in front of it, what
+    it does (`judged_done`), and the lines it hands on that the reader read unfilled, or that cmd or PowerShell read."""
+    for place in folder_rules._named(row):
+        kind = _word_kind(place, here, places, near=True)
+        if said := _judged(kind, WRITES, places, standing=False) if kind in WORKSPACE_KINDS else None:
+            return said
+    row = list(itertools.dropwhile(handed._ASSIGNMENT.match, row))
+    if not row or folder_rules._program(row[0]) in _MOVES:
+        return None
+    through = _through(row)
+    if through is None and (said := judged_done(line, row, here, False)):
+        return said
+    fresh = row != words or folder_rules._program(row[0]) in _FILL_THEMSELVES  # the reader's own reading had it unfilled
+    lines = [through] if through is not None else handed.read(row, here, files=False).lines if fresh else ()
+    for one in lines if depth < folder_rules._MAX_DEPTH and bash_names.UNTOLD not in "".join(row) else ():
+        if said := _by_bash(one, here, False, places, workspaces=True, judged_done=judged_done, depth=depth + 1):
+            return said
+    return None
 
 
 def _untold_below(program: str, given: tuple, alone: bool, ours: bool, here: str | None) -> str | None:

@@ -187,6 +187,7 @@ class BashCommand(NamedTuple):
     reads: bool  # it only reads (`only_reads`); a command with a name set in front of it never does
     written: tuple[str, ...]  # what its arrows write to, `handed.nowhere` left out
     taken: tuple[str, ...] = ()  # what its `<` reads
+    whole: tuple[str, ...] = ()  # as written, names set in front first, where `words` leaves some of it out
 
 
 def bash_commands(line: str, here: str | None = None, depth: int = 0) -> list[BashCommand] | None:
@@ -199,6 +200,7 @@ def bash_commands(line: str, here: str | None = None, depth: int = 0) -> list[Ba
     found = []
     for command in bashed.commands:
         words = list(command.words)
+        whole = (*command.assigned, *words) if words != ["cd"] else ("cd", "~")  # as bash reads a bare `cd`
         if words:
             words = handed.read(words, here, files=False).words or words
         if words:
@@ -211,7 +213,7 @@ def bash_commands(line: str, here: str | None = None, depth: int = 0) -> list[Ba
             return None
         lines, files = ran
         found.append(BashCommand(words, command.assigned, reads and not lines and not files, written + files,
-                                 command.taken))
+                                 command.taken, whole if list(whole) != words else ()))
         for inner in lines:
             more = bash_commands(inner, here, depth + 1)
             if more is None:
@@ -251,6 +253,11 @@ class Filled(NamedTuple):
         return [value for value in self.values if value and bash_names.UNTOLD not in value]
 
 
+    def made(self) -> list[str]:
+        """What bash may hand a program for the word: its values, or the word itself where bash fills nothing in it."""
+        return list(self.values[1:] or self.values)
+
+
 class Done(NamedTuple):
     """One command as bash runs it (`bash_commands`), with its places filled in (`Filled`)."""
 
@@ -258,6 +265,11 @@ class Done(NamedTuple):
     written: tuple[Filled, ...]  # its arrows, the files its words make a program write, the backstop (`kept_written`)
     taken: tuple[Filled, ...]  # what its `<` reads
     words: tuple[Filled, ...]  # its words, and the values of the names set in front of it
+    whole: tuple[Filled, ...] = ()  # the command as written, where that says more (`BashCommand.whole`)
+
+    def filled(self) -> bool:
+        """Whether bash fills in a word of it, or the place an arrow of it writes."""
+        return any(len(one.values) > 1 for one in (*self.words, *self.whole, *self.written))
 
 
 class Writes(NamedTuple):
@@ -294,7 +306,7 @@ def _writes(line: str, here: str | None, home: str | None) -> Writes:
     try:
         return Writes("", tuple(
             Done(one, filled((*one.written, *kept_written(one, here))), filled(one.taken),
-                 filled((*one.words, *(name.split("=", 1)[1] for name in one.assigned))))
+                 filled((*one.words, *(name.split("=", 1)[1] for name in one.assigned))), filled(one.whole))
             for one in commands))
     except bash_names.TooMany as why:  # a word whose braces open past the bound (review 344, point 1)
         return Writes(str(why))

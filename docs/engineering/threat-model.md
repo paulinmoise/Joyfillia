@@ -123,7 +123,7 @@ Every way past that `docs/process/known-issues.md` lists, one line each, with th
 29. The Vault's match misses some forms; one bit per package leaks to whoever planted guesses; code already in the add-on's program can call the Vault anyway. Road 22. Net. Low: no, the engine's program is not at Low. Owner: `vault.py`.
 30. Before pairing anyone can write to the phone robot (only half built). Not on `main` as a road. Net. Low: no. Orchestrator.
 31. Nothing behind `cmd //c` was read. Road 1. Net. Low: partly, as line 9. Orchestrator; brief 184 since merged.
-32. A non-Member writes another Workspace's note or skill from a standing conversation; the Library records a skill's hash after it lands. Roads 1 and 6. Net. Low: no, every Workspace has the same label. Orchestrator; briefs 196 and 197.
+32. A non-Member writes another Workspace's note or skill from a standing conversation; the Library records a skill's hash after it lands. Roads 1 and 6. Net: refused where the place is written whole (brief 196), filled in by the line or reached by a link the line makes (brief 367). Still going: a single file written to a place of which nothing can be told and whose rest names no note, skill, instruction file or Workspace (`read W < f; cp a.txt "$W/orders.txt"`); a writer or a code road the reader does not know. Low: no, every Workspace has the same label. Orchestrator; briefs 196, 197 and 367.
 33. A Plugin with no file reach opened the system's file windows; printing with no press; the Plugin check usable by a read-only Agent, a Task or a Loop; "Copy to change it" writing outside. Roads 20 and 21. Wall with gaps, and net. Low: no. Orchestrator; brief 198.
 
 ### The guard outside a Workspace: what step 2 closes (review 202)
@@ -132,7 +132,7 @@ Each is road 1 (and road 11 for a home written `~name`), a net, owner the orches
 
 34. A wrapper's own folder option (eight wrappers, named in known issues), and a file search that runs a command on what it finds.
 35. A home written `~name` or `~-`.
-36. Variables: one not set, one built in the line, a backslash inside a word, `$'…'`.
+36. Variables. Closed by brief 367: one set or built in the line, `HOME` set in it, a backslash inside a word, `$'…'`. One that cannot be told asks where its told start or what follows it may be a Workspace's, or where more than one file is written or anything is taken away; else line 32's gap. What cmd and PowerShell fill in (`%W%`, `$env:W`) is not followed: such a name cannot be told.
 37. The folder a line stands in: a `cd` that fails, in brackets, in a pipe, undone, `Push-Location`.
 38. The home set again in the line (`HOME=…`, `$home`, `${env:USERPROFILE}` and others).
 39. More writers not on the list (unpackers, formatters, database dumps, build tools, `Out-File -FilePath:`, cmd's caret inside a word).
