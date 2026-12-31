@@ -120,6 +120,18 @@ def test_a_conversation_that_went_on_in_a_new_one_is_read_to_its_end(home, place
     assert [one["command"] for one in work.calls([a_try(home)], home=home, place=place)] == ["echo before", "echo after"]
 
 
+@pytest.mark.parametrize(("kept", "given"), [
+    ({"output": "", "exit_code": -1, "error": "BLOCKED (hardline): never", "status": "blocked", "pattern_key": "rm"},
+     {"output": "", "exit_code": -1, "error": "BLOCKED (hardline): never", "status": "blocked"}),
+    ({"error": "BLOCKED: Action denied by user."}, {"error": "BLOCKED: Action denied by user."}),
+])
+def test_a_command_that_was_not_let_through_keeps_the_engines_mark_for_the_window_to_read(home, place, kept, given):
+    asked, answered = ran(1, "git push")
+    written(home, place, [asked, {**answered, "content": json.dumps(kept)}])
+
+    assert work.calls([a_try(home)], home=home, place=place)[0]["result"] == given
+
+
 # ── its bounds ───────────────────────────────────────────────────────────────
 
 
