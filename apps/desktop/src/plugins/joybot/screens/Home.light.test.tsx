@@ -20,6 +20,7 @@ vi.mock('../missions/useMissions', () => ({
   useMissions: () => ({ lines: [], known: true, unreachable: false, board: true, refresh: vi.fn() })
 }))
 vi.mock('../brain/useBrain', () => ({ useWorkspaces: () => [] }))
+vi.mock('../brain/useWaiting', () => ({ useBrainWaiting: () => ({ count: 0 }) }))
 vi.mock('../staff/useCompany', () => ({ useCompany: () => null }))
 vi.mock('../shell/place', () => ({ setPlace: vi.fn(), showPlace: vi.fn() }))
 vi.mock('../settings/Light', () => ({ LightCard: () => <p>light mode card</p> }))

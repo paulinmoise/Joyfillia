@@ -5,6 +5,7 @@ import { type ApprovalRequest, isHistoryHold } from '../books/api'
 import { budgetReasons, dollars, historyHead, unpricedReason } from '../books/model'
 import { type Answers, useAnswers } from '../books/useAnswers'
 import { useApprovals, useSpend } from '../books/useBooks'
+import { useBrainWaiting } from '../brain/useWaiting'
 import { useNow } from '../clock'
 import { goTo, missionPath, openAgentChat, openHireAgent, sendToChiefOfStaff, useAgents } from '../hermes'
 import { greeting, summaryLine, waitingBesides, workspaceRows } from '../home'
@@ -27,6 +28,7 @@ import { type Segment, SegmentBar } from '../ui/components/Progress'
 import { Mascot } from '../ui/mascots/Mascot'
 import type { MascotName } from '../ui/mascots/names'
 
+import { BrainAsks } from './BrainAsks'
 import { HomeWorkspaces } from './HomeWorkspaces'
 import { NewMissionDialog } from './NewMissionDialog'
 import { NewWorkspaceDialog } from './NewWorkspaceDialog'
@@ -57,9 +59,17 @@ export function Home() {
   // A Mission only the Owner can move on: theirs to decide, failed, or one nobody could plan.
   // A team also asks when its own Budget is used up, and its Chief of Staff speaks once for each worker that has stopped for good.
   const missionsNeeding = missions.lines.flatMap(line => asksOf(line, now.getTime()).map(ask => ({ line, ask })))
-  const needing = requests.length + waiting.length + paused.length + missionsNeeding.length
+  const allWorkspaces = useAllWorkspaces()
+
+  // Questions in the Brain are one line, and one thing that needs the Owner, however many they are.
+  const brain = useBrainWaiting(
+    allWorkspaces.filter(workspace => workspace.folder).map(workspace => workspace.id),
+    { nightSeldom: true }
+  )
+
+  const needing = requests.length + waiting.length + paused.length + missionsNeeding.length + (brain.count > 0 ? 1 : 0)
   const company = useCompany()
-  const workspaces = workspaceRows(useAllWorkspaces(), agents, spend?.byAgent ?? null)
+  const workspaces = workspaceRows(allWorkspaces, agents, spend?.byAgent ?? null)
   const [makingWorkspace, setMakingWorkspace] = useState(false)
   const chief = agents.find(agent => agent.mascot === 'stella')
   // With Agents to show, the greeting, the cards and the message box share the height as on the drawing.
@@ -97,6 +107,7 @@ export function Home() {
               <NeedsYou
                 agents={agents}
                 answers={answers}
+                brainAsks={brain.count}
                 chief={chief}
                 missions={missionsNeeding}
                 paused={paused}
@@ -253,6 +264,7 @@ function Missions({
 function NeedsYou({
   agents,
   answers,
+  brainAsks,
   chief,
   missions,
   paused,
@@ -261,6 +273,8 @@ function NeedsYou({
 }: {
   agents: JoyAgent[]
   answers: Answers
+  /** How many questions wait in the Brain. 0: it has no line. */
+  brainAsks: number
   chief: JoyAgent | undefined
   /** What the Missions ask of the Owner, each on a line of its own (`asksOf`). */
   missions: { ask: Ask; line: MissionLine }[]
@@ -269,7 +283,7 @@ function NeedsYou({
   requests: ApprovalRequest[]
   waiting: JoyAgent[]
 }) {
-  const count = paused.length + requests.length + waiting.length + missions.length
+  const count = paused.length + requests.length + waiting.length + missions.length + (brainAsks > 0 ? 1 : 0)
 
   return (
     <Card hero title={text.needsYou.title} trailing={count > 0 && <CountBadge>{count}</CountBadge>}>
@@ -319,6 +333,7 @@ function NeedsYou({
               />
             )
           )}
+          {brainAsks > 0 && <BrainAsks count={brainAsks} />}
         </ul>
       )}
     </Card>

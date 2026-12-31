@@ -84,6 +84,11 @@ export const brain = {
     problem: (time: string) => `The Brain could not save something at ${time}.`,
     failed: "That didn't work. Try again."
   },
+  /** Home's line in "Needs you" (brief 372). */
+  home: {
+    asks: (n: number) => (n === 1 ? 'The Brain has a question for you.' : `The Brain has ${n} questions for you.`),
+    open: 'Open the Brain'
+  },
   /** Stage 4, phase 4: the switch of three, the notes, the map and the cards (JF-13, JF-14). */
   views: {
     label: 'How to see the Brain',
