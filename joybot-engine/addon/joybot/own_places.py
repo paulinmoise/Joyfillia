@@ -3103,7 +3103,8 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
                 kind = _word_kind(start + "*", cwd, places, near=True) if start else None  # where the told start may lead
                 if start and kind not in WORKSPACE_KINDS:
                     continue
-                if kind in HOLDING or places.may_be_one(after) or (not start and how != WRITES and not after.strip("\\/")):
+                if kind in HOLDING or places.may_be_one(after) or (
+                        not start and how != WRITES and not after.strip("\\/") and not bash_names.SETS_THERE.match("".join(words[:2]))):
                     untold = True  # it may lead to a Workspace, names a file of one, or nothing of it is told
                     continue
                 if not start:

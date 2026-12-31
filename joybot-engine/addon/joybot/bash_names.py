@@ -416,15 +416,19 @@ def readings(words: Iterable[tuple[str, ...]]) -> list[list[str]]:
     rows += [[value for value, one in zip(row, words) if value or len(one) == 1] for row in rows]
     if any(opened := [_opened(one) for one in words]):
         parts = [[*several, *([value] for value in one)] for one, several in zip(each, opened)]
-        rows += [list(itertools.chain(*row)) for row in itertools.islice(itertools.product(*parts), MOST_READINGS)]
+        rows += [list(itertools.chain(*row)) for row in itertools.islice(itertools.product(*parts), 2 * MOST_READINGS)]
     return [list(row) for row in dict.fromkeys(map(tuple, rows)) if row]
 
 
 def too_many(words: Iterable[tuple[str, ...]]) -> bool:
     """Whether a command has more readings than are made (`readings`)."""
-    return math.prod(len(one[1:] or one) + len(_opened(one)) for one in words) > MOST_READINGS
+    counts = [(len(one[1:] or one), len(_opened(one))) for one in words]
+    return (math.prod(values for values, _ in counts) > MOST_READINGS
+            or any(more for _, more in counts) and math.prod(map(sum, counts)) > 2 * MOST_READINGS)
 
 
+SETS_THERE = re.compile(rf"[${UNTOLD}][\w:]*=")
+"""The first two words of a line PowerShell reads that sets a name (`$x = 1`, `$env:CI="1"`): that name is no place."""
 _OTHER_SHELLS = re.compile(r"\$env:(\w+)|%(\w+)%|!(\w+)!", re.IGNORECASE)
 
 

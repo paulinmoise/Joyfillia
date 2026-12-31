@@ -78,5 +78,11 @@
   "D=dist; mkdir -p $D; D=out; mkdir -p $D": ["go", "asked"],
   "for n in a.txt b.txt; do grep x \"$n\"; done": ["go", "go"],
   "for d in proj site; do npm --prefix \"$d\" test; done": ["asked", "asked"],
-  "R=proj; git -C \"$R\" fetch && git -C \"$R\" log": ["go", "go"]
+  "R=proj; git -C \"$R\" fetch && git -C \"$R\" log": ["go", "go"],
+  "powershell -c \"$env:CI='1'; npm test\"": ["go", "go"],
+  "powershell -c '$x=\"1\"; npm test'": ["go", "go"],
+  "powershell -c '$env:CI = \"1\"; npm test'": ["go", "go"],
+  "cmd /c \"set CI=1&& npm test\"": ["go", "go"],
+  "powershell -c '$d = Get-Date; Get-ChildItem proj'": ["go", "go"],
+  "powershell -c '$env:NODE_ENV=\"test\"; Get-Content a.txt'": ["go", "go"]
 }
