@@ -144,7 +144,26 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Report
 
-(The worker writes this, in the format of [the template](_template.md). 30 lines at most.)
+- **Built:** each worker's pane lists its last 40 commands and what they printed, read only, under "What it said". The door is `GET /teams/{mission_id}/workers/{position}/commands`. A worker on the plan shows them when its turn ends, and its pane says so.
+- **Open, waits for 361:** "Not run" for a refused command. The add-on already hands on the engine's mark. Tried against 361's branch (`c262cdbf89`) in a throwaway copy: one conflict, `ToolPanel.tsx`; its tag line belongs in `CommandLines.tsx` now, and the cases file needs `refused`. There the shell, team and `work.ts` tests passed (461).
+- **Commands run** (Linux; Python 3.14, SQLite 3.55, Node 26.15.1, pnpm 12.15.0, just, all in `/tmp`):
+  - `pytest` on `test_task_work`, `test_board`, `test_team_api`, `test_tool_lines`, `test_import_cycles`: `671 passed, 10 skipped, 12 warnings in 75.08s`
+  - `vitest run --project ui …/shell …/team`: `Test Files 35 passed (35)`, `Tests 435 passed (435)`. All our screens, once: `Tests 2445 passed (2445)`
+  - `pnpm run typecheck`: exit 0. eslint on the changed files: exit 0. The engine's `git diff --stat v0.23.1 …`: prints nothing
+  - The whole add-on suite was stopped at 46% on your word: 9 failed. Those 9, run alone, fail on `origin/main` (`229e14d3cc`) too
+- **Seen failing first:** each slice, but for the refused command's test in `test_task_work.py`, added after its code. The refusals in `task_work.py` were also proved by taking each check out: its test then fails.
+- **Files changed:** new `task_work.py`, `shell/WorkerCommands.tsx`, `shell/CommandLines.tsx` (the move is its own commit, `31cb05a7e9`), `team/worker-calls.cases.json`; `board.py` (`conversations`), `plugin_api.py`, `team/api.ts`, `TeamPanes.tsx`, `ToolPanel.tsx`, `i18n/en/team.ts`, the foundations row, `VERSION` 190 and its pin; tests.
+- **Your conditions:** (2) the engine's read-only opening does make `-wal` and `-shm` beside a store that has none, and leaves them (seen on Linux). A store nobody has open is now read as a file that does not change, which makes none; a test holds it. (3) A locked store: 0.25 s, then `readable: false`; the pane keeps what it showed.
+- **Cost of one read, three workers of 500 messages, through the door:** 65 ms with outputs of 500 characters, 144 ms with 5,000, 368 ms with 50,000; about 75 kB in all.
+- **Threat note:** a key worker's output is redacted before it is stored, unless that setting is off; the plan's is not. The add-on hides secrets again in both, command included. A key of no known shape can still show, on the Owner's screen only. Nothing is logged.
+- **Changed from the approach:** a worker that has finished is asked for one more minute, not once, because its Task is done before its last commands are stored; one on the plan with none yet is asked until they come. Never more than the team's poll.
+- **New sentences:** the three approved; "No command to show yet." alone, for a worker on a key. `commandsLater` is gone.
+- **The standard:** owners `task_work.py` (what may leave the store), `board.py`, `work.ts`. Rules 2, 7, 8, 12, 13, 14, 16, 20, 28, 30 kept. Debt 10 rose by one: `hermes_state.SessionDB` with its private `_connect_read_only`, needed for the short wait and for making no file. Today's problem: solved, the plan's at the turn's end. The next change: easier, a Mission's page calls `task_work.calls`.
+- **Branch and commit:** `room/363-a-worker-s-commands-in-its-pane-2422`, code and `main` at `9ef9f9cf34`.
+- **Not run:** Windows, the real app, whole `lint`, the rest of the add-on suite. The panes were looked at in a browser on made-up commands only.
+- **For your check on Windows and the real app:** no `-wal` or `-shm` appears in the folder of an Agent whose store is closed (a store that closes in the instant between the look and the opening could still get them); a key worker's commands arrive while it works, a plan worker's at its end; the look beside JF-02.
+- **Known issues to add:** the plan's commands are not live (the engine stores them at the turn's end); a colour sign in the plan's raw output is drawn as `[U+001B][32m`.
+- **Surprising:** one `Path(...)` shared by two parameters of a door makes the second read the first's value; each has its own here.
 
 ## Verification
 
