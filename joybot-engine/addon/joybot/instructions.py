@@ -222,7 +222,9 @@ def orders(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[st
         if holders is None:
             yield args["command"], False
         yield from (one for one in any_held(holders or []) if unsure or skills_too or not one[1])
-    judged = {**dict.fromkeys(used, True), **dict.fromkeys(places, False)}  # each place once: a long line repeats them
+    judged = dict.fromkeys(places, False)  # each place once: a long line repeats them
+    for one in used:
+        judged.setdefault(one, True)
     for (whole, written), only_used in judged.items():
         skill = _skill(whole, written, holders)
         if skill is not None:
