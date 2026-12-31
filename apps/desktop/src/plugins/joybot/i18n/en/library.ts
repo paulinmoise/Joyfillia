@@ -1,3 +1,15 @@
+import { shell } from './shell'
+
+const them = (n: number) => (n === 1 ? 'it' : 'them')
+
+/** "a", "a and b", "a, b and c", "a, b, c and 2 more". */
+const list = (names: readonly string[], more = 0) => {
+  const all = more > 0 ? [...names, `${more} more`] : [...names]
+  const last = all.pop() ?? ''
+
+  return all.length > 0 ? `${all.join(', ')} and ${last}` : last
+}
+
 export const library = {
   title: 'Library',
   subtitle: (workspace: null | string) => (workspace ? `Ready-made things to add to ${workspace}` : 'Ready-made things to add to a Workspace'),
@@ -26,6 +38,38 @@ export const library = {
   add: 'Add',
   added: 'Added',
   adding: 'Adding…',
+  /** An added item whose skill no Agent uses. */
+  notUsed: 'Not used',
+  /** On the item's card, one line for each reason of the add-on (`WHYS` in library/api.ts). */
+  unused: {
+    'no-folder': () => 'No Agent uses it: the folder cannot be found.',
+    gone: () => 'No Agent uses it: its folder is gone.',
+    changed: () => 'No Agent uses it: it was changed after it was added.',
+    unreadable: () => 'No Agent uses it: the skills here cannot be checked.',
+    others: () => 'No Agent uses it: other skills are in this folder too.',
+    neighbour: () => 'No Agent uses it: another skill here was changed.',
+    'not-added': () => 'No Agent uses its skill: it is not in this folder.',
+    'no-members': (workspace: string) => `No Agent uses it yet: ${workspace} has no Agents.`,
+    'no-history': () => 'No Agent uses it yet: this folder keeps no history.'
+  },
+  /** On the item's page: the reason, and what the person can do. */
+  why: {
+    'no-folder': () => "This Workspace's folder cannot be found, so no Agent uses it. Put the folder back where it was.",
+    gone: () => 'Its folder is not there any more. Remove it here, then add it again.',
+    changed: () => 'It was changed after it was added, so no Agent uses it. Remove it and add it again to have it as Joyfillia wrote it.',
+    unreadable: () =>
+      "Something among this folder's skills is a link, is very large, or cannot be read, so Joyfillia cannot check them. Look in .agents/skills.",
+    others: (_workspace: string, names: readonly string[], more: number) =>
+      `Agents use a skill from the Library only when the folder holds no other skills. This one also holds ${list(names, more)}. Move ${them(names.length + more)} out of the folder, and Agents use this skill from their next conversation.`,
+    neighbour: (_workspace: string, names: readonly string[], more: number) =>
+      `Agents use the Library's skills only while all of them are as they were added. ${list(names, more)} ${names.length + more === 1 ? 'was' : 'were'} changed. Remove ${them(names.length + more)}, and add ${them(names.length + more)} again if you want.`,
+    'not-added': (_workspace: string, names: readonly string[]) =>
+      `The skill ${list(names)} is not in this folder as the Library wrote it, so no Agent uses it. Add it on its own card.`,
+    'no-members': (workspace: string) =>
+      `${workspace} has no Agents yet. Add one to the Workspace, and it uses this skill from its next conversation.`,
+    'no-history': () =>
+      `Agents find skills only in a folder that keeps its history. Open a Session, and in the ${shell.panel.files.title} tool press “${shell.panel.files.seeWhatChanged}”, then “${shell.panel.files.saves.start}”.`
+  },
   addTo: (workspace: string) => `Add to ${workspace}`,
   startSession: 'Start a Session with it',
   chooseWorkspace: 'Add to which Workspace?',
@@ -53,21 +97,43 @@ export const library = {
     already: (name: string) => `${name} is already added.`,
     /** Files the Owner already had, left as they are. */
     skipped: (paths: string[]) => `Left as they were, because you already have them: ${paths.join(', ')}.`,
-    /** Files of the old design pack that were not taken away because they are the Owner's or changed. */
-    kept: (paths: string[]) => `Kept, because you changed them: ${paths.join(', ')}.`,
+    /** Files of the design pack before this one that were not taken away: changed since, there before it, or held. */
+    kept: (paths: string[]) => `Kept, because they were changed after they were added: ${paths.join(', ')}.`,
+    yours: (paths: string[]) => `Kept, because they were there before the design pack: ${paths.join(', ')}.`,
+    stuck: (paths: string[]) => `Could not be taken away: ${paths.join(', ')}.`,
     replaced: (name: string) => `It replaced the design pack ${name}.`,
-    /** An Agent's list of trusted folders could not be updated: its Agent does not yet use the added skill. */
+    /** An Agent's list of trusted folders could not be updated. It is written again at the start of each conversation. */
     trustFailed: (agents: string[]) =>
-      `The skill is in the folder, but ${agents.join(', ')} will not use it until the next time the Library is opened or an Agent is added. Nothing is lost.`,
+      `The skill is in the folder, but ${list(agents) || 'Agents'} will not use it until the next conversation, when Joyfillia tries again. Nothing is lost.`,
     failed: "That didn't work. Try again.",
     needsFolder: 'This Workspace has no folder to add to.'
+  },
+  /** Taking an item off a Workspace, and its question. */
+  remove: {
+    button: (workspace: string) => `Remove from ${workspace}`,
+    ask: (name: string, workspace: string) => `Remove ${name} from ${workspace}?`,
+    yes: 'Yes, remove it',
+    no: 'Keep it',
+    folder: (path: string) => `Its folder goes: ${path}.`,
+    changed: 'It was changed after it was added. The changes go too, and cannot be brought back.',
+    gone: 'Its folder is not there any more. Only the mark “Added” goes.',
+    kit: (skills: readonly string[], prompts: boolean) =>
+      `Nothing leaves the folder: its files stay${skills.length > 0 ? `, and so ${skills.length === 1 ? 'does the skill' : 'do the skills'} ${list(skills)}` : ''}.${prompts ? ' Its saved prompts stay too.' : ''} Only the mark “Added” goes.`,
+    pack: (path: string) => `The skill that tells Agents to follow it goes: ${path}.`,
+    packFiles: 'The files in design-pack stay. A design pack you add later replaces those nobody changed.',
+    prompt: (workspace: string) => `The saved prompt stays in ${workspace}’s prompts. Only the mark “Added” goes.`,
+    done: (name: string, workspace: string) => `${name} is removed from ${workspace}.`,
+    left: (place: string) => `A part of its folder could not be deleted. It is in ${place}, where no Agent uses it.`
   },
   /** A guided Session before it starts (JF-16, stage 4 phase 8). */
   guided: {
     lead: (agent: string, line: string) => `A guided Session with ${agent}. ${line}`,
     steps: 'The steps',
     show: 'Show the exact instruction',
-    every: (agent: string) => `This is every word ${agent} is given. Nothing else is added.`,
+    every: (agent: string) =>
+      `These are all the words this guided Session gives ${agent}. As in every Session, ${agent} also has what the Brain and the folder say.`,
+    /** On its card in the Library, where another item has "Add". */
+    startCard: 'Start',
     copy: 'Copy',
     copied: 'Copied',
     copyFailed: 'It could not be copied. Select the words and copy them yourself.',

@@ -18,6 +18,7 @@ import importlib.util
 import ipaddress
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -2968,16 +2969,16 @@ def store_look(payload: dict = Body(...)) -> dict:
 def store_add(payload: dict = Body(...)) -> dict:
     """The Owner's press "Add to" a Workspace for a Library item from the store he looked at. 409 with the
     question when it would replace a design pack; asked again with `replace`, it does."""
-    payload = _only(payload, ("staged", "workspace_id"), ("replace",))
+    payload = _only(payload, ("staged", "workspace_id"), ("replace", "seen"))
     workspace_id = payload["workspace_id"]
     if type(workspace_id) is not int or not isinstance(payload.get("replace", False), bool):
         raise HTTPException(status_code=422, detail="Say which Workspace to add it to.")
     with _store() as store, _store_refusals(), _refusals():
         try:
             added = _part("shelf").add(store, _folder(), payload["staged"], workspace_id,
-                                       replace=payload.get("replace") is True)
+                                       replace=_library_yes(payload))
         except _part("library").AskFirst as question:
-            raise HTTPException(status_code=409, detail=str(question)) from None
+            return _library_question(question)
         finally:
             trust = _library_trust(store)
         return {"added": added.as_dict(), "trust": trust}
@@ -3338,13 +3339,28 @@ def _library_payload(payload: dict) -> tuple[int, str]:
     return workspace_id, item_id
 
 
+def _library_yes(payload: dict) -> bool | str:
+    """The person's yes to a question of the Library: the hash it showed of a skill changed since it was added
+    (`seen`), else whether `replace` was said."""
+    seen = payload.get("seen")
+    if seen is not None and (not isinstance(seen, str) or not re.fullmatch(r"[0-9a-f]{64}", seen)):
+        raise HTTPException(status_code=422, detail="Look at the item again.")
+    return payload.get("replace") is True and (seen or True)
+
+
+def _library_question(question: Any) -> JSONResponse:
+    """409 with the question, and the hash a yes to it must bring back."""
+    return JSONResponse(status_code=409, content={"detail": str(question), "seen": question.seen})
+
+
 @router.get("/library")
 def library_shelf(workspace_id: int | None = None) -> dict:
-    """Every item on the shelf, and, given a Workspace, the ids of what is added to it."""
+    """Every item on the shelf, and, given a Workspace, the ids of what is added to it and the state of each: who
+    uses its skill, or why nobody does (`library_state`)."""
     with _store() as store, _refusals():
         library = _library(store)
-        added = library.added(workspace_id) if workspace_id is not None else []
-        return {"items": [item.as_dict() for item in library.shelf.items.values()], "added": added}
+        states = library.states(workspace_id) if workspace_id is not None else {}
+        return {"items": [item.as_dict() for item in library.shelf.items.values()], "added": list(states), "states": states}
 
 
 @router.get("/library/{item_id}")
@@ -3360,23 +3376,28 @@ def library_add(payload: dict = Body(...)) -> dict:
     with _store() as store, _refusals():
         library = _library(store)
         try:
-            added = library.add(workspace_id, item_id, replace=payload.get("replace") is True)
+            added = library.add(workspace_id, item_id, replace=_library_yes(payload))
         except _part("library").AskFirst as question:
-            raise HTTPException(status_code=409, detail=str(question)) from None
+            return _library_question(question)
         finally:
             trust = _library_trust(store)
-        return {"added": added.as_dict(), "trust": trust}
+        return {"added": added.as_dict(), "trust": trust, "state": library.states(workspace_id).get(item_id)}
 
 
 @router.post("/library/remove")
 def library_remove(payload: dict = Body(...)) -> dict:
+    """Take an item off a Workspace. 409 with the question when its skill was changed since it was added; asked
+    again with the `seen` of that answer, it goes. `left`: where what could not be deleted is."""
     workspace_id, item_id = _library_payload(payload)
+    seen = _library_yes({**payload, "replace": True})
     with _store() as store, _refusals():
         try:
-            _library(store).remove(workspace_id, item_id)
+            left = _library(store).remove(workspace_id, item_id, seen=seen if isinstance(seen, str) else None)
+        except _part("library").AskFirst as question:
+            return _library_question(question)
         finally:
             trust = _library_trust(store)
-        return {"ok": True, "trust": trust}
+        return {"ok": True, "trust": trust, "left": left}
 
 
 @router.post("/library/trust")

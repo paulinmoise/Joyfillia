@@ -2,14 +2,16 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Workspace } from '../brain/api'
-import type { LibraryItem } from '../library/api'
+import type { ItemState, LibraryItem } from '../library/api'
 
-const hermes = vi.hoisted(() => ({ startSession: vi.fn() }))
+const hermes = vi.hoisted(() => ({ startSession: vi.fn(), useAgents: () => ({ agents: [{ id: 'keza', name: 'Keza' }] }) }))
+const guided = vi.hoisted(() => ({ startGuided: vi.fn() }))
 const shelf = vi.hoisted(() => ({ useLibrary: vi.fn(), refresh: vi.fn() }))
 const api = vi.hoisted(() => ({ add: vi.fn(), remove: vi.fn(), shelf: vi.fn() }))
 const where = vi.hoisted(() => ({ place: 1 as 'home' | number, workspaces: [] as Workspace[] }))
 
 vi.mock('../hermes', () => hermes)
+vi.mock('../chat/GuidedSession', () => guided)
 vi.mock('../library/useLibrary', () => shelf)
 vi.mock('../library/api', async original => ({ ...(await original<Record<string, unknown>>()), libraryApi: api }))
 vi.mock('../shell/place', () => ({ usePlace: () => where.place }))
@@ -36,7 +38,7 @@ const ITEMS = [
   item('plain', 'skill', 'Write in plain words', 'Short sentences, no jargon.', { adds: ['SKILL.md'] }),
   item('shop', 'starter-kit', 'A shop page', 'One page and an order button.', { adds: ['site/index.html', 'site/style.css'], skills: ['plain'] }),
   item('warm', 'design-pack', 'Warm and bright', 'Warm colours and round letters.'),
-  item('launch', 'guided', 'Plan a launch week', 'A few questions, then a plan.'),
+  item('launch', 'guided', 'Plan a launch week', 'A few questions, then a plan.', { steps: ['One.', 'Two.', 'Three.'], instruction: 'Ask one question.' }),
   item('shorter', 'prompt', 'Make it shorter', 'Cuts any text to half its length.', { prompts: [{ name: 'Make it shorter', words: 'Cut this to half.' }] })
 ]
 
@@ -53,13 +55,26 @@ const added = (over: Record<string, unknown> = {}) => ({
   prompts: [],
   replaced: null,
   kept: [],
+  yours: [],
+  stuck: [],
+  left: null,
   already: false,
   ...over
 })
 
-function showing(items: LibraryItem[] | null, ids: string[] = [], unreachable = false) {
-  shelf.useLibrary.mockReturnValue({ shelf: items === null ? null : { items, added: ids }, unreachable, refresh: shelf.refresh })
+function showing(items: LibraryItem[] | null, ids: string[] = [], unreachable = false, states: Record<string, ItemState> = {}) {
+  shelf.useLibrary.mockReturnValue({ shelf: items === null ? null : { items, added: ids, states }, unreachable, refresh: shelf.refresh })
 }
+
+const state = (over: Partial<ItemState> = {}): ItemState => ({
+  usedBy: [],
+  why: null,
+  names: [],
+  more: 0,
+  skill: '.agents/skills/plain',
+  seen: null,
+  ...over
+})
 
 beforeEach(() => {
   where.place = 1
@@ -164,7 +179,7 @@ describe("the Library's page", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Replace it' }))
 
     await waitFor(() => expect(api.add).toHaveBeenLastCalledWith(1, 'warm', true))
-    await waitFor(() => expect(screen.getByText('Kept, because you changed them: design-pack/logo.png.')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Kept, because they were changed after they were added: design-pack/logo.png.')).toBeTruthy())
   })
 
   it("shows a refusal in the add-on's own sentence", async () => {
@@ -184,7 +199,8 @@ describe("the Library's page", () => {
     expect(screen.getByText('This Workspace has no folder to add to.')).toBeTruthy()
   })
 
-  it('starts a Session in the Workspace from the chosen item', () => {
+  it('starts a Session in the Workspace from the chosen item, once it is added', () => {
+    showing(ITEMS, ['shop'])
     render(<Library />)
     fireEvent.click(screen.getByText('A shop page'))
     fireEvent.click(screen.getByRole('button', { name: 'Start a Session with it' }))
@@ -221,5 +237,159 @@ describe("the Library's page", () => {
     render(<Library />)
 
     expect(screen.getByText('Make a Workspace first, and the Library can add things to it.')).toBeTruthy()
+  })
+
+  it('shows a skill no Agent uses as "Not used", never as added, on the shelf and on its page', () => {
+    showing(ITEMS, ['plain'], false, { plain: state({ why: 'others', names: ['.agents/skills/menu-words'] }) })
+    render(<Library />)
+
+    expect(screen.queryByText('Added')).toBeNull()
+    expect(screen.getByText('Not used')).toBeTruthy()
+    expect(screen.getByText('No Agent uses it: other skills are in this folder too.')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('Write in plain words'))
+
+    expect(screen.queryByText('Added')).toBeNull()
+    expect(screen.getByTestId('not-used').textContent).toContain('.agents/skills/menu-words')
+    expect(screen.queryByText(/from their next conversation. Agents on your plan/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start a Session with it' })).toBeNull()
+  })
+
+  it('says it at once after adding one, in place of what is not so', async () => {
+    api.add.mockResolvedValue({
+      added: added({ itemId: 'plain' }),
+      trust: { changed: [], failed: [{ agent: 'frank', reason: 'OSError' }] },
+      state: state({ why: 'no-members' })
+    })
+    showing(ITEMS)
+    render(<Library />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add Write in plain words' }))
+
+    await waitFor(() => expect(screen.getByText('No Agent uses it yet: Bakery has no Agents.')).toBeTruthy())
+    expect(screen.queryByText(/will not use it until/)).toBeNull()
+  })
+
+  it('shows a kit as added by its files, and says of the skill it brought that no Agent uses it', () => {
+    showing(ITEMS, ['shop'], false, { shop: state({ why: 'changed', skill: null }) })
+    render(<Library />)
+    fireEvent.click(screen.getByText('A shop page'))
+
+    expect(screen.getAllByText('Added').length).toBeGreaterThan(0)
+    expect(screen.getByTestId('not-used').textContent).toContain('It was changed after it was added')
+  })
+
+  it('sends back what the question showed when the first pack’s skill was changed', async () => {
+    api.add.mockRejectedValueOnce(new AsksToReplace('Its skill was changed, and the changes go too.', 'abc'))
+    render(<Library />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add Warm and bright' }))
+    await waitFor(() => expect(screen.getByText('Its skill was changed, and the changes go too.')).toBeTruthy())
+
+    api.add.mockResolvedValue({ added: added({ itemId: 'warm' }), trust: noTrust })
+    fireEvent.click(screen.getByRole('button', { name: 'Replace it' }))
+    await waitFor(() => expect(api.add).toHaveBeenLastCalledWith(1, 'warm', 'abc'))
+  })
+
+  it('offers to take off an added item, and only an added one, and says when it is gone', async () => {
+    api.remove.mockResolvedValue(noTrust)
+    render(<Library />)
+    fireEvent.click(screen.getByText('A shop page'))
+    expect(screen.queryByRole('button', { name: 'Remove from Bakery' })).toBeNull()
+
+    fireEvent.click(screen.getByText('Write in plain words', { selector: 'button *' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from Bakery' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, remove it' }))
+
+    await waitFor(() => expect(screen.getByText('Write in plain words is removed from Bakery.')).toBeTruthy())
+    expect(shelf.refresh).toHaveBeenCalled()
+  })
+
+  it('offers no Session with an item before it is added', () => {
+    render(<Library />)
+    fireEvent.click(screen.getByText('A shop page'))
+
+    expect(screen.queryByRole('button', { name: 'Start a Session with it' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add to Bakery' })).toBeTruthy()
+  })
+
+  it("names the Agents whose list could not be written, only Members, and when they will use the skill", async () => {
+    where.workspaces = [{ ...BAKERY, memberIds: ['keza'] }]
+    api.add.mockResolvedValue({
+      added: added(),
+      trust: { changed: [], failed: [{ agent: 'keza', reason: 'OSError' }, { agent: 'stella', reason: 'OSError' }] }
+    })
+    render(<Library />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add A shop page' }))
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('The skill is in the folder, but Keza will not use it until the next conversation, when Joyfillia tries again. Nothing is lost.')
+      ).toBeTruthy()
+    )
+  })
+
+  it('says it with no name when the lists could not be written at all, and not of an item without a skill', async () => {
+    api.add.mockResolvedValue({ added: added(), trust: { changed: [], failed: [{ agent: '', reason: 'TimeoutError' }] } })
+    render(<Library />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add A shop page' }))
+    await waitFor(() => expect(screen.getByText(/but Agents will not use it until the next conversation/)).toBeTruthy())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Make it shorter' }))
+    await waitFor(() => expect(screen.getByText('Make it shorter is added to Bakery.')).toBeTruthy())
+    expect(screen.queryByText(/will not use it until/)).toBeNull()
+  })
+
+  it('tells apart what was changed, what was there before, and what could not be deleted, each once', async () => {
+    api.add.mockResolvedValue({
+      added: added({
+        itemId: 'warm',
+        skipped: ['design-pack/a.md', 'design-pack/new.md'],
+        kept: ['design-pack/a.md', 'design-pack/b.css', 'design-pack/c.css'],
+        yours: ['design-pack/b.css'],
+        stuck: ['design-pack/c.css'],
+        left: '.agents/.x.removed-1'
+      }),
+      trust: noTrust
+    })
+    render(<Library />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add Warm and bright' }))
+
+    await waitFor(() => expect(screen.getByText('Kept, because they were changed after they were added: design-pack/a.md.')).toBeTruthy())
+    expect(screen.getByText('Kept, because they were there before the design pack: design-pack/b.css.')).toBeTruthy()
+    expect(screen.getByText('Could not be taken away: design-pack/c.css.')).toBeTruthy()
+    expect(screen.getByText('Left as they were, because you already have them: design-pack/new.md.')).toBeTruthy()
+    expect(screen.getByText(/A part of its folder could not be deleted. It is in .agents\/.x.removed-1/)).toBeTruthy()
+  })
+
+  it("shows a prompt's words, every one, before it is added", () => {
+    render(<Library />)
+    fireEvent.click(screen.getByText('Make it shorter'))
+
+    expect(screen.getByText('Cut this to half.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add to Bakery' })).toBeTruthy()
+  })
+
+  it('starts a guided Session from its card and its page, and offers neither to add nor to remove one', () => {
+    showing(ITEMS, ['plain', 'launch'])
+    render(<Library />)
+
+    expect(screen.queryByRole('button', { name: 'Add Plan a launch week' })).toBeNull()
+    expect(screen.getAllByText('Added')).toHaveLength(1)
+    expect(screen.getByText('Added to Bakery: 1')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start Plan a launch week' }))
+    fireEvent.click(screen.getByText('Plan a launch week'))
+    fireEvent.click(screen.getByRole('button', { name: 'Start a Session with it' }))
+
+    expect(guided.startGuided).toHaveBeenCalledTimes(2)
+    expect(guided.startGuided).toHaveBeenCalledWith(ITEMS[3], 'frank', 'C:\\Bakery')
+    expect(screen.queryByRole('button', { name: 'Add to Bakery' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Remove from Bakery' })).toBeNull()
+  })
+
+  it('cannot start a guided Session where there is no folder', () => {
+    where.workspaces = [{ ...BAKERY, folder: null }]
+    render(<Library />)
+
+    expect((screen.getByRole('button', { name: 'Start Plan a launch week' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })
