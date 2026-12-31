@@ -228,17 +228,17 @@ class BrainProvider(MemoryProvider):
                           rewound: bool = False, **kwargs: Any) -> None:
         """The same Agent under a new session id: what its start held it to follows (re-check of 124). Only
         that: the add-on's other uses of the session keep the id they started with, as before. A compressed
-        conversation also goes on in the Workspace it started in (brief 251); any other switch starts nowhere."""
+        conversation also stays held to its copy (brief 360) and goes on in the Workspace it started in (brief 251);
+        any other switch carries neither."""
         if getattr(self, "_credits_home", None) is not None:
             online.carry_held(self._credits_home, self._credits_session, new_session_id)
             self._credits_session = new_session_id or ""
-        if kwargs.get("reason") == "compression" and not reset:
+        if kwargs.get("reason") == "compression" and not reset and not rewound:
             store = self._opened()
-            if store is not None:
-                try:
-                    session_copies.carry_start(Books(store), parent_session_id, new_session_id)
-                except Exception as error:
-                    self._problem("carry where a Session started", error)
+            try:
+                session_copies.goes_on(None if store is None else Books(store), parent_session_id, new_session_id)
+            except Exception as error:
+                self._problem("carry a Session to its new id", error)
 
     def shutdown(self) -> None:
         if getattr(self, "_credits_home", None) is not None:

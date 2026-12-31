@@ -11,12 +11,16 @@ as it is on disk and not reached through a junction. A team worker's copy is nev
 
 from __future__ import annotations
 
+import itertools
 import os
+import sqlite3
 import subprocess
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
-from conftest import part
+from conftest import load_addon, part
+from hermes_state import SessionDB
 
 folder = part("folder")
 guard = part("guard")
@@ -38,9 +42,15 @@ def own_git_settings(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def no_children_seen():
     """Who started whom is kept for the whole program: each test starts with none."""
-    sessions._parents.clear()
+    forget_the_program()
     yield
-    sessions._parents.clear()
+    forget_the_program()
+
+
+def forget_the_program() -> None:
+    """What this program keeps beside the store, gone as when the program ends."""
+    for kept in (sessions._parents, sessions._starts, getattr(sessions, "_firsts", {})):
+        kept.clear()
 
 
 @pytest.fixture
@@ -412,3 +422,250 @@ def test_a_place_is_named_like_a_copy_from_its_path_alone(cakes):
         assert sessions.named_like_one(str(named))
     for other in (cakes, cakes / ".worktrees" / "mission-1-1", cakes / "session-0123abcd", f"{copy}0", None):
         assert not sessions.named_like_one(None if other is None else str(other))
+
+
+# ── a conversation that is compressed (brief 360) ────────────────────────────
+
+
+@pytest.fixture
+def memory(on_a_copy, root):
+    """The add-on's memory part, as the engine starts it for frank's Session s1."""
+    started = load_addon().BrainProvider()
+    started.initialize("s1", hermes_home=str(root / "profiles" / "frank"), agent_context="primary", platform="desktop")
+    started.wait_for_credits()
+    started.wait_for_notice()
+    yield started
+    started.shutdown()
+
+
+def compressed(memory, old: str, new: str) -> None:
+    memory.on_session_switch(new, parent_session_id=old, reset=False, reason="compression")
+
+
+_calls = itertools.count(1)
+
+
+def held(session: str) -> bool:
+    """Whether a write in the Workspace's folder itself, from that Session, waits for the Owner."""
+    answer = write("prices.md", call=f"h{next(_calls)}", session=session)
+    return answer is not None and answer["action"] == "approve"
+
+
+def in_the_store(root, ask):
+    store = BrainStore(root / "joybot")
+    try:
+        return ask(books_part.Books(store))
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("times", [1, 3, 12])
+def test_should_the_id_change_all_the_same_the_new_one_is_held_as_the_old_one_is(on_a_copy, cakes, memory, root, times):
+    mine, where = on_a_copy
+    first_turn()
+    where["base"] = str(cakes)
+    ids = ["s1", *(f"s1-{n}" for n in range(1, times + 1))]
+    for old, new in itertools.pairwise(ids):
+        compressed(memory, old, new)
+    assert [one for one in ids if not held(one)] == []
+    forget_the_program()  # the app was closed and opened: the store alone says it
+    assert [one for one in ids if not held(one)] == []
+    found = in_the_store(root, lambda books: sessions.bound_copy(books, [ids[-1]], [(1, str(cakes))]))
+    assert found is not None and os.path.samefile(found["path"], mine)
+    rows = in_the_store(root, lambda books: books.store.read("SELECT value FROM settings WHERE key LIKE 'session_copy_of:%'"))
+    assert rows == [("s1",)]  # one row stays the whole binding
+
+
+def test_a_locked_store_holds_the_new_id_and_it_is_written_at_the_next_turn(on_a_copy, cakes, memory, monkeypatch):
+    _, where = on_a_copy
+    first_turn()
+    where["base"] = str(cakes)
+
+    def locked(*_args, **_kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(BrainStore, "write", locked)
+        compressed(memory, "s1", "s2")
+        assert write("prices.md", call="locked", session="s2")["action"] == "block"  # as every write then
+    assert held("s2")  # kept in this program
+    guard.before_turn(session_id="s2", task_id="", turn_id="s2-u2", is_first_turn=False, parent_session_id="")
+    forget_the_program()
+    assert held("s2")
+
+
+def test_a_store_that_cannot_be_read_at_the_switch_holds_the_new_id(on_a_copy, cakes, memory, monkeypatch):
+    _, where = on_a_copy
+    first_turn()
+    where["base"] = str(cakes)
+
+    def locked(*_args, **_kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(BrainStore, "read", locked)
+        compressed(memory, "s1", "s2")
+    with monkeypatch.context() as patched:
+        patched.setattr(memory, "_opened", lambda: None)
+        compressed(memory, "s2", "s3")
+    assert held("s2") and held("s3")
+
+
+@pytest.mark.parametrize("how", [
+    {"reason": "new_session", "reset": True}, {"reason": "compression", "reset": True}, {"reason": "branch"}, {"reason": "resume"},
+    {"reason": "compression", "rewound": True}, {},
+])
+def test_a_new_session_a_branch_a_reset_and_a_rewind_carry_nothing(on_a_copy, cakes, memory, root, how):
+    _, where = on_a_copy
+    first_turn()
+    where["base"] = str(cakes)
+    memory.on_session_switch("s2", parent_session_id="s1", **how)
+    assert held("s1") and not held("s2")
+    assert in_the_store(root, lambda books: sessions.bound_copy(books, ["s2"], [(1, str(cakes))])) is None
+
+
+def test_a_session_already_known_is_nobodys_continuation(on_a_copy, cakes, memory, root):
+    """Named as the new id of another conversation, a Session keeps its own copy, and one in the folder takes none."""
+    mine, where = on_a_copy
+    first_turn()
+    other = in_the_store(root, lambda books: a_session_copy(cakes, books))
+    where["base"] = str(other)
+    first_turn("s7")
+    where["base"] = str(cakes)
+    first_turn("s8")
+    compressed(memory, "s1", "s7")
+    compressed(memory, "s1", "s8")
+    found = in_the_store(root, lambda books: [sessions.bound_copy(books, [one], [(1, str(cakes))]) for one in ("s7", "s8")])
+    assert os.path.samefile(found[0]["path"], other) and found[1] is None
+
+
+def test_the_new_id_never_takes_a_copy_of_its_own(on_a_copy, cakes, memory):
+    mine, where = on_a_copy
+    where["base"] = str(cakes)
+    first_turn("s5")
+    compressed(memory, "s5", "s6")
+    where["base"] = str(mine)  # it moved into a copy, and its history was emptied: a first turn again
+    first_turn("s6")
+    first_turn("s1")
+    where["base"] = str(cakes)
+    assert held("s1") and not held("s6")
+
+
+def test_a_sub_agent_of_either_id_is_held(on_a_copy, cakes, memory):
+    _, where = on_a_copy
+    first_turn()
+    where["base"] = str(cakes)
+    first_turn("c1", parent="s1")
+    compressed(memory, "s1", "s2")
+    first_turn("c2", parent="s2")
+    assert held("c1") and held("c2")
+    forget_the_program()
+    assert held("c1") and held("c2")
+
+
+def test_the_new_id_started_where_the_old_one_did_when_the_store_was_locked_at_the_switch(on_a_copy, cakes, memory, monkeypatch, root):
+    _, where = on_a_copy
+    where["base"] = str(cakes)
+    monkeypatch.setattr(guard, "_unwatched_for_check", lambda: None)
+    first_turn("s5")
+
+    def locked(*_args, **_kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(BrainStore, "write", locked)
+        compressed(memory, "s5", "s6")
+    guard.before_turn(session_id="s6", task_id="", turn_id="s6-u2", is_first_turn=False, parent_session_id="")
+    old, new = in_the_store(root, lambda books: (sessions.started_in(books, "s5"), sessions.started_in(books, "s6")))
+    assert old is not None and new == old
+
+
+# ── the engine's own compression, with the settings `attach` writes (brief 360) ──
+
+
+def the_engines_agent(home, session: str, started=None, **how):
+    """The engine's own Agent for a stored conversation, made from its settings file. Only the model's summary is
+    made up: whether the id stays is the engine's to do, with what the file says."""
+    from agent.memory_manager import MemoryManager
+    from run_agent import AIAgent
+
+    db = SessionDB(db_path=home / "state.db")
+    if db.get_session(session) is None:
+        db.create_session(session, source="desktop", parent_session_id=how.get("parent_session_id"))
+    made = AIAgent(api_key="test-key", base_url="https://openrouter.ai/api/v1", model="test/model", quiet_mode=True,
+                   session_db=db, session_id=session, skip_context_files=True, skip_memory=True, **how)
+    summary = MagicMock(compression_count=1, last_prompt_tokens=0, last_completion_tokens=0, _last_summary_error=None,
+                        _last_compress_aborted=False, _last_aux_model_failure_model=None, _last_aux_model_failure_error=None)
+    summary.compress.return_value = [{"role": "user", "content": "[CONTEXT COMPACTION] summary"}, {"role": "user", "content": "tail"}]
+    made.context_compressor = summary
+    if started is not None:
+        made._memory_manager = MemoryManager()
+        made._memory_manager.add_provider(started)
+    return made
+
+
+def compress(agent) -> str:
+    """One compression by the engine; the id the conversation goes on under. A compression that did not happen fails."""
+    before = agent.context_compressor.compress.call_count
+    after, _ = agent._compress_context([{"role": "user", "content": f"m{n}"} for n in range(20)], "sys", approx_tokens=120_000)
+    assert agent.context_compressor.compress.call_count == before + 1 and len(after) < 20
+    return agent.session_id
+
+
+@pytest.fixture
+def franks_settings(root, on_a_copy, monkeypatch):
+    """frank's engine, run from his own folder, whose settings said the id changes until `attach` wrote them."""
+    home = root / "profiles" / "frank"
+    (home / "config.yaml").write_text("compression:\n  in_place: false\n", encoding="utf-8")
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    return home
+
+
+def test_a_session_on_a_copy_keeps_its_id_and_its_hold_through_the_engines_compression(
+    franks_settings, on_a_copy, cakes, memory,
+):
+    mine, where = on_a_copy
+    part("attach").write_agent_settings(franks_settings)
+    first_turn()
+    where["base"] = str(cakes)
+    agent = the_engines_agent(franks_settings, "s1", memory)
+    door = the_door()
+    for _ in range(3):
+        assert compress(agent) == "s1"
+        assert held("s1")
+        bound = door.post("/sessions/copies/bound", json={"session_ids": [agent.session_id]}).json()["copy"]
+        assert bound is not None and os.path.samefile(bound["path"], mine)
+
+
+def test_a_sub_agent_keeps_its_id_and_its_hold_through_the_engines_compression(franks_settings, on_a_copy, cakes):
+    _, where = on_a_copy
+    part("attach").write_agent_settings(franks_settings)
+    first_turn()
+    where["base"] = str(cakes)
+    first_turn("c1", parent="s1")
+    the_engines_agent(franks_settings, "s1")
+    child = the_engines_agent(franks_settings, "c1", platform="subagent", parent_session_id="s1")
+    for _ in range(3):
+        assert compress(child) == "c1" and held("c1")
+
+
+def test_with_the_setting_as_it_was_the_engine_changes_the_id_and_the_new_one_is_held(
+    franks_settings, on_a_copy, cakes, memory,
+):
+    """What the pin stands against, and what holds without it: the engine's own call reaches the add-on."""
+    _, where = on_a_copy
+    first_turn()
+    where["base"] = str(cakes)
+    agent = the_engines_agent(franks_settings, "s1", memory)
+    ids = ["s1", *(compress(agent) for _ in range(3))]
+    assert len(set(ids)) == 4 and all(held(one) for one in ids)
+
+
+def the_door():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from test_history_copies import load_api
+
+    app = FastAPI()
+    app.include_router(load_api().router, prefix="/api/plugins/joybot")
+    return TestClient(app, base_url="http://testserver/api/plugins/joybot")

@@ -15,8 +15,9 @@ caller of them, as `teams` is the first. What is a Session's own is here:
   check that its Task has ended.
 
 Which Session a copy belongs to is stored, in one row written once: the Session the chip started
-there, at its first turn (review 077). A sub-agent is held through the Session that started it. The
-copy itself is read from git each time.
+there, at its first turn (review 077). A sub-agent is held through the Session that started it, and a
+conversation that goes on under a new id through its first id (brief 360). The copy itself is read from
+git each time.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ import re
 import secrets
 import sys
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from . import history as _history
@@ -127,6 +128,77 @@ def _parent(books: Any, session_id: str) -> str | None:
     return _parents.get(session_id) or books.setting(f"{_CHILD}{session_id}")
 
 
+# ── a conversation that goes on under a new id (brief 360) ───────────────────
+# `attach.py` pins the setting that keeps a compressed conversation under its id. Should the id change all the same, the
+# new one is held as the old one. A row of its own, not a sub-agent's (`bind_child`): that one is looked up `_MOST_DEPTH`
+# steps and no further, is not written again after a store that would not take it, and is taken over by a later word.
+
+_GOES_ON = "session_goes_on:"
+"""Store setting: the first id of a compressed conversation, by an id it went on under. Written once, never taken over."""
+
+# Kept for the whole program before the store is written, as `_parents` is.
+if not hasattr(_SHARED, "firsts"):
+    _SHARED.firsts = {}
+_firsts: dict[str, str] = _SHARED.firsts
+
+
+def goes_on(books: Any, old_id: str, new_id: str) -> None:
+    """The engine compressed `old_id` and goes on under `new_id`: held as the old one, and it started where that one
+    did. Nothing for a Session already known: it is a conversation of its own. `books` None, or a store that cannot be
+    read or written (raised): kept in this program, and written at the next turn (`keep_start`)."""
+    if not old_id or not new_id or old_id == new_id or new_id in _firsts:
+        return
+    try:
+        if books is not None and (
+            books.setting(f"{_STARTED}{new_id}") is not None or _bound(books, new_id) or _parent(books, new_id)
+        ):
+            return
+        first = _first(books, old_id)
+    except Exception:
+        _firsts[new_id] = old_id
+        raise
+    _firsts[new_id] = first
+    if books is not None:
+        _keep_first(books, new_id)
+        carry_start(books, old_id, new_id)
+
+
+def _first(books: Any, session_id: str) -> str:
+    """The conversation's first id: this one, when it never went on under another. One step, except where the store
+    could not say at a switch and the old id was kept instead."""
+    asked, seen = session_id, set()
+    while asked and asked not in seen:
+        seen.add(asked)
+        before = _firsts.get(asked) or (books.setting(f"{_GOES_ON}{asked}") if books is not None else None)
+        if not before:
+            break
+        asked = before
+    return asked
+
+
+def _keep_first(books: Any, session_id: str) -> None:
+    """The store's rows of what this program keeps of that conversation, each written once."""
+    asked = session_id
+    while asked in _firsts:
+        if books.setting(f"{_GOES_ON}{asked}") is None:
+            _write_once(books, f"{_GOES_ON}{asked}", _firsts[asked])
+        asked = _firsts[asked]
+
+
+def _above(books: Any, session_id: str) -> Iterator[str]:
+    """The ids whose binding or start holds for this one, the nearest first: its own, its conversation's first, then
+    the same of the Session that started it, and so on up."""
+    asked, seen = session_id, set()
+    for _ in range(_MOST_DEPTH):
+        if not asked or asked in seen:
+            return
+        first = _first(books, asked)
+        for one in dict.fromkeys((asked, first)):
+            seen.add(one)
+            yield one
+        asked = _parent(books, asked) or _parent(books, first) or ""
+
+
 # ── which Workspace a Session started in (brief 251) ─────────────────────────
 
 _STARTED = "session_started_in:"
@@ -161,6 +233,9 @@ def keep_start(books: Any, session_id: str, *, parent: str = "") -> None:
     Raised when the store cannot be read or written; the next turn tries again."""
     if not session_id or parent or _parent(books, session_id):
         return
+    if _first(books, session_id) != session_id:
+        _keep_first(books, session_id)  # it goes by the conversation's first id
+        return
     if books.setting(f"{_STARTED}{session_id}") is not None:
         return
     _write_start(books, session_id, _program_start(books, session_id) or NOWHERE)
@@ -177,17 +252,20 @@ def carry_start(books: Any, old_id: str, new_id: str) -> None:
 
 def _write_start(books: Any, session_id: str, value: str) -> None:
     """The store's row, written once: a row already there is never replaced."""
-    key = f"{_STARTED}{session_id}"
+    _write_once(books, f"{_STARTED}{session_id}", value)
+
+
+def _write_once(books: Any, key: str, value: str) -> None:
     books.store.counted(lambda db: db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (key, value)))
 
 
 def _program_start(books: Any, session_id: str) -> str | None:
     """What this program saw of the Session's first turn, as a Workspace's id or `NOWHERE`; None when it saw none, and
-    for a Session known as a Helper."""
+    for a Session known as a Helper or as a conversation's later id."""
     from . import folder as _folder
 
     place = _starts.get(session_id)
-    if place is None or _parent(books, session_id):
+    if place is None or _parent(books, session_id) or _first(books, session_id) != session_id:
         return None  # a Helper goes by its parent, whatever its own first turn said (review 260, finding 2)
     if not place:
         return NOWHERE
@@ -204,16 +282,11 @@ def _kept_start(books: Any, session_id: str) -> str | None:
 def started_in(books: Any, session_id: str) -> int | None:
     """The id of the Workspace this Session started in, or the one the Session that started it did; None when it
     started in none (`NOWHERE`) or was never seen starting. Raised when the store cannot be read."""
-    asked, seen = session_id, set()
-    for _ in range(_MOST_DEPTH):
-        if not asked or asked in seen:
-            return None
-        seen.add(asked)
-        kept = _kept_start(books, asked)
+    for one in _above(books, session_id):
+        kept = _kept_start(books, one)
         if kept:
             number = int(kept) if kept.isascii() and kept.isdigit() else 0
             return number if number > 0 else None
-        asked = _parent(books, asked) or ""
     return None
 
 
@@ -245,21 +318,15 @@ def held_copy(
     A Session is bound only at its first turn (`may_bind`), when it starts in a copy made for a Session
     that no Session is bound to: the Session the chip started there. It stays bound: the engine's folder
     for a Session follows its Agent's `cd`. A Session that moves into a copy later never takes it. A
-    sub-agent is held to the copy its parent, or its parent's parent, is bound to."""
+    sub-agent is held to the copy its parent, or its parent's parent, is bound to; a compressed
+    conversation's new id to its first id's, and it binds none of its own."""
     if not session_id:
         return None
-    asked, seen = session_id, set()
-    for _ in range(_MOST_DEPTH):
-        if asked in seen:
-            break
-        seen.add(asked)
-        kept = _bound(books, asked)
+    for one in _above(books, session_id):
+        kept = _bound(books, one)
         if kept:
             return kept
-        asked = _parent(books, asked) or ""
-        if not asked:
-            break
-    if not may_bind or _parent(books, session_id):
+    if not may_bind or _parent(books, session_id) or _first(books, session_id) != session_id:
         return None
     copy = own_copy(base or "", workspaces)
     if copy is None or not _claim(books, copy, session_id):
