@@ -681,6 +681,7 @@ export default function JoySidebar() {
       {/* Drawn from here because this side is on screen whichever page is open; it is fixed to the window. */}
       <Bar
         conversationId={openId}
+        knows={workspace?.name || company?.name}
         note={readOnlyId && standingHere ? text.readOnly.note : undefined}
         onList={narrow ? () => setListOpen(open => !open) : undefined}
         onSearch={() => setQuick(true)}

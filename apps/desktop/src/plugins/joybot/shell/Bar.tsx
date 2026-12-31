@@ -78,7 +78,8 @@ function useTitle(
   path: string,
   conversationId: null | string,
   session: BarSession | undefined,
-  note?: string
+  note?: string,
+  knows?: string
 ): { icon: ReactNode; name: string; note?: string } {
   const speaker = useSpeaker(conversationId)
 
@@ -99,7 +100,7 @@ function useTitle(
       return { icon: tile(<IconInbox size={17} />), name: text.approvals, note: text.inboxNote }
 
     case BRAIN:
-      return { icon: tile(<IconBrain size={17} />), name: text.brain }
+      return { icon: tile(<IconBrain size={17} />), name: text.brain, note: t.brain.knows(knows) }
 
     case SETTINGS:
       return { icon: tile(<IconSettings size={17} />), name: text.settings }
@@ -150,6 +151,7 @@ function useTitle(
  */
 export function Bar({
   conversationId,
+  knows,
   note: conversationNote,
   onList,
   onSearch,
@@ -159,6 +161,8 @@ export function Bar({
   waiting
 }: {
   conversationId: null | string
+  /** The Workspace on screen, else the Company: the Brain's page says what it knows (JF-13). */
+  knows?: string
   /** A few words beside a conversation named by its Agent: an Agent's own chat that can only be read (JF-32). */
   note?: string
   /** Given while the list is folded away: the bar then offers to bring it back. */
@@ -172,7 +176,7 @@ export function Bar({
   tools?: BarTools
   waiting: number
 }) {
-  const { icon, name, note } = useTitle(path, conversationId, session, conversationNote)
+  const { icon, name, note } = useTitle(path, conversationId, session, conversationNote, knows)
 
   return (
     <header

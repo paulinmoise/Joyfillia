@@ -40,6 +40,19 @@ describe('the bar over the work', () => {
     expect(screen.getByRole('heading', { name })).toBeTruthy()
   })
 
+  // Brief 372: beside "Brain", whose knowledge it is (JF-13).
+  it('says on the Brain what the Workspace or the Company knows', () => {
+    const { rerender } = render(<Bar conversationId={null} knows="MenyaAI" path="/brain" waiting={0} />)
+
+    expect(screen.getByText('What MenyaAI knows')).toBeTruthy()
+
+    rerender(<Bar conversationId={null} path="/brain" waiting={0} />)
+    expect(screen.getByText('What your Company knows')).toBeTruthy()
+
+    rerender(<Bar conversationId={null} knows="MenyaAI" path="/home" waiting={0} />)
+    expect(screen.queryByText('What MenyaAI knows')).toBeNull()
+  })
+
   it("names an Agent's standing conversation after the Agent, with its face", () => {
     render(<Bar conversationId="c-frank" path="/c-frank" waiting={0} />)
 

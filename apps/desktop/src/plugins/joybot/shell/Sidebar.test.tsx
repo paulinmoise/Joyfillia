@@ -109,6 +109,7 @@ vi.mock('./Sessions', () => ({
 vi.mock('./Bar', () => ({
   Bar: ({
     conversationId,
+    knows,
     note,
     onList,
     onSearch,
@@ -118,6 +119,7 @@ vi.mock('./Bar', () => ({
     waiting
   }: {
     conversationId: null | string
+    knows?: string
     note?: string
     onList?: () => void
     onSearch?: () => void
@@ -144,6 +146,7 @@ vi.mock('./Bar', () => ({
       </button>
       {session && <div data-testid="bar-session">{`${session.title} | ${session.agentId} | ${session.note}`}</div>}
       {note && <div data-testid="bar-note">{note}</div>}
+      {knows && <div data-testid="bar-knows">{knows}</div>}
       {onList && (
         <button onClick={onList} type="button">
           bar: list
@@ -259,6 +262,18 @@ afterEach(() => {
 })
 
 describe('JoySidebar', () => {
+  // Brief 372: the bar says "What MenyaAI knows" on the Brain (JF-13).
+  it('tells the bar whose knowledge the Brain shows: the Workspace on screen, else the Company', () => {
+    staffNames.useCompany.mockReturnValue({ name: 'Moses & Co.', owner: 'Moses', ownerEmail: '' })
+    render(<JoySidebar />)
+
+    expect(screen.getByTestId('bar-knows').textContent).toBe('Moses & Co.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'MenyaAI' }))
+
+    expect(screen.getByTestId('bar-knows').textContent).toBe('MenyaAI')
+  })
+
   it("keeps Hermes's roster running out of sight", () => {
     render(<JoySidebar />)
 
