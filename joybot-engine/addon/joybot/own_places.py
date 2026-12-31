@@ -3324,8 +3324,7 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
             coded = set(words) & set(_CODE_OPTIONS.get(program, ()))  # code, whose quotes are not told: brief 184's card
             for row in rows if not coded and (filled_in or tuple(words) not in as_read) else ():
                 _in_time()
-                said = _row_said(row, words, here, places, rest.at(number, (here, False)), judged_done, depth)
-                if said:
+                if said := _row_said(row, words, here, places, rest.at(number, (here, False)), judged_done, depth):
                     return said
             if program in _MOVES:
                 moved = bash_names.readings(one.values for one in done.whole or done.words)[0]  # each value whole
@@ -3348,8 +3347,7 @@ def _row_said(row: list[str], words: list[str], here: str | None, places: Places
     it does (`judged_done`), and the lines it hands on that the reader read unfilled, or that cmd or PowerShell read."""
     for place in folder_rules._named(row):
         kind = _word_kind(place, here, places, near=True)
-        said = _judged(kind, WRITES, places, standing=False) if kind in WORKSPACE_KINDS else None
-        if said:
+        if said := _judged(kind, WRITES, places, standing=False) if kind in WORKSPACE_KINDS else None:
             return said
     row = list(itertools.dropwhile(handed._ASSIGNMENT.match, row))
     if not row or folder_rules._program(row[0]) in _MOVES:
