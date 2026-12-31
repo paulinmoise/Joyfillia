@@ -13,7 +13,9 @@ export const prompts = {
     rename: 'Rename',
     renameOf: (name: string) => `Rename ${name}`,
     delete: 'Delete',
-    deleteOf: (name: string) => `Delete ${name}`
+    deleteOf: (name: string) => `Delete ${name}`,
+    saveName: 'Save the name',
+    needsName: 'A prompt needs a name.'
   },
   save: {
     button: 'Save as a prompt',
