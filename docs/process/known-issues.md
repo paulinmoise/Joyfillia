@@ -544,10 +544,14 @@ Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that 
 - `go_on` accepts a press made with `object.__new__` (inside the process only); the count can be rewritten by whoever can write the data folder (the same trust as the Vault's own files; the place of each find moves into the store once brief 183 is on `main`); a new caller name needs its first row, or its first ask is stopped.
 - For Windows: whether the moved package keeps the Vault folder's label.
 
-## Stage 4 is blocked by its closing security review (25 November, brief 191)
+## What stage 4's closing security review found (brief 358, 1 January 2027; open: stage 4 is blocked by the first two)
 
-- On `main` until briefs 196 and 197 land: from a standing conversation an Agent that is no Member can write another Workspace's note or skill (the guard around notes exists only inside a Workspace); the card "A note was changed in the folder" shows 4 lines and keeps all; the Library records a skill's hash read from the disk after it lands. Seven more in the review's Report (`origin/room/191-security-review-of-stage-4-reviewer-zkvn`).
-- ~~The nightly tidy-up is not on `main`.~~ Closed 14 December 2026 by brief 321: the night runs at 03:00 with no Agent.
+The review of 25 November (191) is closed but for what stands here; [358's Report](briefs/358-closing-security-review-of-stage-4.md) has the table.
+
+- **The wall between Workspaces opens to a name set on the line, and to a link made and used on one line.** `W="<other Workspace>"; cp a.txt "$W/AGENTS.md"` and `ln -s "W" b && cp a.txt b/AGENTS.md` go with no card, from an Agent that is no Member: instructions, notes, skills, or the whole folder moved. On `main` since the wall was built (25 November); the entries below that say "closed by step 2" for variables, `$'…'` and `HOME=` were wrong. Seen by the review at the guard's hook on Linux; the cause is read in the code by the orchestrator. Owner: brief 367.
+- **Inside a Workspace a skill changes with no card where `AGENTS.md` asks; a skill is trusted at a Session's start and read later; the card for either shows the path and never the words.** Owner: brief 368.
+- **The night can delete one Agent's Memory and keep another's reworded to match it;** a moved copy is deleted; "Rent is paid?" merges with "Rent is paid"; a Library item takes hidden signs (must close before the store opens, stage 7); a Memory can end as if the Owner had said it. Owner: brief 369.
+- **May stay open (the review's word):** a joiner between a Latin and an accented letter; the "could not save" line that never leaves (take it away after a later good save); the screen drawing again what the add-on drew; "Pay 1.5 Bob" beside "Pay 1.5 bob"; stale questions and `left_unread` not drawn; the "Merge" card does not say whose Memory stays; `install.py --remove-night` goes for an Agent.
 
 ## What stage 6's closing security review left (25 November, brief 192)
 
@@ -557,6 +561,8 @@ Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that 
 - For Windows and the real app: the hostile fixture under the real sandbox (the cloud has none); the review's list of six, on `origin/room/192-security-review-of-stage-6-reviewer-mmfi`.
 
 ## The guard outside a Workspace: what step 2 closes (25 November, brief 196, review 202)
+
+**Corrected 1 January 2027 (review 358): step 2 is merged and did not close all of this.** Held now: `env -C`, `sudo -D`, `find -exec`, a heredoc, `eval`, a failed `cd`, the zip and tar modules. Still going: a name set or built on the line, `HOME=`, and most of "More writers". Owner: brief 367, which rewrites this section.
 
 Each is closed by step 2: brief 196 again, once brief 184's reader (`handed.py`) is on `main`; `own_places.py` then reads paths through it and through nothing else. Until then a non-Member can still write another Workspace's note, skill or files these ways (proven by review 202 on Linux):
 
