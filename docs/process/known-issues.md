@@ -1247,3 +1247,19 @@ The same on `main`, or outside brief 351's list. A list cannot be complete (ledg
 - Another Workspace's file written by a heredoc or `<<<` handed to a shell, or by `perl -pi -e` with a filled-in name, asks an Agent that is no Member instead of refusing it.
 - `gcp -s` and `mount --bind` make links the guard does not follow.
 - Lines whose place is a name never set (`mv "$FILE" x/`, `chmod +x "$SCRIPT"`, `tar -C "$DEST"`, `git -C "$REPO" checkout`) will ask once 367 is in, and are refused in a Loop's run: the price of the rule, by the ruling of 1 January.
+
+## Named by reviews 366 and 377 and by briefs 367 and 368, and left (1 January 2027; open, owner: the next guard brief)
+
+- **A schedule's skill is not checked when it is used.** An Agent nobody watches reads it with no tool call (`cron/scheduler_prompt.py`), so a skill changed after the Session's start is served. Next brief. A person's own `/name` is the same and accepted: the person typed it.
+- A skill may be changed in the moment between the check and the reading of it.
+- A script can write a skill or an instruction file with no question; a Library skill is then caught at its next use, an instruction file is not.
+- A new file written through a linked skills folder asks nothing (`sort -o s/new/SKILL.md`): only what exists is followed.
+- The engine's `patch` may match slightly other text than the `-` lines on the card.
+- The Approval window does not hold Allow until long words were scrolled.
+- `<` from another Workspace is held as a write, written whole (as before) or filled in (367). A link made straight to another Workspace is held even when it is only read through.
+- `PATH` changed off the line (a sourced file, `printf -v`) lets `start` run the project's own `./start`: the same trust as `cat`. `start setup` and `cmd //c ".\setup"` run a `setup.cmd` nobody read. `saps bash -ArgumentList made.sh -WorkingDirectory sub` goes though it runs another folder's file, and `start made.sh; cp a.txt made.sh` goes though the copy may land first (`start ./made.sh; …` asks): both tried on 1 January, both the same on `main`.
+- `test_the_key_check_holds_when_the_engine_removal_lets_a_key_through` fails for about 2 of 100 of its made-up keys.
+
+## Found by the run on Windows of 1 January 2027 (closed on the joined copy)
+
+- **An archived copy was never listed on Windows (brief 365).** The engine hands git the archive's words as text, so on Windows each line ends in `\r\n`, and our reader took the first line for another's. Ten tests failed on Windows and none on Linux. Mended, with a test of both line ends that runs everywhere.
