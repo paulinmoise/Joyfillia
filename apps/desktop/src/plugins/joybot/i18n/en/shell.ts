@@ -176,6 +176,9 @@ export const shell = {
       none: (agent: string) => `${agent} has run no command in this conversation.`,
       running: 'Running',
       failed: 'Did not work',
+      /** A command that was refused (by the person, a rule, or time running out): its tag, and what is said for it. */
+      refused: 'Not run',
+      notAllowed: 'Not allowed, so it was not run.',
       handoff: (program: string) => `Hand-off to ${program}, on your plan`,
       yours: 'Your terminal',
       yoursNote: 'in this folder'
@@ -304,7 +307,14 @@ export const shell = {
     no: 'Keep it',
     kept: 'Kept. Press Merge into the folder again to bring the rest in.',
     line: (agent: string, title: string) => (title ? `Work of ${agent}: ${title}` : `Work of ${agent} on a copy`),
-    notDone: 'That did not work. Try again.'
+    notDone: 'That did not work. Try again.',
+    /** Said on the new Session the person lands on. */
+    merged: (workspace: string) => `Your work is now in ${workspace}’s folder.`,
+    thrownAway: (workspace: string) => `The copy was thrown away. ${workspace}’s folder stays as it is.`
+  },
+  /** A Session that Joyfillia closes for the person (landing.ts). `line` says what had just happened. */
+  landing: {
+    notClosed: (line: string) => `${line} This Session could not be closed. Close it from the list.`
   },
   /** What the empty message box says. */
   box: {

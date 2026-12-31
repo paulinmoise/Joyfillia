@@ -764,6 +764,11 @@ export function goTo(path: string): void {
   host.navigate(path)
 }
 
+/** Home, for a person there is nothing better to show. */
+export function goHome(): void {
+  goTo(MISSION_CONTROL)
+}
+
 /** True while `path` is the page in the window. Asked after something slow, when the Owner may have moved on. */
 export function stillOn(path: string): boolean {
   return window.location.hash.replace(/^#/, '').split(/[?#]/)[0] === path
