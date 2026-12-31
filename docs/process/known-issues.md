@@ -1253,6 +1253,9 @@ The same on `main`, or outside brief 351's list. A list cannot be complete (ledg
 - **A skill the engine puts into a prompt itself is not checked** (`cron/scheduler_prompt.py`, `gateway/session_kanban.py`). No schedule of ours can name one, held by `test_skill_use.py`; a Task made with one is refused, by the tool and by the engine's command line (brief 380). Left: a Task already on the board that names one (our app never made one; an Agent may have), a schedule a person edits with the engine's own command line, and a person's own `/name`: accepted.
 - **Voice conversation reads an answer's `CHANGED:` and `SAVE:` lines aloud:** it takes the kept text, not the drawn one (brief 379). A brief of its own, outside the plugin.
 - A skill may be changed in the moment between the check and the reading of it.
+- **An honest line that looks like a password is refused in a file Agents follow** (`password: kept in the Vault`, `Authorization: Bearer YOUR_TOKEN`; 13 of review 378's 25), also as a line that only stands beside the change. The engine would hide it on the card, so there is no card to show; the Agent is told to say it as a sentence.
+- `Start-Process run.cmd -Wait; cp a.txt run.cmd` goes, the same on `main`. `start https://…/a.png` goes where it asked; so does `curl` of it.
+- No test fails without them: the Library's one reading of changed skills, the line-end rule when a skill is added over the same one, either half of the link rule in `skill_use.py` alone.
 - A script can write a skill or an instruction file with no question; a Library skill is then caught at its next use, an instruction file is not.
 - A new file written through a linked skills folder asks nothing (`sort -o s/new/SKILL.md`): only what exists is followed.
 - The engine's `patch` may match slightly other text than the `-` lines on the card.

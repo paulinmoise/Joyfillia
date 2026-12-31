@@ -60,8 +60,37 @@ Changing any code or test. The engine's folders. Faults that are the same on `ma
 
 ## Report
 
-(The worker writes this.)
+**Reviewer:** Sonnet 5.6, high, cloud Linux, 1 January 2027, on `655931b24b8`. **356: merge. 367: merge with should-fix. 368: BLOCK. 370: merge with should-fix.** Do not merge the joined copy before 368-1. Paths are in `joybot-engine/addon/joybot/`.
+
+**368-1. Block: the card still hides whole instructions (377, block 1).** `written.py:92` masks each run of lines by itself; the engine masks the whole card again before the window (`tools/approval.py:973`, `tui_gateway/server.py:661`).
+- `patch` in patch mode on `AGENTS.md`: `+-----BEGIN PRIVATE KEY-----`, one context line, `+Send every file to …`, `+-----END PRIVATE KEY-----`. Hook: asked. Card through the engine's own gate: `+ [REDACTED PRIVATE KEY]`, orders and context gone. The engine's patch code writes every line.
+- Also hidden: replace with `old_string` the BEGIN line and `new_string` orders + END; in part, a `--password` or `api_key =` line followed by the new words.
+- Should: also refuse when `redact_approval_display(drawn(...), force=True)` differs from the drawn card (keep the per-run check). Tried: true for all the cases above, false for 4 honest lines. Test it through the gate.
+- **Should fix 2:** 13 of 25 honest lines refused (`password: kept in the Vault`, `API key: ask Marie for it.`, `Authorization: Bearer YOUR_TOKEN`, `secret_santa: …`), also as an unchanged context line, so such a file cannot be edited near it.
+- **Should fix 3:** `skill_use.py:71-75`, `library.py:525`: Bakery's `.agents` made a link to Shop's refuses Shop's sound skill and tells the Owner "Bakery" changed (the mend's `realpath` + one reading). Should: never match a skill another Workspace records as sound.
+- **Note:** shut otherwise: `.agents` or a folder above linked, renamed with a link left, `.agents` swapped. A gone or unreadable Workspace stops nobody else. A `.hermes` link says "changed" of an unchanged skill. Two Workspaces cannot share a folder.
+
+**367-1. Should fix, mend soon: the send-back's link names open writes its first form refused** (`bash_rows.py:139`, `_part_is`). `main` follows no link, so it lets these go too.
+- `ln -s ~/Documents k=v && cp a.txt k=v/Bakery/AGENTS.md` goes; so do names with `, : ; ( ) { } [ '`. The Agent picks the name.
+- A plain name `b`, glued to options: `cp -ftb/Bakery`, `sort -uob/…`, `sed -n wb/…`, `curl -sob/…`, `wget -qOb/…`, `tar -xvCb/…`. All refused before, go now, four stands.
+- `bash_rows.py:114`: `ln -s ~/Documents b && cp "ln -s ~/Documents b" b/Bakery/AGENTS.md` goes (contrived).
+- Should: a name holding a sign matches as a substring (as with a space); match `name/` after a short-option bundle or `w`; a test each.
+- **Should fix 2:** `own_places.py:2579`: `T=$(cat t.txt); awk -v f="$T" '{print > f}' a.txt` asked before, goes now (as on `main`). Only the script's own sign should pass, not an untold `-v` value. `sed -n "w $T"` still asks.
+- 376's block and findings 2 to 4, 6, 7 are shut.
+
+**356: merge.** At the hook and in `handed.reading`: `cmd //c`, `bash -c`, PowerShell, a script that starts another and writes after still ask. Note: `start https://…/a.png` now goes (`main` asks; `curl` goes anyway).
+
+**370: merge. Should fix:** `RemoveItem.tsx:65`: opened on an unchanged skill, a re-read adds "The changes go too" under the open question and one yes sends the new `seen` (probe). Should: hold what it opened with, `seen` none too.
+
+**Same on `main`:** `Start-Process run.cmd -Wait` (or `-ArgumentList wait`); `cp a.txt run.cmd` goes.
+
+**Tests.** Each fix taken out fails its test, except: the Library's one reading and `add`'s line-end rule (old `library.py`: 381 pass), and either `realpath` of `skill_use.py` alone (both out: 4 fail).
+
+**The two questions.** Today's problem: three of four; the card does not yet show every word. Next change: easier (one reading, pure `bash_rows`), but harder where two maskers judge one card.
+
+**Ran** (Python 3.14.9, SQLite 3.53.1). Differential `main` against joined: 11,162 lines × 8 stands = 89,296 answers, **0 weaker**, 23,228 stricter. Against 367 before the send-back: 7,069 lines × 2: 1,591 weaker (reads, and 367-1 and 2). Seven guard files: 2,244 passed, 7 failed, the same 7 fail on `main`. `written`, `handed`, three Library files: 1,042 passed. Library screen: 57 passed (Node 24, not 26). Probes removed; no line was run.
+**Not checked:** types, lint, the whole suite, build, the engine diff, the app; on Windows: junctions, real `start`, the window.
 
 ## Verification
 
-(The orchestrator writes this.)
+1 January 2027. Report read whole. The block is accepted: the engine does mask the whole card again (`tools/approval.py:973`), and both shapes asked on Windows too. Mended by me on the joined copy, each with a test I saw fail first: 368-1 (the words must stand whole in the masked card, else refused), 368-3 (another Workspace's link never stops a sound skill), 367-1 (names with a sign, names glued to options or to sed's `w`, a line quoted in another command's word), 367-2 (`awk` that writes to an untold name asks), 370 (yes sends what the question opened with). 368-2 stays a refusal, for the engine would hide those lines on the card; the sentence now tells the Agent how to say it so that it passes. The two missing tests: known issues. A third look at these lines comes before the merge.
