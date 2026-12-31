@@ -120,7 +120,7 @@ def read_archive(archive_id: str, held: bytes, good_name: Callable[[object], str
     lines = [line.partition(" ")[::2] for line in head.split("\n")]
     trees = [value for key, value in lines if key == "tree"]
     parents = [value for key, value in lines if key == "parent"]
-    subject, _, body = words.partition("\n")
+    subject, _, body = words.replace("\r\n", "\n").partition("\n")  # on Windows the engine's lines end as Windows ends one
     try:
         said = json.loads(body)
     except (ValueError, RecursionError):

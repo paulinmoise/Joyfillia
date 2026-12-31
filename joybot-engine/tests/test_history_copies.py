@@ -1409,7 +1409,7 @@ def test_bringing_back_never_overwrites_what_stands_in_its_place(kept, sweep):
     [found] = archived(kept)
     there = kept / ".worktrees" / "pricing"
     there.mkdir(parents=True)
-    (there / "mine.md").write_text("mine\n", encoding="utf-8")
+    (there / "mine.md").write_bytes(b"mine\n")
 
     with pytest.raises(ValueError, match="already a copy of that name"):
         copies.bring_back_copy(str(kept), found["id"])
@@ -1476,20 +1476,28 @@ def a_tree(folder, *entries: tuple[str, str, str]) -> str:
     return an_object(folder, "tree", b"".join(f"{mode} {name}".encode() + b"\0" + bytes.fromhex(held) for mode, name, held in entries))
 
 
-def made_up(folder, tree: str, *, name: str = "pricing", index_tree: str | None = None, **said) -> str:
-    """An archive as the engine writes one (`worktree_archive.snapshot_worktree`), of any tree and any words."""
+def made_up(folder, tree: str, *, name: str = "pricing", index_tree: str | None = None, ends: str = "\n", **said) -> str:
+    """An archive as the engine writes one (`worktree_archive.snapshot_worktree`), of any tree and any words. `ends`: the
+    ends of its message's lines."""
     head = git(folder, "rev-parse", "HEAD").strip()
     index = git(folder, "-c", "user.name=x", "-c", "user.email=x@x.invalid", "commit-tree", index_tree or f"{head}^{{tree}}",
                 "-p", head, "-m", "index").strip()
     meta = {"version": 1, "name": name, "path": str(Path(folder) / ".worktrees" / name), "branch": f"joyfillia/{name}",
             "head": head, "index_commit": index, "created": int(time.time()), "reason": "x", "skipped_untracked": [], **said}
     who = "x <x@x.invalid> 1767000000 +0000"
-    commit = (f"tree {tree}\nparent {head}\nparent {index}\nauthor {who}\ncommitter {who}\n\n"
-              f"hermes worktree archive: {name}\n\n{json.dumps(meta)}\n")
+    message = f"hermes worktree archive: {name}\n\n{json.dumps(meta, indent=1)}\n".replace("\n", ends)
+    commit = f"tree {tree}\nparent {head}\nparent {index}\nauthor {who}\ncommitter {who}\n\n{message}"
     sha = an_object(folder, "commit", commit.encode())
     (Path(folder) / ".git" / "refs" / "hermes" / "archive").mkdir(parents=True, exist_ok=True)
     (Path(folder) / ".git" / "refs" / "hermes" / "archive" / f"made-up-{sha[:6]}").write_text(sha + "\n", encoding="utf-8")
     return sha
+
+
+@pytest.mark.parametrize("ends", ["\n", "\r\n"], ids=["other systems", "Windows"])
+def test_an_archive_is_known_whichever_line_ends_the_engine_wrote_it_with(kept, ends):
+    """The engine hands git the message as text, so on Windows every line of it ends as Windows ends one."""
+    sha = made_up(kept, a_tree(kept, ("100644", "a.md", an_object(kept, "blob", b"ours\n"))), ends=ends)
+    assert [one["id"] for one in archived(kept)] == [sha]
 
 
 def test_the_place_an_archive_names_is_never_used(kept, tmp_path):
