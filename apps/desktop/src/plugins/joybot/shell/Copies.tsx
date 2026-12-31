@@ -94,41 +94,37 @@ interface Owner {
   session: null | { closed: boolean; row: ConversationRow }
 }
 
-function Rows({ act, doing, read, workspaceId }: { act: Act; doing: null | string; read: CopiesRead; workspaceId: number }) {
+const agentOf = (row: ConversationRow) => (row.profile ?? '').trim() || 'default'
+
+/** Whose each copy is, in the words of its row: joined from the add-on's answer, the staff, and the engine's conversations. */
+function useOwners(read: CopiesRead): (whose: Whose) => Owner {
   const { agents } = useAgents()
   const rows = useConversationRows()
-  const [asking, setAsking] = useState<FolderCopy | null>(null)
-  const now = new Date()
-
+  const agentIds = agents.map(agent => agent.id)
   const sessionIds = [...read.copies, ...read.putAway].flatMap(({ whose }) => (whose?.sessionId ? [whose.sessionId] : []))
   const missing = [...new Set(sessionIds)].filter(id => !rows.some(row => isSession(row, id))).sort()
 
   const looked = useQuery({
-    queryKey: ['joybot', 'sessions-of-copies', missing, agents.map(agent => agent.id)],
-    queryFn: () =>
-      copiesList.sessions(
-        missing,
-        agents.map(agent => agent.id)
-      ),
+    queryKey: ['joybot', 'sessions-of-copies', missing, agentIds],
+    queryFn: () => copiesList.sessions(missing, agentIds),
     enabled: missing.length > 0 && agents.length > 0,
     refetchInterval: REFRESH_MS
   })
 
-  const sessionOf = (id: null | string): null | SessionFound => {
-    const row = id ? rows.find(one => isSession(one, id)) : undefined
+  const sessionOf = (id: string): null | SessionFound => {
+    const row = rows.find(one => isSession(one, id))
 
-    return row ? { is: 'open', row } : id ? (looked.data?.[id] ?? (looked.isError ? { is: 'not known' } : null)) : null
+    return row ? { is: 'open', row } : (looked.data?.[id] ?? (looked.isError ? { is: 'not known' } : null))
   }
 
-  const agentOf = (row: ConversationRow) => (row.profile ?? '').trim() || 'default'
   const nameOf = (id: string) => agents.find(agent => agent.id === id)?.name ?? id
 
-  const ownerOf = (whose: Whose): Owner => {
+  return whose => {
     if (!whose) {
       return { title: text.noSession, named: false, agentId: null, line: text.nobody, session: null }
     }
 
-    const found = sessionOf(whose.sessionId)
+    const found = whose.sessionId ? sessionOf(whose.sessionId) : null
     const session = found && 'row' in found ? { closed: found.is === 'closed', row: found.row } : null
 
     if (whose.kind === 'worker') {
@@ -148,9 +144,12 @@ function Rows({ act, doing, read, workspaceId }: { act: Act; doing: null | strin
       ? { title: text.noSession, named: false, agentId: null, line: text.sessionGone, session }
       : { title: text.ofSession, named: false, agentId: null, line: found ? text.sessionNotRead : '', session }
   }
+}
 
-  const open = ({ closed, row }: NonNullable<Owner['session']>, name: string) =>
-    act(`open:${name}`, () => (closed ? reopenSession : openSession)(row.id, agentOf(row)), text.notOpened)
+function Rows({ act, doing, read, workspaceId }: { act: Act; doing: null | string; read: CopiesRead; workspaceId: number }) {
+  const ownerOf = useOwners(read)
+  const [asking, setAsking] = useState<FolderCopy | null>(null)
+  const now = new Date()
 
   // The question speaks of what the copy holds at the press, not of what the list said up to 30 seconds ago.
   const ask = (name: string) =>
@@ -185,31 +184,12 @@ function Rows({ act, doing, read, workspaceId }: { act: Act; doing: null | strin
     })
   }
 
-  const asked = asking && ownerOf(asking.whose)
-
   return (
     <>
       <ul aria-label={text.title} className="flex flex-col">
-        {read.copies.map(copy => {
-          const owner = ownerOf(copy.whose)
-          const { session } = owner
-
-          return (
-            <Row
-              actions={
-                <>
-                  {session && <Press disabled={doing !== null} label={text.open} onPress={() => void open(session, copy.name)} />}
-                  {copy.usable && <Press disabled={doing !== null} label={text.throwAway} onPress={() => void ask(copy.name)} />}
-                </>
-              }
-              facts={[owner.line, copy.madeAt ? text.made(whenLabel(copy.madeAt, now)) : '', copy.usable ? sizeOf(copy.size) : '']}
-              key={copy.name}
-              note={copy.usable ? null : text.notUsable}
-              owner={owner}
-              tag={<Tag tone={held(copy) === 'work' ? 'info' : 'quiet'}>{text.holds[held(copy)]}</Tag>}
-            />
-          )
-        })}
+        {read.copies.map(copy => (
+          <CopyRow act={act} busy={doing !== null} copy={copy} key={copy.name} now={now} onThrowAway={() => void ask(copy.name)} owner={ownerOf(copy.whose)} />
+        ))}
         {read.putAway.map(copy => {
           const owner = ownerOf(copy.whose)
 
@@ -224,29 +204,64 @@ function Rows({ act, doing, read, workspaceId }: { act: Act; doing: null | strin
               }
               facts={[owner.line, copy.putAwayAt ? text.putAway(whenLabel(copy.putAwayAt, now)) : '']}
               key={copy.id}
-              note={null}
               owner={owner}
               tag={<Tag tone="info">{text.holds.work}</Tag>}
             />
           )
         })}
       </ul>
-      {asking && asked && (
-        <Dialog onClose={() => setAsking(null)} title={asked.named ? text.ask.title(asked.title) : text.ask.titleUnnamed}>
-          <p className="text-body">{question(asking)}</p>
-          <div className="flex justify-end gap-2">
-            <Button onClick={() => setAsking(null)} variant="outline">
-              {text.ask.no}
-            </Button>
-            <Button onClick={() => throwAway(asking)}>{text.ask.yes}</Button>
-          </div>
-        </Dialog>
-      )}
+      {asking && <Question copy={asking} onKeep={() => setAsking(null)} onYes={() => throwAway(asking)} owner={ownerOf(asking.whose)} />}
     </>
   )
 }
 
-function Row({ actions, facts, note, owner, tag }: { actions: ReactNode; facts: string[]; note: null | string; owner: Owner; tag: ReactNode }) {
+interface CopyRowProps {
+  act: Act
+  busy: boolean
+  copy: FolderCopy
+  now: Date
+  onThrowAway: () => void
+  owner: Owner
+}
+
+function CopyRow({ act, busy, copy, now, onThrowAway, owner }: CopyRowProps) {
+  const { session } = owner
+  const holds = held(copy)
+
+  const open = ({ closed, row }: NonNullable<Owner['session']>) =>
+    act(`open:${copy.name}`, () => (closed ? reopenSession : openSession)(row.id, agentOf(row)), text.notOpened)
+
+  return (
+    <Row
+      actions={
+        <>
+          {session && <Press disabled={busy} label={text.open} onPress={() => void open(session)} />}
+          {copy.usable && <Press disabled={busy} label={text.throwAway} onPress={onThrowAway} />}
+        </>
+      }
+      facts={[owner.line, copy.madeAt ? text.made(whenLabel(copy.madeAt, now)) : '', copy.usable ? sizeOf(copy.size) : '']}
+      note={copy.usable ? undefined : text.notUsable}
+      owner={owner}
+      tag={<Tag tone={holds === 'work' ? 'info' : 'quiet'}>{text.holds[holds]}</Tag>}
+    />
+  )
+}
+
+function Question({ copy, onKeep, onYes, owner }: { copy: FolderCopy; onKeep: () => void; onYes: () => void; owner: Owner }) {
+  return (
+    <Dialog onClose={onKeep} title={owner.named ? text.ask.title(owner.title) : text.ask.titleUnnamed}>
+      <p className="text-body">{whatItHolds(copy)}</p>
+      <div className="flex justify-end gap-2">
+        <Button onClick={onKeep} variant="outline">
+          {text.ask.no}
+        </Button>
+        <Button onClick={onYes}>{text.ask.yes}</Button>
+      </div>
+    </Dialog>
+  )
+}
+
+function Row({ actions, facts, note, owner, tag }: { actions: ReactNode; facts: string[]; note?: string; owner: Owner; tag: ReactNode }) {
   return (
     <li className="flex items-start gap-3 py-2.5">
       <span className="flex size-9 shrink-0 items-center justify-center">
@@ -288,7 +303,7 @@ function sizeOf(size: FolderCopy['size']): string {
 }
 
 /** What the question says a copy holds. Nothing is said to be empty that is not known to be. */
-function question(copy: FolderCopy): string {
+function whatItHolds(copy: FolderCopy): string {
   const { ask } = text
 
   const saying = {
