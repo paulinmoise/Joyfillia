@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({ list: vi.fn(), rename: vi.fn(), remove: vi.fn() }))
@@ -210,5 +210,50 @@ describe('deleting a saved prompt', () => {
 
     expect(screen.queryByText(QUESTION)).toBeNull()
     expect(screen.getAllByRole('textbox')).toHaveLength(1)
+  })
+})
+
+describe('the list behind the card', () => {
+  it('is asked for once when the card opens', async () => {
+    await open()
+
+    expect(h.list).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [
+      'a delete',
+      async () => {
+        h.remove.mockResolvedValue(undefined)
+        fireEvent.click(button('Delete Price list'))
+        fireEvent.click(button('Delete for good'))
+        await waitFor(() => expect(names()).not.toContain('Price list'))
+      }
+    ],
+    [
+      'a rename',
+      async () => {
+        h.rename.mockResolvedValue(prompt(2, 'Prices'))
+        fireEvent.click(button('Rename Price list'))
+        type('Prices')
+        enter()
+        await waitFor(() => expect(names()).toContain('Prices'))
+      }
+    ]
+  ])('keeps its rows and the keyboard when an answer comes in after %s', async (_, change) => {
+    // Any asking after the first is answered only when this test says so.
+    let answerLate = (_found: unknown) => {}
+    h.list.mockReturnValueOnce(Promise.resolve(three()))
+    h.list.mockReturnValue(new Promise(resolve => (answerLate = resolve)))
+    render(<SavedPrompts onClose={vi.fn()} workspace={{ id: 3, name: 'MenyaAI' }} />)
+    await waitFor(() => expect(names()).toHaveLength(3))
+
+    await change()
+    const rows = names()
+    const focused = document.activeElement
+    await act(async () => answerLate(three()))
+
+    expect(names()).toEqual(rows)
+    expect(document.activeElement).toBe(focused)
   })
 })

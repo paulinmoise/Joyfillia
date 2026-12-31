@@ -135,6 +135,7 @@ Rejected: a "…" menu on each row and chip. The chips show 4 of 50, and a butto
 - **Not done / not run:** add-on tests (no add-on change), build, full `test:ui`, platform tests, the real app.
 - **Only the real app shows:** rename and delete through the desktop bridge; at 50, delete one and save; Escape and Ctrl+K beside the app's own keys; where the line and the button sit.
 - **Surprising:** a Workspace with no folder has no prompt rows in Quick actions (as before), so no manage row; a refused save still reaches its card. The rename box holds 80 characters, a copy of the add-on's limit, as the Session's box has. Chips and Quick actions rows still draw names without `visible`; the card does not.
+- **Mended after your reading:** the split had left a second request for the list, whose late answer could undo a delete or rename; taken out, three tests seen failing first; prompts' tests 58 passed, types and eslint clean of errors.
 - **For the record (yours):** `features.md` and `what-is-built.md`: rename and delete of prompts built. Known issues: the Library's cap message has no button (370); the two points under "Surprising". Ledger: one card, not a menu on each row (rejected in the Approach).
 
 ## Verification

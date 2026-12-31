@@ -90,28 +90,6 @@ export function SavedPrompts({ workspace, onClose }: { workspace: Pick<Workspace
     focusNext(next ? `rename-${next.id}` : 'close')
   }
 
-  useEffect(() => {
-    let live = true
-
-    promptsApi.list(workspace.id).then(
-      found => {
-        if (live) {
-          setPrompts(found)
-
-          if (found[0]) {
-            focusNext(`rename-${found[0].id}`)
-          }
-        }
-      },
-      () => live && setPrompts('unreadable')
-    )
-
-    return () => {
-      live = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- asked once for each Workspace
-  }, [workspace.id])
-
   return (
     <Dialog onClose={onClose} title={text.title(workspace.name)}>
       <div className="flex min-h-0 flex-col gap-4" ref={within}>
