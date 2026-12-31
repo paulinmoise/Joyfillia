@@ -81,7 +81,7 @@ Deleting a person's files, and what Agents take as orders. A removal deletes onl
 
 ## Approach
 
-**State: waits for approval. No code is changed.** 31 December 2026, base `229e14d3cc`, `VERSION` 189. The picture for the Owner, beside JF-15 and JF-16: [the proposal](../daily/2026-12-31-370-library-proposal.png). "Seen" was run here with the real functions, on Linux; the probes are not on the branch.
+**State: approved and built; the Report is below.** Written 31 December 2026, base `229e14d3cc`, `VERSION` 189. The picture for the Owner, beside JF-15 and JF-16: [the proposal](../daily/2026-12-31-370-library-proposal.png). "Seen" was run here with the real functions, on Linux; the probes are not on the branch.
 
 **The two questions.** Today's problem: the shelf says "Added" for a skill no Agent uses, and nothing can be taken off. The next change: easier, because one answer of the add-on says "added, used by whom, or why not"; the trust and the screen both read it.
 
@@ -180,7 +180,24 @@ Deleting a person's files, and what Agents take as orders. A removal deletes onl
 
 ## Report
 
-(The worker writes this, in the format of [the template](_template.md). 30 lines at most.)
+31 December 2026, Opus 5.6, cloud. Branch `room/370-the-library-says-what-is-true-and-ca-gc56`, code at `e3e2f305ae`, `main` merged in (`git pull --no-rebase`). [As built](../daily/2027-01-01-370-library-built.png): the real page on made-up data.
+
+- **Built:** (1) one answer about an added item, used by whom or why not; `trusted_folder` reads the same and trusts what it did. (2) Remove, with a question that says what goes, what stays, and that changes go too. (3) The sentences; a prompt's words before it is added; Start only after adding; "Start" for "Add" on a guided Session; the two traps closed.
+- **Deleting:** only a skill whose hash is what the Library wrote or what the question showed. It is moved aside, read again, then deleted by `system.remove_tree`. Tested: a link at each of four places between question and press; the skill, and `.agents`, swapped for a link after the first look; words written in the last moment; what cannot go back, or not be deleted, said with its place.
+- **Commands run** (Python 3.14.11, SQLite 3.55.0, Node 26.15.1), last lines:
+  - `test_library`, `_guided`, `_shelf`, `_state`, `_remove`: `182 passed, 1 skipped` · `test_tool_lines`: `514 passed, 9 skipped` · `test_shelf`, `test_import_cycles`, `test_store`: `199 passed, 6 skipped`
+  - Screens, 11 files (Library, `library/`, guided Session, Quick actions, prompts of a new Session): `119 passed`. `pnpm run typecheck`: exit 0. `pnpm run lint`: `0 errors, 418 warnings`. The engine's diff prints nothing.
+- **Seen failing first:** slices 2 to 6. Not slice 1: I wrote the reading before its tests, then broke it in 12 places; two breaks passed, a test was added, and all 12 are caught. 13 more breaks in slices 2 and 3: four passed at first, each has a test now.
+- **Existing tests:** the three assertions you allowed, and helpers that gained fields. None dropped.
+- **Files:** as in the approach, and `library/ItemPage.tsx` and `library/wordsOfAdding.ts` (moved out of `Library.tsx`, 436 lines to 329). `library.py`: 891 to 887.
+- **The standard:** owner `library.py` with `library_state.py`. Rules 1, 2, 4, 7, 8, 12 to 14, 16, 18, 20, 28 to 30, 32: kept. Rule 19: the log line with a whole path (369's) is moved, not mended: `_checked_digest`. No debt rose. Today's problem: yes. The next change: easier, a new reason is one word in `WHYS` and two sentences, and the types refuse one without words.
+- **Sentences that differ from the approach:** no history: "… Open a Session, and in the Files tool press “See what changed”, then “Start keeping its history”." (the buttons' names are taken from their own words file) · unreadable: "… is a link, is very large, or cannot be read …" · design pack: "The files in design-pack stay. A design pack you add later replaces those nobody changed." · kit with prompts: "Its saved prompts stay too." · gone: "Its folder is not there any more. Only the mark “Added” goes."
+- **New sentences:** "A part of its folder could not be deleted. It is in {place}, where no Agent uses it." · "Nothing was deleted, but {path} was changed while it was being removed and could not be put back. It is in {place}." · "This Workspace's folder cannot be found. Nothing was removed." · folder not found, card: "No Agent uses it: the folder cannot be found." page: "This Workspace's folder cannot be found, so no Agent uses it. Put the folder back where it was." · a kit's skill missing, card (not drawn today): "No Agent uses its skill: it is not in this folder." page: "The skill {name} is not in this folder as the Library wrote it, so no Agent uses it. Add it on its own card."
+- **Not run:** both whole suites (your condition 7), Windows, the real app.
+- **For the merge:** 368 is not on `main`. Its line-ending rule must also answer in `library_state.read` and `take_away`, which compare `_checked_digest` with the record: put it there and both follow. 369 edits the log lines of `library.py` that moved. `VERSION` is 190.
+- **For the record:** known issues: on a copy no Library skill is used; items from other people have no Remove control (the doors take them); a crash between the move and the delete leaves `.agents/.<skill>.removed-…`, which no Agent reads and nobody is told of. Ledger: the sentence that corrects choice 20; "Start" on a guided Session against JF-15; pack files known after a removal.
+- **For Windows and the real app:** Remove with `SKILL.md` open in another program; a junction at `.agents`; a read-only file in the skill; an Agent on a key uses a skill after "Start keeping its history"; the page beside JF-15.
+- **Surprising:** the store's door had the same trap: a yes to replace a changed pack would have been asked for ever. It now sends the hash back too (`plugin_api.py`, `storeApi.ts`, `StoreShelf.tsx`; `shelf.py` untouched: its `replace` carries it).
 
 ## Verification
 
