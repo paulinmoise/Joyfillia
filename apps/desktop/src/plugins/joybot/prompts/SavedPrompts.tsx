@@ -115,17 +115,11 @@ export function SavedPrompts({ workspace, onClose }: { workspace: Pick<Workspace
   return (
     <Dialog onClose={onClose} title={text.title(workspace.name)}>
       <div className="flex min-h-0 flex-col gap-4" ref={within}>
-        {prompts === 'unreadable' ? (
-          <p className="text-body font-semibold text-stop-ink" role="alert">
-            {text.unreadable}
-          </p>
-        ) : !prompts?.length ? (
-          <p className="text-body text-ink-soft" role="status">
-            {prompts ? text.none : text.loading}
-          </p>
+        {!list.length ? (
+          <NoRows prompts={prompts} />
         ) : (
           <ul className="flex max-h-[50vh] flex-col gap-1 overflow-y-auto">
-            {prompts.map(prompt => (
+            {list.map(prompt => (
               <Row
                 doing={open?.id === prompt.id ? open.doing : null}
                 key={prompt.id}
@@ -145,6 +139,23 @@ export function SavedPrompts({ workspace, onClose }: { workspace: Pick<Workspace
         </div>
       </div>
     </Dialog>
+  )
+}
+
+/** What stands where the rows would be. */
+function NoRows({ prompts }: { prompts: 'unreadable' | null | Prompt[] }) {
+  if (prompts === 'unreadable') {
+    return (
+      <p className="text-body font-semibold text-stop-ink" role="alert">
+        {text.unreadable}
+      </p>
+    )
+  }
+
+  return (
+    <p className="text-body text-ink-soft" role="status">
+      {prompts ? text.none : text.loading}
+    </p>
   )
 }
 
