@@ -305,3 +305,94 @@ def test_the_door_replaces_a_changed_pack_only_with_what_was_seen(client, worksp
     asked = client.post("/library/add", json=body)
     assert asked.status_code == 409 and asked.json()["seen"]
     assert client.post("/library/add", json={**body, "seen": asked.json()["seen"]}).status_code == 200
+
+
+# ── adding again after a removal ────────────────────────────────────────────
+
+
+def look_of(workspace_folder: Path, name: str) -> Path:
+    return workspace_folder / "design-pack" / name
+
+
+def test_the_next_design_pack_replaces_the_files_of_one_that_was_taken_off(lib, workspace_folder):
+    lib.add(BAKERY, "warm")
+    lib.remove(BAKERY, "warm")
+    assert look_of(workspace_folder, "Design.md").read_text() == "# orange\n"  # they stay until then
+    added = lib.add(BAKERY, "calm")
+    assert look_of(workspace_folder, "Design.md").read_text() == "# grey\n"
+    assert look_of(workspace_folder, "style.css").read_text() == "body { color: grey; }\n"
+    assert (added.kept, added.skipped, added.replaced) == ([], [], None)
+
+
+def test_what_was_changed_deleted_or_his_own_since_the_removal_is_left_as_it_is(lib, workspace_folder):
+    look_of(workspace_folder, "").mkdir()
+    look_of(workspace_folder, "style.css").write_text("his own\n")
+    lib.add(BAKERY, "warm")
+    lib.remove(BAKERY, "warm")
+    look_of(workspace_folder, "Design.md").write_text("# orange, changed by him\n")
+    look_of(workspace_folder, "logo.svg").write_text("his logo\n")
+    added = lib.add(BAKERY, "calm")
+    assert look_of(workspace_folder, "Design.md").read_text() == "# orange, changed by him\n"
+    assert look_of(workspace_folder, "style.css").read_text() == "his own\n"
+    assert look_of(workspace_folder, "logo.svg").read_text() == "his logo\n"
+    assert added.kept == ["design-pack/Design.md", "design-pack/style.css"]
+    assert added.yours == ["design-pack/style.css"]
+
+
+def test_a_file_he_deleted_after_the_removal_is_not_spoken_of(lib, workspace_folder):
+    lib.add(BAKERY, "warm")
+    lib.remove(BAKERY, "warm")
+    look_of(workspace_folder, "Design.md").unlink()
+    added = lib.add(BAKERY, "calm")
+    assert added.kept == [] and look_of(workspace_folder, "Design.md").read_text() == "# grey\n"
+
+
+def test_the_same_pack_added_again_is_whole_and_replaced_as_ever(lib, workspace_folder):
+    lib.add(BAKERY, "warm")
+    lib.remove(BAKERY, "warm")
+    assert lib.add(BAKERY, "warm").copied == ["design-pack/Design.md", "design-pack/style.css"]
+    assert lib.add(BAKERY, "calm", replace=True).kept == []
+
+
+def test_only_a_design_pack_takes_the_place_of_the_one_taken_off(lib, workspace_folder):
+    lib.add(BAKERY, "warm")
+    lib.remove(BAKERY, "warm")
+    lib.add(BAKERY, "shop")
+    assert look_of(workspace_folder, "Design.md").read_text() == "# orange\n"
+
+
+def test_a_kits_files_are_his_from_the_removal_on(lib, workspace_folder):
+    lib.add(BAKERY, "shop")
+    lib.remove(BAKERY, "shop")
+    again = lib.add(BAKERY, "shop")
+    assert again.copied == [] and sorted(again.skipped) == ["notes/Products.md", "site/index.html"]
+
+
+def test_a_file_that_could_not_be_taken_away_is_told_apart_from_one_that_was_changed(lib, workspace_folder, monkeypatch):
+    lib.add(BAKERY, "warm")
+    look_of(workspace_folder, "Design.md").write_text("changed\n")
+    monkeypatch.setattr(library, "unlink_inside", lambda *_: False)
+    added = lib.add(BAKERY, "calm", replace=True)
+    assert added.kept == ["design-pack/Design.md", "design-pack/style.css"]
+    assert (added.yours, added.stuck) == ([], ["design-pack/style.css"])
+
+
+def test_a_prompt_that_is_already_saved_is_not_saved_twice(lib, store):
+    saved = part("prompts").Prompts(store)
+    lib.add(BAKERY, "shorter")
+    lib.remove(BAKERY, "shorter")
+    assert lib.add(BAKERY, "shorter").prompts == []
+    assert [p.name for p in saved.prompts(BAKERY)] == ["Make it shorter"]
+    lib.remove(BAKERY, "shorter")
+    saved.rename(saved.prompts(BAKERY)[0].id, "Half")
+    assert lib.add(BAKERY, "shorter").prompts == ["Make it shorter"]  # another name is another prompt
+
+
+def test_a_prompt_already_saved_takes_no_place_of_the_fifty(lib, store):
+    saved = part("prompts").Prompts(store)
+    lib.add(BAKERY, "shorter")
+    lib.remove(BAKERY, "shorter")
+    for at in range(len(saved.prompts(BAKERY)), library.MAX_PROMPTS):
+        saved.save(BAKERY, f"Prompt {at}", "Words.")
+    assert lib.add(BAKERY, "shorter").already is False
+    assert len(saved.prompts(BAKERY)) == library.MAX_PROMPTS

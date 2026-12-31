@@ -34,6 +34,7 @@ from . import attach
 from . import folder as folder_rule
 from . import library_state, secretscan, system
 from .instructions import follows
+from .library_state import plain_folder, unlink_inside
 from .prompts import MAX_NAME, MAX_PROMPTS, MAX_WORDS, Prompts
 from .store import BrainStore
 
@@ -437,27 +438,6 @@ def _trust_lock(root: Path) -> Iterator[None]:
 # ── writing into a Workspace's folder ────────────────────────────────────────
 
 
-def _plain_folder(base: Path, parts: list[str], *, make: bool) -> Path | None:
-    """`base/parts...` as a plain folder inside `base`, made when `make`. None when any part of the way
-    is a link, a file, or not inside: nothing is written through a link."""
-    here = base
-    for part in parts:
-        here = here / part
-        if os.path.lexists(here):
-            if _is_link(here) or not here.is_dir():
-                return None
-        elif make:
-            here.mkdir()
-        else:
-            return None
-    try:
-        if not here.resolve().is_relative_to(base.resolve()):
-            return None
-    except OSError:
-        return None
-    return here
-
-
 def _held_by(entry: object, places: list[tuple[str, str]]) -> str | None:
     """The name of the Workspace whose folder a trust entry is, or is in, read as the engine reads it (`~` and
     variables filled, links followed); "" for an entry that cannot be read that way (not a whole path, a NUL),
@@ -481,7 +461,7 @@ def _write_new(base: Path, path: str, data: bytes) -> bool:
     """Write a file that is not there yet. False, and nothing written, when it is there or the way
     to it is not a plain folder inside `base`. A file that exists is never replaced."""
     *parents, name = path.split("/")
-    where = _plain_folder(base, parents, make=True)
+    where = plain_folder(base, parents, make=True)
     if where is None:
         return False
     try:
@@ -512,7 +492,12 @@ class Added:
     replaced: str | None = None
     """The design pack this one replaced."""
     kept: list[str] = field(default_factory=list)
-    """Files of the replaced pack left in place: the Owner's own, or changed since the Library wrote them."""
+    """Files of a design pack before this one left in place: changed since the Library wrote them, or in the two
+    lists below."""
+    yours: list[str] = field(default_factory=list)
+    """Those of `kept` that were there before that pack: the Library never wrote them."""
+    stuck: list[str] = field(default_factory=list)
+    """Those of `kept` that nobody changed and that could not be deleted."""
     left: str | None = None
     """Where what is left of the replaced pack's skill is, when it could not be deleted whole."""
     already: bool = False
@@ -667,8 +652,9 @@ class Library:
                         f'This Workspace already has the design pack "{old_name}". Adding "{item.name}" replaces it.'
                         + (" Its skill was changed after it was added, and the changes go too." if changed else ""),
                         changed)
-        kept = len(Prompts(self._store).prompts(workspace_id))
-        prompts = list(item.prompts)
+        now = Prompts(self._store).prompts(workspace_id)
+        saved, kept = {(prompt.name, prompt.words) for prompt in now}, len(now)
+        prompts = [(name, words) for name, words in item.prompts if (name.strip(), words.strip()) not in saved]
         if kept + len(prompts) > MAX_PROMPTS:
             raise ValueError(
                 f"This Workspace already has {kept} saved prompts and keeps at most {MAX_PROMPTS}. "
@@ -690,7 +676,8 @@ class Library:
             skills.append((skill.id, {p: skill.source(p).read_bytes() for p in skill.adds}, skill.id))
         if old_pack is not None:
             result.left = self._take_skill(workspace_id, base, old_pack, replace if isinstance(replace, str) else None)
-            result.kept = self._take_out(workspace_id, base, old_pack, pack_files=True)
+            self._forget(workspace_id, old_pack)
+            self._take_files(workspace_id, base, old_pack, result)
             result.replaced = old_pack
             recorded = self._skills(workspace_id)
         # The hash recorded for each skill: of the bytes checked here, before they land (`_record`).
@@ -719,6 +706,19 @@ class Library:
                 wrote.append(name)
             hashes[name] = _digest_of(files)
             result.skills.append(name)
+        self._copy_files(workspace_id, base, item, result)
+        self._record(workspace_id, item, result, base, hashes, wrote)
+        saver = Prompts(self._store)
+        for name, words in prompts:
+            saver.save(workspace_id, name, words)
+            result.prompts.append(name)
+        return result
+
+    def _copy_files(self, workspace_id: int, base: Path, item: Item, result: Added) -> None:
+        """Copy the item's files into the folder, none over one that is there. A design pack first takes the place
+        of one that was taken off before."""
+        for left in self._left_by_packs(workspace_id) if item.kind == DESIGN_PACK else ():
+            self._take_files(workspace_id, base, left, result)
         for path in item.adds:
             if item.kind == "skill" or _pack_skill(path):
                 continue
@@ -729,16 +729,10 @@ class Library:
                 result.copied.append(path)
             else:
                 result.skipped.append(path)
-        self._record(workspace_id, item, result, base, hashes, wrote)
-        saver = Prompts(self._store)
-        for name, words in prompts:
-            saver.save(workspace_id, name, words)
-            result.prompts.append(name)
-        return result
 
     def _write_skill(self, base: Path, name: str, files: dict[str, bytes]) -> bool:
         """Write a skill folder whole or not at all: made beside, checked, then moved into place."""
-        skills = _plain_folder(base, list(SKILLS), make=True)
+        skills = plain_folder(base, list(SKILLS), make=True)
         if skills is None:
             return False
         fresh = skills / f".{name}.new-{uuid.uuid4().hex[:8]}"
@@ -763,7 +757,7 @@ class Library:
         compared with it: any difference refuses the whole add, and the skills written by it are taken
         out again, so a write between landing and recording is never certified as the Library's."""
         if any(skill_digest(base.joinpath(*SKILLS, name)) != hashes[name] for name in result.skills):
-            skills = _plain_folder(base, list(SKILLS), make=False)
+            skills = plain_folder(base, list(SKILLS), make=False)
             for name in wrote:
                 if skills is not None and os.path.lexists(skills / name):
                     _remove_tree(skills / name)
@@ -808,7 +802,7 @@ class Library:
         except ValueError:
             raise ValueError("This Workspace's folder cannot be found. Nothing was removed.") from None
         left = self._take_skill(workspace_id, base, item_id, seen)
-        self._take_out(workspace_id, base, item_id, pack_files=False)
+        self._forget(workspace_id, item_id)
         return left
 
     def _take_skill(self, workspace_id: int, base: Path, item_id: str, seen: str | None) -> str | None:
@@ -821,75 +815,53 @@ class Library:
                     raise AskFirst("This skill was changed after it was added. Nothing was removed.", changed.now) from None
         return None
 
-    def _take_out(self, workspace_id: int, base: Path, item_id: str, *, pack_files: bool) -> list[str]:
-        """Forget an item whose skill was taken away. With `pack_files` (a design pack being replaced), also remove
-        the files the Library wrote for it, each only while its bytes are what was written. The rest are kept and
-        named."""
-        kept: list[str] = []
-        if pack_files:
-            written = dict(self._store.read(
-                "SELECT path, digest FROM library_files WHERE workspace_id = ? AND item_id = ?", (workspace_id, item_id)
-            ))
-            listed = self.shelf.items[item_id].adds if item_id in self.shelf.items else ()
-            for path in sorted(set(written) | {p for p in listed if not _pack_skill(p)}):
-                *parents, name = path.split("/")
-                where = _plain_folder(base, parents, make=False)
-                if where is None or not os.path.lexists(where / name):
-                    continue
-                if not (path in written and not _is_link(where / name) and _file_digest(base, path) == written[path]
-                        and _unlink_inside(base, parents, name)):
-                    kept.append(path)
+    def _take_files(self, workspace_id: int, base: Path, item_id: str, result: Added) -> None:
+        """Remove the files the Library wrote for a design pack, each only while its bytes are what was written.
+        The rest stay and are named in `result`, and the pack is not spoken of again."""
+        written = dict(self._store.read(
+            "SELECT path, digest FROM library_files WHERE workspace_id = ? AND item_id = ?", (workspace_id, item_id)
+        ))
+        listed = self.shelf.items[item_id].adds if item_id in self.shelf.items else ()
+        for path in sorted(set(written) | {p for p in listed if not _pack_skill(p)}):
+            *parents, name = path.split("/")
+            where = plain_folder(base, parents, make=False)
+            if where is None or not os.path.lexists(where / name):
+                continue
+            same = path in written and not _is_link(where / name) and _file_digest(base, path) == written[path]
+            if same and unlink_inside(base, parents, name):
+                continue
+            result.kept.append(path)
+            if path not in written:
+                result.yours.append(path)
+            elif same:
+                result.stuck.append(path)
+        self._store.write(lambda db: db.execute(
+            "DELETE FROM library_files WHERE workspace_id = ? AND item_id = ?", (workspace_id, item_id)))
 
+    def _forget(self, workspace_id: int, item_id: str) -> None:
+        """The item is no longer added. A kit's files are the Owner's from now on. Which files of a design pack the
+        Library wrote is still known, so the next pack replaces those nobody changed (`_left_by_packs`)."""
         def work(db: sqlite3.Connection) -> None:
+            db.execute("DELETE FROM library_files WHERE workspace_id = ? AND item_id = ? AND item_id NOT IN "
+                       "(SELECT item_id FROM library_added WHERE workspace_id = ? AND kind = 'design-pack')",
+                       (workspace_id, item_id, workspace_id))
             db.execute("DELETE FROM library_skills WHERE workspace_id = ? AND item_id = ?", (workspace_id, item_id))
-            db.execute("DELETE FROM library_files WHERE workspace_id = ? AND item_id = ?", (workspace_id, item_id))
             db.execute("DELETE FROM library_added WHERE workspace_id = ? AND item_id = ?", (workspace_id, item_id))
 
         self._store.write(work)
-        return kept
 
-
-def _unlink_inside(base: Path, parents: list[str], name: str) -> bool:
-    """Delete `base/parents.../name`, only while every parent is a real folder and the file a plain file at
-    the moment of the delete. Where the system allows it, each folder is opened refusing a link and the
-    file is deleted through that handle, so a folder swapped for a link in between is not followed.
-    False, and nothing deleted, otherwise."""
-    can_hold = os.unlink in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
-    if not can_hold:
-        where = _plain_folder(base, parents, make=False)
-        if where is None or _is_link(where / name) or not (where / name).is_file():
-            return False
-        try:
-            if not (where / name).resolve().is_relative_to(base.resolve()):
-                return False
-            (where / name).unlink()
-            return True
-        except OSError:
-            return False
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    try:
-        handle = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
-    except OSError:
-        return False
-    try:
-        for part in parents:
-            inner = os.open(part, flags, dir_fd=handle)
-            os.close(handle)
-            handle = inner
-        if not stat.S_ISREG(os.stat(name, dir_fd=handle, follow_symlinks=False).st_mode):
-            return False
-        os.unlink(name, dir_fd=handle)
-        return True
-    except OSError:
-        return False
-    finally:
-        os.close(handle)
+    def _left_by_packs(self, workspace_id: int) -> list[str]:
+        """The design packs taken off that Workspace whose files are still known."""
+        rows = self._store.read(
+            "SELECT DISTINCT item_id FROM library_files WHERE workspace_id = ? AND item_id NOT IN "
+            "(SELECT item_id FROM library_added WHERE workspace_id = ?) ORDER BY item_id", (workspace_id, workspace_id))
+        return [row[0] for row in rows]
 
 
 def _file_digest(base: Path, path: str) -> str | None:
     """SHA-256 of a plain file in the folder, never through a link. None when it is not one."""
     *parents, name = path.split("/")
-    where = _plain_folder(base, parents, make=False)
+    where = plain_folder(base, parents, make=False)
     if where is None or _is_link(where / name) or not (where / name).is_file():
         return None
     try:

@@ -1,15 +1,16 @@
 """What is so about the skills the Library wrote into a Workspace's folder: the one reading of them, why an item's
-skill is not used, and the taking away of one, which acts only on what was read (brief 370).
+skill is not used, and the taking away of what the Library wrote, which acts only on what was read (brief 370).
 
 `library.py` alone calls it: `Library.trusted_folder` trusts the folder only while the reading is whole (`trusted`),
 and `Library.states` gives the screen, for each added item, who uses it or why nobody does. Both come from the one
 `read`, so the shelf never says of a skill what the trust does not say, and the screen decides nothing. Only
-`take_away` changes the folder: it is `Library.remove`, and a design pack that is replaced.
+`take_away` and `unlink_inside` change the folder: for `Library.remove`, and a design pack that is replaced.
 """
 
 from __future__ import annotations
 
 import os
+import stat
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
@@ -227,3 +228,64 @@ def take_away(base: Path, at: tuple[str, ...], skill: str, digest: Callable[[Pat
     except OSError:
         return place  # said to the person: no Agent finds it there
     return None
+
+
+# ── inside the folder, never through a link ─────────────────────────────────
+
+
+def plain_folder(base: Path, parts: list[str], *, make: bool) -> Path | None:
+    """`base/parts...` as a plain folder inside `base`, made when `make`. None when any part of the way
+    is a link, a file, or not inside: nothing is written through a link."""
+    here = base
+    for part in parts:
+        here = here / part
+        if os.path.lexists(here):
+            if system.is_link(here) or not here.is_dir():
+                return None
+        elif make:
+            here.mkdir()
+        else:
+            return None
+    try:
+        if not here.resolve().is_relative_to(base.resolve()):
+            return None
+    except OSError:
+        return None
+    return here
+
+
+def unlink_inside(base: Path, parents: list[str], name: str) -> bool:
+    """Delete `base/parents.../name`, only while every parent is a real folder and the file a plain file at
+    the moment of the delete. Where the system allows it, each folder is opened refusing a link and the
+    file is deleted through that handle, so a folder swapped for a link in between is not followed.
+    False, and nothing deleted, otherwise."""
+    can_hold = os.unlink in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
+    if not can_hold:
+        where = plain_folder(base, parents, make=False)
+        if where is None or system.is_link(where / name) or not (where / name).is_file():
+            return False
+        try:
+            if not (where / name).resolve().is_relative_to(base.resolve()):
+                return False
+            (where / name).unlink()
+            return True
+        except OSError:
+            return False
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        handle = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return False
+    try:
+        for part in parents:
+            inner = os.open(part, flags, dir_fd=handle)
+            os.close(handle)
+            handle = inner
+        if not stat.S_ISREG(os.stat(name, dir_fd=handle, follow_symlinks=False).st_mode):
+            return False
+        os.unlink(name, dir_fd=handle)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(handle)
