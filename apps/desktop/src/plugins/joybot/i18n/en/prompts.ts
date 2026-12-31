@@ -3,6 +3,18 @@ export const prompts = {
     /** The group in quick actions, between "Do" and "Go to". */
     title: 'Prompts'
   },
+  /** The card that renames and deletes a Workspace's saved prompts, and the ways into it. */
+  manage: {
+    title: (workspace: string) => `Saved prompts in ${workspace}`,
+    close: 'Close',
+    loading: 'Opening your prompts…',
+    unreadable: "Your prompts can't be read. Close this and try again.",
+    none: 'No saved prompts here.',
+    rename: 'Rename',
+    renameOf: (name: string) => `Rename ${name}`,
+    delete: 'Delete',
+    deleteOf: (name: string) => `Delete ${name}`
+  },
   save: {
     button: 'Save as a prompt',
     nameLabel: 'Name of the prompt',
