@@ -32,7 +32,7 @@ from typing import Any
 
 from . import attach
 from . import folder as folder_rule
-from . import secretscan, system
+from . import secretscan, shown, system
 from .instructions import follows
 from .prompts import MAX_NAME, MAX_PROMPTS, MAX_WORDS, Prompts
 from .store import BrainStore
@@ -100,13 +100,13 @@ class Item:
     folder: Path = field(default=Path(), compare=False, repr=False)
 
     def as_dict(self) -> dict:
-        shown = {
+        fields = {
             "id": self.id, "kind": self.kind, "name": self.name, "line": self.line, "adds": list(self.adds),
             "skills": list(self.skills), "prompts": [{"name": n, "words": w} for n, w in self.prompts],
         }
         if self.kind == "guided":
-            shown.update(steps=list(self.steps), instruction=self.instruction)
-        return shown
+            fields.update(steps=list(self.steps), instruction=self.instruction)
+        return fields
 
     def source(self, path: str) -> Path:
         return self.folder / "files" / path
@@ -148,22 +148,27 @@ def _is_link(path: Path) -> bool:
 
 
 def _text(value: Any, what: str, limit: int) -> str:
+    """An item's words, as written: a person reads them, and a prompt or an instruction is sent to an Agent. So they
+    hold nothing that does not show (`shown.shows_as_is`, lines allowed; review 358, finding 8)."""
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise _LeftOut(f"{what} is not words of at most {limit} characters")
+    if not shown.shows_as_is(value, lines=True):
+        raise _LeftOut(f"{what} holds a sign that does not show on screen")
     return value
 
 
 def _path(value: Any) -> str:
     """A path in `adds`, if it is plainly a relative path inside, as Windows and Linux both read it: the
-    one name rule, `secretscan.plain_path` (stage 7, phase 14a, review 133), within MAX_PATH."""
+    one name rule, `secretscan.plain_path` (stage 7, phase 14a, review 133), within MAX_PATH. The refusal is logged,
+    so it never repeats the path."""
     if not isinstance(value, str) or not value or len(value) > MAX_PATH:
         raise _LeftOut("a path in adds is not a path")
     if value.startswith(("/", "~")):
-        raise _LeftOut(f"the path {value!r} is absolute")
+        raise _LeftOut("a path in adds is a whole path, not one inside the item")
     try:
         secretscan.plain_path(value)
     except ValueError as why:
-        raise _LeftOut(f"the path {value!r}: {why}") from None
+        raise _LeftOut(f"a path in adds is not plain: {why}") from None
     return value
 
 
@@ -311,7 +316,8 @@ def read_shelf(shelf: Path) -> Shelf:
             try:
                 item = _read_item(kind_folder.name, where)
             except (_LeftOut, OSError) as why:
-                leave_out(label, str(why) or type(why).__name__)
+                # The system's own words name the whole path: only its kind is kept.
+                leave_out(label, str(why) if isinstance(why, _LeftOut) else type(why).__name__)
                 continue
             if item.id in items or item.id in taken_twice:
                 taken_twice.add(item.id)
@@ -351,7 +357,7 @@ def skill_digest(skill: Path) -> str | None:
                 if not stat.S_ISREG(about.st_mode):
                     return None
                 if about.st_size > MAX_FILE or len(found) >= MAX_FILES:
-                    log.warning("Library: %s is past the shelf's limits: its skill counts as changed", whole)
+                    log.warning("Library: a skill is past the shelf's limits: it counts as changed")
                     return None
                 found.append((whole.relative_to(skill).as_posix(), whole, about.st_size))
         digest = hashlib.sha256()
@@ -568,7 +574,8 @@ class Library:
                     if skill_digest(skills / name) != digest:
                         return None
                 except Exception as error:  # anything not understood: untrusted, and said where
-                    log.warning("Library: %s could not be checked (%s): not trusted", skills / name, type(error).__name__)
+                    log.warning("Library: a skill of Workspace %d could not be checked (%s): not trusted",
+                                workspace_id, type(error).__name__)
                     return None
             return str(base)
         except OSError:
@@ -582,7 +589,7 @@ class Library:
             try:
                 folder = self.trusted_folder(workspace.id)
             except Exception as error:  # one Workspace that cannot be checked costs only its own trust
-                log.warning("Library: %s could not be checked (%s): not trusted", workspace.folder, type(error).__name__)
+                log.warning("Library: Workspace %d could not be checked (%s): not trusted", workspace.id, type(error).__name__)
                 folder = None
             if folder is None:
                 continue
