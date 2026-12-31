@@ -10,7 +10,7 @@ import { Dialog } from '../ui/components/Dialog'
 import { IconCheck } from '../ui/components/icons'
 
 import { type Prompt, promptsApi } from './api'
-import { quickHint } from './model'
+import { quickHint, without } from './model'
 
 const text = t.prompts.manage
 const QUIET = 'shrink-0 rounded-chip px-2 py-1 text-small font-bold text-ink-quiet hover:bg-ink/6 hover:text-ink'
@@ -37,10 +37,38 @@ function useFocusNext() {
 /** What a row is doing besides being shown. One row at a time does anything. */
 type Doing = 'delete' | 'rename'
 
+/** The Workspace's prompts as the card holds them: null until the engine has answered, 'unreadable' when it could not. */
+function usePromptList(workspaceId: number, onFirst: (prompt: Prompt) => void) {
+  const [prompts, setPrompts] = useState<'unreadable' | null | Prompt[]>(null)
+
+  useEffect(() => {
+    let live = true
+
+    promptsApi.list(workspaceId).then(
+      found => {
+        if (live) {
+          setPrompts(found)
+
+          if (found[0]) {
+            onFirst(found[0])
+          }
+        }
+      },
+      () => live && setPrompts('unreadable')
+    )
+
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- asked once for each Workspace
+  }, [workspaceId])
+
+  return [prompts, setPrompts] as const
+}
+
 export function SavedPrompts({ workspace, onClose }: { workspace: Pick<Workspace, 'id' | 'name'>; onClose: () => void }) {
   const { within, focusNext } = useFocusNext()
-  // Null until the engine has answered; 'unreadable' when it could not.
-  const [prompts, setPrompts] = useState<'unreadable' | null | Prompt[]>(null)
+  const [prompts, setPrompts] = usePromptList(workspace.id, first => focusNext(`rename-${first.id}`))
   const [open, setOpen] = useState<null | { id: number; doing: Doing }>(null)
   const list = Array.isArray(prompts) ? prompts : []
 
@@ -54,10 +82,8 @@ export function SavedPrompts({ workspace, onClose }: { workspace: Pick<Workspace
     close(prompt, 'rename')
   }
 
-  // The keyboard goes to the row that took the deleted one's place, or the last, or to Close.
   const deleted = (prompt: Prompt) => {
-    const left = list.filter(kept => kept.id !== prompt.id)
-    const next = left[Math.min(list.findIndex(kept => kept.id === prompt.id), left.length - 1)]
+    const { left, next } = without(list, prompt.id)
 
     setPrompts(left)
     setOpen(null)

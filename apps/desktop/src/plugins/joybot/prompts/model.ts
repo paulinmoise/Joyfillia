@@ -14,6 +14,13 @@ export function newest(prompts: readonly Prompt[], count = MOST_STARTS): Prompt[
   return [...prompts].sort((a, b) => (a.createdAt === b.createdAt ? b.id - a.id : a.createdAt < b.createdAt ? 1 : -1)).slice(0, count)
 }
 
+/** The list without that prompt, and the one the keyboard goes to: the next row, or the last, or none. */
+export function without(prompts: readonly Prompt[], id: number): { left: Prompt[]; next: Prompt | undefined } {
+  const left = prompts.filter(prompt => prompt.id !== id)
+
+  return { left, next: left[Math.min(prompts.findIndex(prompt => prompt.id === id), left.length - 1)] }
+}
+
 const oneLine = (words: string) => words.replace(/\s+/g, ' ').trim()
 
 /** The name offered for a message: its first line, cut at a word when long. The Owner may change it. */
