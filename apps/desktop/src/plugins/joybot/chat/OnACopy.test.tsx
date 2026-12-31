@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const world = vi.hoisted(() => ({
   rows: [] as { id: string; cwd: string; profile: string; title: string; session_key?: string }[],
   closeSession: vi.fn(),
+  startSession: vi.fn(),
+  notify: vi.fn(),
   api: { bound: vi.fn(), state: vi.fn(), merge: vi.fn(), keepFolders: vi.fn(), throwAway: vi.fn() }
 }))
 
@@ -13,10 +15,19 @@ vi.mock('@hermes/plugin-sdk', async () => {
   const { atom } = await import('nanostores')
   const { useStore } = await import('@nanostores/react')
 
-  return { useValue: useStore, host: { state: { focusedStoredSessionId: atom<null | string>(null) } } }
+  return {
+    useValue: useStore,
+    // The open list is read after a close, to see that the Session left it (landing.ts).
+    host: { notify: world.notify, state: { focusedStoredSessionId: atom<null | string>(null), sessions: atom([]) } }
+  }
 })
 
-vi.mock('../hermes', () => ({ useConversationRows: () => world.rows, closeSession: world.closeSession }))
+vi.mock('../hermes', () => ({
+  useConversationRows: () => world.rows,
+  closeSession: world.closeSession,
+  startSession: world.startSession,
+  goHome: vi.fn()
+}))
 vi.mock('../brain/useBrain', () => ({ useWorkspaces: () => [{ id: 7, name: 'MenyaAI', folder: 'D:\\Work\\MenyaAI', memberIds: [] }] }))
 vi.mock('./copies', () => ({ copiesApi: world.api }))
 
@@ -46,6 +57,7 @@ beforeEach(() => {
   world.api.keepFolders.mockResolvedValue({ kept: ['prices.md'] })
   world.api.throwAway.mockResolvedValue({ thrown_away: 'session-0123abcd' })
   world.closeSession.mockResolvedValue(undefined)
+  world.startSession.mockResolvedValue(null)
 })
 
 afterEach(() => {
@@ -115,6 +127,37 @@ describe('the strip of a Session on a copy', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Yes, throw it away' }))
     await waitFor(() => expect(world.closeSession).toHaveBeenCalledWith('c-copy'))
     expect(world.api.throwAway).toHaveBeenCalledWith(7, 'session-0123abcd')
+  })
+
+  it.each([
+    ['Merge into the folder', [], 'Your work is now in MenyaAI’s folder.'],
+    ['Throw it away', ['Yes, throw it away'], 'The copy was thrown away. MenyaAI’s folder stays as it is.']
+  ])('lands after “%s” on a new Session with the same Agent in the Workspace’s folder, told in one line', async (press, then, line) => {
+    focused.set('c-copy')
+    render(<OnACopy />)
+
+    for (const name of [press, ...then]) {
+      fireEvent.click(await screen.findByRole('button', { name }))
+    }
+
+    await waitFor(() => expect(world.startSession).toHaveBeenCalledWith('frank', 'D:\\Work\\MenyaAI'))
+    await waitFor(() => expect(world.notify).toHaveBeenCalledWith({ kind: 'success', message: line, persistent: true }))
+  })
+
+  it.each([
+    ['the merge clashes', { merged: false, removed: false, clash }],
+    ['the merged copy is kept', { merged: true, removed: false, clash: [], note: 'Merged. The copy is kept: .env' }]
+  ])('stays where it is when %s', async (_, done) => {
+    world.api.merge.mockResolvedValue(done)
+    focused.set('c-copy')
+    render(<OnACopy />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Merge into the folder' }))
+
+    // The press is over once the button reads as it did before it.
+    await waitFor(() => expect(world.api.merge).toHaveBeenCalled())
+    expect(await screen.findByRole('button', { name: 'Merge into the folder' })).toBeTruthy()
+    expect(world.startSession).not.toHaveBeenCalled()
+    expect(world.notify).not.toHaveBeenCalled()
   })
 
   it('says the add-on’s own words when a merge is refused', async () => {
