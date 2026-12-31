@@ -394,6 +394,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 378 | [The second look at four mends (356, 367, 368, 370)](briefs/378-second-look-at-four-mends.md) | Sonnet 5.6, high | cloud (why: it reads and runs Linux tests; the computer is held by the whole suite on Windows; a different model from the builders') | thr_btv8fhuzgb | reported 1 January: 368 **block**, the others merge; Report on `main`; all its findings mended by the orchestrator on the joined copy; thread archived |
 | 379 | [An answer does not show the lines Joyfillia reads](briefs/379-an-answer-does-not-show-the-lines-joyfillia-reads.md) | Opus 5.6, medium | cloud (why: screens only; the computer is held by the whole suite) | thr_y2xd2e8bc3 | reported 1 January; read and joined by the orchestrator; waits for the run on Windows and the real app; thread archived |
 | 380 | [A schedule's skill is checked when it is used](briefs/380-a-schedules-skill-is-checked-when-used.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the same) | thr_cmq6ia7gqh | reported 1 January; read, joined, its last road shut by the orchestrator; waits for the whole run and a look by another model; thread archived |
+| 381 | [The third look at the mends of 378, and the review of 380](briefs/381-third-look-at-the-mends-and-review-of-380.md) | Sonnet 5.6, high | cloud (why: it reads and runs Linux tests; the computer is held by the whole suite on Windows; a different model from the builder's) | to be started | building since 1 January |
 
 ## Scheduled jobs
 
