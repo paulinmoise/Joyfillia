@@ -948,3 +948,330 @@ def test_asking_for_commands_sets_nothing_going_and_changes_no_file(client, home
 
     assert {path: path.read_bytes() for path in (home / "profiles").rglob("*") if path.is_file()} == before
     assert len(kb.list_events(conn, second.board_id)) == events and kb.get_task(conn, second.board_id).status == "ready"
+
+
+# ── "Save, merge and close all" (brief 364) ──────────────────────────────────
+
+LINE = "The June prices, by hand"
+THREE = [*WORKERS, {"agent": "zola", "job": "The words for the page", "effort": "hard"}]
+MINE = {1: "pricing.html", 2: "faq.html", 3: "words.html"}
+
+
+def team_of_three(client, home, cakes, kb, conn, *, done=(1, 2, 3)) -> list:
+    """Three workers, each with a new file in its copy; those of `done` are done. The folder has a change of the
+    person's own that is not saved. Their Tasks, in order."""
+    in_store(home, lambda store: store.set_members(1, ["frank", "shema", "teta", "zola"]))
+    started(client, workers=THREE)
+    for position, name in MINE.items():
+        (in_copy(cakes, position) / name).write_text(f"by worker {position}\n", encoding="utf-8")
+    tasks = kept_tasks(home)
+    for position in done:
+        finish(kb, conn, tasks[position - 1].board_id)
+    (cakes / "notes.md").write_text("mine\n", encoding="utf-8")
+    return tasks
+
+
+def closing(client, line: str | None = LINE) -> dict:
+    """Save, merge and close all: the start answers at once, its end is read from the team's state."""
+    answer = client.post("/teams/1/close", json={"line": line})
+    assert answer.status_code == 200, answer.text
+    return merge_ended(client, answer.json()["run"])
+
+
+def refused_to_close(client, line: str | None = LINE) -> str:
+    answer = client.post("/teams/1/close", json={"line": line})
+    assert answer.status_code == 422, answer.text
+    return answer.json()["detail"]
+
+
+def subjects(cakes) -> list[str]:
+    return git(cakes, "log", "--format=%s").splitlines()
+
+
+def ends_of(client) -> list:
+    return [worker["copy_ended"] for worker in team_of(client)["workers"]]
+
+
+def doors(name: str):
+    """A part of the add-on as the doors load it, for a test that makes one of its public steps fail."""
+    return importlib.import_module("team_api_under_test")._part(name)
+
+
+def nothing_was_done(client, cakes, before: str) -> None:
+    assert git(cakes, "rev-parse", "HEAD") == before and (cakes / "notes.md").read_text(encoding="utf-8") == "mine\n"
+    assert git(cakes, "status", "--porcelain") == "?? notes.md\n"
+    assert ends_of(client) == [None, None, None] and len(copy_names(cakes)) == 3
+
+
+def test_a_team_of_three_all_done_is_saved_merged_and_ready_to_close_in_one_call(client, home, cakes, kb, conn):
+    team_of_three(client, home, cakes, kb, conn)
+
+    end = closing(client)
+
+    assert end["refused"] is None and end["failed"] is False
+    assert end["result"] == {"saved": True, "merged": [1, 2, 3], "clash": None, "notes": [], "ready": True, "stopped": None}
+    assert [(cakes / name).read_text(encoding="utf-8") for name in MINE.values()] == [f"by worker {n}\n" for n in MINE]
+    assert LINE in subjects(cakes) and git(cakes, "show", "--format=", "--name-only", f":/{LINE}") == "notes.md\n"
+    assert git(cakes, "status", "--porcelain") == "" and copy_names(cakes) == []
+    assert client.get("/missions/1").json()["mission"]["state"] == "accepted"
+
+
+def test_with_nothing_unsaved_no_save_is_made_and_no_line_is_needed(client, home, cakes, kb, conn):
+    team_of_three(client, home, cakes, kb, conn)
+    (cakes / "notes.md").unlink()
+
+    result = closing(client, None)["result"]
+
+    assert result["saved"] is False and result["merged"] == [1, 2, 3] and result["ready"] is True
+
+
+@pytest.mark.parametrize("at", ["working", "not started", "parked"])
+def test_nothing_is_done_while_a_worker_works_or_may_be_set_going_again_and_it_is_named(client, home, cakes, kb, conn, at):
+    from test_board import run_dies
+
+    _, second, _ = team_of_three(client, home, cakes, kb, conn, done=(1, 3))
+    if at == "working":
+        start(kb, conn, second.board_id)
+    if at == "parked":
+        run_dies(kb, conn, second.board_id)
+        run_dies(kb, conn, second.board_id)
+    before = git(cakes, "rev-parse", "HEAD")
+
+    said = refused_to_close(client)
+
+    assert said.startswith("Shema is still") and "Nothing was done." in said
+    nothing_was_done(client, cakes, before)
+
+
+def test_nothing_is_done_when_the_board_cannot_be_read(client, home, cakes, kb, conn, monkeypatch):
+    team_of_three(client, home, cakes, kb, conn)
+    before = git(cakes, "rev-parse", "HEAD")
+    with monkeypatch.context() as gone:
+        gone.setattr(doors("board"), "states", lambda ids: None)
+
+        said = refused_to_close(client)
+
+    assert "board cannot be read" in said and "Nothing was done." in said
+    nothing_was_done(client, cakes, before)
+
+
+@pytest.mark.parametrize("line", [None, "", "  \n ", "x" * 201, 3, ["a line"]])
+def test_unsaved_changes_are_never_saved_without_a_line_the_person_saw(client, home, cakes, kb, conn, line):
+    team_of_three(client, home, cakes, kb, conn)
+    before = git(cakes, "rev-parse", "HEAD")
+
+    assert "line" in refused_to_close(client, line)
+
+    nothing_was_done(client, cakes, before)
+
+
+def test_only_a_team_is_closed(client, home):
+    assert client.post("/teams/9/close", json={}).status_code == 404
+    client.post("/missions", json={"sentence": "Compare suppliers", "workspace_id": 1, "lead": BOSS})
+    assert client.post("/teams/1/close", json={}).status_code == 409
+
+
+# ── where it stops: each made by failing that step. A second press goes on, and does nothing twice ──
+
+
+def test_an_ended_worker_that_did_not_finish_stops_the_close_after_the_others_are_in(client, home, cakes, kb, conn):
+    _, second, _ = team_of_three(client, home, cakes, kb, conn, done=(1, 3))
+    board.stop([second.board_id])
+
+    first = closing(client)["result"]
+
+    assert first["saved"] is True and first["merged"] == [1, 3] and first["ready"] is False
+    assert first["stopped"].startswith("Shema did not finish its work.")
+    assert ends_of(client) == ["merged", None, "merged"] and copy_names(cakes) == ["mission-1-2"]
+    assert (in_copy(cakes, 2) / "faq.html").exists() and not (cakes / "faq.html").exists()
+    assert client.get("/missions/1").json()["mission"]["state"] != "accepted"
+
+    assert client.post("/teams/1/throw-away", json={"position": 2, "yes": True}).status_code == 200
+    again = closing(client, None)["result"]
+    assert again["ready"] is True and again["saved"] is False and again["merged"] == []
+    assert subjects(cakes).count(LINE) == 1
+
+
+def test_a_clash_at_the_second_copy_stops_it_there_and_the_next_press_goes_on(client, home, cakes, kb, conn):
+    team_of_three(client, home, cakes, kb, conn)
+    for position, price in ((1, 11), (2, 15)):
+        (in_copy(cakes, position) / "prices.md").write_text(f"Sponge {price}\nCarrot 12\nLemon 14\n", encoding="utf-8")
+
+    first = closing(client)["result"]
+
+    assert first["saved"] is True and first["merged"] == [1] and first["ready"] is False
+    assert first["clash"]["position"] == 2 and "Sponge 15" in str(first["clash"]["files"])
+    assert "Sponge" not in str(listed_team(client))
+    assert ends_of(client) == ["merged", None, None] and copy_names(cakes) == ["mission-1-2", "mission-1-3"]
+    assert (cakes / "prices.md").read_text(encoding="utf-8").startswith("Sponge 11")
+    assert git(cakes, "status", "--porcelain") == ""
+
+    assert client.post("/teams/1/keep-folders", json={"position": 2, "paths": ["prices.md"]}).status_code == 200
+    again = closing(client, None)["result"]
+    assert again["ready"] is True and again["merged"] == [2, 3]
+    assert subjects(cakes).count("Merged the copy mission-1-1") == 1
+
+
+def test_a_copy_kept_for_files_its_history_leaves_out_stops_it_at_once_and_again_until_it_is_gone(client, home, cakes, kb, conn):
+    (cakes / ".gitignore").write_text(".env\n", encoding="utf-8")
+    history.save(str(cakes), "Leave out the keys")
+    team_of_three(client, home, cakes, kb, conn)
+    (in_copy(cakes, 2) / ".env").write_text("KEY=not-a-real-one\n", encoding="utf-8")
+
+    first = closing(client)["result"]
+
+    assert first["merged"] == [1, 2] and first["ready"] is False
+    assert first["stopped"].startswith("Shema's work was merged, but its copy holds files") and ".env" in first["stopped"]
+    assert ends_of(client) == ["merged", "merged", None] and copy_names(cakes) == ["mission-1-2", "mission-1-3"]
+
+    again = closing(client, None)["result"]
+    assert again["merged"] == [] and again["ready"] is False and again["stopped"] == first["stopped"]
+    assert (in_copy(cakes, 2) / ".env").exists()
+
+    assert client.post("/teams/1/throw-away", json={"position": 2, "yes": True}).status_code == 200
+    last = closing(client, None)["result"]
+    assert last["merged"] == [3] and last["ready"] is True
+
+
+def test_a_copy_whose_files_were_in_use_is_removed_by_the_next_press(client, home, cakes, kb, conn, monkeypatch):
+    team_of_three(client, home, cakes, kb, conn)
+    move = doors("merge_writes")._move  # private: only Windows refuses to move a folder in use
+
+    with monkeypatch.context() as in_use:
+        in_use.setattr(doors("merge_writes"), "_move",
+                       lambda one, other, **more: ".removing" not in str(other) and move(one, other, **more))
+        first = closing(client)["result"]
+
+    assert first["merged"] == [1] and first["ready"] is False and "is using the files of its copy" in first["stopped"]
+    assert len(copy_names(cakes)) == 3
+
+    again = closing(client, None)["result"]
+    assert again["merged"] == [2, 3] and again["ready"] is True and copy_names(cakes) == []
+
+
+def test_a_board_that_goes_away_at_the_end_leaves_the_team_open(client, home, cakes, kb, conn, monkeypatch):
+    team_of_three(client, home, cakes, kb, conn)
+    merge_copy, states = doors("history_copies").merge_copy, doors("board").states
+    gone = threading.Event()
+
+    def last_one(folder, name, line=None):
+        answer = merge_copy(folder, name, line)
+        if name == "mission-1-3":
+            gone.set()
+        return answer
+
+    monkeypatch.setattr(doors("history_copies"), "merge_copy", last_one)
+    monkeypatch.setattr(doors("board"), "states", lambda ids: None if gone.is_set() else states(ids))
+
+    result = closing(client)["result"]
+
+    assert result["merged"] == [1, 2, 3] and result["ready"] is False and "board cannot be read" in result["stopped"]
+    gone.clear()
+    assert closing(client, None)["result"]["ready"] is True
+
+
+def test_a_crash_after_the_first_merge_says_what_was_done_and_the_next_press_goes_on(client, home, cakes, kb, conn, monkeypatch):
+    team_of_three(client, home, cakes, kb, conn)
+    merge_copy = doors("history_copies").merge_copy
+
+    def breaks(folder, name, line=None):
+        if name == "mission-1-2":
+            raise OSError("C:/a/private/path")
+        return merge_copy(folder, name, line)
+
+    with monkeypatch.context() as broken:
+        broken.setattr(doors("history_copies"), "merge_copy", breaks)
+        first = closing(client)
+
+    assert first["failed"] is False and first["result"]["saved"] is True and first["result"]["merged"] == [1]
+    assert first["result"]["ready"] is False and "private" not in str(first)
+    assert first["result"]["stopped"].startswith("Something went wrong")
+    noted = store_part.last_problem(home / "joybot")
+    assert noted["error"] == "OSError" and noted["operation"] == "save, merge and close all"
+    assert ends_of(client) == ["merged", None, None] and copy_names(cakes) == ["mission-1-2", "mission-1-3"]
+    assert git(cakes, "status", "--porcelain") == ""
+
+    again = closing(client, None)["result"]
+    assert again["ready"] is True and again["merged"] == [2, 3]
+
+
+def test_a_line_written_in_the_folder_while_it_runs_is_kept_unsaved_and_stops_it(client, home, cakes, kb, conn, monkeypatch):
+    team_of_three(client, home, cakes, kb, conn)
+    merge_copy = doors("history_copies").merge_copy
+    at = {"name": "mission-1-1"}
+
+    def typed_after(folder, name, line=None):
+        answer = merge_copy(folder, name, line)
+        if name == at["name"]:
+            (cakes / "notes.md").write_text(f"typed after {name}\n", encoding="utf-8")
+        return answer
+
+    monkeypatch.setattr(doors("history_copies"), "merge_copy", typed_after)
+    first = closing(client)["result"]
+    assert first["merged"] == [1] and first["ready"] is False and "unsaved changes" in first["stopped"]
+    assert (cakes / "notes.md").read_text(encoding="utf-8") == "typed after mission-1-1\n"
+
+    at["name"] = "mission-1-3"  # and once more after the last merge
+    second = closing(client, "What I typed")["result"]
+    assert second["merged"] == [2, 3] and second["ready"] is False
+    assert second["stopped"].startswith("The folder changed while this ran.")
+    assert git(cakes, "status", "--porcelain") == " M notes.md\n"
+
+
+def test_a_done_workers_copy_that_is_gone_is_never_said_to_be_merged(client, home, cakes, kb, conn):
+    team_of_three(client, home, cakes, kb, conn)
+    copies.throw_away(str(cakes), "mission-1-2", True)  # as a kill between a copy's removal and the store's note leaves it
+
+    result = closing(client)["result"]
+
+    assert result["merged"] == [1, 3] and result["ready"] is False
+    assert result["stopped"] == "Shema's copy is no longer there, and Joyfillia cannot tell whether its work was merged."
+
+
+def test_a_copy_merged_just_before_the_engine_was_killed_is_not_merged_twice(client, home, cakes, kb, conn):
+    team_of_three(client, home, cakes, kb, conn)
+    history.save(str(in_copy(cakes, 1)), "By Frank", admin=cakes / ".git" / "worktrees" / "mission-1-1")
+    history.save(str(cakes), LINE)
+    git(cakes, "-c", "user.name=x", "-c", "user.email=x@example.com", "merge", "-q", "--no-ff", "-m", "Merged the copy mission-1-1",
+        "joyfillia/mission-1-1")  # in the folder, with the copy and the store as they were
+
+    result = closing(client, None)["result"]
+
+    assert result["merged"] == [1, 2, 3] and result["ready"] is True
+    assert subjects(cakes).count("Merged the copy mission-1-1") == 1
+
+
+def test_two_presses_at_once_do_it_once_whichever_button_was_pressed(client, home, cakes, kb, conn, monkeypatch):
+    team_of_three(client, home, cakes, kb, conn)
+    merge_copy, gate = doors("history_copies").merge_copy, threading.Event()
+
+    def held(*args, **kwargs):
+        assert gate.wait(60)
+        return merge_copy(*args, **kwargs)
+
+    monkeypatch.setattr(doors("history_copies"), "merge_copy", held)
+    first = client.post("/teams/1/close", json={"line": LINE})
+    try:
+        for door, body in (("close", {"line": LINE}), ("merge", None)):
+            second = client.post(f"/teams/1/{door}", json=body)
+            assert second.status_code == 422 and second.json()["detail"] == teams.MERGING
+    finally:
+        gate.set()
+
+    result = merge_ended(client, first.json()["run"])["result"]
+    assert result["ready"] is True and result["merged"] == [1, 2, 3]
+    assert subjects(cakes).count(LINE) == 1 and subjects(cakes).count("Merged the copy mission-1-2") == 1
+
+
+def test_merge_what_is_done_still_goes_on_past_a_kept_copy_and_answers_as_before(client, home, cakes, kb, conn):
+    (cakes / ".gitignore").write_text(".env\n", encoding="utf-8")
+    history.save(str(cakes), "Leave out the keys")
+    team_of_three(client, home, cakes, kb, conn)
+    (cakes / "notes.md").unlink()
+    (in_copy(cakes, 1) / ".env").write_text("KEY=not-a-real-one\n", encoding="utf-8")
+
+    result = merged(client)["result"]
+
+    assert set(result) == {"merged", "clash", "notes"} and result["merged"] == [1, 2, 3] and result["clash"] is None
+    [note] = result["notes"]
+    assert note.startswith("Merged. The copy is kept")

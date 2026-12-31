@@ -308,7 +308,9 @@ MERGING = "This team's work is being merged now. Wait until it is done."
 """A second "Merge what is done" while one goes on (brief 330): it starts nothing."""
 
 
-def merge_done(seen: Any, *, folder: str, books: Any, copies: Any, names: Mapping[str, str]) -> dict:
+def merge_done(
+    seen: Any, *, folder: str, books: Any, copies: Any, names: Mapping[str, str], stop_at_kept: bool = False,
+) -> dict:
     """"Merge what is done": each worker whose Task the board says is done, and whose copy is still
     there, is merged into the folder, one copy at a time, in the workers' order. What a worker left
     unsaved in its copy is saved first, with a line naming it and its job. Nothing that is not done
@@ -316,7 +318,8 @@ def merge_done(seen: Any, *, folder: str, books: Any, copies: Any, names: Mappin
 
     Stops at the first clash: that copy is kept, the folder unchanged by it, and the clash comes back
     with the worker it belongs to. A refusal before anything was merged is raised; one after it is
-    returned with what was merged before it."""
+    returned with what was merged before it. A merged copy that had to be kept is a note, and the merge goes on;
+    with `stop_at_kept` ("Save, merge and close all") it stops there, as a refusal does."""
     merged: list[int] = []
     notes: list[str] = []
     for kept, state in seen.tasks:
@@ -339,6 +342,8 @@ def merge_done(seen: Any, *, folder: str, books: Any, copies: Any, names: Mappin
         books.end_copy(seen.mission.id, kept.position, "merged")
         merged.append(kept.position)
         if answer.get("note"):
+            if stop_at_kept:
+                return {"merged": merged, "clash": None, "notes": notes, "refused": _kept(name, answer.get("kept_files"))}
             notes.append(answer["note"])
     return {"merged": merged, "clash": None, "notes": notes}
 
@@ -363,6 +368,134 @@ def ended(state: Any) -> bool:
     if state is None:
         return False
     return state.status in ("done", "stopped") or (state.status == "failed" and state.failed_reason == "missing")
+
+
+# ── "Save, merge and close all" (brief 364) ──────────────────────────────────
+
+BOARD_UNREAD = "The task board cannot be read, so Joyfillia cannot tell whether every worker has stopped."
+NOTHING_DONE = "Nothing was done."
+NO_LINE = "The folder has changes that are not saved. Say in a line what the save is about, then press again."
+LONG_LINE = f"The line of a save is at most {LONGEST_LINE} letters."
+CHANGED = "The folder changed while this ran. The new changes are still there, not saved."
+BROKE = "Something went wrong, so this stopped here. What was done stays done."
+
+
+def _still_on_it(name: str) -> str:
+    return f"{name} is still working, or may be set going again. Wait until it is done, or stop the team."
+
+
+def _kept(name: str, files: Collection[str] | None) -> str:
+    """A worker's work is in, and its copy is still there: for files the history leaves out, or files in use."""
+    if files:
+        return (f"{name}'s work was merged, but its copy holds files its history leaves out, which would be lost: "
+                f"{', '.join(files)}. Keep what you need, then throw the copy away in the Terminal tool.")
+    return (f"{name}'s work was merged, but something on this computer is using the files of its copy, so the copy "
+            "is still there. Close what uses them.")
+
+
+def _copy_in_the_way(kept: Any, name: str, *, folder: str, copies: Any) -> str | None:
+    """Why a copy whose work was merged is still there, or None once it is gone. One that was only in use is
+    tried again: its work is in the folder already, so this merge only removes it."""
+    files = copies.kept_files(folder, kept.copy)
+    if files is None:
+        return None
+    if not files and copies.merge_copy(folder, kept.copy).get("removed"):
+        return None
+    return _kept(name, files)
+
+
+def _not_in(seen: Any, *, folder: str, copies: Any, history: Any, names: Mapping[str, str]) -> str | None:
+    """What is not in yet, once every step was taken: the first thing that needs the person, or None."""
+    if not seen.board:
+        return f"{BOARD_UNREAD} Try again."
+    for kept, state in seen.tasks:
+        if not kept.copy or kept.copy_ended is not None:
+            continue
+        name = names.get(kept.agent) or kept.agent
+        if copies.kept_files(folder, kept.copy) is None:
+            return f"{name}'s copy is no longer there, and Joyfillia cannot tell whether its work was merged."
+        if not ended(state):
+            return _still_on_it(name)
+        if state.status == "done":
+            return BROKE  # the merge went past it: never said to be in, nor the worker to have failed
+        return f"{name} did not finish its work. Look at its copy, then throw it away in the Terminal tool."
+    return CHANGED if history.changes(folder)["changes"] else None
+
+
+def may_close(seen: Any, line: object, *, folder: str, history: Any, names: Mapping[str, str]) -> str | None:
+    """Whether "Save, merge and close all" may start, asked before anything is done: the board is read, every
+    worker whose copy is there has ended for good, and there is a line for what is not saved. Refused in words
+    that name the worker. The line as it will be saved comes back; None when none was given."""
+    if not seen.board:
+        raise ValueError(f"{BOARD_UNREAD} {NOTHING_DONE} Try again.")
+    for kept, state in seen.tasks:
+        if kept.copy and kept.copy_ended is None and not ended(state):
+            raise ValueError(f"{_still_on_it(names.get(kept.agent) or kept.agent)} {NOTHING_DONE}")
+    if line is not None and (not isinstance(line, str) or not line.strip()):
+        raise ValueError(NO_LINE)
+    line = " ".join(line.split()) if line is not None else None
+    if line is not None and len(line) > LONGEST_LINE:
+        raise ValueError(LONG_LINE)
+    if line is None and history.changes(folder)["changes"]:
+        raise ValueError(NO_LINE)
+    return line
+
+
+def close_all(
+    line: object, *, look: Callable[[], Any], folder: str, books: Any, copies: Any, history: Any, names: Mapping[str, str],
+    problem: Callable[[BaseException], None],
+) -> dict:
+    """"Save, merge and close all": the steps of a finished team in their one order. The folder's unsaved changes
+    are saved with the person's `line`, a copy kept by an earlier merge is looked at again, each finished worker's
+    copy is merged (`merge_done`), and the team is read again to see that everything is in. `look` reads the team
+    as it is now; a failure that is no refusal is handed to `problem`.
+
+    Refused, with nothing done, unless `may_close`. After that nothing is raised: the first step that needs the
+    person stops it, and the answer says what was done and why it stopped (`stopped`, or the clash). `ready` is
+    true only when all of it is in: then the window closes the Boss's Session, which only it can do."""
+    seen = look()
+    line = may_close(seen, line, folder=folder, history=history, names=names)
+    done: dict = {"saved": False, "merged": [], "clash": None, "notes": [], "ready": False, "stopped": None}
+
+    def save() -> str | None:
+        with copies.one_at_a_time(folder):
+            if not history.changes(folder)["changes"]:
+                return None
+            if line is None:
+                return NO_LINE
+            history.save(folder, line)
+        done["saved"] = True
+        return None
+
+    def kept_before() -> str | None:
+        still = (_copy_in_the_way(kept, names.get(kept.agent) or kept.agent, folder=folder, copies=copies)
+                 for kept, _ in seen.tasks if kept.copy_ended == "merged")
+        return next((why for why in still if why), None)
+
+    def merge() -> str | None:
+        answer = merge_done(seen, folder=folder, books=books, copies=copies, names=names, stop_at_kept=True)
+        done["clash"] = answer["clash"]
+        return answer.get("refused")
+
+    def everything_is_in() -> str | None:
+        return _not_in(look(), folder=folder, copies=copies, history=history, names=names)
+
+    for step in (save, kept_before, merge, everything_is_in):
+        try:
+            done["stopped"] = step()
+        except (ValueError, LookupError) as refused:
+            done["stopped"] = str(refused)
+        except Exception as error:
+            problem(error)
+            done["stopped"] = BROKE
+        if done["stopped"] or done["clash"]:
+            break
+    done["ready"] = not (done["stopped"] or done["clash"])
+    # Read from the store, so a merge that broke off half-way still says which workers' work is in.
+    before = {kept.position for kept, _ in seen.tasks if kept.copy_ended is not None}
+    done["merged"] = [task.position for task in books.tasks(seen.mission.id)
+                      if task.copy_ended == "merged" and task.position not in before]
+    return done
 
 
 # ── problems go to the Chief of Staff (brief 027) ────────────────────────────

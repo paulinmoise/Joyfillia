@@ -54,6 +54,44 @@ describe('teamApi.start', () => {
   })
 })
 
+describe('teamApi.close', () => {
+  it('asks the team’s own door with the line the person saw, or none, and hands back the run it started', async () => {
+    rest.mockResolvedValue({ run: 'run-1', going: true })
+
+    expect(await teamApi.close(4, 'June prices')).toBe('run-1')
+    expect(rest).toHaveBeenCalledWith('/teams/4/close?profile=default', { method: 'POST', body: { line: 'June prices' } })
+
+    await teamApi.close(4, null)
+    expect(rest.mock.calls[1][1].body).toEqual({ line: null })
+  })
+
+  it('never reads an answer without a run as started', async () => {
+    rest.mockResolvedValue({ going: true })
+
+    await expect(teamApi.close(4, null)).rejects.toThrow()
+  })
+})
+
+describe('the end of a Save, merge and close all, in the team’s state', () => {
+  const end = (result: unknown) => toTeam({ ...WIRE_TEAM, merge: { run: 'r', going: false, result, refused: null, failed: false } })?.merge?.result
+
+  it('is read with what was saved, whether all of it is in, and why it stopped', () => {
+    expect(end({ saved: true, merged: [1], clash: null, notes: [], ready: false, stopped: 'Teta did not finish its work.' })).toEqual({
+      merged: [1],
+      clash: null,
+      notes: [],
+      saved: true,
+      ready: false,
+      stopped: 'Teta did not finish its work.'
+    })
+  })
+
+  it('is never read as ready unless the add-on says so in so many words', () => {
+    expect(end({ saved: 'yes', merged: [], clash: null, notes: [], ready: false, stopped: 3 })).toEqual({ merged: [], clash: null, notes: [], saved: false, ready: false, stopped: null })
+    expect(end({ merged: [], clash: null, notes: [], ready: 'true' })).toEqual({ merged: [], clash: null, notes: [] })
+  })
+})
+
 describe('teamApi.merge', () => {
   it('asks the team’s own door to start, and hands back the run it started', async () => {
     rest.mockResolvedValue({ run: 'run-1', going: true })

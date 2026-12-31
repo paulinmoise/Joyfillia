@@ -1,6 +1,7 @@
 // One "Merge what is done" of a team (brief 330): how the team's state says it goes on or what it gave, read as
 // unknown, and what the team's foot (`shell/TeamPanes.tsx`) shows of it from one ask of the list to the next.
 // The merge is started at once and goes on in the add-on (`long_acts.py`); the call never waits for its end.
+// "Save, merge and close all" (brief 364) goes the same way; its end is the keeper's to show (`CloseAllKeeper.tsx`).
 import { t } from '../i18n'
 
 import type { ClashFile, ClashVersion, Merged, TeamClash } from './api'
@@ -52,7 +53,10 @@ function toMerged(raw: unknown): Merged | null {
     merged: raw.merged as number[],
     clash: toClash(raw.clash),
     notes,
-    ...(typeof raw.refused === 'string' ? { refused: raw.refused } : {})
+    ...(typeof raw.refused === 'string' ? { refused: raw.refused } : {}),
+    ...(typeof raw.ready === 'boolean'
+      ? { saved: raw.saved === true, ready: raw.ready, stopped: typeof raw.stopped === 'string' ? raw.stopped : null }
+      : {})
   }
 }
 
@@ -96,6 +100,36 @@ export function forgetShownMerges(): void {
   shownRuns.clear()
 }
 
+/** The runs of "Save, merge and close all" pressed in this window, and those whose end the keeper took. */
+const closePressed = new Set<string>()
+const closeTaken = new Set<string>()
+
+/** "Save, merge and close all" was pressed here: only for such a run is a Session closed with no other press. */
+export function noteClosePressed(run: string): void {
+  closePressed.add(run)
+}
+
+/** For tests: none was pressed, and no end was taken. */
+export function forgetCloses(): void {
+  closePressed.clear()
+  closeTaken.clear()
+}
+
+/** Whether that act is a "Save, merge and close all": it says so by itself, or it was pressed here. */
+const isClose = (act: MergeAct): boolean => act.result?.ready !== undefined || closePressed.has(act.run)
+
+/** The end of a "Save, merge and close all", handed out once: whether it was pressed in this window. Null for
+ *  anything else, or an end already handed out. */
+export function takeCloseEnd(act: MergeAct | null | undefined): { act: MergeAct; pressed: boolean } | null {
+  if (!act || act.going || !isClose(act) || closeTaken.has(act.run)) {
+    return null
+  }
+
+  closeTaken.add(act.run)
+
+  return { act, pressed: closePressed.has(act.run) }
+}
+
 /** An end the Owner must hear of even if nobody watched it: a clash, a refusal or a failure. A plain success is
  *  not: each worker's state says it. */
 function needsSaying(act: MergeAct): boolean {
@@ -106,7 +140,8 @@ function needsSaying(act: MergeAct): boolean {
  * One new answer of the list, seen by the foot that may be following a merge. A merge seen going is followed,
  * whoever started it; the followed run, once seen not going, has ended, and its end is handed back to be shown.
  * An end nobody followed (the window was closed, another Session was shown) is handed back too when it needs
- * saying and was not shown before (`shown`); a plain success that nobody followed is never news.
+ * saying and was not shown before (`shown`); a plain success that nobody followed is never news. The end of a "Save,
+ * merge and close all" is followed but never handed back: the keeper shows it, wherever the Owner is.
  */
 export function watchMerge(
   watch: MergeWatch | null,
@@ -118,13 +153,13 @@ export function watchMerge(
   }
 
   if (watch !== null && act?.run === watch.run) {
-    return { watch: null, ended: shown.has(act.run) ? null : act }
+    return { watch: null, ended: shown.has(act.run) || isClose(act) ? null : act }
   }
 
   const asks = watch === null ? 0 : watch.asks + 1
   const next = watch === null || asks >= ASKS_BEFORE_GONE ? null : { run: watch.run, asks }
 
-  return { watch: next, ended: act && !shown.has(act.run) && needsSaying(act) ? act : null }
+  return { watch: next, ended: act && !shown.has(act.run) && !isClose(act) && needsSaying(act) ? act : null }
 }
 
 /** What the foot says of a merge that ended: how many were merged, or why it stopped. Null after a clash: the
