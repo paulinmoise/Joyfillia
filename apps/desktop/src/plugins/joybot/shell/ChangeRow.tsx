@@ -30,7 +30,10 @@ export function ChangeRow({ change }: { change: FolderChange }) {
         {change.kind === 'renamed' && change.was && <span className="truncate text-caption text-ink-quiet">{text.was(change.was)}</span>}
       </div>
       {change.said && <span className="w-24 shrink-0 truncate text-small text-ink-soft">{change.said.by}</span>}
-      <Tag tone={KIND_TONE[change.kind]}>{text.kind[change.kind]}</Tag>
+      {/* As wide as the longest kind, so the names stand under one another. */}
+      <div className="flex w-20 shrink-0 justify-end">
+        <Tag tone={KIND_TONE[change.kind]}>{text.kind[change.kind]}</Tag>
+      </div>
     </li>
   )
 }
