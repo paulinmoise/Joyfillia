@@ -7,6 +7,8 @@
 #   test_guard_hooks.py::test_350_reads_through_a_start_that_cannot_be_told_keep_their_verdicts_and_none_is_refused
 #   test_guard_actions.py::test_129_any_word_past_the_holds_limit_and_under_the_vaults_asks[substitution]
 #   test_own_places.py::test_ordinary_work_after_a_move_that_cannot_be_placed_goes
+#   test_history_watch.py::test_a_call_whose_look_cannot_finish_in_time_is_held_and_a_card_says_so
+#   test_sent_files.py::test_no_form_on_any_road_sends_a_refused_file_and_the_rest_arrives
 
 # Files that judge a line through the guard
 test_actions.py
