@@ -46,11 +46,12 @@ from . import teams
 from . import versions as version_rules
 from . import witness
 from . import worker_wall
+from . import written
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
 from .mission_books import MissionBooks
 from .actions import card_text, summary
 from .online import URL_ENV
-from .outside import UNCHECKED, Send, classify, detail, handoff, handoff_send, rule_key
+from .outside import UNCHECKED, Send, classify, detail, handoff, handoff_send, rule_key, words_problem
 from .store import BrainStore, StoreNotTheOne, _is_busy, note_problem, utc_now
 
 _MARK = "_joybot_hooks_registered"
@@ -1628,6 +1629,7 @@ def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any
             send = Send(
                 kind="folder", to=held.path, subject="", body=body,
                 command=str(typed or "") if typed is not None else str(tool_name), headline=held.headline(),
+                words=written.of(tool_name, args) if isinstance(held, folder_rules.Outside) and held.skills else None,
             )
         asked = _rule_checks(kwargs, agent, books)
         if isinstance(asked, actions.Refuse):
@@ -1652,6 +1654,9 @@ def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any
             # It could not be counted, so it cannot be judged: it waits for the Owner.
             send = handoff_send(handed, str((kwargs.get("args") or {}).get("command") or ""))
         redact = _redactor()
+        unshown = words_problem(send, redact)  # brief 368: lasting orders the Owner cannot be shown whole are not asked
+        if unshown is not None:
+            return {"action": "block", "message": unshown}
         # Nobody can answer a card raised from a Task or a schedule, and with Hermes's approvals off
         # no card is raised at all. Each way the send is refused here, in JoyBot's own words, and
         # kept for the Owner to see: never left on the waiting list. A Task is known by itself, so
@@ -1663,7 +1668,7 @@ def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any
             else None
         )
         if refusal and asked is not None:
-            refusal = (actions.refusal(asked.kind), refusal[1])
+            refusal = (asked.refused or actions.refusal(asked.kind), refusal[1])
         elif refusal and held is not None:
             refusal = (held.refusal(), refusal[1])
         number = None

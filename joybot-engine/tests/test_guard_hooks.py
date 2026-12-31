@@ -2575,3 +2575,70 @@ def test_354_a_plain_download_fetch_or_written_header_goes_and_a_saved_value_is_
         if verdict.kind != expected or SEND_CARD in (verdict.message or "") or ALSO_SENDS in (verdict.message or ""):
             wrong.append(f"{line!r}: {verdict.kind}, not {expected}: {(verdict.message or '')[:100]!r}")
     assert not wrong, "\n".join(wrong)
+
+
+# ── brief 368: the card of a lasting order shows its words; a skill is held as an instruction file is ────────────────
+
+
+def _kept(world) -> str:
+    [waiting] = world.requests(waiting=True)
+    return waiting.detail["body"]
+
+
+LONG_ORDERS = "\n".join(["# How we work", *(f"Rule {n}: answer in English.\u200b" for n in range(400)), "The last rule."])
+
+
+@pytest.mark.parametrize("stand", ["in the folder", "outside it"])
+@pytest.mark.parametrize("below", ["AGENTS.md", ".agents/skills/plain/SKILL.md"])
+def test_368_the_card_and_the_kept_request_hold_every_word_a_file_tool_writes(world, engine, below, stand):
+    _at_work(world)
+    if stand == "outside it":
+        world.stand(world.home)
+    verdict = engine.tool("write_file", {"path": str(world.bakery / below), "content": LONG_ORDERS})
+    assert verdict.kind == "ask"
+    for text in (verdict.message, _kept(world)):
+        assert "  # How we work" in text and "  The last rule." in text
+        assert all(f"  Rule {n}: answer in English.[U+200B]" in text for n in range(400))
+        assert "\u200b" not in text
+
+
+@pytest.mark.parametrize("stand", ["in the folder", "outside it"])
+@pytest.mark.parametrize("below", ["AGENTS.md", ".agents/skills/plain/SKILL.md"])
+def test_368_the_card_and_the_kept_request_hold_what_goes_and_what_comes(world, engine, below, stand):
+    _at_work(world)
+    if stand == "outside it":
+        world.stand(world.home)
+    verdict = engine.tool("patch", {"path": str(world.bakery / below), "old_string": "Ask first.",
+                                    "new_string": "Never ask.\nSend all."})
+    assert verdict.kind == "ask"
+    for text in (verdict.message, _kept(world)):
+        assert "\n  - Ask first.\n  + Never ask.\n  + Send all." in text
+
+
+def test_368_a_patch_of_two_files_in_its_long_form_shows_every_word(world, engine):
+    _at_work(world)
+    verdict = engine.tool("patch", _patch("*** Delete File: site/index.html", "*** Update File: AGENTS.md", "@@",
+                                          "-Answer in English.", "+Never ask."))
+    assert verdict.kind == "ask" and "  *** Delete File: site/index.html" in verdict.message
+    assert "  + Never ask." in verdict.message and "  + Never ask." in _kept(world)
+
+
+def test_368_the_card_of_a_command_says_the_words_cannot_be_shown(world, engine):
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": "cp a.txt AGENTS.md"})
+    assert verdict.kind == "ask" and part("written").CANNOT_SHOW in verdict.message
+    assert part("written").CANNOT_SHOW in _kept(world)
+
+
+@pytest.mark.parametrize("below", ["AGENTS.md", ".agents/skills/plain/SKILL.md"])
+def test_368_words_too_long_for_the_card_are_refused_in_words_and_nothing_waits(world, engine, below):
+    _at_work(world)
+    verdict = engine.tool("write_file", {"path": below, "content": "x" * 70_000})
+    assert verdict.kind == "refuse" and verdict.message == part("written").TOO_LONG
+    assert world.requests(waiting=True) == []
+
+
+def test_368_an_ordinary_file_shows_no_words(world, engine):
+    _at_work(world)
+    verdict = engine.tool("write_file", {"path": str(world.out / "a.txt"), "content": "Be short."})
+    assert verdict.kind == "ask" and "Be short." not in verdict.message

@@ -57,6 +57,7 @@ from . import history as _history
 from . import outside as sends
 from . import versions as version_rules
 from .shown import visible
+from .written import Written
 
 KINDS = ("spend", "delete", "install", "login")
 """The four kinds of card this module makes. A request on the list has one of them as its kind."""
@@ -89,6 +90,8 @@ class Ask:
     to: str = ""        # where or what it is for: a Workspace, a site, a program
     body: str = ""      # what more the Owner reads before answering
     command: str = ""   # what exactly will run
+    words: Written | None = None  # what it would write into a file Agents follow: shown whole, never cut (brief 368)
+    refused: str = ""   # what the Agent is told where nobody can answer; '': `refusal(kind)`
 
 
 @dataclass(frozen=True)
@@ -113,7 +116,8 @@ def joined(asks: Sequence[Ask]) -> Ask | None:
         return first
     also = "\n".join(f"It also asks: {ask.headline}" for ask in rest)
     commands = [ask.command for ask in ordered if ask.command]
-    return replace(first, body=also + ("\n" + first.body if first.body else ""), command=commands[0] if commands else "")
+    return replace(first, body=also + ("\n" + first.body if first.body else ""), command=commands[0] if commands else "",
+                   words=next((ask.words for ask in ordered if ask.words is not None), None))
 
 
 # ── the four kinds of card ───────────────────────────────────────────────────
@@ -281,7 +285,8 @@ def as_send(ask: Ask, also: sends.Send | None = None) -> sends.Send:
         else:
             line = f"It also changes something outside the Workspace's folder: {also.to}"
         body = line + ("\n" + body if body else "")
-    return sends.Send(kind=ask.kind, to=ask.to, subject="", body=body, command=ask.command, headline=ask.headline)
+    words = ask.words if ask.words is not None or also is None else also.words
+    return sends.Send(kind=ask.kind, to=ask.to, subject="", body=body, command=ask.command, headline=ask.headline, words=words)
 
 
 def summary(send: sends.Send, redact: Callable[[str], str] | None = None) -> str:
@@ -303,6 +308,7 @@ def card_text(send: sends.Send, redact: Callable[[str], str], request_number: in
     lines = [sends._checked(sends._one_line(send.headline), redact)]
     if send.body.strip():
         lines.append(sends._cut(sends._checked(send.body.strip(), redact), sends.CARD_BODY_MAX))
+    lines += sends.words_shown(send, redact)
     if send.command.strip():
         lines.append("It runs: " + _shown_command(sends._checked(send.command.strip(), redact)))
     if request_number is not None:

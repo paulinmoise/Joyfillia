@@ -42,6 +42,7 @@ from . import bash_reaches, bash_runs, bash_writes, git_index
 from . import folder as folder_rules
 from . import handed
 from . import outside as sends
+from . import written
 from .actions import Ask, Call
 from .shown import visible
 
@@ -554,4 +555,4 @@ def check(call: Call) -> Ask | None:
     shown = visible(found)
     why = SETTINGS_EXPLAINED if in_settings_folder(found) else EXPLAINED
     return Ask(kind="folder", headline=HEADLINE, to=shown, body=f"{shown}\n{why}",
-               command=command if isinstance(command, str) else call.tool)
+               command=command if isinstance(command, str) else call.tool, words=written.of(call.tool, call.args))
