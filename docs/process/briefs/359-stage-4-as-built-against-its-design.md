@@ -112,4 +112,4 @@ None needed.
 
 ## Verification
 
-(The orchestrator writes this.)
+1 January 2027, the orchestrator. Read whole; the branch changes this file only. Checked in the code: `libraryApi.remove`, `promptsApi.rename` and `promptsApi.remove` have no caller outside tests; `library.py` trusts no folder that holds a skill of the person's own; the sentences stand as quoted; `prompts.py:74` says "Delete one". Not run by me: its tests and probes (the computer is held by the review of 356). Accepted: briefs 370, 371, 372; job 7 closed by a ruling; jobs 8 and 9 are mine, with the stage's close.
