@@ -307,12 +307,13 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Fix:** a job of its own: the same card for a command that would overwrite a file changed since the last save, and for the git commands that throw work away. Owner: the orchestrator. Revisit: before stage 5's last phase.
 - **Spot it early:** a file whose content went back to an older state with no card on Approvals.
 
-## A Session on its own copy is no longer held after its conversation is compressed (brief 040)
+## A Session could lose its copy after its conversation is compressed, if one engine setting is changed (brief 040; corrected 1 January 2027)
 
-- **Symptom:** none seen. When the engine compresses a long conversation it gives the Session a new id and does not tell the add-on; the Session is then not held to its copy and the strip may lose it.
-- **Cause:** the binding is kept by Session id.
-- **Fix:** read the engine's record of which Session continued which, and carry the binding over. Owner: the orchestrator. Revisit: before 040 is called done on the real app.
+- **Symptom:** none seen. **Corrected by brief 360's builder:** with the engine's default (`compression.in_place: true`) the Session keeps its id, so its copy, its team, its Loops, an app paused for it and light mode's place stay. Only with that setting `false` does the id change and all of them are lost.
+- **Cause:** Joyfillia keeps these things by the Session's id.
+- **Fix:** brief 360 writes the setting into every Agent's settings, carries the copy's hold over all the same, and keeps a test on the engine's real compression. Owner: brief 360. Revisit: at its merge.
 - **Spot it early:** a long Session on a copy whose "Merge" strip disappears.
+
 ## A file that is not text can be lost to an unusual command with no card (briefs 058, 085)
 
 - **Symptom:** none seen. An Agent's command that deletes by a spelling the guard does not read (a script, a variable, another program) raises no card. Text never saved has a kept version; a picture, an archive or a text file over 300 KB has none.
@@ -1210,3 +1211,12 @@ The same on `main`, or outside brief 351's list. A list cannot be complete (ledg
 - **Why nobody saw it:** briefs 350, 351 and 354 and the orchestrator's check ran the same hand-written list of 14 test files, and these three files were not on it. Brief 356 makes the list a file kept true by a test.
 - **Corrected 1 January 2027 by the builder of 356:** the orchestrator's "six since brief 350" was wrong (its "before" commit lacked brief 343). Only the made-path line and the two guard tests come from 350; the `sqlite3` pipe and a script that is not there ask by brief 343's own decisions; `start site/index.html` is a code fault since brief 335. In a real project, where `gradlew` exists, `./gradlew build` goes: it costs no card.
 - **Until 356 lands:** `start <file>` costs the Owner a card; nothing that asked before goes.
+
+## Found by the plans of briefs 361 to 365 (1 January 2027; open, owner: the orchestrator, with stage 3's close)
+
+- **The engine app's own tool row still prints a refusal in the engine's words** ("BLOCKED: …") after "Show" under a reply. It is outside the plugin; brief 361 changes only our own panel and the Boss's pane.
+- **The plan's own program loses a "declined" on the way:** the engine does not pass that a command was declined, so the app cannot say it. Look at it on the real app.
+- **A file changed by a command** (`rm`, a converter, a build) has no proof of who changed it, so Save and share cannot name an Agent beside it (brief 362).
+- **A copy with no Session cannot be merged from the screen.** `teams.py` tells the person "merge it or throw it away there" after a failed team start; brief 365 corrects the sentence. Its own brief: "Merge into the folder".
+- **A worker on the person's plan shows its commands only when its turn ends** (brief 363): the plan's program hands them over then.
+- **The engine killed at a bad moment (brief 364):** between a copy's removal and the store's note, the next press cannot tell whether that work was merged and says so (the fix belongs to `history_copies.py`); after the last merge and before the close, all work is in and the Session is closed by hand.
