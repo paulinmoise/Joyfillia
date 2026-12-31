@@ -52,6 +52,7 @@ import { NewWorkspaceDialog } from '../screens/NewWorkspaceDialog'
 import { sessionsIn, startedInHome, waitingPlaces, workspaceOfFolder } from '../sessions'
 import { useSetupDone } from '../setup/useSetup'
 import { useCompany } from '../staff/useCompany'
+import { CloseAllKeeper } from '../team/CloseAllKeeper'
 import { teamOfSession, useTeams } from '../team/useTeams'
 import { cn } from '../ui/cn'
 import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
@@ -845,6 +846,7 @@ export default function JoySidebar() {
       )}
       {hiring && <HireDialog onClose={closeHireAgent} />}
       <RosterKeeper />
+      <CloseAllKeeper staff={agents} teams={teams} />
     </div>
   )
 }
