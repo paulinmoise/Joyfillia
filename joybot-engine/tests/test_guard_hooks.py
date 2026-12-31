@@ -2816,6 +2816,7 @@ def test_368_looking_at_a_folder_that_holds_one_goes_as_before(world, engine, li
 # Slice 4: a Library skill changed after the Session's start is refused at its next use, and the Owner is told once.
 
 SKILL_CHANGED = "was changed after the Library added it to this folder, so it is not used"
+PUT_BACK = "remove it in the Library and add it again"  # the word on the Library's button (brief 370)
 
 
 @pytest.fixture
@@ -2882,6 +2883,7 @@ def test_368_a_library_skill_changed_after_the_start_is_refused(world, engine, s
         assert verdict.kind in ("go", "refuse")  # the engine finds nothing by that path: nothing is served
         return
     assert verdict.kind == "refuse" and SKILL_CHANGED in verdict.message and '"plain-words"' in verdict.message
+    assert PUT_BACK in verdict.message
 
 
 def test_368_the_owner_is_told_once_for_each_state_the_library_recorded(world, engine, shelved):
@@ -2894,6 +2896,7 @@ def test_368_the_owner_is_told_once_for_each_state_the_library_recorded(world, e
     _use(engine)
     [line] = shelved.told()
     assert '"plain-words"' in line and '"Bakery"' in line and "frank" in line and "outside the Library" in line
+    assert PUT_BACK in line
     shelved.do(lambda lib: lib.remove(world.workspace.id, "plain-words"))
     shelved.do(lambda lib: lib.add(world.workspace.id, "plain-words"))
     assert _use(engine).kind == "go"
