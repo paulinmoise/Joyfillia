@@ -48,8 +48,24 @@ The add-on, the engine's folders, existing tests' assertions, what the engine ke
 
 ## Report
 
-(The worker writes this. 30 lines at most: built; commands run and what they gave; files changed; the standard and the two questions; not done; what only Windows or the real app can show.)
+- **Built:** the lines at the end of an answer are not drawn, while it runs in or after. An answer of only such lines says "Done. The changes are in Save and share." What the engine keeps is untouched.
+- **Approach:** no hook was needed. `toRuntimeMessage` already hands every message to our `chat/words.ts` before it is drawn, and Copy takes its words from there. The rule is `textToDraw` in the new `chat/ownLines.ts`; the next such line is one row in `OWN_LINES`.
+- **Commands run** (Linux, Node 26.15.1, pnpm 12.15.0; code of `0a5aada910`):
+  - Without the rule: 14 of 35 in `ownLines.test.ts` failed, and 3 of 3 in the thread's test. With it, all our screens and the engine's thread: `Test Files 277 passed (277)`, `Tests 3083 passed (3083)`.
+  - `pnpm run typecheck`: exit 0 with `NODE_OPTIONS=--max-old-space-size=5000`; without it Node ran out of memory here (exit 134).
+  - `pnpm run lint`: exit 0, `435 problems (0 errors, 435 warnings)`, none in the files of this brief.
+- **Agreement with the add-on:** one test reads `ANSWER` out of `test_own_words.py` as data and holds ours equal to it. By hand, not kept as a test: 4,000 made-up answers through the add-on's real `read()` and ours took the same number of lines from each.
+- **Files changed:** new `chat/ownLines.ts`, `chat/ownLines.test.ts`, the picture, and `components/assistant-ui/thread/assistant-message.joybot-own-lines.test.tsx`; changed `chat/words.ts`, `i18n/en/shell.ts` (one sentence).
+- **For your eye, scope:** that thread test is outside the plugin's folder. It draws the engine's Thread, which our lint forbids inside the plugin; it stands beside the engine's other `joybot` tests. No engine file was changed.
+- **Where the brief and `own_words.py` differ:** the add-on also reads lines in a quote or a code block. They are drawn, as the brief says, and are still read.
+- **Drawn although it looks like ours,** because the add-on does not take it: an eleventh file, an earlier `SAVE:`, a line with an empty part, a line that a later step came after.
+- **Not drawn although the add-on may refuse it later:** a sentence over 140 letters, or about a file the Agent did not change.
+- **The standard:** owner `ownLines.ts` (157 lines); rules 1, 2, 7, 20, 29, 30, 32 kept; no count of part 5 rose. Rule 31: the one file read as text is read for its fixture, not to prove a behaviour.
+- **The two questions:** today's problem is solved in tests and in the drawn picture. The next change is easier: one row. The numbers 10 and 60 now stand on both sides; only the example answer is held by a test.
+- **Not done:** not run: the real app, Windows, a real Agent, the add-on's suite (not touched), `test:ui` whole, the platform tests.
+- **Known gap, outside the scope:** voice conversation reads the kept text (`use-composer-voice.ts`), so it would say the lines aloud. That needs a brief of its own.
+- **Only the real app can show:** a live answer running in, and an answer reopened from history.
 
 ## Verification
 
-(The orchestrator writes this.)
+1 January 2027. Diff read, its picture seen: the lines are gone, the rest of the answer stands, an answer of only such lines says one sentence. Joined. Owed: our screens' tests, types and lint on Windows; the real app with a live Agent. Voice reads the kept text aloud: known issues.

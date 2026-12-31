@@ -1250,7 +1250,8 @@ The same on `main`, or outside brief 351's list. A list cannot be complete (ledg
 
 ## Named by reviews 366 and 377 and by briefs 367 and 368, and left (1 January 2027; open, owner: the next guard brief)
 
-- **A schedule's skill is not checked when it is used.** An Agent nobody watches reads it with no tool call (`cron/scheduler_prompt.py`), so a skill changed after the Session's start is served. Next brief. A person's own `/name` is the same and accepted: the person typed it.
+- **A skill the engine puts into a prompt itself is not checked** (`cron/scheduler_prompt.py`, `gateway/session_kanban.py`). No schedule of ours can name one, held by `test_skill_use.py`; a Task made with one is refused, by the tool and by the engine's command line (brief 380). Left: a Task already on the board that names one (our app never made one; an Agent may have), a schedule a person edits with the engine's own command line, and a person's own `/name`: accepted.
+- **Voice conversation reads an answer's `CHANGED:` and `SAVE:` lines aloud:** it takes the kept text, not the drawn one (brief 379). A brief of its own, outside the plugin.
 - A skill may be changed in the moment between the check and the reading of it.
 - A script can write a skill or an instruction file with no question; a Library skill is then caught at its next use, an instruction file is not.
 - A new file written through a linked skills folder asks nothing (`sort -o s/new/SKILL.md`): only what exists is followed.
