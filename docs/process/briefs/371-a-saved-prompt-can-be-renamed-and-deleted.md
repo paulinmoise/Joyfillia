@@ -73,7 +73,50 @@ Delete is for good. It asks, names the prompt, and deletes that one by its id. A
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+Picture, beside JF-08 and JF-07: [2027-01-01-371-proposal.png](../daily/2027-01-01-371-proposal.png). Drawn in a throwaway page with the app's `Button`, icons and tokens. **Waiting for approval.**
+
+**One card, "Saved prompts in {Workspace}"** (`prompts/SavedPrompts.tsx`, new): every prompt of the Workspace, newest first, each with "Rename" and "Delete". It owns what can be done to a saved prompt, so a third action is one place. Three ways in:
+
+- Quick actions: one row, last under "Prompts", reached by the arrow keys or by typing "delete" or "rename".
+- New Session: one quiet line under the ways to start (the chips show only the newest four).
+- The 51st prompt: "Show saved prompts" beside the refusal, one press.
+
+Rejected: a "…" menu on each row and chip. The chips show 4 of 50, and a button inside a Quick actions row fights the arrow keys and Enter. Cost if wrong: one press more.
+
+- **Rename:** the Session's box (name in place, ✓, Enter saves, Escape leaves it, 80 characters). An empty name keeps the box open with a sentence.
+- **Delete:** the card inside the dialog, as in the Vault. Focus starts on "Keep it"; Escape there closes the question only. The name is drawn as text through `visible` (rule 16).
+- **The Library:** its item keeps "Added" after its prompt is renamed or deleted. That records that it was added, so it is left. Today nothing brings the deleted prompt back; after 370, Remove then Add does.
+
+**Slices**, test first, one commit each:
+
+1. `prompts/api.ts` tells listeners after save, rename and remove; `usePrompts.ts` asks again, keeping the old list meanwhile.
+2. The card: list, loading, unreadable, empty.
+3. Rename, empty name, error in words.
+4. Delete, "Keep it", keyboard.
+5. The ways in: `shell/QuickActions.tsx` (an action may open a panel in the box's place), `chat/NewSession.tsx` (one line), in new file `prompts/ManagePrompts.tsx`.
+6. `SaveAsPrompt.tsx`: the button when the Workspace is full.
+
+**Risks**
+
+- The screen needs the cap (50) to know the refusal is "full": it asks for the list and counts. A second copy of the add-on's number, only to show a button. The clean fix is an add-on change, outside this scope.
+- The Library's own refusal at the cap ("Delete some to add this.") gets no button: `screens/Library.tsx` is 370's. A one-line follow-up.
+- Existing tests stay as they are: the new row comes from its own hook and the new line sits outside the chips' group.
+
+**Check:** "Done when" as written. No add-on change, so no `VERSION`.
+
+**New sentences** (`i18n/en/prompts.ts`):
+
+- Rename or delete prompts
+- Saved prompts in {Workspace}
+- Rename · Delete · Close
+- Rename {name} · Delete {name} · Save the name (read aloud only)
+- A prompt needs a name.
+- Delete the prompt “{name}”? It is removed for good.
+- Delete for good · Keep it
+- Show saved prompts
+- Opening your prompts…
+- Your prompts can't be read. Close this and try again.
+- No saved prompts here.
 
 ## Report
 
