@@ -1106,10 +1106,14 @@ def _net(person, command_or_args, *, agent="gina", base=None, tool="terminal"):
         workspaces=[("Bakery", str(person["bakery"]), ["frank"])])
 
 
-def test_code_that_builds_from_the_home_asks_where_a_workspace_lies_under_the_home(person, tmp_path):
+def test_code_that_builds_from_the_home_asks_where_a_workspace_lies_under_the_home(person, tmp_path, monkeypatch):
     own = part("own_places")
     line = _py("import os; h = os.path.expanduser('~'); open(h + '/x.txt', 'w')")
-    assert isinstance(_net(person, line), own._Untold)  # `home_holds`: Bakery lies under the home
+    said = _net(person, line)  # `home_holds`: Bakery lies under the home
+    assert type(said) is own.UnreadPlace, said  # brief 350: the card of a command Joyfillia cannot read (356)
+    _stand(person, monkeypatch, "a standing conversation", base=person["home"] / "proj")
+    answer = guard.before_tool(tool_name="terminal", args={"command": line}, tool_call_id="t", session_id="s_209")
+    assert answer is not None and answer["action"] == "approve" and said.headline() in answer["message"], answer
     far = tmp_path / "far" / "Bakery"
     far.mkdir(parents=True)
     assert own.workspace_verdict("terminal", {"command": line}, base=str(person["home"] / "proj"), resolve=None,
