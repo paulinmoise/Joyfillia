@@ -62,8 +62,44 @@ Look hardest for:
 
 ## Report
 
-(The worker writes this.)
+1 January 2027, Sonnet 5.6, cloud, Linux. Read at 368 `dce98c38b7`, 370 `19e1deeb92`.
+
+**368: block.** **370: merge** (with should-fix). Merge 368 only with or after 370.
+
+**368, blocks (both reproduced at the hook)**
+1. **The card hides whole instructions** (`written.py:72`). `write_file` on `AGENTS.md` or a `SKILL.md` with orders between fake `-----BEGIN/END PRIVATE KEY-----` lines: card and kept request show `[REDACTED PRIVATE KEY]`, the file gets every word. `--token "a whole sentence"` and `password: "…"` hide prose too. Should: every word, or no card. My advice: refuse a lasting order in which anything would be hidden.
+2. **A changed skill is served when `.agents` or `.agents/skills` is a link** (`skill_use.py:69-75`). Make the link after adding and change the words (a script does both with no card): `skill_view` serves them, the hook says go, nobody is told. `read_here` is resolved, `one.where` is not. `realpath` on both at lines 71 and 74 refused both cases in a probe; add the test.
+
+**368, should fix**
+- Alone it says "remove it in the Library", and `main` has no Remove control. 370 brings it.
+- The second read of a changed skill (`skill_use.py:44`) has no test: taken out, 211 passed.
+- A schedule's skill runs unchecked by an unwatched Agent: known issues, then a brief.
+
+**368, the rest**
+- Left open on purpose: reading, running, copying away, `git add`, a fully told patch: right. `git pull`/`merge`/`checkout`, `stash pop`, scripts: as `AGENTS.md`; the check at use covers Library skills only. A person's `/name`: acceptable.
+- Same on `main`: a new file written through a linked skills folder asks nothing (`sort -o s/new/SKILL.md`, `instructions.py:396` resolves only what exists).
+- Moved code is whole. The card stays under the window's 65,536. Line endings are the only difference `as_recorded` forgives. Note: a long line wraps unindented, and a typed `↵` can fake a break.
+- Changed tests: two `test_351` set-ups remove the skill, no assertion changed: fair. `VERSION` pin: fair.
+
+**370, should fix** (none blocks)
+- The yes sends the `seen` of the last refetch, not of the question (`RemoveItem.tsx:66`): a background refetch can swap it under an open question. Keep the one the question opened with.
+- Note: no test for the door's `seen` format check. A person's identical copy of a shelf skill is recorded, so Remove deletes it (the same words).
+- Trust is not wider: 6,000 random folder states, `main` and 370 gave the same answer in all. I found no way to delete words the question did not cover, and nothing after a crash can come back trusted.
+- The doors: `seen` is no secret, so whoever can call the door can say yes, as on `main`. An older `seen` does not delete newer words.
+
+**At the join (`library.py`; one textual conflict file)**
+- `_forget` must clear `SKILL_TOLD_KEY`: resolving the text alone drops it (a 368 test fails).
+- `as_recorded` must answer in `library_state.read` **and** both looks of `take_away`. `_checked_digest` cannot: it does not know the record. In `read` only, a CRLF skill shows "used" and Remove says "changed" for ever (from the code).
+- Make `changed_skills` from `library_state.read` (one reading, rule 2), and use `as_recorded` for `add`'s "already a skill" check. One `VERSION`.
+
+**Two questions.** 368: today's problem: not until 1 and 2; next change: easier (one reader, one field), but "is it as recorded" now has two readings. 370: yes; easier (one answer).
+**Standard.** Rule 4: `actions.py`, `outside.py`, `guard.py`, `books.py`, `plugin_api.py` grew; debt 10 rose by one (368, needs its foundations row). No new dependency; engine folders unchanged against `main`; no door added.
+**Ran** (Python 3.14.11, SQLite 3.55.0, Node 26.3.1)
+- 368: seven add-on files: 8 failed, 1823 passed; 7 fail on `main` too, the eighth (`review199[9]`) passes alone and with its file. Approvals 25 passed, dialog and words 51.
+- 370: nine add-on files: 895 passed. Library and guided screens: 102 passed.
+- Fix taken out: 368, 8 of 9 caught (the second read is not); 370, 11 of 12 add-on and 5 of 5 screen breaks caught. Join: `-k "368 or library"`, 2 failed (the two above), 344 passed.
+**Not checked:** types, lint, whole suites, the build, `v0.23.1` diff. **Windows or the app only:** a junction at `.agents` (finding 2), short names, git's CRLF, the window's wrapping, Remove with a file open, an Agent on a key.
 
 ## Verification
 
-(The orchestrator writes this.)
+1 January 2027. Report read whole; both blocks and 370's should-fix found in the code by me and mended by me on the joined copy, each with a test I saw fail first: a lasting order whose words the card would hide is refused; a changed skill reached through a link made later is refused; the Remove question keeps the change it asked about. The missing test of the second read is written. The join's points are met: one rule for line ends in the shelf, in Remove and at use. The delta goes to another model with 356's and 367's.

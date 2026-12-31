@@ -99,6 +99,16 @@ Look hardest for:
 **The other reviewer checks:** scope, patterns, engine (`git diff v0.23.1` empty), secrets and dependencies (none): nothing fails. **The two questions:** [177] is solved, but too widely; the next change is easier for `guard_files.txt`, and the rule needs to sit in `_start`, which knows the switches.
 **Not run:** no changed test file to a result (my run was cut off by the host restart), so none of "Done when" for brief 356; `test_guard_hooks.py`; the real app. At the hook, "old" was the new code with `start` taken out of the set (the only code change). `activate.ps1` did its first-run tool install in this worktree; the tree stayed clean. My probe files are out of the worktree.
 
+## Second look
+
+**Verdict: MERGE `1f392d0cde9`,** with two should-fixes. All three findings are shut: my shapes ask in all four places, as on `main`. 126 lines at the hook, the mend against `main` (`0a5a6f549b0`); nothing run.
+- **Still allowed, no new power:** what newly goes also goes on `main` without `start` (`run.cmd`, under `sudo`/`nohup`/`bash -c`/`-exec`; `./tools/x.lnk`, `.url`, `.js`, `.vbs`, `.hta`, which are never read).
+- A function, alias, `Set-Alias`, `hash -p`, `export PATH`, `env -S`, `$env:PATH=` or `xargs` on the line asks. `PATH` changed off the line (a sourced file, `printf -v`) goes and can run the project's `./start`: the same trust as `cat`, which goes on `main`.
+- **Should fix 1 (a finding by the letter):** `start ./setup` asked, now goes; cmd runs `setup.cmd` unread (`./setup` still asks). Not a block: `start setup` and `cmd //c ".\setup"` go on `main`. Mend: plain only for a place ending `.bat`, `.cmd` or a document's (`.html`, `.pdf`, `.txt`); it also closes `.lnk`/`.hta` and keeps [177].
+- **Should fix 2 (new cards):** `npm test && start notepad`, `npm run build && start .`, `bash build.sh && start .` go on `main`, now ask "changes … before it runs it", which is untrue. `at_once` (`handed.py:2148`) also counts writes made before the `start`. Mend: count only those from the `start` on.
+- **`at_once`:** no leak (a new budget each reading, none left behind); set from a handed-on line too. Its `start-process`/`saps` entries never match (the words are already the target): `Start-Process run.cmd; Copy-Item a.txt run.cmd` goes, as on `main`.
+- **Not run:** any test file, a new differential, the real app. Probe files are out of the worktree.
+
 ## Verification
 
-1 January 2027. Report read whole. The block is accepted: I read `_start`, `program` and `_ONLY_RUNS` myself and each of the three roads follows from the code. 356 went back to its builder (send-back 1) with these lines as its tests. Its five changed expectations stand.
+(The orchestrator writes this.)
