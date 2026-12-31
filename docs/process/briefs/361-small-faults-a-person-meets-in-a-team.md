@@ -139,4 +139,4 @@ Waiting for approval. No code yet. Tier 1, turn-based.
 
 ## Verification
 
-(The orchestrator writes this.)
+1 January 2027, the orchestrator, on Windows, the branch merged on `main`: the plugin's screen tests, 194 files, 2,440 passed; `pnpm run typecheck` 0; eslint on the 12 changed files 0; the engine diff prints nothing. Diff read whole: in scope, four existing expectations changed (each asserted the fault), no key. Not run: the real app (with the other branches of stage 3, one walk), the whole `test:ui`. Merged.
