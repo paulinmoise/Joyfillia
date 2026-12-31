@@ -30,8 +30,8 @@ The number after a status is the stage.
 | Extra folders for one conversation, each "Can edit" or "Read only"; folders pinned to a Workspace; places an Agent never changes | To build (1). Today folder limits are rules, not barriers |
 | How much an Agent asks: change freely, ask first, or read only | To build, on Approval (1) |
 | A banner and a sound when an Agent finishes or needs the Owner | In the engine (1) |
-| Saved prompts | To build (4) |
-| "Show the exact instruction" on a guided Session | To build (4) |
+| Saved prompts | Built (4); rename and delete: brief 371 |
+| "Show the exact instruction" on a guided Session | Built (4) |
 | Memory in use, and a report to copy when something breaks | To build (7) |
 
 ## 2. AI accounts
@@ -85,9 +85,9 @@ The number after a status is the stage.
 |---|---|
 | The Brain: Company memory, Workspace memory and Private notes. Each Memory carries its source, its date and who recorded it. The Owner corrects and deletes. Members and Readers | Built |
 | A Brain about the Owner himself: preferences, goals, decisions | Built (it is in Company memory) |
-| The Brain as readable linked notes in the Workspace's folder: a front page, mission, goals, how we work, decisions. Other note apps can open them | To build (4) |
-| The Brain as a map, and as a list of notes | To build (4) |
-| The nightly tidy-up: duplicates merged, what is company-wide promoted | To build (4) |
+| The Brain as readable linked notes in the Workspace's folder: a front page, mission, goals, how we work, decisions. Other note apps can open them | Built (4) |
+| The Brain as a map, and as a list of notes | Built (4) |
+| The nightly tidy-up: exact copies merged; near copies and what is company-wide asked about | Built (4) |
 | A roadmap board (idea bank, backlog, in progress, testing, done). Cards have a priority and an area. Agents move their own cards. A card is handed to a Session with one click. "Tidy" checks the board against what was really done | To build, on the task board Missions use (3) |
 
 ## 6. Control and safety
@@ -123,7 +123,7 @@ The number after a status is the stage.
 | Copy a plugin to change it; install one from a link to its source | To build (6) |
 | A first set of Joyfillia's own: a board, colours, icons, a data table, pictures, QR codes, a timer, a notepad, a timeline | To build, a few at a time (6) |
 | A maker charges for a plugin through the maker's own checkout | To build (6) |
-| The Library: skills, starter kits and design packs, guided Sessions, prompts; added per Workspace | In the engine (skills); To build (the rest) (4) |
+| The Library: skills, starter kits and design packs, guided Sessions, prompts; added per Workspace | Built (4); taking a thing off again: brief 370 |
 | The store: things made by other people, checked by a person before they appear; a page for each maker; report a plugin | Online (7) |
 | Share a plugin with named people; a person's plugins follow them to another computer | Online (7) |
 | Makers are paid from the store itself | After release (it needs the store to have buyers first) |

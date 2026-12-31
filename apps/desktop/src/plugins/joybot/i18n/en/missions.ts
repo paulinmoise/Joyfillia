@@ -133,14 +133,14 @@ export const missions = {
     noPlanYet: (n: number) => `Mission ${n} has no Plan yet`,
     budget: (n: number, budget: string) => `Mission ${n}’s Budget of ${budget} is used up: its workers wait`,
     budgetUnread: (n: number) => `Mission ${n}’s Budget cannot be read: its workers wait`,
-    /** The Chief of Staff on a team's worker that has stopped and will not be tried again (brief 027): whether it can be tried another way, or what only the Owner can fix. True after one try or two: the engine may park a worker at its first failure. */
+    /** The Chief of Staff on a team's worker that has stopped and will not be tried again (brief 027): what the Owner can do. Nothing in the app sets such a worker going again, so each sentence offers only Stop and a new Mission; "when you are ready", because Stop ends the workers still running. True after one try or two: the engine may park a worker at its first failure. */
     stopped: {
       crashed: (chief: string, name: string, job: string) =>
-        `${chief}: ${name} has stopped on “${job}” and will not try again on its own. I can try it another way: give the job to another worker, or try it once more.`,
+        `${chief}: ${name} has stopped on “${job}” and will not try again on its own. Open the Mission and stop it when you are ready, then start a new one for this job.`,
       timed_out: (chief: string, name: string, job: string) =>
-        `${chief}: ${name} got stuck on “${job}” and will not try again on its own. I can try it another way: give the job to another worker, or cut it smaller.`,
+        `${chief}: ${name} got stuck on “${job}” and will not try again on its own. Open the Mission and stop it when you are ready, then start a new one with the job cut smaller.`,
       could_not_start: (chief: string, name: string, job: string) =>
-        `${chief}: ${name} could not start on “${job}” and will not try again on its own. Only you can fix this: ${name}’s key or plan sign-in does not work. Look at it on the AI accounts page.`
+        `${chief}: ${name} could not start on “${job}” and will not try again on its own. Only you can fix this: ${name}’s key or plan sign-in does not work. Look at it on the AI accounts page. Then stop the Mission and start a new one.`
     },
     open: 'Open the Mission'
   }
