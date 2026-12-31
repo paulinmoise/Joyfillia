@@ -473,11 +473,6 @@ def _write_new(base: Path, path: str, data: bytes) -> bool:
     return True
 
 
-def _remove_tree(path: Path) -> None:
-    """Remove a folder and what is in it, never following a link: a link is removed, not what it points at."""
-    system.remove_tree(path)
-
-
 @dataclass
 class Added:
     item_id: str
@@ -745,7 +740,7 @@ class Library:
                 raise OSError("a skill was not written as it is on the shelf")
             os.rename(fresh, skills / name)
         except BaseException:
-            _remove_tree(fresh)
+            system.remove_tree(fresh)
             raise
         return True
 
@@ -760,7 +755,7 @@ class Library:
             skills = plain_folder(base, list(SKILLS), make=False)
             for name in wrote:
                 if skills is not None and os.path.lexists(skills / name):
-                    _remove_tree(skills / name)
+                    system.remove_tree(skills / name)
             raise ValueError(_CHANGED_WHILE_ADDED)
         now = self._store._now()
         digests = {name: hashes[name] for name in result.skills}
