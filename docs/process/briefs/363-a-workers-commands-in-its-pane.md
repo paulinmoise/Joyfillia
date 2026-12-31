@@ -77,7 +77,70 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+**Four answers are needed before code.** They are at the foot of this section, each with what I recommend.
+
+**What the engine does** (read; the store's costs and locks were measured with a throwaway script, not committed)
+
+- Each try of a Task has its own conversation. The board's history of the Task says which: an `owner_admitted` event with the conversation's id and the store it is in (`gateway/session_kanban.py:127`). `kanban_db.list_events` reads it, and `board.py` calls that already.
+- The conversation is in that Agent's `state.db`. The engine reads another Agent's store with `hermes_state.SessionDB(path, read_only=True)`: no write, no change to its tables, and a missing store is an error that makes nothing. `get_messages(...)` gives the last messages, with those a compaction put away.
+- **A worker on a key** is written down as it goes: the call before it runs (`turn_tool_round.py:133`), its output after it.
+- **A worker on the plan is written down only when its turn ends** (`codex_runtime.py:666`, called at 783, after `run_turn`). While it works its store holds no command, so its pane cannot show them "as they run" from this source. See question 1.
+- **Secrets:** a key worker's output is redacted before it is stored, unless that setting is off (`terminal_tool_result.py:243`). The plan's output is stored as printed (`codex_event_projector.py`, `_command_spec`). I found no redaction of the command line itself in the paths I read.
+
+**Owner modules**
+
+- New `task_work.py` owns "what did this Task do": `commands(task, home, ...)`. It knows nothing of teams, so a Mission's page can call it later.
+- `board.py` stays the only file that touches the board: one new public function gives a Task's conversations, oldest try first, each with whether that try has ended.
+- `work.ts` stays the one place that turns a call into a command. The add-on hands on calls, not commands: `{id, tool, command, result}`, where `result` is null while it runs, else only `output`, `exit_code` and `error`. `team/api.ts` parses that as unknown, puts it in the shape `agentCommands` reads, and calls it.
+- The two tool names (`terminal`, `exec_command`) must also stand in Python, because the filter there is the trust boundary. One data file of cases, `team/worker-calls.cases.json`, is read by both sides' tests, as `unseen.cases.json` is, so they cannot drift.
+
+**The door:** `GET /teams/{mission_id}/workers/{position}/commands`, answering `{readable, calls}`
+
+1. Both values are whole numbers with bounds. No name, path or conversation id is taken from the window.
+2. It reads the team's own record (`books.get`, `is_team`, `tasks`), not `_a_team`: that one looks at the board and may set a held Task going, which a read must not do. 404 for no Mission, 409 for no team, 404 for a position with no copy. A merged worker is still shown.
+3. The store's path is made from the Agent in the record (`attach.agent_homes`), never from the event. The event must name that same store and this Task and try, and the conversation must be a board Task's (`source`) in this worker's own copy (`cwd`). A forged event therefore cannot open another Agent's store or the Agent's chats with the Owner.
+4. Only the two tools' calls and their results leave the module. Other messages, instructions and thoughts are read past and never returned.
+5. Each text is redacted again (`redact_sensitive_text`, forced), then cut, then passed through `shown.visible` line by line. If the redactor cannot be loaded, the fixed "could not be checked" words stand there. Nothing is logged but a problem's kind. A key of no known shape may still show, on the Owner's own screen.
+6. A store that is missing, locked or unreadable, or an engine part that is gone, gives `readable: false` with status 200.
+
+**Bounds:** the last 40 commands, looked for in the last 400 messages of each of the last 3 tries; 1,000 characters a command; the last 1,500 characters of an output, redacted over its last 16,000; 20,000 characters of output a worker, newest first, and "…" for an older one past that.
+
+**Cost, measured here** (Linux, Python 3.14, SQLite 3.55; three workers of 500 messages, read one after another, the 400-message read): 17 ms with outputs of 500 characters, 22 ms with 5,000, 107 ms with 50,000. Redacting adds about 0.3 ms per 1,000 characters, and `visible` about 0.8 ms per 1,000 shown. My estimate for the whole, not measured: under 0.1 s ordinarily, about 0.4 s at the bounds. The Report will give the real figure for the door. A writer did not hold up a read, except an exclusive lock on a store not in WAL mode: that failed after 5 s.
+
+**How often:** only while the panes are on screen. A running worker is asked once per answer of the team's own poll (5 s), never while its last ask is still out; any other worker once per change of its state.
+
+**On screen**
+
+- New `shell/WorkerCommands.tsx`: a list (`role="log"`) with no input, in place of the `commandsLater` line; "What it said" stays above it. It follows the newest by its own scroll, only when already at the foot: `scrollIntoView`, as the Boss's pane does, would move the whole grid with four panes.
+- A command left open by a try that has ended is not shown as running.
+- New sentences, for the Owner:
+  - "No command to show yet. A worker on your plan shows its commands when it has finished."
+  - "It ran no command."
+  - "Its commands cannot be read now."
+- `commandsLater` goes. "Running", "Did not work", the hand-off line and "Frank’s commands" are the words already in `shell.ts`.
+
+**Slices, each a failing test first, one commit each**
+
+1. `board.py`: a Task's conversations, on a real temporary board: two tries, none yet, board gone.
+2. `task_work.py` on a real engine store: order, both tools, nothing else of the conversation, an open command, a compacted conversation, the bounds, a key hidden in command and output, control signs; then store missing, locked, engine part missing, forged event. `VERSION` 190 with its pin, once, here.
+3. The door: the refusals (no worker, another Mission's worker, path signs in an id), a merged worker, and that the board and the stores are unchanged by a read.
+4. `team/api.ts` and the shared cases file.
+5. `WorkerCommands.tsx`, its lines in `TeamPanes.tsx`, the words: no input, control signs as text, how often it asks, the unreadable sentence with the summary kept.
+6. The foundations row, "Done when", `main` brought in, the Report.
+
+**Risks**
+
+- `SessionDB` is a new engine part to check at each engine update. Reading `state.db` with SQL of our own was rejected: it would copy the engine's table layout, and a plain open and close in the engine's own process can drop its locks on that file (`hermes_state.py`, `_open_writer`).
+- Only the real app can show: a key worker's commands arriving while it works, a plan worker's arriving at its end, the store's behaviour on Windows, and the look beside JF-02.
+
+**Questions, with my recommendation**
+
+1. **The plan's workers.** Accept that their commands come when their turn ends, said in the pane's own sentence? I recommend yes for this job. Showing them live needs another source (for example the add-on's own record of each call): a new table and a second place that holds output, so its own brief.
+2. **`board.py` is not named in scope.** May I add the one function? Without it the new module would touch the board itself, against that file's rule.
+3. **`shell/ToolPanel.tsx` is not named either.** May I move the drawing of one command out of it into a new `shell/CommandLines.tsx` used by both? It is a move with no change to the Boss's pane. Without it a worker's command is drawn by a second copy of the same lines.
+4. **"The test that lists the engine's parts" was not found.** I searched `joybot-engine/tests`; the code standard still lists it as debt 10. Is the foundations row enough, with a test that the add-on works without the part? I recommend that, and leaving the list to debt 10.
+
+**The two questions.** Today's problem: solved for workers on a key; for workers on the plan only once their turn ends. The next change: easier, since a Mission's page calls the same `task_work.commands`.
 
 ## Report
 
