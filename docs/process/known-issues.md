@@ -1240,3 +1240,10 @@ The same on `main`, or outside brief 351's list. A list cannot be complete (ledg
 - **A team's close (364).** After a clash is settled by throwing a copy away, a second or reloaded window can say "Something went wrong". A done worker whose copy is gone stops every later press: close that Session by hand.
 - **A worker's commands (363).** A command of the plan with no exit code is stored raw: printed JSON shows as empty. `curl -u name:password` is not masked, by the engine's own masking.
 - **No test fails without them:** the held-copy check and the kind check in `own_words.py`, "began to write meanwhile" in `task_work.py`, `thrown_away` in `teams.whose`, `taken_in` at a bring-back.
+
+## Named by review 376 and left, the same on `main` (1 January 2027; open, owner: the next guard brief)
+
+- A brace bomb in a word a wrapper strips (`env -u {a,b}{a,b}… true; F=AGENTS.md; echo x > "W/$F"`) turns a refusal into a card.
+- Another Workspace's file written by a heredoc or `<<<` handed to a shell, or by `perl -pi -e` with a filled-in name, asks an Agent that is no Member instead of refusing it.
+- `gcp -s` and `mount --bind` make links the guard does not follow.
+- Lines whose place is a name never set (`mv "$FILE" x/`, `chmod +x "$SCRIPT"`, `tar -C "$DEST"`, `git -C "$REPO" checkout`) will ask once 367 is in, and are refused in a Loop's run: the price of the rule, by the ruling of 1 January.

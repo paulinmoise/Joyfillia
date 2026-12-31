@@ -64,4 +64,4 @@ Look hardest for:
 
 ## Verification
 
-(The orchestrator writes this.)
+1 January 2027. Report read whole. The block is accepted: I read `own_places.py:3331` and the wrapper's word does stand where the folder is read. 367 went back to its builder (send-back 1) with findings 1 to 7; finding 8 and the "same on `main`" list are in known issues.
