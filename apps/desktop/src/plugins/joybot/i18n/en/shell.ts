@@ -445,7 +445,9 @@ export const shell = {
     hide: 'Hide',
     terminal: 'Open the terminal',
     /** Beside the time of a reply that was thought on the Owner's plan. */
-    onPlan: 'on your plan'
+    onPlan: 'on your plan',
+    /** In place of an answer that is only the lines Joyfillia reads (chat/ownLines.ts). */
+    onlyChanges: 'Done. The changes are in Save and share.'
   },
   /** Lines the app words itself in a Session (chat/words.ts). */
   event: {
