@@ -379,6 +379,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 363 | [A worker's commands show in its pane (stage 3, job 5, 016b)](briefs/363-a-workers-commands-in-its-pane.md) | Opus 5.6, high | cloud (why: the computer is held by the guard's tests; no Windows needed to build) | thr_hrdx5b2422 | running since 1 January; approach first |
 | 364 | ["Save, merge and close all" (stage 3, job 6)](briefs/364-save-merge-and-close-all.md) | Opus 5.6, high | cloud (why: the computer is held by the guard's tests; no Windows needed to build) | thr_stv2rrs8b3 | running since 1 January; approach first, with a picture |
 | 365 | [Save and share lists the copies, and no copy drops out of sight (stage 3, job 7 and half of 3)](briefs/365-copies-in-save-and-share.md) | Opus 5.6, high | cloud (why: the computer is held by the guard's tests; no Windows needed to build) | thr_37wzme3e67 | running since 1 January; approach first, with a picture |
+| 366 | [Review of brief 356 (seven kept tests; cmd's `start`; the guard's check list)](briefs/366-review-of-the-seven-kept-tests.md) | Sonnet 5.6, high | local, own worktree (Windows paths; a different model from the builder's) | not started | briefed 1 January; starts when 356 has pushed and its runs are over |
 
 ## Scheduled jobs
 
