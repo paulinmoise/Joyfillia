@@ -117,7 +117,23 @@ A Memory's words are text from an Agent: drawn through what the add-on already m
 
 ## Report
 
-(The worker writes this, in the format of [the template](_template.md). 30 lines at most.)
+1 January 2027, Sonnet 5.6, cloud. All four points are built. `main` is merged in (`ca2542f040`).
+
+- **Built:** the List shows the night's questions and every Workspace's changed notes; Home has one line and one press; the bar says "What {Workspace or Company} knows"; "Add" in Notes and Map starts on the Workspace; a guided Session goes by its own title.
+- **Commands run** (from `apps/desktop`; each new case was seen failing before its code):
+  - `vitest run --project ui src/plugins/joybot`: `Test Files 196 passed (196)`, `Tests 2463 passed (2463)` (base: 193, 2,419)
+  - `pnpm run typecheck`: exit 0. `pnpm run lint`: exit 0, `418 problems (0 errors, 418 warnings)`, none in my 19 files
+  - engine diff against `v0.23.1`: prints nothing. No add-on change, `VERSION` as it was
+- **Files changed:** `brain/useWaiting.ts`, `screens/` (`Brain`, `BrainCards`, `Home`, new `BrainAsks` and `AddMemoryDialog`), `shell/` (`Bar`, `Sidebar`, `Sessions`), `chat/GuidedSession.tsx`, `i18n/en/brain.ts`, their tests
+- **Existing tests:** no case changed or removed. `Brain`, `Home`, `Home.light` mock the new hook; the mock bar in `Sidebar.test` also shows `knows`
+- **The standard:** owner `brain/useWaiting.ts`. Rules 2, 4, 20, 26, 29: `Brain.tsx` 623 to 550 lines; `Sidebar.tsx` (already over 600) grew by 3 (debt 8). Solves today's problem: yes. Next change: easier, any screen asks one hook
+- **Commits:** `fc308c661c` (points 1 and 3), `5eebe17797`, `8b15429996`, `1495125b62`, `7a2e78dbd7`, `c65923e962`; branch `room/372-the-brain-s-questions-reach-home-nam-5g9x`
+- **Decided while building:** in the List a night that only merged copies shows no card (nothing waits; an existing case asserts it); the Layers card keeps 200 px, so tall cards scroll the column
+- **Not done:** after "Start" the list shows the engine's name for the conversation; the bar's and rail's Inbox numbers leave the Brain's line out
+- **Only the real app shows:** a question answered from Home; the bar and list beside JF-13 and JF-16; the List's right column on a small window; no asking while minimized
+- **New sentences:** "What {name} knows" · "What your Company knows" · "The Brain has a question for you." · "The Brain has {n} questions for you." · "Open the Brain" · "{file} in {workspace} · changed at {time}, not in Joyfillia"
+- **For the record:** known issues: the two under "Not done"; Home reads each Workspace's notes every 10 s while on screen. `what-is-built` and `features.md`: the cards are on List and Home too
+- **Surprising:** the commit hook needs `just`, missing here; installed the pinned one into `/tmp`. No hook was skipped
 
 ## Verification
 
