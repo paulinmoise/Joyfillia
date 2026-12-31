@@ -3,7 +3,8 @@ const listed = (names: string[]) =>
 
 export const brain = {
   title: 'Brain',
-  subtitle: 'What your Company knows.',
+  /** Beside the title in the bar (JF-13): the Workspace on screen, else the Company. */
+  knows: (name: string | undefined) => (name ? `What ${name} knows` : 'What your Company knows'),
   search: {
     label: 'Search the Brain',
     placeholder: 'Search what your Company knows'
@@ -139,6 +140,7 @@ export const brain = {
     change: {
       title: 'A note was changed in the folder',
       when: (file: string, time: string) => `${file} · changed at ${time}, not in Joyfillia`,
+      whenIn: (file: string, workspace: string, time: string) => `${file} in ${workspace} · changed at ${time}, not in Joyfillia`,
       became: (before: string, after: string) => `“${before}” became “${after}”`,
       added: (after: string) => `New: “${after}”`,
       removed: (before: string) => `Taken away: “${before}”`,

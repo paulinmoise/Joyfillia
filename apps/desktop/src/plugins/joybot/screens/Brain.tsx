@@ -65,6 +65,12 @@ export function Brain() {
     refreshSummary()
   }
 
+  /** After an answer on a card: the Brain holds something else now. */
+  const changed = () => {
+    refreshMemories()
+    refreshSummary()
+  }
+
   // What is on screen may be old while the Brain cannot be reached.
   const stale = unreachable || failed
 
@@ -140,13 +146,7 @@ export function Brain() {
             aside={
               <>
                 {/* Stage 4, phase 4b: each card only when its route has something. */}
-                <BrainCards
-                  onChanged={() => {
-                    refreshMemories()
-                    refreshSummary()
-                  }}
-                  workspaceId={offered.workspace.id}
-                />
+                <BrainCards onChanged={changed} workspaceId={offered.workspace.id} />
                 {right}
               </>
             }
@@ -181,11 +181,23 @@ export function Brain() {
           )}
         </Glass>
 
-        <div className="flex min-h-0 w-[328px] shrink-0 flex-col gap-3.5">{right}</div>
+        <div className="flex min-h-0 w-[328px] shrink-0 flex-col gap-3.5 overflow-y-auto">
+          {/* The List is the Company's: every Workspace's changed notes, and the night's questions with or without a folder. */}
+          <BrainCards everyWorkspace={workspaces.filter(workspace => workspace.folder)} onChanged={changed} />
+          {right}
+        </div>
       </div>
       )}
 
-      {adding && <AddDialog change={change} onClose={() => setAdding(false)} startIn={place} workspaces={workspaces} />}
+      {adding && (
+        <AddDialog
+          change={change}
+          onClose={() => setAdding(false)}
+          // In Notes and Map a new Memory starts in the Workspace on screen. The box reads this once, when it opens.
+          startIn={offered.workspace && shown !== 'list' ? { workspaceId: offered.workspace.id } : place}
+          workspaces={workspaces}
+        />
+      )}
       {editing && (
         <WorkspaceDialog
           agents={agents}
@@ -203,7 +215,6 @@ function Frame({ children }: { children: ReactNode }) {
     <div className="canvas-paper flex h-full min-h-0 flex-col gap-3.5 overflow-y-auto p-3 pl-1.5 text-ink">
       <header className="flex shrink-0 flex-col gap-0.5 px-2 pt-1">
         <h1 className="font-display text-page font-semibold tracking-display">{text.title}</h1>
-        <p className="text-body-lg leading-[22px] text-ink-soft">{text.subtitle}</p>
       </header>
       {children}
     </div>
@@ -435,7 +446,7 @@ function Layers({
   const onCompany = place.layer === 'company'
 
   return (
-    <Glass className="flex min-h-0 shrink flex-col px-5 pt-[18px] pb-3">
+    <Glass className="flex min-h-[200px] shrink flex-col px-5 pt-[18px] pb-3">
       <h2 className="shrink-0 pb-2 font-display text-title font-semibold">{text.layers.title}</h2>
       <ul className="min-h-0 overflow-y-auto">
         <li className="flex border-t border-ink/12">
