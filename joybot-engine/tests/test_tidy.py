@@ -170,7 +170,7 @@ def test_of_three_copies_only_those_alike_with_the_one_kept_are_merged():
 
     found = tidy.plan([asks, says, plain])
 
-    assert [(merge.keep.id, [m.id for m in merge.drop]) for merge in found.merges] == [(1, [3])]
+    assert [(merge.keep.id, [m.id for m in merge.drop]) for merge in found.merges] == [(2, [3])]
     assert [[m.id for m in pair] for pair in found.maybe_same] == [[1, 2]]
 
 

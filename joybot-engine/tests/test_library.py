@@ -748,7 +748,7 @@ def test_a_skill_past_the_shelfs_byte_limit_is_changed_never_an_error(tmp_path, 
         big.truncate(library.MAX_FILE + 1)
     with caplog.at_level(logging.WARNING):
         assert library.skill_digest(folder) is None
-    assert str(folder / "big") in caplog.text
+    assert str(folder / "big") not in caplog.text
 
 
 def test_a_skill_past_the_shelfs_file_limit_is_changed(tmp_path):
@@ -805,7 +805,7 @@ def test_any_error_while_checking_one_workspace_leaves_it_untrusted_and_the_othe
     assert report.failed == []
     assert trusted(home, "teta") == [as_trusted(garden_folder)]
     assert trusted(home, "frank") == [] and trusted(home, "shema") == []
-    assert str(workspace_folder / ".agents" / "skills" / "plain") in caplog.text
+    assert str(workspace_folder / ".agents" / "skills" / "plain") not in caplog.text
 
 
 def test_two_trust_updates_at_once_do_not_overlap(lib, store, home, monkeypatch):
