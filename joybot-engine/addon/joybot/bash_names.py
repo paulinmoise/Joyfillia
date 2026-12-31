@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import fnmatch
 import itertools
+import math
 import os
 import re
 import tempfile
@@ -384,14 +385,16 @@ def _bounded(values: Iterable[str], most: int = MOST_VALUES) -> list[str]:
     return found if len(found) <= most else [*found[:most - 1], UNTOLD]
 
 
-MOST_READINGS = 32
+MOST_READINGS = 256
+"""Two words with every value a word takes (`MOST_VALUES`) beside each other."""
 
 
 def readings(words: Iterable[tuple[str, ...]]) -> list[list[str]]:
     """The words of a command as bash may hand them to its program (brief 367), each reading once; `words` as
     `bash_writes.Filled.values` gives them, as written and then what bash fills them in to. Every value beside
     every other (past `MOST_READINGS`, each value once at least); the same with a word filled to nothing left out, as
-    bash leaves an unquoted one; and each word's values one after another, as a list or a value with a blank opens."""
+    bash leaves an unquoted one; and each word's values one after another, as a list or a value with a blank opens.
+    More than that is not looked at (`too_many`): a rule that judges the readings asks."""
     words = list(words)
     each = [list(one[1:] or one) for one in words]
     rows = list(itertools.islice(itertools.product(*each), MOST_READINGS))
@@ -399,6 +402,11 @@ def readings(words: Iterable[tuple[str, ...]]) -> list[list[str]]:
     rows += [[value for value, one in zip(row, words) if value or len(one) == 1] for row in rows]
     rows.append([value for one in each for value in one])
     return [list(row) for row in dict.fromkeys(map(tuple, rows)) if row]
+
+
+def too_many(words: Iterable[tuple[str, ...]]) -> bool:
+    """Whether a command has more readings than are made (`readings`)."""
+    return math.prod(len(one[1:] or one) for one in words) > MOST_READINGS
 
 
 _OTHER_SHELLS = re.compile(r"\$env:(\w+)|%(\w+)%|!(\w+)!", re.IGNORECASE)

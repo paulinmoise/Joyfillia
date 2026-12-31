@@ -2138,12 +2138,14 @@ _WRITERS: dict[str, _Writer] = {
     "aria2c": _Writer(files=_set("-o", "--out", "-l", "--log"), folders=_set("-d", "--dir"), values=_short("ixjsk"),
                       here=True),
     # an output option (and the GNU tools whose `-o` writes)
-    "sort": _Writer(files=_set("-o", "--output"), values=_short("ktST")),
+    "sort": _Writer(files=_set("-o", "--output", "--o"), values=_short("ktST")),
     "shuf": _Writer(files=_set("-o", "--output"), values=_short("ni")),
     "iconv": _Writer(files=_set("-o", "--output"), values=_short("ft")),
     "pandoc": _Writer(files=_set("-o", "--output"), values=_short("ftrw")),
     "gcc": _CODE_OUT, "g++": _CODE_OUT, "cc": _CODE_OUT, "clang": _CODE_OUT, "ld": _CODE_OUT,
-    "go": _Writer(files=_set("-o"), here=_set("build"), clusters=False),
+    "go": _Writer(files=_set("-o"), folders=_set("-C"), here=_set("build"), clusters=False),
+    "psql": _Writer(files=_set("-o", "--output", "-L", "--log-file"), values=_short("cdfhpUvFPRT")),
+    "pg_dump": _Writer(files=_set("-f", "--file"), values=_short("dhpUFntNTZjES")),
     "gpg": _Writer(files=_set("-o", "--output"), values=_short("ruf")),
     "gpg2": _Writer(files=_set("-o", "--output"), values=_short("ruf")),
     "ssh-keygen": _Writer(files=_set("-f"), values=_short("tbCNPmEOaZnIVzsDwrY")),
@@ -2167,7 +2169,8 @@ _WRITERS: dict[str, _Writer] = {
     "ruby": _Writer(loose=_every, values=_short("eIrCEF"), needs=_set("-i")),  # `ruby -i -pe … x` edits x
     "docker": _Writer(loose=_from_third, how=TREE),  # `docker cp c:/x here`
     "rclone": _Writer(loose=_from_third, how=TREE),  # `rclone copy|sync from to`: sync deletes there too
-    "venv": _Writer(loose=_every),  # `python -m venv x`
+    "venv": _Writer(loose=_every), "virtualenv": _Writer(loose=_every, values=_short("p")),  # `python -m venv x`
+    "prettier": _Writer(loose=_every, needs=_set("--write", "-w")),
     # editors run with a command
     "vim": _EDITOR, "vi": _EDITOR, "nvim": _EDITOR, "ex": _EDITOR, "ed": _Writer(values=_short("p"), loose=_every),
     "nano": _Writer(values=_short("oQYT"), loose=_every), "code": _Writer(loose=_every),
@@ -2176,6 +2179,7 @@ _WRITERS: dict[str, _Writer] = {
     "npm": _Writer(folders=_set("--prefix", "-C"), here=True), "pnpm": _Writer(folders=_set("-C", "--dir"), here=True),
     "yarn": _Writer(folders=_set("--cwd"), here=True),
     "make": _Writer(folders=_set("-C", "--directory"), values=_short("fIoW"), here=True),
+    "ninja": _Writer(folders=_set("-C"), values=_short("fjkld"), here=True),
     "pip": _Writer(folders=_set("-t", "--target", "-d", "--dest", "--prefix", "--root", "-w", "--wheel-dir"),
                    values=_short("rce"), here=_set("download", "wheel")),
     "uv": _Writer(loose=lambda loose: loose[1:] if loose[:1] == ["venv"] else [], here=_set("venv")),
@@ -2184,6 +2188,7 @@ _WRITERS: dict[str, _Writer] = {
                     here=_set("-i", "--extract"), how=UNPACK),
     "unrar": _Writer(loose=lambda loose: [one for one in loose[2:] if one.endswith(("/", "\\"))],
                      here=_set("x", "e"), how=UNPACK),
+    "jar": _Writer(here=_set("-x", "--extract", "x", "xf", "xvf"), how=UNPACK),
     "cabextract": _Writer(folders=_set("-d", "--directory"), values=_short("F"), here=True, how=UNPACK),
     # PowerShell's and cmd's (PowerShell's parameters read whole: `-Path x`, `-Path:x`, any start of the name)
     "set-itemproperty": _PS_PATH, "sp": _PS_PATH, "export-clixml": _PS_PATH,
@@ -2195,8 +2200,8 @@ _WRITERS: dict[str, _Writer] = {
 }
 """The writers' list (brief 209). By family, a family the shape already reads needs no line: an output option, a
 folder option and a program that writes where it runs are read by `_written`; the GNU tools' own `--output=x` by
-`_OUTPUT_OPTIONS` for any program."""
-_SAME_AS = {"bsdtar": "tar", "gtar": "tar", "gpatch": "patch", "mawk": "awk", "nawk": "awk"}
+`_OUTPUT_OPTIONS` for any program. `black` is left out: this list cannot tell `black --check x`, which only reads."""
+_SAME_AS = {"bsdtar": "tar", "gtar": "tar", "gsed": "sed", "gpatch": "patch", "mawk": "awk", "nawk": "awk"}
 """A program read as another one is (`bsdtar` is `tar`)."""
 _POWERSHELL = frozenset({"set-itemproperty", "sp", "export-clixml", "start-transcript", "start-bitstransfer",
                          "compress-archive"})
@@ -3311,8 +3316,9 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
                 if said:
                     return said
         if workspaces:
-            rows = [*bash_names.readings(one.values for one in done.words[:len(words)]),
-                    *bash_names.readings(one.values for one in done.whole),
+            each = [one.values for one in done.words[:len(words)]]
+            rows = [*bash_names.readings(each), *bash_names.readings(one.values for one in done.whole),
+                    *([["rm", bash_names.UNTOLD]] if bash_names.too_many(each) and _done(list(words), rest) else ()),  # asks
                     *([list(words)] if program in _FILL_THEMSELVES else ()),  # its line as written: bash may fill none of it
                     *(["tee", value] for one in done.written for value in one.made() if bash_names.UNTOLD in value)]
             coded = set(words) & set(_CODE_OPTIONS.get(program, ()))  # code, whose quotes are not told: brief 184's card
@@ -3322,7 +3328,7 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
                 if said:
                     return said
             if program in _MOVES:
-                moved = bash_names.readings(one.values for one in done.whole or done.words)[0]  # the value whole, not split at a blank
+                moved = bash_names.readings(one.values for one in done.whole or done.words)[0]  # each value whole
                 here = folder_rules._moved_to(moved, here) if bash_names.UNTOLD not in "".join(moved) else None
             continue
         given = (*done.words[1:len(words)], *fed)

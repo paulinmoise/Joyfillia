@@ -335,6 +335,16 @@ def test_a_name_filled_in_by_another_shell_asks_where_a_workspaces_file_follows_
                    "powershell -c 'Get-Content $env:APPDATA/AGENTS.md'"], more) == []
 
 
+def test_more_readings_of_a_command_than_are_made_ask_where_it_writes(person, monkeypatch):
+    """`-t` beside the Workspace is one reading of thousands: what was not looked at is not let through."""
+    more, w = _stand(person, monkeypatch, "a standing conversation"), person["bakery"]
+    many = "".join(f"{name}=1; {name}=2; {name}=3; {name}=4; {name}=5; " for name in "ABCDE")
+    line = many + f'O=-f; O=-t; O=-v; W=p; W=q; W=r; W="{w}"; '
+    assert _verdict(line + 'cp $O "$W" $A $B $C $D $E a.txt', more) != "go"
+    assert _verdict(line + 'echo $O "$W" $A $B $C $D $E', more) == "go"  # it writes nothing
+    assert _verdict("for d in a b c d; do for f in 1 2 3 4 5 6 7 8 9; do cp $f $d; done; done", more) == "go"
+
+
 ORDINARY_NAMES = json.loads(Path(__file__).with_name("ordinary_names_and_links.json").read_text(encoding="utf-8"))
 """Ordinary lines with a name set on the line or a link in one's own folder, each with the answer of the guard before
 brief 367: for an Agent of no Workspace in the home folder, and for a Member in its own Workspace."""
@@ -533,6 +543,20 @@ def test_programs_with_a_folder_option(person, monkeypatch):
         "rclone sync /tmp/empty ~/Documents",
         f'rclone copy /tmp/src "{w}" --exclude x',
     ]) == []
+
+
+def test_the_writers_review_358_lists_as_still_going(person, monkeypatch):
+    w = person["bakery"]
+    assert _family_refused(person, monkeypatch, [
+        f'prettier --write "{w}"', f'npx prettier --write "{w}/site"', f'cd "{w}" && jar xf ../a.jar',
+        f'psql -o "{w}/orders.txt" -c "select 1"', f'psql --output="{w}/orders.txt"', f'pg_dump -f "{w}/orders.txt" shop',
+        f'gsed -i s/a/b/ "{w}/orders.txt"', f'ninja -C "{w}"', f'virtualenv "{w}/env"', f'go -C "{w}" build',
+        f'sort --o="{w}/orders.txt" a.txt', f'sort --o "{w}/orders.txt" a.txt', f'W="{w}"; prettier --write "$W"',
+    ]) == []
+    _stand(person, monkeypatch, "a standing conversation")
+    assert _going([f'prettier --check "{w}"', f'jar tf "{w}/a.jar"', f'psql -f "{w}/q.sql"', "pg_dump shop > shop.sql",
+                   f'gsed -n 1p "{w}/orders.txt"', f'sort "{w}/orders.txt"', f'black --check "{w}"', "virtualenv env",
+                   "ninja -C build", "prettier --write .", "jar xf a.jar", "go -C proj build"]) == []
 
 
 def test_sqlite3(person, monkeypatch):
