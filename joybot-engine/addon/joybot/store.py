@@ -998,8 +998,8 @@ def _memory(row: tuple) -> Memory:
 
 
 def _as_read(memory: Memory) -> tuple:
-    """The values that say a Memory is still as it was read: its id, words and place."""
-    return (memory.id, memory.text, memory.layer, memory.workspace_id)
+    """The values that say a Memory is still as it was read: its id, words and place, the page included."""
+    return (memory.id, memory.text, memory.layer, memory.workspace_id, memory.page)
 
 
 def _checked_text(text: str) -> str:
@@ -1422,11 +1422,11 @@ class BrainStore:
 
     def delete_copies(self, keep: Memory, drop: Iterable[Memory]) -> int:
         """Delete `drop`, copies of `keep`, for real, as one transaction: only those still worded and
-        placed as they were read, and nothing at all if `keep` has changed or gone since (the Owner may
-        have corrected or deleted it meanwhile). How many were deleted."""
+        placed as they were read, on the same page, and nothing at all if `keep` has changed or gone since
+        (the Owner may have corrected, moved or deleted it meanwhile). How many were deleted."""
 
         def work(db: sqlite3.Connection) -> int:
-            where = "id = ? AND text = ? AND layer = ? AND workspace_id IS ?"
+            where = "id = ? AND text = ? AND layer = ? AND workspace_id IS ? AND page = ?"
             if db.execute(f"SELECT 1 FROM memories WHERE {where}", _as_read(keep)).fetchone() is None:
                 return 0
             return sum(

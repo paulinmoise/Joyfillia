@@ -757,3 +757,26 @@ def test_the_card_that_merges_by_hand_keeps_the_one_the_night_would(store):
     tidy.answer(store, asked.id, "merge", asked.shown)
 
     assert store.get(shemas.id) == shemas and store.get(franks.id) is None
+
+
+# ── review 358, finding 7: a copy moved to another page since the night read it stays ──
+
+
+def test_a_copy_the_owner_moved_to_another_page_after_it_was_read_is_not_deleted(store):
+    older = agent_says(store, "Flour comes on Mondays")
+    newer = agent_says(store, "Flour comes on Mondays.", agent="shema")
+    read = tidy.plan(store.every_memory()).merges[0]
+    store.set_page(newer.id, "Suppliers")
+
+    assert store.delete_copies(read.keep, read.drop) == 0
+    assert store.get(older.id) == older and store.get(newer.id).page == "Suppliers"
+
+
+def test_nothing_is_deleted_when_the_one_kept_was_moved_to_another_page_after_it_was_read(store):
+    older = agent_says(store, "Flour comes on Mondays")
+    newer = agent_says(store, "Flour comes on Mondays.", agent="shema")
+    read = tidy.plan(store.every_memory()).merges[0]
+    store.set_page(older.id, "Suppliers")
+
+    assert store.delete_copies(read.keep, read.drop) == 0
+    assert store.get(newer.id) == newer
