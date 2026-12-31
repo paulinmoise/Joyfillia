@@ -16,6 +16,8 @@ from datetime import datetime, timedelta
 
 from .store import BrainStore, utc_now
 
+SKILL_TOLD_KEY = "library_skill_changed:{workspace}:{skill}"  # the recorded hash the Owner was told about (`skill_use.py`)
+
 # "unattended": asked from a schedule or another run nobody watches, so it was refused without asking.
 # "in_task": asked from inside a Task of the task board, which never sends anything outside.
 HOLD_KEY = "history_hold:"
