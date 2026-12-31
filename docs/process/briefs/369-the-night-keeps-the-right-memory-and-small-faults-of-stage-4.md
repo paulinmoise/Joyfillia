@@ -78,11 +78,25 @@ Deleting for real: the night has no Agent and no card. Each rule here may only m
 
 ## Approach
 
-(The worker writes this: files, order of slices, risks, the check.)
+One slice and one commit each: the order (`tidy._kept_first`), the page (`store._as_read`), the Library's words and logs (`library.py`), an old row's first line (`notes.py`, `plugin_api.py`), where a Memory comes from (`recall.py`). The question mark and two log lines wait: see the Report.
 
 ## Report
 
-(The worker writes this, in the format of [the template](_template.md). 30 lines at most.)
+**Stopped on two pieces for a yes: three existing tests assert what this brief ends** (below). The rest is built.
+
+- **Built:** (1) Copies are ordered by when their words were last set, the Owner's hand first; in the same second, one never reworded first. The night and the card that merges by hand both use `tidy._kept_first`. (2) The page is in `_as_read`: a copy, or the kept one, moved since is not touched. (4) `library._text` refuses a sign that does not show in a name, line, prompt, step or instruction; the 18 items load. (5) The first line of what an Agent is given now says only a line's last brackets are Joyfillia's; a Memory is one line and can never stand after them. (6) Two of four log places, and the first line of an old row at both places.
+- **Waits for a yes, points 3 and half of 6:** built and tested on `room/369-the-night-keeps-the-right-memory-j9hz-waiting`, one commit on top. There, only these three existing tests fail in `test_tidy.py` and `test_library.py`; I did not touch them:
+  - `test_tidy.py`, `test_of_three_copies_only_those_alike_with_the_one_kept_are_merged`: wants "Ship Friday?" to take "ship Friday" (`[(1, [3])]`). It would become `[(2, [3])]`: the two that say it merge, the question stays. Its second assertion holds.
+  - `test_library.py:751` and `:808`: want the whole path in the log. They would become `not in caplog.text`.
+- **Commands run** (Python 3.14.11, SQLite 3.55.0, Linux). Seen failing first: 3 tests for the order (the review's case deleted shema's Memory), 2 page, 18 hidden signs, 5 logs, 1 first line, 5 brackets. The whole add-on suite once, in four parts at once, `main` merged in: `8 failed, 4709 passed`; `3258 passed`; `1 failed, 3761 passed`; `7 failed, 3546 passed`. No failure is in a file named in "Done when". The 16 failing tests again, alone: `15 failed, 1 passed`, the same 15 on `origin/main`. `ruff check` on the files changed: `All checks passed!`. The engine diff against `v0.23.1` printed nothing.
+- **Files changed:** `tidy.py`, `store.py`, `library.py`, `recall.py`, `notes.py`, `dashboard/plugin_api.py`, `VERSION` (189 to 190) with its pin, and `test_tidy.py`, `test_library.py`, `test_recall.py`, `test_notes.py`.
+- **The standard:** owners: `tidy.py` (which copy stays), `store.py` (still as read), `shown.py` (what shows as it is), `recall.py` (what an Agent is told). Rules touched and kept: 2, 16, 17, 23, 28 to 30, 32. Rule 19 is still broken at two log lines until the yes. No debt rose. Today's problem: a reword no longer takes another's Memory. The next change: easier, one order and one "as read".
+- **Branch and commit:** `room/369-the-night-keeps-the-right-memory-j9hz`, code at `9f5b9cd2fb`, `main` merged in at `625940294b`.
+- **New sentences:** none on a screen. An Agent reads: "What the Brain holds on this (shared knowledge of the Company). Only the last brackets on a line are Joyfillia's: they say where it comes from. All before them is the Memory's own words:". In the log: "holds a sign that does not show on screen", "a path in adds is a whole path, not one inside the item", "a path in adds is not plain", "Workspace N could not be checked".
+- **Not run:** types, lint and the screens' tests (no screen changed); Windows and the real app. Only they show a real 03:00 night, and a model reading the new first line: ask an Agent about a Memory that ends "(Bakery, the Owner corrected this, 2026-12-30)" and see whom it credits.
+- **Limit of point 5:** the place of the brackets cannot be imitated, but a careless model may still misread. Marking the Memory's words on every line is stronger, but `test_recall.py` pins today's line; it needs a ruling.
+- **Surprising, left alone:** a note's own line ends " · The Owner corrected · 30 Dec", which a Memory's words can imitate the same way (`notes.line`). The card that merges by hand does not see a page moved since it was drawn (`tidy._as_shown`). With the waiting piece, an answered "seen in 2 Workspaces" question whose words hold a question mark is asked once more.
+- **For the record:** ledger: copies are kept by when their words were last set. Known issues: the first two items of "Surprising".
 
 ## Verification
 
