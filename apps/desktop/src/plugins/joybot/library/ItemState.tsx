@@ -34,7 +34,7 @@ export function WithPaths({ sentence, paths }: { sentence: string; paths: readon
   return (
     <>
       {before}
-      <code className="font-mono break-all">{first}</code>
+      <code className="font-mono break-words">{first}</code>
       <WithPaths paths={paths.filter(path => path !== first)} sentence={after.join(first)} />
     </>
   )

@@ -70,7 +70,7 @@ export function ItemPage({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <span className={cn('flex size-[52px] items-center justify-center rounded-[14px] text-white', tint(item.id, shelf))}>
+      <span className={cn('flex size-[52px] shrink-0 items-center justify-center rounded-[14px] text-white', tint(item.id, shelf))}>
         <Icon size={24} />
       </span>
       <div>

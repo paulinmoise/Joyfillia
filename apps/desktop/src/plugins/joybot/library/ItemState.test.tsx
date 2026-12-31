@@ -34,7 +34,7 @@ describe('why no Agent uses a skill, on its page', () => {
 
   it('names the buttons to press, as they stand on the screen, when the folder keeps no history', () => {
     expect(said({ why: 'no-history' })).toContain(
-      'Agents find skills only in a folder that keeps its history. Open a Session, and in the Files tool press See what changed, then Start keeping its history.'
+      'Agents find skills only in a folder that keeps its history. Open a Session, and in the Files tool press “See what changed”, then “Start keeping its history”.'
     )
   })
 

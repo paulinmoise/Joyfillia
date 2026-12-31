@@ -68,7 +68,7 @@ export const library = {
     'no-members': (workspace: string) =>
       `${workspace} has no Agents yet. Add one to the Workspace, and it uses this skill from its next conversation.`,
     'no-history': () =>
-      `Agents find skills only in a folder that keeps its history. Open a Session, and in the ${shell.panel.files.title} tool press ${shell.panel.files.seeWhatChanged}, then ${shell.panel.files.saves.start}.`
+      `Agents find skills only in a folder that keeps its history. Open a Session, and in the ${shell.panel.files.title} tool press “${shell.panel.files.seeWhatChanged}”, then “${shell.panel.files.saves.start}”.`
   },
   addTo: (workspace: string) => `Add to ${workspace}`,
   startSession: 'Start a Session with it',
