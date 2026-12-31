@@ -126,4 +126,4 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Verification
 
-(The orchestrator writes this.)
+1 January 2027, the orchestrator. Read whole; the branch changes this file only (`git diff --stat`). The causes of findings 1 and 2 read in `own_places.py` (`_by_bash`, `if not workspaces`; `ln` in `_done_to`) and of 5 and 6 in `instructions.check` and `tidy._kept_first`: as the Report says. **Not run by me yet:** the lines at the hook on Windows; the computer is held by brief 356's tests. They are the first red tests of 367. Accepted as a block; briefs 367, 368 and 369.
