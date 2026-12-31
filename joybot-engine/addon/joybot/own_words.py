@@ -24,12 +24,14 @@ import os
 import re
 import sqlite3
 import stat
+import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import access, history, paths, secretscan, session_copies, shown
 from .books import Books
-from .folder import held_to, workspace_of
+from .folder import held_to, hermes_base, workspace_of
 from .store import BrainStore, Workspace, note_problem, utc_now
 
 MOST_LETTERS = 140
@@ -313,6 +315,55 @@ def keep(store: BrainStore, *, agent: str, session: str, answer: object, message
 
     store.write(work)
     return len(rows)
+
+
+class Listener:
+    """One Agent's part of this, for its connection to the Brain (`BrainProvider`): what it is taught, and each
+    finished turn, read on a thread and a connection of its own, one after the other. It holds up neither the turn nor
+    the Brain. Nothing is raised: a failure is given to `problem`, which notes its kind."""
+
+    def __init__(self, folder: Path, agent: str, problem: Callable[[str, BaseException], None]) -> None:
+        self._folder, self._agent, self._problem = folder, agent, problem
+        self._thread: threading.Thread | None = None
+
+    def briefing(self, session: str, store: BrainStore) -> str:
+        """What the Agent is taught, or '' where this Session does not stand in the folder of a Workspace of its."""
+        try:
+            return "\n\n" + BRIEFING if taught(self._agent, hermes_base(session), store.workspaces()) else ""
+        except Exception as error:
+            self._problem("own words briefing", error)
+            return ""
+
+    def heard(self, session: str, answer: object, messages: object) -> None:
+        if not read(answer).changed:
+            return
+        before = self._thread
+        try:
+            base = hermes_base(session)  # asked now: the next turn may stand elsewhere
+            self._thread = threading.Thread(
+                target=self._keep, args=(before, session, answer, messages, base), name="joyfillia-own-words", daemon=True
+            )
+            self._thread.start()
+        except Exception as error:
+            self._thread = before
+            self._problem("read what an Agent said about its work", error)
+
+    def _keep(self, before: threading.Thread | None, session: str, answer: object, messages: object, base: str | None) -> None:
+        if before is not None:
+            before.join()
+        try:
+            store = BrainStore(self._folder)
+            try:
+                keep(store, agent=self._agent, session=session, answer=answer, messages=messages, base=base)
+            finally:
+                store.close()
+        except Exception as error:
+            self._problem("keep what an Agent said about its work", error)
+
+    def wait(self, timeout: float = 30.0) -> None:
+        """Wait for the last turn to be read. For tests."""
+        if self._thread is not None:
+            self._thread.join(timeout)
 
 
 # ── showing ──────────────────────────────────────────────────────────────────

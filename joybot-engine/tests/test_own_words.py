@@ -520,7 +520,7 @@ def test_no_other_agent_is_taught_the_lines(root, cakes, tmp_path, monkeypatch):
 def test_a_finished_turn_reaches_the_panel_on_either_road(root, cakes, road):
     frank = an_agent(root, cakes)
     turn(frank, cakes, f"Done.\n\n{SAID}", road(cakes.write("site/index.html")))
-    frank.wait_for_words()
+    frank.words.wait()
     assert sentences(cakes) == {"site/index.html": ("The order button is bigger and pink", "Frank")}
 
 
@@ -533,7 +533,7 @@ def test_the_engine_hands_the_turn_over_as_this_reads_it(root, cakes):
     step = on_a_key(cakes.write("site/index.html"))
     manager.sync_all("Go on", f"Done.\n{SAID}", session_id=cakes.session, messages=[{"role": "user", "content": "Go on"}, *step])
     manager.flush_pending(timeout=30)
-    frank.wait_for_words()
+    frank.words.wait()
     assert cakes.kept() == KEPT
 
 
@@ -541,7 +541,7 @@ def test_a_turn_with_no_lines_costs_nothing(root, cakes, monkeypatch):
     frank = an_agent(root, cakes)
     monkeypatch.setattr(own, "keep", lambda *_, **__: pytest.fail("asked"))
     turn(frank, cakes, "Done.", on_a_key(cakes.write("site/index.html")))
-    frank.wait_for_words()
+    frank.words.wait()
 
 
 def test_a_failure_does_not_reach_the_turn_and_is_noted_by_its_kind_only(root, cakes, monkeypatch):
@@ -551,7 +551,7 @@ def test_a_failure_does_not_reach_the_turn_and_is_noted_by_its_kind_only(root, c
     frank = an_agent(root, cakes)
     monkeypatch.setattr(own, "keep", broken)
     turn(frank, cakes, SAID)
-    frank.wait_for_words()
+    frank.words.wait()
     noted = part("store").last_problem(root / "joybot")
     assert (noted["agent"], noted["error"]) == ("frank", "RuntimeError") and "pink" not in json.dumps(noted)
 
@@ -571,12 +571,12 @@ def test_the_turn_does_not_wait_and_two_turns_are_kept_in_their_order(root, cake
     turn(frank, cakes, "CHANGED: a | 2")
     assert order == [] and "# The Brain" in frank.system_prompt_block()  # the Brain goes on meanwhile
     go.set()
-    frank.wait_for_words()
+    frank.words.wait()
     assert order == ["1", "2"]
 
 
-def test_a_helpers_turn_is_not_read(root, cakes):
+def test_a_helpers_turn_is_not_read(root, cakes, monkeypatch):
     helper = an_agent(root, cakes, context="subagent")
+    monkeypatch.setattr(own, "keep", lambda *_, **__: pytest.fail("asked"))
     turn(helper, cakes, SAID, on_a_key(cakes.write("site/index.html")))
-    helper.wait_for_words()
     assert cakes.kept() == []

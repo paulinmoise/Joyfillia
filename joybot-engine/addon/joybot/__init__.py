@@ -26,7 +26,6 @@ from . import live  # stage 7, phase 11
 from .access import CHIEF_OF_STAFF, home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
-from .folder import hermes_base
 from .guard import on_agent_loaded, register_hooks
 from .mission_books import MissionBooks
 from .staff import Staff
@@ -87,8 +86,7 @@ class BrainProvider(MemoryProvider):
         self._store: BrainStore | None = None
         self._open_failure_noted = False
         self._notice_thread: threading.Thread | None = None
-        self._watched = True
-        self._words_thread: threading.Thread | None = None
+        self.words: own_words.Listener | None = None
 
     @property
     def name(self) -> str:
@@ -113,8 +111,10 @@ class BrainProvider(MemoryProvider):
         # A Helper has no memory of its own (spec 7.6). Hermes does not load the add-on for
         # one today; this holds if that changes.
         self._helper = kwargs.get("agent_context") == "subagent"
-        self._watched = kwargs.get("agent_context") != "cron"
         self._folder = brain_root(home) / ADDON_NAME
+        # Save and share shows the words of a Session: not a Helper's, a Loop's or a Task's (brief 362).
+        if not self._helper and kwargs.get("agent_context") != "cron" and not os.environ.get("HERMES_KANBAN_TASK"):
+            self.words = own_words.Listener(self._folder, self._agent, self._problem)
         store = self._opened()
         if store is not None:
             try:
@@ -286,19 +286,8 @@ class BrainProvider(MemoryProvider):
         if not self._helper and self._agent == CHIEF_OF_STAFF:
             # Only the Chief of Staff hears the Owner on Home: a job for a team becomes a card (brief 040).
             split += "\n\n" + teams.HOME_MISSION_BRIEFING
-        return told + split + self._own_words_briefing(store) + self._handoff_briefing(store)
-
-    def _own_words_briefing(self, store: BrainStore) -> str:
-        """How to say what it changed (brief 362), only for an Agent in a Session of a Workspace's own folder: not on
-        Home, on a copy, in a Task or a Loop, nor for a Helper, whose words Save and share does not show."""
-        try:
-            if self._helper or not self._watched or os.environ.get("HERMES_KANBAN_TASK"):
-                return ""
-            here = own_words.taught(self._agent, hermes_base(self._session), store.workspaces())
-            return "\n\n" + own_words.BRIEFING if here else ""
-        except Exception as error:
-            self._problem("own words briefing", error)
-            return ""
+        words = self.words.briefing(self._session, store) if self.words is not None else ""
+        return told + split + words + self._handoff_briefing(store)
 
     def _handoff_briefing(self, store: BrainStore) -> str:
         """How to hand a Task to Claude Code, while that program is on the computer and the Owner
@@ -526,42 +515,10 @@ class BrainProvider(MemoryProvider):
 
     def sync_turn(self, user_content: str, assistant_content: str, *, session_id: str = "",
                   messages: list[dict[str, Any]] | None = None, turn_author: dict[str, Any] | None = None) -> None:
-        """Hermes hands over each finished turn here, on a key and on the plan. What the Agent said about its work is
-        kept by `own_words.py`, on a thread and a connection of its own, one turn after the other: it holds up neither
-        the turn nor the Brain, and a failure is noted by its kind."""
-        if self._helper or self._folder is None or not own_words.read(assistant_content).changed:
-            return
-        folder, agent, session, before = self._folder, self._agent, session_id or self._session, self._words_thread
-        try:
-            base = hermes_base(session)
-        except Exception as error:
-            self._problem("tell where a turn ran", error)
-            base = None  # a short path in a step is then not read
-
-        def keep() -> None:
-            if before is not None:
-                before.join()
-            try:
-                opened = BrainStore(folder)
-                try:
-                    own_words.keep(opened, agent=agent, session=session, answer=assistant_content, messages=messages,
-                                   base=base)
-                finally:
-                    opened.close()
-            except Exception as error:
-                self._problem("keep what an Agent said about its work", error)
-
-        try:
-            thread = threading.Thread(target=keep, name="joyfillia-own-words", daemon=True)
-            thread.start()
-            self._words_thread = thread
-        except Exception as error:
-            self._problem("keep what an Agent said about its work", error)
-
-    def wait_for_words(self, timeout: float = 30.0) -> None:
-        """Wait for what the last turn said to be kept. For tests."""
-        if self._words_thread is not None:
-            self._words_thread.join(timeout)
+        """Hermes hands over each finished turn here, on a key and on the plan: `own_words.Listener` keeps what the
+        Agent said about its work, and holds up neither the turn nor the Brain."""
+        if self.words is not None:
+            self.words.heard(session_id or self._session, assistant_content, messages)
 
     # ── the Agent's own notes, mirrored by Hermes ────────────────────────────
 
