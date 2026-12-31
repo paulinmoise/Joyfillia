@@ -1085,3 +1085,27 @@ def test_a_workspace_whose_trust_cannot_be_checked_is_logged_by_its_number_never
 
     assert f"Workspace {BAKERY} could not be checked (RuntimeError)" in caplog.text
     assert str(workspace_folder) not in caplog.text
+
+
+def test_a_skill_past_the_limit_is_logged_without_its_path(tmp_path, caplog):
+    with open(tmp_path / "big", "wb") as big:
+        big.truncate(library.MAX_FILE + 1)
+
+    with caplog.at_level(logging.WARNING):
+        assert library.skill_digest(tmp_path) is None
+
+    assert "past the shelf's limits" in caplog.text and str(tmp_path) not in caplog.text
+
+
+def test_a_skill_that_cannot_be_checked_is_logged_by_its_workspaces_number_never_its_path(
+        lib, home, workspace_folder, monkeypatch, caplog):
+    def broken(skill):
+        raise RuntimeError("something nobody foresaw")
+
+    lib.add(BAKERY, "plain")
+    monkeypatch.setattr(library, "skill_digest", broken)
+    with caplog.at_level(logging.WARNING):
+        assert lib.trust(home).failed == []
+
+    assert f"a skill of Workspace {BAKERY} could not be checked (RuntimeError)" in caplog.text
+    assert str(workspace_folder) not in caplog.text

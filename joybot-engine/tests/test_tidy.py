@@ -780,3 +780,40 @@ def test_nothing_is_deleted_when_the_one_kept_was_moved_to_another_page_after_it
 
     assert store.delete_copies(read.keep, read.drop) == 0
     assert store.get(newer.id) == newer
+
+
+# ── review 358, finding 9 (b): a question mark is never set aside ────────────
+
+
+@pytest.mark.parametrize("asks, says", [
+    ("Rent is paid?", "Rent is paid"),
+    ("Is the rent paid? Moses knows", "Is the rent paid Moses knows"),
+    ("Rent is \"paid?\"", "Rent is \"paid\""),
+    ("¿Rent is paid", "Rent is paid"),
+])
+def test_a_question_and_the_same_words_said_are_never_merged_whichever_is_older(store, asks, says):
+    for first, second in ((asks, says), (says, asks)):
+        assert not tidy.same_words(first, second)
+        assert tidy.plan([memory(1, first), memory(2, second, by="shema")]).merges == ()
+
+
+def test_two_that_say_the_same_are_merged_beside_an_older_one_that_asks_it(store):
+    asks = agent_says(store, "Rent is paid?")
+    says = agent_says(store, "Rent is paid", agent="shema")
+    again = agent_says(store, "rent is paid.", agent="teta")
+
+    night = tidy.run(store, night=NIGHT, write_notes=None)
+
+    assert night.merged == 1 and store.get(again.id) is None
+    assert store.get(asks.id) == asks and store.get(says.id) == says
+    assert proposals(store) == [("same", [asks.id, says.id])]
+
+
+def test_the_same_words_asked_and_said_in_two_workspaces_are_two_questions_to_the_owner(store):
+    asked = [agent_says(store, "Rent is paid?", at) for at in (BAKERY, LENDING)]
+    said = [agent_says(store, "Rent is paid", at) for at in (BAKERY, LENDING)]
+
+    tidy.run(store, night=NIGHT, write_notes=None)
+
+    company = [ids for kind, ids in proposals(store) if kind == "company"]
+    assert company == [[m.id for m in asked], [m.id for m in said]]

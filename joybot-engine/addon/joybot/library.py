@@ -357,7 +357,7 @@ def skill_digest(skill: Path) -> str | None:
                 if not stat.S_ISREG(about.st_mode):
                     return None
                 if about.st_size > MAX_FILE or len(found) >= MAX_FILES:
-                    log.warning("Library: %s is past the shelf's limits: its skill counts as changed", whole)
+                    log.warning("Library: a skill is past the shelf's limits: it counts as changed")
                     return None
                 found.append((whole.relative_to(skill).as_posix(), whole, about.st_size))
         digest = hashlib.sha256()
@@ -574,7 +574,8 @@ class Library:
                     if skill_digest(skills / name) != digest:
                         return None
                 except Exception as error:  # anything not understood: untrusted, and said where
-                    log.warning("Library: %s could not be checked (%s): not trusted", skills / name, type(error).__name__)
+                    log.warning("Library: a skill of Workspace %d could not be checked (%s): not trusted",
+                                workspace_id, type(error).__name__)
                     return None
             return str(base)
         except OSError:

@@ -3,7 +3,7 @@
 No model reads the Brain, so a copy is found by its words alone:
 
 - Exact copies (the same words once spaces, a sentence's first capital and the signs of a sentence at a
-  word's ends are set aside, never a character inside a word: `same_words`) inside one layer, one
+  word's ends are set aside, never a question mark nor a character inside a word: `same_words`) inside one layer, one
   Workspace and one page are merged: the Owner's own version is kept, otherwise the one that has had its words
   longest (`_kept_first`); the others are deleted for real.
 - Two Memories of one place (layer, Workspace and page) that share most of their words are proposed ("Maybe the same"), never
@@ -38,6 +38,8 @@ _CLOSING = ".,;:!?…\"'”’»)"
 """The signs of a sentence that may stand at a word's start or end. Nothing else is ever set aside: not a
 dash, a currency sign, a percent, a slash or a bracket (`[x]` is a box ticked), and nothing inside a word."""
 _ENDS_A_SENTENCE = ".!?…"
+_ASKS = "?¿"
+"""Never set aside, on either side: "Rent is paid?" asks what "Rent is paid" says (review 358, finding 9)."""
 
 
 def _parts(text: str) -> tuple[tuple[str, str, str], ...]:
@@ -68,14 +70,20 @@ def words(text: str) -> tuple[str, ...]:
     return tuple(word for _, word, _ in _parts(text))
 
 
+def _said(text: str) -> tuple[tuple[str, bool], ...]:
+    """A Memory's `words`, each with whether a question mark stands at it: what copies are gathered by, so one that
+    asks never stands between two that say the same."""
+    return tuple((word, any(sign in before + after for sign in _ASKS)) for before, word, after in _parts(text))
+
+
 def same_words(one: str, other: str) -> bool:
-    """Whether two Memories are exact copies: the same `words`, and at each word's start and end the same
-    signs, or none on one of them. "Flour comes on Mondays!" is "flour comes on Mondays"; "Ship Friday?"
-    is not "Ship Friday.", since the one asks and the other says."""
+    """Whether two Memories are exact copies: the same words, asked or said alike (`_said`), and at each word's
+    start and end the same signs, or none on one of them. "Flour comes on Mondays!" is "flour comes on Mondays";
+    "Ship Friday?" is neither "Ship Friday." nor "Ship Friday", since the one asks and the others say."""
     a, b = _parts(one), _parts(other)
     alike = lambda x, y: x == y or not x or not y
-    return len(a) == len(b) and all(
-        wa == wb and alike(ba, bb) and alike(aa, ab) for (ba, wa, aa), (bb, wb, ab) in zip(a, b)
+    return _said(one) == _said(other) and all(
+        alike(ba, bb) and alike(aa, ab) for (ba, _, aa), (bb, _, ab) in zip(a, b)
     )
 
 
@@ -146,7 +154,7 @@ def plan(
     by_copy: dict[tuple, list[Memory]] = defaultdict(list)
     newest = sorted(memories, key=lambda m: (m.recorded_at, m.id))[-MAX_MEMORIES:]
     for memory in newest:
-        said = words(memory.text)
+        said = _said(memory.text)
         if said:
             by_copy[(_place(memory), said)].append(memory)
     merges, staying = [], []
@@ -166,9 +174,9 @@ def plan(
 
 
 def _seen_in_workspaces(memories: Iterable[Memory]) -> tuple[tuple[Memory, ...], ...]:
-    by_words: dict[tuple[str, ...], list[Memory]] = defaultdict(list)
+    by_words: dict[tuple, list[Memory]] = defaultdict(list)
     for memory in memories:
-        by_words[words(memory.text)].append(memory)
+        by_words[_said(memory.text)].append(memory)
     seen = []
     for same in by_words.values():
         if any(m.layer == "company" for m in same):
@@ -256,7 +264,8 @@ def _about(kind: str, copies: Sequence[Memory]) -> str:
     """What makes a proposal the same one from night to night, with none of the Memory's words."""
     if kind == SAME:
         return ",".join(str(i) for i in sorted(m.id for m in copies))
-    return hashlib.sha256(" ".join(words(copies[0].text)).encode("utf-8")).hexdigest()
+    said = " ".join(word + "?" if asks else word for word, asks in _said(copies[0].text))
+    return hashlib.sha256(said.encode("utf-8")).hexdigest()
 
 
 _THROUGH_NOTES = object()
