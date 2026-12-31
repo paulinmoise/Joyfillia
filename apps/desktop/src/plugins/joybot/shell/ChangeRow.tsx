@@ -1,5 +1,6 @@
 import { type ChangeKind, type FolderChange, plainPath } from '../history'
 import { t } from '../i18n'
+import { cn } from '../ui/cn'
 import { Tag, type TagTone } from '../ui/components/Badge'
 import { IconFile } from '../ui/components/icons'
 
@@ -26,7 +27,8 @@ export function ChangeRow({ change }: { change: FolderChange }) {
         ) : (
           <span className="truncate text-body font-bold">{plainPath(change.path).name}</span>
         )}
-        <span className="truncate font-mono text-small text-ink-soft">{change.path}</span>
+        {/* Whole when a sentence stands where the file's name was: the path is then all that says which file. */}
+        <span className={cn('font-mono text-small text-ink-soft', change.said ? 'wrap-anywhere' : 'truncate')}>{change.path}</span>
         {change.kind === 'renamed' && change.was && <span className="truncate text-caption text-ink-quiet">{text.was(change.was)}</span>}
       </div>
       {change.said && <span className="w-24 shrink-0 truncate text-small text-ink-soft">{change.said.by}</span>}

@@ -85,7 +85,9 @@ export function TeamPanes({
             <p className="font-sans text-caption font-bold text-on-ink-muted">{text.summary}</p>
             <p className="pb-2 font-sans whitespace-pre-wrap">{summary || text.noSummary}</p>
             <WorkerCommands key={team.missionId} missionId={team.missionId} name={name} poll={team} worker={worker} />
-            {worker.keptFiles && <p className="pt-3 font-sans">{text.keptFor(worker.keptFiles)}</p>}
+            {worker.keptFiles && (
+              <p className="pt-3 font-sans">{worker.keptFiles.length > 0 ? text.keptFor(worker.keptFiles) : text.keptInUse}</p>
+            )}
             {(worker.keptFiles || (!worker.copyEnded && (worker.status === 'failed' || worker.status === 'stopped'))) && (
               <ThrowAway missionId={team.missionId} name={name} position={worker.position} />
             )}

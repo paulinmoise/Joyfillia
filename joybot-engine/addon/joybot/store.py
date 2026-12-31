@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 try:
-    from . import shown, witness
+    from . import same_words, shown, witness
 except ImportError:  # loaded by its file alone, as several programs at once load it in the tests
     import importlib.util as _util
 
@@ -34,7 +34,7 @@ except ImportError:  # loaded by its file alone, as several programs at once loa
         spec.loader.exec_module(module)
         return module
 
-    shown, witness = _beside("shown"), _beside("witness")
+    same_words, shown, witness = _beside("same_words"), _beside("shown"), _beside("witness")
 
 STORE_FILE = "brain.db"
 PROBLEMS_FILE = "problems.jsonl"
@@ -1411,9 +1411,11 @@ class BrainStore:
 
         Only where that Agent may write now (`within`). A note the Owner moved elsewhere, or one
         left in a Workspace the Agent no longer belongs to, is no longer the Agent's to change.
-        None when there is no such Memory.
+        None when there is no such Memory. Written again in the same words (`same_words`), it is not reworded: it
+        keeps the time its words were set, which decides whose copy stays (review 374, B1).
         """
         new_text = _checked_text(new_text)
+        edited_at = None if same_words.same_words(old_text, new_text) else self._now()
         where, values = self._within(within)
 
         def work(db: sqlite3.Connection) -> int | None:
@@ -1424,7 +1426,7 @@ class BrainStore:
             ).fetchone()
             if row is None:
                 return None
-            db.execute("UPDATE memories SET text = ?, edited_at = ? WHERE id = ?", (new_text, self._now(), row[0]))
+            db.execute("UPDATE memories SET text = ?, edited_at = coalesce(?, edited_at) WHERE id = ?", (new_text, edited_at, row[0]))
             return row[0]
 
         memory_id = self.write(work)

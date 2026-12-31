@@ -27,6 +27,13 @@ describe('one change since the last save', () => {
     expect(screen.queryByText('index.html')).toBeNull()
   })
 
+  it('never cuts the file’s path when a sentence stands where its name was', () => {
+    row({ path: 'site/checkout/payment-details.html', kind: 'changed', said: { sentence: 'Fixed a typo in the notes file', by: 'Frank' } })
+
+    expect(screen.getByText('site/checkout/payment-details.html').className).toContain('wrap-anywhere')
+    expect(screen.getByText('site/checkout/payment-details.html').className).not.toContain('truncate')
+  })
+
   it('shows the file’s name and nobody’s when nothing was said', () => {
     const shown = row({ path: 'site/index.html', kind: 'new' })
 

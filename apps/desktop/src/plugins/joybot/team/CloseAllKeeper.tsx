@@ -2,7 +2,6 @@
 // the foot that started it is gone once the team is finished. When everything is in, it closes the Boss's Session,
 // which only the window can do, and says what was done and what was not. A Session is closed with no other press only
 // for a run pressed in this window; it is called closed only once it is seen among the closed ones.
-import { host } from '@hermes/plugin-sdk'
 import { useEffect, useState } from 'react'
 
 import type { JoyAgent } from '../agents'
@@ -30,11 +29,11 @@ const isClosed = async (sessionId: string) => (await closedConversations()).some
 
 /** Close the Boss's Session, and look: the app's own close shows a failure itself and never tells its caller. The Owner
  *  lands on a new Session in the folder only when the one that closes is on screen: elsewhere they stay where they are. */
-async function closeAndLook({ lead, team }: TeamAtWork, folder: null | string | undefined): Promise<boolean> {
+async function closeAndLook({ lead, team }: TeamAtWork, folder: null | string | undefined, onScreen: null | string): Promise<boolean> {
   const conversationId = team.bossSession
 
   try {
-    if (folder && host.state.focusedStoredSessionId.get() === conversationId) {
+    if (folder && onScreen === conversationId) {
       await closeAndLand({ conversationId, agentId: lead, folder, line: text.allIn })
     } else {
       await closeSession(conversationId)
@@ -46,7 +45,8 @@ async function closeAndLook({ lead, team }: TeamAtWork, folder: null | string | 
   }
 }
 
-export function CloseAllKeeper({ staff, teams }: { staff: readonly JoyAgent[]; teams: readonly TeamAtWork[] }) {
+/** `onScreen`: the conversation on screen, null while a page of JoyBot's own is: it keeps its focus behind one. */
+export function CloseAllKeeper({ onScreen, staff, teams }: { onScreen: null | string; staff: readonly JoyAgent[]; teams: readonly TeamAtWork[] }) {
   const [shown, setShown] = useState<readonly Shown[]>([])
   const workspaces = useWorkspaces()
 
@@ -76,12 +76,12 @@ export function CloseAllKeeper({ staff, teams }: { staff: readonly JoyAgent[]; t
             // Not known: nothing is said of a run nobody here pressed. Its Session is as the list shows it.
           })
       } else if (act.result?.ready) {
-        void closeAndLook(team, workspaces.find(one => one.id === team.workspaceId)?.folder).then(closed => show({ act, closed, team }))
+        void closeAndLook(team, workspaces.find(one => one.id === team.workspaceId)?.folder, onScreen).then(closed => show({ act, closed, team }))
       } else {
         show({ act, closed: false, team })
       }
     }
-  }, [teams, workspaces])
+  }, [onScreen, teams, workspaces])
 
   const first = shown[0]
 
@@ -97,6 +97,7 @@ export function CloseAllKeeper({ staff, teams }: { staff: readonly JoyAgent[]; t
       nameOf={id => staff.find(agent => agent.id === id)?.name || id}
       onClosed={() => setShown(([one, ...others]) => [{ ...one, closed: true }, ...others])}
       onDone={() => setShown(all => all.slice(1))}
+      onScreen={onScreen}
     />
   )
 }
@@ -108,8 +109,9 @@ function End({
   nameOf,
   onClosed,
   onDone,
+  onScreen,
   team
-}: Shown & { folder: null | string | undefined; nameOf: (id: string) => string; onClosed: () => void; onDone: () => void }) {
+}: Shown & { folder: null | string | undefined; nameOf: (id: string) => string; onClosed: () => void; onDone: () => void; onScreen: null | string }) {
   const [closing, setClosing] = useState(false)
   const boss = nameOf(team.lead)
   const merged = act.result?.merged ?? []
@@ -118,7 +120,7 @@ function End({
   const close = async () => {
     setClosing(true)
 
-    if (await closeAndLook(team, folder)) {
+    if (await closeAndLook(team, folder, onScreen)) {
       onClosed()
     }
 

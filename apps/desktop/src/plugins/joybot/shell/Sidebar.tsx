@@ -849,7 +849,7 @@ export default function JoySidebar() {
       )}
       {hiring && <HireDialog onClose={closeHireAgent} />}
       <RosterKeeper />
-      <CloseAllKeeper staff={agents} teams={teams} />
+      <CloseAllKeeper onScreen={openId} staff={agents} teams={teams} />
     </div>
   )
 }

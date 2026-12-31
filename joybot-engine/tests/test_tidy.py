@@ -732,6 +732,19 @@ def test_an_agent_that_rewords_an_old_note_to_anothers_words_never_takes_the_oth
     assert [m.text for m in store.search("mill", store_part.EVERYTHING)] == ["Pay the mill at kivu.example"]
 
 
+@pytest.mark.parametrize("again", ["Pay the mill at kivu.example", "Pay the mill at kivu.example.", "pay  the mill at kivu.example"])
+def test_a_note_written_again_in_the_same_words_is_not_reworded_and_keeps_its_place(store, again):
+    """Review 374, B1: shema's note is first; frank records the same words; shema saves hers again. It stays hers."""
+    shemas = agent_notes(store, "Pay the mill at kivu.example", "shema")
+    franks = agent_notes(store, "Pay the mill at kivu.example", "frank")
+
+    kept = rewords_its_own(store, "shema", "Pay the mill at kivu.example", again)
+    tidy.run(store, night=NIGHT, write_notes=None)
+
+    assert (kept.id, kept.text, kept.edited_at) == (shemas.id, again, None)
+    assert store.get(shemas.id) is not None and store.get(franks.id) is None
+
+
 def test_a_reword_in_the_same_second_as_the_others_memory_does_not_take_it_either():
     reworded = replace(memory(1, "Flour comes on Mondays", at="2026-10-01T09:00:00Z"), edited_at="2026-11-01T09:00:00Z")
     first_said = memory(2, "Flour comes on Mondays", by="shema", at="2026-11-01T09:00:00Z")

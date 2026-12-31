@@ -101,6 +101,9 @@ vi.mock('../screens/NewWorkspaceDialog', () => ({
 const size = vi.hoisted(() => ({ useNarrow: vi.fn(() => false) }))
 
 vi.mock('./narrow', () => size)
+/** What the end of "Save, merge and close all" is told is on screen (review 375, 364 S1). */
+const closing = vi.hoisted(() => ({ onScreen: vi.fn() }))
+vi.mock('../team/CloseAllKeeper', () => ({ CloseAllKeeper: ({ onScreen }: { onScreen: null | string }) => (closing.onScreen(onScreen), null) }))
 // Sessions have their own tests; here only where they are shown.
 vi.mock('./Sessions', () => ({
   Sessions: ({ workspace }: { workspace: { name: string } }) => <div data-testid="sessions">{`sessions of ${workspace.name}`}</div>
@@ -1649,5 +1652,19 @@ describe('a new conversation (Ctrl+N and every other entry) follows the Workspac
     startNewConversation(engine)
 
     expect(entry.startIn).toHaveBeenCalledWith('D:\\empty', 'frank')
+  })
+})
+
+describe('what the end of a team is told is on screen', () => {
+  it.each([
+    ['/c-frank', 'c-frank'],
+    ['/home', null],
+    ['/brain', null]
+  ])('at %s it is %s, though the conversation keeps its focus behind a page', (path, told) => {
+    hermes.useCurrentPath.mockReturnValue(path)
+    hermes.useOpenConversationId.mockReturnValue('c-frank')
+    render(<JoySidebar />)
+
+    expect(closing.onScreen.mock.lastCall).toEqual([told])
   })
 })

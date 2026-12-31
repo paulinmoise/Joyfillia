@@ -215,7 +215,7 @@ def _hider() -> Callable[[str], str]:
         from agent.redact import redact_sensitive_text
     except Exception:
         return lambda text: UNCHECKED
-    return lambda text: redact_sensitive_text(text, force=True)
+    return lambda text: redact_sensitive_text(text, force=True, redact_url_credentials=True)
 
 
 def _start(text: str, most: int, hide: Callable[[str], str]) -> str:

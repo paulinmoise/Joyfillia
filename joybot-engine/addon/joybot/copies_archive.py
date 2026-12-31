@@ -18,16 +18,17 @@ Every git call goes through `history._run`. The caller holds the folder (`histor
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
 import shutil
 import tempfile
 import unicodedata
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import history as _history
@@ -48,7 +49,10 @@ _BACK = "refs/joyfillia/brought-back/"
 """An archive already brought back, by its id: not offered again while the engine still keeps it."""
 _SUBJECT = "hermes worktree archive: "
 MOST_LISTED = 50
-"""The most archives looked at, the newest first."""
+"""The most copies listed: those Joyfillia holds first, then the newest."""
+MOST_LOOKED_AT = 2_000
+"""The most archives read to find them, whoever made them."""
+_NO_TIME = datetime(1970, 1, 1, tzinfo=UTC)
 MOST_FILES = 200_000
 MOST_BYTES = 20 * 1024**3
 """The most files and folders, and the most bytes, of a copy that is brought back."""
@@ -187,33 +191,46 @@ def _commits(folder: str, ids: list[str]) -> dict[str, bytes]:
         return {**_commits(folder, ids[:half]), **_commits(folder, ids[half:])}
 
 
-def _read(folder: str, good_name: Callable[[object], str], branch: str) -> tuple[list[Archive], dict[str, dict[str, str]]]:
-    """The archives of Joyfillia's copies that were not brought back yet, the newest first, and the refs they were read from."""
-    refs = _refs(folder)
-    ids = [one for one in {**refs[_ENGINES], **refs[_HELD]} if one not in refs[_BACK]][:MOST_LISTED]
-    held = _commits(folder, ids)
-    found = [read_archive(one, held[one], good_name, branch) for one in ids if one in held]
-    return sorted((one for one in found if one), key=lambda one: -one.created), refs
+def _read(folder: str, refs: dict[str, dict[str, str]], good_name: Callable[[object], str], branch: str) -> Iterator[Archive]:
+    """The archives of Joyfillia's copies that were not brought back yet: those it holds, then the newest. An archive of
+    anyone else's is passed over and never counted, so however many there are they hide none of Joyfillia's."""
+    ids = [one for one in {**refs[_HELD], **refs[_ENGINES]} if one not in refs[_BACK]][:MOST_LOOKED_AT]
+    for at in range(0, len(ids), MOST_LISTED):
+        some = ids[at:at + MOST_LISTED]
+        held = _commits(folder, some)
+        yield from filter(None, (read_archive(one, held[one], good_name, branch) for one in some if one in held))
+
+
+def _unmerged(folder: str, head: str) -> int | None:
+    """How many saves up to `head` are not in the folder. None when they cannot be counted: one of them is not there, and
+    nothing of such an archive can come back."""
+    try:
+        return int(_text(_run(folder, "rev-list", "--count", f"HEAD..{head}")).strip() or 0)
+    except ValueError:
+        return None
 
 
 @_history.one_call()
 def listed(folder: str, good_name: Callable[[object], str], branch: str) -> list[dict]:
     """The archived copies whose work is not in the folder: each with its id, its name, how many of its saves are not yet
     merged, whether it holds changes never saved, and when it was put away. Each is held from now on."""
-    found, refs = _read(folder, good_name, branch)
+    refs = _refs(folder)
+    found = sorted(itertools.islice(_read(folder, refs, good_name, branch), MOST_LISTED), key=lambda one: -one.created)
     heads = _commits(folder, list(dict.fromkeys(one.head for one in found)))
     answer, orders = [], [f"delete {ref}" for one, ref in refs[_BACK].items() if one not in refs[_ENGINES]]
     for one in found:
         if one.head not in heads:
             continue  # the save it stands on is gone: nothing of it can come back
-        unmerged = int(_text(_run(folder, "rev-list", "--count", f"HEAD..{one.head}")).strip() or 0)
+        unmerged = _unmerged(folder, one.head)
+        if unmerged is None:
+            continue
         unsaved = not heads[one.head].startswith(f"tree {one.tree}\n".encode())
         if not unmerged and not unsaved:
             continue
         if one.id not in refs[_HELD]:
             orders.append(f"update {_HELD}{one.id} {one.id}")
         answer.append({"id": one.id, "name": one.name, "unmerged": unmerged, "unsaved": unsaved,
-                       "archived_at": datetime.fromtimestamp(one.created, UTC).isoformat()})
+                       "archived_at": (_NO_TIME + timedelta(seconds=one.created)).isoformat()})
     if orders:  # not written: the list is told all the same, and the next one tries again
         _run(folder, "update-ref", "--stdin", feed="".join(f"{order}\n" for order in orders).encode(), check=False)
     return answer
@@ -223,7 +240,7 @@ def listed(folder: str, good_name: Callable[[object], str], branch: str) -> list
 def find(folder: str, asked: object, good_name: Callable[[object], str], branch: str) -> Archive:
     """The archive of that id, when it is one of a copy Joyfillia made and was not brought back yet."""
     if isinstance(asked, str) and _history._AN_ID.fullmatch(asked):
-        for one in _read(folder, good_name, branch)[0]:
+        for one in _read(folder, _refs(folder), good_name, branch):
             if one.id == asked:
                 return one
     raise LookupError("There is no such copy to bring back.")

@@ -395,6 +395,16 @@ describe('a merged worker whose copy was kept', () => {
     expect(within(frank).getByRole('button', { name: 'Throw this away' })).toBeTruthy()
   })
 
+  it('says its files are in use, and names none, when nothing was left out of its history', () => {
+    const inUse = { ...kept, team: { ...kept.team, workers: [{ ...kept.team.workers[0], keptFiles: [] }] } }
+    render(<TeamPanes boss={<p>the Boss’s commands</p>} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={inUse} />)
+    const frank = screen.getByRole('region', { name: 'Frank · Pricing page' })
+
+    expect(within(frank).queryByText(/files its history leaves out/)).toBeNull()
+    expect(within(frank).getByText('Its copy is still there: something on this computer is using its files. Close what uses them.')).toBeTruthy()
+    expect(within(frank).getByRole('button', { name: 'Throw this away' })).toBeTruthy()
+  })
+
   it('throws the kept copy away on the Owner’s yes', async () => {
     api.throwAway.mockResolvedValue({ thrown_away: 1 })
     render(<TeamPanes boss={<p>the Boss’s commands</p>} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={kept} />)

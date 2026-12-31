@@ -14,7 +14,6 @@ const missions = vi.hoisted(() => ({ page: vi.fn() }))
 const landing = vi.hoisted(() => ({ closeAndLand: vi.fn() }))
 const world = vi.hoisted(() => ({ onScreen: null as null | string, workspaces: [] as { id: number; folder: null | string }[] }))
 
-vi.mock('@hermes/plugin-sdk', () => ({ host: { state: { focusedStoredSessionId: { get: () => world.onScreen } } } }))
 vi.mock('../brain/useBrain', () => ({ useWorkspaces: () => world.workspaces }))
 vi.mock('../hermes', () => hermes)
 vi.mock('../landing', () => landing)
@@ -45,7 +44,7 @@ const teamWith = (merge: MergeAct | null): TeamAtWork => ({
   }
 })
 
-const keeper = (merge: MergeAct | null) => <CloseAllKeeper staff={STAFF} teams={[teamWith(merge)]} />
+const keeper = (merge: MergeAct | null) => <CloseAllKeeper onScreen={world.onScreen} staff={STAFF} teams={[teamWith(merge)]} />
 
 beforeEach(() => {
   world.onScreen = 'another'
@@ -96,7 +95,8 @@ describe('the end of Save, merge and close all', () => {
     expect(hermes.closeSession).not.toHaveBeenCalled()
   })
 
-  it('leaves the Owner where they are when another Session is on screen', async () => {
+  it.each([['another Session', 'another'], ['a page of JoyBot’s own', null]])('leaves the Owner where they are when %s is on screen', async (_, onScreen) => {
+    world.onScreen = onScreen
     hermes.closedConversations.mockResolvedValue([{ id: 'launch' }])
     noteClosePressed('run-1')
     render(keeper(act(gave())))

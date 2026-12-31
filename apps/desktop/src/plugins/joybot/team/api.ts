@@ -24,6 +24,7 @@ export interface TeamWorker {
   status: null | TaskStatus
   failedReason: Failure | null
   /** A merged copy kept for files its history leaves out: those files. Only while that copy is there. */
+  /** Why the copy of a merged worker is still there: files its history leaves out, or none when its files were in use. */
   keptFiles?: string[]
 }
 

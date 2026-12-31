@@ -1255,7 +1255,10 @@ def left_untouched(folder, name: str, hours: float = 100) -> None:
     then = time.time() - hours * 3600
     copy, place = Path(folder) / ".worktrees" / name, Path(folder) / ".git" / "worktrees" / name
     for one in [*copy.rglob("*"), *place.rglob("*"), copy]:
-        os.utime(one, (then, then), follow_symlinks=False)
+        if os.utime in os.supports_follow_symlinks:
+            os.utime(one, (then, then), follow_symlinks=False)
+        elif not one.is_symlink():  # Windows cannot set a link's own time
+            os.utime(one, (then, then))
 
 
 @pytest.fixture
@@ -1510,6 +1513,43 @@ def test_an_archive_that_is_not_of_a_copy_joyfillia_made_is_not_listed(kept, sai
     assert archived(kept) == []
     with pytest.raises(LookupError):
         copies.bring_back_copy(str(kept), sha)
+
+
+def test_archives_of_others_never_hide_a_copys_and_one_once_listed_is_never_hidden(kept, sweep, monkeypatch):
+    """Review 375, 365 S1: only Joyfillia's own are counted against the most that are listed, those it holds first."""
+    swept_away(kept, sweep)
+    [found] = archived(kept)
+    monkeypatch.setattr(archive, "MOST_LISTED", 2)
+    tree = a_tree(kept, ("100644", "a.md", an_object(kept, "blob", b"theirs\n")))
+    for number in range(5):
+        made_up(kept, tree, name=f"other-{number}", branch=f"hermes/other-{number}")
+    assert [one["id"] for one in archived(kept)] == [found["id"]]
+
+    for number in range(3):  # newer, and Joyfillia's own by their words
+        made_up(kept, tree, name=f"mine-{number}", created=int(time.time()) + 60 + number)
+    assert found["id"] in [one["id"] for one in archived(kept)] and len(archived(kept)) == 2
+
+
+def test_one_archive_that_cannot_be_read_never_hides_the_others(kept, sweep):
+    """Review 375, 365 S2: an archive whose save stands on one that is not there."""
+    swept_away(kept, sweep)
+    [found] = archived(kept)
+    tree = a_tree(kept, ("100644", "a.md", an_object(kept, "blob", b"theirs\n")))
+    who = "x <x@x.invalid> 1767000000 +0000"
+    head = an_object(kept, "commit", f"tree {tree}\nparent {'1' * 40}\nauthor {who}\ncommitter {who}\n\nx\n".encode())
+    meta = {"version": 1, "name": "broken", "branch": "joyfillia/broken", "head": head, "index_commit": head, "created": int(time.time())}
+    sha = an_object(kept, "commit", (f"tree {tree}\nparent {head}\nparent {head}\nauthor {who}\ncommitter {who}\n\n"
+                                     f"hermes worktree archive: broken\n\n{json.dumps(meta)}\n").encode())
+    (Path(kept) / ".git" / "refs" / "hermes" / "archive" / "broken").write_text(sha + "\n", encoding="utf-8")
+
+    assert [one["id"] for one in archived(kept)] == [found["id"]]
+
+
+def test_an_archive_of_a_far_year_is_listed_with_its_year(kept):
+    """On Windows the system's own clock ends at the year 3000."""
+    made_up(kept, a_tree(kept, ("100644", "a.md", an_object(kept, "blob", b"theirs\n"))), created=200_000_000_000)
+
+    assert [one["archived_at"][:4] for one in archived(kept)] == ["8307"]
 
 
 def test_an_archive_with_no_work_in_it_is_not_listed(kept):

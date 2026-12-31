@@ -175,6 +175,16 @@ def test_a_key_in_a_command_or_in_what_it_printed_is_hidden(home, place, tool):
     assert "curl" in got and "OPENAI_API_KEY" in got and "madeupmadeupmadeup" not in got
 
 
+def test_a_key_in_an_address_is_hidden_in_the_command_and_in_what_it_printed(home, place):
+    """Review 375, 363 S1."""
+    address = f"https://api.example/v1?access_token={MADE_UP_KEY[-12:]}abc&page=2"
+    written(home, place, ran(1, f"curl '{address}'", f"GET {address}"))
+
+    got = json.dumps(work.calls([a_try(home)], home=home, place=place))
+
+    assert "api.example" in got and "abc&page" not in got and MADE_UP_KEY[-12:] not in got
+
+
 def test_with_no_way_to_hide_a_key_no_text_is_shown(home, place, monkeypatch):
     written(home, place, ran(1, "echo hello", "hello"))
     monkeypatch.setitem(sys.modules, "agent.redact", None)

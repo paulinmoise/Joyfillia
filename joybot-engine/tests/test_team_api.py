@@ -12,6 +12,7 @@ import os
 import subprocess
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -1090,6 +1091,27 @@ def test_an_ended_worker_that_did_not_finish_stops_the_close_after_the_others_ar
     again = closing(client, None)["result"]
     assert again["ready"] is True and again["saved"] is False and again["merged"] == []
     assert subjects(cakes).count(LINE) == 1
+
+
+def test_a_worker_set_going_again_while_the_others_are_merged_stops_the_close_and_is_named(client, home, cakes, kb, conn, monkeypatch):
+    """Review 375, 364 S3: it was stopped when the press was made, and somebody set it going between two steps."""
+    _, second, _ = team_of_three(client, home, cakes, kb, conn, done=(1, 3))
+    board.stop([second.board_id])
+    merge, states, merging = doors("history_copies").merge_copy, doors("board").states, []
+
+    def now(ids):
+        found = states(ids)
+        if merging and second.board_id in found:
+            found[second.board_id] = replace(found[second.board_id], status="working")
+        return found
+
+    monkeypatch.setattr(doors("history_copies"), "merge_copy", lambda *given: (merging.append(1), merge(*given))[1])
+    monkeypatch.setattr(doors("board"), "states", now)
+
+    result = closing(client)["result"]
+
+    assert result["merged"] == [1, 3] and result["ready"] is False
+    assert result["stopped"].startswith("Shema is still working, or may be set going again.")
 
 
 def test_a_clash_at_the_second_copy_stops_it_there_and_the_next_press_goes_on(client, home, cakes, kb, conn):
