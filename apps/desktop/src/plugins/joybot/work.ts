@@ -31,9 +31,9 @@ const record = (value: unknown): Record<string, unknown> => (value && typeof val
 
 const words = (value: unknown): string => (typeof value === 'string' ? value : '')
 
-/** A command's answer. The engine may write a note on the lines after it (a repeated failure, a folder's own
+/** A call's answer. The engine may write a note on the lines after it (a repeated failure, a folder's own
  *  instructions), which leaves the whole as text: the answer is what stands before the note. */
-function commandResult(result: unknown): Record<string, unknown> {
+export function callResult(result: unknown): Record<string, unknown> {
   if (typeof result !== 'string') {
     return record(result)
   }
@@ -83,9 +83,9 @@ export function pathsChanged(toolName: unknown, args: unknown, result: unknown):
         typeof result === 'string' && /status=completed/.test(result)
         ? (Array.isArray(record(args).changes) ? (record(args).changes as unknown[]) : []).map(change => record(change).path)
         : []
-      : Array.isArray(record(result).files_modified)
-        ? (record(result).files_modified as unknown[])
-        : [record(result).resolved_path]
+      : Array.isArray(callResult(result).files_modified)
+        ? (callResult(result).files_modified as unknown[])
+        : [callResult(result).resolved_path]
 
   return found.filter((path): path is string => typeof path === 'string' && path.trim() !== '').map(path => path.trim())
 }
@@ -96,7 +96,7 @@ export function agentCommands(messages: readonly unknown[], most = 40): AgentCom
     .filter(part => runsCommand(part.toolName) && words(record(part.args).command).trim() !== '')
     .slice(-most)
     .map((part, index) => {
-      const result = commandResult(part.result)
+      const result = callResult(part.result)
       const error = words(result.error)
       const refused = wasRefused(result)
       const running = part.result === undefined || part.result === null
@@ -128,7 +128,7 @@ export function changedFiles(messages: readonly unknown[]): string[] {
   const found = new Set<string>()
 
   for (const part of toolCalls(messages)) {
-    if (!changesFiles(part.toolName) || part.isError === true || words(record(part.result).error) !== '') {
+    if (!changesFiles(part.toolName) || part.isError === true || words(callResult(part.result).error) !== '') {
       continue
     }
 

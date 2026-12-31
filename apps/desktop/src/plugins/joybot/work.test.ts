@@ -105,6 +105,19 @@ describe('changedFiles', () => {
 
     expect(changedFiles(messages)).toEqual(['D:\\cakes\\a.txt', 'D:\\cakes\\b.txt', 'D:\\cakes\\c.txt'])
   })
+
+  it('reads past a note the engine writes after an answer', () => {
+    const noted = (answer: unknown) => `${JSON.stringify(answer)}\n\n[A note.]`
+
+    const messages = [
+      reply(
+        call('write_file', { path: 'a.txt' }, noted({ files_modified: ['D:\\cakes\\a.txt'] })),
+        call('write_file', { path: 'no.txt' }, noted({ error: 'BLOCKED: Action denied by user.', resolved_path: 'D:\\cakes\\no.txt' }))
+      )
+    ]
+
+    expect(changedFiles(messages)).toEqual(['D:\\cakes\\a.txt'])
+  })
 })
 
 describe('fileName', () => {
