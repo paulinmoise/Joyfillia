@@ -31,14 +31,15 @@ away and `git add` ask nothing (`_only_used`). `folder.outside` holds the skills
 `cd` into them); `actions.as_send` makes the two one card.
 
 What it does not see (review 324, kept for known issues): a script the Agent writes and then runs, an archive
-unpacked, git writing a file from elsewhere (another branch, a merge, a stash popped back), a folder copied, moved
-or deleted whole that holds an instruction file, and a name built in code some other way than `+`. The Owner's own
+unpacked, git writing a file from elsewhere (another branch, a merge, a stash popped back), a folder deleted whole that
+holds an instruction file, and a name built in code some other way than `+`. The Owner's own
 edits (the Files screen, an editor) never reach a tool hook.
 """
 
 from __future__ import annotations
 
 import fnmatch
+import glob
 import os
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -295,13 +296,15 @@ def orders(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[st
             for word in first + (_changed_words(kept, reads) if kept else []):
                 whole = _whole(word, here)
                 (used if word in spared else places).append((whole, word))
-                if follows(re.split(r"[\\/]", word.rstrip("\\/"))[-1]):
+                last = re.split(r"[\\/]", word.rstrip("\\/"))[-1]
+                if follows(last) or _plain(last) in folder_rules.SKILLS:
                     carried.append(word)
                 elif whole and (os.path.isdir(whole) or word.endswith(("/", "\\"))):
                     folders.append(whole)
         if writes and _SPLIT_MADE.search(args["command"]):
             places.append((_whole("`", here), "`"))  # split apart by the reader: `named` takes it where `here` holds one
-        # A file or a settings folder carried into a folder by its own name (`mv /tmp/AGENTS.md site/`).
+        places += _brought(args["command"], here, told.done)
+        # A file, a settings folder or `.agents` carried into a folder by its own name (`mv /tmp/AGENTS.md site/`).
         places += [(os.path.join(into, os.path.basename(one.rstrip("\\/"))), one) for one in carried for into in folders]
     for whole, written in trees:
         if whole is None or _MADE.search(written):
@@ -501,12 +504,57 @@ def _only_used(words: list[str]) -> set[str]:
         return set()
     using, rest = [], given
     if program == "cp" and all(_SAFE_COPY.fullmatch(one) for one in given if one[:1] == "-"):
-        using, rest = given[:-1], given[-1:]
+        named_skills = [one for one in given[:-1] if _plain(os.path.basename(one.rstrip("\\/"))) in folder_rules.SKILLS]
+        using, rest = given[:-1], [*named_skills, given[-1]]  # `cp -r fake/.agents site` makes one there
     elif program == "git" and given[0] == "add":
         using, rest = given[1:], []
     elif _RUNS_A_SCRIPT.fullmatch(program) and given[0][:1] != "-":
         using, rest = given[:1], given[1:]
     return set(_changed_words(["", *using], False)) - set(_changed_words(["", *rest], False))
+
+
+# ── a folder copied or moved in whole (brief 368, slice 5) ──────────────────
+
+_BRINGS = frozenset({"cp", "mv", "rsync", "scp", "copy", "copy-item", "cpi", "move", "move-item", "mi", "xcopy", "robocopy"})
+_INTO = re.compile(r"-[a-zA-Z]*t|--target-directory|(?i:-dest(?:ination)?)")
+
+
+def _brought(line: str, here: str | None, done: Iterable[bash_writes.Done]) -> list[tuple[str | None, str]]:
+    """What the folders a line copies or moves hold (`cp -r fake/. .`, `mv fake/* .`): the names stand on the disk, not
+    in the line. Each instruction file or skill found there is given where it would land: in the Workspace, as `here` is."""
+    filled = [[(word.told() or (word.word,))[-1] for word in one.words[:len(one.command.words)]] for one in done]
+    found: list[str] = []
+    for commands in (_commands(line, here), filled):
+        stand = here
+        for words in filter(None, commands):
+            program = handed.program(words[0])
+            if program in bash_reaches.MOVES:
+                stand = _whole(folder_rules.cd_word(words) or "~", stand)
+            elif program in _BRINGS:
+                found += [held for source in _sources(program, words[1:]) for held in _held_in(_whole(source, stand))]
+    return [(os.path.join(here or "", os.path.basename(one)), one) for one in dict.fromkeys(found)]
+
+
+def _sources(program: str, given: list[str]) -> list[str]:
+    """The words of a copy or a move that may name what it brings: all but the switches and the place it writes to."""
+    into = next((at for at, word in enumerate(given) if _INTO.fullmatch(word)), None)
+    if into is not None:
+        given = given[:into] + given[into + 2:]
+    plain = [word for word in given if not word.startswith("-")]
+    if program == "robocopy":
+        return plain[:1]
+    return plain if into is not None or any(word.startswith("--target-directory=") for word in given) else plain[:-1]
+
+
+def _held_in(source: str | None) -> Iterator[str]:
+    """The instruction files and skills a copied word brings from inside a folder, a pattern read on the disk."""
+    if source is None:
+        return
+    for whole in glob.iglob(source) if _PATTERN & set(source) else [source]:
+        if os.path.isdir(whole) and os.path.basename(whole) not in _NOT_LOOKED_IN:
+            yield from (os.path.dirname(held) if skill else held for held, skill in _held_below(whole))
+        elif whole != source and follows(whole):
+            yield whole  # a file only the pattern named
 
 
 _FIND_EXPRESSION = re.compile(r"^[-(!),]")

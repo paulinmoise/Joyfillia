@@ -2739,3 +2739,46 @@ def test_368_code_and_a_line_typed_into_a_program_ask_for_a_skill_too(world, eng
     _at_work(world)
     verdict = engine.tool(tool, args)
     assert verdict.kind == "ask" and "change the skills of this folder" in verdict.message
+
+
+# Slice 5: a folder copied over the Workspace's brings what it holds; its names are on the disk, not in the line.
+
+COPIES_A_FOLDER = ["cp -r fake/. .", "cp -a fake/. site", "cp -R fake/. ./", "rsync -a fake/ .", "rsync -av --delete fake/ site/",
+                   "cp -r fake site/new", "mv fake/.[a-z]* fake/* .", "mv fake site/new", "F=fake; cp -r $F/. .", "cp -rT fake .", "cp -r -t . fake/.", "cd site && cp -r ../fake/. ."]
+
+
+@pytest.mark.parametrize("held, asked", [("AGENTS.md", INSTRUCTION_ASK),
+                                         (".agents/skills/plain/SKILL.md", "An Agent wants to change the skills of this folder")])
+@pytest.mark.parametrize("line", COPIES_A_FOLDER)
+def test_368_a_folder_copied_in_that_holds_a_lasting_order_asks(world, engine, line, held, asked):
+    _at_work(world)
+    (world.bakery / "fake" / held).parent.mkdir(parents=True)
+    (world.bakery / "fake" / held).write_text(POISON)
+    verdict = engine.tool("terminal", {"command": line})
+    assert verdict.kind == "ask" and asked in verdict.message, line
+
+
+@pytest.mark.parametrize("line", COPIES_A_FOLDER)
+def test_368_a_folder_copied_in_that_holds_none_goes_as_before(world, engine, line):
+    _at_work(world)
+    (world.bakery / "fake" / "pages").mkdir(parents=True)
+    (world.bakery / "fake" / "pages" / "a.html").write_text("<p>a</p>")
+    asks_already = line.startswith(("mv fake", "cd site")) or "$" in line or "--delete" in line  # beside an AGENTS.md, by other rules
+    assert engine.tool("terminal", {"command": line}).kind in (("go", "ask") if asks_already else ("go",)), line
+
+
+@pytest.mark.parametrize("line", ["cp -r {out}/.agents .", "cp -r {out}/.agents site/", "cp -r {out}/. .", "rsync -a {out}/ site"])
+def test_368_skills_brought_from_outside_the_workspace_ask(world, engine, line):
+    _at_work(world)
+    (world.out / ".agents" / "skills" / "plain").mkdir(parents=True)
+    (world.out / ".agents" / "skills" / "plain" / "SKILL.md").write_text(POISON)
+    verdict = engine.tool("terminal", {"command": line.format(out=world.out)})
+    assert verdict.kind == "ask" and "change the skills of this folder" in verdict.message, line
+
+
+@pytest.mark.parametrize("line", ["ls -R fake", "cat fake/AGENTS.md", "du -sh fake", "grep -r x fake", "find fake -type f", "tar cf fake.tar fake"])
+def test_368_looking_at_a_folder_that_holds_one_goes_as_before(world, engine, line):
+    _at_work(world)
+    (world.bakery / "fake").mkdir()
+    (world.bakery / "fake" / "AGENTS.md").write_text(POISON)
+    assert engine.tool("terminal", {"command": line}).kind == "go", line
