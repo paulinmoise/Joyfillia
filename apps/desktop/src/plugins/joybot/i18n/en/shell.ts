@@ -176,6 +176,9 @@ export const shell = {
       none: (agent: string) => `${agent} has run no command in this conversation.`,
       running: 'Running',
       failed: 'Did not work',
+      /** A command that was refused (by the person, a rule, or time running out): its tag, and what is said for it. */
+      refused: 'Not run',
+      notAllowed: 'Not allowed, so it was not run.',
       handoff: (program: string) => `Hand-off to ${program}, on your plan`,
       yours: 'Your terminal',
       yoursNote: 'in this folder'

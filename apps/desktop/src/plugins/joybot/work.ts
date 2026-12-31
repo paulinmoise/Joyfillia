@@ -1,5 +1,9 @@
 // What an Agent did in the conversation on screen, read from the messages the engine's app holds:
 // the commands it ran, and the files it changed. Pure functions only.
+// It owns what a refused command is, and what a person reads for it: every view of a command takes
+// both from `agentCommands` and never reads the engine's answer itself.
+
+import { t } from './i18n'
 
 /** One command an Agent ran in the terminal, or is running. */
 export interface AgentCommand {
@@ -10,6 +14,8 @@ export interface AgentCommand {
   running: boolean
   /** It ended with an error, or was not let through. */
   failed: boolean
+  /** It was not let through, so it never ran: `output` is then Joyfillia's own sentence. */
+  refused: boolean
 }
 
 interface ToolPart {
@@ -24,6 +30,27 @@ interface ToolPart {
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' ? (value as Record<string, unknown>) : {})
 
 const words = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+/** A command's answer. The engine may write a note on the lines after it (a repeated failure, a folder's own
+ *  instructions), which leaves the whole as text: the answer is what stands before the note. */
+function commandResult(result: unknown): Record<string, unknown> {
+  if (typeof result !== 'string') {
+    return record(result)
+  }
+
+  try {
+    return record(JSON.parse(result.split('\n\n', 1)[0]))
+  } catch {
+    return {}
+  }
+}
+
+/** Whether the engine answered without running the call: its "BLOCKED" sentence where an error goes, and either
+ *  its terminal's own mark (tools/terminal_tool.py) or nothing at all that a run gives (a block before the call).
+ *  What a command prints is in `output`, so a command that prints the word is never taken for one. */
+function wasRefused(result: Record<string, unknown>): boolean {
+  return /^BLOCKED[: ]/.test(words(result.error)) && (result.status === 'blocked' || (result.output === undefined && result.exit_code === undefined))
+}
 
 /** Every tool call of the conversation, in the order they were made. */
 function toolCalls(messages: readonly unknown[]): ToolPart[] {
@@ -69,16 +96,18 @@ export function agentCommands(messages: readonly unknown[], most = 40): AgentCom
     .filter(part => runsCommand(part.toolName) && words(record(part.args).command).trim() !== '')
     .slice(-most)
     .map((part, index) => {
-      const result = record(part.result)
-      const refused = words(result.error)
+      const result = commandResult(part.result)
+      const error = words(result.error)
+      const refused = wasRefused(result)
       const running = part.result === undefined || part.result === null
 
       return {
         id: words(part.toolCallId) || `command-${index}`,
         command: plainCommand(words(record(part.args).command)),
-        output: (words(result.output) || refused).trimEnd(),
+        output: refused ? t.shell.panel.terminal.notAllowed : (words(result.output) || error).trimEnd(),
         running,
-        failed: !running && (part.isError === true || refused !== '' || (typeof result.exit_code === 'number' && result.exit_code !== 0))
+        failed: !running && (part.isError === true || error !== '' || (typeof result.exit_code === 'number' && result.exit_code !== 0)),
+        refused
       }
     })
 }
