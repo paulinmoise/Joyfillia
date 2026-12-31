@@ -15,6 +15,7 @@ import itertools
 import os
 import sqlite3
 import subprocess
+import threading
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -509,6 +510,71 @@ def test_a_store_that_cannot_be_read_at_the_switch_holds_the_new_id(on_a_copy, c
         patched.setattr(memory, "_opened", lambda: None)
         compressed(memory, "s2", "s3")
     assert held("s2") and held("s3")
+
+
+def next_turn(session: str) -> None:
+    """A later turn of that Session. One that does not end is a failure here, not a test run that never ends."""
+    turn = threading.Thread(daemon=True, target=lambda: guard.before_turn(
+        session_id=session, task_id="", turn_id=f"{session}-later", is_first_turn=False, parent_session_id=""))
+    turn.start()
+    turn.join(20)
+    assert not turn.is_alive(), "the turn hangs"
+
+
+def goes_on_rows(root) -> dict[str, str]:
+    rows = in_the_store(root, lambda books: books.store.read("SELECT key, value FROM settings WHERE key LIKE 'session_goes_on:%'"))
+    return {key.removeprefix("session_goes_on:"): value for key, value in rows}
+
+
+def shut(*_args, **_kwargs):
+    raise sqlite3.OperationalError("unable to open database file")
+
+
+@pytest.mark.parametrize("how", ["will not open", "cannot be read"])
+@pytest.mark.parametrize("restarted", [False, True])
+def test_a_switch_back_to_an_earlier_id_never_hangs_a_turn_and_both_ids_stay_held(
+    on_a_copy, cakes, memory, root, monkeypatch, how, restarted,
+):
+    _, where = on_a_copy
+    first_turn()
+    where["base"] = str(cakes)
+    if restarted:  # the store has the first switch, the program has not
+        compressed(memory, "s1", "s2")
+        forget_the_program()
+    with monkeypatch.context() as patched:
+        patched.setattr(*((memory, "_opened", lambda: None) if how == "will not open" else (BrainStore, "read", shut)))
+        if not restarted:
+            compressed(memory, "s1", "s2")
+        compressed(memory, "s2", "s1")
+    assert held("s1") and held("s2")
+    for session in ("s1", "s2", "s1"):
+        next_turn(session)
+    assert goes_on_rows(root) == {"s2": "s1"}
+    forget_the_program()
+    assert held("s1") and held("s2")
+
+
+@pytest.mark.parametrize("turns", list(itertools.permutations(["s1", "s2", "s3"])))
+def test_a_switch_that_closes_a_round_is_the_one_left_out_whichever_id_has_the_next_turn(
+    on_a_copy, cakes, memory, root, monkeypatch, turns,
+):
+    """s1 went on as s2, which is stored; then, with the store shut, s2 as s3 and s3 back as s1."""
+    _, where = on_a_copy
+    first_turn()
+    where["base"] = str(cakes)
+    compressed(memory, "s1", "s2")
+    forget_the_program()
+    with monkeypatch.context() as patched:
+        patched.setattr(memory, "_opened", lambda: None)
+        compressed(memory, "s2", "s3")
+        compressed(memory, "s3", "s1")
+    for session in turns:
+        next_turn(session)
+        assert held("s1") and held("s2") and held("s3")
+    rows = goes_on_rows(root)
+    assert set(rows) == {"s2", "s3"} and all(one != before for one, before in rows.items())
+    forget_the_program()
+    assert held("s1") and held("s2") and held("s3")
 
 
 @pytest.mark.parametrize("how", [

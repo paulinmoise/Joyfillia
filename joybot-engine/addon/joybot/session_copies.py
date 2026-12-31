@@ -145,58 +145,62 @@ _firsts: dict[str, str] = _SHARED.firsts
 def goes_on(books: Any, old_id: str, new_id: str) -> None:
     """The engine compressed `old_id` and goes on under `new_id`: held as the old one, and it started where that one
     did. Nothing for a Session already known: it is a conversation of its own. `books` None, or a store that cannot be
-    read or written (raised): kept in this program, and written at the next turn (`keep_start`)."""
-    if not old_id or not new_id or old_id == new_id or new_id in _firsts:
+    read or written (raised): kept in this program, and written at the next turn (`keep_start`). Nothing for a switch
+    back to an earlier id of the same conversation: that would point it back at itself (review 373)."""
+    if not old_id or not new_id or new_id in _firsts or new_id in _line(None, old_id):
         return
     try:
         if books is not None and (
             books.setting(f"{_STARTED}{new_id}") is not None or _bound(books, new_id) or _parent(books, new_id)
         ):
             return
-        first = _first(books, old_id)
+        line = _line(books, old_id)
     except Exception:
         _firsts[new_id] = old_id
         raise
-    _firsts[new_id] = first
+    if new_id in line:
+        return
+    _firsts[new_id] = line[-1]
     if books is not None:
         _keep_first(books, new_id)
         carry_start(books, old_id, new_id)
 
 
-def _first(books: Any, session_id: str) -> str:
-    """The conversation's first id: this one, when it never went on under another. One step, except where the store
-    could not say at a switch and the old id was kept instead."""
-    asked, seen = session_id, set()
-    while asked and asked not in seen:
-        seen.add(asked)
-        before = _firsts.get(asked) or (books.setting(f"{_GOES_ON}{asked}") if books is not None else None)
-        if not before:
-            break
-        asked = before
-    return asked
+def _line(books: Any, session_id: str, kept: dict[str, str] = _firsts) -> list[str]:
+    """The ids of one conversation, from this one back to its first, each once: only this one, when it never went on
+    under another. The one walk over them, so it ends even where a switch the store could not check leads back."""
+    found: list[str] = []
+    asked = session_id
+    while asked and asked not in found:
+        found.append(asked)
+        asked = kept.get(asked) or (books.setting(f"{_GOES_ON}{asked}") if books is not None else None) or ""
+    return found
 
 
 def _keep_first(books: Any, session_id: str) -> None:
-    """The store's rows of what this program keeps of that conversation, each written once."""
-    asked = session_id
-    while asked in _firsts:
-        if books.setting(f"{_GOES_ON}{asked}") is None:
-            _write_once(books, f"{_GOES_ON}{asked}", _firsts[asked])
-        asked = _firsts[asked]
+    """The store's rows of what this program keeps of that conversation, each written once, the oldest switch first.
+    One that leads back to its own id by the rows already there is forgotten instead: no row closes a round."""
+    line = _line(books, session_id)
+    for one, before in [(one, before) for one, before in list(_firsts.items()) if one in line]:
+        if books.setting(f"{_GOES_ON}{one}") is not None:
+            continue
+        if one in _line(books, before, {}):
+            _firsts.pop(one, None)
+        else:
+            _write_once(books, f"{_GOES_ON}{one}", before)
 
 
 def _above(books: Any, session_id: str) -> Iterator[str]:
-    """The ids whose binding or start holds for this one, the nearest first: its own, its conversation's first, then
-    the same of the Session that started it, and so on up."""
+    """The ids whose binding or start holds for this one, the nearest first: its own, its conversation's earlier ones,
+    then the same of the Session that started it, and so on up."""
     asked, seen = session_id, set()
     for _ in range(_MOST_DEPTH):
         if not asked or asked in seen:
             return
-        first = _first(books, asked)
-        for one in dict.fromkeys((asked, first)):
-            seen.add(one)
-            yield one
-        asked = _parent(books, asked) or _parent(books, first) or ""
+        line = _line(books, asked)
+        seen.update(line)
+        yield from line
+        asked = next((parent for one in line if (parent := _parent(books, one))), "")
 
 
 # ── which Workspace a Session started in (brief 251) ─────────────────────────
@@ -233,9 +237,10 @@ def keep_start(books: Any, session_id: str, *, parent: str = "") -> None:
     Raised when the store cannot be read or written; the next turn tries again."""
     if not session_id or parent or _parent(books, session_id):
         return
-    if _first(books, session_id) != session_id:
-        _keep_first(books, session_id)  # it goes by the conversation's first id
-        return
+    if len(_line(books, session_id)) > 1:
+        _keep_first(books, session_id)
+        if len(_line(books, session_id)) > 1:
+            return  # it goes by the conversation's first id
     if books.setting(f"{_STARTED}{session_id}") is not None:
         return
     _write_start(books, session_id, _program_start(books, session_id) or NOWHERE)
@@ -265,7 +270,7 @@ def _program_start(books: Any, session_id: str) -> str | None:
     from . import folder as _folder
 
     place = _starts.get(session_id)
-    if place is None or _parent(books, session_id) or _first(books, session_id) != session_id:
+    if place is None or _parent(books, session_id) or len(_line(books, session_id)) > 1:
         return None  # a Helper goes by its parent, whatever its own first turn said (review 260, finding 2)
     if not place:
         return NOWHERE
@@ -326,7 +331,7 @@ def held_copy(
         kept = _bound(books, one)
         if kept:
             return kept
-    if not may_bind or _parent(books, session_id) or _first(books, session_id) != session_id:
+    if not may_bind or _parent(books, session_id) or len(_line(books, session_id)) > 1:
         return None
     copy = own_copy(base or "", workspaces)
     if copy is None or not _claim(books, copy, session_id):
