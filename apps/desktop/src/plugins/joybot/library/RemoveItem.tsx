@@ -37,7 +37,7 @@ function linesOf(item: LibraryItem, shelf: LibraryItem[], state: ItemState | und
 export function RemoveItem({
   item,
   shelf,
-  state,
+  state: now,
   workspace,
   children,
   onRemoved,
@@ -57,6 +57,14 @@ export function RemoveItem({
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [refused, setRefused] = useState<null | string>(null)
+  // The change the question is about. A later one never takes its place unseen: yes is refused, and it asks again.
+  const [about, setAbout] = useState<ItemState | null>(null)
+  const [answered, setAnswered] = useState<null | string>(null)
+  const state = about ?? now
+
+  if (asking && !about && now?.seen && now.seen !== answered) {
+    setAbout(now)
+  }
 
   const yes = async () => {
     setBusy(true)
@@ -67,6 +75,11 @@ export function RemoveItem({
 
       onRemoved([text.done(item.name, workspace.name), ...(left ? [text.left(left)] : [])])
     } catch (error) {
+      if (error instanceof AsksAgain) {
+        setAnswered(state?.seen ?? null)
+        setAbout(null)
+      }
+
       setRefused(error instanceof AsksAgain ? error.message : (sentenceOf(error, 422) ?? sentenceOf(error, 404) ?? words.said.failed))
       refresh()
     } finally {
@@ -117,6 +130,8 @@ export function RemoveItem({
           onClick={() => {
             setAsking(false)
             setRefused(null)
+            setAbout(null)
+            setAnswered(null)
           }}
           size="md"
           variant="outline"

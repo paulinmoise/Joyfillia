@@ -68,10 +68,11 @@ def _named_by(name: Any, changed: list[ChangedSkill]) -> ChangedSkill | None:
     spelled = {os.path.normcase(os.path.abspath(found)), os.path.normcase(os.path.realpath(found))}
     read_here = {os.path.normcase(os.path.realpath(folder)) for _, folder in roots}
     for one in changed:
-        where = os.path.normcase(one.where)
-        if any(path.startswith(where + os.sep) for path in spelled):
+        where = os.path.normcase(os.path.realpath(one.where))  # a folder above it may be a link by now, as `found`'s may
+        written = os.path.normcase(one.where)
+        if any(path.startswith((where + os.sep, written + os.sep)) for path in spelled):
             return one
-        if one.skill == re.split(r"[\\/:]", name.strip())[-1] and os.path.normcase(one.where.parent) in read_here:
+        if one.skill == re.split(r"[\\/:]", name.strip())[-1] and os.path.normcase(os.path.realpath(one.where.parent)) in read_here:
             return one
     return None
 

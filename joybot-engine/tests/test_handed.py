@@ -625,7 +625,7 @@ def test_339_long_lines_bash_reads_hold_no_memory_after_their_call():
 
 def _356_folder(tmp_path: Path, line: str) -> str:
     """A project with the files the shapes below name; `start/gen` needs a folder `start`, so no file of that name."""
-    for name in ("site/index.html", "made.sh", "run.cmd", "a.txt", "gradlew", "sub/made.sh", "sub/run.cmd",
+    for name in ("site/index.html", "made.sh", "run.cmd", "setup", "setup.cmd", "a.txt", "gradlew", "sub/made.sh", "sub/run.cmd",
                  "start.exe", "start.ps1", "tools/start", "start/gen" if "start/gen" in line else "start"):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text("echo ok\n", encoding="utf-8")
@@ -660,6 +660,19 @@ def test_356_start_writes_nothing_before_the_file_it_opens(tmp_path, line):
     # 3. `start` returns at once: a write after it may reach the file first
     "start /b bash made.sh; echo 'rm -rf x' > made.sh", "start bash made.sh && cp a.txt made.sh",
     "start run.cmd\ncp a.txt run.cmd", "start ./made.sh; cp a.txt made.sh", 'cmd //c "start run.cmd & copy a.txt run.cmd"',
+    "cmd //c run.cmd; start run.cmd; cp a.txt run.cmd", "bash -c 'start run.cmd'; cp a.txt run.cmd",
+    "Start-Process run.cmd; cp a.txt run.cmd", "saps run.cmd; cp a.txt run.cmd",
+    # 4. cmd finds `setup.cmd` for `./setup`: a place whose ending does not say what it is may be another file
+    "start ./setup",
 ])
 def test_356_a_start_that_is_not_the_plain_one_or_is_followed_by_a_write_asks(tmp_path, line):
     assert handed.reading(line, _356_folder(tmp_path, line))[0], line
+
+
+@pytest.mark.parametrize("line", ["bash made.sh && start .", "bash made.sh && start notepad", "npm run build && start .",
+                                  "bash made.sh; Start-Process notepad"])
+def test_356_a_start_holds_nothing_against_what_was_done_before_it(tmp_path, line):
+    """Review 366, second look: the script is over when `start` is reached, so nothing changes it before it runs."""
+    here = _356_folder(tmp_path, line)
+    (tmp_path / "package.json").write_text('{"scripts": {"build": "echo ok", "test": "echo ok"}}', encoding="utf-8")
+    assert handed.reading(line, here) == ("", ""), line

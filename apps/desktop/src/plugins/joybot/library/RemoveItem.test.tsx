@@ -99,6 +99,20 @@ describe('taking an item off a Workspace', () => {
     expect(question()).toContain('The changes go too, and cannot be brought back.')
   })
 
+  it('keeps the change it asked about when the shelf is read again under the question, until it asks again', async () => {
+    api.remove.mockRejectedValue(new AsksAgain('This skill was changed after it was added. Nothing was removed.'))
+    const later = { ...CHANGED, seen: 'e'.repeat(64) }
+    const shown = ask(PLAIN, CHANGED)
+    shown.rerender(drawn(PLAIN, later))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, remove it' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
+    expect(api.remove).toHaveBeenLastCalledWith(1, 'plain', CHANGED.seen)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, remove it' }))
+    await waitFor(() => expect(api.remove).toHaveBeenLastCalledWith(1, 'plain', later.seen))
+  })
+
   it("shows a refusal in the add-on's own sentence and keeps the question", async () => {
     api.remove.mockRejectedValue(new Error('422: {"detail":"Nothing was removed. .agents/skills holds a link."}'))
     ask(PLAIN, WORKS)

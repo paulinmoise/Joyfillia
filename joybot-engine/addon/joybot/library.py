@@ -526,10 +526,11 @@ class Library:
         """Every skill the Library recorded, in any Workspace's folder, that is not there as recorded."""
         found = []
         for workspace in self._store.workspaces():
-            for name, (_, digest) in self._skills(workspace.id).items():
-                where = Path(os.path.realpath(workspace.folder or ""), *SKILLS, name)
-                if not workspace.folder or _is_link(where.parent) or not as_recorded(where, digest, skill_digest(where)):
-                    found.append(ChangedSkill(workspace.id, workspace.name, name, digest, where))
+            recorded = self._skills(workspace.id)
+            base = Path(os.path.realpath(workspace.folder or ""))
+            now = self._reading(workspace.id, base, recorded).skills if recorded and workspace.folder else {}
+            found += [ChangedSkill(workspace.id, workspace.name, name, digest, base.joinpath(*SKILLS, name))
+                      for name, (_, digest) in recorded.items() if now.get(name) != library_state.SAME]
         return found
 
     def trust_by_agent(self) -> dict[str, list[str]]:
@@ -647,7 +648,7 @@ class Library:
         for name, files, owner in skills:
             where = base.joinpath(*SKILLS, name)
             if os.path.lexists(where):
-                if name in recorded or skill_digest(where) != _digest_of(files):
+                if name in recorded or not as_recorded(where, _digest_of(files), skill_digest(where)):
                     if owner == item.id:
                         taken = f'The design pack "{old_name}" was taken out. ' if result.replaced is not None else ""
                         raise ValueError(f'{taken}There is already a skill called "{name}" in this folder. It was left as it is.')

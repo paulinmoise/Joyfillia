@@ -5,8 +5,9 @@ An instruction file and a skill are lasting orders, so their card shows the word
 they cannot be shown. `instructions.check` and the guard make the words (`of`); `outside.py` and `actions.py` put them
 on the card and in the kept request (`drawn`), uncut; the guard refuses a call whose words cannot be shown (`problem`).
 
-Secrets are masked in the words as they were written, before a mark is drawn beside them: the masking knows a line by
-its start (`password: x`, not `- password: x`). Each line is set in, as a Loop's prompt is, so none can pass for a line
+Words that hold a secret are refused (`WOULD_HIDE`): the card shows every word, or there is no card. `drawn` masks all the
+same, in the words as they were written, before a mark is drawn beside them: the masking knows a line by its start
+(`password: x`, not `- password: x`). Each line is set in, as a Loop's prompt is, so none can pass for a line
 of Joyfillia's own, and each sign that does not show is written as its code (`shown.visible`).
 """
 
@@ -28,6 +29,11 @@ MASKED = "Some of these words look like a key or a password, so they are hidden 
 TOO_LONG = (
     "JoyBot: these words do not fit whole on the Owner's card, so nothing was changed. Make the change in smaller parts "
     "with patch, or ask the Owner to write it."
+)
+WOULD_HIDE = (
+    "JoyBot: these words hold something that looks like a key or a password. The Owner's card would hide it, so nothing "
+    "was changed. Keep keys and passwords out of files Agents follow: write the words without them, or ask the Owner to "
+    "write them."
 )
 NOT_CHECKED = (
     "JoyBot: these words could not be checked for keys and passwords, so the Owner cannot be shown them and nothing was "
@@ -83,6 +89,8 @@ def problem(words: Written, hide: Callable[[str], str], *, unchecked: str | None
         return TOO_LONG  # not worth drawing: only a line end's own sign is ever left out
     if unchecked is not None and any(hide(text) == unchecked != text for _, text in words.parts):
         return NOT_CHECKED
+    if any(hide(text) != text for _, text in words.parts):
+        return WOULD_HIDE  # what the card hides, the file would still say, whole sentences of it too (review 377)
     return TOO_LONG if len(drawn(words, hide).encode("utf-16-le")) > 2 * MOST else None
 
 
