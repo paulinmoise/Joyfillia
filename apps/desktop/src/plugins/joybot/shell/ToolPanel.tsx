@@ -448,7 +448,9 @@ function CommandLines({ agent, commands }: { agent: PanelAgent; commands: AgentC
             <span className="text-on-ink-muted">$ </span>
             {command.command}
             {command.running && <span className="ml-2 font-sans text-caption font-bold text-on-ink-muted">{text.terminal.running}</span>}
-            {command.failed && <span className="ml-2 rounded-tag bg-white/16 px-1.5 font-sans text-caption font-bold">{text.terminal.failed}</span>}
+            {command.failed && (
+              <span className="ml-2 rounded-tag bg-white/16 px-1.5 font-sans text-caption font-bold">{command.refused ? text.terminal.refused : text.terminal.failed}</span>
+            )}
           </p>
           {command.output && <pre className="max-h-[168px] overflow-y-auto break-all whitespace-pre-wrap text-on-ink-muted">{command.output}</pre>}
         </div>
