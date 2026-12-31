@@ -67,4 +67,31 @@ describe("the Library's doors, as the engine gives them", () => {
     expect(await libraryApi.remove(3, 'plain')).toEqual({ changed: [], failed: [] })
     expect(rest.call).toHaveBeenCalledWith('/library/remove', { method: 'POST', body: { workspace_id: 3, item_id: 'plain' } })
   })
+
+  it('reads who uses each added item, or why nobody does, and takes an answer it does not know for "not used"', async () => {
+    const state = { used_by: ['frank'], why: null, names: [], more: 0, skill: '.agents/skills/plain', seen: null }
+    rest.call.mockResolvedValue({
+      items: [],
+      added: ['plain', 'log', 'odd', 'broken'],
+      states: {
+        plain: state,
+        log: { ...state, used_by: [], why: 'others', names: ['.agents/skills/mine', 7], more: 2 },
+        odd: { ...state, used_by: [], why: 'a-later-reason' },
+        broken: 'nothing'
+      }
+    })
+
+    const { states } = await libraryApi.shelf(3)
+
+    expect(states.plain).toEqual({ usedBy: ['frank'], why: null, names: [], more: 0, skill: '.agents/skills/plain', seen: null })
+    expect(states.log).toMatchObject({ why: 'others', names: ['.agents/skills/mine'], more: 2 })
+    expect(states.odd?.why).toBe('unreadable')
+    expect(states.broken).toBeUndefined()
+  })
+
+  it('reads a shelf of an add-on that does not tell states yet', async () => {
+    rest.call.mockResolvedValue({ items: [], added: ['plain'] })
+
+    expect((await libraryApi.shelf(3)).states).toEqual({})
+  })
 })

@@ -65,12 +65,51 @@ export interface Trust {
   failed: { agent: string; reason: string }[]
 }
 
+/** Why no Agent uses an added item's skill. The add-on decides (`library_state.py`, `WHYS`); each has its words. */
+export const WHYS = ['no-folder', 'gone', 'changed', 'unreadable', 'others', 'neighbour', 'not-added', 'no-members', 'no-history'] as const
+export type Why = (typeof WHYS)[number]
+
+/** What is so about one added item: who uses its skill, or why nobody does. */
+export interface ItemState {
+  /** The Agents that use its skill from their next conversation; none for an item that has no skill. */
+  usedBy: readonly string[]
+  why: null | Why
+  /** What is in the way, a few of them, as it can be shown; `more` counts the rest. */
+  names: readonly string[]
+  more: number
+  /** The item's own skill folder in the Workspace's folder; null when it has none of its own. */
+  skill: null | string
+  /** The fingerprint of its skill when that was changed: what a yes to remove it must bring back. */
+  seen: null | string
+}
+
 export interface AddResult {
   added: Added
   trust: Trust
+  state?: ItemState | null
 }
 
 const NO_TRUST: Trust = { changed: [], failed: [] }
+
+const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(one => typeof one === 'string') : [])
+
+/** One item's state as the add-on told it. A reason this version has no words for is never taken for "used". */
+export function toState(wire: unknown): ItemState | null {
+  if (typeof wire !== 'object' || wire === null) {
+    return null
+  }
+
+  const { used_by, why, names, more, skill, seen } = wire as Record<string, unknown>
+
+  return {
+    usedBy: texts(used_by),
+    why: why === null ? null : (WHYS.find(known => known === why) ?? 'unreadable'),
+    names: texts(names),
+    more: typeof more === 'number' && more > 0 ? more : 0,
+    skill: typeof skill === 'string' ? skill : null,
+    seen: typeof seen === 'string' ? seen : null
+  }
+}
 
 const toItem = (wire: WireItem): LibraryItem => ({
   id: wire.id,
@@ -175,23 +214,38 @@ export function guidedOf(item: LibraryItem): Guided | null {
 /** Adding a second design pack is asked about first: the add-on answers 409 with the question. */
 export class AsksToReplace extends Error {}
 
-export const libraryApi = {
-  /** The whole shelf, and the ids of what is added to that Workspace. */
-  async shelf(workspaceId: null | number): Promise<{ items: LibraryItem[]; added: string[] }> {
-    const path = workspaceId === null ? '/library' : `/library?workspace_id=${workspaceId}`
-    const wire = await call<{ items: WireItem[]; added?: string[] }>(path)
+export interface Shelf {
+  items: LibraryItem[]
+  added: string[]
+  states: Record<string, ItemState | undefined>
+}
 
-    return { items: wire.items.map(toItem), added: wire.added ?? [] }
+export const libraryApi = {
+  /** The whole shelf, the ids of what is added to that Workspace, and what is so about each of them. */
+  async shelf(workspaceId: null | number): Promise<Shelf> {
+    const path = workspaceId === null ? '/library' : `/library?workspace_id=${workspaceId}`
+    const wire = await call<{ items: WireItem[]; added?: string[]; states?: Record<string, unknown> }>(path)
+    const states: Shelf['states'] = {}
+
+    for (const [id, told] of Object.entries(wire.states ?? {})) {
+      const state = toState(told)
+
+      if (state) {
+        states[id] = state
+      }
+    }
+
+    return { items: wire.items.map(toItem), added: wire.added ?? [], states }
   },
   /** Throws `AsksToReplace` (the question as its message) for a second design pack until asked with `replace`. */
   async add(workspaceId: number, itemId: string, replace = false): Promise<AddResult> {
     try {
-      const wire = await call<{ added: WireAdded; trust?: Trust }>('/library/add', {
+      const wire = await call<{ added: WireAdded; trust?: Trust; state?: unknown }>('/library/add', {
         method: 'POST',
         body: { workspace_id: workspaceId, item_id: itemId, ...(replace ? { replace: true } : {}) }
       })
 
-      return { added: toAdded(wire.added), trust: wire.trust ?? NO_TRUST }
+      return { added: toAdded(wire.added), trust: wire.trust ?? NO_TRUST, state: toState(wire.state) }
     } catch (error) {
       const question = sentenceOf(error, 409)
 

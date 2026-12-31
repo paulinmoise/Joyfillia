@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Workspace } from '../brain/api'
-import type { LibraryItem } from '../library/api'
+import type { ItemState, LibraryItem } from '../library/api'
 
 const hermes = vi.hoisted(() => ({ startSession: vi.fn() }))
 const shelf = vi.hoisted(() => ({ useLibrary: vi.fn(), refresh: vi.fn() }))
@@ -57,9 +57,19 @@ const added = (over: Record<string, unknown> = {}) => ({
   ...over
 })
 
-function showing(items: LibraryItem[] | null, ids: string[] = [], unreachable = false) {
-  shelf.useLibrary.mockReturnValue({ shelf: items === null ? null : { items, added: ids }, unreachable, refresh: shelf.refresh })
+function showing(items: LibraryItem[] | null, ids: string[] = [], unreachable = false, states: Record<string, ItemState> = {}) {
+  shelf.useLibrary.mockReturnValue({ shelf: items === null ? null : { items, added: ids, states }, unreachable, refresh: shelf.refresh })
 }
+
+const state = (over: Partial<ItemState> = {}): ItemState => ({
+  usedBy: [],
+  why: null,
+  names: [],
+  more: 0,
+  skill: '.agents/skills/plain',
+  seen: null,
+  ...over
+})
 
 beforeEach(() => {
   where.place = 1
@@ -221,5 +231,44 @@ describe("the Library's page", () => {
     render(<Library />)
 
     expect(screen.getByText('Make a Workspace first, and the Library can add things to it.')).toBeTruthy()
+  })
+
+  it('shows a skill no Agent uses as "Not used", never as added, on the shelf and on its page', () => {
+    showing(ITEMS, ['plain'], false, { plain: state({ why: 'others', names: ['.agents/skills/menu-words'] }) })
+    render(<Library />)
+
+    expect(screen.queryByText('Added')).toBeNull()
+    expect(screen.getByText('Not used')).toBeTruthy()
+    expect(screen.getByText('No Agent uses it: other skills are in this folder too.')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('Write in plain words'))
+
+    expect(screen.queryByText('Added')).toBeNull()
+    expect(screen.getByTestId('not-used').textContent).toContain('.agents/skills/menu-words')
+    expect(screen.queryByText(/from their next conversation. Agents on your plan/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start a Session with it' })).toBeNull()
+  })
+
+  it('says it at once after adding one, in place of what is not so', async () => {
+    api.add.mockResolvedValue({
+      added: added({ itemId: 'plain' }),
+      trust: { changed: [], failed: [{ agent: 'frank', reason: 'OSError' }] },
+      state: state({ why: 'no-members' })
+    })
+    showing(ITEMS)
+    render(<Library />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add Write in plain words' }))
+
+    await waitFor(() => expect(screen.getByText('No Agent uses it yet: Bakery has no Agents.')).toBeTruthy())
+    expect(screen.queryByText(/will not use it until/)).toBeNull()
+  })
+
+  it('shows a kit as added by its files, and says of the skill it brought that no Agent uses it', () => {
+    showing(ITEMS, ['shop'], false, { shop: state({ why: 'changed', skill: null }) })
+    render(<Library />)
+    fireEvent.click(screen.getByText('A shop page'))
+
+    expect(screen.getAllByText('Added').length).toBeGreaterThan(0)
+    expect(screen.getByTestId('not-used').textContent).toContain('It was changed after it was added')
   })
 })

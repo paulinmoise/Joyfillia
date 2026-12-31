@@ -1,6 +1,6 @@
 // What the Library page shows, as plain functions of the shelf: the chips and the search that narrow it,
 // the sections, and what an item adds. The screen holds no rule of its own.
-import { type Kind, KINDS, type LibraryItem } from './api'
+import { type ItemState, type Kind, KINDS, type LibraryItem } from './api'
 
 export type KindFilter = 'all' | Kind
 
@@ -37,7 +37,13 @@ export function alsoAdds(item: LibraryItem, shelf: LibraryItem[]): LibraryItem[]
 
 /** Whether the line about the plan is said: on every skill, and on what brings one. */
 export function usesSkills(item: LibraryItem): boolean {
-  return item.kind === 'skill' || item.skills.length > 0
+  return item.kind === 'skill' || item.skills.length > 0 || item.adds.some(path => path.startsWith('.agents/skills/'))
+}
+
+/** Whether an added item does what it was added for. An item whose own skill no Agent uses is never shown as if it
+ *  worked; a kit whose brought skill is not used still has its files, and its page says the rest. */
+export function isUsed(state: ItemState | undefined): boolean {
+  return !state || state.why === null || state.skill === null
 }
 
 export function isAdded(added: string[], item: LibraryItem): boolean {

@@ -6,8 +6,9 @@ import { startGuided } from '../chat/GuidedSession'
 import { startSession } from '../hermes'
 import { t } from '../i18n'
 import { library as text } from '../i18n/en/library'
-import { type Added, AsksToReplace, guidedOf, type Kind, KINDS, libraryApi, type LibraryItem, sentenceOf, type Trust } from '../library/api'
-import { alsoAdds, isAdded, type KindFilter, narrow, pathsAdded, sectionsOf, usesSkills } from '../library/model'
+import { type Added, AsksToReplace, guidedOf, type ItemState, type Kind, KINDS, libraryApi, type LibraryItem, sentenceOf, type Trust } from '../library/api'
+import { NotUsed } from '../library/ItemState'
+import { alsoAdds, isAdded, isUsed, type KindFilter, narrow, pathsAdded, sectionsOf, usesSkills } from '../library/model'
 import { StoreShelf } from '../library/StoreShelf'
 import { useLibrary } from '../library/useLibrary'
 import { useBarSlot } from '../shell/barSlot'
@@ -33,7 +34,12 @@ const ICONS: Record<Kind, typeof IconPencil> = {
 const tint = (id: string, shelf: LibraryItem[]) => AGENT_BG[MASCOT_NAMES[Math.max(0, shelf.findIndex(item => item.id === id)) % MASCOT_NAMES.length]]
 
 /** What adding did, in the words the Owner reads: what was left alone, what was kept, a trust list that failed. */
-export function wordsOfAdding(item: LibraryItem, workspace: string, added: Added, trust: Trust, shelf: LibraryItem[]): string[] {
+export function wordsOfAdding(
+  item: LibraryItem,
+  workspace: string,
+  { added, trust, state }: { added: Added; trust: Trust; state?: ItemState | null },
+  shelf: LibraryItem[]
+): string[] {
   if (added.already) {
     return [text.said.already(item.name)]
   }
@@ -52,7 +58,9 @@ export function wordsOfAdding(item: LibraryItem, workspace: string, added: Added
     lines.push(text.said.kept(added.kept))
   }
 
-  if (trust.failed.length > 0) {
+  if (state?.why) {
+    lines.push(text.unused[state.why](workspace))
+  } else if (trust.failed.length > 0) {
     lines.push(text.said.trustFailed(trust.failed.map(failure => failure.agent).filter(Boolean)))
   }
 
@@ -98,7 +106,7 @@ export function Library() {
     try {
       const result = await libraryApi.add(target.id, item.id, replace)
 
-      setSaid(wordsOfAdding(item, target.name, result.added, result.trust, items))
+      setSaid(wordsOfAdding(item, target.name, result, items))
     } catch (error) {
       if (error instanceof AsksToReplace) {
         setQuestion({ item, sentence: error.message })
@@ -246,6 +254,8 @@ export function Library() {
                         onAdd={() => void add(item)}
                         onChoose={() => setChosenId(item.id)}
                         shelf={items}
+                        state={shelf.states[item.id]}
+                        workspace={target?.name ?? ''}
                       />
                     ))}
                   </ul>
@@ -263,6 +273,7 @@ export function Library() {
                 onAdd={() => void add(chosen)}
                 onStart={() => start(chosen)}
                 shelf={items}
+                state={shelf.states[chosen.id]}
                 workspace={target}
               />
             ) : (
@@ -282,6 +293,8 @@ function Card({
   chosen,
   canAdd,
   busy,
+  state,
+  workspace,
   onChoose,
   onAdd
 }: {
@@ -291,6 +304,8 @@ function Card({
   chosen: boolean
   canAdd: boolean
   busy: boolean
+  state: ItemState | undefined
+  workspace: string
   onChoose: () => void
   onAdd: () => void
 }) {
@@ -303,7 +318,7 @@ function Card({
           <Icon size={18} />
         </span>
         {added ? (
-          <Tag tone="ok">{text.added}</Tag>
+          <Tag tone={isUsed(state) ? 'ok' : 'quiet'}>{isUsed(state) ? text.added : text.notUsed}</Tag>
         ) : (
           <Button aria-label={`${text.add} ${item.name}`} disabled={!canAdd || busy} onClick={onAdd} variant="outline">
             {text.add}
@@ -313,6 +328,9 @@ function Card({
       <button className="flex flex-col gap-1 pt-1 text-left" onClick={onChoose} type="button">
         <span className="text-strong font-bold">{item.name}</span>
         <span className="text-body text-ink-soft">{item.line}</span>
+        {added && !isUsed(state) && state?.why && (
+          <span className="mt-1 border-t border-ink/10 pt-2 text-small font-semibold">{text.unused[state.why](workspace)}</span>
+        )}
       </button>
     </li>
   )
@@ -323,6 +341,7 @@ function Detail({
   shelf,
   added,
   busy,
+  state,
   workspace,
   onAdd,
   onStart
@@ -331,6 +350,7 @@ function Detail({
   shelf: LibraryItem[]
   added: boolean
   busy: boolean
+  state: ItemState | undefined
   workspace: null | Workspace
   onAdd: () => void
   onStart: () => void
@@ -391,16 +411,22 @@ function Detail({
           </ul>
         </Part>
       )}
-      {usesSkills(item) && <p className="text-body text-ink-soft">{text.detail.skillLine(workspace?.name ?? null)}</p>}
+      {added && state?.why && workspace ? (
+        <NotUsed state={state} workspace={workspace.name} />
+      ) : (
+        usesSkills(item) && <p className="text-body text-ink-soft">{text.detail.skillLine(workspace?.name ?? null)}</p>
+      )}
 
-      <div className="mt-auto flex flex-wrap gap-2 pt-2">
-        <Button disabled={added || busy || workspace === null} onClick={onAdd} size="lg">
-          {added ? text.added : workspace ? text.addTo(workspace.name) : text.add}
-        </Button>
-        <Button disabled={!workspace?.folder} onClick={onStart} size="lg" variant="outline">
-          {text.startSession}
-        </Button>
-      </div>
+      {(!added || isUsed(state)) && (
+        <div className="mt-auto flex flex-wrap gap-2 pt-2">
+          <Button disabled={added || busy || workspace === null} onClick={onAdd} size="lg">
+            {added ? text.added : workspace ? text.addTo(workspace.name) : text.add}
+          </Button>
+          <Button disabled={!workspace?.folder} onClick={onStart} size="lg" variant="outline">
+            {text.startSession}
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
