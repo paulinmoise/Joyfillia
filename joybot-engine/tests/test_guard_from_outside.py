@@ -231,12 +231,19 @@ def _named_lines(w: str) -> list[str]:
     ]
 
 
+def _home_set_lines(w: str) -> list[str]:
+    return [f'HOME="{w}"; cp a.txt ~/AGENTS.md', f'export HOME="{w}"; cp a.txt ~/AGENTS.md',
+            f'HOME="{w}"; cp a.txt $HOME/AGENTS.md', f'HOME="{w}"; echo x > ~/AGENTS.md', f'HOME="{w}"; rm -rf ~',
+            f'HOME="{w}"; cd; cp /tmp/a.txt AGENTS.md', f'HOME="{w}"; N=~/AGENTS.md; cp a.txt "$N"',
+            f'HOME="{w}" bash -c \'cp a.txt ~/AGENTS.md\'']
+
+
 def _answers(lines, more) -> dict[str, str]:
     return {line: _verdict(line, more) for line in lines}
 
 
 @pytest.mark.parametrize("where", PLACES)
-@pytest.mark.parametrize("made", [_named_lines])
+@pytest.mark.parametrize("made", [_named_lines, _home_set_lines])
 @pytest.mark.parametrize("folder", ["bakery", "kigali"])  # `Kigali Cakes`: a space in its name
 def test_a_place_the_line_fills_in_or_links_to_is_refused_for_no_member(person, kigali, monkeypatch, where, made, folder):
     more = _stand(person, monkeypatch, where)
@@ -245,7 +252,7 @@ def test_a_place_the_line_fills_in_or_links_to_is_refused_for_no_member(person, 
 
 
 @pytest.mark.parametrize("where", PLACES)
-@pytest.mark.parametrize("made", [_named_lines])
+@pytest.mark.parametrize("made", [_named_lines, _home_set_lines])
 def test_a_place_the_line_fills_in_or_links_to_is_asked_about_for_a_member_outside(person, monkeypatch, where, made):
     more = _stand(person, monkeypatch, where, agent="frank")
     w = str(person["bakery"])
@@ -264,7 +271,7 @@ def test_reading_another_workspace_by_a_name_set_on_the_line_still_goes(person, 
     more, w = _stand(person, monkeypatch, "a standing conversation"), person["bakery"]
     assert _going([f'W="{w}"; cat "$W/orders.txt"', f'W="{w}"; cp "$W/orders.txt" .', f'W="{w}"; grep -r cake "$W"',
                    f'W="{w}"; ls "$W" | head', f'W="{w}"; sort "$W/orders.txt" > out.txt', f'W="{w}"; tar cf b.tar "$W"',
-                   f'for f in "{w}"/*.txt; do wc -l "$f"; done', f'W="{w}"; git -C "$W" log',
+                   f'for f in "{w}"/*.txt; do wc -l "$f"; done', f'W="{w}"; git -C "$W" log', f'HOME="{w}"; ls ~',
                    f'W="{w}"; awk \'{{print $1}}\' "$W/orders.txt"'], more) == []
 
 

@@ -1702,6 +1702,18 @@ def test_a_git_command_none_of_gits_own_is_held_where_a_judged_place_is_near(wor
     assert spaces_verdict(world, "terminal", {"command": "git status"}, agent="gina") is None
 
 
+def test_a_home_the_line_sets_is_the_home_a_tilde_names(world):
+    """Brief 367: `HOME=<data folder>; cat ~/.env`. Bash reads `~` from the name the line sets: a line of each kind."""
+    root, frank, gina = world["root"], world["frank"], world["gina"]
+    for line, kind in ((f'HOME="{root}"; cat ~/joybot/brain.db', own.SECRET), (f'export HOME="{root}"; cat ~/.env', own.SECRET),
+                       (f'HOME="{frank}"; cp a.py ~/plugins/joybot/a.py', own.OWN), (f'HOME="{frank}"; echo x > ~/hooks/a.py', own.OWN),
+                       (f'HOME="{root}"; cp a.exe ~/tools/python/python.exe', own.RUN), (f'HOME="{root}"; rm -rf ~', own.ABOVE),
+                       (f'HOME="{gina}"; cat ~/SOUL.md', own.OTHER), (f'HOME="{gina}"; N=~/SOUL.md; cat "$N"', own.OTHER)):
+        assert command(world, line) == own.refusal_text(kind), line
+    for line in ("HOME=/srv/x; ls ~", "HOME=/srv/x; cp a.txt ~/a.txt", 'HOME="/srv/x"; cat ~/notes.md', "cat ~/notes.md"):
+        assert command(world, line) is None, line
+
+
 def test_holds_own_is_the_data_folder_every_folder_above_it_and_every_folder_holding_the_shell_or_the_witnesses(
         tmp_path, monkeypatch):
     """Brief 275, slice 3, step 2 (the Owner's answer 4, 30 November 2026): what a Workspace may not be."""

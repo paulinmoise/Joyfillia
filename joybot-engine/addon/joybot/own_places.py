@@ -3335,8 +3335,8 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
                 if said:
                     return said
             if program in _MOVES:
-                moved = {folder_rules._moved_to(row, here) for row in rows if bash_names.UNTOLD not in "".join(row)}
-                here = moved.pop() if len(moved) == 1 else None
+                moved = next(iter(bash_writes.readings(done.whole or done.words)))  # the value whole, not split at a blank
+                here = folder_rules._moved_to(moved, here) if bash_names.UNTOLD not in "".join(moved) else None
             continue
         given = (*done.words[1:len(words)], *fed)
         if not workspaces and untold is None and (word := _untold_below(program, given, stay, ours, here)):

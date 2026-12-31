@@ -5,8 +5,8 @@ Owned by `bash_writes`, whose `writes` judges each place a command writes or rea
 
 What it fills: a name the line sets (plainly; by `export`, `declare`, `typeset`, `local`, `readonly`; by `for … in`;
 as an array; `$1`… from `set --` and from the arguments of a function the line defines), an environment name the
-guard knows (`environment`), the plain forms of `${…}`, braces `{a,b}`, and `$(echo …)` or `$(pwd)` of words it can
-fill. A name takes every value the line gives it, wherever (a loop may run a later set first). What it cannot fill (a
+guard knows (`environment`), the plain forms of `${…}`, braces `{a,b}`, `$(echo …)` or `$(pwd)` of words it can
+fill, and `~` where the line sets `HOME` (brief 367). A name takes every value the line gives it, wherever (a loop may run a later set first). What it cannot fill (a
 `$(…)` that runs any other program, `read`, a name the line does not set and the guard does not know, `$1` given by
 whoever runs the line) is `UNTOLD`: a letter no word bash reads can hold (`bash_reading` cannot read a line with a
 null), so a rule can tell where it stands. A value that starts with it has a start that cannot be told.
@@ -232,9 +232,14 @@ class Scope:
     def values(self, word: str) -> list[str]:
         """Every value a word may take as bash fills it in, `UNTOLD` where a part cannot be told; the word itself
         when bash fills nothing in it."""
-        found = self._fill(word, 0) if _FILLED.search(word) else [word]  # nothing to fill: a 64 KiB word, unread
+        fills = _FILLED.search(word) or self._homed(word)
+        found = self._fill(word, 0) if fills else [word]  # nothing to fill: a 64 KiB word, unread
         holed = [value.replace(hole, UNTOLD) for hole in self.holes if hole in word for value in found]
         return _bounded([*found, *holed]) if holed else found
+
+    def _homed(self, word: str) -> bool:
+        """Whether a word starts with the home (`~`) on a line that sets `HOME`: bash reads the home from that name."""
+        return "HOME" in self.sets and (word == "~" or word.startswith("~/"))
 
     def _fill(self, word: str, depth: int) -> list[str]:
         """Every value of a word at a depth of filling, each word filled once at each depth (`done`)."""
@@ -247,6 +252,8 @@ class Scope:
             return [UNTOLD]
         found: list[str] = []
         for opened in [word] if word in self.lettered else _braces(word):
+            if self._homed(opened):
+                found += self._fill("$HOME" + opened[1:], depth + 1)
             spelled = [""]
             for filled, text in _parts(opened):
                 values = self._expansion(text, depth) if filled else [text]

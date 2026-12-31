@@ -200,7 +200,7 @@ def bash_commands(line: str, here: str | None = None, depth: int = 0) -> list[Ba
     found = []
     for command in bashed.commands:
         words = list(command.words)
-        whole = (*command.assigned, *words)
+        whole = (*command.assigned, *words) if words != ["cd"] else ("cd", "~")  # as bash reads a bare `cd`
         if words:
             words = handed.read(words, here, files=False).words or words
         if words:
