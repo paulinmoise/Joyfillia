@@ -35,6 +35,7 @@ from . import history
 from . import light as light_rules
 from . import bash_runs, instructions
 from . import history_watch
+from . import library as library_rules
 from . import loops
 from . import low as low_rules
 from . import plan as plan_rules
@@ -1498,6 +1499,7 @@ RULES: tuple[actions.Rule, ...] = (
     # stage 5, phase 6: a Loop's run at its Budget per run, and an Agent's cronjob_manage (loops.py)
     loops.check,
     instructions.check, bash_runs.untold,  # 318: an instruction file in the Workspace; 343: a write to an untold place
+    library_rules.check,  # 368: a skill of the Library's that was changed since it was added is not used
 )
 """The rule checks run before every tool call, in this order, one line each. A check is given the
 call (`actions.Call`) and answers None, a card to raise (`actions.Ask`) or words that refuse the call
