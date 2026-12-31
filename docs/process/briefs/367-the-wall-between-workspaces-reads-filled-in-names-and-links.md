@@ -135,6 +135,25 @@ No new sentence for the Owner: refusals and cards use the words there are.
 - **For you to write:** known issues: rewrite "What step 2 closes" (closed: variables, `HOME=`, the nine writers; open: the four above). Threat model items 38 and 39 are stale in the same way; the brief gave me two lines, so I left them. No new sentence for the Owner.
 - **Next change:** easier. Debt: `own_places.py` (3,693 lines) and `bash_writes.py`; owner the orchestrator; revisit when either is next touched.
 
+### Send-back 1 (review 376)
+
+All seven points are mended, each with a test seen failing on this branch first.
+
+1. **The block.** Where a line stands is now `bash_rows.stands`: the move is read from `cd` on, and a command is judged from every folder it may stand in, `main`'s reading always among them. A `HOME` (or other name the guard knows) set on the line keeps its old value beside the new. Tests: 56 lines in `tests/moves_review376.json`, four stands, no Member and a Member outside; 13 forms of a move, one at a time, with an arrow and with `cp`. **The 56 are mine, rebuilt from the forms in 376's Report:** its probes were removed and its thread's log did not answer (three tries). `main` refuses all 56; my first form failed on them.
+2. **A quoted `$`.** The script of `sed` or `awk` is no place; the paths in it still are, and one that runs `system` still asks. 21 reading lines, four stands, all go.
+3. **PowerShell's links** get the same `_linked`: `New-Item`, `ni`, `-Value`, `-Target:x`, cut-short parameters, inside `powershell -c`.
+4. **`+=`** joins to each value the name had; joined in a loop, it cannot be told and asks.
+5. **A link's name** is a whole part of a path, or a pattern that can match it. A line whose other commands only read or move goes.
+6. **All arrows of a line** are judged before any other reading.
+7. **The test** names folders with one kind below them, and runs with the listing forwards and backwards; its old row fails backwards.
+
+- **Size:** `own_places.py` is 16 lines over `main` (it was 44). New: `bash_rows.py`, 173 lines, pure (folders, readings, links' names, the rest of a line). `bash_writes.py` 604.
+- **Differential against `main`:** the first one again, 20,685 answers, **0 weaker**, 2,866 stricter. A second over 376's shapes (moves, `+=`, links, quoted signs), 27,056 answers, **0 weaker**, 3,678 stricter.
+- **Lines that only read, newly held:** none with `awk`, `sed`, `grep`, `head` or `cat`, but two shapes. (a) `sort < "$B/AGENTS.md"` on another Workspace, 63 lines, 240 answers: `main` holds any `<` there when the place is written whole, and a place filled in now gets the same. (b) A link made straight to another Workspace and then only read through: the link is what is held.
+- **Two defects of mine the bar did not show,** found by reading the changed lines: `cd ~/Documents; sed -n '$p' Bakery/AGENTS.md` and `powershell -c 'New-Item …'; ls` newly asked. Both have rows.
+- **The seven files, once, one at a time:** 211, 340, 249, 523, 191, 112 and 450 tests, 13 failures, the base's own 13 by name, no other. 316 ordinary lines: the same one newly refused as before. `ruff` clean, the engine's diff empty, `main` brought in first.
+- **For known issues, beside finding 8 and "same on `main`":** `<` from another Workspace is held as a write. **Not run:** the whole suite, Windows.
+
 ## Verification
 
 (The orchestrator writes this.)

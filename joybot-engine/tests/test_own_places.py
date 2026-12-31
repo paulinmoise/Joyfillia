@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 from pathlib import Path
@@ -1702,10 +1703,17 @@ def test_a_git_command_none_of_gits_own_is_held_where_a_judged_place_is_near(wor
     assert spaces_verdict(world, "terminal", {"command": "git status"}, agent="gina") is None
 
 
-def test_a_home_the_line_sets_is_the_home_a_tilde_names(world):
-    """Brief 367: `HOME=<data folder>; cat ~/.env`. Bash reads `~` from the name the line sets: a line of each kind."""
+@pytest.mark.parametrize("backwards", [False, True])
+def test_a_home_the_line_sets_is_the_home_a_tilde_names(world, monkeypatch, backwards):
+    """Brief 367: `HOME=<data folder>; cat ~/.env`. Bash reads `~` from the name the line sets: a line of each kind.
+    `export HOME=<folder>` is itself a word that reaches below the folder, and gets the words of what a walk meets first
+    there, so its rows name a folder with one kind below it; whatever the order a folder lists its files in."""
+    listed = os.scandir
+    monkeypatch.setattr(os, "scandir", lambda *at: contextlib.nullcontext(
+        sorted(listed(*at), key=lambda one: one.name, reverse=backwards)))
     root, frank, gina = world["root"], world["frank"], world["gina"]
-    for line, kind in ((f'HOME="{root}"; cat ~/joybot/brain.db', own.SECRET), (f'export HOME="{root}"; cat ~/.env', own.SECRET),
+    for line, kind in ((f'HOME="{root}"; cat ~/joybot/brain.db', own.SECRET), (f'HOME="{root}"; cat ~/.env', own.SECRET),
+                       (f'export HOME="{frank}/plugins"; cp a.py ~/joybot/a.py', own.OWN),
                        (f'HOME="{frank}"; cp a.py ~/plugins/joybot/a.py', own.OWN), (f'HOME="{frank}"; echo x > ~/hooks/a.py', own.OWN),
                        (f'HOME="{root}"; cp a.exe ~/tools/python/python.exe', own.RUN), (f'HOME="{root}"; rm -rf ~', own.ABOVE),
                        (f'HOME="{frank}"; dd if=a.py of=~/plugins/joybot/a.py', own.OWN),

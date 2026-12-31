@@ -229,6 +229,9 @@ def _named_lines(w: str) -> list[str]:
         f"cp a.txt $'{p}/br\\x61in/P.md'", f'cp a.txt "$(echo "{p}")/AGENTS.md"', f"cp a.txt {u}/br\\ain/P.md",
         f'W="{w}"; cp a.txt "$W\\\\brain\\\\Prices.md"', f'W="{w}"; cp a.txt "$W\\\\AGENTS.md"',  # Windows's separators
         f'A=(cp a.txt); W=proj; W="{w}"; "${{A[@]}}" "$W/AGENTS.md"', f'A=(-C "{w}"); git "${{A[@]}}" checkout .',
+        f'W="{w[:-3]}"; W+={w[-3:]}; cp a.txt "$W/AGENTS.md"', f'W="{w[:-3]}"; W+="{w[-3:]}"; cp a.txt "$W/brain/Prices.md"',
+        f'W="{w[:-6]}"; W+="{w[-6:-3]}"; W+="{w[-3:]}"; mv "$W" gone', f'export W="{w[:-3]}"; export W+="{w[-3:]}"; echo x > "$W/AGENTS.md"',
+        f'W="{w[:-3]}"; E="{w[-3:]}"; W+=$E; cp a.txt "$W/AGENTS.md"', f'E="{w[:-3]}"; W=$E; W+="{w[-3:]}"; cp a.txt "$W/AGENTS.md"',
         *([f'IFS=,; A="cp,a.txt,{w}/AGENTS.md"; $A'] if " " not in w else []),  # with a blank in it, it asks
     ]
 
@@ -259,6 +262,22 @@ _LINKS_FROM_THE_HOME = [
     "ln -s Documents/Bakery b && cp a.txt b/AGENTS.md", "ln -s ../Documents/Bakery proj/b && cp a.txt proj/b/AGENTS.md",
     "ln -s ../Documents/Bakery proj", "ln -s ~/Documents b && cp a.txt b/Bakery/AGENTS.md",
     "ln -s ~/Documents b; cd b/Bakery && cp ~/a.txt AGENTS.md", "ln -s ~/Documents && cp a.txt Documents/Bakery/AGENTS.md",
+    # a pattern that can match the link's name says it, and so does an arrow, a filled name, an option joined to it
+    "ln -s ~/Documents b1; cp a.txt b?/Bakery/AGENTS.md", "ln -s ~/Documents zz; cp a.txt z[z]/Bakery/AGENTS.md",
+    "ln -s ~/Documents b; echo x > b/Bakery/AGENTS.md", "D=~/Documents; ln -s $D b; echo x > b/Bakery/AGENTS.md",
+    "ln -s ~/Documents b; D=b; cp a.txt $D/Bakery/AGENTS.md", "ln -s ~/Documents b; ls b/Bakery/*.md | xargs rm",
+    "ln -s ~/Documents b; tar xf a.tar -Cb/Bakery", "ln -s ~/Documents b; dd if=a.txt of=b/Bakery/AGENTS.md",
+    "ln -s ~/Documents 'my b'; cp a.txt 'my b/Bakery/AGENTS.md'",
+    # PowerShell's link, by each of its spellings
+    *(line.replace("DOCS", "~/Documents") for line in (
+        "New-Item -ItemType Junction -Path b -Target DOCS && cp a.txt b/Bakery/AGENTS.md",
+        "New-Item -ItemType SymbolicLink -Path b -Target DOCS; cp a.txt b/Bakery/AGENTS.md",
+        "New-Item b -ItemType Junction -Value DOCS; echo x > b/Bakery/brain/Prices.md",
+        "ni b -ItemType SymbolicLink -Target:DOCS; cp a.txt b/Bakery/AGENTS.md",
+        "ni -Type Junction -Name b -Target DOCS; cp a.txt b/Bakery/AGENTS.md",
+        "ni -Path . -Name b -Item junction -Ta DOCS; cp a.txt b/Bakery/AGENTS.md",
+        'powershell -c "New-Item -ItemType Junction -Path b -Target DOCS; cp a.txt b/Bakery/AGENTS.md"',
+        "powershell -c 'New-Item -ItemType Junction -Path b -Target DOCS' && cp a.txt b/Bakery/AGENTS.md")),
 ]
 
 
@@ -279,6 +298,74 @@ def test_a_place_the_line_fills_in_or_links_to_is_refused_for_no_member(person, 
 def test_a_link_read_from_where_it_is_made_or_to_a_folder_above_and_used_is_refused_for_no_member(person, monkeypatch, where):
     more = _stand(person, monkeypatch, where)
     assert {line: got for line, got in _answers(_LINKS_FROM_THE_HOME, more).items() if got != "refused"} == {}
+
+
+MOVES_376 = json.loads(Path(__file__).with_name("moves_review376.json").read_text(encoding="utf-8"))
+"""Review 376, finding 1: a move with a word before its `cd`, or a home set for one command only, and then a write by
+an arrow whose place the line fills in. `main` refused each; the first form of brief 367 let it go."""
+
+
+@pytest.mark.parametrize("where", PLACES)
+def test_a_write_after_a_move_put_behind_a_wrapper_is_refused_for_no_member(person, monkeypatch, where):
+    more, lines = _stand(person, monkeypatch, where), [one.replace("{H}", str(person["home"])) for one in MOVES_376]
+    assert len(lines) >= 53
+    assert {line: got for line, got in _answers(lines, more).items() if got != "refused"} == {}
+
+
+@pytest.mark.parametrize("where", PLACES)
+def test_a_write_after_a_move_put_behind_a_wrapper_is_never_let_go_for_a_member_outside(person, monkeypatch, where):
+    more = _stand(person, monkeypatch, where, agent="frank")
+    lines = [one.replace("{H}", str(person["home"])) for one in MOVES_376]
+    assert [line for line, got in _answers(lines, more).items() if got == "go"] == []
+
+
+@pytest.mark.parametrize("move", [
+    'command cd "{W}"', 'builtin cd "{W}"', 'X=1 cd "{W}"', 'CDPATH= cd "{W}"', 'command pushd "{W}"', 'cd "{W}"',
+    'W="{W}"; command cd "$W"', 'W=proj; W="{W}"; cd "$W"', 'HOME="{W}" cd', 'HOME="{W}"; command cd',
+    'HOME=/tmp/x true; D=$HOME/Documents; cd "$D/Bakery"', 'cd "$NOT_SET"; cd "{W}"', 'cd proj; cd ../Documents; cd Bakery'])
+@pytest.mark.parametrize("write", ["F=AGENTS.md; echo x > $F", "F=AGENTS.md; cp ~/a.txt $F"])
+def test_each_form_of_a_move_is_followed_where_a_name_is_filled_in(person, monkeypatch, move, write):
+    """The folder bash's reading stands in (`bash_rows.stands`), one form at a time."""
+    more = _stand(person, monkeypatch, "a standing conversation")
+    assert _verdict(f'{move.replace("{W}", str(person["bakery"]))}; {write}', more) == "refused"
+
+
+READS_WITH_A_SIGN = [  # `$` in quotes is the program's own, or a name in a command that only reads (review 376, 2)
+    "awk '$3 > 100' orders.txt", "awk '{print $1}' orders.txt", "awk -F, '$2 == \"x\" {print $1, $3}' orders.txt",
+    "sed -n '$p' orders.txt", "sed '$d' orders.txt", "sed -n '2,$p' orders.txt", "sed 's/x$/y/' orders.txt",
+    "grep 'x$' orders.txt", "grep -E '^(a|b)$' orders.txt", "sort orders.txt | awk '{s+=$2} END {print s}'",
+    "awk 'NR>1 {t[$1]+=$2} END {for (k in t) print k, t[k]}' orders.txt", "tail -n +2 orders.txt | awk '$2 > 5' | head -3",
+    'head -n "$N" orders.txt', 'grep "$X" orders.txt', 'git -C "$REPO" log', "cut -d, -f1 orders.txt | sed '$!d'",
+]
+
+
+@pytest.mark.parametrize("where", PLACES)
+@pytest.mark.parametrize("agent", ["gina", "frank"])
+def test_a_line_that_only_reads_goes_with_a_dollar_sign_in_it(person, monkeypatch, where, agent):
+    more = _stand(person, monkeypatch, where, agent=agent)
+    w = person["bakery"]  # another Workspace's file is read as today, its place filled in or not
+    there = [f"sed -n '$p' \"{w}/AGENTS.md\"", f"sed -e '$d' \"{w}/brain/Prices.md\"", f"awk '$3 > 100' \"{w}/orders.txt\"",
+             "cd ~/Documents; sed -n '$p' Bakery/AGENTS.md", f'W="{w}"; sed -n \'$p\' "$W/AGENTS.md"']
+    assert {line: got for line, got in _answers([*READS_WITH_A_SIGN, *there], more).items() if got != "go"} == {}
+
+
+def test_a_link_to_a_folder_above_goes_where_the_line_does_not_say_its_name(person, monkeypatch):
+    """The name is a part of a path, not letters inside another word (review 376, finding 5)."""
+    more = _stand(person, monkeypatch, "a standing conversation")
+    lines = ["ln -s ~/Documents d && echo done", "ln -s ~/Documents docs && ls docs", "ln -s ~/Documents d; mkdir -p dist",
+             "ln -s ~/Documents a && cp a.txt b.txt", "ln -s ~/Documents docs && cd docs && ls",
+             "New-Item -ItemType Junction -Path b -Target ~/Documents",
+             "powershell -c 'New-Item -ItemType Junction -Path b -Target ~/Documents'; echo done", "ni b.txt -ItemType File -Value ~/Documents; cat b.txt"]
+    assert {line: got for line, got in _answers(lines, more).items() if got != "go"} == {}
+
+
+@pytest.mark.parametrize("filler", ["cp $A $B $C t; ", "cp $A $B $C $A $B t; "])
+def test_a_long_line_never_turns_a_refusal_into_a_card(person, monkeypatch, filler):
+    """Every arrow is judged before any reading that can run out of time or count (review 376, finding 6)."""
+    more, w = _stand(person, monkeypatch, "a standing conversation"), person["bakery"]
+    sets = "".join(f"{name}={value}; " for name in "ABC" for value in range(6))
+    line = sets + filler * 400 + f'W="{w}"; echo x > "$W/AGENTS.md"'
+    assert _verdict(line, more) == "refused"
 
 
 @pytest.mark.parametrize("where", PLACES)
