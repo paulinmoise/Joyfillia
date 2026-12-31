@@ -16,8 +16,8 @@
         { "id": "4-0", "tool": "terminal", "command": "npm test", "result": { "output": "1 failed", "exit_code": 1 } }
       ],
       "commands": [
-        { "id": "2-0", "command": "npm run build", "output": "built 3 pages", "running": false, "failed": false },
-        { "id": "4-0", "command": "npm test", "output": "1 failed", "running": false, "failed": true }
+        { "id": "2-0", "command": "npm run build", "output": "built 3 pages", "running": false, "failed": false, "refused": false },
+        { "id": "4-0", "command": "npm test", "output": "1 failed", "running": false, "failed": true, "refused": false }
       ]
     },
     {
@@ -34,8 +34,8 @@
         { "id": "3-0", "tool": "exec_command", "command": "git status", "result": { "output": "nothing to save" } }
       ],
       "commands": [
-        { "id": "1-0", "command": "Get-ChildItem -Name", "output": "notes.md", "running": false, "failed": false },
-        { "id": "3-0", "command": "git status", "output": "nothing to save", "running": false, "failed": false }
+        { "id": "1-0", "command": "Get-ChildItem -Name", "output": "notes.md", "running": false, "failed": false, "refused": false },
+        { "id": "3-0", "command": "git status", "output": "nothing to save", "running": false, "failed": false, "refused": false }
       ]
     },
     {
@@ -45,7 +45,7 @@
         { "role": "assistant", "content": "", "tool_calls": [{ "id": "a", "type": "function", "function": { "name": "terminal", "arguments": "{\"command\": \"npm run dev\"}" } }] }
       ],
       "calls": [{ "id": "1-0", "tool": "terminal", "command": "npm run dev", "result": null }],
-      "commands": [{ "id": "1-0", "command": "npm run dev", "output": "", "running": true, "failed": false }]
+      "commands": [{ "id": "1-0", "command": "npm run dev", "output": "", "running": true, "failed": false, "refused": false }]
     },
     {
       "name": "a command its try ended in the middle of runs no more",
@@ -54,7 +54,25 @@
         { "role": "assistant", "content": "", "tool_calls": [{ "id": "a", "type": "function", "function": { "name": "terminal", "arguments": "{\"command\": \"npm run dev\"}" } }] }
       ],
       "calls": [{ "id": "1-0", "tool": "terminal", "command": "npm run dev", "result": {} }],
-      "commands": [{ "id": "1-0", "command": "npm run dev", "output": "", "running": false, "failed": false }]
+      "commands": [{ "id": "1-0", "command": "npm run dev", "output": "", "running": false, "failed": false, "refused": false }]
+    },
+    {
+      "name": "a command that was not let through: by the terminal's own guard, and before the call",
+      "ended": false,
+      "messages": [
+        { "role": "assistant", "content": "", "tool_calls": [{ "id": "a", "type": "function", "function": { "name": "terminal", "arguments": "{\"command\": \"rm -rf /\"}" } }] },
+        { "role": "tool", "tool_call_id": "a", "content": "{\"output\": \"\", \"exit_code\": -1, \"error\": \"BLOCKED (hardline): never\", \"status\": \"blocked\"}" },
+        { "role": "assistant", "content": "", "tool_calls": [{ "id": "b", "type": "function", "function": { "name": "terminal", "arguments": "{\"command\": \"git push\"}" } }] },
+        { "role": "tool", "tool_call_id": "b", "content": "{\"error\": \"BLOCKED: Action denied by user.\"}" }
+      ],
+      "calls": [
+        { "id": "1-0", "tool": "terminal", "command": "rm -rf /", "result": { "output": "", "error": "BLOCKED (hardline): never", "exit_code": -1, "status": "blocked" } },
+        { "id": "3-0", "tool": "terminal", "command": "git push", "result": { "error": "BLOCKED: Action denied by user." } }
+      ],
+      "commands": [
+        { "id": "1-0", "command": "rm -rf /", "output": "Not allowed, so it was not run.", "running": false, "failed": true, "refused": true },
+        { "id": "3-0", "command": "git push", "output": "Not allowed, so it was not run.", "running": false, "failed": true, "refused": true }
+      ]
     },
     {
       "name": "nothing but commands: no other tool, no words, no thought",
@@ -79,7 +97,7 @@
         { "role": "tool", "tool_call_id": "c", "content": "1" }
       ],
       "calls": [{ "id": "3-1", "tool": "terminal", "command": "ls", "result": { "output": "prices.md", "exit_code": 0 } }],
-      "commands": [{ "id": "3-1", "command": "ls", "output": "prices.md", "running": false, "failed": false }]
+      "commands": [{ "id": "3-1", "command": "ls", "output": "prices.md", "running": false, "failed": false, "refused": false }]
     }
   ]
 }

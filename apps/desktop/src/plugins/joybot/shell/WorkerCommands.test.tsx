@@ -21,7 +21,7 @@ const worker = (over: Partial<TeamWorker> = {}): TeamWorker => ({
   ...over
 })
 
-const ran = (id: string, command: string, output = '', over: object = {}) => ({ id, command, output, running: false, failed: false, ...over })
+const ran = (id: string, command: string, output = '', over: object = {}) => ({ id, command, output, running: false, failed: false, refused: false, ...over })
 const answer = (commands: Answer['commands'], onPlan = false): Answer => ({ onPlan, commands })
 
 /** The pane, and the next answer of the team's own poll: a new list, with that worker in it. */
@@ -56,6 +56,13 @@ describe('a worker’s commands in its pane', () => {
     await waitFor(() => expect(within(log()).getByText('built 3 pages')).toBeTruthy())
     expect(api.commands).toHaveBeenCalledWith(7, 2)
     expect(log().textContent).toBe('$ npm run buildbuilt 3 pages$ npm testDid not work1 failed$ npm run devRunning')
+  })
+
+  it('shows a command that was not let through as not run', async () => {
+    api.commands.mockResolvedValue(answer([ran('1', 'git push', 'Not allowed, so it was not run.', { failed: true, refused: true })]))
+    pane()
+
+    await waitFor(() => expect(log().textContent).toBe('$ git pushNot runNot allowed, so it was not run.'))
   })
 
   it('takes no typing: nothing in it can be pressed or written in', async () => {

@@ -113,7 +113,7 @@ describe('the team’s Terminal panes', () => {
 
   it('shows in each worker’s pane its own commands, under what it said, and asks again when the team’s poll answers', async () => {
     api.commands.mockImplementation((_: number, position: number) =>
-      Promise.resolve({ onPlan: false, commands: [{ id: 'a', command: `echo ${position}`, output: '', running: false, failed: false }] })
+      Promise.resolve({ onPlan: false, commands: [{ id: 'a', command: `echo ${position}`, output: '', running: false, failed: false, refused: false }] })
     )
     const { rerender } = panes()
 
@@ -138,7 +138,7 @@ describe('the team’s Terminal panes', () => {
   })
 
   it('starts a pane anew for another team, never with the commands of the one before', async () => {
-    api.commands.mockResolvedValueOnce({ onPlan: false, commands: [{ id: 'a', command: 'echo first team', output: '', running: false, failed: false }] })
+    api.commands.mockResolvedValueOnce({ onPlan: false, commands: [{ id: 'a', command: 'echo first team', output: '', running: false, failed: false, refused: false }] })
     const { rerender } = panes()
     await waitFor(() => expect(screen.getByText('echo first team')).toBeTruthy())
 
