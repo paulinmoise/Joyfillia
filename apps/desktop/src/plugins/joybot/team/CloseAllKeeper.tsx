@@ -2,11 +2,14 @@
 // the foot that started it is gone once the team is finished. When everything is in, it closes the Boss's Session,
 // which only the window can do, and says what was done and what was not. A Session is closed with no other press only
 // for a run pressed in this window; it is called closed only once it is seen among the closed ones.
+import { host } from '@hermes/plugin-sdk'
 import { useEffect, useState } from 'react'
 
 import type { JoyAgent } from '../agents'
+import { useWorkspaces } from '../brain/useBrain'
 import { closedConversations, closeSession } from '../hermes'
 import { t } from '../i18n'
+import { closeAndLand } from '../landing'
 import { missionsApi } from '../missions/api'
 import { Button } from '../ui/components/Button'
 import { Dialog } from '../ui/components/Dialog'
@@ -25,12 +28,19 @@ interface Shown {
 
 const isClosed = async (sessionId: string) => (await closedConversations()).some(row => row.id === sessionId)
 
-/** Close it, and look: the app's own close shows a failure itself and never tells its caller. */
-async function closeAndLook(sessionId: string): Promise<boolean> {
-  try {
-    await closeSession(sessionId)
+/** Close the Boss's Session, and look: the app's own close shows a failure itself and never tells its caller. The Owner
+ *  lands on a new Session in the folder only when the one that closes is on screen: elsewhere they stay where they are. */
+async function closeAndLook({ lead, team }: TeamAtWork, folder: null | string | undefined): Promise<boolean> {
+  const conversationId = team.bossSession
 
-    return await isClosed(sessionId)
+  try {
+    if (folder && host.state.focusedStoredSessionId.get() === conversationId) {
+      await closeAndLand({ conversationId, agentId: lead, folder, line: text.allIn })
+    } else {
+      await closeSession(conversationId)
+    }
+
+    return await isClosed(conversationId)
   } catch {
     return false // not closed, or not known: it is said to be open, with a button that closes it
   }
@@ -38,6 +48,7 @@ async function closeAndLook(sessionId: string): Promise<boolean> {
 
 export function CloseAllKeeper({ staff, teams }: { staff: readonly JoyAgent[]; teams: readonly TeamAtWork[] }) {
   const [shown, setShown] = useState<readonly Shown[]>([])
+  const workspaces = useWorkspaces()
 
   useEffect(() => {
     const show = (one: Shown) => setShown(all => [...all, one])
@@ -65,12 +76,12 @@ export function CloseAllKeeper({ staff, teams }: { staff: readonly JoyAgent[]; t
             // Not known: nothing is said of a run nobody here pressed. Its Session is as the list shows it.
           })
       } else if (act.result?.ready) {
-        void closeAndLook(team.team.bossSession).then(closed => show({ act, closed, team }))
+        void closeAndLook(team, workspaces.find(one => one.id === team.workspaceId)?.folder).then(closed => show({ act, closed, team }))
       } else {
         show({ act, closed: false, team })
       }
     }
-  }, [teams])
+  }, [teams, workspaces])
 
   const first = shown[0]
 
@@ -81,6 +92,7 @@ export function CloseAllKeeper({ staff, teams }: { staff: readonly JoyAgent[]; t
   return (
     <End
       {...first}
+      folder={workspaces.find(one => one.id === first.team.workspaceId)?.folder}
       key={first.act.run}
       nameOf={id => staff.find(agent => agent.id === id)?.name || id}
       onClosed={() => setShown(([one, ...others]) => [{ ...one, closed: true }, ...others])}
@@ -89,7 +101,15 @@ export function CloseAllKeeper({ staff, teams }: { staff: readonly JoyAgent[]; t
   )
 }
 
-function End({ act, closed, nameOf, onClosed, onDone, team }: Shown & { nameOf: (id: string) => string; onClosed: () => void; onDone: () => void }) {
+function End({
+  act,
+  closed,
+  folder,
+  nameOf,
+  onClosed,
+  onDone,
+  team
+}: Shown & { folder: null | string | undefined; nameOf: (id: string) => string; onClosed: () => void; onDone: () => void }) {
   const [closing, setClosing] = useState(false)
   const boss = nameOf(team.lead)
   const merged = act.result?.merged ?? []
@@ -98,7 +118,7 @@ function End({ act, closed, nameOf, onClosed, onDone, team }: Shown & { nameOf: 
   const close = async () => {
     setClosing(true)
 
-    if (await closeAndLook(team.team.bossSession)) {
+    if (await closeAndLook(team, folder)) {
       onClosed()
     }
 

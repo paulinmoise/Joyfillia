@@ -11,8 +11,13 @@ import type { TeamAtWork } from './useTeams'
 
 const hermes = vi.hoisted(() => ({ closeSession: vi.fn(), closedConversations: vi.fn() }))
 const missions = vi.hoisted(() => ({ page: vi.fn() }))
+const landing = vi.hoisted(() => ({ closeAndLand: vi.fn() }))
+const world = vi.hoisted(() => ({ onScreen: null as null | string, workspaces: [] as { id: number; folder: null | string }[] }))
 
+vi.mock('@hermes/plugin-sdk', () => ({ host: { state: { focusedStoredSessionId: { get: () => world.onScreen } } } }))
+vi.mock('../brain/useBrain', () => ({ useWorkspaces: () => world.workspaces }))
 vi.mock('../hermes', () => hermes)
+vi.mock('../landing', () => landing)
 vi.mock('../missions/api', async original => ({ ...(await original<typeof MissionsApi>()), missionsApi: missions }))
 
 import { CloseAllKeeper } from './CloseAllKeeper'
@@ -43,6 +48,9 @@ const teamWith = (merge: MergeAct | null): TeamAtWork => ({
 const keeper = (merge: MergeAct | null) => <CloseAllKeeper staff={STAFF} teams={[teamWith(merge)]} />
 
 beforeEach(() => {
+  world.onScreen = 'another'
+  world.workspaces = [{ id: 4, folder: 'D:\\Work\\MenyaAI' }]
+  landing.closeAndLand.mockResolvedValue(undefined)
   hermes.closeSession.mockResolvedValue(undefined)
   hermes.closedConversations.mockResolvedValue([])
 })
@@ -73,6 +81,46 @@ describe('the end of Save, merge and close all', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }))
     rerender(keeper(act(gave())))
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('lands on a new Session with the Boss in the folder when the closed Session is the one on screen', async () => {
+    world.onScreen = 'launch'
+    hermes.closedConversations.mockResolvedValue([{ id: 'launch' }])
+    noteClosePressed('run-1')
+    render(keeper(act(gave())))
+
+    await screen.findByRole('dialog', { name: 'Launch week is closed' })
+    expect(landing.closeAndLand.mock.calls).toEqual([
+      [{ conversationId: 'launch', agentId: 'default', folder: 'D:\\Work\\MenyaAI', line: 'Everything is saved and merged.' }]
+    ])
+    expect(hermes.closeSession).not.toHaveBeenCalled()
+  })
+
+  it('leaves the Owner where they are when another Session is on screen', async () => {
+    hermes.closedConversations.mockResolvedValue([{ id: 'launch' }])
+    noteClosePressed('run-1')
+    render(keeper(act(gave())))
+
+    await screen.findByRole('dialog', { name: 'Launch week is closed' })
+    expect(hermes.closeSession.mock.calls).toEqual([['launch']])
+    expect(landing.closeAndLand).not.toHaveBeenCalled()
+  })
+
+  it('never says closed when the landing did not close it, and closes it all the same with no folder to land in', async () => {
+    world.onScreen = 'launch'
+    noteClosePressed('run-1')
+    const { rerender } = render(keeper(act(gave())))
+    const dialog = await screen.findByRole('dialog', { name: 'Launch week is not closed yet' })
+    expect(landing.closeAndLand).toHaveBeenCalledTimes(1)
+
+    world.workspaces = []
+    hermes.closedConversations.mockResolvedValue([{ id: 'launch' }])
+    rerender(keeper(act(gave())))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close the Session' }))
+
+    await screen.findByRole('dialog', { name: 'Launch week is closed' })
+    expect(hermes.closeSession.mock.calls).toEqual([['launch']])
+    expect(landing.closeAndLand).toHaveBeenCalledTimes(1)
   })
 
   it.each([

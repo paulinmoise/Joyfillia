@@ -119,6 +119,7 @@ export const team = {
     merged: (count: number) => (count === 1 ? '1 worker’s work was merged' : `${count} workers’ work was merged`),
     closed: (boss: string) => `${boss}’s Session was closed`,
     again: 'When that is settled, press Save, merge and close all again. It goes on from here.',
+    allIn: 'Everything is saved and merged.',
     stillOpen: (boss: string) => `Everything is saved and merged. ${boss}’s Session is still open.`,
     closeIt: 'Close the Session',
     broke: 'Something went wrong, so this stopped. What was saved and merged stays.',
