@@ -1,0 +1,159 @@
+"""What is so about the skills the Library wrote into a Workspace's folder: the one reading of them, and why an
+item's skill is not used (brief 370).
+
+`library.py` alone calls it: `Library.trusted_folder` trusts the folder only while the reading is whole (`trusted`),
+and `Library.states` gives the screen, for each added item, who uses it or why nobody does. Both come from the one
+`read`, so the shelf never says of a skill what the trust does not say. Nothing is changed here, and nothing is
+decided by the screen.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import system
+from .shown import visible
+
+SAME, CHANGED, GONE, UNREADABLE = "same", "changed", "gone", "unreadable"
+"""What a recorded skill's folder is now."""
+
+WHYS = ("no-folder", "gone", "changed", "unreadable", "others", "neighbour", "not-added", "no-members", "no-history")
+"""Every reason `ItemState.why` gives; each has its sentence in the app's `i18n/en/library.ts`."""
+
+MOST_NAMES = 3
+
+
+@dataclass(frozen=True)
+class Reading:
+    """The skills' folders of one Workspace, as they are now."""
+
+    skills: dict[str, str]
+    """Each recorded skill: SAME, CHANGED, GONE or UNREADABLE."""
+    others: tuple[str, ...] = ()
+    """What else is there, as paths from the Workspace's folder."""
+    unreadable: bool = False
+    """Something on the way is a link, is not a folder, or cannot be read."""
+    now: dict[str, str] = field(default_factory=dict)
+    """The hash of each skill that is CHANGED."""
+
+    @property
+    def trusted(self) -> bool:
+        """The rule: the recorded skills and nothing else, each as it was recorded."""
+        return bool(self.skills) and not self.others and not self.unreadable and set(self.skills.values()) == {SAME}
+
+
+@dataclass(frozen=True)
+class ItemState:
+    used_by: tuple[str, ...] = ()
+    """The Agents that use its skill from their next conversation. Empty for an item with no skill."""
+    why: str | None = None
+    """Why no Agent uses its skill (`WHYS`), or None."""
+    names: tuple[str, ...] = ()
+    """What is in the way, at most MOST_NAMES, as it can be shown."""
+    more: int = 0
+    """How many more there are than `names`."""
+    skill: str | None = None
+    """The item's own skill folder, from the Workspace's folder. None for an item that has none of its own."""
+    seen: str | None = None
+    """The hash of its skill when it was changed: what a question to remove it was drawn from."""
+
+    def as_dict(self) -> dict:
+        return {**asdict(self), "used_by": list(self.used_by), "names": list(self.names)}
+
+
+def read(base: Path, recorded: dict[str, str], digest: Callable[[Path], str | None], *,
+         places: tuple[tuple[str, str], tuple[str, str]]) -> Reading:
+    """Read the skills' folders under `base`. `recorded`: each skill the Library wrote, to its hash. `digest`: the
+    hash of a skill's folder now, None when it cannot be taken. `places`: where the Library writes skills, and the
+    engine's second skills folder. Never raises: what cannot be read is said to be so."""
+    main, second = places
+    broken = Reading(dict.fromkeys(recorded, UNREADABLE), unreadable=True)
+    try:
+        if any(system.is_link(base / top) for top in (main[0], second[0])):
+            return broken
+        others: list[str] = []
+        beside = base.joinpath(*second)
+        if os.path.lexists(beside):
+            if system.is_link(beside) or not beside.is_dir():
+                return broken
+            others += ["/".join([*second, entry.name]) for entry in beside.iterdir()]
+        folder = base.joinpath(*main)
+        if not os.path.lexists(folder):
+            return Reading(dict.fromkeys(recorded, GONE), tuple(sorted(others)))
+        if system.is_link(folder) or not folder.is_dir() or not folder.resolve().is_relative_to(base.resolve()):
+            return broken
+        present = {entry.name for entry in folder.iterdir()}
+        others += ["/".join([*main, name]) for name in present - set(recorded)]
+        skills: dict[str, str] = {}
+        now: dict[str, str] = {}
+        for name, wrote in recorded.items():
+            if name not in present:
+                skills[name] = GONE
+                continue
+            found = digest(folder / name)
+            skills[name] = UNREADABLE if found is None else SAME if found == wrote else CHANGED
+            if skills[name] == CHANGED:
+                now[name] = found
+        return Reading(skills, tuple(sorted(others)), now=now)
+    except OSError:
+        return broken
+
+
+def _named(why: str, names: list[str]) -> dict:
+    return {"why": why, "names": tuple(visible(name) for name in names[:MOST_NAMES]), "more": max(0, len(names) - MOST_NAMES)}
+
+
+def why_not(reading: Reading, skill: str, *, members: bool, history: bool, called: Callable[[str], str]) -> dict:
+    """Why no Agent uses the recorded `skill`: the fields of `ItemState` that say it, `why` None when they do. What
+    is wrong with the skill itself comes first, for it is what taking it off mends. `history`: whether the folder
+    keeps one, for the engine looks for a folder's skills only there. `called`: a skill's name as the shelf has it."""
+    itself = reading.skills.get(skill, GONE)
+    if itself != SAME:
+        return {"why": itself}
+    if reading.others:
+        return _named("others", list(reading.others))
+    if reading.unreadable or UNREADABLE in reading.skills.values():
+        return {"why": "unreadable"}
+    apart = sorted(name for name, state in reading.skills.items() if state != SAME)
+    if apart:
+        return _named("neighbour", [called(name) for name in apart])
+    if not members:
+        return {"why": "no-members"}
+    return {"why": None if history else "no-history"}
+
+
+def states(added: list[str], owners: dict[str, str], reading: Reading | None, shelf: Mapping[str, Any],
+           members: tuple[str, ...], *, history: bool, skills_at: tuple[str, ...]) -> dict[str, dict]:
+    """For each added item its `ItemState`, as a dict. `owners`: each recorded skill to the item it came with.
+    `reading` is None when the Workspace's folder is not there. An item that brings another item's skill (a kit) is
+    told that skill's state, and has no skill of its own."""
+
+    def called(skill: str) -> str:
+        owner = shelf.get(owners.get(skill, skill))
+        return owner.name if owner is not None else skill
+
+    def of_skill(skill: str) -> dict:
+        if skill not in owners:
+            return _named("not-added", [called(skill)])
+        if reading is None:
+            return {"why": "no-folder"}
+        told = why_not(reading, skill, members=bool(members), history=history, called=called)
+        return {**told, "used_by": () if told["why"] else members}
+
+    own = {owner: skill for skill, owner in owners.items()}
+    found: dict[str, dict] = {}
+    for ident in added:
+        told: dict = {}
+        if ident in own:
+            skill = own[ident]
+            told = {**of_skill(skill), "skill": "/".join([*skills_at, skill]),
+                    "seen": reading.now.get(skill) if reading is not None else None}
+        elif ident in shelf and shelf[ident].skills:
+            each = [of_skill(skill) for skill in shelf[ident].skills]
+            told = next((one for one in each if one["why"]), each[0])
+        found[ident] = ItemState(**told).as_dict()
+    return found

@@ -32,7 +32,7 @@ from typing import Any
 
 from . import attach
 from . import folder as folder_rule
-from . import secretscan, system
+from . import library_state, secretscan, system
 from .instructions import follows
 from .prompts import MAX_NAME, MAX_PROMPTS, MAX_WORDS, Prompts
 from .store import BrainStore
@@ -379,6 +379,15 @@ def _raise(error: OSError) -> None:
     raise error
 
 
+def _checked_digest(skill: Path) -> str | None:
+    """`skill_digest`, with anything not understood said where: the skill is then not trusted."""
+    try:
+        return skill_digest(skill)
+    except Exception as error:
+        log.warning("Library: %s could not be checked (%s): not trusted", skill, type(error).__name__)
+        return None
+
+
 _CHANGED_WHILE_ADDED = "A skill changed in the folder while it was being added, so it was taken out again. Nothing was recorded."
 
 
@@ -550,29 +559,25 @@ class Library:
             base = self._folder(workspace_id)
         except (ValueError, LookupError):
             return None
+        return str(base) if self._reading(base, recorded).trusted else None
+
+    def _reading(self, base: Path, recorded: dict[str, tuple[str, str]]) -> library_state.Reading:
+        """The one reading of a Workspace's skills: what is trusted and what the shelf says both come from it."""
+        return library_state.read(base, {name: digest for name, (_, digest) in recorded.items()}, _checked_digest,
+                                  places=(SKILLS, SECOND_SKILLS))
+
+    def states(self, workspace_id: int) -> dict[str, dict]:
+        """For each item added to that Workspace, who uses its skill or why nobody does (`library_state`)."""
+        recorded = self._skills(workspace_id)
+        members = next((w.member_ids for w in self._store.workspaces() if w.id == workspace_id), ())
         try:
-            for top in (SKILLS[0], SECOND_SKILLS[0]):
-                if _is_link(base / top):
-                    return None
-            second = base.joinpath(*SECOND_SKILLS)
-            if os.path.lexists(second) and (_is_link(second) or not second.is_dir() or any(second.iterdir())):
-                return None
-            skills = _plain_folder(base, list(SKILLS), make=False)
-            if skills is None:
-                return None
-            present = {entry.name for entry in skills.iterdir()}
-            if present != set(recorded):
-                return None
-            for name, (_, digest) in recorded.items():
-                try:
-                    if skill_digest(skills / name) != digest:
-                        return None
-                except Exception as error:  # anything not understood: untrusted, and said where
-                    log.warning("Library: %s could not be checked (%s): not trusted", skills / name, type(error).__name__)
-                    return None
-            return str(base)
-        except OSError:
-            return None
+            base = self._folder(workspace_id)
+        except (ValueError, LookupError):
+            base = None
+        return library_state.states(
+            self.added(workspace_id), {name: owner for name, (owner, _) in recorded.items()},
+            self._reading(base, recorded) if base is not None else None, self.shelf.items, tuple(members),
+            history=base is not None and (base / ".git").exists(), skills_at=SKILLS)
 
     def trust_by_agent(self) -> dict[str, list[str]]:
         """For each Agent, the Workspace folders it may trust for skills: those of the Workspaces it is

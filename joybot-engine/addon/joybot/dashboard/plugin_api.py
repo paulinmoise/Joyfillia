@@ -3257,11 +3257,12 @@ def _library_payload(payload: dict) -> tuple[int, str]:
 
 @router.get("/library")
 def library_shelf(workspace_id: int | None = None) -> dict:
-    """Every item on the shelf, and, given a Workspace, the ids of what is added to it."""
+    """Every item on the shelf, and, given a Workspace, the ids of what is added to it and the state of each: who
+    uses its skill, or why nobody does (`library_state`)."""
     with _store() as store, _refusals():
         library = _library(store)
-        added = library.added(workspace_id) if workspace_id is not None else []
-        return {"items": [item.as_dict() for item in library.shelf.items.values()], "added": added}
+        states = library.states(workspace_id) if workspace_id is not None else {}
+        return {"items": [item.as_dict() for item in library.shelf.items.values()], "added": list(states), "states": states}
 
 
 @router.get("/library/{item_id}")
@@ -3282,7 +3283,7 @@ def library_add(payload: dict = Body(...)) -> dict:
             raise HTTPException(status_code=409, detail=str(question)) from None
         finally:
             trust = _library_trust(store)
-        return {"added": added.as_dict(), "trust": trust}
+        return {"added": added.as_dict(), "trust": trust, "state": library.states(workspace_id).get(item_id)}
 
 
 @router.post("/library/remove")
