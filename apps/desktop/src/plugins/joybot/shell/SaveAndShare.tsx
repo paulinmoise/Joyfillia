@@ -11,9 +11,8 @@ import { Button } from '../ui/components/Button'
 import { Dialog } from '../ui/components/Dialog'
 
 import { ChangeRow } from './ChangeRow'
-import { useSaveLine } from './saveLine'
-
 import { Copies } from './Copies'
+import { useSaveLine } from './saveLine'
 
 const text = t.shell.panel.files.saves
 const REFRESH_MS = 4_000

@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   useLibrary: vi.fn()
 }))
 
-vi.mock('../hermes', () => ({ startSession: h.startSession }))
+vi.mock('../hermes', () => ({ startSession: h.startSession, useAgents: () => ({ agents: [] }) }))
 vi.mock('../chat/GuidedSession', () => ({ startGuided: h.startGuided }))
 vi.mock('../library/useLibrary', () => ({ useLibrary: h.useLibrary }))
 vi.mock('../library/api', async original => ({
@@ -40,7 +40,7 @@ const LAUNCH = guided('launch', 'Plan a launch week', 'Ask one question at a tim
 const BROKEN = guided('broken', 'Broken guide', null)
 
 beforeEach(() => {
-  h.useLibrary.mockReturnValue({ shelf: { items: [LAUNCH, BROKEN], added: [] }, unreachable: false, refresh: vi.fn() })
+  h.useLibrary.mockReturnValue({ shelf: { items: [LAUNCH, BROKEN], added: [], states: {} }, unreachable: false, refresh: vi.fn() })
 })
 afterEach(() => {
   cleanup()
