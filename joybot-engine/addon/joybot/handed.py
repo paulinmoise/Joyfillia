@@ -684,9 +684,10 @@ def _forfiles(given: list[str]) -> Read:
     return _line(line)
 
 
-def _start(given: list[str]) -> Read:
+def _start(given: list[str], *, plain: bool = False) -> Read:
     """cmd's `start`: its switches with one or two slashes (`/d place`, `/b`, `/wait`), then a title or the program.
-    A quoted title cannot be told from the program once read, so both are read."""
+    A quoted title cannot be told from the program once read, so both are read. The plain word with one place and no
+    switch, where the line sets no PATH, only opens that place (brief 356; review 366): any other form may write."""
     rest = list(given)
     while rest and re.match(r"^/+[A-Za-z]+$", rest[0]):
         takes_value = rest[0].lstrip("/").lower() in ("d", "node", "affinity")
@@ -697,7 +698,9 @@ def _start(given: list[str]) -> Read:
     if not rest:
         return Read(words=[])
     lines = [joined(rest)] + ([joined(rest[1:])] if len(rest) > 1 else [])
-    return Read(words=[], lines=tuple(lines))
+    plain = plain and rest == given and len(rest) == 1 and rest[0][:1] != "-" and not re.search(
+        r"\bpath\s*\+?=", getattr(getattr(_READING, "budget", None), "line", ""), re.IGNORECASE)
+    return Read(words=[], lines=tuple(lines), only_runs=plain)
 
 
 def _if(given: list[str]) -> Read:
@@ -1689,8 +1692,8 @@ def _settings_run(words: list[str], assigned: tuple[str, ...]) -> bool:
 
 
 _ONLY_RUNS = SHELLS | {"eval", ".", "source", "invoke-expression", "iex", "invoke-command", "icm", "do", "then",
-                       "else", "elif", "if", "while", "until", "start"}
-"""Programs that do nothing but run the lines they are handed, each judged in its turn; cmd's `start` (brief 356)."""
+                       "else", "elif", "if", "while", "until"}
+"""Programs that do nothing but run the lines they are handed, each judged in its turn."""
 
 
 def _handed(words: list[str], here: str | None, files: bool, assigned: tuple[str, ...] = ()) -> Read | None:
@@ -1725,7 +1728,7 @@ def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[
             return _run_block(joined(given))
         return _script(given[0], here, files, by_shell=True) if given else None
     if name == "start":
-        return _start(given)
+        return _start(given, plain=first.lower() in ("start", "@start"))  # not a file `./start`, `start.exe`
     if name == "forfiles":
         return _forfiles(given)
     if name == "for" and any(word.lower() in ("/f", "//f") for word in given[:3]):
@@ -2094,6 +2097,7 @@ class _Budget:
     commands: int = 0  # each command read gets its own number: what it changes is not held against itself
     seen: dict = field(default_factory=dict)  # (line, here, files, depth) -> _Seen
     line: str = ""  # the whole command line being read
+    at_once: bool = False  # a `start` without its wait: it returns at once, as `&` does (brief 356, review 366)
 
 
 _READING = threading.local()
@@ -2141,7 +2145,7 @@ def reading(text: str, here: str | None = None, *, files: bool = True, depth: in
         if depth == 0 and (why := as_bash(text).why):
             return why, ""  # the shell that runs the line reads it otherwise than can be told (brief 335)
         # Commands joined by a pipe or `&` run at the same time: each may write before the other runs a file.
-        together = any(before.strip() in ("|", "&", "|&") for before, _ in pieces(text))
+        together = _READING.budget.at_once or any(before.strip() in ("|", "&", "|&") for before, _ in pieces(text))
         for path, part, number in seen.opened:
             # A file run after the line may have written it asks (review 199, round 2); a command's own writes and
             # what runs after it, in turn, are not held against it.
@@ -2175,6 +2179,9 @@ def _untold(text: str, here: str | None, files: bool, depth: int) -> _Seen:
         shown = joined(words)
         budget.commands += 1
         number = budget.commands
+        if found.words and program(found.words[0]) in ("start", "start-process", "saps") and "wait" not in {
+                word.lower().lstrip("/-") for word in found.words[1:]}:
+            budget.at_once = True
         written += [(word, at, number) for word in _written(found, words)]
         opened += [(path, shown, number) for path in found.opened]
         if not found.untold and found.fed and found.words and _fed_writer(program(found.words[0])):

@@ -161,6 +161,46 @@ The orchestrator may want a ledger line for 350's "a known walk to keys is refus
   - The check list is 55 files, slower than 14 (the files above alone took about 74 minutes).
 - **Surprising:** the shared pre-commit hook points at lefthook in a worktree that no longer exists (`thr_zz936tbcjg-1`). I set `LEFTHOOK_BIN` in my own shell only, to the main checkout's lefthook, and changed nothing shared. Every code commit went through the hook ("All checks passed!"). My first code commit had skipped it; I undid it (`reset --soft`, unpushed) and made it again through the hook.
 
+### Send-back 1
+
+Worker, 1 January 2027, after review 366's block. Code commit: `ffc7dab066c`.
+
+**What failed first.** I wrote the tests first in `test_handed.py`, beside the 356 test. On the branch as it stood (`start` in `_ONLY_RUNS`), 29 of 30 failed:
+- every shape of the three roads;
+- `start ""`, `start /b` and `start /wait` of a page;
+- the plain form's later-write checks.
+
+The PATH line already asked. I then swapped in `start ./made.sh; cp a.txt made.sh`, judged with the committed code: it went (red).
+
+**Built** (`handed.py`):
+- `start` is out of `_ONLY_RUNS` again.
+- `_start` now says "only runs" just for the plain form: the bare word cmd or PowerShell reads as its own (`start`, `@start`, any case, through `sudo`/`nohup`), then one place, no switch, no title, and no `PATH=` on the line. Any other form (`/d`, `/b`, `""`, `-WorkingDirectory`, `./start`, `start.exe`, `tools/start`) is judged as on `main`.
+- A `start`, `start-process` or `saps` without a wait word counts as `&`, so a write before or after it on the line still asks (`_Budget.at_once` in `reading`'s check).
+- `saps` and `start-process` are only stricter than on `main`.
+- [177] still goes. `handed.py` is 2225 lines, 7 over `main` (rule 4: a deviation).
+
+**Differential** (old = `main`'s add-on, new = this branch; judged, never run):
+- **The reviewer's grid** (`probe366/diff.py`, the same 37,620 lines and seed, at the reader):
+  - 1,158 go from ask to go, all of them plain forms: `start` 221, `@start` 240, `START` 236, `sudo start` 245, `nohup start` 216 (bash 425, cmd 362, PowerShell 371).
+  - None is on a road: checked by line for a folder switch, a project's own start, or a later write to the file `start` opens.
+  - 4,781 go from go to ask (the switch forms now as on `main`, and writes counted as `&`). 2,097 change only their reason.
+- **At the hook**, the reviewer's 63 hook lines × 4 places (outside, a bare Workspace, the Bakery, a Loop's run):
+  - The only changes are `start site/index.html`, from ask to go ×3 and from refused to go in the Loop's run. That is [177] and nothing else.
+  - Every road line keeps `main`'s verdict.
+
+**Older gaps, also on `main`, left out of the table:** `saps bash -ArgumentList made.sh -WorkingDirectory sub` and `start made.sh; cp a.txt made.sh` (a bare script name is not read as a file of the folder) go on `main` and here alike. Owner: `handed`, next reader brief.
+
+**Runs, one file at a time** (Git's bin first; the earlier "really runs" failures were WSL's bash):
+- `test_handed` 837 passed;
+- `test_handed_ordinary_review199` 192;
+- `test_handed_ordinary` 192;
+- `test_handed_review199` 130 passed, 1 skipped;
+- `test_handed_review199_round2` 170 passed, 1 skipped;
+- `test_guard_hooks -k "start or 343 or 350 or 184 or ordinary or made"` 132 passed, 318 deselected (21:37);
+- `test_guard_files` 3 passed.
+
+**Not run:** the whole suite (the orchestrator runs it). `guard_files.txt`'s note now names all five tests that fail only under load.
+
 ## Verification
 
 (the orchestrator writes here)

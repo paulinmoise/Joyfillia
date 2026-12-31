@@ -60,8 +60,45 @@ Look hardest for:
 
 ## Report
 
-(The worker writes this.)
+**Reviewer:** Sonnet 5.6, high, 1 January 2027, on `4b4b681e704`. **Verdict: BLOCK.** `start` in `_ONLY_RUNS` opens three roads that asked before and go now. The five changed expectations are sound. No test was bent.
+
+"Ask" below is the cannot-read card, "the same command changes X before it runs it", outside any Workspace, in a bare Workspace and in the Bakery; in a Loop's run the same line was **refused**. "Go" is no card in all four. All judged at the hook; nothing was run.
+
+**1. Mend before merge. `start /d DIR` is judged by the wrong folder's file.** `_start` (`handed.py:687-693`) drops `/d DIR`; `_ONLY_RUNS` (`:1691`) now removes the only card. Was ask, now go, should ask:
+- `start /d sub run.cmd` (harmless `run.cmd` here; `sub/run.cmd` types another Agent's keys), also `/b /d`, `//d`, `cmd //c …`.
+- `start /d sub bash made.sh` (`sub/made.sh` reads the keys, then `rm -rf ..`), `/dsub`, `/d ..`, `/d /tmp/x`.
+- PowerShell's same: `powershell -c "start bash made.sh -WorkingDirectory sub"`.
+- Reach: an Agent writes a harmless script here and another in `sub` with file tools, or a project carries them, then runs one line.
+
+**2. Mend before merge. A project's own `start` is taken for cmd's.** `program()` (`handed.py:248-255`) strips folder and ending. Was ask, now go, should ask:
+- `./start; bash made.sh`, `./start.exe; …`, `start.exe; …`, `start.ps1; …`, `tools/start; …`, `start/gen; …` (any file under a folder `start/`), `bash -c './start'; …`, `./start && ./gradlew build`.
+- Reach: `./start` is a common project script; it can rewrite `made.sh`, which then runs unjudged.
+
+**3. Mend before merge. `start` returns at once, so a later write can reach the file first.** Was ask, now go, should ask:
+- `start /b bash made.sh; echo 'rm -rf x' > made.sh`, `start bash made.sh && cp a.txt made.sh`, `start run.cmd` + new line + `cp a.txt run.cmd`. With `&` or `|` it still asks. Who wins the race was not measured.
+
+**Proposed mend (not tried):** in `_handed`, `only_runs` only when the word is exactly `start`/`@start` and no `/d` or `-WorkingDirectory` is given; in `reading` (`:2144`), a `start` without `/wait` counts a later write as `&` does. `start site/index.html` ([177]) should still go. A test line per shape above.
+
+**Differential** (`handed.reading`, real old file against new; seed 366; bash, `cmd //c`, PowerShell): 37,620 lines; ask→go **8,077**; go→ask **0**; both ask but name another file 1,514. All 8,077 lost the one card above. By shape:
+- 4,918: same verdict as the line without `start` (harmless).
+- 2,355: finding 2. 778: finding 1. 26: finding 3.
+- **Held places:** none of the 8,077 writes one by its own words (the only write targets are `made.sh` and `run.cmd` in the working folder). Under findings 1 and 2 the file that runs was never read, so what it writes is unknown; the other guard rules do not read `_ONLY_RUNS`.
+
+**Changed expectations** (all five stand; each test fails if the line goes uncarded or is allowed):
+- [81] `sqlite3` pipe into `CARDED`: brief 343, send-back 1, point F. [157] made path: brief 350, point 4.
+- [121], [122] wrappers in the folder: 343 part 4; a new test keeps the card when `gradlew` is missing.
+- Low off: `ls` asks, the `grep -r` walk is refused: ledger, 1 January 2027. Stronger than before.
+- `_Untold` to `UnreadPlace`: brief 350; exact type, and the hook asks. Counts (122, 51, 17) and `VERSION` 190 follow.
+
+**A person's press:** `start AGENTS.md` and `start https://host/?k=$K` unchanged; `start "" "\\server\share\x"` goes on both; `start x.bat` asked and now goes as `x.bat` does (`start wipe.bat` still asks on the folder card).
+
+**Should fix:** the note in `guard_files.txt` names 3 of the 5 load-only tests; missing `test_history_watch.py::test_a_call_whose_look_cannot_finish_in_time_is_held_and_a_card_says_so` and `test_sent_files.py::test_no_form_on_any_road_sends_a_refused_file_and_the_rest_arrives`.
+**Note:** `test_guard_files.py` misses five made-up shapes (a reader asked directly with no `"terminal"`; `load_addon()` without `part()`; a helper not named `test_*`; `part()` or the tool name by variable). I found no existing file it misses.
+**Same as `main`, not made worse:** a switch after the title (`start "" /b keys.bat`) is never read; a `.bat` that types another Agent's keys goes when run by name.
+
+**The other reviewer checks:** scope, patterns, engine (`git diff v0.23.1` empty), secrets and dependencies (none): nothing fails. **The two questions:** [177] is solved, but too widely; the next change is easier for `guard_files.txt`, and the rule needs to sit in `_start`, which knows the switches.
+**Not run:** no changed test file to a result (my run was cut off by the host restart), so none of "Done when" for brief 356; `test_guard_hooks.py`; the real app. At the hook, "old" was the new code with `start` taken out of the set (the only code change). `activate.ps1` did its first-run tool install in this worktree; the tree stayed clean. My probe files are out of the worktree.
 
 ## Verification
 
-(The orchestrator writes this.)
+1 January 2027. Report read whole. The block is accepted: I read `_start`, `program` and `_ONLY_RUNS` myself and each of the three roads follows from the code. 356 went back to its builder (send-back 1) with these lines as its tests. Its five changed expectations stand.
