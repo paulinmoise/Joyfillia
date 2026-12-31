@@ -50,7 +50,7 @@ const CAKES: Workspace = { id: 4, name: 'Kigali Cakes', memberIds: ['frank'], re
 const FRANK = { name: 'Frank', working: false, dot: 'bg-agent-frank' }
 const page = (id: string, label = id) => ({ id, label, url: `file:///${id}`, web: true })
 
-const command = (over: Partial<AgentCommand> = {}): AgentCommand => ({ id: 'c1', command: 'npm install', output: 'added 3 packages', running: false, failed: false, ...over })
+const command = (over: Partial<AgentCommand> = {}): AgentCommand => ({ id: 'c1', command: 'npm install', output: 'added 3 packages', running: false, failed: false, refused: false, ...over })
 
 const handlers = { onClose: vi.fn(), onFill: vi.fn(), onSize: vi.fn(), onTool: vi.fn() }
 
@@ -219,6 +219,19 @@ describe('the terminal', () => {
     expect(log.textContent).toContain('npm testDid not work')
     expect(screen.getByTestId('own-terminal')).toBeTruthy()
     expect(hermes.wantTerminal).toHaveBeenCalledWith(true)
+  })
+
+  it('tags a refused command “Not run”, never as one that ran and did not work', () => {
+    hermes.useAgentWork.mockReturnValue({
+      changed: [],
+      commands: [command({ command: 'rm -rf build', output: 'Not allowed, so it was not run.', failed: true, refused: true })]
+    })
+    show('terminal')
+
+    const log = screen.getByRole('log', { name: 'Frank’s commands' })
+
+    expect(log.textContent).toContain('rm -rf buildNot runNot allowed, so it was not run.')
+    expect(log.textContent).not.toContain('Did not work')
   })
 
   it('says so while the Agent has run nothing', () => {
