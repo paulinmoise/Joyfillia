@@ -80,6 +80,14 @@ describe('what waits for the person in the Brain', () => {
     expect(result.current.notes[2]).toHaveLength(2)
   })
 
+  it('counts the night’s questions though the only Workspace’s notes cannot be read', async () => {
+    api.noteChanges.mockRejectedValue(new Error('the folder is away'))
+    const { result } = ask([2])
+    await pass(1)
+
+    expect(result.current.count).toBe(1)
+  })
+
   it('still counts the rest when one Workspace’s notes cannot be read', async () => {
     api.noteChanges.mockImplementation(async (id: number) => {
       if (id === 3) {

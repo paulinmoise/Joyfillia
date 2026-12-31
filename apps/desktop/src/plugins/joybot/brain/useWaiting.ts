@@ -15,7 +15,8 @@ export interface BrainWaiting {
   proposals: TidyProposal[]
   /** The changed notes of each Workspace asked for, as last read. */
   notes: Notes
-  /** How many questions wait. 0 while the Brain cannot be read: no screen says it has one then. */
+  /** How many questions wait. 0 while the Brain cannot be read (the night's questions say whether it can): no
+   *  screen says it has one then. */
   count: number
   /** The night's questions as an answer left them. */
   tidyAnswered: (now: Tidy) => void
@@ -71,7 +72,8 @@ export function useBrainWaiting(workspaceIds: number[], { nightSeldom = false } 
   })
 
   const proposals = tidy.data?.proposals ?? []
-  const readable = open && !tidy.isError && !notes.isError && tidy.data !== undefined && (workspaceIds.length === 0 || notes.data !== undefined)
+  // The notes are waited for, so the number does not jump as they arrive.
+  const readable = open && !tidy.isError && tidy.data !== undefined && !(workspaceIds.length > 0 && notes.isPending)
 
   return {
     night: tidy.data?.night ?? null,
