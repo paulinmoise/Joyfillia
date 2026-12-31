@@ -323,3 +323,58 @@ def test_the_session_copy_doors_never_reach_a_teams_copy(client, cakes):
         assert answer.status_code == 422, door
     assert [one["name"] for one in copies.copies(str(cakes))["copies"]] == ["mission-1-1"]
     assert client.post("/sessions/copies/make", json={"workspace_id": 999}).status_code == 404
+
+
+# ── nobody's copies: the door that takes any name (brief 365) ─────────────────
+
+NOBODYS = "/folders/history/copies/throw-away"
+
+
+def a_workspace(client, folder) -> dict:
+    return {"workspace_id": client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(folder)}).json()["workspace"]["id"]}
+
+
+def in_the_store(root, work):
+    store = BrainStore(root / "joybot")
+    try:
+        return work(books_part.Books(store))
+    finally:
+        store.close()
+
+
+def test_the_door_for_nobodys_copies_refuses_a_copy_that_is_a_sessions(client, cakes, root):
+    ask = a_workspace(client, cakes)
+    one = client.post("/sessions/copies/make", json=ask).json()["copy"]
+    spaces = [("Kigali Cakes", str(cakes))]
+    in_the_store(root, lambda books: sessions.held_copy(books, "s1", one["path"], spaces, may_bind=True))
+
+    refused = client.post(NOBODYS, json={**ask, "name": one["name"], "yes": True})
+    assert refused.status_code == 422 and "belongs to a Session" in refused.json()["detail"]
+    assert Path(one["path"]).is_dir()
+    assert client.post("/sessions/copies/throw-away", json={**ask, "name": one["name"], "yes": True}).status_code == 200
+
+
+def test_the_door_for_nobodys_copies_refuses_one_with_a_call_running_in_it(client, cakes, root):
+    ask = a_workspace(client, cakes)
+    one = client.post("/folders/history/copies/make", json={**ask, "name": "spare"}).json()["copy"]
+    in_the_store(root, lambda books: wall.before_call(books, "k1", str(cakes), one["path"]))
+
+    refused = client.post(NOBODYS, json={**ask, "name": "spare", "yes": True})
+    assert refused.status_code == 422 and "still working" in refused.json()["detail"]
+    assert Path(one["path"]).is_dir()
+
+    in_the_store(root, lambda books: wall.after_call(
+        books, "k1", worker="Frank", agent="frank", tool="terminal", unwatched=False, redact=lambda text: text))
+    assert client.post(NOBODYS, json={**ask, "name": "spare", "yes": True}).json() == {"thrown_away": "spare"}
+
+
+def test_a_copy_is_not_thrown_away_when_whose_it_is_cannot_be_read(cakes, books, monkeypatch):
+    one = copies.make_copy(str(cakes), "spare")
+
+    def unreadable(*_args, **_kwargs):
+        raise OSError("the disk")
+
+    monkeypatch.setattr(books.store, "read", unreadable)
+    with pytest.raises(ValueError, match="cannot tell whose"):
+        sessions.throw_away_nobodys(str(cakes), "spare", True, workspace_id=1, books=books)
+    assert Path(one["path"]).is_dir()

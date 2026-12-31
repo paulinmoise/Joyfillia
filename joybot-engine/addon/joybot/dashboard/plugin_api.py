@@ -889,10 +889,12 @@ def merge_a_copy_back(payload: dict = Body(...)) -> dict:
 
 @router.post("/folders/history/copies/throw-away")
 def throw_a_copy_away(payload: dict = Body(...)) -> dict:
-    """Remove a copy with its work. Refused unless `yes` is true itself: the Owner's own answer."""
+    """Remove a copy that is nobody's, with its work. Refused unless `yes` is true itself, the Owner's own answer,
+    and for a Session's or a worker's copy, which goes through its own door."""
     with _store() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
-        return _part("history_copies").throw_away(folder, payload.get("name"), payload.get("yes"))
+        return _part("session_copies").throw_away_nobodys(
+            folder, payload.get("name"), payload.get("yes"), workspace_id=payload["workspace_id"], books=_part("books").Books(store))
 
 
 # ── a Session on its own copy (brief 040) ────────────────────────────────────

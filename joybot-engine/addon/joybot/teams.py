@@ -108,6 +108,22 @@ def agent_copies(store: Any, agent: str) -> list[str]:
     return [os.path.join(folders[workspace_id], COPIES, copy) for copy, workspace_id in rows if workspace_id in folders]
 
 
+def whose(store: Any, workspace_id: int, names: Collection[str]) -> dict[str, dict]:
+    """The worker each of these copies of this Workspace belongs to, by the copy's name; a copy that is no worker's,
+    or whose worker's work was thrown away, is not in it (brief 365). Raised when the store cannot be read."""
+    rows = store.read(
+        "SELECT t.copy, t.mission_id, t.position, t.agent, t.title, m.lead, m.lead_session"
+        " FROM mission_tasks t JOIN missions m ON m.id = t.mission_id"
+        " WHERE m.workspace_id = ? AND t.copy != '' AND COALESCE(t.copy_ended, '') != 'thrown_away' ORDER BY t.round",
+        (workspace_id,),
+    )
+    return {
+        copy: {"kind": "worker", "mission_id": mission, "position": position, "agent": agent, "title": title,
+               "lead": lead, "session_id": session or None}
+        for copy, mission, position, agent, title, lead, session in rows if copy in names
+    }
+
+
 class NoBoard(Exception):
     """The board made no Tasks for the team. Everything made for it was taken back."""
 

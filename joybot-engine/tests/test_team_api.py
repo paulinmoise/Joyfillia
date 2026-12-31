@@ -794,3 +794,13 @@ def test_a_copy_kept_after_its_merge_is_shown_with_its_files_and_can_be_thrown_a
     assert client.post("/teams/1/throw-away", json={"position": 1, "yes": True}).status_code == 200
     assert team_of(client)["workers"][0]["kept_files"] is None
     assert copy_names(cakes) == ["mission-1-2"]
+
+
+def test_the_door_for_nobodys_copies_refuses_a_workers_copy(client, home, cakes):
+    """Brief 365: that door took any copy, a worker's at work too."""
+    started(client)
+    asked_for = {"workspace_id": 1, "name": "mission-1-1", "yes": True}
+
+    refused = client.post("/folders/history/copies/throw-away", json=asked_for)
+    assert refused.status_code == 422 and "belongs to a worker" in refused.json()["detail"]
+    assert copy_names(cakes) == ["mission-1-1", "mission-1-2"]
