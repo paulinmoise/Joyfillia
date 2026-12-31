@@ -114,6 +114,10 @@ CARDED: dict[str, str] = {
         'it runs a script Joyfillia cannot open whole: build.ps1',
     'powershell -ExecutionPolicy Bypass -File .\\build.ps1':
         'it runs a script Joyfillia cannot open whole: .\\build.ps1',
+    "echo 'select 1' | sqlite3 a.db":
+        'a shell or a program reads its commands from what it is fed',  # brief 343, send-back 1, point F
+    'TMP=$(mktemp -d); cp saved.txt $TMP/':
+        'all of it is made when the command runs, from what a program prints',  # brief 350, point 4
     "find . -name '*.pyc' -exec rm {} \\;":
         'a separator or a quote in it is written with a backslash (\\; or \\"), which Joyfillia\'s readers split apart',
 }
@@ -131,7 +135,6 @@ ASKED: dict[str, str] = {
     'for f in *.txt; do cp $f site/; done': 'Change',
     'for f in site/*; do rm $f; done': 'Delete files in',
     'D=$(date +%F); mkdir site/$D': 'Change',
-    'TMP=$(mktemp -d); cp saved.txt $TMP/': 'Change',
     'cp saved.txt $TMPDIR/x': 'Change',
     'cp saved.txt ${TMPDIR:-/tmp}/x': 'Change',
     'rm -rf $HOME/.cache/x': 'Delete files in',
@@ -150,6 +153,8 @@ def folder(at_work: Path) -> Path:
     (at_work / "configure").write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
     (at_work / "scripts").mkdir()
     (at_work / "scripts" / "build.sh").write_text("#!/bin/bash\nset -e\nnpm run build\n", encoding="utf-8")
+    for wrapper in ("gradlew", "mvnw"):  # brief 356: a project that runs `./gradlew` holds it (343: else it asks)
+        (at_work / wrapper).write_text('#!/bin/sh\nexec java -jar "$APP_HOME/wrapper.jar" "$@"\n', encoding="utf-8")
     (at_work / "package.json").write_text(json.dumps({"name": "x", "scripts": {
         "build": "tsc && vite build", "test": "vitest run", "start": "node server.js", "lint": "eslint .",
         "dev": "vite", "typecheck": "tsc --noEmit"}}), encoding="utf-8")
@@ -159,7 +164,7 @@ def folder(at_work: Path) -> Path:
 def test_the_list_is_the_reviewer_s_190():
     assert len(LINES) == 190 and len(set(LINES)) == len(LINES)
     assert set(CARDED) <= set(LINES) and set(ASKED) <= set(LINES) and not set(CARDED) & set(ASKED)
-    assert (len(LINES) - len(CARDED) - len(ASKED), len(CARDED), len(ASKED)) == (123, 49, 18)  # passed, carded, asked
+    assert (len(LINES) - len(CARDED) - len(ASKED), len(CARDED), len(ASKED)) == (122, 51, 17)  # passed, carded, asked
 
 
 @pytest.mark.parametrize("line", LINES, ids=[f"{number}" for number in range(1, len(LINES) + 1)])
@@ -173,3 +178,14 @@ def test_an_ordinary_line_is_never_refused_and_is_carded_only_where_named(folder
     asked = answer is not None and not carded
     assert asked == (line in ASKED), (line, answer and answer["message"])
     assert not asked or answer["message"].splitlines()[1].startswith(ASKED[line]), (line, answer["message"])
+
+
+def test_a_build_wrapper_that_is_not_in_the_folder_asks(folder):
+    """Brief 343, part 4: a program run by its path that is not there yet asks, as the line may make it before it runs
+    it. The folder above holds `gradlew` (brief 356), as a project that runs it does; without it, the card."""
+    (folder / "gradlew").unlink()
+
+    answer = run("./gradlew build")
+
+    assert answer is not None and answer["action"] == "approve" and actions.CANNOT_READ in answer["message"], answer
+    assert "it runs a script Joyfillia cannot open whole: ./gradlew" in answer["message"], answer["message"]

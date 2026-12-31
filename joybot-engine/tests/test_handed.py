@@ -99,6 +99,7 @@ READ = [
     "bash --norc -c '{c}'", "zsh -c '{c}'", "wsl {c}", "wsl -e {c}", "wsl --exec {c}", "wsl -- {c}", "wsl -d x -u y {c}",
     "wsl --shell-type login {c}", "wsl bash -c '{c}'", "wsl.exe sh -c '{c}'",
     'start "" {c}', "start {c}", 'cmd //c start //b //wait {c}', 'cmd //c "start /b /wait {c}"', 'cmd //c call {c}',
+    'start "" cmd //c "{c}"', 'start /b powershell -c "{c}"', 'start //b cmd //c "{c}"',  # brief 356: `start` runs them
     "conhost --headless {c}", 'runas /user:admin "{c}"', 'forfiles /m x /c "{c}"', 'forfiles //m x //c "{c}"',
     'schtasks /create /tn x /tr "{c}" /sc once /st 00:00', 'wmic process call create "{c}"',
     'Start-Process cmd -ArgumentList "/c {c}"', 'Invoke-Expression "{c}"', 'iex "{c}"',
@@ -617,3 +618,18 @@ def test_339_long_lines_bash_reads_hold_no_memory_after_their_call():
     finally:
         tracemalloc.stop()
     assert held < 2 * 1024 * 1024, held
+
+
+# ── brief 356: cmd's `start` only runs what it hands on ──────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("line", ["start site/index.html", 'start "" site/index.html', "start /b site/index.html"])
+def test_356_start_writes_nothing_before_the_file_it_opens(tmp_path, line):
+    """[177] of review 199's lines: `start` was taken for a program that may write anything before the file it hands
+    on runs, and the card said "the same command changes index.html before it runs it"."""
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site" / "index.html").write_text("<p>", encoding="utf-8")
+
+    assert handed.reading(line, str(tmp_path)) == ("", ""), line
+    written_first = f"echo x > site/index.html; {line}"
+    assert handed.reading(written_first, str(tmp_path))[0] == handed.CHANGED.format(name="index.html"), written_first
