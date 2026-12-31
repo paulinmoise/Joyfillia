@@ -138,7 +138,26 @@ The answer is `merge_done`'s own, with `saved`, `ready` and `stopped`. A failure
 
 ## Report
 
-(The worker writes this, in the format of [the template](_template.md). 30 lines at most.)
+- **Built:** one press in the team's foot saves the folder, merges each finished copy one at a time, and closes the Boss's Session. It refuses in words before anything is done, stops at the first thing that needs the person, and says what was done and why it stopped. A second press goes on; two at once, of either button, do it once.
+- **Commands run** (Linux, Python 3.14.11, node 26.15.1, `main` merged first):
+  - Red first: 13 door tests (`404 Not Found`); 7 of the stop-point tests against slice 1 (`assert (True is False)`); 13 screen tests and the keeper's missing file; later 1 more keeper test.
+  - "Done when", pytest as written: `613 passed, 10 skipped, 13 warnings in 80.23s`. vitest, team and shell: `Test Files 36 passed (36)`, `Tests 435 passed (435)`. `pnpm run typecheck`: exit 0. eslint on the changed files: exit 0. The engine diff: nothing.
+  - Fast loop: all our screens `Tests 2445 passed (2445)`. `pnpm run lint`: `0 errors, 418 warnings`, none in the new files. The whole add-on suite, split over four processes: 26 failed, 15,249 passed. The same 26, by name, fail on `origin/main` here (`26 failed, 184 passed` on both).
+- **Files changed:** `teams.py`, `dashboard/plugin_api.py`, `VERSION` 189 to 190 and its pin; `team/CloseAll.tsx`, `CloseAllKeeper.tsx`, `CloseSteps.tsx` (new), `team/merging.ts`, `api.ts`, `useTeams.ts`, `shell/TeamPanes.tsx`, `shell/Sidebar.tsx` (the keeper's line and its import), `i18n/en/team.ts`. Tests: `test_team_api.py`, `api.test.ts`, `useTeams.test.ts` (cases added, none changed), `CloseAll.test.tsx`, `CloseAllKeeper.test.tsx` (new).
+- **Your conditions:** 1: brief 361 is not in `main` yet, so this closes with `closeSession`; the person lands on the empty view (see "Next change"). 2: an empty line is refused by the button and by the add-on. 3: yes. 4: the words are "cannot tell". 5: a test holds the old call's answer past a kept copy.
+- **The standard:** owner `teams.py` (`close_all`: the steps and their order); `CloseAllKeeper.tsx` owns the close and what is said.
+  - Kept: 2, 8, 10 (the router's app-only check), 12, 13, 17 and 19 (a failure is noted by kind), 18, 20, 25, 28 to 30, 32. One test patches the private `merge_writes._move`, with the reason beside it: only Windows refuses to move a folder in use.
+  - Rule 4 broken: older files grew. `plugin_api.py` 3304 to 3335, `Sidebar.tsx` 1180 to 1182. No new file or function is over its limit.
+  - Today's problem: solved. The next change: easier; a new step is one entry in the list.
+- **Differs from the approach:** a finished team that was asked to close also stays on screen (the same condition in `useTeams.ts`), or the last "Throw this away" would leave nothing to press.
+- **Branch and commits:** `room/364-save-merge-and-close-all-s8b3`: `aa4e9ca2f6`, `7acaee02a8`, `1755cdc805`, `6527e3db4f`, `e8cee3db99`; `origin/main` merged.
+- **Not run:** Windows, the real app, `test:ui`, the platform tests, the build. Look there at: the close and where it lands, a message half typed in the Boss's box, a file held open in a copy, the foot at the narrowest window. The skill `agent-skills:security-and-hardening` is not installed here: I went through the brief's threat note by hand.
+- **Surprising:** the commit hook needs `just` and the pinned ruff. I put both in `/tmp` and ran the hook with `GITHUB_ACTIONS=true` and `HERMES_PYTHON`, so it used that Python. No hook was skipped.
+- **Next change and debt:**
+  - When 361 lands: `closeAndLand` moves the person to a new Session, always. The keeper may close a Boss's Session that is not on screen, so call it only when it is, and `closeSession` otherwise. It also needs the Workspace's folder, and says its own line beside the keeper's dialog. The place is `closeAndLook`.
+  - For known issues, beside the two gaps you wrote: a done worker whose copy is gone stops every later press, so the person closes that Session by hand. Owner `teams.py`; revisit with the fix in `history_copies.py`.
+  - The picture is in `daily/` twice, the same file: yours, and `2027-01-01-close-all.png`, which the brief names.
+- **New sentences for the Owner,** besides those on the day's page and in the picture: "No finished work is left to merge" · "When that is settled, press Save, merge and close all again. It goes on from here." · "Something went wrong, so this stopped. What was saved and merged stays." · "Something went wrong, so this stopped here. What was done stays done." · "Shema's work was merged, but its copy holds files its history leaves out, which would be lost: .env. Keep what you need, then throw the copy away in the Terminal tool." · "Shema's work was merged, but something on this computer is using the files of its copy, so the copy is still there. Close what uses them." · "Teta did not finish its work. Look at its copy, then throw it away in the Terminal tool." · "The line of a save is at most 200 letters."
 
 ## Verification
 
