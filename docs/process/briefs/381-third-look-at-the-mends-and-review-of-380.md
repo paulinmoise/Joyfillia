@@ -59,4 +59,42 @@ Changing any code or test. The engine's folders. Faults that are the same on `ma
 
 ## Report
 
+**Reviewer:** Sonnet 5.6, high, cloud Linux, 1 January 2027, on `23299965392`. **368-1: merge. 368-3: merge with should-fix. 367-1: merge with should-fix. 367-2: merge with should-fix. 370: merge. 380: merge with should-fix.** Nothing blocks. Mend the first two findings before the merge: each is one line. Paths are in `joybot-engine/addon/joybot/`.
+
+**368-3. Should fix, opened by the mend:** `skill_use.py:86` lets a skill pass if ANY spelling of its file lies in a sound folder.
+- Reach: in a changed skill, `SKILL.md` becomes a link to a sound copy (another Workspace's), and `more.md` holds new orders.
+- `skill_view(name, file_path="more.md")` serves them and the hook says go, with no note to the Owner. `655931b24b8` refused. `main` has no check.
+- Limits: the Agent must ask for that file by name (no shipped skill has one). A file link on Windows needs Developer Mode or admin.
+- Should: `all(any(...) for path in spelled)`. Tried: refused again, the 368 tests pass (198).
+
+**380. Should fix:** `own_places.py:1125` wants the literal word `create`. These go with no card, in a Task too, and bash makes each a `create`:
+- `hermes kanban cre\ate … --skill x`, `… ${C:-create} …`, `… $C …` (`C` exported in an earlier call).
+- Should: drop `"create" in args`; only `create` takes `--skill`. Tried: all three refused, `test_skill_use.py` passes.
+- Otherwise shut: the tool, plain and cut-short command lines, wrappers, `cron`, the board's file. No door of ours gives a schedule a skill; a sound one made by hand is not stopped.
+
+**367-2. Should fix:** `own_places.py:2577`, `_AWK_WRITES` stops at `;`, `}` and a line end, inside a string too.
+- `T=$(cat t.txt); awk -v f="$T" '{print $1 ";" $2 > f}' a.txt` goes. So does `printf "%s;", $1 > f`, also with `f=<Bakery>/AGENTS.md` after such a `T=…`. As on `main`.
+- Should: take quoted strings out and join a line ending in `,` before the match (not tried).
+- Cost, note: an untold `-v` used only to filter now asks an outsider: `awk -v m="$M" '$2==m {print > "month.csv"}'`. A Member goes.
+
+**367-1. Should fix:** `bash_rows.py:147` wants a `/` after a glued name. `ln -s ~/Documents b && tar -xCb -f a.tar` goes; so do `cp -rftb Bakery`, `unzip -qodb a.zip`. Spaced, they are refused. As on `main`. Should: `(?:[\\/]|$)` for the option bundle.
+
+**368-1: shut.** 60,000 random patches and writes: in the 24,000 cards checked, no word of the Agent's was hidden from the window's text. A copy elsewhere on the card cannot stand in, since the Agent cannot add lines there (read, not tried). A Task refuses; a command shows no words.
+- **Note:** `outside.py:847` judges the card without its number. Words ending `password =`, `API_KEY=` or `Authorization:` make the engine draw `Request ***` or `*** 2`. I found no screen that reads that line.
+
+**370: merge.** A change under the open question sends what it opened with, is refused, and asks again. I found no yes to words not seen.
+
+**Same on `main`:** with Low off or off Windows, `execute_code` can call `kanban_db.create_task(skills=…)` with no card.
+
+**The two questions.** Today's problem: yes, with the four small holes above. Next change: easier for skills (one rule, a test per door); the line readers grow by one spelling a review.
+
+**Ran** (Python 3.14.11, SQLite 3.55.0).
+- Ten test files of skills, words, Library, Loops, imports and the guard: 2,089 passed, 17 skipped, 1 xfailed. `ruff` clean; engine diff empty.
+- Library screen: 58 passed (Node 24, not 26).
+- Each of 8 mends taken out: its test fails. The old `RemoveItem.tsx`: the new test fails.
+- Differential, 8,656 lines x 4 stands. Against `655931b24b8`: 0 weaker on command lines (368-3 above is weaker). Against `main`: one line weaker, `start site/index.html`, which is 356's intent.
+- No line was run. Probes and copies removed; code unchanged.
+
+**Not checked:** types, lint of the app, the whole suite, build, the app, a gateway running a Task; on Windows: junctions, the window. Brief 379, also in the joined copy, is outside this job.
+
 ## Verification
