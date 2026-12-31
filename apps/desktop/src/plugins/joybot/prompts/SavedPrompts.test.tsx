@@ -138,3 +138,77 @@ describe('renaming a saved prompt', () => {
     expect(field().value).toBe('Prices')
   })
 })
+
+const QUESTION = 'Delete the prompt “Price list”? It is removed for good.'
+
+describe('deleting a saved prompt', () => {
+  it('asks first, naming the prompt, "Delete for good" before "Keep it", which holds the keyboard', async () => {
+    await open()
+    fireEvent.click(button('Delete Price list'))
+
+    const question = screen.getByRole('group', { name: QUESTION })
+    expect([...question.querySelectorAll('button')].map(found => found.textContent)).toEqual(['Delete for good', 'Keep it'])
+    expect(document.activeElement).toBe(button('Keep it'))
+    expect(h.remove).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['"Keep it"', () => fireEvent.click(button('Keep it'))],
+    ['Escape, which does not close the card', () => fireEvent.keyDown(button('Keep it'), { key: 'Escape' })]
+  ])('deletes nothing on %s, and gives the keyboard back to Delete', async (_, leave) => {
+    const onClose = vi.fn()
+    await open(three(), onClose)
+    fireEvent.click(button('Delete Price list'))
+    leave()
+
+    expect(screen.queryByText(QUESTION)).toBeNull()
+    expect(document.activeElement).toBe(button('Delete Price list'))
+    expect(h.remove).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the next row', 'Price list', ['Weekly order', 'Thank you note'], 'Rename Thank you note'],
+    ['the row above, when it was the last', 'Thank you note', ['Weekly order', 'Price list'], 'Rename Price list']
+  ])('deletes that one by its id and moves to %s', async (_, gone, left, focused) => {
+    h.remove.mockResolvedValue(undefined)
+    await open()
+    fireEvent.click(button(`Delete ${gone}`))
+    fireEvent.click(button('Delete for good'))
+
+    await waitFor(() => expect(names()).toEqual(left))
+    expect(h.remove).toHaveBeenCalledTimes(1)
+    expect(h.remove).toHaveBeenCalledWith(three().find(found => found.name === gone)?.id)
+    expect(document.activeElement).toBe(button(focused))
+  })
+
+  it('moves to Close when none is left', async () => {
+    h.remove.mockResolvedValue(undefined)
+    await open([prompt(7, 'Weekly order')])
+    fireEvent.click(button('Delete Weekly order'))
+    fireEvent.click(button('Delete for good'))
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('No saved prompts here.'))
+    expect(document.activeElement).toBe(button('Close'))
+  })
+
+  it('says so in words when it did not happen, keeps the prompt and the question', async () => {
+    h.remove.mockRejectedValue(new Error('unreachable'))
+    await open()
+    fireEvent.click(button('Delete Price list'))
+    fireEvent.click(button('Delete for good'))
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("That didn't work. Try again."))
+    expect(names()).toContain('Price list')
+    expect(document.activeElement).toBe(button('Keep it'))
+  })
+
+  it('has one row open at a time', async () => {
+    await open()
+    fireEvent.click(button('Delete Price list'))
+    fireEvent.click(button('Rename Weekly order'))
+
+    expect(screen.queryByText(QUESTION)).toBeNull()
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
+  })
+})

@@ -15,7 +15,10 @@ export const prompts = {
     delete: 'Delete',
     deleteOf: (name: string) => `Delete ${name}`,
     saveName: 'Save the name',
-    needsName: 'A prompt needs a name.'
+    needsName: 'A prompt needs a name.',
+    ask: (name: string) => `Delete the prompt “${name}”? It is removed for good.`,
+    yes: 'Delete for good',
+    keep: 'Keep it'
   },
   save: {
     button: 'Save as a prompt',
