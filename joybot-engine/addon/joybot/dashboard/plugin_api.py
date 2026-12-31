@@ -2284,7 +2284,7 @@ def notes_of_a_workspace(workspace_id: int) -> dict:
         return {
             "folder": written.folder.name if written.folder is not None else None,
             "pages": [
-                {**_page_fields(page), "first": " ".join(page.memories[0].text.split()) if page.memories else ""}
+                {**_page_fields(page), "first": _part("shown").visible(" ".join(page.memories[0].text.split()), lines=True) if page.memories else ""}
                 for page in written.pages
             ],
         }
