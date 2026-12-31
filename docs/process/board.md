@@ -387,8 +387,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 371 | [A saved prompt can be renamed and deleted (359's job 4)](briefs/371-a-saved-prompt-can-be-renamed-and-deleted.md) | Sonnet 5.6, high | cloud (why: screens only) | thr_nkhqr4gknr | building: approach approved 1 January, conditions in the thread |
 | 372 | [The Brain's questions reach Home; the bar and the list say the right names (359's jobs 5 and 6)](briefs/372-the-brains-questions-reach-home-and-names-in-the-bar.md) | Sonnet 5.6, high | cloud (why: screens only) | thr_ajfzga5g9x | building: approach and picture approved 1 January, conditions in the thread |
 | 373 | [Review of brief 360 (the hold after a compression)](briefs/373-review-of-the-hold-after-compression.md) | Sonnet 5.6, high | cloud (why: the computer is held by the guard's checks; a different model from the builder's) | thr_f5b8uth7f7 | reported 1 January: merge with should-fix; Report merged, thread archived |
-| 374 | [Review of briefs 362 and 369](briefs/374-review-of-the-changes-in-a-sentence-and-the-night.md) | Sonnet 5.6, high | cloud (why: the computer is held by my checks; a different model from the builders') | T374 | running since 1 January |
-| 375 | [Review of briefs 363, 364 and 365](briefs/375-review-of-the-teams-close-the-copies-and-a-workers-commands.md) | Sonnet 5.6, high | cloud (why: the same) | T375 | running since 1 January |
+| 374 | [Review of briefs 362 and 369](briefs/374-review-of-the-changes-in-a-sentence-and-the-night.md) | Sonnet 5.6, high | cloud (why: the computer is held by my checks; a different model from the builders') | thr_fpmi2hrkat | running since 1 January |
+| 375 | [Review of briefs 363, 364 and 365](briefs/375-review-of-the-teams-close-the-copies-and-a-workers-commands.md) | Sonnet 5.6, high | cloud (why: the same) | thr_hb399nnj7e | running since 1 January |
 
 ## Scheduled jobs
 
