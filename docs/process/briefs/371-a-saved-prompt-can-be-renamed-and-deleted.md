@@ -120,7 +120,22 @@ Rejected: a "…" menu on each row and chip. The chips show 4 of 50, and a butto
 
 ## Report
 
-(The worker writes this, in the format of [the template](_template.md). 30 lines at most.)
+1 January 2027, Sonnet 5.6, cloud. Approved with five conditions; all built.
+
+- **Built:** one card renames and deletes a Workspace's prompts. Ways in: a row in Quick actions, one line on a new Session, "Show saved prompts" after any 422 refusal of a save while the Workspace has prompts (no copy of the 50). Deleting moves to the next row, the row above if it was last, or Close. Every list on screen updates.
+- **Tests seen failing first**, slice by slice; then, after `main` was merged in (docs only), in `apps/desktop`:
+  - `pnpm run typecheck`: exit 0. `pnpm run lint`: exit 0, "433 problems (0 errors, 433 warnings)"
+  - `vitest run --project ui src/plugins/joybot`: "Test Files 197 passed (197), Tests 2455 passed (2455)" (before: 193, 2419)
+  - `git diff --stat v0.23.1 -- agent … "*.py"`: nothing
+- **Real browser** (Chromium, the built card with a fake list, throwaway page): the keyboard order above holds; layout right.
+- **Files changed:** `prompts/` (new `SavedPrompts.tsx`, `ManagePrompts.tsx`; `SaveAsPrompt`, `api`, `usePrompts`, `model`), `shell/QuickActions.tsx`, `chat/NewSession.tsx`, `i18n/en/prompts.ts`, tests. No existing test changed beyond added cases and mock entries. No `VERSION` change.
+- **The standard:** owner `prompts/SavedPrompts.tsx` (actions on a prompt), `prompts/api.ts` (telling of a change). Rules 1, 4, 16, 18, 20, 29, 30, 32 kept; `QuickActions` 124 to 109 lines, `SaveAsPrompt` 90 to 78. No debt of part 5 rose. Today's problem: yes. Next change: easier.
+- **Branch and commit:** `room/371-a-saved-prompt-can-be-renamed-and-de-gknr`, last code `581b7b3e03`, merge of `main` `30476b93ed`.
+- **New sentences:** those of the Approach, as approved. None added.
+- **Not done / not run:** add-on tests (no add-on change), build, full `test:ui`, platform tests, the real app.
+- **Only the real app shows:** rename and delete through the desktop bridge; at 50, delete one and save; Escape and Ctrl+K beside the app's own keys; where the line and the button sit.
+- **Surprising:** a Workspace with no folder has no prompt rows in Quick actions (as before), so no manage row; a refused save still reaches its card. The rename box holds 80 characters, a copy of the add-on's limit, as the Session's box has. Chips and Quick actions rows still draw names without `visible`; the card does not.
+- **For the record (yours):** `features.md` and `what-is-built.md`: rename and delete of prompts built. Known issues: the Library's cap message has no button (370); the two points under "Surprising". Ledger: one card, not a menu on each row (rejected in the Approach).
 
 ## Verification
 
