@@ -3,70 +3,23 @@ import { createPortal } from 'react-dom'
 
 import type { Workspace } from '../brain/api'
 import { startGuided } from '../chat/GuidedSession'
-import { startSession } from '../hermes'
+import { startSession, useAgents } from '../hermes'
 import { t } from '../i18n'
 import { library as text } from '../i18n/en/library'
-import { type Added, AsksToReplace, guidedOf, type ItemState, type Kind, KINDS, libraryApi, type LibraryItem, sentenceOf, type Trust } from '../library/api'
-import { NotUsed } from '../library/ItemState'
-import { alsoAdds, isAdded, isUsed, type KindFilter, narrow, pathsAdded, sectionsOf, usesSkills } from '../library/model'
-import { RemoveItem } from '../library/RemoveItem'
+import { AsksToReplace, guidedOf, type ItemState, KINDS, libraryApi, type LibraryItem, sentenceOf } from '../library/api'
+import { ICONS, ItemPage, tint } from '../library/ItemPage'
+import { canBeAdded, isAdded, isUsed, type KindFilter, narrow, sectionsOf } from '../library/model'
 import { StoreShelf } from '../library/StoreShelf'
 import { useLibrary } from '../library/useLibrary'
+import { wordsOfAdding } from '../library/wordsOfAdding'
 import { useBarSlot } from '../shell/barSlot'
 import { usePlace } from '../shell/place'
 import { useAllWorkspaces } from '../shell/workspaces'
 import { cn } from '../ui/cn'
-import { AGENT_BG } from '../ui/components/agentColor'
 import { Tag } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
-import { IconDoc, IconFolder, IconPencil, IconPicture, IconSearch, IconSparkle } from '../ui/components/icons'
-import { MASCOT_NAMES } from '../ui/mascots/names'
-
-const ICONS: Record<Kind, typeof IconPencil> = {
-  skill: IconPencil,
-  'starter-kit': IconFolder,
-  'design-pack': IconPicture,
-  guided: IconSparkle,
-  prompt: IconDoc
-}
-
-/** A card's tile takes one character's colour, by where the item is on the shelf. */
-const tint = (id: string, shelf: LibraryItem[]) => AGENT_BG[MASCOT_NAMES[Math.max(0, shelf.findIndex(item => item.id === id)) % MASCOT_NAMES.length]]
-
-/** What adding did, in the words the Owner reads: what was left alone, what was kept, a trust list that failed. */
-export function wordsOfAdding(
-  item: LibraryItem,
-  workspace: string,
-  { added, trust, state }: { added: Added; trust: Trust; state?: ItemState | null },
-  shelf: LibraryItem[]
-): string[] {
-  if (added.already) {
-    return [text.said.already(item.name)]
-  }
-
-  const lines: string[] = [text.said.added(item.name, workspace)]
-
-  if (added.replaced) {
-    lines.push(text.said.replaced(shelf.find(candidate => candidate.id === added.replaced)?.name ?? added.replaced))
-  }
-
-  if (added.skipped.length > 0) {
-    lines.push(text.said.skipped(added.skipped))
-  }
-
-  if (added.kept.length > 0) {
-    lines.push(text.said.kept(added.kept))
-  }
-
-  if (state?.why) {
-    lines.push(text.unused[state.why](workspace))
-  } else if (trust.failed.length > 0) {
-    lines.push(text.said.trustFailed(trust.failed.map(failure => failure.agent).filter(Boolean)))
-  }
-
-  return lines
-}
+import { IconSearch } from '../ui/components/icons'
 
 export function Library() {
   const place = usePlace()
@@ -84,8 +37,10 @@ export function Library() {
   // Stage 7, phase 14a (brief 131): the store is the Library's second shelf, "From other people" (JF-29).
   const [which, setWhich] = useState<'others' | 'own'>('own')
 
+  const { agents } = useAgents()
+
   const items = shelf?.items ?? []
-  const added = shelf?.added ?? []
+  const added = (shelf?.added ?? []).filter(id => items.find(item => item.id === id)?.kind !== 'guided')
   const shown = narrow(items, kind, query)
   const chosen = items.find(item => item.id === chosenId) ?? null
 
@@ -107,7 +62,9 @@ export function Library() {
     try {
       const result = await libraryApi.add(target.id, item.id, replace)
 
-      setSaid(wordsOfAdding(item, target.name, result, items))
+      const members = target.memberIds.map(id => ({ id, name: agents.find(agent => agent.id === id)?.name || id }))
+
+      setSaid(wordsOfAdding(item, target.name, result, items, members))
     } catch (error) {
       if (error instanceof AsksToReplace) {
         setQuestion({ item, seen: error.seen, sentence: error.message })
@@ -249,11 +206,13 @@ export function Library() {
                         added={isAdded(added, item)}
                         busy={busy}
                         canAdd={target !== null}
+                        canStart={Boolean(target?.folder)}
                         chosen={item.id === chosenId}
                         item={item}
                         key={item.id}
                         onAdd={() => void add(item)}
                         onChoose={() => setChosenId(item.id)}
+                        onStart={() => start(item)}
                         shelf={items}
                         state={shelf.states[item.id]}
                         workspace={target?.name ?? ''}
@@ -267,7 +226,7 @@ export function Library() {
 
           <Glass className="flex min-h-0 flex-col overflow-auto p-5">
             {chosen ? (
-              <Detail
+              <ItemPage
                 added={isAdded(added, chosen)}
                 busy={busy}
                 item={chosen}
@@ -298,22 +257,26 @@ function Card({
   added,
   chosen,
   canAdd,
+  canStart,
   busy,
   state,
   workspace,
   onChoose,
-  onAdd
+  onAdd,
+  onStart
 }: {
   item: LibraryItem
   shelf: LibraryItem[]
   added: boolean
   chosen: boolean
   canAdd: boolean
+  canStart: boolean
   busy: boolean
   state: ItemState | undefined
   workspace: string
   onChoose: () => void
   onAdd: () => void
+  onStart: () => void
 }) {
   const Icon = ICONS[item.kind]
 
@@ -325,6 +288,10 @@ function Card({
         </span>
         {added ? (
           <Tag tone={isUsed(state) ? 'ok' : 'quiet'}>{isUsed(state) ? text.added : text.notUsed}</Tag>
+        ) : !canBeAdded(item) ? (
+          <Button aria-label={`${text.guided.startCard} ${item.name}`} disabled={!canStart} onClick={onStart} variant="outline">
+            {text.guided.startCard}
+          </Button>
         ) : (
           <Button aria-label={`${text.add} ${item.name}`} disabled={!canAdd || busy} onClick={onAdd} variant="outline">
             {text.add}
@@ -339,124 +306,6 @@ function Card({
         )}
       </button>
     </li>
-  )
-}
-
-function Detail({
-  item,
-  shelf,
-  added,
-  busy,
-  state,
-  workspace,
-  onAdd,
-  onRemoved,
-  onStart,
-  refresh
-}: {
-  item: LibraryItem
-  shelf: LibraryItem[]
-  added: boolean
-  busy: boolean
-  state: ItemState | undefined
-  workspace: null | Workspace
-  onAdd: () => void
-  onRemoved: (lines: string[]) => void
-  onStart: () => void
-  refresh: () => void
-}) {
-  const Icon = ICONS[item.kind]
-  const paths = pathsAdded(item)
-  const skills = alsoAdds(item, shelf)
-
-  const buttons = (
-    <div className="flex flex-wrap gap-2">
-      <Button disabled={added || busy || workspace === null} onClick={onAdd} size="lg">
-        {added ? text.added : workspace ? text.addTo(workspace.name) : text.add}
-      </Button>
-      <Button disabled={!workspace?.folder} onClick={onStart} size="lg" variant="outline">
-        {text.startSession}
-      </Button>
-    </div>
-  )
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <span className={cn('flex size-[52px] items-center justify-center rounded-[14px] text-white', tint(item.id, shelf))}>
-        <Icon size={24} />
-      </span>
-      <div>
-        <h2 className="font-display text-[26px] leading-8 font-semibold tracking-title">{item.name}</h2>
-        <p className="text-body-lg text-ink-soft">
-          {text.kindOf[item.kind]} · {text.by}
-        </p>
-      </div>
-      <p className="text-body-lg">{item.line}</p>
-
-      {paths.length > 0 && (
-        <Part title={text.detail.folder}>
-          <ul className="flex flex-col gap-1.5 font-mono text-body">
-            {paths.map(path => (
-              <li key={path}>{path}</li>
-            ))}
-          </ul>
-          <p className="text-body text-ink-soft">{text.detail.never}</p>
-        </Part>
-      )}
-      {item.prompts.length > 0 && (
-        <Part title={text.detail.prompts}>
-          <ul className="flex flex-col gap-1.5 text-body">
-            {item.prompts.map(prompt => (
-              <li key={prompt.name}>{prompt.name}</li>
-            ))}
-          </ul>
-        </Part>
-      )}
-      {item.steps.length > 0 && (
-        <Part title={text.detail.steps}>
-          <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-body">
-            {item.steps.map(step => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
-        </Part>
-      )}
-      {skills.length > 0 && (
-        <Part title={text.detail.alsoAdds}>
-          <ul className="flex flex-col gap-1.5 text-body">
-            {skills.map(skill => (
-              <li key={skill.id}>
-                {text.detail.theSkill} <strong>{skill.name}</strong>
-              </li>
-            ))}
-          </ul>
-        </Part>
-      )}
-      {added && state?.why && workspace ? (
-        <NotUsed state={state} workspace={workspace.name} />
-      ) : (
-        usesSkills(item) && <p className="text-body text-ink-soft">{text.detail.skillLine(workspace?.name ?? null)}</p>
-      )}
-
-      <div className="mt-auto flex flex-col gap-4 pt-2">
-        {added && workspace ? (
-          <RemoveItem item={item} key={`${workspace.id}:${item.id}`} onRemoved={onRemoved} refresh={refresh} shelf={shelf} state={state} workspace={workspace}>
-            {isUsed(state) && buttons}
-          </RemoveItem>
-        ) : (
-          buttons
-        )}
-      </div>
-    </div>
-  )
-}
-
-function Part({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2 border-t border-ink/10 pt-3">
-      <h3 className="text-strong font-bold">{title}</h3>
-      {children}
-    </section>
   )
 }
 

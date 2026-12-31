@@ -46,6 +46,11 @@ export function isUsed(state: ItemState | undefined): boolean {
   return !state || state.why === null || state.skill === null
 }
 
+/** Whether an item is one to add. A guided Session is words that start a Session: there is nothing to put anywhere. */
+export function canBeAdded(item: LibraryItem): boolean {
+  return item.kind !== 'guided'
+}
+
 export function isAdded(added: string[], item: LibraryItem): boolean {
-  return added.includes(item.id)
+  return canBeAdded(item) && added.includes(item.id)
 }

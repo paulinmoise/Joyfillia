@@ -97,12 +97,14 @@ export const library = {
     already: (name: string) => `${name} is already added.`,
     /** Files the Owner already had, left as they are. */
     skipped: (paths: string[]) => `Left as they were, because you already have them: ${paths.join(', ')}.`,
-    /** Files of the old design pack that were not taken away because they are the Owner's or changed. */
-    kept: (paths: string[]) => `Kept, because you changed them: ${paths.join(', ')}.`,
+    /** Files of the design pack before this one that were not taken away: changed since, there before it, or held. */
+    kept: (paths: string[]) => `Kept, because they were changed after they were added: ${paths.join(', ')}.`,
+    yours: (paths: string[]) => `Kept, because they were there before the design pack: ${paths.join(', ')}.`,
+    stuck: (paths: string[]) => `Could not be taken away: ${paths.join(', ')}.`,
     replaced: (name: string) => `It replaced the design pack ${name}.`,
-    /** An Agent's list of trusted folders could not be updated: its Agent does not yet use the added skill. */
+    /** An Agent's list of trusted folders could not be updated. It is written again at the start of each conversation. */
     trustFailed: (agents: string[]) =>
-      `The skill is in the folder, but ${agents.join(', ')} will not use it until the next time the Library is opened or an Agent is added. Nothing is lost.`,
+      `The skill is in the folder, but ${list(agents) || 'Agents'} will not use it until the next conversation, when Joyfillia tries again. Nothing is lost.`,
     failed: "That didn't work. Try again.",
     needsFolder: 'This Workspace has no folder to add to.'
   },
@@ -128,7 +130,10 @@ export const library = {
     lead: (agent: string, line: string) => `A guided Session with ${agent}. ${line}`,
     steps: 'The steps',
     show: 'Show the exact instruction',
-    every: (agent: string) => `This is every word ${agent} is given. Nothing else is added.`,
+    every: (agent: string) =>
+      `These are all the words this guided Session gives ${agent}. As in every Session, ${agent} also has what the Brain and the folder say.`,
+    /** On its card in the Library, where another item has "Add". */
+    startCard: 'Start',
     copy: 'Copy',
     copied: 'Copied',
     copyFailed: 'It could not be copied. Select the words and copy them yourself.',

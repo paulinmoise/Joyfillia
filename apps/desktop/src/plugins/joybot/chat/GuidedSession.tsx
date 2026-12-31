@@ -1,8 +1,8 @@
 // A guided Session before it starts (JF-16, stage 4 phase 8): the item's title, its steps, its exact
 // instruction to read, copy or change, and "Start". The instruction is the Library's own text as the
 // app sends it (`library.py` reads it, `guidedOf` hands it over trimmed, and refuses one the app or the
-// engine would change or run as a command), shown as text and sent so: every word the Agent is given is
-// on the screen, and nothing is added.
+// engine would change or run as a command), shown as text and sent so: every word this Session gives the Agent
+// is on the screen. What every Session gives it beside them, the Brain and the folder, the screen says too.
 import { host } from '@hermes/plugin-sdk'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
