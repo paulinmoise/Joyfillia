@@ -27,6 +27,7 @@ export const prompts = {
     save: 'Save',
     cancel: 'Cancel',
     saved: 'Saved as a prompt',
+    showSaved: 'Show saved prompts',
     noWorkspace: 'This Session is not in a Workspace, so there is nowhere to keep a prompt.',
     failed: "That didn't work. Try again."
   }

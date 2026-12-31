@@ -1,16 +1,26 @@
-import { type KeyboardEvent, useState } from 'react'
+import { type KeyboardEvent, useRef, useState } from 'react'
 
-import { refusal } from '../brain/api'
+import { refusal, type Workspace } from '../brain/api'
 import { t } from '../i18n'
 import { usePlace } from '../shell/place'
 
 import { promptsApi } from './api'
 import { suggestedName } from './model'
+import { SavedPrompts } from './SavedPrompts'
 import { workspaceOfOpenSession } from './usePrompts'
 
 const text = t.prompts.save
 
 type State = 'asking' | 'idle' | 'saved' | 'saving'
+
+/** Whether there is anything to delete there. Unreadable reads as no: the refusal is already on screen. */
+async function holdsPrompts(workspaceId: number): Promise<boolean> {
+  try {
+    return (await promptsApi.list(workspaceId)).length > 0
+  } catch {
+    return false
+  }
+}
 
 /**
  * "Save as a prompt" over a message the Owner sent: a name, offered from its first line and his to
@@ -22,19 +32,26 @@ export function SaveAsPrompt({ words }: { words: string }) {
   const [state, setState] = useState<State>('idle')
   const [name, setName] = useState('')
   const [problem, setProblem] = useState('')
+  // The Workspace that refused the save and has prompts, and whether its card is open.
+  const [refusedBy, setRefusedBy] = useState<null | Workspace>(null)
+  const [showing, setShowing] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
 
   const ask = () => {
     setName(suggestedName(words))
     setProblem('')
+    setRefusedBy(null)
     setState('asking')
   }
 
   const save = async () => {
     setState('saving')
     setProblem('')
+    setRefusedBy(null)
+    let workspace: undefined | Workspace
 
     try {
-      const workspace = await workspaceOfOpenSession(place)
+      workspace = await workspaceOfOpenSession(place)
 
       if (!workspace) {
         setProblem(text.noWorkspace)
@@ -46,8 +63,15 @@ export function SaveAsPrompt({ words }: { words: string }) {
       await promptsApi.save(workspace.id, name, words)
       setState('saved')
     } catch (error) {
-      setProblem(refusal(error) ?? text.failed)
+      const said = refusal(error)
+
+      setProblem(said ?? text.failed)
       setState('asking')
+
+      // The engine's sentence says why. When it refused, deleting a prompt may be the way on.
+      if (said && workspace && (await holdsPrompts(workspace.id))) {
+        setRefusedBy(workspace)
+      }
     }
   }
 
@@ -78,11 +102,27 @@ export function SaveAsPrompt({ words }: { words: string }) {
   }
 
   return (
-    <span className="ml-auto flex items-center gap-2">
+    <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
       {problem && (
         <span className="text-small text-ink-soft" role="alert">
           {problem}
         </span>
+      )}
+      {refusedBy && (
+        <button className="text-small font-bold text-ink underline" onClick={() => setShowing(true)} type="button">
+          {text.showSaved}
+        </button>
+      )}
+      {refusedBy && showing && (
+        <SavedPrompts
+          onClose={() => {
+            setShowing(false)
+            setRefusedBy(null)
+            setProblem('')
+            field.current?.focus()
+          }}
+          workspace={refusedBy}
+        />
       )}
       <input
         aria-label={text.nameLabel}
@@ -91,6 +131,7 @@ export function SaveAsPrompt({ words }: { words: string }) {
         disabled={state === 'saving'}
         onChange={event => setName(event.target.value)}
         onKeyDown={onKeyDown}
+        ref={field}
         value={name}
       />
       <button

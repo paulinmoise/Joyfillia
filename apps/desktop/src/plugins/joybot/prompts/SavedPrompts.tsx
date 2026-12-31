@@ -1,6 +1,6 @@
 // The card that owns what a person can do to a saved prompt. Every way in (Quick actions, a new
 // Session, a full Workspace) draws this one, so another action is added here and nowhere else.
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
+import { type FormEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 import { refusal, type Workspace } from '../brain/api'
 import { visible } from '../brain/notes'
@@ -24,7 +24,8 @@ function useFocusNext() {
   // A new object each time, so the same control can be asked for twice.
   const [next, setNext] = useState<null | { name: string }>(null)
 
-  useEffect(() => {
+  // Before the screen is shown: a later move could take the keyboard from where a press just put it.
+  useLayoutEffect(() => {
     if (next) {
       within.current?.querySelector<HTMLElement>(`[data-focus="${next.name}"]`)?.focus()
     }
