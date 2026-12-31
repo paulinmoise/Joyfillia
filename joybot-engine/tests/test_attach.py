@@ -113,6 +113,7 @@ RIGHT = {
     "telemetry": {"shared_metrics": {"enabled": False, "send": False, "offer_version": 2}},
     "onboarding": {"profile_build": "off"},
     "display": {"busy_input_mode": "queue"},
+    "compression": {"in_place": True},
 }
 
 
@@ -223,6 +224,35 @@ def test_unattended_modes_that_already_deny_are_not_written():
     settings["approvals"]["cron_mode"] = "deny"
 
     assert attach._agent_settings(settings) is False
+
+
+# ── a compressed conversation keeps its id (brief 360) ────────────────────────
+
+
+def test_an_agent_set_to_change_a_conversations_id_is_put_right_and_nothing_else_in_its_file_changes(root):
+    home = agent_folder(root, "frank")
+    attach.write_agent_settings(home)
+    right = (home / "config.yaml").read_text(encoding="utf-8")
+    assert "  in_place: true\n" in right
+    theirs = right.replace("  in_place: true\n", "  in_place: false\n  threshold: 0.4\n") + "model:\n  default: x/y\n"
+    (home / "config.yaml").write_text(theirs, encoding="utf-8")
+
+    assert attach.write_agent_settings(home) is True
+    assert (home / "config.yaml").read_text(encoding="utf-8") == theirs.replace("in_place: false", "in_place: true")
+    assert attach.write_agent_settings(home) is False
+
+
+def test_a_new_agent_and_the_company_keep_the_setting_in_their_files_and_a_second_attach_changes_nothing(root, source):
+    """The engine's writer leaves out a value that equals its own default: the pin is kept all the same, so an engine
+    whose default changes changes nothing here."""
+    frank = agent_folder(root, "frank")
+
+    first = attach.attach_all(root, source, write_setting=attach.write_agent_settings)
+    again = attach.attach_all(root, source, write_setting=attach.write_agent_settings)
+
+    assert first.failed == again.failed == [] and sorted(again.unchanged) == ["default", "frank"]
+    for home in (root, frank):
+        assert attach.read_settings(home)["compression"] == {"in_place": True}
 
 
 # ── Plan 4, Task 2: no borrowed sign-ins, no questions from Hermes's own first run ──
