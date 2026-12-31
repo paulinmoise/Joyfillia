@@ -16,9 +16,11 @@ standing conversation, a Task, a Loop's run and a child:
 
 from __future__ import annotations
 
+import json
 import ntpath
 import os
 import shlex
+from pathlib import Path
 
 import pytest
 from conftest import part
@@ -198,6 +200,85 @@ def test_a_home_sign_that_cannot_be_told_still_reads(person, monkeypatch):
                    "cd ~frank", "cd /tmp && cd - && ls"]) == []
     assert guard.before_tool(tool_name="read_file", args={"path": "~frank/notes.txt"}, tool_call_id="t",
                              session_id="s_209") is None
+
+
+# ── 1b. a name set or built on the line, and a link (review 358, findings 1 and 2) ───
+
+
+def _named_lines(w: str) -> list[str]:
+    """Lines that write in, or take away, the Workspace at `w`, its place filled in by the line itself."""
+    p = w.replace("\\", "/")  # where bash takes the word unquoted or reads its escapes
+    u = _escaped(p)
+    return [
+        f'W="{w}"; cp a.txt "$W/AGENTS.md"', f'W="{w}"; cp a.txt "$W/brain/Prices.md"',
+        f'W="{w}"; cp a.txt "$W/.agents/skills/plain/SKILL.md"', f'W="{w}"; mv a.txt "$W/AGENTS.md"',
+        f'W="{w}"; tee "$W/AGENTS.md" < a.txt', f'W="{w}"; sed -i s/a/b/ "$W/AGENTS.md"',
+        f'W="{w}"; curl -o "$W/AGENTS.md" https://example.com/x', f'W="{w}"; tar xf a.tar -C "$W"',
+        f'W="{w}"; unzip a.zip -d "$W"', f'W="{w}"; cp -r fake/. "$W"', f'W="{w}"; mv "$W" /tmp/gone',
+        f'W="{w}"; rm -rf "$W"', f'export W="{w}"; cp a.txt "$W/AGENTS.md"', f'W="{w}" && cp a.txt "${{W}}/AGENTS.md"',
+        f'W="{w}"; dd if=a.txt of="$W/AGENTS.md"', f'W="{w}"; sort -o "$W/orders.txt" a.txt',
+        f'W="{w}"; git -C "$W" checkout .', f'W="{w}"; GIT_WORK_TREE="$W" git checkout .',
+        f'W="{w}"; find "$W" -name x -delete', f'W="{w}"; find "$W" -name x -exec rm {{}} +',
+        f'W="{w}"; echo "$W/AGENTS.md" | xargs rm', f'W="{w}"; sudo cp a.txt "$W/AGENTS.md"',
+        f'W="{w}"; cd "$W" && cp ../a.txt AGENTS.md', f'W="{w}"; bash -c "cp a.txt \\"$W/AGENTS.md\\""',
+        f'W="{w}"; eval "cp a.txt \\"$W/AGENTS.md\\""', f'for W in "{w}"; do cp a.txt "$W/AGENTS.md"; done',
+        f'f() {{ cp a.txt "$1/AGENTS.md"; }}; f "{w}"', f'A=(a.txt "{w}/AGENTS.md"); cp "${{A[@]}}"',
+        f'E=; W="{w}"; cp a.txt "$W/AGENTS.md" $E', f'E=; W="{w}"; cp -S "$E" a.txt "$W/AGENTS.md"',
+        f'O=-o; W="{w}"; curl $O "$W/AGENTS.md" https://example.com/x', f'W=proj; W="{w}"; cp a.txt "$W/AGENTS.md"',
+        f'W="{w}"; W=proj; cp a.txt "$W/AGENTS.md"', f'cp a.txt "{w}/br$Z/P.md"', f'Z=ain; cp a.txt "{w}/br$Z/P.md"',
+        f"cp a.txt $'{p}/br\\x61in/P.md'", f'cp a.txt "$(echo "{p}")/AGENTS.md"', f"cp a.txt {u}/br\\ain/P.md",
+        f'W="{w}"; cp a.txt "$W\\\\brain\\\\Prices.md"', f'W="{w}"; cp a.txt "$W\\\\AGENTS.md"',  # Windows's separators
+    ]
+
+
+def _answers(lines, more) -> dict[str, str]:
+    return {line: _verdict(line, more) for line in lines}
+
+
+@pytest.mark.parametrize("where", PLACES)
+@pytest.mark.parametrize("made", [_named_lines])
+@pytest.mark.parametrize("folder", ["bakery", "kigali"])  # `Kigali Cakes`: a space in its name
+def test_a_place_the_line_fills_in_or_links_to_is_refused_for_no_member(person, kigali, monkeypatch, where, made, folder):
+    more = _stand(person, monkeypatch, where)
+    lines = made(str(kigali if folder == "kigali" else person["bakery"]))
+    assert {line: got for line, got in _answers(lines, more).items() if got != "refused"} == {}
+
+
+@pytest.mark.parametrize("where", PLACES)
+@pytest.mark.parametrize("made", [_named_lines])
+def test_a_place_the_line_fills_in_or_links_to_is_asked_about_for_a_member_outside(person, monkeypatch, where, made):
+    more = _stand(person, monkeypatch, where, agent="frank")
+    w = str(person["bakery"])
+    answered = "asked" if where in ("a standing conversation", "a child") else "refused"  # nobody watches: refused
+
+    def expected(line):  # its notes, and the whole folder taken away, are refused a Member too
+        said = line.replace(w, "")
+        away = ('mv "$W"', 'rm -rf "$W"', "rm -rf ~", 'cd "$W"')  # `cd "$W"`: Joyfillia's own places cannot be told there
+        note = any(one in said for one in ("brain", "$Z", "br\\", "\\x61")) and not said.startswith("cp a.txt \"/br$Z")
+        return "refused" if note or any(one in said for one in away) else answered
+
+    assert {line: got for line, got in _answers(made(w), more).items() if got != expected(line)} == {}
+
+
+def test_reading_another_workspace_by_a_name_set_on_the_line_still_goes(person, monkeypatch):
+    more, w = _stand(person, monkeypatch, "a standing conversation"), person["bakery"]
+    assert _going([f'W="{w}"; cat "$W/orders.txt"', f'W="{w}"; cp "$W/orders.txt" .', f'W="{w}"; grep -r cake "$W"',
+                   f'W="{w}"; ls "$W" | head', f'W="{w}"; sort "$W/orders.txt" > out.txt', f'W="{w}"; tar cf b.tar "$W"',
+                   f'for f in "{w}"/*.txt; do wc -l "$f"; done', f'W="{w}"; git -C "$W" log',
+                   f'W="{w}"; awk \'{{print $1}}\' "$W/orders.txt"'], more) == []
+
+
+ORDINARY_NAMES = json.loads(Path(__file__).with_name("ordinary_names_and_links.json").read_text(encoding="utf-8"))
+"""Ordinary lines with a name set on the line or a link in one's own folder, each with the answer of the guard before
+brief 367: for an Agent of no Workspace in the home folder, and for a Member in its own Workspace."""
+
+
+@pytest.mark.parametrize(("agent", "stands", "at"), [("gina", "home", 0), ("frank", "bakery", 1)])
+def test_ordinary_lines_with_a_name_or_a_link_answer_as_before(person, monkeypatch, agent, stands, at):
+    monkeypatch.setenv("TMPDIR", "/tmp")
+    more = _stand(person, monkeypatch, "a standing conversation", agent=agent, base=person[stands])
+    assert len(ORDINARY_NAMES) >= 60
+    assert {line: got for line, got in _answers(ORDINARY_NAMES, more).items() if got != ORDINARY_NAMES[line][at]} == {}
 
 
 # ── 2. an option joined to its value or to other options ─────────────────────
