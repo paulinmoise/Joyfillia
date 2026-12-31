@@ -139,7 +139,12 @@ OWN_REASONS = frozenset({
 
 
 class AskFirst(Exception):
-    """Adding this would replace something the Owner has: asked again with `replace`, it does."""
+    """This would take away something the Owner has: asked again with his yes, it does. `seen`: the hash of a skill
+    that was changed since the Library wrote it, which the yes must bring back; None when none was."""
+
+    def __init__(self, question: str, seen: str | None = None) -> None:
+        super().__init__(question)
+        self.seen = seen
 
 
 def _is_link(path: Path) -> bool:
@@ -508,6 +513,8 @@ class Added:
     """The design pack this one replaced."""
     kept: list[str] = field(default_factory=list)
     """Files of the replaced pack left in place: the Owner's own, or changed since the Library wrote them."""
+    left: str | None = None
+    """Where what is left of the replaced pack's skill is, when it could not be deleted whole."""
     already: bool = False
 
     def as_dict(self) -> dict:
@@ -636,9 +643,10 @@ class Library:
 
     # ── adding ──
 
-    def add(self, workspace_id: int, item_id: str, *, replace: bool = False) -> Added:
+    def add(self, workspace_id: int, item_id: str, *, replace: bool | str = False) -> Added:
         """Add an item to a Workspace's folder. Refused in words (ValueError) before anything is written
-        when it cannot be added whole; `AskFirst` for a second design pack, until `replace`."""
+        when it cannot be added whole; `AskFirst` for a second design pack, until `replace`: True, or the hash the
+        question showed (`AskFirst.seen`) when the first pack's skill was changed."""
         item = self.item(item_id)
         base = self._folder(workspace_id)
         if item.id in self.added(workspace_id):
@@ -653,11 +661,12 @@ class Library:
             if others:
                 old_pack = others[0][0]
                 old_name = self.shelf.items[old_pack].name if old_pack in self.shelf.items else old_pack
-                if not replace:
+                changed = self.states(workspace_id)[old_pack]["seen"]
+                if not replace or (changed is not None and replace != changed):
                     raise AskFirst(
-                        f'This Workspace already has the design pack "{old_name}". '
-                        f'Adding "{item.name}" replaces it.'
-                    )
+                        f'This Workspace already has the design pack "{old_name}". Adding "{item.name}" replaces it.'
+                        + (" Its skill was changed after it was added, and the changes go too." if changed else ""),
+                        changed)
         kept = len(Prompts(self._store).prompts(workspace_id))
         prompts = list(item.prompts)
         if kept + len(prompts) > MAX_PROMPTS:
@@ -680,6 +689,7 @@ class Library:
         for skill in also:
             skills.append((skill.id, {p: skill.source(p).read_bytes() for p in skill.adds}, skill.id))
         if old_pack is not None:
+            result.left = self._take_skill(workspace_id, base, old_pack, replace if isinstance(replace, str) else None)
             result.kept = self._take_out(workspace_id, base, old_pack, pack_files=True)
             result.replaced = old_pack
             recorded = self._skills(workspace_id)
@@ -786,21 +796,35 @@ class Library:
 
     # ── removing ──
 
-    def remove(self, workspace_id: int, item_id: str) -> None:
+    def remove(self, workspace_id: int, item_id: str, *, seen: str | None = None) -> str | None:
         """Take an item off a Workspace. A skill's folder is removed (a design pack's skill too); a kit's
-        files, a pack's files and saved prompts are the Owner's now and stay."""
+        files, a pack's files and saved prompts are the Owner's now and stay. A skill changed since the Library
+        wrote it is asked about (`AskFirst`) until `seen` is its hash. The answer: the place of what is left of
+        the folder when it could not be deleted whole (`library_state.take_away`)."""
         if item_id not in self.added(workspace_id):
             raise LookupError("That is not added to this Workspace.")
-        self._take_out(workspace_id, self._folder(workspace_id), item_id, pack_files=False)
+        try:
+            base = self._folder(workspace_id)
+        except ValueError:
+            raise ValueError("This Workspace's folder cannot be found. Nothing was removed.") from None
+        left = self._take_skill(workspace_id, base, item_id, seen)
+        self._take_out(workspace_id, base, item_id, pack_files=False)
+        return left
+
+    def _take_skill(self, workspace_id: int, base: Path, item_id: str, seen: str | None) -> str | None:
+        """Take the item's own skill folder away, when it has one, and nothing else of it."""
+        for name, (owner, wrote) in self._skills(workspace_id).items():
+            if owner == item_id:
+                try:
+                    return library_state.take_away(base, SKILLS, name, _checked_digest, {wrote, seen or wrote})
+                except library_state.Changed as changed:
+                    raise AskFirst("This skill was changed after it was added. Nothing was removed.", changed.now) from None
+        return None
 
     def _take_out(self, workspace_id: int, base: Path, item_id: str, *, pack_files: bool) -> list[str]:
-        """Take an item out. With `pack_files` (a design pack being replaced), also remove the files the
-        Library wrote for it, each only while its bytes are what was written. The rest are kept and named."""
-        for name, (owner, _) in self._skills(workspace_id).items():
-            if owner == item_id:
-                skills = _plain_folder(base, list(SKILLS), make=False)
-                if skills is not None and os.path.lexists(skills / name):
-                    _remove_tree(skills / name)
+        """Forget an item whose skill was taken away. With `pack_files` (a design pack being replaced), also remove
+        the files the Library wrote for it, each only while its bytes are what was written. The rest are kept and
+        named."""
         kept: list[str] = []
         if pack_files:
             written = dict(self._store.read(

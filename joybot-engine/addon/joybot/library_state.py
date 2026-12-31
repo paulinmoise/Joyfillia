@@ -1,15 +1,16 @@
-"""What is so about the skills the Library wrote into a Workspace's folder: the one reading of them, and why an
-item's skill is not used (brief 370).
+"""What is so about the skills the Library wrote into a Workspace's folder: the one reading of them, why an item's
+skill is not used, and the taking away of one, which acts only on what was read (brief 370).
 
 `library.py` alone calls it: `Library.trusted_folder` trusts the folder only while the reading is whole (`trusted`),
 and `Library.states` gives the screen, for each added item, who uses it or why nobody does. Both come from the one
-`read`, so the shelf never says of a skill what the trust does not say. Nothing is changed here, and nothing is
-decided by the screen.
+`read`, so the shelf never says of a skill what the trust does not say, and the screen decides nothing. Only
+`take_away` changes the folder: it is `Library.remove`, and a design pack that is replaced.
 """
 
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -157,3 +158,72 @@ def states(added: list[str], owners: dict[str, str], reading: Reading | None, sh
             told = next((one for one in each if one["why"]), each[0])
         found[ident] = ItemState(**told).as_dict()
     return found
+
+
+# ── taking a skill away ─────────────────────────────────────────────────────
+
+CANNOT_CHECK = ("Nothing was removed. {path} holds a link, a very large file, or something that cannot be read. "
+                "Look at that folder yourself first.")
+CANNOT_MOVE = "Nothing was removed. {path} could not be moved. Close any program that has it open, and try again."
+MOVED = ("Nothing was deleted, but {path} was changed while it was being removed and could not be put back. "
+         "It is in {place}.")
+
+
+class Changed(Exception):
+    """The skill is not what may be taken away. `now`: the hash of what is there."""
+
+    def __init__(self, now: str) -> None:
+        super().__init__("the skill was changed")
+        self.now = now
+
+
+def _plain_way(base: Path, at: tuple[str, ...]) -> bool:
+    """Whether every folder of the way to the skills is a folder and no link."""
+    here = base
+    for part in at:
+        here = here / part
+        if os.path.lexists(here) and (system.is_link(here) or not here.is_dir()):
+            return False
+    return True
+
+
+def take_away(base: Path, at: tuple[str, ...], skill: str, digest: Callable[[Path], str | None],
+              may_go: set[str]) -> str | None:
+    """Take the skill's folder `base/at/skill` away, only while its hash is in `may_go`: what the Library wrote, or
+    what the question showed. `Changed` when it is another; ValueError, in words, when it cannot be read or moved,
+    or a link is on the way or inside. Then nothing was deleted.
+
+    It is first moved to a new name beside the skills' folder, where no Agent looks for a skill, and read again
+    there: what was written or put in its place since the first look goes back, and what cannot go back is said with
+    its place. The delete (`system.remove_tree`) follows no link. The answer is the place of what could not be
+    deleted, or None. A folder that is not there is nothing to take away."""
+    path, whole = "/".join([*at, skill]), base.joinpath(*at, skill)
+    if not _plain_way(base, at):
+        raise ValueError(CANNOT_CHECK.format(path="/".join(at)))
+    if not os.path.lexists(whole):
+        return None
+    now = digest(whole)
+    if now is None:
+        raise ValueError(CANNOT_CHECK.format(path=path))
+    if now not in may_go:
+        raise Changed(now)
+    aside = base.joinpath(*at[:-1], f".{skill}.removed-{uuid.uuid4().hex[:8]}")
+    place = "/".join([*at[:-1], aside.name])
+    try:
+        os.rename(whole, aside)
+    except OSError:
+        raise ValueError(CANNOT_MOVE.format(path=path)) from None
+    now = digest(aside) if _plain_way(base, at) else None
+    if now is None or now not in may_go:
+        try:
+            if os.path.lexists(whole):
+                raise FileExistsError(path)  # made again since: neither is written over
+            os.rename(aside, whole)
+        except OSError:
+            raise ValueError(MOVED.format(path=path, place=place)) from None
+        raise ValueError(CANNOT_CHECK.format(path=path)) if now is None else Changed(now)
+    try:
+        system.remove_tree(aside)
+    except OSError:
+        return place  # said to the person: no Agent finds it there
+    return None
