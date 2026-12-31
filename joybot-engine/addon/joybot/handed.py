@@ -1689,8 +1689,8 @@ def _settings_run(words: list[str], assigned: tuple[str, ...]) -> bool:
 
 
 _ONLY_RUNS = SHELLS | {"eval", ".", "source", "invoke-expression", "iex", "invoke-command", "icm", "do", "then",
-                       "else", "elif", "if", "while", "until"}
-"""Programs that do nothing but run the lines they are handed, each judged in its turn."""
+                       "else", "elif", "if", "while", "until", "start"}
+"""Programs that do nothing but run the lines they are handed, each judged in its turn; cmd's `start` (brief 356)."""
 
 
 def _handed(words: list[str], here: str | None, files: bool, assigned: tuple[str, ...] = ()) -> Read | None:
