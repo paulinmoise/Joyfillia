@@ -600,7 +600,7 @@ describe('Home, a team in Needs you', () => {
     const said = within(card).getAllByText(/Frank has stopped/)
 
     expect(said).toHaveLength(1)
-    expect(said[0].textContent).toBe('Stella: Frank has stopped on “The pricing page” and will not try again on its own. I can try it another way: give the job to another worker, or try it once more.')
+    expect(said[0].textContent).toBe('Stella: Frank has stopped on “The pricing page” and will not try again on its own. Open the Mission and stop it when you are ready, then start a new one for this job.')
     expect(within(card).queryByText('Mission 5 cannot go on: a Task failed')).toBeNull()
     expect(card.querySelector('[data-testid="waiting-face"]')?.getAttribute('data-face')).toBe('stella')
     expect(screen.getByText('One thing needs you. Everything else is moving.')).toBeTruthy()
@@ -619,8 +619,8 @@ describe('Home, a team in Needs you', () => {
     render(<Home />)
 
     const card = needsCard()
-    expect(within(card).getByText('Stella: Frank got stuck on “The pricing page” and will not try again on its own. I can try it another way: give the job to another worker, or cut it smaller.')).toBeTruthy()
-    expect(within(card).getByText('Stella: teta could not start on “The questions page” and will not try again on its own. Only you can fix this: teta’s key or plan sign-in does not work. Look at it on the AI accounts page.')).toBeTruthy()
+    expect(within(card).getByText('Stella: Frank got stuck on “The pricing page” and will not try again on its own. Open the Mission and stop it when you are ready, then start a new one with the job cut smaller.')).toBeTruthy()
+    expect(within(card).getByText('Stella: teta could not start on “The questions page” and will not try again on its own. Only you can fix this: teta’s key or plan sign-in does not work. Look at it on the AI accounts page. Then stop the Mission and start a new one.')).toBeTruthy()
     expect(within(card).getAllByRole('button', { name: 'Open the Mission' })).toHaveLength(2)
   })
 
