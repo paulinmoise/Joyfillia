@@ -12,6 +12,8 @@ import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
 import { AlertBadge } from '../ui/components/Badge'
 
+import { WorkerCommands } from './WorkerCommands'
+
 const text = t.team.panes
 
 /** A worker's state, with the clash the last merge stopped at: that worker needs the Owner. */
@@ -21,8 +23,8 @@ function stateOf(worker: TeamWorker, clashedAt: null | number) {
 
 /**
  * The Terminal tool of a Boss's Session (brief 016, JF-02): the Boss's pane in the main folder, with its
- * own commands, and one pane per worker in its own copy, saying how far it is and what it said when it
- * finished. A worker's own commands come in a later version (016b).
+ * own commands, and one pane per worker in its own copy, saying how far it is, what it said when it
+ * finished and the commands it ran (`WorkerCommands`, brief 363).
  */
 export function TeamPanes({
   boss,
@@ -81,7 +83,7 @@ export function TeamPanes({
           >
             <p className="font-sans text-caption font-bold text-on-ink-muted">{text.summary}</p>
             <p className="pb-2 font-sans whitespace-pre-wrap">{summary || text.noSummary}</p>
-            <p className="font-sans text-caption text-on-ink-muted">{text.commandsLater}</p>
+            <WorkerCommands key={team.missionId} missionId={team.missionId} name={name} poll={team} worker={worker} />
             {worker.keptFiles && <p className="pt-3 font-sans">{text.keptFor(worker.keptFiles)}</p>}
             {(worker.keptFiles || (!worker.copyEnded && (worker.status === 'failed' || worker.status === 'stopped'))) && (
               <ThrowAway missionId={team.missionId} name={name} position={worker.position} />

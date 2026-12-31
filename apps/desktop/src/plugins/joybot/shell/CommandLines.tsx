@@ -21,20 +21,27 @@ export function CommandLines({ agent, commands }: { agent: PanelAgent; commands:
     <>
       {commands.length === 0 && <p className="font-sans text-on-ink-muted">{text.terminal.none(agent.name)}</p>}
       {commands.map(command => (
-        <div className="pb-1.5" key={command.id}>
-          {handedTo(command.command) && (
-            <p className="pt-1 font-sans text-caption font-bold text-on-ink-muted">{text.terminal.handoff(handedTo(command.command) ?? '')}</p>
-          )}
-          <p className="break-all whitespace-pre-wrap">
-            <span className="text-on-ink-muted">$ </span>
-            {command.command}
-            {command.running && <span className="ml-2 font-sans text-caption font-bold text-on-ink-muted">{text.terminal.running}</span>}
-            {command.failed && <span className="ml-2 rounded-tag bg-white/16 px-1.5 font-sans text-caption font-bold">{text.terminal.failed}</span>}
-          </p>
-          {command.output && <pre className="max-h-[168px] overflow-y-auto break-all whitespace-pre-wrap text-on-ink-muted">{command.output}</pre>}
-        </div>
+        <CommandLine command={command} key={command.id} />
       ))}
       <div ref={foot} />
     </>
+  )
+}
+
+/** One command and what it printed, as text: the Boss's in its own pane, and a worker's in its (brief 363). */
+export function CommandLine({ command }: { command: AgentCommand }) {
+  const program = handedTo(command.command)
+
+  return (
+    <div className="pb-1.5">
+      {program && <p className="pt-1 font-sans text-caption font-bold text-on-ink-muted">{text.terminal.handoff(program)}</p>}
+      <p className="break-all whitespace-pre-wrap">
+        <span className="text-on-ink-muted">$ </span>
+        {command.command}
+        {command.running && <span className="ml-2 font-sans text-caption font-bold text-on-ink-muted">{text.terminal.running}</span>}
+        {command.failed && <span className="ml-2 rounded-tag bg-white/16 px-1.5 font-sans text-caption font-bold">{text.terminal.failed}</span>}
+      </p>
+      {command.output && <pre className="max-h-[168px] overflow-y-auto break-all whitespace-pre-wrap text-on-ink-muted">{command.output}</pre>}
+    </div>
   )
 }
