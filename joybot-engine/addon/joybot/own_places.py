@@ -2574,6 +2574,17 @@ def _sqlite_done(words: list[str]) -> list[tuple[str, str]]:
     return found + [(piece, TREE) for text in loose[1:] for piece in _pieces(text)[1:]]
 
 
+_AWK_WRITES = re.compile(r"print[^\n;}]*[>|]|\|\s*getline|getline\s*<|system\s*\(")
+
+
+def _awk_values(given: list[str]) -> list[str]:
+    """What `awk` is given for its names, where its script writes: `-v n=x`, `-vn=x`, `--assign=n=x`, and `n=x` among
+    its files. It may write to any of them (review 378)."""
+    if not any(_AWK_WRITES.search(word) for word in given):
+        return []
+    return [found[1] for word in given if (found := re.match(r"(?:-v|--assign=)?[A-Za-z_]\w*=(.*)", word, re.DOTALL))]
+
+
 def _script_done(program: str, words: list[str]) -> list[tuple[str, str]]:
     """`sed` and `awk`: every file they are given when they edit in place; else what their script writes (`w x`,
     `print > "x"`). Where part of a script cannot be told, that is the script's own sign (`$3`, `$p`: review 376): the
@@ -2587,7 +2598,9 @@ def _script_done(program: str, words: list[str]) -> list[tuple[str, str]]:
     scripts = [given[at + 1] for at, word in enumerate(given[:-1]) if word in ("-e", "--expression")]
     if not scripts and not any(word in ("-f", "--file") for word in given):
         scripts = _loose(given)[:1]
-    return [(piece, TREE) for text in scripts for piece in [text, *_pieces(text)[1:]]  # `system()`, sed's `e`
+    values = [] if program == "sed" else _awk_values(given)
+    return [(value, TREE) for value in values] + [(piece, TREE) for text in scripts for piece in [text, *_pieces(text)[1:]]
+            # `system()`, sed's `e`
             if bash_names.UNTOLD not in piece or "system" in text or (piece.strip(bash_names.UNTOLD) and piece is not text)]
 
 

@@ -230,7 +230,7 @@ def _named_lines(w: str) -> list[str]:
         f'W="{w}"; cp a.txt "$W\\\\brain\\\\Prices.md"', f'W="{w}"; cp a.txt "$W\\\\AGENTS.md"',  # Windows's separators
         f'A=(cp a.txt); W=proj; W="{w}"; "${{A[@]}}" "$W/AGENTS.md"', f'A=(-C "{w}"); git "${{A[@]}}" checkout .',
         f'W="{w[:-3]}"; W+={w[-3:]}; cp a.txt "$W/AGENTS.md"', f'W="{w[:-3]}"; W+="{w[-3:]}"; cp a.txt "$W/brain/Prices.md"',
-        f'W="{w[:-6]}"; W+="{w[-6:-3]}"; W+="{w[-3:]}"; mv "$W" gone', f'export W="{w[:-3]}"; export W+="{w[-3:]}"; echo x > "$W/AGENTS.md"',
+        f'W="{p[:-6]}"; W+="{w[-6:-3]}"; W+="{w[-3:]}"; mv "$W" gone', f'export W="{w[:-3]}"; export W+="{w[-3:]}"; echo x > "$W/AGENTS.md"',
         f'W="{w[:-3]}"; E="{w[-3:]}"; W+=$E; cp a.txt "$W/AGENTS.md"', f'E="{w[:-3]}"; W=$E; W+="{w[-3:]}"; cp a.txt "$W/AGENTS.md"',
         *([f'IFS=,; A="cp,a.txt,{w}/AGENTS.md"; $A'] if " " not in w else []),  # with a blank in it, it asks
     ]
@@ -268,6 +268,12 @@ _LINKS_FROM_THE_HOME = [
     "ln -s ~/Documents b; D=b; cp a.txt $D/Bakery/AGENTS.md", "ln -s ~/Documents b; ls b/Bakery/*.md | xargs rm",
     "ln -s ~/Documents b; tar xf a.tar -Cb/Bakery", "ln -s ~/Documents b; dd if=a.txt of=b/Bakery/AGENTS.md",
     "ln -s ~/Documents 'my b'; cp a.txt 'my b/Bakery/AGENTS.md'",
+    # review 378: a name that holds a sign, and a plain one glued to a bundle of options or to sed's `w`
+    *(f"ln -s ~/Documents '{name}' && cp a.txt '{name}/Bakery/AGENTS.md'" for name in ("k=v", "k,v", "k:v", "k;v", "k(v", "k{v}")),
+    "ln -s ~/Documents b; cp -ftb/Bakery a.txt", "ln -s ~/Documents b; sort -uob/Bakery/AGENTS.md a.txt",
+    "ln -s ~/Documents b; sed -n wb/Bakery/AGENTS.md a.txt", "ln -s ~/Documents b; curl -sob/Bakery/AGENTS.md https://example.com",
+    "ln -s ~/Documents b; tar -xvCb/Bakery -f a.tar",
+    'ln -s ~/Documents b && cp "ln -s ~/Documents b" b/Bakery/AGENTS.md',
     # PowerShell's link, by each of its spellings
     *(line.replace("DOCS", "~/Documents") for line in (
         "New-Item -ItemType Junction -Path b -Target DOCS && cp a.txt b/Bakery/AGENTS.md",
@@ -307,7 +313,7 @@ an arrow whose place the line fills in. `main` refused each; the first form of b
 
 @pytest.mark.parametrize("where", PLACES)
 def test_a_write_after_a_move_put_behind_a_wrapper_is_refused_for_no_member(person, monkeypatch, where):
-    more, lines = _stand(person, monkeypatch, where), [one.replace("{H}", str(person["home"])) for one in MOVES_376]
+    more, lines = _stand(person, monkeypatch, where), [one.replace("{H}", person["home"].as_posix()) for one in MOVES_376]
     assert len(lines) >= 53
     assert {line: got for line, got in _answers(lines, more).items() if got != "refused"} == {}
 
@@ -315,7 +321,7 @@ def test_a_write_after_a_move_put_behind_a_wrapper_is_refused_for_no_member(pers
 @pytest.mark.parametrize("where", PLACES)
 def test_a_write_after_a_move_put_behind_a_wrapper_is_never_let_go_for_a_member_outside(person, monkeypatch, where):
     more = _stand(person, monkeypatch, where, agent="frank")
-    lines = [one.replace("{H}", str(person["home"])) for one in MOVES_376]
+    lines = [one.replace("{H}", person["home"].as_posix()) for one in MOVES_376]
     assert [line for line, got in _answers(lines, more).items() if got == "go"] == []
 
 
@@ -1573,3 +1579,20 @@ def test_a_hook_folder_or_an_exported_setting_handed_to_git_is_read_too(person, 
     assert _verdict(exported, more) == "refused"
     said = _net(person, exported, base=home)
     assert isinstance(said, str) and 'the Workspace "Bakery"' in said
+
+
+@pytest.mark.parametrize("where", PLACES)
+def test_awk_that_writes_to_a_name_it_is_given_and_nobody_can_tell_asks(person, monkeypatch, where):
+    """Review 378: only the script's own sign (`$3`) says nothing of a place; a value handed to it does, when it writes."""
+    more = _stand(person, monkeypatch, where)
+    lines = ["T=$(cat t.txt); awk -v f=\"$T\" '{print > f}' a.txt", "read T < t.txt; awk -vf=\"$T\" '{print >> f}' a.txt",
+             "T=$(cat t.txt); awk -F, -v f=\"$T\" '{printf \"%s\", $1 | f}' a.txt"]
+    assert {line: got for line, got in _answers(lines, more).items() if got == "go"} == {}
+    file = (person["bakery"] / "AGENTS.md").as_posix()
+    told = [f"awk '{{print > f}}' f={file} a.txt", f"awk -v f={file} '{{print > f}}' a.txt",
+            f"T=$(cat t.txt); awk -v f=\"$T\" '{{print > \"{file}\"; print > f}}' a.txt"]
+    assert {line: got for line, got in _answers(told, more).items() if got != "refused"} == {}
+    reads = ["M=$(cat t.txt); awk -v m=\"$M\" '$3 > m' orders.txt", "read N < n.txt; awk -v n=\"$N\" 'NR==n' orders.txt",
+             "awk -v OFS=, '{print $1, $2 > \"out.csv\"}' orders.txt", "awk '{print > f}' f=out.csv orders.txt",
+             f"awk '{{print}}' f=1 {file}"]
+    assert {line: got for line, got in _answers(reads, more).items() if got != "go"} == {}

@@ -524,13 +524,21 @@ class Library:
 
     def changed_skills(self) -> list[ChangedSkill]:
         """Every skill the Library recorded, in any Workspace's folder, that is not there as recorded."""
+        return [one for one, sound in self._recorded_skills() if not sound]
+
+    def sound_skills(self) -> list[Path]:
+        """The folder of every skill that is there as recorded."""
+        return [one.where for one, sound in self._recorded_skills() if sound]
+
+    def _recorded_skills(self) -> list[tuple[ChangedSkill, bool]]:
+        """Every skill recorded in any Workspace, and whether it is there as recorded."""
         found = []
         for workspace in self._store.workspaces():
             recorded = self._skills(workspace.id)
             base = Path(os.path.realpath(workspace.folder or ""))
             now = self._reading(workspace.id, base, recorded).skills if recorded and workspace.folder else {}
-            found += [ChangedSkill(workspace.id, workspace.name, name, digest, base.joinpath(*SKILLS, name))
-                      for name, (_, digest) in recorded.items() if now.get(name) != library_state.SAME]
+            found += [(ChangedSkill(workspace.id, workspace.name, name, digest, base.joinpath(*SKILLS, name)),
+                       now.get(name) == library_state.SAME) for name, (_, digest) in recorded.items()]
         return found
 
     def trust_by_agent(self) -> dict[str, list[str]]:

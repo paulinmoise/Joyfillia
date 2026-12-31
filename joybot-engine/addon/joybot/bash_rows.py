@@ -82,6 +82,10 @@ def rows(done: bash_writes.Done, touches: Callable[[list[str]], bool]) -> list[l
     return found + arrows
 
 
+_HAND_ON = handed.SHELLS | {"eval", "invoke-expression", "iex", "start-process", "saps", "start", "sudo", "env", "xargs"}
+"""Commands a word of which may be the line they hand on; any other's word only looks like one (review 378)."""
+
+
 class Rest:
     """The words the rest of a line names: what `xargs` or `$(…)` may hand a command (`_done_to`), `cd` left out.
     Each word is given once for a way it is used from a folder, so a long line costs its length, not its square
@@ -111,7 +115,8 @@ class Rest:
         hands this one on (`powershell -c '…'`), whose word holds it."""
         own = self.commands[self.number].words if self.commands else ()
         return [[*one.words, *getattr(one, "written", ())] for number, one in enumerate(self.commands)
-                if number != self.number and not any(all(word in line for word in own) for line in one.words if " " in line)]
+                if number != self.number and not (one.words and folder._program(one.words[0]) in _HAND_ON and any(
+                    all(word in line for word in own) for line in one.words if " " in line))]
 
     def take(self, how: str) -> list[str]:
         """The words of the rest of the line not yet given for `how` from where it stands."""
@@ -137,8 +142,10 @@ def says(name: str, commands: Iterable[list[str]], text: str) -> bool:
 
 
 def _part_is(name: str, word: str) -> bool:
-    if re.search(r"\s", name):
-        return name in word
+    if not re.fullmatch(r"[\w.-]+", name):
+        return name in word  # a blank or a sign in the name itself: it is no part between signs
+    if re.search(rf"(?:^|[\s;,/=])(?:-[a-z0-9]+|[^\s/]*w){re.escape(name)}[\\/]", word):
+        return True  # glued to a bundle of options (`cp -ftb/x`) or to sed's `w` (`wb/x`)
     if any(part == name or (part[:1] == "-" and part[2:] == name) for part in _APART.split(word)):
         return True
     return any(part.strip(_UNTOLD) and re.search(rf"[*?\[{_UNTOLD}]", part)

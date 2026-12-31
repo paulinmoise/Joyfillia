@@ -56,6 +56,8 @@ test_review202_lines.py
 test_review_plan3.py
 test_sent_files.py
 test_session_hold.py
+test_skill_use.py
+test_task_work.py
 test_team_api.py
 test_team_hold.py
 test_team_report_doors.py
@@ -64,6 +66,7 @@ test_vault.py
 test_vault_mail.py
 test_witness.py
 test_worker_wall.py
+test_written.py
 
 # Named extras: they judge no line, and a guard change can still break them
 test_import_cycles.py

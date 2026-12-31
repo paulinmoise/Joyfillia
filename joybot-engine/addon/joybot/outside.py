@@ -836,10 +836,15 @@ def words_shown(send: Send, redact: Callable[[str], str]) -> list[str]:
     return [] if send.words is None else [written.drawn(send.words, lambda text: _checked(text, redact))]
 
 
-def words_problem(send: Send, redact: Callable[[str], str]) -> str | None:
-    """Why the Owner cannot be shown those words whole, as the Agent is told it; None when he can, or has none to see."""
-    return None if send.words is None else written.problem(
-        send.words, lambda text: _checked(text, redact), unchecked=UNCHECKED)
+def words_problem(send: Send, redact: Callable[[str], str], card: str) -> str | None:
+    """Why the Owner cannot be shown those words whole, as the Agent is told it; None when he can, or has none to see.
+    `card`: the whole card. The engine hides secrets in it once more before it is drawn, and a secret may begin in one
+    line and end in another (review 378)."""
+    if send.words is None:
+        return None
+    shown = written.drawn(send.words, lambda text: _checked(text, redact))
+    return written.problem(send.words, lambda text: _checked(text, redact), unchecked=UNCHECKED) or (
+        None if shown in _checked(card, redact) else written.WOULD_HIDE)
 
 
 REQUEST_LINE = "Request "

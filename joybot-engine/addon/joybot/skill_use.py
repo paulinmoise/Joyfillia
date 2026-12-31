@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 from .actions import Call, Refuse
@@ -52,7 +53,7 @@ def check(call: Call) -> Refuse | None:
     time.sleep(_REPLACED_WAIT_S)
     changed = library.changed_skills()
     try:
-        used = _named_by(call.args.get("name"), changed) if changed else None
+        used = _named_by(call.args.get("name"), changed, library.sound_skills()) if changed else None
     except Exception as error:
         log.warning("Library: the engine could not say which skill was asked for: %s", type(error).__name__)
         used = changed[0]
@@ -69,9 +70,10 @@ def _names_a_skill(skills: Any) -> bool:
                for one in (skills if isinstance(skills, (list, tuple)) else [skills]))
 
 
-def _named_by(name: Any, changed: list[ChangedSkill]) -> ChangedSkill | None:
+def _named_by(name: Any, changed: list[ChangedSkill], sound: list[Path]) -> ChangedSkill | None:
     """The changed skill the engine would read for `name`: the one that holds the file it finds, or one of that name in
-    a folder this Session reads its skills from, wherever the file is found now. None for any other skill."""
+    a folder this Session reads its skills from, wherever the file is found now. None for any other skill, and for one
+    that is as the Library recorded it (`sound`), though another Workspace's broken record leads to it by a link."""
     from tools import skills_tool
 
     if not isinstance(name, str) or not name.strip():
@@ -81,6 +83,8 @@ def _named_by(name: Any, changed: list[ChangedSkill]) -> ChangedSkill | None:
     if found is None:
         return None  # the engine finds none, or will not choose: nothing is read
     spelled = {os.path.normcase(os.path.abspath(found)), os.path.normcase(os.path.realpath(found))}
+    if any(path.startswith(os.path.normcase(folder) + os.sep) for folder in sound for path in spelled):
+        return None
     read_here = {os.path.normcase(os.path.realpath(folder)) for _, folder in roots}
     for one in changed:
         where = os.path.normcase(os.path.realpath(one.where))  # a folder above it may be a link by now, as `found`'s may

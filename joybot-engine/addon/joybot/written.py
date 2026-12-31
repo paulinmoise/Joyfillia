@@ -32,8 +32,8 @@ TOO_LONG = (
 )
 WOULD_HIDE = (
     "JoyBot: these words hold something that looks like a key or a password. The Owner's card would hide it, so nothing "
-    "was changed. Keep keys and passwords out of files Agents follow: write the words without them, or ask the Owner to "
-    "write them."
+    "was changed. Keep keys and passwords out of files Agents follow. If it is none, say it as a sentence with no "
+    "colon or equals sign (\"The password is kept in the Vault.\"), or ask the Owner to write it."
 )
 NOT_CHECKED = (
     "JoyBot: these words could not be checked for keys and passwords, so the Owner cannot be shown them and nothing was "

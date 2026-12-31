@@ -1656,7 +1656,7 @@ def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any
             # It could not be counted, so it cannot be judged: it waits for the Owner.
             send = handoff_send(handed, str((kwargs.get("args") or {}).get("command") or ""))
         redact = _redactor()
-        unshown = words_problem(send, redact)  # brief 368: lasting orders the Owner cannot be shown whole are not asked
+        unshown = words_problem(send, redact, card_text(send, redact))  # brief 368: lasting orders the Owner cannot be shown whole are not asked
         if unshown is not None:
             return {"action": "block", "message": unshown}
         # Nobody can answer a card raised from a Task or a schedule, and with Hermes's approvals off

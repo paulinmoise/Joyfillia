@@ -113,6 +113,18 @@ describe('taking an item off a Workspace', () => {
     await waitFor(() => expect(api.remove).toHaveBeenLastCalledWith(1, 'plain', later.seen))
   })
 
+  it('sends what it opened with when the skill is changed under the open question, and then asks about the change', async () => {
+    api.remove.mockRejectedValue(new AsksAgain('This skill was changed after it was added. Nothing was removed.'))
+    const shown = ask(PLAIN, WORKS)
+    shown.rerender(drawn(PLAIN, CHANGED))
+    expect(question()).not.toContain('The changes go too')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, remove it' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
+    expect(api.remove).toHaveBeenLastCalledWith(1, 'plain', null)
+    expect(question()).toContain('The changes go too, and cannot be brought back.')
+  })
+
   it("shows a refusal in the add-on's own sentence and keeps the question", async () => {
     api.remove.mockRejectedValue(new Error('422: {"detail":"Nothing was removed. .agents/skills holds a link."}'))
     ask(PLAIN, WORKS)

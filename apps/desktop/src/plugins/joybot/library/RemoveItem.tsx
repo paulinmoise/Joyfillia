@@ -57,13 +57,14 @@ export function RemoveItem({
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [refused, setRefused] = useState<null | string>(null)
-  // The change the question is about. A later one never takes its place unseen: yes is refused, and it asks again.
-  const [about, setAbout] = useState<ItemState | null>(null)
-  const [answered, setAnswered] = useState<null | string>(null)
-  const state = about ?? now
+  // What the open question is about. What the shelf says later never takes its place: yes is then refused, and it asks
+  // again about what is there now.
+  const [about, setAbout] = useState<{ state: ItemState | undefined } | null>(null)
+  const [refusedSeen, setRefusedSeen] = useState<null | string>(null)
+  const state = about ? about.state : now
 
-  if (asking && !about && now?.seen && now.seen !== answered) {
-    setAbout(now)
+  if (asking && !about && (now?.seen ?? null) !== refusedSeen) {
+    setAbout({ state: now })
   }
 
   const yes = async () => {
@@ -76,7 +77,7 @@ export function RemoveItem({
       onRemoved([text.done(item.name, workspace.name), ...(left ? [text.left(left)] : [])])
     } catch (error) {
       if (error instanceof AsksAgain) {
-        setAnswered(state?.seen ?? null)
+        setRefusedSeen(state?.seen ?? null)
         setAbout(null)
       }
 
@@ -95,6 +96,7 @@ export function RemoveItem({
           className="self-start text-body font-bold text-ink-soft underline underline-offset-2 hover:text-ink"
           onClick={() => {
             setAsking(true)
+            setAbout({ state: now })
             refresh()
           }}
           type="button"
@@ -131,7 +133,7 @@ export function RemoveItem({
             setAsking(false)
             setRefused(null)
             setAbout(null)
-            setAnswered(null)
+            setRefusedSeen(null)
           }}
           size="md"
           variant="outline"
