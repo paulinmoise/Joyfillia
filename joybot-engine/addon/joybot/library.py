@@ -159,15 +159,16 @@ def _text(value: Any, what: str, limit: int) -> str:
 
 def _path(value: Any) -> str:
     """A path in `adds`, if it is plainly a relative path inside, as Windows and Linux both read it: the
-    one name rule, `secretscan.plain_path` (stage 7, phase 14a, review 133), within MAX_PATH."""
+    one name rule, `secretscan.plain_path` (stage 7, phase 14a, review 133), within MAX_PATH. The refusal is logged,
+    so it never repeats the path."""
     if not isinstance(value, str) or not value or len(value) > MAX_PATH:
         raise _LeftOut("a path in adds is not a path")
     if value.startswith(("/", "~")):
-        raise _LeftOut(f"the path {value!r} is absolute")
+        raise _LeftOut("a path in adds is a whole path, not one inside the item")
     try:
         secretscan.plain_path(value)
     except ValueError as why:
-        raise _LeftOut(f"the path {value!r}: {why}") from None
+        raise _LeftOut(f"a path in adds is not plain: {why}") from None
     return value
 
 
@@ -315,7 +316,8 @@ def read_shelf(shelf: Path) -> Shelf:
             try:
                 item = _read_item(kind_folder.name, where)
             except (_LeftOut, OSError) as why:
-                leave_out(label, str(why) or type(why).__name__)
+                # The system's own words name the whole path: only its kind is kept.
+                leave_out(label, str(why) if isinstance(why, _LeftOut) else type(why).__name__)
                 continue
             if item.id in items or item.id in taken_twice:
                 taken_twice.add(item.id)
@@ -586,7 +588,7 @@ class Library:
             try:
                 folder = self.trusted_folder(workspace.id)
             except Exception as error:  # one Workspace that cannot be checked costs only its own trust
-                log.warning("Library: %s could not be checked (%s): not trusted", workspace.folder, type(error).__name__)
+                log.warning("Library: Workspace %d could not be checked (%s): not trusted", workspace.id, type(error).__name__)
                 folder = None
             if folder is None:
                 continue

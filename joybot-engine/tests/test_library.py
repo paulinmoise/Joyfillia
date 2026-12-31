@@ -1041,3 +1041,47 @@ def test_joyfillias_own_18_items_still_load():
     read = library.read_shelf(REAL_SHELF)
 
     assert read.left_out == [] and len(read.items) == 18
+
+
+# ── review 358, finding 9 (d): a log line names the item or the Workspace, never a whole path ──
+
+
+def test_an_item_that_cannot_be_read_is_logged_by_the_kind_of_error_never_its_path(shelf_folder, monkeypatch, caplog):
+    make_item(shelf_folder, "prompt", "bad", prompts=[{"name": "Page", "words": "Write a page."}])
+    real = Path.read_bytes
+
+    def refused(path):
+        if path.parent.name == "bad":
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path)
+
+    monkeypatch.setattr(Path, "read_bytes", refused)
+    with caplog.at_level(logging.WARNING):
+        read = library.read_shelf(shelf_folder)
+
+    assert read.left_out == [("prompt/bad", "PermissionError")]
+    assert "prompt/bad" in caplog.text and str(shelf_folder) not in caplog.text
+
+
+@pytest.mark.parametrize("path", ["/home/shema/keys.txt", "C:/Users/shema/keys.txt", "~/keys.txt"])
+def test_a_whole_path_in_an_items_list_is_left_out_and_not_logged(shelf_folder, path, caplog):
+    make_item(shelf_folder, "starter-kit", "bad", {"a.md": "a\n"}, adds=["a.md", path])
+
+    with caplog.at_level(logging.WARNING):
+        read = library.read_shelf(shelf_folder)
+
+    assert [where for where, _ in read.left_out] == ["starter-kit/bad"]
+    assert "starter-kit/bad" in caplog.text and "keys.txt" not in caplog.text
+
+
+def test_a_workspace_whose_trust_cannot_be_checked_is_logged_by_its_number_never_its_folder(
+        lib, store, home, workspace_folder, monkeypatch, caplog):
+    def broken(self, workspace_id):
+        raise RuntimeError("something nobody foresaw")
+
+    monkeypatch.setattr(library.Library, "trusted_folder", broken)
+    with caplog.at_level(logging.WARNING):
+        assert lib.trust(home).failed == []
+
+    assert f"Workspace {BAKERY} could not be checked (RuntimeError)" in caplog.text
+    assert str(workspace_folder) not in caplog.text
