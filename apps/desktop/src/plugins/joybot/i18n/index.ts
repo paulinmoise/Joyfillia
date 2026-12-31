@@ -3,6 +3,7 @@
 import { accounts } from './en/accounts'
 import { approvals } from './en/approvals'
 import { brain } from './en/brain'
+import { copies } from './en/copies'
 import { hiring } from './en/hiring'
 import { home } from './en/home'
 import { inbox } from './en/inbox'
@@ -22,6 +23,7 @@ export const t = {
   accounts,
   approvals,
   brain,
+  copies,
   hiring,
   home,
   inbox,

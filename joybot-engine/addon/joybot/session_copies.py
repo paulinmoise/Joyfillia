@@ -32,7 +32,7 @@ from typing import Any
 
 from . import history as _history
 from . import history_copies as _copies
-from . import worker_wall
+from . import teams, worker_wall
 
 PREFIX = "session-"
 _NAME = re.compile(r"session-[0-9a-f]{8}")
@@ -41,6 +41,11 @@ SAVED_FIRST = "Before a Session on a copy"
 MERGED = "Work of a Session on a copy"
 """The line of the save of the copy's unsaved work before a merge, when the app gives none."""
 NOT_A_SESSIONS = "That is not a Session's copy. A team's copies are merged or thrown away from the team."
+NOT_NOBODYS = {
+    "session": "This copy belongs to a Session. Throw it away from that Session, or from its row in Save and share.",
+    "worker": "This copy belongs to a worker. Throw it away from its team, or from its row in Save and share.",
+}
+WHOSE_UNKNOWN = "Joyfillia cannot tell whose this copy is, so nothing was thrown away. Try again in a moment."
 STILL_WORKING = "The Agent is still working on this copy. Wait until it has finished, then try again."
 
 
@@ -417,3 +422,34 @@ def throw_away(folder: str, name: object, yes: object, *, books: Any) -> dict:
         raise ValueError("Throwing this copy away loses its work. It needs the Owner's yes.")
     _not_while_working(books, folder, name)
     return _copies.throw_away(folder, name, True)
+
+
+# ── whose a copy is, and the ones that are nobody's (brief 365) ──────────────
+
+
+def whose(books: Any, workspace_id: int, folder: str, names: list[str]) -> dict[str, dict]:
+    """Whose each of these copies is, by its name: the Session bound to it, or the worker its Mission gave it to
+    (`teams.whose`). One that is not in the answer is nobody's: no Session ever started in it, or its team is not in
+    these books. Whether a bound Session still exists only the engine knows. Raised when the store cannot be read."""
+    found = teams.whose(books.store, workspace_id, names)
+    for name in names:
+        session_id = books.setting(f"{_OWNER}{_key(_path(folder, name))}") if is_session_copy(name) else None
+        if session_id:
+            found[name] = {"kind": "session", "session_id": session_id}
+    return found
+
+
+def throw_away_nobodys(folder: str, name: object, yes: object, *, workspace_id: int, books: Any) -> dict:
+    """"Throw it away" for a copy that is nobody's: refused for one that is somebody's (it goes through its own door,
+    which knows whether its Session or worker is at work), while a call runs in it, and when neither can be told."""
+    if yes is True and isinstance(name, str):
+        try:
+            owner = whose(books, workspace_id, folder, [name]).get(name)
+            working = worker_wall.running(books, _path(folder, name))
+        except Exception:  # whatever the store raised: what cannot be told is not thrown away
+            raise ValueError(WHOSE_UNKNOWN) from None
+        if owner is not None:
+            raise ValueError(NOT_NOBODYS[owner["kind"]])
+        if working:
+            raise ValueError(STILL_WORKING)
+    return _copies.throw_away(folder, name, yes)

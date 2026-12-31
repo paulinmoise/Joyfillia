@@ -13,6 +13,8 @@ import { Dialog } from '../ui/components/Dialog'
 import { ChangeRow } from './ChangeRow'
 import { useSaveLine } from './saveLine'
 
+import { Copies } from './Copies'
+
 const text = t.shell.panel.files.saves
 const REFRESH_MS = 4_000
 
@@ -272,6 +274,8 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
               </div>
               <p className="text-small text-ink-soft">{by ? `${text.aboutBy(by)} ${text.aboutNote}` : text.aboutNote}</p>
             </form>
+
+            <Copies key={workspace.id} workspaceId={workspace.id} />
 
             <div className="flex shrink-0 items-center justify-between px-5 pt-4 pb-1">
               <h3 className="text-strong font-bold">{text.saved}</h3>
