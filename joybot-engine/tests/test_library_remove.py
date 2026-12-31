@@ -52,6 +52,17 @@ def test_an_unchanged_skill_goes_whole_and_leaves_nothing_beside(lib, plain, wor
     assert lib.added(BAKERY) == [] and lib.states(BAKERY) == {}
 
 
+def test_a_skill_git_wrote_with_other_line_ends_is_no_changed_skill_and_goes_without_a_question(lib, plain, workspace_folder):
+    """Where briefs 368 and 370 meet: one rule says what a changed skill is (`skill_record.as_recorded`)."""
+    (plain / "SKILL.md").write_bytes((plain / "SKILL.md").read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    state = lib.states(BAKERY)["plain"]
+    assert (state["why"], state["seen"]) == (None, None) and lib.trusted_folder(BAKERY) == as_trusted(workspace_folder)
+    assert lib.changed_skills() == []
+
+    assert lib.remove(BAKERY, "plain") is None
+    assert not plain.exists()
+
+
 def test_a_changed_skill_is_asked_about_and_goes_with_the_hash_the_question_showed(lib, plain):
     now = change(plain)
     with pytest.raises(library.AskFirst) as asked:

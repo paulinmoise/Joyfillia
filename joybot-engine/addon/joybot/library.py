@@ -11,6 +11,8 @@ while its skills are exactly what the Library wrote: the recorded skill folders 
 `.agents/skills`, each with its recorded hash, nothing in `.hermes/skills`, and no link anywhere in
 them. The engine trusts a whole folder, not one skill; one changed or extra skill takes the folder
 off every list at the next `trust`. `attach.py` writes the lists.
+
+Trust is given at a Session's start and a skill is read later, so `skill_use.py` asks for `changed_skills` before each use.
 """
 
 from __future__ import annotations
@@ -33,9 +35,12 @@ from typing import Any
 from . import attach
 from . import folder as folder_rule
 from . import library_state, secretscan, shown, system
-from .instructions import follows
+from .books import SKILL_TOLD_KEY, Books
 from .library_state import plain_folder, unlink_inside
+from .order_names import follows
 from .prompts import MAX_NAME, MAX_PROMPTS, MAX_WORDS, Prompts
+from .skill_record import MAX_FILE, MAX_FILES, ChangedSkill, as_recorded, skill_digest
+from .skill_record import digest_of as _digest_of
 from .store import BrainStore
 
 log = logging.getLogger(__name__)
@@ -60,9 +65,6 @@ SHELF = "library"
 """The shelf's folder, inside the add-on's data folder (`installed_shelf`)."""
 
 MAX_ITEM_JSON = 64 * 1024
-MAX_FILE = 1024 * 1024
-MAX_FILES = 50
-_PIECE = 64 * 1024
 MAX_PATH = 200
 MAX_LINE = 300
 MAX_STEP = 300
@@ -343,54 +345,6 @@ def read_shelf(shelf: Path) -> Shelf:
 # ── the hash of a skill ──────────────────────────────────────────────────────
 
 
-def skill_digest(skill: Path) -> str | None:
-    """SHA-256 over every file's path and bytes in a skill folder. None when it is not a plain folder
-    of plain files (a link or junction anywhere, a special file, or it cannot be read), and when it is
-    past the shelf's own limits (`MAX_FILES` files, `MAX_FILE` bytes each): then it is changed, never an
-    error. Read in pieces, so a file can cost no more than its limit."""
-    skill = Path(skill)
-    try:
-        if _is_link(skill) or not skill.is_dir():
-            return None
-        found: list[tuple[str, Path, int]] = []
-        for here, folders, names in os.walk(skill, followlinks=False, onerror=_raise):
-            for name in folders + names:
-                if _is_link(Path(here) / name):
-                    return None
-            for name in names:
-                whole = Path(here) / name
-                about = os.lstat(whole)
-                if not stat.S_ISREG(about.st_mode):
-                    return None
-                if about.st_size > MAX_FILE or len(found) >= MAX_FILES:
-                    log.warning("Library: a skill is past the shelf's limits: it counts as changed")
-                    return None
-                found.append((whole.relative_to(skill).as_posix(), whole, about.st_size))
-        digest = hashlib.sha256()
-        for relative, whole, size in sorted(found):
-            name = relative.encode("utf-8")
-            digest.update(len(name).to_bytes(8, "big") + name + size.to_bytes(8, "big"))
-            read = 0
-            with open(whole, "rb") as file:
-                while read <= size:
-                    piece = file.read(min(_PIECE, size + 1 - read))
-                    if not piece:
-                        break
-                    read += len(piece)
-                    if read > size:
-                        return None  # it grew while being read
-                    digest.update(piece)
-            if read != size:
-                return None  # it shrank while being read
-        return digest.hexdigest()
-    except (OSError, ValueError):
-        return None
-
-
-def _raise(error: OSError) -> None:
-    raise error
-
-
 def _checked_digest(workspace_id: int) -> Callable[[Path], str | None]:
     """`skill_digest` for that Workspace's skills, with anything not understood said, by the Workspace's number and
     never a path: the skill is then not trusted."""
@@ -405,14 +359,6 @@ def _checked_digest(workspace_id: int) -> Callable[[Path], str | None]:
 
 
 _CHANGED_WHILE_ADDED = "A skill changed in the folder while it was being added, so it was taken out again. Nothing was recorded."
-
-
-def _digest_of(files: dict[str, bytes]) -> str:
-    digest = hashlib.sha256()
-    for relative in sorted(files):
-        name, data = relative.encode("utf-8"), files[relative]
-        digest.update(len(name).to_bytes(8, "big") + name + len(data).to_bytes(8, "big") + data)
-    return digest.hexdigest()
 
 
 # ── one trust update at a time ───────────────────────────────────────────────
@@ -575,6 +521,16 @@ class Library:
             self.added(workspace_id), {name: owner for name, (owner, _) in recorded.items()},
             self._reading(workspace_id, base, recorded) if base is not None else None, self.shelf.items, tuple(members),
             history=base is not None and (base / ".git").exists(), skills_at=SKILLS)
+
+    def changed_skills(self) -> list[ChangedSkill]:
+        """Every skill the Library recorded, in any Workspace's folder, that is not there as recorded."""
+        found = []
+        for workspace in self._store.workspaces():
+            for name, (_, digest) in self._skills(workspace.id).items():
+                where = Path(os.path.realpath(workspace.folder or ""), *SKILLS, name)
+                if not workspace.folder or _is_link(where.parent) or not as_recorded(where, digest, skill_digest(where)):
+                    found.append(ChangedSkill(workspace.id, workspace.name, name, digest, where))
+        return found
 
     def trust_by_agent(self) -> dict[str, list[str]]:
         """For each Agent, the Workspace folders it may trust for skills: those of the Workspaces it is
@@ -816,7 +772,7 @@ class Library:
             if owner == item_id:
                 try:
                     return library_state.take_away(
-                        base, SKILLS, name, _checked_digest(workspace_id), {wrote, seen or wrote})
+                        base, SKILLS, name, _checked_digest(workspace_id), wrote=wrote, seen=seen)
                 except library_state.Changed as changed:
                     raise AskFirst("This skill was changed after it was added. Nothing was removed.", changed.now) from None
         return None
@@ -847,6 +803,8 @@ class Library:
     def _forget(self, workspace_id: int, item_id: str) -> None:
         """The item is no longer added. A kit's files are the Owner's from now on. Which files of a design pack the
         Library wrote is still known, so the next pack replaces those nobody changed (`_left_by_packs`)."""
+        skills = [name for name, (owner, _) in self._skills(workspace_id).items() if owner == item_id]
+
         def work(db: sqlite3.Connection) -> None:
             db.execute("DELETE FROM library_files WHERE workspace_id = ? AND item_id = ? AND item_id NOT IN "
                        "(SELECT item_id FROM library_added WHERE workspace_id = ? AND kind = 'design-pack')",
@@ -855,6 +813,8 @@ class Library:
             db.execute("DELETE FROM library_added WHERE workspace_id = ? AND item_id = ?", (workspace_id, item_id))
 
         self._store.write(work)
+        for name in skills:  # added again and changed again, the Owner is told again (`skill_use.py`)
+            Books(self._store).set_setting(SKILL_TOLD_KEY.format(workspace=workspace_id, skill=name), None)
 
     def _left_by_packs(self, workspace_id: int) -> list[str]:
         """The design packs taken off that Workspace whose files are still known."""

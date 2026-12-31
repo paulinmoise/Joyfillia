@@ -57,6 +57,7 @@ from . import history as _history
 from . import outside as sends
 from . import versions as version_rules
 from .shown import visible
+from .written import Written
 
 KINDS = ("spend", "delete", "install", "login")
 """The four kinds of card this module makes. A request on the list has one of them as its kind."""
@@ -89,6 +90,8 @@ class Ask:
     to: str = ""        # where or what it is for: a Workspace, a site, a program
     body: str = ""      # what more the Owner reads before answering
     command: str = ""   # what exactly will run
+    words: Written | None = None  # what it would write into a file Agents follow: shown whole, never cut (brief 368)
+    refused: str = ""   # what the Agent is told where nobody can answer; '': `refusal(kind)`
 
 
 @dataclass(frozen=True)
@@ -102,6 +105,11 @@ Verdict = Ask | Refuse | None
 Rule = Callable[[Call], Verdict]
 
 
+def also_asks(headline: str, to: str = "") -> str:
+    """The line under a card's headline that names a second question about the same call."""
+    return f"It also asks: {headline}" + (f": {to}" if to else "")
+
+
 def joined(asks: Sequence[Ask]) -> Ask | None:
     """One card for everything the checks asked about one call. A spend heads it; the others are
     named under it in the order of the checks. None when nothing asked."""
@@ -111,9 +119,10 @@ def joined(asks: Sequence[Ask]) -> Ask | None:
     first, rest = ordered[0], ordered[1:]
     if not rest:
         return first
-    also = "\n".join(f"It also asks: {ask.headline}" for ask in rest)
+    also = "\n".join(also_asks(ask.headline) for ask in rest)
     commands = [ask.command for ask in ordered if ask.command]
-    return replace(first, body=also + ("\n" + first.body if first.body else ""), command=commands[0] if commands else "")
+    return replace(first, body=also + ("\n" + first.body if first.body else ""), command=commands[0] if commands else "",
+                   words=next((ask.words for ask in ordered if ask.words is not None), None))
 
 
 # ── the four kinds of card ───────────────────────────────────────────────────
@@ -271,17 +280,23 @@ def refusal(kind: str) -> str:
 
 def as_send(ask: Ask, also: sends.Send | None = None) -> sends.Send:
     """The card as the guard keeps and shows any request. `also`: a send or a change outside the
-    folder the same call makes, named first under the headline so a cut cannot drop it."""
-    body = ask.body
-    if also is not None:
+    folder the same call makes, named first under the headline so a cut cannot drop it; not when the card asks the same
+    already (the skills, held here and by `instructions.check`, brief 368)."""
+    lines = ask.body.split("\n")
+    said = "" if also is None else also_asks(also.headline, also.to)
+    if also is not None and also.headline.strip():
+        lines = [line for line in lines if line != also_asks(also.headline)]
+    body = "\n".join(lines)
+    if also is not None and said not in lines and (ask.headline, ask.to) != (also.headline, also.to):
         if also.kind != "folder":
             line = "It also sends something outside: " + sends.summary(also)
         elif also.headline.strip():
-            line = f"It also asks: {also.headline}: {also.to}"
+            line = said
         else:
             line = f"It also changes something outside the Workspace's folder: {also.to}"
         body = line + ("\n" + body if body else "")
-    return sends.Send(kind=ask.kind, to=ask.to, subject="", body=body, command=ask.command, headline=ask.headline)
+    words = ask.words if ask.words is not None or also is None else also.words
+    return sends.Send(kind=ask.kind, to=ask.to, subject="", body=body, command=ask.command, headline=ask.headline, words=words)
 
 
 def summary(send: sends.Send, redact: Callable[[str], str] | None = None) -> str:
@@ -303,6 +318,7 @@ def card_text(send: sends.Send, redact: Callable[[str], str], request_number: in
     lines = [sends._checked(sends._one_line(send.headline), redact)]
     if send.body.strip():
         lines.append(sends._cut(sends._checked(send.body.strip(), redact), sends.CARD_BODY_MAX))
+    lines += sends.words_shown(send, redact)
     if send.command.strip():
         lines.append("It runs: " + _shown_command(sends._checked(send.command.strip(), redact)))
     if request_number is not None:

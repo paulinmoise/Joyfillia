@@ -19,6 +19,7 @@ from typing import Any
 
 from . import system
 from .shown import visible
+from .skill_record import as_recorded
 
 SAME, CHANGED, GONE, UNREADABLE = "same", "changed", "gone", "unreadable"
 """What a recorded skill's folder is now."""
@@ -97,7 +98,7 @@ def read(base: Path, recorded: dict[str, str], digest: Callable[[Path], str | No
                 skills[name] = GONE
                 continue
             found = digest(folder / name)
-            skills[name] = UNREADABLE if found is None else SAME if found == wrote else CHANGED
+            skills[name] = UNREADABLE if found is None else SAME if as_recorded(folder / name, wrote, found) else CHANGED
             if skills[name] == CHANGED:
                 now[name] = found
         return Reading(skills, tuple(sorted(others)), now=now)
@@ -188,16 +189,19 @@ def _plain_way(base: Path, at: tuple[str, ...]) -> bool:
     return True
 
 
-def take_away(base: Path, at: tuple[str, ...], skill: str, digest: Callable[[Path], str | None],
-              may_go: set[str]) -> str | None:
-    """Take the skill's folder `base/at/skill` away, only while its hash is in `may_go`: what the Library wrote, or
-    what the question showed. `Changed` when it is another; ValueError, in words, when it cannot be read or moved,
+def take_away(base: Path, at: tuple[str, ...], skill: str, digest: Callable[[Path], str | None], *,
+              wrote: str, seen: str | None) -> str | None:
+    """Take the skill's folder `base/at/skill` away, only while it is what the Library `wrote` (`as_recorded`), or
+    its hash is the one the question showed (`seen`). `Changed` when it is another; ValueError, in words, when it cannot be read or moved,
     or a link is on the way or inside. Then nothing was deleted.
 
     It is first moved to a new name beside the skills' folder, where no Agent looks for a skill, and read again
     there: what was written or put in its place since the first look goes back, and what cannot go back is said with
     its place. The delete (`system.remove_tree`) follows no link. The answer is the place of what could not be
     deleted, or None. A folder that is not there is nothing to take away."""
+    def may_go(folder: Path, now: str) -> bool:
+        return now == seen or as_recorded(folder, wrote, now)
+
     path, whole = "/".join([*at, skill]), base.joinpath(*at, skill)
     if not _plain_way(base, at):
         raise ValueError(CANNOT_CHECK.format(path="/".join(at)))
@@ -206,7 +210,7 @@ def take_away(base: Path, at: tuple[str, ...], skill: str, digest: Callable[[Pat
     now = digest(whole)
     if now is None:
         raise ValueError(CANNOT_CHECK.format(path=path))
-    if now not in may_go:
+    if not may_go(whole, now):
         raise Changed(now)
     aside = base.joinpath(*at[:-1], f".{skill}.removed-{uuid.uuid4().hex[:8]}")
     place = "/".join([*at[:-1], aside.name])
@@ -215,7 +219,7 @@ def take_away(base: Path, at: tuple[str, ...], skill: str, digest: Callable[[Pat
     except OSError:
         raise ValueError(CANNOT_MOVE.format(path=path)) from None
     now = digest(aside) if _plain_way(base, at) else None
-    if now is None or now not in may_go:
+    if now is None or not may_go(aside, now):
         try:
             if os.path.lexists(whole):
                 raise FileExistsError(path)  # made again since: neither is written over
