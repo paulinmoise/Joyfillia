@@ -391,7 +391,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 375 | [Review of briefs 363, 364 and 365](briefs/375-review-of-the-teams-close-the-copies-and-a-workers-commands.md) | Sonnet 5.6, high | cloud (why: the same) | thr_hb399nnj7e | reported 1 January; Report on `main`; thread archived |
 | 376 | [Review of brief 367 (the wall between Workspaces)](briefs/376-review-of-the-wall-between-workspaces.md) | Sonnet 5.6, high | cloud (why: it reads and runs Linux tests; the computer is held by my own checks; a different model from the builder's) | thr_2gqg85cyzq | reported 1 January: **block**; Report on `main` |
 | 377 | [Review of briefs 368 and 370 (skills held; the Library's Remove)](briefs/377-review-of-skills-held-and-the-library-s-remove.md) | Sonnet 5.6, high | cloud (why: it reads and runs Linux tests; the computer is held by my own checks; a different model from the builder's) | thr_sv5u9fbgfs | reported 1 January: 368 **block**, 370 merge; Report on `main`; thread archived |
-| 378 | [The second look at four mends (356, 367, 368, 370)](briefs/378-second-look-at-four-mends.md) | Sonnet 5.6, high | cloud (why: it reads and runs Linux tests; the computer is held by the whole suite on Windows; a different model from the builders') | THREAD378 | running since 1 January |
+| 378 | [The second look at four mends (356, 367, 368, 370)](briefs/378-second-look-at-four-mends.md) | Sonnet 5.6, high | cloud (why: it reads and runs Linux tests; the computer is held by the whole suite on Windows; a different model from the builders') | thr_btv8fhuzgb | running since 1 January |
 
 ## Scheduled jobs
 
