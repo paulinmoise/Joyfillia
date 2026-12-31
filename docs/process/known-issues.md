@@ -291,6 +291,40 @@ What costs time when building, each with how to spot it early. This page is the 
 
 Closed by brief 318 (14 December 2026): an Agent's change to one asks the Owner. What is left of it, from outside a Workspace, is brief 367's.
 
+## Nothing caps or lists a Session's copies (review 077)
+
+- **Symptom:** every Session "on its own copy" leaves a copy until it is merged or thrown away; they are not shown in Save and share.
+- **Cause:** brief 040 builds the copy and its hold, not a list.
+- **Fix:** copies in Save and share, with their size and age. Owner: the orchestrator. Revisit: with stage 3's rest.
+- **Spot it early:** a Workspace's `.worktrees` folder that keeps growing.
+## Work that was never saved can be lost without a card in three ways (re-check of review 066)
+
+- **Symptom:** none seen. An Agent's command that overwrites or empties a file that was never saved, or `git checkout .`, `git reset --hard`, `git stash -u`, loses the Owner's unsaved work; the guard's delete rule does not see them. A delete of the whole disk outside any Workspace gets no card either.
+- **Cause:** stage 5's phase 3 holds deletes and installs; "loses unsaved work" is wider than "deletes".
+- **Fix:** a job of its own: the same card for a command that would overwrite a file changed since the last save, and for the git commands that throw work away. Owner: the orchestrator. Revisit: before stage 5's last phase.
+- **Spot it early:** a file whose content went back to an older state with no card on Approvals.
+
+## A Session could lose its copy after its conversation is compressed, if one engine setting is changed (brief 040; corrected 1 January 2027)
+
+- **Symptom:** none seen. **Corrected by brief 360's builder:** with the engine's default (`compression.in_place: true`) the Session keeps its id, so its copy, its team, its Loops, an app paused for it and light mode's place stay. Only with that setting `false` does the id change and all of them are lost.
+- **Cause:** Joyfillia keeps these things by the Session's id.
+- **Fix:** brief 360 writes the setting into every Agent's settings, carries the copy's hold over all the same, and keeps a test on the engine's real compression. Owner: brief 360. Revisit: at its merge.
+- **Spot it early:** a long Session on a copy whose "Merge" strip disappears.
+
+## A file that is not text can be lost to an unusual command with no card (briefs 058, 085)
+
+- **Symptom:** none seen. An Agent's command that deletes by a spelling the guard does not read (a script, a variable, another program) raises no card. Text never saved has a kept version; a picture, an archive or a text file over 300 KB has none.
+- **Cause:** the command reader is a net, not a wall (ledger, 23 November 2026); versions hold text of a size the screen can show.
+- **Fix:** keep a copy of any unsaved file, of any kind, within a size budget per Workspace. Owner: the orchestrator. Revisit: before stage 5 is called done.
+- **Spot it early:** an Owner who says a picture is gone and Versions has nothing.
+
+## A file of secrets deleted by a command cannot be brought back (brief 085)
+
+- **Symptom:** none seen. Before an Agent's command, text never saved is kept as a version; a file git ignores whose name says it holds secrets (`.env`, a key file) is left out on purpose, so copies of secrets are not multiplied in the data folder.
+- **Cause:** a choice (the orchestrator, 24 November 2026).
+- **Fix:** none planned; the Owner keeps such files in the Vault. Owner: the orchestrator. Revisit: when the Vault can hold a Workspace's `.env`.
+- **Spot it early:** an Owner whose `.env` is gone after an Agent's clean-up.
+
 ## Seen on the real app on 24 November, not yet a job (brief 103)
 
 - **Symptom:** (a) a skills card for a path inside the Workspace's folder is labelled "Outside the folder"; (b) in a message, a word that starts with / (like `/groups`) is dropped from what is sent; (c) a line break after a paragraph is lost in what is sent; (d) the app's own gateway start timed out on a busy computer and needed a start by hand, then Retry; (e) bringing back an earlier version of a note counts as the Owner's hand even when that version holds another program's lines (review 104, R3).
