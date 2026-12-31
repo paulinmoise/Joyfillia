@@ -3093,6 +3093,53 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
     wins); `workspace_verdict` asks with `CANNOT_TELL` (brief 218)."""
     home_holds = workspaces and places.in_a_workspace(os.path.expanduser("~"))
 
+    def judged_done(number: int, words: list[str], cwd: str | None, lost: bool) -> str | None:
+        """What command `number` does to a Workspace's places (`_done_to`), standing in `cwd`: the words that refuse at
+        once, or None (`waiting`, `untold`)."""
+        nonlocal waiting, untold
+        program, placed = folder_rules._program(words[0]), not (lost and cwd is None)
+        near = places.in_a_workspace(cwd)
+        if program in _NOT_READ_THROUGH and not near and cwd not in named_here:
+            named_here[cwd] = _names_a_workspace(commands, cwd, places)
+        if _through(words) is not None or (program in _NOT_READ_THROUGH and (near or named_here[cwd])):
+            untold = True  # a program put before the command that is not read through, or read past the depth
+            return None
+        unseen = _git_unseen(words, text) if program == "git" else None
+        if unseen is not None and (near or _git_near(unseen, cwd, text, places, workspaces=True)):
+            untold = True  # an alias or a program git finds in settings it is not shown (brief 230)
+            return None
+        done = _done(words, rest.at(number, (cwd, lost)))
+        if done is None:
+            untold = True  # read past its depth
+            return None
+        for word, how in done:
+            if not word:
+                continue
+            if how == UNTOLD:
+                untold = untold or home_holds  # code that builds from the home, a Workspace under the home
+                continue
+            if _untold(word, cwd, lost):
+                if not placed and _unplaced_goes(word, how, program, words, lambda: places.theirs_kept(text)):
+                    continue
+                untold = True  # where a program writes, a place that cannot be told is not let through
+                continue
+            kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
+            if kind == "unknown":
+                untold = True
+                continue
+            if kind not in WORKSPACE_KINDS:
+                continue
+            whole = _whole(word, cwd)
+            if kind in (OVER, OVER_THEIRS) and _git_tree_how(program, words, how) and not _kept(whole, text):
+                continue  # git's whole tree from a folder above a Workspace that is in no repository: none
+            standing = (base is not None and isinstance(whole, str) and not isinstance(whole, _Unknown)
+                        and folder_rules._same_place(whole, base))
+            said = _judged(kind, how, places, standing=standing)
+            if said and how == GONE and kind in HOLDING:
+                return said
+            waiting = waiting or said
+        return None
+
     def judged_from(number: int, command, wrapped: bool, cwd: str | None, lost: bool) -> str | None:
         """One command, judged standing in `cwd`; `lost`: put there by a move that cannot be placed (`_moved`)."""
         nonlocal waiting, untold
@@ -3122,47 +3169,7 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
                 return None  # what it runs is judged next, read through (`_as_written_and_read`)
             if command.defined:
                 return None  # defined to run later (`git config alias.co checkout`): judged when it runs (review 221)
-            near = places.in_a_workspace(cwd)
-            if program in _NOT_READ_THROUGH and not near and cwd not in named_here:
-                named_here[cwd] = _names_a_workspace(commands, cwd, places)
-            if _through(words) is not None or (program in _NOT_READ_THROUGH and (near or named_here[cwd])):
-                untold = True  # a program put before the command that is not read through, or read past the depth
-                return None
-            unseen = _git_unseen(words, text) if program == "git" else None
-            if unseen is not None and (near or _git_near(unseen, cwd, text, places, workspaces=True)):
-                untold = True  # an alias or a program git finds in settings it is not shown (brief 230)
-                return None
-            done = _done(words, rest.at(number, (cwd, lost)))
-            if done is None:
-                untold = True  # read past its depth
-                return None
-            for word, how in done:
-                if not word:
-                    continue
-                if how == UNTOLD:
-                    untold = untold or home_holds  # code that builds from the home, a Workspace under the home
-                    continue
-                if _untold(word, cwd, lost):
-                    if not placed and _unplaced_goes(word, how, program, words, lambda: places.theirs_kept(text)):
-                        continue
-                    untold = True  # where a program writes, a place that cannot be told is not let through
-                    continue
-                kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
-                if kind == "unknown":
-                    untold = True
-                    continue
-                if kind not in WORKSPACE_KINDS:
-                    continue
-                whole = _whole(word, cwd)
-                if kind in (OVER, OVER_THEIRS) and _git_tree_how(program, words, how) and not _kept(whole, text):
-                    continue  # git's whole tree from a folder above a Workspace that is in no repository: none
-                standing = (base is not None and isinstance(whole, str) and not isinstance(whole, _Unknown)
-                            and folder_rules._same_place(whole, base))
-                said = _judged(kind, how, places, standing=standing)
-                if said and how == GONE and kind in HOLDING:
-                    return said
-                waiting = waiting or said
-            return None
+            return judged_done(number, words, cwd, lost)
         done = _done(words, rest.at(number, (cwd, lost))) or []  # past its depth: brief 184's card holds it
         if any(word and how != UNTOLD and _untold(word, cwd, lost)
                and (placed or not _unplaced_goes(word, how, program, words, lambda: _kept(places.data, text)))
