@@ -43,8 +43,14 @@ export interface Added {
   prompts: string[]
   /** The design pack this one replaced. */
   replaced: null | string
-  /** Files of the replaced pack left in place. */
+  /** Files of the design pack before it left in place. */
   kept: string[]
+  /** Those of `kept` that were there before that pack. */
+  yours: string[]
+  /** Those of `kept` that nobody changed and that could not be deleted. */
+  stuck: string[]
+  /** Where what is left of the replaced pack's skill is, when it could not be deleted whole. */
+  left: null | string
   already: boolean
 }
 
@@ -56,6 +62,9 @@ interface WireAdded {
   prompts?: string[]
   replaced?: null | string
   kept?: string[]
+  yours?: string[]
+  stuck?: string[]
+  left?: null | string
   already?: boolean
 }
 
@@ -131,12 +140,19 @@ const toAdded = (wire: WireAdded): Added => ({
   prompts: wire.prompts ?? [],
   replaced: wire.replaced ?? null,
   kept: wire.kept ?? [],
+  yours: wire.yours ?? [],
+  stuck: wire.stuck ?? [],
+  left: wire.left ?? null,
   already: wire.already === true
 })
 
 /** The add-on's own sentence from a refused call (404, 409 or 422), else null. The desktop bridge
  *  reports a failed call as an Error whose message ends `<status>: {"detail":"…"}`. */
 export function sentenceOf(error: unknown, status: 404 | 409 | 422): null | string {
+  return textIn(error, status, 'detail')
+}
+
+function textIn(error: unknown, status: number, field: 'detail' | 'seen'): null | string {
   const message = error instanceof Error ? error.message : ''
   const body = new RegExp(`(?:^|\\s)${status}: (\\{.*\\})\\s*$`, 's').exec(message)?.[1]
 
@@ -145,9 +161,9 @@ export function sentenceOf(error: unknown, status: 404 | 409 | 422): null | stri
   }
 
   try {
-    const detail: unknown = (JSON.parse(body) as { detail?: unknown }).detail
+    const found: unknown = (JSON.parse(body) as Partial<Record<typeof field, unknown>>)[field]
 
-    return typeof detail === 'string' && detail ? detail : null
+    return typeof found === 'string' && found ? found : null
   } catch {
     return null
   }
@@ -211,8 +227,29 @@ export function guidedOf(item: LibraryItem): Guided | null {
   return { id: item.id, name: item.name, line: item.line, steps, instruction }
 }
 
-/** Adding a second design pack is asked about first: the add-on answers 409 with the question. */
-export class AsksToReplace extends Error {}
+/** Adding a second design pack is asked about first: the add-on answers 409 with the question. `seen`: the fingerprint
+ *  of the first pack's skill when it was changed, which the yes brings back. */
+export class AsksToReplace extends Error {
+  constructor(
+    question: string,
+    readonly seen: null | string = null
+  ) {
+    super(question)
+  }
+}
+
+/** The question of a failed "add", or null when it failed for another reason. */
+export function questionOf(error: unknown): AsksToReplace | null {
+  const question = sentenceOf(error, 409)
+
+  return question ? new AsksToReplace(question, textIn(error, 409, 'seen')) : null
+}
+
+/** What a yes to that question sends: `replace` is true, or the fingerprint the question brought. */
+export const yesTo = (replace: boolean | string) => (replace ? { replace: true, ...(typeof replace === 'string' ? { seen: replace } : {}) } : {})
+
+/** The skill to remove was changed since its question was drawn: nothing was removed, and it is asked again. */
+export class AsksAgain extends Error {}
 
 export interface Shelf {
   items: LibraryItem[]
@@ -238,30 +275,32 @@ export const libraryApi = {
     return { items: wire.items.map(toItem), added: wire.added ?? [], states }
   },
   /** Throws `AsksToReplace` (the question as its message) for a second design pack until asked with `replace`. */
-  async add(workspaceId: number, itemId: string, replace = false): Promise<AddResult> {
+  async add(workspaceId: number, itemId: string, replace: boolean | string = false): Promise<AddResult> {
     try {
       const wire = await call<{ added: WireAdded; trust?: Trust; state?: unknown }>('/library/add', {
         method: 'POST',
-        body: { workspace_id: workspaceId, item_id: itemId, ...(replace ? { replace: true } : {}) }
+        body: { workspace_id: workspaceId, item_id: itemId, ...yesTo(replace) }
       })
 
       return { added: toAdded(wire.added), trust: wire.trust ?? NO_TRUST, state: toState(wire.state) }
     } catch (error) {
-      const question = sentenceOf(error, 409)
-
-      if (question) {
-        throw new AsksToReplace(question)
-      }
-
-      throw error
+      throw questionOf(error) ?? error
     }
   },
-  async remove(workspaceId: number, itemId: string): Promise<Trust> {
-    const wire = await call<{ trust?: Trust }>('/library/remove', {
-      method: 'POST',
-      body: { workspace_id: workspaceId, item_id: itemId }
-    })
+  /** `seen`: the fingerprint of a changed skill, from the state its question was drawn from. Throws `AsksAgain`
+   *  when the skill is not what the question showed. `left`: where what could not be deleted is. */
+  async remove(workspaceId: number, itemId: string, seen: null | string = null): Promise<Trust & { left?: string }> {
+    try {
+      const wire = await call<{ trust?: Trust; left?: unknown }>('/library/remove', {
+        method: 'POST',
+        body: { workspace_id: workspaceId, item_id: itemId, ...(seen ? { seen } : {}) }
+      })
 
-    return wire.trust ?? NO_TRUST
+      return { ...(wire.trust ?? NO_TRUST), ...(typeof wire.left === 'string' ? { left: wire.left } : {}) }
+    } catch (error) {
+      const changed = sentenceOf(error, 409)
+
+      throw changed ? new AsksAgain(changed) : error
+    }
   }
 }

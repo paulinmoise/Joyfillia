@@ -4,7 +4,7 @@ const rest = vi.hoisted(() => ({ call: vi.fn() }))
 
 vi.mock('../brain/api', async original => ({ ...(await original<Record<string, unknown>>()), call: rest.call }))
 
-import { AsksToReplace, libraryApi, sentenceOf } from './api'
+import { AsksAgain, AsksToReplace, libraryApi, sentenceOf } from './api'
 
 const wireItem = { id: 'shop', kind: 'starter-kit', name: 'A shop page', line: 'One page.', adds: ['site/index.html'], skills: ['plain'], prompts: [] }
 
@@ -93,5 +93,28 @@ describe("the Library's doors, as the engine gives them", () => {
     rest.call.mockResolvedValue({ items: [], added: ['plain'] })
 
     expect((await libraryApi.shelf(3)).states).toEqual({})
+  })
+
+  it('sends back what the question was drawn from, and turns a 409 of a removal into being asked again', async () => {
+    rest.call.mockResolvedValueOnce({ ok: true, left: '.agents/.plain.removed-1' })
+
+    expect((await libraryApi.remove(3, 'plain', 'abc')).left).toBe('.agents/.plain.removed-1')
+    expect(rest.call).toHaveBeenCalledWith('/library/remove', { method: 'POST', body: { workspace_id: 3, item_id: 'plain', seen: 'abc' } })
+
+    rest.call.mockRejectedValueOnce(new Error('409: {"detail":"This skill was changed.","seen":"def"}'))
+    await expect(libraryApi.remove(3, 'plain')).rejects.toBeInstanceOf(AsksAgain)
+  })
+
+  it('carries what a design pack’s question showed of a changed skill, and sends it back with the yes', async () => {
+    rest.call.mockRejectedValueOnce(new Error('409: {"detail":"Adding it replaces it.","seen":"def"}'))
+    await expect(libraryApi.add(3, 'calm')).rejects.toMatchObject({ message: 'Adding it replaces it.', seen: 'def' })
+
+    rest.call.mockResolvedValue({ added: { item_id: 'calm' } })
+    await libraryApi.add(3, 'calm', 'def')
+
+    expect(rest.call).toHaveBeenLastCalledWith('/library/add', {
+      method: 'POST',
+      body: { workspace_id: 3, item_id: 'calm', replace: true, seen: 'def' }
+    })
   })
 })

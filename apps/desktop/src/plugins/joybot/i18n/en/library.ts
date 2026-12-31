@@ -106,6 +106,23 @@ export const library = {
     failed: "That didn't work. Try again.",
     needsFolder: 'This Workspace has no folder to add to.'
   },
+  /** Taking an item off a Workspace, and its question. */
+  remove: {
+    button: (workspace: string) => `Remove from ${workspace}`,
+    ask: (name: string, workspace: string) => `Remove ${name} from ${workspace}?`,
+    yes: 'Yes, remove it',
+    no: 'Keep it',
+    folder: (path: string) => `Its folder goes: ${path}.`,
+    changed: 'It was changed after it was added. The changes go too, and cannot be brought back.',
+    gone: 'Its folder is not there any more. Only the mark “Added” goes.',
+    kit: (skills: readonly string[], prompts: boolean) =>
+      `Nothing leaves the folder: its files stay${skills.length > 0 ? `, and so ${skills.length === 1 ? 'does the skill' : 'do the skills'} ${list(skills)}` : ''}.${prompts ? ' Its saved prompts stay too.' : ''} Only the mark “Added” goes.`,
+    pack: (path: string) => `The skill that tells Agents to follow it goes: ${path}.`,
+    packFiles: 'The files in design-pack stay. A design pack you add later replaces those nobody changed.',
+    prompt: (workspace: string) => `The saved prompt stays in ${workspace}’s prompts. Only the mark “Added” goes.`,
+    done: (name: string, workspace: string) => `${name} is removed from ${workspace}.`,
+    left: (place: string) => `A part of its folder could not be deleted. It is in ${place}, where no Agent uses it.`
+  },
   /** A guided Session before it starts (JF-16, stage 4 phase 8). */
   guided: {
     lead: (agent: string, line: string) => `A guided Session with ${agent}. ${line}`,

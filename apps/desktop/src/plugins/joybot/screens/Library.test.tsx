@@ -271,4 +271,29 @@ describe("the Library's page", () => {
     expect(screen.getAllByText('Added').length).toBeGreaterThan(0)
     expect(screen.getByTestId('not-used').textContent).toContain('It was changed after it was added')
   })
+
+  it('sends back what the question showed when the first pack’s skill was changed', async () => {
+    api.add.mockRejectedValueOnce(new AsksToReplace('Its skill was changed, and the changes go too.', 'abc'))
+    render(<Library />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add Warm and bright' }))
+    await waitFor(() => expect(screen.getByText('Its skill was changed, and the changes go too.')).toBeTruthy())
+
+    api.add.mockResolvedValue({ added: added({ itemId: 'warm' }), trust: noTrust })
+    fireEvent.click(screen.getByRole('button', { name: 'Replace it' }))
+    await waitFor(() => expect(api.add).toHaveBeenLastCalledWith(1, 'warm', 'abc'))
+  })
+
+  it('offers to take off an added item, and only an added one, and says when it is gone', async () => {
+    api.remove.mockResolvedValue(noTrust)
+    render(<Library />)
+    fireEvent.click(screen.getByText('A shop page'))
+    expect(screen.queryByRole('button', { name: 'Remove from Bakery' })).toBeNull()
+
+    fireEvent.click(screen.getByText('Write in plain words', { selector: 'button *' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from Bakery' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, remove it' }))
+
+    await waitFor(() => expect(screen.getByText('Write in plain words is removed from Bakery.')).toBeTruthy())
+    expect(shelf.refresh).toHaveBeenCalled()
+  })
 })

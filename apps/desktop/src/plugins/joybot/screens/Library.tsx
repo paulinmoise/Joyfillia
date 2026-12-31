@@ -9,6 +9,7 @@ import { library as text } from '../i18n/en/library'
 import { type Added, AsksToReplace, guidedOf, type ItemState, type Kind, KINDS, libraryApi, type LibraryItem, sentenceOf, type Trust } from '../library/api'
 import { NotUsed } from '../library/ItemState'
 import { alsoAdds, isAdded, isUsed, type KindFilter, narrow, pathsAdded, sectionsOf, usesSkills } from '../library/model'
+import { RemoveItem } from '../library/RemoveItem'
 import { StoreShelf } from '../library/StoreShelf'
 import { useLibrary } from '../library/useLibrary'
 import { useBarSlot } from '../shell/barSlot'
@@ -79,7 +80,7 @@ export function Library() {
   const [chosenId, setChosenId] = useState<null | string>(null)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string[]>([])
-  const [question, setQuestion] = useState<null | { item: LibraryItem; sentence: string }>(null)
+  const [question, setQuestion] = useState<null | { item: LibraryItem; seen: null | string; sentence: string }>(null)
   // Stage 7, phase 14a (brief 131): the store is the Library's second shelf, "From other people" (JF-29).
   const [which, setWhich] = useState<'others' | 'own'>('own')
 
@@ -88,7 +89,7 @@ export function Library() {
   const shown = narrow(items, kind, query)
   const chosen = items.find(item => item.id === chosenId) ?? null
 
-  const add = async (item: LibraryItem, replace = false) => {
+  const add = async (item: LibraryItem, replace: boolean | string = false) => {
     if (!target) {
       return
     }
@@ -109,7 +110,7 @@ export function Library() {
       setSaid(wordsOfAdding(item, target.name, result, items))
     } catch (error) {
       if (error instanceof AsksToReplace) {
-        setQuestion({ item, sentence: error.message })
+        setQuestion({ item, seen: error.seen, sentence: error.message })
       } else {
         setSaid([sentenceOf(error, 422) ?? sentenceOf(error, 404) ?? text.said.failed])
       }
@@ -216,7 +217,7 @@ export function Library() {
       {question && (
         <Glass className="flex shrink-0 flex-wrap items-center gap-3 self-start px-5 py-3" level="group">
           <p className="text-body font-semibold">{text.replace.question(question.sentence)}</p>
-          <Button disabled={busy} onClick={() => void add(question.item, true)} size="md">
+          <Button disabled={busy} onClick={() => void add(question.item, question.seen ?? true)} size="md">
             {text.replace.yes}
           </Button>
           <Button onClick={() => setQuestion(null)} size="md" variant="outline">
@@ -271,7 +272,12 @@ export function Library() {
                 busy={busy}
                 item={chosen}
                 onAdd={() => void add(chosen)}
+                onRemoved={lines => {
+                  setSaid(lines)
+                  refresh()
+                }}
                 onStart={() => start(chosen)}
+                refresh={refresh}
                 shelf={items}
                 state={shelf.states[chosen.id]}
                 workspace={target}
@@ -344,7 +350,9 @@ function Detail({
   state,
   workspace,
   onAdd,
-  onStart
+  onRemoved,
+  onStart,
+  refresh
 }: {
   item: LibraryItem
   shelf: LibraryItem[]
@@ -353,11 +361,24 @@ function Detail({
   state: ItemState | undefined
   workspace: null | Workspace
   onAdd: () => void
+  onRemoved: (lines: string[]) => void
   onStart: () => void
+  refresh: () => void
 }) {
   const Icon = ICONS[item.kind]
   const paths = pathsAdded(item)
   const skills = alsoAdds(item, shelf)
+
+  const buttons = (
+    <div className="flex flex-wrap gap-2">
+      <Button disabled={added || busy || workspace === null} onClick={onAdd} size="lg">
+        {added ? text.added : workspace ? text.addTo(workspace.name) : text.add}
+      </Button>
+      <Button disabled={!workspace?.folder} onClick={onStart} size="lg" variant="outline">
+        {text.startSession}
+      </Button>
+    </div>
+  )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -417,16 +438,15 @@ function Detail({
         usesSkills(item) && <p className="text-body text-ink-soft">{text.detail.skillLine(workspace?.name ?? null)}</p>
       )}
 
-      {(!added || isUsed(state)) && (
-        <div className="mt-auto flex flex-wrap gap-2 pt-2">
-          <Button disabled={added || busy || workspace === null} onClick={onAdd} size="lg">
-            {added ? text.added : workspace ? text.addTo(workspace.name) : text.add}
-          </Button>
-          <Button disabled={!workspace?.folder} onClick={onStart} size="lg" variant="outline">
-            {text.startSession}
-          </Button>
-        </div>
-      )}
+      <div className="mt-auto flex flex-col gap-4 pt-2">
+        {added && workspace ? (
+          <RemoveItem item={item} key={`${workspace.id}:${item.id}`} onRemoved={onRemoved} refresh={refresh} shelf={shelf} state={state} workspace={workspace}>
+            {isUsed(state) && buttons}
+          </RemoveItem>
+        ) : (
+          buttons
+        )}
+      </div>
     </div>
   )
 }
