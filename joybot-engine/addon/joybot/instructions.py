@@ -24,6 +24,12 @@ A git command that puts back what git tracks over the work tree (`_GIT_PUTS_BACK
 (`git_index`, brief 351); where that cannot be told, a stash takes untracked files too, or git writes from a commit
 that may hold one the index does not (send-back 1), it asks where the Workspace holds one.
 
+A skill of the folder (`folder.in_skills`) is read by later Agents in the same way, so the same reader finds it (`orders`,
+brief 368) and asks with the skills' own card. Two things are not taken over: a made name counts only when the rest of
+the word says it is a skill (`$D/skills/x`, `$D/SKILL.md`), and reading a skill, running a script it brings, copying it
+away and `git add` ask nothing (`_only_used`). `folder.outside` holds the skills too, by another reading (it asks on a
+`cd` into them); `actions.as_send` makes the two one card.
+
 What it does not see (review 324, kept for known issues): a script the Agent writes and then runs, an archive
 unpacked, git writing a file from elsewhere (another branch, a merge, a stash popped back), a folder copied, moved
 or deleted whole that holds an instruction file, and a name built in code some other way than `+`. The Owner's own
@@ -35,7 +41,8 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import replace
 from typing import Any
 
 from . import bash_reaches, bash_runs, bash_writes, git_index
@@ -43,7 +50,7 @@ from . import folder as folder_rules
 from . import handed
 from . import outside as sends
 from . import written
-from .actions import Ask, Call
+from .actions import Ask, Call, also_asks
 from .shown import visible
 
 INSTRUCTIONS = frozenset({
@@ -146,6 +153,7 @@ def follows(path: str) -> bool:
 
 # ── the guard's rule (brief 318) ─────────────────────────────────────────────
 
+Order = tuple[str, bool]  # a file or folder Agents follow, and whether it is a skill
 HEADLINE = sends.INSTRUCTIONS_HEADLINE  # its card has a first line of its own (`outside.INSTRUCTIONS_MARK`)
 EXPLAINED = "Agents that work in this folder follow what it says, so a change here stays after this conversation."
 SETTINGS_EXPLAINED = ("Coding tools read the settings in this folder, and a hook there can run a program, so a change "
@@ -221,15 +229,25 @@ def _instruction(whole: str | None, written: str) -> str | None:
 def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[str], str],
             workspaces: Iterable[tuple[str, str]] | None) -> str | None:
     """The first instruction file in the Workspace the work stands in that the call may change, as a path; None when
-    there is none. `base`: the folder the work runs in (None: not known); `resolve`: a path as a file tool reads it;
-    `workspaces`: (name, folder) of every Workspace, None when they cannot be read. Where a matching name's place
-    cannot be told, it is taken as inside."""
+    there is none (`orders`)."""
+    found = orders(tool_name, args, base=base, resolve=resolve, workspaces=workspaces)
+    return next((path for path, skill in found if not skill), None)
+
+
+def orders(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[str], str],
+           workspaces: Iterable[tuple[str, str]] | None) -> Iterator[Order]:
+    """The instruction files and skills in the Workspace the work stands in that the call may change, each as a path
+    and whether it is a skill. `base`: the folder the work runs in (None: not known); `resolve`: a path as a file tool
+    reads it; `workspaces`: (name, folder) of every Workspace, None when they cannot be read. Where a matching name's
+    place cannot be told, it is taken as inside."""
     if tool_name == "process_manage":  # typed into a running program: a shell there runs it as a command
         typed = args.get("data") if isinstance(args, Mapping) and args.get("action") in ("write", "submit") else None
         tool_name, args = ("terminal", {"command": typed}) if isinstance(typed, str) else (None, None)
+    holders = _holders(base, workspaces)
     places: list[tuple[str | None, str]] = []
     applies = False  # a patch is applied: the Workspace is looked through (`_patched`)
     unsure = False
+    used: list[tuple[str | None, str]] = []  # places a command only uses, if they are skills (`_only_used`)
     trees: list[tuple[str | None, str]] = []  # what a `find` that writes starts from: (where, as written)
     if tool_name in folder_rules.WRITERS:
         for path in folder_rules.named_paths(tool_name, args):
@@ -267,15 +285,16 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
             unsure, moved = unsure or cannot, moved or handed.program(words[0]) in bash_reaches.MOVES
             if not reads and handed.program(words[0]) == "find":
                 trees += _find_trees(words, here)
-            patched = _patched(words, here)
+            patched = _patched(words, here, holders)
             applies = applies or bash_reaches.unpacks(words) or patched is not None  # an archive: brief 343
             places += [(path, path) for path in [*put_back, *(patched or ())]]
             first = _changed_words(["", ">", words[0]], False) if cut else []  # in every spelling a word has
             cut = words[-1].endswith(">")
             kept = bash_writes.without_sinks(words)
+            spared = _only_used(kept)
             for word in first + (_changed_words(kept, reads) if kept else []):
                 whole = _whole(word, here)
-                places.append((whole, word))
+                (used if word in spared else places).append((whole, word))
                 if follows(re.split(r"[\\/]", word.rstrip("\\/"))[-1]):
                     carried.append(word)
                 elif whole and (os.path.isdir(whole) or word.endswith(("/", "\\"))):
@@ -284,35 +303,29 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
             places.append((_whole("`", here), "`"))  # split apart by the reader: `named` takes it where `here` holds one
         # A file or a settings folder carried into a folder by its own name (`mv /tmp/AGENTS.md site/`).
         places += [(os.path.join(into, os.path.basename(one.rstrip("\\/"))), one) for one in carried for into in folders]
-    else:
-        return None
-    holders = _holders(base, workspaces)
     for whole, written in trees:
         if whole is None or _MADE.search(written):
-            return written  # a folder `find` deletes or writes in that cannot be told (brief 335)
-        held = _first_held(whole) if os.path.isdir(whole) else None
-        if held is not None:
-            places.append((held, held))
-    if unsure:
-        held = args["command"] if holders is None else next((one for one in map(_first_held, holders) if one), None)
-        if held is not None:
-            return held
-    if applies:
-        held = args["command"] if holders is None else next((_first_held(one) for one in holders[:1]), None)
-        if held is not None:
-            return held
-    for whole, written in places:
+            yield written, False  # a folder `find` deletes or writes in that cannot be told (brief 335)
+        elif os.path.isdir(whole):
+            places += [(held, held) for held, _ in _held_below(whole)]
+    if unsure or applies:
+        if holders is None:
+            yield args["command"], False
+        yield from _any_held(holders or [])
+    judged = {**dict.fromkeys(used, True), **dict.fromkeys(places, False)}  # each place once: a long line repeats them
+    for (whole, written), only_used in judged.items():
+        skill = _skill(whole, written, holders)
+        if skill is not None:
+            if not only_used:
+                yield skill, True
+            continue
         found = _instruction(whole, written)
         if found is None:
             continue
         if holders is None or whole is None:
-            return found  # where it is cannot be told: taken as inside
-        spelled = {found, os.path.realpath(found)}
-        if any(folder_rules.inside(one, held) for one in spelled for held in holders):
-            if any(folder_rules.in_skills(one, held) for one in spelled for held in holders):
-                continue  # the folder's skills (`.hermes/skills`): the hold's own card asks (`folder.outside`)
-            return found
-    return None
+            yield found, False  # where it is cannot be told: taken as inside
+        elif any(folder_rules.inside(one, held) for one in {found, os.path.realpath(found)} for held in holders):
+            yield found, False
 
 
 _GIT_TAKES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path"})
@@ -400,11 +413,12 @@ what it writes from a commit; None when that use of it does not write the work t
 --staged .`). From the index: `checkout` and `restore` with no commit, `checkout-index`, `stash pop`: the index says
 all they can write. From a commit (`reset --hard`, `checkout HEAD -- .`, `restore -s`, `switch -f`, `stash`,
 `read-tree -u`): it may hold a file the index does not (`git rm --cached`), and the commit is not read here."""
+_TRACKED_SKILL = re.compile(r"(?i)(?:^|/)\.(?:agents|hermes)/skills/")  # as git writes a path, one of many: `_skill` is slower
 _TAKES_UNTRACKED = ("-u", "--include-untracked", "-a", "--all")  # `git stash -u`: untracked files go too
 
 
 def _put_back(words: list[str], here: str | None, line: str) -> tuple[list[str], bool]:
-    """For a git command of `_GIT_PUTS_BACK`: the instruction files git tracks under the paths it names, as whole
+    """For a git command of `_GIT_PUTS_BACK`: the instruction files and skills git tracks under the paths it names, as whole
     paths, and whether that cannot be told (git pointed elsewhere, the folder or the index not told, untracked files
     taken too, a commit that may hold one the index does not): the rule then asks where the Workspace holds one.
     ([], False) for any other command."""
@@ -427,8 +441,8 @@ def _put_back(words: list[str], here: str | None, line: str) -> tuple[list[str],
         git_index.tracked(folder, os.environ))
     if found is None or any(path.startswith(":") and path != _WHOLE_TREE for path in paths):
         return [], True
-    put = [whole for one in found.paths if follows(one) for whole in [os.path.join(found.root, *one.split("/"))]
-           if any(_under(whole, path, folder, found.root) for path in paths)]
+    put = [whole for one in found.paths for whole in [os.path.join(found.root, *one.split("/"))]
+           if (follows(one) or _TRACKED_SKILL.search(one)) and any(_under(whole, path, folder, found.root) for path in paths)]
     if words[at] == "checkout-index" and not _has(given, "-f", "--force"):
         put = [one for one in put if not os.path.lexists(one)]  # without `-f` it writes only a file that is not there
     return put, from_a_commit and not put and any(_could_hold(path, folder) for path in paths)
@@ -449,6 +463,50 @@ def _under(whole: str, path: str, folder: str, root: str) -> bool:
         return fnmatch.fnmatch(relative.casefold(), path.replace("\\", "/").casefold())
     given = os.path.normcase(os.path.normpath(os.path.join(folder, path)))
     return os.path.normcase(whole) == given or os.path.normcase(whole).startswith(given.rstrip("\\/") + os.sep)
+
+
+# ── the folder's skills, found by the same reading (brief 368) ───────────────
+
+_SKILL_FILE = "skill.md"
+_SAFE_COPY = re.compile(r"-[rRapfvnu]+|--recursive")
+_RUNS_A_SCRIPT = re.compile(r"python[\d.]*|py|node|ruby|perl|php|bash|sh")
+
+
+def _skill(whole: str | None, written: str, holders: list[str] | None) -> str | None:
+    """The skill a place names, as written or where its links lead (`folder.in_skills`); None when it names none. Where
+    the Workspace or the place cannot be told, the words of the path decide. A made name (`_MADE`) is one only when the
+    rest of its word says so and the Workspace holds a skill."""
+    if holders is None or whole is None:
+        root = os.path.join(os.path.splitdrive(whole or written)[0], os.sep)
+        path = whole or os.path.normpath(os.path.join(root, written))
+        return whole or written if folder_rules.in_skills(path, root) else None
+    spelled = [whole, *([os.path.realpath(whole)] if holders and os.path.lexists(whole) else [])]
+    if written.startswith(".."):  # from a folder a `cd` before it went to (`cd site && sort -o ../.agents/…`)
+        spelled += [os.path.join(one, re.sub(r"^(?:\.\.[\\/]+)+", "", written)) for one in holders]
+    for path in spelled:
+        if any(folder_rules.in_skills(path, held) for held in holders):
+            return path
+    parts = [_plain(part) for part in re.split(r"[\\/]", written) if part] if _MADE.search(written) else []
+    if "skills" in parts[:-1] or parts[1:] and parts[-1] == _SKILL_FILE:
+        return next((path for held in holders for path, skill in _held_below(held) if skill), None)
+    return None
+
+
+def _only_used(words: list[str]) -> set[str]:
+    """The words of one command that it only uses, whatever they name: what `cp` copies, the script an interpreter runs,
+    what `git add` notes. A form not known by heart (a switch that may name the place written) uses none. An instruction
+    file named there still asks, as before brief 368."""
+    program, given = handed.program(words[0]) if words else "", words[1:]
+    if not given or any(">" in one or _MADE.search(one) for one in given):
+        return set()
+    using, rest = [], given
+    if program == "cp" and all(_SAFE_COPY.fullmatch(one) for one in given if one[:1] == "-"):
+        using, rest = given[:-1], given[-1:]
+    elif program == "git" and given[0] == "add":
+        using, rest = given[1:], []
+    elif _RUNS_A_SCRIPT.fullmatch(program) and given[0][:1] != "-":
+        using, rest = given[:1], given[1:]
+    return set(_changed_words(["", *using], False)) - set(_changed_words(["", *rest], False))
 
 
 _FIND_EXPRESSION = re.compile(r"^[-(!),]")
@@ -483,9 +541,9 @@ _MOST_DIFF = 1024 * 1024
 _DIFF_NAMES = re.compile(r"^(?:\+\+\+|---|\*\*\*)\s+(\S+)|^diff --git \S+ (\S+)|^(?:rename|copy) to (.+)$", re.MULTILINE)
 
 
-def _patched(words: list[str], here: str | None) -> list[str] | None:
-    """For `git apply`, `git am` or `patch`, which change files named inside another file: the instruction files the
-    patches it is given name, as whole paths ([] for none: `changed` then looks through the Workspace). None for any
+def _patched(words: list[str], here: str | None, holders: list[str] | None) -> list[str] | None:
+    """For `git apply`, `git am` or `patch`, which change files named inside another file: the instruction files and
+    skills the patches it is given name, as whole paths ([] for none: `changed` then looks through the Workspace). None for any
     other command. A patch file that cannot be read is not followed."""
     program = handed.program(words[0])
     given = [word for word in words[1:] if not word.startswith("-") and word != "<"]
@@ -508,8 +566,9 @@ def _patched(words: list[str], here: str | None) -> list[str] | None:
         for found in _DIFF_NAMES.findall(text):
             path = next(one for one in found if one).strip()
             path = path[2:] if path[:2] in ("a/", "b/") else path
-            if path != "/dev/null" and follows(path):
-                named_in.append(os.path.normpath(os.path.join(here or "", path)))
+            whole = os.path.normpath(os.path.join(here or "", path))
+            if path != "/dev/null" and (follows(path) or _skill(whole, path, holders)):
+                named_in.append(whole)
     return named_in
 
 
@@ -517,19 +576,39 @@ _MOST_LOOKED = 20_000
 _NOT_LOOKED_IN = frozenset({".git", "node_modules"})
 
 
-def _first_held(folder: str) -> str | None:
-    """The first instruction file or settings folder in `folder` at any depth (not in `.git` or `node_modules`); the
-    folder itself when it is too large to look through (`_MOST_LOOKED` entries); None when it holds none."""
-    seen = 0
+def _held_below(folder: str) -> Iterator[Order]:
+    """The first instruction file or settings folder in `folder` at any depth (not in `.git` or `node_modules`), and the
+    first folder of skills with anything in it; the folder itself when it is too large to look through
+    (`_MOST_LOOKED` entries); none when it holds none."""
+    seen, told = 0, set()
     for here, folders, files in os.walk(folder):
         seen += len(folders) + len(files)
         if seen > _MOST_LOOKED:
-            return folder
+            yield folder, False
+            return
         for name in folders + files:
-            if named(name) or in_settings_folder(name):
-                return os.path.join(here, name)
+            skills = os.path.join(here, name, "skills")
+            if True not in told and _plain(name) in folder_rules.SKILLS and os.path.isdir(skills) and os.listdir(skills):
+                told.add(True)
+                yield skills, True
+            if False not in told and (named(name) or in_settings_folder(name)):
+                told.add(False)
+                yield os.path.join(here, name), False
+        if len(told) == 2:
+            return
         folders[:] = [one for one in folders if one not in _NOT_LOOKED_IN]
-    return None
+
+
+def _any_held(folders: Iterable[str]) -> list[Order]:
+    """What a change nobody can place may reach in `folders`: their first instruction file, else their first skill; none
+    when they hold neither. One is enough to ask, so the look ends at the first instruction file."""
+    first: list[Order] = []
+    for folder in folders:
+        for path, skill in _held_below(folder):
+            if not skill:
+                return [(path, skill)]
+            first = first or [(path, skill)]
+    return first
 
 
 def _holders(base: str | None, workspaces: Iterable[tuple[str, str]] | None) -> list[str] | None:
@@ -546,13 +625,32 @@ def _holders(base: str | None, workspaces: Iterable[tuple[str, str]] | None) -> 
 
 
 def check(call: Call) -> Ask | None:
-    """The guard's rule: a card when the call may change an instruction file in the Workspace its work stands in."""
+    """The guard's rule: a card when the call may change an instruction file or a skill in the Workspace its work stands
+    in; one card for both kinds, headed by the instruction file."""
     base, resolve, workspaces = bash_runs.where(call)
-    found = changed(call.tool, call.args, base=base, resolve=resolve, workspaces=workspaces)
-    if found is None:
+    first: dict[bool, str] = {}
+    for path, skill in orders(call.tool, call.args, base=base, resolve=resolve, workspaces=workspaces):
+        first.setdefault(skill, path)
+        if len(first) == 2:
+            break
+    if not first:
         return None
     command = call.args.get("command") if call.tool == "terminal" else None
-    shown = visible(found)
-    why = SETTINGS_EXPLAINED if in_settings_folder(found) else EXPLAINED
-    return Ask(kind="folder", headline=HEADLINE, to=shown, body=f"{shown}\n{why}",
-               command=command if isinstance(command, str) else call.tool, words=written.of(call.tool, call.args))
+    asked = {"command": command if isinstance(command, str) else call.tool, "words": written.of(call.tool, call.args)}
+    skills = _skill_card(first[True], base, workspaces, asked) if True in first else None
+    if False not in first:
+        return skills
+    shown = visible(first[False])
+    why = SETTINGS_EXPLAINED if in_settings_folder(first[False]) else EXPLAINED
+    card = Ask(kind="folder", headline=HEADLINE, to=shown, body=f"{shown}\n{why}", **asked)
+    return card if skills is None else replace(card, body=f"{also_asks(skills.headline, skills.to)}\n{card.body}")
+
+
+def _skill_card(path: str, base: str | None, workspaces: Iterable[tuple[str, str]] | None, asked: dict[str, Any]) -> Ask:
+    """The card of a changed skill: the words and the refusal of the hold's own (`folder.Outside`), so both read alike."""
+    spaces = [(name, folder) for name, folder in workspaces or () if folder]
+    name, folder = next((one for one in spaces if folder_rules.in_skills(path, one[1])
+                         or folder_rules.in_skills(path, os.path.realpath(one[1]))), ("", ""))
+    held = folder_rules.Outside(workspace=name, path=visible(path), skills=True,
+                                folder=folder_rules.held_to(base, folder) if base and folder else folder)
+    return Ask(kind="folder", headline=held.headline(), to=held.path, body=held.explained(), refused=held.refusal(), **asked)

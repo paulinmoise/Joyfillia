@@ -105,6 +105,11 @@ Verdict = Ask | Refuse | None
 Rule = Callable[[Call], Verdict]
 
 
+def also_asks(headline: str, to: str = "") -> str:
+    """The line under a card's headline that names a second question about the same call."""
+    return f"It also asks: {headline}" + (f": {to}" if to else "")
+
+
 def joined(asks: Sequence[Ask]) -> Ask | None:
     """One card for everything the checks asked about one call. A spend heads it; the others are
     named under it in the order of the checks. None when nothing asked."""
@@ -114,7 +119,7 @@ def joined(asks: Sequence[Ask]) -> Ask | None:
     first, rest = ordered[0], ordered[1:]
     if not rest:
         return first
-    also = "\n".join(f"It also asks: {ask.headline}" for ask in rest)
+    also = "\n".join(also_asks(ask.headline) for ask in rest)
     commands = [ask.command for ask in ordered if ask.command]
     return replace(first, body=also + ("\n" + first.body if first.body else ""), command=commands[0] if commands else "",
                    words=next((ask.words for ask in ordered if ask.words is not None), None))
@@ -275,13 +280,18 @@ def refusal(kind: str) -> str:
 
 def as_send(ask: Ask, also: sends.Send | None = None) -> sends.Send:
     """The card as the guard keeps and shows any request. `also`: a send or a change outside the
-    folder the same call makes, named first under the headline so a cut cannot drop it."""
-    body = ask.body
-    if also is not None:
+    folder the same call makes, named first under the headline so a cut cannot drop it; not when the card asks the same
+    already (the skills, held here and by `instructions.check`, brief 368)."""
+    lines = ask.body.split("\n")
+    said = "" if also is None else also_asks(also.headline, also.to)
+    if also is not None and also.headline.strip():
+        lines = [line for line in lines if line != also_asks(also.headline)]
+    body = "\n".join(lines)
+    if also is not None and said not in lines and (ask.headline, ask.to) != (also.headline, also.to):
         if also.kind != "folder":
             line = "It also sends something outside: " + sends.summary(also)
         elif also.headline.strip():
-            line = f"It also asks: {also.headline}: {also.to}"
+            line = said
         else:
             line = f"It also changes something outside the Workspace's folder: {also.to}"
         body = line + ("\n" + body if body else "")

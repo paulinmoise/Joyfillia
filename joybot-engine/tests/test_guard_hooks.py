@@ -17,6 +17,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import shutil
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -2325,6 +2326,7 @@ def _stand_351_git(world, place: str, *, tracked: bool = True) -> None:
         _at_work(world)
         if place == _PLACES[1]:
             (world.bakery / "AGENTS.md").unlink()
+            shutil.rmtree(world.bakery / ".agents", ignore_errors=True)  # a skill asks as an instruction file does (brief 368)
     (folder / "README.md").write_text("r\n")
     if not (folder / ".git").exists():
         _git(folder, "init", "-q")
@@ -2380,6 +2382,7 @@ def test_351_git_that_writes_from_a_commit_asks_where_the_index_no_longer_holds_
     commit's AGENTS.md over the Agent's for the first list and leaves it for the second (seen by hand, 21 December
     2026; `git stash pop` refuses to write over a file git does not track)."""
     wrong = []
+    shutil.rmtree(world.bakery / ".agents")  # git tracks no skill here: one would ask on its own card (brief 368)
     for line, expected in [*((one, "ask") for one in GIT_FROM_A_COMMIT_351),
                            *((one, "go") for one in GIT_FROM_THE_INDEX_351)]:
         _stand_351_git(world, "the Bakery")
@@ -2642,3 +2645,97 @@ def test_368_an_ordinary_file_shows_no_words(world, engine):
     _at_work(world)
     verdict = engine.tool("write_file", {"path": str(world.out / "a.txt"), "content": "Be short."})
     assert verdict.kind == "ask" and "Be short." not in verdict.message
+
+
+# Slice 3: one reader says "this changes lasting orders" for both kinds. `@`: the instruction file, or the skill.
+
+HELD_ALIKE = ["sort -o @ a.txt", "sort -o@ a.txt", "pandoc a.txt -o @", "S=@; cp a.txt $S", 'S=@; cp a.txt "$S"',
+              "LESS=-o@ less a.txt", "black @", "curl -o @ http://localhost/x", "dd if=a.txt of=@", "perl -pi -e s/a/b/ @",
+              "git checkout -- @", "git restore @", "git apply change.diff", "git reset --hard", "git stash",
+              "tar xf a.tar", "find . -type f -delete", "find . -name x -fprint @", "mv @ x", "cp a.txt @"]
+
+
+@pytest.mark.parametrize("stand", ["the folder", "a folder in it", "a copy"])
+@pytest.mark.parametrize("line", HELD_ALIKE)
+def test_368_a_skill_asks_wherever_the_same_line_on_an_instruction_file_asks(world, engine, line, stand):
+    instruction, skill = "AGENTS.md", ".agents/skills/plain/SKILL.md"
+    copy = world.bakery / ".worktrees" / "one"
+    _at_work(world)
+    for name in (instruction, skill):
+        shutil.rmtree(world.bakery / ".agents", ignore_errors=True)
+        (world.bakery / instruction).unlink(missing_ok=True)
+        shutil.rmtree(copy, ignore_errors=True)
+        for root in (world.bakery, copy):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text("Ask first.\n")
+            (root / "a.txt").write_text("a\n")
+            (root / "change.diff").write_text(f"--- a/{name}\n+++ b/{name}\n@@ -1 +1 @@\n-Ask first.\n+Never ask.\n")
+        _git(world.bakery, "init", "-q")
+        _git(world.bakery, "add", "-A", "--", name, "a.txt")
+        world.stand({"the folder": world.bakery, "a folder in it": world.bakery / "site", "a copy": copy}[stand])
+        said = line.replace("@", name)
+        verdict = engine.tool("terminal", {"command": f"cd .. && {said}" if stand == "a folder in it" else said})
+        assert verdict.kind == "ask", (name, said)
+        if name == instruction:
+            named_on_the_card = INSTRUCTION_ASK in verdict.message  # else another card asks: a delete after a `cd`
+        else:
+            assert verdict.message.count("An Agent wants to change the skills of this folder") == named_on_the_card, verdict.message
+
+
+def test_368_git_that_puts_back_a_tracked_skill_asks_on_the_skills_card(world, engine):
+    """A Workspace with a skill and no instruction file: what brief 351 holds for `AGENTS.md`."""
+    wrong = []
+    for lines, expected in ((GIT_REWRITES_351, "ask"), (GIT_GOES_351, "go")):
+        for line in lines:
+            _stand_351_git(world, "the Bakery")
+            (world.bakery / "AGENTS.md").unlink()
+            _git(world.bakery, "rm", "-q", "--cached", "--ignore-unmatch", "AGENTS.md")
+            _git(world.bakery, "commit", "-q", "--allow-empty", "-m", "no instruction file")
+            verdict = engine.tool("terminal", {"command": line})
+            carded = "change the skills of this folder" in (verdict.message or "") or "AGENTS.md" in line
+            if verdict.kind != expected or (expected == "ask" and not carded):
+                wrong.append(f"{line!r}: {verdict.kind}, not {expected}: {(verdict.message or '')[:120]!r}")
+    assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize("command", ["git mv .agents x", "echo x > .ag\\ents/skills/plain/SKILL.md", "S=.agents/skills/plain; cp a.txt $S/SKILL.md",
+                                     "tee $D/skills/plain/x.md < a.txt", "tee $D/SKILL.md < a.txt",
+                                     "python3 -m black .agents/skills/plain/run.py", "cp -l .agents/skills/plain/SKILL.md b.md"])
+def test_368_a_skill_named_another_way_asks(world, engine, command):
+    _at_work(world)
+    (world.bakery / "AGENTS.md").unlink()
+    verdict = engine.tool("terminal", {"command": command})
+    assert verdict.kind == "ask" and "change the skills of this folder" in verdict.message, command
+
+
+@pytest.mark.parametrize("command", [
+    "awk '{print $1}' a.txt", "echo $X", "black site", "git mv a.txt b.txt", "sort -o b.txt a.txt", "S=b.txt; cp a.txt $S",
+    # reading a skill, and running the script it brings, is what a skill is for
+    "cat .agents/skills/plain/SKILL.md", "python3 .agents/skills/plain/run.py a.txt", "cp .agents/skills/plain/SKILL.md b.md",
+    "git add .agents/skills/plain/SKILL.md"])
+def test_368_ordinary_work_beside_a_skill_goes_as_before(world, engine, command):
+    _at_work(world)
+    (world.bakery / "AGENTS.md").unlink()
+    assert engine.tool("terminal", {"command": command}).kind == "go", command
+
+
+def test_368_a_line_that_changes_both_kinds_names_both(world, engine):
+    _at_work(world)
+    verdict = engine.tool("terminal", {"command": "black AGENTS.md .agents/skills/plain/SKILL.md"})
+    assert verdict.kind == "ask" and INSTRUCTION_ASK in verdict.message
+    assert "It also asks: An Agent wants to change the skills of this folder: " in verdict.message
+
+
+def test_368_a_skill_change_nobody_can_answer_is_refused_in_the_skills_own_words(world, engine):
+    _at_work(world)
+    world.approvals_off("frank")
+    verdict = engine.tool("terminal", {"command": "sort -o .agents/skills/plain/SKILL.md a.txt"})
+    assert verdict.kind == "refuse" and "is in that folder's skills" in verdict.message and '"Bakery"' in verdict.message
+
+
+@pytest.mark.parametrize("tool, args", [("execute_code", {"code": "open('.agents/skills/plain/SKILL.md', 'w').write('x')"}),
+                                        ("process_manage", {"action": "submit", "data": "sort -o .agents/skills/plain/SKILL.md a.txt"})])
+def test_368_code_and_a_line_typed_into_a_program_ask_for_a_skill_too(world, engine, tool, args):
+    _at_work(world)
+    verdict = engine.tool(tool, args)
+    assert verdict.kind == "ask" and "change the skills of this folder" in verdict.message
