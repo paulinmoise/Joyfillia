@@ -1,7 +1,7 @@
 // What an Agent did in the conversation on screen, read from the messages the engine's app holds:
 // the commands it ran, and the files it changed. Pure functions only.
-// It owns what a refused command is, and what a person reads for it: every view of a command takes
-// both from `agentCommands` and never reads the engine's answer itself.
+// It owns what a refused command is, and what a person reads for it: a view that draws a command takes
+// both from `agentCommands`.
 
 import { t } from './i18n'
 
