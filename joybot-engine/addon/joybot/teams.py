@@ -360,8 +360,6 @@ BOARD_UNREAD = "The task board cannot be read, so Joyfillia cannot tell whether 
 NOTHING_DONE = "Nothing was done."
 NO_LINE = "The folder has changes that are not saved. Say in a line what the save is about, then press again."
 LONG_LINE = f"The line of a save is at most {LONGEST_LINE} letters."
-
-
 CHANGED = "The folder changed while this ran. The new changes are still there, not saved."
 BROKE = "Something went wrong, so this stopped here. What was done stays done."
 
