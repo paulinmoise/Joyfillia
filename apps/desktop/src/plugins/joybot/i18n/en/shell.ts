@@ -146,6 +146,7 @@ export const shell = {
         aboutHint: 'Say in a few words what changed',
         save: 'Save',
         saving: 'Saving…',
+        aboutBy: (agent: string) => `${agent} wrote this from the conversation. Change it if you like.`,
         aboutNote: 'A save can always be brought back.',
         saved: 'Saved',
         newest: 'Newest first',

@@ -473,7 +473,8 @@ def test_the_match_call_still_finds_the_value_after_a_hand_over(vault):
 
 def test_a_store_of_the_step_before_opens_and_gets_the_record(tmp_path, monkeypatch):
     with monkeypatch.context() as earlier:
-        earlier.setattr(store_part, "_SCHEMA", store_part._SCHEMA[:-1])
+        # The 35 steps before the Vault's table (vault_handed), not "all but the newest": later steps come after it.
+        earlier.setattr(store_part, "_SCHEMA", store_part._SCHEMA[:35])
         old = store_part.BrainStore(tmp_path / "joybot")
         assert not old.read("SELECT 1 FROM sqlite_master WHERE name = 'vault_handed'")
         old.close()
@@ -494,7 +495,8 @@ def test_a_store_of_this_step_opened_by_the_code_before_is_read_as_it_is(tmp_pat
         " '2026-11-26', 1, ?)", (IMAP, WHEN)))
     opened.close()
     with monkeypatch.context() as earlier:
-        earlier.setattr(store_part, "_SCHEMA", store_part._SCHEMA[:-1])
+        # The 35 steps before the Vault's table, as above.
+        earlier.setattr(store_part, "_SCHEMA", store_part._SCHEMA[:35])
         old = store_part.BrainStore(tmp_path / "joybot")
         assert old.create_workspace("Shop").id
         assert old.read("SELECT count(*) FROM vault_entries") == [(0,)]

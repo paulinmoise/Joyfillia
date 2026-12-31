@@ -3,13 +3,15 @@ import { createContext, type FormEvent, useContext, useEffect, useState } from '
 import { createPortal } from 'react-dom'
 
 import type { Workspace } from '../brain/api'
-import { type ChangeKind, historyApi, NoAnswer, onlyHere, plainPath, whenLabel } from '../history'
+import { historyApi, NoAnswer, onlyHere, whenLabel } from '../history'
 import { t } from '../i18n'
 import { cn } from '../ui/cn'
-import { SectionLabel, Tag, type TagTone } from '../ui/components/Badge'
+import { SectionLabel, Tag } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Dialog } from '../ui/components/Dialog'
-import { IconFile } from '../ui/components/icons'
+
+import { ChangeRow } from './ChangeRow'
+import { useSaveLine } from './saveLine'
 
 const text = t.shell.panel.files.saves
 const REFRESH_MS = 4_000
@@ -21,8 +23,6 @@ const REFRESH_MS = 4_000
  */
 export const PanelPlaces = createContext<{ foot: HTMLElement | null; heading: HTMLElement | null }>({ foot: null, heading: null })
 
-const KIND_TONE: Record<ChangeKind, TagTone> = { changed: 'info', new: 'ok', removed: 'quiet', renamed: 'quiet' }
-
 /** The add-on's own words when it refused, or ours when it said nothing or no answer came. */
 const said = (error: unknown, ours: string = text.failed) =>
   error instanceof Error && !(error instanceof NoAnswer) && error.message ? error.message : ours
@@ -33,7 +33,7 @@ type Doing = 'getLatest' | 'other' | 'save' | 'share'
 /**
  * The second view of the Files tool (JF-11): what changed in the Workspace's folder since the last
  * save, a save with a line, Undo all (which can be brought back), and the saves, newest first.
- * Each change shows its file and its kind; the sentence and who made it come later from the Agent.
+ * Each change is a `ChangeRow`; the line of the save is an Agent's proposal until the Owner types (`useSaveLine`).
  * When the folder has an online copy, "Get the latest" and "Share them" (only the Owner's own press
  * shares; an Agent's share waits on the Approvals screen).
  */
@@ -67,7 +67,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
   })
 
   const places = useContext(PanelPlaces)
-  const [line, setLine] = useState('')
+  const { by, line, saved, type } = useSaveLine(changes.data?.proposed)
   const [doing, setDoing] = useState<Doing | null>(null)
   const [failed, setFailed] = useState<null | string>(null)
   const [asking, setAsking] = useState(false)
@@ -107,7 +107,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
 
     void act(async () => {
       await historyApi.save(workspace.id, line.trim())
-      setLine('')
+      saved()
       setKept(null)
       await readAgain()
     }, 'save')
@@ -247,23 +247,9 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
               <p className="border-b border-ink/8 px-5 py-4 text-body text-ink-soft">{text.nothing}</p>
             ) : (
               <ul aria-label={text.changesLabel} className="flex shrink-0 flex-col">
-                {changed.map(change => {
-                  const { name } = plainPath(change.path)
-
-                  return (
-                    <li className="flex items-center gap-3 border-b border-ink/8 py-2.5 pr-5 pl-5" key={`${change.kind}:${change.path}`}>
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-tile bg-ink/6">
-                        <IconFile size={15} />
-                      </span>
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate text-body font-bold">{name}</span>
-                        <span className="truncate font-mono text-small text-ink-soft">{change.path}</span>
-                        {change.kind === 'renamed' && change.was && <span className="truncate text-caption text-ink-quiet">{text.was(change.was)}</span>}
-                      </div>
-                      <Tag tone={KIND_TONE[change.kind]}>{text.kind[change.kind]}</Tag>
-                    </li>
-                  )
-                })}
+                {changed.map(change => (
+                  <ChangeRow change={change} key={`${change.kind}:${change.path}`} />
+                ))}
               </ul>
             )}
 
@@ -276,7 +262,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
                   className="h-11 min-w-0 flex-1 rounded-field border border-line bg-white px-3.5 text-body outline-none placeholder:text-placeholder"
                   id={`joy-save-line-${workspace.id}`}
                   maxLength={200}
-                  onChange={event => setLine(event.target.value)}
+                  onChange={event => type(event.target.value)}
                   placeholder={text.aboutHint}
                   value={line}
                 />
@@ -284,7 +270,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
                   {doing === 'save' ? text.saving : text.save}
                 </Button>
               </div>
-              <p className="text-small text-ink-soft">{text.aboutNote}</p>
+              <p className="text-small text-ink-soft">{by ? `${text.aboutBy(by)} ${text.aboutNote}` : text.aboutNote}</p>
             </form>
 
             <div className="flex shrink-0 items-center justify-between px-5 pt-4 pb-1">
