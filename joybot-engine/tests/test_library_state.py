@@ -158,10 +158,10 @@ def test_a_design_pack_has_the_state_of_its_skill_and_words_have_none(lib):
     assert states["shorter"] == NOTHING
 
 
-def test_an_item_that_is_no_longer_on_the_shelf_still_has_its_state(lib, workspace_folder):
+def test_an_item_that_is_no_longer_on_the_shelf_still_has_its_state(lib, store):
     lib.add(BAKERY, "plain")
     lib.add(BAKERY, "shop")
-    states = library.Library(lib._store, library.Shelf({}, [])).states(BAKERY)
+    states = library.Library(store, library.Shelf({}, [])).states(BAKERY)
     assert states["plain"]["used_by"] == ["frank", "shema"] and states["shop"] == NOTHING
 
 
