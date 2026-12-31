@@ -252,6 +252,11 @@ ENGINE_REFUSED = (
     "JoyBot does not know, and no Agent runs it without the Owner. Nothing was done. Ask the Owner to make the "
     "change in Joyfillia's Settings. Do not try another way."
 )
+TASK_WITHOUT_SKILLS = (
+    "JoyBot: a Task is made without skills. Leave skills out and name the skill in the Task's text: its Agent opens it "
+    "with skill_view, where Joyfillia checks it."
+)
+"""Brief 380, said here of the engine's command line and by `skill_use.check` of its tool."""
 WALK_REFUSED = (
     "JoyBot: a search from here would read every file in Joyfillia's own folder, keys included, so it did not run. "
     "Nothing was done. Name a folder inside this one to search there."
@@ -1112,6 +1117,13 @@ def engine_allowed(args: list[str]) -> bool:
         return True
     rest = [word for word in args[1:] if not word.startswith("-")]
     return bool(rest) and rest[0].casefold() in allowed
+
+
+def _task_with_a_skill(args: list[str]) -> bool:
+    """Whether the engine's command line makes a Task that names a skill. The engine takes an option cut short, so any
+    beginning of `--skill` is one (brief 380)."""
+    return args[:1] == ["kanban"] and "create" in args and any(
+        len(name) > 2 and "--skill".startswith(name) for name in (word.split("=", 1)[0] for word in args))
 
 
 # ── the verdict on one call ──────────────────────────────────────────────────
@@ -3119,6 +3131,8 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
         engine = _engine_args(words)
         if engine is not None and not engine_allowed(engine):
             return ENGINE_REFUSED
+        if engine is not None and _task_with_a_skill(engine):
+            return TASK_WITHOUT_SKILLS
         if program in _MOVES or _a_keyword_before_a_move(words):
             return None  # where what follows is read from (`_moved`)
         placed = not (lost and cwd is None)

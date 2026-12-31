@@ -169,20 +169,33 @@ def test_380_a_mission_s_own_tools_put_no_skill_on_the_board(world, engine, shel
     assert not {"kanban_create", "cronjob_manage"} & set(part("plan_board_server").OFFERED)
 
 
-OPEN = pytest.mark.xfail(strict=True, reason="brief 380: `hermes kanban create --skill` makes such a Task, and no rule "
-                                             "reads that line yet (named in the Report)")
-
-
 @pytest.mark.parametrize("command", [
     "hermes -s plain-words chat -q hello",
     "hermes chat -q hello --skills plain-words",
     "hermes -p frank kanban create Bake --skill plain-words",
-    pytest.param("hermes kanban create Bake --assignee frank --workspace 'dir:{bakery}' --skill plain-words", marks=OPEN),
-    pytest.param("hermes kanban create Bake --assignee frank --workspace 'dir:{bakery}' --skill=plain-words", marks=OPEN),
-    pytest.param("hermes kanban create Bake --assignee frank --workspace 'dir:{bakery}' --ski plain-words", marks=OPEN),
+    "S=--skill; hermes kanban create Bake $S plain-words",  # a name in the option's place: a card
 ])
 def test_380_the_engine_s_command_line_starts_no_work_that_names_a_skill(world, engine, shelved, command):
     assert engine.tool("terminal", {"command": command.format(bakery=world.bakery.as_posix())}).kind != "go"
+
+
+@pytest.mark.parametrize("command", [
+    "hermes kanban create Bake --assignee frank --workspace 'dir:{bakery}' --skill plain-words",
+    "hermes kanban create Bake --workspace 'dir:{bakery}' --skill=plain-words",
+    "hermes kanban create Bake --workspace 'dir:{bakery}' --ski plain-words", "hermes kanban create Bake --s=plain-words",
+    "hermes kanban --board cakes create --skill plain-words Bake", "python -m hermes_cli kanban create Bake --skill plain-words",
+    "bash -c 'hermes kanban create Bake --skill plain-words'",
+])
+def test_380_a_task_made_on_the_command_line_with_a_skill_is_refused_in_the_same_words(world, engine, shelved, command):
+    verdict = engine.tool("terminal", {"command": command.format(bakery=world.bakery.as_posix())})
+    assert verdict.kind == "refuse" and TASK_WITHOUT_SKILLS in verdict.message
+
+
+@pytest.mark.parametrize("command", [
+    "hermes kanban create Bake --assignee frank", "hermes kanban create 'Learn a skill' --body 'open the skill plain-words'",
+    "hermes kanban list --status done", "hermes kanban create Bake --session s1"])
+def test_380_the_board_s_other_commands_go_as_before(world, engine, shelved, command):
+    assert engine.tool("terminal", {"command": command}).kind == "go"
 
 
 def test_380_a_swarm_made_on_the_command_line_finds_no_library_skill(world, shelved):

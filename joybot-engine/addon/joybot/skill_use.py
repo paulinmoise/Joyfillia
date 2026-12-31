@@ -3,8 +3,8 @@ read later. `check` is one entry of the guard's `RULES`; what was recorded, and 
 `skill_record.py`'s.
 
 The engine also puts a skill into a prompt with no tool call, where nothing is checked. So an Agent nobody watches gets
-none that way (brief 380): `check` refuses a Task made with skills, and a Loop's job holds none (`loops.JOB_FIELDS`). Not
-held here: a person's own `/name`, and a Task made with the engine's own command line (`hermes kanban create --skill`)."""
+none that way (brief 380): `check` refuses a Task made with skills, `own_places` the same on the engine's command line,
+and a Loop's job holds none (`loops.JOB_FIELDS`). Not held: a person's own `/name`."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from .actions import Call, Refuse
 from .books import SKILL_TOLD_KEY
 from .inbox import Inbox
 from .library import Library, Shelf
+from .own_places import TASK_WITHOUT_SKILLS
 from .skill_record import ChangedSkill
 
 log = logging.getLogger(__name__)
@@ -31,11 +32,6 @@ SKILL_CHANGED_NOTE = (
     "not allowed to use it. To use it again, remove it in the Library and add it again."
 )
 """What the Agent is told, and the Owner in the Inbox, when a skill the Library added is no longer as it was."""
-
-TASK_WITHOUT_SKILLS = (
-    "JoyBot: a Task is made without skills. Leave skills out and name the skill in the Task's text: its Agent opens it "
-    "with skill_view, where Joyfillia checks it."
-)
 
 _REPLACED_WAIT_S = 0.3
 """How long a changed skill is given before it is read again: the Library itself may be replacing it just now."""
