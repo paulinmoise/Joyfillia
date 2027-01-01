@@ -763,13 +763,14 @@ def _applies(plant: Plant, call: Call) -> bool:
 
 _ENVIRONMENT = ("Finding 6 (brief 279), kept on purpose: the Owner's own environment reaches every call: "
                 "GIT_CONFIG_GLOBAL, GIT_EXEC_PATH, GIT_TEMPLATE_DIR")
-_EVERY_WRITE = ("ensure_history", "ensure_history_fresh", "changes", "save", "undo_all", "bring_back", "keep_unsaved",
-                "bring_back_unsaved", "copies", "make_copy", "merge_copy", "throw_away", "kept_files", "changed_files",
+_EVERY_WRITE = ("ensure_history", "ensure_history_fresh", "save", "undo_all", "bring_back", "keep_unsaved",
+                "bring_back_unsaved", "make_copy", "merge_copy", "throw_away",
                 "keep_folders_version", "bring_back_copy", "let_go", "look_back", "back_to")
 
 RAN: dict[tuple[str, str], str] = {
     (plant, call): finding
     for finding, plants, calls in (
+        # `changes`, `copies`, `kept_files` and `changed_files` hold since brief 391: a look writes no list, so no hook of it runs.
         (_ENVIRONMENT, ("env_config_global",), _EVERY_WRITE),
         # A commit no longer starts git's housekeeping (`maintenance.auto=false`), the second git these went through.
         (_ENVIRONMENT, ("env_exec_path",), ("make_copy", "share", "get_latest", "bring_back_copy")),
@@ -1050,7 +1051,7 @@ def test_the_two_lists_agree():
 
 GIT_CALLS: dict[str, int] = {
     "ensure_history": 10, "ensure_history_fresh": 11, "keep_out": 1, "changes": 4, "save": 14, "undo_all": 21,
-    "bring_back": 16, "undone": 6, "let_go": 4, "look_back": 12, "back_to": 18, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
+    "bring_back": 17, "undone": 7, "let_go": 5, "look_back": 15, "back_to": 18, "saves": 6, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
     "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 14, "make_copy": 18,
     "merge_copy": 43, "changed_files": 10, "throw_away": 8, "kept_files": 11, "keep_folders_version": 33, "online_status": 5, "share": 16,
     "get_latest": 11, "review_address": 12, "bring_back_copy": 34,
@@ -1066,7 +1067,11 @@ it wrote over what it had not looked at. Nine more compare each file with the la
 Since brief 384 each `add` asks once more, for the new folders with a history of their own it leaves out, and each look at what
 changed or what a copy holds reads git's list of files once (`history.look`), for the pointers and the files git was told not to
 look at; `copies` asks one `status` where it asked two. `undo_all` was 14: it reads the last save's own rules, what they hide and
-what they show, and tries git's move before it makes it. `bring_back`, `look_back` and `back_to` were 15, 11 and 17: the look."""
+what they show, and tries git's move before it makes it. `bring_back`, `look_back` and `back_to` were 15, 11 and 17: the look.
+Since brief 391 the hidden saves are read in a git of their own, so that a broken one hides no other (`bring_back` 16, `undone` 6,
+`let_go` 4 until then); `saves` asks once which are the folder's own line (5), and `look_back` what that save's rules would let in
+(12: the computer's rules, the save's list, the files they show; one less to know the save). `back_to` asks whether a lock
+is in the way, and one less to know the save."""
 KEEP_UNSAVED_CALLS = (20, 6, 12)
 """`keep_unsaved`'s git calls: a first hidden save, an unchanged step, a step with one change."""
 

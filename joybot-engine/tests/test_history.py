@@ -6,12 +6,16 @@ temporary file, so the real ones are never read or changed.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
 import subprocess
+import threading
 import types
+import zlib
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from conftest import part
@@ -96,6 +100,17 @@ def test_an_empty_folder_and_a_history_with_no_save_yet_get_their_first_save(tmp
     git(started, "init", "-q")
     assert history.ensure_history(str(started)) is True
     assert git(started, "ls-files").split() == ["a.txt"]
+
+
+def test_a_history_with_no_save_yet_is_no_history_with_changes(cakes):
+    """A first save cut off by a killed program (review 389): nothing was ever saved, so nothing changed since."""
+    git(cakes, "init", "-q")
+    assert history.changes(str(cakes)) == {"history": False, "changes": []}
+    git(cakes, "add", "notes.md")
+    assert history.changes(str(cakes)) == {"history": False, "changes": []}
+
+    assert history.ensure_history(str(cakes)) is True
+    assert history.changes(str(cakes)) == {"history": True, "changes": []}
 
 
 def test_reading_never_starts_a_history(cakes):
@@ -711,6 +726,359 @@ def test_a_copys_folder_is_not_the_folder(kept):
             act()
 
 
+# ── nothing lost, no false word, no surprise (brief 391, review 389) ─────────
+
+
+def git_first(monkeypatch, word: str, act) -> None:
+    """`act` is done once, directly before the module's next git that has `word` among its words."""
+    real = history._start_and_wait
+
+    def watched(command, *args, **more):
+        if word in command:
+            monkeypatch.setattr(history, "_start_and_wait", real)
+            act()
+        return real(command, *args, **more)
+
+    monkeypatch.setattr(history, "_start_and_wait", watched)
+
+
+def git_then(monkeypatch, word: str, act) -> None:
+    """`act` is done once, directly after the module's next git that has `word` among its words."""
+    real = history._start_and_wait
+
+    def watched(command, *args, **more):
+        done = real(command, *args, **more)
+        if word in command:
+            monkeypatch.setattr(history, "_start_and_wait", real)
+            act()
+        return done
+
+    monkeypatch.setattr(history, "_start_and_wait", watched)
+
+
+def test_many_presses_beside_the_panels_reading_all_end_well(tmp_path):
+    """F1: the open panel's own look held the lock of the folder's list just when it was to be written."""
+    folder = tmp_path / "Many"
+    write(folder, {f"d{number % 20}/f{number}.md": f"old {number}" for number in range(1200)})
+    history.ensure_history(str(folder))
+    write(folder, {f"d{number % 20}/f{number}.md": f"new {number}" for number in range(1200)})
+    history.save(str(folder), "New")
+    newer, older = save_ids(folder)
+    states = {newer: "new", older: "old"}
+    over, said = threading.Event(), []
+
+    def the_panel():
+        while not over.is_set():
+            history.changes(str(folder))
+
+    panels = [threading.Thread(target=the_panel) for _ in range(2)]
+    for panel in panels:
+        panel.start()
+    try:
+        for press in range(10):
+            wanted = (older, newer)[press % 2]
+            try:
+                bring_save(folder, wanted)
+            except ValueError as refused:
+                said.append(str(refused))
+            assert {(folder / f"d{number % 20}" / f"f{number}.md").read_text(encoding="utf-8") for number in range(1200)} == {
+                f"{states[wanted]} {number}" for number in range(1200)}
+            history.save(str(folder), f"Press {press}")
+    finally:
+        over.set()
+        for panel in panels:
+            panel.join()
+    assert said == []
+
+
+def test_no_look_of_ours_takes_a_lock_and_no_git_of_ours_follows_a_swapped_object():
+    environment = history._environment()
+    assert environment["GIT_OPTIONAL_LOCKS"] == "0" and environment["GIT_NO_REPLACE_OBJECTS"] == "1"
+
+
+def test_when_only_the_list_could_not_be_renewed_it_is_never_said_to_have_stopped_part_way(two, monkeypatch):
+    """Another program took the lock just after the files were written: every file came back, so that is what is said."""
+    folder, old, _ = two
+    older = save_ids(folder)[1]
+    monkeypatch.setattr(history, "_LIST_WAIT", 0.01)
+    git_then(monkeypatch, "-u", lambda: (folder / ".git" / "index.lock").write_bytes(b""))
+
+    assert bring_save(folder, older) == {"back_to": older}
+    assert everything(folder) == old
+
+
+def test_a_lock_that_goes_in_a_moment_is_waited_for(kept, monkeypatch):
+    older = with_a_file_left_out_since(kept)
+    lock = kept / ".git" / "index.lock"
+    git_then(monkeypatch, "-u", lambda: (lock.write_bytes(b""), threading.Timer(0.3, lock.unlink).start()))
+
+    bring_save(kept, older)
+    history.save(str(kept), "Back")
+    assert "keys.txt" in git(kept, "ls-tree", "--name-only", "HEAD").split()  # the list was renewed
+
+
+def test_a_file_the_next_save_will_miss_because_the_list_stayed_is_named(kept, monkeypatch):
+    older = with_a_file_left_out_since(kept)
+    monkeypatch.setattr(history, "_LIST_WAIT", 0.01)
+    git_then(monkeypatch, "-u", lambda: (kept / ".git" / "index.lock").write_bytes(b""))
+
+    with pytest.raises(ValueError, match=r"Every file came back.*keys\.txt") as said:
+        bring_save(kept, older)
+    assert "part-way" not in str(said.value)
+    assert (kept / "keys.txt").read_text(encoding="utf-8") == "old keys"
+
+
+def with_a_file_left_out_since(folder) -> str:
+    """An older save that holds `keys.txt`; since then it is gone, and a rule no save holds leaves it out."""
+    write(folder, {"keys.txt": "old keys", "notes.md": "July"})
+    history.save(str(folder), "With the keys")
+    (folder / "keys.txt").unlink()
+    write(folder, {"notes.md": "August"})
+    history.save(str(folder), "Without")
+    write(folder / ".git" / "info", {"exclude": "keys.txt\n"})
+    return save_ids(folder)[1]
+
+
+def test_git_that_was_ended_after_its_last_file_did_not_stop_part_way(two, monkeypatch):
+    folder, old, _ = two
+    older = save_ids(folder)[1]
+    real = history._start_and_wait
+
+    def ended(command, environment, limit, **more):
+        done = real(command, environment, limit, **more)
+        if "read-tree" in command and "-u" in command:
+            raise subprocess.TimeoutExpired("git", 120)
+        return done
+
+    monkeypatch.setattr(history, "_start_and_wait", ended)
+    assert bring_save(folder, older) == {"back_to": older}
+    assert everything(folder) == old
+
+
+def test_a_left_out_file_made_after_the_checks_stops_an_older_save_before_the_first_byte(kept, monkeypatch):
+    """F2: git itself writes over what the history leaves out, so what is in the way is asked directly before it."""
+    older = with_a_file_left_out_since(kept)
+    git_first(monkeypatch, "write-tree", lambda: write(kept, {"keys.txt": "MINE, MADE MEANWHILE"}))
+    with pytest.raises(ValueError, match=r"in the way.*keys\.txt"):
+        bring_save(kept, older)
+    assert everything(kept)["keys.txt"] == b"MINE, MADE MEANWHILE" and everything(kept)["notes.md"] == b"August"
+
+
+def test_a_left_out_file_made_after_the_checks_stops_what_undo_all_took_away_too(kept, monkeypatch):
+    undone = undone_then(kept, took={"draft.log": "mine", "notes.md": "July"}, saved={".gitignore": "*.log\n"})
+    git_first(monkeypatch, "write-tree", lambda: write(kept, {"draft.log": "MADE MEANWHILE"}))
+    with pytest.raises(ValueError, match=r"in the way.*draft\.log"):
+        history.bring_back(str(kept), undone["kept"])
+    assert everything(kept)["draft.log"] == b"MADE MEANWHILE" and everything(kept)["notes.md"] == b"Prices for June"
+    assert [row[0] for row in rows(kept)] == [undone["kept"]]
+
+
+def merged_copy(folder) -> None:
+    """Two saves made in a copy of the folder, beside a save of the folder itself, then merged into it."""
+    copies = part("history_copies")
+    place = Path(copies.make_copy(str(folder), "worker")["path"])
+    for step in ("one", "two"):
+        write(place, {f"{step}.md": step})
+        git(place, "add", "-A")
+        git(place, "-c", "user.name=W", "-c", "user.email=w@w", "commit", "-q", "-m", f"Step {step}")
+    write(folder, {"beside.md": "saved meanwhile"})
+    history.save(str(folder), "Beside it")
+    assert copies.merge_copy(str(folder), "worker")["merged"] is True
+
+
+def test_only_a_save_of_the_folders_own_line_is_offered_and_taken(kept):
+    """F4: the folder never was as it is at a save made inside a copy, so going there takes a later save's file out."""
+    merged_copy(kept)
+    listed = {one["line"]: one for one in history.saves(str(kept))["saves"]}
+    assert {line: one["back"] for line, one in listed.items()} == {
+        "Merged the copy worker": False, "Step two": False, "Step one": False, "Beside it": True, history.FIRST_LINE: True}
+    before = everything(kept)
+
+    for line in ("Step one", "Step two"):
+        for act in (lambda id=listed[line]["id"]: history.look_back(str(kept), id),
+                    lambda id=listed[line]["id"]: history.back_to(str(kept), id, head(kept))):
+            with pytest.raises(LookupError, match="not a save of this folder"):
+                act()
+    assert everything(kept) == before
+    bring_save(kept, listed["Beside it"]["id"])
+    assert set(everything(kept)) == {"notes.md", "site/index.html", "beside.md"}
+
+
+def test_a_forged_list_of_parents_does_not_make_a_copys_save_one_of_the_folders_own(kept):
+    merged_copy(kept)
+    step = next(one["id"] for one in history.saves(str(kept))["saves"] if one["line"] == "Step two")
+    write(kept / ".git" / "info", {"grafts": f"{head(kept)} {step}\n"})
+    assert next(one["back"] for one in history.saves(str(kept))["saves"] if one["id"] == step) is False
+    with pytest.raises(LookupError):
+        history.look_back(str(kept), step)
+
+
+def swapped(folder, one: str, other: str) -> None:
+    git(folder, "replace", "-f", one, other)
+
+
+def test_what_comes_back_is_what_the_save_holds_whatever_an_agent_swapped(two):
+    """F5: `git replace` puts another object in the place of a save's file, of its tree or of the save itself."""
+    folder, old, _ = two
+    newest, older, first = save_ids(folder)
+    bad = subprocess.run(["git", "-C", str(folder), "hash-object", "-w", "--stdin"], input=b"NOT WHAT WAS SAVED",
+                         capture_output=True, check=True, timeout=30).stdout.decode().strip()
+    swapped(folder, git(folder, "rev-parse", f"{older}:photo.bin").strip(), bad)
+    swapped(folder, git(folder, "rev-parse", f"{older}:deep").strip(), git(folder, "rev-parse", f"{newest}:was a file").strip())
+    swapped(folder, older, first)
+
+    bring_save(folder, older)
+    assert everything(folder) == old
+
+
+def test_what_undo_all_took_comes_back_as_it_was_whatever_an_agent_swapped(kept):
+    write(kept, {"notes.md": "July"})
+    undone = history.undo_all(str(kept))["kept"]
+    swapped(kept, git(kept, "rev-parse", f"{undone}:notes.md").strip(), git(kept, "rev-parse", "HEAD:site/index.html").strip())
+    history.bring_back(str(kept), undone)
+    assert everything(kept)["notes.md"] == b"July"
+
+
+# What the question of an older save says about the files its rules would let in again (F6). `then`, `since`: what is
+# written before the older save and after it; `there`: the files lying in the folder that no save holds.
+LET_IN = {
+    "a rule made since": ({}, {".gitignore": ".env\n"}, {".env": "KEY", "sub/.env": "KEY"}, [".env", "sub/.env"]),
+    "a rule in a sub-folder": ({}, {"site/.gitignore": "made/\n"}, {"site/made/a.pdf": "x"}, ["site/made/a.pdf"]),
+    "a rule changed": ({".gitignore": "*.log\n"}, {".gitignore": "*.log\n*.tmp\n"}, {"a.log": "x", "b.tmp": "x"}, ["b.tmp"]),
+    "a rule taken back by a deeper one": ({"site/.gitignore": "*.key\n"}, {".gitignore": "*.pem\n"},
+                                          {"site/a.key": "x", "site/a.pem": "x"}, ["site/a.pem"]),
+    "a folder that leaves itself out": ({}, {"x.md": "x"}, {".venv/.gitignore": "*\n", ".venv/lib/a.py": "x"}, []),
+    "such a folder under a rule made since": ({}, {".gitignore": ".venv/\n"},
+                                              {".venv/.gitignore": "*\n!keep.py\n", ".venv/keep.py": "x", ".venv/a.py": "x"},
+                                              [".venv/keep.py"]),
+    "the same rules": ({".gitignore": ".env\n"}, {"x.md": "x"}, {".env": "KEY"}, []),
+}
+
+
+@pytest.mark.parametrize("case", LET_IN)
+def test_the_question_names_the_files_an_older_saves_rules_would_let_in(kept, case):
+    then, since, there, wanted = LET_IN[case]
+    write(kept, {**then, "then.md": "then"})
+    history.save(str(kept), "Older")
+    write(kept, {**since, "since.md": "since"})
+    history.save(str(kept), "Newer")
+    write(kept, there)
+    assert history.changes(str(kept))["changes"] == []
+    older = save_ids(kept)[1]
+
+    look = history.look_back(str(kept), older)
+    assert (look.get("let_in", []), look.get("let_in_count", 0)) == (wanted, len(wanted))
+    # What the question said is what the panel then shows, beside what the save itself holds.
+    history.back_to(str(kept), older, look["seen"])
+    shown = {one["path"] for one in history.changes(str(kept))["changes"] if one["kind"] == "new"}
+    assert shown == set(wanted)
+
+
+def test_a_link_in_the_place_of_a_file_of_rules_is_not_followed(kept, tmp_path):
+    """git follows none either, so the file shows, and is named."""
+    write(kept, {".gitignore": "made/\n"})
+    history.save(str(kept), "Newer")
+    write(tmp_path, {"elsewhere": "*\n"})
+    write(kept, {"made/a.pdf": "x"})
+    link(kept, "made/.gitignore", str(tmp_path / "elsewhere"))
+    assert "made/a.pdf" in history.look_back(str(kept), save_ids(kept)[1])["let_in"]
+
+
+def test_a_rule_no_save_holds_still_leaves_out_what_it_leaves_out(kept):
+    write(kept, {"notes.md": "July"})
+    history.save(str(kept), "Newer")
+    write(kept / ".git" / "info", {"exclude": "private/\n"})
+    write(kept, {"private/keys.txt": "mine"})
+    assert "let_in" not in history.look_back(str(kept), save_ids(kept)[1])
+
+
+def test_of_many_files_let_in_five_are_named_keys_first_and_all_are_counted(kept):
+    write(kept, {".gitignore": "made/\nconfig/\n"})
+    history.save(str(kept), "Newer")
+    write(kept, {**{f"made/f{number}.js": "x" for number in range(300)}, "config/deep/server.pem": "KEY"})
+    look = history.look_back(str(kept), save_ids(kept)[1])
+    assert look["let_in_count"] == 301 and len(look["let_in"]) == 5
+    assert look["let_in"][0] == "config/deep/server.pem"
+
+
+def test_a_file_let_in_is_named_with_every_sign_a_person_could_not_see_written_out(kept):
+    write(kept, {".gitignore": "*.env\n"})
+    history.save(str(kept), "Newer")
+    write(kept, {"a\u202eb.env": "KEY"})
+    [name] = history.look_back(str(kept), save_ids(kept)[1])["let_in"]
+    assert "\u202e" not in name and name.endswith("b.env")
+
+
+# What an Agent can put under the hidden saves' name, or break there.
+def _ref(folder, held: str) -> None:
+    write(folder / ".git" / "refs" / "joyfillia" / "undone", {"20270101T000000000000Z": held + "\n"})
+
+
+def _forged(folder, tree: str, *parents: str) -> str:
+    lines = [f"tree {tree}", *(f"parent {one}" for one in parents), "author a <a@a> 1 +0000", "committer a <a@a> 1 +0000", "", "x"]
+    return subprocess.run(["git", "-C", str(folder), "hash-object", "-t", "commit", "-w", "--stdin", "--literally"],
+                          input="\n".join(lines).encode(), capture_output=True, check=True, timeout=30).stdout.decode().strip()
+
+
+def _cut_short(folder) -> str:
+    body = b"tree %s\nparent %s\nauthor a <a@a> 1 +0000\ncommitter a <a@a> 1 +0000\n\n" % (
+        git(folder, "rev-parse", "HEAD^{tree}").strip().encode(), head(folder).encode()) + os.urandom(9000).hex().encode()
+    whole = b"commit %d\0" % len(body) + body
+    name = hashlib.sha1(whole).hexdigest()
+    place = folder / ".git" / "objects" / name[:2]
+    place.mkdir(exist_ok=True)
+    (place / name[2:]).write_bytes(zlib.compress(whole)[:600])
+    return name
+
+
+BROKEN = {
+    "nothing git can read": lambda folder: "garbage",
+    "a save that is not there": lambda folder: "1" * 40,
+    "a save cut short on the disk": _cut_short,
+    "a save whose own base is not there": lambda folder: _forged(folder, git(folder, "rev-parse", "HEAD^{tree}").strip(), "1" * 40),
+    "a save whose files are not there": lambda folder: _forged(folder, "2" * 40, head(folder)),
+    "a save with two parents": lambda folder: _forged(folder, git(folder, "rev-parse", "HEAD^{tree}").strip(), head(folder), save_ids(folder)[1]),
+}
+
+
+@pytest.mark.parametrize("how", BROKEN)
+def test_one_broken_hidden_save_does_not_hide_the_others(kept, how):
+    write(kept, {"notes.md": "July"})
+    history.save(str(kept), "July")
+    taken = []
+    for month in ("August", "September"):
+        write(kept, {"notes.md": month})
+        taken.append(history.undo_all(str(kept))["kept"])
+    _ref(kept, BROKEN[how](kept))
+
+    assert rows(kept) == [(taken[1], 1, 0), (taken[0], 1, 0)]
+    history.bring_back(str(kept), taken[0], head(kept))
+    assert everything(kept)["notes.md"] == b"August"
+    history.let_go(str(kept), taken[1], True)
+    assert rows(kept) == []
+
+
+def test_a_save_with_a_name_no_folder_may_hold_is_refused_before_a_byte_is_written(kept, monkeypatch):
+    """`refuse_names` is asked, for the names of this computer's system."""
+    blob = git(kept, "rev-parse", "HEAD:notes.md").strip()
+    for name, windows, words in ((".GIT", False, "will not write"), ("aux.md", True, "Windows cannot write")):
+        tree = subprocess.run(["git", "-C", str(kept), "mktree"], input=f"100644 blob {blob}\t{name}\n".encode(),
+                              capture_output=True, check=True, timeout=30).stdout.decode().strip()
+        older = _forged(kept, tree, head(kept))
+        newest = _forged(kept, git(kept, "rev-parse", "HEAD^{tree}").strip(), older)
+        git(kept, "update-ref", "HEAD", newest)
+        before = everything(kept)
+        with monkeypatch.context() as patched:
+            if windows:
+                patched.setattr(history.system, "is_windows", lambda: True)
+                patched.setattr(history._back, "held_open", lambda *_: None)  # its reader of open files is Windows' own
+            for act in (lambda id=older: history.look_back(str(kept), id),
+                        lambda id=older, seen=newest: history.back_to(str(kept), id, seen)):
+                with pytest.raises(ValueError, match=words):
+                    act()
+        assert everything(kept) == before
+
+
 # ── what Undo all took away stays listed (brief 385) ─────────────────────────
 
 
@@ -1297,6 +1665,24 @@ def test_a_history_put_in_the_place_of_the_one_joyfillia_started_is_not_removed(
         history.ensure_history(str(cakes))
 
     assert (cakes / ".git" / "theirs").is_file()
+
+
+def test_a_history_joyfillia_started_that_has_a_save_by_now_is_never_taken_back(cakes, monkeypatch):
+    """The first save was made, and only then git was ended: that save is the person's, so it stays."""
+    real = history._start_and_wait
+
+    def ended(command, *args, **more):
+        done = real(command, *args, **more)
+        if "commit" in command:
+            raise subprocess.TimeoutExpired(command, 120)
+        return done
+
+    monkeypatch.setattr(history, "_start_and_wait", ended)
+    with pytest.raises(ValueError):
+        history.ensure_history(str(cakes))
+
+    monkeypatch.undo()
+    assert git(cakes, "-c", "safe.directory=*", "log", "--format=%s").strip() == history.FIRST_LINE
 
 
 def test_a_history_that_cannot_be_moved_aside_is_left_whole_and_the_words_say_so(cakes, monkeypatch):

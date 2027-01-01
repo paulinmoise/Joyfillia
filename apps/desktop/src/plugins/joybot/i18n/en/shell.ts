@@ -188,6 +188,11 @@ export const shell = {
             count === 1
               ? 'It comes back as a change not saved yet: save it to keep it, or undo it.'
               : 'They come back as changes not saved yet: save them to keep them, or undo them.',
+          /** Files the folder leaves out today, and did not by the rules of that save: at most five names, and how many. */
+          letIn: (names: readonly string[], count: number) =>
+            count === 1
+              ? `At this save the folder did not leave out ${names[0]}. It will show under Not saved yet, and your next Save would take it in.`
+              : `At this save the folder did not leave out ${count.toLocaleString('en')} files it leaves out today: ${names.join(', ')}${count > names.length ? ` and ${(count - names.length).toLocaleString('en')} more` : ''}. They will show under Not saved yet, and your next Save would take them in.`,
           own: (names: readonly string[]) =>
             names.length === 1
               ? `${names[0]} has a history of its own, so it stays as it is.`
@@ -401,7 +406,8 @@ export const shell = {
     kept: 'Kept. Press Merge into the folder again to bring the rest in.',
     line: (agent: string, title: string) => (title ? `Work of ${agent}: ${title}` : `Work of ${agent} on a copy`),
     notDone: 'That did not work. Try again.',
-    cannotTell: 'Joyfillia cannot tell whether the merge was finished. Press Merge into the folder again: it goes on from where it was.',
+    cannotTell:
+      'Joyfillia cannot tell whether the merge was finished. Look in Save and share: if the copy is still under Copies, press Merge into the folder again. Nothing is merged twice.',
     /** Said on the new Session the person lands on. */
     merged: (workspace: string) => `Your work is now in ${workspace}’s folder.`,
     thrownAway: (workspace: string) => `The copy was thrown away. ${workspace}’s folder stays as it is.`

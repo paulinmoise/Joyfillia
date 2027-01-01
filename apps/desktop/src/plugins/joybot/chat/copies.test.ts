@@ -15,6 +15,10 @@ afterEach(() => {
 
 const NAME = 'session-0123abcd'
 const MERGED = { merged: true, removed: true, clash: [] }
+
+const CANNOT_TELL =
+  'Joyfillia cannot tell whether the merge was finished. Look in Save and share: if the copy is still under Copies, press Merge into the folder again. Nothing is merged twice.'
+
 const going = { merge: { run: 'r1', going: true, result: null, refused: null, failed: false } }
 const ended = (end: object) => ({ merge: { run: 'r1', going: false, result: null, refused: null, failed: false, ...end } })
 
@@ -114,18 +118,47 @@ describe('a long merge', () => {
     ['the engine was closed in between', { merge: null }],
     ['another merge took its place', { merge: { ...going.merge, run: 'r2' } }],
     ['its answer cannot be read', ended({ result: { merged: 'yes' } })]
-  ])('says that it cannot tell, and that pressing again is safe, when %s', async (_, answer) => {
+  ])('says that it cannot tell, and what to do in either case, when %s', async (_, answer) => {
     const { settled } = await start()
     call.mockResolvedValue(answer)
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(saidWhy(settled.mock.calls[0][0])).toBe(
-      'Joyfillia cannot tell whether the merge was finished. Press Merge into the folder again: it goes on from where it was.'
-    )
+    expect(saidWhy(settled.mock.calls[0][0])).toBe(CANNOT_TELL)
+  })
+
+  it('is given up after five asks lost in a row, and not after four', async () => {
+    const { settled } = await start()
+    const lost = () => call.mockRejectedValueOnce(new Error('the engine does not answer'))
+    Array.from({ length: 4 }, lost)
+    call.mockResolvedValueOnce(going)
+    Array.from({ length: 4 }, lost)
+    call.mockResolvedValueOnce(going)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(settled).not.toHaveBeenCalled()
+
+    call.mockRejectedValue(new Error('the engine does not answer'))
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(settled).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(saidWhy(settled.mock.calls[0][0])).toBe(CANNOT_TELL)
   })
 
   it('that goes on is told with the state of the copy, even while the copy is not listed', async () => {
     call.mockImplementation(async (path: string) => (path.endsWith('/merge/state') ? going : { copies: [] }))
     expect(await copiesApi.state(7, NAME)).toEqual({ unmerged: 0, unsaved: null, merging: true })
+  })
+
+  it('is asked for once by two strips of one Session, and both get the one end', async () => {
+    const { merge } = await start()
+    call.mockResolvedValue(going)
+    const other = copiesApi.follow(7, NAME)
+    const before = call.mock.calls.length
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(call.mock.calls.length - before).toBe(3)
+
+    call.mockResolvedValue(ended({ result: MERGED }))
+    await vi.advanceTimersByTimeAsync(1_000)
+    // The very same answer: the Session is closed once for it (`OnACopy`, `closed`).
+    expect(await other).toBe(await merge)
   })
 
   it('is followed by a strip opened later, which gets its end', async () => {

@@ -145,3 +145,39 @@ def test_what_does_not_fit_on_the_disk_is_refused_before_a_file_is_written():
     with pytest.raises(ValueError, match="room"):
         back.refuse_contents(given, {A: 600 * 1024**2}, free=1000 * 1024**2)
     back.refuse_contents(given, {A: 600 * 1024**2}, free=2000 * 1024**2)
+
+
+def test_sixteen_megabytes_stay_free_on_the_disk():
+    needed = 3 * 1024**2 + 4096  # the file, and the block it takes at the least
+    back.refuse_contents([change("a", None, A)], {A: 3 * 1024**2}, free=needed + 16 * 1024**2)
+    with pytest.raises(ValueError, match="room"):
+        back.refuse_contents([change("a", None, A)], {A: 3 * 1024**2}, free=needed + 16 * 1024**2 - 1)
+
+
+# ── the hidden saves of Undo all ─────────────────────────────────────────────
+
+
+def test_a_hidden_save_has_one_parent_and_keeps_every_name_it_is_listed_under():
+    found = back.all_undone([(A, "u/3"), (B, "u/2"), (A, "u/1"), (C, "u/0")],
+                            f"{A} 2027-01-01T10:00:00+09:00 {C}\n{B} 2027-01-01T09:00:00+09:00 {A} {C}\n{C} 2027-01-01T08:00:00+09:00 \n")
+    assert found == {A: back.Undone(A, C, "2027-01-01T10:00:00+09:00", ("u/3", "u/1"))}
+
+
+# ── after the write ──────────────────────────────────────────────────────────
+
+
+def test_what_came_back_is_told_by_every_file(tmp_path):
+    def same(path, mode, to):
+        with open(path, encoding="utf-8") as opened:
+            return opened.read() == to[0]
+
+    given = [change("a", None, A), change("b", C, B), change("gone", A, None)]
+    write(tmp_path, "gone")
+    (tmp_path / "b").write_text("c", encoding="utf-8")
+    assert back.came_back(str(tmp_path), given, same) == (False, False)
+    (tmp_path / "a").write_text("a", encoding="utf-8")
+    assert back.came_back(str(tmp_path), given, same) == (True, False)
+    (tmp_path / "b").write_text("b", encoding="utf-8")
+    assert back.came_back(str(tmp_path), given, same) == (True, False)
+    (tmp_path / "gone").unlink()
+    assert back.came_back(str(tmp_path), given, same) == (True, True)

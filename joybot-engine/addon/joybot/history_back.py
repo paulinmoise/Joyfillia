@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
 
-from . import shown
+from . import shown, system
 from .folder import is_junction
 
 _NO_FILE, _LINK, _OWN_HISTORY = "000000", "120000", "160000"
@@ -22,6 +22,8 @@ _BLOCK = 4096
 """What a file takes on the disk at the least."""
 _ROOM_LEFT = 16 * 1024 * 1024
 """The room a disk still has after the files came back."""
+NAMED = 5
+"""The most names a question or a sentence says of many files; the rest are counted."""
 
 NOT_PLAIN = "It holds a name Joyfillia will not write, so nothing was changed: {}."
 NOT_ON_WINDOWS = "It holds a name Windows cannot write, so nothing was changed: {}."
@@ -37,6 +39,8 @@ OPEN = "A file is open in another program, so nothing was changed: {}. Close it,
 SAVED_AGAIN = "{} of them {} saved again since, so nothing was changed. Look again, then bring this back."
 PART_WAY = ("It stopped part-way. Nothing is lost: what came back is under Not saved yet. "
             "Use Undo all, then bring this back again.")
+NOT_IN_LIST = ("Every file came back. Another program was changing the folder's history, so your next Save will miss what the "
+               "folder leaves out today: {}.")
 NOT_NOW = "This was not brought back: something in the folder changed just now. Look under Not saved yet, then try again."
 
 
@@ -198,19 +202,15 @@ def refuse_contents(changing: Iterable[Change], sizes: dict[str, int], *, free: 
 
 
 def held_open(folder: str, changing: Iterable[Change]) -> str | None:
-    """The first file to be written over or taken away that another program holds open. Only on Windows, where git could
-    not replace it and would stop part-way; elsewhere an open file is replaced all the same."""
-    if os.name != "nt":
+    """The first file to be written over or taken away that another program holds open (`system.held_by_another`): git
+    could not replace it and would stop part-way. Only on Windows is there any, so nowhere else is a file looked at."""
+    if not system.is_windows():
         return None
-    import _winapi
-
     for one in changing:
         path = os.path.join(folder, *one.path.split("/"))
         if not one.is_there or os.path.islink(path) or not os.path.isfile(path):
             continue
-        try:
-            _winapi.CloseHandle(_winapi.CreateFile(path, 0x80000000, 0, 0, 3, 0, 0))  # read, shared with nobody
-        except OSError:
+        if system.held_by_another(path):
             return one.path
     return None
 
@@ -220,35 +220,55 @@ def named(path: str) -> str:
     return shown.visible(path.encode("utf-8", "replace").decode("utf-8"))
 
 
+def let_in(names: Iterable[str], holds_secrets: Callable[[str], bool]) -> dict:
+    """What the question says of the files an older save's rules would let in: at most `NAMED` of them, those whose
+    names say they hold keys first and then those nearest the top, and how many there are. Nothing for none."""
+    given = sorted(names, key=lambda name: (not holds_secrets(name), name.count("/"), name))
+    return {"let_in": [named(name) for name in given[:NAMED]], "let_in_count": len(given)} if given else {}
+
+
+def listed(names: list[str]) -> str:
+    """The names in a sentence, at most `NAMED`, and how many more."""
+    more = len(names) - NAMED
+    return ", ".join(named(name) for name in names[:NAMED]) + (f" and {more} more" if more > 0 else "")
+
+
 # ── after the write ──────────────────────────────────────────────────────────
 
 
-def left_behind(folder: str, changing: Iterable[Change]) -> bool:
-    """Whether a file that was to be taken away is there all the same: git only warns when it cannot remove one."""
-    given = list(changing)
+def _still_there(folder: str, given: list[Change]) -> set[str]:
+    """The files that were to be taken away and are there all the same: git only warns when it cannot remove one."""
     written = {os.path.normcase(one.path) for one in given if one.stays}
     above = {"/".join(parts[:depth]) for parts in (path.split("/") for path in written) for depth in range(1, len(parts))}
-    return any(not one.stays and os.path.normcase(one.path) not in written | above
-               and os.path.lexists(os.path.join(folder, *one.path.split("/"))) for one in given)
+    return {one.path for one in given if not one.stays and os.path.normcase(one.path) not in written | above
+            and os.path.lexists(os.path.join(folder, *one.path.split("/")))}
 
 
-def any_came_back(folder: str, changing: Iterable[Change], same: Callable[[str, str, str], bool]) -> bool:
-    """Whether the folder now holds any of what the changes were to bring. `same`: whether a file holds what a save
-    holds (`history.same_as_saved`)."""
-    for one in changing:
+def left_behind(folder: str, changing: Iterable[Change]) -> bool:
+    return bool(_still_there(folder, list(changing)))
+
+
+def came_back(folder: str, changing: Iterable[Change], same: Callable[[str, str, str], bool]) -> tuple[bool, bool]:
+    """Whether any file, and whether every file, is as the changes were to make it. `same`: whether a file holds what a
+    save holds (`history.same_as_saved`). One that cannot be read now counts as not."""
+    given = list(changing)
+    there = _still_there(folder, given)
+
+    def is_so(one: Change) -> bool:
         path = os.path.join(folder, *one.path.split("/"))
         try:
-            if same(path, one.to_mode, one.to) if one.stays else not os.path.lexists(path):
-                return True
+            return same(path, one.to_mode, one.to) if one.stays else not os.path.lexists(path)
         except OSError:
-            continue  # not readable now: another file answers, or nothing is said to have come back
-    return False
+            return False
+
+    so = {one.path: is_so(one) for one in given}
+    return any(so.values()), all(so[one.path] if one.stays else one.path not in there for one in given)
 
 
 # ── what Undo all keeps ──────────────────────────────────────────────────────
 
-UNDONE_FIELDS = "%(objectname) %(refname) %(creatordate:iso-strict) %(parent)"
-"""What `all_undone` reads of each hidden save, as git's `for-each-ref` is asked for it."""
+UNDONE_FIELDS = "%H %cI %P"
+"""What `all_undone` reads of each hidden save, as git's `log` is asked for it."""
 
 
 @dataclass(frozen=True)
@@ -261,13 +281,15 @@ class Undone:
     refs: tuple[str, ...]
 
 
-def all_undone(listed: str) -> dict[str, Undone]:
-    """The hidden saves of Undo all, in the order given (newest first), by id. Anything with no parent, or with more
-    than one, was not made by it and is passed over."""
+def all_undone(listed: Iterable[tuple[str, str]], read: str) -> dict[str, Undone]:
+    """The hidden saves of Undo all by id, in the order of `listed` (id and ref, newest first). `read`: what git could
+    read of them. One that is not there, or has no parent or more than one, was not made by Undo all or is broken, and is
+    passed over."""
+    told = {kept: (at, parents) for kept, at, *parents in (line.split(" ") for line in read.splitlines())}
     found: dict[str, Undone] = {}
-    for line in listed.splitlines():
-        kept, ref, at, *parents = line.split(" ")
+    for kept, ref in listed:
+        at, parents = told.get(kept, ("", []))
         if len(parents) == 1 and parents[0]:
             before = found.get(kept)
-            found[kept] = Undone(kept, parents[0], before.at if before else at, (*(before.refs if before else ()), ref))
+            found[kept] = Undone(kept, parents[0], at, (*(before.refs if before else ()), ref))
     return found

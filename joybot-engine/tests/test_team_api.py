@@ -357,6 +357,34 @@ def test_a_second_press_during_the_first_save_starts_nothing(plain_client, plain
     assert not (plain / ".git").exists()
 
 
+def test_with_no_board_to_be_reached_no_first_save_is_made(plain_client, plain, root, kb_of_plain, plain_board, monkeypatch):
+    monkeypatch.setattr(importlib.import_module("team_api_under_test"), "_board", lambda: None)
+
+    refused = plain_client.post("/teams", json=asked(first_save=True))
+
+    assert refused.status_code == 503 and refused.json()["detail"] == teams.NO_BOARD
+    nothing_was_made(root, plain, kb_of_plain, plain_board)
+
+
+def test_a_first_save_a_killed_program_cut_off_is_made_again_and_not_taken_for_unsaved_changes(plain_client, plain):
+    """Review 389: the history was begun and has no save. The dialog said "unsaved changes", nothing of keys, and the
+    save that followed took Joyfillia's own notes in."""
+    (plain / "Brain notes").mkdir()
+    for name in (".joyfillia-notes", "page.md"):
+        (plain / "Brain notes" / name).write_text("x", encoding="utf-8")
+    git(plain, "init", "-q")
+    git(plain, "add", "notes.md")
+
+    seen = plain_client.post("/folders/history/changes", json={"workspace_id": 1}).json()
+    assert (seen["history"], seen["changes"]) == (False, [])
+    refused = plain_client.post("/teams", json=asked(line="Saved before the workers started"))
+    assert refused.status_code == 422 and refused.json()["detail"] == teams.NO_HISTORY
+
+    started(plain_client, first_save=True)
+    assert git(plain, "log", "--format=%s").split("\n")[:-1] == [history.FIRST_LINE]
+    assert git(plain, "ls-files").split() == ["notes.md"]
+
+
 def test_a_start_that_fails_after_the_first_save_says_that_the_history_stays(plain_client, plain, monkeypatch):
     monkeypatch.setattr(doors_board(), "create_team", lambda *args, **kwargs: None)
 

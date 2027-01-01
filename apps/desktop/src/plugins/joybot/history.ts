@@ -46,6 +46,8 @@ export interface FolderSave {
   by: string
   at: string
   shared: boolean
+  /** Whether it can be brought back: the add-on's rule (`history.saves`), not offered when it is not said. */
+  back?: boolean
 }
 
 /** What one Undo all took away, and nobody brought back or let go yet. `again`: how many of its files were saved again since. */
@@ -62,9 +64,13 @@ export interface UndoneList {
   seen: string
 }
 
-/** What bringing back an older save would do. `own`: folders with a history of their own, which stay as they are. */
+/**
+ * What bringing back an older save would do. `own`: folders with a history of their own, which stay as they are.
+ * `letIn`: files left out today that the older save's rules would let in again, a few by name and how many; absent for none.
+ */
 export interface LookBack {
   files: number
+  letIn?: { names: string[]; count: number }
   own: string[]
   seen: string
 }
@@ -131,6 +137,18 @@ function wordsOf<K extends string>(value: unknown, key: K): null | (Record<K, st
 }
 
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0
+
+/** The files an older save would let in, undefined when the add-on says none, null when its words cannot be read: that is
+ *  no "none", for the person would say yes without being told. */
+function letInOf(given: unknown, count: unknown): LookBack['letIn'] | null {
+  if (given === undefined && count === undefined) {
+    return undefined
+  }
+
+  const names = namesOf(given)
+
+  return names && isCount(count) && count >= names.length ? { names, count } : null
+}
 
 function undoneOf(value: unknown): null | UndoneFiles {
   const { again, at, files, kept } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
@@ -228,13 +246,15 @@ export const historyApi = {
 
   /** What bringing back an older save would do, for the question. Nothing is changed. */
   async lookBack(workspaceId: number, save: string): Promise<LookBack> {
-    const { files, own, seen } = await post<Partial<Record<keyof LookBack, unknown>>>('look-back', { workspace_id: workspaceId, save }, LONG_WAIT_MS)
+    const answer = await post<Record<string, unknown>>('look-back', { workspace_id: workspaceId, save }, LONG_WAIT_MS)
+    const { files, let_in: names, let_in_count: count, own, seen } = answer
+    const letIn = letInOf(names, count)
 
-    if (!isCount(files) || typeof seen !== 'string' || !seen) {
+    if (!isCount(files) || typeof seen !== 'string' || !seen || letIn === null) {
       throw new NoAnswer('The answer was not of the shape known.')
     }
 
-    return { files, own: Array.isArray(own) ? own.filter(name => typeof name === 'string') : [], seen }
+    return { files, ...(letIn ? { letIn } : {}), own: Array.isArray(own) ? own.filter(name => typeof name === 'string') : [], seen }
   },
 
   /** Make the folder as it was at an older save, as changes not saved yet. `seen`: of the look the yes was given to. */

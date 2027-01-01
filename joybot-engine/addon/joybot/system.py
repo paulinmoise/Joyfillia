@@ -332,6 +332,20 @@ def open_read_only(path: str) -> int:
         return os.open(path, flags)  # not the file's owner: the system refuses the flag
 
 
+def held_by_another(path: str) -> bool:
+    """Whether a program holds this file open, so that Windows would not let it be replaced. Never elsewhere, where an
+    open file is replaced all the same."""
+    if not is_windows():
+        return False
+    import _winapi
+
+    try:
+        _winapi.CloseHandle(_winapi.CreateFile(path, 0x80000000, 0, 0, 3, 0, 0))  # read, shared with nobody
+    except OSError:
+        return True
+    return False
+
+
 # ── where a path really is ──────────────────────────────────────────────────
 
 

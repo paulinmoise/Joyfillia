@@ -11,8 +11,8 @@ vi.mock('../history', async original => ({ ...(await original<typeof History>())
 import type { Press } from './press'
 import { Saved } from './Saved'
 
-const save = (id: string, line: string): History.FolderSave => ({ id, line, by: 'Frank', at: '2026-12-29T10:00:00Z', shared: false })
-const THREE = [save('c', 'Price list for June'), save('b', 'Three cakes'), save('a', 'Logo')]
+const save = (id: string, line: string, back = true): History.FolderSave => ({ id, line, by: 'Frank', at: '2026-12-29T10:00:00Z', shared: false, back })
+const THREE = [save('c', 'Price list for June', false), save('b', 'Three cakes'), save('a', 'Logo')]
 
 const press: Press = work =>
   work().then(
@@ -32,6 +32,35 @@ describe('an older save', () => {
   it('can be brought back from every row but the newest', () => {
     render(part())
     expect(screen.getAllByRole('button').map(one => one.getAttribute('aria-label'))).toEqual(['Bring it back: Three cakes', 'Bring it back: Logo'])
+  })
+
+  it('made inside a copy keeps its row and is not offered, for the folder was never like it', () => {
+    render(part([THREE[0], save('x', 'Step of a worker', false), { ...save('y', 'Not told'), back: undefined }, THREE[1]]))
+    expect(screen.getAllByRole('listitem')).toHaveLength(4)
+    expect(screen.getByText('Step of a worker')).toBeTruthy()
+    expect(screen.getAllByRole('button').map(one => one.getAttribute('aria-label'))).toEqual(['Bring it back: Three cakes'])
+  })
+
+  it.each([
+    [['.env'], 1, 'At this save the folder did not leave out .env. It will show under Not saved yet, and your next Save would take it in.'],
+    [
+      ['.env', 'a', 'b', 'c', 'd'],
+      1204,
+      'At this save the folder did not leave out 1,204 files it leaves out today: .env, a, b, c, d and 1,199 more. They will show under Not saved yet, and your next Save would take them in.'
+    ]
+  ])('says before the yes which files its older rules would let in: %s', async (names, count, sentence) => {
+    api.lookBack.mockResolvedValue({ files: 2, letIn: { names, count }, own: [], seen: 'c' })
+    render(part())
+    fireEvent.click(button('Bring it back: Logo'))
+    expect(await screen.findByText(sentence)).toBeTruthy()
+  })
+
+  it('says nothing of rules when no file would be let in', async () => {
+    api.lookBack.mockResolvedValue({ files: 2, own: [], seen: 'c' })
+    render(part())
+    fireEvent.click(button('Bring it back: Logo'))
+    await screen.findByRole('dialog')
+    expect(screen.queryByText(/did not leave out/)).toBeNull()
   })
 
   it('comes back after one question that says how many files change and that the newer saves stay', async () => {

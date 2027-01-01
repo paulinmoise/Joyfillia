@@ -20,9 +20,10 @@ interface Asking {
 }
 
 /**
- * The part "Saved" of Save and share (JF-11): the saves, newest first, each only here or shared. Every one but the
- * newest can be brought back (brief 385), after one question that says how many files change. What may be brought back,
- * and how nothing is lost on the way, is the add-on's (`history.look_back`, `history.back_to`).
+ * The part "Saved" of Save and share (JF-11): the saves, newest first, each only here or shared. One the add-on says can
+ * be brought back (`back`) is offered (brief 385), after one question that says how many files change and which files its
+ * older rules would let in. What may be brought back, and how nothing is lost on the way, is the add-on's (`history.saves`,
+ * `history.look_back`, `history.back_to`).
  */
 export function Saved({ busy, older, press, saves, workspaceId }: { busy: boolean; older: boolean; press: Press; saves: FolderSave[]; workspaceId: number }) {
   const [refused, setRefused] = useState<null | string>(null)
@@ -72,14 +73,15 @@ export function Saved({ busy, older, press, saves, workspaceId }: { busy: boolea
         <p className="px-5 py-3 text-body text-ink-soft">{text.noSaves}</p>
       ) : (
         <ul aria-label={text.saved} className="flex shrink-0 flex-col">
-          {saves.map((one, place) => (
+          {saves.map(one => (
             <li className="flex items-center gap-3 px-5 py-2.5" key={one.id}>
               <span aria-hidden className={cn('size-3 shrink-0 rounded-full border-[2.5px] border-ink', one.shared && 'bg-ink')} />
               <span className="min-w-0 flex-1 truncate text-body font-semibold">{one.line}</span>
               <span className="hidden w-[118px] shrink-0 truncate text-small text-ink-soft sm:block">{text.byWhen(one.by, whenLabel(one.at, now))}</span>
-              {/* The newest has none: with nothing unsaved the folder is already there, and else Undo all goes there. */}
+              {/* The newest has none: with nothing unsaved the folder is already there, and else Undo all goes there. Nor
+                  has one made inside a copy, which the folder never was like. */}
               <span className="flex w-[86px] shrink-0">
-                {place > 0 && (
+                {one.back && (
                   <TextButton aria-label={text.bringSave.of(one.line)} disabled={busy} onClick={() => void ask(one)}>
                     {text.bringSave.button}
                   </TextButton>
@@ -98,6 +100,7 @@ export function Saved({ busy, older, press, saves, workspaceId }: { busy: boolea
           <Refused why={asking.refused} />
           <p className="text-body">{text.bringSave.what(asking.look.files)}</p>
           <p className="text-body">{text.bringSave.then(asking.look.files)}</p>
+          {asking.look.letIn && <p className="text-body wrap-anywhere">{text.bringSave.letIn(asking.look.letIn.names, asking.look.letIn.count)}</p>}
           {asking.look.own.length > 0 && <p className="text-body wrap-anywhere">{text.bringSave.own(asking.look.own)}</p>}
           <div className="flex justify-end gap-2">
             <Button onClick={() => setAsking(null)} variant="outline">

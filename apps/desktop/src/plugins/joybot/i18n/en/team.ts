@@ -24,7 +24,7 @@ export const team = {
     unsavedLine: 'Saved before the workers started',
     noHistory: 'This folder has no history yet.',
     noHistoryNote:
-      'Starting the workers keeps one from now on, and first saves everything in it, files with keys or passwords too. The history stays on this computer unless you share it.',
+      'Starting the workers keeps one from now on, and first saves the files in it, those with keys or passwords too. It does not save what the folder’s own rules leave out, a folder with a history of its own, or Joyfillia’s notes. The history stays on this computer unless you share it.',
     noWorkers: 'Add a worker to start.',
     budget: 'Budget for this Mission',
     reportsTo: (boss: string) => `Each one reports to ${boss} when it is done`,
