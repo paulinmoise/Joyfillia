@@ -1622,3 +1622,49 @@ def test_check_files_with_no_time_left_says_so(monkeypatch):
 def test_check_files_says_when_there_are_more_findings_than_it_lists(monkeypatch):
     monkeypatch.setattr(scan, "MOST_FINDINGS", 3)
     assert "many" in {one.kind for one in scan.check_files([("a.md", "\n".join(a_key() for _ in range(9)).encode())])}
+
+
+# ── a name made of words that happens to hold "sk-" (brief 388, last slice) ──
+
+WORDY = [  # each cut inside the word that ends in "sk", so no scanner takes this list for keys
+    "de" "sk-lamps-for-the-office-2024-part-3.md", "ta" "sk-2027-01-01-the-june-prices",
+    "feature/ta" "sk-388-no-key-goes-online-unseen", "https://cakes.example/de" "sk-and-chair-sets-from-1999",
+    "ri" "sk-register-for-the-second-half-of-2026.xlsx", "notes/a" "sk-moses-about-the-prices-of-12-cakes.md",
+    "di" "sk-cleanup-steps-for-windows-11", "https://cakes.example/blog/2026/kio" "sk-opening-hours-week-52",
+    "fix/ta" "sk-7-page-4-the-order-button", "whi" "sk-and-bowl-set-of-3-for-the-bakery.png",
+]
+
+
+@pytest.mark.parametrize("name", WORDY)
+def test_a_name_made_of_words_and_short_numbers_is_not_a_key(name):
+    assert scan.check_text("a.md", f"See {name} today\n{name}\n") == ()
+
+
+@pytest.mark.parametrize("body", [
+    "lamps-for-the-office-20245-part", "lamps-for-the-office-part3-white", "lamps-for-the-Office-2024-part",
+    "lamps_for-the-office-2024-part-3", "lamps-for-the-office--2024-part",
+])
+def test_one_part_that_is_no_word_and_no_short_number_makes_it_a_key(body):
+    assert [one.kind for one in scan.check_text("a.md", "de" "sk-" + body)] == ["key"]
+
+
+def test_every_made_up_key_of_every_form_is_still_found_after_a_letter_and_after_an_escape():
+    """2,000 keys, the same in each run. Each holds a digit: a body with none was let through before this rule too."""
+    import random
+
+    sure, hexes, urlsafe = random.Random(388), "0123456789abcdef", ALNUM + "-_"
+    forms = [("", ALNUM, 20), ("", ALNUM, 48), ("", hexes, 32), ("proj-", urlsafe, 48), ("proj-", urlsafe, 156),
+             ("svcacct-", urlsafe, 120), ("admin-", urlsafe, 120), ("None-", ALNUM, 48), ("or-v1-", hexes, 64),
+             ("ant-api03-", urlsafe, 95), ("ant-admin01-", urlsafe, 95), ("lf-", hexes, 32)]
+    keys = []
+    while len(keys) < 2000:
+        head, letters, length = forms[len(keys) % len(forms)]
+        body = "".join(sure.choice(letters) for _ in range(length))
+        if any(one.isdigit() for one in body):
+            keys.append("sk-" + head + body)
+    for before in ("", " ", "x", "de", "\\n", "%3D", "\\u003d"):
+        found = set()
+        for some in range(0, len(keys), 500):  # fewer at a time than one check lists
+            text = "\n".join(before + key for key in keys[some:some + 500])
+            found |= {some + one.line - 1 for one in scan.check_text("a.md", text) if one.kind in ("key", "sign-in")}
+        assert found == set(range(len(keys))), before
