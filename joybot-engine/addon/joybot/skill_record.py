@@ -29,6 +29,7 @@ class ChangedSkill:
     skill: str
     digest: str  # as recorded
     where: Path
+    copy: Path | None = None  # the copy of the Workspace's folder it is in, None for the folder itself
 
 
 def skill_digest(skill: Path) -> str | None:

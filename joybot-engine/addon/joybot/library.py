@@ -517,23 +517,24 @@ class Library:
         except (ValueError, LookupError):
             return None
 
-    def changed_skills(self) -> list[ChangedSkill]:
-        """Every skill the Library recorded, in any Workspace's folder, that is not there as recorded."""
-        return [one for one, sound in self._recorded_skills() if not sound]
+    def changed_skills(self, copies: Callable[[Path], list[Path]] = lambda _folder: []) -> list[ChangedSkill]:
+        """Every skill the Library recorded, in any Workspace's folder and in these `copies` of it, not there as recorded."""
+        return [one for one, sound in self._recorded_skills(copies) if not sound]
 
-    def sound_skills(self) -> list[Path]:
+    def sound_skills(self, copies: Callable[[Path], list[Path]] = lambda _folder: []) -> list[Path]:
         """The folder of every skill that is there as recorded."""
-        return [one.where for one, sound in self._recorded_skills() if sound]
+        return [one.where for one, sound in self._recorded_skills(copies) if sound]
 
-    def _recorded_skills(self) -> list[tuple[ChangedSkill, bool]]:
-        """Every skill recorded in any Workspace, and whether it is there as recorded."""
+    def _recorded_skills(self, copies: Callable[[Path], list[Path]]) -> list[tuple[ChangedSkill, bool]]:
+        """Every skill recorded in any Workspace, in its folder and in each of the `copies`, and whether it is as recorded."""
         found = []
         for workspace in self._store.workspaces():
-            recorded = self._skills(workspace.id)
-            base = Path(os.path.realpath(workspace.folder or ""))
-            now = self._reading(workspace.id, base, recorded).skills if recorded and workspace.folder else {}
-            found += [(ChangedSkill(workspace.id, workspace.name, name, digest, base.joinpath(*SKILLS, name)),
-                       now.get(name) == library_state.SAME) for name, (_, digest) in recorded.items()]
+            recorded, folder = self._skills(workspace.id), Path(os.path.realpath(workspace.folder or ""))
+            for copy in [None, *(copies(folder) if recorded and workspace.folder else [])]:
+                base = copy or folder
+                now = self._reading(workspace.id, base, recorded).skills if recorded and workspace.folder else {}
+                found += [(ChangedSkill(workspace.id, workspace.name, name, digest, base.joinpath(*SKILLS, name), copy),
+                           now.get(name) == library_state.SAME) for name, (_, digest) in recorded.items()]
         return found
 
     def trust_by_agent(self) -> dict[str, list[str]]:
