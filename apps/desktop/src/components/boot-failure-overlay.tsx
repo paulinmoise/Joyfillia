@@ -21,7 +21,6 @@ import { $desktopBoot } from '@/store/boot'
 import { notify, notifyError } from '@/store/notifications'
 import { $desktopOnboarding } from '@/store/onboarding'
 
-
 import {
   classifyLocalBootFailure,
   isStartedWithSpecialRights,

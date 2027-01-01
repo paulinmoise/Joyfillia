@@ -57,6 +57,8 @@ Tests first, one commit for each of the four. No new dependency. [The code stand
 
 ## Approach
 
+As shaped. Items 3 and 4 change only what is said. Item 2 needs the app's own archive to accept `quiet` (four files outside the plugin, each with a `JOYBOT:` line).
+
 ## Report
 
 (30 lines at most.)
