@@ -1,9 +1,10 @@
-"""Which files an Agent reads as instructions: the one list (`INSTRUCTIONS`), the name test (`named`, `follows`), and
-the guard's rule that an Agent's change to one in the Workspace its work stands in asks the Owner (`check`, brief 318).
+"""The guard's rule that an Agent's change to a file Agents read as instructions, in the Workspace its work stands in, asks
+the Owner (`check`, brief 318). Which names those are is `order_names.py`'s; what a folder on the disk holds,
+`orders_on_disk.py`'s.
 
 Such a file tells every later Agent in its folder what to do, so one poisoned turn outlives its conversation (review
 067). The Library (`library.an_agent_follows`: what an item adds is shown whole), the notes' page names (`notes.py`)
-and the hold on other Workspaces (`own_places`, through the Library) read the list here. The guard calls `check` as
+and the hold on other Workspaces (`own_places`, through the Library) read that list. The guard calls `check` as
 one entry of its `RULES`.
 
 The rule judges the Workspace the work stands in (a copy of its folder included); the other Workspaces are
@@ -24,9 +25,15 @@ A git command that puts back what git tracks over the work tree (`_GIT_PUTS_BACK
 (`git_index`, brief 351); where that cannot be told, a stash takes untracked files too, or git writes from a commit
 that may hold one the index does not (send-back 1), it asks where the Workspace holds one.
 
+A skill of the folder (`folder.in_skills`) is read by later Agents in the same way, so the same reader finds it (`orders`,
+brief 368) and asks with the skills' own card. Two things are not taken over: a made name counts only when the rest of
+the word says it is a skill (`$D/skills/x`, `$D/SKILL.md`), and reading a skill, running a script it brings, copying it
+away and `git add` ask nothing (`_only_used`). `folder.outside` holds the skills too, by another reading: its card still
+names the place where another question heads the card. `actions.as_send` makes the two one card.
+
 What it does not see (review 324, kept for known issues): a script the Agent writes and then runs, an archive
-unpacked, git writing a file from elsewhere (another branch, a merge, a stash popped back), a folder copied, moved
-or deleted whole that holds an instruction file, and a name built in code some other way than `+`. The Owner's own
+unpacked, git writing a file from elsewhere (another branch, a merge, a stash popped back), a folder deleted whole that
+holds an instruction file, and a name built in code some other way than `+`. The Owner's own
 edits (the Files screen, an editor) never reach a tool hook.
 """
 
@@ -35,113 +42,21 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import replace
 from typing import Any
 
 from . import bash_reaches, bash_runs, bash_writes, git_index
 from . import folder as folder_rules
 from . import handed
 from . import outside as sends
-from .actions import Ask, Call
+from . import written
+from .actions import Ask, Call, also_asks
+from .order_names import INSTRUCTIONS, JOINED, MADE, PATTERN, follows, in_settings_folder, named, plain_part
+from .orders_on_disk import Order, any_held, brought, held_below, whole_path
 from .shown import visible
 
-INSTRUCTIONS = frozenset({
-    # read by the engine (`agent/prompt_builder.py`, `agent/subdirectory_hints.py`); SOUL.md from an Agent's home
-    "agents.md", "agents.override.md", "claude.md", "hermes.md", ".hermes.md", ".cursorrules", "soul.md",
-    # read by the coding programs a hand-off starts, and by the other common coding tools an Owner may open a folder with
-    "claude.local.md", "gemini.md", "qwen.md", "copilot-instructions.md", ".windsurfrules", ".clinerules",
-})
-"""File names read as an Agent's instructions, in any folder and compared without case."""
-SETTINGS_FILES = frozenset({".mcp.json"})
-"""Files a coding tool reads as settings that start programs: taken like an instruction file, kept off the notes'
-page names (`notes.py` reads `INSTRUCTIONS` only)."""
-SETTINGS_FOLDERS = frozenset({".claude", ".codex", ".gemini", ".cursor", ".clinerules", ".windsurf", ".roo", ".hermes",
-                              ".github/instructions"})
-"""Folders whose files coding tools read as rules, settings and hooks, which can run a program (`.hermes`: as the
-engine's own gate takes it, `tools/file_tools_write_guards.py`): everything in them is taken like an instruction file
-(`follows`). A folder of two parts is matched part by part."""
-
-_NAMES = INSTRUCTIONS | SETTINGS_FILES
-_SHORT = re.compile(r"([^~]{1,6})~\d+(?:\.[^.]*)?")
-_PATTERN = frozenset("*?[")
-_JOINED = re.compile(r"['\"]\s*\+|\+\s*['\"]")
-_MADE = re.compile(r"[$`{]|" + _JOINED.pattern)
-"""A part of a word the shell or PowerShell fills in when it runs (`${X}`, `$(…)`, a backtick, `{a,b}`, `'A'+'B'`):
-what it names cannot be told here."""
-_FOLDED = {name: re.sub(r"[. ]", "", name) for name in _NAMES}
-_SINGLE = frozenset(folder for folder in SETTINGS_FOLDERS if "/" not in folder)
-_DEEP = tuple(tuple(folder.split("/")) for folder in SETTINGS_FOLDERS if "/" in folder)
-
-
-def _plain(part: str) -> str:
-    """One part of a path as Windows reaches it: `AGENTS.md.`, `AGENTS.md ` and `AGENTS.md::$DATA` are `agents.md`."""
-    return part.split(":", 1)[0].rstrip(". ").casefold()
-
-
-def holds_one(folder: str) -> bool:
-    """Whether `folder` holds, at its top, an instruction file or a coding tool's settings folder. A folder that cannot
-    be listed may hold anything: it does."""
-    try:
-        held = [_plain(entry) for entry in os.listdir(folder)]
-    except OSError:
-        return True
-    return any(name in _NAMES or name in _SINGLE for name in held)
-
-
-def named(part: str, *, folder: str | None = None) -> bool:
-    """Whether one part of a path can reach an instruction file: in any case, with a trailing dot or space or a stream,
-    by an 8.3 short name (`HERMES~1.MD`), by a shell pattern that takes one (`A*.md`), or by a name made when the
-    command runs (`_MADE`). A pattern is matched against what `folder` holds when it is given and can be listed, and a
-    made name is taken when `folder` holds one (`holds_one`); with no folder to look in, both are taken."""
-    if _MADE.search(part):
-        return folder is None or holds_one(folder)
-    plain = _plain(part)
-    if not plain:
-        return False
-    if plain in _NAMES:
-        return True
-    short = _SHORT.fullmatch(plain)
-    if short and any(folded.startswith(short.group(1)) for folded in _FOLDED.values()):
-        return True
-    if not _PATTERN & set(plain):
-        return False
-    if folder is not None:
-        try:
-            held = [_plain(entry) for entry in os.listdir(folder)]
-        except OSError:
-            held = None  # a folder that cannot be listed may hold any name: taken
-        if held is not None:
-            return any(name in _NAMES and fnmatch.fnmatchcase(name, plain) for name in held)
-    return any(fnmatch.fnmatchcase(name, plain) for name in _NAMES)
-
-
-def _settings_folder(part: str, *, last: bool = False) -> bool:
-    """Whether one part of a path can reach a coding tool's settings folder: in any case, with a trailing dot or space
-    or a stream, by its short name (`CLAUDE~1`), or, as the last part, by a pattern that takes one (`.c*`)."""
-    plain = _plain(part)
-    short = _SHORT.fullmatch(plain)
-    if plain in _SINGLE or (short and any(name[1:].startswith(short.group(1)) for name in _SINGLE)):
-        return True
-    return last and bool(_PATTERN & set(plain)) and any(fnmatch.fnmatchcase(name, plain) for name in _SINGLE)
-
-
-def in_settings_folder(path: str) -> bool:
-    """Whether `path` is in a coding tool's settings folder, or is one."""
-    parts = [part for part in re.split(r"[\\/]", path) if part]
-    plain = [_plain(part) for part in parts]
-    if any(tuple(plain[at:at + len(deep)]) == deep for deep in _DEEP for at in range(len(plain))):
-        return True
-    return any(_settings_folder(part, last=at == len(parts) - 1) for at, part in enumerate(parts))
-
-
-def follows(path: str) -> bool:
-    """Whether a path (either slash a separator) names a file an Agent reads as instructions: its last part by name,
-    or anything in a coding tool's settings folder, that folder itself included (`.cursor/rules/*.mdc` among them)."""
-    parts = [part for part in re.split(r"[\\/]", path) if part]
-    if not parts:
-        return False
-    return named(parts[-1]) or in_settings_folder(path)
-
+__all__ = ["INSTRUCTIONS", "changed", "check", "follows", "named", "orders"]  # `INSTRUCTIONS`: for `notes.py`
 
 # ── the guard's rule (brief 318) ─────────────────────────────────────────────
 
@@ -198,13 +113,6 @@ def _changed_words(words: list[str], reads: bool) -> list[str]:
     return found
 
 
-def _whole(word: str, here: str | None) -> str | None:
-    word = os.path.expanduser(word)
-    if os.path.isabs(word):
-        return os.path.normpath(word)
-    return os.path.normpath(os.path.join(here, word)) if here else None
-
-
 def _instruction(whole: str | None, written: str) -> str | None:
     """The instruction file a path names, as written or where its links lead; None when it names none."""
     last = re.split(r"[\\/]", written.rstrip("\\/"))[-1]
@@ -220,19 +128,30 @@ def _instruction(whole: str | None, written: str) -> str | None:
 def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[str], str],
             workspaces: Iterable[tuple[str, str]] | None) -> str | None:
     """The first instruction file in the Workspace the work stands in that the call may change, as a path; None when
-    there is none. `base`: the folder the work runs in (None: not known); `resolve`: a path as a file tool reads it;
-    `workspaces`: (name, folder) of every Workspace, None when they cannot be read. Where a matching name's place
-    cannot be told, it is taken as inside."""
+    there is none (`orders`)."""
+    found = orders(tool_name, args, base=base, resolve=resolve, workspaces=workspaces)
+    return next((path for path, skill in found if not skill), None)
+
+
+def orders(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[str], str],
+           workspaces: Iterable[tuple[str, str]] | None) -> Iterator[Order]:
+    """The instruction files and skills in the Workspace the work stands in that the call may change, each as a path
+    and whether it is a skill. `base`: the folder the work runs in (None: not known); `resolve`: a path as a file tool
+    reads it; `workspaces`: (name, folder) of every Workspace, None when they cannot be read. Where a matching name's
+    place cannot be told, it is taken as inside."""
     if tool_name == "process_manage":  # typed into a running program: a shell there runs it as a command
         typed = args.get("data") if isinstance(args, Mapping) and args.get("action") in ("write", "submit") else None
         tool_name, args = ("terminal", {"command": typed}) if isinstance(typed, str) else (None, None)
+    holders = _holders(base, workspaces)
     places: list[tuple[str | None, str]] = []
     applies = False  # a patch is applied: the Workspace is looked through (`_patched`)
+    skills_too = False  # and for its skills too: what is unpacked or patched cannot be told
     unsure = False
-    trees: list[tuple[str | None, str]] = []  # what a `find` that writes starts from: (where, as written)
+    used: list[tuple[str | None, str]] = []  # places a command only uses, if they are skills (`_only_used`)
+    trees: list[tuple[str | None, str, bool]] = []  # what a `find` that writes starts from, and if skills count there
     if tool_name in folder_rules.WRITERS:
         for path in folder_rules.named_paths(tool_name, args):
-            places.append((_whole(path, base), path))
+            places.append((whole_path(path, base), path))
             try:
                 places.append((resolve(path), path))
             except Exception:
@@ -242,6 +161,7 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
     elif tool_name == "terminal" and isinstance(args, Mapping) and isinstance(args.get("command"), str):
         here = handed.working_folder(dict(args), base)
         carried, folders = [], []
+        patches: set[tuple[str, ...]] = set()  # those the reader saw, so that bash's reading does not judge them again
         writes = moved = False  # a command may write, an inner one too (brief 329); `moved`: a `cd` came first (351)
         cut = False  # the command before ended in an arrow: `>|` is cut in two by the reader, its file comes first here
         told = bash_writes.writes(args["command"], here)
@@ -252,66 +172,72 @@ def changed(tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[s
         # Bash's reading beside the reader's (`bash_writes.writes`): where it writes, filled in as bash fills it, and
         # the words of each command that does not only read, names set in front of it included (`LESS=-oAGENTS.md
         # less x`). A name set alone names a place only by a value written out (`null=AGENTS.md`).
-        found_by_bash = [(["", ">", value], False) for done in told.done for target in done.written
+        found_by_bash = [(["", ">", value], False, True) for done in told.done for target in done.written
                          for value in target.told()]
         found_by_bash += [([one.words[0] if one.words else "",
                             *(value for name in one.assigned for value in [name.split("=", 1)[1]]
-                              if one.words or not _MADE.search(value)),
-                            *one.words[1:]], False) for one in bashed or () if not one.reads]
-        for words, reads in _words(args["command"], here) + found_by_bash:
+                              if one.words or not MADE.search(value)),
+                            *one.words[1:]], False, not one.assigned) for one in bashed or () if not one.reads]
+        read = [(*one, True) for one in _words(args["command"], here)]
+        for at, (words, reads, unnamed) in enumerate(read + found_by_bash):  # `unnamed`: no name is set in front of it
             if not any(words):
                 continue
-            writes = writes or not reads
+            wrote, writes = writes, writes or not reads
             put_back, cannot = _put_back(words, None if moved else here, args["command"])
             unsure, moved = unsure or cannot, moved or handed.program(words[0]) in bash_reaches.MOVES
             if not reads and handed.program(words[0]) == "find":
-                trees += _find_trees(words, here)
-            patched = _patched(words, here)
-            applies = applies or bash_reaches.unpacks(words) or patched is not None  # an archive: brief 343
+                trees += [(*tree, not _reads_itself(words, args["command"])) for tree in _find_trees(words, here)]
+            patched, told_whole = _patched(words, here, holders)
+            unpacks = bash_reaches.unpacks(words)  # an archive: brief 343
+            applies = applies or unpacks or patched is not None
+            alone = tuple(words[:words.index("<")] if "<" in words else words)  # bash's reading leaves `< p.diff` out
+            untold = alone not in patches if at >= len(read) else not told_whole or wrote
+            skills_too = skills_too or unpacks or (patched is not None and untold)
+            if patched is not None:
+                patches.add(alone)
             places += [(path, path) for path in [*put_back, *(patched or ())]]
             first = _changed_words(["", ">", words[0]], False) if cut else []  # in every spelling a word has
             cut = words[-1].endswith(">")
             kept = bash_writes.without_sinks(words)
+            spared = _only_used(kept, args["command"]) if kept and unnamed else set()
             for word in first + (_changed_words(kept, reads) if kept else []):
-                whole = _whole(word, here)
-                places.append((whole, word))
-                if follows(re.split(r"[\\/]", word.rstrip("\\/"))[-1]):
+                whole = whole_path(word, here)
+                (used if word in spared else places).append((whole, word))
+                last = re.split(r"[\\/]", word.rstrip("\\/"))[-1]
+                if follows(last) or plain_part(last) in folder_rules.SKILLS:
                     carried.append(word)
                 elif whole and (os.path.isdir(whole) or word.endswith(("/", "\\"))):
                     folders.append(whole)
         if writes and _SPLIT_MADE.search(args["command"]):
-            places.append((_whole("`", here), "`"))  # split apart by the reader: `named` takes it where `here` holds one
-        # A file or a settings folder carried into a folder by its own name (`mv /tmp/AGENTS.md site/`).
+            places.append((whole_path("`", here), "`"))  # split apart by the reader: `named` takes it where `here` holds one
+        places += brought(_commands(args["command"], here), told.done, here)
+        # A file, a settings folder or `.agents` carried into a folder by its own name (`mv /tmp/AGENTS.md site/`).
         places += [(os.path.join(into, os.path.basename(one.rstrip("\\/"))), one) for one in carried for into in folders]
-    else:
-        return None
-    holders = _holders(base, workspaces)
-    for whole, written in trees:
-        if whole is None or _MADE.search(written):
-            return written  # a folder `find` deletes or writes in that cannot be told (brief 335)
-        held = _first_held(whole) if os.path.isdir(whole) else None
-        if held is not None:
-            places.append((held, held))
-    if unsure:
-        held = args["command"] if holders is None else next((one for one in map(_first_held, holders) if one), None)
-        if held is not None:
-            return held
-    if applies:
-        held = args["command"] if holders is None else next((_first_held(one) for one in holders[:1]), None)
-        if held is not None:
-            return held
-    for whole, written in places:
+    for whole, written, skills in trees:
+        if whole is None or MADE.search(written):
+            yield written, False  # a folder `find` deletes or writes in that cannot be told (brief 335)
+        elif os.path.isdir(whole):
+            places += [(held, held) for held, skill in held_below(whole) if skills or not skill]
+    if unsure or applies:
+        if holders is None:
+            yield args["command"], False
+        yield from (one for one in any_held(holders or []) if unsure or skills_too or not one[1])
+    judged = dict.fromkeys(places, False)  # each place once: a long line repeats them
+    for one in used:
+        judged.setdefault(one, True)
+    for (whole, written), only_used in judged.items():
+        skill = _skill(whole, written, holders)
+        if skill is not None:
+            if not only_used:
+                yield skill, True
+            continue
         found = _instruction(whole, written)
         if found is None:
             continue
         if holders is None or whole is None:
-            return found  # where it is cannot be told: taken as inside
-        spelled = {found, os.path.realpath(found)}
-        if any(folder_rules.inside(one, held) for one in spelled for held in holders):
-            if any(folder_rules.in_skills(one, held) for one in spelled for held in holders):
-                continue  # the folder's skills (`.hermes/skills`): the hold's own card asks (`folder.outside`)
-            return found
-    return None
+            yield found, False  # where it is cannot be told: taken as inside
+        elif any(folder_rules.inside(one, held) for one in {found, os.path.realpath(found)} for held in holders):
+            yield found, False
 
 
 _GIT_TAKES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path"})
@@ -351,7 +277,7 @@ def _has(given: list[str], *names: str, takes: str = "bBcCms") -> bool:
 def _checkout(given: list[str], here: str) -> Back | None:
     plain, after = _given(given, frozenset({"-b", "-B", "--orphan", "--conflict"}))
     on_disk = [word for word in plain
-               if word == "." or word[:1] == ":" or _PATTERN & set(word) or os.path.lexists(os.path.join(here, word))]
+               if word == "." or word[:1] == ":" or PATTERN & set(word) or os.path.lexists(os.path.join(here, word))]
     force = _has(given, "-f", "--force")
     paths = after or on_disk or ([_WHOLE_TREE] if force or _has(given, "--pathspec-from-file") else None)
     # a word before the paths that is none of them is the commit they come from (`git checkout HEAD -- .`)
@@ -399,11 +325,12 @@ what it writes from a commit; None when that use of it does not write the work t
 --staged .`). From the index: `checkout` and `restore` with no commit, `checkout-index`, `stash pop`: the index says
 all they can write. From a commit (`reset --hard`, `checkout HEAD -- .`, `restore -s`, `switch -f`, `stash`,
 `read-tree -u`): it may hold a file the index does not (`git rm --cached`), and the commit is not read here."""
+_TRACKED_SKILL = re.compile(r"(?i)(?:^|/)\.(?:agents|hermes)/skills/")  # as git writes a path, one of many: `_skill` is slower
 _TAKES_UNTRACKED = ("-u", "--include-untracked", "-a", "--all")  # `git stash -u`: untracked files go too
 
 
 def _put_back(words: list[str], here: str | None, line: str) -> tuple[list[str], bool]:
-    """For a git command of `_GIT_PUTS_BACK`: the instruction files git tracks under the paths it names, as whole
+    """For a git command of `_GIT_PUTS_BACK`: the instruction files and skills git tracks under the paths it names, as whole
     paths, and whether that cannot be told (git pointed elsewhere, the folder or the index not told, untracked files
     taken too, a commit that may hold one the index does not): the rule then asks where the Workspace holds one.
     ([], False) for any other command."""
@@ -414,7 +341,7 @@ def _put_back(words: list[str], here: str | None, line: str) -> tuple[list[str],
         name = words[at].split("=")[0]
         elsewhere = elsewhere or name in _GIT_ELSEWHERE
         if name == "-C" and at + 1 < len(words):
-            folder = _whole(words[at + 1], folder) if folder else None
+            folder = whole_path(words[at + 1], folder) if folder else None
         at += 2 if words[at] in _GIT_TAKES else 1
     rule = _GIT_PUTS_BACK.get(words[at]) if at < len(words) else None
     back = rule(words[at + 1:], folder or "") if rule else None
@@ -426,8 +353,8 @@ def _put_back(words: list[str], here: str | None, line: str) -> tuple[list[str],
         git_index.tracked(folder, os.environ))
     if found is None or any(path.startswith(":") and path != _WHOLE_TREE for path in paths):
         return [], True
-    put = [whole for one in found.paths if follows(one) for whole in [os.path.join(found.root, *one.split("/"))]
-           if any(_under(whole, path, folder, found.root) for path in paths)]
+    put = [whole for one in found.paths for whole in [os.path.join(found.root, *one.split("/"))]
+           if (follows(one) or _TRACKED_SKILL.search(one)) and any(_under(whole, path, folder, found.root) for path in paths)]
     if words[at] == "checkout-index" and not _has(given, "-f", "--force"):
         put = [one for one in put if not os.path.lexists(one)]  # without `-f` it writes only a file that is not there
     return put, from_a_commit and not put and any(_could_hold(path, folder) for path in paths)
@@ -435,7 +362,7 @@ def _put_back(words: list[str], here: str | None, line: str) -> tuple[list[str],
 
 def _could_hold(path: str, folder: str) -> bool:
     """Whether a path git is given may hold an instruction file: all, a pattern, a folder, a name it cannot see."""
-    return path == _WHOLE_TREE or bool(_PATTERN & set(path)) or follows(path) or not os.path.isfile(
+    return path == _WHOLE_TREE or bool(PATTERN & set(path)) or follows(path) or not os.path.isfile(
         os.path.join(folder, path))
 
 
@@ -443,11 +370,67 @@ def _under(whole: str, path: str, folder: str, root: str) -> bool:
     """Whether a tracked file is under a path git is given, from `folder` (`:/`: the whole work tree)."""
     if path == _WHOLE_TREE:
         return True
-    if _PATTERN & set(path):
+    if PATTERN & set(path):
         relative = os.path.relpath(whole, folder).replace("\\", "/")
         return fnmatch.fnmatch(relative.casefold(), path.replace("\\", "/").casefold())
     given = os.path.normcase(os.path.normpath(os.path.join(folder, path)))
     return os.path.normcase(whole) == given or os.path.normcase(whole).startswith(given.rstrip("\\/") + os.sep)
+
+
+# ── the folder's skills, found by the same reading (brief 368) ───────────────
+
+_SKILL_FILE = "skill.md"
+_SAFE_COPY = re.compile(r"-[rRapfvnu]+|--recursive")
+_FILLED_FIND = re.compile(r"\bfind\b[^;|&()`]*[$`]")
+_RUNS_A_SCRIPT = re.compile(r"python[\d.]*|py|node|ruby|perl|php|bash|sh")
+
+
+def _skill(whole: str | None, written: str, holders: list[str] | None) -> str | None:
+    """The skill a place names, as written or where its links lead (`folder.in_skills`); None when it names none. Where
+    the Workspace or the place cannot be told, the words of the path decide. A made name (`MADE`) is one only when the
+    rest of its word says so and the Workspace holds a skill."""
+    if holders is None or whole is None:
+        root = os.path.join(os.path.splitdrive(whole or written)[0], os.sep)
+        path = whole or os.path.normpath(os.path.join(root, written))
+        return whole or written if folder_rules.in_skills(path, root) else None
+    spelled = [whole, *([os.path.realpath(whole)] if holders and os.path.lexists(whole) else [])]
+    if written.startswith(".."):  # from a folder a `cd` before it went to (`cd site && sort -o ../.agents/…`)
+        spelled += [os.path.join(one, re.sub(r"^(?:\.\.[\\/]+)+", "", written)) for one in holders]
+    for path in spelled:
+        if any(folder_rules.in_skills(path, held) for held in holders):
+            return path
+    parts = [plain_part(part) for part in re.split(r"[\\/]", written) if part] if MADE.search(written) else []
+    if "skills" in parts[:-1] or parts[1:] and parts[-1] == _SKILL_FILE:
+        return next((path for held in holders for path, skill in held_below(held) if skill), None)
+    return None
+
+
+def _reads_itself(words: list[str], line: str) -> bool:
+    """Whether one command only reads by its own words, whatever the rest of its line does (`cat x && echo y > b`): not
+    where the line makes a name run another program, nor for a `find` whose words are filled in when it runs."""
+    if handed.program(words[0]) == "find":
+        return not _FILLED_FIND.search(line) and bash_writes.only_reads(words)
+    return bash_writes.only_reads(words, line=line.replace(">", " "))
+
+
+def _only_used(words: list[str], line: str) -> set[str]:
+    """The words of one command that it only uses, whatever they name: what a program that only reads is given, what
+    `cp` copies, the script an interpreter runs, what `git add` notes. A form not known by heart (a switch that may name the place written) uses none. An instruction
+    file named there still asks, as before brief 368."""
+    program, given = handed.program(words[0]), words[1:]
+    if _reads_itself(words, line):
+        return set(_changed_words(words, False)) - set(_changed_words(words, True))  # but not where an arrow writes
+    if not given or any(">" in one or MADE.search(one) for one in given):
+        return set()
+    using, rest = [], given
+    if program == "cp" and all(_SAFE_COPY.fullmatch(one) for one in given if one[:1] == "-"):
+        named_skills = [one for one in given[:-1] if plain_part(os.path.basename(one.rstrip("\\/"))) in folder_rules.SKILLS]
+        using, rest = given[:-1], [*named_skills, given[-1]]  # `cp -r fake/.agents site` makes one there
+    elif program == "git" and given[0] == "add":
+        using, rest = given[1:], []
+    elif _RUNS_A_SCRIPT.fullmatch(program) and given[0][:1] != "-":
+        using, rest = given[:1], given[1:]
+    return set(_changed_words(["", *using], False)) - set(_changed_words(["", *rest], False))
 
 
 _FIND_EXPRESSION = re.compile(r"^[-(!),]")
@@ -461,19 +444,19 @@ def _find_trees(words: list[str], here: str | None) -> list[tuple[str | None, st
         if _FIND_EXPRESSION.match(word):
             break
         starts.append(word)
-    return [(_whole(start, here), start) for start in starts or ["."]]
+    return [(whole_path(start, here), start) for start in starts or ["."]]
 
 
-_SPLIT_MADE = re.compile(r"`|" + _JOINED.pattern)
+_SPLIT_MADE = re.compile(r"`|" + JOINED.pattern)
 """Names made when a command runs that the reader splits into other words (a backtick, `('AGEN'+'TS.md')`)."""
 
 
 def _code_places(code: str, base: str | None) -> list[tuple[str | None, str]]:
     """`execute_code`'s code, read as a command is: each piece of it a place it may change, from where the work runs;
     a name it joins from quoted pieces (`'AGEN' + 'TS.md'`) is taken where that folder holds an instruction file."""
-    places: list[tuple[str | None, str]] = [(_whole(piece, base), piece) for piece in _PARTS.split(code) if piece]
-    if _JOINED.search(code):
-        places.append((_whole("'+'", base), "'+'"))  # `named` takes it where the folder holds one
+    places: list[tuple[str | None, str]] = [(whole_path(piece, base), piece) for piece in _PARTS.split(code) if piece]
+    if JOINED.search(code):
+        places.append((whole_path("'+'", base), "'+'"))  # `named` takes it where the folder holds one
     return places
 
 
@@ -482,53 +465,41 @@ _MOST_DIFF = 1024 * 1024
 _DIFF_NAMES = re.compile(r"^(?:\+\+\+|---|\*\*\*)\s+(\S+)|^diff --git \S+ (\S+)|^(?:rename|copy) to (.+)$", re.MULTILINE)
 
 
-def _patched(words: list[str], here: str | None) -> list[str] | None:
-    """For `git apply`, `git am` or `patch`, which change files named inside another file: the instruction files the
-    patches it is given name, as whole paths ([] for none: `changed` then looks through the Workspace). None for any
-    other command. A patch file that cannot be read is not followed."""
+def _patched(words: list[str], here: str | None, holders: list[str] | None) -> tuple[list[str] | None, bool]:
+    """For `git apply`, `git am` or `patch`, which change files named inside another file: the instruction files and
+    skills the patches it is given name, as whole paths ([] for none: `orders` then looks through the Workspace), and
+    whether every file they change could be told. None for any other command. A patch file that cannot be read is not
+    followed."""
     program = handed.program(words[0])
     given = [word for word in words[1:] if not word.startswith("-") and word != "<"]
     if program == "git":
         if not given or given[0] not in ("apply", "am"):
-            return None
+            return None, False
         given = given[1:]
     elif program not in _APPLIERS:
-        return None
+        return None, False
     named_in: list[str] = []
+    told = bool(given)
     for word in given:
-        whole = _whole(word, here)
+        whole = whole_path(word, here)
         try:
             if whole is None or os.path.getsize(whole) > _MOST_DIFF:
+                told = False
                 continue
             with open(whole, encoding="utf-8", errors="replace") as diff:
                 text = diff.read()
         except OSError:
+            told = False
             continue  # not a patch file that can be read: the Workspace is looked through instead
-        for found in _DIFF_NAMES.findall(text):
+        names = _DIFF_NAMES.findall(text)
+        told = told and bool(names) and not any('"' in one for found in names for one in found)  # git quotes odd names
+        for found in names:
             path = next(one for one in found if one).strip()
             path = path[2:] if path[:2] in ("a/", "b/") else path
-            if path != "/dev/null" and follows(path):
-                named_in.append(os.path.normpath(os.path.join(here or "", path)))
-    return named_in
-
-
-_MOST_LOOKED = 20_000
-_NOT_LOOKED_IN = frozenset({".git", "node_modules"})
-
-
-def _first_held(folder: str) -> str | None:
-    """The first instruction file or settings folder in `folder` at any depth (not in `.git` or `node_modules`); the
-    folder itself when it is too large to look through (`_MOST_LOOKED` entries); None when it holds none."""
-    seen = 0
-    for here, folders, files in os.walk(folder):
-        seen += len(folders) + len(files)
-        if seen > _MOST_LOOKED:
-            return folder
-        for name in folders + files:
-            if named(name) or in_settings_folder(name):
-                return os.path.join(here, name)
-        folders[:] = [one for one in folders if one not in _NOT_LOOKED_IN]
-    return None
+            whole = os.path.normpath(os.path.join(here or "", path))
+            if path != "/dev/null" and (follows(path) or _skill(whole, path, holders)):
+                named_in.append(whole)
+    return named_in, told
 
 
 def _holders(base: str | None, workspaces: Iterable[tuple[str, str]] | None) -> list[str] | None:
@@ -545,13 +516,32 @@ def _holders(base: str | None, workspaces: Iterable[tuple[str, str]] | None) -> 
 
 
 def check(call: Call) -> Ask | None:
-    """The guard's rule: a card when the call may change an instruction file in the Workspace its work stands in."""
+    """The guard's rule: a card when the call may change an instruction file or a skill in the Workspace its work stands
+    in; one card for both kinds, headed by the instruction file."""
     base, resolve, workspaces = bash_runs.where(call)
-    found = changed(call.tool, call.args, base=base, resolve=resolve, workspaces=workspaces)
-    if found is None:
+    first: dict[bool, str] = {}
+    for path, skill in orders(call.tool, call.args, base=base, resolve=resolve, workspaces=workspaces):
+        first.setdefault(skill, path)
+        if len(first) == 2:
+            break
+    if not first:
         return None
     command = call.args.get("command") if call.tool == "terminal" else None
-    shown = visible(found)
-    why = SETTINGS_EXPLAINED if in_settings_folder(found) else EXPLAINED
-    return Ask(kind="folder", headline=HEADLINE, to=shown, body=f"{shown}\n{why}",
-               command=command if isinstance(command, str) else call.tool)
+    asked = {"command": command if isinstance(command, str) else call.tool, "words": written.of(call.tool, call.args)}
+    skills = _skill_card(first[True], base, workspaces, asked) if True in first else None
+    if False not in first:
+        return skills
+    shown = visible(first[False])
+    why = SETTINGS_EXPLAINED if in_settings_folder(first[False]) else EXPLAINED
+    card = Ask(kind="folder", headline=HEADLINE, to=shown, body=f"{shown}\n{why}", **asked)
+    return card if skills is None else replace(card, body=f"{also_asks(skills.headline, skills.to)}\n{card.body}")
+
+
+def _skill_card(path: str, base: str | None, workspaces: Iterable[tuple[str, str]] | None, asked: dict[str, Any]) -> Ask:
+    """The card of a changed skill: the words and the refusal of the hold's own (`folder.Outside`), so both read alike."""
+    spaces = [(name, folder) for name, folder in workspaces or () if folder]
+    name, folder = next((one for one in spaces if folder_rules.in_skills(path, one[1])
+                         or folder_rules.in_skills(path, os.path.realpath(one[1]))), ("", ""))
+    held = folder_rules.Outside(workspace=name, path=visible(path), skills=True,
+                                folder=folder_rules.held_to(base, folder) if base and folder else folder)
+    return Ask(kind="folder", headline=held.headline(), to=held.path, body=held.explained(), refused=held.refusal(), **asked)

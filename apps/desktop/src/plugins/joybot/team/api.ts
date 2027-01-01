@@ -2,6 +2,7 @@
 // and the one place their snake_case shapes become the shapes the screens use (brief 016).
 import { call } from '../brain/api'
 import type { Failure, TaskStatus } from '../missions/api'
+import { type AgentCommand, agentCommands } from '../work'
 
 import { DEFAULT_MISSION_BUDGET } from './budget'
 import { isRecord, type MergeAct, toMergeAct } from './merging'
@@ -23,6 +24,7 @@ export interface TeamWorker {
   status: null | TaskStatus
   failedReason: Failure | null
   /** A merged copy kept for files its history leaves out: those files. Only while that copy is there. */
+  /** Why the copy of a merged worker is still there: files its history leaves out, or none when its files were in use. */
   keptFiles?: string[]
 }
 
@@ -86,6 +88,11 @@ export interface Merged {
   notes: string[]
   /** Why it stopped after merging some. */
   refused?: string
+  /** Only of "Save, merge and close all" (brief 364): whether the folder was saved, whether everything is in, so
+   *  the Boss's Session may be closed, and why it stopped when it is not (a clash says it by itself). */
+  saved?: boolean
+  ready?: boolean
+  stopped?: null | string
 }
 
 /** How far one worker's report is (brief 039): kept once it is done, then claimed, sent, or waiting. */
@@ -254,6 +261,37 @@ export function workerState(worker: TeamWorker): WorkerState {
   return worker.status ? STATE_OF[worker.status] : 'waiting'
 }
 
+/** What a worker ran, as its pane shows it (brief 363). */
+export interface WorkerCommands {
+  /** It works on the plan, whose program hands its commands over only when it has finished. */
+  onPlan: boolean
+  commands: AgentCommand[]
+}
+
+/** The door's calls as commands, read by the one reader (`work.ts`). Null when they cannot be read now. */
+function toWorkerCommands(raw: unknown): null | WorkerCommands {
+  if (!isRecord(raw) || raw.readable !== true || !Array.isArray(raw.calls)) {
+    return null
+  }
+
+  const parts = raw.calls
+    .filter(isRecord)
+    .map(call => ({ type: 'tool-call', toolCallId: call.id, toolName: call.tool, args: { command: call.command }, result: call.result }))
+
+  return { onPlan: raw.on_plan === true, commands: agentCommands([{ parts }]) }
+}
+
+/** Starts an act of a team that goes on in the add-on, and hands back its run. */
+async function started(path: string, body?: Record<string, unknown>): Promise<string> {
+  const answer = await call<unknown>(path, { method: 'POST', ...(body ? { body } : {}) })
+
+  if (!isRecord(answer) || typeof answer.run !== 'string') {
+    throw new Error('the merge was not started')
+  }
+
+  return answer.run
+}
+
 export const teamApi = {
   /** Starts the team the Owner pressed "Start N workers" for. With `line`, the folder's unsaved
    *  changes are saved first. A team the engine refuses rejects with its own sentence (`saidWhy`). */
@@ -293,19 +331,24 @@ export const teamApi = {
 
   /** "Merge what is done": every worker that is done, one copy at a time, stopping at the first clash. It is
    *  started and this answers at once with its run; its end is read from the team's state (`Team.merge`). */
-  async merge(missionId: number): Promise<string> {
-    const answer = await call<unknown>(`/teams/${missionId}/merge`, { method: 'POST' })
+  merge(missionId: number): Promise<string> {
+    return started(`/teams/${missionId}/merge`)
+  },
 
-    if (!isRecord(answer) || typeof answer.run !== 'string') {
-      throw new Error('the merge was not started')
-    }
-
-    return answer.run
+  /** "Save, merge and close all" (brief 364), with the line the person saw for what is not saved, or null. Started
+   *  and read as `merge` is; the window closes the Boss's Session once it is `ready` (`CloseAllKeeper`). */
+  close(missionId: number, line: null | string): Promise<string> {
+    return started(`/teams/${missionId}/close`, { line })
   },
 
   /** After a clash: the folder's version of those files is kept in that worker's own copy. The folder is not touched. */
   keepFolders(missionId: number, position: number, paths: string[]): Promise<{ kept: string[] }> {
     return call<{ kept: string[] }>(`/teams/${missionId}/keep-folders`, { method: 'POST', body: { position, paths } })
+  },
+
+  /** The commands one worker ran, and what they printed (brief 363). Null when they cannot be read now. */
+  async commands(missionId: number, position: number): Promise<null | WorkerCommands> {
+    return toWorkerCommands(await call<unknown>(`/teams/${missionId}/workers/${position}/commands`))
   },
 
   /** Every team at work with its workers' reports (brief 039). */

@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 try:
-    from . import shown, witness
+    from . import same_words, shown, witness
 except ImportError:  # loaded by its file alone, as several programs at once load it in the tests
     import importlib.util as _util
 
@@ -34,7 +34,7 @@ except ImportError:  # loaded by its file alone, as several programs at once loa
         spec.loader.exec_module(module)
         return module
 
-    shown, witness = _beside("shown"), _beside("witness")
+    same_words, shown, witness = _beside("same_words"), _beside("shown"), _beside("witness")
 
 STORE_FILE = "brain.db"
 PROBLEMS_FILE = "problems.jsonl"
@@ -960,6 +960,26 @@ _SCHEMA = (
         )
         """,
     ),
+    # Brief 362: what an Agent said about a file it changed since the last save, one row a file (`own_words.py` owns the
+    # rule). `fingerprint`: what the file was when it was said; `since`: the last save then; `line`: the line for the
+    # save that ended the same answer.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS own_words (
+            workspace_id INTEGER NOT NULL,
+            path TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            sentence TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            fingerprint TEXT NOT NULL,
+            since TEXT NOT NULL,
+            turn INTEGER NOT NULL,
+            line TEXT NOT NULL,
+            said_at TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, path)
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (
@@ -998,8 +1018,8 @@ def _memory(row: tuple) -> Memory:
 
 
 def _as_read(memory: Memory) -> tuple:
-    """The values that say a Memory is still as it was read: its id, words and place."""
-    return (memory.id, memory.text, memory.layer, memory.workspace_id)
+    """The values that say a Memory is still as it was read: its id, words and place, the page included."""
+    return (memory.id, memory.text, memory.layer, memory.workspace_id, memory.page)
 
 
 def _checked_text(text: str) -> str:
@@ -1391,9 +1411,11 @@ class BrainStore:
 
         Only where that Agent may write now (`within`). A note the Owner moved elsewhere, or one
         left in a Workspace the Agent no longer belongs to, is no longer the Agent's to change.
-        None when there is no such Memory.
+        None when there is no such Memory. Written again in the same words (`same_words`), it is not reworded: it
+        keeps the time its words were set, which decides whose copy stays (review 374, B1).
         """
         new_text = _checked_text(new_text)
+        edited_at = None if same_words.same_words(old_text, new_text) else self._now()
         where, values = self._within(within)
 
         def work(db: sqlite3.Connection) -> int | None:
@@ -1404,7 +1426,7 @@ class BrainStore:
             ).fetchone()
             if row is None:
                 return None
-            db.execute("UPDATE memories SET text = ?, edited_at = ? WHERE id = ?", (new_text, self._now(), row[0]))
+            db.execute("UPDATE memories SET text = ?, edited_at = coalesce(?, edited_at) WHERE id = ?", (new_text, edited_at, row[0]))
             return row[0]
 
         memory_id = self.write(work)
@@ -1422,11 +1444,11 @@ class BrainStore:
 
     def delete_copies(self, keep: Memory, drop: Iterable[Memory]) -> int:
         """Delete `drop`, copies of `keep`, for real, as one transaction: only those still worded and
-        placed as they were read, and nothing at all if `keep` has changed or gone since (the Owner may
-        have corrected or deleted it meanwhile). How many were deleted."""
+        placed as they were read, on the same page, and nothing at all if `keep` has changed or gone since
+        (the Owner may have corrected, moved or deleted it meanwhile). How many were deleted."""
 
         def work(db: sqlite3.Connection) -> int:
-            where = "id = ? AND text = ? AND layer = ? AND workspace_id IS ?"
+            where = "id = ? AND text = ? AND layer = ? AND workspace_id IS ? AND page = ?"
             if db.execute(f"SELECT 1 FROM memories WHERE {where}", _as_read(keep)).fetchone() is None:
                 return 0
             return sum(

@@ -2,8 +2,8 @@ const listed = (names: string[]) =>
   names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 
 export const brain = {
-  title: 'Brain',
-  subtitle: 'What your Company knows.',
+  /** Beside the title in the bar (JF-13): the Workspace on screen, else the Company. */
+  knows: (name: string | undefined) => (name ? `What ${name} knows` : 'What your Company knows'),
   search: {
     label: 'Search the Brain',
     placeholder: 'Search what your Company knows'
@@ -83,6 +83,11 @@ export const brain = {
     problem: (time: string) => `The Brain could not save something at ${time}.`,
     failed: "That didn't work. Try again."
   },
+  /** Home's line in "Needs you" (brief 372). */
+  home: {
+    asks: (n: number) => (n === 1 ? 'The Brain has a question for you.' : `The Brain has ${n} questions for you.`),
+    open: 'Open the Brain'
+  },
   /** Stage 4, phase 4: the switch of three, the notes, the map and the cards (JF-13, JF-14). */
   views: {
     label: 'How to see the Brain',
@@ -134,11 +139,13 @@ export const brain = {
       keepBoth: 'Keep both',
       move: 'Move to Company memory',
       leave: 'Leave it',
-      again: 'A Memory in this question changed since it was shown. Nothing was done. Look at it again.'
+      again: 'A Memory in this question changed since it was shown. Nothing was done. Look at it again.',
+      gone: 'A Memory in that question is gone, so it is not asked any more. Nothing was done.'
     },
     change: {
       title: 'A note was changed in the folder',
       when: (file: string, time: string) => `${file} · changed at ${time}, not in Joyfillia`,
+      whenIn: (file: string, workspace: string, time: string) => `${file} in ${workspace} · changed at ${time}, not in Joyfillia`,
       became: (before: string, after: string) => `“${before}” became “${after}”`,
       added: (after: string) => `New: “${after}”`,
       removed: (before: string) => `Taken away: “${before}”`,

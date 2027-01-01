@@ -5,12 +5,15 @@ import { t } from '../i18n'
 import { missionsApi, saidWhy } from '../missions/api'
 import { teamApi, type TeamWorker, workerState } from '../team/api'
 import { useClash } from '../team/clash'
+import { CloseAll } from '../team/CloseAll'
 import { type MergeAct, type MergeWatch, saidOfMerge, showMergeEnd, watchMerge } from '../team/merging'
 import { ReportsSwitch } from '../team/ReportsSwitch'
 import { refreshTeams, type TeamAtWork } from '../team/useTeams'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
 import { AlertBadge } from '../ui/components/Badge'
+
+import { WorkerCommands } from './WorkerCommands'
 
 const text = t.team.panes
 
@@ -21,8 +24,8 @@ function stateOf(worker: TeamWorker, clashedAt: null | number) {
 
 /**
  * The Terminal tool of a Boss's Session (brief 016, JF-02): the Boss's pane in the main folder, with its
- * own commands, and one pane per worker in its own copy, saying how far it is and what it said when it
- * finished. A worker's own commands come in a later version (016b).
+ * own commands, and one pane per worker in its own copy, saying how far it is, what it said when it
+ * finished and the commands it ran (`WorkerCommands`, brief 363).
  */
 export function TeamPanes({
   boss,
@@ -81,8 +84,10 @@ export function TeamPanes({
           >
             <p className="font-sans text-caption font-bold text-on-ink-muted">{text.summary}</p>
             <p className="pb-2 font-sans whitespace-pre-wrap">{summary || text.noSummary}</p>
-            <p className="font-sans text-caption text-on-ink-muted">{text.commandsLater}</p>
-            {worker.keptFiles && <p className="pt-3 font-sans">{text.keptFor(worker.keptFiles)}</p>}
+            <WorkerCommands key={team.missionId} missionId={team.missionId} name={name} poll={team} worker={worker} />
+            {worker.keptFiles && (
+              <p className="pt-3 font-sans">{worker.keptFiles.length > 0 ? text.keptFor(worker.keptFiles) : text.keptInUse}</p>
+            )}
             {(worker.keptFiles || (!worker.copyEnded && (worker.status === 'failed' || worker.status === 'stopped'))) && (
               <ThrowAway missionId={team.missionId} name={name} position={worker.position} />
             )}
@@ -227,16 +232,20 @@ export function TeamFoot({ staff, team }: { staff: JoyAgent[]; team: TeamAtWork 
   return (
     <>
       <span aria-hidden className={cn('size-2 shrink-0 rounded-full', AGENT_BG[lead])} />
-      <p className="min-w-0 flex-1 truncate font-bold">{text.count(team.team.workers.length)}</p>
-      {said && (
-        <p className={cn('min-w-0 truncate', said.failed ? 'font-semibold text-stop-ink' : 'text-ink-soft')} role={said.failed ? 'alert' : 'status'}>
-          {said.words}
-        </p>
-      )}
-      {counts && <span className="shrink-0 text-ink-soft">{counts}</span>}
+      <div className="flex min-w-0 flex-1 flex-col leading-[17px]">
+        <p className="truncate font-bold">{text.count(team.team.workers.length)}</p>
+        {said ? (
+          <p className={cn('truncate', said.failed ? 'font-semibold text-stop-ink' : 'text-ink-soft')} role={said.failed ? 'alert' : 'status'} title={said.words}>
+            {said.words}
+          </p>
+        ) : (
+          counts && <p className="truncate text-ink-soft">{counts}</p>
+        )}
+      </div>
       <button className="h-9 shrink-0 rounded-field bg-ink/6 px-4 text-small font-bold hover:bg-ink/10 disabled:opacity-50" disabled={merging} onClick={() => void merge()} type="button">
         {merging ? text.merging : text.merge}
       </button>
+      <CloseAll busy={merging} onStarted={run => setWatch({ run, asks: 0 })} staff={staff} team={team} />
     </>
   )
 }

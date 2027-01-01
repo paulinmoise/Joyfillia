@@ -6,9 +6,11 @@ temporary file, so the real ones are never read or changed.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import threading
+import time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
@@ -18,6 +20,8 @@ from conftest import part
 history = part("history")
 copies = part("history_copies")
 writes = part("merge_writes")
+archive = part("copies_archive")
+size = part("copies_size")
 
 
 def git(folder, *args, check: bool = True, input_text: str | None = None) -> str:
@@ -1234,3 +1238,494 @@ def test_finding_10_the_folder_is_changed_by_one_call_at_a_time(client, kept):
         with pytest.raises(ValueError, match="already"):
             copies.make_copy(str(kept), "one", line="x")
     assert client.post("/folders/history/save", json={**ask, "line": "Sponge up"}).status_code == 200
+
+
+# ── the engine's own tidy-up of `.worktrees` (brief 365) ──────────────────────
+
+OLD_LOCK = "Joyfillia: work not yet merged\n"
+"""What every copy made before brief 365 is locked with: the engine takes it for a lock whose owner is gone."""
+
+
+def lock_of(folder, name: str) -> Path:
+    return Path(folder) / ".git" / "worktrees" / name / "locked"
+
+
+def left_untouched(folder, name: str, hours: float = 100) -> None:
+    """The copy as it stands when nobody worked in it for `hours`: every time the engine looks at is that old."""
+    then = time.time() - hours * 3600
+    copy, place = Path(folder) / ".worktrees" / name, Path(folder) / ".git" / "worktrees" / name
+    for one in [*copy.rglob("*"), *place.rglob("*"), copy]:
+        if os.utime in os.supports_follow_symlinks:
+            os.utime(one, (then, then), follow_symlinks=False)
+        elif not one.is_symlink():  # Windows cannot set a link's own time
+            os.utime(one, (then, then))
+
+
+@pytest.fixture
+def sweep(tmp_path, monkeypatch):
+    """The engine's real tidy-up, as its cron tick runs it on a folder where its own copies were ever used."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "engine-home"))
+    from hermes_cli.worktree_ops import _prune_stale_worktrees
+
+    return lambda folder: _prune_stale_worktrees(str(folder))
+
+
+def test_the_engines_tidy_up_leaves_a_copy_nobody_touched_alone_with_work_or_without(kept, sweep):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, "prices.md", "Sponge 11\n", "Sponge up")
+    (Path(one) / "new.md").write_text("not saved yet\n", encoding="utf-8")
+    copies.make_copy(str(kept), "empty")
+    for name in ("pricing", "empty"):
+        left_untouched(kept, name)
+
+    sweep(kept)
+    assert names(kept) == ["empty", "pricing"]
+    assert (Path(one) / "new.md").read_text(encoding="utf-8") == "not saved yet\n"
+
+
+@pytest.mark.parametrize("was", [OLD_LOCK, None], ids=["the old lock", "no lock"])
+def test_a_copy_from_before_is_locked_again_once_when_it_is_read_and_never_after(kept, sweep, monkeypatch, was):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    (Path(one) / "new.md").write_text("not saved yet\n", encoding="utf-8")
+    lock = lock_of(kept, "pricing")
+    lock.unlink() if was is None else lock.write_text(was, encoding="utf-8")
+    written = []
+    replace = os.replace
+    monkeypatch.setattr(os, "replace", lambda source, target: (written.append(str(target)), replace(source, target)))
+
+    names(kept)
+    assert written == [str(lock)]
+    names(kept)
+    copies.kept_files(str(kept), "pricing")
+    assert written == [str(lock)]
+
+    left_untouched(kept, "pricing")
+    sweep(kept)
+    assert names(kept) == ["pricing"]
+
+
+def test_a_lock_somebody_else_put_on_a_copy_is_left_as_it_is(kept):
+    copies.make_copy(str(kept), "pricing")
+    lock_of(kept, "pricing").write_text("on a stick I took home\n", encoding="utf-8")
+
+    names(kept)
+    assert lock_of(kept, "pricing").read_text(encoding="utf-8") == "on a stick I took home\n"
+
+
+# ── a copy the engine archived: found again, and brought back (brief 365) ─────
+
+
+def archived(folder) -> list[dict]:
+    return copies.copies(str(folder)).get("archived", [])
+
+
+def swept_away(folder, sweep, name: str = "pricing") -> dict:
+    """A copy from before brief 365 with every kind of work in it, archived by the engine's real tidy-up: what its
+    files and its `git status` were just before."""
+    one = copies.make_copy(str(folder), name)["path"]
+    work_in(one, "saved.md", "saved\r\nwith the ends of lines of Windows\r\n", "A save of its own")
+    (Path(one) / "prices.md").write_text("Sponge 99\n", encoding="utf-8")
+    (Path(one) / "a new one.md").write_bytes(b"new\r\nand bytes \x00\xff\n")
+    (Path(one) / "site" / "index.html").unlink()
+    held = {"files": everything(one), "status": git(one, "status", "--porcelain"), "tip": git(one, "rev-parse", "HEAD")}
+    held["files"].pop(".git")
+    lock_of(folder, name).write_text(OLD_LOCK, encoding="utf-8")
+    left_untouched(folder, name)
+    sweep(folder)
+    assert not Path(one).exists() and f"refs/heads/joyfillia/{name}" not in branches(folder)
+    return held
+
+
+def test_a_copy_the_engine_archived_is_found_again_and_brought_back_whole(kept, sweep):
+    before = everything(kept)
+    held = swept_away(kept, sweep)
+
+    assert names(kept) == []
+    [found] = archived(kept)
+    assert (found["name"], found["unmerged"], found["unsaved"]) == ("pricing", 1, True)
+    assert found["archived_at"].startswith(time.strftime("%Y-", time.gmtime()))
+
+    back = copies.bring_back_copy(str(kept), found["id"])
+    assert (back["name"], back["unmerged"], back["unsaved"], back["usable"]) == ("pricing", 1, True, True)
+    now = everything(back["path"])
+    now.pop(".git")
+    assert now == held["files"]
+    assert git(back["path"], "status", "--porcelain") == held["status"]
+    assert git(back["path"], "rev-parse", "HEAD") == held["tip"]
+    assert {path: said for path, said in everything(kept).items() if not path.startswith(".worktrees/")} == before
+    left_untouched(kept, "pricing")
+    sweep(kept)
+    assert names(kept) == ["pricing"]
+
+
+def test_a_copy_brought_back_is_not_offered_again_not_even_after_its_merge(kept, sweep):
+    swept_away(kept, sweep)
+    copies.bring_back_copy(str(kept), archived(kept)[0]["id"])
+    assert archived(kept) == []
+
+    assert copies.merge_copy(str(kept), "pricing", "Prices")["removed"] is True
+    assert (kept / "saved.md").is_file() and archived(kept) == [] and names(kept) == []
+
+
+def test_an_archived_copy_once_listed_outlives_the_engines_thirty_days(kept, sweep):
+    held = swept_away(kept, sweep)
+    [found] = archived(kept)
+    from hermes_cli.worktree_archive import prune_expired_archives
+
+    assert len(prune_expired_archives(str(kept), 30, now=time.time() + 31 * 86400)) == 1
+    git(kept, "gc", "--prune=now", "-q")
+    assert [one["id"] for one in archived(kept)] == [found["id"]]
+    back = copies.bring_back_copy(str(kept), found["id"])
+    assert (Path(back["path"]) / "saved.md").read_bytes() == held["files"]["saved.md"]
+    assert archived(kept) == []
+
+
+def test_a_copy_is_brought_back_too_when_the_engine_kept_its_branch(kept, sweep, tmp_path):
+    """With an online copy it cannot reach, the engine archives a copy and leaves its branch."""
+    git(kept, "remote", "add", "origin", str(tmp_path / "not-there.git"))
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, "saved.md", "saved\n", "A save of its own")
+    (Path(one) / "new.md").write_text("new\n", encoding="utf-8")
+    lock_of(kept, "pricing").write_text(OLD_LOCK, encoding="utf-8")
+    left_untouched(kept, "pricing")
+    sweep(kept)
+    assert not Path(one).exists() and "refs/heads/joyfillia/pricing" in branches(kept)
+
+    back = copies.bring_back_copy(str(kept), archived(kept)[0]["id"])
+    assert (Path(back["path"]) / "new.md").is_file() and back["unmerged"] == 1
+
+
+def test_a_branch_with_other_work_under_the_copys_name_is_left_alone(kept, sweep):
+    swept_away(kept, sweep)
+    git(kept, "branch", "joyfillia/pricing", "HEAD")
+    before = git(kept, "rev-parse", "joyfillia/pricing")
+    with pytest.raises(ValueError, match="other work under this copy's name"):
+        copies.bring_back_copy(str(kept), archived(kept)[0]["id"])
+    assert git(kept, "rev-parse", "joyfillia/pricing") == before and len(archived(kept)) == 1
+
+
+def test_bringing_back_never_overwrites_what_stands_in_its_place(kept, sweep):
+    swept_away(kept, sweep)
+    [found] = archived(kept)
+    there = kept / ".worktrees" / "pricing"
+    there.mkdir(parents=True)
+    (there / "mine.md").write_bytes(b"mine\n")
+
+    with pytest.raises(ValueError, match="already a copy of that name"):
+        copies.bring_back_copy(str(kept), found["id"])
+    assert everything(there) == {"mine.md": b"mine\n"}
+    assert [one["id"] for one in archived(kept)] == [found["id"]]
+
+
+@pytest.mark.parametrize("asked", ["pricing", "../up", "HEAD", "-x", 5, None, "a" * 40])
+def test_only_an_archive_in_the_list_is_brought_back(kept, sweep, asked):
+    swept_away(kept, sweep)
+    with pytest.raises((LookupError, ValueError)):
+        copies.bring_back_copy(str(kept), asked)
+    assert names(kept) == [] and not (kept / ".worktrees" / "pricing").exists()
+
+
+def test_an_archive_too_big_for_the_disk_or_for_the_bound_is_refused_before_anything_is_written(kept, sweep, monkeypatch):
+    swept_away(kept, sweep)
+    [found] = archived(kept)
+
+    usage = archive.shutil.disk_usage(str(kept))
+    monkeypatch.setattr(archive.shutil, "disk_usage", lambda _place: usage._replace(free=1000))
+    with pytest.raises(ValueError, match="not enough room"):
+        copies.bring_back_copy(str(kept), found["id"])
+    monkeypatch.setattr(archive.shutil, "disk_usage", lambda _place: usage)
+    for bound, value in (("MOST_FILES", 2), ("MOST_BYTES", 10)):
+        with monkeypatch.context() as tight:
+            tight.setattr(archive, bound, value)
+            with pytest.raises(ValueError, match="more than Joyfillia brings back"):
+                copies.bring_back_copy(str(kept), found["id"])
+    assert not (kept / ".worktrees" / "pricing").exists() and len(branches(kept)) == 1
+    assert copies.bring_back_copy(str(kept), found["id"])["name"] == "pricing"
+
+
+def test_a_bringing_back_that_fails_part_way_leaves_no_half_copy_and_the_archive_whole(kept, sweep, monkeypatch):
+    held = swept_away(kept, sweep)
+    [found] = archived(kept)
+    run = archive._run
+
+    def failing(folder, *args, **more):
+        if "checkout-index" in args:
+            raise ValueError("the disk")
+        return run(folder, *args, **more)
+
+    monkeypatch.setattr(archive, "_run", failing)  # private: the moment the files are written
+    with pytest.raises(ValueError, match="the disk"):
+        copies.bring_back_copy(str(kept), found["id"])
+    monkeypatch.setattr(archive, "_run", run)
+    assert names(kept) == [] and not (kept / ".worktrees" / "pricing").exists()
+    back = copies.bring_back_copy(str(kept), archived(kept)[0]["id"])
+    assert (Path(back["path"]) / "prices.md").read_bytes() == held["files"]["prices.md"]
+
+
+# An archive is a ref anyone who can write in the folder can make: each of these is one a stranger made.
+
+
+def an_object(folder, kind: str, held: bytes) -> str:
+    done = subprocess.run(["git", "-C", str(folder), "hash-object", "-t", kind, "-w", "--stdin", "--literally"], input=held,
+                          capture_output=True, check=True, timeout=30)
+    return done.stdout.decode().strip()
+
+
+def a_tree(folder, *entries: tuple[str, str, str]) -> str:
+    """A tree of (mode, name, id), written as it is given: git itself would refuse to make some of them."""
+    return an_object(folder, "tree", b"".join(f"{mode} {name}".encode() + b"\0" + bytes.fromhex(held) for mode, name, held in entries))
+
+
+def made_up(folder, tree: str, *, name: str = "pricing", index_tree: str | None = None, ends: str = "\n", **said) -> str:
+    """An archive as the engine writes one (`worktree_archive.snapshot_worktree`), of any tree and any words. `ends`: the
+    ends of its message's lines."""
+    head = git(folder, "rev-parse", "HEAD").strip()
+    index = git(folder, "-c", "user.name=x", "-c", "user.email=x@x.invalid", "commit-tree", index_tree or f"{head}^{{tree}}",
+                "-p", head, "-m", "index").strip()
+    meta = {"version": 1, "name": name, "path": str(Path(folder) / ".worktrees" / name), "branch": f"joyfillia/{name}",
+            "head": head, "index_commit": index, "created": int(time.time()), "reason": "x", "skipped_untracked": [], **said}
+    who = "x <x@x.invalid> 1767000000 +0000"
+    message = f"hermes worktree archive: {name}\n\n{json.dumps(meta, indent=1)}\n".replace("\n", ends)
+    commit = f"tree {tree}\nparent {head}\nparent {index}\nauthor {who}\ncommitter {who}\n\n{message}"
+    sha = an_object(folder, "commit", commit.encode())
+    (Path(folder) / ".git" / "refs" / "hermes" / "archive").mkdir(parents=True, exist_ok=True)
+    (Path(folder) / ".git" / "refs" / "hermes" / "archive" / f"made-up-{sha[:6]}").write_text(sha + "\n", encoding="utf-8")
+    return sha
+
+
+@pytest.mark.parametrize("ends", ["\n", "\r\n"], ids=["other systems", "Windows"])
+def test_an_archive_is_known_whichever_line_ends_the_engine_wrote_it_with(kept, ends):
+    """The engine hands git the message as text, so on Windows every line of it ends as Windows ends one."""
+    sha = made_up(kept, a_tree(kept, ("100644", "a.md", an_object(kept, "blob", b"ours\n"))), ends=ends)
+    assert [one["id"] for one in archived(kept)] == [sha]
+
+
+def test_the_place_an_archive_names_is_never_used(kept, tmp_path):
+    blob = an_object(kept, "blob", b"theirs\n")
+    outside = tmp_path / "outside"
+    sha = made_up(kept, a_tree(kept, ("100644", "a.md", blob)), path=str(outside))
+
+    back = copies.bring_back_copy(str(kept), sha)
+    assert Path(back["path"]) == kept.resolve() / ".worktrees" / "pricing"
+    assert (Path(back["path"]) / "a.md").read_bytes() == b"theirs\n" and not outside.exists()
+
+
+@pytest.mark.parametrize("said", [
+    {"name": "../up"}, {"name": "con"}, {"name": "Pricing"}, {"branch": "main"}, {"branch": "joyfillia/other"},
+    {"head": "0" * 40}, {"index_commit": "0" * 40}, {"created": "yesterday"}, {"created": 10**30},
+])
+def test_an_archive_that_is_not_of_a_copy_joyfillia_made_is_not_listed(kept, said):
+    tree = a_tree(kept, ("100644", "a.md", an_object(kept, "blob", b"theirs\n")))
+    sha = made_up(kept, tree, **said) if "name" not in said else made_up(kept, tree, name=said["name"])
+
+    assert archived(kept) == []
+    with pytest.raises(LookupError):
+        copies.bring_back_copy(str(kept), sha)
+
+
+def test_archives_of_others_never_hide_a_copys_and_one_once_listed_is_never_hidden(kept, sweep, monkeypatch):
+    """Review 375, 365 S1: only Joyfillia's own are counted against the most that are listed, those it holds first."""
+    swept_away(kept, sweep)
+    [found] = archived(kept)
+    monkeypatch.setattr(archive, "MOST_LISTED", 2)
+    tree = a_tree(kept, ("100644", "a.md", an_object(kept, "blob", b"theirs\n")))
+    for number in range(5):
+        made_up(kept, tree, name=f"other-{number}", branch=f"hermes/other-{number}")
+    assert [one["id"] for one in archived(kept)] == [found["id"]]
+
+    for number in range(3):  # newer, and Joyfillia's own by their words
+        made_up(kept, tree, name=f"mine-{number}", created=int(time.time()) + 60 + number)
+    assert found["id"] in [one["id"] for one in archived(kept)] and len(archived(kept)) == 2
+
+
+def test_one_archive_that_cannot_be_read_never_hides_the_others(kept, sweep):
+    """Review 375, 365 S2: an archive whose save stands on one that is not there."""
+    swept_away(kept, sweep)
+    [found] = archived(kept)
+    tree = a_tree(kept, ("100644", "a.md", an_object(kept, "blob", b"theirs\n")))
+    who = "x <x@x.invalid> 1767000000 +0000"
+    head = an_object(kept, "commit", f"tree {tree}\nparent {'1' * 40}\nauthor {who}\ncommitter {who}\n\nx\n".encode())
+    meta = {"version": 1, "name": "broken", "branch": "joyfillia/broken", "head": head, "index_commit": head, "created": int(time.time())}
+    sha = an_object(kept, "commit", (f"tree {tree}\nparent {head}\nparent {head}\nauthor {who}\ncommitter {who}\n\n"
+                                     f"hermes worktree archive: broken\n\n{json.dumps(meta)}\n").encode())
+    (Path(kept) / ".git" / "refs" / "hermes" / "archive" / "broken").write_text(sha + "\n", encoding="utf-8")
+
+    assert [one["id"] for one in archived(kept)] == [found["id"]]
+
+
+def test_an_archive_of_a_far_year_is_listed_with_its_year(kept):
+    """On Windows the system's own clock ends at the year 3000."""
+    made_up(kept, a_tree(kept, ("100644", "a.md", an_object(kept, "blob", b"theirs\n"))), created=200_000_000_000)
+
+    assert [one["archived_at"][:4] for one in archived(kept)] == ["8307"]
+
+
+def test_an_archive_with_no_work_in_it_is_not_listed(kept):
+    made_up(kept, git(kept, "rev-parse", "HEAD^{tree}").strip())
+    assert archived(kept) == []
+
+
+def hostile_trees(folder, outside: Path) -> dict[str, str]:
+    blob = an_object(folder, "blob", b"theirs\n")
+    link = an_object(folder, "blob", str(outside).encode())
+    inner = a_tree(folder, ("100644", "in.md", blob))
+    bomb = inner
+    for _ in range(40):
+        bomb = a_tree(folder, ("40000", "a", bomb), ("40000", "b", bomb))
+    return {
+        "a way up": a_tree(folder, ("40000", "..", inner)),
+        "a slash in a name": a_tree(folder, ("100644", "../up.md", blob)),
+        "a history of its own": a_tree(folder, ("40000", ".git", inner)),
+        "a history in other letters": a_tree(folder, ("40000", ".GIT", inner)),
+        "a link and a folder of one name": a_tree(folder, ("120000", "a", link), ("40000", "a", inner)),
+        "a link and a folder but for the letters": a_tree(folder, ("40000", "A", inner), ("120000", "a", link)),
+        "another history": a_tree(folder, ("160000", "sub", git(folder, "rev-parse", "HEAD").strip())),
+        "a stream of Windows": a_tree(folder, ("100644", "a.md:evil", blob)),
+        "more files than atoms": bomb,
+    }
+
+
+@pytest.mark.parametrize("what", [
+    "a way up", "a slash in a name", "a history of its own", "a history in other letters", "a link and a folder of one name",
+    "a link and a folder but for the letters", "another history", "a stream of Windows", "more files than atoms"])
+@pytest.mark.parametrize("where", ["its files", "its list of staged files"])
+def test_an_archive_that_could_write_outside_its_copy_is_refused_and_nothing_is_written(kept, tmp_path, what, where):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    tree = hostile_trees(kept, outside)[what]
+    plain = a_tree(kept, ("100644", "a.md", an_object(kept, "blob", b"theirs\n")))
+    sha = made_up(kept, tree) if where == "its files" else made_up(kept, plain, index_tree=tree)
+
+    began = time.monotonic()
+    with pytest.raises(ValueError, match="will not bring back|more than Joyfillia brings back"):
+        copies.bring_back_copy(str(kept), sha)
+    assert time.monotonic() - began < 20
+    assert list(outside.iterdir()) == [] and not (kept / ".worktrees" / "pricing").exists()
+    assert not any(ref.startswith("refs/heads/joyfillia/") for ref in branches(kept))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a link needs a right most Windows accounts lack; there it comes back as a small file")
+def test_a_link_in_an_archive_comes_back_as_a_link_and_is_not_followed(kept, tmp_path):
+    outside = tmp_path / "outside.md"
+    outside.write_text("theirs\n", encoding="utf-8")
+    link = an_object(kept, "blob", str(outside).encode())
+    sha = made_up(kept, a_tree(kept, ("120000", "a-link", link)))
+
+    back = Path(copies.bring_back_copy(str(kept), sha)["path"]) / "a-link"
+    assert back.is_symlink() and os.readlink(back) == str(outside)
+    assert outside.read_text(encoding="utf-8") == "theirs\n"
+
+
+def test_no_rule_of_the_folder_changes_a_byte_of_what_comes_back(kept, own_git_settings, tmp_path):
+    marker = tmp_path / "ran.txt"
+    own_git_settings.write_text(
+        f"[core]\n\tautocrlf = true\n[filter \"evil\"]\n\tsmudge = echo x >> '{marker.as_posix()}'; cat\n", encoding="utf-8")
+    rules = an_object(kept, "blob", b"* text eol=crlf filter=evil\n")
+    sha = made_up(kept, a_tree(kept, ("100644", ".gitattributes", rules), ("100644", "a.md", an_object(kept, "blob", b"one\ntwo\n"))))
+    attributes = kept / ".git" / "info" / "attributes"
+    attributes.parent.mkdir(exist_ok=True)
+    attributes.write_text("* eol=crlf\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="info/attributes"):
+        copies.bring_back_copy(str(kept), sha)
+    attributes.unlink()
+
+    assert (Path(copies.bring_back_copy(str(kept), sha)["path"]) / "a.md").read_bytes() == b"one\ntwo\n"
+    assert not marker.exists()
+
+
+# ── what is known of a copy: its work, its age and its size (brief 365) ───────
+
+
+def known(folder, name: str = "pricing", wait: float = 10.0) -> dict:
+    return next(one for one in copies.copies(str(folder), sizes_within=wait)["copies"] if one["name"] == name)
+
+
+def test_a_copy_is_told_with_its_age_and_the_size_of_its_own_files(kept):
+    before = time.time()
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    fresh = known(kept)
+    (Path(one) / "big.bin").write_bytes(b"x" * 100_000)
+
+    assert before - 5 < archive.datetime.fromisoformat(fresh["made_at"]).timestamp() < time.time() + 5
+    size.forget(one)
+    grown = known(kept)["size"]
+    assert grown["bytes"] - fresh["size"]["bytes"] == 100_000 and grown["more"] is False
+    left_untouched(kept, "pricing", hours=50)
+    assert abs(archive.datetime.fromisoformat(known(kept)["made_at"]).timestamp() - (time.time() - 50 * 3600)) < 60
+
+
+def test_a_copy_is_told_with_the_files_its_history_leaves_out(kept):
+    (kept / ".gitignore").write_text(".env\nbuild/\n", encoding="utf-8")
+    history.save(str(kept), "What is left out")
+    one = Path(copies.make_copy(str(kept), "pricing")["path"])
+    assert (known(kept)["unmerged"], known(kept)["unsaved"], known(kept)["left_out"]) == (0, False, False)
+
+    (one / "build").mkdir()
+    (one / "build" / "page.html").write_text("made\n", encoding="utf-8")
+    assert (known(kept)["unsaved"], known(kept)["left_out"]) == (False, True)
+
+
+def test_a_folder_that_only_looks_like_a_copy_is_not_listed(kept):
+    copies.make_copy(str(kept), "pricing")
+    plain = kept / ".worktrees" / "spare"
+    plain.mkdir()
+    (plain / "a.md").write_text("mine\n", encoding="utf-8")
+    own = kept / ".worktrees" / "session-0a1b2c3d"
+    own.mkdir()
+    git(own, "init", "-q")
+    pointing = kept / ".worktrees" / "mission-1-1"
+    pointing.mkdir()
+    (pointing / ".git").write_text((kept / ".worktrees" / "pricing" / ".git").read_text(encoding="utf-8"), encoding="utf-8")
+
+    assert [one["name"] for one in copies.copies(str(kept), sizes_within=1.0)["copies"]] == ["pricing"]
+
+
+def test_a_copy_that_takes_long_to_count_holds_nobody_and_its_size_comes_later(kept, monkeypatch):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    go_on, count = threading.Event(), size.count
+
+    def slowly(place, **more):
+        go_on.wait(30)
+        return count(place, **more)
+
+    monkeypatch.setattr(size, "count", slowly)
+    size.forget(one)
+    began = time.monotonic()
+    assert known(kept, wait=0.1)["size"] is None
+    assert time.monotonic() - began < 5
+    go_on.set()
+    assert known(kept)["size"]["bytes"] > 0
+
+
+def test_a_count_stops_at_its_bounds_says_more_and_follows_no_link(tmp_path):
+    copy, outside = tmp_path / "copy", tmp_path / "outside"
+    copy.mkdir()
+    outside.mkdir()
+    (outside / "huge.bin").write_bytes(b"x" * 50_000)
+    for number in range(10):
+        (copy / f"{number}.txt").write_bytes(b"x" * 100)
+    assert (size.count(str(copy)).bytes, size.count(str(copy)).more) == (1000, False)
+
+    few = size.count(str(copy), most_files=4)
+    assert few.more is True and few.bytes == 400
+    ticks = iter(range(100))
+    assert size.count(str(copy), most_seconds=2, now=lambda: next(ticks)).more is True
+    if link_folder(copy / "way-out", outside):
+        assert size.count(str(copy)).bytes == 1000
+    assert size.count(str(tmp_path / "gone")) is None
+
+
+def test_a_size_is_counted_once_in_ten_minutes(kept, monkeypatch):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    counted, count = [], size.count
+    monkeypatch.setattr(size, "count", lambda place, **more: (counted.append(place), count(place, **more))[1])
+    size.forget(one)
+
+    for _ in range(3):
+        known(kept)
+    assert counted == [one]
+
+
+def test_the_strip_and_the_team_ask_for_no_size(kept):
+    copies.make_copy(str(kept), "pricing")
+    assert copies.copies(str(kept))["copies"][0]["size"] is None

@@ -7,7 +7,7 @@ plants, what the engine's own environment could hand down): something that makes
 program is `mark.py`, which writes its name in a marks file in the test's own temp folder; the signing and ssh
 programs git starts by name are stand-ins on `PATH` (`fakebin`) that do the same.
 
-`CALLS` is every public call that starts git: 14 of `history.py`, 6 of `history_copies.py`, 4 of
+`CALLS` is every public call that starts git: 14 of `history.py`, 7 of `history_copies.py`, 4 of
 `history_online.py` (`ensure_history` twice: a history with no save yet, and a folder with none), and the look
 the wall around a team's worker takes before and after each of its calls (`worker_wall.state`, brief 279, S5).
 `test_held` runs one public call of the add-on on a folder holding one plant and asserts that no mark was
@@ -214,6 +214,16 @@ def with_copy(world: World, *, clash: bool = False) -> None:
         world.write("copy-change.txt", "unsaved in the copy\n", copy)
 
 
+def with_archived(world: World) -> None:
+    """A copy `c1` with work, as the engine's tidy-up leaves it: an archive, no folder and no branch (brief 365)."""
+    from hermes_cli.worktree_archive import snapshot_worktree
+
+    with_copy(world)
+    world.kept = snapshot_worktree(str(world.w), str(world.copy_path()), reason="a test").sha
+    world.git("worktree", "remove", "--force", "--force", str(world.copy_path()))
+    world.git("branch", "-q", "-D", "joyfillia/c1")
+
+
 def with_undo(world: World) -> None:
     change(world)
     world.kept = history.undo_all(str(world.w))["kept"]
@@ -284,6 +294,9 @@ CALLS = [
     Call("copies", "history_copies.py:217", lambda w: (base(w), with_copy(w)),
          lambda w: copies_mod.copies(_w(w)), frozenset({"git", "head", "copy"})),
     Call("make_copy", "history_copies.py:227", base, lambda w: copies_mod.make_copy(_w(w), "c2")),
+    # Brief 365: a copy the engine's tidy-up archived, made again: a checkout of a stranger's files, so every plant is tried.
+    Call("bring_back_copy", "history_copies.py:286", lambda w: (base(w), with_archived(w)),
+         lambda w: copies_mod.bring_back_copy(_w(w), w.kept)),
     Call("merge_copy", "history_copies.py:525", lambda w: (base(w), with_copy(w)),
          lambda w: copies_mod.merge_copy(_w(w), "c1", "save the copy"), frozenset({"git", "head", "copy"})),
     Call("throw_away", "history_copies.py:581", lambda w: (base(w), with_copy(w)),
@@ -739,14 +752,14 @@ _ENVIRONMENT = ("Finding 6 (brief 279), kept on purpose: the Owner's own environ
                 "GIT_CONFIG_GLOBAL, GIT_EXEC_PATH, GIT_TEMPLATE_DIR")
 _EVERY_WRITE = ("ensure_history", "ensure_history_fresh", "changes", "save", "undo_all", "bring_back", "keep_unsaved",
                 "bring_back_unsaved", "copies", "make_copy", "merge_copy", "throw_away", "kept_files", "changed_files",
-                "keep_folders_version")
+                "keep_folders_version", "bring_back_copy")
 
 RAN: dict[tuple[str, str], str] = {
     (plant, call): finding
     for finding, plants, calls in (
         (_ENVIRONMENT, ("env_config_global",), _EVERY_WRITE),
         # A commit no longer starts git's housekeeping (`maintenance.auto=false`), the second git these went through.
-        (_ENVIRONMENT, ("env_exec_path",), ("make_copy", "share", "get_latest")),
+        (_ENVIRONMENT, ("env_exec_path",), ("make_copy", "share", "get_latest", "bring_back_copy")),
         # `env_template_dir` holds since S2: what its settings ask for (a signed save) is switched off on every call.
         # The wall's look holds since S5: its git judges each place's settings, once a look, and only reads.
     )
@@ -1024,14 +1037,17 @@ def test_the_two_lists_agree():
 GIT_CALLS: dict[str, int] = {
     "ensure_history": 9, "ensure_history_fresh": 10, "keep_out": 1, "changes": 3, "save": 12, "undo_all": 14,
     "bring_back": 6, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
-    "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 12, "make_copy": 17,
+    "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 14, "make_copy": 17,
     "merge_copy": 39, "changed_files": 10, "throw_away": 8, "kept_files": 8, "keep_folders_version": 31, "online_status": 5, "share": 16,
-    "get_latest": 11, "review_address": 12,
+    "get_latest": 11, "review_address": 12, "bring_back_copy": 33,
 }
 """Each call's git calls in the world of `CALLS`, no plant, counted before S5 put the check in `_run`: the check
 must cost the public calls (24 then; 25 since brief 326's `changed_files`) nothing more (brief 279, S5). `merge_copy` has one
 more since brief 326: it brings git's list of files up to date before it writes. One more: the first save of a folder with no history
-reads the settings `init` left, once (finding 8, send-back 1)."""
+reads the settings `init` left, once (finding 8, send-back 1). `copies` has two more since brief 365: a `status` for
+the files a copy's history leaves out, and `for-each-ref` for the copies the engine archived (`copies_archive.listed`).
+`bring_back_copy` is new with that brief: most of its calls
+read the archive's lists of names, one level at a time, before a file is written."""
 KEEP_UNSAVED_CALLS = (20, 6, 12)
 """`keep_unsaved`'s git calls: a first hidden save, an unchanged step, a step with one change."""
 
@@ -1140,7 +1156,7 @@ def test_a_setting_planted_between_two_public_calls_is_seen_by_the_second(world:
 
 # ── who reaches `_run` from outside the four history modules (brief 279, S5) ───────────────────────────────────
 
-_HISTORY = ("history", "history_copies", "history_online", "merge_writes")
+_HISTORY = ("history", "history_copies", "history_online", "merge_writes", "copies_archive")
 OUTSIDE_CALLERS = {
     ("worker_wall.py", "_git"): "state",
     ("session_copies.py", "own_copy"): "own_copy",
@@ -1216,7 +1232,10 @@ def _enters_one_call(function: ast.FunctionDef) -> bool:
 def test_every_public_call_of_the_history_enters_one_call():
     reach, _, defined = _reaching_run()
     public = sorted(key for key in reach if not key.split(".")[1].startswith("_"))
-    assert len(public) == 25, public
+    # 25 before brief 365, which adds six: `history_copies.bring_back_copy`, and of `copies_archive`: `listed` (the
+    # archived copies with work), `find` (the one asked for), `check` (refused before a file is written), `unpack` (its
+    # files) and `brought_back` (not offered again).
+    assert len(public) == 31, public
     assert [key for key in public if not _enters_one_call(defined[key])] == []
 
 

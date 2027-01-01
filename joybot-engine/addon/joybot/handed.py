@@ -684,9 +684,14 @@ def _forfiles(given: list[str]) -> Read:
     return _line(line)
 
 
-def _start(given: list[str]) -> Read:
+_STARTS_AS_NAMED = (".bat", ".cmd", ".html", ".htm", ".pdf", ".txt", ".md", ".csv", ".png", ".jpg", ".jpeg", ".gif", ".svg")
+"""The endings with which `start` opens the very file it is given: for `./setup` cmd looks for `setup.cmd` (review 366)."""
+
+
+def _start(given: list[str], *, plain: bool = False) -> Read:
     """cmd's `start`: its switches with one or two slashes (`/d place`, `/b`, `/wait`), then a title or the program.
-    A quoted title cannot be told from the program once read, so both are read."""
+    A quoted title cannot be told from the program once read, so both are read. The plain word with one place and no
+    switch, where the line sets no PATH, only opens that place (brief 356; review 366): any other form may write."""
     rest = list(given)
     while rest and re.match(r"^/+[A-Za-z]+$", rest[0]):
         takes_value = rest[0].lstrip("/").lower() in ("d", "node", "affinity")
@@ -697,7 +702,9 @@ def _start(given: list[str]) -> Read:
     if not rest:
         return Read(words=[])
     lines = [joined(rest)] + ([joined(rest[1:])] if len(rest) > 1 else [])
-    return Read(words=[], lines=tuple(lines))
+    plain = plain and rest == given and len(rest) == 1 and rest[0].lower().endswith(_STARTS_AS_NAMED) and not re.search(
+        r"\bpath\s*\+?=", getattr(getattr(_READING, "budget", None), "line", ""), re.IGNORECASE)
+    return Read(words=[], lines=tuple(lines), only_runs=plain)
 
 
 def _if(given: list[str]) -> Read:
@@ -1725,7 +1732,7 @@ def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[
             return _run_block(joined(given))
         return _script(given[0], here, files, by_shell=True) if given else None
     if name == "start":
-        return _start(given)
+        return _start(given, plain=first.lower() in ("start", "@start"))  # not a file `./start`, `start.exe`
     if name == "forfiles":
         return _forfiles(given)
     if name == "for" and any(word.lower() in ("/f", "//f") for word in given[:3]):
@@ -2116,7 +2123,8 @@ class _Seen:
     part: str = ""                                   # the command of the line where it could not be read
     reads: int = 0                                   # how many commands were read for it, handed-on ones included
     written: tuple[tuple[str, str | None, int], ...] = ()  # (word, folder, number) each command may change
-    opened: tuple[tuple[str, str, int], ...] = ()          # (file, the command of the line that runs it, number)
+    opened: tuple[tuple[str, str, int, bool], ...] = ()    # (file, the command of the line that runs it, number, whether
+    # a `start` runs it, which returns at once: what comes after may reach the file first (brief 356, review 366))
 
 
 def untold(text: str, here: str | None = None, *, files: bool = True, depth: int = 0) -> str:
@@ -2142,10 +2150,10 @@ def reading(text: str, here: str | None = None, *, files: bool = True, depth: in
             return why, ""  # the shell that runs the line reads it otherwise than can be told (brief 335)
         # Commands joined by a pipe or `&` run at the same time: each may write before the other runs a file.
         together = any(before.strip() in ("|", "&", "|&") for before, _ in pieces(text))
-        for path, part, number in seen.opened:
+        for path, part, number, at_once in seen.opened:
             # A file run after the line may have written it asks (review 199, round 2); a command's own writes and
             # what runs after it, in turn, are not held against it.
-            if any(other != number and (other < number or together) and _touched_file(word, folder, path)
+            if any(other != number and (other < number or together or at_once) and _touched_file(word, folder, path)
                    for word, folder, other in seen.written):
                 return CHANGED.format(name=os.path.basename(path)), part
         return "", ""
@@ -2175,8 +2183,10 @@ def _untold(text: str, here: str | None, files: bool, depth: int) -> _Seen:
         shown = joined(words)
         budget.commands += 1
         number = budget.commands
+        at_once = any(program(first) in ("start", "start-process", "saps") for first in (*words[:1], *found.words[:1])
+                      ) and "wait" not in {word.lower().lstrip("/-") for word in words[1:]}
         written += [(word, at, number) for word in _written(found, words)]
-        opened += [(path, shown, number) for path in found.opened]
+        opened += [(path, shown, number, at_once) for path in found.opened]
         if not found.untold and found.fed and found.words and _fed_writer(program(found.words[0])):
             why, part = FED, shown  # `… | xargs cp x`: words it cannot see, given to a program that writes
             break
@@ -2205,7 +2215,7 @@ def _untold(text: str, here: str | None, files: bool, depth: int) -> _Seen:
             inner = _untold(line, None if moved else here, files, depth + 1)
             reads += inner.reads
             written += inner.written
-            opened += [(path, shown, number) for path, _, number in inner.opened]
+            opened += [(path, shown, number, at_once or started) for path, _, number, started in inner.opened]
             if inner.why:
                 why, part = inner.why, shown
                 break

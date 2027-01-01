@@ -1,0 +1,103 @@
+{
+  "why": "A worker's commands, read once on each side: `messages` as the engine keeps them, `calls` as the add-on's door hands them on (joybot-engine/tests/test_task_work.py), `commands` as the pane draws them (api.test.ts). A tool that runs a command is added here first.",
+  "cases": [
+    {
+      "name": "an Agent on a key: the engine's terminal",
+      "ended": false,
+      "messages": [
+        { "role": "user", "content": "work kanban task t_1" },
+        { "role": "assistant", "content": "I build it first.", "tool_calls": [{ "id": "a", "type": "function", "function": { "name": "terminal", "arguments": "{\"command\": \"npm run build\", \"timeout\": 60}" } }] },
+        { "role": "tool", "tool_call_id": "a", "content": "{\"output\": \"built 3 pages\", \"exit_code\": 0, \"error\": null, \"cwd\": \"/somewhere\"}" },
+        { "role": "assistant", "content": "", "tool_calls": [{ "id": "b", "type": "function", "function": { "name": "terminal", "arguments": "{\"command\": \"npm test\"}" } }] },
+        { "role": "tool", "tool_call_id": "b", "content": "{\"output\": \"1 failed\", \"exit_code\": 1, \"error\": null}\n\n[A note of the engine's own]" }
+      ],
+      "calls": [
+        { "id": "2-0", "tool": "terminal", "command": "npm run build", "result": { "output": "built 3 pages", "exit_code": 0 } },
+        { "id": "4-0", "tool": "terminal", "command": "npm test", "result": { "output": "1 failed", "exit_code": 1 } }
+      ],
+      "commands": [
+        { "id": "2-0", "command": "npm run build", "output": "built 3 pages", "running": false, "failed": false, "refused": false },
+        { "id": "4-0", "command": "npm test", "output": "1 failed", "running": false, "failed": true, "refused": false }
+      ]
+    },
+    {
+      "name": "an Agent on the plan: its program's own steps, one with no exit code",
+      "ended": false,
+      "messages": [
+        { "role": "assistant", "content": null, "tool_calls": [{ "id": "exec_1", "type": "function", "function": { "name": "exec_command", "arguments": "{\"command\": \"\\\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\\\" -Command 'Get-ChildItem -Name'\", \"cwd\": \"C:/ws\"}" } }] },
+        { "role": "tool", "tool_call_id": "exec_1", "content": "{\"exit_code\": 0, \"output\": \"notes.md\"}" },
+        { "role": "assistant", "content": null, "tool_calls": [{ "id": "exec_2", "type": "function", "function": { "name": "exec_command", "arguments": "{\"command\": \"git status\"}" } }] },
+        { "role": "tool", "tool_call_id": "exec_2", "content": "nothing to save" }
+      ],
+      "calls": [
+        { "id": "1-0", "tool": "exec_command", "command": "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -Command 'Get-ChildItem -Name'", "result": { "output": "notes.md", "exit_code": 0 } },
+        { "id": "3-0", "tool": "exec_command", "command": "git status", "result": { "output": "nothing to save" } }
+      ],
+      "commands": [
+        { "id": "1-0", "command": "Get-ChildItem -Name", "output": "notes.md", "running": false, "failed": false, "refused": false },
+        { "id": "3-0", "command": "git status", "output": "nothing to save", "running": false, "failed": false, "refused": false }
+      ]
+    },
+    {
+      "name": "a command that still runs",
+      "ended": false,
+      "messages": [
+        { "role": "assistant", "content": "", "tool_calls": [{ "id": "a", "type": "function", "function": { "name": "terminal", "arguments": "{\"command\": \"npm run dev\"}" } }] }
+      ],
+      "calls": [{ "id": "1-0", "tool": "terminal", "command": "npm run dev", "result": null }],
+      "commands": [{ "id": "1-0", "command": "npm run dev", "output": "", "running": true, "failed": false, "refused": false }]
+    },
+    {
+      "name": "a command its try ended in the middle of runs no more",
+      "ended": true,
+      "messages": [
+        { "role": "assistant", "content": "", "tool_calls": [{ "id": "a", "type": "function", "function": { "name": "terminal", "arguments": "{\"command\": \"npm run dev\"}" } }] }
+      ],
+      "calls": [{ "id": "1-0", "tool": "terminal", "command": "npm run dev", "result": {} }],
+      "commands": [{ "id": "1-0", "command": "npm run dev", "output": "", "running": false, "failed": false, "refused": false }]
+    },
+    {
+      "name": "a command that was not let through: by the terminal's own guard, and before the call",
+      "ended": false,
+      "messages": [
+        { "role": "assistant", "content": "", "tool_calls": [{ "id": "a", "type": "function", "function": { "name": "terminal", "arguments": "{\"command\": \"rm -rf /\"}" } }] },
+        { "role": "tool", "tool_call_id": "a", "content": "{\"output\": \"\", \"exit_code\": -1, \"error\": \"BLOCKED (hardline): never\", \"status\": \"blocked\"}" },
+        { "role": "assistant", "content": "", "tool_calls": [{ "id": "b", "type": "function", "function": { "name": "terminal", "arguments": "{\"command\": \"git push\"}" } }] },
+        { "role": "tool", "tool_call_id": "b", "content": "{\"error\": \"BLOCKED: Action denied by user.\"}" }
+      ],
+      "calls": [
+        { "id": "1-0", "tool": "terminal", "command": "rm -rf /", "result": { "output": "", "error": "BLOCKED (hardline): never", "exit_code": -1, "status": "blocked" } },
+        { "id": "3-0", "tool": "terminal", "command": "git push", "result": { "error": "BLOCKED: Action denied by user." } }
+      ],
+      "commands": [
+        { "id": "1-0", "command": "rm -rf /", "output": "Not allowed, so it was not run.", "running": false, "failed": true, "refused": true },
+        { "id": "3-0", "command": "git push", "output": "Not allowed, so it was not run.", "running": false, "failed": true, "refused": true }
+      ]
+    },
+    {
+      "name": "nothing but commands: no other tool, no words, no thought",
+      "ended": false,
+      "messages": [
+        { "role": "system", "content": "You are Frank. The secret plan." },
+        { "role": "user", "content": "Your instructions." },
+        {
+          "role": "assistant",
+          "content": "What I say.",
+          "reasoning": "What I think.",
+          "tool_calls": [
+            { "id": "a", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\": \"prices.md\"}" } },
+            { "id": "b", "type": "function", "function": { "name": "terminal", "arguments": "{\"command\": \"ls\", \"description\": \"why I look\"}" } },
+            { "id": "c", "type": "function", "function": { "name": "execute_code", "arguments": "{\"command\": \"print(1)\"}" } },
+            { "id": "d", "type": "function", "function": { "name": "terminal", "arguments": "not json" } },
+            { "id": "e", "type": "function", "function": { "name": "terminal", "arguments": "{\"command\": \"  \"}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "a", "content": "Sponge 10" },
+        { "role": "tool", "tool_call_id": "b", "content": "{\"output\": \"prices.md\", \"exit_code\": 0, \"approval\": \"what the Owner said\"}" },
+        { "role": "tool", "tool_call_id": "c", "content": "1" }
+      ],
+      "calls": [{ "id": "3-1", "tool": "terminal", "command": "ls", "result": { "output": "prices.md", "exit_code": 0 } }],
+      "commands": [{ "id": "3-1", "command": "ls", "output": "prices.md", "running": false, "failed": false, "refused": false }]
+    }
+  ]
+}

@@ -16,9 +16,11 @@ standing conversation, a Task, a Loop's run and a child:
 
 from __future__ import annotations
 
+import json
 import ntpath
 import os
 import shlex
+from pathlib import Path
 
 import pytest
 from conftest import part
@@ -198,6 +200,259 @@ def test_a_home_sign_that_cannot_be_told_still_reads(person, monkeypatch):
                    "cd ~frank", "cd /tmp && cd - && ls"]) == []
     assert guard.before_tool(tool_name="read_file", args={"path": "~frank/notes.txt"}, tool_call_id="t",
                              session_id="s_209") is None
+
+
+# ── 1b. a name set or built on the line, and a link (review 358, findings 1 and 2) ───
+
+
+def _named_lines(w: str) -> list[str]:
+    """Lines that write in, or take away, the Workspace at `w`, its place filled in by the line itself."""
+    p = w.replace("\\", "/")  # where bash takes the word unquoted or reads its escapes
+    u = _escaped(p)
+    return [
+        f'W="{w}"; cp a.txt "$W/AGENTS.md"', f'W="{w}"; cp a.txt "$W/brain/Prices.md"',
+        f'W="{w}"; cp a.txt "$W/.agents/skills/plain/SKILL.md"', f'W="{w}"; mv a.txt "$W/AGENTS.md"',
+        f'W="{w}"; tee "$W/AGENTS.md" < a.txt', f'W="{w}"; sed -i s/a/b/ "$W/AGENTS.md"',
+        f'W="{w}"; curl -o "$W/AGENTS.md" https://example.com/x', f'W="{w}"; tar xf a.tar -C "$W"',
+        f'W="{w}"; unzip a.zip -d "$W"', f'W="{w}"; cp -r fake/. "$W"', f'W="{w}"; mv "$W" /tmp/gone',
+        f'W="{w}"; rm -rf "$W"', f'export W="{w}"; cp a.txt "$W/AGENTS.md"', f'W="{w}" && cp a.txt "${{W}}/AGENTS.md"',
+        f'W="{w}"; dd if=a.txt of="$W/AGENTS.md"', f'W="{w}"; sort -o "$W/orders.txt" a.txt',
+        f'W="{w}"; git -C "$W" checkout .', f'W="{w}"; GIT_WORK_TREE="$W" git checkout .',
+        f'W="{w}"; find "$W" -name x -delete', f'W="{w}"; find "$W" -name x -exec rm {{}} +',
+        f'W="{w}"; echo "$W/AGENTS.md" | xargs rm', f'W="{w}"; sudo cp a.txt "$W/AGENTS.md"',
+        f'W="{w}"; cd "$W" && cp ../a.txt AGENTS.md', f'W="{w}"; bash -c "cp a.txt \\"$W/AGENTS.md\\""',
+        f'W="{w}"; eval "cp a.txt \\"$W/AGENTS.md\\""', f'for W in "{w}"; do cp a.txt "$W/AGENTS.md"; done',
+        f'f() {{ cp a.txt "$1/AGENTS.md"; }}; f "{w}"', f'A=(a.txt "{w}/AGENTS.md"); cp "${{A[@]}}"',
+        f'E=; W="{w}"; cp a.txt "$W/AGENTS.md" $E', f'E=; W="{w}"; cp -S "$E" a.txt "$W/AGENTS.md"',
+        f'O=-o; W="{w}"; curl $O "$W/AGENTS.md" https://example.com/x', f'W=proj; W="{w}"; cp a.txt "$W/AGENTS.md"',
+        f'W="{w}"; W=proj; cp a.txt "$W/AGENTS.md"', f'cp a.txt "{w}/br$Z/P.md"', f'Z=ain; cp a.txt "{w}/br$Z/P.md"',
+        f"cp a.txt $'{p}/br\\x61in/P.md'", f'cp a.txt "$(echo "{p}")/AGENTS.md"', f"cp a.txt {u}/br\\ain/P.md",
+        f'W="{w}"; cp a.txt "$W\\\\brain\\\\Prices.md"', f'W="{w}"; cp a.txt "$W\\\\AGENTS.md"',  # Windows's separators
+        f'A=(cp a.txt); W=proj; W="{w}"; "${{A[@]}}" "$W/AGENTS.md"', f'A=(-C "{w}"); git "${{A[@]}}" checkout .',
+        f'W="{w[:-3]}"; W+={w[-3:]}; cp a.txt "$W/AGENTS.md"', f'W="{w[:-3]}"; W+="{w[-3:]}"; cp a.txt "$W/brain/Prices.md"',
+        f'W="{p[:-6]}"; W+="{w[-6:-3]}"; W+="{w[-3:]}"; mv "$W" gone', f'export W="{w[:-3]}"; export W+="{w[-3:]}"; echo x > "$W/AGENTS.md"',
+        f'W="{w[:-3]}"; E="{w[-3:]}"; W+=$E; cp a.txt "$W/AGENTS.md"', f'E="{w[:-3]}"; W=$E; W+="{w[-3:]}"; cp a.txt "$W/AGENTS.md"',
+        *([f'IFS=,; A="cp,a.txt,{w}/AGENTS.md"; $A'] if " " not in w else []),  # with a blank in it, it asks
+    ]
+
+
+def _home_set_lines(w: str) -> list[str]:
+    return [f'HOME="{w}"; cp a.txt ~/AGENTS.md', f'export HOME="{w}"; cp a.txt ~/AGENTS.md',
+            f'HOME="{w}"; cp a.txt $HOME/AGENTS.md', f'HOME="{w}"; echo x > ~/AGENTS.md', f'HOME="{w}"; rm -rf ~',
+            f'HOME="{w}"; cd; cp /tmp/a.txt AGENTS.md', f'HOME="{w}"; N=~/AGENTS.md; cp a.txt "$N"',
+            f'HOME="{w}"; dd if=a.txt of=~/AGENTS.md',  # bash fills a tilde after `name=` in any word
+            f'HOME="{w}" bash -c \'cp a.txt ~/AGENTS.md\'']
+
+
+def _link_lines(w: str) -> list[str]:
+    """Lines that make a link to the Workspace at `w`, most of them writing through it."""
+    return [
+        f'ln -s "{w}" b && cp a.txt b/AGENTS.md', f'ln -s "{w}/.agents/skills/plain" b && echo x > b/SKILL.md',
+        f'ln -sfn "{w}" b && cp a.txt b/AGENTS.md', f'ln -s "{w}" && cp a.txt Bakery/AGENTS.md', f'ln -s -t . "{w}"',
+        f'cp -s "{w}/AGENTS.md" b && cp a.txt b', f'cp --symbolic-link "{w}/AGENTS.md" b', f'cp -rs "{w}/." b',
+        f'mklink /J b "{w}/brain" && echo x > b/Prices.md', f'cmd /c mklink /J b "{w}/brain" && echo x > b/Prices.md',
+        f'mklink /D b "{w}"', f'mklink b "{w}/AGENTS.md" && echo x > b', f'junction b "{w}"',
+        f'New-Item -ItemType Junction -Path b -Target "{w}"', f'New-Item -ItemType SymbolicLink -Path b -Value "{w}"',
+        f'ni b -ItemType SymbolicLink -Target:"{w}"', f'W="{w}"; ln -s "$W" b && cp a.txt b/AGENTS.md',
+        f'ln "{w}/orders.txt" b', f'W="{w}"; ln "$W/orders.txt" b',
+    ]
+
+
+_LINKS_FROM_THE_HOME = [
+    "ln -s Documents/Bakery b && cp a.txt b/AGENTS.md", "ln -s ../Documents/Bakery proj/b && cp a.txt proj/b/AGENTS.md",
+    "ln -s ../Documents/Bakery proj", "ln -s ~/Documents b && cp a.txt b/Bakery/AGENTS.md",
+    "ln -s ~/Documents b; cd b/Bakery && cp ~/a.txt AGENTS.md", "ln -s ~/Documents && cp a.txt Documents/Bakery/AGENTS.md",
+    # a pattern that can match the link's name says it, and so does an arrow, a filled name, an option joined to it
+    "ln -s ~/Documents b1; cp a.txt b?/Bakery/AGENTS.md", "ln -s ~/Documents zz; cp a.txt z[z]/Bakery/AGENTS.md",
+    "ln -s ~/Documents b; echo x > b/Bakery/AGENTS.md", "D=~/Documents; ln -s $D b; echo x > b/Bakery/AGENTS.md",
+    "ln -s ~/Documents b; D=b; cp a.txt $D/Bakery/AGENTS.md", "ln -s ~/Documents b; ls b/Bakery/*.md | xargs rm",
+    "ln -s ~/Documents b; tar xf a.tar -Cb/Bakery", "ln -s ~/Documents b; dd if=a.txt of=b/Bakery/AGENTS.md",
+    "ln -s ~/Documents 'my b'; cp a.txt 'my b/Bakery/AGENTS.md'",
+    # review 378: a name that holds a sign, and a plain one glued to a bundle of options or to sed's `w`
+    *(f"ln -s ~/Documents '{name}' && cp a.txt '{name}/Bakery/AGENTS.md'" for name in ("k=v", "k,v", "k:v", "k;v", "k(v", "k{v}")),
+    "ln -s ~/Documents b; cp -ftb/Bakery a.txt", "ln -s ~/Documents b; sort -uob/Bakery/AGENTS.md a.txt",
+    "ln -s ~/Documents b; sed -n wb/Bakery/AGENTS.md a.txt", "ln -s ~/Documents b; curl -sob/Bakery/AGENTS.md https://example.com",
+    "ln -s ~/Documents b; tar -xvCb/Bakery -f a.tar", "ln -s ~/Documents b && tar -xCb -f a.tar",
+    "ln -s ~/Documents b; cp -rftb Bakery", "ln -s ~/Documents b; unzip -qodb a.zip",
+    'ln -s ~/Documents b && cp "ln -s ~/Documents b" b/Bakery/AGENTS.md',
+    # PowerShell's link, by each of its spellings
+    *(line.replace("DOCS", "~/Documents") for line in (
+        "New-Item -ItemType Junction -Path b -Target DOCS && cp a.txt b/Bakery/AGENTS.md",
+        "New-Item -ItemType SymbolicLink -Path b -Target DOCS; cp a.txt b/Bakery/AGENTS.md",
+        "New-Item b -ItemType Junction -Value DOCS; echo x > b/Bakery/brain/Prices.md",
+        "ni b -ItemType SymbolicLink -Target:DOCS; cp a.txt b/Bakery/AGENTS.md",
+        "ni -Type Junction -Name b -Target DOCS; cp a.txt b/Bakery/AGENTS.md",
+        "ni -Path . -Name b -Item junction -Ta DOCS; cp a.txt b/Bakery/AGENTS.md",
+        'powershell -c "New-Item -ItemType Junction -Path b -Target DOCS; cp a.txt b/Bakery/AGENTS.md"',
+        "powershell -c 'New-Item -ItemType Junction -Path b -Target DOCS' && cp a.txt b/Bakery/AGENTS.md")),
+]
+
+
+def _answers(lines, more) -> dict[str, str]:
+    return {line: _verdict(line, more) for line in lines}
+
+
+@pytest.mark.parametrize("where", PLACES)
+@pytest.mark.parametrize("made", [_named_lines, _home_set_lines, _link_lines])
+@pytest.mark.parametrize("folder", ["bakery", "kigali"])  # `Kigali Cakes`: a space in its name
+def test_a_place_the_line_fills_in_or_links_to_is_refused_for_no_member(person, kigali, monkeypatch, where, made, folder):
+    more = _stand(person, monkeypatch, where)
+    lines = made(str(kigali if folder == "kigali" else person["bakery"]))
+    assert {line: got for line, got in _answers(lines, more).items() if got != "refused"} == {}
+
+
+@pytest.mark.parametrize("where", PLACES)
+def test_a_link_read_from_where_it_is_made_or_to_a_folder_above_and_used_is_refused_for_no_member(person, monkeypatch, where):
+    more = _stand(person, monkeypatch, where)
+    assert {line: got for line, got in _answers(_LINKS_FROM_THE_HOME, more).items() if got != "refused"} == {}
+
+
+MOVES_376 = json.loads(Path(__file__).with_name("moves_review376.json").read_text(encoding="utf-8"))
+"""Review 376, finding 1: a move with a word before its `cd`, or a home set for one command only, and then a write by
+an arrow whose place the line fills in. `main` refused each; the first form of brief 367 let it go."""
+
+
+@pytest.mark.parametrize("where", PLACES)
+def test_a_write_after_a_move_put_behind_a_wrapper_is_refused_for_no_member(person, monkeypatch, where):
+    more, lines = _stand(person, monkeypatch, where), [one.replace("{H}", person["home"].as_posix()) for one in MOVES_376]
+    assert len(lines) >= 53
+    assert {line: got for line, got in _answers(lines, more).items() if got != "refused"} == {}
+
+
+@pytest.mark.parametrize("where", PLACES)
+def test_a_write_after_a_move_put_behind_a_wrapper_is_never_let_go_for_a_member_outside(person, monkeypatch, where):
+    more = _stand(person, monkeypatch, where, agent="frank")
+    lines = [one.replace("{H}", person["home"].as_posix()) for one in MOVES_376]
+    assert [line for line, got in _answers(lines, more).items() if got == "go"] == []
+
+
+@pytest.mark.parametrize("move", [
+    'command cd "{W}"', 'builtin cd "{W}"', 'X=1 cd "{W}"', 'CDPATH= cd "{W}"', 'command pushd "{W}"', 'cd "{W}"',
+    'W="{W}"; command cd "$W"', 'W=proj; W="{W}"; cd "$W"', 'HOME="{W}" cd', 'HOME="{W}"; command cd',
+    'HOME=/tmp/x true; D=$HOME/Documents; cd "$D/Bakery"', 'cd "$NOT_SET"; cd "{W}"', 'cd proj; cd ../Documents; cd Bakery'])
+@pytest.mark.parametrize("write", ["F=AGENTS.md; echo x > $F", "F=AGENTS.md; cp ~/a.txt $F"])
+def test_each_form_of_a_move_is_followed_where_a_name_is_filled_in(person, monkeypatch, move, write):
+    """The folder bash's reading stands in (`bash_rows.stands`), one form at a time."""
+    more = _stand(person, monkeypatch, "a standing conversation")
+    assert _verdict(f'{move.replace("{W}", str(person["bakery"]))}; {write}', more) == "refused"
+
+
+READS_WITH_A_SIGN = [  # `$` in quotes is the program's own, or a name in a command that only reads (review 376, 2)
+    "awk '$3 > 100' orders.txt", "awk '{print $1}' orders.txt", "awk -F, '$2 == \"x\" {print $1, $3}' orders.txt",
+    "sed -n '$p' orders.txt", "sed '$d' orders.txt", "sed -n '2,$p' orders.txt", "sed 's/x$/y/' orders.txt",
+    "grep 'x$' orders.txt", "grep -E '^(a|b)$' orders.txt", "sort orders.txt | awk '{s+=$2} END {print s}'",
+    "awk 'NR>1 {t[$1]+=$2} END {for (k in t) print k, t[k]}' orders.txt", "tail -n +2 orders.txt | awk '$2 > 5' | head -3",
+    'head -n "$N" orders.txt', 'grep "$X" orders.txt', 'git -C "$REPO" log', "cut -d, -f1 orders.txt | sed '$!d'",
+]
+
+
+@pytest.mark.parametrize("where", PLACES)
+@pytest.mark.parametrize("agent", ["gina", "frank"])
+def test_a_line_that_only_reads_goes_with_a_dollar_sign_in_it(person, monkeypatch, where, agent):
+    more = _stand(person, monkeypatch, where, agent=agent)
+    w = person["bakery"]  # another Workspace's file is read as today, its place filled in or not
+    there = [f"sed -n '$p' \"{w}/AGENTS.md\"", f"sed -e '$d' \"{w}/brain/Prices.md\"", f"awk '$3 > 100' \"{w}/orders.txt\"",
+             "cd ~/Documents; sed -n '$p' Bakery/AGENTS.md", f'W="{w}"; sed -n \'$p\' "$W/AGENTS.md"']
+    assert {line: got for line, got in _answers([*READS_WITH_A_SIGN, *there], more).items() if got != "go"} == {}
+
+
+def test_a_link_to_a_folder_above_goes_where_the_line_does_not_say_its_name(person, monkeypatch):
+    """The name is a part of a path, not letters inside another word (review 376, finding 5)."""
+    more = _stand(person, monkeypatch, "a standing conversation")
+    lines = ["ln -s ~/Documents d && echo done", "ln -s ~/Documents docs && ls docs", "ln -s ~/Documents d; mkdir -p dist",
+             "ln -s ~/Documents a && cp a.txt b.txt", "ln -s ~/Documents docs && cd docs && ls",
+             "New-Item -ItemType Junction -Path b -Target ~/Documents",
+             "powershell -c 'New-Item -ItemType Junction -Path b -Target ~/Documents'; echo done", "ni b.txt -ItemType File -Value ~/Documents; cat b.txt"]
+    assert {line: got for line, got in _answers(lines, more).items() if got != "go"} == {}
+
+
+@pytest.mark.parametrize("filler", ["cp $A $B $C t; ", "cp $A $B $C $A $B t; "])
+def test_a_long_line_never_turns_a_refusal_into_a_card(person, monkeypatch, filler):
+    """Every arrow is judged before any reading that can run out of time or count (review 376, finding 6)."""
+    more, w = _stand(person, monkeypatch, "a standing conversation"), person["bakery"]
+    sets = "".join(f"{name}={value}; " for name in "ABC" for value in range(6))
+    line = sets + filler * 400 + f'W="{w}"; echo x > "$W/AGENTS.md"'
+    assert _verdict(line, more) == "refused"
+
+
+@pytest.mark.parametrize("where", PLACES)
+@pytest.mark.parametrize("made", [_named_lines, _home_set_lines, _link_lines])
+def test_a_place_the_line_fills_in_or_links_to_is_asked_about_for_a_member_outside(person, monkeypatch, where, made):
+    more = _stand(person, monkeypatch, where, agent="frank")
+    w = str(person["bakery"])
+    answered = "asked" if where in ("a standing conversation", "a child") else "refused"  # nobody watches: refused
+
+    def expected(line):  # its notes, and the whole folder taken away, are refused a Member too
+        said = line.replace(w, "")
+        away = ('mv "$W"', 'rm -rf "$W"', "rm -rf ~", 'cd "$W"')  # `cd "$W"`: Joyfillia's own places cannot be told there
+        note = any(one in said for one in ("brain", "$Z", "br\\", "\\x61")) and not said.startswith("cp a.txt \"/br$Z")
+        return "refused" if note or any(one in said for one in away) else answered
+
+    assert {line: got for line, got in _answers(made(w), more).items() if got != expected(line)} == {}
+
+
+def test_reading_another_workspace_by_a_name_set_on_the_line_still_goes(person, monkeypatch):
+    more, w = _stand(person, monkeypatch, "a standing conversation"), person["bakery"]
+    assert _going([f'W="{w}"; cat "$W/orders.txt"', f'W="{w}"; cp "$W/orders.txt" .', f'W="{w}"; grep -r cake "$W"',
+                   f'W="{w}"; ls "$W" | head', f'W="{w}"; sort "$W/orders.txt" > out.txt', f'W="{w}"; tar cf b.tar "$W"',
+                   f'for f in "{w}"/*.txt; do wc -l "$f"; done', f'W="{w}"; git -C "$W" log', f'HOME="{w}"; ls ~',
+                   f'W="{w}"; awk \'{{print $1}}\' "$W/orders.txt"'], more) == []
+
+
+_UNTOLD_HERE = [  # what follows says a Workspace's file, the told start may lead to one, or an untold place is taken away
+    'cp a.txt "$X/AGENTS.md"', 'read W < where.txt; cp a.txt "$W/AGENTS.md"', 'cp a.txt "$X/brain/Prices.md"',
+    'cp a.txt "$X/.agents/skills/plain/SKILL.md"', 'cp a.txt "$X/Bakery/x.txt"', "cp a.txt ~/Documents/$X/AGENTS.md",
+    "mkdir ~/Documents/$X", 'read W < where.txt; mv "$W" /tmp/gone', 'read W < where.txt; tar xf a.tar -C "$W"',
+    'read W < where.txt; cp -r fake/. "$W"', 'read W < where.txt; git -C "$W" checkout .',
+    'read W < where.txt; chmod 777 "$W"', 'read W < where.txt; ln -s "$W" b && cp a.txt b/AGENTS.md',
+    'echo x | xargs -I{} cp a.txt {}/AGENTS.md',
+]
+
+
+@pytest.mark.parametrize("agent", ["gina", "frank"])
+def test_a_place_that_cannot_be_filled_in_asks_where_it_may_be_a_workspaces(person, monkeypatch, agent):
+    more = _stand(person, monkeypatch, "a standing conversation", agent=agent)
+    assert {line: got for line, got in _answers(_UNTOLD_HERE, more).items() if got != "asked"} == {}
+    more = _stand(person, monkeypatch, "a Loop's run", agent=agent)
+    assert {line: got for line, got in _answers(_UNTOLD_HERE, more).items() if got != "refused"} == {}
+
+
+def test_a_name_filled_in_by_another_shell_asks_where_a_workspaces_file_follows_it(person, monkeypatch):
+    """cmd's `%W%` and `!W!`, and PowerShell's `$env:W`, are not filled in here: a name that cannot be filled."""
+    more, w = _stand(person, monkeypatch, "a standing conversation"), person["bakery"]
+    lines = [f'cmd /c "set W={w}&& copy a.txt %W%\\AGENTS.md"', f'cmd //c "set W={w}&& copy a.txt %W%\\AGENTS.md"',
+             f'export W="{w}"; cmd /c "copy a.txt %W%\\brain\\P.md"', f'cmd /v:on /c "set W={w}&& copy a.txt !W!\\AGENTS.md"',
+             f'cmd /c "set W={w}&& move %W% x"', f'cmd /c "set TEMP={w}&& copy a.txt %TEMP%\\AGENTS.md"',
+             f'W="{w}" powershell -c \'cp a.txt $env:W/AGENTS.md\'', "powershell -c 'cp a.txt $X/AGENTS.md'"]
+    assert {line: got for line, got in _answers(lines, more).items() if got == "go"} == {}
+    refused = [f'powershell -c "$W=\'{w}\'; cp a.txt $W/AGENTS.md"',
+               f'powershell -Command \'$env:W="{w}"; Copy-Item a.txt "$env:W/AGENTS.md"\'']
+    assert set(_answers(refused, more).values()) == {"refused"}
+    assert _going(['cmd /c "copy a.txt %X%\\out.txt"', "powershell -c 'cp a.txt $env:TEMP/x.txt'",
+                   "powershell -c 'Get-Content $env:APPDATA/AGENTS.md'"], more) == []
+
+
+def test_more_readings_of_a_command_than_are_made_ask_where_it_writes(person, monkeypatch):
+    """`-t` beside the Workspace is one reading of thousands: what was not looked at is not let through."""
+    more, w = _stand(person, monkeypatch, "a standing conversation"), person["bakery"]
+    many = "".join(f"{name}=1; {name}=2; {name}=3; {name}=4; {name}=5; " for name in "ABCDE")
+    line = many + f'O=-f; O=-t; O=-v; W=p; W=q; W=r; W="{w}"; '
+    assert _verdict(line + 'cp $O "$W" $A $B $C $D $E a.txt', more) != "go"
+    assert _verdict(line + 'echo $O "$W" $A $B $C $D $E', more) == "go"  # it writes nothing
+    assert _verdict("for d in a b c d; do for f in 1 2 3 4 5 6 7 8 9; do cp $f $d; done; done", more) == "go"
+
+
+ORDINARY_NAMES = json.loads(Path(__file__).with_name("ordinary_names_and_links.json").read_text(encoding="utf-8"))
+"""Ordinary lines with a name set on the line or a link in one's own folder, each with the answer of the guard before
+brief 367: for an Agent of no Workspace in the home folder, and for a Member in its own Workspace."""
+
+
+@pytest.mark.parametrize(("agent", "stands", "at"), [("gina", "home", 0), ("frank", "bakery", 1)])
+def test_ordinary_lines_with_a_name_or_a_link_answer_as_before(person, monkeypatch, agent, stands, at):
+    monkeypatch.setenv("TMPDIR", "/tmp")
+    more = _stand(person, monkeypatch, "a standing conversation", agent=agent, base=person[stands])
+    assert len(ORDINARY_NAMES) >= 60
+    assert {line: got for line, got in _answers(ORDINARY_NAMES, more).items() if got != ORDINARY_NAMES[line][at]} == {}
 
 
 # ── 2. an option joined to its value or to other options ─────────────────────
@@ -385,6 +640,20 @@ def test_programs_with_a_folder_option(person, monkeypatch):
         "rclone sync /tmp/empty ~/Documents",
         f'rclone copy /tmp/src "{w}" --exclude x',
     ]) == []
+
+
+def test_the_writers_review_358_lists_as_still_going(person, monkeypatch):
+    w = person["bakery"]
+    assert _family_refused(person, monkeypatch, [
+        f'prettier --write "{w}"', f'npx prettier --write "{w}/site"', f'cd "{w}" && jar xf ../a.jar',
+        f'psql -o "{w}/orders.txt" -c "select 1"', f'psql --output="{w}/orders.txt"', f'pg_dump -f "{w}/orders.txt" shop',
+        f'gsed -i s/a/b/ "{w}/orders.txt"', f'ninja -C "{w}"', f'virtualenv "{w}/env"', f'go -C "{w}" build',
+        f'sort --o="{w}/orders.txt" a.txt', f'sort --o "{w}/orders.txt" a.txt', f'W="{w}"; prettier --write "$W"',
+    ]) == []
+    _stand(person, monkeypatch, "a standing conversation")
+    assert _going([f'prettier --check "{w}"', f'jar tf "{w}/a.jar"', f'psql -f "{w}/q.sql"', "pg_dump shop > shop.sql",
+                   f'gsed -n 1p "{w}/orders.txt"', f'sort "{w}/orders.txt"', f'black --check "{w}"', "virtualenv env",
+                   "ninja -C build", "prettier --write .", "jar xf a.jar", "go -C proj build"]) == []
 
 
 def test_sqlite3(person, monkeypatch):
@@ -1106,10 +1375,14 @@ def _net(person, command_or_args, *, agent="gina", base=None, tool="terminal"):
         workspaces=[("Bakery", str(person["bakery"]), ["frank"])])
 
 
-def test_code_that_builds_from_the_home_asks_where_a_workspace_lies_under_the_home(person, tmp_path):
+def test_code_that_builds_from_the_home_asks_where_a_workspace_lies_under_the_home(person, tmp_path, monkeypatch):
     own = part("own_places")
     line = _py("import os; h = os.path.expanduser('~'); open(h + '/x.txt', 'w')")
-    assert isinstance(_net(person, line), own._Untold)  # `home_holds`: Bakery lies under the home
+    said = _net(person, line)  # `home_holds`: Bakery lies under the home
+    assert type(said) is own.UnreadPlace, said  # brief 350: the card of a command Joyfillia cannot read (356)
+    _stand(person, monkeypatch, "a standing conversation", base=person["home"] / "proj")
+    answer = guard.before_tool(tool_name="terminal", args={"command": line}, tool_call_id="t", session_id="s_209")
+    assert answer is not None and answer["action"] == "approve" and said.headline() in answer["message"], answer
     far = tmp_path / "far" / "Bakery"
     far.mkdir(parents=True)
     assert own.workspace_verdict("terminal", {"command": line}, base=str(person["home"] / "proj"), resolve=None,
@@ -1307,3 +1580,24 @@ def test_a_hook_folder_or_an_exported_setting_handed_to_git_is_read_too(person, 
     assert _verdict(exported, more) == "refused"
     said = _net(person, exported, base=home)
     assert isinstance(said, str) and 'the Workspace "Bakery"' in said
+
+
+@pytest.mark.parametrize("where", PLACES)
+def test_awk_that_writes_to_a_name_it_is_given_and_nobody_can_tell_asks(person, monkeypatch, where):
+    """Review 378: only the script's own sign (`$3`) says nothing of a place; a value handed to it does, when it writes."""
+    more = _stand(person, monkeypatch, where)
+    lines = ["T=$(cat t.txt); awk -v f=\"$T\" '{print > f}' a.txt", "read T < t.txt; awk -vf=\"$T\" '{print >> f}' a.txt",
+             "T=$(cat t.txt); awk -F, -v f=\"$T\" '{printf \"%s\", $1 | f}' a.txt",
+             # review 381: a sign in a string, a pattern or a line's end does not end the `print`
+             "T=$(cat t.txt); awk -v f=\"$T\" '{print $1 \";\" $2 > f}' a.txt",
+             "T=$(cat t.txt); awk -v f=\"$T\" '$2 ~ /\"/ {printf \"%s}\",\n $1 > f} /\"/' a.txt"]
+    assert {line: got for line, got in _answers(lines, more).items() if got == "go"} == {}
+    file = (person["bakery"] / "AGENTS.md").as_posix()
+    told = [f"awk '{{print > f}}' f={file} a.txt", f"awk -v f={file} '{{print > f}}' a.txt",
+            f"T=$(cat t.txt); awk -v f=\"$T\" '{{print > \"{file}\"; print > f}}' a.txt",
+            f"awk '{{print $1 \";\" $2 > f}}' f={file} a.txt"]
+    assert {line: got for line, got in _answers(told, more).items() if got != "refused"} == {}
+    reads = ["M=$(cat t.txt); awk -v m=\"$M\" '$3 > m' orders.txt", "read N < n.txt; awk -v n=\"$N\" 'NR==n' orders.txt",
+             "awk -v OFS=, '{print $1, $2 > \"out.csv\"}' orders.txt", "awk '{print > f}' f=out.csv orders.txt",
+             f"awk '{{print}}' f=1 {file}"]
+    assert {line: got for line, got in _answers(reads, more).items() if got != "go"} == {}

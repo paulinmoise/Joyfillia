@@ -11,18 +11,19 @@ export interface Given { token: string; words: DialogWords }
 export type ClickKind = 'keyboard' | 'no-press' | 'pointer' | 'untrusted'
 export interface Bridge { answer: (choice: 'deny' | 'once', token: string, how?: ClickKind) => void }
 
-/** Puts `text` in `node` as text: plain runs as text nodes, each hidden sign as a boxed mark. */
-function fill(node: HTMLElement, text: string) {
+/** Puts `text` in `node` as text: plain runs as text nodes, each hidden sign as a boxed mark. `breaks`: the line also
+ *  ends after the mark of a new line. */
+function fill(node: HTMLElement, text: string, breaks = false) {
   const doc = node.ownerDocument
 
-  node.replaceChildren(...visiblePieces(text).map(piece => {
-    if ('text' in piece) {return doc.createTextNode(piece.text)}
+  node.replaceChildren(...visiblePieces(text).flatMap((piece): Node[] => {
+    if ('text' in piece) {return [doc.createTextNode(piece.text)]}
     const sign = doc.createElement('span')
 
     sign.className = 'sign'
     sign.textContent = piece.sign
 
-    return sign
+    return breaks && piece.sign === '↵' ? [sign, doc.createTextNode('\n')] : [sign]
   }))
 }
 
@@ -40,8 +41,8 @@ export function render(doc: Document, given: Given | null, bridge: Bridge, trust
 
   const { token, words } = given
 
-  const say = (id: string, text: string) => {
-    fill(byId(id), text)
+  const say = (id: string, text: string, breaks = false) => {
+    fill(byId(id), text, breaks)
     byId(id).hidden = !text
   }
 
@@ -72,7 +73,9 @@ export function render(doc: Document, given: Given | null, bridge: Bridge, trust
   byId('initial').hidden = drawn
   byId('initial').textContent = [...words.who.trim()][0]?.toUpperCase() ?? ''
   say('what-title', words.whatTitle)
-  say('what-detail', words.whatDetail)
+  // JOYBOT: brief 368. Here only: a card can hold a whole instruction file or skill, to be read line by line. The mark
+  // stays, so a line the Agent began is told from one the window wrapped. A name or a command stays one line.
+  say('what-detail', words.whatDetail, true)
   byId('command-box').hidden = !words.command
   say('command-label', words.commandLabel)
   const cut = showable(words.command)

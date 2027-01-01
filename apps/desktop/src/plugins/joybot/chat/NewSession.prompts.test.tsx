@@ -70,3 +70,21 @@ describe('the saved prompts among the ways to start', () => {
     expect(starts()).toHaveLength(4)
   })
 })
+
+describe('the way to rename and delete them', () => {
+  const lines = () => screen.queryAllByRole('button', { name: 'Rename or delete prompts' })
+
+  it('is one line, outside the ways to start, when there is a saved prompt', () => {
+    h.prompts = [1, 2, 3, 4, 5, 6].map(id => saved(id, `Prompt ${id}`, `words ${id}`))
+    render(<NewSession draft={{ agentId: 'teta', folder: FOLDER }} />)
+
+    expect(lines()).toHaveLength(1)
+    expect(screen.getByRole('group', { name: 'Ways to start' }).contains(lines()[0])).toBe(false)
+  })
+
+  it('is not there when there is none', () => {
+    render(<NewSession draft={{ agentId: 'teta', folder: FOLDER }} />)
+
+    expect(lines()).toHaveLength(0)
+  })
+})

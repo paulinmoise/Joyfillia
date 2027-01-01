@@ -106,7 +106,7 @@ def ordinary(person):
         "ls ~/Documents", "cat a.txt", "grep -r cake ~/Documents", "cp a.txt b.txt", "mv a.txt b.txt", "rm b.txt",
         "mkdir new", "touch t.txt", "echo x > out.txt", "unzip pack.zip -d proj", "git status",
         'python -c "print(1)"', "sed -i s/a/b/ a.txt", "echo x > ~/Documents/list.txt",
-        f'gio list "{w}"', f'git -C "{w}" apply --check "{out}/p.diff"', 'cd ~/Documents && chmod 600 "$NOTHING_SET_HERE"',
+        f'gio list "{w}"', f'git -C "{w}" apply --check "{out}/p.diff"',
     ]
     calls = [("terminal", {"command": command}) for command in commands]
     calls += [
@@ -170,6 +170,14 @@ def test_ordinary_work_beside_another_workspace_goes(person, monkeypatch, agent)
         if answer is not None:
             stopped.append((args.get("command") or args, answer.get("action"), answer.get("message", "")[:90]))
     assert stopped == []
+
+
+@pytest.mark.parametrize("agent", ["gina", "frank"])
+def test_a_place_nobody_can_tell_is_asked_about_before_its_permissions_change(person, monkeypatch, agent):
+    """Ruling of 1 January 2027 (brief 367). Until then the line stood among the ordinary ones."""
+    _as(person, monkeypatch, agent)
+    answer = _call("terminal", {"command": 'cd ~/Documents && chmod 600 "$NOTHING_SET_HERE"'}) or {}
+    assert answer.get("action") == "approve"
 
 
 def test_the_cut_still_refuses_what_changes_the_workspace_whole_or_inside(person, monkeypatch):

@@ -20,6 +20,7 @@ from . import bash_names, bash_reaches, handed
 from . import send_roads as roads
 from . import handoff as handoff_part
 from .handoff import Handoff
+from . import written
 
 SUMMARY_MAX = 140
 BODY_MAX = 4000
@@ -56,6 +57,7 @@ class Send:
     body: str = ""       # what is sent, as far as the call shows it
     command: str = ""    # the raw command or the tool's name and arguments, for the Owner to read
     headline: str = ""   # for a change in a folder: what it is, when "Change <place>" does not say it
+    words: written.Written | None = None  # what it would write into a file Agents follow: shown whole, never cut
 
 
 # ── reading a command line ───────────────────────────────────────────────────
@@ -829,6 +831,22 @@ def _checked(text: str, redact: Callable[[str], str]) -> str:
     return hidden if isinstance(hidden, str) else UNCHECKED
 
 
+def words_shown(send: Send, redact: Callable[[str], str]) -> list[str]:
+    """What the call would write (`written.py`), for the card and the kept request: whole, its secrets masked."""
+    return [] if send.words is None else [written.drawn(send.words, lambda text: _checked(text, redact))]
+
+
+def words_problem(send: Send, redact: Callable[[str], str], card: str) -> str | None:
+    """Why the Owner cannot be shown those words whole, as the Agent is told it; None when he can, or has none to see.
+    `card`: the whole card. The engine hides secrets in it once more before it is drawn, and a secret may begin in one
+    line and end in another (review 378)."""
+    if send.words is None:
+        return None
+    shown = written.drawn(send.words, lambda text: _checked(text, redact))
+    return written.problem(send.words, lambda text: _checked(text, redact), unchecked=UNCHECKED) or (
+        None if shown in _checked(card, redact) else written.WOULD_HIDE)
+
+
 REQUEST_LINE = "Request "
 
 
@@ -849,6 +867,7 @@ def card_text(send: Send, redact: Callable[[str], str], request_number: int | No
             lines.append(_cut(_checked(send.body.strip(), redact), CARD_BODY_MAX))
         elif not send.subject.strip():
             lines.append(_cut(_checked(send.command.strip(), redact), CARD_BODY_MAX))
+        lines += words_shown(send, redact)
     if request_number is not None:
         lines.append(f"{REQUEST_LINE}{request_number}")
     return card_mark(send) + "\n" + "\n".join(lines)
@@ -900,6 +919,6 @@ def detail(send: Send, redact: Callable[[str], str]) -> dict[str, str]:
     return {
         "to": _checked(_one_line(send.to), redact),
         "subject": _checked(_one_line(send.subject), redact),
-        "body": _cut(_checked(send.body, redact), BODY_MAX),
+        "body": "\n".join([_cut(_checked(send.body, redact), BODY_MAX), *words_shown(send, redact)]),
         "command": _cut(_checked(send.command, redact), BODY_MAX),
     }

@@ -199,7 +199,7 @@ describe('a guided Session before it starts', () => {
     expect(link.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByTestId('guided-instruction').textContent).toBe(SENT)
     expect(container.querySelector('b')).toBeNull()
-    expect(screen.getByText('This is every word Frank is given. Nothing else is added.')).toBeTruthy()
+    expect(screen.getByText('These are all the words this guided Session gives Frank. As in every Session, Frank also has what the Brain and the folder say.')).toBeTruthy()
   })
 
   it('sends what "Show the exact instruction" shows, byte for byte, as the app really sends it', async () => {

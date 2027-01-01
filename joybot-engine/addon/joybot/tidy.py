@@ -3,9 +3,9 @@
 No model reads the Brain, so a copy is found by its words alone:
 
 - Exact copies (the same words once spaces, a sentence's first capital and the signs of a sentence at a
-  word's ends are set aside, never a character inside a word: `same_words`) inside one layer, one
-  Workspace and one page are merged: the Owner's own version is kept, otherwise the oldest; the others are deleted
-  for real.
+  word's ends are set aside, never a question mark nor a character inside a word: `same_words`) inside one layer, one
+  Workspace and one page are merged: the Owner's own version is kept, otherwise the one that has had its words
+  longest (`_kept_first`); the others are deleted for real.
 - Two Memories of one place (layer, Workspace and page) that share most of their words are proposed ("Maybe the same"), never
   merged: "Orders before noon" and "Orders not before noon" differ by one word and mean the opposite.
 - The same words in two or more Workspaces are proposed for Company memory, never moved: only the
@@ -31,52 +31,8 @@ from dataclasses import dataclass, replace
 from datetime import date
 
 from . import notes, shown
+from .same_words import said as _said, same_words, words
 from .store import BrainStore, Memory, Workspace, note_problem, utc_now
-
-_OPENING = "\"'“‘«(¡¿"
-_CLOSING = ".,;:!?…\"'”’»)"
-"""The signs of a sentence that may stand at a word's start or end. Nothing else is ever set aside: not a
-dash, a currency sign, a percent, a slash or a bracket (`[x]` is a box ticked), and nothing inside a word."""
-_ENDS_A_SENTENCE = ".!?…"
-
-
-def _parts(text: str) -> tuple[tuple[str, str, str], ...]:
-    """Each word as (the signs before it, the word, the signs after it). A word is what stands between
-    spaces. The first letter of a sentence's first word is set in small letters; no other letter is."""
-    found = []
-    starts = True
-    for raw in text.split():
-        core = raw.lstrip(_OPENING)
-        word = core.rstrip(_CLOSING)
-        before, after = raw[: len(raw) - len(core)], core[len(word):]
-        if not word:
-            before, word, after = "", raw, ""  # signs alone are a word of their own, never set aside
-        elif starts:
-            word = word[0].lower() + word[1:]
-        found.append((before, word, after))
-        starts = any(sign in _ENDS_A_SENTENCE for sign in (after or word))
-    return tuple(found)
-
-
-def words(text: str) -> tuple[str, ...]:
-    """A Memory's words, with only spaces, the signs of a sentence at a word's ends and the capital at a
-    sentence's start set aside: what tells two Memories apart, and what most-shared words are counted in.
-
-    Inside a word nothing is removed or moved, so an address, a number, a file's name or an amount stays as
-    written: `pay.kivu-supplies` is not `pay-kivu.supplies`, `1,000` is not `1.000`, and "US" is not "us".
-    Two Memories with the same words are exact copies only when `same_words` also says so."""
-    return tuple(word for _, word, _ in _parts(text))
-
-
-def same_words(one: str, other: str) -> bool:
-    """Whether two Memories are exact copies: the same `words`, and at each word's start and end the same
-    signs, or none on one of them. "Flour comes on Mondays!" is "flour comes on Mondays"; "Ship Friday?"
-    is not "Ship Friday.", since the one asks and the other says."""
-    a, b = _parts(one), _parts(other)
-    alike = lambda x, y: x == y or not x or not y
-    return len(a) == len(b) and all(
-        wa == wb and alike(ba, bb) and alike(aa, ab) for (ba, wa, aa), (bb, wb, ab) in zip(a, b)
-    )
 
 
 def _place(memory: Memory) -> tuple[str, int | None, str]:
@@ -86,8 +42,11 @@ def _place(memory: Memory) -> tuple[str, int | None, str]:
 
 
 def _kept_first(memory: Memory) -> tuple:
-    """The order in which copies are kept: the Owner's own hand first, then the oldest."""
-    return (not memory.stated_by_owner, memory.recorded_at, memory.id)
+    """The order in which copies are kept: the Owner's own hand first, then the one whose words were set first: when
+    it was last reworded, or recorded if it never was. So an Agent that rewords an old Memory to another's words comes
+    after the other, and never takes its place (review 358, finding 6). In the same second, one never reworded first."""
+    words_set = memory.edited_at or memory.recorded_at
+    return (not memory.stated_by_owner, words_set, memory.edited_at is not None, memory.id)
 
 
 def kept(copies: Iterable[Memory]) -> Memory:
@@ -143,7 +102,7 @@ def plan(
     by_copy: dict[tuple, list[Memory]] = defaultdict(list)
     newest = sorted(memories, key=lambda m: (m.recorded_at, m.id))[-MAX_MEMORIES:]
     for memory in newest:
-        said = words(memory.text)
+        said = _said(memory.text)
         if said:
             by_copy[(_place(memory), said)].append(memory)
     merges, staying = [], []
@@ -163,9 +122,9 @@ def plan(
 
 
 def _seen_in_workspaces(memories: Iterable[Memory]) -> tuple[tuple[Memory, ...], ...]:
-    by_words: dict[tuple[str, ...], list[Memory]] = defaultdict(list)
+    by_words: dict[tuple, list[Memory]] = defaultdict(list)
     for memory in memories:
-        by_words[words(memory.text)].append(memory)
+        by_words[_said(memory.text)].append(memory)
     seen = []
     for same in by_words.values():
         if any(m.layer == "company" for m in same):
@@ -253,7 +212,8 @@ def _about(kind: str, copies: Sequence[Memory]) -> str:
     """What makes a proposal the same one from night to night, with none of the Memory's words."""
     if kind == SAME:
         return ",".join(str(i) for i in sorted(m.id for m in copies))
-    return hashlib.sha256(" ".join(words(copies[0].text)).encode("utf-8")).hexdigest()
+    said = " ".join(word + "?" if asks else word for word, asks in _said(copies[0].text))
+    return hashlib.sha256(said.encode("utf-8")).hexdigest()
 
 
 _THROUGH_NOTES = object()

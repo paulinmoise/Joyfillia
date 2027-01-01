@@ -34,6 +34,8 @@ vi.mock('@hermes/plugin-sdk', async () => {
   }
 })
 vi.mock('../history', async original => ({ ...(await original<typeof History>()), historyApi: api }))
+// The part "Copies" reaches the engine's app through here; these tests have no copy (`SaveAndShare.copies.test.tsx` does).
+vi.mock('../hermes', () => ({}))
 
 import { NoAnswer } from '../history'
 
@@ -88,6 +90,16 @@ describe('what changed', () => {
     expect(api.changes).toHaveBeenCalledWith(4)
   })
 
+  it('says a change in the Agent’s sentence where there is one, and shows every change', async () => {
+    api.changes.mockResolvedValue({ history: true, changes: [{ ...FOUR[0], said: { sentence: 'The order button is bigger and pink', by: 'Frank' } }, ...FOUR.slice(1)] })
+    show()
+    const rows = within(await changesList()).getAllByRole('listitem')
+
+    expect(rows).toHaveLength(4)
+    expect(rows[0].textContent).toBe('The order button is bigger and pinksite/index.htmlFrankChanged')
+    expect(rows[1].textContent).toBe('cake.svgsite/cake.svgNew')
+  })
+
   it('says so when nothing changed', async () => {
     api.changes.mockResolvedValue({ history: true, changes: [] })
     show()
@@ -113,6 +125,35 @@ describe('a save', () => {
 
     fireEvent.change(box, { target: { value: 'June prices' } })
     expect(save.disabled).toBe(false)
+  })
+
+  it('proposes the line an Agent wrote, and saves it only when the Owner presses Save', async () => {
+    api.changes.mockResolvedValue({ history: true, changes: FOUR, proposed: { line: 'A bigger pink order button', by: 'Frank' } })
+    show()
+    await changesList()
+    const box = screen.getByRole('textbox', { name: 'What this save is about' }) as HTMLInputElement
+
+    expect(box.value).toBe('A bigger pink order button')
+    expect(screen.getByText('Frank wrote this from the conversation. Change it if you like. A save can always be brought back.')).toBeTruthy()
+    expect(api.save).not.toHaveBeenCalled()
+
+    fireEvent.change(box, { target: { value: 'June prices' } })
+    expect(screen.queryByText(/wrote this/)).toBeNull()
+    expect(screen.getByText('A save can always be brought back.')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.save).toHaveBeenCalledWith(4, 'June prices'))
+  })
+
+  it('saves the proposed line as it stands', async () => {
+    api.changes.mockResolvedValue({ history: true, changes: FOUR, proposed: { line: 'A bigger pink order button', by: 'Frank' } })
+    show()
+    await changesList()
+    api.changes.mockResolvedValue({ history: true, changes: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.save).toHaveBeenCalledWith(4, 'A bigger pink order button'))
+    await waitFor(() => expect((screen.getByRole('textbox', { name: 'What this save is about' }) as HTMLInputElement).value).toBe(''))
   })
 
   it('calls its door with the line, then reads the lists again', async () => {

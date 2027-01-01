@@ -286,6 +286,10 @@ def _agent_settings(settings: dict) -> bool:
         "telemetry": _section(settings, "telemetry"),
         "onboarding": _section(settings, "onboarding"),
         "display": _section(settings, "display"),
+        # A long conversation is compressed under the id it has. Set to false, the engine goes on under a new id each
+        # time, and Joyfillia keeps things by a Session's id: the copy it is held to, a Boss's team, the pause of an
+        # app, a Loop's result (brief 360). The engine's default is true today; it is pinned, never left to it.
+        "compression": {**_section(settings, "compression"), "in_place": True},
     }
     # Hermes asks every new user to share usage statistics with Nous. JoyBot answers no for
     # them and does not ask. An Owner who answered it in Hermes's own settings keeps that answer.
@@ -650,6 +654,10 @@ def edit_settings(home: Path, edit: Callable[[dict], bool]) -> bool:
     return _edit_settings(home, edit)
 
 
+_KEPT_AS_WRITTEN = {("compression", "in_place")}
+"""Settings the engine's writer keeps in the file even where the value is its own default (it leaves such a value out)."""
+
+
 def _edit_settings(home: Path, edit: Callable[[dict], bool]) -> bool:
     """Apply `edit` to that folder's config.yaml through Hermes's own reader and writer."""
     from hermes_cli.config import read_user_config_raw, save_config
@@ -660,7 +668,7 @@ def _edit_settings(home: Path, edit: Callable[[dict], bool]) -> bool:
         settings = read_user_config_raw() or {}
         if not edit(settings):
             return False
-        save_config(settings)
+        save_config(settings, preserve_keys=_KEPT_AS_WRITTEN)
         return True
     finally:
         reset_hermes_home_override(token)

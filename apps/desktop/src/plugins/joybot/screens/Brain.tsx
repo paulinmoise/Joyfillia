@@ -1,4 +1,4 @@
-import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useState } from 'react'
 
 import type { JoyAgent } from '../agents'
 import { brainApi, type Layer, type Memory, refusal, type Workspace } from '../brain/api'
@@ -16,6 +16,7 @@ import { Glass } from '../ui/components/Glass'
 import { IconPlus, IconSearch } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 
+import { AddMemoryDialog } from './AddMemoryDialog'
 import { BrainCards } from './BrainCards'
 import { BrainNotes, type BrainView } from './BrainNotes'
 import { RowAction } from './RowAction'
@@ -61,6 +62,12 @@ export function Brain() {
   /** Runs one change, then shows what the Brain holds now. A failure is the caller's to show. */
   const change: Change = async work => {
     await work()
+    refreshMemories()
+    refreshSummary()
+  }
+
+  /** After an answer on a card: the Brain holds something else now. */
+  const changed = () => {
     refreshMemories()
     refreshSummary()
   }
@@ -140,13 +147,7 @@ export function Brain() {
             aside={
               <>
                 {/* Stage 4, phase 4b: each card only when its route has something. */}
-                <BrainCards
-                  onChanged={() => {
-                    refreshMemories()
-                    refreshSummary()
-                  }}
-                  workspaceId={offered.workspace.id}
-                />
+                <BrainCards onChanged={changed} workspaceId={offered.workspace.id} />
                 {right}
               </>
             }
@@ -181,11 +182,23 @@ export function Brain() {
           )}
         </Glass>
 
-        <div className="flex min-h-0 w-[328px] shrink-0 flex-col gap-3.5">{right}</div>
+        <div className="flex min-h-0 w-[328px] shrink-0 flex-col gap-3.5 overflow-y-auto">
+          {/* The List is the Company's: every Workspace's changed notes, and the night's questions with or without a folder. */}
+          <BrainCards everyWorkspace={workspaces.filter(workspace => workspace.folder)} onChanged={changed} />
+          {right}
+        </div>
       </div>
       )}
 
-      {adding && <AddDialog change={change} onClose={() => setAdding(false)} startIn={place} workspaces={workspaces} />}
+      {adding && (
+        <AddMemoryDialog
+          change={change}
+          onClose={() => setAdding(false)}
+          // In Notes and Map a new Memory starts in the Workspace on screen. The box reads this once, when it opens.
+          startIn={offered.workspace && shown !== 'list' ? { workspaceId: offered.workspace.id } : place}
+          workspaces={workspaces}
+        />
+      )}
       {editing && (
         <WorkspaceDialog
           agents={agents}
@@ -201,10 +214,6 @@ export function Brain() {
 function Frame({ children }: { children: ReactNode }) {
   return (
     <div className="canvas-paper flex h-full min-h-0 flex-col gap-3.5 overflow-y-auto p-3 pl-1.5 text-ink">
-      <header className="flex shrink-0 flex-col gap-0.5 px-2 pt-1">
-        <h1 className="font-display text-page font-semibold tracking-display">{text.title}</h1>
-        <p className="text-body-lg leading-[22px] text-ink-soft">{text.subtitle}</p>
-      </header>
       {children}
     </div>
   )
@@ -435,7 +444,7 @@ function Layers({
   const onCompany = place.layer === 'company'
 
   return (
-    <Glass className="flex min-h-0 shrink flex-col px-5 pt-[18px] pb-3">
+    <Glass className="flex min-h-[200px] shrink flex-col px-5 pt-[18px] pb-3">
       <h2 className="shrink-0 pb-2 font-display text-title font-semibold">{text.layers.title}</h2>
       <ul className="min-h-0 overflow-y-auto">
         <li className="flex border-t border-ink/12">
@@ -534,90 +543,5 @@ function LayerButton({
       </span>
       <span className="shrink-0 font-display text-title-lg leading-[26px] font-semibold">{count}</span>
     </button>
-  )
-}
-
-/** The Owner tells the Brain something directly. It counts as stated by the Owner. */
-function AddDialog({
-  workspaces,
-  startIn,
-  change,
-  onClose
-}: {
-  workspaces: Workspace[]
-  startIn: Place
-  change: Change
-  onClose: () => void
-}) {
-  const [words, setWords] = useState('')
-  const [where, setWhere] = useState(startIn.workspaceId === undefined ? 'company' : String(startIn.workspaceId))
-  const [error, setError] = useState<null | string>(null)
-  const [saving, setSaving] = useState(false)
-  const ready = words.trim().length > 0 && !saving
-
-  const save = (event: FormEvent) => {
-    event.preventDefault()
-
-    if (!ready) {
-      return
-    }
-
-    const input =
-      where === 'company'
-        ? { text: words.trim(), layer: 'company' as const, workspaceId: null }
-        : { text: words.trim(), layer: 'workspace' as const, workspaceId: Number(where) }
-
-    setError(null)
-    setSaving(true)
-    change(() => brainApi.add(input))
-      .then(onClose)
-      .catch((failure: unknown) => setError(refusal(failure) ?? text.states.failed))
-      .finally(() => setSaving(false))
-  }
-
-  return (
-    <Dialog onClose={onClose} title={text.add.title}>
-      <form className="flex flex-col gap-4" onSubmit={save}>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-small font-bold">{text.add.label}</span>
-          <textarea
-            autoFocus
-            className="glass-field min-h-[96px] resize-y rounded-field px-3.5 py-2.5 text-body-lg leading-[22px] outline-none placeholder:text-placeholder focus-visible:border-ink"
-            maxLength={2000}
-            onChange={event => setWords(event.target.value)}
-            placeholder={text.add.placeholder}
-            value={words}
-          />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-small font-bold">{text.add.where}</span>
-          <select
-            className="glass-field h-11 rounded-field px-3 text-body-lg font-semibold outline-none focus-visible:border-ink"
-            onChange={event => setWhere(event.target.value)}
-            value={where}
-          >
-            <option value="company">{text.layers.company}</option>
-            {workspaces.map(workspace => (
-              <option key={workspace.id} value={String(workspace.id)}>
-                {workspace.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {error && (
-          <p className="text-small font-semibold text-stop-ink" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose} size="md" variant="outline">
-            {text.add.cancel}
-          </Button>
-          <Button disabled={!ready} size="md" type="submit">
-            {text.add.save}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
   )
 }

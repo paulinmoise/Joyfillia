@@ -154,6 +154,23 @@ describe('Last night’s tidy-up', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('That proposal is gone.')
   })
 
+  it.each([
+    ['the only question', []],
+    ['one of two', [COMPANY]]
+  ])('takes away a question the night has dropped, %s, and says why', async (_which, left) => {
+    tidyIs({ night: { ...NIGHT, merged: 0 }, proposals: [SAME, ...left] })
+    api.answerTidy.mockRejectedValue(new Error('POST failed: 404: {"detail":"There is no such question from the tidy-up."}'))
+    show()
+    const keep = await screen.findByRole('button', { name: 'Keep both' })
+    tidyIs({ night: { ...NIGHT, merged: 0 }, proposals: left })
+
+    fireEvent.click(keep)
+
+    await waitFor(() => expect(screen.queryByText('Maybe the same')).toBeNull())
+    expect(screen.getByRole('alert').textContent).toBe('A Memory in that question is gone, so it is not asked any more. Nothing was done.')
+    expect(screen.queryByText(/Try again/)).toBeNull()
+  })
+
   it('offers no answer to a proposal it cannot read', async () => {
     tidyIs({ night: NIGHT, proposals: [{ ...SAME, kind: 'rename' }] })
     show()

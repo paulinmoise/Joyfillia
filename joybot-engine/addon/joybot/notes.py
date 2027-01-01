@@ -226,7 +226,7 @@ def _header(page: Page, workspace: str) -> list[str]:
 
 
 def _short(text: str) -> str:
-    text = " ".join(text.split())
+    text = _as_line(text)
     return text if len(text) <= _FIRST_CHARS else text[:_FIRST_CHARS].rstrip() + "…"
 
 

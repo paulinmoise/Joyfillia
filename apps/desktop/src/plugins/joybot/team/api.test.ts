@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { bindBrainApi, type Rest } from '../brain/api'
 
 import { teamApi, toTeam, type WireTeam } from './api'
+import table from './worker-calls.cases.json'
 
 const WIRE_TEAM: WireTeam = {
   boss_session: 'boss-1',
@@ -50,6 +51,44 @@ describe('teamApi.start', () => {
 
     await teamApi.start({ workspaceId: 1, sessionId: 'boss-1', lead: 'teta', sentence: 'Launch week', workers, line: 'Saved before the workers started' })
     expect(rest.mock.calls[1][1].body.line).toBe('Saved before the workers started')
+  })
+})
+
+describe('teamApi.close', () => {
+  it('asks the team’s own door with the line the person saw, or none, and hands back the run it started', async () => {
+    rest.mockResolvedValue({ run: 'run-1', going: true })
+
+    expect(await teamApi.close(4, 'June prices')).toBe('run-1')
+    expect(rest).toHaveBeenCalledWith('/teams/4/close?profile=default', { method: 'POST', body: { line: 'June prices' } })
+
+    await teamApi.close(4, null)
+    expect(rest.mock.calls[1][1].body).toEqual({ line: null })
+  })
+
+  it('never reads an answer without a run as started', async () => {
+    rest.mockResolvedValue({ going: true })
+
+    await expect(teamApi.close(4, null)).rejects.toThrow()
+  })
+})
+
+describe('the end of a Save, merge and close all, in the team’s state', () => {
+  const end = (result: unknown) => toTeam({ ...WIRE_TEAM, merge: { run: 'r', going: false, result, refused: null, failed: false } })?.merge?.result
+
+  it('is read with what was saved, whether all of it is in, and why it stopped', () => {
+    expect(end({ saved: true, merged: [1], clash: null, notes: [], ready: false, stopped: 'Teta did not finish its work.' })).toEqual({
+      merged: [1],
+      clash: null,
+      notes: [],
+      saved: true,
+      ready: false,
+      stopped: 'Teta did not finish its work.'
+    })
+  })
+
+  it('is never read as ready unless the add-on says so in so many words', () => {
+    expect(end({ saved: 'yes', merged: [], clash: null, notes: [], ready: false, stopped: 3 })).toEqual({ merged: [], clash: null, notes: [], saved: false, ready: false, stopped: null })
+    expect(end({ merged: [], clash: null, notes: [], ready: 'true' })).toEqual({ merged: [], clash: null, notes: [] })
   })
 })
 
@@ -116,5 +155,32 @@ describe('toTeam, a merged copy kept for files its history leaves out', () => {
 
     expect(team?.workers[0].keptFiles).toEqual(['.env', 'node_modules/'])
     expect(team?.workers[1].keptFiles).toBeUndefined()
+  })
+})
+
+describe('teamApi.commands', () => {
+  it.each(table.cases)('draws $name as the commands a person reads', async ({ calls, commands }) => {
+    rest.mockResolvedValue({ readable: true, on_plan: false, calls })
+
+    expect(await teamApi.commands(4, 2)).toEqual({ onPlan: false, commands })
+    expect(rest.mock.calls[0][0]).toBe('/teams/4/workers/2/commands?profile=default')
+  })
+
+  it('says whether the worker is on the plan', async () => {
+    rest.mockResolvedValue({ readable: true, on_plan: true, calls: [] })
+
+    expect(await teamApi.commands(4, 2)).toEqual({ onPlan: true, commands: [] })
+  })
+
+  it.each([{ readable: false, on_plan: false, calls: [] }, { readable: true, calls: 'no' }, null, 'x', {}])('knows nothing from %j', async answer => {
+    rest.mockResolvedValue(answer)
+
+    expect(await teamApi.commands(4, 2)).toBeNull()
+  })
+
+  it('reads past a call that is not one', async () => {
+    rest.mockResolvedValue({ readable: true, on_plan: false, calls: [null, 7, { id: 'a' }, { id: 'b', tool: 'read_file', command: 'x', result: {} }] })
+
+    expect(await teamApi.commands(4, 2)).toEqual({ onPlan: false, commands: [] })
   })
 })
