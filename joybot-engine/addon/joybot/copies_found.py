@@ -70,6 +70,19 @@ def _listed(folder: str) -> list[dict]:
     return found
 
 
+def place_of(folder: str, where: str) -> Path | None:
+    """The place in the folder's history git made for a copy at `where`, whether or not the copy itself is whole."""
+    wanted = os.path.normcase(os.path.join(where, ".git"))
+    for admin in (Path(folder) / ".git" / "worktrees").glob("*"):
+        try:
+            said = (admin / "gitdir").read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:  # no copy's place, or one half gone: not this one
+            continue
+        if os.path.normcase(os.path.normpath(os.path.join(admin, said))) == wanted:
+            return admin
+    return None
+
+
 @one_call()
 def not_in_folder(folder: str, one: dict) -> int:
     """How many of a copy's saves the folder does not have: those it stands on, and those it left behind on its own branch."""

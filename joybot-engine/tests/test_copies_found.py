@@ -181,9 +181,9 @@ def test_a_save_made_in_the_copy_while_it_is_merged_keeps_it(kept, monkeypatch, 
         write_it(*args)
         commit(copy, "late.md", "late\n")
 
-    monkeypatch.setattr(copies._writes, "_write", and_the_worker_saves)
-    assert merge(kept)["why"] == "1 of its saves is not in the folder"
-    monkeypatch.undo()
+    with monkeypatch.context() as now:
+        now.setattr(copies._writes, "_write", and_the_worker_saves)
+        assert merge(kept)["why"] == "1 of its saves is not in the folder"
     assert merge(kept)["removed"] is True and (kept / "late.md").exists()
 
 

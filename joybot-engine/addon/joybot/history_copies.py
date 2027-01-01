@@ -237,14 +237,19 @@ def bring_back_copy(folder: object, archive_id: object) -> dict:
         _archive.check(whole, found)
         _leave_out_copies(whole)
         place.mkdir(exist_ok=True)
-        at = ["--", str(place / found.name), branch] if tip else ["-b", branch, "--", str(place / found.name), found.head]
-        _run(whole, "worktree", "add", "-q", "--no-checkout", "--lock", "--reason", _archive.LOCK, *at, slow=True)
-        one = _copy(whole, found.name)
+        where = str(place / found.name)
+        at = ["--", where, branch] if tip else ["-b", branch, "--", where, found.head]
         try:
+            _run(whole, "worktree", "add", "-q", "--no-checkout", "--lock", "--reason", _archive.LOCK, *at, slow=True)
+            one = _copy(whole, found.name)
             _archive.unpack(one["path"], found, plainly=_no_rules(whole))
             _archive.brought_back(whole, found)
         except BaseException:
-            _remove(whole, one, with_its_work=True)  # made a moment ago, and only from the archive
+            admin = _found.place_of(whole, where)
+            if admin is not None:  # made a moment ago, and only from the archive
+                os.makedirs(where, exist_ok=True)  # `_remove` goes by the folder: git may have stopped before it was there
+                _remove(whole, {"name": found.name, "path": where, "branch": f"refs/heads/{branch}", "admin": admin},
+                        with_its_work=True)
             raise
         return _described(whole, one)
 

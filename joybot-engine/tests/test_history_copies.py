@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import threading
+import shutil
 import time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -1458,6 +1459,36 @@ def test_a_bringing_back_that_fails_part_way_leaves_no_half_copy_and_the_archive
         copies.bring_back_copy(str(kept), found["id"])
     monkeypatch.setattr(archive, "_run", run)
     assert names(kept) == [] and not (kept / ".worktrees" / "pricing").exists()
+    back = copies.bring_back_copy(str(kept), archived(kept)[0]["id"])
+    assert (Path(back["path"]) / "prices.md").read_bytes() == held["files"]["prices.md"]
+
+
+@pytest.mark.parametrize("when", ["too slow", "its folder gone", "refused when it is read"])
+def test_a_copy_that_was_made_again_but_cannot_be_used_leaves_nothing_in_the_way(kept, sweep, monkeypatch, when):
+    """Brief 384: it failed between git's making of the copy and the first look at it, and the half-made copy stood in
+    the way of every later try."""
+    held = swept_away(kept, sweep)
+    [found] = archived(kept)
+    run = copies._run
+
+    def failing(folder, *args, **more):
+        done = run(folder, *args, **more)
+        if when != "refused when it is read" and args[:2] == ("worktree", "add"):
+            if when == "its folder gone":
+                shutil.rmtree(kept / ".worktrees" / "pricing")
+            raise ValueError("the history")
+        return done
+
+    def refusing(*_args, **_more):
+        raise ValueError("the history")
+
+    with monkeypatch.context() as now, pytest.raises(ValueError, match="the history"):
+        now.setattr(copies, "_run", failing)  # private: the two moments before the files are written
+        if when == "refused when it is read":
+            now.setattr(copies, "_copy", refusing)
+        copies.bring_back_copy(str(kept), found["id"])
+    assert names(kept) == [] and not (kept / ".worktrees" / "pricing").exists()
+    assert not (kept / ".git" / "worktrees" / "pricing").exists()
     back = copies.bring_back_copy(str(kept), archived(kept)[0]["id"])
     assert (Path(back["path"]) / "prices.md").read_bytes() == held["files"]["prices.md"]
 
