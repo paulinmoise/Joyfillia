@@ -97,7 +97,7 @@
   display: none;
 }
 
-/* Stage 6, phase 11: comments on a page. The engine's own comment mode is driven from the panel's header and its
+/* Stage 6, phase 11: comments on a page. The engine's own comment mode is driven from the panel's foot and its
    strip (shell/Comments.tsx), so its own toggle (both labels), its "Commenting" pill and its "Add N comments" are
    not shown; Annotate stays hidden above, in the board's frames too. Its card for a new comment is drawn as the
    kit's card, white with ink, 260 px wide (styles only: its words and its pins inside the page are the engine's). */
