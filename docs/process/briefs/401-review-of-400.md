@@ -63,24 +63,28 @@ Changing any code, test or other document. The engine's folders. The gaps 400's 
 
 ## Report
 
-**Part 1, 2 January 2027, Sonnet 5.6, reading only, of `a7198cc5175`. Nothing was run. Every finding is "read". Paths are under `joybot-engine/addon/joybot/`.**
+**Sonnet 5.6, reading only, 2 January 2027: part 1 of `a7198cc5175`, part 1b of `7b9af9cd839`. Nothing was run. Every finding is "read". Paths are under `joybot-engine/addon/joybot/`.**
 
-**Verdict: block** (F1). Part 2 proves or drops it.
+**Verdict: block** (F6).
 
-**1. Can an Agent load a skill it could not before, beyond the Library's own, unchanged, for a Member? Yes: F1, F2.** Otherwise no, as read: entries go only to Members of a trusted folder; a copy changed before a start, a made-up `.git`, a link at `.worktrees`, git failing or late, and a lock not taken all trust no copy.
+**1. Can an Agent load a skill it could not before, beyond the Library's own, unchanged, for a Member? Yes, by F6.** No other way found. Entries go only to Members of a trusted folder; a changed or made-up copy is not trusted; what is asked for in a Workspace or a copy is judged by place and file.
+**2. Can a first save be made without the sentence being read? Not through 400's doors** (only `first_save is True` saves, sent only from the question, hidden for another Workspace). Two older doors, unchanged, do: "On a copy" (says so afterwards) and "Start keeping its history" (its words speak of no save).
 
-**2. Can a first save be made without the sentence being read? Not through 400's doors.** Only `first_save is True` saves (`dashboard/plugin_api.py`, `_library_first_save`); the screens send it only from the history question, which is hidden for any other Workspace. A screen older than this change would ask "replace" and never save. Two older doors, unchanged here, do save without it: "On a copy" (`session_copies.py:376`, told only afterwards) and "Start keeping its history" (its words do not speak of a save).
+**F1 to F5, by my own steps against the mend: all closed**, F6 aside. F1: the copy is known by where the Session stands, the project's root and the list's entries, not by resolved roots. F2: the entry is asked about as spelled, from the link or from where it leads. F3: both doors write the lists. F4: a skill a copy never had is not found, so nothing waits. F5: every failure says whether the history stays.
 
-- **F1, blocks. A skill changed in a copy is used when a link is put in after the start.** `skill_use.py:78-90` knows the copy by the engine's roots, which are resolved (`agent/skill_utils.py:583`), so a linked root is not under `.worktrees`. Steps: start in a copy; change a Library skill; move `.agents` (or `.agents/skills`, or the whole copy) elsewhere and link it back; `skill_view`. The copy is never read, the folder is sound, the call goes. Should: refused, as in the folder. The builder's own test of this (`tests/test_skill_use.py:305`) expects a refusal and by reading fails. Likely fix: count a copy when the real path of its `.agents/skills` or `.hermes/skills` is one of the engine's roots.
-- **F2, should fix. A trust entry is a path, so it follows a link.** Steps: after a start, take `.worktrees/<name>` away and put there a link to another folder with a `.git` and skills (a cloned repo). The engine resolves the entry at each use (`agent/skill_utils.py:556-572`): that folder is trusted for a Session standing there until the next Agent start, and no write under a skills folder was needed. A plain folder remade at a gone copy's path is trusted the same way. The list cannot close this: close it in the check at use, or record it in known issues.
-- **F3, note. Two places remove or remake a copy without writing the lists:** a team start that fails and rolls back (`teams.py:312`), and bring-back (`dashboard/plugin_api.py:946`), where an entry left by the engine's tidy-up would trust the restored, changed copy until the next start.
-- **F4, note.** In a copy with an older skill but not a newer one, the newer counts as gone: every `skill_view` there waits 0.3 s and reads twice (`skill_use.py:62-65`).
-- **F5, note.** If `history_watch.taken_in` fails after the first save with anything but a `ValueError`, the history stays and the answer does not say so (`dashboard/plugin_api.py:796`, `library.py:605-607`).
+- **F6, blocks. The check looks a name up otherwise than the engine does, so it judges nothing and the engine serves.** `skill_use.py:129-132`; `tools/skills_tool.py:332-383`. The same lines are on `main` since brief 368 (`skill_use.py:79-82`). Should: refused. Steps, each from a Session in the folder or a copy:
+  - `skill_view("plugin:plain-words:.")` with that Library skill changed. The engine drops `plugin:` and looks for `plain-words/.`, which is the skill. The check looks for `plugin/plain-words:.`, finds nothing, and the call goes.
+  - A skill put at `.agents/skills/ns/bare`, `skill_view("plugin:ns:bare")`: served, never judged.
+  - A skill with `name: ""` in its head (or a file `.agents/skills/.md`), `skill_view("")`: the check returns early on a blank name.
+  - `x:` (nothing after the colon): the check also looks for `x/`, the engine does not, so the two can pick different files.
+  - Mend: take the second name from the engine's own `_resolve_plugin_skill` (with no preprocessing; nothing to judge if it served) instead of `replace`, and return early only for a name that is not text. Stronger, as no name is read twice: judge the `skill_dir` the engine answers with.
+- **F7, should fix. The new rule is open when the engine cannot say** (`_any_changed`): with no recorded skill changed, a skill put by hand goes. The code standard's rule 8 says fail closed. Refusing every `skill_view` while a Workspace has a folder costs the Agent's own skills; say which is meant, or record it.
 
-**The eight doors:** the write runs after the answer is decided and never raises, so it cannot change it; it can delay it (the lock's 30 s, then git's 5 s). **Moved code** (lock, `held_by`, the Owner's notes, `add` in parts): same answers for a folder with a history. `library.py` is 886 lines, was 887.
-
-**Rules no test seems to hold (part 2 breaks them):** `_admin` in `history_copies.standing` (no made-up folder in the tests is in git's list); the refusal of one copy that is itself a link (`library_trust._names`); no copy trusted where the folder's settings could start a program.
-
-**Not checked:** anything run; the Done-when; the picture; whether the guard holds the making of these links; the screen tests beyond reading. Cross-model second opinion: skipped, no one to ask; the author is another model.
+**The two ways out, attacked:** `_around` drops only where the Session stands, and a linked copy's entry is still asked; `_agents_own` needs the file inside the data folder; a deeper root of another tier still has its file judged. Paths are compared as text, and folders by both spellings: nothing else found.
+**Newly refused, all with the file in a Workspace's folder:** a skill put in during a Session; a skill from `external_dirs` or `create_dir` that lies in one (a Workspace that is the home folder catches `~/skills`); a person's own project reached through a link inside a Workspace; a copy whose folder is written in its short 8.3 form. Still used: the Agent's own, Joyfillia's (in the data folder), a trusted project outside or around a Workspace, nested Workspaces by the outer's or inner's own record, a folder behind a link or mapped drive.
+**Engine cannot say:** while any recorded skill is changed, every `skill_view`, own skills too, is refused; else all go (F7). **Workspace folder gone:** its skills read as gone and are refused; changing the folder writes the lists anew.
+**Rules:** two of the engine's private helpers are newly read, and `folder._same_place` from another module (standard, rule 3).
+**No test holds** that the check finds what the engine serves for a name with a colon or a blank one. The three rules part 1 named now have tests, unrun.
+**Not checked:** anything run, so no test, cost or picture; whether the guard holds the making of links; the screen tests beyond reading. Cross-model: skipped, no one to ask; the author is another model.
 
 ## Verification
